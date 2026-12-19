@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::contract::{Settings, SplitView, State, SyncStatus, Tab};
+use crate::contract::{PaneRect, Settings, SplitRoom, SplitView, State, SyncStatus, Tab};
 use crate::nav_button::ButtonPlaces;
-use crate::split::{self, PaneSplit, Side};
+use crate::split::{self, PaneSplit, Place, Removed, SavedPane};
 
 /// URL a new tab opens when none is given.
 pub const NEW_TAB_URL: &str = "about:blank";
@@ -42,11 +42,16 @@ pub struct Model {
     /// Where leaving the applet in front goes: what was in front before the
     /// first applet opened. Never written to disk.
     return_to: Option<ReturnTo>,
-    /// Two tabs side by side on an iPad. It shows while one of them is in
-    /// front, and the one in front is the focused pane.
+    /// Up to four tabs sharing the page area on an iPad. They show while one
+    /// of them is in front, and the one in front is the focused pane.
     split: Option<PaneSplit>,
-    /// The window is wide enough for two panes; native sets it.
-    split_fits: bool,
+    /// The window's size on an iPad, which decides whether the panes fit;
+    /// native sets it. `None` on an iPhone, which never splits.
+    window: Option<(f64, f64)>,
+    /// Where each pane shows, in window points, while the panes show;
+    /// native sets it, and the chrome draws a start page or a failed load
+    /// in its own pane.
+    pane_rects: Vec<PaneRect>,
 }
 
 /// What was in front before an applet took the screen.
@@ -78,6 +83,11 @@ pub enum ModelError {
     NotAnApplet,
     /// "Open beside" needs another tab in front to go beside.
     NothingBeside,
+    /// One more pane would not fit, or four show.
+    NoRoom,
+    /// A split waits behind the tab in front, which is not one of its
+    /// panes: a new pair would throw its panes away.
+    SplitWaits,
 }
 
 impl std::fmt::Display for ModelError {
@@ -87,6 +97,8 @@ impl std::fmt::Display for ModelError {
             Self::TooManyTabs => "too many tabs",
             Self::NotAnApplet => "not an applet",
             Self::NothingBeside => "no other page is in front to open it beside",
+            Self::NoRoom => "there is no room for another pane",
+            Self::SplitWaits => "close the panes first: a split waits behind this tab",
         })
     }
 }
@@ -100,18 +112,41 @@ pub struct SavedTabs {
     pub tabs: Vec<SavedTab>,
     /// Index into `tabs` of the tab that was active.
     pub active: Option<usize>,
-    /// The two tabs side by side; absent from files kept before splits.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The panes; absent from files kept before splits. A split that does
+    /// not parse reads as none, so a bad or newer one never costs the tabs.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_split"
+    )]
     pub split: Option<SavedSplit>,
 }
 
-/// A split kept across a relaunch: indexes into [`SavedTabs::tabs`].
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// The kept split, or none when it is not one this build can read.
+fn lenient_split<'de, D>(deserializer: D) -> Result<Option<SavedSplit>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = <serde_json::Value as Deserialize>::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// A split kept across a relaunch: indexes into [`SavedTabs::tabs`]. Files
+/// kept while two panes were the most hold `left`, `right` and `ratio`;
+/// newer ones hold the whole `tree`, and still the first two panes and the
+/// outer ratio as `left`, `right` and `ratio`, so an older build can read
+/// them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedSplit {
-    pub left: usize,
-    pub right: usize,
-    pub ratio: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<SavedPane>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,14 +185,46 @@ impl Model {
             settings: self.settings,
             navigation: self.navigation,
             device: self.device.clone(),
-            split: self.split.as_ref().and_then(|split| {
-                Some(SplitView {
-                    left: split.at(Side::Left)?.to_owned(),
-                    right: split.at(Side::Right)?.to_owned(),
-                    shown: self.split_shown(),
-                })
+            split: self.split.as_ref().map(|split| {
+                let shown = self.split_shown();
+                SplitView {
+                    panes: split.tabs().into_iter().map(str::to_owned).collect(),
+                    shown,
+                    rects: if shown {
+                        self.pane_rects.clone()
+                    } else {
+                        Vec::new()
+                    },
+                }
             }),
+            split_room: self.split_room(),
         }
+    }
+
+    /// Where one more pane could go beside the tab in front: only on an
+    /// iPad, while a tab is in front, and only where every pane keeps its
+    /// least size.
+    pub fn split_room(&self) -> SplitRoom {
+        let Some(active) = self.active_id.as_deref().filter(|_| self.window.is_some()) else {
+            return SplitRoom::default();
+        };
+        let room = |place: Place| match self.split.as_ref() {
+            Some(split) if split.contains(active) => split.can_add(active, place, self.window),
+            // A split waits behind a tab that is not its pane: a new pair
+            // would throw it away.
+            Some(_) => false,
+            // A new pair: the tab in front and one more.
+            None => PaneSplit::pair(active, "\u{0}", place, split::EVEN)
+                .is_some_and(|pair| self.pair_fits(&pair)),
+        };
+        SplitRoom {
+            beside: room(Place::Beside),
+            below: room(Place::Below),
+        }
+    }
+
+    fn pair_fits(&self, split: &PaneSplit) -> bool {
+        self.window.is_none_or(|(w, h)| split.fits(w, h))
     }
 
     pub fn active_id(&self) -> Option<&str> {
@@ -270,11 +337,10 @@ impl Model {
             .ok_or(ModelError::UnknownTab)?;
         let tab = self.tabs.remove(index);
         let was_applet = crate::applet::is_applet_url(&tab.url);
-        // A pane closing ends the split; the tab beside it stays in front.
-        let partner = self.split_partner(id);
-        if self.split.as_ref().is_some_and(|split| split.contains(id)) {
-            self.split = None;
-        }
+        // A pane closing gives its room to the part beside it, whose first
+        // pane takes the focus if the closed one had it; the last two
+        // panes' closing ends the split.
+        let partner = self.take_pane(id);
         if tab.url != NEW_TAB_URL {
             if self.closed.len() >= MAX_CLOSED {
                 self.closed.remove(0);
@@ -332,39 +398,64 @@ impl Model {
         self.applet_in_front() && !self.split_shown()
     }
 
-    /// The two tabs side by side, shown or not.
+    /// The panes, shown or not.
     pub fn split(&self) -> Option<&PaneSplit> {
         self.split.as_ref()
     }
 
-    /// Whether the split shows: the window is wide enough and one of its
-    /// tabs is in front, the focused pane.
+    /// Whether the panes show: the window holds every pane at its least
+    /// size and one of them is in front, the focused pane.
     pub fn split_shown(&self) -> bool {
-        self.split_fits
-            && self
-                .split
-                .as_ref()
-                .zip(self.active_id.as_deref())
-                .is_some_and(|(split, active)| split.contains(active))
+        match (&self.split, self.active_id.as_deref(), self.window) {
+            (Some(split), Some(active), Some((w, h))) => split.contains(active) && split.fits(w, h),
+            _ => false,
+        }
     }
 
-    /// Native says whether the window is wide enough for two panes.
-    /// Returns whether that changed.
-    pub fn set_split_fits(&mut self, fits: bool) -> bool {
-        let changed = self.split_fits != fits;
-        self.split_fits = fits;
+    /// Native gives the window's size on an iPad, `None` on an iPhone.
+    /// Returns whether what the chrome hears changed: whether the panes
+    /// show, and where one more could go.
+    pub fn set_window(&mut self, window: Option<(f64, f64)>) -> bool {
+        let before = (self.split_shown(), self.split_room());
+        self.window = window.filter(|(w, h)| w.is_finite() && h.is_finite());
+        before != (self.split_shown(), self.split_room())
+    }
+
+    /// Native gives where each pane shows while the panes show. Returns
+    /// whether that changed.
+    pub fn set_pane_rects(&mut self, rects: Vec<PaneRect>) -> bool {
+        let changed = self.pane_rects != rects;
+        self.pane_rects = rects;
         changed
     }
 
-    /// The tab beside `id` in the split, when `id` is in it.
-    pub fn split_partner(&self, id: &str) -> Option<String> {
-        self.split.as_ref()?.other(id).map(str::to_owned)
+    /// Takes tab `id`'s pane out of the split; the tab stays open. Returns
+    /// the pane that takes its room and, if `id` had the focus, the focus:
+    /// the first pane of the part beside it, or the last pane left when the
+    /// split ends.
+    fn take_pane(&mut self, id: &str) -> Option<String> {
+        let removed = self.split.as_mut()?.remove(id);
+        match removed {
+            Removed::NotIn => None,
+            Removed::Kept { heir } => Some(heir),
+            Removed::Ended { left } => {
+                self.split = None;
+                Some(left)
+            }
+        }
     }
 
-    /// Opens tab `id` beside the tab in front, which keeps its pane; `id`
-    /// becomes the focused pane. In a split already, `id` takes the other
-    /// pane's place. Refused with no other tab in front.
+    /// Opens tab `id` beside the tab in front, side by side.
     pub fn open_beside(&mut self, id: &str) -> Result<(), ModelError> {
+        self.open_in_split(id, Place::Beside)
+    }
+
+    /// Opens tab `id` in a new pane `place`d after the tab in front, which
+    /// keeps its pane; `id` becomes the focused pane. A pane already shows
+    /// `id`: it takes the focus. Refused with no other tab in front, when
+    /// one more pane would not fit, and when a split waits behind the tab in
+    /// front that `id` is not a pane of.
+    pub fn open_in_split(&mut self, id: &str, place: Place) -> Result<(), ModelError> {
         if self.tab(id).is_none() {
             return Err(ModelError::UnknownTab);
         }
@@ -373,16 +464,30 @@ impl Model {
             .clone()
             .filter(|focused| focused != id)
             .ok_or(ModelError::NothingBeside)?;
+        let window = self.window;
         match self.split.as_mut() {
             Some(split) if split.contains(&focused) => {
                 if !split.contains(id) {
-                    let other = split.other(&focused).map(str::to_owned);
-                    if let Some(other) = other {
-                        split.replace(&other, id);
+                    if !split.can_add(&focused, place, window) {
+                        return Err(ModelError::NoRoom);
                     }
+                    split.add(&focused, id, place);
                 }
             }
-            _ => self.split = PaneSplit::two(&focused, id, split::EVEN),
+            // The split waits behind the tab in front: a tab that is one of
+            // its panes brings it back, focused there; any other is refused
+            // so the panes are not thrown away.
+            Some(split) => {
+                if !split.contains(id) {
+                    return Err(ModelError::SplitWaits);
+                }
+            }
+            None => {
+                let pair = PaneSplit::pair(&focused, id, place, split::EVEN)
+                    .filter(|pair| self.pair_fits(pair))
+                    .ok_or(ModelError::NoRoom)?;
+                self.split = Some(pair);
+            }
         }
         self.active_id = Some(id.to_owned());
         Ok(())
@@ -391,12 +496,33 @@ impl Model {
     /// Opens applet `name` beside the tab in front: its tab when it has
     /// one, else a new one. The applet is a pane, not the whole screen.
     pub fn open_applet_beside(&mut self, name: &str) -> Result<String, ModelError> {
+        self.open_applet_in_split(name, Place::Beside)
+    }
+
+    /// Opens applet `name` in a new pane `place`d after the tab in front.
+    pub fn open_applet_in_split(&mut self, name: &str, place: Place) -> Result<String, ModelError> {
         let focused = self.active_id.clone().ok_or(ModelError::NothingBeside)?;
         if self.applet_tab(name) == Some(focused.as_str()) {
             return Err(ModelError::NothingBeside);
         }
+        // Refused before a new applet tab is made for nothing.
+        let room = self.split_room();
+        let fits = match place {
+            Place::Beside => room.beside,
+            Place::Below => room.below,
+        };
+        let shown_already = self
+            .applet_tab(name)
+            .is_some_and(|tab| self.split.as_ref().is_some_and(|s| s.contains(tab)));
+        let waits = self.split.as_ref().is_some_and(|s| !s.contains(&focused));
+        if waits && !shown_already {
+            return Err(ModelError::SplitWaits);
+        }
+        if self.window.is_some() && !fits && !shown_already {
+            return Err(ModelError::NoRoom);
+        }
         let id = self.applet_tab_or_new(name)?;
-        self.open_beside(&id)?;
+        self.open_in_split(&id, place)?;
         Ok(id)
     }
 
@@ -406,25 +532,48 @@ impl Model {
         self.split.take().is_some()
     }
 
-    /// Focuses the pane on `side` of the split that shows. Returns the tab
-    /// that took the focus, or `None` when nothing changed.
-    pub fn focus_pane(&mut self, side: Side) -> Option<String> {
+    /// Closes tab `id`'s pane; the tab stays open, and the part beside the
+    /// pane takes its room. When it had the focus, the pane that took its
+    /// room takes it. Returns whether `id` was a pane.
+    pub fn close_pane(&mut self, id: &str) -> bool {
+        let Some(heir) = self.take_pane(id) else {
+            return false;
+        };
+        if self.active_id.as_deref() == Some(id) {
+            self.active_id = Some(heir);
+        }
+        true
+    }
+
+    /// Gives the focus to tab `id`'s pane of the split that shows. Returns
+    /// whether the focus moved.
+    pub fn focus_pane(&mut self, id: &str) -> bool {
+        let pane = self.split_shown() && self.split.as_ref().is_some_and(|s| s.contains(id));
+        if !pane || self.active_id.as_deref() == Some(id) {
+            return false;
+        }
+        self.active_id = Some(id.to_owned());
+        true
+    }
+
+    /// The pane before or after the focused one in reading order, while
+    /// the panes show.
+    pub fn cycle_pane(&self, forward: bool) -> Option<String> {
         if !self.split_shown() {
             return None;
         }
-        let tab = self.split.as_ref()?.at(side)?.to_owned();
-        if self.active_id.as_deref() == Some(tab.as_str()) {
-            return None;
-        }
-        self.active_id = Some(tab.clone());
-        Some(tab)
+        let active = self.active_id.as_deref()?;
+        self.split
+            .as_ref()?
+            .cycle(active, forward)
+            .map(str::to_owned)
     }
 
-    /// Sets how the split shares the width. Returns whether it changed.
-    pub fn set_split_ratio(&mut self, ratio: f64) -> bool {
+    /// Sets the ratio of the divider at `path`. Returns whether it changed.
+    pub fn set_split_ratio(&mut self, path: &[usize], ratio: f64) -> bool {
         self.split
             .as_mut()
-            .is_some_and(|split| split.set_ratio(ratio))
+            .is_some_and(|split| split.set_ratio(path, ratio))
     }
 
     /// The tab that shows applet `name`; one applet has one tab.
@@ -559,13 +708,19 @@ impl Model {
             .as_deref()
             .and_then(|a| kept.iter().position(|t| t.id == a));
         let index = |id: &str| kept.iter().position(|t| t.id == id);
-        let split = self.split.as_ref().and_then(|split| {
-            Some(SavedSplit {
-                left: index(split.at(Side::Left)?)?,
-                right: index(split.at(Side::Right)?)?,
-                ratio: split.ratio(),
-            })
-        });
+        let split = self
+            .split
+            .as_ref()
+            .and_then(|split| split.to_saved(&index))
+            .map(|tree| {
+                let (left, right, ratio) = tree.first_two();
+                SavedSplit {
+                    left,
+                    right,
+                    ratio,
+                    tree: Some(tree),
+                }
+            });
         SavedTabs {
             tabs: kept
                 .into_iter()
@@ -627,7 +782,13 @@ impl Model {
             let id = |index: usize| made.get(index).cloned().flatten();
             self.split = saved
                 .split
-                .and_then(|kept| PaneSplit::two(&id(kept.left)?, &id(kept.right)?, kept.ratio));
+                .and_then(|kept| match (kept.tree, kept.left, kept.right) {
+                    (Some(tree), _, _) => PaneSplit::from_saved(&tree, &id),
+                    (None, Some(left), Some(right)) => {
+                        PaneSplit::two(&id(left)?, &id(right)?, kept.ratio.unwrap_or(split::EVEN))
+                    }
+                    _ => None,
+                });
         }
     }
 }
@@ -1069,10 +1230,14 @@ mod tests {
             .collect()
     }
 
-    /// A model whose window is wide enough for a split.
+    /// An 11-inch iPad's window, in landscape and upright.
+    const LANDSCAPE: (f64, f64) = (1210.0, 834.0);
+    const UPRIGHT: (f64, f64) = (834.0, 1210.0);
+
+    /// A model in a landscape iPad window, room for four panes.
     fn wide() -> Model {
         let mut model = Model::default();
-        model.set_split_fits(true);
+        model.set_window(Some(LANDSCAPE));
         model
     }
 
@@ -1090,37 +1255,97 @@ mod tests {
             "the focused pane"
         );
         assert!(model.split_shown());
-        // Beside again from the focused pane: the new tab takes the other
-        // pane's place, and the focused one keeps its own.
+        // Beside again from the focused pane: a third pane, after it.
         model.open_beside(&tabs[1]).unwrap();
         assert_eq!(
             model.split().unwrap().tabs(),
-            [tabs[1].as_str(), tabs[2].as_str()]
+            [tabs[0].as_str(), tabs[2].as_str(), tabs[1].as_str()]
         );
         assert_eq!(model.active_id(), Some(tabs[1].as_str()));
+        // A pane already: it only takes the focus.
+        model.open_beside(&tabs[0]).unwrap();
+        assert_eq!(model.split().unwrap().count(), 3);
+        assert_eq!(model.active_id(), Some(tabs[0].as_str()));
         // Refusals: the tab in front itself, an unknown tab, nothing in front.
-        assert_eq!(model.open_beside(&tabs[1]), Err(ModelError::NothingBeside));
+        assert_eq!(model.open_beside(&tabs[0]), Err(ModelError::NothingBeside));
         assert_eq!(model.open_beside("t99"), Err(ModelError::UnknownTab));
         model.deactivate();
-        assert_eq!(model.open_beside(&tabs[0]), Err(ModelError::NothingBeside));
+        assert_eq!(model.open_beside(&tabs[1]), Err(ModelError::NothingBeside));
+    }
+
+    #[test]
+    fn up_to_four_panes_beside_and_below_while_they_fit() {
+        let mut model = wide();
+        let tabs = web(&mut model, 6);
+        model.activate(&tabs[0]).unwrap();
+        model.open_in_split(&tabs[1], Place::Below).unwrap();
+        model.open_in_split(&tabs[2], Place::Beside).unwrap();
+        model.activate(&tabs[0]).unwrap();
+        model.open_in_split(&tabs[3], Place::Beside).unwrap();
+        assert_eq!(
+            model.split().unwrap().tabs(),
+            [&tabs[0], &tabs[3], &tabs[1], &tabs[2]].map(String::as_str)
+        );
+        assert_eq!(
+            model.snapshot().split_room,
+            SplitRoom::default(),
+            "four is the most"
+        );
+        assert_eq!(
+            model.open_in_split(&tabs[4], Place::Below),
+            Err(ModelError::NoRoom)
+        );
+        assert_eq!(
+            model.active_id(),
+            Some(tabs[3].as_str()),
+            "a refusal changes nothing"
+        );
+        // Upright, two side by side are all the width holds; stacked fit.
+        let mut model = Model::default();
+        model.set_window(Some(UPRIGHT));
+        let tabs = web(&mut model, 3);
+        model.activate(&tabs[0]).unwrap();
+        model.open_beside(&tabs[1]).unwrap();
+        let room = model.snapshot().split_room;
+        assert!(!room.beside && room.below, "{room:?}");
+        assert_eq!(model.open_beside(&tabs[2]), Err(ModelError::NoRoom));
+        model.open_in_split(&tabs[2], Place::Below).unwrap();
+        // A Split View half offers no pane at all.
+        let mut model = Model::default();
+        model.set_window(Some((605.0, 834.0)));
+        let tabs = web(&mut model, 2);
+        model.activate(&tabs[0]).unwrap();
+        assert_eq!(model.snapshot().split_room, SplitRoom::default());
+        assert_eq!(model.open_beside(&tabs[1]), Err(ModelError::NoRoom));
+        // An iPhone neither.
+        let mut phone = Model::default();
+        phone.set_window(None);
+        web(&mut phone, 2);
+        assert_eq!(phone.snapshot().split_room, SplitRoom::default());
     }
 
     #[test]
     fn split_shown_cases() {
-        // (name, window fits, tab in front: index or None, expected)
+        // (name, window, tab in front: index or None, expected)
         let cases = [
-            ("a pane in front", true, Some(0), true),
-            ("the other pane in front", true, Some(1), true),
-            ("a tab outside the split in front", true, Some(2), false),
-            ("the start page in front", true, None, false),
-            ("a narrow window", false, Some(0), false),
+            ("a pane in front", Some(LANDSCAPE), Some(0), true),
+            ("the other pane in front", Some(LANDSCAPE), Some(1), true),
+            (
+                "a tab outside the split in front",
+                Some(LANDSCAPE),
+                Some(2),
+                false,
+            ),
+            ("the start page in front", Some(LANDSCAPE), None, false),
+            ("a narrow window", Some((605.0, 834.0)), Some(0), false),
+            ("an iPhone", None, Some(0), false),
         ];
-        for (name, fits, front, expected) in cases {
-            let mut model = Model::default();
-            model.set_split_fits(fits);
+        for (name, window, front, expected) in cases {
+            let mut model = wide();
             let tabs = web(&mut model, 3);
             model.activate(&tabs[0]).unwrap();
             model.open_beside(&tabs[1]).unwrap();
+            model.set_window(window);
             match front {
                 Some(index) => model.activate(&tabs[index]).unwrap(),
                 None => model.deactivate(),
@@ -1137,22 +1362,70 @@ mod tests {
     }
 
     #[test]
-    fn focus_moves_between_panes_only_while_the_split_shows() {
+    fn set_window_says_when_what_the_chrome_hears_changes() {
+        let mut model = wide();
+        let tabs = web(&mut model, 2);
+        model.activate(&tabs[0]).unwrap();
+        model.open_beside(&tabs[1]).unwrap();
+        assert!(
+            !model.set_window(Some((1200.0, 830.0))),
+            "a little smaller: the same"
+        );
+        assert!(model.set_window(Some((605.0, 834.0))), "too narrow: hidden");
+        assert!(model.set_window(Some(LANDSCAPE)), "wide again: shown");
+        assert!(
+            model.set_window(Some((f64::NAN, 1.0))),
+            "an odd size is no window"
+        );
+        assert!(!model.split_shown());
+    }
+
+    #[test]
+    fn the_chrome_hears_where_each_pane_shows_while_they_show() {
         let mut model = wide();
         let tabs = web(&mut model, 3);
         model.activate(&tabs[0]).unwrap();
         model.open_beside(&tabs[1]).unwrap();
-        assert_eq!(model.focus_pane(Side::Left), Some(tabs[0].clone()));
-        assert_eq!(model.active_id(), Some(tabs[0].as_str()));
-        assert_eq!(model.focus_pane(Side::Left), None, "already focused");
-        assert_eq!(model.focus_pane(Side::Right), Some(tabs[1].clone()));
+        let rects = vec![PaneRect {
+            id: tabs[0].clone(),
+            x: 0.0,
+            y: 0.0,
+            width: 601.0,
+            height: 834.0,
+        }];
+        assert!(model.set_pane_rects(rects.clone()));
+        assert!(!model.set_pane_rects(rects.clone()));
+        let view = model.snapshot().split.unwrap();
+        assert_eq!(view.panes, [tabs[0].as_str(), tabs[1].as_str()]);
+        assert_eq!(view.rects, rects);
         model.activate(&tabs[2]).unwrap();
-        assert_eq!(model.focus_pane(Side::Left), None, "not shown");
-        assert_eq!(model.active_id(), Some(tabs[2].as_str()));
+        assert!(
+            model.snapshot().split.unwrap().rects.is_empty(),
+            "not shown"
+        );
     }
 
     #[test]
-    fn closing_a_pane_ends_the_split_and_keeps_the_other_in_front() {
+    fn focus_moves_between_panes_only_while_the_split_shows() {
+        let mut model = wide();
+        let tabs = web(&mut model, 4);
+        model.activate(&tabs[0]).unwrap();
+        model.open_beside(&tabs[1]).unwrap();
+        model.open_in_split(&tabs[2], Place::Below).unwrap();
+        assert!(model.focus_pane(&tabs[0]));
+        assert_eq!(model.active_id(), Some(tabs[0].as_str()));
+        assert!(!model.focus_pane(&tabs[0]), "already focused");
+        assert!(!model.focus_pane(&tabs[3]), "no pane");
+        assert_eq!(model.cycle_pane(true), Some(tabs[1].clone()));
+        assert_eq!(model.cycle_pane(false), Some(tabs[2].clone()), "wraps");
+        model.activate(&tabs[3]).unwrap();
+        assert!(!model.focus_pane(&tabs[0]), "not shown");
+        assert_eq!(model.cycle_pane(true), None, "not shown");
+        assert_eq!(model.active_id(), Some(tabs[3].as_str()));
+    }
+
+    #[test]
+    fn closing_a_pane_gives_its_room_and_the_focus_to_the_part_beside_it() {
         // (name, close the focused pane, expected in front after)
         for focused in [true, false] {
             let mut model = wide();
@@ -1169,16 +1442,48 @@ mod tests {
                 "focused {focused}: the pane beside, not a neighbour"
             );
         }
-        // Closing a tab outside the split keeps it.
+        // Of three, closing one keeps two; the focus goes to the pane that
+        // took the room.
         let mut model = wide();
-        let tabs = web(&mut model, 3);
+        let tabs = web(&mut model, 4);
         model.activate(&tabs[0]).unwrap();
         model.open_beside(&tabs[1]).unwrap();
+        model.open_in_split(&tabs[2], Place::Below).unwrap();
         model.close(&tabs[2]).unwrap();
+        assert_eq!(
+            model.split().unwrap().tabs(),
+            [tabs[0].as_str(), tabs[1].as_str()]
+        );
+        assert_eq!(model.active_id(), Some(tabs[1].as_str()));
+        // Closing a tab outside the split keeps it.
+        model.close(&tabs[3]).unwrap();
         assert!(model.split().is_some());
         assert!(model.close_split());
         assert!(!model.close_split());
         assert_eq!(model.active_id(), Some(tabs[1].as_str()));
+    }
+
+    #[test]
+    fn close_pane_takes_one_pane_out_and_keeps_its_tab() {
+        let mut model = wide();
+        let tabs = web(&mut model, 3);
+        model.activate(&tabs[0]).unwrap();
+        model.open_beside(&tabs[1]).unwrap();
+        model.open_in_split(&tabs[2], Place::Below).unwrap();
+        // A pane that is not focused: the focus stays.
+        assert!(model.close_pane(&tabs[0]));
+        assert_eq!(model.active_id(), Some(tabs[2].as_str()));
+        assert_eq!(
+            model.split().unwrap().tabs(),
+            [tabs[1].as_str(), tabs[2].as_str()]
+        );
+        // The focused one: the pane that takes its room takes the focus,
+        // and the last two make no split.
+        assert!(model.close_pane(&tabs[2]));
+        assert!(model.split().is_none());
+        assert_eq!(model.active_id(), Some(tabs[1].as_str()));
+        assert_eq!(model.tab_count(), 3, "every tab stays open");
+        assert!(!model.close_pane(&tabs[1]), "no split");
     }
 
     #[test]
@@ -1195,7 +1500,7 @@ mod tests {
         assert!(!model.applet_alone(), "a pane, not the whole screen");
         // The Back rule is for an applet alone.
         assert_eq!(model.leave_applet(), Leave::NotInApplet);
-        // Beside itself is refused; another applet's tab goes beside.
+        // Beside itself is refused; another applet's tab goes below.
         assert_eq!(
             model.open_applet_beside("lara"),
             Err(ModelError::NothingBeside)
@@ -1204,10 +1509,14 @@ mod tests {
             model.open_applet_beside("Not An Applet"),
             Err(ModelError::NotAnApplet)
         );
+        let notes = model.open_applet_in_split("notes", Place::Below).unwrap();
+        assert_eq!(model.split().unwrap().count(), 3);
+        assert!(model.close_pane(&notes));
+        assert_eq!(model.active_id(), Some(lara.as_str()), "its room's heir");
         // A narrow window shows the applet alone: it has its Back button.
-        model.set_split_fits(false);
+        model.set_window(Some((605.0, 834.0)));
         assert!(model.applet_alone());
-        model.set_split_fits(true);
+        model.set_window(Some(LANDSCAPE));
         // Opening it alone from the switcher while a page of the split is
         // in front reuses its tab, which is in the split: the split shows.
         model.activate(&tabs[0]).unwrap();
@@ -1217,7 +1526,7 @@ mod tests {
         // that was focused, and the split shows again.
         model.open_applet("notes").unwrap();
         assert!(model.applet_alone());
-        assert_eq!(model.focus_pane(Side::Left), None, "the split is not shown");
+        assert!(!model.focus_pane(&tabs[0]), "the split is not shown");
         assert_eq!(model.leave_applet(), Leave::Tab(tabs[0].clone()));
         assert!(model.split_shown());
         // With nothing in front, nothing to go beside.
@@ -1229,17 +1538,28 @@ mod tests {
     }
 
     #[test]
+    fn an_applet_is_not_made_for_a_pane_with_no_room() {
+        let mut model = Model::default();
+        model.set_window(Some(UPRIGHT));
+        let tabs = web(&mut model, 2);
+        model.activate(&tabs[0]).unwrap();
+        model.open_beside(&tabs[1]).unwrap();
+        assert_eq!(model.open_applet_beside("lara"), Err(ModelError::NoRoom));
+        assert_eq!(model.applet_tab("lara"), None, "no tab made for nothing");
+    }
+
+    #[test]
     fn the_split_is_saved_and_restored() {
         let mut model = wide();
-        let tabs = web(&mut model, 3);
+        let tabs = web(&mut model, 4);
         model.activate(&tabs[0]).unwrap();
         model.open_beside(&tabs[2]).unwrap();
-        assert!(model.set_split_ratio(0.3));
-        assert!(!model.set_split_ratio(0.3));
+        model.open_in_split(&tabs[3], Place::Below).unwrap();
+        assert!(model.set_split_ratio(&[], 0.3));
+        assert!(!model.set_split_ratio(&[], 0.3));
+        assert!(model.set_split_ratio(&[1], 0.7));
         let saved = model.saved_tabs();
-        let kept = saved.split.unwrap();
-        assert_eq!((kept.left, kept.right), (0, 2));
-        assert!((kept.ratio - 0.3).abs() < 1e-9);
+        assert!(saved.split.as_ref().unwrap().tree.is_some());
         // Through the file's JSON, as a relaunch reads it.
         let json = serde_json::to_string(&saved).unwrap();
         let read: SavedTabs = serde_json::from_str(&json).unwrap();
@@ -1251,8 +1571,12 @@ mod tests {
             .into_iter()
             .map(|id| back.tab(id).unwrap().url.as_str())
             .collect();
-        assert_eq!(urls, ["https://0.test/", "https://2.test/"]);
-        assert!((split.ratio() - 0.3).abs() < 1e-9);
+        assert_eq!(
+            urls,
+            ["https://0.test/", "https://2.test/", "https://3.test/"]
+        );
+        assert!((split.ratio(&[]).unwrap() - 0.3).abs() < 1e-9);
+        assert!((split.ratio(&[1]).unwrap() - 0.7).abs() < 1e-9);
         assert!(back.split_shown(), "the focused pane is in front again");
         // A file from before splits has none.
         let old: SavedTabs =
@@ -1263,40 +1587,102 @@ mod tests {
     }
 
     #[test]
-    fn a_split_with_a_private_or_lost_tab_is_not_restored() {
-        // A private pane is never kept, so neither is its split.
+    fn a_bad_split_in_the_tabs_file_keeps_every_tab() {
+        for split in [
+            r#"{"tree":{"unknown":1}}"#,
+            r#"{"tree":{"leaf":-1}}"#,
+            r#"{"left":0,"right":1,"ratio":null,"tree":{"branch":{"below":false,"ratio":null,"a":{"leaf":0},"b":{"leaf":1}}}}"#,
+            r#""not a split""#,
+            "7",
+        ] {
+            let json = format!(
+                r#"{{"tabs":[{{"url":"https://a.test/","title":""}},{{"url":"https://b.test/","title":""}}],"active":1,"split":{split}}}"#
+            );
+            let read: SavedTabs = serde_json::from_str(&json).expect(split);
+            assert_eq!(read.tabs.len(), 2, "{split}");
+            assert_eq!(read.active, Some(1), "{split}");
+            assert_eq!(read.split, None, "{split}");
+        }
+    }
+
+    #[test]
+    fn a_kept_tree_still_names_two_panes_for_an_older_build() {
+        let mut model = wide();
+        let tabs = web(&mut model, 3);
+        model.activate(&tabs[0]).unwrap();
+        model.open_beside(&tabs[1]).unwrap();
+        model.open_in_split(&tabs[2], Place::Below).unwrap();
+        assert!(model.set_split_ratio(&[], 0.3));
+        let json = serde_json::to_value(model.saved_tabs()).unwrap();
+        let split = &json["split"];
+        assert_eq!(split["left"], 0);
+        assert_eq!(split["right"], 1);
+        assert!((split["ratio"].as_f64().unwrap() - 0.3).abs() < 1e-9);
+        assert!(split["tree"].is_object());
+    }
+
+    #[test]
+    fn open_beside_from_a_tab_outside_the_split_keeps_the_split() {
+        let mut model = wide();
+        let tabs = web(&mut model, 5);
+        model.activate(&tabs[0]).unwrap();
+        model.open_beside(&tabs[1]).unwrap();
+        model.open_in_split(&tabs[2], Place::Below).unwrap();
+        let before = model.split().unwrap().clone();
+        model.activate(&tabs[3]).unwrap();
+        assert!(!model.split_room().beside, "no pane is offered beside");
+        assert!(!model.split_room().below);
+        assert_eq!(model.open_beside(&tabs[4]), Err(ModelError::SplitWaits));
+        assert_eq!(model.split(), Some(&before), "the waiting split is kept");
+        assert_eq!(
+            model.open_applet_beside("lara"),
+            Err(ModelError::SplitWaits)
+        );
+        assert_eq!(model.applet_tab("lara"), None, "no tab made for nothing");
+        assert_eq!(model.active_id(), Some(tabs[3].as_str()));
+        // A tab that is a pane already: its split comes back, focused there.
+        model.open_beside(&tabs[2]).unwrap();
+        assert_eq!(model.split(), Some(&before));
+        assert_eq!(model.active_id(), Some(tabs[2].as_str()));
+        assert!(model.split_shown());
+    }
+
+    #[test]
+    fn a_file_kept_while_two_panes_were_the_most_still_restores() {
+        let json = r#"{"tabs":[{"url":"https://a.test/","title":""},{"url":"https://b.test/","title":""}],"active":0,"split":{"left":1,"right":0,"ratio":0.4}}"#;
+        let read: SavedTabs = serde_json::from_str(json).unwrap();
+        let mut back = wide();
+        back.restore(read);
+        let split = back.split().unwrap();
+        assert_eq!(
+            split.tabs(),
+            [back.id_at(1).unwrap(), back.id_at(0).unwrap()]
+        );
+        assert!((split.ratio(&[]).unwrap() - 0.4).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_split_with_a_private_or_lost_tab_keeps_only_what_comes_back() {
+        // A private pane is never kept; two panes with one private are no
+        // split.
         let mut model = wide();
         let a = model.open("https://a.test/", false).unwrap();
         let secret = model.open("https://secret.test/", true).unwrap();
         model.activate(&a).unwrap();
         model.open_beside(&secret).unwrap();
         assert_eq!(model.saved_tabs().split, None);
+        let two = |left: usize, right: usize, ratio: f64| SavedSplit {
+            left: Some(left),
+            right: Some(right),
+            ratio: Some(ratio),
+            tree: None,
+        };
         // (name, saved split) whose tabs do not all come back.
         let cases = [
-            (
-                "an index past the end",
-                SavedSplit {
-                    left: 0,
-                    right: 9,
-                    ratio: 0.5,
-                },
-            ),
-            (
-                "a tab skipped at restore",
-                SavedSplit {
-                    left: 0,
-                    right: 1,
-                    ratio: 0.5,
-                },
-            ),
-            (
-                "one tab twice",
-                SavedSplit {
-                    left: 0,
-                    right: 0,
-                    ratio: 0.5,
-                },
-            ),
+            ("an index past the end", two(0, 9, 0.5)),
+            ("a tab skipped at restore", two(0, 1, 0.5)),
+            ("one tab twice", two(0, 0, 0.5)),
+            ("no tabs named", SavedSplit::default()),
         ];
         for (name, split) in cases {
             let mut back = wide();
@@ -1314,7 +1700,7 @@ mod tests {
             assert!(back.split().is_none(), "{name}");
             assert_eq!(back.tab_count(), 1, "{name}");
         }
-        // A ratio out of range comes back clamped.
+        // A ratio out of range comes back even.
         let mut back = wide();
         back.restore(SavedTabs {
             tabs: ["https://a.test/", "https://b.test/"]
@@ -1325,15 +1711,11 @@ mod tests {
                 })
                 .collect(),
             active: Some(0),
-            split: Some(SavedSplit {
-                left: 1,
-                right: 0,
-                ratio: f64::NAN,
-            }),
+            split: Some(two(1, 0, f64::NAN)),
         });
         let split = back.split().unwrap();
-        assert!((split.ratio() - split::EVEN).abs() < 1e-9);
-        assert_eq!(split.at(Side::Left), back.id_at(1));
+        assert!((split.ratio(&[]).unwrap() - split::EVEN).abs() < 1e-9);
+        assert_eq!(split.tabs().first().copied(), back.id_at(1));
     }
 
     #[test]

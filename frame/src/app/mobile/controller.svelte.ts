@@ -130,6 +130,8 @@ export class MobileController {
   /** Why the current page did not load, shown in its place. */
   failure = $derived(this.blank ? null : (this.activeTab?.error ?? null));
   whole = $derived(this.state.settings.pageLayout === "whole");
+  /** The panes show now: each draws in its own part of the page area. */
+  panesShown = $derived(this.state.split?.shown ?? false);
   /**
    * The applet in front, which takes the whole screen: native places it over
    * the window whatever the page layout says, and its floating button is
@@ -137,12 +139,14 @@ export class MobileController {
    * or the applet did not load (its failure shows with the bars).
    */
   frontApplet = $derived(
-    this.ready && this.activeTab && !this.failure && !this.state.split?.shown
+    this.ready && this.activeTab && !this.failure && !this.panesShown
       ? appletNameOf(this.activeTab.url)
       : null,
   );
-  /** Two tabs side by side, shown or not; native keeps it. */
+  /** Up to four tabs sharing the page area, shown or not; native keeps them. */
   split = $derived(this.state.split ?? null);
+  /** Where one more pane fits beside the tab in front; native decides by the panes' least sizes. */
+  splitRoom = $derived(this.state.splitRoom ?? { beside: false, below: false });
   /**
    * An iPad puts two tabs side by side; an iPhone never does. Native
    * decides as well, and refuses a split on an iPhone.
@@ -237,35 +241,80 @@ export class MobileController {
     await this.#attempt(() => this.#call("applet_open", { name }));
   }
 
-  /** Whether "Open beside" can put tab `id` beside the tab in front. */
+  /**
+   * Whether tab `id` can go in a new pane `place`d after the tab in front:
+   * an iPad with room for one more pane, and `id` not the tab in front nor
+   * already a pane beside it.
+   */
+  #canOpenIn(id: string, room: boolean): boolean {
+    const front = this.activeTab;
+    if (!this.canSplit || !room || !front || front.id === id) return false;
+    return !(this.inSplit(id) && this.inSplit(front.id));
+  }
+
+  /** Whether "Open beside" can put tab `id` in a new pane beside the tab in front. */
   canOpenBeside(id: string): boolean {
-    return this.canSplit && !!this.activeTab && this.activeTab.id !== id;
+    return this.#canOpenIn(id, this.splitRoom.beside);
   }
 
-  /** Whether "Open beside" can put applet `name` beside the tab in front. */
+  /** Whether "Open below" can put tab `id` in a new pane below the tab in front. */
+  canOpenBelow(id: string): boolean {
+    return this.#canOpenIn(id, this.splitRoom.below);
+  }
+
+  #canOpenAppletIn(name: string, room: boolean): boolean {
+    const front = this.activeTab;
+    if (!front || appletNameOf(front.url) === name) return false;
+    const tab = this.state.tabs.find((each) => appletNameOf(each.url) === name);
+    return tab ? this.#canOpenIn(tab.id, room) : this.canSplit && room;
+  }
+
+  /** Whether "Open beside" can put applet `name` in a new pane beside the tab in front. */
   canOpenAppletBeside(name: string): boolean {
-    return this.canSplit && !!this.activeTab && appletNameOf(this.activeTab.url) !== name;
+    return this.#canOpenAppletIn(name, this.splitRoom.beside);
   }
 
-  /** Whether tab `id` is one of the two side by side. */
+  /** Whether "Open below" can put applet `name` in a new pane below the tab in front. */
+  canOpenAppletBelow(name: string): boolean {
+    return this.#canOpenAppletIn(name, this.splitRoom.below);
+  }
+
+  /** Whether tab `id` is one of the panes. */
   inSplit(id: string): boolean {
-    return this.split?.left === id || this.split?.right === id;
+    return this.split?.panes.includes(id) ?? false;
   }
 
   /**
-   * Opens tab `id` beside the tab in front, as "Open beside" does: the two
-   * share the page area, and `id` takes the focus. In a split already, it
-   * takes the place of the pane that is not focused.
+   * Opens tab `id` in a new pane beside the tab in front, as "Open beside"
+   * does: they share its part of the page area side by side, and `id` takes
+   * the focus.
    */
   async openBeside(id: string): Promise<void> {
     this.#closeAll();
     await this.#refusable(() => this.#call("tab_open_beside", { id }));
   }
 
+  /** Opens tab `id` in a new pane below the tab in front, stacked; it takes the focus. */
+  async openBelow(id: string): Promise<void> {
+    this.#closeAll();
+    await this.#refusable(() => this.#call("tab_open_below", { id }));
+  }
+
   /** Opens applet `name` beside the tab in front, as a pane, not the whole screen. */
   async openAppletBeside(name: string): Promise<void> {
     this.#closeAll();
     await this.#refusable(() => this.#call("applet_open_beside", { name }));
+  }
+
+  /** Opens applet `name` below the tab in front, as a pane. */
+  async openAppletBelow(name: string): Promise<void> {
+    this.#closeAll();
+    await this.#refusable(() => this.#call("applet_open_below", { name }));
+  }
+
+  /** Closes tab `id`'s pane; the tab stays open, and the pane beside it takes its room. */
+  async closePane(id: string): Promise<void> {
+    await this.#refusable(() => this.#call("split_close_pane", { id }));
   }
 
   /** Ends the split: the focused pane fills the page area alone. */

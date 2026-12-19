@@ -8,6 +8,7 @@ use super::pages::{self, PageAction};
 use super::{ops, Shared};
 use crate::contract::{HistoryEntry, Settings, State, SyncStatus};
 use crate::layout::Layout;
+use crate::split::Place;
 
 type Reply<T> = Result<T, String>;
 
@@ -44,16 +45,29 @@ pub(crate) fn tab_activate(app: AppHandle, id: String) -> Reply<()> {
     ops::activate_and_focus(&app, &id)
 }
 
-/// Opens tab `id` beside the tab in front (iPad): two panes side by side.
+/// Opens tab `id` in a new pane beside the tab in front (iPad), side by
+/// side.
 #[tauri::command]
 pub(crate) fn tab_open_beside(app: AppHandle, id: String) -> Reply<()> {
-    ops::open_beside(&app, &id)
+    ops::open_in_split(&app, &id, Place::Beside)
+}
+
+/// Opens tab `id` in a new pane below the tab in front (iPad), stacked.
+#[tauri::command]
+pub(crate) fn tab_open_below(app: AppHandle, id: String) -> Reply<()> {
+    ops::open_in_split(&app, &id, Place::Below)
 }
 
 /// Ends the split; the focused pane stays.
 #[tauri::command]
 pub(crate) fn split_close(app: AppHandle) -> Reply<()> {
     ops::close_split(&app)
+}
+
+/// Closes tab `id`'s pane; the tab stays open.
+#[tauri::command]
+pub(crate) fn split_close_pane(app: AppHandle, id: String) -> Reply<()> {
+    ops::close_pane(&app, &id)
 }
 
 #[tauri::command]

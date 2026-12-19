@@ -47,21 +47,48 @@ pub struct State {
     /// What this device is ("iPhone", "iPad"), as the system says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
-    /// Two tabs side by side on an iPad, while there are.
+    /// Up to four tabs sharing the page area on an iPad, while there are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<SplitView>,
+    /// Where one more pane could go beside the tab in front (iPad).
+    #[serde(default)]
+    pub split_room: SplitRoom,
 }
 
-/// The split as the chrome sees it: which tab is on each side, and whether
-/// it shows now. It shows while one of its tabs is in front (the focused
-/// pane) and the window is wide enough; otherwise the tab in front fills the
-/// page area alone, an applet the whole screen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The panes as the chrome sees them: their tabs in reading order, and
+/// whether they show now. They show while one of their tabs is in front
+/// (the focused pane) and the window holds every pane; otherwise the tab in
+/// front fills the page area alone, an applet the whole screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SplitView {
-    pub left: String,
-    pub right: String,
+    pub panes: Vec<String>,
     pub shown: bool,
+    /// Where each pane shows in the window, while they show, so the chrome
+    /// draws a start page or a failed load inside its own pane.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rects: Vec<PaneRect>,
+}
+
+/// One pane's place in the window, in points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneRect {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Whether one more pane fits beside (side by side) or below (stacked)
+/// the tab in front, each pane at its least size. Both false on an iPhone,
+/// in a narrow window, and with four panes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitRoom {
+    pub beside: bool,
+    pub below: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -203,21 +230,30 @@ mod tests {
             navigation: false,
             device: Some("iPad".into()),
             split: None,
+            split_room: SplitRoom::default(),
         };
         let value = serde_json::to_value(&state).unwrap();
         assert!(value.get("split").is_none());
         let split = serde_json::to_value(State {
             split: Some(SplitView {
-                left: "t1".into(),
-                right: "t2".into(),
+                panes: vec!["t1".into(), "t2".into()],
                 shown: true,
+                rects: Vec::new(),
             }),
+            split_room: SplitRoom {
+                beside: true,
+                below: false,
+            },
             ..state.clone()
         })
         .unwrap();
         assert_eq!(
             split["split"],
-            serde_json::json!({"left": "t1", "right": "t2", "shown": true})
+            serde_json::json!({"panes": ["t1", "t2"], "shown": true})
+        );
+        assert_eq!(
+            split["splitRoom"],
+            serde_json::json!({"beside": true, "below": false})
         );
         assert_eq!(value["activeId"], "t1");
         assert_eq!(value["tabs"][0]["canGoBack"], true);

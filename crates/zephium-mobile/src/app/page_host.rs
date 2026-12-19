@@ -99,7 +99,8 @@ define_class!(
     impl PageHost {
         #[unsafe(method(hitTest:withEvent:))]
         fn hit_test(&self, point: CGPoint, event: Option<&UIEvent>) -> *mut AnyObject {
-            if !takes_touch(point) {
+            // A pane divider sits in here too, over the gap between pages.
+            if !takes_touch(point) && !super::split_host::takes_touch(point) {
                 return null_mut();
             }
             // SAFETY: UIView `hitTest:withEvent:`, on the main thread.
@@ -121,6 +122,17 @@ define_class!(
                 let () = msg_send![super(self), layoutSubviews];
             }
             with_host(|host| host.place_button(false));
+        }
+
+        /// While panes show, VoiceOver reads them and their dividers in
+        /// layout order (`super::split_host::reading_order`).
+        #[unsafe(method_id(accessibilityElements))]
+        fn accessibility_elements(&self) -> Option<Retained<NSArray<AnyObject>>> {
+            super::split_host::reading_order().or_else(|| {
+                // SAFETY: UIAccessibilityContainer `accessibilityElements`
+                // (nullable), on the main thread.
+                unsafe { msg_send![super(self), accessibilityElements] }
+            })
         }
 
         #[unsafe(method(safeAreaInsetsDidChange))]
@@ -1318,8 +1330,8 @@ pub(crate) fn prepare(app: &AppHandle) -> Option<Retained<UIView>> {
     Some(root)
 }
 
-/// The page host and the floating button, once made: the split's divider
-/// and focus mark go between them (`super::split_host`). On the main thread.
+/// The page host and the floating button, once made: the panes' dividers
+/// and focus mark go in the host (`super::split_host`). On the main thread.
 pub(crate) fn layers() -> Option<(Retained<UIView>, Retained<UIView>)> {
     with_host(|host| {
         (
@@ -1327,6 +1339,13 @@ pub(crate) fn layers() -> Option<(Retained<UIView>, Retained<UIView>)> {
             host.button.clone().into_super(),
         )
     })
+}
+
+/// Puts `view` in the page host above every page view and under the
+/// dimming, or moves it back there: page views made later go in on top.
+/// On the main thread.
+pub(crate) fn raise(view: &UIView) {
+    with_host(|host| host.container.insertSubview_belowSubview(view, &host.dim));
 }
 
 /// Whether a sheet of the chrome is open, as the chrome last reported. On

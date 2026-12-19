@@ -260,12 +260,21 @@ export const copy = {
   pencilTest: "Open Pencil test",
   keyboard: "Keyboard and trackpad",
   keyboardHelp:
-    "Hold Command to see every shortcut. Command-T opens a tab, Command-W closes it, Command-L the address, Control-Tab the next tab, Shift-Command-L the sidebar. In an applet, Option-Command-B goes back to Zephium and Option-Command-T shows the spaces and applets. With two panes on iPad, Option-Command-[ and ] focus the left and right pane, and Shift-Option-Command-Left and Right move the divider. Tab moves between controls and Escape closes a panel. Secondary-click a tab for more.",
+    "Hold Command to see every shortcut. Command-T opens a tab, Command-W closes it, Command-L the address, Control-Tab the next tab, Shift-Command-L the sidebar. In an applet, Option-Command-B goes back to Zephium and Option-Command-T shows the spaces and applets. With panes on iPad, Option-Command-[ and ] focus the previous and next pane, Control-Command and an arrow focus the pane that way, and Shift-Option-Command and an arrow move the nearest divider. Tab moves between controls and Escape closes a panel. Secondary-click a tab for more.",
   keyboardTest: "Open keyboard and trackpad test",
   tabActions: (title: string) => `Actions for ${title}`,
   duplicateTab: "Duplicate tab",
   openBeside: "Open beside",
+  openBelow: "Open below",
   openAppletBeside: (name: string) => `Open ${name} beside`,
+  openAppletBelow: (name: string) => `Open ${name} below`,
   appletActions: (name: string) => `${name} actions`,
+  closePane: "Close pane",
   closeSplit: "Close split",
+  /** A pane's name for VoiceOver, as a region. */
+  paneLabel: (name: string) => `Pane: ${name}`,
+  /** The button that makes a pane that is not focused the focused one. */
+  focusPane: "Focus this pane",
+  focusPaneNamed: (name: string) => `Focus pane: ${name}`,
+  newTabPane: "New Tab",
 } as const;

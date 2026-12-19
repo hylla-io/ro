@@ -27,6 +27,7 @@ use super::page_host;
 use super::ui::{self, PageUiDelegate};
 use super::{emit_state, ops, Shared, MAIN_WINDOW};
 use super::{pencil, pencil_page};
+use crate::contract::PaneRect;
 use crate::layout::{Layout, PageRect, Placement};
 use crate::model::NEW_TAB_URL;
 use crate::pencil_event::support_script;
@@ -382,25 +383,30 @@ fn showing(tab: &crate::contract::Tab) -> Option<Showing> {
     })
 }
 
-/// The split that shows, with what each pane shows: left first, its tab,
+/// The panes that show, with what each shows, in reading order: its tab,
 /// its view when it has one, and its name for VoiceOver.
 struct SplitNow {
     split: PaneSplit,
     focused: String,
+    /// The window's size, which the panes fit.
+    window: (f64, f64),
     panes: Vec<(String, Option<Showing>, String)>,
 }
 
 fn place(app: &AppHandle, pages: &mut Pages) {
     let root = page_host::prepare(app);
-    // Only an iPad, and only a window wide enough, shows two panes.
-    let fits = super::split_host::is_pad()
-        && root
-            .as_ref()
-            .is_some_and(|root| root.bounds().size.width >= split::MIN_WINDOW);
+    // Only an iPad shows panes, and only a window big enough for them.
+    let window = root
+        .as_ref()
+        .filter(|_| super::split_host::is_pad())
+        .map(|root| {
+            let size = root.bounds().size;
+            (size.width, size.height)
+        });
     let (active, split, fits_changed) = {
         let shared = app.state::<Shared>();
         let mut model = shared.model();
-        let changed = model.set_split_fits(fits);
+        let changed = model.set_window(window);
         let active = model
             .active_id()
             .and_then(|id| model.tab(id))
@@ -411,7 +417,8 @@ fn place(app: &AppHandle, pages: &mut Pages) {
             .flatten();
         let split = split
             .zip(model.active_id().map(str::to_owned))
-            .map(|(split, focused)| {
+            .zip(window)
+            .map(|((split, focused), window)| {
                 let panes = split
                     .tabs()
                     .into_iter()
@@ -425,14 +432,15 @@ fn place(app: &AppHandle, pages: &mut Pages) {
                 SplitNow {
                     split,
                     focused,
+                    window,
                     panes,
                 }
             });
         (active, split, changed)
     };
     if fits_changed {
-        // The chrome hears whether the split shows; later, as the map is
-        // in use now.
+        // The chrome hears whether the panes show and where one more could
+        // go; later, as the map is in use now.
         on_main(app, emit_state);
     }
     if let (Some(split), Some(root)) = (split, root.as_ref()) {
@@ -441,6 +449,7 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         }
     }
     super::split_host::update(app, None);
+    set_pane_rects(app, Vec::new());
     if let Some(Showing {
         id,
         url,
@@ -488,10 +497,17 @@ fn place(app: &AppHandle, pages: &mut Pages) {
     page_host::update(layout, showing, applet);
 }
 
-/// Shows the two panes of `now` side by side in the page area, an applet
-/// in its pane like any page. False when they cannot show (a sheet hides
-/// the page area, or the window is too narrow): the focused pane then shows
-/// alone.
+/// Tells the chrome where each pane shows, so it draws a start page or a
+/// failed load inside its own pane; later, as the map is in use now.
+fn set_pane_rects(app: &AppHandle, rects: Vec<PaneRect>) {
+    if app.state::<Shared>().model().set_pane_rects(rects) {
+        on_main(app, emit_state);
+    }
+}
+
+/// Shows the panes of `now` in the page area, an applet in its pane like
+/// any page. False when they cannot show (a sheet hides the page area, or
+/// the window is too small): the focused pane then shows alone.
 fn place_split(
     app: &AppHandle,
     pages: &mut Pages,
@@ -501,14 +517,13 @@ fn place_split(
     let Some(base) = placement(root, pages.layout) else {
         return false;
     };
-    let width = root.bounds().size.width;
-    let Some(layout) = now.split.layout(width, base.frame) else {
+    let Some(layout) = now.split.layout(now.window, base.frame) else {
         return false;
     };
     let mut placed: HashMap<String, Placement> = HashMap::new();
-    let mut names = Vec::with_capacity(2);
+    let mut names = Vec::with_capacity(now.panes.len());
     for (id, shown, name) in now.panes {
-        names.push(name);
+        names.push((id.clone(), name));
         let Some(shown) = shown else {
             continue;
         };
@@ -519,25 +534,58 @@ fn place_split(
             placed.insert(id, pane);
         }
     }
+    let mut views = Vec::with_capacity(placed.len());
     for (id, page) in &mut pages.views {
         match placed.get(id) {
-            Some(pane) => show(page, pane),
+            Some(pane) => {
+                show(page, pane);
+                views.push((id.clone(), page.view.webview().into_super().into_super()));
+            }
             _ => page.view.webview().setHidden(true),
         }
     }
-    let [left, right]: [String; 2] = names.try_into().unwrap_or_default();
+    let rects = layout
+        .panes
+        .iter()
+        .map(|(id, at)| PaneRect {
+            id: id.clone(),
+            x: at.x,
+            y: at.y,
+            width: at.width,
+            height: at.height,
+        })
+        .collect();
+    set_pane_rects(app, rects);
     page_host::update(pages.layout, Some(base.clone()), false);
     super::split_host::update(
         app,
         Some(super::split_host::Shown {
             layout,
             focused: now.focused,
-            names: [left, right],
+            names,
+            views,
             bounds: base.visible_bounds(),
             touches: base.touches,
         }),
     );
     true
+}
+
+/// The tab whose shown page view holds `view` (the view itself or one
+/// inside it), in a split that shows. On the main thread.
+pub(crate) fn pane_holding(view: &objc2_ui_kit::UIView) -> Option<String> {
+    PAGES
+        .try_with(|pages| {
+            let pages = pages.try_borrow().ok()?;
+            pages.views.iter().find_map(|(id, page)| {
+                let web = page.view.webview();
+                // SAFETY: UIView `isDescendantOfView:`, on the main thread.
+                let inside: bool = unsafe { msg_send![view, isDescendantOfView: &*web] };
+                (inside && !web.isHidden()).then(|| id.clone())
+            })
+        })
+        .ok()
+        .flatten()
 }
 
 /// Removes the page view of tab `id` and shows the active tab.

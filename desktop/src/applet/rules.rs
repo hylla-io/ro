@@ -206,24 +206,31 @@ struct Life {
     stale: bool,
 }
 
-/// Which applet views exist and which one shows: one at a time.
+/// Which applet views exist and which ones show: one over the whole
+/// window, or up to [`MAX_PANES`] beside the pages.
 #[derive(Debug, Default)]
 pub(super) struct ViewBook {
     views: BTreeMap<String, Life>,
-    shown: Option<String>,
+    shown: Vec<String>,
 }
 
 impl ViewBook {
-    pub(super) fn shown(&self) -> Option<&str> {
-        self.shown.as_deref()
+    /// The applets that show, in the order they came.
+    pub(super) fn shown(&self) -> &[String] {
+        &self.shown
     }
 
-    /// Applet `name` is to show. Returns what to do for it and the applet
-    /// to hide first, if another one shows.
-    pub(super) fn open(&mut self, name: &str) -> (Show, Option<String>) {
-        let hide = self.shown.take().filter(|shown| shown != name);
-        self.shown = Some(name.to_owned());
-        let show = match self.views.get_mut(name) {
+    pub(super) fn shows(&self, name: &str) -> bool {
+        self.shown.iter().any(|shown| shown == name)
+    }
+
+    /// Applet `name` is to show, beside any that show already. Returns
+    /// what to do for it.
+    pub(super) fn open(&mut self, name: &str) -> Show {
+        if !self.shows(name) {
+            self.shown.push(name.to_owned());
+        }
+        match self.views.get_mut(name) {
             None => {
                 self.views.insert(name.to_owned(), Life::default());
                 Show::Make
@@ -234,21 +241,25 @@ impl ViewBook {
                 Show::Reload
             }
             Some(_) => Show::Keep,
-        };
-        (show, hide)
+        }
+    }
+
+    /// Applet `name` no longer shows; its view stays. True when it showed.
+    pub(super) fn hide(&mut self, name: &str) -> bool {
+        let before = self.shown.len();
+        self.shown.retain(|shown| shown != name);
+        self.shown.len() != before
     }
 
     /// The view of `name` could not be made: it is not kept.
     pub(super) fn not_made(&mut self, name: &str) {
         self.views.remove(name);
-        if self.shown.as_deref() == Some(name) {
-            self.shown = None;
-        }
+        self.hide(name);
     }
 
-    /// Nothing shows now. Returns the applet to hide.
-    pub(super) fn leave(&mut self) -> Option<String> {
-        self.shown.take()
+    /// Nothing shows now. Returns the applets to hide.
+    pub(super) fn leave(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.shown)
     }
 
     /// The page of `name` finished loading: its crash count starts over.
@@ -260,7 +271,7 @@ impl ViewBook {
 
     /// The page process of `name` went away.
     pub(super) fn crashed(&mut self, name: &str) -> Option<Crash> {
-        let shows = self.shown.as_deref() == Some(name);
+        let shows = self.shows(name);
         let life = self.views.get_mut(name)?;
         life.crashes = life.crashes.saturating_add(1);
         if life.crashes >= MAX_CRASHES {
@@ -277,10 +288,147 @@ impl ViewBook {
 
     /// Applet `name` is removed: its view goes. True when it had one.
     pub(super) fn remove(&mut self, name: &str) -> bool {
-        if self.shown.as_deref() == Some(name) {
-            self.shown = None;
-        }
+        self.hide(name);
         self.views.remove(name).is_some()
+    }
+}
+
+/// Applets standing beside the pages at once, at most (the shell's
+/// `MAX_APPLET_PANES`).
+pub(super) const MAX_PANES: usize = 3;
+
+/// The edge of the page area an applet's pane stands on.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AppletEdge {
+    Left,
+    Right,
+    Bottom,
+}
+
+impl AppletEdge {
+    /// The name the shell knows the edge by.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Bottom => "bottom",
+        }
+    }
+
+    /// The edge the shell names, if it is one.
+    pub(super) fn from_name(name: &str) -> Option<Self> {
+        [Self::Left, Self::Right, Self::Bottom]
+            .into_iter()
+            .find(|edge| edge.name() == name)
+    }
+}
+
+/// One applet standing beside the pages: its edge and its share of the
+/// region its pane splits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct PaneSpec {
+    pub(super) name: String,
+    pub(super) edge: AppletEdge,
+    pub(super) ratio: f64,
+}
+
+/// What the person asked the applets to take: nothing, the whole window
+/// for one, or panes around the pages, the first outermost.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) enum Layout {
+    #[default]
+    None,
+    Whole(String),
+    Panes(Vec<PaneSpec>),
+}
+
+/// What a pane is refused with when three stand already.
+pub(super) const NO_MORE_PANES: &str = "three applets stand beside the page already";
+
+impl Layout {
+    /// The applets it shows.
+    pub(super) fn names(&self) -> Vec<&str> {
+        match self {
+            Self::None => Vec::new(),
+            Self::Whole(name) => vec![name.as_str()],
+            Self::Panes(panes) => panes.iter().map(|pane| pane.name.as_str()).collect(),
+        }
+    }
+
+    pub(super) fn is_panes(&self) -> bool {
+        matches!(self, Self::Panes(_))
+    }
+
+    pub(super) fn pane(&self, name: &str) -> Option<&PaneSpec> {
+        match self {
+            Self::Panes(panes) => panes.iter().find(|pane| pane.name == name),
+            _ => None,
+        }
+    }
+
+    /// Applet `name` opens: over the whole window with no `edge`, which
+    /// sends every other applet away; at `edge` beside the pages otherwise.
+    /// A pane that stands already moves to `edge` and keeps its share; a
+    /// new one stands innermost, next to the pages, at `ratio`, while
+    /// fewer than [`MAX_PANES`] stand. Beside an applet that holds the whole
+    /// window, the new pane stands alone.
+    pub(super) fn open(
+        &self,
+        name: &str,
+        edge: Option<AppletEdge>,
+        ratio: f64,
+    ) -> Result<Self, String> {
+        let Some(edge) = edge else {
+            return Ok(Self::Whole(name.to_owned()));
+        };
+        let mut panes = match self {
+            Self::Panes(panes) => panes.clone(),
+            Self::None | Self::Whole(_) => Vec::new(),
+        };
+        if let Some(pane) = panes.iter_mut().find(|pane| pane.name == name) {
+            pane.edge = edge;
+        } else if panes.len() >= MAX_PANES {
+            return Err(NO_MORE_PANES.into());
+        } else {
+            panes.push(PaneSpec {
+                name: name.to_owned(),
+                edge,
+                ratio,
+            });
+        }
+        Ok(Self::Panes(panes))
+    }
+
+    /// Applet `name` closes; the last one leaves no stage.
+    pub(super) fn close(&self, name: &str) -> Self {
+        match self {
+            Self::Whole(shown) if shown == name => Self::None,
+            Self::Panes(panes) => {
+                let rest: Vec<PaneSpec> =
+                    panes.iter().filter(|p| p.name != name).cloned().collect();
+                if rest.is_empty() {
+                    Self::None
+                } else {
+                    Self::Panes(rest)
+                }
+            }
+            other => other.clone(),
+        }
+    }
+
+    /// The pane of `name` takes share `ratio`. True when it stands.
+    pub(super) fn set_ratio(&mut self, name: &str, ratio: f64) -> bool {
+        match self {
+            Self::Panes(panes) => panes
+                .iter_mut()
+                .find(|p| p.name == name)
+                .is_some_and(|pane| {
+                    pane.ratio = ratio;
+                    true
+                }),
+            _ => false,
+        }
     }
 }
 
@@ -398,19 +546,23 @@ mod tests {
     }
 
     #[test]
-    fn one_applet_shows_at_a_time_and_a_hidden_one_keeps_its_view() {
+    fn applets_show_together_and_a_hidden_one_keeps_its_view() {
         let mut book = ViewBook::default();
-        assert_eq!(book.open("lara"), (Show::Make, None));
-        assert_eq!(book.shown(), Some("lara"));
+        assert_eq!(book.open("lara"), Show::Make);
+        assert_eq!(book.shown(), ["lara"]);
         // Opening it again keeps the page as it is.
-        assert_eq!(book.open("lara"), (Show::Keep, None));
-        // Another applet hides the first; the first keeps its view.
-        assert_eq!(book.open("notes"), (Show::Make, Some("lara".into())));
-        assert_eq!(book.open("lara"), (Show::Keep, Some("notes".into())));
-        assert_eq!(book.leave(), Some("lara".into()));
-        assert_eq!(book.shown(), None);
-        assert_eq!(book.leave(), None);
-        assert_eq!(book.open("lara"), (Show::Keep, None));
+        assert_eq!(book.open("lara"), Show::Keep);
+        assert_eq!(book.shown(), ["lara"], "never twice");
+        assert_eq!(book.open("notes"), Show::Make);
+        assert_eq!(book.shown(), ["lara", "notes"]);
+        assert!(book.hide("lara"));
+        assert!(!book.hide("lara"));
+        assert!(!book.shows("lara"));
+        assert_eq!(book.open("lara"), Show::Keep, "it kept its view");
+        assert_eq!(book.leave(), vec!["notes".to_owned(), "lara".to_owned()]);
+        assert!(book.shown().is_empty());
+        assert!(book.leave().is_empty());
+        assert_eq!(book.open("lara"), Show::Keep);
     }
 
     #[test]
@@ -430,7 +582,7 @@ mod tests {
         assert_eq!(book.crashed("lara"), Some(Crash::GiveUp));
         // The person opens it again: it loads, with a fresh run of tries.
         book.leave();
-        assert_eq!(book.open("lara"), (Show::Reload, None));
+        assert_eq!(book.open("lara"), Show::Reload);
         assert_eq!(book.crashed("lara"), Some(Crash::ReloadNow));
     }
 
@@ -438,23 +590,104 @@ mod tests {
     fn a_page_that_crashed_while_hidden_loads_when_it_shows() {
         let mut book = ViewBook::default();
         book.open("lara");
-        book.leave();
+        book.open("notes");
+        book.hide("lara");
         assert_eq!(book.crashed("lara"), Some(Crash::ReloadLater));
-        assert_eq!(book.open("lara"), (Show::Reload, None));
-        assert_eq!(book.open("lara"), (Show::Keep, None));
+        assert_eq!(
+            book.crashed("notes"),
+            Some(Crash::ReloadNow),
+            "it shows beside"
+        );
+        assert_eq!(book.open("lara"), Show::Reload);
+        assert_eq!(book.open("lara"), Show::Keep);
     }
 
     #[test]
     fn a_removed_or_failed_view_is_forgotten() {
         let mut book = ViewBook::default();
         book.open("lara");
+        book.open("notes");
         assert!(book.remove("lara"));
-        assert_eq!(book.shown(), None);
+        assert_eq!(book.shown(), ["notes"]);
         assert!(!book.remove("lara"));
-        assert_eq!(book.open("lara"), (Show::Make, None));
+        assert_eq!(book.open("lara"), Show::Make);
         book.not_made("lara");
-        assert_eq!(book.shown(), None);
-        assert_eq!(book.open("lara"), (Show::Make, None));
+        assert_eq!(book.shown(), ["notes"]);
+        assert_eq!(book.open("lara"), Show::Make);
+    }
+
+    fn pane(name: &str, edge: AppletEdge, ratio: f64) -> PaneSpec {
+        PaneSpec {
+            name: name.into(),
+            edge,
+            ratio,
+        }
+    }
+
+    #[test]
+    fn applets_open_beside_the_pages_up_to_three() {
+        use AppletEdge::{Bottom, Left, Right};
+        let one = Layout::None.open("lara", Some(Right), 0.4).unwrap();
+        assert_eq!(one, Layout::Panes(vec![pane("lara", Right, 0.4)]));
+        // A second stands innermost; the first keeps its place.
+        let two = one.open("notes", Some(Left), 0.3).unwrap();
+        assert_eq!(
+            two,
+            Layout::Panes(vec![pane("lara", Right, 0.4), pane("notes", Left, 0.3)])
+        );
+        let three = two.open("clock", Some(Bottom), 0.25).unwrap();
+        assert_eq!(three.names(), ["lara", "notes", "clock"]);
+        assert_eq!(
+            three.open("more", Some(Left), 0.3),
+            Err(NO_MORE_PANES.to_owned()),
+            "a fourth is refused"
+        );
+        // One that stands already moves and keeps its share and place.
+        let moved = three.open("lara", Some(Bottom), 0.9).unwrap();
+        assert_eq!(moved.pane("lara"), Some(&pane("lara", Bottom, 0.4)));
+        assert_eq!(moved.names(), ["lara", "notes", "clock"]);
+        // The whole window sends every other applet away.
+        assert_eq!(
+            three.open("notes", None, 0.5).unwrap(),
+            Layout::Whole("notes".into())
+        );
+        // Beside one that held the whole window, a pane stands alone.
+        assert_eq!(
+            Layout::Whole("lara".into())
+                .open("notes", Some(Left), 0.3)
+                .unwrap(),
+            Layout::Panes(vec![pane("notes", Left, 0.3)])
+        );
+    }
+
+    #[test]
+    fn closing_a_pane_keeps_the_others_and_the_last_ends_the_stage() {
+        use AppletEdge::{Left, Right};
+        let two = Layout::Panes(vec![pane("lara", Right, 0.4), pane("notes", Left, 0.3)]);
+        assert_eq!(
+            two.close("lara"),
+            Layout::Panes(vec![pane("notes", Left, 0.3)])
+        );
+        assert_eq!(two.close("other"), two, "one that does not stand");
+        assert_eq!(two.close("lara").close("notes"), Layout::None);
+        assert_eq!(Layout::Whole("lara".into()).close("lara"), Layout::None);
+        assert_eq!(
+            Layout::Whole("lara".into()).close("notes"),
+            Layout::Whole("lara".into())
+        );
+        let mut layout = two.clone();
+        assert!(layout.set_ratio("notes", 0.6));
+        assert_eq!(layout.pane("notes").map(|p| p.ratio), Some(0.6));
+        assert!(!layout.set_ratio("other", 0.6));
+        assert!(!Layout::Whole("lara".into()).set_ratio("lara", 0.6));
+    }
+
+    #[test]
+    fn an_edge_goes_to_the_shell_by_name_and_back() {
+        for edge in [AppletEdge::Left, AppletEdge::Right, AppletEdge::Bottom] {
+            assert_eq!(AppletEdge::from_name(edge.name()), Some(edge));
+        }
+        assert_eq!(AppletEdge::from_name("top"), None);
     }
 
     #[test]

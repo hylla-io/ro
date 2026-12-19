@@ -1,5 +1,5 @@
-//! The applet stage the Mac keeps across launches: which applet was open
-//! and how much of the window it took. It lives in `applets/stage.json`,
+//! The applet stage the Mac keeps across launches: which applets were open
+//! and how much of the window they took. It lives in `applets/stage.json`,
 //! the desktop's applet folder, never in the browser's session, so the
 //! browser's own restore knows nothing of applets. Plain data, tested on any
 //! host; anything odd in the file reads as no applet open.
@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::rules;
+use super::rules::{self, AppletEdge, Layout, PaneSpec, MAX_PANES};
 
 /// The file's name inside the applet folder. Applet folders are named by
 /// applet names, which hold no dot, so it never meets one.
@@ -17,22 +17,27 @@ pub(super) const FILE: &str = "stage.json";
 /// The file, at most; a larger one is not read.
 const MAX_BYTES: u64 = 4096;
 
-/// How much of the window the open applet takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// How much of the window the open applets take.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Stage {
     #[default]
     None,
     Whole,
-    /// Beside the pages, at the right edge when `right`, `ratio` of the
-    /// content width.
+    /// One applet beside the pages, at the right edge when `right`: what an
+    /// earlier Zephium kept. It reads as one pane and is never written.
     Side {
         right: bool,
         ratio: f64,
     },
+    /// Applets in panes around the pages, the first outermost.
+    Panes {
+        panes: Vec<PaneSpec>,
+    },
 }
 
-/// What is kept: the applet open, if any, and its stage.
+/// What is kept: the applet open over the whole window (or, from an earlier
+/// Zephium, beside the pages), if any, and the stage.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Saved {
     pub(super) applet: Option<String>,
@@ -40,19 +45,20 @@ pub(super) struct Saved {
 }
 
 impl Saved {
-    /// Applet `name` takes the whole window.
-    pub(super) fn whole(name: &str) -> Self {
-        Self {
-            applet: Some(name.to_owned()),
-            stage: Stage::Whole,
-        }
-    }
-
-    /// Applet `name` stands beside the pages.
-    pub(super) fn side(name: &str, right: bool, ratio: f64) -> Self {
-        Self {
-            applet: Some(name.to_owned()),
-            stage: Stage::Side { right, ratio },
+    /// What keeps `layout`.
+    pub(super) fn of(layout: &Layout) -> Self {
+        match layout {
+            Layout::None => Self::closed(),
+            Layout::Whole(name) => Self {
+                applet: Some(name.clone()),
+                stage: Stage::Whole,
+            },
+            Layout::Panes(panes) => Self {
+                applet: None,
+                stage: Stage::Panes {
+                    panes: panes.clone(),
+                },
+            },
         }
     }
 
@@ -61,22 +67,45 @@ impl Saved {
         Self::default()
     }
 
-    /// The edge and share applet `name` was kept beside the pages at.
-    pub(super) fn beside(&self, name: &str) -> Option<(bool, f64)> {
-        match self.stage {
-            Stage::Side { right, ratio } if self.applet.as_deref() == Some(name) => {
-                Some((right, ratio))
-            }
-            _ => None,
+    /// The layout kept.
+    pub(super) fn layout(&self) -> Layout {
+        match (&self.applet, &self.stage) {
+            (Some(name), Stage::Whole) => Layout::Whole(name.clone()),
+            (Some(name), Stage::Side { right, ratio }) => Layout::Panes(vec![PaneSpec {
+                name: name.clone(),
+                edge: if *right {
+                    AppletEdge::Right
+                } else {
+                    AppletEdge::Left
+                },
+                ratio: *ratio,
+            }]),
+            (None, Stage::Panes { panes }) => Layout::Panes(panes.clone()),
+            _ => Layout::None,
         }
     }
 
+    /// The share applet `name` was kept beside the pages at.
+    pub(super) fn ratio_of(&self, name: &str) -> Option<f64> {
+        self.layout().pane(name).map(|pane| pane.ratio)
+    }
+
     fn valid(&self) -> bool {
-        match (&self.applet, self.stage) {
+        let ratio_ok = |ratio: f64| ratio.is_finite() && ratio > 0.0 && ratio < 1.0;
+        match (&self.applet, &self.stage) {
             (None, Stage::None) => true,
             (Some(name), Stage::Whole) => rules::check_name(name).is_ok(),
             (Some(name), Stage::Side { ratio, .. }) => {
-                rules::check_name(name).is_ok() && ratio.is_finite() && ratio > 0.0 && ratio < 1.0
+                rules::check_name(name).is_ok() && ratio_ok(*ratio)
+            }
+            (None, Stage::Panes { panes }) => {
+                !panes.is_empty()
+                    && panes.len() <= MAX_PANES
+                    && panes.iter().enumerate().all(|(at, pane)| {
+                        rules::check_name(&pane.name).is_ok()
+                            && ratio_ok(pane.ratio)
+                            && panes[..at].iter().all(|before| before.name != pane.name)
+                    })
             }
             _ => false,
         }
@@ -94,12 +123,21 @@ impl Saved {
             .unwrap_or_default()
     }
 
-    /// The applet to open again at launch: the one kept open, while it is
-    /// still paired.
-    pub(super) fn resume(&self, paired: impl Fn(&str) -> bool) -> Option<&str> {
-        self.applet
-            .as_deref()
-            .filter(|name| self.stage != Stage::None && paired(name))
+    /// The layout to open again at launch: the one kept, with only the
+    /// applets still paired.
+    pub(super) fn resume(&self, paired: impl Fn(&str) -> bool) -> Layout {
+        match self.layout() {
+            Layout::Whole(name) if paired(&name) => Layout::Whole(name),
+            Layout::Panes(panes) => {
+                let kept: Vec<PaneSpec> = panes.into_iter().filter(|p| paired(&p.name)).collect();
+                if kept.is_empty() {
+                    Layout::None
+                } else {
+                    Layout::Panes(kept)
+                }
+            }
+            _ => Layout::None,
+        }
     }
 
     /// What `dir`, the applet folder, keeps.
@@ -131,29 +169,53 @@ impl Saved {
 mod tests {
     use super::*;
 
+    fn pane(name: &str, edge: AppletEdge, ratio: f64) -> PaneSpec {
+        PaneSpec {
+            name: name.into(),
+            edge,
+            ratio,
+        }
+    }
+
+    fn three() -> Layout {
+        Layout::Panes(vec![
+            pane("lara", AppletEdge::Right, 0.4),
+            pane("notes", AppletEdge::Left, 0.3),
+            pane("clock", AppletEdge::Bottom, 0.25),
+        ])
+    }
+
     #[test]
     fn a_kept_stage_reads_back_as_it_was_written() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Saved::read(dir.path()), Saved::closed(), "no file yet");
-        Saved::whole("lara").write(dir.path()).unwrap();
-        assert_eq!(Saved::read(dir.path()), Saved::whole("lara"));
-        let side = Saved {
-            applet: Some("lara".into()),
-            stage: Stage::Side {
-                right: true,
-                ratio: 0.4,
-            },
-        };
-        side.write(dir.path()).unwrap();
-        assert_eq!(Saved::read(dir.path()), side);
-        Saved::closed().write(dir.path()).unwrap();
-        assert_eq!(Saved::read(dir.path()), Saved::closed());
+        for layout in [
+            Layout::Whole("lara".into()),
+            Layout::Panes(vec![pane("lara", AppletEdge::Right, 0.4)]),
+            three(),
+            Layout::None,
+        ] {
+            Saved::of(&layout).write(dir.path()).unwrap();
+            assert_eq!(Saved::read(dir.path()).layout(), layout);
+        }
         assert!(!dir.path().join(format!("{FILE}.next")).exists());
     }
 
     #[test]
+    fn a_stage_an_earlier_zephium_kept_beside_the_pages_reads_as_one_pane() {
+        let kept =
+            Saved::parse(br#"{"applet":"lara","stage":{"kind":"side","right":true,"ratio":0.3}}"#);
+        assert_eq!(
+            kept.layout(),
+            Layout::Panes(vec![pane("lara", AppletEdge::Right, 0.3)])
+        );
+        assert_eq!(kept.ratio_of("lara"), Some(0.3));
+        assert_eq!(kept.ratio_of("notes"), None);
+    }
+
+    #[test]
     fn anything_odd_in_the_file_reads_as_no_applet_open() {
-        let cases: [(&str, &[u8]); 9] = [
+        let cases: [(&str, &[u8]); 15] = [
             ("empty", b""),
             ("not json", b"lara"),
             (
@@ -181,6 +243,27 @@ mod tests {
                 br#"{"applet":"lara","stage":{"kind":"side","right":true,"ratio":1.5}}"#,
             ),
             ("missing fields", br#"{"applet":"lara"}"#),
+            ("no panes", br#"{"applet":null,"stage":{"kind":"panes","panes":[]}}"#),
+            (
+                "panes with an applet besides",
+                br#"{"applet":"lara","stage":{"kind":"panes","panes":[{"name":"lara","edge":"left","ratio":0.3}]}}"#,
+            ),
+            (
+                "an unknown edge",
+                br#"{"applet":null,"stage":{"kind":"panes","panes":[{"name":"lara","edge":"top","ratio":0.3}]}}"#,
+            ),
+            (
+                "one applet twice",
+                br#"{"applet":null,"stage":{"kind":"panes","panes":[{"name":"lara","edge":"left","ratio":0.3},{"name":"lara","edge":"right","ratio":0.3}]}}"#,
+            ),
+            (
+                "four panes",
+                br#"{"applet":null,"stage":{"kind":"panes","panes":[{"name":"a","edge":"left","ratio":0.3},{"name":"b","edge":"left","ratio":0.3},{"name":"c","edge":"left","ratio":0.3},{"name":"d","edge":"left","ratio":0.3}]}}"#,
+            ),
+            (
+                "a pane ratio that is no share",
+                br#"{"applet":null,"stage":{"kind":"panes","panes":[{"name":"lara","edge":"left","ratio":0}]}}"#,
+            ),
         ];
         for (what, bytes) in cases {
             assert_eq!(Saved::parse(bytes), Saved::closed(), "{what}");
@@ -189,21 +272,30 @@ mod tests {
         long.extend(std::iter::repeat_n(b' ', MAX_BYTES as usize));
         assert_eq!(Saved::parse(&long), Saved::closed(), "too long");
         assert_eq!(
-            Saved::parse(br#"{"applet":"lara","stage":{"kind":"whole"}}"#),
-            Saved::whole("lara")
+            Saved::parse(br#"{"applet":"lara","stage":{"kind":"whole"}}"#).layout(),
+            Layout::Whole("lara".into())
         );
     }
 
     #[test]
-    fn only_a_kept_open_applet_that_is_still_paired_opens_again() {
-        let paired = |name: &str| name == "lara";
-        assert_eq!(Saved::whole("lara").resume(paired), Some("lara"));
-        assert_eq!(Saved::whole("notes").resume(paired), None, "removed since");
-        assert_eq!(Saved::closed().resume(paired), None);
-        let side = Saved::side("lara", true, 0.3);
-        assert_eq!(side.resume(paired), Some("lara"));
-        assert_eq!(side.beside("lara"), Some((true, 0.3)));
-        assert_eq!(side.beside("notes"), None);
-        assert_eq!(Saved::whole("lara").beside("lara"), None);
+    fn only_kept_applets_that_are_still_paired_open_again() {
+        let paired = |name: &str| name != "notes";
+        let whole = Saved::of(&Layout::Whole("lara".into()));
+        assert_eq!(whole.resume(paired), Layout::Whole("lara".into()));
+        assert_eq!(
+            Saved::of(&Layout::Whole("notes".into())).resume(paired),
+            Layout::None,
+            "removed since"
+        );
+        assert_eq!(Saved::closed().resume(paired), Layout::None);
+        assert_eq!(
+            Saved::of(&three()).resume(paired),
+            Layout::Panes(vec![
+                pane("lara", AppletEdge::Right, 0.4),
+                pane("clock", AppletEdge::Bottom, 0.25),
+            ])
+        );
+        assert_eq!(Saved::of(&three()).resume(|_| false), Layout::None);
+        assert_eq!(whole.ratio_of("lara"), None);
     }
 }

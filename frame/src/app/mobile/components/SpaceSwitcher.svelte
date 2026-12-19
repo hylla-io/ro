@@ -31,6 +31,8 @@
     ];
     if (app.canOpenAppletBeside(name))
       list.push({ label: copy.openAppletBeside(name), run: () => void app.openAppletBeside(name) });
+    if (app.canOpenAppletBelow(name))
+      list.push({ label: copy.openAppletBelow(name), run: () => void app.openAppletBelow(name) });
     return list;
   }
 

@@ -81,6 +81,14 @@ fn tab_id(app: &AppHandle, step: &Value) -> Option<String> {
         .or_else(|| app.state::<Shared>().model().active_id().map(str::to_owned))
 }
 
+/// Which divider view a step names (`divider`, 0 for the outermost).
+fn divider_index(step: &Value) -> usize {
+    step.get("divider")
+        .and_then(Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok())
+        .unwrap_or(0)
+}
+
 fn reply<T: serde::Serialize>(result: Result<T, String>) -> Value {
     match result {
         Ok(value) => json!({"ok": value}),
@@ -283,15 +291,31 @@ fn run_step(app: &AppHandle, dir: &Path, step: &Value) -> Value {
         // Two panes side by side (iPad): open a tab or an applet beside the
         // one in front, close the split, and what the divider and the
         // focus ring show.
-        "split_beside" => match text(step, "applet") {
-            Some(name) => reply(ops::open_applet_beside(app, name)),
-            None => reply(ops::open_beside(app, &id())),
-        },
+        "split_beside" | "split_below" => {
+            let place = if text(step, "op") == Some("split_below") {
+                crate::split::Place::Below
+            } else {
+                crate::split::Place::Beside
+            };
+            match text(step, "applet") {
+                Some(name) => reply(ops::open_applet_in_split(app, name, place)),
+                None => reply(ops::open_in_split(app, &id(), place)),
+            }
+        }
         "split_close" => reply(ops::close_split(app)),
+        "split_close_pane" => reply(ops::close_pane(app, &id())),
         "split_adjust" => {
             let up = step.get("up").and_then(Value::as_bool).unwrap_or(true);
-            on_main(app, move |_| super::split_host::fake_adjust(up));
+            let index = divider_index(step);
+            on_main(app, move |_| super::split_host::fake_adjust(index, up));
             json!("adjusted")
+        }
+        "split_focus_enter" => {
+            let tab = id();
+            on_main(app, move |app| {
+                super::split_host::fake_focus_enter(app, &tab)
+            });
+            json!("entered")
         }
         "split_touch" => {
             let Some(at) = step.get("at").and_then(point) else {
@@ -301,10 +325,11 @@ fn run_step(app: &AppHandle, dir: &Path, step: &Value) -> Value {
             json!("touched")
         }
         "split_drag" => {
-            let Some(to) = step.get("x").and_then(Value::as_f64) else {
-                return json!({"error": "no x"});
+            let Some(to) = step.get("to").and_then(point) else {
+                return json!({"error": "no point"});
             };
-            on_main(app, move |app| super::split_host::fake_drag(app, to));
+            let index = divider_index(step);
+            on_main(app, move |app| super::split_host::fake_drag(app, index, to));
             json!("dragged")
         }
         "split_describe" => {

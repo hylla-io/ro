@@ -1,75 +1,143 @@
 <script lang="ts">
-  import type { AppletSideView } from "$shared/ipc/bindings";
+  import type { AppletPaneView, AppletRect, AppletStageView } from "$shared/ipc/bindings";
   import * as stage from "../lib/stage.svelte";
   import { appletCopy } from "../lib/copy";
   import AppletDivider from "./AppletDivider.svelte";
 
   /*
-   * An applet beside the pages: a bar over its strip with its name and the
-   * stage controls, and the divider in the gap between it and the pages.
-   * Native lays both parts out and says where they stand; the chrome fills
-   * the window under them, so the bar and the divider are ordinary chrome
-   * controls, reached by Tab, with names VoiceOver reads.
+   * Applets beside the pages: over each one's pane a bar with its name and
+   * the stage controls, and its divider in the gap between it and the rest.
+   * Native lays every part out and says where they stand, in the layout's
+   * focus order; the chrome fills the window under them, so each bar and
+   * divider is an ordinary chrome control, reached by Tab in that order,
+   * with names VoiceOver reads.
    */
 
-  let { name, view }: { name: string; view: AppletSideView } = $props();
+  let { view }: { view: AppletStageView } = $props();
 
-  const bar = $derived(view.bar);
   const px = (value: number | null) => `${value ?? 0}px`;
-  // The chrome's page area keeps clear of the applet's strip and the gap.
-  const room = $derived((bar.width ?? 0) + (view.divider?.width ?? 0));
+  const right = (rect: AppletRect) => (rect.x ?? 0) + (rect.width ?? 0);
+  const bottom = (rect: AppletRect) => (rect.y ?? 0) + (rect.height ?? 0);
+
+  /** Every pane, its divider and the pages: the content region they share. */
+  function region(): { left: number; right: number; bottom: number } {
+    const rects: AppletRect[] = view.panes.flatMap((pane) => [
+      pane.bar,
+      pane.view,
+      ...(pane.divider ? [pane.divider] : []),
+    ]);
+    if (view.pages) rects.push(view.pages);
+    return {
+      left: Math.min(...rects.map((rect) => rect.x ?? 0)),
+      right: Math.max(...rects.map(right)),
+      bottom: Math.max(...rects.map(bottom)),
+    };
+  }
+
+  /*
+   * How far the chrome's page area keeps clear of the panes at each edge.
+   * With no page area one applet takes the whole region.
+   */
+  const room = $derived.by(() => {
+    const all = region();
+    const pages = view.pages;
+    if (pages) {
+      return {
+        left: (pages.x ?? 0) - all.left,
+        right: all.right - right(pages),
+        bottom: all.bottom - bottom(pages),
+      };
+    }
+    const only = view.panes[0];
+    const width = all.right - all.left;
+    return {
+      left: only?.edge === "left" ? width : 0,
+      right: only?.edge === "right" ? width : 0,
+      bottom: only?.edge === "bottom" ? all.bottom - (only.bar.y ?? 0) : 0,
+    };
+  });
 
   $effect(() => {
     const root = document.documentElement;
-    root.dataset["appletSide"] = view.right ? "right" : "left";
-    root.style.setProperty("--applet-side-room", `${room}px`);
+    root.dataset["appletPanes"] = String(view.panes.length);
+    root.style.setProperty("--applet-room-left", `${room.left}px`);
+    root.style.setProperty("--applet-room-right", `${room.right}px`);
+    root.style.setProperty("--applet-room-bottom", `${room.bottom}px`);
     return () => {
-      delete root.dataset["appletSide"];
-      root.style.removeProperty("--applet-side-room");
+      delete root.dataset["appletPanes"];
+      for (const edge of ["left", "right", "bottom"]) {
+        root.style.removeProperty(`--applet-room-${edge}`);
+      }
     };
   });
+
+  /** The next bar's first control, for the keyboard once a pane closes. */
+  function focusAfterClose(name: string): void {
+    const rest = view.panes.filter((pane) => pane.name !== name);
+    void stage.close(name).then(() => {
+      const next = rest[0];
+      if (!next) return;
+      const control = document.querySelector<HTMLElement>(
+        `[data-applet-bar="${CSS.escape(next.name)}"] button`,
+      );
+      control?.focus();
+    });
+  }
+
+  /** The next edge the pane fits at, or null: then Move is not offered. */
+  const moveTo = (pane: AppletPaneView) => stage.nextEdge(pane.edge, pane.moves);
 </script>
 
-<section
-  class="applet-side-bar"
-  aria-label={appletCopy.sideBar(name)}
-  style:left={px(bar.x)}
-  style:top={px(bar.y)}
-  style:width={px(bar.width)}
-  style:height={px(bar.height)}
->
-  <h2 class="applet-side-name" title={appletCopy.switchHint(name)}>{name}</h2>
-  <button
-    type="button"
-    class="applet-side-control"
-    aria-label={appletCopy.wholeLabel(name)}
-    onclick={() => void stage.showWhole()}
+{#each view.panes as pane (pane.name)}
+  {@const to = moveTo(pane)}
+  <section
+    class="applet-side-bar"
+    data-applet-bar={pane.name}
+    aria-label={appletCopy.sideBar(pane.name)}
+    style:left={px(pane.bar.x)}
+    style:top={px(pane.bar.y)}
+    style:width={px(pane.bar.width)}
+    style:height={px(pane.bar.height)}
   >
-    {appletCopy.whole}
-  </button>
-  <button
-    type="button"
-    class="applet-side-control"
-    aria-label={appletCopy.otherSideLabel(name, view.right)}
-    onclick={() => void stage.showBeside(!view.right)}
-  >
-    {appletCopy.otherSide(view.right)}
-  </button>
-  <button
-    type="button"
-    class="applet-side-control"
-    aria-label={appletCopy.closeLabel(name)}
-    aria-keyshortcuts="Meta+Alt+B"
-    onclick={() => void stage.leave()}
-  >
-    {appletCopy.close}
-  </button>
-</section>
-<!-- A window too narrow for both parts gives the applet the whole region:
-     no divider, and the bar keeps the way out. -->
-{#if view.divider}
-  <AppletDivider {name} {view} divider={view.divider} onmove={stage.moveDivider} />
-{/if}
+    <h2 class="applet-side-name" title={appletCopy.switchHint(pane.name)}>{pane.name}</h2>
+    <button
+      type="button"
+      class="applet-side-control"
+      aria-label={appletCopy.wholeLabel(pane.name)}
+      onclick={() => void stage.showWhole(pane.name)}
+    >
+      {appletCopy.whole}
+    </button>
+    {#if to}
+      <button
+        type="button"
+        class="applet-side-control"
+        aria-label={appletCopy.moveLabel(pane.name, to)}
+        onclick={() => void stage.showBeside(pane.name, to)}
+      >
+        {appletCopy.moveText(to)}
+      </button>
+    {/if}
+    <button
+      type="button"
+      class="applet-side-control"
+      aria-label={appletCopy.closeLabel(pane.name)}
+      aria-keyshortcuts={view.panes.length === 1 ? "Meta+Alt+B" : undefined}
+      onclick={() => focusAfterClose(pane.name)}
+    >
+      {appletCopy.close}
+    </button>
+  </section>
+  <!-- A window too small for every pane gives one applet the whole region:
+       no divider, and the bar keeps the way out. -->
+  {#if pane.divider}
+    <AppletDivider
+      {pane}
+      divider={pane.divider}
+      onmove={(x, y) => stage.moveDivider(pane.name, x, y)}
+    />
+  {/if}
+{/each}
 
 <style>
   .applet-side-bar {
@@ -124,14 +192,11 @@
   }
 
   /* Fork: the chrome's page area (the browser shell's stage column) keeps
-     clear of the applet's strip, so the New Tab page and a page that could
-     not show stand beside the applet, not under it. */
-  :global(html[data-applet-side="left"] .stage-column) {
-    padding-inline-start: var(--applet-side-room);
-  }
-
-  :global(html[data-applet-side="right"] .stage-column) {
-    padding-inline-end: var(--applet-side-room);
+     clear of the applet panes, so the New Tab page and a page that could
+     not show stand beside the applets, not under them. */
+  :global(html[data-applet-panes] .stage-column) {
+    padding-inline: var(--applet-room-left, 0) var(--applet-room-right, 0);
+    padding-block-end: var(--applet-room-bottom, 0);
   }
 
   @media (forced-colors: active) {

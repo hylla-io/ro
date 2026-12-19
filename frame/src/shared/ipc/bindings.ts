@@ -720,28 +720,33 @@ export const commands = {
 	/**
 	 *  Shows applet `name` and gives it keyboard focus. With `beside` left
 	 *  out it holds the whole window over `rect` (CSS px from the window's top
-	 *  left) and every page leaves the stage; with `beside` it stands beside
-	 *  the pages, at the right edge when true, where the shell lays it out. The
-	 *  applet that shows already only changes its stage. Its view is made once
+	 *  left), every other applet leaves and every page leaves the stage; with
+	 *  `beside` it stands in a pane at that edge of the pages, where the shell
+	 *  lays it out, beside up to two other applets. An applet that stands
+	 *  already only changes its stage. Its view is made once
 	 *  and kept while hidden, so the page keeps its state. `from_page`: the
 	 *  keyboard was in a page, so it goes back there when the person leaves;
-	 *  otherwise it goes back to the chrome.
+	 *  otherwise it goes back to the chrome. `restoring`: the chrome reopens
+	 *  the stage kept at the last launch, so the kept stage is not rewritten:
+	 *  an applet that no longer fits is still there for the next launch.
 	 */
-	appletOpen: (name: string, rect: AppletRect, fromPage: boolean, beside: boolean | null) => __TAURI_INVOKE<AppletDone>("applet_open", { name, rect, fromPage, beside }),
+	appletOpen: (name: string, rect: AppletRect, fromPage: boolean, beside: "left" | "right" | "bottom" | null, restoring: boolean | null) => __TAURI_INVOKE<AppletDone>("applet_open", { name, rect, fromPage, beside, restoring }),
 	/**
-	 *  Moves the applet that shows to `rect`. Beside the pages, `rect` is the
-	 *  strip the person asks for by moving the divider: the shell keeps its
-	 *  width within bounds and lays both parts out. Answers where the applet
-	 *  stands as far as is known now.
+	 *  Moves the applet that holds the whole window to `rect`. Beside the
+	 *  pages, `name` names the applet whose divider the person moves and
+	 *  `rect`'s top left is where they ask the divider's middle to be: the
+	 *  shell keeps the share within bounds and lays every part out. Answers
+	 *  where the applets stand as far as is known now.
 	 */
-	appletSetRect: (rect: AppletRect) => __TAURI_INVOKE<AppletPlace>("applet_set_rect", { rect }),
+	appletSetRect: (rect: AppletRect, name: string | null) => __TAURI_INVOKE<AppletPlace>("applet_set_rect", { rect, name }),
 	/**
-	 *  Hides the applet that shows, puts the pages back on the stage and gives
-	 *  the keyboard back to where it was. The view stays, so the applet opens
-	 *  again as it was. The chrome hears `applet.left` as a UI command, as it
-	 *  does when the person leaves by the menu.
+	 *  Hides every applet that shows, or only `name` beside the pages, puts
+	 *  the pages back where they were and gives the keyboard back. The views
+	 *  stay, so an applet opens again as it was. When the last one goes the
+	 *  chrome hears `applet.left` as a UI command, as it does when the person
+	 *  leaves by the menu.
 	 */
-	appletLeave: () => __TAURI_INVOKE<boolean>("applet_leave"),
+	appletLeave: (name: string | null) => __TAURI_INVOKE<boolean>("applet_leave", { name }),
 	/**
 	 *  Removes applet `name`, every file it kept here and the keys of its
 	 *  outside connections. The chrome asks first.
@@ -1141,6 +1146,9 @@ export type AppletConnections = { kind: "list"; connections: AppletConnection[] 
 /**  The answer of a command that changes one applet. */
 export type AppletDone = { kind: "done" } | { kind: "refused"; message: string };
 
+/**  The edge of the page area an applet's pane stands on. */
+export type AppletEdge = "left" | "right" | "bottom";
+
 /**  How a pasted pairing link ended. */
 export type AppletPairing =
 /**  The person confirmed and the applet is kept; `message` says so. */
@@ -1150,17 +1158,52 @@ export type AppletPairing =
 /**  The link or the pairing was refused; `message` says why. */
 { kind: "refused"; message: string };
 
-/**  Where the applet that shows stands now. */
+/**
+ *  Where one applet beside the pages stands, as the chrome draws around
+ *  it: CSS px from the main window's top left.
+ */
+export type AppletPaneView = {
+	name: string,
+	edge: AppletEdge,
+	/**  The bar over the applet: its name and stage controls. */
+	bar: AppletRect,
+	/**  The applet's page, under the bar. */
+	view: AppletRect,
+	/**
+	 *  The gap between the applet and the rest, drawn as a divider. Null
+	 *  while the window is too small for every pane: this applet then
+	 *  takes the whole content region and the pages wait off the stage.
+	 */
+	divider: AppletRect | null,
+	/**
+	 *  The applet's share of the region its pane splits, as kept, from 0.2
+	 *  to 0.8.
+	 */
+	ratio: number | null,
+	/**
+	 *  The share its pane shows now, after each part's least size: what
+	 *  the divider reads out. 1 with no divider.
+	 */
+	share: number | null,
+	/**
+	 *  The other edges this applet can move to with every pane still
+	 *  fitting, in the order Move steps through them; empty when none, and
+	 *  with no divider.
+	 */
+	moves: AppletEdge[],
+};
+
+/**  Where the applets that show stand now. */
 export type AppletPlace =
 /**  No applet shows. */
 { kind: "none" } |
-/**  It holds the whole window under the band. */
+/**  One holds the whole window under the band. */
 { kind: "whole" } |
 /**
- *  It stands beside the pages; `view` is where, once the shell has laid
- *  it out.
+ *  They stand beside the pages; `view` is where, once the shell has
+ *  laid them out.
  */
-{ kind: "beside"; view: AppletSideView | null };
+{ kind: "beside"; view: AppletStageView | null };
 
 /**  Where an applet view sits: CSS px from the main window's top left. */
 export type AppletRect = {
@@ -1171,29 +1214,24 @@ export type AppletRect = {
 };
 
 /**
- *  Where an applet beside the pages stands, as the chrome draws around it:
- *  CSS px from the main window's top left.
+ *  Where every applet beside the pages stands, as the chrome draws around
+ *  them.
  */
-export type AppletSideView = {
-	/**  The bar over the applet: its name and stage controls. */
-	bar: AppletRect,
-	/**  The applet's page, under the bar. */
-	view: AppletRect,
+export type AppletStageView = {
+	/**  Each applet that shows, in focus order (the layout's own order). */
+	panes: AppletPaneView[],
+	/**  The page area, or null while one applet takes the whole region. */
+	pages: AppletRect | null,
 	/**
-	 *  The gap between the applet and the pages, drawn as a divider. Null
-	 *  while the window is too narrow for both parts: the applet then takes
-	 *  the whole content region and the pages wait off the stage.
+	 *  Focus order through the layout, as F6 moves: applet names, null for
+	 *  the pages.
 	 */
-	divider: AppletRect | null,
-	/**  The applet's share of the content width as kept, from 0.2 to 0.8. */
-	ratio: number | null,
+	order: (string | null)[],
 	/**
-	 *  The share its strip shows now, after each part's narrowest width:
-	 *  what the divider reads out. 1 with no divider.
+	 *  The edges one more applet fits at beside the pages now; empty when
+	 *  three stand or the window has no room for another.
 	 */
-	share: number | null,
-	/**  The applet stands at the right edge. */
-	right: boolean,
+	offers: AppletEdge[],
 };
 
 /**  One paired applet as Settings shows it. */
@@ -1211,15 +1249,20 @@ export type AppletSummary = {
 	/**  A copy of the applet is on this Mac, so it opens offline. */
 	ready: boolean,
 	/**
-	 *  It held the window when Zephium last closed, or holds it now: the
-	 *  chrome opens it again as it starts.
+	 *  It showed when Zephium last closed, or shows now: the chrome opens
+	 *  it again as it starts.
 	 */
 	resume?: boolean,
 	/**
-	 *  When it opens again as it starts: beside the pages, at the right
-	 *  edge when true. Left out: the whole window.
+	 *  Where it stood among the applets to open again, the outermost pane
+	 *  first: the chrome opens them in this order.
 	 */
-	beside?: boolean | null,
+	resume_at?: number | null,
+	/**
+	 *  When it opens again as it starts: the edge of the pages it stands
+	 *  at. Left out: the whole window.
+	 */
+	beside?: AppletEdge | null,
 };
 
 /**  One applet after a sync the person asked for. */

@@ -15,16 +15,16 @@
 //! - [`stage`]: plain data, tested on any host: the applet left open and
 //!   its stage, kept across launches in the applet folder.
 //! - `menu` (macOS): "Back to Browser" in View while an applet shows, and
-//!   "Switch Between Applet and Page" while it stands beside the pages.
+//!   "Switch Between Applets and Page" while applets stand beside the pages.
 //! - `upload` (macOS): the native open panel for a file input in an
 //!   applet's page; the page gets only the files the person picked.
 //!
 //! An open applet takes the whole window under the chrome's band: the shell
 //! takes every page off the stage (`zephium_app`'s applet stage) and the
-//! applet's view has the keyboard until the person goes back. Or it stands
-//! beside the pages: the shell splits the content region in two, tells the
-//! desktop where the applet goes, and the chrome draws the applet's bar and
-//! the divider around it.
+//! applet's view has the keyboard until the person goes back. Or up to three
+//! stand in panes around the pages: the shell splits the content region,
+//! tells the desktop where each applet goes, and the chrome draws each
+//! applet's bar and divider around it.
 //!
 //! Every command answers only the main window's chrome. Off macOS each one
 //! says applets are not available here.
@@ -52,7 +52,7 @@ use tauri::Manager;
 use tauri::WebviewWindow;
 
 use super::{authorize, CallerPolicy};
-pub(crate) use rules::AppletRect;
+pub(crate) use rules::{AppletEdge, AppletRect};
 
 /// What a command says off macOS.
 #[cfg(not(target_os = "macos"))]
@@ -81,50 +81,76 @@ pub(crate) struct AppletSummary {
     pub(crate) syncing: bool,
     /// A copy of the applet is on this Mac, so it opens offline.
     pub(crate) ready: bool,
-    /// It held the window when Zephium last closed, or holds it now: the
-    /// chrome opens it again as it starts.
+    /// It showed when Zephium last closed, or shows now: the chrome opens
+    /// it again as it starts.
     #[serde(default)]
     #[specta(optional)]
     pub(crate) resume: bool,
-    /// When it opens again as it starts: beside the pages, at the right
-    /// edge when true. Left out: the whole window.
+    /// Where it stood among the applets to open again, the outermost pane
+    /// first: the chrome opens them in this order.
     #[serde(default)]
     #[specta(optional)]
-    pub(crate) beside: Option<bool>,
+    pub(crate) resume_at: Option<u32>,
+    /// When it opens again as it starts: the edge of the pages it stands
+    /// at. Left out: the whole window.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) beside: Option<AppletEdge>,
 }
 
-/// Where an applet beside the pages stands, as the chrome draws around it:
-/// CSS px from the main window's top left.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq)]
-pub(crate) struct AppletSideView {
+/// Where one applet beside the pages stands, as the chrome draws around
+/// it: CSS px from the main window's top left.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq)]
+pub(crate) struct AppletPaneView {
+    pub(crate) name: String,
+    pub(crate) edge: AppletEdge,
     /// The bar over the applet: its name and stage controls.
     pub(crate) bar: AppletRect,
     /// The applet's page, under the bar.
     pub(crate) view: AppletRect,
-    /// The gap between the applet and the pages, drawn as a divider. Null
-    /// while the window is too narrow for both parts: the applet then takes
-    /// the whole content region and the pages wait off the stage.
+    /// The gap between the applet and the rest, drawn as a divider. Null
+    /// while the window is too small for every pane: this applet then
+    /// takes the whole content region and the pages wait off the stage.
     pub(crate) divider: Option<AppletRect>,
-    /// The applet's share of the content width as kept, from 0.2 to 0.8.
+    /// The applet's share of the region its pane splits, as kept, from 0.2
+    /// to 0.8.
     pub(crate) ratio: f64,
-    /// The share its strip shows now, after each part's narrowest width:
-    /// what the divider reads out. 1 with no divider.
+    /// The share its pane shows now, after each part's least size: what
+    /// the divider reads out. 1 with no divider.
     pub(crate) share: f64,
-    /// The applet stands at the right edge.
-    pub(crate) right: bool,
+    /// The other edges this applet can move to with every pane still
+    /// fitting, in the order Move steps through them; empty when none, and
+    /// with no divider.
+    pub(crate) moves: Vec<AppletEdge>,
 }
 
-/// Where the applet that shows stands now.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq)]
+/// Where every applet beside the pages stands, as the chrome draws around
+/// them.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq)]
+pub(crate) struct AppletStageView {
+    /// Each applet that shows, in focus order (the layout's own order).
+    pub(crate) panes: Vec<AppletPaneView>,
+    /// The page area, or null while one applet takes the whole region.
+    pub(crate) pages: Option<AppletRect>,
+    /// Focus order through the layout, as F6 moves: applet names, null for
+    /// the pages.
+    pub(crate) order: Vec<Option<String>>,
+    /// The edges one more applet fits at beside the pages now; empty when
+    /// three stand or the window has no room for another.
+    pub(crate) offers: Vec<AppletEdge>,
+}
+
+/// Where the applets that show stand now.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum AppletPlace {
     /// No applet shows.
     None,
-    /// It holds the whole window under the band.
+    /// One holds the whole window under the band.
     Whole,
-    /// It stands beside the pages; `view` is where, once the shell has laid
-    /// it out.
-    Beside { view: Option<AppletSideView> },
+    /// They stand beside the pages; `view` is where, once the shell has
+    /// laid them out.
+    Beside { view: Option<AppletStageView> },
 }
 
 /// Today's use of one outside connection on this Mac, against its caps.
@@ -275,12 +301,15 @@ pub(crate) async fn applet_sync_now(caller: WebviewWindow, name: String) -> Appl
 
 /// Shows applet `name` and gives it keyboard focus. With `beside` left
 /// out it holds the whole window over `rect` (CSS px from the window's top
-/// left) and every page leaves the stage; with `beside` it stands beside
-/// the pages, at the right edge when true, where the shell lays it out. The
-/// applet that shows already only changes its stage. Its view is made once
+/// left), every other applet leaves and every page leaves the stage; with
+/// `beside` it stands in a pane at that edge of the pages, where the shell
+/// lays it out, beside up to two other applets. An applet that stands
+/// already only changes its stage. Its view is made once
 /// and kept while hidden, so the page keeps its state. `from_page`: the
 /// keyboard was in a page, so it goes back there when the person leaves;
-/// otherwise it goes back to the chrome.
+/// otherwise it goes back to the chrome. `restoring`: the chrome reopens
+/// the stage kept at the last launch, so the kept stage is not rewritten:
+/// an applet that no longer fits is still there for the next launch.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn applet_open(
@@ -288,7 +317,8 @@ pub(crate) async fn applet_open(
     name: String,
     rect: AppletRect,
     from_page: bool,
-    beside: Option<bool>,
+    beside: Option<AppletEdge>,
+    restoring: Option<bool>,
 ) -> AppletDone {
     if !authorize(&caller, CallerPolicy::Main, "applet_open") {
         return refused_done(rules::REFUSED);
@@ -298,52 +328,78 @@ pub(crate) async fn applet_open(
     }
     #[cfg(target_os = "macos")]
     {
-        view::open(&caller, name, rect, from_page, beside).await
+        view::open(
+            &caller,
+            name,
+            rect,
+            from_page,
+            beside,
+            restoring == Some(true),
+        )
+        .await
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (rect, from_page, beside);
+        let _ = (rect, from_page, beside, restoring);
         refused_done(NOT_HERE)
     }
 }
 
-/// Moves the applet that shows to `rect`. Beside the pages, `rect` is the
-/// strip the person asks for by moving the divider: the shell keeps its
-/// width within bounds and lays both parts out. Answers where the applet
-/// stands as far as is known now.
+/// Moves the applet that holds the whole window to `rect`. Beside the
+/// pages, `name` names the applet whose divider the person moves and
+/// `rect`'s top left is where they ask the divider's middle to be: the
+/// shell keeps the share within bounds and lays every part out. Answers
+/// where the applets stand as far as is known now.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn applet_set_rect(caller: WebviewWindow, rect: AppletRect) -> AppletPlace {
+pub(crate) async fn applet_set_rect(
+    caller: WebviewWindow,
+    rect: AppletRect,
+    name: Option<String>,
+) -> AppletPlace {
     if !authorize(&caller, CallerPolicy::Main, "applet_set_rect") {
+        return AppletPlace::None;
+    }
+    if let Some(Err(_)) = name.as_deref().map(rules::check_name) {
         return AppletPlace::None;
     }
     #[cfg(target_os = "macos")]
     {
-        view::set_rect(&caller, rect).await
+        view::set_rect(&caller, rect, name).await
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = rect;
+        let _ = (rect, name);
         AppletPlace::None
     }
 }
 
-/// Hides the applet that shows, puts the pages back on the stage and gives
-/// the keyboard back to where it was. The view stays, so the applet opens
-/// again as it was. The chrome hears `applet.left` as a UI command, as it
-/// does when the person leaves by the menu.
+/// Hides every applet that shows, or only `name` beside the pages, puts
+/// the pages back where they were and gives the keyboard back. The views
+/// stay, so an applet opens again as it was. When the last one goes the
+/// chrome hears `applet.left` as a UI command, as it does when the person
+/// leaves by the menu.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn applet_leave(caller: WebviewWindow) -> bool {
+pub(crate) async fn applet_leave(caller: WebviewWindow, name: Option<String>) -> bool {
     if !authorize(&caller, CallerPolicy::Main, "applet_leave") {
+        return false;
+    }
+    if let Some(Err(_)) = name.as_deref().map(rules::check_name) {
         return false;
     }
     #[cfg(target_os = "macos")]
     {
-        view::leave(caller.app_handle()).await
+        match name {
+            Some(name) => view::close(caller.app_handle(), name).await,
+            None => view::leave(caller.app_handle()).await,
+        }
     }
     #[cfg(not(target_os = "macos"))]
-    false
+    {
+        let _ = name;
+        false
+    }
 }
 
 /// Removes applet `name`, every file it kept here and the keys of its

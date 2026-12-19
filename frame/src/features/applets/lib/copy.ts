@@ -1,7 +1,11 @@
+import type { AppletEdge } from "$shared/ipc/bindings";
+
 /*
  * Applets in the browser, in words. English only for now, like Settings ›
  * Applets: these move to the message catalogs when applets are translated.
  */
+const sideWord = (edge: AppletEdge) => (edge === "bottom" ? "bottom" : `${edge} side`);
+
 export const appletCopy = {
   group: "Applets",
   open: (name: string) => `Open ${name}`,
@@ -16,16 +20,23 @@ export const appletCopy = {
   sideBar: (name: string) => `${name}, applet beside the page`,
   whole: "Whole window",
   wholeLabel: (name: string) => `Show ${name} in the whole window`,
-  otherSide: (right: boolean) => (right ? "Move left" : "Move right"),
-  otherSideLabel: (name: string, right: boolean) =>
-    `Move ${name} to the ${right ? "left" : "right"} side`,
+  moveText: (edge: AppletEdge) => (edge === "bottom" ? "Move down" : `Move ${edge}`),
+  moveLabel: (name: string, edge: AppletEdge) => `Move ${name} to the ${sideWord(edge)}`,
   close: "Close",
   closeLabel: (name: string) => `Close ${name}`,
   switchKeys: "F6",
-  switchHint: (name: string) => `F6 moves the keyboard between ${name} and the page`,
+  switchHint: (name: string) =>
+    `F6 moves the keyboard from ${name} to the next applet or the page; Shift F6 goes back`,
   divider: (name: string) => `Resize ${name} and page`,
-  dividerValue: (name: string, share: number, right: boolean) =>
-    right
-      ? `page ${100 - share} percent, ${name} ${share} percent`
-      : `${name} ${share} percent, page ${100 - share} percent`,
+  dividerValue: (name: string, share: number, edge: AppletEdge) =>
+    edge === "left"
+      ? `${name} ${share} percent, page ${100 - share} percent`
+      : `page ${100 - share} percent, ${name} ${share} percent`,
+  choose: (name: string) => `Where to open ${name}`,
+  besidePage: "Beside the page",
+  besidePageLabel: (name: string) => `Open ${name} beside the page`,
+  wholeOpen: "Whole window",
+  wholeOpenLabel: (name: string) => `Open ${name} in the whole window`,
+  noRoom: "No room beside the page for another applet",
+  cancel: "Cancel",
 };

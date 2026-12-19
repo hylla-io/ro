@@ -62,8 +62,12 @@
       });
     if (app.canOpenBeside(item.id))
       actions.push({ label: copy.openBeside, run: () => void app.openBeside(item.id) });
-    if (app.inSplit(item.id))
+    if (app.canOpenBelow(item.id))
+      actions.push({ label: copy.openBelow, run: () => void app.openBelow(item.id) });
+    if (app.inSplit(item.id)) {
+      actions.push({ label: copy.closePane, run: () => void app.closePane(item.id) });
       actions.push({ label: copy.closeSplit, run: () => void app.closeSplit() });
+    }
     actions.push({
       label: copy.closeTab(titleOf(item, copy.untitled)),
       run: () => void app.closeTab(item.id),

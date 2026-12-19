@@ -1098,9 +1098,20 @@ pub(crate) fn applet_open(app: AppHandle, name: String) -> Reply<String> {
 /// (iPad): its tab when it has one, else a new one. Returns the tab's id.
 #[tauri::command]
 pub(crate) fn applet_open_beside(app: AppHandle, name: String) -> Reply<String> {
-    let hub = hub(&app).ok_or("the applet host is not ready")?;
-    hub.registry.get(&name).ok_or("this applet is not added")?;
-    super::ops::open_applet_beside(&app, &name)
+    applet_in_split(&app, &name, crate::split::Place::Beside)
+}
+
+/// Opens applet `name` below the tab in front, as a stacked pane (iPad).
+/// Returns the tab's id.
+#[tauri::command]
+pub(crate) fn applet_open_below(app: AppHandle, name: String) -> Reply<String> {
+    applet_in_split(&app, &name, crate::split::Place::Below)
+}
+
+fn applet_in_split(app: &AppHandle, name: &str, place: crate::split::Place) -> Reply<String> {
+    let hub = hub(app).ok_or("the applet host is not ready")?;
+    hub.registry.get(name).ok_or("this applet is not added")?;
+    super::ops::open_applet_in_split(app, name, place)
 }
 
 /// Removes applet `name` and every file it kept here, and the keys of its

@@ -27,7 +27,6 @@ use super::pages::PageAction;
 use super::{ops, pages, ui, Shared};
 use crate::contract::ChromeCommand;
 use crate::shortcuts::{self, Binding, Context, Menu, Shortcut, BINDINGS};
-use crate::split::{self, Side};
 
 /// `UIMenuElementAttributesHidden` (UIMenuElement.h).
 const ATTRIBUTE_HIDDEN: usize = 1 << 2;
@@ -388,10 +387,10 @@ pub(crate) fn perform(app: &AppHandle, shortcut: Shortcut, keys: Option<(String,
         Shortcut::NextSpace => super::library::step_space(app, true),
         Shortcut::PreviousSpace => super::library::step_space(app, false),
         Shortcut::LeaveApplet => ops::leave_applet(app),
-        Shortcut::FocusLeftPane => ops::focus_pane(app, Side::Left),
-        Shortcut::FocusRightPane => ops::focus_pane(app, Side::Right),
-        Shortcut::DividerLeft => ops::step_split(app, -split::STEP).map(drop),
-        Shortcut::DividerRight => ops::step_split(app, split::STEP).map(drop),
+        Shortcut::FocusPreviousPane => ops::cycle_pane(app, false),
+        Shortcut::FocusNextPane => ops::cycle_pane(app, true),
+        Shortcut::FocusPane(dir) => ops::focus_pane_toward(app, dir),
+        Shortcut::Divider(dir) => ops::step_divider_toward(app, dir).map(drop),
         Shortcut::CloseSheet => {
             ops::chrome_command(app, ChromeCommand::CloseSheet);
             // The page under the sheet gets the keys back, as in Safari.

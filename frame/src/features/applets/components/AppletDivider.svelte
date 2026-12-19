@@ -1,26 +1,26 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { AppletRect, AppletSideView } from "$shared/ipc/bindings";
+  import type { AppletPaneView, AppletRect } from "$shared/ipc/bindings";
   import { appletCopy } from "../lib/copy";
 
   /*
-   * The divider between an applet beside the pages and the pages: a fork
-   * copy of the split feature's Dividers behaviour (pointer capture, one
-   * move per animation frame, keyboard steps of 12 and 36 points), drawn in
-   * the gap native leaves between the two. Native holds the share within
-   * bounds and says where the divider then stands.
+   * The divider between an applet's pane and the rest (the pages, and the
+   * applets nearer them): a fork copy of the split feature's Dividers
+   * behaviour (pointer capture, one move per animation frame, keyboard
+   * steps of 12 and 36 points), drawn in the gap native leaves for it. That
+   * gap is wider than the pages' own, so the whole target is chrome no
+   * native view covers. Native holds the share within bounds and says where
+   * the divider then stands.
    */
 
   let {
-    name,
-    view,
+    pane,
     divider,
     onmove,
   }: {
-    name: string;
-    view: AppletSideView;
+    pane: AppletPaneView;
     divider: AppletRect;
-    onmove: (x: number) => Promise<void>;
+    onmove: (x: number, y: number) => Promise<void>;
   } = $props();
 
   const KEYBOARD_STEP = 12;
@@ -31,20 +31,25 @@
   let captureTarget: HTMLElement | null = null;
   let previousCursor = "";
   let keyboardBusy = false;
-  let pendingX: number | null = null;
+  let pendingAt: { x: number; y: number } | null = null;
 
   const coordinate = (value: number | null): number => value ?? 0;
+  /** A pane at the bottom has a divider across, moved up and down. */
+  const across = $derived(pane.edge === "bottom");
   /*
-   * The left part's share in percent: the applet's at the left edge, the
-   * page's at the right. It is the share the strip shows, not the one kept:
-   * in a tight window each part's narrowest width can hold the strip wider
-   * than the kept share.
+   * The share of the part before the divider (left or top) in percent: the
+   * applet's at the left edge, the rest's otherwise. It is the share the
+   * pane shows, not the one kept: in a tight window each part's least size
+   * can hold the pane larger than the kept share.
    */
-  const applet = $derived(Math.round(Math.min(100, Math.max(0, (view.share ?? 0.5) * 100))));
-  const position = $derived(view.right ? 100 - applet : applet);
+  const applet = $derived(Math.round(Math.min(100, Math.max(0, (pane.share ?? 0.5) * 100))));
+  const position = $derived(pane.edge === "left" ? applet : 100 - applet);
 
-  function middle(): number {
-    return coordinate(divider.x) + coordinate(divider.width) / 2;
+  function middle(): { x: number; y: number } {
+    return {
+      x: coordinate(divider.x) + coordinate(divider.width) / 2,
+      y: coordinate(divider.y) + coordinate(divider.height) / 2,
+    };
   }
 
   function restorePointerState(): void {
@@ -61,31 +66,31 @@
 
   function handleMove(event: PointerEvent): void {
     if (event.pointerId !== activePointer) return;
-    pendingX = event.clientX;
+    pendingAt = { x: event.clientX, y: event.clientY };
     if (animationFrame !== 0) return;
     animationFrame = requestAnimationFrame(() => {
       animationFrame = 0;
-      const x = pendingX;
-      pendingX = null;
-      if (x !== null) void onmove(x);
+      const at = pendingAt;
+      pendingAt = null;
+      if (at !== null) void onmove(at.x, at.y);
     });
   }
 
-  function finishPointer(x: number | null): void {
+  function finishPointer(at: { x: number; y: number } | null): void {
     if (activePointer == null) return;
     if (animationFrame !== 0) {
       cancelAnimationFrame(animationFrame);
       animationFrame = 0;
     }
-    const last = x ?? pendingX;
-    pendingX = null;
-    if (last !== null) void onmove(last);
+    const last = at ?? pendingAt;
+    pendingAt = null;
+    if (last !== null) void onmove(last.x, last.y);
     restorePointerState();
   }
 
   function handleUp(event: PointerEvent): void {
     if (event.pointerId !== activePointer) return;
-    finishPointer(event.type === "pointerup" ? event.clientX : null);
+    finishPointer(event.type === "pointerup" ? { x: event.clientX, y: event.clientY } : null);
   }
 
   const handleBlur = () => finishPointer(null);
@@ -97,17 +102,29 @@
     captureTarget = event.currentTarget as HTMLElement;
     previousCursor = document.body.style.cursor;
     captureTarget.setPointerCapture(event.pointerId);
-    document.body.style.cursor = "col-resize";
+    document.body.style.cursor = across ? "row-resize" : "col-resize";
+  }
+
+  /** Which way a key moves the divider along its axis: toward the start (-1) or the end (1). */
+  function direction(key: string): number {
+    if (across) {
+      if (key === "ArrowUp" || key === "ArrowLeft") return -1;
+      if (key === "ArrowDown" || key === "ArrowRight") return 1;
+      return 0;
+    }
+    if (key === "ArrowLeft" || key === "ArrowDown") return -1;
+    if (key === "ArrowRight" || key === "ArrowUp") return 1;
+    return 0;
   }
 
   async function handleKeydown(event: KeyboardEvent): Promise<void> {
-    let direction = 0;
-    if (event.key === "ArrowLeft" || event.key === "ArrowDown") direction = -1;
-    if (event.key === "ArrowRight" || event.key === "ArrowUp") direction = 1;
+    const way = direction(event.key);
+    const here = middle();
+    const along = across ? here.y : here.x;
     let target: number | null = null;
-    if (direction !== 0) {
+    if (way !== 0) {
       const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP;
-      target = middle() + direction * step;
+      target = along + way * step;
     } else if (event.key === "Home") {
       target = -1e6;
     } else if (event.key === "End") {
@@ -118,7 +135,7 @@
     keyboardBusy = true;
     try {
       // Awaiting keeps key presses in order; native holds the bounds.
-      await onmove(target);
+      await (across ? onmove(here.x, target) : onmove(target, here.y));
     } finally {
       keyboardBusy = false;
     }
@@ -147,14 +164,15 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="applet-divider"
+  class:across
   role="separator"
   tabindex="0"
-  aria-label={appletCopy.divider(name)}
-  aria-orientation="vertical"
+  aria-label={appletCopy.divider(pane.name)}
+  aria-orientation={across ? "horizontal" : "vertical"}
   aria-valuemin={0}
   aria-valuemax={100}
   aria-valuenow={position}
-  aria-valuetext={appletCopy.dividerValue(name, applet, view.right)}
+  aria-valuetext={appletCopy.dividerValue(pane.name, applet, pane.edge)}
   style:left={`${coordinate(divider.x)}px`}
   style:top={`${coordinate(divider.y)}px`}
   style:width={`${coordinate(divider.width)}px`}
@@ -194,6 +212,24 @@
     inline-size: 2px;
     background: var(--color-ring);
     opacity: 1;
+  }
+
+  .applet-divider.across {
+    cursor: row-resize;
+  }
+
+  .applet-divider.across .applet-divider-line {
+    inset-block: auto;
+    inset-block-start: 50%;
+    inset-inline: 0;
+    inline-size: auto;
+    block-size: 1px;
+    transform: translateY(-50%);
+  }
+
+  .applet-divider.across:focus-visible .applet-divider-line {
+    inline-size: auto;
+    block-size: 2px;
   }
 
   @media (forced-colors: active) {

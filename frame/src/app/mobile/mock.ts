@@ -45,6 +45,17 @@ export type MockOptions = {
   now?: () => number;
   /** What the device says it is, as native reads it ("iPhone", "iPad"). */
   device?: string;
+  /** Where native puts each pane, from the page slot's rect; even columns when absent. */
+  paneRects?: (
+    page: DOMRect,
+    panes: string[],
+  ) => Array<{
+    id: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }>;
   onLayout?: (layout: PageLayout) => void;
 };
 
@@ -322,12 +333,41 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     const sent = copyOf(library);
     for (const listener of libraryListeners) listener(sent);
   };
+  const settleSplit = () => {
+    // As native: the panes show while one of their tabs is in front; the
+    // preview's window always holds them. Each shown pane's rect splits the
+    // page area evenly, left to right; native lays out a tree.
+    const split = state.split;
+    if (split) {
+      split.shown = !!state.activeId && split.panes.includes(state.activeId);
+      const page =
+        typeof document === "undefined"
+          ? null
+          : (document.querySelector(".mobile .page")?.getBoundingClientRect() ?? null);
+      const width = page ? page.width / split.panes.length : 0;
+      split.rects =
+        split.shown && page && options.paneRects
+          ? options.paneRects(page, split.panes)
+          : split.shown && page
+            ? split.panes.map((id, at) => ({
+                id,
+                x: page.left + at * width,
+                y: page.top,
+                width,
+                height: page.height,
+              }))
+            : [];
+    }
+    // As native: room for one more pane on an iPad with a tab in front,
+    // up to four.
+    const room =
+      (state.device ?? "").startsWith("iPad") &&
+      !!state.activeId &&
+      (!split?.shown || split.panes.length < 4);
+    state.splitRoom = { beside: room, below: room };
+  };
   const emit = () => {
-    // As native: the split shows while one of its tabs is in front; the
-    // preview's window is always wide enough.
-    if (state.split)
-      state.split.shown =
-        state.activeId === state.split.left || state.activeId === state.split.right;
+    settleSplit();
     const sent = copyOf(state);
     for (const listener of listeners) listener(sent);
     emitLibrary();
@@ -338,20 +378,30 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     if (!found) throw new Error("no such tab");
     return found;
   };
-  /** As native: `id` goes beside the tab in front, which keeps its pane, and takes the focus. */
-  const openBeside = (id: string) => {
+  /** As native: `id` goes in a new pane after the tab in front, which keeps its pane, and takes the focus. */
+  const openInSplit = (id: string) => {
     const focused = state.activeId;
     if (!focused || focused === id) throw new Error("no other page is in front to open it beside");
     const split = state.split;
-    if (split && (split.left === focused || split.right === focused)) {
-      if (split.left !== id && split.right !== id) {
-        if (split.left === focused) split.right = id;
-        else split.left = id;
+    if (split?.panes.includes(focused)) {
+      if (!split.panes.includes(id)) {
+        if (split.panes.length >= 4) throw new Error("there is no room for another pane");
+        split.panes.splice(split.panes.indexOf(focused) + 1, 0, id);
       }
     } else {
-      state.split = { left: focused, right: id, shown: true };
+      state.split = { panes: [focused, id], shown: true };
     }
     state.activeId = id;
+  };
+  /** As native: tab `id`'s pane goes; the last pane left ends the split. Returns the pane that takes its room. */
+  const takePane = (id: string): string | null => {
+    const split = state.split;
+    const at = split?.panes.indexOf(id) ?? -1;
+    if (!split || at < 0) return null;
+    split.panes.splice(at, 1);
+    const heir = split.panes[at] ?? split.panes[at - 1] ?? null;
+    if (split.panes.length < 2) state.split = null;
+    return heir;
   };
   const resolve = (input: string) => {
     if (looksLikeAddress(input))
@@ -599,7 +649,10 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
   };
 
   const handlers: { [C in Command]: (args: Args<C>) => Reply<C> } = {
-    mobile_bootstrap: () => copyOf(state),
+    mobile_bootstrap: () => {
+      settleSplit();
+      return copyOf(state);
+    },
     tab_open: ({ url, private: isPrivate }) => {
       const address = url?.trim() ? resolve(url.trim()) : "";
       const opened = tab(address, address ? hostOf(address) : "", { private: isPrivate });
@@ -620,10 +673,9 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       const mates = state.tabs.filter((tab) => spaceOf(tab.id) === space);
       const mate = mates.findIndex((tab) => tab.id === id);
       state.tabs.splice(at, 1);
-      // A pane closing ends the split; the pane beside it stays in front.
-      const split = state.split;
-      const beside = split?.left === id ? split.right : split?.right === id ? split.left : null;
-      if (beside) state.split = null;
+      // A pane closing gives its room to the pane beside it, which comes to
+      // the front if the closed one was there.
+      const beside = takePane(id);
       if (state.activeId === id)
         state.activeId = beside ?? (mates[mate + 1] ?? mates[mate - 1])?.id ?? null;
       emit();
@@ -631,12 +683,24 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     tab_open_beside: ({ id }) => {
       if (!(state.device ?? "").startsWith("iPad"))
         throw new Error("only an iPad shows two pages side by side");
-      openBeside(find(id).id);
+      openInSplit(find(id).id);
+      emit();
+    },
+    tab_open_below: ({ id }) => {
+      if (!(state.device ?? "").startsWith("iPad"))
+        throw new Error("only an iPad shows two pages side by side");
+      openInSplit(find(id).id);
       emit();
     },
     split_close: () => {
       if (!state.split) throw new Error("no pages are side by side");
       state.split = null;
+      emit();
+    },
+    split_close_pane: ({ id }) => {
+      const heir = takePane(find(id).id);
+      if (heir === null) throw new Error("that tab is no pane");
+      if (state.activeId === id) state.activeId = heir;
       emit();
     },
     tab_activate: ({ id }) => {
@@ -788,7 +852,24 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         opened = tab(url, name);
         state.tabs.push(opened);
       }
-      openBeside(opened.id);
+      openInSplit(opened.id);
+      emit();
+      return opened.id;
+    },
+    applet_open_below: ({ name }) => {
+      if (!(state.device ?? "").startsWith("iPad"))
+        throw new Error("only an iPad shows two pages side by side");
+      if (!applets.some((applet) => applet.name === name))
+        throw new Error("this applet is not added");
+      const url = `applet://${name}/`;
+      if (!state.activeId || find(state.activeId).url === url)
+        throw new Error("no other page is in front to open it beside");
+      let opened = state.tabs.find((each) => each.url === url);
+      if (!opened) {
+        opened = tab(url, name);
+        state.tabs.push(opened);
+      }
+      openInSplit(opened.id);
       emit();
       return opened.id;
     },

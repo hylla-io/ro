@@ -16,7 +16,7 @@ use crate::nav_button::{Anchor, DeviceClass};
 use crate::pencil_event::PENCIL_TEST_URL;
 use crate::schedule::{Scope, Trigger};
 use crate::shortcuts::{self, Shortcut};
-use crate::split::{self, Side};
+use crate::split::{self, Dir, Place};
 use crate::test_pages::KEYBOARD_TEST_URL;
 
 type Reply<T> = Result<T, String>;
@@ -182,9 +182,10 @@ pub(crate) fn close_tab(app: &AppHandle, id: String) -> Reply<()> {
     {
         let shared = app.state::<Shared>();
         let mut model = shared.model();
-        // The focused pane of a split closing leaves the pane beside it in
+        // The focused pane closing leaves the pane that takes its room in
         // front, not a neighbour in the list.
-        let beside = model.active_id() == Some(id.as_str()) && model.split_partner(&id).is_some();
+        let beside = model.active_id() == Some(id.as_str())
+            && model.split().is_some_and(|split| split.contains(&id));
         model.close(&id).map_err(|e| e.to_string())?;
         match next.filter(|_| !beside) {
             Some(Some(next)) => {
@@ -349,11 +350,11 @@ fn pad_only() -> Reply<()> {
     }
 }
 
-/// Opens tab `id` beside the tab in front, as "Open beside" does; `id`
-/// takes the focus. iPad only.
-pub(crate) fn open_beside(app: &AppHandle, id: &str) -> Reply<()> {
+/// Opens tab `id` in a new pane `place`d after the tab in front, as "Open
+/// beside" and "Open below" do; `id` takes the focus. iPad only.
+pub(crate) fn open_in_split(app: &AppHandle, id: &str, place: Place) -> Reply<()> {
     pad_only()?;
-    // Two panes show one space: a tab of another space is refused.
+    // The panes show one space: a tab of another space is refused.
     let shared = app.state::<Shared>();
     let focused = shared.model().active_id().map(str::to_owned);
     if let (Some(service), Some(focused)) = (shared.library(), focused) {
@@ -364,7 +365,7 @@ pub(crate) fn open_beside(app: &AppHandle, id: &str) -> Reply<()> {
     }
     app.state::<Shared>()
         .model()
-        .open_beside(id)
+        .open_in_split(id, place)
         .map_err(|e| e.to_string())?;
     pages::refresh(app);
     emit_state(app);
@@ -372,14 +373,14 @@ pub(crate) fn open_beside(app: &AppHandle, id: &str) -> Reply<()> {
     Ok(())
 }
 
-/// Opens applet `name` beside the tab in front, as a pane. iPad only. The
-/// caller checks that the applet is added.
-pub(crate) fn open_applet_beside(app: &AppHandle, name: &str) -> Reply<String> {
+/// Opens applet `name` in a new pane `place`d after the tab in front. iPad
+/// only. The caller checks that the applet is added.
+pub(crate) fn open_applet_in_split(app: &AppHandle, name: &str, place: Place) -> Reply<String> {
     pad_only()?;
     let id = app
         .state::<Shared>()
         .model()
-        .open_applet_beside(name)
+        .open_applet_in_split(name, place)
         .map_err(|e| e.to_string())?;
     pages::refresh(app);
     emit_state(app);
@@ -398,19 +399,51 @@ pub(crate) fn close_split(app: &AppHandle) -> Reply<()> {
     Ok(())
 }
 
-/// Gives the focus to the pane on `side`, as Option-Command-[ and ] do,
-/// and says which pane took it. On the main thread.
-pub(crate) fn focus_pane(app: &AppHandle, side: Side) -> Reply<()> {
-    let tab = app
-        .state::<Shared>()
-        .model()
-        .focus_pane(side)
-        .ok_or("that pane is focused already")?;
+/// Closes tab `id`'s pane, as "Close pane" does; the tab stays open and the
+/// part beside it takes its room.
+pub(crate) fn close_pane(app: &AppHandle, id: &str) -> Reply<()> {
+    if !app.state::<Shared>().model().close_pane(id) {
+        return Err("that tab is no pane".into());
+    }
     pages::refresh(app);
     emit_state(app);
     pages::focus_active(app);
-    announce_focused(app, &tab);
     Ok(())
+}
+
+/// Gives the focus to pane `tab` and says which pane took it, as the pane
+/// keys do. On the main thread.
+fn focus_pane(app: &AppHandle, tab: &str) -> Reply<()> {
+    if !app.state::<Shared>().model().focus_pane(tab) {
+        return Err("that pane is focused already".into());
+    }
+    pages::refresh(app);
+    emit_state(app);
+    pages::focus_active(app);
+    announce_focused(app, tab);
+    Ok(())
+}
+
+/// Gives the focus to the pane next to the focused one in direction
+/// `dir`, as Control-Command-Arrow does. On the main thread.
+pub(crate) fn focus_pane_toward(app: &AppHandle, dir: Dir) -> Reply<()> {
+    let (layout, focused) = super::split_host::shown_layout().ok_or("no panes show")?;
+    let tab = layout
+        .neighbour(&focused, dir)
+        .ok_or("no pane is that way")?
+        .to_owned();
+    focus_pane(app, &tab)
+}
+
+/// Gives the focus to the pane before or after the focused one in reading
+/// order, as Option-Command-[ and ] do. On the main thread.
+pub(crate) fn cycle_pane(app: &AppHandle, forward: bool) -> Reply<()> {
+    let tab = app
+        .state::<Shared>()
+        .model()
+        .cycle_pane(forward)
+        .ok_or("no other pane shows")?;
+    focus_pane(app, &tab)
 }
 
 /// Says which pane took the focus: by the keys, or by a touch in it.
@@ -424,22 +457,38 @@ pub(crate) fn announce_focused(app: &AppHandle, tab: &str) {
     super::ui::announce(&split::focused_text(&name));
 }
 
-/// Moves the divider by `by` of the width, as the keyboard and VoiceOver
-/// do; returns the share the left pane shows next. On the main thread.
-pub(crate) fn step_split(app: &AppHandle, by: f64) -> Reply<f64> {
-    let (from, layout) = super::split_host::shown_ratio().ok_or("no pages are side by side")?;
-    let to = layout.clamp(from + by);
-    if app.state::<Shared>().model().set_split_ratio(to) {
+/// Moves the divider at `path` by `by` of its part, as its own keys and
+/// VoiceOver do; returns the share its first part shows next. On the main
+/// thread.
+pub(crate) fn step_divider(app: &AppHandle, path: &[usize], by: f64) -> Reply<f64> {
+    let (layout, _) = super::split_host::shown_layout().ok_or("no panes show")?;
+    let divider = layout.divider(path).ok_or("that divider is gone")?;
+    let to = divider.clamp(divider.ratio + by);
+    if app.state::<Shared>().model().set_split_ratio(path, to) {
         pages::refresh(app);
         emit_state(app);
     }
     Ok(to)
 }
 
-/// Sets how the split shares the width, as a drag of the divider does;
-/// kept on disk once the drag is `done`.
-pub(crate) fn set_split_ratio(app: &AppHandle, ratio: f64, done: bool) {
-    if app.state::<Shared>().model().set_split_ratio(ratio) {
+/// Moves the divider nearest the focused pane that splits `dir`'s way one
+/// step, as Shift-Option-Command-Arrow does; returns the new share. On the
+/// main thread.
+pub(crate) fn step_divider_toward(app: &AppHandle, dir: Dir) -> Reply<f64> {
+    let (_, focused) = super::split_host::shown_layout().ok_or("no panes show")?;
+    let path = app
+        .state::<Shared>()
+        .model()
+        .split()
+        .and_then(|split| split.divider_toward(&focused, dir.axis()))
+        .ok_or("no divider is that way")?;
+    step_divider(app, &path, dir.sign() * split::STEP)
+}
+
+/// Sets the ratio of the divider at `path`, as a drag of it does; kept on
+/// disk once the drag is `done`.
+pub(crate) fn set_split_ratio(app: &AppHandle, path: &[usize], ratio: f64, done: bool) {
+    if app.state::<Shared>().model().set_split_ratio(path, ratio) {
         pages::refresh(app);
     }
     if done {

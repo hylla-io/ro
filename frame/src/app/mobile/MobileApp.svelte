@@ -6,6 +6,7 @@
   import ConfirmSheet from "./components/ConfirmSheet.svelte";
   import MenuSheet from "./components/MenuSheet.svelte";
   import MoveSheet from "./components/MoveSheet.svelte";
+  import PaneBoxes from "./components/PaneBoxes.svelte";
   import PhoneBar from "./components/PhoneBar.svelte";
   import SettingsSheet from "./components/SettingsSheet.svelte";
   import Sidebar from "./components/Sidebar.svelte";
@@ -27,6 +28,8 @@
   const sidebar = $derived(app.sidebar);
   let root: HTMLElement | undefined = $state();
   let slot: HTMLElement | undefined = $state();
+  /** The page slot's rect in the window, for the panes' rects. */
+  let area = $state({ x: 0, y: 0, width: 0, height: 0 });
   const blank = $derived(app.blank);
   const failure = $derived(app.failure);
   const bars = $derived(app.navigationShown);
@@ -46,12 +49,20 @@
   // is sent on every change of size, orientation, keyboard and layout.
   function measure() {
     if (!slot) return;
+    const rect = slot.getBoundingClientRect();
+    if (
+      rect.left !== area.x ||
+      rect.top !== area.y ||
+      rect.width !== area.width ||
+      rect.height !== area.height
+    )
+      area = { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
     const viewport = {
       width: document.documentElement.clientWidth,
       height: window.innerHeight,
     };
     app.reportLayout(
-      pageInsets(slot.getBoundingClientRect(), viewport),
+      pageInsets(rect, viewport),
       viewport,
       sheetArea(app.sheet !== null, sheetPanel()),
     );
@@ -169,7 +180,10 @@
       <div class="status-bar" aria-hidden="true"></div>
     {/if}
     <main class="page" bind:this={slot} aria-label={copy.appName}>
-      {#if app.ready && blank}
+      {#if app.panesShown}
+        <!-- Panes on iPad: a start page or a failed load draws in its own pane. -->
+        <PaneBoxes {app} {transport} {area} />
+      {:else if app.ready && blank}
         <StartPage {app} {transport} />
       {:else if failure && app.activeTab}
         <div class="failure" role="alert">

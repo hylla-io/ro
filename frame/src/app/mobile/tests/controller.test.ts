@@ -470,7 +470,8 @@ describe("split screen on iPad", () => {
     app.open("tabs");
     await app.openBeside(second!.id);
     expect(app.sheet).toBeNull();
-    expect(app.split).toEqual({ left: first!.id, right: second!.id, shown: true });
+    expect(app.split?.panes).toEqual([first!.id, second!.id]);
+    expect(app.split?.shown).toBe(true);
     expect(app.activeTab?.id).toBe(second!.id);
     expect(app.inSplit(first!.id) && app.inSplit(second!.id)).toBe(true);
     // Another tab in front alone: the split stays, but does not show.
@@ -505,6 +506,28 @@ describe("split screen on iPad", () => {
     await app.closeTab(second!.id);
     expect(app.split).toBeNull();
     expect(app.activeTab?.id).toBe(first!.id);
+  });
+
+  it("opens up to four panes beside and below; Close pane keeps the tab", async () => {
+    const { app, transport } = await started({ device: "iPad" });
+    await transport.invoke("tab_open", { url: "https://e.test/", private: false });
+    const [first, second, third, fourth, fifth] = app.state.tabs;
+    await app.activate(first!.id);
+    await app.openBeside(second!.id);
+    expect(app.canOpenBelow(third!.id)).toBe(true);
+    await app.openBelow(third!.id);
+    await app.openBeside(fourth!.id);
+    expect(app.split?.panes).toHaveLength(4);
+    // Four is the most: native offers no room, so neither item shows.
+    expect(app.splitRoom).toEqual({ beside: false, below: false });
+    expect(app.canOpenBeside(fifth!.id)).toBe(false);
+    expect(app.canOpenBelow(fifth!.id)).toBe(false);
+    // A pane already beside the one in front is not offered again.
+    expect(app.canOpenBeside(first!.id)).toBe(false);
+    await app.closePane(fourth!.id);
+    expect(app.split?.panes).toEqual([first!.id, second!.id, third!.id]);
+    expect(app.state.tabs.some((tab) => tab.id === fourth!.id)).toBe(true);
+    expect(app.splitRoom.beside).toBe(true);
   });
 
   it("an iPhone never splits, and a refusal says native's words", async () => {

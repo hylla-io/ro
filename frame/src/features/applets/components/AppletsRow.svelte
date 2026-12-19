@@ -2,13 +2,50 @@
   import { IS_MAC } from "$shared/platform";
   import * as stage from "../lib/stage.svelte";
   import { appletCopy } from "../lib/copy";
+  // The "where to open" choice loads the first time it is asked.
+  const loadChoice = () => import("./AppletChoice.svelte");
 
   /*
    * The applets, under the spaces: each opens over the whole window, like a
-   * space that takes the screen. Nothing shows until one is added in
-   * Settings › Applets.
+   * space that takes the screen. While applets stand beside the page,
+   * another one asks where to open: beside the page too (when the window
+   * has room for one more pane) or over the whole window. Nothing shows
+   * until one is added in Settings › Applets.
    */
   const applets = $derived(IS_MAC ? stage.list() : []);
+  /** The applet whose "where to open" choice is out. */
+  let choosing = $state<string | null>(null);
+  let asker: HTMLElement | null = null;
+
+  const choiceId = (name: string) => `applet-choice-${name}`;
+  const asks = (name: string) => stage.besidePages() && !stage.isShown(name);
+
+  $effect(() => {
+    // The choice goes when its question does: the panes closed, or it opened.
+    if (choosing !== null && !asks(choosing)) choosing = null;
+  });
+
+  function pick(name: string, from: HTMLElement) {
+    if (stage.besidePages() && stage.isShown(name)) return;
+    if (!asks(name)) {
+      void stage.open(name, { from });
+      return;
+    }
+    asker = from;
+    choosing = choosing === name ? null : name;
+  }
+
+  function dismiss() {
+    choosing = null;
+    asker?.focus();
+  }
+
+  function openAs(name: string, beside: boolean) {
+    const from = asker ?? undefined;
+    const edge = beside ? (stage.offers()[0] ?? null) : null;
+    choosing = null;
+    void stage.open(name, { from, beside: edge });
+  }
 </script>
 
 {#if applets.length > 0}
@@ -20,14 +57,27 @@
             type="button"
             class="applet"
             aria-label={appletCopy.open(applet.name)}
-            aria-current={stage.shownApplet() === applet.name ? "page" : undefined}
+            aria-current={stage.isShown(applet.name) ? "page" : undefined}
+            aria-expanded={asks(applet.name) ? choosing === applet.name : undefined}
+            aria-controls={choosing === applet.name ? choiceId(applet.name) : undefined}
             title={applet.ready ? undefined : appletCopy.notReady(applet.name)}
-            onclick={(event) => void stage.open(applet.name, { from: event.currentTarget })}
+            onclick={(event) => pick(applet.name, event.currentTarget)}
           >
             <span class="applet-mark" aria-hidden="true">{applet.name.charAt(0).toUpperCase()}</span
             >
             <span class="applet-label">{applet.name}</span>
           </button>
+          {#if choosing === applet.name}
+            {#await loadChoice() then { default: AppletChoice }}
+              <AppletChoice
+                id={choiceId(applet.name)}
+                name={applet.name}
+                beside={stage.offers().length > 0}
+                onpick={(beside) => openAs(applet.name, beside)}
+                ondismiss={dismiss}
+              />
+            {/await}
+          {/if}
         </li>
       {/each}
     </ul>

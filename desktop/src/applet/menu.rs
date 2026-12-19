@@ -6,9 +6,10 @@
 //! window before any view sees it, and the menu item stays for the pointer,
 //! VoiceOver and Control-F2.
 //!
-//! While an applet stands beside the pages, "Switch Between Applet and Page"
-//! (F6) moves the keyboard between the applet and the page in front; the
-//! same monitor takes F6 before a page can, and only then.
+//! While applets stand beside the pages, "Switch Between Applets and Page"
+//! (F6) moves the keyboard to the next of them or the page in front, in the
+//! layout's order, and Shift-F6 to the one before; the same monitor takes
+//! F6 before a page can, and only then.
 //!
 //! The items are added when an applet shows and taken out when it leaves.
 //! The menu bar is built elsewhere and may be built again while an applet
@@ -31,7 +32,7 @@ const BACK_LABEL: &str = "Back to Browser";
 pub(super) const SWITCH: &str = "applet.switch";
 /// F6, the key many apps move between panes with.
 pub(super) const SWITCH_KEYS: &str = "F6";
-const SWITCH_LABEL: &str = "Switch Between Applet and Page";
+const SWITCH_LABEL: &str = "Switch Between Applets and Page";
 /// The virtual key code of F6 (`kVK_F6`).
 const F6_KEY_CODE: u16 = 0x61;
 /// An item only View holds, which finds it in any language.
@@ -55,10 +56,16 @@ thread_local! {
     static BESIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether a key press is the switch's: F6 with no modifier but the
-/// function key's own.
-fn is_switch_key(key_code: u16, command: bool, option: bool, shift: bool, control: bool) -> bool {
-    key_code == F6_KEY_CODE && !command && !option && !shift && !control
+/// Whether a key press is the switch's, and which way: F6 alone forward,
+/// Shift-F6 back, with no other modifier but the function key's own.
+fn switch_way(
+    key_code: u16,
+    command: bool,
+    option: bool,
+    shift: bool,
+    control: bool,
+) -> Option<bool> {
+    (key_code == F6_KEY_CODE && !command && !option && !control).then_some(!shift)
 }
 
 /// Whether a key press is Back's: Command and Option, no other modifier,
@@ -123,19 +130,19 @@ fn watch_keys(app: &AppHandle, on: bool) {
             typed.as_deref(),
         );
         if !back {
-            let switch = BESIDE.get()
-                && is_switch_key(
-                    event_ref.keyCode(),
-                    flags.contains(NSEventModifierFlags::Command),
-                    flags.contains(NSEventModifierFlags::Option),
-                    flags.contains(NSEventModifierFlags::Shift),
-                    flags.contains(NSEventModifierFlags::Control),
-                );
-            if !switch {
+            let way = switch_way(
+                event_ref.keyCode(),
+                flags.contains(NSEventModifierFlags::Command),
+                flags.contains(NSEventModifierFlags::Option),
+                flags.contains(NSEventModifierFlags::Shift),
+                flags.contains(NSEventModifierFlags::Control),
+            )
+            .filter(|_| BESIDE.get());
+            let Some(forward) = way else {
                 return event.as_ptr();
-            }
+            };
             if !event_ref.isARepeat() {
-                super::view::switch_keyboard(&leave_app);
+                super::view::switch_keyboard(&leave_app, forward);
             }
             return std::ptr::null_mut();
         }
@@ -222,7 +229,7 @@ pub(super) fn listen(app: &AppHandle) {
             });
         }
         SWITCH => {
-            super::hub::on_main(app, super::view::switch_keyboard);
+            super::hub::on_main(app, |app| super::view::switch_keyboard(app, true));
         }
         _ => {}
     });
@@ -247,12 +254,18 @@ mod tests {
     }
 
     #[test]
-    fn the_switch_is_f6_alone() {
-        assert!(is_switch_key(F6_KEY_CODE, false, false, false, false));
-        assert!(!is_switch_key(F6_KEY_CODE, true, false, false, false));
-        assert!(!is_switch_key(F6_KEY_CODE, false, true, false, false));
-        assert!(!is_switch_key(F6_KEY_CODE, false, false, true, false));
-        assert!(!is_switch_key(F6_KEY_CODE, false, false, false, true));
-        assert!(!is_switch_key(0x62, false, false, false, false), "F7");
+    fn the_switch_is_f6_forward_and_shift_f6_back() {
+        assert_eq!(
+            switch_way(F6_KEY_CODE, false, false, false, false),
+            Some(true)
+        );
+        assert_eq!(
+            switch_way(F6_KEY_CODE, false, false, true, false),
+            Some(false)
+        );
+        assert_eq!(switch_way(F6_KEY_CODE, true, false, false, false), None);
+        assert_eq!(switch_way(F6_KEY_CODE, false, true, false, false), None);
+        assert_eq!(switch_way(F6_KEY_CODE, false, false, false, true), None);
+        assert_eq!(switch_way(0x62, false, false, false, false), None, "F7");
     }
 }

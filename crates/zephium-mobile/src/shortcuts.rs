@@ -6,6 +6,8 @@
 //! shortcut holds Command or Control, so plain typing, arrows, Tab, Escape
 //! and the editing keys (Command-C, V, X, Z, A) stay with the page.
 
+use crate::split::Dir;
+
 /// `UIKeyModifierShift`, `UIKeyModifierControl`, `UIKeyModifierAlternate`
 /// and `UIKeyModifierCommand` (UICommand.h).
 pub const SHIFT: isize = 1 << 17;
@@ -47,12 +49,14 @@ pub enum Shortcut {
     CloseSheet,
     /// Leaves the applet that fills the screen, as its Back button does.
     LeaveApplet,
-    /// Gives the keys to the left or right pane of a split (iPad).
-    FocusLeftPane,
-    FocusRightPane,
-    /// Moves the divider of a split one step left or right (iPad).
-    DividerLeft,
-    DividerRight,
+    /// Gives the keys to the pane before or after the focused one, in
+    /// reading order (iPad).
+    FocusPreviousPane,
+    FocusNextPane,
+    /// Gives the keys to the pane next to the focused one that way (iPad).
+    FocusPane(Dir),
+    /// Moves the divider nearest the focused pane one step that way (iPad).
+    Divider(Dir),
 }
 
 /// The menu of the iPadOS menu bar a shortcut sits in.
@@ -394,35 +398,79 @@ pub const BINDINGS: &[Binding] = &[
         OPTION | COMMAND,
         Menu::View,
     ),
-    // A split's panes and divider, only while one shows. Command-[ and ] are
+    // The panes and dividers, only while panes show. Command-[ and ] are
     // Back and Forward, and Option-Command-Arrow switches spaces, so the
-    // panes take Option-Command-[ and ], and the divider adds Shift to the
-    // spaces' arrows.
+    // panes take Option-Command-[ and ] in reading order and
+    // Control-Command-Arrow by direction (an arrow is on every keyboard
+    // layout, a bracket is not), and the dividers add Shift to the spaces'
+    // arrows.
     shown(
-        Shortcut::FocusLeftPane,
-        "Focus Left Pane",
+        Shortcut::FocusPreviousPane,
+        "Focus Previous Pane",
         "[",
         OPTION | COMMAND,
         Menu::Window,
     ),
     shown(
-        Shortcut::FocusRightPane,
-        "Focus Right Pane",
+        Shortcut::FocusNextPane,
+        "Focus Next Pane",
         "]",
         OPTION | COMMAND,
         Menu::Window,
     ),
     shown(
-        Shortcut::DividerLeft,
+        Shortcut::FocusPane(Dir::Left),
+        "Focus Pane on the Left",
+        "UIKeyInputLeftArrow",
+        CONTROL | COMMAND,
+        Menu::Window,
+    ),
+    shown(
+        Shortcut::FocusPane(Dir::Right),
+        "Focus Pane on the Right",
+        "UIKeyInputRightArrow",
+        CONTROL | COMMAND,
+        Menu::Window,
+    ),
+    shown(
+        Shortcut::FocusPane(Dir::Up),
+        "Focus Pane Above",
+        "UIKeyInputUpArrow",
+        CONTROL | COMMAND,
+        Menu::Window,
+    ),
+    shown(
+        Shortcut::FocusPane(Dir::Down),
+        "Focus Pane Below",
+        "UIKeyInputDownArrow",
+        CONTROL | COMMAND,
+        Menu::Window,
+    ),
+    shown(
+        Shortcut::Divider(Dir::Left),
         "Move Divider Left",
         "UIKeyInputLeftArrow",
         SHIFT | OPTION | COMMAND,
         Menu::Window,
     ),
     shown(
-        Shortcut::DividerRight,
+        Shortcut::Divider(Dir::Right),
         "Move Divider Right",
         "UIKeyInputRightArrow",
+        SHIFT | OPTION | COMMAND,
+        Menu::Window,
+    ),
+    shown(
+        Shortcut::Divider(Dir::Up),
+        "Move Divider Up",
+        "UIKeyInputUpArrow",
+        SHIFT | OPTION | COMMAND,
+        Menu::Window,
+    ),
+    shown(
+        Shortcut::Divider(Dir::Down),
+        "Move Divider Down",
+        "UIKeyInputDownArrow",
         SHIFT | OPTION | COMMAND,
         Menu::Window,
     ),
@@ -470,10 +518,10 @@ impl Shortcut {
             Self::Settings => "settings".into(),
             Self::CloseSheet => "close-sheet".into(),
             Self::LeaveApplet => "leave-applet".into(),
-            Self::FocusLeftPane => "focus-left-pane".into(),
-            Self::FocusRightPane => "focus-right-pane".into(),
-            Self::DividerLeft => "divider-left".into(),
-            Self::DividerRight => "divider-right".into(),
+            Self::FocusPreviousPane => "focus-previous-pane".into(),
+            Self::FocusNextPane => "focus-next-pane".into(),
+            Self::FocusPane(dir) => format!("focus-pane-{}", dir_name(dir)),
+            Self::Divider(dir) => format!("divider-{}", dir_name(dir)),
         }
     }
 
@@ -521,8 +569,18 @@ pub struct Context {
     pub spaces: usize,
     /// An applet fills the screen.
     pub applet: bool,
-    /// Two panes show side by side.
+    /// Panes show.
     pub split: bool,
+}
+
+/// A direction's name in a shortcut's id.
+fn dir_name(dir: Dir) -> &'static str {
+    match dir {
+        Dir::Left => "left",
+        Dir::Right => "right",
+        Dir::Up => "up",
+        Dir::Down => "down",
+    }
 }
 
 /// Whether `shortcut` can act now. One that cannot is greyed in the menu
@@ -556,10 +614,10 @@ pub fn available(shortcut: Shortcut, now: Context) -> bool {
         | Shortcut::Settings => true,
         Shortcut::CloseSheet => now.sheet,
         Shortcut::LeaveApplet => now.applet,
-        Shortcut::FocusLeftPane
-        | Shortcut::FocusRightPane
-        | Shortcut::DividerLeft
-        | Shortcut::DividerRight => now.split,
+        Shortcut::FocusPreviousPane
+        | Shortcut::FocusNextPane
+        | Shortcut::FocusPane(_)
+        | Shortcut::Divider(_) => now.split,
     }
 }
 
@@ -668,13 +726,19 @@ mod tests {
             );
         }
         // An arrow only with Option and Command, which no page or field uses
-        // on iPad (the Mac's keys for spaces), and Shift added for the
-        // divider; never a function key.
+        // on iPad (the Mac's keys for spaces), with Shift added for the
+        // dividers, or with Control and Command for the panes; never a
+        // function key.
         for binding in BINDINGS {
             let arrow = binding.input.ends_with("Arrow");
-            let held = binding.modifiers & !SHIFT;
+            let held = binding.modifiers;
+            let kept = [
+                OPTION | COMMAND,
+                SHIFT | OPTION | COMMAND,
+                CONTROL | COMMAND,
+            ];
             assert!(
-                !binding.input.starts_with("UIKeyInput") || (arrow && held == OPTION | COMMAND),
+                !binding.input.starts_with("UIKeyInput") || (arrow && kept.contains(&held)),
                 "{} takes an arrow or a function key",
                 binding.title
             );
@@ -911,10 +975,12 @@ mod tests {
             ..page
         };
         for shortcut in [
-            Shortcut::FocusLeftPane,
-            Shortcut::FocusRightPane,
-            Shortcut::DividerLeft,
-            Shortcut::DividerRight,
+            Shortcut::FocusPreviousPane,
+            Shortcut::FocusNextPane,
+            Shortcut::FocusPane(Dir::Left),
+            Shortcut::FocusPane(Dir::Down),
+            Shortcut::Divider(Dir::Right),
+            Shortcut::Divider(Dir::Up),
         ] {
             assert!(!available(shortcut, page), "{shortcut:?} without a split");
             assert!(available(shortcut, split), "{shortcut:?} in a split");
@@ -930,16 +996,22 @@ mod tests {
                 .map(|b| (b.input, b.modifiers))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(keys(Shortcut::FocusLeftPane), [("[", OPTION | COMMAND)]);
-        assert_eq!(keys(Shortcut::FocusRightPane), [("]", OPTION | COMMAND)]);
-        assert_eq!(
-            keys(Shortcut::DividerLeft),
-            [("UIKeyInputLeftArrow", SHIFT | OPTION | COMMAND)]
-        );
-        assert_eq!(
-            keys(Shortcut::DividerRight),
-            [("UIKeyInputRightArrow", SHIFT | OPTION | COMMAND)]
-        );
+        assert_eq!(keys(Shortcut::FocusPreviousPane), [("[", OPTION | COMMAND)]);
+        assert_eq!(keys(Shortcut::FocusNextPane), [("]", OPTION | COMMAND)]);
+        // (direction, arrow)
+        let arrows = [
+            (Dir::Left, "UIKeyInputLeftArrow"),
+            (Dir::Right, "UIKeyInputRightArrow"),
+            (Dir::Up, "UIKeyInputUpArrow"),
+            (Dir::Down, "UIKeyInputDownArrow"),
+        ];
+        for (dir, arrow) in arrows {
+            assert_eq!(keys(Shortcut::FocusPane(dir)), [(arrow, CONTROL | COMMAND)]);
+            assert_eq!(
+                keys(Shortcut::Divider(dir)),
+                [(arrow, SHIFT | OPTION | COMMAND)]
+            );
+        }
         // Back, Forward, the spaces and leaving an applet keep their keys.
         assert_eq!(keys(Shortcut::Back), [("[", COMMAND)]);
         assert_eq!(keys(Shortcut::Forward), [("]", COMMAND)]);
@@ -948,10 +1020,16 @@ mod tests {
             [("UIKeyInputRightArrow", OPTION | COMMAND)]
         );
         assert_eq!(keys(Shortcut::LeaveApplet), [("b", OPTION | COMMAND)]);
-        // Shift-Option-Arrow and Shift-Command-Arrow select text in a field.
+        // Shift-Option-Arrow and Shift-Command-Arrow select text in a field,
+        // Option-Arrow and Command-Arrow move in it, and Control-Option is
+        // VoiceOver's own.
         for (input, modifiers) in [
             ("UIKeyInputLeftArrow", SHIFT | OPTION),
             ("UIKeyInputRightArrow", SHIFT | COMMAND),
+            ("UIKeyInputUpArrow", OPTION),
+            ("UIKeyInputDownArrow", COMMAND),
+            ("UIKeyInputLeftArrow", CONTROL | OPTION),
+            ("UIKeyInputDownArrow", CONTROL | OPTION | COMMAND),
         ] {
             assert!(
                 !BINDINGS

@@ -143,6 +143,7 @@ fn summary(info: AppletInfo) -> AppletSummary {
         syncing: info.syncing,
         ready: info.ready,
         resume: false,
+        resume_at: None,
         beside: None,
     }
 }
@@ -1008,16 +1009,21 @@ pub(super) fn list(app: &AppHandle) -> Vec<AppletSummary> {
     let Some(hub) = hub(app) else {
         return Vec::new();
     };
-    let saved = super::stage::Saved::read(&hub.folder);
-    let resume = saved.resume(|name| hub.registry.get(name).is_some());
+    let resume =
+        super::stage::Saved::read(&hub.folder).resume(|name| hub.registry.get(name).is_some());
+    let order = resume
+        .names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
     hub.list()
         .into_iter()
         .map(summary)
         .map(|mut applet| {
-            applet.resume = resume == Some(applet.name.as_str());
-            if applet.resume {
-                applet.beside = saved.beside(&applet.name).map(|(right, _)| right);
-            }
+            let at = order.iter().position(|name| *name == applet.name);
+            applet.resume = at.is_some();
+            applet.resume_at = at.and_then(|at| u32::try_from(at).ok());
+            applet.beside = resume.pane(&applet.name).map(|pane| pane.edge);
             applet
         })
         .collect()

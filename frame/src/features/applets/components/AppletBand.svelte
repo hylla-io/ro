@@ -17,7 +17,8 @@
    * The thin band over an applet that holds the window: room for the
    * traffic lights, the applet's name and the way back. Native draws the
    * applet right under it, so nothing privileged draws over the applet. The
-   * rest of the chrome is inert while it shows.
+   * rest of the chrome is inert while it shows. Applets beside the pages get
+   * a bar each instead (`AppletSide`).
    */
 
   let element = $state<HTMLElement>();
@@ -62,16 +63,16 @@
     const follow = () => {
       const bottom = element?.getBoundingClientRect().bottom ?? 0;
       const rect = wholeRect(bottom, window.innerWidth, window.innerHeight);
-      if (rect) void commands.appletSetRect(rect);
+      if (rect) void commands.appletSetRect(rect, null);
     };
     window.addEventListener("resize", follow);
     return () => window.removeEventListener("resize", follow);
   });
 </script>
 
-{#if name && side !== null}
+{#if side !== null && side.panes.length > 0}
   {#await loadAppletSide() then { default: AppletSide }}
-    <AppletSide {name} view={side} />
+    <AppletSide view={side} />
   {/await}
 {:else if name && whole}
   <header
@@ -88,7 +89,7 @@
         type="button"
         class="applet-back"
         aria-label={appletCopy.besideLabel(name)}
-        onclick={() => void stage.showBeside(false)}
+        onclick={() => void stage.showBeside(name, "left")}
       >
         {appletCopy.beside}
       </button>

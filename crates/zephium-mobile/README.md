@@ -107,30 +107,37 @@ Settings › Page layout: **Whole screen** (the default) or **Standard**.
 - A sheet that leaves part of the page free (the phone's menu, every iPad
   panel) keeps the page visible around it, dimmed; a tap there closes the
   sheet.
-- Split (iPad only): "Open beside" in a tab's menu, or in an applet's menu
-  in the switcher, puts it beside the tab in front, and the two share the
-  page area (`src/split.rs`, on `zephium_core::split`, held to two panes
-  for now). The tab in front is the focused pane: the address bar, Apple
-  Pencil, the shortcuts and an applet's replies go to it. A touch in the
-  other pane focuses it; a thick ring, not only a colour, marks the focused
-  pane. The divider (`src/app/split_host.rs`) has a 44-point target; a
-  finger, the Pencil or a pointer drags it, the arrows move it once it has
-  the keyboard focus, and VoiceOver adjusts it ("Divider between ..." with
-  each pane's share). The share stays between a fifth and four fifths, and
-  each pane at least 280 points while there is room. An applet in a pane
-  is a pane: the bars stay and it has no Back button. Another tab in front
-  shows alone and the split waits; either pane's menu offers "Close split",
-  and closing a pane's tab ends it. The split is kept across a relaunch,
-  unless a pane is private. A window narrower than 700 points (Split View,
-  Stage Manager, a narrow portrait) shows the focused pane alone, an applet
-  over the whole screen, until it is wide again. An iPhone never splits.
+- Panes (iPad only), like tmux: "Open beside" or "Open below" in a tab's
+  menu, or in an applet's menu in the switcher, splits the focused pane and
+  puts the tab after it, side by side or stacked, up to four panes of one
+  space (`src/split.rs`, a `zephium_core::split` tree). A pane is offered
+  only where every pane keeps its least size, 280 points wide and 200 tall.
+  The tab in front is the focused pane: the address bar, Apple Pencil, the
+  shortcuts and an applet's replies go to it. A touch in another pane
+  focuses it, and so does the keyboard focus or VoiceOver's cursor moving
+  into it; a thick ring, not only a colour, marks the focused pane. Each
+  divider (`src/app/split_host.rs`) has a 44-point target; a finger, the
+  Pencil or a pointer drags it, its own arrows move it once it has the
+  keyboard focus, and VoiceOver adjusts it ("Divider between ..." with each
+  side's share). VoiceOver reads the panes in layout order, each divider
+  between the parts it divides. Each share stays between a fifth and four
+  fifths while the panes keep their least size. A start page or a failed
+  load in a pane is drawn by the chrome inside that pane. An applet in a
+  pane is a pane: the bars stay and it has no Back button. Another tab in
+  front shows alone and the panes wait; a pane's menu offers "Close pane"
+  (its tab stays open; the part beside it takes its room) and "Close
+  split", and closing a pane's tab closes its pane. The tree is kept across
+  a relaunch, without its private panes. A window too small for every pane
+  (Split View, Stage Manager) shows the focused pane alone, an applet over
+  the whole screen, until it is big enough again. An iPhone never splits.
 
 The debug driver (`src/app/debug.rs`) drives it: `nav_press`, `nav_key`
 (`toggle` or `address`), `nav_drag` (`to`), `nav_page_touch`,
 `nav_pencil` (`down`, `hover`) and `nav_describe`; for a split,
-`split_beside` (`id` or `applet`), `split_close`, `split_touch`
-(`at`), `split_drag` (`x`), `split_adjust` (`up`) and
-`split_describe`.
+`split_beside` and `split_below` (`id` or `applet`), `split_close`,
+`split_close_pane` (`id`), `split_touch` (`at`), `split_drag` (`to`,
+`divider`), `split_adjust` (`up`, `divider`), `split_focus_enter` (`id`)
+and `split_describe`.
 
 ## Keyboard and trackpad
 
@@ -158,8 +165,9 @@ reach the page or the field.
 | Shift-Command-L | Show or hide the sidebar (the tabs on a phone) |
 | Option-Command-T | Show or hide the navigation (in an applet: the switcher) |
 | Option-Command-B | Back to Zephium, out of the applet in front (only then) |
-| Option-Command-[ and Option-Command-] | Focus the left or right pane (iPad, while two panes show) |
-| Shift-Option-Command-Left and Right | Move the divider between two panes (iPad, while they show) |
+| Option-Command-[ and Option-Command-] | Focus the previous or next pane (iPad, while panes show) |
+| Control-Command-Arrow | Focus the pane that way (iPad, while panes show) |
+| Shift-Option-Command-Arrow | Move the divider nearest the focused pane that way (iPad, while panes show) |
 | Shift-Command-\\ | Show all tabs |
 | Command-Y | History |
 | Command-comma | Settings |

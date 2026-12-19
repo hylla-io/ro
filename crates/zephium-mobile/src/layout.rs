@@ -62,11 +62,11 @@ pub struct PageRect {
 }
 
 impl PageRect {
-    fn right(self) -> f64 {
+    pub fn right(self) -> f64 {
         self.x + self.width
     }
 
-    fn bottom(self) -> f64 {
+    pub fn bottom(self) -> f64 {
         self.y + self.height
     }
 

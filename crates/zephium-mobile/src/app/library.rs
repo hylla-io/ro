@@ -73,22 +73,25 @@ pub(crate) fn run(app: &AppHandle, command: LibraryCommand) -> Reply<LibraryRepl
     Ok(handled.reply)
 }
 
-/// Two panes show one space: a split whose web tabs now sit in two spaces
+/// The panes show one space: a split whose web tabs now sit in two spaces
 /// (a pane moved to another space) ends, and the focused pane stays.
 /// Returns whether it ended.
 fn split_in_one_space(app: &AppHandle, service: &LibraryService) -> bool {
     let shared = app.state::<Shared>();
-    let pair = {
+    let panes: Vec<String> = {
         let model = shared.model();
         model
-            .active_id()
-            .and_then(|active| Some((active.to_owned(), model.split_partner(active)?)))
+            .split()
+            .map(|split| split.tabs().into_iter().map(str::to_owned).collect())
+            .unwrap_or_default()
     };
-    let Some((active, partner)) = pair else {
-        return false;
-    };
-    let (here, there) = (service.space_of(&active), service.space_of(&partner));
-    crate::split::spaces_differ(here.as_deref(), there.as_deref()) && shared.model().close_split()
+    let spaces: Vec<Option<String>> = panes.iter().map(|tab| service.space_of(tab)).collect();
+    let mixed = spaces.iter().enumerate().any(|(index, a)| {
+        spaces[index + 1..]
+            .iter()
+            .any(|b| crate::split::spaces_differ(a.as_deref(), b.as_deref()))
+    });
+    mixed && shared.model().close_split()
 }
 
 /// Makes the tab changes a library change asks for, in order. True when a

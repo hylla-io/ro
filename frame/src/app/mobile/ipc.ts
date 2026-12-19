@@ -73,17 +73,30 @@ export type State = {
   navigation: boolean;
   /** What this device is ("iPhone", "iPad"), as the system says. */
   device?: string | null;
-  /** Two tabs side by side on an iPad, while there are. */
+  /** Up to four tabs sharing the page area on an iPad, while there are. */
   split?: SplitView | null;
+  /** Where one more pane could go beside the tab in front (iPad). */
+  splitRoom?: SplitRoom;
 };
 
 /**
- * The split: which tab is on each side, and whether it shows. It shows while
- * one of its tabs is in front (the focused pane) and the window is wide
- * enough; otherwise the tab in front fills the page area alone, an applet
- * the whole screen.
+ * The panes: their tabs in reading order (left before right, top before
+ * bottom), and whether they show. They show while one of their tabs is in
+ * front (the focused pane) and the window holds every pane; otherwise the
+ * tab in front fills the page area alone, an applet the whole screen.
  */
-type SplitView = { left: string; right: string; shown: boolean };
+type SplitView = {
+  panes: string[];
+  shown: boolean;
+  /** Where each pane shows in the window while they show, in CSS px. */
+  rects?: PaneRect[];
+};
+
+/** One pane's place in the window. */
+type PaneRect = { id: string; x: number; y: number; width: number; height: number };
+
+/** Whether one more pane fits beside (side by side) or below (stacked) the tab in front. */
+type SplitRoom = { beside: boolean; below: boolean };
 
 export type HistoryEntry = {
   id: number;
@@ -322,10 +335,14 @@ type Commands = {
   tab_open: [{ url: string | null; private: boolean }, string];
   tab_close: [{ id: string }, void];
   tab_activate: [{ id: string }, void];
-  /** Opens a tab beside the tab in front, which keeps its pane (iPad); it takes the focus. */
+  /** Opens a tab in a new pane beside the tab in front, which keeps its pane (iPad); it takes the focus. */
   tab_open_beside: [{ id: string }, void];
+  /** Opens a tab in a new pane below the tab in front (iPad); it takes the focus. */
+  tab_open_below: [{ id: string }, void];
   /** Ends the split; the focused pane stays, alone. */
   split_close: [Record<string, never>, void];
+  /** Closes one pane; its tab stays open and the pane beside takes its room. */
+  split_close_pane: [{ id: string }, void];
   tab_navigate: [{ id: string; input: string }, void];
   tab_back: [{ id: string }, void];
   tab_forward: [{ id: string }, void];
@@ -364,6 +381,8 @@ type Commands = {
   applet_open: [{ name: string }, string];
   /** Opens the applet beside the tab in front, as a pane, not the whole screen (iPad); returns its tab's id. */
   applet_open_beside: [{ name: string }, string];
+  /** Opens the applet below the tab in front, as a pane (iPad); returns its tab's id. */
+  applet_open_below: [{ name: string }, string];
   /** Removes the applet and every note it kept on this device. */
   applet_remove: [{ name: string }, void];
   /** The applet's outside AI connections; never a key. */

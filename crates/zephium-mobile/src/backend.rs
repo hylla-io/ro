@@ -485,9 +485,13 @@ mod tests {
         let split = SavedTabs {
             tabs: vec![tabs.tabs[0].clone(), tabs.tabs[0].clone()],
             split: Some(crate::model::SavedSplit {
-                left: 0,
-                right: 1,
-                ratio: 0.4,
+                tree: Some(crate::split::SavedPane::Branch {
+                    below: true,
+                    ratio: 0.4,
+                    a: Box::new(crate::split::SavedPane::Leaf(0)),
+                    b: Box::new(crate::split::SavedPane::Leaf(1)),
+                }),
+                ..crate::model::SavedSplit::default()
             }),
             ..tabs.clone()
         };

@@ -5,20 +5,23 @@
 //! `applet://<name>/` from the kept copy, admits navigation only by the
 //! shared rule and only to its own applet, takes the door script in its main
 //! frame alone, denies new windows, and loads its page again when WebKit's
-//! page process goes away. One applet shows at a time; a hidden one keeps
-//! its view, so the page keeps its state. Views live on the main thread.
+//! page process goes away. A hidden applet keeps its view, so the page keeps
+//! its state. Views live on the main thread.
 //!
-//! A shown applet holds the whole window: the shell takes every page off the
+//! One applet may hold the whole window: the shell takes every page off the
 //! stage while it shows, "Back to Browser" is in the View menu, and the
 //! stage is kept in the applet folder so the applet opens again at launch.
 //! Leaving gives the keyboard back to the page or the chrome, wherever it
 //! was when the applet opened.
 //!
-//! Or it stands beside the pages: the shell splits the content region and
-//! its watch tells this module where the applet's strip is after each
-//! layout that moves it. The view goes under the chrome's bar at the top of
-//! the strip, and the chrome hears where the bar and the divider are.
-//! "Switch Between Applet and Page" (F6) moves the keyboard between the two.
+//! Or up to three stand in panes around the pages: the shell splits the
+//! content region and its watch tells this module where each applet's pane
+//! is after each layout that moves one. Each view goes under the chrome's
+//! bar at the top of its pane, and the chrome hears where the bars, the
+//! dividers and the pages are. In a window too small for every pane the
+//! focused applet takes the whole region and the others wait hidden.
+//! "Switch Between Applets and Page" (F6, Shift-F6 back) moves the keyboard
+//! through the panes and the page in the layout's order.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -37,9 +40,9 @@ use wry::{
 };
 use zephium_applet::{calls, APPLET_SCHEME};
 
-use super::rules::{AppletRect, Claim, Crash, Show, ViewBook, SIDE_RATIO};
+use super::rules::{AppletEdge, AppletRect, Claim, Crash, Layout, Show, ViewBook, SIDE_RATIO};
 use super::stage::Saved;
-use super::{door, hub, menu, upload, AppletDone, AppletPlace, AppletSideView};
+use super::{door, hub, menu, upload, AppletDone, AppletPaneView, AppletPlace, AppletStageView};
 
 /// Where a view made before its first place waits, hidden.
 const HIDDEN_BOUNDS: Rect = Rect {
@@ -53,44 +56,67 @@ const HIDDEN_BOUNDS: Rect = Rect {
 /// How long a command waits for the main thread.
 const MAIN_WAIT: Duration = Duration::from_secs(10);
 
-/// The UI command the chrome hears when an applet leaves the window.
+/// The UI command the chrome hears when the last applet leaves the window.
 const LEFT: &str = "applet.left";
-/// The event the chrome hears when the applet beside the pages moves, with
-/// its `AppletSideView`, or null when none stands there.
+/// The event the chrome hears when applets beside the pages move, with
+/// their `AppletStageView`, or null when none stands there.
 const SIDE_EVENT: &str = "zephium:applet-side";
 /// How long a divider must rest before its place is kept.
 const KEEP_AFTER_MOVE: Duration = Duration::from_millis(400);
+/// What a new pane hears when the window has no room for it.
+const NO_ROOM: &str = "there is no room beside the page for another applet";
 
 thread_local! {
     static VIEWS: RefCell<HashMap<String, wry::WebView>> = RefCell::new(HashMap::new());
     static BOOK: RefCell<ViewBook> = RefCell::new(ViewBook::default());
-    /// The keyboard was in a page when the shown applet opened.
+    /// The keyboard was in a page when the first applet opened.
     static FROM_PAGE: Cell<bool> = const { Cell::new(false) };
-    /// The shown applet stands beside the pages: at the right edge when
-    /// true, and its share. None: it holds the whole window.
-    static BESIDE: Cell<Option<(bool, f64)>> = const { Cell::new(None) };
-    /// The shown applet beside the pages waits for its first place before
-    /// it shows.
-    static AWAITING: Cell<bool> = const { Cell::new(false) };
-    /// The shown applet beside the pages is hidden while the shell gives it
+    /// The applet beside the pages that waits for its first place before it
+    /// shows, and takes the keyboard then.
+    static AWAITING: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The applets beside the pages are hidden while the shell gives them
     /// no place: a chrome overlay (a menu, a sheet, the focus cover) is up.
-    /// It shows again, without the keyboard, with its next place.
+    /// They show again, without the keyboard, with their next place.
     static STEPPED_AWAY: Cell<bool> = const { Cell::new(false) };
+    /// The applet that takes the whole region while the window is too
+    /// small for every pane.
+    static FALLBACK: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The applet the person last went into.
+    static FRONT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
+
+/// What the person asked the applets to take; the shell holds the same.
+static LAYOUT: Mutex<Layout> = Mutex::new(Layout::None);
 
 /// The stage to keep next; one writer at a time writes the newest.
 static KEPT: Mutex<Option<Saved>> = Mutex::new(None);
 /// Bumped by each stage to keep; a late write of an older one is skipped.
 static KEPT_SERIAL: AtomicU64 = AtomicU64::new(0);
 
-/// Where the shell last laid an applet beside the pages out, and its rule
+/// Where the shell last laid one applet beside the pages out, and its rule
 /// from a divider's place to the applet's share.
+struct PlacedPane {
+    view: AppletPaneView,
+    ratio_at: Box<dyn Fn(f64, f64) -> f64 + Send>,
+}
+
+/// Where the shell last laid the applets beside the pages out.
 struct Placed {
-    view: AppletSideView,
-    ratio_at: Box<dyn Fn(f64) -> f64 + Send>,
+    panes: Vec<PlacedPane>,
+    /// The region is too small for every pane: one applet takes this, its
+    /// bar on top.
+    whole: Option<BarAndView>,
+    pages: Option<AppletRect>,
+    order: Vec<Option<String>>,
+    offers: Vec<AppletEdge>,
 }
 
 static PLACED: Mutex<Option<Placed>> = Mutex::new(None);
+
+/// A bar over a pane and the view under it.
+type BarAndView = (AppletRect, AppletRect);
+/// One applet's view rect and kept share, as the shell placed it.
+type PanePlace = (String, AppletRect, f64);
 /// The shell holds this module's watch.
 static WATCHING: AtomicBool = AtomicBool::new(false);
 /// The share each applet last stood beside the pages at, this run.
@@ -140,40 +166,80 @@ fn stage(app: &AppHandle, command: zephium_app::Command) -> bool {
     sent
 }
 
-/// Gives the shell this module's watch for an applet beside the pages,
-/// once. It runs on the shell's thread: it keeps the place and queues the
-/// rest for the main thread.
+/// The shell's stage command for `layout`. `focus_page` gives the page in
+/// front the keyboard once it shows.
+fn stage_of(layout: &Layout, focus_page: bool) -> zephium_app::Command {
+    match layout {
+        Layout::None => zephium_app::Command::applet_stage_none(focus_page),
+        Layout::Whole(_) => zephium_app::Command::applet_stage_whole(),
+        Layout::Panes(panes) => zephium_app::Command::applet_stage_panes(
+            panes
+                .iter()
+                .map(|pane| (pane.name.clone(), pane.edge.name(), pane.ratio)),
+            focus_page,
+        ),
+    }
+}
+
+fn rect_of(rect: zephium_core::geometry::Rect) -> AppletRect {
+    AppletRect {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+    }
+}
+
+/// Gives the shell this module's watch for applets beside the pages, once.
+/// It runs on the shell's thread: it keeps the places and queues the rest
+/// for the main thread.
 fn watch_side(app: &AppHandle) {
     if WATCHING.swap(true, Ordering::AcqRel) {
         return;
     }
     let ear = app.clone();
-    let watch = zephium_app::Command::applet_place_watch(move |placement| {
-        let placed = placement.and_then(|p| {
-            let strip = AppletRect {
-                x: p.applet.x,
-                y: p.applet.y,
-                width: p.applet.width,
-                height: p.applet.height,
-            };
-            let (bar, view) = strip.under_bar()?;
-            let divider = p.divider.map(|d| AppletRect {
-                x: d.x,
-                y: d.y,
-                width: d.width,
-                height: d.height,
-            });
-            Some(Placed {
-                view: AppletSideView {
-                    bar,
-                    view,
-                    divider,
-                    ratio: p.ratio,
-                    share: p.share,
-                    right: p.right,
-                },
-                ratio_at: Box::new(move |x| p.ratio_at(x)),
-            })
+    let watch = zephium_app::Command::applet_place_watch(move |layout| {
+        let placed = layout.map(|layout| {
+            let offers = layout
+                .offer_names()
+                .into_iter()
+                .filter_map(AppletEdge::from_name)
+                .collect();
+            let panes = layout
+                .panes
+                .into_iter()
+                .filter_map(|p| {
+                    let edge = AppletEdge::from_name(p.edge_name())?;
+                    // A pane too short for its bar and a page waits hidden.
+                    let (bar, view) = rect_of(p.applet).under_bar()?;
+                    let moves = p
+                        .move_names()
+                        .into_iter()
+                        .filter_map(AppletEdge::from_name)
+                        .collect();
+                    let view = AppletPaneView {
+                        name: p.name.clone(),
+                        edge,
+                        bar,
+                        view,
+                        divider: Some(rect_of(p.divider)),
+                        ratio: p.ratio,
+                        share: p.share,
+                        moves,
+                    };
+                    Some(PlacedPane {
+                        view,
+                        ratio_at: Box::new(move |x, y| p.ratio_at(x, y)),
+                    })
+                })
+                .collect();
+            Placed {
+                panes,
+                whole: layout.whole.and_then(|whole| rect_of(whole).under_bar()),
+                pages: layout.pages.map(rect_of),
+                order: layout.order,
+                offers,
+            }
         });
         *lock(&PLACED) = placed;
         hub::on_main(&ear, follow);
@@ -191,7 +257,7 @@ fn ratio_of(app: &AppHandle, name: &str) -> f64 {
         .find(|(applet, _)| applet == name)
         .map(|(_, ratio)| *ratio);
     this_run
-        .or_else(|| hub::folder(app).and_then(|dir| Saved::read(&dir).beside(name).map(|(_, r)| r)))
+        .or_else(|| hub::folder(app).and_then(|dir| Saved::read(&dir).ratio_of(name)))
         .unwrap_or(SIDE_RATIO)
 }
 
@@ -201,21 +267,72 @@ fn note_ratio(name: &str, ratio: f64) {
     ratios.push((name.to_owned(), ratio));
 }
 
-/// Where the shown applet stands now. On the main thread.
+/// Where the applets beside the pages stand, as the chrome draws around
+/// them: none while a chrome overlay takes them off the stage. On the main
+/// thread.
+fn stage_view() -> Option<AppletStageView> {
+    let layout = lock(&LAYOUT).clone();
+    let Layout::Panes(panes) = &layout else {
+        return None;
+    };
+    let placed = lock(&PLACED);
+    let placed = placed.as_ref()?;
+    if let Some((bar, view)) = placed.whole {
+        // The fallback applet, or the first pane while none is picked yet
+        // (it just closed, or a layout came before `follow`): the bar never
+        // drops out between them.
+        let pane = FALLBACK
+            .with_borrow(Clone::clone)
+            .and_then(|name| panes.iter().find(|pane| pane.name == name))
+            .or_else(|| panes.first())?;
+        let name = pane.name.clone();
+        return Some(AppletStageView {
+            panes: vec![AppletPaneView {
+                name: name.clone(),
+                edge: pane.edge,
+                bar,
+                view,
+                divider: None,
+                ratio: pane.ratio,
+                share: 1.0,
+                moves: Vec::new(),
+            }],
+            pages: None,
+            order: vec![Some(name)],
+            offers: Vec::new(),
+        });
+    }
+    let in_order = placed
+        .order
+        .iter()
+        .flatten()
+        .filter_map(|name| placed.panes.iter().find(|p| &p.view.name == name))
+        .map(|p| p.view.clone())
+        .collect();
+    Some(AppletStageView {
+        panes: in_order,
+        pages: placed.pages,
+        order: placed.order.clone(),
+        offers: placed.offers.clone(),
+    })
+}
+
+/// Where the applets that show stand now. On the main thread.
 fn place_now() -> AppletPlace {
-    if BOOK.with_borrow(|book| book.shown().is_none()) {
+    if BOOK.with_borrow(|book| book.shown().is_empty()) {
         return AppletPlace::None;
     }
-    match BESIDE.get() {
-        None => AppletPlace::Whole,
-        Some(_) => AppletPlace::Beside {
-            view: lock(&PLACED).as_ref().map(|placed| placed.view),
-        },
+    // The layout's lock goes before `stage_view` takes it again.
+    let layout = lock(&LAYOUT).clone();
+    match layout {
+        Layout::None => AppletPlace::None,
+        Layout::Whole(_) => AppletPlace::Whole,
+        Layout::Panes(_) => AppletPlace::Beside { view: stage_view() },
     }
 }
 
-/// Tells the chrome where the applet beside the pages stands, or that
-/// none does. On the main thread.
+/// Tells the chrome where the applets beside the pages stand, or that none
+/// does. On the main thread.
 fn tell_chrome(app: &AppHandle) {
     let view = match place_now() {
         AppletPlace::Beside { view } => view,
@@ -224,45 +341,118 @@ fn tell_chrome(app: &AppHandle) {
     crate::emit_to_privileged(app, crate::MAIN_LABEL, SIDE_EVENT, &view);
 }
 
-/// The shell laid the applet beside the pages out again: its view goes
-/// under the bar, and shows if it waited for its first place. On the main
-/// thread.
+/// The applet beside the pages that has the keyboard, if one does. On the
+/// main thread.
+fn keyboard_applet() -> Option<String> {
+    let shown = BOOK.with_borrow(|book| book.shown().to_vec());
+    VIEWS.with_borrow(|views| {
+        shown
+            .into_iter()
+            .find(|name| views.get(name).is_some_and(has_keyboard))
+    })
+}
+
+/// Puts `name`'s view at `rect` and shows it; it takes the keyboard when
+/// it waited for this first place. On the main thread.
+fn put(window: Option<&WebviewWindow>, name: &str, rect: AppletRect) {
+    let bounds = window.and_then(|main| placed(main, rect));
+    VIEWS.with_borrow(|views| {
+        let (Some(view), Some(bounds)) = (views.get(name), bounds) else {
+            return;
+        };
+        if let Err(error) = view.set_bounds(bounds) {
+            eprintln!("applets: the applet view was not placed: {error}");
+        }
+        let _ = view.set_visible(true);
+        let first = AWAITING.with_borrow(|waiting| waiting.as_deref() == Some(name));
+        if first {
+            AWAITING.set(None);
+            let _ = view.focus();
+            FRONT.set(Some(name.to_owned()));
+        }
+    });
+}
+
+fn hide_view(name: &str) {
+    VIEWS.with_borrow(|views| {
+        if let Some(view) = views.get(name) {
+            let _ = view.set_visible(false);
+        }
+    });
+}
+
+/// The shell laid the applets beside the pages out again: each view goes
+/// under its bar, and shows if it waited for its first place. In a window
+/// too small for every pane, the focused applet takes the whole region and
+/// the others wait hidden. On the main thread.
 fn follow(app: &AppHandle) {
-    let place = lock(&PLACED).as_ref().map(|placed| placed.view);
-    let shown = BOOK.with_borrow(|book| book.shown().map(str::to_owned));
-    match (BESIDE.get(), shown, place) {
-        (Some((right, _)), Some(name), Some(place)) => {
-            BESIDE.set(Some((right, place.ratio)));
-            note_ratio(&name, place.ratio);
-            let bounds = app
-                .get_webview_window(crate::MAIN_LABEL)
-                .and_then(|main| placed(&main, place.view));
-            VIEWS.with_borrow(|views| {
-                if let (Some(view), Some(bounds)) = (views.get(&name), bounds) {
-                    if let Err(error) = view.set_bounds(bounds) {
-                        eprintln!("applets: the applet view was not placed: {error}");
-                    }
-                    if AWAITING.replace(false) {
-                        STEPPED_AWAY.set(false);
-                        let _ = view.set_visible(true);
-                        let _ = view.focus();
-                    } else if STEPPED_AWAY.replace(false) {
-                        let _ = view.set_visible(true);
-                    }
-                }
-            });
+    let layout = lock(&LAYOUT).clone();
+    let shown = BOOK.with_borrow(|book| book.shown().to_vec());
+    if !layout.is_panes() || shown.is_empty() {
+        tell_chrome(app);
+        return;
+    }
+    let main = app.get_webview_window(crate::MAIN_LABEL);
+    let places: Option<(Option<BarAndView>, Vec<PanePlace>)> =
+        lock(&PLACED).as_ref().map(|placed| {
+            (
+                placed.whole,
+                placed
+                    .panes
+                    .iter()
+                    .map(|p| (p.view.name.clone(), p.view.view, p.view.ratio))
+                    .collect(),
+            )
+        });
+    match places {
+        // No place: a chrome overlay is up, so the views step away and
+        // nothing native covers the overlay.
+        None => {
+            for name in &shown {
+                hide_view(name);
+            }
+            STEPPED_AWAY.set(true);
         }
-        // Beside the pages with no place: a chrome overlay is up, so the
-        // view steps away and nothing native covers the overlay.
-        (Some(_), Some(name), None) if !AWAITING.get() => {
-            VIEWS.with_borrow(|views| {
-                if let Some(view) = views.get(&name) {
-                    let _ = view.set_visible(false);
-                    STEPPED_AWAY.set(true);
+        Some((Some((_, view)), _)) => {
+            let names = layout.names();
+            let kept = FALLBACK
+                .with_borrow(Clone::clone)
+                .filter(|name| names.contains(&name.as_str()));
+            let pick = kept
+                .or_else(keyboard_applet)
+                .or_else(|| FRONT.with_borrow(Clone::clone))
+                .filter(|name| names.contains(&name.as_str()))
+                .or_else(|| names.first().map(|name| (*name).to_owned()));
+            FALLBACK.set(pick.clone());
+            for name in &shown {
+                if Some(name) != pick.as_ref() {
+                    hide_view(name);
                 }
-            });
+            }
+            if let Some(pick) = pick {
+                put(main.as_ref(), &pick, view);
+            }
+            STEPPED_AWAY.set(false);
         }
-        _ => {}
+        Some((None, panes)) => {
+            FALLBACK.set(None);
+            let mut layout = layout;
+            for name in &shown {
+                match panes.iter().find(|(pane, _, _)| pane == name) {
+                    Some((_, view, ratio)) => {
+                        layout.set_ratio(name, *ratio);
+                        note_ratio(name, *ratio);
+                        put(main.as_ref(), name, *view);
+                    }
+                    None => hide_view(name),
+                }
+            }
+            let mut kept = lock(&LAYOUT);
+            if kept.names() == layout.names() {
+                *kept = layout;
+            }
+            STEPPED_AWAY.set(false);
+        }
     }
     tell_chrome(app);
 }
@@ -282,32 +472,68 @@ fn has_keyboard(view: &wry::WebView) -> bool {
         .is_some_and(|inner| inner.isDescendantOf(page_view))
 }
 
-/// Moves the keyboard between the applet beside the pages and the page in
-/// front: from the applet to the page, from anywhere else to the applet.
-/// On the main thread.
-pub(super) fn switch_keyboard(app: &AppHandle) {
-    let (Some((right, ratio)), Some(name)) = (
-        BESIDE.get(),
-        BOOK.with_borrow(|book| book.shown().map(str::to_owned)),
-    ) else {
-        return;
-    };
-    let in_applet = VIEWS.with_borrow(|views| views.get(&name).is_some_and(has_keyboard));
-    if in_applet {
-        // The chrome takes the keyboard first, so it never stays in the
-        // applet when no page shows (a bare New Tab); a page that shows
-        // takes it from the chrome once the shell focuses it.
-        focus_chrome(app);
-        stage(
-            app,
-            zephium_app::Command::applet_stage_side(right, ratio, true),
-        );
+/// The stop after `at` in focus order `order`, or before it when not
+/// `forward`; a stop not in the order counts as the pages.
+pub(super) fn next_stop(
+    order: &[Option<String>],
+    at: Option<&str>,
+    forward: bool,
+) -> Option<Option<String>> {
+    if order.is_empty() {
+        return None;
+    }
+    let here = order
+        .iter()
+        .position(|stop| stop.as_deref() == at)
+        .or_else(|| order.iter().position(Option::is_none))
+        .unwrap_or(0);
+    let len = order.len();
+    let next = if forward {
+        (here + 1) % len
     } else {
-        VIEWS.with_borrow(|views| {
-            if let Some(view) = views.get(&name) {
-                let _ = view.focus();
+        (here + len - 1) % len
+    };
+    Some(order[next].clone())
+}
+
+/// Moves the keyboard to the next stop of the layout, or the one before
+/// when not `forward`: an applet beside the pages, or the page in front.
+/// On the main thread.
+pub(super) fn switch_keyboard(app: &AppHandle, forward: bool) {
+    let layout = lock(&LAYOUT).clone();
+    if !layout.is_panes() {
+        return;
+    }
+    let order = match stage_view() {
+        Some(view) if !view.order.is_empty() => {
+            let mut order = view.order;
+            if !order.iter().any(Option::is_none) {
+                // One applet over the whole region: the chrome is the
+                // other stop.
+                order.push(None);
             }
-        });
+            order
+        }
+        _ => return,
+    };
+    let at = keyboard_applet();
+    match next_stop(&order, at.as_deref(), forward) {
+        Some(Some(name)) => {
+            VIEWS.with_borrow(|views| {
+                if let Some(view) = views.get(&name) {
+                    let _ = view.focus();
+                }
+            });
+            FRONT.set(Some(name));
+        }
+        Some(None) => {
+            // The chrome takes the keyboard first, so it never stays in an
+            // applet when no page shows (a bare New Tab); a page that shows
+            // takes it from the chrome once the shell focuses it.
+            focus_chrome(app);
+            stage(app, stage_of(&layout, true));
+        }
+        None => {}
     }
 }
 
@@ -449,7 +675,7 @@ fn make(
         })
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_file_upload_handler(move |view, request, responder| {
-            let shows = BOOK.with_borrow(|book| book.shown() == Some(upload_name.as_str()));
+            let shows = BOOK.with_borrow(|book| book.shows(&upload_name));
             upload::present(&upload_name, shows, view, request, responder);
         })
         .with_on_page_load_handler(move |event, url| match event {
@@ -478,66 +704,152 @@ fn make(
     Ok(view)
 }
 
-/// Shows applet `name` and gives it focus: over `rect`, or beside the
-/// pages where the shell last laid it out (or, before its first place,
-/// once that comes). On the main thread.
+/// Shows applet `name` in `next`, the layout it opens into: over `rect`
+/// when it holds the whole window, else beside the pages where the shell
+/// lays it out (or, before its first place, once that comes). It takes the
+/// keyboard; applets `next` leaves out are hidden. On the main thread.
 fn show(
     app: &AppHandle,
     window: &WebviewWindow,
     name: &str,
     rect: AppletRect,
-    beside: bool,
+    next: &Layout,
 ) -> AppletDone {
     let refused = |message: &str| AppletDone::Refused {
         message: message.into(),
     };
-    let bounds = if beside {
-        lock(&PLACED)
-            .as_ref()
-            .and_then(|placed_now| placed(window, placed_now.view.view))
-    } else {
-        let Some(bounds) = placed(window, rect) else {
-            return refused("there is no room in the window for the applet");
-        };
-        Some(bounds)
-    };
-    let (plan, hide) = BOOK.with_borrow_mut(|book| book.open(name));
-    VIEWS.with_borrow_mut(|views| {
-        if let Some(view) = hide.as_ref().and_then(|hidden| views.get(hidden)) {
-            let _ = view.set_visible(false);
+    let whole = match next {
+        Layout::Whole(_) => {
+            let Some(bounds) = placed(window, rect) else {
+                return refused("there is no room in the window for the applet");
+            };
+            Some(bounds)
         }
-        match plan {
-            Show::Make => match make(app, window, name, bounds.unwrap_or(HIDDEN_BOUNDS)) {
+        _ => None,
+    };
+    let was_shown = BOOK.with_borrow(|book| book.shows(name));
+    let plan = BOOK.with_borrow_mut(|book| book.open(name));
+    let made = VIEWS.with_borrow_mut(|views| {
+        if plan == Show::Make {
+            match make(app, window, name, whole.unwrap_or(HIDDEN_BOUNDS)) {
                 Ok(view) => {
                     views.insert(name.to_owned(), view);
                 }
-                Err(message) => {
-                    BOOK.with_borrow_mut(|book| book.not_made(name));
-                    return AppletDone::Refused { message };
-                }
-            },
-            Show::Reload | Show::Keep => {}
+                Err(message) => return Err(message),
+            }
         }
         let Some(view) = views.get(name) else {
-            return refused("the applet view is gone");
+            return Err("the applet view is gone".to_owned());
         };
         if plan != Show::Keep {
             load(view, name);
         }
-        let Some(bounds) = bounds else {
-            // Beside the pages with no place yet: it shows with its first.
-            AWAITING.set(true);
-            return AppletDone::Done;
-        };
-        AWAITING.set(false);
-        STEPPED_AWAY.set(false);
-        if let Err(error) = view.set_bounds(bounds) {
-            eprintln!("applets: the applet view was not placed: {error}");
+        Ok(())
+    });
+    if let Err(message) = made {
+        if plan == Show::Make {
+            BOOK.with_borrow_mut(|book| book.not_made(name));
+        } else if !was_shown {
+            BOOK.with_borrow_mut(|book| book.hide(name));
         }
-        let _ = view.set_visible(true);
-        let _ = view.focus();
-        AppletDone::Done
-    })
+        return AppletDone::Refused { message };
+    }
+    // Only now, with its view sure, do the others go.
+    let keep = next.names();
+    let gone: Vec<String> = BOOK.with_borrow(|book| {
+        book.shown()
+            .iter()
+            .filter(|shown| !keep.contains(&shown.as_str()))
+            .cloned()
+            .collect()
+    });
+    for other in &gone {
+        hide_view(other);
+        upload::cancel(other);
+        BOOK.with_borrow_mut(|book| book.hide(other));
+    }
+    let same = *lock(&LAYOUT) == *next;
+    *lock(&LAYOUT) = next.clone();
+    FALLBACK.set(None);
+    FRONT.set(Some(name.to_owned()));
+    match whole {
+        Some(bounds) => {
+            AWAITING.set(None);
+            STEPPED_AWAY.set(false);
+            VIEWS.with_borrow(|views| {
+                if let Some(view) = views.get(name) {
+                    if let Err(error) = view.set_bounds(bounds) {
+                        eprintln!("applets: the applet view was not placed: {error}");
+                    }
+                    let _ = view.set_visible(true);
+                    let _ = view.focus();
+                }
+            });
+        }
+        None if same && was_shown => {
+            // Nothing moves, so no new place comes: it only takes the keyboard.
+            VIEWS.with_borrow(|views| {
+                if let Some(view) = views.get(name) {
+                    let _ = view.focus();
+                }
+            });
+        }
+        None => {
+            AWAITING.set(Some(name.to_owned()));
+            follow(app);
+        }
+    }
+    AppletDone::Done
+}
+
+/// Whether applet `name` fits at `edge` beside the pages now, as far as the
+/// shell last said: always when no pane stands or none was placed yet. A
+/// new pane needs an offered edge; a pane that stands may stay where it is,
+/// or move to an edge where every pane still fits.
+fn has_room(layout: &Layout, name: &str, edge: AppletEdge) -> bool {
+    if !layout.is_panes() {
+        return true;
+    }
+    let standing = layout.pane(name).map(|pane| pane.edge);
+    if standing == Some(edge) {
+        return true;
+    }
+    let placed = lock(&PLACED);
+    let Some(placed) = placed.as_ref() else {
+        return true;
+    };
+    room_in(
+        placed.whole.is_some(),
+        &placed.offers,
+        standing.map(|_| moves_of(placed, name)),
+        edge,
+    )
+}
+
+/// The edges pane `name` may move to, as the shell last placed it.
+fn moves_of(placed: &Placed, name: &str) -> Vec<AppletEdge> {
+    placed
+        .panes
+        .iter()
+        .find(|pane| pane.view.name == name)
+        .map(|pane| pane.view.moves.clone())
+        .unwrap_or_default()
+}
+
+/// The room rule: with one applet over the whole region nothing more fits;
+/// a pane that stands (`moves` given) goes only where it may move, a new one
+/// only where one is offered.
+fn room_in(
+    whole: bool,
+    offers: &[AppletEdge],
+    moves: Option<Vec<AppletEdge>>,
+    edge: AppletEdge,
+) -> bool {
+    !whole
+        && match moves {
+            Some(moves) => moves.contains(&edge),
+            None => offers.contains(&edge),
+        }
 }
 
 pub(super) async fn open(
@@ -545,7 +857,8 @@ pub(super) async fn open(
     name: String,
     rect: AppletRect,
     from_page: bool,
-    beside: Option<bool>,
+    beside: Option<AppletEdge>,
+    restoring: bool,
 ) -> AppletDone {
     let app = caller.app_handle().clone();
     if !hub::is_paired(&app, &name) {
@@ -553,70 +866,61 @@ pub(super) async fn open(
             message: "this applet is not added".into(),
         };
     }
-    let side = beside.map(|right| (right, ratio_of(&app, &name)));
-    match side {
-        Some((right, ratio)) => {
-            watch_side(&app);
-            stage(
-                &app,
-                zephium_app::Command::applet_stage_side(right, ratio, false),
-            );
-        }
-        // Pages leave the stage first, so none shows beside the applet.
-        None => {
-            stage(&app, zephium_app::Command::applet_stage_whole());
+    let before = lock(&LAYOUT).clone();
+    if let Some(edge) = beside {
+        if !has_room(&before, &name, edge) {
+            return AppletDone::Refused {
+                message: NO_ROOM.into(),
+            };
         }
     }
+    let next = match before.open(&name, beside, ratio_of(&app, &name)) {
+        Ok(next) => next,
+        Err(message) => return AppletDone::Refused { message },
+    };
+    if next.is_panes() {
+        watch_side(&app);
+    }
+    // Pages leave the stage first, so none shows beside a whole applet.
+    stage(&app, stage_of(&next, false));
     let window = caller.clone();
-    let kept = name.clone();
+    let opened = next.clone();
     let shown = on_main_or_never(&app, move |app| {
-        let first = BOOK.with_borrow(|book| book.shown().is_none());
-        let was = BESIDE.replace(side);
-        let done = show(app, &window, &name, rect, side.is_some());
-        let any = BOOK.with_borrow(|book| book.shown().is_some());
-        if done == AppletDone::Done {
-            if first {
-                FROM_PAGE.set(from_page);
-            }
-        } else {
-            BESIDE.set(if any { was } else { None });
+        let first = BOOK.with_borrow(|book| book.shown().is_empty());
+        let done = show(app, &window, &name, rect, &opened);
+        let any = BOOK.with_borrow(|book| !book.shown().is_empty());
+        if done == AppletDone::Done && first {
+            FROM_PAGE.set(from_page);
         }
         menu::offer_back(app, any);
-        menu::offer_switch(app, any && BESIDE.get().is_some());
+        menu::offer_switch(app, any && lock(&LAYOUT).is_panes());
         tell_chrome(app);
-        (done, any, FROM_PAGE.get(), BESIDE.get())
+        (done, any, FROM_PAGE.get())
     })
     .await;
     match shown {
-        Some((AppletDone::Done, _, _, _)) => {
-            keep(
-                &app,
-                side.map_or_else(
-                    || Saved::whole(&kept),
-                    |(right, ratio)| Saved::side(&kept, right, ratio),
-                ),
-            );
+        Some((AppletDone::Done, _, _)) => {
+            // A restore leaves the kept stage as it was, so a pane that
+            // does not fit this window still comes back in a larger one.
+            if !restoring {
+                keep(&app, Saved::of(&next));
+            }
             AppletDone::Done
         }
-        Some((refused, any, back, still)) => {
+        Some((refused, any, back)) => {
             if !any {
+                *lock(&LAYOUT) = Layout::None;
                 stage(&app, zephium_app::Command::applet_stage_none(back));
-            } else if still != side {
-                // The applet that still shows keeps the stage it had.
-                stage(
-                    &app,
-                    match still {
-                        Some((right, ratio)) => {
-                            zephium_app::Command::applet_stage_side(right, ratio, false)
-                        }
-                        None => zephium_app::Command::applet_stage_whole(),
-                    },
-                );
+            } else {
+                // The applets that still show keep the stage they had.
+                let still = lock(&LAYOUT).clone();
+                stage(&app, stage_of(&still, false));
             }
             refused
         }
         None => {
-            stage(&app, zephium_app::Command::applet_stage_none(from_page));
+            *lock(&LAYOUT) = before.clone();
+            stage(&app, stage_of(&before, from_page));
             AppletDone::Refused {
                 message: super::rules::FAILED.into(),
             }
@@ -624,71 +928,80 @@ pub(super) async fn open(
     }
 }
 
-pub(super) async fn set_rect(caller: &WebviewWindow, rect: AppletRect) -> AppletPlace {
+pub(super) async fn set_rect(
+    caller: &WebviewWindow,
+    rect: AppletRect,
+    name: Option<String>,
+) -> AppletPlace {
     let window = caller.clone();
     on_main_or_never(caller.app_handle(), move |app| {
-        let Some(name) = BOOK.with_borrow(|book| book.shown().map(str::to_owned)) else {
-            return AppletPlace::None;
-        };
-        if let Some((right, _)) = BESIDE.get() {
-            move_divider(app, &name, right, rect);
-            return place_now();
-        }
-        if let Some(bounds) = placed(&window, rect) {
-            VIEWS.with_borrow(|views| {
-                if let Some(view) = views.get(&name) {
-                    let _ = view.set_bounds(bounds);
+        let layout = lock(&LAYOUT).clone();
+        match (&layout, name) {
+            (Layout::Panes(_), Some(name)) => {
+                move_divider(app, &name, rect);
+                place_now()
+            }
+            (Layout::Panes(_), None) => place_now(),
+            (Layout::Whole(shown), None) => {
+                if let Some(bounds) = placed(&window, rect) {
+                    VIEWS.with_borrow(|views| {
+                        if let Some(view) = views.get(shown) {
+                            let _ = view.set_bounds(bounds);
+                        }
+                    });
                 }
-            });
+                AppletPlace::Whole
+            }
+            _ => place_now(),
         }
-        AppletPlace::Whole
     })
     .await
     .unwrap_or(AppletPlace::None)
 }
 
-/// The person asks for `rect` as the strip of applet `name` beside the
-/// pages: the divider goes to its inner edge, and the shell holds the share
-/// within bounds. On the main thread.
-fn move_divider(app: &AppHandle, name: &str, right: bool, rect: AppletRect) {
+/// The person asks for the divider of applet `name`'s pane to stand with
+/// its middle at `rect`'s top left: the shell holds the share within
+/// bounds. On the main thread.
+fn move_divider(app: &AppHandle, name: &str, rect: AppletRect) {
+    if !rect.x.is_finite() || !rect.y.is_finite() {
+        return;
+    }
     let ratio = {
         let placed_now = lock(&PLACED);
-        let Some(placed_now) = placed_now.as_ref() else {
+        // A window too small for every pane shows no divider: there is
+        // nothing to move.
+        let Some(pane) = placed_now
+            .as_ref()
+            .filter(|placed| placed.whole.is_none())
+            .and_then(|placed| placed.panes.iter().find(|p| p.view.name == name))
+        else {
             return;
         };
-        // A narrow window shows no divider: there is nothing to move.
-        let Some(divider) = placed_now.view.divider else {
-            return;
-        };
-        let half_gap = divider.width / 2.0;
-        let middle = if right {
-            rect.x - half_gap
-        } else {
-            rect.x + rect.width + half_gap
-        };
-        if !middle.is_finite() {
+        (pane.ratio_at)(rect.x, rect.y)
+    };
+    let next = {
+        let mut layout = lock(&LAYOUT);
+        if !layout.set_ratio(name, ratio) {
             return;
         }
-        (placed_now.ratio_at)(middle)
+        layout.clone()
     };
-    BESIDE.set(Some((right, ratio)));
     note_ratio(name, ratio);
-    stage(
-        app,
-        zephium_app::Command::applet_stage_side(right, ratio, false),
-    );
-    keep_after(app, Saved::side(name, right, ratio), KEEP_AFTER_MOVE);
+    stage(app, stage_of(&next, false));
+    keep_after(app, Saved::of(&next), KEEP_AFTER_MOVE);
 }
 
-/// After the shown applet's view is hidden, on the main thread: the menu
-/// item goes and, unless a page takes the keyboard back, the chrome takes
-/// it. Returns whether a page takes it.
+/// After every applet's view is hidden, on the main thread: the menu items
+/// go and, unless a page takes the keyboard back, the chrome takes it.
+/// Returns whether a page takes it.
 fn hidden(app: &AppHandle) -> bool {
     menu::offer_back(app, false);
     menu::offer_switch(app, false);
-    BESIDE.set(None);
-    AWAITING.set(false);
+    *lock(&LAYOUT) = Layout::None;
+    AWAITING.set(None);
     STEPPED_AWAY.set(false);
+    FALLBACK.set(None);
+    FRONT.set(None);
     upload::cancel_all();
     tell_chrome(app);
     let to_page = FROM_PAGE.replace(false);
@@ -708,12 +1021,13 @@ fn left(app: &AppHandle, to_page: bool) {
 
 pub(super) async fn leave(app: &AppHandle) -> bool {
     let to_page = on_main_or_never(app, |app| {
-        let name = BOOK.with_borrow_mut(ViewBook::leave)?;
-        VIEWS.with_borrow(|views| {
-            if let Some(view) = views.get(&name) {
-                let _ = view.set_visible(false);
-            }
-        });
+        let names = BOOK.with_borrow_mut(ViewBook::leave);
+        if names.is_empty() {
+            return None;
+        }
+        for name in &names {
+            hide_view(name);
+        }
         Some(hidden(app))
     })
     .await
@@ -727,11 +1041,77 @@ pub(super) async fn leave(app: &AppHandle) -> bool {
     }
 }
 
+/// How closing one applet ended.
+enum Closed {
+    /// It did not show.
+    Not,
+    /// It was the last: the pages are back; true when a page takes the
+    /// keyboard.
+    Last(bool),
+    /// The others stand on in this layout.
+    Others(Layout),
+}
+
+/// Hides applet `name` alone, on the main thread; its view stays.
+fn close_on_main(app: &AppHandle, name: &str) -> Closed {
+    if !BOOK.with_borrow(|book| book.shows(name)) {
+        return Closed::Not;
+    }
+    let next = lock(&LAYOUT).close(name);
+    let had_keyboard = VIEWS.with_borrow(|views| views.get(name).is_some_and(has_keyboard));
+    hide_view(name);
+    upload::cancel(name);
+    BOOK.with_borrow_mut(|book| book.hide(name));
+    if next == Layout::None || BOOK.with_borrow(|book| book.shown().is_empty()) {
+        for other in BOOK.with_borrow_mut(ViewBook::leave) {
+            hide_view(&other);
+        }
+        return Closed::Last(hidden(app));
+    }
+    *lock(&LAYOUT) = next.clone();
+    for gone in [&AWAITING, &FALLBACK, &FRONT] {
+        gone.with_borrow_mut(|slot| {
+            if slot.as_deref() == Some(name) {
+                *slot = None;
+            }
+        });
+    }
+    menu::offer_switch(app, next.is_panes());
+    tell_chrome(app);
+    if had_keyboard {
+        // Its hidden view must not keep the keyboard.
+        focus_chrome(app);
+    }
+    Closed::Others(next)
+}
+
+/// Closes applet `name` beside the pages; the others stand on, and the
+/// last one leaving puts the pages back.
+pub(super) async fn close(app: &AppHandle, name: String) -> bool {
+    let closed = on_main_or_never(app, move |app| close_on_main(app, &name)).await;
+    after_close(app, closed.unwrap_or(Closed::Not))
+}
+
+fn after_close(app: &AppHandle, closed: Closed) -> bool {
+    match closed {
+        Closed::Not => false,
+        Closed::Last(to_page) => {
+            left(app, to_page);
+            true
+        }
+        Closed::Others(next) => {
+            stage(app, stage_of(&next, false));
+            keep(app, Saved::of(&next));
+            true
+        }
+    }
+}
+
 /// The view of `name` goes, if it has one: before its applet is removed.
 pub(super) async fn forget(app: &AppHandle, name: &str) {
     let name = name.to_owned();
-    let to_page = on_main(app, move |app| {
-        let shown = BOOK.with_borrow(|book| book.shown() == Some(name.as_str()));
+    let closed = on_main(app, move |app| {
+        let closed = close_on_main(app, &name);
         BOOK.with_borrow_mut(|book| book.remove(&name));
         upload::cancel(&name);
         door::detach(app, &name);
@@ -740,13 +1120,10 @@ pub(super) async fn forget(app: &AppHandle, name: &str) {
             let _ = view.set_visible(false);
             drop(view);
         }
-        shown.then(|| hidden(app))
+        closed
     })
-    .await
-    .flatten();
-    if let Some(to_page) = to_page {
-        left(app, to_page);
-    }
+    .await;
+    after_close(app, closed.unwrap_or(Closed::Not));
 }
 
 /// Removes the page storage applet `name` kept while paired with
@@ -775,5 +1152,49 @@ mod tests {
             zephium_applet::applet_name_of(&address("lara")).as_deref(),
             Some("lara")
         );
+    }
+
+    #[test]
+    fn f6_moves_through_the_layout_in_order_and_wraps() {
+        let order = vec![
+            Some("notes".to_owned()),
+            None,
+            Some("clock".to_owned()),
+            Some("lara".to_owned()),
+        ];
+        let next = |at: Option<&str>, forward| next_stop(&order, at, forward).unwrap();
+        assert_eq!(
+            next(Some("notes"), true),
+            None,
+            "the page follows the left pane"
+        );
+        assert_eq!(next(None, true), Some("clock".to_owned()));
+        assert_eq!(
+            next(Some("lara"), true),
+            Some("notes".to_owned()),
+            "it wraps"
+        );
+        assert_eq!(next(Some("notes"), false), Some("lara".to_owned()));
+        assert_eq!(next(None, false), Some("notes".to_owned()));
+        // The keyboard in the chrome, or an applet that left, counts as the page.
+        assert_eq!(next(Some("gone"), true), Some("clock".to_owned()));
+        assert_eq!(next_stop(&[], None, true), None);
+    }
+
+    #[test]
+    fn a_pane_moves_only_where_every_pane_still_fits() {
+        use AppletEdge::{Bottom, Left, Right};
+        let offers = [Right];
+        // A pane that stands goes only where the shell says it may move,
+        // whatever is offered to a new one.
+        assert!(room_in(false, &offers, Some(vec![Left]), Left));
+        assert!(!room_in(false, &offers, Some(vec![]), Left));
+        assert!(!room_in(false, &offers, Some(vec![Left]), Right));
+        // A new pane goes only where one is offered.
+        assert!(room_in(false, &offers, None, Right));
+        assert!(!room_in(false, &offers, None, Bottom));
+        // One applet over the whole region: nothing more fits.
+        assert!(!room_in(true, &offers, None, Right));
+        assert!(!room_in(true, &offers, Some(vec![Left]), Left));
     }
 }

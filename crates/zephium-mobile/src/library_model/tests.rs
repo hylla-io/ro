@@ -899,3 +899,341 @@ fn the_state_lists_devices_and_restorable_deletes_newest_first() {
     assert_eq!(state.devices[0].tabs[0].space_id, Some(work()));
     assert_eq!(state.devices[1].tabs.len(), 2);
 }
+
+/// A Mac that takes sign-in sets, with the sample's spaces.
+fn mac_with_logins() -> FakeMac {
+    let mut mac = FakeMac::sample();
+    mac.library.logins = Some(Vec::new());
+    mac
+}
+
+fn set_bytes(id: &str) -> [u8; 16] {
+    crate::data_store::set_store(id).expect("a set id is a ULID")
+}
+
+#[test]
+fn sign_ins_are_offered_only_by_a_mac_that_takes_them() {
+    // Not linked: no Mac to share a set with.
+    let mut model = LibraryModel::default();
+    assert!(!model.takes_logins());
+    assert!(!model.state().takes_logins);
+    assert_eq!(
+        model.create_login_set("Bank"),
+        Err(LibraryModelError::LoginsUnsupported)
+    );
+    // An older Mac: its document has no sets at all.
+    let mut old = FakeMac::sample();
+    let mut model = synced(&mut old);
+    assert!(!model.state().takes_logins);
+    assert_eq!(
+        model.create_login_set("Bank"),
+        Err(LibraryModelError::LoginsUnsupported)
+    );
+    assert_eq!(
+        model.set_space_login(&work(), None, false),
+        Err(LibraryModelError::LoginsUnsupported)
+    );
+    assert_eq!(model.phone_library().queue.len(), 0, "nothing was queued");
+    // A Mac that takes them, even with none yet.
+    let mut mac = mac_with_logins();
+    let model = synced(&mut mac);
+    let state = model.state();
+    assert!(state.takes_logins);
+    assert!(state.logins.is_empty());
+    assert!(state.spaces.iter().all(|space| space.login.is_none()));
+}
+
+#[test]
+fn a_set_made_here_reaches_the_mac_and_its_space_uses_the_sets_store() {
+    let mut mac = mac_with_logins();
+    let mut model = synced(&mut mac);
+    let set = model.create_login_set("  Bank  ").unwrap();
+    assert!(
+        zephium_core::ids::LoginSetId::parse(&set).is_some(),
+        "a ULID made here"
+    );
+    assert_eq!(
+        model.create_login_set(" "),
+        Err(LibraryModelError::EmptyName)
+    );
+    let money = model
+        .create_space_with("Money", SpaceLook::default(), Some(&set))
+        .unwrap();
+    assert_eq!(
+        model.create_space_with("Other", SpaceLook::default(), Some(&fixed_id(77))),
+        Err(LibraryModelError::UnknownLoginSet)
+    );
+    let state = model.state();
+    assert_eq!(state.logins.len(), 1);
+    assert_eq!(state.logins[0].name, "Bank");
+    assert_eq!(state.logins[0].space_ids, std::slice::from_ref(&money));
+    let shown = state.spaces.iter().find(|space| space.id == money).unwrap();
+    assert_eq!(shown.login.as_deref(), Some(set.as_str()));
+    // A tab opened now goes to the space shown, Money, in the set's store.
+    assert_eq!(model.store_of("t9", false), Store::Set(set_bytes(&set)));
+    assert_eq!(model.store_of("t9", true), Store::Private);
+    model.sync_tabs(&refs(&[("t9", "https://bank.test/", false)]), Some("t9"));
+    assert_eq!(
+        model.tab_stores().get("t9"),
+        Some(&Store::Set(set_bytes(&set)))
+    );
+
+    exchange(&mut model, &mut mac);
+    assert_eq!(model.phone_library().queue.len(), 0);
+    assert_eq!(mac.library.login_sets()[0].id, set);
+    let on_mac = mac.library.spaces.iter().find(|s| s.id == money).unwrap();
+    assert_eq!(on_mac.login.as_deref(), Some(set.as_str()));
+}
+
+#[test]
+fn a_tab_placed_before_the_list_shows_it_uses_its_places_store() {
+    let mut mac = mac_with_logins();
+    let mut model = synced(&mut mac);
+    let set = model.create_login_set("Bank").unwrap();
+    model.set_space_login(&home(), Some(&set), false).unwrap();
+    // Opened for an Essential of Home while Work is shown.
+    model.place_tab("t5", Some(home()), None);
+    assert_eq!(model.current_space(), Some(work()));
+    assert_eq!(model.store_of("t5", false), Store::Set(set_bytes(&set)));
+    // Any other new tab goes to the space shown.
+    assert_eq!(model.store_of("t6", false), Store::Default);
+}
+
+#[test]
+fn moving_a_tab_to_other_sign_ins_asks_first_and_the_same_store_does_not() {
+    let mut mac = mac_with_logins();
+    let mut model = synced(&mut mac);
+    model.sync_tabs(
+        &refs(&[
+            ("t1", "https://a.test/", false),
+            ("t2", "https://b.test/", true),
+        ]),
+        Some("t1"),
+    );
+    let set = model.create_login_set("Home sign-ins").unwrap();
+    // Home has no tab here: nothing reloads, so nothing asks.
+    assert_eq!(
+        model.set_space_login(&home(), Some(&set), false),
+        Ok(Checked::Done(Edited {
+            changed: true,
+            effects: Vec::new()
+        }))
+    );
+    // Work (Main) to Home (the set): asks, and moves nothing yet.
+    let asked = model.move_tab_asking("t1", &home(), false).unwrap();
+    assert_eq!(
+        asked,
+        Checked::Asks(ReloadAsk {
+            space_id: home(),
+            space_name: "Home".into(),
+            tabs: 1,
+        })
+    );
+    assert_eq!(model.space_of("t1"), Some(work()));
+    assert_eq!(model.tab_stores().get("t1"), Some(&Store::Default));
+    // Agreed: moved, and in the set's store.
+    let Checked::Done(edited) = model.move_tab_asking("t1", &home(), true).unwrap() else {
+        panic!("a confirmed move is made");
+    };
+    assert!(edited.changed);
+    assert_eq!(model.space_of("t1"), Some(home()));
+    assert_eq!(
+        model.tab_stores().get("t1"),
+        Some(&Store::Set(set_bytes(&set)))
+    );
+    // A private tab keeps its own store wherever it goes: no question.
+    assert!(matches!(
+        model.move_tab_asking("t2", &home(), false),
+        Ok(Checked::Done(_))
+    ));
+    assert_eq!(model.tab_stores().get("t2"), Some(&Store::Private));
+    // Two spaces on the same set: no question.
+    let other = model
+        .create_space_with("Garden", SpaceLook::default(), Some(&set))
+        .unwrap();
+    assert!(matches!(
+        model.move_tab_asking("t1", &other, false),
+        Ok(Checked::Done(_))
+    ));
+    assert_eq!(
+        model.move_tab_asking("t404", &home(), false),
+        Err(LibraryModelError::UnknownTab)
+    );
+    assert_eq!(
+        model.move_tab_asking("t1", "gone", false),
+        Err(LibraryModelError::UnknownSpace)
+    );
+}
+
+#[test]
+fn changing_a_spaces_sign_ins_asks_when_its_tabs_here_would_reload() {
+    let mut mac = mac_with_logins();
+    let mut model = synced(&mut mac);
+    model.sync_tabs(
+        &refs(&[
+            ("t1", "https://a.test/", false),
+            ("t2", "https://b.test/", false),
+            ("t3", "https://c.test/", true),
+        ]),
+        Some("t1"),
+    );
+    let set = model.create_login_set("Work").unwrap();
+    // Two tabs reload; the private one keeps its own store.
+    assert_eq!(
+        model.set_space_login(&work(), Some(&set), false),
+        Ok(Checked::Asks(ReloadAsk {
+            space_id: work(),
+            space_name: "Work".into(),
+            tabs: 2,
+        }))
+    );
+    assert_eq!(model.phone_library().queue.len(), 1, "only the set waits");
+    assert!(matches!(
+        model.set_space_login(&work(), Some(&set), true),
+        Ok(Checked::Done(Edited { changed: true, .. }))
+    ));
+    let stores = model.tab_stores();
+    assert_eq!(stores.get("t1"), Some(&Store::Set(set_bytes(&set))));
+    assert_eq!(stores.get("t3"), Some(&Store::Private));
+    // Already so: nothing to do, nothing asked.
+    assert_eq!(
+        model.set_space_login(&work(), Some(&set), false),
+        Ok(Checked::Done(Edited::default()))
+    );
+    // Back to Main asks the same way.
+    assert!(matches!(
+        model.set_space_login(&work(), None, false),
+        Ok(Checked::Asks(ReloadAsk { tabs: 2, .. }))
+    ));
+    assert_eq!(
+        model.set_space_login(&work(), Some(&fixed_id(77)), true),
+        Err(LibraryModelError::UnknownLoginSet)
+    );
+    assert_eq!(
+        model.set_space_login("gone", None, true),
+        Err(LibraryModelError::UnknownSpace)
+    );
+    exchange(&mut model, &mut mac);
+    let on_mac = mac.library.spaces.iter().find(|s| s.id == work()).unwrap();
+    assert_eq!(on_mac.login.as_deref(), Some(set.as_str()));
+}
+
+#[test]
+fn a_set_in_use_cannot_be_deleted_and_renames_compare_first() {
+    let mut mac = mac_with_logins();
+    let mut model = synced(&mut mac);
+    let set = model.create_login_set("Work").unwrap();
+    model.set_space_login(&work(), Some(&set), true).unwrap();
+    assert_eq!(
+        model.delete_login_set(&set),
+        Err(LibraryModelError::LoginSetInUse)
+    );
+    assert_eq!(
+        model.rename_login_set(&set, "Office").map(|e| e.changed),
+        Ok(true)
+    );
+    assert_eq!(
+        model.rename_login_set(&set, "Office"),
+        Ok(Edited::default())
+    );
+    assert_eq!(
+        model.rename_login_set(&fixed_id(77), "X"),
+        Err(LibraryModelError::UnknownLoginSet)
+    );
+    assert_eq!(model.state().logins[0].name, "Office");
+    model.set_space_login(&work(), None, true).unwrap();
+    assert!(model.delete_login_set(&set).unwrap().changed);
+    assert!(model.state().logins.is_empty());
+    assert_eq!(
+        model.delete_login_set(&set),
+        Err(LibraryModelError::UnknownLoginSet)
+    );
+}
+
+#[test]
+fn a_set_deleted_on_the_mac_names_its_store_for_removal_here() {
+    let mut mac = mac_with_logins();
+    let set = fixed_id(40);
+    mac.edit_on_mac(&Op::LoginSetCreate {
+        id: set.clone(),
+        name: "Old bank".into(),
+    });
+    let mut model = synced(&mut mac);
+    assert_eq!(
+        model.set_stores(),
+        Some(std::collections::HashSet::from([set_bytes(&set)]))
+    );
+    mac.edit_on_mac(&Op::LoginSetDelete { id: set.clone() });
+    let outcome = exchange(&mut model, &mut mac);
+    assert_eq!(outcome.removed_stores, [set_bytes(&set)]);
+    assert!(!outcome.stores_changed, "no tab used it");
+    // Already gone: the next exchange removes nothing.
+    assert!(exchange(&mut model, &mut mac).removed_stores.is_empty());
+}
+
+#[test]
+fn a_mac_that_stops_offering_sign_ins_removes_no_store() {
+    let mut mac = mac_with_logins();
+    let set = fixed_id(40);
+    mac.edit_on_mac(&Op::LoginSetCreate {
+        id: set.clone(),
+        name: "Bank".into(),
+    });
+    let mut model = synced(&mut mac);
+    // The Mac went back to an older build: its document has no sets.
+    mac.library.logins = None;
+    mac.edit_on_mac(&Op::SetCarefulDeletes { careful: true });
+    let outcome = exchange(&mut model, &mut mac);
+    assert!(outcome.removed_stores.is_empty());
+    assert_eq!(model.set_stores(), None);
+    let a = std::collections::HashSet::from([[1; 16], [2; 16]]);
+    let b = std::collections::HashSet::from([[2; 16]]);
+    assert_eq!(removed_stores(Some(a.clone()), Some(b.clone())), [[1; 16]]);
+    assert!(removed_stores(Some(a.clone()), None).is_empty());
+    assert!(removed_stores(None, Some(b)).is_empty());
+    assert!(removed_stores(Some(a.clone()), Some(a)).is_empty());
+}
+
+#[test]
+fn a_space_given_other_sign_ins_elsewhere_rebuilds_its_tabs_here_with_a_notice() {
+    let mut mac = mac_with_logins();
+    let set = fixed_id(40);
+    mac.edit_on_mac(&Op::LoginSetCreate {
+        id: set.clone(),
+        name: "Office".into(),
+    });
+    let mut model = synced(&mut mac);
+    model.sync_tabs(&refs(&[("t1", "https://a.test/", false)]), Some("t1"));
+    exchange(&mut model, &mut mac);
+    mac.edit_on_mac(&Op::SpaceUpdate {
+        id: work(),
+        name: None,
+        look: None,
+        login: Some(Change {
+            from: None,
+            to: Some(set.clone()),
+        }),
+    });
+    let outcome = exchange(&mut model, &mut mac);
+    assert!(outcome.stores_changed);
+    assert!(outcome
+        .notices
+        .contains(&"“Work” now uses other sign-ins. Its tabs here reload.".to_owned()));
+    assert_eq!(
+        model.tab_stores().get("t1"),
+        Some(&Store::Set(set_bytes(&set)))
+    );
+    // A change to Home, where no tab is open here, says nothing.
+    mac.edit_on_mac(&Op::SpaceUpdate {
+        id: home(),
+        name: None,
+        look: None,
+        login: Some(Change {
+            from: None,
+            to: Some(set),
+        }),
+    });
+    let outcome = exchange(&mut model, &mut mac);
+    assert!(!outcome.stores_changed);
+    assert!(outcome.notices.is_empty());
+}

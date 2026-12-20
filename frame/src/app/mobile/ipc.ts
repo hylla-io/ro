@@ -147,6 +147,24 @@ export type SpaceView = {
   pinned: ItemView[];
   /** This device's open tabs in the space. */
   tabCount: number;
+  /** The sign-in set its pages use; none: Main. */
+  login?: string | null;
+};
+
+/** One named set of sign-ins: its own cookie store on each device. Only the name syncs. */
+export type LoginSetView = {
+  id: string;
+  name: string;
+  /** The spaces that use it, in order; it can be deleted only when none does. */
+  spaceIds: string[];
+};
+
+/** An edit native held: open pages would reload with other sign-ins. Ask, then send it again confirmed. */
+export type ReloadAsk = {
+  spaceId: string;
+  spaceName: string;
+  /** Open tabs here that would reload. */
+  tabs: number;
 };
 
 /** A tab open on another device. */
@@ -208,6 +226,10 @@ export type LibraryState = {
   /** What synced deletes removed, newest first. */
   trash: TrashView[];
   sync: LibrarySyncView;
+  /** The Mac takes sign-in sets: only then are they offered. */
+  takesLogins?: boolean;
+  /** The sign-in sets, in order. */
+  logins?: LoginSetView[];
 };
 
 type DeleteTarget =
@@ -242,7 +264,7 @@ export type DeleteWarning = {
 export type LibraryCommand =
   | { kind: "state" }
   | { kind: "selectSpace"; id: string }
-  | { kind: "createSpace"; name: string; look?: SpaceLook }
+  | { kind: "createSpace"; name: string; look?: SpaceLook; login?: string | null }
   | { kind: "renameSpace"; id: string; name: string }
   | { kind: "setSpaceLook"; id: string; look: SpaceLook }
   | { kind: "reorderSpace"; id: string; before?: string | null }
@@ -262,7 +284,11 @@ export type LibraryCommand =
   | { kind: "checkRemoveItem"; id: string }
   | { kind: "removeItem"; id: string }
   | { kind: "openItem"; id: string }
-  | { kind: "moveTab"; tabId: string; spaceId: string }
+  | { kind: "moveTab"; tabId: string; spaceId: string; confirmed?: boolean }
+  | { kind: "setSpaceLogin"; id: string; login: string | null; confirmed?: boolean }
+  | { kind: "createLoginSet"; name: string }
+  | { kind: "renameLoginSet"; id: string; name: string }
+  | { kind: "deleteLoginSet"; id: string }
   | { kind: "openRemoteTab"; url: string; title: string }
   | { kind: "setCarefulDeletes"; careful: boolean }
   | { kind: "restoreTrash"; entry: number };
@@ -272,7 +298,8 @@ export type LibraryReply =
   | { kind: "unchanged" }
   | { kind: "created"; id: string }
   | { kind: "warning"; warning: DeleteWarning }
-  | { kind: "state"; state: LibraryState };
+  | { kind: "state"; state: LibraryState }
+  | { kind: "asksReload"; ask: ReloadAsk };
 
 /** A paired applet as Settings shows it; times are epoch milliseconds. */
 export type AppletInfo = {

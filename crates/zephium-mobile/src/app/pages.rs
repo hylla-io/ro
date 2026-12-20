@@ -19,7 +19,7 @@ use objc2_web_kit::WKContentRuleList;
 use tauri::{AppHandle, Manager};
 use wry::{
     AppleNavigationAction, AppleNavigationType, NavigationFailure, PageLoadEvent, WebViewBuilder,
-    WebViewExtIOS, WryWebView,
+    WebViewBuilderExtDarwin, WebViewExtDarwin, WebViewExtIOS, WryWebView,
 };
 
 use super::observer::PageObserver;
@@ -28,6 +28,7 @@ use super::ui::{self, PageUiDelegate};
 use super::{emit_state, ops, Shared, MAIN_WINDOW};
 use super::{pencil, pencil_page};
 use crate::contract::PaneRect;
+use crate::data_store::Store;
 use crate::layout::{Layout, PageRect, Placement};
 use crate::model::NEW_TAB_URL;
 use crate::page_link::{self, PageLink};
@@ -46,6 +47,10 @@ struct Page {
     mask: Option<Vec<PageRect>>,
     /// Page zoom set by the zoom shortcuts; 1 is actual size.
     zoom: f64,
+    /// The data store the view was built with. WebKit fixes a view's store
+    /// when it is made, so a tab whose space now uses other sign-ins gets
+    /// a new view ([`place`]).
+    store: Store,
 }
 
 #[derive(Default)]
@@ -297,8 +302,18 @@ fn load(view: &wry::WebView, id: &str, url: &str) {
     }
 }
 
-/// A tab not loading when its view is made was restored at launch.
-fn create(app: &AppHandle, pages: &mut Pages, id: &str, url: &str, private: bool, restored: bool) {
+/// A tab not loading when its view is made was restored at launch. The view
+/// is built in `store`: a private tab's in memory, a sign-in set's own
+/// (`WKWebsiteDataStore(forIdentifier:)`, iOS 17), or the default one.
+fn create(
+    app: &AppHandle,
+    pages: &mut Pages,
+    id: &str,
+    url: &str,
+    private: bool,
+    restored: bool,
+    store: Store,
+) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
@@ -318,8 +333,11 @@ fn create(app: &AppHandle, pages: &mut Pages, id: &str, url: &str, private: bool
     let support = support_script(pencil::capabilities());
     // No address yet: the view first takes its place and gets its delegates,
     // so the first load already shows in the right rect and can open dialogs.
-    let built = WebViewBuilder::new()
-        .with_incognito(private)
+    let mut builder = WebViewBuilder::new().with_incognito(private || store == Store::Private);
+    if let Store::Set(identifier) = store {
+        builder = builder.with_data_store_identifier(identifier);
+    }
+    let built = builder
         .with_initialization_script_for_main_only(crate::applet::calls::door_script(), true)
         .with_initialization_script_for_main_only(&support, true)
         .with_asynchronous_custom_protocol(
@@ -418,8 +436,33 @@ fn create(app: &AppHandle, pages: &mut Pages, id: &str, url: &str, private: bool
             view,
             mask: None,
             zoom: 1.0,
+            store,
         },
     );
+}
+
+/// The data store tab `tab`'s page belongs in; None while the spaces are
+/// still opening, when it is not known yet: the view waits rather than
+/// load a page with the wrong sign-ins. An applet is in no space.
+fn store_of(app: &AppHandle, tab: &crate::contract::Tab) -> Option<Store> {
+    if tab.private {
+        return Some(Store::Private);
+    }
+    if crate::applet::is_applet_url(&tab.url) {
+        return Some(Store::Default);
+    }
+    let shared = app.state::<Shared>();
+    shared
+        .library()
+        .map(|library| library.store_of(&tab.id, false))
+}
+
+/// Drops tab `id`'s page view and what is attached to it.
+fn drop_view(app: &AppHandle, pages: &mut Pages, id: &str) {
+    pencil_page::detach(id);
+    super::applet_door::detach(app, id);
+    super::page_touch::detach(id);
+    pages.views.remove(id);
 }
 
 /// A tab that shows a page view: not the start page, not a failed load.
@@ -429,14 +472,19 @@ struct Showing {
     private: bool,
     /// Not loading when its view is made: it was restored at launch.
     restored: bool,
+    store: Store,
 }
 
-fn showing(tab: &crate::contract::Tab) -> Option<Showing> {
-    (tab.error.is_none() && !blank(&tab.url)).then(|| Showing {
+fn showing(app: &AppHandle, tab: &crate::contract::Tab) -> Option<Showing> {
+    if tab.error.is_some() || blank(&tab.url) {
+        return None;
+    }
+    Some(Showing {
         id: tab.id.clone(),
         url: tab.url.clone(),
         private: tab.private,
         restored: !tab.loading,
+        store: store_of(app, tab)?,
     })
 }
 
@@ -460,14 +508,27 @@ fn place(app: &AppHandle, pages: &mut Pages) {
             let size = root.bounds().size;
             (size.width, size.height)
         });
-    let (active, split, fits_changed) = {
+    let (active, split, fits_changed, stale) = {
         let shared = app.state::<Shared>();
         let mut model = shared.model();
         let changed = model.set_window(window);
+        // A view whose tab now belongs in another store (moved to a space
+        // with other sign-ins, or its space changed them) is built anew.
+        let stale: Vec<String> = pages
+            .views
+            .iter()
+            .filter(|(id, page)| {
+                model
+                    .tab(id)
+                    .and_then(|tab| store_of(app, tab))
+                    .is_some_and(|store| store != page.store)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
         let active = model
             .active_id()
             .and_then(|id| model.tab(id))
-            .and_then(showing);
+            .and_then(|tab| showing(app, tab));
         let split = model
             .split_shown()
             .then(|| model.split().cloned())
@@ -483,7 +544,7 @@ fn place(app: &AppHandle, pages: &mut Pages) {
                         let tab = model.tab(id);
                         let name = tab
                             .map_or_else(String::new, |tab| split::pane_name(&tab.url, &tab.title));
-                        (id.to_owned(), tab.and_then(showing), name)
+                        (id.to_owned(), tab.and_then(|tab| showing(app, tab)), name)
                     })
                     .collect();
                 SplitNow {
@@ -493,8 +554,11 @@ fn place(app: &AppHandle, pages: &mut Pages) {
                     panes,
                 }
             });
-        (active, split, changed)
+        (active, split, changed, stale)
     };
+    for id in &stale {
+        drop_view(app, pages, id);
+    }
     if fits_changed {
         // The chrome hears whether the panes show and where one more could
         // go; later, as the map is in use now.
@@ -512,10 +576,11 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         url,
         private,
         restored,
+        store,
     }) = &active
     {
         if !pages.views.contains_key(id) {
-            create(app, pages, id, url, *private, *restored);
+            create(app, pages, id, url, *private, *restored, *store);
         }
     }
     // An applet in front takes the bare whole screen, whatever the page
@@ -585,7 +650,15 @@ fn place_split(
             continue;
         };
         if !pages.views.contains_key(&id) {
-            create(app, pages, &id, &shown.url, shown.private, shown.restored);
+            create(
+                app,
+                pages,
+                &id,
+                &shown.url,
+                shown.private,
+                shown.restored,
+                shown.store,
+            );
         }
         if let Some(pane) = layout.rect_of(&id).and_then(|rect| base.pane(rect)) {
             placed.insert(id, pane);
@@ -649,13 +722,79 @@ pub(crate) fn pane_holding(view: &objc2_ui_kit::UIView) -> Option<String> {
 pub(crate) fn close(app: &AppHandle, id: String) {
     on_main(app, move |app| {
         PAGES.with_borrow_mut(|pages| {
-            pencil_page::detach(&id);
-            super::applet_door::detach(app, &id);
             ASKED.with_borrow_mut(|asked| asked.remove(&id));
-            super::page_touch::detach(&id);
-            pages.views.remove(&id);
+            drop_view(app, pages, &id);
             place(app, pages);
         });
+    });
+}
+
+/// Removes the stores of deleted sign-in sets from this device, and every
+/// sign-in they held. A view still in one goes first: WebKit removes only a
+/// store no view uses. A store not removed now (still in use) goes at the
+/// next launch's sweep ([`sweep_stores`]).
+pub(crate) fn remove_stores(app: &AppHandle, stores: Vec<[u8; 16]>) {
+    if stores.is_empty() {
+        return;
+    }
+    on_main(app, move |app| {
+        PAGES.with_borrow_mut(|pages| {
+            let held: Vec<String> = pages
+                .views
+                .iter()
+                .filter(|(_, page)| matches!(page.store, Store::Set(id) if stores.contains(&id)))
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &held {
+                drop_view(app, pages, id);
+            }
+            place(app, pages);
+        });
+        for store in stores {
+            remove_store(store);
+        }
+    });
+}
+
+fn remove_store(store: [u8; 16]) {
+    <wry::WebView as WebViewExtDarwin>::remove_data_store(&store, |result| {
+        if let Err(error) = result {
+            eprintln!("zephium-mobile: a sign-in store was not removed: {error}");
+        }
+    });
+}
+
+/// Removes every sign-in store on this device that no set names: what a
+/// removal missed (the app stopped first, a view still held it) or a set of
+/// a Mac this device no longer syncs with. `known` is the full list of
+/// sets, so call it only when the Mac takes sign-ins; a store a view still
+/// uses stays.
+pub(crate) fn sweep_stores(app: &AppHandle, known: HashSet<[u8; 16]>) {
+    let handle = app.clone();
+    on_main(app, move |_| {
+        let fetched =
+            <wry::WebView as WebViewExtDarwin>::fetch_data_store_identifiers(move |ids| {
+                on_main(&handle, move |_| {
+                    let used: HashSet<[u8; 16]> = PAGES.with_borrow(|pages| {
+                        pages
+                            .views
+                            .values()
+                            .filter_map(|page| match page.store {
+                                Store::Set(id) => Some(id),
+                                Store::Private | Store::Default => None,
+                            })
+                            .collect()
+                    });
+                    for id in ids {
+                        if !known.contains(&id) && !used.contains(&id) {
+                            remove_store(id);
+                        }
+                    }
+                });
+            });
+        if let Err(error) = fetched {
+            eprintln!("zephium-mobile: sign-in stores not listed: {error}");
+        }
     });
 }
 

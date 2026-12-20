@@ -259,6 +259,8 @@ function linkedLibrary(now: number): LibraryState {
       },
     ],
     sync: { pendingEdits: 0, macSupported: true, lastExchangeAt: now - 30 },
+    takesLogins: true,
+    logins: [{ id: "logins-bank", name: "Bank", spaceIds: [] }],
   };
 }
 
@@ -408,6 +410,10 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     if (state.activeId && ids.has(state.activeId)) library.currentSpaceId = spaceOf(state.activeId);
     for (const space of library.spaces)
       space.tabCount = browsing.filter((tab) => spaceOf(tab.id) === space.id).length;
+    for (const set of library.logins ?? [])
+      set.spaceIds = library.spaces
+        .filter((space) => space.login === set.id)
+        .map((space) => space.id);
   };
   const emitLibrary = () => {
     settleLibrary();
@@ -569,6 +575,17 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     if (space) library.tabSpaces[opened.id] = space;
     return opened;
   };
+  /** As native: the store a tab's page uses. */
+  const storeOf = (tabId: string, spaceId: string) => {
+    if (state.tabs.find((each) => each.id === tabId)?.private) return "private";
+    return library.spaces.find((space) => space.id === spaceId)?.login ?? "main";
+  };
+  const findSet = (id: string) => {
+    if (!library.takesLogins) throw new Error("your Mac does not offer sign-ins per space yet");
+    const set = library.logins?.find((each) => each.id === id);
+    if (!set) throw new Error("those sign-ins no longer exist");
+    return set;
+  };
   const runLibrary = (command: LibraryCommand): LibraryReply => {
     const done = (): LibraryReply => {
       emit();
@@ -589,6 +606,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       }
       case "createSpace": {
         if (!command.name.trim()) throw new Error("a space needs a name");
+        if (command.login) findSet(command.login);
         const id = `space-${nextItem++}`;
         library.spaces.push({
           id,
@@ -597,6 +615,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
           essentials: [],
           pinned: [],
           tabCount: 0,
+          ...(command.login ? { login: command.login } : {}),
         });
         emit();
         return { kind: "created", id };
@@ -705,7 +724,49 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       case "moveTab": {
         if (!state.tabs.some((each) => each.id === command.tabId))
           throw new Error("that tab is closed");
+        const to = library.spaces.find((each) => each.id === command.spaceId);
+        if (!to) throw new Error("that space no longer exists");
+        const before = storeOf(command.tabId, spaceOf(command.tabId));
+        if (before !== storeOf(command.tabId, to.id) && !command.confirmed)
+          return { kind: "asksReload", ask: { spaceId: to.id, spaceName: to.name, tabs: 1 } };
         library.tabSpaces[command.tabId] = command.spaceId;
+        return done();
+      }
+      case "setSpaceLogin": {
+        const space = library.spaces.find((each) => each.id === command.id);
+        if (!space) throw new Error("that space no longer exists");
+        if (command.login) findSet(command.login);
+        else if (!library.takesLogins)
+          throw new Error("your Mac does not offer sign-ins per space yet");
+        if ((space.login ?? null) === command.login) return { kind: "unchanged" };
+        const tabs = state.tabs.filter((tab) => !tab.private && spaceOf(tab.id) === space.id);
+        if (tabs.length && !command.confirmed)
+          return {
+            kind: "asksReload",
+            ask: { spaceId: space.id, spaceName: space.name, tabs: tabs.length },
+          };
+        if (command.login) space.login = command.login;
+        else delete space.login;
+        return done();
+      }
+      case "createLoginSet": {
+        if (!library.takesLogins) throw new Error("your Mac does not offer sign-ins per space yet");
+        if (!command.name.trim()) throw new Error("a space needs a name");
+        const id = `logins-${nextItem++}`;
+        (library.logins ??= []).push({ id, name: command.name.trim(), spaceIds: [] });
+        emit();
+        return { kind: "created", id };
+      }
+      case "renameLoginSet": {
+        if (!command.name.trim()) throw new Error("a space needs a name");
+        findSet(command.id).name = command.name.trim();
+        return done();
+      }
+      case "deleteLoginSet": {
+        findSet(command.id);
+        if (library.spaces.some((space) => space.login === command.id))
+          throw new Error("spaces still use these sign-ins; give them other sign-ins first");
+        library.logins = (library.logins ?? []).filter((each) => each.id !== command.id);
         return done();
       }
       case "openRemoteTab":

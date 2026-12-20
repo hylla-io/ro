@@ -11,6 +11,7 @@ pub mod approval;
 pub mod backend;
 pub mod camera;
 pub mod contract;
+pub mod data_store;
 pub mod input;
 pub mod layout;
 pub mod library_contract;

@@ -8,10 +8,18 @@ export const devicesCopy = {
   groupLabel: "Tabs open on your other devices",
   tabsOf: (name: string) => `Tabs open on ${name}`,
   seen: (kind: string, when: string) => `${kind}, synced ${when}`,
+  /** A device not heard from for a while: said in words, not only dimmed. */
+  lastSeen: (kind: string, when: string) => `${kind}, last synced ${when}`,
   notSeen: (kind: string) => `${kind}, not synced yet`,
+  /** The tabs of no shared space, after the spaces. */
+  otherSpace: "Other",
+  tabsIn: (name: string, space: string) => `Tabs open on ${name} in ${space}`,
+  otherTabsOf: (name: string) => `Other tabs open on ${name}`,
   showAll: (count: number) => `Show all ${count}`,
+  showAllIn: (count: number, space: string) => `Show all ${count} in ${space}`,
   showFewer: "Show fewer",
-  noTabs: "No tabs open here",
+  showFewerIn: (space: string) => `Show fewer in ${space}`,
+  noTabs: "No tabs open",
   open: (title: string, name: string) => `Open ${title} from ${name}`,
   inFront: "In front",
   spaceSpreads:

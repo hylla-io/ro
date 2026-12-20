@@ -1,3 +1,3 @@
 export * as devices from "./devices.svelte";
 export { devicesCopy } from "./copy";
-export { FIRST_ROWS, hostOf, seenAgo, tabsInSpace } from "./device-model";
+export { deviceShape, FIRST_ROWS, groupBySpace, hostOf, isLive, seenAgo } from "./device-model";

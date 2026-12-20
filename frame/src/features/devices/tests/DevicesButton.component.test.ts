@@ -21,7 +21,7 @@ vi.mock("$shared/ipc/bindings", async () => {
 vi.mock("$domain/tabs", () => ({
   tabs: {
     profile: () => ({ id: native.profile, kind: "default" }),
-    spaces: () => native.space.all.map((id) => ({ id })),
+    spaces: () => native.space.all.map((id) => ({ id, name: id[0]!.toUpperCase() + id.slice(1) })),
     activeSpaceId: () => native.space.active,
   },
 }));
@@ -35,7 +35,11 @@ const tab = (n: number, space: string | null = "work", active = false): SyncDevi
   active,
 });
 
-function view(tabs: SyncDeviceTab[], name = "iPhone"): SyncDevicesView {
+function view(
+  tabs: SyncDeviceTab[],
+  name = "iPhone",
+  { kind = "iPhone", ago = 120 }: { kind?: string; ago?: number | null } = {},
+): SyncDevicesView {
   return {
     careful: false,
     profile: "p1",
@@ -44,12 +48,17 @@ function view(tabs: SyncDeviceTab[], name = "iPhone"): SyncDevicesView {
       {
         id: `dev-${name}`,
         name,
-        kind: "iPhone",
-        last_seen: Math.floor(Date.now() / 1000) - 120,
+        kind,
+        last_seen: ago === null ? null : Math.floor(Date.now() / 1000) - ago,
         tabs,
       },
     ],
   };
+}
+
+/** Several devices in one view. */
+function many(...views: SyncDevicesView[]): SyncDevicesView {
+  return { ...views[0]!, devices: views.flatMap((one) => one.devices) };
 }
 
 const glyph = () => page.getByRole("button", { name: LABEL });
@@ -134,51 +143,189 @@ test("a click opens the panel with the devices and their tabs", async () => {
   await opened();
   await expect.element(glyph()).toHaveAttribute("aria-expanded", "true");
   expect(glyph().element().getAttribute("aria-controls")).toBe(panel().element().id);
-  await expect.element(panel().getByRole("list", { name: "Tabs open on iPhone" })).toBeVisible();
+  await expect
+    .element(panel().getByRole("list", { name: "Tabs open on iPhone in Work" }))
+    .toBeVisible();
   await expect
     .element(panel().getByRole("button", { name: "Open Page 1 from iPhone" }))
     .toBeVisible();
 });
 
-test("a device starts open with five tabs, then shows all on request", async () => {
-  native.devices.mockResolvedValue(view([1, 2, 3, 4, 5, 6, 7].map((n) => tab(n))));
+/** The titles of a list's rows, in order. */
+const titlesIn = (list: ReturnType<typeof panel>) =>
+  list
+    .getByRole("button")
+    .elements()
+    .map((row) => row.querySelector(".tab-title")?.textContent);
+
+test("each space shows its first five tabs, then all of them on request", async () => {
+  native.devices.mockResolvedValue(
+    view([
+      ...[1, 2, 3, 4, 5, 6, 7].map((n) => tab(n, "work")),
+      ...[8, 9, 10, 11, 12, 13].map((n) => tab(n, "play")),
+    ]),
+  );
   await opened();
   const head = panel()
     .getByRole("button", { name: /iPhone/u })
     .first();
   await expect.element(head).toHaveAttribute("aria-expanded", "true");
-  const list = panel().getByRole("list", { name: "Tabs open on iPhone" });
-  await expect.element(list).toBeVisible();
-  expect(list.getByRole("listitem").elements()).toHaveLength(5);
-  await panel().getByRole("button", { name: "Show all 7" }).click();
-  expect(list.getByRole("listitem").elements()).toHaveLength(7);
+  const work = panel().getByRole("list", { name: "Tabs open on iPhone in Work" });
+  const play = panel().getByRole("list", { name: "Tabs open on iPhone in Play" });
+  await expect.element(work).toBeVisible();
+  expect(work.getByRole("listitem").elements()).toHaveLength(5);
+  expect(play.getByRole("listitem").elements()).toHaveLength(5);
+  const showWork = panel().getByRole("button", { name: "Show all 7 in Work", exact: true });
+  await expect.element(showWork).toHaveAttribute("aria-expanded", "false");
+  expect(showWork.element().getAttribute("aria-controls")).toBe(work.element().id);
+  await showWork.click();
+  expect(work.getByRole("listitem").elements()).toHaveLength(7);
+  // Only that space opened up; the other still shows five.
+  expect(play.getByRole("listitem").elements()).toHaveLength(5);
+  const fewer = panel().getByRole("button", { name: "Show fewer in Work", exact: true });
+  await expect.element(fewer).toHaveAttribute("aria-expanded", "true");
+  await expect.element(fewer).toHaveTextContent("Show fewer");
   await expect
-    .element(panel().getByRole("button", { name: "Show fewer" }))
-    .toHaveAttribute("aria-expanded", "true");
+    .element(panel().getByRole("button", { name: "Show all 6 in Play", exact: true }))
+    .toBeVisible();
 });
 
-test("only the tabs of the space in front show, and a gone space means the first", async () => {
+test("every tab shows, grouped by space: this one first, the rest in order, then Other", async () => {
+  native.space.active = "play";
   native.devices.mockResolvedValue(
-    view([tab(1, "work"), tab(2, "play"), tab(3, "gone"), tab(4, null)]),
+    view([tab(1, "work"), tab(2, "play"), tab(3, "gone"), tab(4, null), tab(5, "work")]),
   );
   await opened();
-  const list = panel().getByRole("list", { name: "Tabs open on iPhone" });
-  await expect.element(list).toBeVisible();
-  const titles = () =>
-    list
-      .getByRole("button")
-      .elements()
-      .map((row) => row.querySelector(".tab-title")?.textContent);
-  expect(titles()).toEqual(["Page 1", "Page 3", "Page 4"]);
+  await expect
+    .element(panel().getByRole("list", { name: "Tabs open on iPhone in Play" }))
+    .toBeVisible();
+  const headings = panel()
+    .getByRole("heading", { level: 4 })
+    .elements()
+    .map((h) => h.textContent?.trim());
+  expect(headings).toEqual(["Play", "Work", "Other"]);
+  const lists = panel()
+    .getByRole("list")
+    .elements()
+    .map((list) => list.getAttribute("aria-label"));
+  expect(lists).toEqual([
+    "Tabs open on iPhone in Play",
+    "Tabs open on iPhone in Work",
+    "Other tabs open on iPhone",
+  ]);
+  expect(titlesIn(panel().getByRole("list", { name: "Tabs open on iPhone in Play" }))).toEqual([
+    "Page 2",
+  ]);
+  expect(titlesIn(panel().getByRole("list", { name: "Tabs open on iPhone in Work" }))).toEqual([
+    "Page 1",
+    "Page 5",
+  ]);
+  expect(titlesIn(panel().getByRole("list", { name: "Other tabs open on iPhone" }))).toEqual([
+    "Page 3",
+    "Page 4",
+  ]);
 });
 
-test("a device that keeps no spaces shows every tab in every space", async () => {
+test("a device that keeps no spaces shows every tab in one list with no heading", async () => {
   native.space.active = "play";
   native.devices.mockResolvedValue(view([tab(1, null), tab(2, null)]));
   await opened();
-  const list = panel().getByRole("list", { name: "Tabs open on iPhone" });
+  const list = panel().getByRole("list", { name: "Tabs open on iPhone", exact: true });
   await expect.element(list).toBeVisible();
   expect(list.getByRole("listitem").elements()).toHaveLength(2);
+  expect(panel().getByRole("heading", { level: 4 }).elements()).toHaveLength(0);
+});
+
+test("a device with no tabs says so", async () => {
+  native.devices.mockResolvedValue(view([]));
+  await opened();
+  await expect.element(panel().getByText("No tabs open")).toBeVisible();
+  expect(panel().getByRole("list").elements()).toHaveLength(0);
+});
+
+test("each device is a heading over its button, and its shape matches its kind", async () => {
+  native.devices.mockResolvedValue(
+    many(
+      view([tab(1)], "Desk", { kind: "Mac" }),
+      view([tab(2)], "Slate", { kind: "iPad" }),
+      view([tab(3)], "Pocket", { kind: "iPhone" }),
+    ),
+  );
+  await opened();
+  const titles = panel().getByRole("heading", { level: 3 });
+  await expect.element(titles.first()).toBeVisible();
+  expect(titles.elements().map((h) => h.querySelector(".device-name")?.textContent)).toEqual([
+    "Desk",
+    "Slate",
+    "Pocket",
+  ]);
+  // The button inside each heading is what the keyboard reaches.
+  for (const heading of titles.elements())
+    expect(heading.querySelector("button[aria-expanded]")).not.toBeNull();
+  const glyphs = titles.elements().map((h) => h.querySelector(".glyph svg")?.innerHTML);
+  // Three kinds, three different drawings.
+  expect(new Set(glyphs).size).toBe(3);
+});
+
+test("a device not heard from for over ten minutes says when it last synced, and steps back", async () => {
+  native.devices.mockResolvedValue(
+    many(
+      view([tab(1)], "Fresh", { ago: 9 * 60 }),
+      view([tab(2)], "Quiet", { ago: 3 * 3600 }),
+      view([tab(3)], "Never", { ago: null }),
+    ),
+  );
+  await opened();
+  const fresh = panel().getByRole("button", { name: /Fresh/u }).first();
+  const quiet = panel().getByRole("button", { name: /Quiet/u }).first();
+  const never = panel().getByRole("button", { name: /Never/u }).first();
+  await expect.element(fresh).toHaveTextContent("iPhone, synced 9 min ago");
+  await expect.element(quiet).toHaveTextContent("iPhone, last synced 3 h ago");
+  await expect.element(never).toHaveTextContent("iPhone, not synced yet");
+  const live = (button: typeof fresh) =>
+    button.element().closest<HTMLElement>(".device")?.dataset.live;
+  expect([live(fresh), live(quiet), live(never)]).toEqual(["true", "false", "false"]);
+  // Dimmed to the muted text colour, the one secondary lines already use.
+  const color = (button: typeof fresh) =>
+    getComputedStyle(button.element().querySelector(".device-name")!).color;
+  const meta = getComputedStyle(quiet.element().querySelector(".device-meta")!).color;
+  expect(color(quiet)).toBe(meta);
+  expect(color(fresh)).not.toBe(meta);
+});
+
+test("the keyboard walks a device, its spaces' tabs and their Show all in order", async () => {
+  native.devices.mockResolvedValue(
+    view([...[1, 2, 3, 4, 5, 6].map((n) => tab(n, "work")), tab(7, "play")]),
+  );
+  await opened();
+  const head = panel()
+    .getByRole("button", { name: /iPhone/u })
+    .first();
+  await expect.element(head).toBeVisible();
+  // The popover places focus once it opens; start from the device after that.
+  await expect.poll(() => panel().element().contains(document.activeElement)).toBe(true);
+  (head.element() as HTMLElement).focus();
+  await expect.element(head).toHaveFocus();
+  const names: (string | null)[] = [];
+  for (let step = 0; step < 7; step++) {
+    await userEvent.keyboard("{Tab}");
+    names.push(document.activeElement?.getAttribute("aria-label") ?? null);
+  }
+  expect(names).toEqual([
+    "Open Page 1 from iPhone",
+    "Open Page 2 from iPhone",
+    "Open Page 3 from iPhone",
+    "Open Page 4 from iPhone",
+    "Open Page 5 from iPhone",
+    "Show all 6 in Work",
+    "Open Page 7 from iPhone",
+  ]);
+  // Showing all keeps the focus on the control, now after the whole list.
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Show fewer in Work");
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Open Page 6 from iPhone");
 });
 
 test("a click opens the tab here in a new tab and closes the panel", async () => {
@@ -238,7 +385,9 @@ test("the list stays current while only the glyph is showing", async () => {
   window.dispatchEvent(new CustomEvent(devices.DEVICES_CHANGED, { detail: true }));
   await vi.waitFor(() => expect(native.devices).toHaveBeenCalledTimes(2));
   await glyph().click();
-  await expect.element(panel().getByRole("list", { name: "Tabs open on iPad" })).toBeVisible();
+  await expect
+    .element(panel().getByRole("list", { name: "Tabs open on iPad in Work" }))
+    .toBeVisible();
 });
 
 test("the glyph hides like the pinned extensions until the pointer is in the column", async () => {

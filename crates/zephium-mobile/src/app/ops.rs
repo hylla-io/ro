@@ -546,6 +546,16 @@ pub(crate) fn unpair(app: &AppHandle) -> Reply<()> {
     if let Some(files) = shared.files() {
         files.unpair().map_err(|error| error.to_string())?;
     }
+    // Sign-ins kept for spaces that wait on the Mac go: no Mac will send
+    // them again. The person agreed to it in the confirm.
+    if let Some(service) = shared.library() {
+        let stores = service.release_held_logins();
+        if !stores.is_empty() {
+            pages::refresh(app);
+            pages::remove_stores(app, stores);
+            library::emit_library(app);
+        }
+    }
     {
         let mut model = shared.model();
         let enabled = model.sync.enabled;

@@ -989,6 +989,54 @@ fn past_the_window_limit_a_popup_a_mini_page_opened_is_kept_as_a_background_tab(
 }
 
 #[test]
+fn past_the_window_limit_a_popup_is_not_kept_in_a_space_that_moved_to_other_sign_ins() {
+    let mut mini = mini(true);
+    let urls: Vec<String> = (0..super::super::mini::MAX_MINI_WINDOWS)
+        .map(|index| format!("https://site{index}.example/"))
+        .collect();
+    mini.shell.handle(Command::OpenExternal(urls));
+    let window = mini.opened()[0].window;
+    mini.shell.handle(Command::MiniAttached {
+        window,
+        size: Size::new(720.0, 640.0),
+    });
+    let page = mini.page(window);
+    commit_url(&mut mini.shell, page, "https://site0.example/");
+    // The mini page opened with Main sign-ins; its space now uses a set's.
+    let profile = mini.shell.windows.focused().unwrap().profile;
+    let set = zephium_core::ids::LoginSetId::from(0x5e7 << 64 | 1);
+    assert!(mini.shell.logins.insert(zephium_core::logins::LoginSet {
+        id: set,
+        profile,
+        name: "Bank".into(),
+    }));
+    let logins = mini.shell.logins.clone();
+    for space in mini.shell.spaces.of(profile) {
+        assert!(mini
+            .shell
+            .spaces
+            .set_jar(space, zephium_core::logins::Jar::Set(set), &logins)
+            .is_ok());
+    }
+    let child = ItemId::generate();
+    let (send, receive) = std::sync::mpsc::channel();
+
+    mini.shell
+        .handle(Command::Engine(EngineEvent::NativeTabOpened {
+            id: page,
+            child,
+            foreground: true,
+            adoption: zephium_core::ports::engine::NativeTabAdoption::new(move |ok| {
+                send.send(ok).unwrap()
+            }),
+        }));
+
+    // A page of the Main store is never shown as a tab of the set's space.
+    assert!(!receive.recv().unwrap());
+    assert!(mini.shell.items.get(child).is_none());
+}
+
+#[test]
 fn open_in_zephium_waits_for_a_browser_page_to_return_first() {
     let (mut shell, engine, chrome, screen) = setup_with_async_chrome();
     engine
@@ -1121,6 +1169,54 @@ fn a_mini_pages_question_brings_the_main_window_forward_and_one_yes_is_enough() 
         shell.partition_of(page),
         shell.partition_of_profile(profile)
     );
+}
+
+#[test]
+fn a_yes_whose_handoff_was_dropped_is_not_used_by_a_later_one() {
+    let (mut shell, engine, chrome, screen) = setup_with_async_chrome();
+    engine
+        .hosts_mini_windows
+        .store(true, std::sync::atomic::Ordering::Release);
+    shell.handle(Command::Bootstrap);
+    shell.handle(Command::SetAppSetting {
+        key: "tabs.external-position".into(),
+        value: "mini".into(),
+    });
+    let (home, _work) = mini_in_work(&mut shell, |shell| shell.windows.focused().unwrap().space);
+    shell.handle(Command::OpenExternal(vec!["https://example.com/".into()]));
+    let window = *shell.mini.windows.keys().next().expect("a mini window");
+    shell.handle(Command::MiniAttached {
+        window,
+        size: Size::new(720.0, 640.0),
+    });
+    let open = |shell: &mut Shell| {
+        shell.handle(Command::Mini {
+            window,
+            action: crate::MiniAction::OpenInSpace(home),
+        })
+    };
+    open(&mut shell);
+    let question = last(&screen).store_ask.expect("the page asks first");
+
+    // The yes waits for a browser page to step back, which fails: the
+    // handoff it agreed to is dropped.
+    shell.handle(Command::ShowBrowserPage(Some(crate::BrowserPage::Settings)));
+    shell.handle_operation(Command::Space(Box::new(crate::SpaceCommand::Answer {
+        ask: question.ask.parse().unwrap(),
+        accept: true,
+    })));
+    let (revision, _) = chrome.complete_browser_return(false);
+    shell.browser_chrome_restored(revision, false);
+    assert!(shell.mini.windows.contains_key(&window));
+    assert!(last(&screen).store_ask.is_none());
+
+    // Asked for again later, the page asks again.
+    open(&mut shell);
+    assert!(
+        last(&screen).store_ask.is_some(),
+        "a spent yes is never used again"
+    );
+    assert!(shell.mini.windows.contains_key(&window));
 }
 
 #[test]

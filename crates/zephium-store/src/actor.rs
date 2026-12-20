@@ -24,6 +24,7 @@ use zephium_core::blocker::{BlockerConfig, BlockerConfigRevision, BlockerSitePre
 use zephium_core::downloads::{DownloadStoreCall, DownloadStoreReply};
 use zephium_core::ids::ProfileId;
 use zephium_core::item::sanitize_page_title;
+use zephium_core::logins::Jar;
 use zephium_core::navigation;
 use zephium_core::permissions::{PagePermissionCatalogRevision, PagePermissionPatch};
 use zephium_core::ports::store::{
@@ -74,7 +75,9 @@ fn history_url_allowed(value: &str) -> bool {
         })
 }
 
-type PendingVisits = HashMap<(ProfileId, String), String>;
+/// Visits waiting to be written, by profile, address and sign-ins, with
+/// their titles.
+type PendingVisits = HashMap<(ProfileId, String, Jar), String>;
 type BlockerConfigUpdateDone = Box<dyn FnOnce(BlockerConfigUpdateOutcome) + Send>;
 type BlockerConfigLoadDone = Box<dyn FnOnce(BlockerConfigLoadOutcome) + Send>;
 type BlockerSiteLoadDone = Box<dyn FnOnce(BlockerSiteLoadOutcome) + Send>;
@@ -471,7 +474,7 @@ enum Cmd {
         bool,
         Sender<bool>,
     ),
-    AmendVisitTitle(ProfileId, String, String),
+    AmendVisitTitle(ProfileId, String, String, Jar),
     FaviconAge(ProfileId, String, Sender<Option<i64>>),
     FaviconRasterWithAge(ProfileId, String, Sender<Option<(Vec<u8>, i64)>>),
     SaveFavicon(ProfileId, String, Option<String>, Vec<u8>),
@@ -1207,7 +1210,7 @@ impl Store for SqliteStore {
             .is_ok()
     }
 
-    fn record_visit(&self, profile: ProfileId, url: String, title: String) {
+    fn record_visit(&self, profile: ProfileId, url: String, title: String, jar: Jar) {
         if !history_url_allowed(&url) {
             return;
         }
@@ -1216,7 +1219,7 @@ impl Store for SqliteStore {
             .pending_visits
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let key = (profile, url);
+        let key = (profile, url, jar);
         let needs_wake = visits.is_empty();
         if visits.contains_key(&key) || visits.len() < MAX_PENDING_VISITS {
             visits.insert(key, title);
@@ -1726,12 +1729,12 @@ impl Store for SqliteStore {
             .unwrap_or(false)
     }
 
-    fn amend_visit_title(&self, profile: ProfileId, url: String, title: String) -> bool {
+    fn amend_visit_title(&self, profile: ProfileId, url: String, title: String, jar: Jar) -> bool {
         if !history_url_allowed(&url) || title.len() > hub::MAX_TITLE_BYTES {
             return false;
         }
         self.tx
-            .try_send(Cmd::AmendVisitTitle(profile, url, title))
+            .try_send(Cmd::AmendVisitTitle(profile, url, title, jar))
             .is_ok()
     }
 
@@ -2337,8 +2340,8 @@ fn actor(
                     && hub.set_popup_site(profile, &origin, allowed);
                 let _ = reply.send(stored);
             }
-            Some(Cmd::AmendVisitTitle(profile, url, title)) => {
-                hub.amend_visit_title(profile, &url, &title);
+            Some(Cmd::AmendVisitTitle(profile, url, title, jar)) => {
+                hub.amend_visit_title(profile, &url, &title, jar);
             }
             Some(Cmd::FaviconAge(profile, origin, reply)) => {
                 let _ = reply.send(hub.favicon_age(profile, &origin));
@@ -2653,7 +2656,7 @@ fn flush_profile_visits(
         let mut mailbox = mailbox.lock().unwrap_or_else(|p| p.into_inner());
         let (visits, kept) = std::mem::take(&mut *mailbox)
             .into_iter()
-            .partition(|((owner, _), _)| *owner == profile);
+            .partition(|((owner, ..), _)| *owner == profile);
         *mailbox = kept;
         visits
     };
@@ -2663,7 +2666,7 @@ fn flush_profile_visits(
     match hub.record_visits(
         visits
             .into_iter()
-            .map(|((profile, url), title)| (profile, url, title)),
+            .map(|((profile, url, jar), title)| (profile, url, title, jar)),
     ) {
         Ok(()) => true,
         Err(failed) => {
@@ -2671,7 +2674,7 @@ fn flush_profile_visits(
                 mailbox,
                 failed
                     .into_iter()
-                    .map(|(profile, url, title)| ((profile, url), title))
+                    .map(|(profile, url, title, jar)| ((profile, url, jar), title))
                     .collect(),
             );
             retry.failed(Instant::now());
@@ -2701,7 +2704,7 @@ fn flush_visits(
         let mailbox = mailbox
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        mailbox.keys().any(|(profile, _)| !hub.knows(*profile))
+        mailbox.keys().any(|(profile, ..)| !hub.knows(*profile))
             && pending_session
                 .as_ref()
                 .and_then(|pending| pending.retry_at)
@@ -2728,14 +2731,14 @@ fn flush_visits(
     };
     // A first-run profile registry may still be in the session debounce
     // window. Publish it before attributing any visit to that profile.
-    if visits.keys().any(|(profile, _)| !hub.knows(*profile)) && !flush(hub, pending_session) {
+    if visits.keys().any(|(profile, ..)| !hub.knows(*profile)) && !flush(hub, pending_session) {
         requeue_visits(mailbox, visits);
         return false;
     }
     match hub.record_visits(
         visits
             .into_iter()
-            .map(|((profile, url), title)| (profile, url, title)),
+            .map(|((profile, url, jar), title)| (profile, url, title, jar)),
     ) {
         Ok(()) => {
             retry.clear();
@@ -2746,7 +2749,7 @@ fn flush_visits(
                 mailbox,
                 failed
                     .into_iter()
-                    .map(|(profile, url, title)| ((profile, url), title))
+                    .map(|(profile, url, title, jar)| ((profile, url, jar), title))
                     .collect(),
             );
             retry.failed(Instant::now());

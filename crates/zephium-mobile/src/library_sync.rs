@@ -206,6 +206,17 @@ impl LibraryService {
         lock(&self.inner).model.store_of(tab_id, private)
     }
 
+    /// Lets go of held sign-ins as the person unpairs this device; gives
+    /// the stores to remove ([`LibraryModel::release_held_logins`]).
+    pub fn release_held_logins(&self) -> Vec<[u8; 16]> {
+        let mut inner = lock(&self.inner);
+        let stores = inner.model.release_held_logins();
+        if !stores.is_empty() {
+            self.save(&mut inner);
+        }
+        stores
+    }
+
     /// The stores of every sign-in set; None while the Mac takes none.
     pub fn set_stores(&self) -> Option<HashSet<[u8; 16]>> {
         lock(&self.inner).model.set_stores()
@@ -302,6 +313,9 @@ impl LibraryService {
                 space_id,
                 confirmed,
             } => checked(model.move_tab_asking(&tab_id, &space_id, confirmed)?),
+            LibraryCommand::UseMainSignIns { tab_id, confirmed } => {
+                checked(model.use_main_sign_ins(&tab_id, confirmed)?)
+            }
             LibraryCommand::SetSpaceLogin {
                 id,
                 login,

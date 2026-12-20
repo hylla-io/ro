@@ -7,6 +7,7 @@
   import { hostOf, isBlank, titleOf } from "../model/format";
   import { waitsForSignIns } from "../model/spaces";
   import StartPage from "./StartPage.svelte";
+  import LiveText from "$shared/ui/LiveText";
 
   /*
    * The panes the chrome draws itself, while panes show on iPad: a start page
@@ -97,9 +98,15 @@
       {#if box.focused && box.blank}
         <StartPage {app} {transport} />
       {:else if box.focused && box.waiting}
-        <div class="failure" role="status">
-          <h2>{copy.signInsWaitingTitle}</h2>
-          <p>{copy.signInsWaiting}</p>
+        <div class="failure">
+          <!-- Made empty, its words a frame later, so a screen reader says them. -->
+          <div class="said" role="status">
+            <h2><LiveText text={copy.signInsWaitingTitle} /></h2>
+            <p><LiveText text={copy.signInsWaiting} /></p>
+          </div>
+          <button type="button" class="action" onclick={() => void app.useMainSignIns(box.tab.id)}
+            >{copy.useMainSignIns}</button
+          >
         </div>
       {:else if box.focused}
         <div class="failure" role="alert">
@@ -170,6 +177,13 @@
     box-sizing: border-box;
     color: var(--color-text);
     text-align: center;
+  }
+
+  .said {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
   }
 
   h2 {

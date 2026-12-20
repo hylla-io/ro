@@ -136,7 +136,9 @@
             onclick={() => void app.syncNow()}>{copy.syncNow}</Button
           >
           {#if confirming}
-            <span class="confirm" id={`${uid}-unpair`}>{copy.unpairConfirm}</span>
+            <span class="confirm" id={`${uid}-unpair`}
+              >{app.library.holdsSignIns ? copy.unpairConfirmSignIns : copy.unpairConfirm}</span
+            >
             <Button
               variant="danger"
               aria-describedby={`${uid}-unpair`}

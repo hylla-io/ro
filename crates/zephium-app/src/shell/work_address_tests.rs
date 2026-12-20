@@ -259,6 +259,7 @@ async fn run(private: bool) -> (Vec<String>, Vec<String>, String) {
         profile,
         "https://www.google.com/travel/flights?q=WAW-SFO".into(),
         "Flights from Warsaw to San Francisco".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(store.flush_until(std::time::Instant::now() + Duration::from_secs(30)));
     let create = handle

@@ -154,6 +154,8 @@ export const copy = {
   syncNow: "Sync now",
   unpair: "Unpair",
   unpairConfirm: "Unpair this device? History stays on both devices.",
+  unpairConfirmSignIns:
+    "Unpair this device? History stays on both devices. Sign-ins on this device that wait for your Mac will be removed.",
   syncedWith: (mac: string) => `Paired with ${mac}`,
   pairedMac: "Paired with your Mac",
   lastSynced: (when: string) => `Last synced ${when}`,
@@ -305,7 +307,15 @@ export const copy = {
     `Used by ${spaces.join(", ")}. Give ${spaces.length === 1 ? "that space" : "those spaces"} other sign-ins to delete these.`,
   signInsUnused: "No space uses these sign-ins.",
   signInsWaitingTitle: "Sign-ins not available",
-  signInsWaiting: "This space's sign-ins are not available until your Mac is reachable again.",
+  signInsWaiting:
+    "This space's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
+  useMainSignIns: "Use Main sign-ins here",
+  useMainAskTitle: (space: string) => `Use Main sign-ins in ${space}?`,
+  useMainAskBody: (tabs: number) =>
+    tabs === 1
+      ? "Its tab here opens with this device's Main sign-ins. You may be signed out there."
+      : `Its ${tabs} tabs here open with this device's Main sign-ins. You may be signed out there.`,
+  useMain: "Use Main",
   rename: "Rename",
   renameNamed: (name: string) => `Rename ${name}`,
   deleteNamed: (name: string) => `Delete ${name}`,

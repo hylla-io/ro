@@ -8,6 +8,7 @@
   import * as attention from "$session/attention.svelte";
   import * as notices from "$session/notice.svelte";
   import Icon from "$shared/ui/Icon";
+  import LiveText from "$shared/ui/LiveText";
 
   /** Long enough to read two words, short enough to never be in the way. */
   const LINGER = 1800;
@@ -45,7 +46,7 @@
   {#key current.id}
     <div class="notice" class:leaving role="status">
       <span class="glyph" aria-hidden="true"><Icon icon={GLYPHS[current.kind]} size={15} /></span>
-      <span class="text">{current.text}</span>
+      <span class="text"><LiveText text={current.text} /></span>
     </div>
   {/key}
 {/if}

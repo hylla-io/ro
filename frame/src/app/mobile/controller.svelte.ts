@@ -799,6 +799,18 @@ export class MobileController {
     this.#over("ask");
   }
 
+  /**
+   * Lets a tab whose space waits for sign-ins this device lacks open with
+   * Main sign-ins instead, with the rest of its space; native asks first.
+   */
+  async useMainSignIns(tabId: string): Promise<void> {
+    const reply = await this.#library({ kind: "useMainSignIns", tabId });
+    if (reply?.kind === "asksReload") {
+      this.ask = { kind: "useMain", tabId, ask: reply.ask };
+      this.#over("ask");
+    }
+  }
+
   /** Goes on with what the ask sheet asked about. */
   async confirmAsk(): Promise<void> {
     const ask = this.ask;
@@ -810,6 +822,8 @@ export class MobileController {
       // The editor's other changes are saved: it closes with this one.
       if (this.sheet === "space") this.close();
       await this.#library({ kind: "setSpaceLogin", id: ask.id, login: ask.login, confirmed: true });
+    } else if (ask.kind === "useMain") {
+      await this.#library({ kind: "useMainSignIns", tabId: ask.tabId, confirmed: true });
     } else {
       await this.#library({ kind: "deleteLoginSet", id: ask.id });
     }

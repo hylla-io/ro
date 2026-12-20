@@ -489,6 +489,9 @@ impl Downloads {
             writer_released: false,
             insecure: false,
         };
+        if matches!(partition, Partition::Jar(..)) {
+            self.remember_set_download(id);
+        }
         self.active.borrow_mut().insert(
             id,
             Transfer {

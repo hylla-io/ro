@@ -236,6 +236,10 @@ pub(crate) struct Downloads {
     notify: Notify,
     active: RefCell<HashMap<DownloadId, Transfer>>,
     recent: RefCell<VecDeque<(Partition, DownloadRecord)>>,
+    /// Downloads a page made with a sign-in set's sign-ins, this run.
+    /// Extensions run with the profile's own sign-ins and never see them.
+    #[cfg(target_os = "macos")]
+    set_downloads: RefCell<HashSet<DownloadId>>,
     forgotten: RefCell<VecDeque<(ProfileId, DownloadId)>>,
     preferences: RefCell<HashMap<ProfileId, DownloadPreferences>>,
     calls: RefCell<HashMap<u64, UiCall>>,
@@ -312,6 +316,22 @@ impl Downloads {
         }
     }
 
+    /// Notes a download a sign-in set's page made, so extensions are never
+    /// shown it.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn remember_set_download(&self, id: DownloadId) {
+        let mut known = self.set_downloads.borrow_mut();
+        if known.len() < MAX_SET_DOWNLOADS {
+            known.insert(id);
+        }
+    }
+
+    /// `entries` as extensions may see them: without a set's downloads.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn for_extensions(&self, entries: Vec<DownloadView>) -> Vec<DownloadView> {
+        hidden_from_extensions(entries, &self.set_downloads.borrow())
+    }
+
     #[cfg(target_os = "macos")]
     pub(crate) fn set_watch(&self, watch: Watch) {
         *self.watch.borrow_mut() = Some(watch);
@@ -325,6 +345,8 @@ impl Downloads {
             notify,
             active: RefCell::new(HashMap::new()),
             recent: RefCell::new(VecDeque::new()),
+            #[cfg(target_os = "macos")]
+            set_downloads: RefCell::new(HashSet::new()),
             forgotten: RefCell::new(VecDeque::new()),
             preferences: RefCell::new(HashMap::new()),
             calls: RefCell::new(HashMap::new()),
@@ -1166,9 +1188,52 @@ fn native_terminal_transition(
     })
 }
 
+/// Sign-in set downloads remembered in one run; past it a new one is still
+/// a set's, but there is no room to say so. Far more than a run makes.
+#[cfg(target_os = "macos")]
+const MAX_SET_DOWNLOADS: usize = 65_536;
+
+/// `entries` without those in `hidden`: a sign-in set's downloads.
+#[cfg(target_os = "macos")]
+fn hidden_from_extensions(
+    entries: Vec<DownloadView>,
+    hidden: &HashSet<DownloadId>,
+) -> Vec<DownloadView> {
+    entries
+        .into_iter()
+        .filter(|entry| DownloadId::parse(&entry.id).is_some_and(|id| !hidden.contains(&id)))
+        .collect()
+}
+
 #[cfg(test)]
 mod state_tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn extensions_are_never_shown_a_sign_in_sets_downloads() {
+        let view = |id: DownloadId| {
+            let mut view = refused_download_record(
+                DownloadId::generate(),
+                "https://example.test/file",
+                DownloadError::Unavailable,
+            )
+            .unwrap()
+            .view();
+            view.id = id.to_string();
+            view
+        };
+        let (mine, banks) = (DownloadId::generate(), DownloadId::generate());
+        let hidden: HashSet<DownloadId> = [banks].into();
+        let shown = hidden_from_extensions(vec![view(mine), view(banks)], &hidden);
+        assert_eq!(
+            shown
+                .iter()
+                .map(|entry| entry.id.clone())
+                .collect::<Vec<_>>(),
+            [mine.to_string()]
+        );
+    }
     #[test]
     fn refused_background_and_capacity_downloads_project_a_failed_row_without_paths_or_url_secrets()
     {

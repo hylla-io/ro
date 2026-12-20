@@ -119,6 +119,11 @@ pub enum PersistedKind {
 pub struct PersistedClosedTab {
     pub profile: ProfileId,
     pub space: SpaceId,
+    /// The sign-ins the tab used. Extensions run with the profile's own
+    /// sign-ins and never see nor reopen a tab closed in a set. Left out for
+    /// Main, so such a record stays what an older build wrote and reads.
+    #[serde(default, skip_serializing_if = "Jar::is_main")]
+    pub jar: Jar,
     pub url: String,
     pub title: String,
     pub zoom: f64,
@@ -530,6 +535,7 @@ fn canonical_recently_closed(
                 return None;
             }
             Some(PersistedClosedTab {
+                jar: entry.jar,
                 profile: entry.profile,
                 space: entry.space,
                 url: url.to_string(),
@@ -773,6 +779,7 @@ mod tests {
         let (profiles, spaces, items, profile, space) = seed();
         let mut recent = (0..(MAX_RECENTLY_CLOSED_TABS + 3))
             .map(|index| PersistedClosedTab {
+                jar: Default::default(),
                 profile,
                 space,
                 url: format!("https://example.com/{index}"),
@@ -784,6 +791,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         recent.push(PersistedClosedTab {
+            jar: Default::default(),
             profile: ProfileId::from(999),
             space,
             url: "https://foreign.example/".into(),
@@ -794,6 +802,7 @@ mod tests {
             position: None,
         });
         recent.push(PersistedClosedTab {
+            jar: Default::default(),
             profile,
             space,
             url: "file:///private.txt".into(),
@@ -830,6 +839,7 @@ mod tests {
     fn a_closed_tabs_place_lasts_the_run_and_never_reaches_the_snapshot() {
         let (profiles, spaces, items, profile, space) = seed();
         let record = |position| PersistedClosedTab {
+            jar: Default::default(),
             profile,
             space,
             url: "https://example.test/place".into(),
@@ -870,6 +880,7 @@ mod tests {
     fn closed_session_metadata_is_paired_unique_and_legacy_records_remain_reopenable() {
         let (profiles, spaces, items, profile, space) = seed();
         let record = |suffix: &str, session_id, closed_at_ms| PersistedClosedTab {
+            jar: Default::default(),
             profile,
             space,
             url: format!("https://example.test/{suffix}"),

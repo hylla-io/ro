@@ -81,6 +81,10 @@ pub struct LibraryState {
     /// sending sign-ins. Each shows a plain message, never its page with
     /// other sign-ins, until the Mac sends them again.
     pub waiting_tabs: Vec<String>,
+    /// Some space here waits for sign-ins this device lacks; unpairing
+    /// removes those sign-ins, so its confirm says so.
+    #[serde(default)]
+    pub holds_sign_ins: bool,
 }
 
 /// One named set of sign-ins: a cookie store of its own on each device.
@@ -302,6 +306,14 @@ pub enum LibraryCommand {
     MoveTab {
         tab_id: String,
         space_id: String,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Lets the tabs of tab `tabId`'s space, which wait for sign-ins this
+    /// device lacks, open with Main sign-ins. Answers
+    /// [`LibraryReply::AsksReload`] first; send it again with `confirmed`.
+    UseMainSignIns {
+        tab_id: String,
         #[serde(default)]
         confirmed: bool,
     },

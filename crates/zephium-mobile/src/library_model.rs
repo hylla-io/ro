@@ -480,6 +480,71 @@ impl LibraryModel {
         }
     }
 
+    /// Lets the tabs of tab `tab_id`'s space, which wait for sign-ins this
+    /// device lacks, open with this device's Main sign-ins instead. Their
+    /// pages open where the sites may not know the person, so it asks first
+    /// as any change of sign-ins does: send it again `confirmed`. The held
+    /// set's store stays, for when the Mac sends sign-ins again.
+    pub fn use_main_sign_ins(
+        &mut self,
+        tab_id: &str,
+        confirmed: bool,
+    ) -> Result<Checked, LibraryModelError> {
+        let view = self.view();
+        let tab = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .ok_or(LibraryModelError::UnknownTab)?;
+        let space = resolve(&view, tab.space.as_deref())
+            .filter(|space| self.held_logins.contains_key(space))
+            .ok_or(LibraryModelError::UnknownSpace)?;
+        if !confirmed {
+            let name = view
+                .spaces
+                .iter()
+                .find(|each| each.id == space)
+                .map_or_else(String::new, |each| each.name.clone());
+            let tabs = self
+                .tabs
+                .iter()
+                .filter(|tab| {
+                    !tab.private && resolve(&view, tab.space.as_deref()) == Some(space.clone())
+                })
+                .count();
+            return Ok(Checked::Asks(ReloadAsk {
+                space_id: space,
+                space_name: name,
+                tabs,
+            }));
+        }
+        self.held_logins.remove(&space);
+        Ok(Checked::Done(Edited {
+            changed: true,
+            effects: Vec::new(),
+        }))
+    }
+
+    /// Whether some space here waits for sign-ins this device lacks.
+    pub fn holds_sign_ins(&self) -> bool {
+        !self.held_logins.is_empty()
+    }
+
+    /// Lets go of every space's held sign-ins, as the person unpairs this
+    /// device: the stores of those sets, which no Mac will name again, are
+    /// given back for removal. Their spaces' tabs then use Main sign-ins.
+    pub fn release_held_logins(&mut self) -> Vec<[u8; 16]> {
+        let mut stores: Vec<[u8; 16]> = self
+            .held_logins
+            .values()
+            .filter_map(|set| data_store::set_store(set))
+            .collect();
+        stores.sort_unstable();
+        stores.dedup();
+        self.held_logins.clear();
+        stores
+    }
+
     /// The stores of every sign-in set; None while the Mac takes no
     /// sign-ins, when the list says nothing of which sets are gone.
     pub fn set_stores(&self) -> Option<HashSet<[u8; 16]>> {
@@ -1606,6 +1671,7 @@ impl LibraryModel {
                 .collect(),
             takes_logins: view.takes_logins(),
             waiting_tabs: self.waiting_tabs(),
+            holds_sign_ins: self.holds_sign_ins(),
             logins: view
                 .login_sets()
                 .iter()

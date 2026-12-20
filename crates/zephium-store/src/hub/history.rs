@@ -7,6 +7,7 @@ use zephium_core::extension_data::{
     MAX_HISTORY_RESULTS as MAX_EXTENSION_RESULTS, MAX_REMOVED_URLS, MAX_TOP_SITES, MAX_VISITS,
 };
 use zephium_core::item::sanitize_page_title;
+use zephium_core::logins::Jar;
 use zephium_core::ports::store::{
     HistoryHit, HistoryPageError, HistoryVisit, ImportedVisit, MAX_IMPORTED_VISITS,
 };
@@ -41,19 +42,26 @@ const SITE_ORIGIN_BUDGET: std::time::Duration = std::time::Duration::from_millis
 impl Hub {
     #[cfg(test)]
     pub(crate) fn record_visit(&mut self, profile: ProfileId, url: &str, title: &str) {
-        let _ = self.record_visits([(profile, url.to_owned(), title.to_owned())]);
+        self.record_visit_in(profile, url, title, Jar::Main);
     }
 
+    #[cfg(test)]
+    pub(crate) fn record_visit_in(&mut self, profile: ProfileId, url: &str, title: &str, jar: Jar) {
+        let _ = self.record_visits([(profile, url.to_owned(), title.to_owned(), jar)]);
+    }
+
+    /// Each visit carries the sign-ins its page used, so extensions, which
+    /// run with the profile's own sign-ins, never read a set's visits.
     pub(crate) fn record_visits(
         &mut self,
-        visits: impl IntoIterator<Item = (ProfileId, String, String)>,
-    ) -> Result<(), Vec<(ProfileId, String, String)>> {
+        visits: impl IntoIterator<Item = Visit>,
+    ) -> Result<(), Vec<Visit>> {
         let visits: Vec<_> = visits.into_iter().take(MAX_VISIT_BATCH).collect();
         if self.recovery_required.is_some() {
             return Err(visits);
         }
-        let mut grouped: HashMap<ProfileId, Vec<(String, String)>> = HashMap::new();
-        for (profile, url, title) in visits {
+        let mut grouped: HashMap<ProfileId, Vec<(String, String, Jar)>> = HashMap::new();
+        for (profile, url, title, jar) in visits {
             if self.registry.contains(&profile)
                 && !self.degraded_profiles.contains(&profile)
                 && navigation::is_allowed_str(&url)
@@ -61,7 +69,7 @@ impl Hub {
                 grouped
                     .entry(profile)
                     .or_default()
-                    .push((url, sanitize_page_title(&title)));
+                    .push((url, sanitize_page_title(&title), jar));
             }
         }
         if grouped.is_empty() {
@@ -80,10 +88,11 @@ impl Hub {
                 let tx = conn.transaction()?;
                 {
                     let mut insert = tx.prepare_cached(
-                        "INSERT INTO history(url, title, visited_at) VALUES (?1, ?2, ?3)",
+                        "INSERT INTO history(url, title, visited_at, login_set)
+                         VALUES (?1, ?2, ?3, ?4)",
                     )?;
-                    for (url, title) in &visits {
-                        insert.execute(params![url, title, now])?;
+                    for (url, title, jar) in &visits {
+                        insert.execute(params![url, title, now, login_set_column(*jar)])?;
                     }
                 }
                 // Bound page-controlled disk growth. The row cap walks up to
@@ -108,7 +117,11 @@ impl Hub {
             }
             if let Err(e) = result {
                 eprintln!("store: record_visits failed for profile {profile}: {e}");
-                failed.extend(visits.into_iter().map(|(url, title)| (profile, url, title)));
+                failed.extend(
+                    visits
+                        .into_iter()
+                        .map(|(url, title, jar)| (profile, url, title, jar)),
+                );
             }
         }
         if failed.is_empty() {
@@ -520,7 +533,13 @@ impl Hub {
     /// A visit is recorded when its URL commits, which is before the document
     /// publishes a title, so the row initially holds a URL-derived placeholder.
     /// The real title replaces it while that visit is still the newest one.
-    pub(crate) fn amend_visit_title(&mut self, profile: ProfileId, url: &str, title: &str) {
+    pub(crate) fn amend_visit_title(
+        &mut self,
+        profile: ProfileId,
+        url: &str,
+        title: &str,
+        jar: Jar,
+    ) {
         if !self.registry.contains(&profile)
             || self.degraded_profiles.contains(&profile)
             || self.recovery_required.is_some()
@@ -538,11 +557,11 @@ impl Hub {
                 "UPDATE history SET title = ?3
                  WHERE id = (
                      SELECT id FROM history
-                     WHERE url = ?1 AND visited_at >= ?2
+                     WHERE url = ?1 AND visited_at >= ?2 AND login_set IS ?4
                      ORDER BY id DESC LIMIT 1
                  )",
             )?
-            .execute(params![url, floor, title])
+            .execute(params![url, floor, title, login_set_column(jar)])
         });
         if let Err(e) = result {
             eprintln!("store: amend_visit_title failed for profile {profile}: {e}");
@@ -875,13 +894,23 @@ mod connection_hardening_tests {
     }
 }
 
-/// One address of history: the oldest visit kept names it, the newest gives
-/// its title.
+/// A visit to record: its profile, address, title and sign-ins.
+pub(crate) type Visit = (ProfileId, String, String, Jar);
+
+/// How a visit's sign-ins are kept: a set's id, or NULL for Main.
+fn login_set_column(jar: Jar) -> Option<Vec<u8>> {
+    jar.set().map(|set| set.bytes().to_vec())
+}
+
+/// One address of history as an extension sees it: the oldest Main visit
+/// kept names it, the newest gives its title. Visits made with a sign-in
+/// set's sign-ins are never part of it.
 const ENTRY_SELECT: &str = "SELECT g.first, g.url, t.title, g.latest, g.visits
      FROM (
          SELECT h.url AS url, MIN(h.id) AS first, MAX(h.id) AS newest,
                 MAX(h.visited_at) AS latest, COUNT(*) AS visits
          FROM history h JOIN picked p ON p.url = h.url
+         WHERE h.login_set IS NULL
          GROUP BY h.url
      ) g JOIN history t ON t.id = g.newest JOIN picked p ON p.url = g.url
      ORDER BY p.rank DESC, g.newest DESC";
@@ -971,7 +1000,7 @@ fn extension_history(
                 .prepare_cached(&format!(
                     "WITH picked AS (
                          SELECT url, MAX(visited_at) AS rank FROM history
-                         WHERE visited_at >= ?1 AND visited_at < ?2
+                         WHERE visited_at >= ?1 AND visited_at < ?2 AND login_set IS NULL
                            AND length(CAST(url AS BLOB)) <= ?4 {matching}
                          GROUP BY url ORDER BY rank DESC LIMIT ?3
                      ) {ENTRY_SELECT}"
@@ -1000,7 +1029,7 @@ fn extension_history(
         }
         HistoryRequest::Visits { url } => {
             let first: Option<i64> = conn.query_row(
-                "SELECT MIN(id) FROM history WHERE url = ?1",
+                "SELECT MIN(id) FROM history WHERE url = ?1 AND login_set IS NULL",
                 [&url],
                 |row| row.get(0),
             )?;
@@ -1009,7 +1038,8 @@ fn extension_history(
             };
             let mut visits = conn
                 .prepare_cached(
-                    "SELECT id, visited_at FROM history WHERE url = ?1 ORDER BY id DESC LIMIT ?2",
+                    "SELECT id, visited_at FROM history
+                     WHERE url = ?1 AND login_set IS NULL ORDER BY id DESC LIMIT ?2",
                 )?
                 .query_map(params![url, MAX_VISITS], |row| {
                     Ok(VisitEntry {
@@ -1030,6 +1060,7 @@ fn extension_history(
                     "SELECT g.url, t.title FROM (
                          SELECT url, COUNT(*) AS visits, MAX(id) AS newest FROM history
                          WHERE visited_at >= ?1 AND length(CAST(url AS BLOB)) <= ?3
+                           AND login_set IS NULL
                            AND (url LIKE 'https://%' OR url LIKE 'http://%')
                          GROUP BY url ORDER BY visits DESC, newest DESC LIMIT ?2
                      ) g JOIN history t ON t.id = g.newest
@@ -1054,8 +1085,11 @@ fn extension_history(
         }
         HistoryRequest::RemoveUrl { url } => {
             let tx = conn.transaction()?;
-            let visits = tx.execute("DELETE FROM history WHERE url = ?1", [&url])?;
-            forget_page_icons(&tx, std::slice::from_ref(&url))?;
+            let visits = tx.execute(
+                "DELETE FROM history WHERE url = ?1 AND login_set IS NULL",
+                [&url],
+            )?;
+            forget_unvisited_page_icons(&tx, std::slice::from_ref(&url))?;
             tx.commit()?;
             Ok(HistoryReply::Removed {
                 visits: u32::try_from(visits).unwrap_or(u32::MAX),
@@ -1068,14 +1102,15 @@ fn extension_history(
             let candidates: Vec<String> = tx
                 .prepare_cached(
                     "SELECT DISTINCT url FROM history
-                     WHERE visited_at >= ?1 AND visited_at < ?2 LIMIT ?3",
+                     WHERE visited_at >= ?1 AND visited_at < ?2 AND login_set IS NULL LIMIT ?3",
                 )?
                 .query_map(params![start, end, MAX_REMOVED_URLS as i64 + 1], |row| {
                     row.get(0)
                 })?
                 .collect::<rusqlite::Result<_>>()?;
             let visits = tx.execute(
-                "DELETE FROM history WHERE visited_at >= ?1 AND visited_at < ?2",
+                "DELETE FROM history
+                 WHERE visited_at >= ?1 AND visited_at < ?2 AND login_set IS NULL",
                 params![start, end],
             )?;
             tx.execute(
@@ -1090,7 +1125,7 @@ fn extension_history(
                 let kept: HashSet<String> = tx
                     .prepare_cached(
                         "SELECT DISTINCT url FROM history
-                         WHERE url IN (SELECT value FROM json_each(?1))",
+                         WHERE url IN (SELECT value FROM json_each(?1)) AND login_set IS NULL",
                     )?
                     .query_map([listed], |row| row.get(0))?
                     .collect::<rusqlite::Result<_>>()?;
@@ -1099,7 +1134,7 @@ fn extension_history(
                     .filter(|url| !kept.contains(url))
                     .collect::<Vec<_>>()
             };
-            forget_page_icons(&tx, &urls)?;
+            forget_unvisited_page_icons(&tx, &urls)?;
             tx.commit()?;
             Ok(HistoryReply::Removed {
                 visits: u32::try_from(visits).unwrap_or(u32::MAX),
@@ -1111,9 +1146,9 @@ fn extension_history(
         HistoryRequest::Add { .. } => Ok(HistoryReply::Failed),
         HistoryRequest::RemoveAll => {
             let tx = conn.transaction()?;
-            let visits = tx.execute("DELETE FROM history", [])?;
+            let visits = tx.execute("DELETE FROM history WHERE login_set IS NULL", [])?;
             tx.execute("DELETE FROM search_queries", [])?;
-            tx.execute("DELETE FROM page_favicons", [])?;
+            forget_page_icons_but_visited(&tx)?;
             tx.commit()?;
             Ok(HistoryReply::Removed {
                 visits: u32::try_from(visits).unwrap_or(u32::MAX),
@@ -1122,6 +1157,48 @@ fn extension_history(
             })
         }
     }
+}
+
+/// Forgets the page icons of `urls` that no visit names any more. A set's
+/// visit still names its page; its icon stays.
+fn forget_unvisited_page_icons(
+    tx: &rusqlite::Transaction<'_>,
+    urls: &[String],
+) -> rusqlite::Result<()> {
+    let mut visited = tx.prepare_cached("SELECT 1 FROM history WHERE url = ?1 LIMIT 1")?;
+    let mut gone = Vec::new();
+    for url in urls {
+        if !visited.exists([url])? {
+            gone.push(url.clone());
+        }
+    }
+    forget_page_icons(tx, &gone)
+}
+
+/// Forgets every page icon but those of pages a visit still names: what
+/// stays after an extension removes all history is a set's visits.
+fn forget_page_icons_but_visited(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> {
+    let kept: HashSet<String> = tx
+        .prepare_cached("SELECT DISTINCT url FROM history")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .filter_map(|url| {
+            url.map(|url| {
+                url::Url::parse(&url)
+                    .ok()
+                    .and_then(|parsed| zephium_core::icon::page_key(&parsed))
+            })
+            .transpose()
+        })
+        .collect::<rusqlite::Result<_>>()?;
+    let pages: Vec<String> = tx
+        .prepare_cached("SELECT page FROM page_favicons")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut forget = tx.prepare_cached("DELETE FROM page_favicons WHERE page = ?1")?;
+    for page in pages.iter().filter(|page| !kept.contains(*page)) {
+        forget.execute([page])?;
+    }
+    Ok(())
 }
 
 /// A page's own icon is kept under its address, which is history.
@@ -1162,6 +1239,117 @@ mod extension_tests {
             HistoryReply::Entries(entries) => entries,
             other => panic!("expected entries, got {other:?}"),
         }
+    }
+
+    /// Adds a visit made with sign-in set `set`'s sign-ins.
+    fn set_visit(conn: &Connection, url: &str, title: &str, at: i64, set: u8) {
+        conn.execute(
+            "INSERT INTO history(url, title, visited_at, login_set) VALUES (?1, ?2, ?3, ?4)",
+            params![url, title, at, vec![set; 16]],
+        )
+        .unwrap();
+    }
+
+    fn visits_left(conn: &Connection) -> Vec<(String, bool)> {
+        conn.prepare("SELECT url, login_set IS NULL FROM history ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn extensions_never_read_nor_remove_a_sets_visits() {
+        let now = now_secs();
+        let mut conn = connection(&[("https://shared.example/", "Shared", now - 30)]);
+        set_visit(&conn, "https://bank.example/", "Bank", now - 20, 7);
+        set_visit(
+            &conn,
+            "https://shared.example/",
+            "Shared in bank",
+            now - 10,
+            7,
+        );
+        let urls = |reply: HistoryReply| -> Vec<(String, u32, String)> {
+            entries(reply)
+                .into_iter()
+                .map(|entry| (entry.url, entry.visits, entry.title))
+                .collect()
+        };
+        let search = |text: &str| HistoryRequest::Search {
+            text: text.into(),
+            start: 0,
+            end: i64::MAX,
+            limit: 10,
+        };
+        assert_eq!(
+            urls(extension_history(&mut conn, search("")).unwrap()),
+            [("https://shared.example/".into(), 1, "Shared".into())]
+        );
+        assert!(urls(extension_history(&mut conn, search("bank")).unwrap()).is_empty());
+        assert!(urls(
+            extension_history(
+                &mut conn,
+                HistoryRequest::Address {
+                    url: "https://bank.example/".into()
+                }
+            )
+            .unwrap()
+        )
+        .is_empty());
+        let HistoryReply::Visits(visits) = extension_history(
+            &mut conn,
+            HistoryRequest::Visits {
+                url: "https://shared.example/".into(),
+            },
+        )
+        .unwrap() else {
+            panic!("visits");
+        };
+        assert_eq!(visits.len(), 1);
+        let HistoryReply::Sites(sites) =
+            extension_history(&mut conn, HistoryRequest::MostVisited { limit: 10 }).unwrap()
+        else {
+            panic!("sites");
+        };
+        assert_eq!(
+            sites
+                .iter()
+                .map(|site| site.url.as_str())
+                .collect::<Vec<_>>(),
+            ["https://shared.example/"]
+        );
+
+        // Removing reaches only the extension's own, Main, visits.
+        extension_history(
+            &mut conn,
+            HistoryRequest::RemoveUrl {
+                url: "https://bank.example/".into(),
+            },
+        )
+        .unwrap();
+        extension_history(
+            &mut conn,
+            HistoryRequest::RemoveRange { start: 0, end: now },
+        )
+        .unwrap();
+        assert_eq!(
+            visits_left(&conn),
+            [
+                ("https://bank.example/".into(), false),
+                ("https://shared.example/".into(), false)
+            ]
+        );
+        set_visit(&conn, "https://other.example/", "Other", now, 7);
+        conn.execute(
+            "INSERT INTO history(url, title, visited_at) VALUES ('https://main.example/', 'M', ?1)",
+            [now],
+        )
+        .unwrap();
+        extension_history(&mut conn, HistoryRequest::RemoveAll).unwrap();
+        assert_eq!(visits_left(&conn).len(), 3);
+        assert!(visits_left(&conn).iter().all(|(_, main)| !main));
     }
 
     #[test]

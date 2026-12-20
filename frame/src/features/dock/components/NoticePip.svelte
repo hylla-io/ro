@@ -12,6 +12,7 @@
   } from "@hugeicons/core-free-icons";
   import * as notices from "$session/notice.svelte";
   import Icon from "$shared/ui/Icon";
+  import LiveText from "$shared/ui/LiveText";
 
   const GLYPHS = {
     link: Link04Icon,
@@ -44,7 +45,7 @@
   {#key current.id}
     <span class="pip" class:leaving role="status">
       <Icon icon={GLYPHS[current.kind]} size={12} />
-      <span class="words">{current.text}</span>
+      <span class="words"><LiveText text={current.text} /></span>
     </span>
   {/key}
 {/if}

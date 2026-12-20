@@ -626,6 +626,7 @@ fn history_reaches_the_field_through_the_real_store_and_read_queue() {
         profile,
         "https://www.notion.so/workspace".into(),
         "Notion".into(),
+        zephium_core::logins::Jar::Main,
     );
     // A loaded test machine can outlast the default barrier.
     assert!(store.flush_until(std::time::Instant::now() + std::time::Duration::from_secs(30)));

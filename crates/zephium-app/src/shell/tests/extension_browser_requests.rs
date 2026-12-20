@@ -758,3 +758,38 @@ fn extensions_cannot_query_or_mutate_work_owned_borrowed_or_agent_tabs() {
             .any(|candidate| candidate.id() == tab));
     }
 }
+
+#[test]
+fn an_extension_page_never_opens_in_a_space_of_a_sign_in_set() {
+    let (mut shell, engine, _) = setup();
+    shell.handle(Command::Bootstrap);
+    let window = shell.windows.focused().unwrap();
+    let (profile, space) = (window.profile, window.space);
+    activate_extensions(&mut shell, profile);
+    let set = zephium_core::ids::LoginSetId::from(0x5e7 << 64 | 1);
+    assert!(shell.logins.insert(zephium_core::logins::LoginSet {
+        id: set,
+        profile,
+        name: "Bank".into(),
+    }));
+    let logins = shell.logins.clone();
+    assert_eq!(
+        shell
+            .spaces
+            .set_jar(space, zephium_core::logins::Jar::Set(set), &logins),
+        Ok(true)
+    );
+    let tabs_before = shell.items.view_ids().len();
+
+    shell.handle(Command::Engine(request(
+        profile,
+        1,
+        ExtensionBrowserRequestAction::OpenExtensionPage,
+    )));
+
+    assert_eq!(
+        engine.extension_browser_settlements()[0].2,
+        ExtensionBrowserRequestSettlement::Rejected(ExtensionBrowserRequestRejection::InvalidScope)
+    );
+    assert_eq!(shell.items.view_ids().len(), tabs_before);
+}

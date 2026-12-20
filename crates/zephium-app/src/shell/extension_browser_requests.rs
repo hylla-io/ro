@@ -178,6 +178,15 @@ impl Shell {
         else {
             return rejected(ExtensionBrowserRequestRejection::InvalidScope);
         };
+        // An extension's page runs with the profile's own sign-ins and the
+        // extensions' scripts: it never opens in a space of a set.
+        if self
+            .spaces
+            .get(window.space)
+            .is_none_or(|space| !space.jar.is_main())
+        {
+            return rejected(ExtensionBrowserRequestRejection::InvalidScope);
+        }
         let window_id = window.id;
         let placement = Placement::Space {
             space: window.space,

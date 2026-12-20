@@ -1198,8 +1198,7 @@ impl EngineHost {
                                 return None;
                             }
                         };
-                    self.scriptlets.attach_set(profile, set, &configuration);
-                    self.refresh_profile_scriptlets(profile);
+                    self.attach_login_set_scriptlets(profile, set, &configuration);
                     (builder.with_webview_configuration(configuration), None)
                 }
                 Partition::Default(profile) | Partition::Persistent(profile) => {

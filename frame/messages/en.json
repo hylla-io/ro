@@ -3724,6 +3724,8 @@
   "store_ask_change_body": "Its open pages reload and you may be signed out there.",
   "store_ask_change": "Change",
   "store_ask_cancel": "Cancel",
+  "tabs_unmoved_one": "1 page could not be moved.",
+  "tabs_unmoved_many": "{count} pages could not be moved.",
   "sign_ins_changed_elsewhere": "“{space}” now uses other sign-ins. Its pages here reload.",
   "section_sign_ins": "Sign-ins",
   "section_sign_ins_description": "Separate sets of sign-ins that your spaces can use.",

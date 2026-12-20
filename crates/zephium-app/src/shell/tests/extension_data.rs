@@ -190,3 +190,113 @@ fn closed_tabs_list_newest_first_and_reopen_in_the_focused_window() {
         .iter()
         .all(|(_, change)| *change == ExtensionDataChange::Sessions));
 }
+
+#[test]
+fn a_sign_in_sets_pages_never_reach_extensions_history_or_closed_tabs() {
+    let (mut shell, engine, screen, store, queue) = browsed();
+    let window = shell.windows.focused().unwrap();
+    let (profile, space) = (window.profile, window.space);
+    let set = zephium_core::ids::LoginSetId::from(0x5e7 << 64 | 1);
+    assert!(shell.logins.insert(zephium_core::logins::LoginSet {
+        id: set,
+        profile,
+        name: "Bank".into(),
+    }));
+    let logins = shell.logins.clone();
+    assert_eq!(
+        shell
+            .spaces
+            .set_jar(space, zephium_core::logins::Jar::Set(set), &logins),
+        Ok(true)
+    );
+    listen(
+        &mut shell,
+        profile,
+        ExtensionDataInterest {
+            history: true,
+            sessions: true,
+            ..Default::default()
+        },
+    );
+
+    let tab = visit(&mut shell, &screen, "bank.example");
+    shell.handle(Command::Close(tab));
+    ask(
+        &mut shell,
+        profile,
+        1,
+        ExtensionDataCall::RecentlyClosed { limit: 10 },
+    );
+    ask(
+        &mut shell,
+        profile,
+        2,
+        ExtensionDataCall::Restore { session: None },
+    );
+    drain(&mut shell, store.clone(), queue);
+
+    // The person keeps the visit and the closed tab, marked with the set.
+    assert!(store.visit_jars.lock().unwrap().contains(&(
+        "https://bank.example/".into(),
+        zephium_core::logins::Jar::Set(set)
+    )));
+    assert_eq!(shell.recently_closed.len(), 1);
+    assert_eq!(
+        shell.recently_closed[0].jar,
+        zephium_core::logins::Jar::Set(set)
+    );
+    // Extensions hear of neither, cannot list the tab, nor reopen it.
+    assert!(engine.extension_data_changes.lock().unwrap().is_empty());
+    assert_eq!(
+        *engine.extension_data_answers.lock().unwrap(),
+        vec![
+            (profile, 1, ExtensionDataReply::Closed(Vec::new())),
+            (profile, 2, ExtensionDataReply::Unavailable),
+        ]
+    );
+    assert_eq!(shell.recently_closed.len(), 1);
+}
+
+#[test]
+fn a_tab_closed_with_main_sign_ins_is_not_reopened_by_an_extension_into_a_set() {
+    let (mut shell, engine, screen, _, _) = browsed();
+    let window = shell.windows.focused().unwrap();
+    let (profile, space) = (window.profile, window.space);
+    let tab = visit(&mut shell, &screen, "news.example");
+    shell.handle(Command::Close(tab));
+    assert_eq!(shell.recently_closed.len(), 1);
+    // Its space has since moved to a set's sign-ins.
+    let set = zephium_core::ids::LoginSetId::from(0x5e7 << 64 | 2);
+    assert!(shell.logins.insert(zephium_core::logins::LoginSet {
+        id: set,
+        profile,
+        name: "Bank".into(),
+    }));
+    let logins = shell.logins.clone();
+    assert_eq!(
+        shell
+            .spaces
+            .set_jar(space, zephium_core::logins::Jar::Set(set), &logins),
+        Ok(true)
+    );
+    ask(
+        &mut shell,
+        profile,
+        1,
+        ExtensionDataCall::RecentlyClosed { limit: 10 },
+    );
+    ask(
+        &mut shell,
+        profile,
+        2,
+        ExtensionDataCall::Restore { session: None },
+    );
+    assert_eq!(
+        *engine.extension_data_answers.lock().unwrap(),
+        vec![
+            (profile, 1, ExtensionDataReply::Closed(Vec::new())),
+            (profile, 2, ExtensionDataReply::Unavailable),
+        ]
+    );
+    assert_eq!(shell.recently_closed.len(), 1);
+}

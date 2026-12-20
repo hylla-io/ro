@@ -732,6 +732,20 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         library.tabSpaces[command.tabId] = command.spaceId;
         return done();
       }
+      case "useMainSignIns": {
+        if (!library.waitingTabs?.includes(command.tabId))
+          throw new Error("that tab does not wait for sign-ins");
+        const space = library.spaces.find((each) => each.id === spaceOf(command.tabId));
+        if (!space) throw new Error("that space no longer exists");
+        const tabs = library.waitingTabs.filter((tab) => spaceOf(tab) === space.id);
+        if (!command.confirmed)
+          return {
+            kind: "asksReload",
+            ask: { spaceId: space.id, spaceName: space.name, tabs: tabs.length },
+          };
+        library.waitingTabs = library.waitingTabs.filter((tab) => !tabs.includes(tab));
+        return done();
+      }
       case "setSpaceLogin": {
         const space = library.spaces.find((each) => each.id === command.id);
         if (!space) throw new Error("that space no longer exists");
@@ -943,6 +957,9 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     sync_scan: () => undefined,
     sync_unpair: () => {
       state.sync = { paired: false, enabled: false };
+      // Sign-ins kept for spaces that wait on the Mac go with the pairing.
+      library.waitingTabs = [];
+      library.holdsSignIns = false;
       emit();
     },
     sync_now: () => {

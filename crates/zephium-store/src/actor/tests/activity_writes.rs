@@ -352,6 +352,7 @@ fn activity_checked_history_clear_cannot_mask_failed_time_clear_or_history_delet
         profile,
         "https://history.example/".into(),
         "History fixture".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(store.record_time(profile, tally(100, 1_000), 0));
     assert!(durable(&store));
@@ -379,6 +380,7 @@ fn activity_checked_history_clear_cannot_mask_failed_time_clear_or_history_delet
         profile,
         "https://history.example/".into(),
         "History fixture".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(durable(&store));
     observer
@@ -404,6 +406,7 @@ fn activity_checked_history_clear_cannot_mask_failed_time_clear_or_history_delet
         profile,
         "https://pending.example/".into(),
         "Pending fixture".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert_eq!(store.clear_history_checked(profile, None), None);
     recover(&observer);
@@ -590,6 +593,7 @@ fn activity_profile_clear_is_not_held_by_a_foreign_failed_visit() {
         ProfileId::from(3),
         "https://healthy.test/".into(),
         "Healthy".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(durable(&store));
     fail_inserts(&observer, "history");
@@ -597,6 +601,7 @@ fn activity_profile_clear_is_not_held_by_a_foreign_failed_visit() {
         ProfileId::from(1),
         "https://broken.test/".into(),
         "Pending".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(!durable(&store));
     assert_eq!(

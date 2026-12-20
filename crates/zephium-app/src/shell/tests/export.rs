@@ -122,6 +122,7 @@ fn history_leaves_as_a_csv_with_every_visit_across_pages() {
             } else {
                 format!("Page {at}")
             },
+            zephium_core::logins::Jar::Main,
         );
     }
     assert!(store.flush_until(std::time::Instant::now() + std::time::Duration::from_secs(30)));

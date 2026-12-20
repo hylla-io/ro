@@ -523,8 +523,9 @@ pub trait Store {
         false
     }
     /// History is per-profile; the adapter must ignore profiles it does not
-    /// persist (incognito never reaches disk).
-    fn record_visit(&self, profile: ProfileId, url: String, title: String);
+    /// persist (incognito never reaches disk). `jar` is the sign-ins the page
+    /// used: extensions never read a visit made with a set's.
+    fn record_visit(&self, profile: ProfileId, url: String, title: String, jar: crate::logins::Jar);
     /// App-level settings (keymap, launcher prefs) live outside profiles.
     fn app_setting(&self, key: &str) -> Option<String>;
     /// Reads an authoritative value, including a confirmed absent setting.
@@ -699,7 +700,13 @@ pub trait Store {
         false
     }
     /// Replaces the placeholder title on the newest recent visit to an address.
-    fn amend_visit_title(&self, profile: ProfileId, url: String, title: String) -> bool;
+    fn amend_visit_title(
+        &self,
+        profile: ProfileId,
+        url: String,
+        title: String,
+        jar: crate::logins::Jar,
+    ) -> bool;
     /// Age in seconds of the cached icon for a favicon key, None when absent.
     /// A key is a page origin, or one page of it (`icon::page_key`) whose own
     /// icon differs from its origin's.

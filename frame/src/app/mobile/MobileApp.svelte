@@ -19,6 +19,7 @@
   import WideBar from "./components/WideBar.svelte";
   import type { MobileController } from "./controller.svelte";
   import { copy } from "./copy";
+  import LiveText from "$shared/ui/LiveText";
   import type { Transport } from "./ipc";
   import { hostOf } from "./model/format";
   import { waitsForSignIns } from "./model/spaces";
@@ -191,10 +192,17 @@
         <PaneBoxes {app} {transport} {area} />
       {:else if app.ready && blank}
         <StartPage {app} {transport} />
-      {:else if waiting}
-        <div class="failure" role="status">
-          <h2>{copy.signInsWaitingTitle}</h2>
-          <p>{copy.signInsWaiting}</p>
+      {:else if waiting && app.activeTab}
+        {@const tab = app.activeTab.id}
+        <div class="failure">
+          <!-- Made empty, its words a frame later, so a screen reader says them. -->
+          <div class="said" role="status">
+            <h2><LiveText text={copy.signInsWaitingTitle} /></h2>
+            <p><LiveText text={copy.signInsWaiting} /></p>
+          </div>
+          <button type="button" class="retry" onclick={() => void app.useMainSignIns(tab)}
+            >{copy.useMainSignIns}</button
+          >
         </div>
       {:else if failure && app.activeTab}
         <div class="failure" role="alert">
@@ -288,6 +296,13 @@
     box-sizing: border-box;
     color: var(--color-text);
     text-align: center;
+  }
+
+  .said {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
   }
 
   .failure h2 {

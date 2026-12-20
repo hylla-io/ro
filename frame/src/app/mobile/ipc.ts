@@ -234,6 +234,9 @@ export type LibraryState = {
    *  sending sign-ins. Each shows a plain message, never its page with
    *  other sign-ins. */
   waitingTabs?: string[];
+  /** Some space here waits for sign-ins this device lacks; unpairing
+   *  removes them, so its confirm says so. */
+  holdsSignIns?: boolean;
 };
 
 type DeleteTarget =
@@ -289,6 +292,7 @@ export type LibraryCommand =
   | { kind: "removeItem"; id: string }
   | { kind: "openItem"; id: string }
   | { kind: "moveTab"; tabId: string; spaceId: string; confirmed?: boolean }
+  | { kind: "useMainSignIns"; tabId: string; confirmed?: boolean }
   | { kind: "setSpaceLogin"; id: string; login: string | null; confirmed?: boolean }
   | { kind: "createLoginSet"; name: string }
   | { kind: "renameLoginSet"; id: string; name: string }

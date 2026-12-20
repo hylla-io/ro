@@ -184,3 +184,39 @@ test("a space with its own sign-ins says so to VoiceOver in the switcher", async
   });
   await expect.element(home).not.toHaveAttribute("aria-describedby");
 });
+
+test("a tab waiting for its sign-ins says why in a live region, and can use Main after a yes", async () => {
+  const { app, transport } = await chrome();
+  const tab = app.activeTab!.id;
+  const first: string[] = [];
+  const watch = new MutationObserver((records) => {
+    for (const record of records)
+      for (const node of record.addedNodes)
+        if (node instanceof HTMLElement && node.querySelector?.("[role=status] h2"))
+          first.push(node.querySelector("[role=status]")!.textContent?.trim() ?? "");
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  transport.remote((library) => {
+    library.waitingTabs = [tab];
+    library.holdsSignIns = true;
+  });
+  const region = page.getByRole("status").filter({ hasText: copy.signInsWaitingTitle });
+  await expect.element(region).toHaveTextContent(copy.signInsWaiting);
+  watch.disconnect();
+  // The region came first, empty; its words followed, so they are read out.
+  expect(first).toEqual([""]);
+
+  // A way out: Main sign-ins, after the same kind of question.
+  const use = page.getByRole("button", { name: copy.useMainSignIns });
+  atLeast44(use.element());
+  await use.click();
+  const space = app.library.spaces.find((each) => each.id === app.library.currentSpaceId)!;
+  const ask = page.getByRole("alertdialog", { name: copy.useMainAskTitle(space.name) });
+  await expect.element(ask).toBeVisible();
+  await expect.element(ask.getByRole("button", { name: copy.cancel })).toHaveFocus();
+  expect(transport.library().waitingTabs).toEqual([tab]);
+  await ask.getByRole("button", { name: copy.useMain }).click();
+  await expect.element(ask).not.toBeInTheDocument();
+  expect(transport.library().waitingTabs).toEqual([]);
+  await expect.element(region).not.toBeInTheDocument();
+});

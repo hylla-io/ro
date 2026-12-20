@@ -62,6 +62,20 @@ pub struct SyncSpace {
 /// sign-ins; the space's name follows it.
 pub(super) const SIGN_INS_CHANGED_COMMAND: &str = "signins.changed=";
 
+/// What this Mac does when a linked device gives a space with open pages
+/// other sign-ins. Its pages reload in the new store, which may sign them
+/// out. The owner rules which: to ask first, as a change made here does,
+/// make `Ask` the default below. Nothing else changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum SyncStoreChange {
+    /// Apply it, and tell the person with one notice per space.
+    #[default]
+    Tell,
+    /// Apply the name and look; the sign-ins wait on the person's yes, the
+    /// same question a change made on this Mac asks.
+    Ask,
+}
+
 /// One sign-in set of the shared profile: a name, never its cookies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncLoginSet {
@@ -762,6 +776,27 @@ impl Shell {
                     return false;
                 }
                 let views = self.space_views(id);
+                let current = self.spaces.get(id).map_or(Jar::Main, |space| space.jar);
+                if self.sync_store_change == SyncStoreChange::Ask
+                    && jar != current
+                    && !views.is_empty()
+                    && super::scope::store_move(
+                        self.partition_for(profile, current),
+                        self.partition_for(profile, jar),
+                    ) != super::scope::StoreMove::Same
+                {
+                    let choice = jar
+                        .set()
+                        .map_or(crate::JarChoice::Main, crate::JarChoice::Set);
+                    let _ = self.ask_store(
+                        profile,
+                        super::spaces::StoreAskAction::ChangeJar {
+                            space: id,
+                            jar: choice,
+                        },
+                    );
+                    return true;
+                }
                 match self.spaces.set_jar(id, jar, &self.logins) {
                     Ok(true) => {
                         effects.extend(self.rebuild_in_store(&views));
@@ -772,11 +807,15 @@ impl Shell {
                 }
             }
             SyncLibraryEdit::CreateLoginSet { id, name } => {
-                self.login_sets_available()
+                let made = self.login_sets_available()
                     && self
                         .logins
                         .create(id, profile, &name, &self.profiles)
-                        .is_ok()
+                        .is_ok();
+                if made {
+                    self.prepare_login_set_store(profile, id);
+                }
+                made
             }
             SyncLibraryEdit::RenameLoginSet { id, name } => {
                 self.synced_login_set(profile, id) && self.logins.rename(id, &name).is_ok()

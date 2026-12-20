@@ -1607,6 +1607,12 @@ impl Shell {
         self.ensure_download_sites(profile);
         self.engine
             .prepare_profile(self.partition_of_profile(profile));
+        // A sign-in set's pages run the profile's scriptlet program too:
+        // each set's context is made now, before any view, as the profile's
+        // own is, so the startup hold covers it.
+        for set in self.logins.of(profile) {
+            self.prepare_login_set_store(profile, set);
+        }
         let accepted = self.blocker.start_uninitialized(profile);
         if let (Some(token), Some(queue)) = (self.blocker.startup_hold(profile), &self.self_queue) {
             queue.schedule_blocker_startup_deadline(

@@ -84,7 +84,12 @@ impl Shell {
                 return self.answer_extension_data(profile, request, reply);
             }
             ExtensionDataCall::History(HistoryRequest::Add { url }) => {
-                self.store.record_visit(profile, url.clone(), String::new());
+                self.store.record_visit(
+                    profile,
+                    url.clone(),
+                    String::new(),
+                    zephium_core::logins::Jar::Main,
+                );
                 self.extension_visit_recorded(profile, &url);
                 return self.answer_extension_data(
                     profile,
@@ -166,11 +171,26 @@ impl Shell {
         self.on_extension_data_changed(profile, ExtensionDataChange::Sessions);
     }
 
+    /// Whether extensions may know of a closed tab: it was closed with the
+    /// profile's own sign-ins and would reopen with them. Extensions run
+    /// with Main sign-ins and never learn of a set's tabs.
+    pub(super) fn closed_tab_shown_to_extensions(
+        &self,
+        entry: &zephium_core::session::PersistedClosedTab,
+    ) -> bool {
+        entry.jar.is_main()
+            && self
+                .spaces
+                .get(entry.space)
+                .is_none_or(|space| space.jar.is_main())
+    }
+
     fn closed_tabs(&self, profile: ProfileId) -> impl Iterator<Item = ClosedTab> + '_ {
         self.recently_closed
             .iter()
             .rev()
             .filter(move |entry| entry.profile == profile)
+            .filter(|entry| self.closed_tab_shown_to_extensions(entry))
             .filter_map(|entry| {
                 Some(ClosedTab {
                     session: entry.session_id?.to_string(),
@@ -191,7 +211,7 @@ impl Shell {
         let focused = self
             .windows
             .focused()
-            .is_some_and(|window| window.profile == profile);
+            .filter(|window| window.profile == profile);
         let named = match session {
             Some(id) => match zephium_core::ids::ClosedSessionId::parse(id) {
                 Some(id) => Some(id),
@@ -205,7 +225,35 @@ impl Shell {
         else {
             return ExtensionDataReply::Unavailable;
         };
-        if !focused {
+        let Some(focused) = focused else {
+            return ExtensionDataReply::Unavailable;
+        };
+        // The tab reopens in its own space, or the focused one when that is
+        // gone; either way never in a space with a set's sign-ins.
+        let target = self
+            .recently_closed
+            .iter()
+            .find(|entry| {
+                entry.session_id.map(|id| id.to_string()).as_deref() == Some(&closed.session)
+            })
+            .map(|entry| entry.space)
+            .filter(|space| {
+                self.spaces
+                    .get(*space)
+                    .is_some_and(|space| space.profile == profile)
+            })
+            .unwrap_or(focused.space);
+        if self
+            .spaces
+            .get(target)
+            .is_none_or(|space| !space.jar.is_main())
+        {
+            return ExtensionDataReply::Unavailable;
+        }
+        // Name the tab found, so the newest of all, which may be a set's,
+        // is never what reopens.
+        let named = named.or_else(|| zephium_core::ids::ClosedSessionId::parse(&closed.session));
+        if named.is_none() {
             return ExtensionDataReply::Unavailable;
         }
         match self.operation_reopen_closed_tab(named).outcome {

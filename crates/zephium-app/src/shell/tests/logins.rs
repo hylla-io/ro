@@ -699,6 +699,92 @@ fn a_selection_moving_to_other_sign_ins_is_asked_once_and_moves_together() {
 }
 
 #[test]
+fn a_move_question_counts_only_pages_that_reload_and_a_yes_tells_what_it_left() {
+    let (mut shell, _engine, screen, _store) = browsed();
+    let home = current(&shell);
+    let mut tabs = Vec::new();
+    for (at, site) in ["one.example", "two.example", "three.example"]
+        .into_iter()
+        .enumerate()
+    {
+        if at > 0 {
+            shell.handle(Command::Open);
+        }
+        let tab = active_id(&screen);
+        navigate_and_commit(&mut shell, tab, site);
+        tabs.push(tab);
+    }
+    let work = create(&mut shell, "Work", JarChoice::New("Work".into()));
+    space_op(&mut shell, SpaceCommand::Switch(home));
+    space_op(
+        &mut shell,
+        SpaceCommand::MoveTabs {
+            tabs: tabs.clone(),
+            space: work,
+        },
+    );
+    assert_eq!(last(&screen).store_ask.expect("asked").pages, 3);
+
+    // One page closes while the question waits: two would reload.
+    shell.handle(Command::Close(tabs[1]));
+    let question = last(&screen).store_ask.expect("still asked");
+    assert_eq!(question.pages, 2);
+
+    let told: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = told.clone();
+    shell.emit = Box::new(move |projection| {
+        if let Projection::UiCommand(command) = projection {
+            sink.lock().unwrap().push(command);
+        }
+    });
+    let yes = space_op(
+        &mut shell,
+        SpaceCommand::Answer {
+            ask: question.ask.parse().unwrap(),
+            accept: true,
+        },
+    );
+    assert_ne!(yes.outcome, OperationOutcome::Rejected);
+    assert_eq!(told.lock().unwrap().as_slice(), ["tabs.unmoved=1"]);
+}
+
+#[test]
+fn a_sets_scriptlets_are_prepared_before_its_first_page_as_mains_are() {
+    let (mut shell, engine, _screen, store) = browsed();
+    let me = profile(&shell);
+    let prepared = |engine: &FakeEngine| {
+        engine
+            .calls()
+            .iter()
+            .filter(|call| **call == format!("prepare-profile jar {me}"))
+            .count()
+    };
+    // A new set is made ready at once, before any page opens in it.
+    let before = prepared(&engine);
+    let work = create(&mut shell, "Work", JarChoice::New("Work".into()));
+    assert_eq!(prepared(&engine), before + 1);
+    let set = set_of(&shell, work);
+
+    // After a restart its context is made with the profile's own, before
+    // the startup hold lets any page open.
+    shell.persist();
+    drop(shell);
+    let (mut restarted, engine, _screen) = setup_with(store);
+    restarted.handle(Command::Bootstrap);
+    assert!(restarted.logins.get(set).is_some());
+    let calls = engine.calls();
+    let own = calls
+        .iter()
+        .position(|call| call.starts_with("prepare-profile ") && !call.contains(" jar "));
+    let jar = calls
+        .iter()
+        .position(|call| *call == format!("prepare-profile jar {me}"));
+    assert!(own.is_some() && jar.is_some(), "{calls:?}");
+    let first_view = calls.iter().position(|call| call.starts_with("create "));
+    assert!(first_view.is_none_or(|view| jar < Some(view)), "{calls:?}");
+}
+
+#[test]
 fn a_late_yes_changes_only_the_sign_ins_never_a_later_name() {
     let (mut shell, _engine, screen, _store) = browsed();
     let home = current(&shell);

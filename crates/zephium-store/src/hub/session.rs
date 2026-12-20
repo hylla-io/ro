@@ -52,6 +52,21 @@ struct BoundedLoginSet {
     name: String,
 }
 
+/// A sign-in set as recovery reads it from a snapshot that failed the
+/// authoritative decode. Unlike [`BoundedLoginSet`] it ignores fields it
+/// does not know: the strict decode refuses a newer snapshot so it is never
+/// saved back with those fields dropped, but recovery rebuilds the session
+/// anyway, and a field a later release adds must not make every set
+/// unreadable here, and so lost. Decoding stays bounded: the snapshot was
+/// read whole under [`MAX_SET_ASIDE_BYTES`], the ids are fixed size, and the
+/// name is cut by `login_set_name`.
+#[derive(serde::Deserialize)]
+struct RecoveredLoginSet {
+    id: zephium_core::ids::LoginSetId,
+    profile: ProfileId,
+    name: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BoundedProfile {
@@ -101,6 +116,9 @@ struct BoundedItem {
 struct BoundedClosedTab {
     profile: ProfileId,
     space: SpaceId,
+    /// Absent for Main, and on snapshots from before sign-in sets.
+    #[serde(default)]
+    jar: zephium_core::logins::Jar,
     url: String,
     title: String,
     zoom: f64,
@@ -313,6 +331,7 @@ impl BoundedSessionState {
                 .recently_closed
                 .into_iter()
                 .map(|entry| PersistedClosedTab {
+                    jar: entry.jar,
                     profile: entry.profile,
                     space: entry.space,
                     url: entry.url,
@@ -639,6 +658,7 @@ mod qa_settings_recovery_tests {
         state
             .recently_closed
             .push(core_session::PersistedClosedTab {
+                jar: Default::default(),
                 profile: state.profiles[0].id,
                 space: state.spaces[0].id,
                 url,
@@ -1763,7 +1783,7 @@ mod qa_settings_recovery_tests {
     }
 
     #[test]
-    fn restarting_keeps_a_spaces_sign_ins_and_lists_a_lost_set_for_erasure() {
+    fn restarting_keeps_every_spaces_sign_ins_and_erases_only_deleted_sets() {
         use zephium_core::ids::LoginSetId;
         use zephium_core::logins::Jar;
         let me = ProfileId::from(9);
@@ -1771,6 +1791,7 @@ mod qa_settings_recovery_tests {
         let work = LoginSetId::from(0x5e7 << 64 | 1);
         let lost = LoginSetId::from(0x5e7 << 64 | 2);
         let erased = LoginSetId::from(0x5e7 << 64 | 3);
+        let newer = LoginSetId::from(0x5e7 << 64 | 4);
         // A set that names the profile's own store is neither kept nor erased.
         let own = LoginSetId::from_bytes(me.bytes());
         let space = |id: u128, jar: Option<LoginSetId>| {
@@ -1783,35 +1804,86 @@ mod qa_settings_recovery_tests {
         };
         let preserved = serde_json::json!({
             "profiles": [{"id": me.to_string(), "name": "Me", "kind": "default"}],
-            "spaces": [space(1, Some(work)), space(2, Some(lost)), space(3, Some(own)), space(4, None)],
+            "spaces": [
+                space(1, Some(work)),
+                space(2, Some(lost)),
+                space(3, Some(own)),
+                space(4, None),
+                space(5, Some(newer)),
+            ],
             "logins": [
                 {"id": work.to_string(), "profile": me.to_string(), "name": "Work"},
                 {"id": own.to_string(), "profile": me.to_string(), "name": "Own"},
                 {"id": "not a set"},
+                // A later release may add a field; the set is still read.
+                {"id": newer.to_string(), "profile": me.to_string(), "name": "Bank", "colour": "green"},
             ],
             "erasing_logins": [{"id": erased.to_string(), "profile": me.to_string()}],
             "items": "damaged",
         });
         let state = restarted_session(&registry, Some(preserved.to_string().as_bytes()));
         let jars: Vec<Jar> = state.spaces.iter().map(|space| space.jar).collect();
-        assert_eq!(jars, [Jar::Set(work), Jar::Main, Jar::Main, Jar::Main]);
+        assert_eq!(
+            jars,
+            [
+                Jar::Set(work),
+                Jar::Set(lost),
+                Jar::Main,
+                Jar::Main,
+                Jar::Set(newer)
+            ]
+        );
+        // The set it could not read is rebuilt under a neutral name.
         assert_eq!(
             state
                 .logins
                 .iter()
                 .map(|set| (set.id, set.name.as_str()))
                 .collect::<Vec<_>>(),
-            [(work, "Work")]
+            [(work, "Work"), (newer, "Bank"), (lost, "Sign-ins")]
         );
+        assert!(state.logins.iter().all(|set| set.profile == me));
+        // Only the store a person already deleted is erased.
         let erasing: Vec<LoginSetId> = state.erasing_logins.iter().map(|set| set.id).collect();
-        assert_eq!(erasing, [erased, lost]);
+        assert_eq!(erasing, [erased]);
         assert!(state.erasing_logins.iter().all(|set| set.profile == me));
-        // What the shell restores from it keeps the space on its set.
+        // What the shell restores from it keeps the spaces on their sets.
         let restored = zephium_core::session::restore(state);
         assert_eq!(
             restored.spaces.get(SpaceId::from(1)).map(|space| space.jar),
             Some(Jar::Set(work))
         );
+        assert_eq!(
+            restored.spaces.get(SpaceId::from(2)).map(|space| space.jar),
+            Some(Jar::Set(lost))
+        );
+    }
+
+    #[test]
+    fn restarting_past_the_set_bounds_moves_a_space_to_main_and_erases_nothing() {
+        use zephium_core::ids::LoginSetId;
+        use zephium_core::logins::{Jar, MAX_PROFILE_LOGIN_SETS};
+        let me = ProfileId::from(9);
+        let registry: HashSet<ProfileId> = [me].into();
+        let spaces: Vec<serde_json::Value> = (1..=MAX_PROFILE_LOGIN_SETS as u128 + 1)
+            .map(|n| {
+                serde_json::json!({
+                    "id": SpaceId::from(n).to_string(),
+                    "profile": me.to_string(),
+                    "name": "S",
+                    "jar": LoginSetId::from(0x5e7 << 64 | n).to_string(),
+                })
+            })
+            .collect();
+        let preserved = serde_json::json!({
+            "profiles": [{"id": me.to_string(), "name": "Me", "kind": "default"}],
+            "spaces": spaces,
+            "items": "damaged",
+        });
+        let state = restarted_session(&registry, Some(preserved.to_string().as_bytes()));
+        assert_eq!(state.logins.len(), MAX_PROFILE_LOGIN_SETS);
+        assert_eq!(state.spaces.last().map(|space| space.jar), Some(Jar::Main));
+        assert!(state.erasing_logins.is_empty());
     }
 
     #[test]
@@ -2875,7 +2947,7 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
             }
         }
     }
-    let (logins, mut erasing_logins) = restarted_logins(registry, value.as_ref());
+    let (mut logins, erasing_logins) = restarted_logins(registry, value.as_ref());
     let spaces = value
         .as_ref()
         .and_then(|value| value.get("spaces")?.as_array())
@@ -2890,31 +2962,27 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
             {
                 return None;
             }
-            // A space keeps its sign-ins while its set survives. One whose
-            // set was lost goes to Main, and the lost set's store is listed
-            // for erasure: no space could reach it again.
+            // A space keeps its sign-ins. Recovery never erases a store it
+            // only failed to read: a set this snapshot no longer names is
+            // rebuilt under a neutral name. The space goes to Main only when
+            // its set cannot be its own (another profile's, a profile's own
+            // store, one being erased) or no room is left; its store is
+            // then left alone, never erased.
             let jar = match space.jar {
                 zephium_core::logins::Jar::Set(id)
                     if !logins
                         .iter()
                         .any(|set| set.id == id && set.profile == space.profile) =>
                 {
-                    let names_profile = registry
-                        .iter()
-                        .any(|known| zephium_core::logins::names_profile_store(id, *known));
-                    if !names_profile
-                        && !logins.iter().any(|set| set.id == id)
-                        && !erasing_logins
-                            .iter()
-                            .any(|set: &zephium_core::session::ErasingLoginSet| set.id == id)
-                        && erasing_logins.len() < zephium_core::logins::MAX_SESSION_LOGIN_SETS
-                    {
-                        erasing_logins.push(zephium_core::session::ErasingLoginSet {
-                            id,
-                            profile: space.profile,
-                        });
+                    let rebuilt =
+                        recovered_login_set(registry, &logins, &erasing_logins, id, space.profile);
+                    match rebuilt {
+                        Some(set) => {
+                            logins.push(set);
+                            space.jar
+                        }
+                        None => zephium_core::logins::Jar::Main,
                     }
-                    zephium_core::logins::Jar::Main
                 }
                 jar => jar,
             };
@@ -2941,11 +3009,39 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
     }
 }
 
+/// A set rebuilt for a space whose set the damaged snapshot no longer names,
+/// under the neutral name "Sign-ins", or nothing when the id cannot be a set
+/// of `profile` here or no room is left.
+fn recovered_login_set(
+    registry: &HashSet<ProfileId>,
+    logins: &[PersistedLoginSet],
+    erasing: &[zephium_core::session::ErasingLoginSet],
+    id: zephium_core::ids::LoginSetId,
+    profile: ProfileId,
+) -> Option<PersistedLoginSet> {
+    use zephium_core::logins::{
+        names_profile_store, MAX_PROFILE_LOGIN_SETS, MAX_SESSION_LOGIN_SETS,
+    };
+    let held = logins.iter().filter(|set| set.profile == profile).count();
+    (registry.contains(&profile)
+        && !registry.iter().any(|known| names_profile_store(id, *known))
+        && !logins.iter().any(|set| set.id == id)
+        && !erasing.iter().any(|set| set.id == id)
+        && held < MAX_PROFILE_LOGIN_SETS
+        && logins.len() < MAX_SESSION_LOGIN_SETS)
+        .then(|| PersistedLoginSet {
+            id,
+            profile,
+            name: "Sign-ins".into(),
+        })
+}
+
 /// The sign-in sets a damaged snapshot still names, each read alone, and the
 /// stores still waiting for erasure. A set of a registered profile is kept,
-/// within the bounds; one past them is listed for erasure, since no space
-/// could reach it again. A set naming a profile's own or Work store is never
-/// kept nor erased.
+/// within the bounds. Recovery erases only what a person already deleted (the
+/// snapshot's own erasure list): a set past the bounds, or one naming a
+/// profile's own or Work store, is dropped from the session but its store is
+/// left alone.
 fn restarted_logins(
     registry: &HashSet<ProfileId>,
     value: Option<&serde_json::Value>,
@@ -2968,7 +3064,7 @@ fn restarted_logins(
     let mut logins: Vec<PersistedLoginSet> = Vec::new();
     let mut erasing: Vec<ErasingLoginSet> = Vec::new();
     for entry in read("logins").iter().take(MAX_SESSION_LOGIN_SETS * 2) {
-        let Ok(set) = serde_json::from_value::<BoundedLoginSet>(entry.clone()) else {
+        let Ok(set) = serde_json::from_value::<RecoveredLoginSet>(entry.clone()) else {
             continue;
         };
         if !theirs(set.id, set.profile)
@@ -2986,11 +3082,6 @@ fn restarted_logins(
                 id: set.id,
                 profile: set.profile,
                 name: login_set_name(&set.name).unwrap_or_else(|| "Sign-ins".into()),
-            });
-        } else if erasing.len() < MAX_SESSION_LOGIN_SETS {
-            erasing.push(ErasingLoginSet {
-                id: set.id,
-                profile: set.profile,
             });
         }
     }

@@ -88,29 +88,59 @@ fn non_session_history_admission_keeps_the_eight_kib_queue_bound() {
     assert!(expanded.len() < hub::MAX_URL_BYTES);
     assert!(url::Url::parse(&expanded).unwrap().as_str().len() > hub::MAX_URL_BYTES);
     assert!(navigation::is_allowed_str(&expanded));
-    store.record_visit(profile, expanded.clone(), "expanded visit".into());
+    store.record_visit(
+        profile,
+        expanded.clone(),
+        "expanded visit".into(),
+        zephium_core::logins::Jar::Main,
+    );
     assert!(store.pending_visits.lock().unwrap().is_empty());
     assert!(!store.record_search(profile, "query".into(), expanded.clone()));
-    assert!(!store.amend_visit_title(profile, expanded, "title".into()));
+    assert!(!store.amend_visit_title(
+        profile,
+        expanded,
+        "title".into(),
+        zephium_core::logins::Jar::Main
+    ));
     assert!(receive.try_recv().is_err());
 
-    store.record_visit(profile, over_limit.clone(), "oversized visit".into());
+    store.record_visit(
+        profile,
+        over_limit.clone(),
+        "oversized visit".into(),
+        zephium_core::logins::Jar::Main,
+    );
     assert!(store.pending_visits.lock().unwrap().is_empty());
     assert!(receive.try_recv().is_err());
     assert!(!store.record_search(profile, "query".into(), over_limit.clone()));
-    assert!(!store.amend_visit_title(profile, over_limit, "title".into()));
+    assert!(!store.amend_visit_title(
+        profile,
+        over_limit,
+        "title".into(),
+        zephium_core::logins::Jar::Main
+    ));
     assert!(receive.try_recv().is_err());
 
-    store.record_visit(profile, at_limit.clone(), "bounded visit".into());
+    store.record_visit(
+        profile,
+        at_limit.clone(),
+        "bounded visit".into(),
+        zephium_core::logins::Jar::Main,
+    );
     assert_eq!(store.pending_visits.lock().unwrap().len(), 1);
     assert!(matches!(receive.try_recv(), Ok(Cmd::VisitWake)));
     assert!(store.record_search(profile, "query".into(), at_limit.clone()));
     assert!(
         matches!(receive.try_recv(), Ok(Cmd::RecordSearch(owner, _, url)) if owner == profile && url == at_limit)
     );
-    assert!(store.amend_visit_title(profile, at_limit.clone(), "title".into()));
+    assert!(store.amend_visit_title(
+        profile,
+        at_limit.clone(),
+        "title".into(),
+        zephium_core::logins::Jar::Main
+    ));
     assert!(
-        matches!(receive.try_recv(), Ok(Cmd::AmendVisitTitle(owner, url, _)) if owner == profile && url == at_limit)
+        matches!(receive.try_recv(), Ok(Cmd::AmendVisitTitle(owner, url, _, _)) if owner == profile && url == at_limit)
     );
 }
 
@@ -1084,6 +1114,7 @@ fn recently_closed_tabs_roundtrip_in_the_authoritative_bounded_snapshot() {
     let store = SqliteStore::in_memory().unwrap();
     let mut session = sample();
     session.recently_closed.push(PersistedClosedTab {
+        jar: Default::default(),
         profile: session.profiles[0].id,
         space: session.spaces[0].id,
         url: "https://closed.example/path".into(),
@@ -1560,7 +1591,12 @@ fn first_visit_lands_even_inside_the_save_debounce() {
     let profile = ProfileId::from(1);
     // save is still pending (debounced) when the visit arrives
     store.save_session(sample());
-    store.record_visit(profile, "https://news.ycombinator.com/".into(), "HN".into());
+    store.record_visit(
+        profile,
+        "https://news.ycombinator.com/".into(),
+        "HN".into(),
+        zephium_core::logins::Jar::Main,
+    );
     let (reply, received) = mpsc::channel();
     store
         .tx
@@ -1595,8 +1631,9 @@ fn failed_save_uses_capped_exponential_backoff_and_keeps_latest() {
 #[test]
 fn visit_requeue_preserves_concurrent_newer_value() {
     let profile = ProfileId::from(1);
-    let same = (profile, "https://same.example/".to_owned());
-    let other = (profile, "https://other.example/".to_owned());
+    let main = zephium_core::logins::Jar::Main;
+    let same = (profile, "https://same.example/".to_owned(), main);
+    let other = (profile, "https://other.example/".to_owned(), main);
     let mailbox = Mutex::new(PendingVisits::from([(same.clone(), "new".into())]));
     requeue_visits(
         &mailbox,
@@ -1617,13 +1654,22 @@ fn failed_history_write_is_requeued_and_makes_flush_fail() {
     hub.save(&sample()).unwrap();
     hub.fail_history_writes(profile);
     let store = SqliteStore::spawn(hub).unwrap();
-    store.record_visit(profile, "https://example.com/".into(), "Example".into());
+    store.record_visit(
+        profile,
+        "https://example.com/".into(),
+        "Example".into(),
+        zephium_core::logins::Jar::Main,
+    );
 
     assert!(!store.flush());
     let mailbox = store.pending_visits.lock().unwrap();
     assert_eq!(
         mailbox
-            .get(&(profile, "https://example.com/".into()))
+            .get(&(
+                profile,
+                "https://example.com/".into(),
+                zephium_core::logins::Jar::Main,
+            ))
             .map(String::as_str),
         Some("Example")
     );
@@ -1701,6 +1747,51 @@ fn visits_index_into_fts_and_unknown_profiles_are_ignored() {
 }
 
 #[test]
+fn a_visit_keeps_the_sign_ins_it_was_made_with() {
+    use zephium_core::extension_data::{HistoryReply, HistoryRequest};
+    use zephium_core::logins::Jar;
+    let mut hub = Hub::in_memory().unwrap();
+    hub.save(&sample()).unwrap();
+    let profile = ProfileId::from(1);
+    let set = zephium_core::ids::LoginSetId::from(0x5e7 << 64 | 1);
+    hub.record_visit_in(profile, "https://bank.example/", "Bank", Jar::Set(set));
+    hub.record_visit(profile, "https://news.example/", "News");
+    // A title amends only a visit made with the same sign-ins.
+    hub.amend_visit_title(
+        profile,
+        "https://bank.example/",
+        "Bank title",
+        Jar::Set(set),
+    );
+    hub.amend_visit_title(profile, "https://bank.example/", "Main title", Jar::Main);
+
+    // The person's own history holds both.
+    let hits = hub.search_history(profile, "bank", 10);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].title, "Bank title");
+    assert_eq!(hub.search_history(profile, "news", 10).len(), 1);
+    // Extensions read only the Main visit.
+    let HistoryReply::Entries(entries) = hub.extension_history(
+        profile,
+        HistoryRequest::Search {
+            text: String::new(),
+            start: 0,
+            end: i64::MAX,
+            limit: 10,
+        },
+    ) else {
+        panic!("entries");
+    };
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.url.as_str())
+            .collect::<Vec<_>>(),
+        ["https://news.example/"]
+    );
+}
+
+#[test]
 fn history_search_prefix_dedupes_and_ranks_recent() {
     let mut hub = Hub::in_memory().unwrap();
     hub.save(&sample()).unwrap();
@@ -1734,6 +1825,7 @@ fn history_adapter_bounds_inputs_outputs_and_sanitizes_titles() {
             profile,
             format!("https://example.com/{index}"),
             "\u{202e}Match\n".to_owned(),
+            zephium_core::logins::Jar::Main,
         )
     }))
     .unwrap();
@@ -2889,6 +2981,7 @@ fn registered_future_profile_schema_is_preserved_and_explicitly_degraded() {
         degraded,
         "https://must-not-land.example/".into(),
         "Ignored".into(),
+        zephium_core::logins::Jar::Main,
     );
     store.save_favicon(
         degraded,
@@ -2910,6 +3003,7 @@ fn registered_future_profile_schema_is_preserved_and_explicitly_degraded() {
         healthy,
         "https://still-usable.example/".into(),
         "Still Usable".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(store.flush());
     assert_eq!(store.search_history(healthy, "usable", 10).len(), 1);
@@ -4645,14 +4739,24 @@ fn a_title_published_after_the_url_commits_replaces_the_placeholder() {
     // document has a title of its own.
     hub.record_visit(profile, "https://example.com/article", "example.com");
 
-    hub.amend_visit_title(profile, "https://example.com/article", "The Real Headline");
+    hub.amend_visit_title(
+        profile,
+        "https://example.com/article",
+        "The Real Headline",
+        zephium_core::logins::Jar::Main,
+    );
 
     let page = hub.history_page(profile, "", None, None, 10);
     assert_eq!(page[0].title, "The Real Headline");
     assert_eq!(hub.search_history(profile, "headline", 10).len(), 1);
 
     hub.backdate_history(profile, 300);
-    hub.amend_visit_title(profile, "https://example.com/article", "Too Late");
+    hub.amend_visit_title(
+        profile,
+        "https://example.com/article",
+        "Too Late",
+        zephium_core::logins::Jar::Main,
+    );
     assert_eq!(
         hub.history_page(profile, "", None, None, 10)[0].title,
         "The Real Headline"
@@ -4967,7 +5071,12 @@ fn checked_history_forget_drains_failed_pending_visits_before_erasure() {
     observer.execute_batch("CREATE TRIGGER fail_visit BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END;").unwrap();
     let store = SqliteStore::spawn(hub).unwrap();
     let urls = vec!["https://forget.example/".to_owned()];
-    store.record_visit(profile, urls[0].clone(), "Example".into());
+    store.record_visit(
+        profile,
+        urls[0].clone(),
+        "Example".into(),
+        zephium_core::logins::Jar::Main,
+    );
     assert_eq!(store.forget_history_urls_checked(profile, &urls), None);
     observer.execute_batch("DROP TRIGGER fail_visit").unwrap();
     assert_eq!(store.forget_history_urls_checked(profile, &urls), Some(1));

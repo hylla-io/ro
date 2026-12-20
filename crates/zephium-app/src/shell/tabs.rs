@@ -691,6 +691,7 @@ impl Shell {
             .flatten()
             .and_then(|at| u32::try_from(at).ok());
         Some(zephium_core::session::PersistedClosedTab {
+            jar: self.jar_of_item(id),
             profile,
             space,
             url: tab.url.as_ref()?.to_string(),
@@ -707,8 +708,11 @@ impl Shell {
             self.recently_closed.remove(0);
         }
         let profile = record.profile;
+        let shown = self.closed_tab_shown_to_extensions(&record);
         self.recently_closed.push(record);
-        self.extension_sessions_changed(profile);
+        if shown {
+            self.extension_sessions_changed(profile);
+        }
     }
 
     /// Reopens a closed tab of `profile`: the one named, else the newest, from
@@ -754,7 +758,9 @@ impl Shell {
         }
         self.items.set_title(id, entry.title.clone());
         self.recently_closed.remove(position);
-        self.extension_sessions_changed(profile);
+        if self.closed_tab_shown_to_extensions(&entry) {
+            self.extension_sessions_changed(profile);
+        }
         if let Some(before) = entry
             .position
             .and_then(|at| self.items.roots(today).get(at as usize).copied())

@@ -915,6 +915,41 @@ fn a_space_a_device_gives_other_sign_ins_is_told_here_not_asked() {
 }
 
 #[test]
+fn asking_for_a_devices_sign_in_change_is_one_switch_away() {
+    let (mut shell, _screen, _store) = browsed();
+    shell.sync_store_change = super::super::sync_library::SyncStoreChange::Ask;
+    let home = current(&shell);
+    let page = shell.windows.focused().unwrap().active.unwrap();
+    navigate_and_commit(&mut shell, page, "one.example");
+    let set = LoginSetId::generate();
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![
+                SyncLibraryEdit::CreateLoginSet {
+                    id: set,
+                    name: "Work".into(),
+                },
+                SyncLibraryEdit::UpdateSpace {
+                    id: home,
+                    name: "Desk".into(),
+                    look: SpaceLook::default(),
+                    jar: Jar::Set(set),
+                },
+            ]
+        ),
+        applied(2, 0)
+    );
+    // The name applies; the sign-ins wait on the same question a change
+    // made here asks.
+    assert_eq!(shell.spaces.get(home).unwrap().name, "Desk");
+    assert_eq!(shell.spaces.get(home).unwrap().jar, Jar::Main);
+    let ask = shell.store_ask.as_ref().expect("asked").serial;
+    let _ = shell.operation_space(SpaceCommand::Answer { ask, accept: true });
+    assert_eq!(shell.spaces.get(home).unwrap().jar, Jar::Set(set));
+}
+
+#[test]
 fn a_set_id_naming_a_profiles_work_store_is_refused() {
     let (mut shell, _screen, _store) = browsed();
     let me = shell.windows.focused().unwrap().profile;

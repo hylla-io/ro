@@ -266,6 +266,9 @@ pub struct Shell {
     /// other sign-ins.
     store_ask: Option<spaces::StoreAsk>,
     store_ask_serial: u64,
+    /// Whether a linked device's change of a space's sign-ins is told or
+    /// asked here.
+    sync_store_change: sync_library::SyncStoreChange,
     /// Shown pages being rebuilt in another store, with how often their new
     /// view was refused while the old one still closed.
     store_rebuilds: std::collections::HashMap<ItemId, u8>,
@@ -555,6 +558,7 @@ impl Shell {
             erasing_logins: Vec::new(),
             store_ask: None,
             store_ask_serial: 0,
+            sync_store_change: sync_library::SyncStoreChange::default(),
             store_rebuilds: std::collections::HashMap::new(),
             items: Items::default(),
             recently_closed: Vec::new(),

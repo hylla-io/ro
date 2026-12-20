@@ -2815,6 +2815,19 @@ pub static PROFILE: &[Migration] = &[
             )
         },
     },
+    Migration {
+        version: 42,
+        up: |tx| {
+            // The sign-in set a visit's page used, by the set's id; NULL for
+            // the profile's own sign-ins (Main), and so for every visit kept
+            // before sets. Extensions run with Main sign-ins and read and
+            // remove only Main visits.
+            tx.execute_batch(
+                "ALTER TABLE history ADD COLUMN login_set BLOB
+                     CHECK (login_set IS NULL OR length(login_set) = 16);",
+            )
+        },
+    },
 ];
 
 #[cfg(test)]
@@ -2915,6 +2928,7 @@ mod tests {
         (39, 0xd1ea23938fb85e46),
         (40, 0x7ff9aa66128d00ab),
         (41, 0x98234ca2f9d7e6bb),
+        (42, 0xb05d4c3952afc27e),
     ];
 
     #[test]
@@ -3135,7 +3149,7 @@ mod tests {
             assert_eq!(validate_current(&conn, PROFILE).unwrap(), version as i64);
             apply(&mut conn, PROFILE).unwrap();
             apply(&mut conn, PROFILE).unwrap();
-            assert_eq!(validate_current(&conn, PROFILE).unwrap(), 41);
+            assert_eq!(validate_current(&conn, PROFILE).unwrap(), 42);
             assert_eq!(
                 conn.query_row("SELECT title FROM history", [], |r| r.get::<_, String>(0))
                     .unwrap(),
@@ -3274,7 +3288,7 @@ mod tests {
         .unwrap();
         apply(&mut conn, PROFILE).unwrap();
         apply(&mut conn, PROFILE).unwrap();
-        assert_eq!(validate_current(&conn, PROFILE).unwrap(), 41);
+        assert_eq!(validate_current(&conn, PROFILE).unwrap(), 42);
         let count = |table: &str| -> i64 {
             conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                 row.get(0)
@@ -3317,7 +3331,7 @@ mod tests {
         .unwrap();
         apply(&mut conn, PROFILE).unwrap();
         apply(&mut conn, PROFILE).unwrap();
-        assert_eq!(validate_current(&conn, PROFILE).unwrap(), 41);
+        assert_eq!(validate_current(&conn, PROFILE).unwrap(), 42);
         assert_eq!(
             conn.query_row("SELECT title FROM history", [], |row| row
                 .get::<_, String>(0))
@@ -3687,6 +3701,38 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn profile_v42_marks_a_visits_sign_ins_and_reads_older_visits_as_main() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let before = PROFILE
+            .iter()
+            .position(|migration| migration.version == 42)
+            .unwrap();
+        apply(&mut conn, &PROFILE[..before]).unwrap();
+        conn.execute(
+            "INSERT INTO history(url, title, visited_at) VALUES ('https://old.example/', 'Old', 1)",
+            [],
+        )
+        .unwrap();
+        apply(&mut conn, PROFILE).unwrap();
+        assert_eq!(validate_current(&conn, PROFILE).unwrap(), 42);
+        let old: Option<Vec<u8>> = conn
+            .query_row("SELECT login_set FROM history", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(old, None);
+        conn.execute(
+            "INSERT INTO history(url, title, visited_at, login_set) VALUES ('https://set.example/', 'S', 2, ?1)",
+            [vec![7_u8; 16]],
+        )
+        .unwrap();
+        assert!(conn
+            .execute(
+                "INSERT INTO history(url, title, visited_at, login_set) VALUES ('https://bad.example/', 'B', 3, ?1)",
+                [vec![7_u8; 15]],
+            )
+            .is_err());
     }
 
     fn insert_native_ownership_test_row(
@@ -4641,7 +4687,7 @@ mod tests {
                 .unwrap(),
             14
         );
-        assert_eq!(PROFILE.last().map(|migration| migration.version), Some(41));
+        assert_eq!(PROFILE.last().map(|migration| migration.version), Some(42));
     }
 
     #[test]

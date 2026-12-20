@@ -1286,6 +1286,8 @@ pub(crate) struct FakeStore {
     history_started: std::sync::atomic::AtomicBool,
     visits: Mutex<Vec<String>>,
     recorded_visits: Mutex<Vec<zephium_core::ports::store::HistoryVisit>>,
+    /// The sign-ins each recorded visit was made with, by address.
+    pub(super) visit_jars: Mutex<Vec<(String, zephium_core::logins::Jar)>>,
     amended_titles: Mutex<Vec<(String, String)>>,
     amend_title_fails: std::sync::atomic::AtomicBool,
     pub(super) recorded_time: Mutex<Vec<(ProfileId, Vec<zephium_core::time::HourTally>)>>,
@@ -1832,7 +1834,14 @@ impl Store for FakeStore {
         true
     }
 
-    fn record_visit(&self, _profile: ProfileId, url: String, title: String) {
+    fn record_visit(
+        &self,
+        _profile: ProfileId,
+        url: String,
+        title: String,
+        jar: zephium_core::logins::Jar,
+    ) {
+        self.visit_jars.lock().unwrap().push((url.clone(), jar));
         let mut visits = self.recorded_visits.lock().unwrap();
         let id = i64::try_from(visits.len()).unwrap_or(i64::MAX) + 1;
         visits.push(zephium_core::ports::store::HistoryVisit {
@@ -2108,7 +2117,13 @@ impl Store for FakeStore {
         true
     }
 
-    fn amend_visit_title(&self, _profile: ProfileId, url: String, title: String) -> bool {
+    fn amend_visit_title(
+        &self,
+        _profile: ProfileId,
+        url: String,
+        title: String,
+        _jar: zephium_core::logins::Jar,
+    ) -> bool {
         if self
             .amend_title_fails
             .load(std::sync::atomic::Ordering::Relaxed)

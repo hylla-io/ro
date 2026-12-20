@@ -1318,3 +1318,70 @@ fn a_mac_that_stops_sending_sign_ins_leaves_their_tabs_waiting_never_on_main() {
     assert!(outcome.removed_stores.is_empty());
     assert!(restarted.to_saved().held_logins.is_empty());
 }
+
+/// A model whose Work space waits for set Office's sign-ins: the Mac went
+/// back to a build without sets. Tab t1 is in Work.
+fn waiting_for_office() -> (LibraryModel, String) {
+    let mut mac = mac_with_logins();
+    let set = fixed_id(40);
+    mac.edit_on_mac(&Op::LoginSetCreate {
+        id: set.clone(),
+        name: "Office".into(),
+    });
+    mac.edit_on_mac(&Op::SpaceUpdate {
+        id: work(),
+        name: None,
+        look: None,
+        login: Some(Change {
+            from: None,
+            to: Some(set.clone()),
+        }),
+    });
+    let mut model = synced(&mut mac);
+    model.sync_tabs(&refs(&[("t1", "https://a.test/", false)]), Some("t1"));
+    mac.library.logins = None;
+    for space in &mut mac.library.spaces {
+        space.login = None;
+    }
+    mac.edit_on_mac(&Op::SetCarefulDeletes { careful: true });
+    exchange(&mut model, &mut mac);
+    assert_eq!(model.waiting_tabs(), ["t1"]);
+    (model, set)
+}
+
+#[test]
+fn a_waiting_space_can_use_main_sign_ins_after_a_yes() {
+    let (mut model, _set) = waiting_for_office();
+    assert!(model.state().holds_sign_ins);
+
+    // It asks first, naming the space and its tabs, and changes nothing.
+    let Checked::Asks(ask) = model.use_main_sign_ins("t1", false).unwrap() else {
+        panic!("asks first");
+    };
+    assert_eq!(ask.space_id, work());
+    assert_eq!(ask.tabs, 1);
+    assert_eq!(model.store_of("t1", false), None);
+
+    // After the yes its tabs open with Main sign-ins, after a restart too.
+    assert!(matches!(
+        model.use_main_sign_ins("t1", true).unwrap(),
+        Checked::Done(_)
+    ));
+    assert!(model.waiting_tabs().is_empty());
+    assert_eq!(model.store_of("t1", false), Some(Store::Default));
+    let mut restarted = LibraryModel::from_saved(model.to_saved());
+    restarted.sync_tabs(&refs(&[("t1", "https://a.test/", false)]), Some("t1"));
+    assert_eq!(restarted.store_of("t1", false), Some(Store::Default));
+    // A tab that does not wait has nothing to change.
+    assert!(model.use_main_sign_ins("t1", false).is_err());
+}
+
+#[test]
+fn unpairing_removes_the_sign_ins_kept_for_a_waiting_space() {
+    let (mut model, set) = waiting_for_office();
+    assert_eq!(model.release_held_logins(), [set_bytes(&set)]);
+    assert!(!model.state().holds_sign_ins);
+    assert!(model.waiting_tabs().is_empty());
+    assert!(model.to_saved().held_logins.is_empty());
+    assert!(model.release_held_logins().is_empty());
+}

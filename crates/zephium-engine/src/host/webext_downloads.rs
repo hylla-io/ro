@@ -66,19 +66,24 @@ fn explain(error: DownloadError) -> String {
 
 /// Answers on the main thread, whichever thread the manager finishes on.
 fn completion(
+    downloads: Rc<super::downloads::Downloads>,
     numbers: Rc<RefCell<DownloadNumbers>>,
     done: DownloadDone,
     mtm: MainThreadMarker,
 ) -> DownloadCompletion {
-    let bound = dispatch2::MainThreadBound::new((numbers, done), mtm);
+    let bound = dispatch2::MainThreadBound::new((downloads, numbers, done), mtm);
     DownloadCompletion::new(move |response| {
         dispatch2::DispatchQueue::main().exec_async(move || {
             let mtm = MainThreadMarker::new().expect("the main queue runs on the main thread");
-            let (numbers, done) = bound.into_inner(mtm);
+            let (downloads, numbers, done) = bound.into_inner(mtm);
             done(match response {
-                DownloadResponse::Page { entries, .. } => {
-                    Ok(DownloadAnswer::Items(numbers.borrow_mut().items(entries)))
-                }
+                // A sign-in set's downloads are never listed to extensions,
+                // nor numbered, so none can be named in a later call.
+                DownloadResponse::Page { entries, .. } => Ok(DownloadAnswer::Items(
+                    numbers
+                        .borrow_mut()
+                        .items(downloads.for_extensions(entries)),
+                )),
                 DownloadResponse::Accepted | DownloadResponse::Applied => Ok(DownloadAnswer::Done),
                 DownloadResponse::Error { error } => Err(explain(error)),
                 _ => Err("The download manager answered with something unexpected.".into()),
@@ -147,7 +152,7 @@ impl super::EngineHost {
         }) = answer
         {
             let mut numbers = numbers.borrow_mut();
-            let items = numbers.items(entries);
+            let items = numbers.items(downloads.for_extensions(entries));
             let erased = removed
                 .iter()
                 .filter_map(|id| DownloadId::parse(id))
@@ -198,7 +203,10 @@ impl super::EngineHost {
             DownloadRequest::Show(id) => call(id, |id| DownloadCall::Reveal { id }),
         };
         match call {
-            Ok(call) => downloads.call(partition, call, completion(numbers, done, mtm)),
+            Ok(call) => {
+                let completion = completion(downloads.clone(), numbers, done, mtm);
+                downloads.call(partition, call, completion)
+            }
             Err(message) => done(Err(message)),
         }
     }

@@ -798,8 +798,14 @@ impl Shell {
                         .tab(id)
                         .map(|t| t.title.clone())
                         .unwrap_or_default();
-                    self.store.record_visit(profile, url.clone(), title);
-                    self.extension_visit_recorded(profile, &url);
+                    // Extensions run with the profile's own sign-ins: a
+                    // visit made with a set's is kept for the person but
+                    // never told to them, nor read back by them.
+                    let jar = self.jar_of_item(id);
+                    self.store.record_visit(profile, url.clone(), title, jar);
+                    if jar.is_main() {
+                        self.extension_visit_recorded(profile, &url);
+                    }
                 }
                 self.schedule_url_checkpoint(id);
                 if first_committed_url {
@@ -971,8 +977,9 @@ impl Shell {
         }) else {
             return true;
         };
+        let jar = self.jar_of_item(id);
         self.store
-            .amend_visit_title(profile, recorded_url, title.to_owned())
+            .amend_visit_title(profile, recorded_url, title.to_owned(), jar)
     }
 
     fn should_record_visit(&mut self, id: ItemId, url: &str) -> bool {

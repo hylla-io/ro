@@ -46,6 +46,9 @@ const STORE_REBUILD_RETRY: std::time::Duration = std::time::Duration::from_milli
 /// more than a window's tabs.
 const MAX_MOVED_TABS: usize = zephium_core::session::MAX_SESSION_ITEMS;
 
+/// The notice that a move left some pages behind, with their count.
+pub(super) const UNMOVED_PAGES_COMMAND: &str = "tabs.unmoved=";
+
 /// How many tabs of a space the switcher stacks icons for.
 pub(super) const SPACE_PREVIEWS: usize = 3;
 
@@ -127,11 +130,19 @@ impl Shell {
             ask.profile == profile || matches!(ask.action, StoreAskAction::MiniToMain { .. })
         })?;
         let (kind, tab, space, pages) = match &ask.action {
+            // Only the pages whose sign-ins change reload.
             StoreAskAction::MoveTabs { tabs, space } => (
                 zephium_ipc::StoreAskKind::Move,
                 tabs.first().copied(),
                 *space,
-                tabs.len(),
+                self.space_partition(*space).map_or(0, |to| {
+                    tabs.iter()
+                        .filter(|tab| {
+                            self.items.get(**tab).is_some()
+                                && store_move(self.partition_of(**tab), to) == StoreMove::Other
+                        })
+                        .count()
+                }),
             ),
             StoreAskAction::ChangeJar { space, .. } => (
                 zephium_ipc::StoreAskKind::Change,
@@ -313,12 +324,27 @@ impl Shell {
         for _ in 0..8 {
             let id = LoginSetId::generate();
             match self.logins.create(id, profile, name, &self.profiles) {
-                Ok(()) => return Some(id),
+                Ok(()) => {
+                    self.prepare_login_set_store(profile, id);
+                    return Some(id);
+                }
                 Err(LoginSetError::IdTaken) => continue,
                 Err(_) => return None,
             }
         }
         None
+    }
+
+    /// Lets the engine make what a set's pages need, its scriptlet program
+    /// among it, before the set's first page.
+    pub(super) fn prepare_login_set_store(&self, profile: ProfileId, set: LoginSetId) {
+        if !self.login_sets_available() {
+            return;
+        }
+        let partition = self.partition_for(profile, Jar::Set(set));
+        if matches!(partition, Partition::Jar(..)) {
+            self.engine.prepare_profile(partition);
+        }
     }
 
     /// Deletes a set no space uses and erases its store. Any mini window
@@ -912,6 +938,9 @@ impl Shell {
             return rejected(OperationReason::InvalidScope);
         };
         let mut moving: Vec<(ItemId, bool)> = Vec::new();
+        // Pages a yes could no longer move: they left the person's reach
+        // while the question waited. The person is told how many.
+        let mut unmoved = 0_usize;
         for tab in tabs {
             if moving.iter().any(|(known, _)| *known == tab) {
                 continue;
@@ -924,13 +953,19 @@ impl Shell {
             let from = match placement {
                 Some(Placement::Space { space, .. } | Placement::Favorites { space }) => space,
                 // A mini window's page moves only through its own window.
-                Some(Placement::Mini { .. }) | None if confirmed => continue,
+                Some(Placement::Mini { .. }) | None if confirmed => {
+                    unmoved += 1;
+                    continue;
+                }
                 Some(Placement::Mini { .. }) | None => {
                     return rejected(OperationReason::InvalidScope)
                 }
             };
             let other_store = match store_move(self.partition_of(tab), to) {
-                StoreMove::Refused if confirmed => continue,
+                StoreMove::Refused if confirmed => {
+                    unmoved += 1;
+                    continue;
+                }
                 StoreMove::Refused => return rejected(OperationReason::InvalidScope),
                 StoreMove::Same => false,
                 StoreMove::Other => true,
@@ -940,6 +975,7 @@ impl Shell {
             }
         }
         if moving.is_empty() {
+            self.tell_unmoved(unmoved);
             return unchanged();
         }
         if !confirmed && moving.iter().any(|(_, other_store)| *other_store) {
@@ -962,12 +998,25 @@ impl Shell {
             if let Some(more) = self.move_tab_now(profile, tab, target, other_store) {
                 effects.extend(more);
                 moved = true;
+            } else {
+                unmoved += 1;
             }
         }
+        self.tell_unmoved(unmoved);
         if !moved {
             return rejected(OperationReason::InvalidInput);
         }
         mutation_result(self.commit(effects))
+    }
+
+    /// "1 page could not be moved.": a notice for pages a move left where
+    /// they were.
+    fn tell_unmoved(&mut self, unmoved: usize) {
+        if unmoved > 0 {
+            (self.emit)(Projection::UiCommand(format!(
+                "{UNMOVED_PAGES_COMMAND}{unmoved}"
+            )));
+        }
     }
 
     /// Moves one checked tab to `target`, rebuilding its view when its

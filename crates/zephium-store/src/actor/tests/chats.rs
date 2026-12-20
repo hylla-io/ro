@@ -79,7 +79,12 @@ fn clearing_history_and_clearing_conversations_are_separate() {
     let store = SqliteStore::in_memory().unwrap();
     store.save_session(sample());
     assert!(store.flush());
-    store.record_visit(profile(), "https://example.com/".into(), "Example".into());
+    store.record_visit(
+        profile(),
+        "https://example.com/".into(),
+        "Example".into(),
+        zephium_core::logins::Jar::Main,
+    );
     assert!(store.save_chat(profile(), "chat", "space", "Title", 1, "{}".into()));
 
     assert_eq!(store.clear_history_checked(profile(), None), Some(1));

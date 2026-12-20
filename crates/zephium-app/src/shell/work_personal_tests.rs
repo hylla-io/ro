@@ -273,11 +273,13 @@ async fn work_lead_remembers_asks_once_for_history_and_shows_what_it_read() {
         profile,
         "https://www.google.com/travel/flights?q=WAW-SFO".into(),
         "Flights from Warsaw to San Francisco".into(),
+        zephium_core::logins::Jar::Main,
     );
     store.record_visit(
         profile,
         "https://news.ycombinator.com/".into(),
         "Hacker News".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(store.flush());
     let create = handle
@@ -541,6 +543,7 @@ async fn a_day_plan_asks_for_its_sources_once_and_remembers_them() {
         profile,
         "https://mail.google.com/mail/u/0/#inbox".into(),
         "Inbox - ana@example.com - Gmail".into(),
+        zephium_core::logins::Jar::Main,
     );
     assert!(store.flush());
     let day = Arc::new(Day);

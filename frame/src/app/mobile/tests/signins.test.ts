@@ -47,6 +47,18 @@ describe("sign-ins per space", () => {
     expect(signInsOf(state.spaces[0]!, library(false))).toBeNull();
   });
 
+  it("asks before a waiting space takes Main sign-ins, and says what to do", () => {
+    const ask = { spaceId: "w", spaceName: "Work", tabs: 2 };
+    expect(askWording({ kind: "useMain", tabId: "t1", ask })).toEqual({
+      title: "Use Main sign-ins in Work?",
+      lines: [
+        "Its 2 tabs here open with this device's Main sign-ins. You may be signed out there.",
+      ],
+      confirm: "Use Main",
+      danger: false,
+    });
+  });
+
   it("asks in plain words, with the owner's question for a move", () => {
     const ask = { spaceId: "w", spaceName: "Work", tabs: 1 };
     expect(askWording({ kind: "moveTab", tabId: "t1", ask })).toEqual({
@@ -78,8 +90,9 @@ describe("a Mac that stops sending sign-ins", () => {
     expect(waitsForSignIns(state, "t1")).toBe(true);
     expect(waitsForSignIns(state, "t2")).toBe(false);
     expect(waitsForSignIns(library(true), "t1")).toBe(false);
+    // Right whether the Mac is away or reachable but older.
     expect(copy.signInsWaiting).toBe(
-      "This space's sign-ins are not available until your Mac is reachable again.",
+      "This space's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
     );
   });
 });

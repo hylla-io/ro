@@ -182,16 +182,26 @@ impl Backend {
     /// private tab's page.
     pub fn record_visit(&self, url: &str, title: &str) {
         if recordable(url) {
-            self.store
-                .record_visit(self.profile, url.to_owned(), truncate(title).to_owned());
+            // The phone runs no extensions, the only readers the sign-ins of
+            // a visit hide it from.
+            self.store.record_visit(
+                self.profile,
+                url.to_owned(),
+                truncate(title).to_owned(),
+                zephium_core::logins::Jar::Main,
+            );
         }
     }
 
     /// Gives the newest recent visit to `url` the page's final title.
     pub fn amend_title(&self, url: &str, title: &str) {
         if recordable(url) && !title.is_empty() {
-            self.store
-                .amend_visit_title(self.profile, url.to_owned(), truncate(title).to_owned());
+            self.store.amend_visit_title(
+                self.profile,
+                url.to_owned(),
+                truncate(title).to_owned(),
+                zephium_core::logins::Jar::Main,
+            );
         }
     }
 

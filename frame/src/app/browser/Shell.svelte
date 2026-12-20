@@ -402,6 +402,13 @@
           m.sign_ins_changed_elsewhere({ space: command.id.slice("signins.changed=".length) }),
           "data",
         );
+      // A yes to moving pages left some behind: they were closed or out of
+      // reach by the time it came.
+      if (command.id.startsWith("tabs.unmoved=")) {
+        const count = Number(command.id.slice("tabs.unmoved=".length));
+        if (Number.isSafeInteger(count) && count > 0)
+          notices.show(count === 1 ? m.tabs_unmoved_one() : m.tabs_unmoved_many({ count }), "data");
+      }
       chooseFromButtonMenu(command.id, () => void browserPage.open("extensions"));
       if (command.id === "protection.site") void toggleSiteProtection();
       if (command.id === "protection.hide") void hideElements();

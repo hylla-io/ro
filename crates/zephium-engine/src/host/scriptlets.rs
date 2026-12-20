@@ -56,6 +56,9 @@ struct Private {
 /// that knows them.
 #[derive(Default)]
 struct Wait {
+    /// The package every context of the profile must hold before it
+    /// settles: its own, and each sign-in set's.
+    package: Option<PathBuf>,
     load: u64,
     generation: Option<ContentPolicyGeneration>,
     sites: Vec<BlockerSiteCompletion>,
@@ -91,29 +94,25 @@ impl Scriptlets {
     }
 
     /// A sign-in set's scriptlet-only controller. It keeps nothing of its
-    /// own, and its program is the profile's, refreshed with it.
-    fn prepare_set(&mut self, profile: ProfileId, set: LoginSetId) -> Option<&Private> {
+    /// own, and its program is the profile's, refreshed with it. True with
+    /// it when it was made just now and holds no program yet.
+    fn prepare_set(&mut self, profile: ProfileId, set: LoginSetId) -> Option<(&Private, bool)> {
         if !PageScript::supported() {
             return None;
         }
         let mtm = objc2::MainThreadMarker::new()?;
+        let made = !self.sets.contains_key(&set);
         let (_, private) = self
             .sets
             .entry(set)
             .or_insert_with(|| (profile, scriptlet_controller(mtm, false)));
-        Some(private)
+        Some((private, made))
     }
 
-    /// Gives a sign-in set's view configuration the set's controller.
-    pub(super) fn attach_set(
-        &mut self,
-        profile: ProfileId,
-        set: LoginSetId,
-        configuration: &WKWebViewConfiguration,
-    ) {
-        if let Some(own) = self.prepare_set(profile, set) {
-            unsafe { configuration.setWebExtensionController(Some(&own.controller)) };
-        }
+    /// The package `profile`'s contexts run now: what a new set's controller
+    /// takes as it is made, so no view of a set builds the program again.
+    fn current_package(&self, profile: ProfileId) -> Option<PathBuf> {
+        self.packages.get(&profile).cloned()
     }
 
     /// Lets go of a deleted set's controller.
@@ -239,6 +238,12 @@ fn scriptlet_controller(mtm: objc2::MainThreadMarker, private_data: bool) -> Pri
     }
 }
 
+/// Whether every context of a profile holds `package`, the program it
+/// should run: none may still read an older one.
+fn all_hold(package: Option<&Path>, loaded: impl IntoIterator<Item = Option<PathBuf>>) -> bool {
+    loaded.into_iter().all(|root| root.as_deref() == package)
+}
+
 fn prune(dir: &Path, keep: &HashSet<PathBuf>) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
@@ -278,9 +283,63 @@ impl EngineHost {
             Partition::Default(_) | Partition::Persistent(_) => {
                 self.webext.prepare(profile, &self.sink);
             }
-            // A set's view runs no extension runtime, so has nothing to make.
-            Partition::Jar(..) => {}
+            // A set's view runs no extension runtime, only the profile's
+            // scriptlet program, which its controller takes now: before
+            // its first view, as the profile's own context is made.
+            Partition::Jar(profile, set) => self.prepare_login_set(profile, set),
         }
+    }
+
+    /// Makes a sign-in set's scriptlet controller, which takes the program
+    /// the profile runs now. The program is not built again for it.
+    pub(super) fn prepare_login_set(&mut self, profile: ProfileId, set: LoginSetId) {
+        let package = self.scriptlets.current_package(profile);
+        let Some((own, made)) = self.scriptlets.prepare_set(profile, set) else {
+            return;
+        };
+        if made {
+            own.script.set(package.as_deref(), |result| {
+                if let Err(error) = result {
+                    eprintln!(
+                        "content blocker: a sign-in set's scriptlet program did not load: {error}"
+                    );
+                }
+            });
+        }
+    }
+
+    /// Gives a sign-in set's view configuration the set's controller, made
+    /// now if no earlier step made it.
+    pub(super) fn attach_login_set_scriptlets(
+        &mut self,
+        profile: ProfileId,
+        set: LoginSetId,
+        configuration: &WKWebViewConfiguration,
+    ) {
+        self.prepare_login_set(profile, set);
+        if let Some((own, _)) = self.scriptlets.prepare_set(profile, set) {
+            unsafe { configuration.setWebExtensionController(Some(&own.controller)) };
+        }
+    }
+
+    /// Whether every context of `profile`, its own and its sets', holds
+    /// the package its wait is for.
+    fn scriptlets_in_place(&self, profile: ProfileId) -> bool {
+        let Some(wait) = self.scriptlets.waits.get(&profile) else {
+            return true;
+        };
+        let own = self
+            .scriptlets
+            .private
+            .get(&profile)
+            .map(|private| &private.script)
+            .or_else(|| self.webext.page_script(profile));
+        all_hold(
+            wait.package.as_deref(),
+            own.into_iter()
+                .chain(self.scriptlets.set_scripts(profile))
+                .map(PageScript::root),
+        )
     }
 
     /// Reports the policy applied once the profile's program runs from it
@@ -322,6 +381,10 @@ impl EngineHost {
         if self.scriptlets.waits.get(&profile).map(|wait| wait.load) != Some(load) {
             return;
         }
+        // Each context that finishes asks; the last one settles the wait.
+        if !timed_out && !self.scriptlets_in_place(profile) {
+            return;
+        }
         if timed_out {
             eprintln!("content blocker: the scriptlet program was not in place in time");
         }
@@ -360,46 +423,56 @@ impl EngineHost {
                 None
             }
         };
-        // A sign-in set's pages run the profile's program too. Only the
-        // profile's own context is waited on: a set's takes it within the
-        // same turns, and a page there opens only once its view is made.
+        self.scriptlets.loads += 1;
+        let load = self.scriptlets.loads;
+        // A sign-in set's pages run the profile's program too, and are
+        // waited on as the profile's own context is: a page held for the
+        // program opens only once every context holds it.
+        let mut pending = false;
         for script in self.scriptlets.set_scripts(profile) {
-            script.set(dir.as_deref(), |result| {
+            let waiting = Rc::new(std::cell::Cell::new(false));
+            let notify = waiting.clone();
+            let loading = script.set(dir.as_deref(), move |result| {
                 if let Err(error) = result {
                     eprintln!(
                         "content blocker: a sign-in set's scriptlet program did not load: {error}"
                     );
                 }
+                if notify.get() {
+                    with_scriptlets_ready(profile, move |host| {
+                        host.scriptlets_ready(profile, load, false)
+                    });
+                }
             });
+            waiting.set(loading);
+            pending |= loading;
         }
-        let Some(script) = self
+        if let Some(script) = self
             .scriptlets
             .private
             .get(&profile)
             .map(|private| &private.script)
             .or_else(|| self.webext.page_script(profile))
-        else {
-            self.sweep_scriptlets_if(before != dir);
-            return false;
-        };
-        self.scriptlets.loads += 1;
-        let load = self.scriptlets.loads;
-        let waiting = Rc::new(std::cell::Cell::new(false));
-        let notify = waiting.clone();
-        let pending = script.set(dir.as_deref(), move |result| {
-            if let Err(error) = result {
-                eprintln!("content blocker: the scriptlet program did not load: {error}");
-            }
-            if notify.get() {
-                with_scriptlets_ready(profile, move |host| {
-                    host.scriptlets_ready(profile, load, false)
-                });
-            }
-        });
-        waiting.set(pending);
+        {
+            let waiting = Rc::new(std::cell::Cell::new(false));
+            let notify = waiting.clone();
+            let loading = script.set(dir.as_deref(), move |result| {
+                if let Err(error) = result {
+                    eprintln!("content blocker: the scriptlet program did not load: {error}");
+                }
+                if notify.get() {
+                    with_scriptlets_ready(profile, move |host| {
+                        host.scriptlets_ready(profile, load, false)
+                    });
+                }
+            });
+            waiting.set(loading);
+            pending |= loading;
+        }
         if pending {
             let wait = self.scriptlets.waits.entry(profile).or_default();
             wait.load = load;
+            wait.package = dir.clone();
             wait.timeout =
                 crate::platform::imp::schedule_content_policy_timeout(READY_WITHIN, move || {
                     with_scriptlets_ready(profile, move |host| {
@@ -556,6 +629,32 @@ mod tests {
         scriptlets.package(private, true, &program).unwrap();
         scriptlets.end_private();
         assert!(files(&temp.path().join("private")).is_empty());
+    }
+
+    #[test]
+    fn a_wait_settles_only_once_every_context_holds_the_program() {
+        let new = PathBuf::from("/packages/new");
+        let old = PathBuf::from("/packages/old");
+        // The profile's own context and one set's both hold the program.
+        assert!(all_hold(Some(&new), [Some(new.clone()), Some(new.clone())]));
+        // A set still reading the older program holds the wait open.
+        assert!(!all_hold(Some(&new), [Some(new.clone()), Some(old)]));
+        assert!(!all_hold(Some(&new), [Some(new.clone()), None]));
+        // With no program, every context must have let go of its own.
+        assert!(all_hold(None, [None, None]));
+        assert!(!all_hold(None, [Some(new)]));
+    }
+
+    #[test]
+    fn a_new_sets_controller_takes_the_package_the_profile_runs_now() {
+        let (_temp, mut scriptlets) = scriptlets();
+        let profile = ProfileId::generate();
+        assert_eq!(scriptlets.current_package(profile), None);
+        let dir = scriptlets
+            .package(profile, false, "globalThis.a = 1;")
+            .unwrap();
+        assert_eq!(scriptlets.current_package(profile), Some(dir));
+        assert_eq!(scriptlets.current_package(ProfileId::generate()), None);
     }
 
     #[test]

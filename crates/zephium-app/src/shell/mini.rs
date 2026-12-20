@@ -177,6 +177,13 @@ impl Shell {
         // Past the cap the page is kept, as a background tab in the space
         // the mini window belongs to, rather than closed.
         if self.mini.windows.len() >= MAX_MINI_WINDOWS {
+            // The page lives in its opener's store. A space that has since
+            // moved to other sign-ins cannot hold it: it would show a page of
+            // one store as a tab of another, to extensions too.
+            if self.spaces.get(space).is_none_or(|owner| owner.jar != jar) {
+                adoption.finish(false);
+                return;
+            }
             self.adopt_mini_link_as_tab(source, child, space, adoption);
             return;
         }
@@ -624,7 +631,15 @@ impl Shell {
         window: WindowId,
         target: Option<SpaceId>,
     ) -> OperationDisposition {
-        self.open_mini_in_main_with(window, target)
+        // Only the handoff a yes started, run again once a browser page
+        // stepped back, may use that yes. Any other request asks anew: the
+        // handoff it agreed to failed, or was dropped.
+        if !self.browser_return_ready {
+            self.forget_mini_agreement(window);
+        }
+        let done = self.open_mini_in_main_with(window, target);
+        self.end_mini_attempt(window);
+        done
     }
 
     /// The same, once the person agreed the page may reload in `store`.
@@ -637,7 +652,28 @@ impl Shell {
         if let Some(mini) = self.mini.windows.get_mut(&window) {
             mini.agreed = store;
         }
-        self.open_mini_in_main_with(window, target)
+        let done = self.open_mini_in_main_with(window, target);
+        self.end_mini_attempt(window);
+        done
+    }
+
+    /// A yes lasts one handoff: once it has moved the page, failed, or
+    /// asked again, it is spent. It is kept only while the handoff waits
+    /// for a browser page to step back and will run again.
+    fn end_mini_attempt(&mut self, window: WindowId) {
+        let waits = matches!(
+            self.browser_after_return.as_deref(),
+            Some(Command::Mini { window: waiting, .. }) if *waiting == window
+        );
+        if !waits {
+            self.forget_mini_agreement(window);
+        }
+    }
+
+    fn forget_mini_agreement(&mut self, window: WindowId) {
+        if let Some(mini) = self.mini.windows.get_mut(&window) {
+            mini.agreed = None;
+        }
     }
 
     fn open_mini_in_main_with(

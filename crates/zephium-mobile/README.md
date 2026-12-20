@@ -1,6 +1,7 @@
 # zephium-mobile
 
-The Zephium app for iPhone and iPad. It is a Tauri app: the chrome (tabs,
+The ro app for iPhone and iPad. ro is based on Zephium, (c) its authors,
+MPL-2.0. It is a Tauri app: the chrome (tabs,
 address bar, history, settings) is Svelte code from `frame/`, and each page
 is a raw WKWebView that wry adds over the chrome. Pages never get the Tauri
 IPC bridge.
@@ -8,9 +9,14 @@ IPC bridge.
 History syncs with the Mac app over Tailscale. The Mac is the hub and the
 phone is the client. Sync is on by default once paired and can be turned off.
 
-Bundle id `com.evanmschultz.zephium` (a placeholder). It lives in
-`tauri.conf.json`, `gen/apple/project.yml` and `scripts/testflight.sh`; change
-all three, then run `xcodegen generate --spec project.yml` in `gen/apple`. No
+The bundle id is set in one place: `identifier` in `tauri.conf.json` (for now
+the placeholder from before the rename). Everything else takes it from
+there: Tauri itself, `build.rs` (the menu identifiers, as `RO_BUNDLE_ID`),
+`scripts/bundle-id.sh` (which prints it for the scripts), and the Xcode
+project, whose `PRODUCT_BUNDLE_IDENTIFIER` is `$(RO_BUNDLE_ID)`. `tauri ios
+build` writes the id into the project; a plain `xcodebuild` passes
+`RO_BUNDLE_ID`, as below. The URL type names in `Info.plist` follow the id.
+To change it, change that one line. No
 Apple team id is kept in the repository: signing takes it from
 `APPLE_DEVELOPMENT_TEAM` at build time.
 
@@ -46,14 +52,16 @@ PATH="$PWD/crates/zephium-mobile/tools:$PATH" \
 
 # The app for a simulator. The build phase builds the chrome, the content
 # rules and the Rust library.
+bundle_id=$(crates/zephium-mobile/scripts/bundle-id.sh)
 cd crates/zephium-mobile/gen/apple
 xcodebuild -project zephium-mobile.xcodeproj -scheme zephium-mobile_iOS \
   -configuration debug -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$TMPDIR/zephium-dd" CODE_SIGNING_ALLOWED=NO build
+  -derivedDataPath "$TMPDIR/ro-dd" CODE_SIGNING_ALLOWED=NO \
+  RO_BUNDLE_ID="$bundle_id" build
 xcrun simctl boot <udid>
-xcrun simctl install <udid> "$TMPDIR/zephium-dd/Build/Products/debug-iphonesimulator/Zephium.app"
-xcrun simctl launch <udid> com.evanmschultz.zephium
+xcrun simctl install <udid> "$TMPDIR/ro-dd/Build/Products/debug-iphonesimulator/ro.app"
+xcrun simctl launch <udid> "$bundle_id"
 ```
 
 Find a device id with `xcrun simctl list devices`. Several runtimes can hold
@@ -63,9 +71,9 @@ Plain `xcodebuild` works because `scripts/xcode-build-rust.sh` replaces
 `tauri ios xcode-script`, which only runs under `tauri ios dev` or
 `tauri ios build`.
 
-Rust output from the app goes to the unified log, subsystem
-`com.evanmschultz.zephium`:
-`xcrun simctl spawn <udid> log show --last 1m --predicate 'subsystem == "com.evanmschultz.zephium"'`.
+Rust output from the app goes to the unified log; its subsystem is the
+bundle id:
+`xcrun simctl spawn <udid> log show --last 1m --predicate "subsystem == \"$bundle_id\""`.
 
 An unsigned device archive (a link check) is the same command with
 `-configuration release -sdk iphoneos -destination 'generic/platform=iOS'`,
@@ -99,7 +107,7 @@ Settings › Page layout: **Whole screen** (the default) or **Standard**.
   the switcher lists it under Applets, after the spaces. While an applet is
   in front it fills the window whatever the page layout is, the bars never
   show, and the button is the Back button (`chevron.backward`, "Back to
-  Zephium"): a press goes back to what was in front before the applet. A
+  ro"): a press goes back to what was in front before the applet. A
   long press, VoiceOver's "Show spaces and applets" action and
   Option-Command-T open the tab grid with the switcher; Option-Command-B
   leaves the applet (the Mac's Back to Browser takes the same keys). A hidden applet's view is never dropped, so it is as
@@ -164,7 +172,7 @@ reach the page or the field.
 | Command-1 to 8, Command-9 | That tab, the last tab |
 | Shift-Command-L | Show or hide the sidebar (the tabs on a phone) |
 | Option-Command-T | Show or hide the navigation (in an applet: the switcher) |
-| Option-Command-B | Back to Zephium, out of the applet in front (only then) |
+| Option-Command-B | Back to ro, out of the applet in front (only then) |
 | Option-Command-[ and Option-Command-] | Focus the previous or next pane (iPad, while panes show) |
 | Control-Command-Arrow | Focus the pane that way (iPad, while panes show) |
 | Shift-Option-Command-Arrow | Move the divider nearest the focused pane that way (iPad, while panes show) |
@@ -286,24 +294,24 @@ state and `{"op": "zoom", "scale": 2}` zooms it.
 
 ## Pair with the Mac and sync
 
-1. Install and open the Zephium Mac app built from this fork, and have
+1. Install and open the ro Mac app built from this repository, and have
    Tailscale on and signed in on the Mac and on the device. The Mac listens
    for sync only on Tailscale addresses (100.64.0.0/10 and
    fd7a:115c:a1e0::/48), port 47821, and only while a device is linked or
    waiting to link.
-2. On the Mac: Zephium > Settings > Sync. The page says whether Tailscale is
+2. On the Mac: ro > Settings > Sync. The page says whether Tailscale is
    connected and under what name; Check again reads it anew. Choose Link a
    device, keep or change the suggested name (iPhone, iPad, ...), and choose
    Show code. The app draws the QR code itself; the link it holds is never
    written to disk or a log.
 3. On the device: Settings > Sync > Scan code opens the camera scanner (or
-   point the Camera app at the code and tap the Zephium banner). Zephium
+   point the Camera app at the code and tap the ro banner). ro
    asks "Pair with your Mac?", naming the Mac. Tap Pair. Nothing is kept
-   before that tap, because any web page can open a `zephium-sync://` link
-   too; a page inside Zephium cannot open one at all. The scanner says
-   "This is not a Zephium pairing code" for any other code, and a plain
+   before that tap, because any web page can open a `ro-sync://` link
+   (or an older `zephium-sync://` one) too; a page inside ro cannot open one at all. The scanner says
+   "This is not a pairing code for ro" for any other code, and a plain
    message where there is no camera (the simulator) or the camera is off
-   for Zephium in Settings.
+   for ro in Settings.
 4. The device asks the Mac to link and shows a six-digit code: "Check that
    your Mac shows 472 915, then click Approve on the Mac." The Mac's dialog
    changes from "Waiting for the device to scan…" to "<name> asks to link.
@@ -337,7 +345,7 @@ the code reveals the link with a Copy button; paste it under Settings > Sync
 > Paste a link instead on the device.
 
 In debug builds the development driver's
-`{"op": "open_url", "link": "zephium-sync://pair?..."}` has the app open a link
+`{"op": "open_url", "link": "ro-sync://pair?..."}` has the app open a link
 through iOS, as the Camera app would, and
 `{"op": "alert_tap", "title": "Pair"}` taps a button of the dialog on top.
 `{"op": "state"}` shows the pairing's code, `{"op": "pairing_cancel"}`
@@ -353,8 +361,8 @@ leave it in a log. When the device asks, `zephium-sync list` shows its
 code; `zephium-sync approve <name>` or `reject <name>` answers it.
 
 `zephium-sync list`, `revoke <name-or-id>`, `off` and `on` manage devices.
-The default data folder is the release app's, `app.zephium`. A development
-build uses another; pass `--data-dir ~/Library/Application\ Support/app.zephium.dev`.
+The default data folder is the release app's, `io.hylla.ro`. A development
+build uses another; pass `--data-dir ~/Library/Application\ Support/io.hylla.ro.dev`.
 
 The phone syncs at launch, on coming to the front (at most every 30 s),
 every 5 minutes while in front, after pairing, on demand, and when it leaves

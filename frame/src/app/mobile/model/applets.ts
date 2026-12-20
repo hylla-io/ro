@@ -1,7 +1,11 @@
 import type { AppletInfo, ConnectionUsage, SpaceLook } from "../ipc";
 
-/** The scheme an applet's server prints its pairing link in. */
-const PREFIX = "zephium-applet://pair?";
+/**
+ * The starts of an applet pairing link: ro-applet, the one servers print
+ * now, and zephium-applet, from before the rename (keep it when names are
+ * changed in bulk). Either is read, in any letter case.
+ */
+const PREFIXES = ["ro-applet://pair?", "zephium-applet://pair?"] as const;
 
 /**
  * A quick shape check before the link goes to native, which checks it for
@@ -10,8 +14,9 @@ const PREFIX = "zephium-applet://pair?";
  */
 export function isAppletLink(text: string): boolean {
   const link = text.trim();
-  if (!link.toLowerCase().startsWith(PREFIX) || link.length > 2048) return false;
-  const params = new URLSearchParams(link.slice(PREFIX.length));
+  const prefix = PREFIXES.find((start) => link.toLowerCase().startsWith(start));
+  if (!prefix || link.length > 2048) return false;
+  const params = new URLSearchParams(link.slice(prefix.length));
   return !!params.get("name") && !!params.get("base") && !!params.get("secret");
 }
 

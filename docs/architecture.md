@@ -1,6 +1,6 @@
 # Architecture
 
-Zephium is a native Rust browser with a Tauri + Svelte interface.
+ro is a native Rust browser with a Tauri + Svelte interface.
 Windows and macOS have equal support priority. Linux is unsupported;
 Linux-specific source and tool-host CI jobs do not establish browser support.
 
@@ -85,7 +85,7 @@ page is `Placement::Mini`: never saved, kept awake while its window is open.
 `desktop/src/mini.rs` builds each window, `mini-<id>`, with a privileged
 toolbar (`frame/mini.html`) above a content stage the engine attaches to it.
 `zephium-app` owns admission (cap, profile, private refusal), the pin and the
-remembered size; "Open in Zephium" moves the live page into the main window
+remembered size; "Open in ro" moves the live page into the main window
 without a reload, and a window that cannot be built hands its page back as a
 tab. On macOS the stage is reparented as an NSView; on Windows the page's
 WebView2 controller is reparented to the mini window's HWND, the window draws

@@ -13,7 +13,6 @@
   import Button from "$shared/ui/Button";
   import ZephiumTile from "$shared/ui/ZephiumTile";
   import AboutLinks from "../about/AboutLinks.svelte";
-  import { WEBSITE } from "../../lib/links";
   import { fields } from "../../lib/catalog";
   import PreferenceSwitch from "../PreferenceSwitch.svelte";
 
@@ -148,7 +147,7 @@
 <header class="settings-about hero">
   <ZephiumTile size={88} />
   <div class="identity">
-    <span class="zephium-wordmark" role="img" aria-label="Zephium"></span>
+    <span class="zephium-wordmark" role="img" aria-label="ro"></span>
     <p class="meta">
       <span class="version">{about ? m.about_version({ version: about.version }) : ""}</span>
       {#if updatable && about}<Button
@@ -160,6 +159,7 @@
         >{/if}
     </p>
     <p class="platform">{platform}</p>
+    <p class="credit">{m.about_credit()}</p>
   </div>
   <AboutLinks />
 </header>
@@ -183,11 +183,6 @@
     {:else if update.state === "failed"}
       <div class="actions">
         <Button size="compact" onclick={() => void updates.check()}>{m.update_check_now()}</Button>
-        <Button
-          size="compact"
-          onclick={() => void commands.browserOpenUrl(WEBSITE, true).catch(() => {})}
-          >{m.update_download_latest()}</Button
-        >
       </div>
     {:else if updatable}
       <Button
@@ -330,7 +325,8 @@
   }
 
   .meta,
-  .platform {
+  .platform,
+  .credit {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -338,6 +334,11 @@
     color: var(--color-muted);
     font-size: var(--text-label);
     line-height: 1.4;
+  }
+
+  .credit {
+    max-inline-size: 320px;
+    text-align: center;
   }
 
   .version {

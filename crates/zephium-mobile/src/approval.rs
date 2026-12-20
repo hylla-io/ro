@@ -308,7 +308,7 @@ mod tests {
 
     fn link() -> PairingLink {
         PairingLink::parse(&format!(
-            "zephium-sync://pair?v=1&mac=m1&device=device-1&host=studio.tail1.ts.net&ips=100.64.0.7&port=47821&secret={SECRET}"
+            "ro-sync://pair?v=1&mac=m1&device=device-1&host=studio.tail1.ts.net&ips=100.64.0.7&port=47821&secret={SECRET}"
         ))
         .unwrap()
     }
@@ -599,6 +599,6 @@ mod tests {
     #[test]
     fn a_pending_pairing_never_prints_its_link() {
         let printed = format!("{:?}", pending());
-        assert!(!printed.contains(SECRET) && !printed.contains("zephium-sync://"));
+        assert!(!printed.contains(SECRET) && !printed.contains("ro-sync://"));
     }
 }

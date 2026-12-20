@@ -47,9 +47,10 @@ extern "C" {
     static UITextFieldTextDidEndEditingNotification: &'static NSString;
 }
 
-/// The identifiers of the menus this app adds to the menu bar.
-const HISTORY_MENU: &str = "com.evanmschultz.zephium.menu.history";
-const SETTINGS_MENU: &str = "com.evanmschultz.zephium.menu.settings";
+/// The identifiers of the menus this app adds to the menu bar, under the
+/// bundle id (`identifier` in tauri.conf.json; build.rs passes it on).
+const HISTORY_MENU: &str = concat!(env!("RO_BUNDLE_ID"), ".menu.history");
+const SETTINGS_MENU: &str = concat!(env!("RO_BUNDLE_ID"), ".menu.settings");
 
 pub(crate) struct WindowIvars {
     app: AppHandle,

@@ -365,13 +365,20 @@ describe("layout", () => {
 describe("pairing link", () => {
   it("accepts only the Mac's pair link shape", () => {
     const cases: Array<[string, boolean]> = [
+      ["ro-sync://pair?v=1&mac=m&host=mac.tail.ts.net&port=47821&secret=abc", true],
+      ["  ro-sync://pair?v=1&ips=100.64.0.2&secret=abc  ", true],
+      ["RO-SYNC://pair?v=1&ips=100.64.0.2&secret=abc", true],
+      // Links printed before the rename still read, in any case.
       ["zephium-sync://pair?v=1&mac=m&host=mac.tail.ts.net&port=47821&secret=abc", true],
-      ["  zephium-sync://pair?v=1&ips=100.64.0.2&secret=abc  ", true],
+      ["Zephium-Sync://pair?v=1&ips=100.64.0.2&secret=abc", true],
+      ["ro-sync://pair?v=1&host=mac.tail.ts.net", false],
       ["zephium-sync://pair?v=1&host=mac.tail.ts.net", false],
-      ["zephium-sync://pair?secret=abc", false],
+      ["ro-sync://pair?secret=abc", false],
+      ["ro-syncx://pair?v=1&ips=100.64.0.2&secret=abc", false],
+      ["ro-applet://pair?v=1&ips=100.64.0.2&secret=abc", false],
       ["https://example.com/?secret=abc&host=x", false],
       ["", false],
-      [`zephium-sync://pair?host=x&secret=${"a".repeat(5000)}`, false],
+      [`ro-sync://pair?host=x&secret=${"a".repeat(5000)}`, false],
     ];
     for (const [link, ok] of cases) expect(isPairingLink(link), link.slice(0, 40)).toBe(ok);
   });

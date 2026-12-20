@@ -30,6 +30,10 @@ describe("applet links", () => {
       "zephium-applet://pair?v=1&name=lara&base=https%3A%2F%2Flara.tail.ts.net&secret=abc";
     expect(isAppletLink(link)).toBe(true);
     expect(isAppletLink(`  ${link}  `)).toBe(true);
+    expect(isAppletLink(link.replace("zephium-applet", "ro-applet"))).toBe(true);
+    expect(isAppletLink(link.replace("zephium-applet", "RO-APPLET"))).toBe(true);
+    expect(isAppletLink("ro-applet://pair?v=1&name=lara&base=x")).toBe(false);
+    expect(isAppletLink("ro-sync://pair?name=lara&base=x&secret=y")).toBe(false);
     expect(isAppletLink("zephium-applet://pair?v=1&name=lara&base=x")).toBe(false);
     expect(isAppletLink("zephium-sync://pair?name=lara&base=x&secret=y")).toBe(false);
     expect(isAppletLink(`${link}&pad=${"a".repeat(2048)}`)).toBe(false);

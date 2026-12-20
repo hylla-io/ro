@@ -132,7 +132,7 @@ pub enum SidecarError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Random(#[from] RandomError),
-    #[error("sync state was written by a newer Zephium")]
+    #[error("sync state was written by a newer version of ro")]
     Newer,
     #[error("{0}")]
     Invalid(&'static str),

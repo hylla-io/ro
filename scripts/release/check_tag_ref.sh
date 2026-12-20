@@ -3,7 +3,7 @@
 set -euo pipefail
 : "${TAG:?Release tag is required}"
 if [[ "${GITHUB_REF:-}" != "refs/tags/${TAG}" ]]; then
-  echo '::error::Run Release from the requested tag ref: gh workflow run release.yml --ref <tag> -f tag=<tag>.'
+  echo '::error::Run the release from the requested tag ref (GITHUB_REF must be refs/tags/<tag>).'
   exit 1
 fi
 if [[ "$(git rev-parse HEAD)" != "${GITHUB_SHA:-}" ]]; then

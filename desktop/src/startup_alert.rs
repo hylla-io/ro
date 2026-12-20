@@ -7,8 +7,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use zephium_core::webview2::AdmissionError;
 
-const TITLE: &str = "Zephium couldn't start";
-const ISSUES_URL: &str = "https://github.com/zephium-browser/Zephium/issues";
+const TITLE: &str = "ro couldn't start";
 const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 const SHOW_LOG: &str = "Show log folder";
 const CLOSE: &str = "Close";
@@ -38,7 +37,7 @@ pub(crate) enum StartupProblem {
     /// The runtime in use is a Beta, Dev or Canary build.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     WebViewPreview,
-    /// The runtime lacks something Zephium requires.
+    /// The runtime lacks something ro requires.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     WebViewOutdated,
     /// A WebView2 environment variable redirects the runtime.
@@ -46,7 +45,7 @@ pub(crate) enum StartupProblem {
     WebViewOverride,
     /// The profile's folder cannot be read or written.
     DataFolderUnavailable,
-    /// Another Zephium process still holds the profile.
+    /// Another ro process still holds the profile.
     ProfileInUse,
     StillClosing,
     Other,
@@ -56,7 +55,7 @@ impl StartupProblem {
     fn title(self) -> &'static str {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if self == Self::RendererFailed {
-            return "Zephium needs to restart";
+            return "ro needs to restart";
         }
         TITLE
     }
@@ -105,56 +104,56 @@ impl StartupProblem {
     fn message_with_log(self, detail: &str, log: Option<&Path>) -> String {
         let mut message = match self {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
-            Self::RendererFailed => "Zephium couldn't restore its browser controls. \
-                Close this message and open Zephium again. Your saved browsing data is kept, \
+            Self::RendererFailed => "ro couldn't restore its browser controls. \
+                Close this message and open ro again. Your saved browsing data is kept, \
                 but edits that hadn't been saved may be lost."
                 .to_owned(),
-            Self::NewerProfile => "Your profile was last opened by a newer version of Zephium. \
-                 Install the latest version from zephium.app to open it. \
+            Self::NewerProfile => "Your profile was last opened by a newer version of ro. \
+                 Install the latest version of ro to open it. \
                  Nothing in your profile was changed."
                 .to_owned(),
             Self::DamagedProfile => format!(
-                "Zephium couldn't read your profile; it may be damaged. Nothing was deleted.\n\n\
-                 Please report this at {ISSUES_URL}\n\nDetails: {detail}"
+                "ro couldn't read your profile; it may be damaged. Nothing was deleted.\n\n\
+                 Copy the diagnostics from Settings › About if you report it.\n\nDetails: {detail}"
             ),
             Self::UnsupportedSystem => detail.to_owned(),
             Self::WebViewMissing => format!(
-                "Zephium needs the Microsoft Edge WebView2 Runtime, and this PC doesn't have it.\n\n\
+                "ro needs the Microsoft Edge WebView2 Runtime, and this PC doesn't have it.\n\n\
                  Install the Evergreen WebView2 Runtime from {WEBVIEW2_URL} \
-                 and open Zephium again."
+                 and open ro again."
             ),
             Self::WebViewPreview => format!(
-                "Zephium can't run on {}. It needs the stable Evergreen WebView2 Runtime \
+                "ro can't run on {}. It needs the stable Evergreen WebView2 Runtime \
                  from Microsoft.\n\n\
-                 Install it from {WEBVIEW2_URL} and open Zephium again. If the installer says \
+                 Install it from {WEBVIEW2_URL} and open ro again. If the installer says \
                  WebView2 is already installed, remove \"Microsoft Edge WebView2 Runtime\" in \
                  Settings > Apps and run the installer again.",
                 describe_preview(detail)
             ),
             Self::WebViewOutdated => format!(
-                "The Microsoft Edge WebView2 Runtime on this PC is older than Zephium needs.\n\n\
+                "The Microsoft Edge WebView2 Runtime on this PC is older than ro needs.\n\n\
                  Run Windows Update, or install the latest Evergreen WebView2 Runtime from \
-                 {WEBVIEW2_URL}, then open Zephium again.\n\nDetails: {detail}"
+                 {WEBVIEW2_URL}, then open ro again.\n\nDetails: {detail}"
             ),
             Self::WebViewOverride => format!(
-                "A WebView2 setting on this PC ({detail}) changes which browser engine Zephium \
-                 would run on, so Zephium won't start with it.\n\n\
+                "A WebView2 setting on this PC ({detail}) changes which browser engine ro \
+                 would run on, so ro won't start with it.\n\n\
                  Remove that environment variable (search Windows for \"Edit environment \
-                 variables\") and open Zephium again."
+                 variables\") and open ro again."
             ),
             Self::DataFolderUnavailable => format!(
-                "Zephium couldn't read or write its data folder. Check that the disk isn't full \
+                "ro couldn't read or write its data folder. Check that the disk isn't full \
                  and that the folder isn't read-only or blocked by security software, then open \
-                 Zephium again. Nothing was deleted.\n\nDetails: {detail}"
+                 ro again. Nothing was deleted.\n\nDetails: {detail}"
             ),
-            Self::StillClosing => "Zephium is still closing. Wait a moment, then open it again.".to_owned(),
-            Self::ProfileInUse => "Zephium's data is still in use by another copy of Zephium that \
+            Self::StillClosing => "ro is still closing. Wait a moment, then open it again.".to_owned(),
+            Self::ProfileInUse => "ro's data is still in use by another copy of ro that \
                  hasn't finished closing. Wait a few seconds and open it again; if it keeps \
-                 happening, end Zephium in Task Manager or restart your computer."
+                 happening, end ro in Task Manager or restart your computer."
                 .to_owned(),
             Self::Other => format!(
-                "Something went wrong while starting Zephium. Try opening it again.\n\n\
-                 If it keeps happening, please report it at {ISSUES_URL}\n\nDetails: {detail}"
+                "Something went wrong while starting ro. Try opening it again.\n\n\
+                 If it keeps happening, copy the diagnostics from Settings › About.\n\nDetails: {detail}"
             ),
         };
         if let Some(log) = log.filter(|_| self.offers_log()) {
@@ -251,7 +250,9 @@ pub(crate) fn runtime_failure(reported: &str, error: AdmissionError) -> StartupF
         }
         AdmissionError::InvalidVersion(_) => StartupFailure::new(
             StartupProblem::Other,
-            format!("the WebView2 runtime reported a version Zephium can't read ({reported:?}): {error}"),
+            format!(
+                "the WebView2 runtime reported a version ro can't read ({reported:?}): {error}"
+            ),
         ),
     }
 }
@@ -393,7 +394,7 @@ mod tests {
         let problem = StartupProblem::classify(error);
         assert_eq!(
             problem.message_with_log(error, None),
-            "Zephium is still closing. Wait a moment, then open it again."
+            "ro is still closing. Wait a moment, then open it again."
         );
         assert_eq!(
             StartupProblem::classify("unrelated error (os error 350)"),
@@ -414,7 +415,7 @@ mod tests {
                 assert_eq!(problem, StartupProblem::StillClosing);
                 assert_eq!(
                     problem.message_with_log(&error, None),
-                    "Zephium is still closing. Wait a moment, then open it again."
+                    "ro is still closing. Wait a moment, then open it again."
                 );
             }
         }

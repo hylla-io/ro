@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Zephium for iPhone and iPad: a Tauri app whose pages are native WKWebViews"
+description = "ro for iPhone and iPad: a Tauri app whose pages are native WKWebViews"
 
 [lib]
 name = "zephium_mobile"

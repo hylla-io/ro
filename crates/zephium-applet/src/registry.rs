@@ -91,7 +91,7 @@ pub enum RegistryError {
     Full,
     #[error("this applet is not added")]
     NotPaired,
-    #[error("that icon is not one this Zephium offers")]
+    #[error("that icon is not one ro offers")]
     Icon,
     #[error("the list of applets could not be saved: {0}")]
     Io(#[from] io::Error),

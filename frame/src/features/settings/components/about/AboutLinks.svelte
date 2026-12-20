@@ -19,21 +19,22 @@
     youtube: YoutubeIcon,
   };
 
-  // The link opens in a tab of Zephium, never as a navigation of Settings.
+  // The link opens in a tab of ro, never as a navigation of Settings.
   function open(event: MouseEvent, url: string) {
     event.preventDefault();
     void commands.browserOpenUrl(url, true).catch(() => {});
   }
 </script>
 
-<nav class="links" aria-label={m.about_links()}>
-  {#each links as link (link.id)}
-    <a class="link" href={link.url} onclick={(event) => open(event, link.url)}>
-      <span class="glyph"><Icon icon={icons[link.id]} size={21} strokeWidth={1.6} /></span>
-      <span class="name">{link.label()}</span>
-    </a>
-  {/each}
-</nav>
+<!-- No empty landmark: the list shows only once ro has pages of its own. -->
+{#if links.length > 0}<nav class="links" aria-label={m.about_links()}>
+    {#each links as link (link.id)}
+      <a class="link" href={link.url} onclick={(event) => open(event, link.url)}>
+        <span class="glyph"><Icon icon={icons[link.id]} size={21} strokeWidth={1.6} /></span>
+        <span class="name">{link.label()}</span>
+      </a>
+    {/each}
+  </nav>{/if}
 
 <style>
   .links {

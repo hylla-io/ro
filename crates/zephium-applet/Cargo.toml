@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "The applet bridge for Zephium on iPhone and iPad: pairing, the local change log, the applet's files and its HTTPS sync"
+description = "The applet bridge for ro on iPhone and iPad: pairing, the local change log, the applet's files and its HTTPS sync"
 
 [dependencies]
 zephium-sync = { path = "../zephium-sync", version = "=0.1.0" }

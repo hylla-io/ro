@@ -61,7 +61,7 @@ pub enum NetError {
     TimedOut,
     #[error("the applet's server sent an answer larger than allowed")]
     TooLarge,
-    #[error("the applet's server sent an answer this Zephium cannot read")]
+    #[error("the applet's server sent an answer this version of ro cannot read")]
     Malformed,
     #[error("the connection to the applet's server broke")]
     Broken,

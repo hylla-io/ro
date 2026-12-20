@@ -1,5 +1,6 @@
 {
   "productName": "app.zephium",
+  "identifier": "app.zephium",
   "app": {
     "enableGTKAppId": true,
     "windows": [

@@ -1,9 +1,18 @@
 # The applet bridge: what an applet's page may ask
 
-`window.appletHost` in the main frame of an `applet://<name>/` document on Zephium for iPhone and
+`window.appletHost` in the main frame of an `applet://<name>/` document on ro for iPhone and
 iPad. The code is `calls.rs` (the calls and the door script), `connections.rs` (outside AI
 connections), `connections/usage.rs` (their daily caps), `net.rs` (the HTTPS), `wire.rs` (signatures) and `../app/applet_host.rs` (the glue).
 This file is the contract; change it with the code.
+
+## Pairing links
+
+An applet's server prints its pairing link as
+`ro-applet://pair?v=1&name=<name>&base=<https .ts.net origin>&device=<16 bytes>&secret=<32 bytes>`
+(`link.rs`). Print `ro-applet://` from now on. The app also reads the old
+`zephium-applet://` form, so links and QR codes made before the rename keep working. Both
+schemes are read in any letter case, wherever the link comes from: opened by the system, tapped
+in a page, scanned or pasted. The app makes links only in the `ro-applet` form.
 
 Every member returns a promise. A refused call rejects with an `Error` whose `message` is one of
 the strings given here (or, for a call that does not parse, `bad arguments: <serde's words>`).
@@ -38,7 +47,7 @@ one optional key beside the others:
   manifest without `icon` is valid, as before.
 - The icon changes with the version: a new one shows once that version is in place, at the
   applet's next start.
-- Zephium shows the icon in its own chrome (the Applets section beside the spaces). It reads the
+- ro shows the icon in its own chrome (the Applets section beside the spaces). It reads the
   bytes from the kept copy, checks them again (the hash, the size, a PNG's signature, an SVG's
   UTF-8 and `<svg`) and gives them to the chrome as a `data:` URL of the fixed type. The chrome
   never loads `applet://` and shows an SVG only as an image (`<img>`), where it runs no script and
@@ -84,7 +93,7 @@ Request:
 - Method: else `request: method must be GET, HEAD, POST, PUT or DELETE`.
 - Headers: only `content-type` and `accept` (any case; sent lower case), each at most 256 printable
   ASCII characters. Else `request: the header <name> is not allowed` or
-  `request: the header <name> is not plain`. Zephium adds `Host`, `Content-Length`,
+  `request: the header <name> is not plain`. ro adds `Host`, `Content-Length`,
   `Connection: close`, `Accept-Encoding: identity` and the four signature headers below; it sets
   no cookie and no `Content-Type` of its own.
 - Body: `body` as text (sent as UTF-8), or bytes. Bytes given as `body` (a `Uint8Array`,
@@ -110,7 +119,7 @@ Answer:
   `a secure connection to the applet's server could not be made`,
   `the applet's server took too long to answer`,
   `the applet's server sent an answer larger than allowed`,
-  `the applet's server sent an answer this Zephium cannot read`,
+  `the applet's server sent an answer this version of ro cannot read`,
   `the connection to the applet's server broke`.
 
 Signatures. Every `request` is signed with this device's pairing secret exactly as the `/sync/`
@@ -141,12 +150,12 @@ adds, changes and removes connections in Settings › Applets, under the applet.
   address; no login, `?` or `#`; the prefix of `A-Z a-z 0-9 - . _ ~ /` with no `..`, `//` or
   `%`; a trailing `/` is dropped. For example `https://api.openai.com/v1`.
 - `key`: one line of 1 to 4096 printable characters, no spaces. Kept in the iOS Keychain on this
-  device only (service `app.zephium.applet-connection`, account `<applet>/<name>`, readable after
+  device only (service `io.hylla.ro.applet-connection`, account `<applet>/<name>`, readable after
   the first unlock, never synced or restored to another device). The page never sees it.
 
 An applet has at most 8 connections. Removing the applet removes its connections and every
 Keychain item under `<applet>/`, found by searching the Keychain, not by the kept list, so a
-damaged list leaves no key behind. At each launch Zephium removes the keys of applets no longer
+damaged list leaves no key behind. At each launch ro removes the keys of applets no longer
 added (items outlive deleting the app, and a removal that failed halfway). Pairing the applet
 again with another server removes its connections and keys first: the new server's page must not
 use keys given to the old one's. If they cannot all be removed, the applet is not moved, stays
@@ -196,10 +205,10 @@ connection`; one this applet has, else `connections.request: no connection is na
 - Headers: only `content-type`, `accept`, `openai-organization`, `openai-project`, `openai-beta`,
   `http-referer` and `x-title`, each at most 256 printable ASCII characters.
   `authorization`, `proxy-authorization`, `cookie` and every `x-zs-*` are refused with
-  `connections.request: the header <name> is set by Zephium`; any other with
+  `connections.request: the header <name> is set by ro`; any other with
   `connections.request: the header <name> is not allowed`; a bad value with
   `connections.request: the header <name> is not plain`.
-- Zephium adds `Authorization: Bearer <key>` and the transport headers of `request`; nothing
+- ro adds `Authorization: Bearer <key>` and the transport headers of `request`; nothing
   else. Body as for `request` (13 MiB; `connections.request: give body or bodyBase64, not both`,
   `connections.request: bodyBase64 does not read`, `connections.request: the body is larger than
 13 MB`).
@@ -224,7 +233,7 @@ Network failures reject with:
 `a secure connection to the connection's server could not be made`,
 `the connection's server took too long to answer`,
 `the connection's server sent an answer larger than allowed`,
-`the connection's server sent an answer this Zephium cannot read`,
+`the connection's server sent an answer this version of ro cannot read`,
 `the connection to the connection's server broke`.
 
 ### Streaming
@@ -284,7 +293,7 @@ plain warning. At most 1,000,000,000,000 tokens and 10,000,000 requests.
 - Tokens are added when the answer has been read, whatever its status: for a whole answer, the
   JSON body's `usage`: its `total_tokens`, or, with no total (Anthropic), its `input_tokens`,
   cache input tokens and `output_tokens` added. The usage may sit at the top, in `response` or in
-  `message`. For a stream, Zephium reads the `data:` lines that carry one as the parts pass: the
+  `message`. For a stream, ro reads the `data:` lines that carry one as the parts pass: the
   last total, or the largest input and output counts seen. What the page receives is not changed.
   An answer without a usage object adds no tokens; the request still counts. For OpenAI chat
   streams, ask for usage with `stream_options: {include_usage: true}`. A stream cancelled before

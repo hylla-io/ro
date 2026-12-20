@@ -38,7 +38,7 @@ vi.mock("$shared/ipc/bindings", async () => {
       },
       {
         id: "tool.ai",
-        title: "Ask Zephium",
+        title: "Ask ro",
         group: "window",
         accelerator: native.ask,
         default_accelerator: "CmdOrCtrl+E",
@@ -62,8 +62,8 @@ test("shows the person's own Ask the page binding from the keymap", async () => 
   await expect
     .element(screen.getByLabelText(acceleratorKeys(native.ask, IS_MAC).join(" "), { exact: true }))
     .toBeVisible();
-  const askHint = screen.getByText("Ask Zephium about the page in front of you.");
-  const locationHint = screen.getByText("For a page’s address in Zephium.");
+  const askHint = screen.getByText("Ask ro about the page in front of you.");
+  const locationHint = screen.getByText("For a page’s address in ro.");
   await expect.element(askHint).toBeVisible();
   await expect.element(locationHint).toBeVisible();
   expect(askHint.element().getBoundingClientRect().top).toBe(
@@ -78,9 +78,9 @@ test.each([
   native.ask = ask;
   native.aiEnabled = aiEnabled;
   const screen = await render(Launcher);
-  await expect.element(screen.getByText("For a page’s address in Zephium.")).toBeVisible();
+  await expect.element(screen.getByText("For a page’s address in ro.")).toBeVisible();
   await expect
-    .element(screen.getByText("Ask Zephium about the page in front of you."))
+    .element(screen.getByText("Ask ro about the page in front of you."))
     .not.toBeInTheDocument();
 });
 
@@ -94,7 +94,7 @@ test("distinguishes the global launcher shortcut from the current page-address s
       }),
     )
     .toBeVisible();
-  await expect.element(screen.getByText("For a page’s address in Zephium.")).toBeVisible();
+  await expect.element(screen.getByText("For a page’s address in ro.")).toBeVisible();
   await expect
     .element(
       screen.getByLabelText(acceleratorKeys("CmdOrCtrl+L", IS_MAC).join(" "), { exact: true }),
@@ -118,9 +118,7 @@ test("does not advertise an unbound page shortcut", async () => {
   native.location = null;
   const screen = await render(Launcher);
   await expect.element(screen.getByText("Try it now, from any app.")).toBeVisible();
-  await expect
-    .element(screen.getByText("For a page’s address in Zephium."))
-    .not.toBeInTheDocument();
+  await expect.element(screen.getByText("For a page’s address in ro.")).not.toBeInTheDocument();
 });
 
 test("highlights the pressed page-address keys in their displayed order", async () => {

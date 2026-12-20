@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the signed Zephium iPhone and iPad app for the App Store, checks the
+# Builds the signed ro iPhone and iPad app for the App Store, checks the
 # .ipa, and uploads it to TestFlight. Run it on the owner's Mac; CI never
 # signs or uploads.
 #
@@ -28,7 +28,7 @@ esac
 crate_dir=$(cd "$(dirname "$0")/.." && pwd)
 root_dir=$(cd "$crate_dir/../.." && pwd)
 apple_dir="$crate_dir/gen/apple"
-bundle_id=com.evanmschultz.zephium
+bundle_id=$("$crate_dir/scripts/bundle-id.sh")
 
 for name in APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_DEVELOPMENT_TEAM; do
   if [ -z "${!name:-}" ]; then
@@ -93,10 +93,12 @@ export PATH="$crate_dir/tools:$PATH"
 # The build signs through this Mac's Xcode account: Tauri hands an API key
 # found in the environment to xcodebuild, and that key has no access to
 # cloud-managed distribution certificates. The key is for the upload alone.
-# The chrome and the content rules are built by the Xcode phase.
+# The chrome and the content rules are built by the Xcode phase. Tauri writes
+# the bundle id into the project; RO_BUNDLE_ID gives xcodebuild the same.
 cd "$crate_dir"
 started=$(date +%s)
 run env -u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH \
+  RO_BUNDLE_ID="$bundle_id" \
   "$root_dir/desktop/node_modules/.bin/tauri" ios build \
   --ci \
   --target aarch64 \
@@ -104,7 +106,7 @@ run env -u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH \
   --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$build_number\"}}}"
 
 if [ "$mode" = dry-run ]; then
-  ipa="$apple_dir/build/arm64/Zephium.ipa"
+  ipa="$apple_dir/build/arm64/ro.ipa"
 else
   ipa=
   while IFS= read -r found; do

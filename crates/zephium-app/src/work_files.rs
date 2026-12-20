@@ -26,7 +26,7 @@ const MAX_SEARCH_FILES: usize = 2000;
 const MAX_SEARCH_HITS: usize = 64;
 const SEARCH_BUDGET: Duration = Duration::from_millis(200);
 const SKIPPED_DIRS: [&str; 6] = [".git", "node_modules", "target", ".cache", "dist", "build"];
-const DENIED_UNDER_HOME: [&str; 8] = [
+const DENIED_UNDER_HOME: [&str; 10] = [
     ".ssh",
     ".gnupg",
     ".aws",
@@ -34,6 +34,8 @@ const DENIED_UNDER_HOME: [&str; 8] = [
     "Library/Keychains",
     "Library/Application Support/app.zephium",
     "Library/Application Support/app.zephium.dev",
+    "Library/Application Support/io.hylla.ro",
+    "Library/Application Support/io.hylla.ro.dev",
     "Library/Cookies",
 ];
 
@@ -688,6 +690,7 @@ pub(crate) fn protected_path(path: &Path) -> bool {
                 | "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519"
                 | "cookies" | "login data" | "web data" | "key4.db" | "logins.json")
             || name.starts_with("app.zephium")
+            || name.starts_with("io.hylla.ro")
             || [".pem", ".key", ".p12", ".pfx", ".kdbx", ".keychain", ".keychain-db"]
                 .iter().any(|extension| name.ends_with(extension))
             // Win32 strips trailing dots/spaces and recognizes alternate streams.
@@ -1951,8 +1954,31 @@ mod tests {
             "id_rſa",
             ".ßh",
             ".confıg",
+            "app.zephium",
+            "io.hylla.ro",
+            "IO.HYLLA.RO.dev",
         ] {
             assert!(protected_path(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_browser_profiles_can_never_be_granted() {
+        let _serial = crate::WORK_RUNTIME_TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (home, _home_scope, _grant, _project) = home_grant();
+        for profile in [
+            "Library/Application Support/io.hylla.ro",
+            "Library/Application Support/io.hylla.ro.dev",
+            "Library/Application Support/app.zephium",
+        ] {
+            let folder = home.path().join(profile);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("sync.sqlite"), "paired devices").unwrap();
+            let (grant, refused) = WorkFileGrant::admit(&[folder.to_string_lossy().into_owned()]);
+            assert!(grant.is_empty(), "{profile}");
+            assert_eq!(refused.len(), 1, "{profile}");
         }
     }
 

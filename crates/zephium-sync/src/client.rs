@@ -29,8 +29,17 @@ use crate::wire::{
 };
 use crate::SharedStore;
 
-/// The link scheme `zephium-sync pair` prints.
-pub const LINK_SCHEME: &str = "zephium-sync";
+/// The link scheme `zephium-sync pair` and the Mac's QR code print.
+pub const LINK_SCHEME: &str = "ro-sync";
+/// The scheme links had before the app was named ro. A link in it is still
+/// read; none is printed. Keep this literal when names are changed in bulk.
+pub const OLD_LINK_SCHEME: &str = "zephium-sync";
+
+/// Whether `scheme` is a sync pairing scheme, the present or the old one,
+/// in any letter case.
+pub fn is_link_scheme(scheme: &str) -> bool {
+    scheme.eq_ignore_ascii_case(LINK_SCHEME) || scheme.eq_ignore_ascii_case(OLD_LINK_SCHEME)
+}
 /// Longest pairing link accepted.
 pub const MAX_LINK_CHARS: usize = 2048;
 /// Addresses one link may carry.
@@ -72,9 +81,9 @@ impl fmt::Debug for PairingLink {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LinkError {
-    #[error("this is not a Zephium pairing link")]
+    #[error("this is not a pairing link for ro")]
     NotALink,
-    #[error("this pairing link is from another Zephium version")]
+    #[error("this pairing link is from another version of ro")]
     Version,
     #[error("the pairing link misses its {0}")]
     Missing(&'static str),
@@ -137,14 +146,14 @@ impl PairingLink {
         Ok(())
     }
 
-    /// Reads a `zephium-sync://pair?...` link.
+    /// Reads a `ro-sync://pair?...` link, or one in the old scheme.
     pub fn parse(text: &str) -> Result<Self, LinkError> {
         let text = text.trim();
         if text.len() > MAX_LINK_CHARS {
             return Err(LinkError::NotALink);
         }
         let url = url::Url::parse(text).map_err(|_| LinkError::NotALink)?;
-        if url.scheme() != LINK_SCHEME || url.host_str() != Some("pair") {
+        if !is_link_scheme(url.scheme()) || url.host_str() != Some("pair") {
             return Err(LinkError::NotALink);
         }
         let mut fields: [Option<String>; 7] = Default::default();
@@ -1368,7 +1377,35 @@ mod tests {
 
     fn link_text(extra: &str) -> String {
         let secret = auth::b64(&[9u8; SECRET_BYTES]);
-        format!("zephium-sync://pair?v=1&mac=mac_1&device=dev_1&host=mac.tail1.ts.net&ips=100.64.0.1,fd7a:115c:a1e0::1&port=47821&secret={secret}{extra}")
+        format!("ro-sync://pair?v=1&mac=mac_1&device=dev_1&host=mac.tail1.ts.net&ips=100.64.0.1,fd7a:115c:a1e0::1&port=47821&secret={secret}{extra}")
+    }
+
+    #[test]
+    fn links_in_the_old_scheme_and_any_case_read_and_print_in_the_new_one() {
+        let new = link_text("");
+        assert!(new.starts_with("ro-sync://"));
+        for text in [
+            new.clone(),
+            new.replacen("ro-sync", "RO-SYNC", 1),
+            new.replacen("ro-sync", "zephium-sync", 1),
+            new.replacen("ro-sync", "Zephium-Sync", 1),
+        ] {
+            let link = PairingLink::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
+            assert_eq!(link.to_link_string().as_str(), new.as_str(), "{text}");
+        }
+        for scheme in ["ro-sync", "Ro-Sync", "zephium-sync", "ZEPHIUM-SYNC"] {
+            assert!(is_link_scheme(scheme), "{scheme}");
+        }
+        for scheme in [
+            "ro",
+            "zephium",
+            "ro-syncx",
+            "ro-applet",
+            "zephium-applet",
+            "",
+        ] {
+            assert!(!is_link_scheme(scheme), "{scheme}");
+        }
     }
 
     #[test]
@@ -1399,51 +1436,47 @@ mod tests {
             ),
             (
                 "other action",
-                format!("zephium-sync://open?v=1&mac=m&device=d&ips=100.64.0.1&secret={secret}"),
+                format!("ro-sync://open?v=1&mac=m&device=d&ips=100.64.0.1&secret={secret}"),
                 LinkError::NotALink,
             ),
             (
                 "version",
-                format!("zephium-sync://pair?v=2&mac=m&device=d&ips=100.64.0.1&secret={secret}"),
+                format!("ro-sync://pair?v=2&mac=m&device=d&ips=100.64.0.1&secret={secret}"),
                 LinkError::Version,
             ),
             (
                 "no secret",
-                "zephium-sync://pair?v=1&mac=m&device=d&ips=100.64.0.1".to_owned(),
+                "ro-sync://pair?v=1&mac=m&device=d&ips=100.64.0.1".to_owned(),
                 LinkError::Missing("secret"),
             ),
             (
                 "short secret",
-                format!("zephium-sync://pair?v=1&mac=m&device=d&ips=100.64.0.1&secret={short}"),
+                format!("ro-sync://pair?v=1&mac=m&device=d&ips=100.64.0.1&secret={short}"),
                 LinkError::Invalid("secret"),
             ),
             (
                 "lan address",
-                format!("zephium-sync://pair?v=1&mac=m&device=d&ips=192.168.1.2&secret={secret}"),
+                format!("ro-sync://pair?v=1&mac=m&device=d&ips=192.168.1.2&secret={secret}"),
                 LinkError::Invalid("address"),
             ),
             (
                 "public host",
-                format!(
-                    "zephium-sync://pair?v=1&mac=m&device=d&host=evil.example.com&secret={secret}"
-                ),
+                format!("ro-sync://pair?v=1&mac=m&device=d&host=evil.example.com&secret={secret}"),
                 LinkError::Invalid("host"),
             ),
             (
                 "no address",
-                format!("zephium-sync://pair?v=1&mac=m&device=d&secret={secret}"),
+                format!("ro-sync://pair?v=1&mac=m&device=d&secret={secret}"),
                 LinkError::Missing("address"),
             ),
             (
                 "no device",
-                format!("zephium-sync://pair?v=1&mac=m&ips=100.64.0.1&secret={secret}"),
+                format!("ro-sync://pair?v=1&mac=m&ips=100.64.0.1&secret={secret}"),
                 LinkError::Missing("device id"),
             ),
             (
                 "bad id",
-                format!(
-                    "zephium-sync://pair?v=1&mac=m&device=a%20b&ips=100.64.0.1&secret={secret}"
-                ),
+                format!("ro-sync://pair?v=1&mac=m&device=a%20b&ips=100.64.0.1&secret={secret}"),
                 LinkError::Invalid("device id"),
             ),
             (

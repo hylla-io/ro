@@ -694,7 +694,7 @@ fn ask_microphone(app: &AppHandle, name: &str, id: PermissionRequestId) -> bool 
     let (answer_app, answer_name) = (app.clone(), name.to_owned());
     app.dialog()
         .message(format!(
-            "{name} can then hear you while its page is open, until you quit Zephium."
+            "{name} can then hear you while its page is open, until you quit ro."
         ))
         .title(format!("Allow “{name}” to use the microphone?"))
         .kind(MessageDialogKind::Info)

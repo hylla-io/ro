@@ -107,6 +107,23 @@ jobs:
         with:
           shared-key: mobile-simulator
       - run: pnpm install --frozen-lockfile
+      # Xcode's Rust build phase (scripts/xcode-build-rust.sh) runs its tools
+      # with a clean PATH of ~/.cargo/bin, /opt/homebrew/bin, /usr/local/bin
+      # and the system folders, which leaves out the node and pnpm the setup
+      # steps installed. Put both where that PATH finds them.
+      - name: Put node and pnpm on the build phase's PATH
+        run: |
+          set -euo pipefail
+          node_bin="$(command -v node)"
+          pnpm_bin="$(command -v pnpm)"
+          sudo mkdir -p /usr/local/bin
+          sudo ln -sf "$(realpath "${node_bin}")" /usr/local/bin/node
+          sudo tee /usr/local/bin/pnpm > /dev/null <<EOF
+          #!/bin/sh
+          PATH="$(dirname "${node_bin}"):$(dirname "${pnpm_bin}"):\$PATH" exec "${pnpm_bin}" "\$@"
+          EOF
+          sudo chmod 755 /usr/local/bin/pnpm
+          env -i PATH=/usr/local/bin:/usr/bin:/bin pnpm --version
       - name: Show the Xcode and SDKs
         run: |
           xcodebuild -version

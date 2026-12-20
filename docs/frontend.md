@@ -1,6 +1,6 @@
 # Frontend engineering
 
-Zephium is a native Rust browser with a Tauri + Svelte interface. Windows and
+ro is a native Rust browser with a Tauri + Svelte interface. Windows and
 macOS have equal support priority; Linux is unsupported. The interface projects
 native state rather than owning browser authority. Read [architecture](architecture.md)
 for native boundaries and [CONTRIBUTING](../CONTRIBUTING.md) for setup and host checks.

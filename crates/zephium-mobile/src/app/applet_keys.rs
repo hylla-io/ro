@@ -14,33 +14,43 @@ use security_framework::passwords::{
 use crate::applet::connections::{key_account, Key, KeyStore};
 
 /// The Keychain service of every connection key.
-const SERVICE: &str = "app.zephium.applet-connection";
+const SERVICE: &str = "io.hylla.ro.applet-connection";
 /// `errSecItemNotFound` (SecBase.h).
 const NOT_FOUND: i32 = -25300;
 /// The account attribute's name in a search result (`kSecAttrAccount`).
 const ACCOUNT: &str = "acct";
 
-/// The iOS Keychain.
-pub(crate) struct Keychain;
+/// The iOS Keychain, under one service.
+pub(crate) struct Keychain {
+    service: &'static str,
+}
 
-fn options(applet: &str, connection: &str) -> PasswordOptions {
-    PasswordOptions::new_generic_password(SERVICE, &key_account(applet, connection))
+/// The connection keys, kept under [`SERVICE`].
+pub(crate) fn connection_keys() -> Keychain {
+    Keychain { service: SERVICE }
+}
+
+impl Keychain {
+    fn options(&self, applet: &str, connection: &str) -> PasswordOptions {
+        PasswordOptions::new_generic_password(self.service, &key_account(applet, connection))
+    }
+
+    /// Adds the item for `key`, after first unlock, this device only.
+    fn add(&self, applet: &str, connection: &str, key: &Key) -> Result<(), String> {
+        let access = SecAccessControl::create_with_protection(
+            Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly),
+            0,
+        )
+        .map_err(|e| kept_error(e.code()))?;
+        let mut item = self.options(applet, connection);
+        item.set_access_control(access);
+        set_generic_password_options(key.expose().as_bytes(), item)
+            .map_err(|e| kept_error(e.code()))
+    }
 }
 
 fn kept_error(code: i32) -> String {
     format!("the key could not be kept in the Keychain (error {code})")
-}
-
-/// Adds the item for `key`, after first unlock, this device only.
-fn add(applet: &str, connection: &str, key: &Key) -> Result<(), String> {
-    let access = SecAccessControl::create_with_protection(
-        Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly),
-        0,
-    )
-    .map_err(|e| kept_error(e.code()))?;
-    let mut item = options(applet, connection);
-    item.set_access_control(access);
-    set_generic_password_options(key.expose().as_bytes(), item).map_err(|e| kept_error(e.code()))
 }
 
 impl KeyStore for Keychain {
@@ -50,17 +60,17 @@ impl KeyStore for Keychain {
         // one is in, and put back if the new one cannot be added.
         let old = self.get(applet, connection).ok().flatten();
         self.delete(applet, connection)?;
-        let added = add(applet, connection, key);
+        let added = self.add(applet, connection, key);
         if added.is_err() {
             if let Some(old) = old {
-                let _ = add(applet, connection, &old);
+                let _ = self.add(applet, connection, &old);
             }
         }
         added
     }
 
     fn get(&self, applet: &str, connection: &str) -> Result<Option<Key>, String> {
-        match generic_password(options(applet, connection)) {
+        match generic_password(self.options(applet, connection)) {
             Ok(bytes) => String::from_utf8(bytes)
                 .ok()
                 .and_then(|text| Key::parse(&text).ok())
@@ -75,7 +85,7 @@ impl KeyStore for Keychain {
     }
 
     fn delete(&self, applet: &str, connection: &str) -> Result<(), String> {
-        match delete_generic_password_options(options(applet, connection)) {
+        match delete_generic_password_options(self.options(applet, connection)) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == NOT_FOUND => Ok(()),
             Err(e) => Err(format!(
@@ -89,7 +99,7 @@ impl KeyStore for Keychain {
         // Attributes only, never the keys themselves.
         let found = ItemSearchOptions::new()
             .class(ItemClass::generic_password())
-            .service(SERVICE)
+            .service(self.service)
             .load_attributes(true)
             .limit(Limit::All)
             .search();

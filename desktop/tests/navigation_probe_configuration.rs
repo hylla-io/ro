@@ -12,6 +12,9 @@ fn navigation_qualification_requires_exact_bundled_isolation() {
         ("/identifier", serde_json::json!("app.zephium")),
         ("/productName", serde_json::json!("Zephium")),
         ("/app/windows/0/title", serde_json::json!("Zephium")),
+        ("/identifier", serde_json::json!("io.hylla.ro")),
+        ("/productName", serde_json::json!("ro")),
+        ("/app/windows/0/title", serde_json::json!("ro")),
         ("/build/devUrl", serde_json::json!("http://localhost:5173")),
     ] {
         let mut changed = config.clone();

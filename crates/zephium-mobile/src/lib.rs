@@ -1,4 +1,4 @@
-//! Zephium for iPhone and iPad.
+//! ro for iPhone and iPad.
 //!
 //! The chrome is the Tauri webview (Svelte, built from `frame/`). Each tab is
 //! a raw wry child WKWebView placed over the chrome in the rect the chrome

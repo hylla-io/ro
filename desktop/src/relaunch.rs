@@ -55,9 +55,7 @@ pub(crate) fn finish_after_cleanup(app: &tauri::AppHandle, cleanup_succeeded: bo
                 .args(env.args_os.iter().skip(1))
                 .spawn()
         }) {
-            write_diagnostic(format_args!(
-                "shutdown: could not relaunch Zephium: {error}"
-            ));
+            write_diagnostic(format_args!("shutdown: could not relaunch ro: {error}"));
         }
     }
 }

@@ -16,7 +16,7 @@
 //! It fades while Apple Pencil draws or hovers near it.
 //!
 //! While an applet fills the screen the button is the Back button: it shows
-//! a back chevron, says "Back to Zephium", and a press goes back to what was
+//! a back chevron, says "Back to ro", and a press goes back to what was
 //! in front before the applet. A long press, VoiceOver's action and
 //! Option-Command-T open the switcher with the spaces and the applets.
 

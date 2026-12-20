@@ -389,12 +389,22 @@ fn device_label(app: &tauri::AppHandle) -> String {
     } else {
         "Linux"
     };
-    format!("Zephium {} · {system}", app.package_info().version)
+    format!("ro {} · {system}", app.package_info().version)
 }
+
+/// Whether this build offers an account service at all. ro does not: the
+/// account and hosted-model service the app is based on signs in to is not
+/// ro's, and ro points at no other. With no service installed, every account
+/// command answers that accounts are unavailable, Settings shows no account
+/// and Work offers no hosted models; nothing contacts an account server.
+const OFFERED: bool = false;
 
 /// Creates the account service after the app store exists. A session left in
 /// the vault is refreshed in the background.
 pub(crate) fn install(app: &tauri::AppHandle) {
+    if !OFFERED {
+        return;
+    }
     let service = match Service::new(
         Arc::new(AppSettings),
         Arc::new(SystemVault),
@@ -1274,7 +1284,7 @@ pub(crate) async fn account_export(caller: WebviewWindow) -> AccountExportV1 {
     let picked = tokio::task::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_file_name("Zephium account.json")
+            .set_file_name("ro account.json")
             .add_filter("JSON", &["json"])
             .blocking_save_file()
     })

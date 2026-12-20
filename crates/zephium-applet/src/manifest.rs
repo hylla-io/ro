@@ -51,7 +51,7 @@ pub enum ManifestError {
     TooLarge,
     #[error("the applet's manifest does not read: {0}")]
     Shape(String),
-    #[error("the manifest is version {0}, and this Zephium reads version 1")]
+    #[error("the manifest is version {0}, and this version of ro reads version 1")]
     Version(u64),
     #[error("the manifest is for another applet")]
     Name,
@@ -67,7 +67,7 @@ pub enum ManifestError {
     Hash(String),
     #[error("{0}: the media type is not plain")]
     Type(String),
-    #[error("the applet is larger than this Zephium keeps")]
+    #[error("the applet is larger than ro keeps")]
     Size,
     #[error("the manifest's icon {0} is not a PNG or SVG file of at most 256 KiB among its files")]
     Icon(String),

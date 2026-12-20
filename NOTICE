@@ -1,0 +1,16 @@
+ro
+Copyright (c) the ro authors.
+
+ro is based on Zephium, (c) its authors, licensed under the Mozilla Public
+License 2.0 (MPL-2.0). The Zephium source is at
+https://github.com/zephium-browser/Zephium.
+
+ro is licensed under the Mozilla Public License 2.0; see LICENSE. Files that
+came from Zephium keep their MPL-2.0 terms and any licence headers they carry.
+The source of ro is at https://github.com/hylla-io/ro.
+
+Third-party software bundled with ro keeps its own licence. The bundled filter
+lists are described in assets/blocker-seed/v1/NOTICE, and the vendored
+libraries in vendor/ keep their own licence files.
+
+ro is not affiliated with or endorsed by the Zephium project or its authors.

@@ -32,7 +32,7 @@ text, `trusted-replace-fetch-response` and `trusted-replace-xhr-response`, and
 only on YouTube's hosts; their rules for any other site are dropped. The edit
 reads the query language of uBlock Origin's wiki ("uBO flavored JSONPath", v2
 without `call()`) and the older form today's YouTube rules use; a query
-outside it is counted as unsupported and never runs. Zephium's own scriptlets
+outside it is counted as unsupported and never runs. ro's own scriptlets
 need a permission only its built-in rules hold, and those rules never hold the
 one `trusted-*` scriptlets need.
 There is no proxy, TLS interception, local root certificate, or replacement
@@ -157,6 +157,46 @@ cargo xtask update-blocker-seed --sources DIR \
 `ublock-filters.txt`, `ublock-quick-fixes.txt`, `ublock-link-shorteners.txt`,
 `ublock-privacy.txt`, `ublock-resource-abuse.txt`, `ublock-unbreak.txt` and
 `ublock-badware.txt`.
+
+
+### Refreshing the bundled seed
+
+A release refuses a seed whose oldest list is more than 30 days old, and the
+quick fixes change several times a day, so refresh it right before a release:
+
+```sh
+mkdir -p /tmp/blocker-seed && cd /tmp/blocker-seed
+curl -fsSL -o easylist.txt https://easylist.to/easylist/easylist.txt
+curl -fsSL -o easyprivacy.txt https://easylist.to/easylist/easyprivacy.txt
+curl -fsSL -o ublock-filters.txt https://ublockorigin.github.io/uAssets/filters/filters.min.txt
+curl -fsSL -o ublock-quick-fixes.txt https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt
+curl -fsSL -o ublock-link-shorteners.txt https://ublockorigin.github.io/uAssets/filters/ubo-link-shorteners.txt
+curl -fsSL -o ublock-privacy.txt https://ublockorigin.github.io/uAssets/filters/privacy.min.txt
+curl -fsSL -o ublock-resource-abuse.txt https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt
+curl -fsSL -o ublock-unbreak.txt https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt
+curl -fsSL -o ublock-badware.txt https://ublockorigin.github.io/uAssets/filters/badware.min.txt
+cd -
+cargo xtask update-blocker-seed --sources /tmp/blocker-seed \
+  --license assets/blocker-seed/v1/LICENSE-CC-BY-SA-3.0.txt \
+  --gpl-license assets/blocker-seed/v1/LICENSE-GPL-3.0.txt
+cargo xtask check-blocker-seed
+```
+
+Then copy the new WebKit digest into the native seed probe and its policy
+test, which pin it (`scripts/ci/probe_macos_blocker_seed.swift` and
+`scripts/ci/test_macos_blocker_seed_probe.sh`):
+
+```sh
+jq -r '.compilers[] | select(.target == "webkit") | .native_artifact_sha256' \
+  assets/blocker-seed/v1/compile-report.json
+```
+
+The tests in `desktop/src/blocker_service.rs` pin the seed's revision, source
+bytes, manifest digest, rule counts (runtime `accepted_rules` on Windows,
+WebKit's on macOS) and the YouTube marker its quick fixes key on. Update them
+from the refreshed catalog and compile report, then run
+`cargo test -p zephium-desktop --lib --locked blocker_service::tests`.
+Keep every notice and licence file in `assets/blocker-seed/v1`.
 
 ## macOS
 
@@ -336,7 +376,7 @@ one the lists refuse:
   lists' `$document` rules, which WebView2's request filter never sees. On
   macOS WebKit's content rules apply them, and their refusal is reported the
   same way.
-- A refused page covers the tab with Zephium's blocked page, naming the site
+- A refused page covers the tab with ro's blocked page, naming the site
   and the reason: a known scam or malware site on the badware list, or a known
   ad or tracking redirect. Go back returns to the page that was showing, or
   back in history; Continue anyway opens it and allows its host in that profile
@@ -352,7 +392,7 @@ Protection QA builds (`adblock-qa`) add `blocked-badware.test` and
 `blocked-ads.test`, one host per reason, so the page can be shown without any
 real site; no release build carries them.
 
-## Zephium's own rules
+## ro's own rules
 
 `crates/zephium-blocker/src/zephium_rules.txt` is a short filter list of our
 own, reviewed and shipped with the app, compiled after every catalog's lists;
@@ -361,7 +401,7 @@ exceptions are judged against the view's main document, like every rule there
 (see above); before a view's first HTTP(S) commit they do not apply, as no
 site-scoped exception does there. It never blocks (a test enforces this):
 it holds exceptions for breakage the downloaded lists do not fix yet, and
-calls to Zephium's own scriptlets. Each rule has a comment naming its site, the evidence and the date, and is
+calls to ro's own scriptlets. Each rule has a comment naming its site, the evidence and the date, and is
 reported upstream when it applies there.
 
 - Ad recovery: some sites (allrecipes, simplyrecipes, people, bild, mirror,
@@ -370,19 +410,19 @@ reported upstream when it applies there.
   seconds of one article, against 2 or 3 with protection off. Blocking the
   recovery instead replaces the page with an "allow ads" wall. Allowing that
   one file on those sites and their subdomains keeps the recovery idle while
-  the ads stay blocked. In Zephium on macOS with the fix (3 runs each), protection on
+  the ads stay blocked. In ro on macOS with the fix (3 runs each), protection on
   used 4.4 s of CPU and 123 requests on allrecipes against 16.2 s and 301 off,
   and 2.4 s and 89 requests on simplyrecipes against 8.6 s and 299.
 - Ad recovery, second probe: mirror and tomsguide also fetch criteo's prebid
   tag beside the loader. EasyPrivacy blocks it as third party, which starts the
   same recovery: 36 to 58 requests to the proxy hosts in 16 seconds of the home
-  page in Zephium on Windows, against 2 or 3 with the exception. The exception
+  page in ro on Windows, against 2 or 3 with the exception. The exception
   allows only that fetch on those two sites; the tag never loads as a script.
 - YouTube start: with its ads blocked, YouTube holds a video with no buffer
   before it starts, unless the player's client carries one of the markers
   uBlock Origin's quick fixes key their player-request edits on (macOS,
   2026-11-06, 5 videos x 5 runs: Brave marked 18/18 not held and unmarked 7/7
-  held; Zephium 25/25 held, stall median 8.5 s). `zephium-player-marker` sets
+  held; ro 25/25 held, stall median 8.5 s). `zephium-player-marker` sets
   that marker and moves to the next on a hold; the edits themselves come from
   the quick fixes. Markers, hold signature and Premium check are arguments,
   and a marker no admitted quick-fix rule both edits on and strips from
@@ -420,9 +460,9 @@ reported upstream when it applies there.
   and is reloaded as a video. In both, the next item played in order through
   every kind of reload (2 runs, a mix and a playlist, 16 of 16), and loop and
   shuffle were kept. In a later run, YouTube's mix once went on to a video
-  outside its panel with no request from Zephium.
+  outside its panel with no request from ro.
   On 2026-11-17 the quick fixes replaced the `lactmilli` marker with `oaeb`.
-  Without `oaeb`, every marker Zephium sent was held, and so was the unmarked
+  Without `oaeb`, every marker ro sent was held, and so was the unmarked
   page, which then waits out YouTube's hold: the first video after a consent
   answer started 16.5 to 18.3 s late (macOS, 3 of 3 runs). `oaeb` follows
   `lactmilli` in the rule, so whichever list is in use, its working marker is
@@ -468,7 +508,7 @@ no pre-roll plays. Without a marker (see `zephium-player-marker` above) YouTube
 then holds the video before it starts. Measured on macOS on 2026-11-06 with QA
 builds, 5 videos × 5 runs, medians:
 
-| Zephium | before the marker | with the marker |
+| ro | before the marker | with the marker |
 | --- | --- | --- |
 | watch page start ms | 10380 | 3339 |
 | watch page stall ms | 8500 | 1250 |

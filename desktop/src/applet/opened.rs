@@ -169,7 +169,9 @@ mod tests {
             .filter_map(plist::Value::as_string)
             .map(str::to_owned)
             .collect();
-        assert!(schemes.iter().any(|scheme| scheme == "zephium-applet"));
-        assert!(super::rules::is_pair_link("zephium-applet://pair?v=1"));
+        for scheme in ["ro-applet", "zephium-applet"] {
+            assert!(schemes.iter().any(|listed| listed == scheme), "{scheme}");
+            assert!(super::rules::is_pair_link(&format!("{scheme}://pair?v=1")));
+        }
     }
 }

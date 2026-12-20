@@ -191,7 +191,7 @@ def prepare_references(args):
             for name, source in task["oracle"]["sources"].items():
                 url = source["url"]
                 if url not in cache:
-                    request = urllib.request.Request(url, headers={"User-Agent": "Zephium-local-evaluation/1.0 (public reference capture)"})
+                    request = urllib.request.Request(url, headers={"User-Agent": "ro-local-evaluation/1.0 (public reference capture)"})
                     with urllib.request.urlopen(request, timeout=25) as response:
                         final = response.geturl()
                         if host(final) != host(url):

@@ -9,7 +9,7 @@
 set -euo pipefail
 
 crate_dir=$(cd "$(dirname "$0")/.." && pwd)
-bundle_id=com.evanmschultz.zephium
+bundle_id=$("$crate_dir/scripts/bundle-id.sh")
 wait_seconds=20
 
 udid=${1:-}
@@ -28,12 +28,16 @@ export PATH="$crate_dir/tools:$PATH"
 xcodebuild -project "$crate_dir/gen/apple/zephium-mobile.xcodeproj" \
   -scheme zephium-mobile_iOS -configuration release -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/dd" \
-  build CODE_SIGNING_ALLOWED=NO > "$work/build.log" 2>&1 || {
+  build CODE_SIGNING_ALLOWED=NO RO_BUNDLE_ID="$bundle_id" > "$work/build.log" 2>&1 || {
   tail -n 40 "$work/build.log" >&2
   echo "error: the release simulator build failed" >&2
   exit 1
 }
-app="$work/dd/Build/Products/release-iphonesimulator/Zephium.app"
+app=$(find "$work/dd/Build/Products/release-iphonesimulator" -maxdepth 1 -name '*.app' -type d -print | head -n 1)
+if [ -z "$app" ]; then
+  echo "error: the release simulator build made no app" >&2
+  exit 1
+fi
 
 xcrun simctl terminate "$udid" "$bundle_id" > /dev/null 2>&1 || true
 xcrun simctl install "$udid" "$app"

@@ -6,7 +6,7 @@ import type { SyncLinkRefusal, SyncRemoved, SyncTailscale } from "$shared/ipc/bi
  */
 export const syncCopy = {
   section: "Sync",
-  sectionDescription: "Sync history with Zephium on your iPhone and iPad.",
+  sectionDescription: "Sync history with ro on your iPhone and iPad.",
   macGroup: "This Mac",
   macNote: "Sync runs over Tailscale, between your own devices. Nothing goes through a cloud.",
   tailscale: "Tailscale",
@@ -20,7 +20,7 @@ export const syncCopy = {
   } satisfies Record<SyncTailscale, unknown>,
   checkAgain: "Check again",
   syncTitle: "Sync history",
-  syncHelp: "Linked devices send and receive history while Zephium runs.",
+  syncHelp: "Linked devices send and receive history while ro runs.",
   carefulTitle: "Keep what other devices remove",
   carefulHelp:
     "Off: removing an Essential, a kept tab or a space on any device removes it on all of them, and any device can bring it back for 30 days from Recently removed. On: what another device removes stays here as an open tab, and a space goes only when it is empty. Every device uses this setting.",
@@ -78,7 +78,7 @@ export const syncCopy = {
   cancel: "Cancel",
   done: "Done",
   scan: "Open the Camera on your iPhone or iPad and point it at this code",
-  scanThen: "Then tap the Zephium banner and tap Pair. You approve the device here next.",
+  scanThen: "Then tap the ro banner and tap Pair. You approve the device here next.",
   qrLabel: (name: string) => `QR code to link ${name}`,
   waiting: "Waiting for the device to scan…",
   asks: (name: string) => `${name} asks to link.`,
@@ -103,7 +103,7 @@ export const syncCopy = {
     full: "16 devices are linked. Remove one to link another.",
     offline: "This Mac is not on Tailscale. Open Tailscale and sign in, then try again.",
     sync_off: "Turn on sync to link a device.",
-    unavailable: "Sync is not available in this build of Zephium.",
+    unavailable: "Sync is not available in this build of ro.",
     failed: "The code was not made. Try again.",
   } satisfies Record<SyncLinkRefusal, string>,
 } as const;

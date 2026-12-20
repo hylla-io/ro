@@ -10,7 +10,7 @@ import * as notices from "$session/notice.svelte";
 import { searchSettings } from "../lib/settings-model";
 import AboutPage from "../components/sections/AboutPage.svelte";
 
-const REPORT = vi.hoisted(() => "Zephium diagnostics\nApp: Zephium 1.0.1\nLog: 2 lines");
+const REPORT = vi.hoisted(() => "ro diagnostics\nApp: ro 1.0.1\nLog: 2 lines");
 
 const native = vi.hoisted(() => ({
   os: "macOS 26.1.0" as string | null,
@@ -79,14 +79,14 @@ test("a failed preference reset leaves keyboard shortcuts alone until retry", as
     .toBeVisible();
   expect(native.resetKeys).not.toHaveBeenCalled();
   await reset();
-  await expect.element(screen.getByText("Settings are back to how Zephium ships.")).toBeVisible();
+  await expect.element(screen.getByText("Settings are back to how ro ships.")).toBeVisible();
   expect(native.resetKeys).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 test("updates are checked, downloaded and relaunched from About", async () => {
   native.status = { state: "upToDate" };
   const screen = await render(AboutPage);
-  await expect.element(screen.getByText("Zephium is up to date")).toBeVisible();
+  await expect.element(screen.getByText("ro is up to date")).toBeVisible();
   await expect.element(screen.getByText("Version 1.0.1")).toBeVisible();
 
   await screen.getByRole("button", { name: "Check now" }).click();
@@ -204,20 +204,19 @@ test.each(["macOS 26.1.0", "Windows 11", null])(
   },
 );
 
-test("the links open Zephium's own pages in a tab", async () => {
+test("About names ro, credits the app it is based on, gives ro's source, and links to no one else's pages", async () => {
   native.status = { state: "upToDate" };
   const screen = await render(AboutPage);
-  const links = screen.getByRole("navigation", { name: "Zephium on the web" });
-  for (const [name, url] of [
-    ["Website", "https://zephium.app"],
-    [IS_MAC ? "Docs" : "Help", "https://zephium.app/docs"],
-    ["GitHub", "https://github.com/zephium-browser/Zephium"],
-    ["Discord", "https://discord.gg/tyveTUyEp7"],
-    ["YouTube", "https://www.youtube.com/@crynta"],
-  ] as const) {
-    await links.getByRole("link", { name }).click();
-    expect(native.openUrl).toHaveBeenLastCalledWith(url, true);
-  }
+  await expect.element(screen.getByRole("img", { name: "ro" })).toBeVisible();
+  await expect
+    .element(
+      screen.getByText(
+        "ro is based on Zephium, © its authors, under the Mozilla Public License 2.0. Source code: https://github.com/hylla-io/ro",
+      ),
+    )
+    .toBeVisible();
+  expect(screen.getByRole("navigation", { name: "ro on the web" }).query()).toBeNull();
+  expect(screen.getByRole("link").query()).toBeNull();
 });
 
 /** What the clipboard does: the item's text is awaited, and a failure there rejects the write. */

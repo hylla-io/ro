@@ -9,7 +9,7 @@ function count(n: number, one: string, many: string): string {
  * when the mobile app is translated.
  */
 export const copy = {
-  appName: "Zephium",
+  appName: "ro",
   back: "Back",
   forward: "Forward",
   reload: "Reload",
@@ -67,7 +67,7 @@ export const copy = {
   pageLayouts: { whole: "Whole screen", standard: "Standard" },
   privacy: "Privacy",
   contentBlocking: "Block ads and trackers",
-  contentBlockingHelp: "Uses Zephium's built-in lists.",
+  contentBlockingHelp: "Uses ro's built-in lists.",
   applets: "Applets",
   appletsHelp:
     "Web apps you add from their own server. Each runs from a copy on this device and syncs its notes over Tailscale.",
@@ -75,7 +75,7 @@ export const copy = {
   addApplet: "Add an applet",
   appletPasteHelp: "Make a pairing link on the applet's server and paste it here.",
   appletLinkLabel: "Applet pairing link",
-  appletPlaceholder: "zephium-applet://pair?…",
+  appletPlaceholder: "ro-applet://pair?…",
   appletInvalid: "That is not an applet pairing link.",
   appletAdd: "Add",
   appletOpen: (name: string) => `Open ${name}`,
@@ -133,10 +133,10 @@ export const copy = {
     `Remove ${name}? ${applet} can no longer use it, and its key is deleted from this device.`,
   sync: "Sync with your Mac",
   syncHelp:
-    "History, spaces and open tabs sync with Zephium on your Mac over Tailscale. Nothing goes through a cloud.",
+    "History, spaces and open tabs sync with ro on your Mac over Tailscale. Nothing goes through a cloud.",
   pairTitle: "Pair with your Mac",
   pairScan:
-    "On your Mac: Zephium → Settings → Sync → Link a device. Then scan the code it shows, here or with the Camera app.",
+    "On your Mac: ro → Settings → Sync → Link a device. Then scan the code it shows, here or with the Camera app.",
   scanCode: "Scan code",
   pairingWith: (mac: string) => `Pairing with ${mac}`,
   codeLabel: (code: string) => `Code ${[...code.replace(/\s/gu, "")].join(" ")}`,
@@ -146,10 +146,10 @@ export const copy = {
   pasteHelp:
     "On your Mac, under the code, choose Show link instead and copy the link. Paste it here.",
   pairLabel: "Pairing link",
-  pairPlaceholder: "zephium-sync://pair?…",
+  pairPlaceholder: "ro-sync://pair?…",
   paste: "Paste",
   pair: "Pair",
-  pairInvalid: "That is not a Zephium pairing link.",
+  pairInvalid: "That is not a pairing link for ro.",
   syncEnabled: "Sync history",
   syncNow: "Sync now",
   unpair: "Unpair",
@@ -246,7 +246,7 @@ export const copy = {
   spacesSynced: (when: string) => `Spaces last synced ${when}`,
   spacesNotSynced: "Spaces have not synced yet.",
   macTooOld:
-    "Zephium on your Mac is from before shared spaces. Update it there to share spaces and tabs; history still syncs.",
+    "ro on your Mac is from before shared spaces. Update it there to share spaces and tabs; history still syncs.",
   editsWaiting: (n: number) =>
     n === 1 ? "1 change waits to reach your Mac." : `${n} changes wait to reach your Mac.`,
   copyLink: "Copy link",
@@ -267,7 +267,7 @@ export const copy = {
   pencilTest: "Open Pencil test",
   keyboard: "Keyboard and trackpad",
   keyboardHelp:
-    "Hold Command to see every shortcut. Command-T opens a tab, Command-W closes it, Command-L the address, Control-Tab the next tab, Shift-Command-L the sidebar. In an applet, Option-Command-B goes back to Zephium and Option-Command-T shows the spaces and applets. With panes on iPad, Option-Command-[ and ] focus the previous and next pane, Control-Command and an arrow focus the pane that way, and Shift-Option-Command and an arrow move the nearest divider. Tab moves between controls and Escape closes a panel. Secondary-click a tab for more.",
+    "Hold Command to see every shortcut. Command-T opens a tab, Command-W closes it, Command-L the address, Control-Tab the next tab, Shift-Command-L the sidebar. In an applet, Option-Command-B goes back to ro and Option-Command-T shows the spaces and applets. With panes on iPad, Option-Command-[ and ] focus the previous and next pane, Control-Command and an arrow focus the pane that way, and Shift-Option-Command and an arrow move the nearest divider. Tab moves between controls and Escape closes a panel. Secondary-click a tab for more.",
   keyboardTest: "Open keyboard and trackpad test",
   tabActions: (title: string) => `Actions for ${title}`,
   duplicateTab: "Duplicate tab",

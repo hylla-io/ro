@@ -19,14 +19,19 @@ import {
 } from "../model/applets";
 
 const LINK =
-  "zephium-applet://pair?v=1&name=lara&base=https%3A%2F%2Fmac.tail1.ts.net&device=AAECAwQFBgcICQoLDA0ODw&secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+  "ro-applet://pair?v=1&name=lara&base=https%3A%2F%2Fmac.tail1.ts.net&device=AAECAwQFBgcICQoLDA0ODw&secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
 describe("applets", () => {
   it("tells an applet pairing link by its shape", () => {
     const cases: Array<[string, boolean]> = [
       [LINK, true],
       [`  ${LINK}  `, true],
-      [LINK.replace("zephium-applet", "ZEPHIUM-APPLET"), true],
+      [LINK.replace("ro-applet", "RO-APPLET"), true],
+      // Links printed before the rename still read, in any case.
+      [LINK.replace("ro-applet", "zephium-applet"), true],
+      [LINK.replace("ro-applet", "Zephium-Applet"), true],
+      [LINK.replace("ro-applet", "ro-appletx"), false],
+      ["ro-sync://pair?v=1&mac=m&secret=s&host=h", false],
       ["zephium-sync://pair?v=1&mac=m&secret=s&host=h", false],
       [LINK.replace(/&secret=[^&]+/, ""), false],
       [LINK.replace("name=lara&", ""), false],

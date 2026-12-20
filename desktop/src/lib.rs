@@ -1466,8 +1466,8 @@ fn offer_startup_recovery(
     #[cfg(target_os = "windows")] environments: Arc<AtomicU8>,
 ) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-    app.dialog().message("Zephium did not finish starting on recent attempts. You can open it without restoring tabs. Your saved session will be preserved in a recovery file, and unsent Work drafts will remain available.")
-        .title("Recover Zephium startup")
+    app.dialog().message("ro did not finish starting on recent attempts. You can open it without restoring tabs. Your saved session will be preserved in a recovery file, and unsent Work drafts will remain available.")
+        .title("Recover ro startup")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Open without restored tabs".into(), "Close".into()))
         .show(move |accepted| {
@@ -1552,9 +1552,7 @@ fn request_classified_startup_failure(
     cause: &str,
     detail: &str,
 ) {
-    write_diagnostic(format_args!(
-        "startup: failed to initialize Zephium: {cause}"
-    ));
+    write_diagnostic(format_args!("startup: failed to initialize ro: {cause}"));
     startup_alert::show_then(app, problem, detail, request_orderly_terminal_failure);
 }
 
@@ -1657,9 +1655,7 @@ fn request_pre_shell_startup_failure_with_store(
     error: impl std::fmt::Display,
     store: Arc<SqliteStore>,
 ) {
-    write_diagnostic(format_args!(
-        "startup: failed to initialize Zephium: {error}"
-    ));
+    write_diagnostic(format_args!("startup: failed to initialize ro: {error}"));
     let store_owner = app
         .try_state::<StartupStore>()
         .map(|owner| owner.inner().clone());
@@ -1685,9 +1681,7 @@ fn request_pre_shell_startup_failure_with_blocker(
     error: impl std::fmt::Display,
     blocker: Arc<ManagedBlocker>,
 ) {
-    write_diagnostic(format_args!(
-        "startup: failed to initialize Zephium: {error}"
-    ));
+    write_diagnostic(format_args!("startup: failed to initialize ro: {error}"));
     let engine_owner = app
         .try_state::<StartupEngine>()
         .map(|engine| engine.inner().clone());
@@ -6502,7 +6496,7 @@ fn build_quit_menu_item(
 ) -> tauri::Result<tauri::menu::MenuItem<tauri::Wry>> {
     // Native terminate: bypasses Tauri's ExitRequested path on macOS.
     // An ordinary menu event reaches the existing draft/store shutdown barrier.
-    tauri::menu::MenuItemBuilder::with_id("browser.quit", menu_text::label("Quit Zephium"))
+    tauri::menu::MenuItemBuilder::with_id("browser.quit", menu_text::label("Quit ro"))
         .accelerator("CmdOrCtrl+Q")
         .build(handle)
 }
@@ -6524,10 +6518,9 @@ fn build_menu(
     let item = |id: &str| build_command_menu_item(handle, &resolved, id);
 
     // About is Settings' About page: the system panel cannot open links in a tab.
-    let about =
-        tauri::menu::MenuItemBuilder::with_id(help::ABOUT, menu_text::label("About Zephium"))
-            .build(handle)?;
-    let app_menu = SubmenuBuilder::new(handle, menu_text::label("Zephium"))
+    let about = tauri::menu::MenuItemBuilder::with_id(help::ABOUT, menu_text::label("About ro"))
+        .build(handle)?;
+    let app_menu = SubmenuBuilder::new(handle, menu_text::label("ro"))
         .item(&about)
         .separator()
         .item(&item("browser.settings")?)
@@ -6536,7 +6529,7 @@ fn build_menu(
     let app_menu = app_menu
         .services_with_text(menu_text::label("Services"))
         .separator()
-        .hide_with_text(menu_text::label("Hide Zephium"))
+        .hide_with_text(menu_text::label("Hide ro"))
         .hide_others_with_text(menu_text::label("Hide Others"))
         .show_all_with_text(menu_text::label("Show All"))
         .separator();
@@ -8359,7 +8352,7 @@ fn finish_browser_setup(
                     .map_err(|error| std::io::Error::other(error.to_string()))?,
             ),
         )
-        .title("Zephium")
+        .title("ro")
         .incognito(true)
         .devtools(cfg!(debug_assertions))
         .general_autofill_enabled(false)
@@ -8578,9 +8571,7 @@ fn finish_browser_setup(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if cfg!(all(unix, not(target_os = "macos"))) {
-        diagnostic!(
-            "Zephium isn't available on Linux yet. We're working on it; follow https://zephium.app for news."
-        );
+        diagnostic!("ro isn't available on Linux yet.");
         std::process::exit(1);
     }
     #[cfg(feature = "adblock-qa")]
@@ -8590,13 +8581,7 @@ pub fn run() {
     let context = tauri::generate_context!();
     focus_alerts::claim_identity(&context.config().identifier);
     #[cfg(target_os = "windows")]
-    default_browser::windows::claim(
-        context
-            .config()
-            .product_name
-            .as_deref()
-            .unwrap_or("Zephium"),
-    );
+    default_browser::windows::claim(context.config().product_name.as_deref().unwrap_or("ro"));
     // A launch that stops before setup has nowhere else to say why.
     #[cfg(all(target_os = "windows", not(feature = "webext-qa")))]
     platform::imp::open_startup_log(&context.config().identifier);
@@ -8800,7 +8785,7 @@ pub fn run() {
                     // constructing WebView2 state merely to initialize logs.
                     platform::imp::redirect_stderr(&data_dir);
                     diagnostics::install(data_dir.clone());
-                    diagnostic!("zephium {} starting", env!("CARGO_PKG_VERSION"));
+                    diagnostic!("ro {} starting", env!("CARGO_PKG_VERSION"));
                 }
                 #[cfg(target_os = "macos")]
                 {
@@ -8809,7 +8794,7 @@ pub fn run() {
                     let logs = app.path().app_log_dir()?;
                     platform::imp::redirect_stderr(&logs);
                     diagnostics::install(logs);
-                    diagnostic!("zephium {} starting", env!("CARGO_PKG_VERSION"));
+                    diagnostic!("ro {} starting", env!("CARGO_PKG_VERSION"));
                 }
 
                 // Storage is the first fallible subsystem admitted after the
@@ -8910,7 +8895,7 @@ pub fn run() {
         })
         .build(context)
         .unwrap_or_else(|error| {
-            diagnostic!("startup: failed to build Zephium: {error}");
+            diagnostic!("startup: failed to build ro: {error}");
             #[cfg(not(target_os = "linux"))]
             {
                 let error = error.to_string();
@@ -11289,14 +11274,12 @@ mod tests {
         let plist = include_str!("../Info.plist");
         assert!(plist.contains("<key>NSCameraUsageDescription</key>"));
         assert!(plist.contains("<key>NSMicrophoneUsageDescription</key>"));
-        assert!(
-            plist.contains("Zephium uses the camera only when you allow a website to access it.")
-        );
+        assert!(plist.contains("ro uses the camera only when you allow a website to access it."));
         assert!(plist.contains(
-            "Zephium uses the microphone while you dictate in Work, and for a website or an applet only when you allow it."
+            "ro uses the microphone while you dictate in Work, and for a website or an applet only when you allow it."
         ));
         assert!(plist.contains("<key>NSSpeechRecognitionUsageDescription</key>"));
-        assert!(plist.contains("Zephium turns what you dictate in Work into text on this Mac."));
+        assert!(plist.contains("ro turns what you dictate in Work into text on this Mac."));
         for key in [
             "NSLocationUsageDescription",
             "NSLocationWhenInUseUsageDescription",

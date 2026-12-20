@@ -316,7 +316,7 @@ pub fn offline_page(name: &str, why: &str) -> String {
 <style>body{{font:17px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:12vh 8vw;color:#1c1c1e;background:#fff}}\
 @media (prefers-color-scheme: dark){{body{{color:#f2f2f7;background:#000}}}}h1{{font-size:1.5rem;margin:0 0 .5em}}p{{max-width:34em}}</style>\
 </head><body><main><h1>{name} is not on this device yet</h1>\
-<p>Zephium keeps a copy of {name} so it opens without a network. It has not fetched one yet.</p>\
+<p>ro keeps a copy of {name} so it opens without a network. It has not fetched one yet.</p>\
 <p>Turn on Tailscale and make sure the server on your Mac is running, then reload this page.</p>\
 <p>Why: {why}</p></main></body></html>",
         name = escape(name),

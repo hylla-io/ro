@@ -44,7 +44,7 @@ fn translated(tag: &str) -> Option<&'static str> {
 }
 
 /// Follows `ui.language`, resolving "system" the way the frame does: the
-/// first of the system's languages Zephium is translated into. Returns
+/// first of the system's languages ro is translated into. Returns
 /// whether the language shown changed, so the menus can be rebuilt.
 pub(crate) fn set_language(preference: Option<&str>) -> bool {
     let wanted = match preference {
@@ -175,7 +175,7 @@ mod tests {
                 "native_relaunch_stops_downloads_work",
                 "native_relaunch_stops_downloads",
                 "native_relaunch_stops_work",
-                "native_zephium_update_postponed",
+                "native_ro_update_postponed",
                 "native_update_postponed_message",
                 "native_quit_anyway",
                 "native_cancel",

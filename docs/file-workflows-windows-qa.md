@@ -83,7 +83,7 @@ Never weaken security policy or disable Defender to make a check pass.
   multiple-download prompt, and that answer is kept as the site's Automatic
   downloads setting.
 - Upload selection is WebView2-owned. The pinned stable API has no equivalent
-  to Zephium's macOS initiating-frame upload broker; do not claim parity for that
+  to ro's macOS initiating-frame upload broker; do not claim parity for that
   interception boundary.
 - Automatic resume/replay is not implemented. Interrupted POST/blob downloads
   must be retried from their website; replaying a saved URL would lose semantics.

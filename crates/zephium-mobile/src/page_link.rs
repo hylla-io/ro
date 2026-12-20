@@ -1,5 +1,6 @@
-//! A pairing link a page shows: `zephium-sync://pair?...` for the Mac's
-//! history sync, `zephium-applet://pair?...` for an applet's server. A
+//! A pairing link a page shows: `ro-sync://pair?...` for the Mac's
+//! history sync, `ro-applet://pair?...` for an applet's server (or either
+//! in its old `zephium-` scheme). A
 //! person who taps one in a page goes to the same pairing question as a link
 //! iOS opens or one pasted in Settings; nothing pairs until they confirm.
 //! A page cannot ask on its own: only a link activation in the main frame,
@@ -54,7 +55,7 @@ pub enum PageLink {
     Refuse,
 }
 
-/// Whether `url` has one of the two pairing schemes, in any letter case.
+/// Whether `url` has one of the pairing schemes, new or old, in any letter case.
 pub fn is_pairing_link(url: &str) -> bool {
     url.split_once(':').is_some_and(|(scheme, _)| {
         crate::pairing::is_pairing_scheme(scheme) || crate::applet::link::is_pair_scheme(scheme)
@@ -82,8 +83,8 @@ pub fn decide(url: &str, navigation: Navigation) -> PageLink {
 mod tests {
     use super::*;
 
-    const SYNC: &str = "zephium-sync://pair?v=1&mac=m1&device=d1&host=mac.tail1.ts.net&port=47821&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    const APPLET: &str = "zephium-applet://pair?v=1&name=notes&base=https://notes.tail1.ts.net&device=AAAAAAAAAAAAAAAAAAAAAA&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const SYNC: &str = "ro-sync://pair?v=1&mac=m1&device=d1&host=mac.tail1.ts.net&port=47821&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const APPLET: &str = "ro-applet://pair?v=1&name=notes&base=https://notes.tail1.ts.net&device=AAAAAAAAAAAAAAAAAAAAAA&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
     /// A person's tap on a link in the main frame, the first in its tab.
     const TAP: Navigation = Navigation {
@@ -99,10 +100,16 @@ mod tests {
     fn a_tapped_pairing_link_in_the_main_frame_asks() {
         for url in [SYNC, APPLET] {
             assert_eq!(decide(url, TAP), PageLink::Ask, "{url}");
-            let upper = url.replacen("zephium-", "ZEPHIUM-", 1);
-            assert_eq!(decide(&upper, TAP), PageLink::Ask, "{upper}");
+            for form in [
+                url.replacen("ro-", "RO-", 1),
+                url.replacen("ro-", "zephium-", 1),
+                url.replacen("ro-", "Zephium-", 1),
+            ] {
+                assert_eq!(decide(&form, TAP), PageLink::Ask, "{form}");
+            }
         }
         // A malformed link still asks: the dialog says why it cannot pair.
+        assert_eq!(decide("ro-sync://pair?v=1", TAP), PageLink::Ask);
         assert_eq!(decide("zephium-sync://pair?v=1", TAP), PageLink::Ask);
         // Right at the edge of the touch window, and with VoiceOver on and
         // no touch at all.
@@ -125,6 +132,8 @@ mod tests {
             "https://example.com/",
             "mailto:a@b.c",
             "applet://notes/",
+            "ro-syncx://pair",
+            "ro://pair",
             "zephium-syncx://pair",
             "zephium://pair",
             "",

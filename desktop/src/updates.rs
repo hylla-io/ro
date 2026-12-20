@@ -1,4 +1,5 @@
-//! Updates from GitHub Releases, signed with Zephium's updater key.
+//! Updates from a signed release feed. ro ships with no feed and no key, so
+//! a build checks for nothing until both are configured.
 //!
 //! A check downloads a newer release in the background and parks it on disk.
 //! It installs when the person relaunches, or on macOS when they quit, always
@@ -64,12 +65,32 @@ static INSTALL_AFTER_EXIT: Mutex<Option<(Parked, std::path::PathBuf)>> = Mutex::
 
 const SUPPORTED: bool = !cfg!(debug_assertions) && cfg!(any(target_os = "macos", windows));
 
-fn supported_identity(native_release: bool, identifier: &str) -> bool {
-    native_release && identifier == "app.zephium"
+/// The shipping identity, the only one that may update itself.
+const PRODUCTION_IDENTIFIER: &str = "io.hylla.ro";
+
+fn supported_identity(native_release: bool, identifier: &str, feed: bool) -> bool {
+    native_release && identifier == PRODUCTION_IDENTIFIER && feed
+}
+
+/// Whether the configuration names a release feed and the key that signs it.
+/// The repository's default names neither, so a plain build never contacts
+/// an update server.
+fn feed_configured(updater: &serde_json::Value) -> bool {
+    let endpoints = updater
+        .get("endpoints")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|endpoints| !endpoints.is_empty());
+    let key = updater
+        .get("pubkey")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|key| !key.trim().is_empty());
+    endpoints && key
 }
 
 fn supported(app: &tauri::AppHandle) -> bool {
-    supported_identity(SUPPORTED, &app.config().identifier)
+    let config = app.config();
+    let feed = config.plugins.0.get("updater").is_some_and(feed_configured);
+    supported_identity(SUPPORTED, &config.identifier, feed)
 }
 /// The release's highlights, kept from its download for the first launch of it.
 const HIGHLIGHTS: &str = "updates.highlights";
@@ -621,11 +642,11 @@ pub(crate) fn finish_after_exit(clean: bool) {
 #[cfg(target_os = "windows")]
 fn explain_deferred_update() {
     rfd::MessageDialog::new()
-        .set_title(menu_text::label("Zephium update postponed"))
+        .set_title(menu_text::label("ro update postponed"))
         .set_level(rfd::MessageLevel::Warning)
         .set_description(menu_text::message(
             "native_update_postponed_message",
-            "Zephium could not finish the update safely. The downloaded update has been kept. Open Zephium again to retry from Settings → About.",
+            "ro could not finish the update safely. The downloaded update has been kept. Open ro again to retry from Settings → About.",
         ))
         .set_buttons(rfd::MessageButtons::Ok)
         .show();
@@ -685,18 +706,64 @@ mod tests {
 
     #[test]
     fn only_the_release_production_identity_can_use_the_production_updater() {
-        assert!(supported_identity(true, "app.zephium"));
+        assert!(supported_identity(true, "io.hylla.ro", true));
         for identifier in [
+            "io.hylla.ro.dev",
+            "app.zephium",
             "app.zephium.dev",
             "app.zephium.protection-qa",
             "app.zephium.files-qa",
             "app.zephium.webext-qa",
             "",
-            "app.zephium.evil",
+            "io.hylla.ro.evil",
         ] {
-            assert!(!supported_identity(true, identifier), "{identifier}");
+            assert!(!supported_identity(true, identifier, true), "{identifier}");
         }
-        assert!(!supported_identity(false, "app.zephium"));
+        assert!(!supported_identity(false, "io.hylla.ro", true));
+        assert!(!supported_identity(true, "io.hylla.ro", false));
+    }
+
+    #[test]
+    fn the_shipped_configuration_names_no_feed_so_a_plain_build_never_updates() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(
+            config.pointer("/bundle/createUpdaterArtifacts"),
+            Some(&serde_json::Value::Bool(false))
+        );
+        let updater = &config["plugins"]["updater"];
+        assert!(!feed_configured(updater));
+        assert!(!supported_identity(
+            true,
+            config["identifier"].as_str().unwrap(),
+            feed_configured(updater)
+        ));
+        for config in [
+            include_str!("../tauri.conf.json"),
+            include_str!("../tauri.windows.conf.json"),
+            include_str!("../tauri.macos.conf.json"),
+        ] {
+            assert!(!config.contains("zephium.app"));
+            assert!(!config.contains("zephium-browser"));
+        }
+    }
+
+    #[test]
+    fn a_feed_needs_both_an_address_and_a_key() {
+        let feed = |endpoints: serde_json::Value, pubkey: &str| {
+            feed_configured(&serde_json::json!({ "endpoints": endpoints, "pubkey": pubkey }))
+        };
+        assert!(feed(
+            serde_json::json!(["https://updates.example/latest.json"]),
+            "key"
+        ));
+        assert!(!feed(serde_json::json!([]), "key"));
+        assert!(!feed(
+            serde_json::json!(["https://updates.example/latest.json"]),
+            " "
+        ));
+        assert!(!feed_configured(&serde_json::json!({})));
+        assert!(!feed_configured(&serde_json::Value::Null));
     }
 
     #[test]
@@ -731,7 +798,7 @@ mod tests {
             .split("/// Opens the system")
             .next()
             .unwrap();
-        assert!(dialog.contains(".set_title(menu_text::label(\"Zephium update postponed\"))"));
+        assert!(dialog.contains(".set_title(menu_text::label(\"ro update postponed\"))"));
         assert!(dialog.contains(".set_description(menu_text::message("));
         assert!(dialog.contains("\"native_update_postponed_message\""));
     }

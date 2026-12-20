@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the third-party notices shipped inside Zephium's installers.
+"""Write the third-party notices shipped inside ro's installers.
 
 Covers every non-workspace crate linked into the desktop app for the release
 targets (including the vendored forks) and every production npm package in the
@@ -165,8 +165,9 @@ def main() -> int:
                                 package["homepage"], license_texts(package["path"])))
 
     header = (
-        "Zephium third-party notices\n\n"
-        "Zephium is licensed under the Mozilla Public License 2.0. It includes the\n"
+        "ro third-party notices\n\n"
+        "ro is licensed under the Mozilla Public License 2.0 and is based on\n"
+        "Zephium, (c) its authors, MPL-2.0. It includes the\n"
         "following third-party software, each under its own license. The bundled\n"
         "EasyList, EasyPrivacy and uBlock Origin filter lists are covered by\n"
         "licenses/blocker/.\n"

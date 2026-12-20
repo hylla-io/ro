@@ -267,9 +267,7 @@ async fn sign_in_inner(
     manager.set_credential_store(Store(store));
     let mut state = OAuthState::Unauthorized(manager);
     state
-        .start_authorization(
-            AuthorizationRequest::new(redirect.clone()).with_client_name("Zephium"),
-        )
+        .start_authorization(AuthorizationRequest::new(redirect.clone()).with_client_name("ro"))
         .await
         .map_err(|_| McpError::Protocol)?;
     let page = state

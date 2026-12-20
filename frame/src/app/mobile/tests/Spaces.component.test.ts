@@ -191,7 +191,7 @@ for (const wide of [false, true]) {
   test(`the switcher's Applets section on ${wide ? "an iPad" : "a phone"}: a heading, named 44-point buttons after the spaces, arrow keys, takeover`, async () => {
     const { app, transport } = await chrome({ wide, paired: true });
     await transport.invoke("applet_pair", {
-      link: "zephium-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
+      link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
     });
     if (!wide) app.open("tabs");
     const scope = wide
@@ -246,7 +246,7 @@ for (const wide of [false, true]) {
   test(`an applet's icon on ${wide ? "an iPad" : "a phone"}: its own, else its letter; picked with the space picker; back to its own`, async () => {
     const { app, transport } = await chrome({ wide, paired: true });
     await transport.invoke("applet_pair", {
-      link: "zephium-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
+      link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
     });
     const switcher = () => {
       if (!wide) app.open("tabs");

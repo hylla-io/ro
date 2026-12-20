@@ -16,7 +16,7 @@ const NOT_FOUND: i32 = -25300;
 const ACCOUNT: &str = "acct";
 
 /// The service every connection key of this app is kept under.
-pub(super) fn service_for(identifier: &str) -> String {
+pub(crate) fn service_for(identifier: &str) -> String {
     format!("{identifier}.applet-connection")
 }
 

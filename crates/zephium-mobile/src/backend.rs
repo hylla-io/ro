@@ -391,7 +391,7 @@ fn truncate(text: &str) -> &str {
 mod tests {
     use super::*;
 
-    const LINK: &str = "zephium-sync://pair?v=1&mac=mac1&device=dev1&host=studio.tail1.ts.net&ips=100.64.0.7&port=47821&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const LINK: &str = "ro-sync://pair?v=1&mac=mac1&device=dev1&host=studio.tail1.ts.net&ips=100.64.0.7&port=47821&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
     fn open() -> (tempfile::TempDir, Backend) {
         let dir = tempfile::tempdir().unwrap();
@@ -533,7 +533,7 @@ mod tests {
         assert!(backend.link().is_none() && backend.pending().is_none());
         assert!(backend.begin_pairing("https://example.com/", 1).is_err());
         assert!(backend
-            .begin_pairing("zephium-sync://pair?v=1&mac=m", 1)
+            .begin_pairing("ro-sync://pair?v=1&mac=m", 1)
             .is_err());
         assert!(backend.pending().is_none(), "a refused link keeps nothing");
 
@@ -583,7 +583,7 @@ mod tests {
     fn an_unreachable_mac_reads_as_tailscale_off() {
         let (dir, backend) = open();
         // Port 9 on loopback: nothing listens, the connection is refused.
-        let link = PairingLink::parse("zephium-sync://pair?v=1&mac=mac1&device=dev1&ips=127.0.0.1&port=9&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+        let link = PairingLink::parse("ro-sync://pair?v=1&mac=mac1&device=dev1&ips=127.0.0.1&port=9&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
             .unwrap();
         AppFiles::new(dir.path()).finish_pairing(&link).unwrap();
         let error = backend.sync(&link).unwrap_err();

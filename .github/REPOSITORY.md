@@ -10,7 +10,7 @@ Everything that can be configured from a file is: CI in
 ## Reviews
 
 1. Install the [CodeRabbit GitHub app](https://github.com/apps/coderabbitai)
-   for **Only select repositories → Zephium**. It is free for public
+   for **Only select repositories → ro**. It is free for public
    repositories and reads `.coderabbit.yaml`; nothing else needs configuring.
 2. Leave CodeRabbit out of the required checks. It skips PRs labelled `slop`
    or `skip-review`, and a skipped required check would block them forever.
@@ -40,8 +40,8 @@ required check, so UI-only PRs are not held up.
 
 **Settings → Rules → Rulesets → New ruleset → New tag ruleset**: name
 `releases`, target `v*`, *Restrict creations*, *Restrict updates* and
-*Restrict deletions* on, bypass list Repository admin. A `v*` tag starts a
-release build, so only a maintainer can push one.
+*Restrict deletions* on, bypass list Repository admin, so only a maintainer
+can push a release tag.
 
 ## Pull requests
 
@@ -85,7 +85,7 @@ release build, so only a maintainer can push one.
 ## Issues and labels
 
 Issue forms are in [`ISSUE_TEMPLATE/`](ISSUE_TEMPLATE/); blank issues are
-off and questions go to Discussions. CodeRabbit labels new issues and PRs
+off. CodeRabbit labels new issues and PRs
 from the label set below. `accepted` is applied by hand to a feature issue
 once its approach is agreed.
 
@@ -93,7 +93,7 @@ once its approach is agreed.
 | --- | --- |
 | Type | `bug`, `enhancement`, `performance`, `security`, `refactor`, `documentation`, `question` |
 | Area | `area: browse`, `area: work`, `area: engine`, `area: blocker`, `area: extensions`, `area: notes & tasks`, `area: build & ci` |
-| Platform | `platform: macos`, `platform: windows` |
+| Platform | `platform: macos`, `platform: ios` |
 | Size | `size: S`, `size: M`, `size: L`, `size: XL` |
 | Triage | `accepted`, `slop`, `skip-review`, `good first issue`, `help wanted`, `duplicate`, `invalid`, `wontfix` |
 

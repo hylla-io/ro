@@ -1,6 +1,6 @@
 # Work engineering guide
 
-Zephium is a native Rust browser with a Tauri + Svelte interface.
+ro is a native Rust browser with a Tauri + Svelte interface.
 Work is part of the default desktop feature set, with a persistent workspace,
 conversation, typed objects, execution state and retained browser pages.
 Windows and macOS have equal support priority. Linux is unsupported.

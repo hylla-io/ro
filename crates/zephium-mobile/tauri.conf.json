@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Zephium",
-  "version": "0.1.0",
-  "identifier": "com.evanmschultz.zephium",
+  "productName": "ro",
+  "version": "0.0.1",
+  "identifier": "io.hylla.ro",
   "build": {
     "frontendDist": "../../frame/dist-mobile",
     "beforeBuildCommand": "sh \"$(git rev-parse --show-toplevel)/crates/zephium-mobile/scripts/build-chrome.sh\""
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Zephium",
+        "title": "ro",
         "url": "mobile.html"
       }
     ],

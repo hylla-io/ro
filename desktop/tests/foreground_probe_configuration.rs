@@ -138,6 +138,9 @@ fn rendering_probe_cannot_use_real_application_identity_or_a_development_server(
         ("/identifier", serde_json::json!("app.zephium")),
         ("/productName", serde_json::json!("Zephium")),
         ("/app/windows/0/title", serde_json::json!("Zephium")),
+        ("/identifier", serde_json::json!("io.hylla.ro")),
+        ("/productName", serde_json::json!("ro")),
+        ("/app/windows/0/title", serde_json::json!("ro")),
         ("/build/devUrl", serde_json::json!("http://localhost:1420")),
     ] {
         let mut changed = valid.clone();

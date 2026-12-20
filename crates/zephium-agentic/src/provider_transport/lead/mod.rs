@@ -345,11 +345,7 @@ impl LeadTarget {
             }
         }
         if self.upstream == WorkModelProvider::OpenRouter {
-            headers.insert("x-title", HeaderValue::from_static("Zephium"));
-            headers.insert(
-                "http-referer",
-                HeaderValue::from_static("https://zephium.app"),
-            );
+            headers.insert("x-title", HeaderValue::from_static("ro"));
         }
         Ok(())
     }

@@ -152,6 +152,8 @@ fn pairing_input(label: &str, device_id: &str, share: &str, value: &str) -> Vec<
 /// `share` is the phone's random share and `value` the Mac's random value,
 /// both URL-safe base64 as they travel. The phone and the Mac compute it
 /// apart; equal codes show both sides hold the same secret, share and value.
+/// The label is part of the wire: keep it, word for word, when names are
+/// changed in bulk.
 pub fn pairing_code(link_secret: &[u8], device_id: &str, share: &str, value: &str) -> String {
     let key = hmac::Key::new(hmac::HMAC_SHA256, link_secret);
     let tag = hmac::sign(

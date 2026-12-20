@@ -1,5 +1,4 @@
 import os
-import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,38 +11,6 @@ PRODUCTION_KEYS = (*KEYS[1:], 'SIGNPATH_RELEASE_CERT_THUMBPRINT')
 
 
 class SignPathConfigurationTests(unittest.TestCase):
-    def test_windows_job_covers_build_and_signing_approval_budgets(self):
-        workflow = (ROOT / '.github/workflows/release.yml').read_text()
-        windows = workflow.split('\n  windows:\n', 1)[1].split('\n  publish:\n', 1)[0]
-        job = int(re.search(r'^    timeout-minutes: (\d+)', windows, re.M).group(1))
-        build = re.search(r'- name: Build\n        timeout-minutes: (\d+)', windows)
-        signing = re.search(r'- name: Sign the Windows setup\n        timeout-minutes: (\d+)', windows)
-        self.assertIsNotNone(build, 'the build needs an explicit bounded share of the job')
-        self.assertIsNotNone(signing, 'the signing action needs an explicit bounded share of the job')
-        build_minutes, signing_minutes = int(build.group(1)), int(signing.group(1))
-        waits = sum(int(re.search(rf'{field}: (\d+)', windows).group(1)) for field in (
-            'wait-for-completion-timeout-in-seconds',
-            'service-unavailable-timeout-in-seconds',
-            'download-signed-artifact-timeout-in-seconds',
-        ))
-        self.assertGreaterEqual(signing_minutes * 60, waits)
-        # Reserve thirty minutes for tool/dependency setup, verification and uploads.
-        self.assertGreaterEqual(job, build_minutes + signing_minutes + 30)
-
-    def test_final_updater_signature_binds_version_and_target_after_signpath(self):
-        workflow = (ROOT / '.github/workflows/release.yml').read_text()
-        windows = workflow.split('\n  windows:\n', 1)[1].split('\n  publish:\n', 1)[0]
-        signer = windows.split('      - name: Sign the final Windows bytes for the updater\n', 1)[1].split('\n      - name:', 1)[0]
-        self.assertNotIn('        if:', signer)
-        self.assertNotIn('working-directory:', signer)
-        self.assertIn('cargo run --locked -p xtask -- sign-windows-updater', signer)
-        self.assertIn('"target/release/bundle/nsis/Zephium_${VERSION}_x64-setup.exe" "${VERSION}"', signer)
-        self.assertIn('TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}', signer)
-        self.assertLess(windows.index('Copy-Item -LiteralPath $signed'), windows.index('Sign the final Windows bytes for the updater'))
-        self.assertLess(windows.index('Sign the final Windows bytes for the updater'), windows.index('Stage release assets'))
-        self.assertEqual(windows.count('sign-windows-updater'), 1)
-        self.assertNotIn('pnpm tauri signer sign', windows)
-
     def run_config(self, configured):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'output'

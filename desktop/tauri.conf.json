@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Zephium",
-  "identifier": "app.zephium",
+  "productName": "ro",
+  "identifier": "io.hylla.ro",
   "build": {
     "beforeDevCommand": "pnpm --dir ../frame dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Zephium",
+        "title": "ro",
         "width": 1200,
         "height": 800,
         "minWidth": 680,
@@ -67,14 +67,15 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "publisher": "Zephium",
-    "copyright": "Copyright © 2026 Zephium",
+    "createUpdaterArtifacts": false,
+    "publisher": "Hylla",
+    "copyright": "Copyright © 2026 the ro authors. Based on Zephium, © its authors. MPL-2.0.",
     "category": "Productivity",
     "shortDescription": "A fast, private browser with a built-in place to get work done.",
-    "homepage": "https://zephium.app",
     "license": "MPL-2.0 AND CC-BY-SA-3.0 AND GPL-3.0-only",
     "resources": {
-      "../LICENSE": "licenses/Zephium-MPL-2.0.txt",
+      "../LICENSE": "licenses/MPL-2.0.txt",
+      "../NOTICE": "licenses/NOTICE.txt",
       "../assets/blocker-seed/v1/LICENSE-CC-BY-SA-3.0.txt": "licenses/blocker/CC-BY-SA-3.0.txt",
       "../assets/blocker-seed/v1/LICENSE-GPL-3.0.txt": "licenses/blocker/GPL-3.0.txt",
       "../assets/blocker-seed/v1/NOTICE": "licenses/blocker/NOTICE.txt"
@@ -97,10 +98,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYwNjc0MThEQzlFNEJGMTEKUldRUnYrVEpqVUZuWUVGVDVHekNib1B5VnQzSzBxWFZnNmlHUDFiNGFyWkdOejhGc0NLT3NVSUoK",
-      "endpoints": [
-        "https://github.com/zephium-browser/Zephium/releases/latest/download/latest.json"
-      ]
+      "pubkey": "",
+      "endpoints": []
     }
   }
 }

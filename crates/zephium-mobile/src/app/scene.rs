@@ -100,7 +100,7 @@ pub(crate) fn begin_background_task() -> usize {
         return NO_TASK;
     }
     let application = UIApplication::sharedApplication(mtm);
-    let name = NSString::from_str("Zephium sync");
+    let name = NSString::from_str("ro sync");
     // iOS calls this when the time is up; the task must end then.
     let expired = block2::RcBlock::new(|| end_background_task(TASK.load(Ordering::Acquire)));
     // SAFETY: UIApplication `beginBackgroundTaskWithName:expirationHandler:`

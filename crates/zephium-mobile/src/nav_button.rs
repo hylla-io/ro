@@ -1,7 +1,7 @@
 //! The floating navigation button of the whole-screen page layout: where it
 //! may sit, which of its places a drag ends nearest, when it fades, and what
 //! it shows and says. While an applet fills the screen it is the Back
-//! button, which goes back to Zephium.
+//! button, which goes back to ro.
 //!
 //! The button rests at one of eight places: the corners and the middles of
 //! the edges of the area it floats over. The place, not a point, is kept,
@@ -245,7 +245,7 @@ pub const BROWSING_GLYPH: &str = "arrow.down.right.and.arrow.up.left";
 /// The SF Symbol of the Back button, while an applet fills the screen.
 pub const BACK_GLYPH: &str = "chevron.backward";
 /// What VoiceOver says the Back button is.
-pub const BACK_LABEL: &str = "Back to Zephium";
+pub const BACK_LABEL: &str = "Back to ro";
 /// The VoiceOver action that opens the switcher from the Back button, as a
 /// long press does.
 pub const SWITCHER_ACTION: &str = "Show spaces and applets";
@@ -489,8 +489,8 @@ mod tests {
                 "Hide navigation",
                 "arrow.down.right.and.arrow.up.left",
             ),
-            (false, true, "Back to Zephium", "chevron.backward"),
-            (true, true, "Back to Zephium", "chevron.backward"),
+            (false, true, "Back to ro", "chevron.backward"),
+            (true, true, "Back to ro", "chevron.backward"),
         ];
         for (shown, back, spoken, symbol) in cases {
             assert_eq!(label(shown, back), spoken, "{shown} {back}");

@@ -155,7 +155,7 @@ that silently uses vanilla Wry defaults or cannot pass the locked build.
 
 If any invariant, native cleanup obligation, platform test, dependency source,
 or provenance check is ambiguous, stop and keep the previous reviewed fork.
-Rollback means restoring the complete previous Zephium commit and both
+Rollback means restoring the complete previous ro commit and both
 lockfiles; never mix old adapter source with a new dependency graph. A release
-already signed from an invalid update is a security incident and follows the
-revocation procedure in `.github/RELEASE.md`.
+already signed from an invalid update is a security incident: stop the
+release and tell the owner, who decides how to revoke it.

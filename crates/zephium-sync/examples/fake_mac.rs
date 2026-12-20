@@ -1,5 +1,5 @@
 //! A stand-in Mac for trying a phone against the real sync server, never
-//! against Zephium itself: the server on a loopback address, a fresh store
+//! against ro itself: the server on a loopback address, a fresh store
 //! in a folder of its own, and a library held in memory instead of a live
 //! browser. Its spaces, Essentials and open tabs are the Mac's; what devices
 //! change in them is written to `fake-mac.json` in the folder after each
@@ -203,7 +203,7 @@ mod mac {
 
     pub(super) fn run(args: Vec<String>) -> Result<(), String> {
         let [dir, addr] = args.as_slice() else {
-            return Err("usage: fake_mac DIR 127.0.0.1:PORT (a folder no Zephium uses)".into());
+            return Err("usage: fake_mac DIR 127.0.0.1:PORT (a folder no ro uses)".into());
         };
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;

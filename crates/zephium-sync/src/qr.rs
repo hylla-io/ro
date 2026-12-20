@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn a_pairing_link_becomes_a_square_code_with_finder_patterns() {
         let link = format!(
-            "zephium-sync://pair?v=1&mac={}&device={}&host=mac.tail1234.ts.net&ips=100.101.102.103,fd7a:115c:a1e0::1&port=47821&secret={}",
+            "ro-sync://pair?v=1&mac={}&device={}&host=mac.tail1234.ts.net&ips=100.101.102.103,fd7a:115c:a1e0::1&port=47821&secret={}",
             "m".repeat(26),
             "d".repeat(26),
             "A".repeat(43)

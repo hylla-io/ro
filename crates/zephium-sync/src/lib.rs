@@ -1,4 +1,4 @@
-//! History sync between the Zephium Mac app and the owner's phones over a
+//! History sync between the ro Mac app and the owner's phones over a
 //! Tailscale tailnet.
 //!
 //! The Mac is the hub. Phones (leaves) call it; it never calls them. Each

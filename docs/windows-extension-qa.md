@@ -30,7 +30,7 @@ Record each result individually, including build revision, extension version,
 WebView2 version and the exact failing step. Do not share credentials or complete
 authentication callback URLs. Use disposable accounts for credential tests.
 
-1. Install Bitwarden or Dark Reader using the sidebar **Add to Zephium** control.
+1. Install Bitwarden or Dark Reader using the sidebar **Add to ro** control.
    The store's Add to Chrome control should be hidden. Review permissions and
    check installation settles without an error.
 2. On an ordinary webpage, open Utilities and the action. Check title/icon/badge,

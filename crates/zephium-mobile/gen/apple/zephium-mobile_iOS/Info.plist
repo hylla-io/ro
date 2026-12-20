@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Zephium</string>
+	<string>ro</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -22,17 +22,19 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.evanmschultz.zephium.pairing</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).pairing</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>ro-sync</string>
 				<string>zephium-sync</string>
 			</array>
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.evanmschultz.zephium.applet-pairing</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).applet-pairing</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>ro-applet</string>
 				<string>zephium-applet</string>
 			</array>
 		</dict>
@@ -49,15 +51,15 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Zephium uses the camera to scan the code your Mac shows for pairing, and when a website you open asks for it.</string>
+	<string>ro uses the camera to scan the code your Mac shows for pairing, and when a website you open asks for it.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Zephium syncs history with Zephium on your Mac over your Tailscale network.</string>
+	<string>ro syncs history with ro on your Mac over your Tailscale network.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>A website you open in Zephium wants to know your location.</string>
+	<string>A website you open in ro wants to know your location.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>A website you open in Zephium wants to use the microphone.</string>
+	<string>A website you open in ro wants to use the microphone.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Zephium saves images you choose to your photo library.</string>
+	<string>ro saves images you choose to your photo library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

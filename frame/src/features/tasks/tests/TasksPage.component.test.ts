@@ -28,7 +28,7 @@ vi.mock("$domain/tabs", async () => {
   return {
     tabs: {
       profile: () => ({ id: active.get("id") }),
-      activeTab: () => ({ url: "https://github.com/zephium/browser", title: "Zephium on GitHub" }),
+      activeTab: () => ({ url: "https://github.com/zephium/browser", title: "ro on GitHub" }),
     },
   };
 });
@@ -225,7 +225,7 @@ test("a refused task and its linked page return to the profile that sent them", 
     expect(next.captureContext).toBeNull();
     await expect.element(field).toHaveValue("");
     expect(session.captureDraft).toBe("Research");
-    expect(session.captureContext?.title).toBe("Zephium on GitHub");
+    expect(session.captureContext?.title).toBe("ro on GitHub");
   } finally {
     release();
   }
@@ -347,7 +347,7 @@ test("lists, priorities and subtasks form a persistent task workflow", async () 
   const { screen, session, server } = await setup("all");
   await screen.getByRole("button", { name: "New list", exact: true }).first().click();
   const name = screen.getByRole("textbox", { name: "List name", exact: true });
-  await name.fill("Zephium");
+  await name.fill("ro");
   await name.click();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => session.lists.length).toBe(1);
@@ -359,7 +359,7 @@ test("lists, priorities and subtasks form a persistent task workflow", async () 
     list: list.id,
     dueDate: dayKey(new Date()),
     priority: "high",
-    context: { url: "https://github.com/zephium/browser", title: "Zephium · task experience" },
+    context: { url: "https://github.com/zephium/browser", title: "ro · task experience" },
   }))!;
   await session.create({
     title: "Refine the new tab experience",

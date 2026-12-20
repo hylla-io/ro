@@ -29,7 +29,7 @@ describe("MobileController", () => {
     const { app, transport } = await started({ paired: true });
     expect(app.applets.map((applet) => applet.name)).toEqual(["lara"]);
     await transport.invoke("applet_pair", {
-      link: "zephium-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
+      link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
     });
     expect(app.applets.map((applet) => applet.name)).toEqual(["lara", "notes"]);
     await transport.invoke("applet_remove", { name: "lara" });
@@ -203,13 +203,13 @@ describe("MobileController", () => {
     const { app, transport } = await started();
     expect(await app.pair("https://example.com")).toBe(false);
     expect(commands(transport)).toEqual(["mobile_bootstrap", "library", "applets_list"]);
-    expect(app.notice).toBe("That is not a Zephium pairing link.");
+    expect(app.notice).toBe("That is not a pairing link for ro.");
     app.dispose();
   });
 
   it("is not paired until the Mac approves, and shows the code meanwhile", async () => {
     const { app, transport } = await started();
-    expect(await app.pair("zephium-sync://pair?v=1&host=mac.ts.net&secret=s3")).toBe(true);
+    expect(await app.pair("ro-sync://pair?v=1&host=mac.ts.net&secret=s3")).toBe(true);
     expect(app.state.sync.paired).toBe(false);
     expect(app.state.sync.pairing?.stage).toBe("waiting");
     expect(app.state.sync.pairing?.code).toBe("472 915");
@@ -223,7 +223,7 @@ describe("MobileController", () => {
 
   it("forgets a pairing the Mac did not approve, and a cancelled one", async () => {
     const { app, transport } = await started();
-    await app.pair("zephium-sync://pair?v=1&host=mac.ts.net&secret=s3");
+    await app.pair("ro-sync://pair?v=1&host=mac.ts.net&secret=s3");
     transport.endPairing("Your Mac did not approve this device, so it is not paired.");
     await settle();
     expect(app.state.sync.paired).toBe(false);
@@ -236,6 +236,7 @@ describe("MobileController", () => {
 
   it("pairs, syncs and unpairs", async () => {
     const { app, transport } = await started({ now: () => 1_700_000_000 });
+    // A link printed before the rename still pairs.
     expect(await app.pair("zephium-sync://pair?v=1&host=mac.ts.net&secret=s3")).toBe(true);
     transport.approve();
     await settle();

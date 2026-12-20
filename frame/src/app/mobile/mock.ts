@@ -28,6 +28,7 @@ import {
   isConnectionName,
 } from "./model/applets";
 import { hostOf, looksLikeAddress } from "./model/format";
+import { isPairingLink } from "./model/pairing";
 
 /*
  * An in-memory stand-in for the zephium-mobile crate, for the browser
@@ -780,7 +781,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       }
     },
     sync_pair: ({ link }) => {
-      if (!link.startsWith("zephium-sync://pair?")) throw new Error("bad link");
+      if (!isPairingLink(link)) throw new Error("bad link");
       state.sync = {
         ...state.sync,
         pairing: {
@@ -896,7 +897,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         color < 0 ||
         color > 9
       )
-        throw new Error("that icon is not one this Zephium offers");
+        throw new Error("that icon is not one ro offers");
       // As native: a choice of nothing is no choice.
       applet.iconChoice = icon || color ? { ...(icon ? { icon } : {}), color } : null;
       emitApplets();

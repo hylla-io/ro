@@ -16,9 +16,9 @@ export const appletsCopy = {
   empty: "No applets yet.",
   add: "Add an applet",
   pasteHelp:
-    "Make a pairing link on the applet's server and paste it here. Zephium asks you before it adds the applet.",
+    "Make a pairing link on the applet's server and paste it here. ro asks you before it adds the applet.",
   linkLabel: "Applet pairing link",
-  placeholder: "zephium-applet://pair?…",
+  placeholder: "ro-applet://pair?…",
   invalid: "That is not an applet pairing link.",
   addButton: "Add",
   paste: "Paste",
@@ -113,8 +113,9 @@ export function capReached(usage: AppletUsage): boolean {
   return (tokenCap > 0 && tokens >= tokenCap) || (requestCap > 0 && requests >= requestCap);
 }
 
-/** The scheme an applet's server prints its pairing link in. */
-const PREFIX = "zephium-applet://pair?";
+/** The schemes an applet's server prints its pairing link in: ro's, and the
+ *  one links had before the app was named ro, which is still read. */
+const PREFIXES = ["ro-applet://pair?", "zephium-applet://pair?"] as const;
 
 /**
  * A quick shape check before the link goes to native, which checks it for
@@ -123,8 +124,9 @@ const PREFIX = "zephium-applet://pair?";
  */
 export function isAppletLink(text: string): boolean {
   const link = text.trim();
-  if (!link.toLowerCase().startsWith(PREFIX) || link.length > 2048) return false;
-  const params = new URLSearchParams(link.slice(PREFIX.length));
+  const prefix = PREFIXES.find((scheme) => link.toLowerCase().startsWith(scheme));
+  if (!prefix || link.length > 2048) return false;
+  const params = new URLSearchParams(link.slice(prefix.length));
   return !!params.get("name") && !!params.get("base") && !!params.get("secret");
 }
 

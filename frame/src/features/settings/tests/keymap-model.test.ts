@@ -117,7 +117,7 @@ describe("keymap model", () => {
     ]);
     expect(sections.map((section) => section.id)).toEqual(["browser"]);
     expect(sections[0]!.entries.map((e) => e.id)).toEqual(["mini.openInMain", "mini.keepOnTop"]);
-    expect(commandTitle(sections[0]!.entries[0]!)).toBe("Open mini window in Zephium");
+    expect(commandTitle(sections[0]!.entries[0]!)).toBe("Open mini window in ro");
     expect(commandTitle(sections[0]!.entries[1]!)).toBe("Keep mini window on top");
   });
 });

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Zephium is broken or behaves unexpectedly
+description: Something in ro is broken or behaves unexpectedly
 labels: ["bug"]
 body:
   - type: markdown
@@ -7,12 +7,12 @@ body:
       value: |
         Thanks for taking the time to report this. A precise report is the fastest way to a fix.
 
-        Security problems must not be filed here. Use [private vulnerability reporting](https://github.com/zephium-browser/Zephium/security/advisories/new) instead.
+        Security problems must not be filed here. Use [private vulnerability reporting](https://github.com/hylla-io/ro/security/advisories/new) instead.
 
   - type: input
     id: version
     attributes:
-      label: Zephium version
+      label: ro version
       description: Shown in Settings, About.
       placeholder: "1.0.3"
     validations:
@@ -24,8 +24,8 @@ body:
       label: Platform
       options:
         - macOS (Apple Silicon)
-        - Windows 11
-        - Windows 10
+        - iPhone
+        - iPad
     validations:
       required: true
 
@@ -33,7 +33,7 @@ body:
     id: os-version
     attributes:
       label: OS version
-      placeholder: "macOS 26.1 / Windows 11 24H2"
+      placeholder: "macOS 26.1 / iOS 26.1"
     validations:
       required: true
 
@@ -76,11 +76,11 @@ body:
     attributes:
       label: Diagnostics
       description: |
-        In Zephium, open Settings (Cmd+, on macOS, Ctrl+, on Windows), choose About, and click **Copy Diagnostics**. Then paste it here, with no code fence of your own.
+        In ro, open Settings (Cmd+, on macOS), choose About, and click **Copy Diagnostics**. Then paste it here, with no code fence of your own.
 
         It holds your version, your system and the recent log. Web addresses, searches, page titles, accounts, keys and file locations are removed before it is copied, and **Show What Is Copied** lets you read all of it first. Nothing is sent anywhere, so skim it before you post.
 
-        If Zephium will not start, attach `zephium.log` instead: on Windows from the **Show log folder** button in the startup error (or `%APPDATA%\app.zephium`), on macOS from `~/Library/Logs/app.zephium`. Those files are the raw log and are not redacted, so read them before you attach.
+        If ro will not start on the Mac, attach `zephium.log` from `~/Library/Logs/io.hylla.ro` instead. That file is the raw log and is not redacted, so read it before you attach it.
       render: text
 
   - type: checkboxes

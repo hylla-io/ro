@@ -28,7 +28,7 @@ use url::Url;
 use wry::http::{Request as HttpRequest, Response as HttpResponse};
 use wry::RequestAsyncResponder;
 
-use super::applet_keys::Keychain;
+use super::applet_keys::connection_keys;
 use super::pages::{self, on_main};
 use super::pencil::uptime;
 use super::ui::{self, Button};
@@ -232,7 +232,7 @@ pub(crate) fn start(app: &AppHandle, data_dir: &Path) {
         calls: Mutex::new(None),
         side_calls: Slots::new(MAX_SIDE_CALLS),
         outside_calls: Slots::new(MAX_OUTSIDE_CALLS),
-        keys: Arc::new(Keychain),
+        keys: Arc::new(connection_keys()),
         streams: Mutex::new(Streams::default()),
         outside: Mutex::new(HashMap::new()),
     });
@@ -918,7 +918,7 @@ fn begin_background_task() -> usize {
         return NO_TASK;
     }
     let application = UIApplication::sharedApplication(mtm);
-    let name = NSString::from_str("Zephium applet sync");
+    let name = NSString::from_str("ro applet sync");
     let expired = block2::RcBlock::new(|| end_background_task(TASK.get()));
     // SAFETY: UIApplication `beginBackgroundTaskWithName:expirationHandler:`
     // with its documented argument types, on the main thread.

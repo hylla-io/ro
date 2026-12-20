@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cargo's runner on macOS. An ad-hoc signed debug build is a new app to the
 # Keychain after every rebuild, so each one asks for the login password again.
-# Zephium's own dev executables are re-signed with one identifier and the
+# ro's own dev executables are re-signed with one identifier and the
 # developer's certificate, which the Keychain keeps trusting across rebuilds
 # after one "Always Allow". Without a certificate they run unchanged.
 set -eu

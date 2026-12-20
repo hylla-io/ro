@@ -135,7 +135,7 @@ pub struct Placement {
     /// The bars show (in the whole-screen layout, over the page).
     pub navigation: bool,
     /// An applet fills the window and the floating button takes the person
-    /// back to Zephium.
+    /// back to ro.
     pub back: bool,
 }
 

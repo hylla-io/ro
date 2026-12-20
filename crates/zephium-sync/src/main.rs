@@ -1,9 +1,9 @@
 //! `zephium-sync`: pair phones with this Mac and manage history sync.
 //!
-//! The data folder is the Zephium app's: by default the release identity's,
-//! `~/Library/Application Support/app.zephium` on macOS and
-//! `%APPDATA%\\app.zephium` on Windows. `--data-dir` names another, such
-//! as the development identity's `app.zephium.dev`. Every command but
+//! The data folder is the Mac app's: by default the release identity's,
+//! `~/Library/Application Support/io.hylla.ro` on macOS and
+//! `%APPDATA%\\io.hylla.ro` on Windows. `--data-dir` names another, such
+//! as the development identity's `io.hylla.ro.dev`. Every command but
 //! `serve` touches only `sync.sqlite` there, so it is safe while the app runs;
 //! the app picks the change up within ten seconds.
 
@@ -18,7 +18,7 @@ const USAGE: &str = "usage: zephium-sync [--data-dir DIR] COMMAND
 
 commands:
   pair --name NAME [--host MAGICDNS] [--ip IP]... [--port PORT]
-                 pair a phone; prints the link to paste into Zephium on it
+                 pair a phone; prints the link to paste into ro on it
                  within ten minutes (the Mac app's Settings > Sync shows
                  the same link as a QR code)
   list           list paired devices, codes waiting for their device and
@@ -31,7 +31,7 @@ commands:
   on             sync again
   serve --data-dir DIR [--test-bind 127.0.0.1:PORT]
                  (macOS) run the sync server on its own store, for tests;
-                 never on the folder of a running Zephium";
+                 never on the folder of a running ro";
 
 struct Args {
     data_dir: Option<PathBuf>,
@@ -84,10 +84,10 @@ fn default_data_dir() -> Option<PathBuf> {
             PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("app.zephium")
+                .join("io.hylla.ro")
         })
     } else if cfg!(target_os = "windows") {
-        std::env::var_os("APPDATA").map(|data| PathBuf::from(data).join("app.zephium"))
+        std::env::var_os("APPDATA").map(|data| PathBuf::from(data).join("io.hylla.ro"))
     } else {
         None
     }
@@ -101,7 +101,7 @@ fn data_dir(args: &Args) -> Result<PathBuf, String> {
         .ok_or("pass --data-dir")?;
     if !dir.is_dir() {
         return Err(format!(
-            "no Zephium data folder at {}; open Zephium once, or pass --data-dir",
+            "no data folder of ro at {}; open ro once, or pass --data-dir",
             dir.display()
         ));
     }
@@ -193,7 +193,7 @@ fn pair(args: &Args) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     println!("{}", code.link.as_str());
     eprintln!(
-        "Made a link for {}. Paste it into Zephium on that device within ten minutes; unused, \
+        "Made a link for {}. Paste it into ro on that device within ten minutes; unused, \
          it stops working then. It holds the device's secret: share it with nothing else. \
          When the device asks to link, `zephium-sync list` shows its code; check the device \
          shows the same code, then run `zephium-sync approve`.",
@@ -323,7 +323,7 @@ fn serve(args: &Args) -> Result<(), String> {
     let dir = args
         .data_dir
         .clone()
-        .ok_or("serve needs --data-dir naming a folder no running Zephium uses")?;
+        .ok_or("serve needs --data-dir naming a folder no running ro uses")?;
     create_private_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let store = zephium_store::SqliteStore::open(&dir).map_err(|e| e.to_string())?;
     if matches!(store.load_session(), SessionLoad::Absent) {

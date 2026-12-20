@@ -21,7 +21,7 @@ pub struct LinkCode {
     pub device_id: String,
     /// The name as kept, trimmed.
     pub name: String,
-    /// The `zephium-sync://pair?...` link. It carries the device secret.
+    /// The `ro-sync://pair?...` link. It carries the device secret.
     pub link: Zeroizing<String>,
     /// When an unused link stops working, in Unix seconds.
     pub expires_at: i64,

@@ -1,5 +1,5 @@
 //! The applet bridge: a web app a person pairs (such as the study app Lära)
-//! runs inside Zephium from a copy kept on the device, keeps its notes in a
+//! runs inside ro from a copy kept on the device, keeps its notes in a
 //! local change log, and syncs them with its own server over Tailscale HTTPS.
 //!
 //! Everything here is plain data and files, tested on any host; the iOS glue
@@ -235,6 +235,7 @@ mod tests {
             ("applet://-x/", None),
             ("https://lara/", None),
             ("applet:lara", None),
+            ("ro-applet://pair?v=1", None),
             ("zephium-applet://pair?v=1", None),
         ];
         for (url, want) in cases {

@@ -11,7 +11,7 @@ test("the in-app reduce-motion switch stills the card", async () => {
   document.documentElement.dataset.reduceMotion = "true";
   const screen = await render(SidebarCard, {
     props: {
-      title: "Zephium updated to 1.0.1",
+      title: "ro updated to 1.0.1",
       detail: "Restart to finish",
       dismissLabel: "Dismiss",
       ondismiss: () => {},

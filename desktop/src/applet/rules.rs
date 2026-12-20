@@ -170,8 +170,6 @@ pub(super) fn picker_belongs(scheme: &str, host: &str, name: &str) -> bool {
     scheme == APPLET_SCHEME && host == name && check_name(name).is_ok()
 }
 
-/// The scheme of an applet pairing link (`zephium_applet::link::PAIR_SCHEME`).
-const PAIR_SCHEME: &str = "zephium-applet";
 /// Pairing links opened from outside the chrome that wait for the window,
 /// at most; more are dropped.
 pub(super) const MAX_WAITING_LINKS: usize = 4;
@@ -182,11 +180,11 @@ pub(crate) fn is_pair_link(url: &str) -> bool {
     url.len() <= MAX_LINK_BYTES
         && url
             .split_once(':')
-            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case(PAIR_SCHEME))
+            .is_some_and(|(scheme, _)| zephium_applet::link::is_pair_scheme(scheme))
 }
 
 /// After a question about an opened link ends with no applet added, opened
-/// links are dropped this long: an app cannot keep pulling Zephium forward.
+/// links are dropped this long: an app cannot keep pulling ro forward.
 pub(super) const OPENED_QUIET: Duration = Duration::from_secs(10);
 /// The same opened link again is dropped this long after it was asked about.
 pub(super) const SAME_LINK_QUIET: Duration = Duration::from_secs(60);
@@ -979,6 +977,8 @@ mod tests {
     #[test]
     fn only_applet_pairing_links_are_taken_from_opened_urls() {
         for link in [
+            "ro-applet://pair?v=1&name=lara",
+            "RO-APPLET://pair?v=1",
             "zephium-applet://pair?v=1&name=lara",
             "ZEPHIUM-APPLET://pair?v=1",
             "Zephium-Applet:anything",
@@ -988,7 +988,10 @@ mod tests {
         for url in [
             "https://example.com/zephium-applet://pair",
             "zephium-sync://pair?v=1",
+            "ro-sync://pair?v=1",
             "zephium-applets://pair",
+            "ro-applets://pair",
+            "ro-applet",
             "zephium-applet",
             "",
             "http://zephium-applet:80/",

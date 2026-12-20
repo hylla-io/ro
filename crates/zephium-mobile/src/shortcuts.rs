@@ -393,7 +393,7 @@ pub const BINDINGS: &[Binding] = &[
     // (Shift-Command-B is the Mac's bookmarks).
     shown(
         Shortcut::LeaveApplet,
-        "Back to Zephium",
+        "Back to ro",
         "b",
         OPTION | COMMAND,
         Menu::View,

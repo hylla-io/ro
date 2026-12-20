@@ -10,8 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  # A release needs a finished main run for its exact commit, so main runs
-  # are never cancelled by the next push.
+  # Main runs are never cancelled by the next push, so every main commit
+  # keeps a finished run.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -34,7 +34,7 @@ jobs:
         run: bash scripts/ci/test_macos_blocker_seed_probe.sh
       - name: Test which changes need which jobs
         run: bash scripts/ci/test_scope.sh
-      - name: Test release policy
+      - name: Test release scripts
         run: python3 -m unittest discover -s scripts/release -p 'test_*.py' -v
       - name: actionlint
         run: |
@@ -125,7 +125,7 @@ jobs:
       - run: pnpm --dir frame run build
       - run: pnpm --dir frame run check:styles
 
-  # Zephium ships on macOS and Windows only, so Linux builds no app code; it
+  # ro ships on macOS and iOS only, so Linux builds no app code; it
   # runs the platform-neutral policy gates.
   policy:
     name: Rust policy

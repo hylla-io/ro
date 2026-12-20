@@ -11,9 +11,9 @@ vi.mock("$shared/ipc/bindings", async () => {
   return mockBindings({ browserOpenUrl: native.open as never });
 });
 
-test("with no menu bar, About names its documentation Help", async () => {
+test("with no pages of ro's own, About offers no links and no empty list", async () => {
   const screen = await render(AboutLinks);
-  await screen.getByRole("link", { name: "Help", exact: true }).click();
-  expect(native.open).toHaveBeenLastCalledWith("https://zephium.app/docs", true);
-  expect(screen.getByRole("link", { name: "Docs" }).query()).toBeNull();
+  expect(screen.getByRole("navigation").query()).toBeNull();
+  expect(screen.getByRole("link").query()).toBeNull();
+  expect(native.open).not.toHaveBeenCalled();
 });

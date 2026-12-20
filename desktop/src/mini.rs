@@ -339,7 +339,7 @@ fn build(app: &tauri::AppHandle, opened: MiniOpenedView) -> bool {
     let min = zephium_app::MINI_WINDOW_MIN_SIZE;
     let builder =
         tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::External(bootstrap))
-            .title("Zephium")
+            .title("ro")
             .incognito(true)
             .devtools(cfg!(debug_assertions))
             .general_autofill_enabled(false)

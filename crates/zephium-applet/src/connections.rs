@@ -7,7 +7,7 @@
 //! folder (`connections.json`, owner-only, removed with the applet); its key
 //! is kept by a [`KeyStore`] (the iOS Keychain, this device only, after first
 //! unlock). The page never sees a key: it lists connections by name and host,
-//! and asks Zephium to send a request under one. Zephium joins the base and
+//! and asks ro to send a request under one. ro joins the base and
 //! the page's relative path, adds `Authorization: Bearer <key>`, refuses any
 //! credential header from the page, speaks https only, follows no redirect,
 //! and bounds every size and time. With `stream: true` the answer's body
@@ -595,7 +595,7 @@ pub fn parse_request(args: Value) -> Result<OutsideRequest, String> {
             "authorization" | "proxy-authorization" | "cookie"
         ) || name.starts_with("x-zs-")
         {
-            return Err(format!("{OP}: the header {name} is set by Zephium"));
+            return Err(format!("{OP}: the header {name} is set by ro"));
         }
         if !PAGE_HEADERS.contains(&name.as_str()) {
             return Err(format!("{OP}: the header {name} is not allowed"));
@@ -617,7 +617,7 @@ pub fn parse_request(args: Value) -> Result<OutsideRequest, String> {
     })
 }
 
-/// The request Zephium sends: the base's prefix and the path, the page's
+/// The request ro sends: the base's prefix and the path, the page's
 /// headers, and the key as a bearer token.
 pub fn outgoing(connection: &Connection, key: &Key, request: &OutsideRequest) -> Request {
     let mut headers = request.headers.clone();
@@ -640,7 +640,9 @@ pub fn outside_error(error: &NetError) -> String {
         NetError::Tls => "a secure connection to the connection's server could not be made",
         NetError::TimedOut => "the connection's server took too long to answer",
         NetError::TooLarge => "the connection's server sent an answer larger than allowed",
-        NetError::Malformed => "the connection's server sent an answer this Zephium cannot read",
+        NetError::Malformed => {
+            "the connection's server sent an answer this version of ro cannot read"
+        }
         NetError::Broken => "the connection to the connection's server broke",
     }
     .to_owned()
@@ -1467,19 +1469,19 @@ pub(crate) mod tests {
             ),
             (
                 json!({"connection": "openai", "method": "GET", "path": "models", "headers": {"Authorization": "Bearer x"}}),
-                "is set by Zephium",
+                "is set by ro",
             ),
             (
                 json!({"connection": "openai", "method": "GET", "path": "models", "headers": {"proxy-authorization": "x"}}),
-                "is set by Zephium",
+                "is set by ro",
             ),
             (
                 json!({"connection": "openai", "method": "GET", "path": "models", "headers": {"Cookie": "a=b"}}),
-                "is set by Zephium",
+                "is set by ro",
             ),
             (
                 json!({"connection": "openai", "method": "GET", "path": "models", "headers": {"x-zs-sig": "a"}}),
-                "is set by Zephium",
+                "is set by ro",
             ),
             (
                 json!({"connection": "openai", "method": "GET", "path": "models", "headers": {"host": "evil.example"}}),

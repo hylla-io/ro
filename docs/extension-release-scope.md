@@ -1,6 +1,6 @@
 # Extension scope
 
-Extension installation and management are part of ordinary Zephium builds on
+Extension installation and management are part of ordinary ro builds on
 Windows and macOS. Linux is not supported. Installing an extension does not
 establish that every feature works on both native engines.
 

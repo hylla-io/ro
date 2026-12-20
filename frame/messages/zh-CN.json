@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "将此页面作为标签页移入 ro",
   "mini_choose_space": "选择空间",
   "command_mini_open_in_main": "在 ro 中打开迷你窗口",
-  "command_mini_keep_on_top": "让迷你窗口保持在最前"
+  "command_mini_keep_on_top": "让迷你窗口保持在最前",
+  "native_report_a_fault_more": "报告问题…",
+  "native_suggest_a_feature_more": "建议功能…"
 }

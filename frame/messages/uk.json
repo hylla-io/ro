@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "Перенести цю сторінку в ro як вкладку",
   "mini_choose_space": "Вибрати простір",
   "command_mini_open_in_main": "Відкрити міні-вікно в ro",
-  "command_mini_keep_on_top": "Міні-вікно поверх інших вікон"
+  "command_mini_keep_on_top": "Міні-вікно поверх інших вікон",
+  "native_report_a_fault_more": "Повідомити про помилку…",
+  "native_suggest_a_feature_more": "Запропонувати функцію…"
 }

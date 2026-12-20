@@ -559,6 +559,23 @@ export const commands = {
 	os: string,
 	arch: string,
 } | null>("about_info"),
+	reportDevice: () => __TAURI_INVOKE<{
+	version: string,
+	/**  Product name and version, such as "macOS 26.1.0". */
+	system: string,
+	/**  The model identifier, such as "Mac15,3", where the system has one. */
+	model: string | null,
+} | null>("report_device"),
+	/**
+	 *  The last crash note, cleaned as the diagnostics clean it; None when there
+	 *  is no recent one.
+	 */
+	reportCrashNote: () => __TAURI_INVOKE<string | null>("report_crash_note"),
+	/**
+	 *  True once after each crash: ro stopped on a fault and wrote its crash note.
+	 *  Asking marks that note as told.
+	 */
+	reportCrashNotice: () => __TAURI_INVOKE<boolean>("report_crash_notice"),
 	/**
 	 *  `None` where the system has no such setting to read: the page then keeps
 	 *  its language's own hour cycle.
@@ -2800,6 +2817,18 @@ export type Rejection = "invalid" |
 "unavailable" |
 /**  This platform's shortcut is managed elsewhere. */
 "unsupported";
+
+/**
+ *  What "Add device info" adds, and nothing more: the release, the system and
+ *  the model. No locale, no names, no ids.
+ */
+export type ReportDevice = {
+	version: string,
+	/**  Product name and version, such as "macOS 26.1.0". */
+	system: string,
+	/**  The model identifier, such as "Mac15,3", where the system has one. */
+	model: string | null,
+};
 
 export type ResourceCall = ResourceCall_Serialize | ResourceCall_Deserialize;
 

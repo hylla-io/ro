@@ -191,6 +191,7 @@ pub fn run() {
             commands::settings_set,
             commands::pencil_test_open,
             commands::keyboard_test_open,
+            commands::report_device,
             commands::page_icons,
             commands::tab_previews,
             library::library,
@@ -241,8 +242,71 @@ fn read_device_model() -> Option<String> {
     fits.then_some(model)
 }
 
+/// The system's name and version ("iOS 26.1"), read once on the main thread,
+/// for a report's device info.
+static SYSTEM: OnceLock<Option<String>> = OnceLock::new();
+
+pub(crate) fn system() -> Option<String> {
+    SYSTEM.get().cloned().flatten()
+}
+
+fn read_system() -> Option<String> {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+    let class = AnyClass::get(c"UIDevice")?;
+    // SAFETY: UIDevice `currentDevice`, `systemName` and `systemVersion`
+    // (non-null NSStrings), public API, on the main thread during setup.
+    let (name, version): (Retained<NSString>, Retained<NSString>) = unsafe {
+        let device: Retained<AnyObject> = msg_send![class, currentDevice];
+        (
+            msg_send![&*device, systemName],
+            msg_send![&*device, systemVersion],
+        )
+    };
+    crate::report::system_line(&name.to_string(), &version.to_string())
+}
+
+/// The model identifier ("iPhone17,1"): the kernel's `hw.machine`, or in the
+/// simulator the device it stands for.
+pub(crate) fn hardware_model() -> Option<String> {
+    if let Some(simulated) = std::env::var_os("SIMULATOR_MODEL_IDENTIFIER") {
+        return crate::report::model_identifier(simulated.to_str()?.as_bytes());
+    }
+    extern "C" {
+        // libSystem's public sysctl by name (sys/sysctl.h).
+        fn sysctlbyname(
+            name: *const std::ffi::c_char,
+            old: *mut std::ffi::c_void,
+            old_len: *mut usize,
+            new: *mut std::ffi::c_void,
+            new_len: usize,
+        ) -> std::ffi::c_int;
+    }
+    let name = c"hw.machine";
+    let mut bytes = [0_u8; 64];
+    let mut size = bytes.len();
+    // SAFETY: a NUL-terminated name and a buffer of `size` bytes, which the
+    // call writes at most; nothing is set.
+    let read = unsafe {
+        sysctlbyname(
+            name.as_ptr(),
+            bytes.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if read != 0 {
+        return None;
+    }
+    crate::report::model_identifier(bytes.get(..size)?)
+}
+
 fn setup(app: &AppHandle) -> Result<(), String> {
     let _ = DEVICE_MODEL.set(read_device_model());
+    let _ = SYSTEM.set(read_system());
     let dir: PathBuf = app
         .path()
         .app_data_dir()

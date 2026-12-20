@@ -10,6 +10,7 @@
   import MoveSheet from "./components/MoveSheet.svelte";
   import PaneBoxes from "./components/PaneBoxes.svelte";
   import PhoneBar from "./components/PhoneBar.svelte";
+  import ReportSheet from "./components/ReportSheet.svelte";
   import SettingsSheet from "./components/SettingsSheet.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import SpaceSheet from "./components/SpaceSheet.svelte";
@@ -243,6 +244,8 @@
     <ConfirmSheet {app} {wide} />
   {:else if app.sheet === "ask"}
     <AskSheet {app} {wide} />
+  {:else if app.sheet === "report" && app.reporting}
+    {#key app.reporting}<ReportSheet {app} {wide} kind={app.reporting} />{/key}
   {/if}
 </div>
 

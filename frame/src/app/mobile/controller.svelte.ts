@@ -1,3 +1,4 @@
+import type { ReportKind } from "$features/report";
 import { copy } from "./copy";
 import * as pageIcons from "./icons.svelte";
 import type {
@@ -15,6 +16,7 @@ import type {
   SearchEngine,
   Settings,
   PageIcon,
+  ReportDevice,
   Shelf,
   SpaceLook,
   State,
@@ -62,7 +64,8 @@ export type Sheet =
   | "appletIcon"
   | "move"
   | "confirm"
-  | "ask";
+  | "ask"
+  | "report";
 
 /** What Move to space moves: one of this device's tabs, or a kept page. */
 export type Moving = { kind: "tab"; id: string } | { kind: "item"; id: string; shelf: Shelf };
@@ -133,6 +136,9 @@ export class MobileController {
   applets = $state<AppletInfo[]>([]);
   /** The applet whose icon the icon sheet picks. */
   editingApplet = $state<string | null>(null);
+  /** What the report sheet writes: a fault or a feature. Its words live in
+   *  the sheet and go with it. */
+  reporting = $state<ReportKind | null>(null);
   /**
    * Each tab's page as it last looked, by tab id: a small JPEG native made as
    * the page left the screen. Never a private tab's.
@@ -539,6 +545,7 @@ export class MobileController {
     if (this.sheet === "confirm") this.warning = null;
     if (this.sheet === "move") this.moving = null;
     if (this.sheet === "ask") this.ask = null;
+    if (this.sheet === "report") this.reporting = null;
     this.sheet = this.#under.pop() ?? null;
   }
 
@@ -548,6 +555,7 @@ export class MobileController {
     this.warning = null;
     this.moving = null;
     this.ask = null;
+    this.reporting = null;
     this.sheet = null;
   }
 
@@ -646,6 +654,33 @@ export class MobileController {
   async openKeyboardTest(): Promise<void> {
     this.#closeAll();
     await this.#attempt(() => this.#call("keyboard_test_open", {}));
+  }
+
+  /** Opens the report sheet over Settings, which Cancel goes back to. */
+  openReport(kind: ReportKind): void {
+    this.reporting = kind;
+    this.#over("report");
+  }
+
+  /**
+   * What "Add device info" would add: read on this device, sent nowhere;
+   * null when the system gives nothing.
+   */
+  async reportDevice(): Promise<ReportDevice | null> {
+    try {
+      return await this.#call("report_device", {});
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Opens GitHub's new-issue page at the address the person has read, as a
+   * page of its own: the one moment anything of the report leaves.
+   */
+  async sendReport(url: string): Promise<void> {
+    this.#closeAll();
+    await this.#attempt(() => this.#call("tab_open", { url, private: false }));
   }
 
   /** Opens the built-in Apple Pencil test page in a new tab. */

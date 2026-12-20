@@ -121,6 +121,7 @@ mod recently_closed;
 mod relaunch;
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod renderer_recovery;
+mod report;
 mod resource_close;
 mod search_providers;
 mod spaces;
@@ -2181,6 +2182,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             download_call,
             download_open_access_settings,
             about::about_info,
+            report::report_device,
+            report::report_crash_note,
+            report::report_crash_notice,
             system_time::system_clock_24h,
             updates::update_status,
             updates::update_check,
@@ -4243,6 +4247,14 @@ fn execute_command_or(
     }
     if id == help::DIAGNOSTICS {
         return execute_command(app, "settings.about");
+    }
+    // The sheet is the frame's: native only asks the main window to show it.
+    if let Some(sheet) = help::report_sheet(id) {
+        return if try_emit_to_privileged(app, MAIN_LABEL, EVENT_UI, &sheet) {
+            accepted_ui_operation()
+        } else {
+            rejected_operation()
+        };
     }
     if id == "settings.clearData" {
         let _ = try_emit_to_privileged(app, MAIN_LABEL, EVENT_UI, &"settings.section.privacy");
@@ -9393,6 +9405,7 @@ mod tests {
         assert!(source.contains("help::url(id)"));
         assert!(source.contains("id == help::MENU"));
         assert!(source.contains("id == help::DIAGNOSTICS"));
+        assert!(source.contains("help::report_sheet(id)"));
     }
 
     #[test]

@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "このページをタブとして ro に移動",
   "mini_choose_space": "スペースを選択",
   "command_mini_open_in_main": "ミニウインドウを ro で開く",
-  "command_mini_keep_on_top": "ミニウインドウを常に手前に表示"
+  "command_mini_keep_on_top": "ミニウインドウを常に手前に表示",
+  "native_report_a_fault_more": "不具合を報告…",
+  "native_suggest_a_feature_more": "機能を提案…"
 }

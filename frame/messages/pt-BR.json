@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "Mover esta página para o ro como aba",
   "mini_choose_space": "Escolher um espaço",
   "command_mini_open_in_main": "Abrir a minijanela no ro",
-  "command_mini_keep_on_top": "Manter a minijanela na frente"
+  "command_mini_keep_on_top": "Manter a minijanela na frente",
+  "native_report_a_fault_more": "Relatar uma falha…",
+  "native_suggest_a_feature_more": "Sugerir um recurso…"
 }

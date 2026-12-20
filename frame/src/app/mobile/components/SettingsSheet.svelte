@@ -214,6 +214,17 @@
 
     <AppletsGroup {app} {transport} />
 
+    <SettingsGroup title={copy.feedback} description={copy.feedbackHelp}>
+      <div class="row buttons">
+        <Button variant="secondary" onclick={() => app.openReport("fault")}>
+          {copy.reportFault}
+        </Button>
+        <Button variant="secondary" onclick={() => app.openReport("feature")}>
+          {copy.suggestFeature}
+        </Button>
+      </div>
+    </SettingsGroup>
+
     <SettingsGroup title={copy.pencil} description={copy.pencilHelp}>
       <div class="row">
         <Button variant="secondary" onclick={() => void app.openPencilTest()}>

@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "將此頁面以分頁移入 ro",
   "mini_choose_space": "選擇空間",
   "command_mini_open_in_main": "在 ro 中開啟迷你視窗",
-  "command_mini_keep_on_top": "讓迷你視窗保持在最上層"
+  "command_mini_keep_on_top": "讓迷你視窗保持在最上層",
+  "native_report_a_fault_more": "回報問題…",
+  "native_suggest_a_feature_more": "建議功能…"
 }

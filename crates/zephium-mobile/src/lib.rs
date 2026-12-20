@@ -27,6 +27,7 @@ pub mod pairing;
 pub mod pencil_event;
 pub mod pencil_host;
 pub mod previews;
+pub mod report;
 pub mod schedule;
 pub mod shortcuts;
 pub mod split;

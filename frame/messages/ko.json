@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "이 페이지를 ro의 탭으로 옮기기",
   "mini_choose_space": "스페이스 선택",
   "command_mini_open_in_main": "미니 창을 ro에서 열기",
-  "command_mini_keep_on_top": "미니 창을 항상 위에 표시"
+  "command_mini_keep_on_top": "미니 창을 항상 위에 표시",
+  "native_report_a_fault_more": "오류 신고…",
+  "native_suggest_a_feature_more": "기능 제안…"
 }

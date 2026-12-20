@@ -122,6 +122,18 @@
       "js": 518,
       "css": 0
     },
+    "lazy:features/report/components/CrashNotice.svelte": {
+      "js": 4799,
+      "css": 4912
+    },
+    "lazy:features/report/components/ReportDialog.svelte": {
+      "js": 12100,
+      "css": 5475
+    },
+    "lazy:features/report/lib/crash.ts": {
+      "js": 186,
+      "css": 0
+    },
     "lazy:features/search/components/LauncherPanel.svelte": {
       "js": 127272,
       "css": 15043

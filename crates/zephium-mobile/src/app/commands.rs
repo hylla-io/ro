@@ -208,6 +208,18 @@ pub(crate) fn sync_set_enabled(app: AppHandle, enabled: bool) {
 }
 
 /// Opens the built-in Apple Pencil test page in a new tab.
+/// What "Add device info" would add to a report: read here, sent nowhere.
+/// The chrome shows it, and only the person's press of "Open GitHub" puts it
+/// in an address.
+#[tauri::command]
+pub(crate) fn report_device(app: AppHandle) -> crate::report::ReportDevice {
+    crate::report::ReportDevice {
+        version: app.package_info().version.to_string(),
+        system: super::system().unwrap_or_else(|| "iOS".into()),
+        model: super::hardware_model(),
+    }
+}
+
 #[tauri::command]
 pub(crate) fn pencil_test_open(app: AppHandle) -> Reply<String> {
     ops::open_pencil_test(&app)

@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "Sposta questa pagina in ro come scheda",
   "mini_choose_space": "Scegli uno spazio",
   "command_mini_open_in_main": "Apri la mini finestra in ro",
-  "command_mini_keep_on_top": "Mantieni la mini finestra in primo piano"
+  "command_mini_keep_on_top": "Mantieni la mini finestra in primo piano",
+  "native_report_a_fault_more": "Segnala un problema…",
+  "native_suggest_a_feature_more": "Suggerisci una funzione…"
 }

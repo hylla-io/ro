@@ -1123,6 +1123,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       emit();
       return opened.id;
     },
+    report_device: () => ({ version: "0.1.0", system: "iOS 26.1", model: "iPhone17,1" }),
     keyboard_test_open: () => {
       const opened = tab("https://keyboard-test.zephium.invalid/", "Keyboard and trackpad test");
       state.tabs.push(opened);

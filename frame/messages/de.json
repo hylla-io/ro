@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "Diese Seite als Tab in ro verschieben",
   "mini_choose_space": "Space wählen",
   "command_mini_open_in_main": "Kleines Fenster in ro öffnen",
-  "command_mini_keep_on_top": "Kleines Fenster im Vordergrund halten"
+  "command_mini_keep_on_top": "Kleines Fenster im Vordergrund halten",
+  "native_report_a_fault_more": "Fehler melden…",
+  "native_suggest_a_feature_more": "Funktion vorschlagen…"
 }

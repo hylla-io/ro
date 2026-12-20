@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "Mover esta página a ro como pestaña",
   "mini_choose_space": "Elegir un espacio",
   "command_mini_open_in_main": "Abrir la ventana pequeña en ro",
-  "command_mini_keep_on_top": "Mantener la ventana pequeña encima"
+  "command_mini_keep_on_top": "Mantener la ventana pequeña encima",
+  "native_report_a_fault_more": "Informar de un fallo…",
+  "native_suggest_a_feature_more": "Sugerir una función…"
 }

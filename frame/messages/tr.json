@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "Bu sayfayı sekme olarak ro'ya taşı",
   "mini_choose_space": "Alan seç",
   "command_mini_open_in_main": "Mini pencereyi ro'da aç",
-  "command_mini_keep_on_top": "Mini pencereyi üstte tut"
+  "command_mini_keep_on_top": "Mini pencereyi üstte tut",
+  "native_report_a_fault_more": "Hata bildir…",
+  "native_suggest_a_feature_more": "Özellik öner…"
 }

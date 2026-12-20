@@ -23,6 +23,7 @@
   import { loadMediaPlayer } from "$features/media";
   import { mediaPlayer } from "$domain/media-player";
   import { UpdateNotice } from "$features/updates";
+  import { checkCrash, loadCrashNotice, loadReportDialog, reportRequest } from "$features/report";
   import { EssentialsRail } from "$features/essentials";
   import { chooseFromButtonMenu, ExtensionsSection, PinnedExtensions } from "$features/extensions";
   import { loadWebExtensionManager, StoreInstallRail } from "$features/webext";
@@ -110,6 +111,8 @@
       tabs.openChromeMenu(event.clientX, event.clientY, page);
     }),
   );
+  // Once per crash, native says ro stopped on a fault last time.
+  onMount(() => void checkCrash());
   onMount(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
@@ -372,6 +375,27 @@
     };
   });
 
+  // Loaded when Help first asks for a report, then kept: the dialog closes
+  // itself, and a modal must not vanish open.
+  let ReportDialog = $state.raw<Component | null>(null);
+  $effect(() => {
+    if (!reportRequest.pending() || untrack(() => ReportDialog)) return;
+    let live = true;
+    void loadReportDialog().then(
+      (module) => {
+        if (live) ReportDialog = module.default;
+      },
+      () => {
+        if (!live) return;
+        reportRequest.close();
+        notices.show(m.surface_render_failed(), "data");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  });
+
   let handledCommand = 0;
   $effect(() => {
     const command = ui.uiCommand();
@@ -379,6 +403,8 @@
     handledCommand = command.seq;
     untrack(() => {
       if (command.id === "split.choose") chooseSplit();
+      const report = reportRequest.kindOf(command.id);
+      if (report) reportRequest.ask(report);
       if (command.id === "tab.copyLink") void tabs.copyMenuTargetLink().then(linkCopied);
       if (command.id === "page.copyLink") void tabs.copyActiveLink().then(linkCopied);
       if (command.id === "tab.clearSiteData") {
@@ -599,6 +625,8 @@
                 onopen={() => toolHost.open("downloads")}
               />{/if}
             <UpdateNotice view="cards" />
+            {#if reportRequest.crashNotice()}{#await loadCrashNotice() then { default: CrashNotice }}<CrashNotice
+                />{/await}{/if}
             <PrivateReturn />
             {@render player(false)}
           {/if}
@@ -871,6 +899,7 @@
   </div>
 </div>
 {#if ClearSiteData}<ClearSiteData />{/if}
+{#if ReportDialog}<ReportDialog />{/if}
 {#if StoreAsk}<StoreAsk />{/if}
 
 <style>

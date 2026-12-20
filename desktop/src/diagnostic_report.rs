@@ -19,6 +19,9 @@ use redact::Redactor;
 const LOG: &str = "zephium.log";
 const OLDER_LOG: &str = "zephium.1.log";
 const CRASH: &str = "last-crash.txt";
+/// Which crash note the after-a-crash notice last stood for, so each crash
+/// is told once.
+const CRASH_SEEN: &str = "last-crash.seen";
 const LOG_LINES: usize = 300;
 /// A GitHub issue holds 65,536 characters in all, so the log leaves room for
 /// the rest of the form.
@@ -163,7 +166,7 @@ fn recent_files(app: &tauri::AppHandle) -> (Vec<String>, Vec<String>) {
     };
     let mut redactor = redactor(app);
     (
-        crash_lines(dir, &mut redactor, SystemTime::now()),
+        crash_lines(dir, &mut redactor, SystemTime::now(), Some(CRASH_LINES)),
         recent_lines(dir, &mut redactor),
     )
 }
@@ -318,18 +321,66 @@ fn recent_lines(dir: &Path, redactor: &mut Redactor) -> Vec<String> {
     cleaned
 }
 
-/// The first lines of the last crash report, when it is recent.
-fn crash_lines(dir: &Path, redactor: &mut Redactor, now: SystemTime) -> Vec<String> {
-    let path = dir.join(CRASH);
-    let Some(modified) = std::fs::symlink_metadata(&path)
+/// The whole crash note, cleaned as the diagnostics clean it, for a person
+/// to read and choose to add to a report; None when there is no recent one.
+pub(crate) fn crash_note(app: &tauri::AppHandle) -> Option<String> {
+    let dir = crate::diagnostics::log_dir()?;
+    crash_note_in(dir, &mut redactor(app), SystemTime::now())
+}
+
+fn crash_note_in(dir: &Path, redactor: &mut Redactor, now: SystemTime) -> Option<String> {
+    let lines = crash_lines(dir, redactor, now, None);
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// True once for each new recent crash note: the first ask after a crash
+/// answers yes and records the note as told, so the notice never comes
+/// back for it. A note that cannot be recorded as told is not told at all,
+/// rather than told at every launch.
+pub(crate) fn take_new_crash() -> bool {
+    crate::diagnostics::log_dir().is_some_and(|dir| take_new_crash_in(dir, SystemTime::now()))
+}
+
+fn take_new_crash_in(dir: &Path, now: SystemTime) -> bool {
+    let Some((modified, metadata)) = recent_crash(&dir.join(CRASH), now) else {
+        return false;
+    };
+    let since = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let stamp = format!(
+        "{}.{:09} {}",
+        since.as_secs(),
+        since.subsec_nanos(),
+        metadata.len()
+    );
+    let seen = dir.join(CRASH_SEEN);
+    if read_head(&seen, 128).is_some_and(|told| told.trim() == stamp) {
+        return false;
+    }
+    crate::diagnostics::write_private(&seen, stamp.as_bytes()).is_ok()
+}
+
+/// The crash note's time and size, when it is a plain file and recent.
+fn recent_crash(path: &Path, now: SystemTime) -> Option<(SystemTime, std::fs::Metadata)> {
+    let metadata = std::fs::symlink_metadata(path)
         .ok()
-        .filter(|metadata| metadata.is_file())
-        .and_then(|metadata| metadata.modified().ok())
-        .filter(|modified| {
-            now.duration_since(*modified)
-                .is_ok_and(|age| age <= CRASH_AGE)
-        })
-    else {
+        .filter(|metadata| metadata.is_file())?;
+    let modified = metadata.modified().ok().filter(|modified| {
+        now.duration_since(*modified)
+            .is_ok_and(|age| age <= CRASH_AGE)
+    })?;
+    Some((modified, metadata))
+}
+
+/// The lines of the last crash report, when it is recent: the first
+/// `limit` of them, or all that were read.
+fn crash_lines(
+    dir: &Path,
+    redactor: &mut Redactor,
+    now: SystemTime,
+    limit: Option<usize>,
+) -> Vec<String> {
+    let path = dir.join(CRASH);
+    let Some((modified, _)) = recent_crash(&path, now) else {
         return Vec::new();
     };
     let Some(text) = read_head(&path, CRASH_BYTES) else {
@@ -342,7 +393,7 @@ fn crash_lines(dir: &Path, redactor: &mut Redactor, now: SystemTime) -> Vec<Stri
         .chain(
             text.lines()
                 .filter(|line| !line.trim().is_empty())
-                .take(CRASH_LINES)
+                .take(limit.unwrap_or(usize::MAX))
                 .map(|line| redactor.line(line)),
         )
         .collect()
@@ -541,7 +592,7 @@ mod tests {
         let report = "ro 1.0.3 stopped at desktop/src/lib.rs:1:2: bad value for https://example.com/a\nstack\n\nframe /Users/jane/x\n";
         std::fs::write(dir.path().join(CRASH), report).unwrap();
         let now = SystemTime::now();
-        let lines = crash_lines(dir.path(), &mut redactor(), now);
+        let lines = crash_lines(dir.path(), &mut redactor(), now, Some(CRASH_LINES));
         assert!(lines[0].starts_with("Last crash, 20"));
         assert_eq!(
             lines[1],
@@ -549,7 +600,53 @@ mod tests {
         );
         assert_eq!(lines.last().map(String::as_str), Some("frame <path>"));
         let later = now + CRASH_AGE + Duration::from_secs(60);
-        assert!(crash_lines(dir.path(), &mut redactor(), later).is_empty());
+        assert!(crash_lines(dir.path(), &mut redactor(), later, Some(CRASH_LINES)).is_empty());
+    }
+
+    #[test]
+    fn the_crash_note_for_a_report_is_whole_and_cleaned() {
+        let dir = tempfile::tempdir().unwrap();
+        let frames: String = (0..40)
+            .map(|n| format!("frame {n} /Users/jane/x\n"))
+            .collect();
+        let report = format!("ro 1.0.3 stopped at a.rs:1:2: bad https://example.com/a\n{frames}");
+        std::fs::write(dir.path().join(CRASH), report).unwrap();
+        let now = SystemTime::now();
+        let note = crash_note_in(dir.path(), &mut redactor(), now).expect("a recent note");
+        assert!(note.starts_with("Last crash, 20"));
+        assert!(note.contains("bad <url>"));
+        assert!(
+            note.ends_with("frame 39 <path>"),
+            "every line, not the first 24"
+        );
+        for private in ["example.com", "jane"] {
+            assert!(!note.contains(private), "{private} leaked:\n{note}");
+        }
+        let later = now + CRASH_AGE + Duration::from_secs(60);
+        assert_eq!(crash_note_in(dir.path(), &mut redactor(), later), None);
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(crash_note_in(empty.path(), &mut redactor(), now), None);
+    }
+
+    #[test]
+    fn each_crash_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        // Asked after the note is written, as at the next launch.
+        let now = SystemTime::now;
+        assert!(!take_new_crash_in(dir.path(), now()), "no crash, no notice");
+        std::fs::write(dir.path().join(CRASH), "ro stopped\n").unwrap();
+        assert!(take_new_crash_in(dir.path(), now()));
+        assert!(!take_new_crash_in(dir.path(), now()), "told once");
+        // A new crash writes the note again.
+        std::fs::write(dir.path().join(CRASH), "ro stopped again\n").unwrap();
+        assert!(take_new_crash_in(dir.path(), now()));
+        assert!(!take_new_crash_in(dir.path(), now()));
+        let later = now() + CRASH_AGE + Duration::from_secs(60);
+        std::fs::remove_file(dir.path().join(CRASH_SEEN)).unwrap();
+        assert!(
+            !take_new_crash_in(dir.path(), later),
+            "an old crash is not news"
+        );
     }
 
     #[test]

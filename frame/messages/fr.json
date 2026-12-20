@@ -3694,5 +3694,7 @@
   "mini_open_in_main_hint": "Déplacer cette page dans ro en onglet",
   "mini_choose_space": "Choisir un espace",
   "command_mini_open_in_main": "Ouvrir la mini-fenêtre dans ro",
-  "command_mini_keep_on_top": "Garder la mini-fenêtre au premier plan"
+  "command_mini_keep_on_top": "Garder la mini-fenêtre au premier plan",
+  "native_report_a_fault_more": "Signaler un problème…",
+  "native_suggest_a_feature_more": "Suggérer une fonctionnalité…"
 }

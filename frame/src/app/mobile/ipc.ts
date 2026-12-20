@@ -357,6 +357,9 @@ export type ConnectionUsage = {
   resetsAt: number;
 };
 
+/** The release, the system ("iOS 26.1") and the model ("iPhone17,1"): nothing more. */
+export type ReportDevice = { version: string; system: string; model?: string | null };
+
 /** A rect in CSS px from the window's top left. */
 export type Cover = { x: number; y: number; width: number; height: number };
 
@@ -427,6 +430,8 @@ type Commands = {
   pencil_test_open: [Record<string, never>, string];
   /** Opens the built-in keyboard and trackpad test page in a new tab; returns its id. */
   keyboard_test_open: [Record<string, never>, string];
+  /** What "Add device info" would add to a report: read on this device, sent nowhere. */
+  report_device: [Record<string, never>, ReportDevice];
   /** Every site icon this device holds; new ones come by {@link Transport.onIcons}. */
   page_icons: [Record<string, never>, PageIcon[]];
   /** Every tab preview held; new ones and removals come by {@link Transport.onPreview}. */

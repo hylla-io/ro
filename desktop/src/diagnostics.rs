@@ -53,7 +53,7 @@ pub(crate) fn uptime() -> Option<Duration> {
     STARTED.get().map(Instant::elapsed)
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.create(true).write(true).truncate(true);

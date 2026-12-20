@@ -10,6 +10,21 @@ use std::path::Path;
 
 const TARGET: &str = "windows-x86_64-nsis";
 
+/// Every shipped updater verifies with minisign-verify, which accepts only
+/// Ed25519. minisign 0.11 also reads and makes SLH-DSA keys (its default), so a
+/// key of any other algorithm is refused here, before it can sign a release.
+const UPDATER_KEY_ALGORITHM: minisign::KeyAlgorithm = minisign::KeyAlgorithm::Ed25519;
+
+fn updater_public_key(decoded: &str) -> Result<minisign::PublicKey, &'static str> {
+    let public = PublicKeyBox::from_string(decoded)
+        .and_then(|key| key.into_public_key())
+        .map_err(|_| "invalid updater public key")?;
+    if public.algorithm() != UPDATER_KEY_ALGORITHM {
+        return Err("the updater key must be Ed25519");
+    }
+    Ok(public)
+}
+
 pub(crate) fn check_release_assets(arguments: &[String]) -> Result<(), &'static str> {
     let [directory, tag, repository] = arguments else {
         return Err("usage: cargo xtask check-release-assets <directory> <tag> <owner/repo>");
@@ -107,9 +122,7 @@ fn check_assets(
             .map_err(|_| "invalid updater signature or key encoding")?;
         String::from_utf8(bytes).map_err(|_| "invalid updater signature or key encoding")
     };
-    let public = PublicKeyBox::from_string(&decode(public)?)
-        .and_then(|key| key.into_public_key())
-        .map_err(|_| "invalid updater public key")?;
+    let public = updater_public_key(&decode(public)?)?;
     for entry in platforms.values() {
         let asset = entry
             .get("url")
@@ -198,9 +211,7 @@ fn sign(
             .map_err(|_| "invalid signing key encoding")?;
         String::from_utf8(bytes).map_err(|_| "invalid signing key encoding")
     };
-    let public = PublicKeyBox::from_string(&decode(public)?)
-        .and_then(|key| key.into_public_key())
-        .map_err(|_| "invalid updater public key")?;
+    let public = updater_public_key(&decode(public)?)?;
     let secret = SecretKeyBox::from_string(&decode(secret)?)
         .and_then(|key| {
             key.clone()
@@ -208,6 +219,9 @@ fn sign(
                 .or_else(|_| key.into_secret_key(Some(password)))
         })
         .map_err(|_| "cannot unlock updater signing key")?;
+    if secret.algorithm() != UPDATER_KEY_ALGORITHM {
+        return Err("the updater key must be Ed25519");
+    }
     let comment = format!("zephium-updater-v1 version={version} target={TARGET}");
     let signature = minisign::sign(
         Some(&public),
@@ -237,7 +251,7 @@ mod tests {
     fn release_manifest_requires_complete_assets_and_verified_platforms() {
         let directory = tempfile::tempdir().unwrap();
         let directory = directory.path();
-        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(UPDATER_KEY_ALGORITHM).unwrap();
         let encode = |value: String| base64::engine::general_purpose::STANDARD.encode(value);
         let secret = encode(pair.sk.to_box(None).unwrap().to_string());
         let public = encode(pair.pk.to_box().unwrap().to_string());
@@ -351,7 +365,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("installer.exe");
         std::fs::write(&path, b"harmless installer fixture").unwrap();
-        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(UPDATER_KEY_ALGORITHM).unwrap();
         let encode = |value: String| base64::engine::general_purpose::STANDARD.encode(value);
         let secret = encode(pair.sk.to_box(None).unwrap().to_string());
         let public = encode(pair.pk.to_box().unwrap().to_string());
@@ -367,7 +381,7 @@ mod tests {
             parsed.trusted_comment().unwrap(),
             "zephium-updater-v1 version=1.2.4 target=windows-x86_64-nsis"
         );
-        let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let other = minisign::KeyPair::generate_unencrypted_keypair(UPDATER_KEY_ALGORITHM).unwrap();
         assert!(sign(
             &path,
             "1.2.4",
@@ -377,8 +391,11 @@ mod tests {
         )
         .is_err());
         assert!(sign(&path, "v1.2.4", &secret, String::new(), &public).is_err());
-        let encrypted =
-            minisign::KeyPair::generate_encrypted_keypair(Some("fixture password".into())).unwrap();
+        let encrypted = minisign::KeyPair::generate_encrypted_keypair(
+            UPDATER_KEY_ALGORITHM,
+            Some("fixture password".into()),
+        )
+        .unwrap();
         let secret = encode(encrypted.sk.to_box(None).unwrap().to_string());
         let public = encode(encrypted.pk.to_box().unwrap().to_string());
         assert!(sign(&path, "1.2.4", &secret, "fixture password".into(), &public).is_ok());
@@ -390,5 +407,45 @@ mod tests {
             &public
         )
         .is_err());
+    }
+
+    #[test]
+    fn signing_and_release_checks_refuse_a_key_that_is_not_ed25519() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("installer.exe");
+        std::fs::write(&path, b"harmless installer fixture").unwrap();
+        let encode = |value: String| base64::engine::general_purpose::STANDARD.encode(value);
+        let slh = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::SlhDsa)
+            .unwrap();
+        assert_eq!(slh.pk.algorithm(), minisign::KeyAlgorithm::SlhDsa);
+        let slh_secret = encode(slh.sk.to_box(None).unwrap().to_string());
+        let slh_public = encode(slh.pk.to_box().unwrap().to_string());
+        let ed = minisign::KeyPair::generate_unencrypted_keypair(UPDATER_KEY_ALGORITHM).unwrap();
+        let ed_secret = encode(ed.sk.to_box(None).unwrap().to_string());
+        let ed_public = encode(ed.pk.to_box().unwrap().to_string());
+        // A matched SLH-DSA pair would self-verify; it must still be refused.
+        assert_eq!(
+            sign(&path, "1.2.4", &slh_secret, String::new(), &slh_public),
+            Err("the updater key must be Ed25519")
+        );
+        assert_eq!(
+            sign(&path, "1.2.4", &ed_secret, String::new(), &slh_public),
+            Err("the updater key must be Ed25519")
+        );
+        assert_eq!(
+            sign(&path, "1.2.4", &slh_secret, String::new(), &ed_public),
+            Err("the updater key must be Ed25519")
+        );
+        assert!(sign(&path, "1.2.4", &ed_secret, String::new(), &ed_public).is_ok());
+        let slh_text = String::from_utf8(
+            base64::engine::general_purpose::STANDARD
+                .decode(&slh_public)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            updater_public_key(&slh_text).err(),
+            Some("the updater key must be Ed25519")
+        );
     }
 }

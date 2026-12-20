@@ -79,6 +79,13 @@ tauri = { path = "vendor/tauri" }
 tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }
 wry = { path = "vendor/wry" }
 
+# SQLite's own C code is slow unoptimized: in a debug or test build, making
+# one profile database then takes seconds, and tests that use the real store
+# run out of time when the machine is busy. Only that one package is built
+# with optimization; our own code keeps its debug checks.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
 [profile.release]
 # Browser chrome should fail terminally on an invariant violation instead of
 # attempting to unwind through native WebView/Objective-C/COM callbacks.

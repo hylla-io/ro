@@ -473,18 +473,20 @@ mod tests {
         backend.record_visit("https://bank.test/", "Bank", crate::data_store::jar(store));
         backend.record_visit("https://news.test/", "News", Jar::Main);
         assert!(backend.flush(Instant::now() + std::time::Duration::from_secs(5)));
-        let kept: Vec<_> = backend
+        // Both visits fall in one second, so their order is not fixed.
+        let mut kept: Vec<_> = backend
             .store
             .history_page_checked(backend.profile, "", None, None, 10)
             .unwrap()
             .into_iter()
             .map(|visit| (visit.url, visit.login_set))
             .collect();
+        kept.sort();
         assert_eq!(
             kept,
             [
-                ("https://news.test/".to_owned(), None),
                 ("https://bank.test/".to_owned(), Some(set)),
+                ("https://news.test/".to_owned(), None),
             ]
         );
         // The person still sees both, and clearing takes both.

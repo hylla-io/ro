@@ -71,6 +71,36 @@ pub struct LibraryState {
     /// [`RESTORE_DAYS`].
     pub trash: Vec<TrashView>,
     pub sync: LibrarySyncView,
+    /// The Mac takes edits of sign-in sets: only then does the chrome offer
+    /// the Sign-ins picker and list. False before linking and with an older
+    /// Mac, whose spaces all use Main.
+    pub takes_logins: bool,
+    /// The sign-in sets, in order.
+    pub logins: Vec<LoginSetView>,
+}
+
+/// One named set of sign-ins: a cookie store of its own on each device.
+/// Sign-ins themselves never sync; each device signs in once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginSetView {
+    pub id: String,
+    pub name: String,
+    /// The spaces that use it, in order; it can be deleted only when none
+    /// does.
+    pub space_ids: Vec<String>,
+}
+
+/// An edit held until the person agrees: it would build open pages again in
+/// another store, losing what they held, and they may be signed out there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReloadAsk {
+    /// The space the pages would be in.
+    pub space_id: String,
+    pub space_name: String,
+    /// Open tabs here that would reload.
+    pub tabs: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +114,9 @@ pub struct SpaceView {
     pub pinned: Vec<ItemView>,
     /// This device's open tabs in the space.
     pub tab_count: usize,
+    /// The sign-in set ([`LoginSetView::id`]) its pages use; None: Main.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,6 +227,9 @@ pub enum LibraryCommand {
         name: String,
         #[serde(default)]
         look: SpaceLook,
+        /// The sign-in set it uses; none: Main.
+        #[serde(default)]
+        login: Option<String>,
     },
     RenameSpace {
         id: String,
@@ -255,10 +291,37 @@ pub enum LibraryCommand {
     OpenItem {
         id: String,
     },
-    /// Moves one of this device's tabs to another space.
+    /// Moves one of this device's tabs to another space. When that space
+    /// uses other sign-ins it answers [`LibraryReply::AsksReload`] and
+    /// moves nothing; send it again with `confirmed` once the person
+    /// agreed.
     MoveTab {
         tab_id: String,
         space_id: String,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Gives a space the sign-ins of set `login` (none: Main). Asks first
+    /// as [`Self::MoveTab`] does when its open tabs here would reload.
+    SetSpaceLogin {
+        id: String,
+        #[serde(default)]
+        login: Option<String>,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Makes a set of sign-ins; native makes its id. Answers
+    /// [`LibraryReply::Created`] with it.
+    CreateLoginSet {
+        name: String,
+    },
+    RenameLoginSet {
+        id: String,
+        name: String,
+    },
+    /// Deletes a set no space uses, on every device, and its sign-ins.
+    DeleteLoginSet {
+        id: String,
     },
     /// Opens another device's tab here, in the current space.
     OpenRemoteTab {
@@ -291,6 +354,11 @@ pub enum LibraryReply {
     },
     State {
         state: LibraryState,
+    },
+    /// Nothing was changed: ask the person, then send the command again
+    /// with `confirmed`.
+    AsksReload {
+        ask: ReloadAsk,
     },
 }
 
@@ -353,7 +421,7 @@ mod tests {
 
     #[test]
     fn commands_read_the_chrome_shape() {
-        let cases: [(&str, LibraryCommand); 4] = [
+        let cases: [(&str, LibraryCommand); 10] = [
             (r#"{"kind":"state"}"#, LibraryCommand::State),
             (
                 r#"{"kind":"addItem","url":"https://a.test/","title":"A","shelf":"essentials","tabId":"t3"}"#,
@@ -371,6 +439,7 @@ mod tests {
                 LibraryCommand::MoveTab {
                     tab_id: "t1".into(),
                     space_id: "s1".into(),
+                    confirmed: false,
                 },
             ),
             (
@@ -378,7 +447,49 @@ mod tests {
                 LibraryCommand::CreateSpace {
                     name: "Work".into(),
                     look: SpaceLook::default(),
+                    login: None,
                 },
+            ),
+            (
+                r#"{"kind":"moveTab","tabId":"t1","spaceId":"s1","confirmed":true}"#,
+                LibraryCommand::MoveTab {
+                    tab_id: "t1".into(),
+                    space_id: "s1".into(),
+                    confirmed: true,
+                },
+            ),
+            (
+                r#"{"kind":"setSpaceLogin","id":"s1","login":null}"#,
+                LibraryCommand::SetSpaceLogin {
+                    id: "s1".into(),
+                    login: None,
+                    confirmed: false,
+                },
+            ),
+            (
+                r#"{"kind":"setSpaceLogin","id":"s1","login":"L1","confirmed":true}"#,
+                LibraryCommand::SetSpaceLogin {
+                    id: "s1".into(),
+                    login: Some("L1".into()),
+                    confirmed: true,
+                },
+            ),
+            (
+                r#"{"kind":"createLoginSet","name":"Work"}"#,
+                LibraryCommand::CreateLoginSet {
+                    name: "Work".into(),
+                },
+            ),
+            (
+                r#"{"kind":"renameLoginSet","id":"L1","name":"Bank"}"#,
+                LibraryCommand::RenameLoginSet {
+                    id: "L1".into(),
+                    name: "Bank".into(),
+                },
+            ),
+            (
+                r#"{"kind":"deleteLoginSet","id":"L1"}"#,
+                LibraryCommand::DeleteLoginSet { id: "L1".into() },
             ),
         ];
         for (json, expected) in cases {
@@ -416,5 +527,22 @@ mod tests {
         assert!(state.get("currentSpaceId").is_some());
         assert_eq!(state["sync"]["pendingEdits"], 0);
         assert_eq!(state["carefulDeletes"], false);
+        assert_eq!(state["takesLogins"], false);
+        assert_eq!(state["logins"], serde_json::json!([]));
+        let ask = serde_json::to_value(LibraryReply::AsksReload {
+            ask: ReloadAsk {
+                space_id: "s1".into(),
+                space_name: "Work".into(),
+                tabs: 2,
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            ask,
+            serde_json::json!({
+                "kind": "asksReload",
+                "ask": {"spaceId": "s1", "spaceName": "Work", "tabs": 2}
+            })
+        );
     }
 }

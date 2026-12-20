@@ -284,6 +284,9 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     }
     library.follow_active();
     let _ = shared.library.set(library);
+    // A page waits for its space to be known, so it opens with the right
+    // sign-ins: now it is.
+    pages::refresh(app);
     *shared.icons() = SiteIcons::restore(files.load_icons());
     let pending = files.pending();
     let _ = shared.files.set(files);

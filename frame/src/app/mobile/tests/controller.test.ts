@@ -641,3 +641,108 @@ describe("HistoryModel", () => {
     expect(model.entries).toHaveLength(before);
   });
 });
+
+describe("sign-ins per space", () => {
+  const tabSpace = (app: MobileController, id: string) =>
+    app.library.tabSpaces[id] ?? app.library.currentSpaceId;
+
+  it("asks before a tab moves to a space with other sign-ins, and moves it once agreed", async () => {
+    const { app, transport } = await started({ paired: true });
+    transport.remote((library) => {
+      library.spaces[1]!.login = "logins-bank";
+    });
+    const tab = app.state.tabs[0]!.id;
+    expect(tabSpace(app, tab)).toBe("space-work");
+    app.startMove({ kind: "tab", id: tab });
+    await app.moveTo("space-home");
+    expect(app.sheet).toBe("ask");
+    expect(app.ask).toEqual({
+      kind: "moveTab",
+      tabId: tab,
+      ask: { spaceId: "space-home", spaceName: "Home", tabs: 1 },
+    });
+    expect(tabSpace(app, tab)).toBe("space-work");
+    // Cancel: nothing moves.
+    app.close();
+    expect(app.ask).toBeNull();
+    expect(app.sheet).toBeNull();
+    expect(tabSpace(app, tab)).toBe("space-work");
+    // Agreed: moved, with the question answered.
+    app.startMove({ kind: "tab", id: tab });
+    await app.moveTo("space-home");
+    await app.confirmAsk();
+    expect(app.sheet).toBeNull();
+    expect(tabSpace(app, tab)).toBe("space-home");
+    const moves = transport.calls
+      .filter((call) => call.command === "library")
+      .map((call) => (call.args as { command: { kind: string; confirmed?: boolean } }).command)
+      .filter((command) => command.kind === "moveTab");
+    expect(moves.map((command) => command.confirmed)).toEqual([false, false, true]);
+  });
+
+  it("moves at once between spaces with the same sign-ins", async () => {
+    const { app } = await started({ paired: true });
+    const tab = app.state.tabs[0]!.id;
+    app.startMove({ kind: "tab", id: tab });
+    await app.moveTo("space-home");
+    expect(app.sheet).toBeNull();
+    expect(app.ask).toBeNull();
+    expect(tabSpace(app, tab)).toBe("space-home");
+  });
+
+  it("asks before a space with open tabs takes other sign-ins; the editor waits for the answer", async () => {
+    const { app, transport } = await started({ paired: true });
+    app.editSpace("space-work");
+    expect(await app.saveSpace("Work", { icon: { symbol: 1 }, color: 1 }, "logins-bank")).toBe(
+      false,
+    );
+    expect(app.sheet).toBe("ask");
+    expect(app.ask?.kind).toBe("spaceLogin");
+    expect(transport.library().spaces[0]!.login).toBeUndefined();
+    // Cancel goes back to the editor, nothing changed.
+    app.close();
+    expect(app.sheet).toBe("space");
+    expect(await app.saveSpace("Work", { icon: { symbol: 1 }, color: 1 }, "logins-bank")).toBe(
+      false,
+    );
+    await app.confirmAsk();
+    expect(app.sheet).toBeNull();
+    expect(transport.library().spaces[0]!.login).toBe("logins-bank");
+    // An empty space takes them at once.
+    app.editSpace("space-home");
+    for (const tab of app.state.tabs.filter((each) => tabSpace(app, each.id) === "space-home"))
+      await app.closeTab(tab.id);
+    expect(await app.saveSpace("Home", { icon: { symbol: 2 }, color: 5 }, "logins-bank")).toBe(
+      true,
+    );
+    expect(app.sheet).toBeNull();
+    expect(transport.library().spaces[1]!.login).toBe("logins-bank");
+  });
+
+  it("makes sets natively, and asks before deleting one no space uses", async () => {
+    const { app, transport } = await started({ paired: true });
+    const id = await app.createLoginSet("Travel");
+    expect(id).toMatch(/^logins-/u);
+    expect(app.library.logins?.map((set) => set.name)).toEqual(["Bank", "Travel"]);
+    expect(await app.renameLoginSet(id!, "Trips")).toBe(true);
+    expect(app.library.logins?.[1]?.name).toBe("Trips");
+    // A set in use is not offered for deletion.
+    transport.remote((library) => {
+      library.spaces[0]!.login = "logins-bank";
+    });
+    app.askDeleteLoginSet("logins-bank");
+    expect(app.sheet).toBeNull();
+    app.askDeleteLoginSet(id!);
+    expect(app.sheet).toBe("ask");
+    expect(app.ask).toEqual({ kind: "deleteLogins", id, name: "Trips" });
+    await app.confirmAsk();
+    expect(app.library.logins?.map((set) => set.name)).toEqual(["Bank"]);
+  });
+
+  it("offers no sign-ins before linking", async () => {
+    const { app } = await started();
+    expect(app.library.takesLogins).toBeFalsy();
+    expect(await app.createLoginSet("Bank")).toBeNull();
+    expect(app.notice).toMatch(/does not offer sign-ins/u);
+  });
+});

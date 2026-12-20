@@ -27,6 +27,8 @@ import type {
   DeleteWarning,
   DeviceTabs,
   LibraryState,
+  LoginSetView,
+  ReloadAsk,
   RemoteTab,
   SpaceLook,
   SpaceView,
@@ -205,4 +207,65 @@ export function deleteWording(warning: DeleteWarning): {
     lines.push(copy.restoreHint(warning.restoreDays));
   }
   return { title: copy.removeItemTitle(name, target.shelf), lines, confirm: copy.remove };
+}
+
+/** The sign-in sets the chrome offers: none while the Mac takes none. */
+export function loginSetsOf(library: LibraryState): LoginSetView[] {
+  return library.takesLogins ? (library.logins ?? []) : [];
+}
+
+/** The names of the spaces that use a set, in order. */
+export function spacesUsing(set: LoginSetView, library: LibraryState): string[] {
+  return set.spaceIds
+    .map((id) => library.spaces.find((space) => space.id === id)?.name)
+    .filter((name): name is string => name !== undefined);
+}
+
+/** A space's sign-ins in words, for its row's description; null for Main. */
+export function signInsOf(space: Pick<SpaceView, "login">, library: LibraryState): string | null {
+  if (!space.login) return null;
+  const set = loginSetsOf(library).find((each) => each.id === space.login);
+  return set ? copy.signInsOf(set.name) : null;
+}
+
+/**
+ * What the chrome asks before a change native held: a tab moving to a space
+ * with other sign-ins, a space taking other sign-ins while its tabs are open,
+ * or deleting a set and every sign-in it holds.
+ */
+export type Ask =
+  | { kind: "moveTab"; tabId: string; ask: ReloadAsk }
+  | { kind: "spaceLogin"; id: string; login: string | null; ask: ReloadAsk }
+  | { kind: "deleteLogins"; id: string; name: string };
+
+/** The words of an ask: its title, what it says, its button, and whether that button destroys. */
+export function askWording(ask: Ask): {
+  title: string;
+  lines: string[];
+  confirm: string;
+  danger: boolean;
+} {
+  switch (ask.kind) {
+    case "moveTab":
+      return {
+        title: copy.moveAskTitle(ask.ask.spaceName),
+        lines: [copy.moveAskBody],
+        confirm: copy.move,
+        danger: false,
+      };
+    case "spaceLogin":
+      return {
+        title: copy.loginAskTitle(ask.ask.spaceName),
+        lines: [copy.loginAskBody(ask.ask.tabs)],
+        confirm: copy.change,
+        danger: false,
+      };
+    case "deleteLogins":
+      return {
+        title: copy.deleteSignInsTitle,
+        lines: [copy.deleteSignInsBody, copy.deleteSignInsSpread(ask.name)],
+        confirm: copy.delete,
+        danger: true,
+      };
+  }
 }

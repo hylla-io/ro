@@ -26,9 +26,11 @@ import { appletNameOf, isAppletIconUrl } from "./model/applets";
 import {
   asksToConfirm,
   browsingTabs,
+  loginSetsOf,
   openTabsInSpace,
   sameLook,
   tabsInSpace,
+  type Ask,
 } from "./model/spaces";
 import {
   LayoutReporter,
@@ -44,8 +46,9 @@ import { keptPreviews, withPreview } from "./model/previews";
 /**
  * A full-screen sheet on the phone, a panel on the iPad. "space" edits or
  * makes a space, "appletIcon" picks an applet's icon, "move" moves a tab or
- * a kept page to another space, and
- * "confirm" asks before a delete; each opens over the sheet it came from
+ * a kept page to another space,
+ * "confirm" asks before a delete, and "ask" before pages reload with other
+ * sign-ins or a set of sign-ins goes; each opens over the sheet it came from
  * and goes back to it. "devices" lists what is open on the other devices.
  */
 export type Sheet =
@@ -58,7 +61,8 @@ export type Sheet =
   | "space"
   | "appletIcon"
   | "move"
-  | "confirm";
+  | "confirm"
+  | "ask";
 
 /** What Move to space moves: one of this device's tabs, or a kept page. */
 export type Moving = { kind: "tab"; id: string } | { kind: "item"; id: string; shelf: Shelf };
@@ -115,6 +119,8 @@ export class MobileController {
   /** The space the space sheet edits; null while it makes a new one. */
   editing = $state<string | null>(null);
   moving = $state<Moving | null>(null);
+  /** What the ask sheet asks before native goes on. */
+  ask = $state<Ask | null>(null);
   /** The phone's tab grid shows this device's tabs, or the other devices'. */
   gridView = $state<"here" | "devices">("here");
   /** Devices whose tabs are folded away, by id. */
@@ -538,6 +544,7 @@ export class MobileController {
   close(): void {
     if (this.sheet === "confirm") this.warning = null;
     if (this.sheet === "move") this.moving = null;
+    if (this.sheet === "ask") this.ask = null;
     this.sheet = this.#under.pop() ?? null;
   }
 
@@ -546,6 +553,7 @@ export class MobileController {
     this.#under = [];
     this.warning = null;
     this.moving = null;
+    this.ask = null;
     this.sheet = null;
   }
 
@@ -737,11 +745,20 @@ export class MobileController {
     this.#over("space");
   }
 
-  /** Makes the space the sheet edits, or saves its name and look. */
-  async saveSpace(name: string, look: SpaceLook): Promise<boolean> {
+  /**
+   * Makes the space the sheet edits, or saves its name, look and, when given,
+   * its sign-ins (null: Main). Other sign-ins for a space with open tabs ask
+   * first: the sheet stays until the person answers.
+   */
+  async saveSpace(name: string, look: SpaceLook, login?: string | null): Promise<boolean> {
     const id = this.editing;
     if (id === null) {
-      const reply = await this.#library({ kind: "createSpace", name, look });
+      const reply = await this.#library({
+        kind: "createSpace",
+        name,
+        look,
+        ...(login ? { login } : {}),
+      });
       if (reply?.kind !== "created") return false;
       this.close();
       // A new space is shown at once, as on the Mac.
@@ -757,8 +774,60 @@ export class MobileController {
       return false;
     if (!sameLook(look, space.look) && !(await this.#library({ kind: "setSpaceLook", id, look })))
       return false;
+    if (login !== undefined && login !== (space.login ?? null)) {
+      const reply = await this.#library({ kind: "setSpaceLogin", id, login });
+      if (!reply) return false;
+      if (reply.kind === "asksReload") {
+        this.ask = { kind: "spaceLogin", id, login, ask: reply.ask };
+        this.#over("ask");
+        return false;
+      }
+    }
     this.close();
     return true;
+  }
+
+  /** Makes a set of sign-ins; native makes its id. Gives the id, or null when refused. */
+  async createLoginSet(name: string): Promise<string | null> {
+    const reply = await this.#library({ kind: "createLoginSet", name });
+    return reply?.kind === "created" ? reply.id : null;
+  }
+
+  async renameLoginSet(id: string, name: string): Promise<boolean> {
+    return (await this.#library({ kind: "renameLoginSet", id, name })) !== null;
+  }
+
+  /** Asks before deleting a set no space uses, with every sign-in it holds. */
+  askDeleteLoginSet(id: string): void {
+    const set = loginSetsOf(this.library).find((each) => each.id === id);
+    if (!set || set.spaceIds.length) return;
+    this.ask = { kind: "deleteLogins", id, name: set.name };
+    this.#over("ask");
+  }
+
+  /** Goes on with what the ask sheet asked about. */
+  async confirmAsk(): Promise<void> {
+    const ask = this.ask;
+    this.close();
+    if (!ask) return;
+    if (ask.kind === "moveTab") {
+      await this.#moveTab(ask.tabId, ask.ask.spaceId, true);
+    } else if (ask.kind === "spaceLogin") {
+      // The editor's other changes are saved: it closes with this one.
+      if (this.sheet === "space") this.close();
+      await this.#library({ kind: "setSpaceLogin", id: ask.id, login: ask.login, confirmed: true });
+    } else {
+      await this.#library({ kind: "deleteLoginSet", id: ask.id });
+    }
+  }
+
+  /** Moves a tab; native asks first when the space uses other sign-ins. */
+  async #moveTab(tabId: string, spaceId: string, confirmed: boolean): Promise<void> {
+    const reply = await this.#library({ kind: "moveTab", tabId, spaceId, confirmed });
+    if (reply?.kind === "asksReload") {
+      this.ask = { kind: "moveTab", tabId, ask: reply.ask };
+      this.#over("ask");
+    }
   }
 
   /** Moves a space one place earlier or later. */
@@ -843,11 +912,11 @@ export class MobileController {
     const moving = this.moving;
     this.close();
     if (!moving) return;
-    await this.#library(
-      moving.kind === "tab"
-        ? { kind: "moveTab", tabId: moving.id, spaceId }
-        : { kind: "moveItem", id: moving.id, spaceId, shelf: moving.shelf },
-    );
+    if (moving.kind === "tab") {
+      await this.#moveTab(moving.id, spaceId, false);
+      return;
+    }
+    await this.#library({ kind: "moveItem", id: moving.id, spaceId, shelf: moving.shelf });
   }
 
   /** Opens another device's tab here, in the space shown. */

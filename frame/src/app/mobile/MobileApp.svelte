@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import AddressSheet from "./components/AddressSheet.svelte";
+  import AskSheet from "./components/AskSheet.svelte";
   import HistorySheet from "./components/HistorySheet.svelte";
   import ConfirmSheet from "./components/ConfirmSheet.svelte";
   import DevicesSheet from "./components/DevicesSheet.svelte";
@@ -224,6 +225,8 @@
     <MoveSheet {app} {wide} />
   {:else if app.sheet === "confirm"}
     <ConfirmSheet {app} {wide} />
+  {:else if app.sheet === "ask"}
+    <AskSheet {app} {wide} />
   {/if}
 </div>
 

@@ -211,10 +211,10 @@ test("a device not heard from for over ten minutes says when it last synced", as
   });
   const sheet = await openDevices(false);
   const ipad = sheet.getByRole("button", { name: /^iPad/ });
-  await expect.element(ipad).toHaveTextContent(copy.lastSynced(copy.hoursAgo(1)));
+  await expect.element(ipad).toMatchTextContent(copy.lastSynced(copy.hoursAgo(1)));
   expect(ipad.element().closest("li")?.dataset.stale).toBe("true");
   const mac = sheet.getByRole("button", { name: /^MacBook Pro/ });
-  await expect.element(mac).toHaveTextContent(copy.seen(copy.justNow));
+  await expect.element(mac).toMatchTextContent(copy.seen(copy.justNow));
   expect(mac.element().closest("li")?.dataset.stale).toBe("false");
 });
 

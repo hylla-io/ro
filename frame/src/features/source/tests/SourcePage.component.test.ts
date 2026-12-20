@@ -99,7 +99,7 @@ test("a source that is gone says so instead of showing an empty page", async () 
   native.source.mockResolvedValue(null);
   await render(SourcePage, { props: { tab: "tab-2" } });
 
-  await expect.element(page.getByRole("alert")).toHaveTextContent("no longer available");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("no longer available");
   await expect.element(page.getByRole("button", { name: "Copy source" })).not.toBeInTheDocument();
 });
 
@@ -107,7 +107,7 @@ test("a page too long to draw whole says only the first part is shown", async ()
   native.source.mockResolvedValue(document("x\n".repeat(25_000)));
   const screen = await render(SourcePage, { props: { tab: "tab-3" } });
 
-  await expect.element(page.getByRole("status")).toHaveTextContent("only the first part");
+  await expect.element(page.getByRole("status")).toMatchTextContent("only the first part");
   expect(screen.container.querySelectorAll(".line").length).toBe(20_000);
   await expect.element(page.getByText("Lines: 25,000")).toBeVisible();
 });

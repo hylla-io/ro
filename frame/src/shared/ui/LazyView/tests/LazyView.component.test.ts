@@ -10,7 +10,7 @@ test("load failures are bounded presentation text and retry the actual loader", 
     .mockRejectedValueOnce(new Error("private payload must not appear"))
     .mockResolvedValue({ default: Loaded });
   const screen = await render(Harness, { loader });
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("View unavailable");
+  await expect.element(screen.getByRole("alert")).toMatchTextContent("View unavailable");
   expect(screen.container.textContent).not.toContain("private payload");
   await screen.getByRole("button", { name: "Retry" }).click();
   await expect.element(screen.getByText("Ready", { exact: true })).toBeVisible();

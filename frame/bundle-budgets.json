@@ -451,11 +451,11 @@
       "css": 6727
     },
     "lazy:features/work/components/WorkCanvas.svelte": {
-      "js": 445418,
-      "css": 123414
+      "js": 457522,
+      "css": 124042
     },
     "lazy:features/work/components/WorkEnvironmentWorkspace.svelte": {
-      "js": 593323,
+      "js": 593347,
       "css": 52946
     },
     "lazy:features/work/components/WorkFileInspector.svelte": {

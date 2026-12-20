@@ -124,5 +124,5 @@ test("the scope menu changes what the panel is showing", async () => {
   await expect.element(scope).toHaveTextContent("Today");
   await scope.click();
   await screen.getByRole("menuitemcheckbox", { name: "All tasks", exact: true }).click();
-  await expect.element(screen.getByRole("button", { name: /Show/u })).toHaveTextContent("All");
+  await expect.element(screen.getByRole("button", { name: /Show/u })).toMatchTextContent("All");
 });

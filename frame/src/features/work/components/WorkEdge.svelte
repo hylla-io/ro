@@ -35,7 +35,7 @@
 
 <script lang="ts">
   import { getContext, onMount } from "svelte";
-  import { useStore, ViewportPortal, type EdgeProps } from "@xyflow/svelte";
+  import { useSvelteFlowStore, ViewportPortal, type EdgeProps } from "@xyflow/svelte";
   import { watchStill } from "$shared/lib/still";
   import { canvasArrival } from "../lib/canvas-context";
   import { duration, easing, reducedMotion, type Duration } from "$shared/lib/motion";
@@ -61,7 +61,7 @@
   const arrival = getContext<((id: string) => Duration | null) | undefined>(canvasArrival);
   const tone = $derived((data?.tone as Tone | undefined) ?? "relation");
   const route = $derived(data?.route as Route | undefined);
-  const store = useStore();
+  const store = useSvelteFlowStore();
   /** Where a node stands now; read again whenever any node moves. */
   const corner = (id: string) => {
     void store.nodes;

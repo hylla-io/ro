@@ -103,7 +103,7 @@ test("a failed confirmation load leaves the next tab command available", async (
   emitNativeEvent("uiCommand", "tab.clearSiteData");
   await expect
     .element(page.getByRole("dialog"))
-    .toHaveTextContent("Clear data for second.example?");
+    .toMatchTextContent("Clear data for second.example?");
   expect(native.clear).not.toHaveBeenCalled();
   await page.getByRole("button", { name: "Cancel" }).click();
 });
@@ -118,7 +118,7 @@ test("an earlier load failure cannot dismiss a replacement, even for the same si
   await open();
   emitNativeEvent("uiCommand", "page.clearSiteData");
   const dialog = page.getByRole("dialog");
-  await expect.element(dialog).toHaveTextContent("Clear data for example.com?");
+  await expect.element(dialog).toMatchTextContent("Clear data for example.com?");
   fail(new Error("first load failed"));
   await new Promise((resolve) => requestAnimationFrame(resolve));
   expect(notices.notice()).toBeNull();

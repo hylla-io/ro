@@ -194,7 +194,9 @@ test("streaming: text grows with numbered cites under one working line", async (
   await expect.element(screen.getByText("Thinking…").first()).toBeVisible();
   expect(screen.container.querySelectorAll(".orb")).toHaveLength(1);
   await screen.getByRole("button", { name: /Source 1/u }).hover();
-  await expect.element(screen.getByRole("tooltip")).toHaveTextContent(/On news\.ycombinator\.com/u);
+  await expect
+    .element(screen.getByRole("tooltip"))
+    .toMatchTextContent(/On news\.ycombinator\.com/u);
   await capture(screen.container, "streaming");
 });
 

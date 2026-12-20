@@ -26,5 +26,5 @@ test("capacity retry is an explicit navigation to the held intent, while waiting
     },
   });
   await expect.element(screen.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Making room for this page");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Making room for this page");
 });

@@ -56,7 +56,7 @@ test("the real toggle dispatches intent and never invents applied protection", a
   complete({ state: "unavailable" });
   await expect
     .element(screen.getByRole("status"))
-    .toHaveTextContent("Could not confirm this change");
+    .toMatchTextContent("Could not confirm this change");
   await expect.element(toggle).toBeEnabled();
   expect(screen.container.textContent).not.toContain("Protection is active.");
 });
@@ -69,7 +69,7 @@ test("filter refresh uses the real updater and reports pending settlement", asyn
   const screen = await render(ProtectionControls);
   await screen.getByRole("button", { name: "Check for updates" }).click();
   expect(blocker.refreshSources).toHaveBeenCalledExactlyOnceWith();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("still being applied");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("still being applied");
 });
 
 test.each([

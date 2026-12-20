@@ -157,7 +157,7 @@ test("a Mac with Dictation off says so and opens Keyboard settings, not a retry"
   const screen = await render(VoiceStage);
   await listening();
   emitNativeEvent("voiceChanged", change(7, { phase: "failed", fault: "dictation_off" }));
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Dictation is off on this Mac.");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Dictation is off on this Mac.");
   await page.getByRole("button", { name: "Open Keyboard Settings" }).click();
   expect(native.privacy).toHaveBeenCalledWith("dictation");
   await screen.unmount();

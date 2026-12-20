@@ -46,9 +46,9 @@ test("the dialog lists the sites with what each holds", async () => {
   await expect.element(dialog.getByRole("listitem")).toHaveLength(3);
   await expect
     .element(dialog.getByRole("listitem").nth(0))
-    .toHaveTextContent("Cookies and site data");
-  await expect.element(dialog.getByRole("listitem").nth(1)).toHaveTextContent("Cookies");
-  await expect.element(dialog.getByRole("listitem").nth(2)).toHaveTextContent("Site data");
+    .toMatchTextContent("Cookies and site data");
+  await expect.element(dialog.getByRole("listitem").nth(1)).toMatchTextContent("Cookies");
+  await expect.element(dialog.getByRole("listitem").nth(2)).toMatchTextContent("Site data");
   expect(dialog.element().textContent).not.toContain("Only sites that stored cookies");
 });
 
@@ -94,7 +94,7 @@ test("a site that could not be removed stays listed and says so", async () => {
 
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("Couldn't remove the data of example.com");
+    .toMatchTextContent("Couldn't remove the data of example.com");
   await expect.element(dialog.getByRole("listitem")).toHaveLength(3);
 });
 
@@ -139,7 +139,7 @@ test("a site only partly removed stays listed and says some of its data is left"
 
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("Some of the data of example.com couldn't be removed");
+    .toMatchTextContent("Some of the data of example.com couldn't be removed");
   await expect.element(dialog.getByRole("listitem")).toHaveLength(3);
 });
 
@@ -182,7 +182,7 @@ test("a list that cannot be read offers to try again", async () => {
   listing();
   const dialog = await open();
 
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Couldn't list the sites");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Couldn't list the sites");
   await dialog.getByRole("button", { name: "Try again" }).click();
   await expect.element(dialog.getByText("example.com")).toBeVisible();
 });

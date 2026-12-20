@@ -61,6 +61,7 @@
     absolutePosition,
     containingArea,
     defaultSize,
+    FIT_PADDING,
     isAgentNode,
     isAreaNode,
     isItemNode,
@@ -893,7 +894,7 @@
       {edgeTypes}
       bind:viewport
       fitView={scene.items.length > 0 && !restoredViewport && !home}
-      fitViewOptions={{ padding: 0.2, duration: 0 }}
+      fitViewOptions={{ padding: FIT_PADDING, duration: 0 }}
       minZoom={0.2}
       maxZoom={2}
       nodeExtent={[
@@ -964,13 +965,17 @@
       }}
       onnodedragstop={({ targetNode, nodes: carried }) => {
         onmoved?.(carried.map((node) => node.id));
-        settleDrop(carried.map((node) => node.id));
-        if (!targetNode || !isItemNode(targetNode as WorkNode)) return;
-        const node = nodes.find((candidate) => candidate.id === targetNode.id);
-        if (!node || !isItemNode(node) || !authoritative.has(node.id)) return;
-        const area = containingArea(node, nodes);
-        const current = node.parentId ? node.parentId.slice("area:".length) : null;
-        if (area !== current) onareachange?.(node.id, area);
+        // The flow writes where the drag ended into `nodes` after this call
+        // returns; what follows reads and moves the cards from there.
+        void tick().then(() => {
+          settleDrop(carried.map((node) => node.id));
+          if (!targetNode || !isItemNode(targetNode as WorkNode)) return;
+          const node = nodes.find((candidate) => candidate.id === targetNode.id);
+          if (!node || !isItemNode(node) || !authoritative.has(node.id)) return;
+          const area = containingArea(node, nodes);
+          const current = node.parentId ? node.parentId.slice("area:".length) : null;
+          if (area !== current) onareachange?.(node.id, area);
+        });
       }}
       onmoveend={() => {
         aim = undefined;
@@ -1044,6 +1049,9 @@
   .work-canvas :global(.svelte-flow) {
     min-height: 240px;
     background: transparent;
+
+    /* The canvas takes the chrome's light or dark, never the system's. */
+    color-scheme: inherit;
   }
 
   /* stylelint-disable-next-line selector-class-pattern */

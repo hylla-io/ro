@@ -33,13 +33,13 @@ for (const kind of ["sign_in", "check"] as const) {
     await screen.unmount();
 
     const returning = await render(SignInCard, { ask: { ...ask, state: "working" } });
-    await expect.element(returning.getByRole("status")).toHaveTextContent("Continuing");
+    await expect.element(returning.getByRole("status")).toMatchTextContent("Continuing");
     expect(returning.container.textContent).not.toContain("Signed in");
     expect(returning.container.querySelectorAll("button")).toHaveLength(0);
     await returning.unmount();
 
     const failed = await render(SignInCard, { ask: { ...ask, page: null, state: "failed" } });
-    await expect.element(failed.getByRole("status")).toHaveTextContent("Not done");
+    await expect.element(failed.getByRole("status")).toMatchTextContent("Not done");
     await failed.unmount();
   });
 }

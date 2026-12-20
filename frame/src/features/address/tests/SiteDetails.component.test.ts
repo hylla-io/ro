@@ -179,7 +179,7 @@ test("a change that did not go through says so and shows what is saved", async (
   await camera.getByRole("radio", { name: "Block" }).click();
   await expect
     .element(screen.getByRole("alert"))
-    .toHaveTextContent("Couldn't change this site's permission.");
+    .toMatchTextContent("Couldn't change this site's permission.");
   await expect.element(camera.getByRole("radio", { name: "Allow" })).toBeChecked();
 });
 

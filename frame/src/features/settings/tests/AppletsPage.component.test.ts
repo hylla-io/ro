@@ -125,7 +125,7 @@ test("a pasted link goes to native only when it is whole, and a refusal is read 
   const add = page.getByRole("button", { name: "Add", exact: true });
   await expect.element(add).toBeDisabled();
   await field.fill("not a link");
-  await expect.element(page.getByRole("alert")).toHaveTextContent("not an applet pairing link");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("not an applet pairing link");
   await expect.element(field).toHaveAttribute("aria-invalid", "true");
   await field.fill(LINK);
   native.pair.mockResolvedValueOnce({

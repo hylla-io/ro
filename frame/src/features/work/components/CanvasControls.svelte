@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { useSvelteFlow, useViewport, Panel } from "@xyflow/svelte";
   import { duration, reducedMotion } from "$shared/lib/motion";
+  import { FIT_PADDING } from "../lib/canvas-model";
   import * as m from "$shared/i18n/messages";
   let {
     bottomInset = 0,
@@ -48,7 +49,7 @@
       padding:
         bottomInset > 0
           ? { top: "110px", bottom: `${bottomInset + 32}px`, left: "40px", right: "40px" }
-          : 0.2,
+          : FIT_PADDING,
     });
   }
   /** 0 fits the view and 1 shows it at actual size, while the canvas holds the keyboard. */

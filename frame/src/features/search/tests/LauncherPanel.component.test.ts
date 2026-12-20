@@ -359,7 +359,7 @@ test("arithmetic is answered in place, and Enter copies the answer", async () =>
   await screen.getByRole("combobox").fill("1200 * 1.2 + 15%");
   // The answer does not wait for native.
   const answer = screen.getByRole("option", { name: /Calculator/u });
-  await expect.element(answer).toHaveTextContent("1,656");
+  await expect.element(answer).toMatchTextContent("1,656");
   await reply("1200 * 1.2 + 15%", [search("1200 * 1.2 + 15%")]);
   await new Promise((done) => setTimeout(done, 320));
   glass(native.layout.mock.calls.at(-1)![0]);

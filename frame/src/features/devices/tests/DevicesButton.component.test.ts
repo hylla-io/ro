@@ -279,9 +279,9 @@ test("a device not heard from for over ten minutes says when it last synced, and
   const fresh = panel().getByRole("button", { name: /Fresh/u }).first();
   const quiet = panel().getByRole("button", { name: /Quiet/u }).first();
   const never = panel().getByRole("button", { name: /Never/u }).first();
-  await expect.element(fresh).toHaveTextContent("iPhone, synced 9 min ago");
-  await expect.element(quiet).toHaveTextContent("iPhone, last synced 3 h ago");
-  await expect.element(never).toHaveTextContent("iPhone, not synced yet");
+  await expect.element(fresh).toMatchTextContent("iPhone, synced 9 min ago");
+  await expect.element(quiet).toMatchTextContent("iPhone, last synced 3 h ago");
+  await expect.element(never).toMatchTextContent("iPhone, not synced yet");
   const live = (button: typeof fresh) =>
     button.element().closest<HTMLElement>(".device")?.dataset.live;
   expect([live(fresh), live(quiet), live(never)]).toEqual(["true", "false", "false"]);
@@ -332,7 +332,7 @@ test("a click opens the tab here in a new tab and closes the panel", async () =>
   native.devices.mockResolvedValue(view([tab(1, "work", true)]));
   await opened();
   const row = panel().getByRole("button", { name: "Open Page 1 from iPhone" });
-  await expect.element(row).toHaveTextContent(/In front/u);
+  await expect.element(row).toMatchTextContent(/In front/u);
   await row.click();
   expect(native.open).toHaveBeenCalledWith("https://site1.example/page", true);
   await expect.element(glyph()).toHaveAttribute("aria-expanded", "false");

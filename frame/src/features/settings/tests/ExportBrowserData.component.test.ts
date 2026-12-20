@@ -45,7 +45,7 @@ test("a private window and a failed save each explain themselves", async () => {
     .toHaveTextContent("A private window keeps no bookmarks or history to export.");
 
   await page.getByRole("button", { name: "Export…" }).last().click();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Couldn’t save the file");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Couldn’t save the file");
   await expect.element(page.getByRole("status")).not.toBeInTheDocument();
 });
 

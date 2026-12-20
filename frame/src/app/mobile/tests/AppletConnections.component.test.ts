@@ -134,7 +134,7 @@ test("an AI connection is added, changed and removed by keyboard, and its key ne
   await expect.element(base).toHaveFocus();
   await base.fill("https://evil.example/v1");
   await edit.getByRole("button", { name: copy.connectionSave }).click();
-  await expect.element(edit.getByRole("alert")).toHaveTextContent("key again");
+  await expect.element(edit.getByRole("alert")).toMatchTextContent("key again");
   await base.fill("https://api.openai.com/v2");
   await edit.getByRole("button", { name: copy.connectionSave }).click();
   await expect.element(page.getByText("https://api.openai.com/v2")).toBeVisible();

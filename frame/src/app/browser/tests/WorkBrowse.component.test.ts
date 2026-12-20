@@ -141,7 +141,7 @@ test("a deferred native return does not dispatch a second return", async () => {
   expect(host.run).not.toHaveBeenCalled();
   expect(screen.getByRole("status").query()).toBeNull();
   emitNativeEvent("uiCommand", "browser.return-failed");
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Your Work is still here.");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Your Work is still here.");
   await create.click();
   await expect.element(create).toBeEnabled();
   expect(host.run).toHaveBeenCalledExactlyOnceWith("browser.return");
@@ -153,7 +153,7 @@ test("a rejected checkpoint releases the controls without leaving Work", async (
   vi.spyOn(session, "flushView").mockRejectedValueOnce(new Error("not saved"));
   await show.click();
   await expect.element(show).toBeEnabled();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Your Work is still here.");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Your Work is still here.");
   expect(host.activate).not.toHaveBeenCalled();
   expect(host.run).not.toHaveBeenCalled();
   await screen.unmount();
@@ -211,7 +211,7 @@ test("a failed save or rejected tab releases the controls for another try", asyn
   host.activate.mockResolvedValueOnce(denied);
   await show.click();
   const notice = screen.getByRole("status");
-  await expect.element(notice).toHaveTextContent("Your Work is still here.");
+  await expect.element(notice).toMatchTextContent("Your Work is still here.");
   expect(host.run).not.toHaveBeenCalled();
   await create.click();
   await expect.element(notice).not.toBeInTheDocument();

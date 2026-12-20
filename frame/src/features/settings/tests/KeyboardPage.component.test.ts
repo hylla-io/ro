@@ -175,7 +175,7 @@ test.each(["refused", "rejected"])(
     await restore.click();
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
     await expect.element(print).toHaveTextContent("⌘P");
-    await expect.element(print).not.toHaveTextContent("⇧");
+    await expect.element(print).not.toMatchTextContent("⇧");
     await expect.element(restore).toBeDisabled();
   },
 );

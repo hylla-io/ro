@@ -145,6 +145,10 @@ export default defineConfig({
             enabled: true,
             headless: true,
             screenshotFailures: false,
+            // Vitest 5 matches locator text whole and case-sensitive by
+            // default; the suites were written against the partial match
+            // Vitest 4 made, negative checks included, so they keep it.
+            locators: { exact: false },
             commands: { benchPhotos, webkitFootprint },
             // Retina is the display this chrome is drawn for, and the one
             // where a radius or a hairline can actually be judged. Dates and

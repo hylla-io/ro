@@ -78,7 +78,7 @@ test("a folder with contents asks in its row before it goes", async () => {
   await screen.getByRole("button", { name: "Delete this folder and its 2 items" }).click();
   expect(native.call).not.toHaveBeenCalledWith("p", { kind: "remove", id: "1" });
   const question = screen.getByRole("group", { name: "Delete this folder and its 2 items" });
-  await expect.element(question).toHaveTextContent(/Delete 2 Items/u);
+  await expect.element(question).toMatchTextContent(/Delete 2 Items/u);
   await question.getByRole("button", { name: "Cancel" }).click();
   await expect.element(question).not.toBeInTheDocument();
 
@@ -114,7 +114,7 @@ test("a deleted link can be put back where it was", async () => {
   await vi.waitFor(() =>
     expect(native.call).toHaveBeenCalledWith("p", { kind: "remove", id: "3" }),
   );
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Deleted Rust docs");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Deleted Rust docs");
   await screen.getByRole("button", { name: "Undo" }).click();
   await vi.waitFor(() =>
     expect(native.call).toHaveBeenCalledWith("p", {
@@ -203,7 +203,7 @@ test("adds a page by its address and says when it is not one", async () => {
   compose.request("link");
   const address = screen.getByRole("textbox", { name: "Address" });
   await userEvent.type(address, "not an address{Enter}");
-  await expect.element(screen.getByRole("alert")).toHaveTextContent(/web address/u);
+  await expect.element(screen.getByRole("alert")).toMatchTextContent(/web address/u);
 
   await userEvent.clear(address);
   await userEvent.type(address, "example.com");
@@ -312,7 +312,7 @@ test("submits a bookmark only once while the add is pending, and allows retry af
   await page.screenshot({ path: "../../../../../target/bookmark-add-pending.png" });
 
   finish({ kind: "error", error: "invalid" });
-  await expect.element(screen.getByRole("alert")).toHaveTextContent(/web address/u);
+  await expect.element(screen.getByRole("alert")).toMatchTextContent(/web address/u);
   await expect.element(address).toHaveValue("example.com");
   await expect.element(screen.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
   await userEvent.type(address, "{Enter}");
@@ -449,7 +449,7 @@ test("a profile switch drops a pending folder removal and undo", async () => {
   // A deleted link waits to be put back, and a folder removal waits for its
   // second press.
   await screen.getByRole("button", { name: "Delete", exact: true }).nth(1).click();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Deleted Rust docs");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Deleted Rust docs");
   await screen.getByRole("button", { name: "Delete this folder and its 2 items" }).click();
   await expect
     .element(screen.getByRole("group", { name: "Delete this folder and its 2 items" }))

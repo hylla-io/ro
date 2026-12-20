@@ -313,10 +313,10 @@ test("a refused Delete leaves the note and its text in the editor for a retry", 
   await remove();
   await expect.element(field).toHaveAttribute("contenteditable", "false");
   release();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent(/Recently Deleted/u);
+  await expect.element(screen.getByRole("alert")).toMatchTextContent(/Recently Deleted/u);
   await expect.element(field).toHaveAttribute("contenteditable", "true");
   expect(field.element()).toBe(before);
-  await expect.element(field).toHaveTextContent("What moved, what stalled, what to drop.");
+  await expect.element(field).toMatchTextContent("What moved, what stalled, what to drop.");
   native.call.mockImplementation(server.call);
   await remove();
   await expect.element(screen.getByRole("button", { name: "Undo" })).toBeVisible();

@@ -81,6 +81,9 @@ test("full page opens the selected task from board and preserves editing", async
   await screen
     .getByRole("textbox", { name: "Description", exact: true })
     .fill("Check narrow panels, keyboard navigation, and recovery after failed saves.");
+  // Typing is written a second after the last key; leaving the field writes it
+  // at once. The poll waits a second too, so it would race the quiet typing.
+  await userEvent.tab();
   await expect
     .poll(() =>
       [...server.records.values()].some(

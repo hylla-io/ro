@@ -55,7 +55,9 @@ test("a Shift marquee selects the cards it touches and one bar stands over them"
   const box = origin(screen.container);
   await userEvent.keyboard("{Shift>}");
   // Touching Beta's left edge is enough: the marquee selects partially covered cards.
-  await marquee(screen.container, [box.left + 20, box.top + 120], [box.left + 460, box.top + 460]);
+  await marquee(screen.container, [box.left + 20, box.top + 120], [box.left + 460, box.top + 460], {
+    shiftKey: true,
+  });
   await userEvent.keyboard("{/Shift}");
   await expect.poll(() => selected(screen.container).sort()).toEqual(["a", "b"]);
   await expect.element(screen.getByRole("toolbar", { name: "2 selected" })).toBeVisible();
@@ -83,7 +85,9 @@ test("Grid arranges three cards into two columns and publishes the placements", 
   await expect.poll(() => screen.container.querySelectorAll(".work-drag-handle").length).toBe(3);
   const box = origin(screen.container);
   await userEvent.keyboard("{Shift>}");
-  await marquee(screen.container, [box.left + 20, box.top + 60], [box.left + 1140, box.top + 520]);
+  await marquee(screen.container, [box.left + 20, box.top + 60], [box.left + 1140, box.top + 520], {
+    shiftKey: true,
+  });
   await userEvent.keyboard("{/Shift}");
   await expect.poll(() => selected(screen.container).length).toBe(3);
   await screen.getByRole("button", { name: "Arrange" }).click();

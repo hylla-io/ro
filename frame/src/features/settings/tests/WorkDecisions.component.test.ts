@@ -68,13 +68,13 @@ test("an unconfirmed or wrong-profile save never claims a saved Jev credential",
   await screen.getByRole("button", { name: "Save", exact: true }).click();
   await expect
     .element(screen.getByRole("alert"))
-    .toHaveTextContent("couldn’t complete this change");
+    .toMatchTextContent("couldn’t complete this change");
   await expect.element(screen.getByText("Active: Standard")).toBeVisible();
   await screen.getByLabelText("Jev (TypeSafe) API key").fill("fixed-nonsecret-fixture");
   await screen.getByRole("button", { name: "Save", exact: true }).click();
   await expect
     .element(screen.getByRole("alert"))
-    .toHaveTextContent("Couldn’t confirm this key change");
+    .toMatchTextContent("Couldn’t confirm this key change");
   await expect.element(screen.getByText("Key saved", { exact: true })).not.toBeInTheDocument();
 });
 

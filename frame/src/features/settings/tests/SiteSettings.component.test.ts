@@ -87,7 +87,7 @@ test("a failed change says so", async () => {
   await page.getByRole("button", { name: "Remove https://mail.example" }).click();
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("Couldn't change this site's permission.");
+    .toMatchTextContent("Couldn't change this site's permission.");
 });
 
 test("a profile switch during a read discards the old reply and reads the new profile", async () => {

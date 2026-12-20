@@ -127,7 +127,7 @@ test("retrying a live error while loading more reconciles the loaded history", a
   native.listener?.({ payload: { profile } });
   await expect
     .element(screen.getByRole("alert"))
-    .toHaveTextContent("Downloads are temporarily unavailable.");
+    .toMatchTextContent("Downloads are temporarily unavailable.");
   failUpdates = false;
   await screen.getByRole("button", { name: "Try again", exact: true }).click();
   finishPage(olderPage);

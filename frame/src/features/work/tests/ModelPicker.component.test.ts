@@ -64,13 +64,13 @@ test("the trigger is the model's mark and words, and the menu changes the model"
   const screen = await render(ModelPicker, { profile: PROFILE, onsettings: vi.fn() });
 
   const trigger = screen.getByRole("button", { name: "Model: Claude Opus 5.5, Medium effort" });
-  await expect.element(trigger).toHaveTextContent(/Opus 5\.5\s*·\s*Medium/u);
+  await expect.element(trigger).toMatchTextContent(/Opus 5\.5\s*·\s*Medium/u);
   expect(trigger.element().querySelector("svg")).not.toBeNull();
   await trigger.click();
 
   await expect.element(page.getByRole("listbox")).toHaveFocus();
   const card = page.getByRole("region", { name: "Claude Opus 5.5" });
-  await expect.element(card).toHaveTextContent(/Deepest reasoning/u);
+  await expect.element(card).toMatchTextContent(/Deepest reasoning/u);
   await expect
     .element(page.getByRole("option", { name: /Claude Opus 5\.5/u }))
     .toHaveAttribute("aria-selected", "true");

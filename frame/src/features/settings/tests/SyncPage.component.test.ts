@@ -108,6 +108,10 @@ test("the page says how Tailscale stands and lists linked devices", async () => 
 });
 
 test("without Tailscale the page says what to do and linking waits", async () => {
+  // The window is already in front, as it is for a person at the page, so the
+  // reading it takes on coming back is not counted as Check again's own.
+  window.focus();
+  await expect.poll(() => document.hasFocus()).toBe(true);
   native.status.mockResolvedValue(status({ tailscale: "signed_out", mac_name: null, devices: [] }));
   await render(SyncPage);
   await expect
@@ -210,8 +214,8 @@ test("Reject that comes too late does not say the device was rejected", async ()
   expect(native.cancel).toHaveBeenCalledWith("dev-ipad");
   await expect
     .element(dialog.getByRole("alert"))
-    .toHaveTextContent("This request is no longer waiting.");
-  await expect.element(dialog.getByRole("status")).not.toHaveTextContent("Rejected iPad.");
+    .toMatchTextContent("This request is no longer waiting.");
+  await expect.element(dialog.getByRole("status")).not.toMatchTextContent("Rejected iPad.");
   await expect.element(dialog.getByRole("button", { name: "Approve" })).toBeDisabled();
 });
 
@@ -226,7 +230,7 @@ test("a code two devices used cannot be approved", async () => {
     .element(dialog.getByRole("button", { name: "Approve" }), { timeout: 3000 })
     .toBeEnabled();
   await dialog.getByRole("button", { name: "Approve" }).click();
-  await expect.element(dialog.getByRole("alert")).toHaveTextContent("Two devices used this code");
+  await expect.element(dialog.getByRole("alert")).toMatchTextContent("Two devices used this code");
   await expect.element(dialog.getByRole("button", { name: "Approve" })).toBeDisabled();
 });
 
@@ -261,7 +265,7 @@ test("the page lists each device that asks, with Approve and Reject", async () =
   await expect.element(page.getByText("Waiting for your approval")).toBeVisible();
   await expect.element(page.getByText("Asks to link. Check that it shows 118 204.")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Approve Work iPad" })).toBeDisabled();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Two devices used this code");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Two devices used this code");
   // Waiting devices are never listed as linked.
   await expect.element(page.getByRole("button", { name: "Remove iPad" })).not.toBeInTheDocument();
 
@@ -311,7 +315,7 @@ test("an expired code says so and offers a new one", async () => {
   await page.getByRole("button", { name: "Show code" }).click();
   await expect
     .element(page.getByRole("alert"), { timeout: 3000 })
-    .toHaveTextContent("This code expired");
+    .toMatchTextContent("This code expired");
   await expect
     .element(page.getByRole("img", { name: "QR code to link iPad" }))
     .not.toBeInTheDocument();
@@ -388,7 +392,7 @@ test("a restore that fails says so in its row, and an empty list says nothing wa
   native.removed.mockResolvedValueOnce([record()]);
   await render(SyncPage);
   await page.getByRole("button", { name: "Restore Wiki" }).click();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("It was not restored.");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("It was not restored.");
 
   native.removed.mockResolvedValue([]);
   window.dispatchEvent(new CustomEvent(devices.DEVICES_CHANGED, { detail: true }));

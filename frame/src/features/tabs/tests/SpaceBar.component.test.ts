@@ -100,6 +100,13 @@ async function mount(empty = false) {
   });
 }
 
+/** The pencil takes the pointer only on a row under it or holding the focus,
+ *  so the pointer reaches the row first, as a hand does. */
+async function editStudio(screen: Awaited<ReturnType<typeof mount>>) {
+  await screen.getByRole("menuitemradio", { name: "Studio" }).hover();
+  await screen.getByRole("button", { name: "Edit Studio" }).click();
+}
+
 afterEach(() => {
   tabs.dispose();
   uiCommands.dispose();
@@ -219,7 +226,7 @@ test("the switcher lists every space, checks the one shown and moves to another"
   await screen.getByRole("button", { name: "Spaces — Home" }).click();
   const rows = screen.getByRole("menuitemradio");
   await expect.element(rows.first()).toHaveAttribute("aria-checked", "true");
-  await expect.element(rows.nth(1)).toHaveTextContent("Studio");
+  await expect.element(rows.nth(1)).toMatchTextContent("Studio");
   await rows.nth(1).click();
   expect(native.switchTo).toHaveBeenCalledWith("studio");
 });
@@ -273,7 +280,7 @@ test("a right-click on a row opens its name to be typed over", async () => {
 test("a space changes as it is edited, and Done keeps it", async () => {
   const screen = await mount();
   await screen.getByRole("button", { name: "Spaces — Home" }).click();
-  await screen.getByRole("button", { name: "Edit Studio" }).click();
+  await editStudio(screen);
   const look = {
     icon: { kind: "emoji", text: "🎨" },
     color: 4,
@@ -308,7 +315,7 @@ test("a space changes as it is edited, and Done keeps it", async () => {
 test("Escape puts the space back as it was", async () => {
   const screen = await mount();
   await screen.getByRole("button", { name: "Spaces — Home" }).click();
-  await screen.getByRole("button", { name: "Edit Studio" }).click();
+  await editStudio(screen);
   await screen.getByRole("radio", { name: "Color 7" }).click();
   await screen.getByRole("radio", { name: "No icon" }).click();
   await userEvent.keyboard("{Escape}");
@@ -363,7 +370,7 @@ test("an IME Escape leaves the space editor open", async () => {
 test("a space deleted under its editor closes the flow and gives focus back", async () => {
   const screen = await mount();
   await screen.getByRole("button", { name: "Spaces — Home" }).click();
-  await screen.getByRole("button", { name: "Edit Studio" }).click();
+  await editStudio(screen);
   await expect.element(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Studio");
   // Another surface deleted the space being edited: the editor has no space
   // left to save to, so the flow leaves and the chip takes the focus back.
@@ -376,7 +383,7 @@ test("a space deleted under its editor closes the flow and gives focus back", as
 test("deleting asks first and says how many tabs will close", async () => {
   const screen = await mount();
   await screen.getByRole("button", { name: "Spaces — Home" }).click();
-  await screen.getByRole("button", { name: "Edit Studio" }).click();
+  await editStudio(screen);
   await screen.getByRole("button", { name: "Delete…" }).click();
   await expect.element(screen.getByText("Its 3 tabs will close.")).toBeVisible();
   expect(native.remove).not.toHaveBeenCalled();

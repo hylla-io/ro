@@ -45,7 +45,7 @@ test("the dialog names the site and only clears it once confirmed", async () => 
   clearRequest.ask("https://www.example.com/a/b?c=d", "tab");
 
   const dialog = page.getByRole("dialog");
-  await expect.element(dialog).toHaveTextContent("Clear data for www.example.com?");
+  await expect.element(dialog).toMatchTextContent("Clear data for www.example.com?");
   expect(native.call).not.toHaveBeenCalled();
 
   await dialog.getByRole("button", { name: "Clear data" }).click();
@@ -139,12 +139,12 @@ test.each(["cleared", "partly_cleared", "error"] as const)(
     clearRequest.ask("https://second.example/", "tab");
     await expect
       .element(page.getByRole("dialog"))
-      .toHaveTextContent("Clear data for second.example?");
+      .toMatchTextContent("Clear data for second.example?");
     finish();
     await new Promise((resolve) => requestAnimationFrame(resolve));
     await expect
       .element(page.getByRole("dialog"))
-      .toHaveTextContent("Clear data for second.example?");
+      .toMatchTextContent("Clear data for second.example?");
     await expect.element(page.getByRole("button", { name: "Clear data" })).toBeEnabled();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     expect(notices.notice()).toBeNull();
@@ -164,7 +164,9 @@ test("an unavailable response leaves the site named and requires another confirm
   expect(native.call).toHaveBeenCalledTimes(1);
   await page.getByRole("button", { name: "Cancel" }).click();
   clearRequest.ask("https://other.example/", "tab");
-  await expect.element(page.getByRole("dialog")).toHaveTextContent("Clear data for other.example?");
+  await expect
+    .element(page.getByRole("dialog"))
+    .toMatchTextContent("Clear data for other.example?");
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Cancel" }).click();
   expect(native.call).toHaveBeenCalledTimes(1);

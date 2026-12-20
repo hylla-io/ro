@@ -26,7 +26,7 @@ test("pending deletion stays visible and checks the original operation", async (
   });
   await screen.getByRole("button", { name: "Delete Profile…" }).click();
   await screen.getByRole("button", { name: "Delete Profile", exact: true }).click();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Deletion is still pending");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Deletion is still pending");
   await screen.getByRole("button", { name: "Check Deletion" }).click();
   expect(profiles.remove).toHaveBeenLastCalledWith("profile", "0000000000000001");
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
@@ -48,7 +48,7 @@ test("pending deletion can be closed without offering cancellation", async () =>
   });
   await screen.getByRole("button", { name: "Delete Profile…" }).click();
   await screen.getByRole("button", { name: "Delete Profile", exact: true }).click();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Deletion is still pending");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Deletion is still pending");
   await expect
     .element(screen.getByRole("button", { name: "Cancel", exact: true }))
     .not.toBeInTheDocument();

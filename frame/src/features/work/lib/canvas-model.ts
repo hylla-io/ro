@@ -10,6 +10,10 @@ import type { Block, ObjectView } from "./board/types";
 import type { TrailLine } from "./board/trail";
 import type { RunSources } from "./run/sources";
 
+/** The room a fitted view leaves on each side: a twelfth of the canvas, which is
+ *  what xyflow 1 meant by `padding: 0.2` (xyflow 2 reads a bare number as pixels). */
+export const FIT_PADDING = `${100 / 12}%`;
+
 /** The Sources card's line for pages that could not be read. */
 const UNREAD_FOOTER = 24;
 /** A card's size before it renders; Sources grows by its unread line. */

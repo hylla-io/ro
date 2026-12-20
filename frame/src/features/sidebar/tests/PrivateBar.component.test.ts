@@ -69,8 +69,8 @@ test("a private window set aside is offered in the regular column with its tab c
     name: "Back to private window. Open tabs: 3",
   });
   await expect.element(entry).toBeVisible();
-  await expect.element(entry).toHaveTextContent("Back to private window");
-  await expect.element(entry).toHaveTextContent("3");
+  await expect.element(entry).toMatchTextContent("Back to private window");
+  await expect.element(entry).toMatchTextContent("3");
   await entry.click();
   expect(native.run).toHaveBeenLastCalledWith("window.showPrivate");
 

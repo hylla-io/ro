@@ -1,10 +1,13 @@
 import { expect, vi } from "vitest";
 
-/** Drags a selection box across the canvas pane between two client points. */
+/** Drags a selection box across the canvas pane between two client points.
+ *  A mouse event says which modifier keys are down, so `keys` must name the
+ *  ones the test holds: the flow takes a key the pointer says is up as let go. */
 export async function marquee(
   container: HTMLElement,
   from: [number, number],
   to: [number, number],
+  keys: { shiftKey?: boolean } = {},
 ) {
   vi.spyOn(Element.prototype, "setPointerCapture").mockImplementation(() => {});
   vi.spyOn(Element.prototype, "releasePointerCapture").mockImplementation(() => {});
@@ -22,13 +25,16 @@ export async function marquee(
         isPrimary: true,
         pointerId: 1,
         pointerType: "mouse",
+        ...keys,
       }),
     );
   fire("pointerdown", from);
   fire("pointermove", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
   fire("pointermove", to);
   fire("pointerup", to);
-  pane.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: to[0], clientY: to[1] }));
+  pane.dispatchEvent(
+    new MouseEvent("click", { bubbles: true, clientX: to[0], clientY: to[1], ...keys }),
+  );
   // The flow commits the box's selection on its next frames; a key released
   // before then reaches a selection still being drawn.
   await new Promise((settled) => setTimeout(settled, 200));

@@ -220,8 +220,8 @@ test("a native blocked-popup projection is visible without changing the address"
     page_request: { kind: "popup", host: "example.com", site: null },
   });
   const card = screen.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("Pop-up blocked");
-  await expect.element(card).toHaveTextContent("example.com");
+  await expect.element(card).toMatchTextContent("Pop-up blocked");
+  await expect.element(card).toMatchTextContent("example.com");
   await expect.element(card.getByRole("button", { name: "Open" })).toBeVisible();
   expect(input.value).toBe("www.wikipedia.org");
 });
@@ -236,7 +236,7 @@ test("a page's link for another app asks before it opens", async () => {
     page_request_serial: 4,
   });
   const card = screen.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("Open zoom.us?");
+  await expect.element(card).toMatchTextContent("Open zoom.us?");
   await expect.element(card.getByRole("checkbox")).not.toBeChecked();
   await card.getByRole("button", { name: "Cancel" }).click();
   expect(native.answer).toHaveBeenLastCalledWith(tab.id, 4, "dismiss");
@@ -251,7 +251,7 @@ test("a page that stopped responding offers to wait or reload", async () => {
     page_request: { kind: "unresponsive" },
   });
   const card = screen.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("This page isn't responding");
+  await expect.element(card).toMatchTextContent("This page isn't responding");
   await expect.element(card.getByRole("button", { name: "Wait" })).toBeVisible();
   await expect.element(card.getByRole("button", { name: "Reload" })).toBeVisible();
   emitNativeEvent("tabChanged", {

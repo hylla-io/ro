@@ -45,7 +45,7 @@ test("Windows diagnostic settings reports a failed launch and permits retry", as
   await button.click();
   await expect
     .element(page.getByRole("status"))
-    .toHaveTextContent("Could not open Windows Settings");
+    .toMatchTextContent("Could not open Windows Settings");
   await button.click();
   await expect.element(page.getByRole("status")).not.toBeInTheDocument();
   expect(native.diagnostics).toHaveBeenCalledTimes(2);

@@ -127,6 +127,7 @@ test("Area from a selection creates the area, moves every selected element in, a
     screen.container,
     [flow.left + 60, flow.top + 100],
     [flow.left + 720, flow.top + 240],
+    { shiftKey: true },
   );
   await userEvent.keyboard("{/Shift}");
   await screen

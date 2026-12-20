@@ -111,7 +111,7 @@ test("a switch that did not go through says so", async () => {
   native.setProtected.mockResolvedValueOnce(false);
   const screen = await shield({ open: true });
   await switchOf(screen).click();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Couldn't change blocking.");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Couldn't change blocking.");
 });
 
 test("blocking that is off has no switch, and offers to turn it on", async () => {
@@ -137,11 +137,15 @@ test("absent blocking leaves the page's row without a name, and nothing else", a
   expect(screen.container.querySelectorAll("button")).toHaveLength(0);
 });
 
-test("a page with no site of its own, a new tab, has no section while blocking is in order", async () => {
+// A new tab has no site: the tray offers blocking everywhere (the two tests
+// below) and asks for no page's counts.
+test("a page with no site of its own, a new tab, asks for no page counts", async () => {
   native.status = blocking({ site: null });
   const screen = await shield({ open: true, headed: false });
   await expect.poll(() => native.refresh.mock.calls.length).toBe(1);
-  expect(screen.container.querySelector("section")).toBeNull();
+  await expect
+    .element(screen.getByRole("switch", { name: "Block ads and trackers" }))
+    .toBeVisible();
   expect(native.stats).not.toHaveBeenCalled();
 });
 
@@ -213,7 +217,7 @@ test("what was hidden is counted, listed on request, and shown again one by one 
   );
   const screen = await shield({ open: true });
   const hidden = screen.getByRole("button", { name: /Hidden on this site/u });
-  await expect.element(hidden).toHaveTextContent("2");
+  await expect.element(hidden).toMatchTextContent("2");
   await expect.element(screen.getByText("Cookie banner")).not.toBeInTheDocument();
 
   await hidden.click();

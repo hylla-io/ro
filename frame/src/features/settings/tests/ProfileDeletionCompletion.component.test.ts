@@ -56,7 +56,7 @@ test("completed deletion erases profile drafts after its pending sheet closes an
   await screen.getByRole("button", { name: "Delete Profile", exact: true }).click();
   await vi.advanceTimersByTimeAsync(5000);
   vi.useRealTimers();
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Deletion is still pending");
+  await expect.element(screen.getByRole("status")).toMatchTextContent("Deletion is still pending");
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await screen.unmount();
   expect(readDraft("note", ["deleted-profile", "space"])).toBe("private words");
@@ -86,10 +86,10 @@ test("Profiles confirms a late deletion after the person closes the pending dial
   vi.useRealTimers();
   await expect
     .element(screen.getByRole("dialog").getByRole("status"))
-    .toHaveTextContent("Deletion is still pending");
+    .toMatchTextContent("Deletion is still pending");
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("status")).toHaveTextContent(/^$/);
+  await expect.element(screen.getByRole("status")).toMatchTextContent(/^$/);
 
   emitNativeEvent("operationProcessed", {
     operation_id: workDeletion,

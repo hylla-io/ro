@@ -41,13 +41,13 @@ test("a refused certificate on a local host offers the way past behind details",
     certificate: "untrusted",
     can_continue: true,
   });
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Its certificate isn't trusted");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Its certificate isn't trusted");
   await expect
     .element(page.getByRole("button", { name: "Continue to 192.168.1.1 (unsafe)" }))
     .not.toBeInTheDocument();
 
   await page.getByRole("button", { name: "Show details" }).click();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Only continue if");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Only continue if");
   await page.getByRole("button", { name: "Continue to 192.168.1.1 (unsafe)" }).click();
   expect(continued).toHaveBeenCalledExactlyOnceWith("tab-7");
 });
@@ -61,7 +61,7 @@ test("a public site only says what is wrong, with no way past", async () => {
   });
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("Its certificate has expired or isn't valid yet.");
+    .toMatchTextContent("Its certificate has expired or isn't valid yet.");
   await expect.element(page.getByRole("button", { name: "Show details" })).not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: /unsafe/ })).not.toBeInTheDocument();
 });
@@ -77,7 +77,7 @@ test("a profile only a restart can trust offers the restart, never the address",
   await expect.element(page.getByRole("heading")).toHaveTextContent("ro needs to restart");
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("keep browsing safely in this profile");
+    .toMatchTextContent("keep browsing safely in this profile");
   await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Restart ro" }).click();
   expect(relaunched).toHaveBeenCalledOnce();
@@ -107,7 +107,7 @@ test("a badware page names the list, goes back first and lets the person continu
   await expect.element(page.getByRole("heading")).toHaveTextContent("ro blocked scam.example");
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("uBlock Origin's Badware list as a known scam or malware site");
+    .toMatchTextContent("uBlock Origin's Badware list as a known scam or malware site");
   // The protection bench ends a refused load when this page shows this refusal.
   const shown = page.getByRole("alert").element() as HTMLElement;
   expect([shown.dataset.zephiumBlockedTab, shown.dataset.zephiumBlockedUrl]).toEqual([
@@ -150,5 +150,5 @@ test("a page the other lists refuse says it is an ad or tracking redirect", asyn
   });
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("a known ad or tracking redirect, blocked by your filter lists");
+    .toMatchTextContent("a known ad or tracking redirect, blocked by your filter lists");
 });

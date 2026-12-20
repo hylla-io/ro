@@ -201,7 +201,7 @@ test("a tab waiting for its sign-ins says why in a live region, and can use Main
     library.holdsSignIns = true;
   });
   const region = page.getByRole("status").filter({ hasText: copy.signInsWaitingTitle });
-  await expect.element(region).toHaveTextContent(copy.signInsWaiting);
+  await expect.element(region).toMatchTextContent(copy.signInsWaiting);
   watch.disconnect();
   // The region came first, empty; its words followed, so they are read out.
   expect(first).toEqual([""]);

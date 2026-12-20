@@ -38,25 +38,25 @@ function signIn(overrides: Partial<Extract<PageRequestView, { kind: "http_auth" 
 test("a sign-in prompt names the host and starts in the username", async () => {
   signIn();
   const card = page.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("Sign in to router.lan");
+  await expect.element(card).toMatchTextContent("Sign in to router.lan");
   await expect.element(page.getByLabelText("Username")).toHaveFocus();
   await expect.element(page.getByRole("button", { name: "Sign In" })).toBeDisabled();
-  await expect.element(card).not.toHaveTextContent("isn't encrypted");
-  await expect.element(card).not.toHaveTextContent("Wrong username");
+  await expect.element(card).not.toMatchTextContent("isn't encrypted");
+  await expect.element(card).not.toMatchTextContent("Wrong username");
 });
 
 test("plain http warns, and a retry says the last attempt was wrong", async () => {
   signIn({ insecure: true, retry: true });
   const card = page.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("This connection isn't encrypted");
-  await expect.element(card).toHaveTextContent("Wrong username or password.");
+  await expect.element(card).toMatchTextContent("This connection isn't encrypted");
+  await expect.element(card).toMatchTextContent("Wrong username or password.");
 });
 
 test("a proxy is named as the proxy", async () => {
   signIn({ proxy: true, host: "proxy.corp:3128" });
   await expect
     .element(page.getByRole("alertdialog"))
-    .toHaveTextContent("The proxy proxy.corp:3128 asks you to sign in");
+    .toMatchTextContent("The proxy proxy.corp:3128 asks you to sign in");
 });
 
 test("Enter signs in with what was typed and clears the fields", async () => {
@@ -83,7 +83,7 @@ test("a refused sign-in answer is reported and can be retried", async () => {
     password: "first",
   });
   finish({ accepted: false, operation_id: null });
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Couldn't apply your answer.");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Couldn't apply your answer.");
   await expect.element(password).toHaveValue("");
   await userEvent.type(page.getByLabelText("Username"), "admin");
   await userEvent.type(password, "second{Enter}");
@@ -100,7 +100,7 @@ test("a lost sign-in cancellation is reported and can be retried", async () => {
   signIn();
   const cancel = page.getByRole("button", { name: "Cancel" });
   await cancel.click();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Couldn't apply your answer.");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Couldn't apply your answer.");
   await cancel.click();
   expect(answers).toHaveBeenCalledTimes(2);
   expect(answers).toHaveBeenLastCalledWith("tab-1", 7, null);
@@ -191,9 +191,9 @@ function download(overrides: Partial<Extract<PageRequestView, { kind: "download"
 test("a site's first download asks to allow the site, naming the file", async () => {
   download();
   const card = page.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("Allow downloads from files.example?");
-  await expect.element(card).toHaveTextContent("report.pdf");
-  await expect.element(card).not.toHaveTextContent("You didn't click");
+  await expect.element(card).toMatchTextContent("Allow downloads from files.example?");
+  await expect.element(card).toMatchTextContent("report.pdf");
+  await expect.element(card).not.toMatchTextContent("You didn't click");
   await page.getByRole("button", { name: "Not now" }).click();
   expect(pageAnswers).toHaveBeenCalledExactlyOnceWith("tab-1", 5, "dismiss");
   await page.getByRole("button", { name: "Allow" }).click();
@@ -203,8 +203,8 @@ test("a site's first download asks to allow the site, naming the file", async ()
 test("an unclicked download on an allowed site is confirmed once", async () => {
   download({ allowed: true, unclicked: true });
   const card = page.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("files.example wants to download a file");
-  await expect.element(card).toHaveTextContent("You didn't click anything that downloads.");
+  await expect.element(card).toMatchTextContent("files.example wants to download a file");
+  await expect.element(card).toMatchTextContent("You didn't click anything that downloads.");
   await page.getByRole("button", { name: "Download" }).click();
   expect(pageAnswers).toHaveBeenCalledExactlyOnceWith("tab-1", 5, "allow");
   await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -219,7 +219,7 @@ test("an answer that does not land says so and can be given again", async () => 
   });
   await page.getByRole("button", { name: "Open" }).click();
   expect(pageAnswers).toHaveBeenLastCalledWith("tab-1", 9, "allow");
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Couldn't apply your answer.");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Couldn't apply your answer.");
   await page.getByRole("button", { name: "Open" }).click();
   expect(pageAnswers).toHaveBeenCalledTimes(2);
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
@@ -232,8 +232,8 @@ test("AutoFill on a page that is not encrypted asks before filling", async () =>
     request: { kind: "insecure_autofill", host: "shop.example" },
   });
   const card = page.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("This page isn't secure");
-  await expect.element(card).toHaveTextContent("shop.example doesn't encrypt its connection");
+  await expect.element(card).toMatchTextContent("This page isn't secure");
+  await expect.element(card).toMatchTextContent("shop.example doesn't encrypt its connection");
   await page.getByRole("button", { name: "Fill Anyway" }).click();
   expect(pageAnswers).toHaveBeenCalledExactlyOnceWith("tab-1", 5, "allow");
 });
@@ -255,8 +255,8 @@ test("an unreadable native address is a dismiss-only navigation notice", async (
     request: { kind: "navigation_refused", embedded: false },
   });
   const card = page.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("Navigation blocked");
-  await expect.element(card).toHaveTextContent("This address is too long or could not be read.");
+  await expect.element(card).toMatchTextContent("Navigation blocked");
+  await expect.element(card).toMatchTextContent("This address is too long or could not be read.");
   await expect
     .element(page.getByRole("button", { name: "Open", exact: true }))
     .not.toBeInTheDocument();
@@ -272,8 +272,8 @@ test("an embedded refusal identifies child content and offers only dismissal", a
     request: { kind: "navigation_refused", embedded: true },
   });
   const card = page.getByRole("alertdialog");
-  await expect.element(card).toHaveTextContent("Embedded content blocked");
-  await expect.element(card).toHaveTextContent("The main page stays open.");
+  await expect.element(card).toMatchTextContent("Embedded content blocked");
+  await expect.element(card).toMatchTextContent("The main page stays open.");
   await expect
     .element(page.getByRole("button", { name: "Open", exact: true }))
     .not.toBeInTheDocument();

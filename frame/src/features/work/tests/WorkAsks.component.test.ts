@@ -117,7 +117,7 @@ test("a decision is sent once and a refused one says so without leaving the card
   await book.click();
   await expect.element(screen.getByRole("button", { name: "Not now", exact: true })).toBeDisabled();
   settle(false);
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("That didn't go through");
+  await expect.element(screen.getByRole("alert")).toMatchTextContent("That didn't go through");
   expect(execute).toHaveBeenCalledTimes(1);
   await expect.element(book).toBeEnabled();
   await screen.unmount();

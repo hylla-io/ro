@@ -105,7 +105,7 @@ test.each([
   fail();
   const { screen, dialog } = await open();
   await dialog.getByRole("button", { name: "Clear data" }).click();
-  await expect.element(page.getByRole("alert")).toHaveTextContent("Couldn't clear everything");
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Couldn't clear everything");
   await expect.element(page.getByRole("dialog")).toBeVisible();
   expect(screen.container.textContent).not.toContain("Browsing data cleared.");
 });

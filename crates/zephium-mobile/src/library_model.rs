@@ -24,6 +24,7 @@ use zephium_sync::library::{
     Removed, Section,
 };
 use zephium_sync::presence::{DeviceView, Presence, PresenceTab};
+use zephium_sync::wire::SiteIcon;
 
 use crate::library_contract::{
     DeleteRefusal, DeleteTarget, DeleteWarning, DeviceTabs, ItemView, LibraryState,
@@ -184,6 +185,8 @@ pub struct ExchangeOutcome {
     pub effects: Vec<TabEffect>,
     /// Short messages for the notice the chrome shows.
     pub notices: Vec<String>,
+    /// Site icons the Mac sent of those this device asked for.
+    pub icons: Vec<SiteIcon>,
 }
 
 #[derive(Debug, Default)]
@@ -1086,7 +1089,7 @@ impl LibraryModel {
         result: StateSync,
         now: i64,
     ) -> ExchangeOutcome {
-        let (report, devices) = match result {
+        let (report, devices, icons) = match result {
             StateSync::Unsupported => {
                 self.end_linking();
                 let changed = self.mac_supported != Some(false);
@@ -1106,7 +1109,11 @@ impl LibraryModel {
                     ..ExchangeOutcome::default()
                 };
             }
-            StateSync::Synced { report, devices } => (report, devices),
+            StateSync::Synced {
+                report,
+                devices,
+                icons,
+            } => (report, devices, icons),
         };
         self.linking = false;
         let before = self.state();
@@ -1145,7 +1152,10 @@ impl LibraryModel {
                 *item = Some(new.clone());
             }
         }
-        let mut outcome = ExchangeOutcome::default();
+        let mut outcome = ExchangeOutcome {
+            icons,
+            ..ExchangeOutcome::default()
+        };
         let mut reopened = 0;
         for removed in &report.removed {
             let bound = self.unbind(&removed.item.id);

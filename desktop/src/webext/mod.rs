@@ -644,6 +644,31 @@ pub(crate) async fn web_extension_uninstall(
     }
 }
 
+/// Asks the Chrome Web Store once for newer versions of the installed store
+/// extensions, because the person pressed "Check now". It runs whatever the
+/// automatic setting says: asking is the person's own act. Returns how many
+/// newer versions were found.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn web_extension_check_updates(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    extensions: State<'_, WebExtensions>,
+) -> Result<u32, String> {
+    if !authorize(&caller, CallerPolicy::Main, "web_extension_check_updates")
+        || shutdown_started(caller.app_handle())
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    return imp::check_now(&extensions.root, &shell).await;
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (shell, extensions);
+        Err(UNAVAILABLE.into())
+    }
+}
+
 /// Chooses which sites an extension may use: `all` it asked for, only on
 /// `click`, or the listed `sites`.
 #[tauri::command]

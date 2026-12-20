@@ -115,7 +115,8 @@ pub(crate) fn run(
             Some(service) if history.as_ref().is_none_or(after_history) => {
                 let kind = device_model();
                 let now = zephium_sync::auth::now_unix();
-                Some(service.sync(&mut LinkExchange { link }, kind.as_deref(), now))
+                let lacks = |origin: &str| !shared.icons().holds(origin);
+                Some(service.sync(&mut LinkExchange { link }, kind.as_deref(), now, &lacks))
             }
             _ => None,
         };
@@ -133,7 +134,8 @@ pub(crate) fn run(
         }
         model.sync.clone()
     };
-    if let (Some(Ok(outcome)), Some(service)) = (exchanged, shared.library()) {
+    if let (Some(Ok(mut outcome)), Some(service)) = (exchanged, shared.library()) {
+        super::site_icons::take_synced(app, std::mem::take(&mut outcome.icons));
         library::apply(app, service, outcome.effects);
         for notice in &outcome.notices {
             emit_notice(app, notice);

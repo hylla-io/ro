@@ -16,13 +16,35 @@ async function started(options: Parameters<typeof createMockTransport>[0] = {}) 
 const commands = (transport: ReturnType<typeof createMockTransport>) =>
   transport.calls.map((call) => call.command);
 
+/** What the chrome reads at launch, in order: the state, the spaces, the applets, then the pictures. */
+const STARTUP_READS = ["mobile_bootstrap", "library", "applets_list", "page_icons", "tab_previews"];
+
 describe("MobileController", () => {
   it("listens before it reads, and projects the bootstrap state", async () => {
     const { app, transport } = await started();
     expect(app.ready).toBe(true);
     expect(app.state.tabs).toHaveLength(4);
     expect(app.activeTab?.id).toBe(app.state.activeId);
-    expect(commands(transport)).toEqual(["mobile_bootstrap", "library", "applets_list"]);
+    expect(commands(transport)).toEqual(STARTUP_READS);
+  });
+
+  it("draws native's tab previews, never a private or a closed tab's", async () => {
+    const { app, transport } = await started();
+    const first = app.state.activeId!;
+    const image = "data:image/jpeg;base64,/9j/4AAQ";
+    transport.preview({ id: first, image });
+    expect(app.previewOf(first)).toBe(image);
+    transport.preview({ id: first, image: "https://example.com/shot.jpg" });
+    expect(app.previewOf(first)).toBeNull();
+    transport.preview({ id: first, image });
+    await app.closeTab(first);
+    expect(app.previewOf(first)).toBeNull();
+    const secret = await transport.invoke("tab_open", {
+      url: "https://private.example/",
+      private: true,
+    });
+    transport.preview({ id: secret, image });
+    expect(app.previewOf(secret)).toBeNull();
   });
 
   it("reads the applets at start and takes the list native sends after a pairing", async () => {
@@ -107,7 +129,7 @@ describe("MobileController", () => {
     app.startNewTab(true);
     expect(app.sheet).toBe("search");
     app.close();
-    expect(commands(transport)).toEqual(["mobile_bootstrap", "library", "applets_list"]);
+    expect(commands(transport)).toEqual(STARTUP_READS);
     app.startNewTab(true);
     await app.submit("example.com");
     expect(transport.calls.at(-1)).toEqual({
@@ -123,7 +145,7 @@ describe("MobileController", () => {
     app.open("search");
     await app.submit("   ");
     expect(app.sheet).toBe("search");
-    expect(commands(transport)).toEqual(["mobile_bootstrap", "library", "applets_list"]);
+    expect(commands(transport)).toEqual(STARTUP_READS);
   });
 
   it("opens a known page in a new tab from a private one", async () => {
@@ -202,7 +224,7 @@ describe("MobileController", () => {
   it("refuses a pasted text that is not a pairing link without sending it", async () => {
     const { app, transport } = await started();
     expect(await app.pair("https://example.com")).toBe(false);
-    expect(commands(transport)).toEqual(["mobile_bootstrap", "library", "applets_list"]);
+    expect(commands(transport)).toEqual(STARTUP_READS);
     expect(app.notice).toBe("That is not a pairing link for ro.");
     app.dispose();
   });
@@ -395,7 +417,7 @@ describe("MobileController", () => {
       expect(app.sheet, command).toBe(null);
     }
     // Native ran the shortcut; the chrome sent nothing for it.
-    expect(commands(transport)).toEqual(["mobile_bootstrap", "library", "applets_list"]);
+    expect(commands(transport)).toEqual(STARTUP_READS);
   });
 
   it("toggles the sidebar on an iPad and shows the tabs on a phone", async () => {

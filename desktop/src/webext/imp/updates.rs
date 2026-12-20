@@ -2,7 +2,7 @@
 
 use std::io::Read as _;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zephium_app::Handle;
 use zephium_core::ids::{ExtensionInstallId, ProfileId};
@@ -11,12 +11,20 @@ use zephium_webext::{archive, crx, manifest::Manifest, store, ExtensionId};
 use super::install::{discard, download, publish, stage, store_client, Source};
 use crate::webext::{Entry, WebExtensions};
 
-/// The first check waits so launch stays free of network work.
+/// The first look waits so launch stays free of network work.
 const FIRST_UPDATE_CHECK: Duration = Duration::from_secs(5 * 60);
+/// How often the loop reads the person's answer again, so a yes given in
+/// Settings starts checks without a relaunch.
+const UPDATE_CHECK_TICK: Duration = Duration::from_secs(5 * 60);
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60 * 60);
 const MAX_UPDATE_RESPONSE_BYTES: u64 = 1024 * 1024;
 
-/// Keeps installed extensions current with the Chrome Web Store.
+/// One check at a time: the loop's and a "Check now" never overlap.
+static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Keeps installed extensions current with the Chrome Web Store, but only
+/// once the person allowed it: a check sends the id and version of every
+/// installed store extension to Google.
 pub(in crate::webext) fn start_updates(root: &Path, shell: &Handle) {
     let extensions = WebExtensions {
         root: root.to_path_buf(),
@@ -25,16 +33,45 @@ pub(in crate::webext) fn start_updates(root: &Path, shell: &Handle) {
     let shell = shell.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_UPDATE_CHECK).await;
+        let mut last = None;
         loop {
-            if let Err(error) = check_updates(&extensions, &shell).await {
-                eprintln!("extensions: update check failed: {error}");
+            let setting = tauri::async_runtime::spawn_blocking(|| {
+                crate::app_setting(zephium_core::preferences::EXTENSION_UPDATE_CHECKS)
+            })
+            .await
+            .ok()
+            .flatten();
+            let now = Instant::now();
+            if check_due(setting.as_deref(), last, now) {
+                last = Some(now);
+                if let Err(error) = check_updates(&extensions, &shell).await {
+                    eprintln!("extensions: update check failed: {error}");
+                }
             }
-            tokio::time::sleep(UPDATE_CHECK_INTERVAL).await;
+            tokio::time::sleep(UPDATE_CHECK_TICK).await;
         }
     });
 }
 
-async fn check_updates(extensions: &WebExtensions, shell: &Handle) -> Result<(), String> {
+/// Whether the automatic check runs now: only with the person's yes, and
+/// at most once an interval.
+fn check_due(setting: Option<&str>, last: Option<Instant>, now: Instant) -> bool {
+    zephium_core::preferences::extension_update_checks_allowed(setting)
+        && last.is_none_or(|last| now.saturating_duration_since(last) >= UPDATE_CHECK_INTERVAL)
+}
+
+/// One check the person asked for with "Check now", whatever the automatic
+/// setting says. Returns how many newer versions were found.
+pub(in crate::webext) async fn check_now(root: &Path, shell: &Handle) -> Result<u32, String> {
+    let extensions = WebExtensions {
+        root: root.to_path_buf(),
+        state: std::sync::Mutex::new(None),
+    };
+    check_updates(&extensions, shell).await
+}
+
+async fn check_updates(extensions: &WebExtensions, shell: &Handle) -> Result<u32, String> {
+    let _checking = CHECKING.lock().await;
     let mut installed: std::collections::BTreeMap<String, String> = Default::default();
     for profile in extensions.profiles() {
         for entry in extensions.registry(profile).extensions {
@@ -48,7 +85,7 @@ async fn check_updates(extensions: &WebExtensions, shell: &Handle) -> Result<(),
         .filter_map(|(id, version)| Some((ExtensionId::parse(id)?, version.clone())))
         .collect();
     if entries.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
     let url = store::update_check_url(&entries, store::CHROME_VERSION);
     let response = store_client()?
@@ -69,6 +106,7 @@ async fn check_updates(extensions: &WebExtensions, shell: &Handle) -> Result<(),
         "The update check was interrupted.",
     )
     .await?;
+    let mut found = 0;
     for info in store::parse_update_response(&String::from_utf8_lossy(&body)) {
         let newer = info.status == "ok"
             && info.version.as_deref().is_some_and(|version| {
@@ -77,12 +115,13 @@ async fn check_updates(extensions: &WebExtensions, shell: &Handle) -> Result<(),
                     .is_some_and(|current| store::compare_versions(version, current).is_gt())
             });
         if newer {
+            found += 1;
             if let Err(error) = update(extensions, shell, &info).await {
                 eprintln!("extensions: could not update {}: {error}", info.id);
             }
         }
     }
-    Ok(())
+    Ok(found)
 }
 
 /// Downloads and verifies one update, then applies it everywhere the
@@ -290,6 +329,41 @@ fn permission_baseline(root: &Path, profile: ProfileId, old: &Entry) -> Option<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_checks_wait_for_a_yes_and_then_for_the_interval() {
+        let now = Instant::now();
+        let recent = now.checked_sub(Duration::from_secs(60)).unwrap();
+        let long_ago = now.checked_sub(UPDATE_CHECK_INTERVAL).unwrap();
+        let cases = [
+            ("not asked yet", None, None, false),
+            ("refused", Some("refused"), None, false),
+            ("malformed", Some("true"), None, false),
+            ("not asked, long ago", None, Some(long_ago), false),
+            ("allowed, never checked", Some("allowed"), None, true),
+            (
+                "allowed, checked a minute ago",
+                Some("allowed"),
+                Some(recent),
+                false,
+            ),
+            (
+                "allowed, an interval ago",
+                Some("allowed"),
+                Some(long_ago),
+                true,
+            ),
+            (
+                "refused after a check",
+                Some("refused"),
+                Some(long_ago),
+                false,
+            ),
+        ];
+        for (name, setting, last, expected) in cases {
+            assert_eq!(check_due(setting, last, now), expected, "{name}");
+        }
+    }
 
     #[test]
     fn deleted_update_holder_does_not_abort_other_profiles() {

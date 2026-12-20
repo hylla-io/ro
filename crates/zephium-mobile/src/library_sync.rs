@@ -7,30 +7,34 @@
 //! history. The exchange holds the model's lock only to start and to finish,
 //! so the chrome stays live while the Mac answers.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use zephium_sync::client::{self, PairingLink, StateSync, SyncError, SyncReport};
 use zephium_sync::library::PhoneLibrary;
 use zephium_sync::presence::Presence;
+use zephium_sync::wire::MAX_ICONS_PER_MESSAGE;
 
 use crate::library_contract::{LibraryCommand, LibraryReply, LibraryState};
 use crate::library_model::{
     Edited, ExchangeOutcome, LibraryModel, LibraryModelError, TabEffect, TabRef, TabsChange,
 };
 use crate::library_store;
+use crate::page_icons::wanted_origins;
 
 /// One library and presence exchange with a Mac.
 pub trait StateExchange {
     /// The Mac this exchange talks to.
     fn mac_id(&self) -> &str;
-    /// Sends `library`'s queued edits and `presence`, and merges the
-    /// answer into `library`.
+    /// Sends `library`'s queued edits and `presence`, asks for the icons
+    /// of `icons_wanted` (origins), and merges the answer into `library`.
     fn exchange(
         &mut self,
         library: &mut PhoneLibrary,
         presence: Option<Presence>,
         kind: Option<&str>,
+        icons_wanted: &[String],
     ) -> Result<StateSync, SyncError>;
 }
 
@@ -49,8 +53,9 @@ impl StateExchange for LinkExchange<'_> {
         library: &mut PhoneLibrary,
         presence: Option<Presence>,
         kind: Option<&str>,
+        icons_wanted: &[String],
     ) -> Result<StateSync, SyncError> {
-        client::sync_state(self.link, library, presence, kind)
+        client::sync_state(self.link, library, presence, kind, icons_wanted)
     }
 }
 
@@ -292,17 +297,24 @@ impl LibraryService {
 
     /// One library and presence exchange; call it after the history sync
     /// ([`after_history`]). `kind` is "iPhone" or "iPad"; `now` is Unix
-    /// seconds. Apply the outcome's effects as for [`Self::handle`].
+    /// seconds; `lacks` says whether this device lacks a site's icon, by
+    /// origin. Apply the outcome's effects as for [`Self::handle`], and keep
+    /// its icons.
     pub fn sync(
         &self,
         exchange: &mut dyn StateExchange,
         kind: Option<&str>,
         now: i64,
+        lacks: &dyn Fn(&str) -> bool,
     ) -> Result<ExchangeOutcome, SyncError> {
         let _one = lock(&self.exchanging);
-        let mut ticket = lock(&self.inner).model.begin_exchange(exchange.mac_id());
+        let (mut ticket, wanted) = {
+            let mut inner = lock(&self.inner);
+            let wanted = wanted_origins(&inner.model.state(), lacks);
+            (inner.model.begin_exchange(exchange.mac_id()), wanted)
+        };
         let presence = ticket.presence();
-        let result = match exchange.exchange(ticket.library_mut(), presence, kind) {
+        let result = match exchange.exchange(ticket.library_mut(), presence, kind, &wanted) {
             Ok(result) => result,
             Err(error) => {
                 let mut inner = lock(&self.inner);
@@ -313,7 +325,22 @@ impl LibraryService {
         };
         let mut inner = lock(&self.inner);
         inner.exchange_error = None;
-        let outcome = inner.model.finish_exchange(ticket, result, now);
+        let mut outcome = inner.model.finish_exchange(ticket, result, now);
+        // Pages this exchange brought (a first library, another device's new
+        // tabs) name sites not asked for yet: ask soon rather than at the
+        // next timed exchange. Not when the ask was full, so a Mac that
+        // lacks some icons is not asked again and again.
+        if wanted.len() < MAX_ICONS_PER_MESSAGE {
+            let got: HashSet<&str> = outcome
+                .icons
+                .iter()
+                .map(|icon| icon.origin.as_str())
+                .collect();
+            let still = wanted_origins(&inner.model.state(), |origin| {
+                !got.contains(origin) && lacks(origin)
+            });
+            outcome.resend |= still.iter().any(|origin| !wanted.contains(origin));
+        }
         self.save(&mut inner);
         Ok(outcome)
     }
@@ -372,12 +399,65 @@ mod tests {
     }
 
     #[test]
+    fn a_synced_essential_gets_its_icon_from_the_mac_without_a_visit() {
+        use std::collections::BTreeSet;
+        use zephium_sync::wire::SiteIcon;
+        let dir = tempfile::tempdir().unwrap();
+        let mut mac = FakeMac::sample();
+        let rgba =
+            zephium_core::icon::encode_rgba32(&[3; zephium_core::icon::RGBA32_BYTES]).unwrap();
+        mac.icons = ["https://mail.example", "https://recipes.example"]
+            .map(|origin| SiteIcon {
+                origin: origin.into(),
+                rgba: rgba.clone(),
+            })
+            .to_vec();
+        let service = LibraryService::open(dir.path());
+        // This device opened the wiki itself.
+        let lacks = |origin: &str| origin != "https://wiki.example";
+
+        // A fresh device lists nothing yet, so it asks for nothing; what
+        // the exchange brought is asked for at once, not at the next timer.
+        let first = service.sync(&mut mac, None, NOW, &lacks).unwrap();
+        assert!(mac.icons_asked.is_empty());
+        assert!(first.icons.is_empty());
+        assert!(first.resend);
+
+        let second = service.sync(&mut mac, None, NOW + 1, &lacks).unwrap();
+        let asked: BTreeSet<&str> = mac.icons_asked.iter().map(String::as_str).collect();
+        assert_eq!(
+            asked,
+            BTreeSet::from([
+                "https://mail.example",
+                "https://calendar.example",
+                "https://news.example",
+                "https://docs.example",
+                "https://recipes.example",
+            ])
+        );
+        let got: BTreeSet<&str> = second
+            .icons
+            .iter()
+            .map(|icon| icon.origin.as_str())
+            .collect();
+        assert_eq!(
+            got,
+            BTreeSet::from(["https://mail.example", "https://recipes.example"])
+        );
+        // The Mac lacks the rest for now: they wait for the next timed
+        // exchange rather than asking again at once.
+        assert!(!second.resend);
+    }
+
+    #[test]
     fn a_service_saves_edits_and_a_new_service_reads_them_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut mac = FakeMac::sample();
         let service = LibraryService::open(dir.path());
         service.restore_tabs(&tabs(&[("t1", "https://a.test/")]), Some("t1"));
-        service.sync(&mut mac, Some("iPhone"), NOW).unwrap();
+        service
+            .sync(&mut mac, Some("iPhone"), NOW, &|_| false)
+            .unwrap();
         let handled = service
             .handle(
                 LibraryCommand::AddItem {
@@ -413,11 +493,11 @@ mod tests {
     fn an_exchange_that_fails_changes_nothing_and_an_edit_meanwhile_stays_queued() {
         let mut mac = FakeMac::sample();
         let service = LibraryService::with_model(LibraryModel::default(), None);
-        service.sync(&mut mac, None, NOW).unwrap();
+        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
         let before = service.state();
         mac.offline = true;
         assert!(matches!(
-            service.sync(&mut mac, None, NOW + 1),
+            service.sync(&mut mac, None, NOW + 1, &|_| false),
             Err(SyncError::Unreachable)
         ));
         // Nothing changed but the reason, which Settings shows.
@@ -434,7 +514,7 @@ mod tests {
                 true,
             )
             .unwrap();
-        service.sync(&mut mac, None, NOW + 2).unwrap();
+        service.sync(&mut mac, None, NOW + 2, &|_| false).unwrap();
         assert!(mac.library.spaces.iter().any(|space| space.name == "Trips"));
         assert_eq!(service.state().sync.pending_edits, 0);
         assert_eq!(
@@ -448,7 +528,7 @@ mod tests {
     fn commands_that_fail_say_why_and_change_nothing() {
         let mut mac = FakeMac::sample();
         let service = LibraryService::with_model(LibraryModel::default(), None);
-        service.sync(&mut mac, None, NOW).unwrap();
+        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
         let before = service.state();
         let cases = [
             (

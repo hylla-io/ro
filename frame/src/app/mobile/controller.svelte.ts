@@ -1,4 +1,5 @@
 import { copy } from "./copy";
+import * as pageIcons from "./icons.svelte";
 import type {
   AppletIconChoice,
   AppletInfo,
@@ -13,9 +14,11 @@ import type {
   Reply,
   SearchEngine,
   Settings,
+  PageIcon,
   Shelf,
   SpaceLook,
   State,
+  TabPreview,
   Transport,
 } from "./ipc";
 import { isBlank } from "./model/format";
@@ -36,6 +39,7 @@ import {
   type Viewport,
 } from "./model/layout";
 import { isPairingLink } from "./model/pairing";
+import { keptPreviews, withPreview } from "./model/previews";
 
 /**
  * A full-screen sheet on the phone, a panel on the iPad. "space" edits or
@@ -114,6 +118,11 @@ export class MobileController {
   applets = $state<AppletInfo[]>([]);
   /** The applet whose icon the icon sheet picks. */
   editingApplet = $state<string | null>(null);
+  /**
+   * Each tab's page as it last looked, by tab id: a small JPEG native made as
+   * the page left the screen. Never a private tab's.
+   */
+  previews = $state<Record<string, string>>({});
   /** Each applet's own icon as native last gave it, by name, with the hash it is of. */
   appletIcons = $state<Record<string, { hash: string; url: string | null }>>({});
 
@@ -202,6 +211,8 @@ export class MobileController {
       this.#transport.onNotice((message) => this.#say(message)),
       this.#transport.onCommand((command) => this.#command(command)),
       this.#transport.onApplets((applets) => this.#setApplets(applets)),
+      this.#transport.onIcons((icons) => this.#takeIcons(icons)),
+      this.#transport.onPreview((preview) => this.#takePreview(preview)),
     ]);
     if (this.#disposed) {
       for (const stop of unlisten) stop();
@@ -223,7 +234,37 @@ export class MobileController {
       // Spaces open with the app; the event brings them.
     }
     await this.refreshApplets();
+    await this.#readPictures();
     if (!this.#disposed) this.ready = true;
+  }
+
+  /** The site icons and tab previews native holds at launch; events bring the rest. */
+  async #readPictures(): Promise<void> {
+    try {
+      const icons = await this.#transport.invoke("page_icons", {});
+      if (!this.#disposed) this.#takeIcons(icons);
+    } catch {
+      // A site's letter shows until its page gives its icon.
+    }
+    try {
+      const previews = await this.#transport.invoke("tab_previews", {});
+      for (const preview of previews) if (!this.#disposed) this.#takePreview(preview);
+    } catch {
+      // A card shows its mark until its page is next captured.
+    }
+  }
+
+  #takeIcons(icons: PageIcon[]): void {
+    pageIcons.take(icons);
+  }
+
+  #takePreview(preview: TabPreview): void {
+    this.previews = withPreview(this.previews, preview, this.state.tabs);
+  }
+
+  /** Tab `id`'s page as it last looked, a JPEG `data:` URL, when it has one. */
+  previewOf(id: string): string | null {
+    return this.previews[id] ?? null;
   }
 
   /** Reads the paired applets again; on a failure the list stays as it was. */
@@ -398,6 +439,7 @@ export class MobileController {
     for (const stop of this.#unlisten) stop();
     this.#unlisten = [];
     clearTimeout(this.#noticeTimer);
+    pageIcons.clear();
   }
 
   /**
@@ -848,6 +890,8 @@ export class MobileController {
   #project(state: State): void {
     const started = !this.state.sync.pairing && !!state.sync.pairing;
     this.state = state;
+    const kept = keptPreviews(this.previews, state.tabs);
+    if (Object.keys(kept).length !== Object.keys(this.previews).length) this.previews = kept;
     if (started) this.sheet = "settings";
   }
 

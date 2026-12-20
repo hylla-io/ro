@@ -93,6 +93,64 @@ fn a_read_lists_the_shared_spaces_with_their_tabs_in_order() {
     assert!(space.open[0].active && space.open[0].shown);
 }
 
+/// What the Mac shares (its spaces and open tabs, as device presence) is
+/// read from the shared profile only. A private window runs in an Incognito
+/// profile of its own, so none of its tabs is ever in the snapshot, whether
+/// the private window is in front or set aside.
+#[test]
+fn private_windows_never_appear_in_what_the_mac_shares() {
+    let (mut shell, screen, _store) = browsed();
+    let regular_profile = shell.windows.focused().unwrap().profile;
+    let regular = active_id(&screen);
+    navigate_and_commit(&mut shell, regular, "home.example");
+
+    shell.handle(Command::Run("window.newPrivate".into()));
+    let private = active_id(&screen);
+    let private_profile = shell.windows.focused().unwrap().profile;
+    assert_ne!(private_profile, regular_profile);
+    assert!(shell.incognito_profile(private_profile));
+    navigate_and_commit(&mut shell, private, "secret.example");
+
+    let shared_now = |shell: &mut Shell| {
+        let snapshot = read(shell);
+        assert_eq!(snapshot.profile, regular_profile);
+        let tabs: Vec<_> = snapshot
+            .spaces
+            .iter()
+            .flat_map(|space| {
+                space
+                    .essentials
+                    .iter()
+                    .chain(&space.pinned)
+                    .chain(&space.open)
+            })
+            .cloned()
+            .collect();
+        assert!(
+            tabs.iter().any(|tab| tab.id == regular),
+            "the regular tab is still shared"
+        );
+        assert!(
+            tabs.iter()
+                .all(|tab| tab.id != private && !tab.url.contains("secret.example")),
+            "a private tab was shared: {tabs:?}"
+        );
+        assert!(
+            snapshot
+                .spaces
+                .iter()
+                .all(|space| shell.spaces.get(space.id).unwrap().profile == regular_profile),
+            "only the shared profile's spaces"
+        );
+    };
+    shared_now(&mut shell);
+
+    // Set aside, the private window keeps its tabs; they stay out.
+    shell.handle(Command::Run("window.showRegular".into()));
+    assert!(!shell.private_shown());
+    shared_now(&mut shell);
+}
+
 #[test]
 fn a_device_adds_to_a_space_that_is_not_in_front_with_its_own_ids() {
     let (mut shell, screen, store) = browsed();

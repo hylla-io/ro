@@ -45,6 +45,16 @@ beforeEach(() => {
   native.settle.mockResolvedValue({ outcome: "deferred", disposition: null });
 });
 afterEach(() => vi.useRealTimers());
+describe("privacy defaults", () => {
+  it("keeps engine suggestions and extension update checks off until the person chooses", async () => {
+    const preferences = await import("../preferences.svelte");
+    await preferences.init();
+    expect(preferences.value("search.suggestions")).toBe("false");
+    expect(preferences.value("extensions.update-checks")).toBe("");
+    expect(native.set).not.toHaveBeenCalled();
+    preferences.dispose();
+  });
+});
 describe("preference observation lifecycle", () => {
   it.each([null, "continue", "pages", "new-tab"])(
     "defaults startup to a new tab while preserving the stored choice %s",

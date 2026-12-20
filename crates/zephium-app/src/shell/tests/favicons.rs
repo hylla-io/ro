@@ -971,6 +971,120 @@ fn an_essential_never_opened_is_given_its_icon_from_the_store_or_the_network() {
     assert_eq!(probed.lock().unwrap().as_slice(), ["https://bare.example"]);
 }
 
+#[test]
+fn an_essential_that_arrives_by_sync_is_given_its_icon_without_a_visit() {
+    use crate::sync_library::{SyncLibraryEdit, SyncLibraryRequest, SyncSection};
+    let store = Arc::new(FakeStore::default());
+    store.icons.lock().unwrap().push((
+        "https://kept.example".to_owned(),
+        vec![6; zephium_core::icon::RGBA32_BYTES],
+    ));
+    store
+        .icon_ages
+        .lock()
+        .unwrap()
+        .insert("https://kept.example".to_owned(), 0);
+    let (mut shell, _engine, screen, icons) = setup_with_icon_log(store);
+    shell.handle(Command::Bootstrap);
+    let space = shell.windows.focused().unwrap().space;
+    let probed = attach_prober(&mut shell);
+    let add = |section, url: &str| SyncLibraryEdit::AddTab {
+        id: ItemId::generate(),
+        space,
+        section,
+        url: url.into(),
+        title: "Kept".into(),
+        before: None,
+        folder: None,
+    };
+    let edits = vec![
+        add(SyncSection::Pinned, "https://wiki.example/start"),
+        add(SyncSection::Essentials, "https://mail.example/inbox"),
+        add(SyncSection::Essentials, "https://kept.example/"),
+        add(SyncSection::Essentials, "http://plain.example/"),
+    ];
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    shell.handle(Command::SyncLibrary(Box::new(SyncLibraryRequest::Apply {
+        decide: Arc::new(move |_| edits.clone()),
+        reply,
+    })));
+    assert_eq!(answer.recv().unwrap().map(|done| done.applied), Some(4));
+
+    // The stored icon is drawn at once; the rest are asked of the network,
+    // Essentials first, and never over plain http.
+    assert!(delivered_origins(&icons).contains(&"https://kept.example".to_owned()));
+    assert_eq!(
+        probed.lock().unwrap().as_slice(),
+        ["https://mail.example", "https://wiki.example"]
+    );
+    shell.handle(Command::FaviconProbed {
+        profile: shell.windows.focused().unwrap().profile,
+        origin: "https://mail.example".into(),
+        rgba: Some(vec![9; zephium_core::icon::RGBA32_BYTES]),
+    });
+    let state = last(&screen);
+    let mail = state
+        .tabs
+        .iter()
+        .find(|tab| tab.url.as_deref() == Some("https://mail.example/inbox"))
+        .expect("the synced Essential is listed");
+    assert_eq!(
+        mail.icon.as_ref().map(|icon| icon.origin.as_str()),
+        Some("https://mail.example")
+    );
+    assert!(delivered_origins(&icons).contains(&"https://mail.example".to_owned()));
+}
+
+#[test]
+fn a_linked_device_is_given_the_icons_the_shared_profile_holds() {
+    use crate::sync_library::{SyncIcon, SyncLibraryRequest};
+    let (mut shell, _engine, _screen, _icons) = setup_with_icon_log(Arc::new(FakeStore::default()));
+    let ask = |shell: &mut Shell, origins: &[&str]| {
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        shell.handle(Command::SyncLibrary(Box::new(SyncLibraryRequest::Icons {
+            origins: origins.iter().map(|origin| (*origin).to_owned()).collect(),
+            reply,
+        })));
+        answer.recv().unwrap()
+    };
+    // Before the session is up there is no shared profile to read.
+    assert_eq!(ask(&mut shell, &["https://mail.example"]), None);
+
+    shell.handle(Command::Bootstrap);
+    let profile = shell.windows.focused().unwrap().profile;
+    let probed = attach_prober(&mut shell);
+    // Not held yet: none given, and the browser looks for it, so a later
+    // exchange has it.
+    assert_eq!(ask(&mut shell, &["https://mail.example"]), Some(Vec::new()));
+    assert_eq!(probed.lock().unwrap().as_slice(), ["https://mail.example"]);
+    let pixels = vec![9; zephium_core::icon::RGBA32_BYTES];
+    shell.handle(Command::FaviconProbed {
+        profile,
+        origin: "https://mail.example".into(),
+        rgba: Some(pixels.clone()),
+    });
+    probed.lock().unwrap().clear();
+
+    let given = ask(
+        &mut shell,
+        &[
+            "https://wiki.example",
+            "https://mail.example",
+            "http://plain.example",
+        ],
+    );
+    assert_eq!(
+        given,
+        Some(vec![SyncIcon {
+            origin: "https://mail.example".into(),
+            rgba: zephium_core::icon::encode_rgba32(&pixels).unwrap(),
+        }])
+    );
+    // What it lacks it looks for by its own rules, for a later exchange:
+    // over https only.
+    assert_eq!(probed.lock().unwrap().as_slice(), ["https://wiki.example"]);
+}
+
 #[derive(Default)]
 struct Surface {
     owner: Option<String>,

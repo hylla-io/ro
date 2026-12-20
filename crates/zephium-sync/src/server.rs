@@ -153,7 +153,10 @@ pub fn serve_fixed_with_library(
             "a fixed test address must be loopback",
         ));
     }
-    let shared = Arc::new(Shared::new(store, data_dir.to_path_buf(), library));
+    let shared = Arc::new(Shared {
+        loopback: true,
+        ..Shared::new(store, data_dir.to_path_buf(), library)
+    });
     let listener = Listener::bind(addr, shared)?;
     Ok(FixedServer {
         addr: listener.addr,
@@ -172,6 +175,9 @@ struct Shared {
     session: Mutex<Option<(Instant, Vec<u8>)>>,
     connections: AtomicUsize,
     per_peer: Mutex<HashMap<IpAddr, usize>>,
+    /// Peers on loopback are served too: only the fixed test listener,
+    /// which binds loopback alone, sets this.
+    loopback: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -191,6 +197,7 @@ impl Shared {
             session: Mutex::new(None),
             connections: AtomicUsize::new(0),
             per_peer: Mutex::new(HashMap::new()),
+            loopback: false,
         }
     }
 
@@ -353,7 +360,19 @@ impl Shared {
     }
 }
 
+/// Whether a connection from `peer` is served at all. The listeners bind
+/// tailnet addresses only and every request is signed; this is one more
+/// wall, so a peer that is not on the tailnet is closed before a byte of
+/// its request is read.
+fn peer_allowed(peer: IpAddr, loopback: bool) -> bool {
+    tailnet::is_tailnet(peer) || (loopback && peer.to_canonical().is_loopback())
+}
+
 fn dispatch(stream: TcpStream, peer: IpAddr, shared: &Arc<Shared>) {
+    if !peer_allowed(peer, shared.loopback) {
+        let _ = stream.shutdown(Shutdown::Both);
+        return;
+    }
     if !shared.admit(peer) {
         return;
     }
@@ -832,7 +851,8 @@ mod tests {
             space: Some(id(2)),
             active: true,
         }]);
-        let outcome = client::sync_state(&link, &mut lib, Some(presence), Some("iPad")).unwrap();
+        let outcome =
+            client::sync_state(&link, &mut lib, Some(presence), Some("iPad"), &[]).unwrap();
         let client::StateSync::Synced { devices, .. } = outcome else {
             panic!("this Mac serves the library");
         };
@@ -850,14 +870,14 @@ mod tests {
             folder: None,
         });
         assert_eq!(added, Ok(crate::library::Outcome::Applied));
-        client::sync_state(&link, &mut lib, None, None).unwrap();
+        client::sync_state(&link, &mut lib, None, None, &[]).unwrap();
         assert!(lib.queue.is_empty());
         assert_eq!(host.library().spaces[1].essentials.len(), 2);
         assert_eq!(lib.view().spaces, host.library().spaces);
         assert_eq!(host.changes(), 2);
         // Nothing changed: no document comes back.
         let version = lib.version.clone();
-        client::sync_state(&link, &mut lib, None, None).unwrap();
+        client::sync_state(&link, &mut lib, None, None, &[]).unwrap();
         assert_eq!(lib.version, version);
     }
 
@@ -869,7 +889,7 @@ mod tests {
         assert!(client::hello(&fx.link).unwrap().features.is_empty());
         let mut lib = crate::library::PhoneLibrary::default();
         assert_eq!(
-            client::sync_state(&fx.link, &mut lib, None, None).unwrap(),
+            client::sync_state(&fx.link, &mut lib, None, None, &[]).unwrap(),
             client::StateSync::Unsupported
         );
         let report = client::sync_once(phone_store, phone_dir.path(), &fx.link).unwrap();
@@ -906,7 +926,7 @@ mod tests {
         .unwrap();
         let mut lib = crate::library::PhoneLibrary::default();
         assert!(matches!(
-            client::sync_state(&link, &mut lib, None, None),
+            client::sync_state(&link, &mut lib, None, None, &[]),
             Err(SyncError::NotApproved { .. })
         ));
         assert_eq!(lib.version, None);
@@ -1428,6 +1448,77 @@ mod tests {
         let expired = 100 + crate::sidecar::LINK_TTL_SECS;
         assert!(!shared.should_listen(expired), "an unused pairing goes");
         assert!(!sidecar.has_devices().unwrap());
+    }
+
+    #[test]
+    fn only_tailnet_peers_are_served_and_loopback_only_by_the_test_listener() {
+        let cases = [
+            ("100.64.0.1", false, true),
+            ("100.127.255.254", false, true),
+            ("fd7a:115c:a1e0::1", false, true),
+            ("::ffff:100.64.0.1", false, true),
+            ("127.0.0.1", false, false),
+            ("::1", false, false),
+            ("127.0.0.1", true, true),
+            ("::1", true, true),
+            ("::ffff:127.0.0.1", true, true),
+            ("192.168.1.2", false, false),
+            ("192.168.1.2", true, false),
+            ("100.128.0.1", true, false),
+            ("10.0.0.1", false, false),
+            ("93.184.216.34", false, false),
+            ("2001:db8::1", true, false),
+        ];
+        for (peer, loopback, expected) in cases {
+            let ip: IpAddr = peer.parse().unwrap();
+            assert_eq!(peer_allowed(ip, loopback), expected, "{peer} {loopback}");
+        }
+    }
+
+    /// A connection accepted on loopback, handed to `dispatch` as if it came
+    /// from `peer`; returns what the client end reads back.
+    fn dispatched_from(shared: &Arc<Shared>, peer: &str, request: &[u8]) -> Vec<u8> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        // Set before the dispatch: macOS refuses options on a socket its peer
+        // has already reset.
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        client.write_all(request).unwrap();
+        dispatch(accepted, peer.parse().unwrap(), shared);
+        let mut answer = Vec::new();
+        let _ = client.read_to_end(&mut answer);
+        answer
+    }
+
+    #[test]
+    fn a_peer_off_the_tailnet_is_closed_unanswered() {
+        let (store, _) = store_with_profile();
+        let dir = tempfile::tempdir().unwrap();
+        let shared = Arc::new(Shared::new(store, dir.path().to_path_buf(), None));
+        let request = b"POST /v1/sync HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}";
+        for peer in [
+            "192.168.1.2",
+            "93.184.216.34",
+            "127.0.0.1",
+            "::1",
+            "2001:db8::1",
+        ] {
+            assert!(
+                dispatched_from(&shared, peer, request).is_empty(),
+                "{peer} got an answer"
+            );
+            assert_eq!(shared.connections.load(Ordering::Acquire), 0, "{peer}");
+            assert!(lock(&shared.per_peer).is_empty(), "{peer}");
+        }
+        let answer = dispatched_from(&shared, "100.64.0.9", request);
+        assert!(
+            answer.starts_with(b"HTTP/1.1 401"),
+            "a tailnet peer is heard and refused only for its missing signature: {:?}",
+            String::from_utf8_lossy(&answer)
+        );
     }
 
     #[test]

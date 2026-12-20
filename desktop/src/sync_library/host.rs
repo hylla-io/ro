@@ -19,6 +19,7 @@ use zephium_sync::library::{
     Removed, Section,
 };
 use zephium_sync::presence::PresenceTab;
+use zephium_sync::wire::SiteIcon;
 
 /// How long the hub waits on the shell before it answers that the browser
 /// is busy; the device tries again at its next sync.
@@ -166,6 +167,21 @@ impl LibraryHost for ShellLibrary {
 
     fn devices_changed(&self) {
         let _ = try_emit_to_privileged(&self.app, MAIN_LABEL, EVENT_SYNC_DEVICES_CHANGED, &true);
+    }
+
+    fn icons(&self, origins: &[String]) -> Vec<SiteIcon> {
+        let origins = origins.to_vec();
+        self.ask(|reply| SyncLibraryRequest::Icons { origins, reply }, None)
+            .map(|icons| {
+                icons
+                    .into_iter()
+                    .map(|icon| SiteIcon {
+                        origin: icon.origin,
+                        rgba: icon.rgba,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 

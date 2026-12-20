@@ -300,7 +300,6 @@ impl Model {
                 can_go_back: false,
                 can_go_forward: false,
                 private,
-                favicon_url: None,
                 error: None,
             },
         );
@@ -771,7 +770,6 @@ impl Model {
                 can_go_back: false,
                 can_go_forward: false,
                 private: false,
-                favicon_url: None,
                 error: None,
             });
         }

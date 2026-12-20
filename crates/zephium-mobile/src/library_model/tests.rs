@@ -21,7 +21,7 @@ fn exchange(model: &mut LibraryModel, mac: &mut FakeMac) -> ExchangeOutcome {
     let mut ticket = model.begin_exchange(&mac.mac_id);
     let presence = ticket.presence();
     let result = mac
-        .exchange(ticket.library_mut(), presence, Some("iPhone"))
+        .exchange(ticket.library_mut(), presence, Some("iPhone"), &[])
         .unwrap();
     model.finish_exchange(ticket, result, NOW)
 }
@@ -278,7 +278,7 @@ fn an_unlinked_device_works_in_its_own_space_and_brings_it_to_the_mac_at_linking
     let mut ticket = model.begin_exchange(&mac.mac_id);
     let presence = ticket.presence();
     let result = mac
-        .exchange(ticket.library_mut(), presence, Some("iPhone"))
+        .exchange(ticket.library_mut(), presence, Some("iPhone"), &[])
         .unwrap();
     // A page kept while the first exchange ran goes with the next one.
     let late = model
@@ -340,7 +340,7 @@ fn edits_made_while_the_first_exchange_runs_reach_the_mac() {
     let mut ticket = model.begin_exchange(&mac.mac_id);
     let presence = ticket.presence();
     let result = mac
-        .exchange(ticket.library_mut(), presence, Some("iPhone"))
+        .exchange(ticket.library_mut(), presence, Some("iPhone"), &[])
         .unwrap();
     // While the Mac answers: the page it is taking is removed here, and the
     // space it is making renamed.
@@ -369,7 +369,7 @@ fn edits_made_while_a_first_exchange_fails_stay_this_devices_own() {
     mac.offline = true;
     let mut ticket = model.begin_exchange(&mac.mac_id);
     assert!(mac
-        .exchange(ticket.library_mut(), None, Some("iPhone"))
+        .exchange(ticket.library_mut(), None, Some("iPhone"), &[])
         .is_err());
     model.rename_space(&space, "Ours").unwrap();
     model.abandon_exchange();
@@ -698,7 +698,7 @@ fn an_edit_made_during_an_exchange_stays_queued_for_the_next() {
     let mut ticket = model.begin_exchange(&mac.mac_id);
     // The person edits while the Mac answers.
     model.rename_space(&home(), "House").unwrap();
-    let result = mac.exchange(ticket.library_mut(), None, None).unwrap();
+    let result = mac.exchange(ticket.library_mut(), None, None, &[]).unwrap();
     model.finish_exchange(ticket, result, NOW);
     let state = model.state();
     assert_eq!(state.sync.pending_edits, 1);

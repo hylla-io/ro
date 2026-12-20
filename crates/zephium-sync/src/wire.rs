@@ -33,6 +33,35 @@ pub const MAX_SESSION_SPACES: usize = zephium_core::session::MAX_SESSION_SPACES;
 pub const MAX_SESSION_TABS: usize = zephium_core::session::MAX_SESSION_ITEMS;
 /// Longest id the protocol accepts (device and Mac ids are 22 characters).
 pub const MAX_ID_CHARS: usize = 64;
+/// Site icons one state exchange asks for, or carries, at most.
+pub const MAX_ICONS_PER_MESSAGE: usize = 64;
+/// Longest origin a site icon is named by.
+pub const MAX_ICON_ORIGIN_BYTES: usize = 256;
+
+/// Whether `origin` is a web origin as a URL parser serializes it, the key
+/// site icons are held by on every device.
+pub fn valid_icon_origin(origin: &str) -> bool {
+    origin.len() <= MAX_ICON_ORIGIN_BYTES
+        && url::Url::parse(origin).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.origin().ascii_serialization() == origin
+        })
+}
+
+/// One site's icon: the fixed 32x32 RGBA raster (`zephium_core::icon`),
+/// base64, by origin. Pixels only: no device decodes a page's image file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteIcon {
+    pub origin: String,
+    pub rgba: String,
+}
+
+impl SiteIcon {
+    pub fn is_valid(&self) -> bool {
+        valid_icon_origin(&self.origin) && zephium_core::icon::decode_rgba32(&self.rgba).is_some()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireVisit {
@@ -174,6 +203,11 @@ pub struct StateRequest {
     /// What this device is, as UIKit names it ("iPhone", "iPad").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// Origins of pages this device lists (Essentials, kept tabs, other
+    /// devices' tabs) whose icon it lacks, best first. An older Mac ignores
+    /// them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub icons_wanted: Vec<String>,
 }
 
 /// `POST /v1/state` reply.
@@ -189,6 +223,10 @@ pub struct StateResponse {
     pub results: Vec<OpResult>,
     /// Every other linked device, the Mac first, with its open tabs.
     pub devices: Vec<DeviceView>,
+    /// The icons the Mac holds of those the request wanted. An older phone
+    /// ignores them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub icons: Vec<SiteIcon>,
 }
 
 impl StateRequest {
@@ -206,6 +244,11 @@ impl StateRequest {
                 .all(|op| op.is_valid() && op_ids.insert(op.id.as_str()))
             || !self.presence.as_ref().is_none_or(Presence::is_valid)
             || !self.kind.as_deref().is_none_or(crate::presence::valid_kind)
+            || self.icons_wanted.len() > MAX_ICONS_PER_MESSAGE
+            || !self
+                .icons_wanted
+                .iter()
+                .all(|origin| valid_icon_origin(origin))
         {
             return Err(WireError::Invalid);
         }
@@ -224,6 +267,8 @@ impl StateResponse {
             || !self.results.iter().all(|result| valid_id(&result.id))
             || self.devices.len() > crate::sidecar::MAX_DEVICES + 1
             || !self.devices.iter().all(DeviceView::is_valid)
+            || self.icons.len() > MAX_ICONS_PER_MESSAGE
+            || !self.icons.iter().all(SiteIcon::is_valid)
         {
             return Err(WireError::Invalid);
         }

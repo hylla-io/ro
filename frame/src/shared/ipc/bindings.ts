@@ -281,6 +281,13 @@ export const commands = {
 	webExtensionRetry: (profileId: string, installId: string) => typedError<null, string>(__TAURI_INVOKE("web_extension_retry", { profileId, installId })),
 	webExtensionUninstall: (id: string) => typedError<null, string>(__TAURI_INVOKE("web_extension_uninstall", { id })),
 	/**
+	 *  Asks the Chrome Web Store once for newer versions of the installed store
+	 *  extensions, because the person pressed "Check now". It runs whatever the
+	 *  automatic setting says: asking is the person's own act. Returns how many
+	 *  newer versions were found.
+	 */
+	webExtensionCheckUpdates: () => typedError<number, string>(__TAURI_INVOKE("web_extension_check_updates")),
+	/**
 	 *  Answers an extension's run-time request for access; granted access is
 	 *  kept for the next launch.
 	 */

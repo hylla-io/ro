@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager};
 
 use super::pages::{self, PageAction};
 use super::{ops, Shared};
-use crate::contract::{HistoryEntry, Settings, State, SyncStatus};
+use crate::contract::{HistoryEntry, PageIcon, Settings, State, SyncStatus, TabPreview};
 use crate::layout::Layout;
 use crate::split::Place;
 
@@ -21,6 +21,20 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Reply<T> + Send + 's
 #[tauri::command]
 pub(crate) fn mobile_bootstrap(app: AppHandle) -> State {
     app.state::<Shared>().model().snapshot()
+}
+
+/// Every site icon this device holds, for the chrome at launch; new ones
+/// come by `ICONS_EVENT`.
+#[tauri::command]
+pub(crate) fn page_icons(app: AppHandle) -> Vec<PageIcon> {
+    app.state::<Shared>().icons().all()
+}
+
+/// Every tab preview held, for the chrome at launch; new ones and removals
+/// come by `PREVIEW_EVENT`.
+#[tauri::command]
+pub(crate) fn tab_previews(app: AppHandle) -> Vec<TabPreview> {
+    app.state::<Shared>().previews().all()
 }
 
 #[tauri::command]

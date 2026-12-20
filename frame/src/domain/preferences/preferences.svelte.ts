@@ -10,7 +10,9 @@ const defaults = {
   "search.shortcuts": "",
   "search.engine": "duckduckgo",
   "search.custom-url": "",
-  "search.suggestions": "true",
+  // Off until the person turns it on: on, what they type goes to their
+  // search engine before they press Enter. Mirrors the native gate.
+  "search.suggestions": "false",
   "sidebar.mode": "default",
   "ui.accent": "graphite",
   "ui.material": "auto",
@@ -71,6 +73,8 @@ const defaults = {
   "work.favourite-models": "",
   "zoom.default": "100",
   "privacy.smartscreen": "true",
+  // "allowed" or "refused"; empty until the person was asked.
+  "extensions.update-checks": "",
 } as const;
 export type PreferenceKey = keyof typeof defaults;
 // WebKitGTK admits 32 requests per context; lazy modules must not lose that race.

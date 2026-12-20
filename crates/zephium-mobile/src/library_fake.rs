@@ -9,6 +9,7 @@ use zephium_sync::library::{
     TrashEntry, MAX_TRASH_IN_DOCUMENT,
 };
 use zephium_sync::presence::{DeviceView, Presence, PresenceTab, MAC_KIND};
+use zephium_sync::wire::SiteIcon;
 
 use crate::library_contract::LibraryState;
 use crate::library_model::{LibraryModel, TabRef};
@@ -49,6 +50,10 @@ pub struct FakeMac {
     pub exchanges: usize,
     /// Unix seconds the records of deletes get.
     pub now: i64,
+    /// The site icons the Mac holds; it answers those asked of them.
+    pub icons: Vec<SiteIcon>,
+    /// The origins the last exchange asked icons for.
+    pub icons_asked: Vec<String>,
     version: u64,
     next_trash: i64,
 }
@@ -66,6 +71,8 @@ impl FakeMac {
             presence: None,
             exchanges: 0,
             now: 1_800_000_000,
+            icons: Vec::new(),
+            icons_asked: Vec::new(),
             version: 1,
             next_trash: 0,
         }
@@ -185,6 +192,7 @@ impl StateExchange for FakeMac {
         library: &mut PhoneLibrary,
         presence: Option<Presence>,
         kind: Option<&str>,
+        icons_wanted: &[String],
     ) -> Result<StateSync, SyncError> {
         if self.offline {
             return Err(SyncError::Unreachable);
@@ -211,9 +219,17 @@ impl StateExchange for FakeMac {
         let document =
             (library.version.as_deref() != Some(version.as_str())).then(|| self.library.clone());
         let report = library.merge(version, document, &results);
+        self.icons_asked = icons_wanted.to_vec();
+        let icons = self
+            .icons
+            .iter()
+            .filter(|icon| icons_wanted.contains(&icon.origin))
+            .cloned()
+            .collect();
         Ok(StateSync::Synced {
             report,
             devices: self.device_views(),
+            icons,
         })
     }
 }
@@ -245,7 +261,7 @@ pub fn sample_state() -> LibraryState {
     model.restore_tabs(&refs, Some("t1"));
     let mut ticket = model.begin_exchange(&mac.mac_id);
     let presence = ticket.presence();
-    if let Ok(result) = mac.exchange(ticket.library_mut(), presence, Some("iPhone")) {
+    if let Ok(result) = mac.exchange(ticket.library_mut(), presence, Some("iPhone"), &[]) {
         model.finish_exchange(ticket, result, mac.now);
     }
     model.place_tab("t1", Some(fixed_id(1)), Some(fixed_id(11)));

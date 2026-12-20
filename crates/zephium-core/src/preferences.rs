@@ -70,7 +70,20 @@ pub const KEYS: &[&str] = &[
     "work.favourite-models",
     "zoom.default",
     "privacy.smartscreen",
+    EXTENSION_UPDATE_CHECKS,
 ];
+
+/// Whether ro may ask Google for newer versions of installed store
+/// extensions: "allowed" or "refused". Unset means the person was not asked
+/// yet, and no check is made.
+pub const EXTENSION_UPDATE_CHECKS: &str = "extensions.update-checks";
+
+/// Automatic extension update checks send every installed store extension's
+/// id to Google, so they run only after the person said yes. Unset, refused
+/// or malformed: none.
+pub fn extension_update_checks_allowed(value: Option<&str>) -> bool {
+    value == Some("allowed")
+}
 
 /// SmartScreen ships on. Only an explicit persisted false disables the
 /// Windows controller requirement; malformed or missing settings keep it on.
@@ -321,6 +334,7 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-'))
         }
+        EXTENSION_UPDATE_CHECKS => matches!(value, "allowed" | "refused"),
         "search.suggestions"
         | "ui.reduce-motion"
         | "ui.newtab-greeting"
@@ -468,6 +482,31 @@ mod tests {
             "", "0", "30", "100%", "1.25", "0100", "125 ", "250", "300", "49",
         ] {
             assert!(!value_allowed("zoom.default", value), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn extension_update_checks_wait_for_a_yes() {
+        assert!(KEYS.contains(&EXTENSION_UPDATE_CHECKS));
+        let cases = [
+            (None, false),
+            (Some(""), false),
+            (Some("refused"), false),
+            (Some("true"), false),
+            (Some("Allowed"), false),
+            (Some("allowed"), true),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(
+                extension_update_checks_allowed(value),
+                expected,
+                "{value:?}"
+            );
+        }
+        assert!(value_allowed(EXTENSION_UPDATE_CHECKS, "allowed"));
+        assert!(value_allowed(EXTENSION_UPDATE_CHECKS, "refused"));
+        for value in ["", "true", "false", "ask", "allowed "] {
+            assert!(!value_allowed(EXTENSION_UPDATE_CHECKS, value), "{value:?}");
         }
     }
 

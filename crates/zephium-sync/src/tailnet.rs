@@ -6,7 +6,7 @@
 //! only those, and the client talks only to them, so sync never leaves the
 //! tailnet.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 pub fn is_tailnet_v4(ip: Ipv4Addr) -> bool {
@@ -26,6 +26,17 @@ pub fn is_tailnet(ip: IpAddr) -> bool {
             .to_ipv4_mapped()
             .map_or_else(|| is_tailnet_v6(ip), is_tailnet_v4),
     }
+}
+
+/// The tailnet addresses among `addrs`, in their order: all a MagicDNS
+/// name may be connected at. What else it resolves to (a LAN, the public
+/// internet, loopback) is never followed, so a name that a resolver points
+/// elsewhere cannot lead a connection off the tailnet.
+pub fn tailnet_addrs(addrs: impl IntoIterator<Item = SocketAddr>) -> Vec<SocketAddr> {
+    addrs
+        .into_iter()
+        .filter(|addr| is_tailnet(addr.ip()))
+        .collect()
 }
 
 /// A MagicDNS name: a plain DNS name under Tailscale's `ts.net` zone.
@@ -328,6 +339,28 @@ mod tests {
             let ip: IpAddr = text.parse().unwrap();
             assert_eq!(is_tailnet(ip), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn a_resolved_name_keeps_only_its_tailnet_addresses() {
+        let resolved: Vec<SocketAddr> = [
+            "93.184.216.34:443",
+            "100.64.0.7:443",
+            "127.0.0.1:443",
+            "[::1]:443",
+            "192.168.1.2:443",
+            "[fd7a:115c:a1e0::7]:443",
+            "[2001:db8::1]:443",
+        ]
+        .into_iter()
+        .map(|addr| addr.parse().unwrap())
+        .collect();
+        let kept: Vec<String> = tailnet_addrs(resolved)
+            .into_iter()
+            .map(|addr| addr.to_string())
+            .collect();
+        assert_eq!(kept, ["100.64.0.7:443", "[fd7a:115c:a1e0::7]:443"]);
+        assert!(tailnet_addrs(["8.8.8.8:443".parse().unwrap()]).is_empty());
     }
 
     #[test]

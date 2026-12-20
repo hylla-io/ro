@@ -13,6 +13,7 @@ const native = vi.hoisted(() => ({
   answer: vi.fn(),
   setPinned: vi.fn(),
   accessListen: vi.fn(),
+  checkUpdates: vi.fn(),
 }));
 
 vi.mock("$shared/ipc/bindings", async () => {
@@ -24,6 +25,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     webExtensionList: native.list,
     webExtensionAnswerAccess: native.answer,
     webExtensionSetPinned: native.setPinned,
+    webExtensionCheckUpdates: native.checkUpdates,
   });
 });
 
@@ -110,6 +112,39 @@ test("an earlier confirmation cannot discard a newer review when it settles", as
   complete({ status: "ok", data: null });
   await confirming;
   expect(webext.review()?.review_id).toBe("review-b");
+});
+
+test.each([
+  [false, true],
+  [true, false],
+])(
+  "confirming an install from a file %s is a moment to ask about update checks: %s",
+  async (fromFile, asks) => {
+    const webext = await import("../webext.svelte");
+    native.prepare.mockResolvedValue({
+      status: "ok",
+      data: { ...review("review-a"), from_file: fromFile },
+    });
+    await webext.prepare("tab");
+    expect(webext.updateAskDue()).toBe(false);
+    await webext.confirm("review-a");
+    expect(webext.updateAskDue()).toBe(asks);
+    webext.settleUpdateAsk();
+    expect(webext.updateAskDue()).toBe(false);
+  },
+);
+
+test("checking now says what it found, or why it could not", async () => {
+  const webext = await import("../webext.svelte");
+  native.checkUpdates.mockResolvedValueOnce({ status: "ok", data: 2 });
+  await webext.checkUpdatesNow();
+  expect(native.checkUpdates).toHaveBeenCalledOnce();
+  expect(webext.updateCheckOutcome()).toEqual({ found: 2 });
+  expect(webext.isCheckingUpdates()).toBe(false);
+  native.checkUpdates.mockResolvedValueOnce({ status: "error", error: "Offline." });
+  await webext.checkUpdatesNow();
+  expect(webext.updateCheckOutcome()).toEqual({ error: "Offline." });
+  expect(native.list).toHaveBeenCalledTimes(2);
 });
 
 test("cancellation identifies the exact current review", async () => {

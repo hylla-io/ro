@@ -1,14 +1,17 @@
 <script lang="ts">
   import { ArrowLeft02Icon, PuzzleIcon } from "@hugeicons/core-free-icons";
   import { onMount } from "svelte";
+  import { preferences } from "$domain/preferences";
   import { surface as browser } from "$domain/surface";
-  import { webext } from "$domain/webext";
+  import { updateChecks, webext } from "$domain/webext";
   import { commands } from "$shared/ipc/bindings";
   import { IS_WINDOWS } from "$shared/platform";
   import EmptyState from "$shared/ui/EmptyState";
   import Icon from "$shared/ui/Icon";
+  import Button from "$shared/ui/Button";
   import IconButton from "$shared/ui/IconButton";
   import Menu from "$shared/ui/Menu";
+  import Switch from "$shared/ui/Switch";
   import * as m from "$shared/i18n/messages";
   import { catalog, storeListing } from "../lib/catalog";
   import CatalogCard from "./CatalogCard.svelte";
@@ -17,8 +20,24 @@
   let extensions = $derived(webext.list());
   let failure = $derived(webext.error());
   let installedIds = $derived(new Set(extensions.map((extension) => extension.id)));
+  let fromStore = $derived(updateChecks.hasStoreExtensions(extensions));
+  let checks = $derived(preferences.value(updateChecks.UPDATE_CHECKS));
+  let outcome = $derived(webext.updateCheckOutcome());
+  let outcomeText = $derived(
+    outcome === null
+      ? ""
+      : "error" in outcome
+        ? outcome.error
+        : outcome.found === 0
+          ? m.webext_updates_none()
+          : outcome.found === 1
+            ? m.webext_updates_found_one()
+            : m.webext_updates_found({ count: outcome.found }),
+  );
 
-  onMount(() => void webext.refresh());
+  // Someone who installed extensions before ro asked about update checks is
+  // asked here, the next time this page opens.
+  onMount(() => void webext.refresh().then(webext.markUpdateAsk));
 
   const openInTab = (url: string) => void commands.browserOpenUrl(url, true);
 </script>
@@ -71,6 +90,33 @@
           <ExtensionRow {extension} />
         {/each}
       </ul>
+    {/if}
+
+    {#if fromStore}
+      <h2 class="heading" id="web-extension-updates">{m.webext_updates_heading()}</h2>
+      <div class="group updates" role="group" aria-labelledby="web-extension-updates">
+        <div class="update-row">
+          <Switch
+            label={m.webext_updates_auto()}
+            description={m.webext_updates_auto_help()}
+            checked={updateChecks.updateChecksAllowed(checks)}
+            disabled={preferences.saving()}
+            onchange={(value) =>
+              void preferences.set(
+                updateChecks.UPDATE_CHECKS,
+                updateChecks.updateChecksAnswer(value),
+              )}
+          />
+        </div>
+        <div class="update-row">
+          <p class="update-outcome" role="status">{outcomeText}</p>
+          <Button
+            size="compact"
+            pending={webext.isCheckingUpdates()}
+            onclick={() => void webext.checkUpdatesNow()}>{m.webext_updates_check_now()}</Button
+          >
+        </div>
+      </div>
     {/if}
 
     <h2 class="heading">{IS_WINDOWS ? m.webext_page_title() : m.webext_recommended()}</h2>
@@ -166,6 +212,28 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-panel);
     background: var(--color-raised);
+  }
+
+  .update-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-block-size: 44px;
+    padding: 8px 12px;
+  }
+
+  .update-row + .update-row {
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .update-outcome {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-label);
+    line-height: 1.45;
+    color: var(--color-muted);
   }
 
   .catalog {

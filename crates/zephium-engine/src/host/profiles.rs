@@ -251,9 +251,28 @@ pub(super) const MAX_LOGIN_SET_BINDINGS: usize = zephium_core::logins::MAX_SESSI
 /// store, so that its store would be another's.
 fn names_another_store(set: LoginSetId, profiles: impl IntoIterator<Item = ProfileId>) -> bool {
     let store = set.bytes();
-    profiles.into_iter().any(|profile| {
-        profile.bytes() == store || crate::work_website_data::identifier(profile) == store
-    })
+    profiles
+        .into_iter()
+        .any(|profile| profile.bytes() == store || work_store_is(profile, store))
+}
+
+/// Whether `store` is the profile's Work store, where the platform has one.
+#[cfg(any(
+    target_os = "macos",
+    test,
+    all(target_os = "windows", feature = "agentic-browser")
+))]
+fn work_store_is(profile: ProfileId, store: [u8; 16]) -> bool {
+    crate::work_website_data::identifier(profile) == store
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    test,
+    all(target_os = "windows", feature = "agentic-browser")
+)))]
+fn work_store_is(_profile: ProfileId, _store: [u8; 16]) -> bool {
+    false
 }
 
 /// Binds a sign-in set to the one profile that owns it, for the rest of the

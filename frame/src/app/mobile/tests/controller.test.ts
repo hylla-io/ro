@@ -58,28 +58,9 @@ describe("MobileController", () => {
     expect(app.applets.map((applet) => applet.name)).toEqual(["notes"]);
   });
 
-  it("an applet opens inside the bars by default, in no space, its one tab reused", async () => {
-    const { app } = await started({ paired: true });
-    // Standard is the default layout now that applets have their own place.
-    expect(app.state.settings.pageLayout).toBe("standard");
-    const tabs = app.spaceTabs.length;
-    app.open("tabs");
-    await app.openApplet("lara");
-    expect(app.sheet).toBeNull();
-    expect(app.frontApplet).toBe("lara");
-    expect(app.appletFills).toBe(false);
-    // Like a page: the bars stay.
-    expect(app.navigationShown).toBe(true);
-    expect(app.spaceTabs).toHaveLength(tabs);
-    // Option-Command-T has no bars to hide in this layout and opens nothing.
-    await app.toggleNavigation();
-    expect(app.sheet).toBeNull();
-    expect(app.navigationShown).toBe(true);
-  });
-
-  it("in the whole-screen layout an applet takes the whole screen: no bars, in no space, its one tab reused", async () => {
-    const { app, transport } = await started({ paired: true, pageLayout: "whole" });
-    await app.setNavigation(true);
+  it("an applet takes the whole screen: no bars, in no space, its one tab reused", async () => {
+    const { app, transport } = await started({ paired: true });
+    await app.setPageLayout("standard");
     const before = app.state.activeId;
     const tabs = app.spaceTabs.length;
     const all = app.browsingTabs.length;
@@ -88,7 +69,6 @@ describe("MobileController", () => {
     await app.openApplet("lara");
     expect(app.sheet).toBeNull();
     expect(app.frontApplet).toBe("lara");
-    expect(app.appletFills).toBe(true);
     expect(app.navigationShown).toBe(false);
     // Left out of the space's tabs and every count.
     expect(app.spaceTabs).toHaveLength(tabs);
@@ -110,6 +90,20 @@ describe("MobileController", () => {
     const opens = commands(transport).filter((command) => command === "applet_open").length;
     await app.openApplet("lara");
     expect(commands(transport).filter((command) => command === "applet_open")).toHaveLength(opens);
+  });
+
+  it("an applet takes the whole screen in the whole-screen layout too, bars shown or not", async () => {
+    const { app } = await started({ paired: true });
+    expect(app.whole).toBe(true);
+    await app.setNavigation(true);
+    expect(app.navigationShown).toBe(true);
+    await app.openApplet("lara");
+    expect(app.frontApplet).toBe("lara");
+    expect(app.navigationShown).toBe(false);
+    // Option-Command-T opens the switcher, never the bars, over an applet.
+    await app.toggleNavigation();
+    expect(app.sheet).toBe("tabs");
+    expect(app.navigationShown).toBe(false);
   });
 
   it("lets a state event outrank a slower startup read", async () => {
@@ -312,24 +306,19 @@ describe("MobileController", () => {
     await app.setSearchEngine("google");
     expect(transport.calls.at(-1)).toEqual({
       command: "settings_set",
-      args: {
-        settings: { searchEngine: "google", contentBlocking: true, pageLayout: "standard" },
-      },
+      args: { settings: { searchEngine: "google", contentBlocking: true, pageLayout: "whole" } },
     });
     await app.setContentBlocking(false);
     expect(app.state.settings).toEqual({
       searchEngine: "google",
       contentBlocking: false,
-      pageLayout: "standard",
+      pageLayout: "whole",
     });
   });
 
   it("reports the page rect with the sheet's area, once per change", async () => {
     const layouts: unknown[] = [];
-    const { app } = await started({
-      pageLayout: "whole",
-      onLayout: (layout) => layouts.push(layout),
-    });
+    const { app } = await started({ onLayout: (layout) => layouts.push(layout) });
     const insets = { top: 59, right: 0, bottom: 84, left: 0 };
     const none = { overlay: false, cover: null };
     const portrait = { width: 393, height: 852 };
@@ -357,7 +346,7 @@ describe("MobileController", () => {
   });
 
   it("whole screen: the bars show when asked, or when the page cannot stand alone", async () => {
-    const { app, transport } = await started({ pageLayout: "whole" });
+    const { app, transport } = await started();
     expect(app.whole).toBe(true);
     expect(app.navigationShown).toBe(false);
     await app.toggleNavigation();
@@ -383,10 +372,10 @@ describe("MobileController", () => {
     expect(app.navigationShown).toBe(true);
   });
 
-  it("standard, the default, keeps the bars and ignores the toggle", async () => {
+  it("standard keeps the bars and ignores the toggle", async () => {
     const { app, transport } = await started();
+    await app.setPageLayout("standard");
     expect(app.state.settings.pageLayout).toBe("standard");
-    expect(app.whole).toBe(false);
     expect(app.navigationShown).toBe(true);
     const before = transport.calls.length;
     await app.toggleNavigation();
@@ -403,7 +392,7 @@ describe("MobileController", () => {
   });
 
   it("answers the shortcuts while the chrome has focus", async () => {
-    const { app, transport } = await started({ pageLayout: "whole" });
+    const { app, transport } = await started();
     const key = (code: string, extra: Partial<KeyboardEvent> = {}) => ({
       code,
       metaKey: true,
@@ -446,7 +435,7 @@ describe("MobileController", () => {
   });
 
   it("toggles the sidebar on an iPad and shows the tabs on a phone", async () => {
-    const { app, transport } = await started({ pageLayout: "whole" });
+    const { app, transport } = await started();
     app.wide = true;
     await app.setNavigation(true);
     expect(app.sidebar).toBe(true);
@@ -533,15 +522,15 @@ describe("split screen on iPad", () => {
   });
 
   it("an applet beside a page is a pane: the bars stay and it has no Back button", async () => {
-    const { app } = await started({ device: "iPad", paired: true, pageLayout: "whole" });
-    await app.setNavigation(true);
+    const { app } = await started({ device: "iPad", paired: true });
+    await app.setPageLayout("standard");
     expect(app.canOpenAppletBeside("lara")).toBe(true);
     await app.openAppletBeside("lara");
     expect(app.split?.shown).toBe(true);
     expect(app.frontApplet).toBeNull();
     expect(app.navigationShown).toBe(true);
     expect(app.canOpenAppletBeside("lara")).toBe(false);
-    // Alone again, in the whole-screen layout, it takes the whole screen.
+    // Alone again, it takes the whole screen.
     await app.closeSplit();
     expect(app.frontApplet).toBe("lara");
     expect(app.navigationShown).toBe(false);
@@ -639,5 +628,110 @@ describe("HistoryModel", () => {
     transport.failNext("history_forget");
     expect(await model.forget(model.entries[0]!.url)).toBe(false);
     expect(model.entries).toHaveLength(before);
+  });
+});
+
+describe("sign-ins per space", () => {
+  const tabSpace = (app: MobileController, id: string) =>
+    app.library.tabSpaces[id] ?? app.library.currentSpaceId;
+
+  it("asks before a tab moves to a space with other sign-ins, and moves it once agreed", async () => {
+    const { app, transport } = await started({ paired: true });
+    transport.remote((library) => {
+      library.spaces[1]!.login = "logins-bank";
+    });
+    const tab = app.state.tabs[0]!.id;
+    expect(tabSpace(app, tab)).toBe("space-work");
+    app.startMove({ kind: "tab", id: tab });
+    await app.moveTo("space-home");
+    expect(app.sheet).toBe("ask");
+    expect(app.ask).toEqual({
+      kind: "moveTab",
+      tabId: tab,
+      ask: { spaceId: "space-home", spaceName: "Home", tabs: 1 },
+    });
+    expect(tabSpace(app, tab)).toBe("space-work");
+    // Cancel: nothing moves.
+    app.close();
+    expect(app.ask).toBeNull();
+    expect(app.sheet).toBeNull();
+    expect(tabSpace(app, tab)).toBe("space-work");
+    // Agreed: moved, with the question answered.
+    app.startMove({ kind: "tab", id: tab });
+    await app.moveTo("space-home");
+    await app.confirmAsk();
+    expect(app.sheet).toBeNull();
+    expect(tabSpace(app, tab)).toBe("space-home");
+    const moves = transport.calls
+      .filter((call) => call.command === "library")
+      .map((call) => (call.args as { command: { kind: string; confirmed?: boolean } }).command)
+      .filter((command) => command.kind === "moveTab");
+    expect(moves.map((command) => command.confirmed)).toEqual([false, false, true]);
+  });
+
+  it("moves at once between spaces with the same sign-ins", async () => {
+    const { app } = await started({ paired: true });
+    const tab = app.state.tabs[0]!.id;
+    app.startMove({ kind: "tab", id: tab });
+    await app.moveTo("space-home");
+    expect(app.sheet).toBeNull();
+    expect(app.ask).toBeNull();
+    expect(tabSpace(app, tab)).toBe("space-home");
+  });
+
+  it("asks before a space with open tabs takes other sign-ins; the editor waits for the answer", async () => {
+    const { app, transport } = await started({ paired: true });
+    app.editSpace("space-work");
+    expect(await app.saveSpace("Work", { icon: { symbol: 1 }, color: 1 }, "logins-bank")).toBe(
+      false,
+    );
+    expect(app.sheet).toBe("ask");
+    expect(app.ask?.kind).toBe("spaceLogin");
+    expect(transport.library().spaces[0]!.login).toBeUndefined();
+    // Cancel goes back to the editor, nothing changed.
+    app.close();
+    expect(app.sheet).toBe("space");
+    expect(await app.saveSpace("Work", { icon: { symbol: 1 }, color: 1 }, "logins-bank")).toBe(
+      false,
+    );
+    await app.confirmAsk();
+    expect(app.sheet).toBeNull();
+    expect(transport.library().spaces[0]!.login).toBe("logins-bank");
+    // An empty space takes them at once.
+    app.editSpace("space-home");
+    for (const tab of app.state.tabs.filter((each) => tabSpace(app, each.id) === "space-home"))
+      await app.closeTab(tab.id);
+    expect(await app.saveSpace("Home", { icon: { symbol: 2 }, color: 5 }, "logins-bank")).toBe(
+      true,
+    );
+    expect(app.sheet).toBeNull();
+    expect(transport.library().spaces[1]!.login).toBe("logins-bank");
+  });
+
+  it("makes sets natively, and asks before deleting one no space uses", async () => {
+    const { app, transport } = await started({ paired: true });
+    const id = await app.createLoginSet("Travel");
+    expect(id).toMatch(/^logins-/u);
+    expect(app.library.logins?.map((set) => set.name)).toEqual(["Bank", "Travel"]);
+    expect(await app.renameLoginSet(id!, "Trips")).toBe(true);
+    expect(app.library.logins?.[1]?.name).toBe("Trips");
+    // A set in use is not offered for deletion.
+    transport.remote((library) => {
+      library.spaces[0]!.login = "logins-bank";
+    });
+    app.askDeleteLoginSet("logins-bank");
+    expect(app.sheet).toBeNull();
+    app.askDeleteLoginSet(id!);
+    expect(app.sheet).toBe("ask");
+    expect(app.ask).toEqual({ kind: "deleteLogins", id, name: "Trips" });
+    await app.confirmAsk();
+    expect(app.library.logins?.map((set) => set.name)).toEqual(["Bank"]);
+  });
+
+  it("offers no sign-ins before linking", async () => {
+    const { app } = await started();
+    expect(app.library.takesLogins).toBeFalsy();
+    expect(await app.createLoginSet("Bank")).toBeNull();
+    expect(app.notice).toMatch(/does not offer sign-ins/u);
   });
 });

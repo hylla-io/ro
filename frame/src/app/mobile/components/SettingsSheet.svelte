@@ -11,6 +11,7 @@
   import { relativeTime } from "../model/format";
   import { isPairingLink } from "../model/pairing";
   import AppletsGroup from "./AppletsGroup.svelte";
+  import LoginSets from "./LoginSets.svelte";
   import Sheet from "./Sheet.svelte";
   import SpacesSync from "./SpacesSync.svelte";
 
@@ -199,6 +200,8 @@
     </SettingsGroup>
 
     <SpacesSync {app} />
+
+    <LoginSets {app} />
 
     <AppletsGroup {app} {transport} />
 

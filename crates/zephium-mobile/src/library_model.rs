@@ -21,14 +21,16 @@ use zephium_core::spaces::SpaceLook;
 use zephium_sync::client::StateSync;
 use zephium_sync::library::{
     self, Change, LibItem, LibSpace, Library, LibraryError, Op, Outcome, PhoneLibrary, QueuedOp,
-    Removed, Section,
+    Removed, Section, MAX_LIBRARY_LOGIN_SETS,
 };
 use zephium_sync::presence::{DeviceView, Presence, PresenceTab};
 use zephium_sync::wire::SiteIcon;
 
+use crate::data_store::{self, Store};
 use crate::library_contract::{
     DeleteRefusal, DeleteTarget, DeleteWarning, DeviceTabs, ItemView, LibraryState,
-    LibrarySyncView, RemoteTab, Shelf, SpaceView, TrashKind, TrashView, RESTORE_DAYS,
+    LibrarySyncView, LoginSetView, ReloadAsk, RemoteTab, Shelf, SpaceView, TrashKind, TrashView,
+    RESTORE_DAYS,
 };
 use crate::library_store::{SavedLibrary, SavedTabPlace};
 
@@ -122,6 +124,14 @@ pub enum LibraryModelError {
     LastSpace,
     #[error("in careful mode only an empty space can be deleted")]
     NotEmpty,
+    #[error("your Mac does not offer sign-ins per space yet; update ro there")]
+    LoginsUnsupported,
+    #[error("those sign-ins no longer exist")]
+    UnknownLoginSet,
+    #[error("spaces still use these sign-ins; give them other sign-ins first")]
+    LoginSetInUse,
+    #[error("you have the most sets of sign-ins there can be; delete one first")]
+    TooManyLoginSets,
 }
 
 impl From<LibraryError> for LibraryModelError {
@@ -148,6 +158,15 @@ impl Edited {
             effects: Vec::new(),
         }
     }
+}
+
+/// An edit that would put open pages in another data store: made, or held
+/// until the person agrees, as they lose what the page held and may be
+/// signed out there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checked {
+    Done(Edited),
+    Asks(ReloadAsk),
 }
 
 /// One exchange in flight: a copy of the library it works on, and the
@@ -187,6 +206,11 @@ pub struct ExchangeOutcome {
     pub notices: Vec<String>,
     /// Site icons the Mac sent of those this device asked for.
     pub icons: Vec<SiteIcon>,
+    /// A tab here now belongs in another data store (a space changed its
+    /// sign-ins elsewhere): place the pages again, which builds it anew.
+    pub stores_changed: bool,
+    /// Stores of sign-in sets deleted: remove them from this device.
+    pub removed_stores: Vec<[u8; 16]>,
 }
 
 #[derive(Debug, Default)]
@@ -378,6 +402,53 @@ impl LibraryModel {
         resolve(&view, tab.space.as_deref())
     }
 
+    /// Whether the Mac takes edits of sign-in sets: only then does the
+    /// chrome offer them.
+    pub fn takes_logins(&self) -> bool {
+        self.view().takes_logins()
+    }
+
+    /// The data store tab `tab_id`'s page uses: its space's, or for a tab
+    /// the list has not shown yet, the space it will be placed in.
+    pub fn store_of(&self, tab_id: &str, private: bool) -> Store {
+        let view = self.view();
+        let space = match self.tabs.iter().find(|tab| tab.id == tab_id) {
+            Some(tab) => tab.space.clone(),
+            None => match self.pending.get(tab_id) {
+                Some((space, _)) => space.clone(),
+                None => self.current_space.clone(),
+            },
+        };
+        data_store::store_for(&view, resolve(&view, space.as_deref()).as_deref(), private)
+    }
+
+    /// Every tab's data store, by tab id.
+    pub fn tab_stores(&self) -> HashMap<String, Store> {
+        let view = self.view();
+        self.tabs
+            .iter()
+            .map(|tab| {
+                let space = resolve(&view, tab.space.as_deref());
+                (
+                    tab.id.clone(),
+                    data_store::store_for(&view, space.as_deref(), tab.private),
+                )
+            })
+            .collect()
+    }
+
+    /// The stores of every sign-in set; None while the Mac takes no
+    /// sign-ins, when the list says nothing of which sets are gone.
+    pub fn set_stores(&self) -> Option<HashSet<[u8; 16]>> {
+        let view = self.view();
+        view.takes_logins().then(|| {
+            view.login_sets()
+                .iter()
+                .filter_map(|set| data_store::set_store(&set.id))
+                .collect()
+        })
+    }
+
     /// Gives a device that never linked its one local space, and puts tabs
     /// that have no space yet, or are in the local space once a Mac's spaces
     /// replaced it, in the first space.
@@ -563,6 +634,38 @@ impl LibraryModel {
         }
     }
 
+    /// Moves a tab to another space, asking first (unless `confirmed`)
+    /// when the space uses other sign-ins: its page is built again there.
+    pub fn move_tab_asking(
+        &mut self,
+        tab_id: &str,
+        space: &str,
+        confirmed: bool,
+    ) -> Result<Checked, LibraryModelError> {
+        let view = self.view();
+        let target = view
+            .spaces
+            .iter()
+            .find(|each| each.id == space)
+            .ok_or(LibraryModelError::UnknownSpace)?;
+        let tab = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .ok_or(LibraryModelError::UnknownTab)?;
+        let from = resolve(&view, tab.space.as_deref());
+        let before = data_store::store_for(&view, from.as_deref(), tab.private);
+        let after = data_store::store_for(&view, Some(space), tab.private);
+        if before != after && !confirmed {
+            return Ok(Checked::Asks(ReloadAsk {
+                space_id: target.id.clone(),
+                space_name: target.name.clone(),
+                tabs: 1,
+            }));
+        }
+        self.move_tab(tab_id, space).map(Checked::Done)
+    }
+
     pub fn move_tab(&mut self, tab_id: &str, space: &str) -> Result<Edited, LibraryModelError> {
         if !has_space(&self.view(), space) {
             return Err(LibraryModelError::UnknownSpace);
@@ -629,9 +732,24 @@ impl LibraryModel {
         name: &str,
         look: SpaceLook,
     ) -> Result<String, LibraryModelError> {
+        self.create_space_with(name, look, None)
+    }
+
+    /// Makes a space with the sign-ins of set `login` (None: Main), last,
+    /// and shows it. Returns its id. A new space has no tabs, so nothing
+    /// reloads.
+    pub fn create_space_with(
+        &mut self,
+        name: &str,
+        look: SpaceLook,
+        login: Option<&str>,
+    ) -> Result<String, LibraryModelError> {
         let name = Self::space_name(name)?;
         if !look.valid() {
             return Err(LibraryModelError::Invalid);
+        }
+        if let Some(login) = login {
+            Self::check_set(&self.view(), login)?;
         }
         let id = library::new_id();
         self.edit(Op::SpaceCreate {
@@ -639,7 +757,7 @@ impl LibraryModel {
             name,
             look,
             before: None,
-            login: None,
+            login: login.map(str::to_owned),
         })?;
         self.current_space = Some(id.clone());
         self.settle();
@@ -695,6 +813,129 @@ impl LibraryModel {
             }),
             login: None,
         })?;
+        Ok(Edited::of(outcome))
+    }
+
+    /// Refuses a set this library does not hold, or any set while the Mac
+    /// takes no sign-ins.
+    fn check_set(view: &Library, id: &str) -> Result<(), LibraryModelError> {
+        if !view.takes_logins() {
+            return Err(LibraryModelError::LoginsUnsupported);
+        }
+        if !view.login_sets().iter().any(|set| set.id == id) {
+            return Err(LibraryModelError::UnknownLoginSet);
+        }
+        Ok(())
+    }
+
+    /// Gives space `id` the sign-ins of set `login` (None: Main). Its open
+    /// tabs here move to the other store, so it asks first (unless
+    /// `confirmed`) when any is open; a private tab keeps its own.
+    pub fn set_space_login(
+        &mut self,
+        id: &str,
+        login: Option<&str>,
+        confirmed: bool,
+    ) -> Result<Checked, LibraryModelError> {
+        let view = self.view();
+        let space = view
+            .spaces
+            .iter()
+            .find(|space| space.id == id)
+            .ok_or(LibraryModelError::UnknownSpace)?;
+        if !view.takes_logins() {
+            return Err(LibraryModelError::LoginsUnsupported);
+        }
+        if let Some(login) = login {
+            Self::check_set(&view, login)?;
+        }
+        if space.login.as_deref() == login {
+            return Ok(Checked::Done(Edited::default()));
+        }
+        let mut changed = view.clone();
+        if let Some(target) = changed.spaces.iter_mut().find(|space| space.id == id) {
+            target.login = login.map(str::to_owned);
+        }
+        let reloading = self
+            .tabs
+            .iter()
+            .filter(|tab| resolve(&view, tab.space.as_deref()).as_deref() == Some(id))
+            .filter(|tab| {
+                data_store::store_for(&view, Some(id), tab.private)
+                    != data_store::store_for(&changed, Some(id), tab.private)
+            })
+            .count();
+        if reloading > 0 && !confirmed {
+            return Ok(Checked::Asks(ReloadAsk {
+                space_id: space.id.clone(),
+                space_name: space.name.clone(),
+                tabs: reloading,
+            }));
+        }
+        let outcome = self.edit(Op::SpaceUpdate {
+            id: id.to_owned(),
+            name: None,
+            look: None,
+            login: Some(Change {
+                from: space.login.clone(),
+                to: login.map(str::to_owned),
+            }),
+        })?;
+        Ok(Checked::Done(Edited::of(outcome)))
+    }
+
+    /// Makes a set of sign-ins, signed out of everything. Its id is made
+    /// here, once, and names its store on every device. Returns the id.
+    pub fn create_login_set(&mut self, name: &str) -> Result<String, LibraryModelError> {
+        let name = Self::space_name(name)?;
+        let view = self.view();
+        if !view.takes_logins() {
+            return Err(LibraryModelError::LoginsUnsupported);
+        }
+        if view.login_sets().len() >= MAX_LIBRARY_LOGIN_SETS {
+            return Err(LibraryModelError::TooManyLoginSets);
+        }
+        let id = library::new_id();
+        self.edit(Op::LoginSetCreate {
+            id: id.clone(),
+            name,
+        })?;
+        Ok(id)
+    }
+
+    pub fn rename_login_set(&mut self, id: &str, name: &str) -> Result<Edited, LibraryModelError> {
+        let name = Self::space_name(name)?;
+        let view = self.view();
+        Self::check_set(&view, id)?;
+        let Some(set) = view.login_sets().iter().find(|set| set.id == id) else {
+            return Err(LibraryModelError::UnknownLoginSet);
+        };
+        if set.name == name {
+            return Ok(Edited::default());
+        }
+        let outcome = self.edit(Op::LoginSetRename {
+            id: id.to_owned(),
+            name: Change {
+                from: set.name.clone(),
+                to: name,
+            },
+        })?;
+        Ok(Edited::of(outcome))
+    }
+
+    /// Deletes a set no space uses, on every device; each device then
+    /// removes its store, and with it every sign-in it held.
+    pub fn delete_login_set(&mut self, id: &str) -> Result<Edited, LibraryModelError> {
+        let view = self.view();
+        Self::check_set(&view, id)?;
+        if view
+            .spaces
+            .iter()
+            .any(|space| space.login.as_deref() == Some(id))
+        {
+            return Err(LibraryModelError::LoginSetInUse);
+        }
+        let outcome = self.edit(Op::LoginSetDelete { id: id.to_owned() })?;
         Ok(Edited::of(outcome))
     }
 
@@ -1094,6 +1335,8 @@ impl LibraryModel {
         result: StateSync,
         now: i64,
     ) -> ExchangeOutcome {
+        let stores_before = self.tab_stores();
+        let sets_before = self.set_stores();
         let (report, devices, icons) = match result {
             StateSync::Unsupported => {
                 self.end_linking();
@@ -1230,9 +1473,46 @@ impl LibraryModel {
                 plural(refused, "change", "changes")
             ));
         }
+        self.note_store_changes(&stores_before, sets_before, &mut outcome);
         outcome.changed = before != self.state() || !outcome.effects.is_empty();
         outcome.resend = self.published.as_ref() != Some(&self.presence());
         outcome
+    }
+
+    /// What an exchange did to the data stores: tabs whose space now uses
+    /// other sign-ins (said in a notice, by space), and sets deleted.
+    fn note_store_changes(
+        &self,
+        stores_before: &HashMap<String, Store>,
+        sets_before: Option<HashSet<[u8; 16]>>,
+        outcome: &mut ExchangeOutcome,
+    ) {
+        let view = self.view();
+        let mut spaces: Vec<String> = Vec::new();
+        for (tab, store) in self.tab_stores() {
+            if stores_before
+                .get(&tab)
+                .is_some_and(|before| *before != store)
+            {
+                outcome.stores_changed = true;
+                if let Some(space) = self.space_of(&tab) {
+                    if !spaces.contains(&space) {
+                        spaces.push(space);
+                    }
+                }
+            }
+        }
+        for space in view
+            .spaces
+            .iter()
+            .filter(|space| spaces.contains(&space.id))
+        {
+            outcome.notices.push(format!(
+                "“{}” now uses other sign-ins. Its tabs here reload.",
+                space.name
+            ));
+        }
+        outcome.removed_stores = removed_stores(sets_before, self.set_stores());
     }
 
     /// Everything the chrome draws.
@@ -1273,6 +1553,22 @@ impl LibraryModel {
                     essentials: item_views(&space.essentials, &confirmed),
                     pinned: item_views(&space.pinned, &confirmed),
                     tab_count: counts.get(&space.id).copied().unwrap_or(0),
+                    login: space.login.clone(),
+                })
+                .collect(),
+            takes_logins: view.takes_logins(),
+            logins: view
+                .login_sets()
+                .iter()
+                .map(|set| LoginSetView {
+                    id: set.id.clone(),
+                    name: set.name.clone(),
+                    space_ids: view
+                        .spaces
+                        .iter()
+                        .filter(|space| space.login.as_deref() == Some(set.id.as_str()))
+                        .map(|space| space.id.clone())
+                        .collect(),
                 })
                 .collect(),
             current_space_id: resolve(&view, self.current_space.as_deref()),
@@ -1308,6 +1604,23 @@ impl LibraryModel {
                 last_error: None,
             },
         }
+    }
+}
+
+/// The stores of sets deleted between `before` and `after`. None when
+/// either list is unknown (the Mac takes no sign-ins), so a Mac that stops
+/// offering them, or another Mac, never wipes this device's sign-ins.
+pub fn removed_stores(
+    before: Option<HashSet<[u8; 16]>>,
+    after: Option<HashSet<[u8; 16]>>,
+) -> Vec<[u8; 16]> {
+    match (before, after) {
+        (Some(before), Some(after)) => {
+            let mut gone: Vec<[u8; 16]> = before.difference(&after).copied().collect();
+            gone.sort_unstable();
+            gone
+        }
+        _ => Vec::new(),
     }
 }
 

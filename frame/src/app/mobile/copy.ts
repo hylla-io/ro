@@ -63,8 +63,8 @@ export const copy = {
   engines: { duckduckgo: "DuckDuckGo", google: "Google" },
   pageLayout: "Page layout",
   pageLayoutHelp:
-    "Standard keeps the bars, and an applet opens inside them like a page. Whole screen gives the page all of it, and an applet takes the whole screen unless it is opened beside a page on iPad. Tap the round floating button, drag it anywhere, or press Option-Command-T to show the bars. Command-L opens the address.",
-  pageLayouts: { standard: "Standard", whole: "Whole screen" },
+    "Whole screen gives the page all of it. Tap the round floating button, drag it anywhere, or press Option-Command-T to show the bars. Command-L opens the address. An applet takes the whole screen, unless it is opened beside a page on iPad.",
+  pageLayouts: { whole: "Whole screen", standard: "Standard" },
   privacy: "Privacy",
   contentBlocking: "Block ads and trackers",
   contentBlockingHelp: "Uses ro's built-in lists.",
@@ -290,4 +290,36 @@ export const copy = {
   focusPane: "Focus this pane",
   focusPaneNamed: (name: string) => `Focus pane: ${name}`,
   newTabPane: "New Tab",
+  // Sign-ins per space.
+  signIns: "Sign-ins",
+  signInsMain: "Main",
+  signInsNew: "New sign-ins…",
+  signInsHelp: "Sites in this space keep their own sign-ins.",
+  signInsName: "Name for the new sign-ins",
+  signInsAdd: "Add",
+  signInsSettingsHelp:
+    "Each set keeps its own sign-ins, apart from Main. Only the names sync; sign in once on each device.",
+  noSignIns: "No sign-ins of their own yet. Pick “New sign-ins…” when you edit a space.",
+  signInsOf: (name: string) => `${name} sign-ins`,
+  signInsUsedBy: (spaces: readonly string[]) =>
+    `Used by ${spaces.join(", ")}. Give ${spaces.length === 1 ? "that space" : "those spaces"} other sign-ins to delete these.`,
+  signInsUnused: "No space uses these sign-ins.",
+  rename: "Rename",
+  renameNamed: (name: string) => `Rename ${name}`,
+  deleteNamed: (name: string) => `Delete ${name}`,
+  newName: "New name",
+  move: "Move",
+  change: "Change",
+  delete: "Delete",
+  moveAskTitle: (space: string) => `Move to ${space}?`,
+  moveAskBody: "It uses other sign-ins. The page reloads and you may be signed out there.",
+  loginAskTitle: (space: string) => `Change sign-ins of ${space}?`,
+  loginAskBody: (tabs: number) =>
+    tabs === 1
+      ? "Its open tab here reloads and you may be signed out there."
+      : `Its ${tabs} open tabs here reload and you may be signed out there.`,
+  deleteSignInsTitle: "Sign out of these sites?",
+  deleteSignInsBody: "These sign-ins will be removed.",
+  deleteSignInsSpread: (name: string) =>
+    `“${name}” is deleted on your Mac and all your linked devices.`,
 } as const;

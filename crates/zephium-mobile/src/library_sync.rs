@@ -16,9 +16,11 @@ use zephium_sync::library::PhoneLibrary;
 use zephium_sync::presence::Presence;
 use zephium_sync::wire::MAX_ICONS_PER_MESSAGE;
 
+use crate::data_store::Store;
 use crate::library_contract::{LibraryCommand, LibraryReply, LibraryState};
 use crate::library_model::{
-    Edited, ExchangeOutcome, LibraryModel, LibraryModelError, TabEffect, TabRef, TabsChange,
+    removed_stores, Checked, Edited, ExchangeOutcome, LibraryModel, LibraryModelError, TabEffect,
+    TabRef, TabsChange,
 };
 use crate::library_store;
 use crate::page_icons::wanted_origins;
@@ -87,6 +89,11 @@ pub struct Handled {
     /// An edit waits for the Mac, or this device's open tabs changed: tell
     /// the schedule ([`crate::schedule::Schedule::changed`]).
     pub sync_soon: bool,
+    /// A tab now belongs in another data store: place the pages again,
+    /// which builds its page anew there.
+    pub stores_changed: bool,
+    /// Stores of sign-in sets this edit deleted: remove them here.
+    pub removed_stores: Vec<[u8; 16]>,
 }
 
 struct Inner {
@@ -193,6 +200,16 @@ impl LibraryService {
         inner.model.place_tab(tab_id, space, item);
     }
 
+    /// The data store tab `tab_id`'s page uses ([`LibraryModel::store_of`]).
+    pub fn store_of(&self, tab_id: &str, private: bool) -> Store {
+        lock(&self.inner).model.store_of(tab_id, private)
+    }
+
+    /// The stores of every sign-in set; None while the Mac takes none.
+    pub fn set_stores(&self) -> Option<HashSet<[u8; 16]>> {
+        lock(&self.inner).model.set_stores()
+    }
+
     /// The space a new tab opened by the person goes to.
     pub fn current_space(&self) -> Option<String> {
         lock(&self.inner).model.current_space()
@@ -208,7 +225,13 @@ impl LibraryService {
         let model = &mut inner.model;
         let queued = model.phone_library().queue.len();
         let presence = model.presence();
+        let stores = model.tab_stores();
+        let sets = model.set_stores();
         let done = |edited: Edited| (LibraryReply::from_edit(&edited), edited);
+        let checked = |checked: Checked| match checked {
+            Checked::Done(edited) => done(edited),
+            Checked::Asks(ask) => (LibraryReply::AsksReload { ask }, Edited::default()),
+        };
         let (reply, edited) = match command {
             LibraryCommand::State => {
                 drop(inner);
@@ -219,11 +242,13 @@ impl LibraryService {
                     effects: Vec::new(),
                     changed: false,
                     sync_soon: false,
+                    stores_changed: false,
+                    removed_stores: Vec::new(),
                 });
             }
             LibraryCommand::SelectSpace { id } => done(model.select_space(&id)?),
-            LibraryCommand::CreateSpace { name, look } => {
-                let id = model.create_space(&name, look)?;
+            LibraryCommand::CreateSpace { name, look, login } => {
+                let id = model.create_space_with(&name, look, login.as_deref())?;
                 (LibraryReply::Created { id }, Edited::changed())
             }
             LibraryCommand::RenameSpace { id, name } => done(model.rename_space(&id, &name)?),
@@ -271,9 +296,24 @@ impl LibraryService {
             ),
             LibraryCommand::RemoveItem { id } => done(model.remove_item(&id)?),
             LibraryCommand::OpenItem { id } => done(model.open_item(&id)?),
-            LibraryCommand::MoveTab { tab_id, space_id } => {
-                done(model.move_tab(&tab_id, &space_id)?)
+            LibraryCommand::MoveTab {
+                tab_id,
+                space_id,
+                confirmed,
+            } => checked(model.move_tab_asking(&tab_id, &space_id, confirmed)?),
+            LibraryCommand::SetSpaceLogin {
+                id,
+                login,
+                confirmed,
+            } => checked(model.set_space_login(&id, login.as_deref(), confirmed)?),
+            LibraryCommand::CreateLoginSet { name } => {
+                let id = model.create_login_set(&name)?;
+                (LibraryReply::Created { id }, Edited::changed())
             }
+            LibraryCommand::RenameLoginSet { id, name } => {
+                done(model.rename_login_set(&id, &name)?)
+            }
+            LibraryCommand::DeleteLoginSet { id } => done(model.delete_login_set(&id)?),
             LibraryCommand::OpenRemoteTab { url, title } => {
                 done(model.open_remote_tab(&url, &title)?)
             }
@@ -284,7 +324,9 @@ impl LibraryService {
         };
         let sync_soon =
             inner.model.phone_library().queue.len() != queued || inner.model.presence() != presence;
-        if edited.changed {
+        let stores_changed = inner.model.tab_stores() != stores;
+        let removed_stores = removed_stores(sets, inner.model.set_stores());
+        if edited.changed || stores_changed {
             self.save(&mut inner);
         }
         Ok(Handled {
@@ -292,6 +334,8 @@ impl LibraryService {
             effects: edited.effects,
             changed: edited.changed,
             sync_soon,
+            stores_changed,
+            removed_stores,
         })
     }
 
@@ -510,6 +554,7 @@ mod tests {
                 LibraryCommand::CreateSpace {
                     name: "Trips".into(),
                     look: Default::default(),
+                    login: None,
                 },
                 true,
             )
@@ -561,6 +606,7 @@ mod tests {
                 LibraryCommand::MoveTab {
                     tab_id: "t404".into(),
                     space_id: before.spaces[0].id.clone(),
+                    confirmed: false,
                 },
                 LibraryModelError::UnknownTab,
             ),
@@ -574,5 +620,84 @@ mod tests {
             assert_eq!(service.handle(command, true), Err(expected), "{name}");
         }
         assert_eq!(service.state(), before);
+    }
+    #[test]
+    fn a_move_to_other_sign_ins_answers_with_a_question_and_a_deleted_set_names_its_store() {
+        let mut mac = FakeMac::sample();
+        mac.library.logins = Some(Vec::new());
+        let service = LibraryService::with_model(LibraryModel::default(), None);
+        service.restore_tabs(&tabs(&[("t1", "https://a.test/")]), Some("t1"));
+        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
+        let state = service.state();
+        let (work, home) = (state.spaces[0].id.clone(), state.spaces[1].id.clone());
+        let LibraryReply::Created { id: set } = service
+            .handle(
+                LibraryCommand::CreateLoginSet {
+                    name: "Home".into(),
+                },
+                true,
+            )
+            .unwrap()
+            .reply
+        else {
+            panic!("a set was made");
+        };
+        let given = service
+            .handle(
+                LibraryCommand::SetSpaceLogin {
+                    id: home.clone(),
+                    login: Some(set.clone()),
+                    confirmed: false,
+                },
+                true,
+            )
+            .unwrap();
+        assert_eq!(given.reply, LibraryReply::Done);
+        assert!(!given.stores_changed, "no tab is in Home");
+        let move_tab = |confirmed| LibraryCommand::MoveTab {
+            tab_id: "t1".into(),
+            space_id: home.clone(),
+            confirmed,
+        };
+        let asked = service.handle(move_tab(false), true).unwrap();
+        assert_eq!(
+            asked.reply,
+            LibraryReply::AsksReload {
+                ask: crate::library_contract::ReloadAsk {
+                    space_id: home.clone(),
+                    space_name: "Home".into(),
+                    tabs: 1,
+                },
+            }
+        );
+        assert!(!asked.changed && !asked.stores_changed);
+        assert_eq!(service.space_of("t1"), Some(work.clone()));
+        let moved = service.handle(move_tab(true), true).unwrap();
+        assert!(
+            moved.stores_changed,
+            "the page is built again in the set's store"
+        );
+        let store = crate::data_store::set_store(&set).unwrap();
+        assert_eq!(service.store_of("t1", false), Store::Set(store));
+        // Delete is refused while Home uses the set, then names its store.
+        assert_eq!(
+            service.handle(LibraryCommand::DeleteLoginSet { id: set.clone() }, true),
+            Err(LibraryModelError::LoginSetInUse)
+        );
+        service
+            .handle(
+                LibraryCommand::SetSpaceLogin {
+                    id: home,
+                    login: None,
+                    confirmed: true,
+                },
+                true,
+            )
+            .unwrap();
+        let deleted = service
+            .handle(LibraryCommand::DeleteLoginSet { id: set }, true)
+            .unwrap();
+        assert_eq!(deleted.removed_stores, [store]);
+        assert!(deleted.sync_soon);
     }
 }

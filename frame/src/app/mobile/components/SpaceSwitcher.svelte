@@ -5,6 +5,7 @@
   import { copy } from "../copy";
   import { longPress } from "../gestures";
   import { arrowMove, opensContextMenu } from "../model/keyboard";
+  import { signInsOf } from "../model/spaces";
   import AppletMark from "./AppletMark.svelte";
   import SpaceMark from "./SpaceMark.svelte";
   import TabMenu, { type MenuItem } from "./TabMenu.svelte";
@@ -89,18 +90,23 @@
   <nav aria-label={copy.spaces}>
     <ul class="strip">
       {#each spaces as space (space.id)}
+        {@const signIns = signInsOf(space, app.library)}
         <li>
+          <!-- A space with its own sign-ins says so in words, never by a badge. -->
           <button
             type="button"
             class="space"
             data-current={space.id === current?.id}
             aria-label={space.name}
+            aria-describedby={signIns ? `${uid}-${space.id}-signins` : undefined}
             aria-current={space.id === current?.id ? "true" : undefined}
             title={space.name}
             onclick={() => void app.selectSpace(space.id)}
             onkeydown={keydown}
           >
             <SpaceMark {space} size={18} />
+            {#if signIns}<span class="sr-only" id={`${uid}-${space.id}-signins`}>{signIns}</span
+              >{/if}
           </button>
         </li>
       {/each}
@@ -120,8 +126,7 @@
   </nav>
   <!-- The applets are a section of their own after the spaces: like a
        space they are not of any one space. Each is its own app icon, with
-       no name under it, and opens as a page does (the whole screen in that
-       layout). -->
+       no name under it, and takes the whole screen, as an app does. -->
   {#if applets.length > 0}
     <h2 class="heading" id={`${uid}-applets`}>{copy.applets}</h2>
     <nav aria-labelledby={`${uid}-applets`}>

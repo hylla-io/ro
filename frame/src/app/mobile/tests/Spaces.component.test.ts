@@ -294,7 +294,7 @@ test("the iPhone tab grid: the space switcher, This iPhone or Devices, and Histo
 });
 
 for (const wide of [false, true]) {
-  test(`the switcher's Applets section on ${wide ? "an iPad" : "a phone"}: a heading, named 44-point buttons after the spaces, arrow keys, opened inside the bars`, async () => {
+  test(`the switcher's Applets section on ${wide ? "an iPad" : "a phone"}: a heading, named 44-point buttons after the spaces, arrow keys, takeover`, async () => {
     const { app, transport } = await chrome({ wide, paired: true });
     await transport.invoke("applet_pair", {
       link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
@@ -326,30 +326,25 @@ for (const wide of [false, true]) {
     expect(focused()?.getAttribute("aria-label")).toBe(copy.appletOpen("notes"));
     await userEvent.keyboard("{Home}");
     expect(focused()?.getAttribute("aria-label")).toBe(copy.appletOpen("lara"));
-    // Opening one, in the standard layout (the default): like a page, inside
-    // the bars; no sheet, its tab in no space.
+    // Opening one takes the whole screen: no bars, no sheet, its tab in no space.
     const tabs = app.spaceTabs.length;
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => app.frontApplet).toBe("lara");
     expect(app.sheet).toBeNull();
     expect(app.spaceTabs).toHaveLength(tabs);
-    expect(document.querySelector(".mobile")?.getAttribute("data-bars")).toBe("true");
-    // The applet in front is marked in the switcher: the sidebar's, or the tab grid's.
-    if (!wide) app.open("tabs");
-    const current = () =>
-      (wide ? page.getByRole("complementary", { name: copy.sidebar }) : page.getByRole("dialog"))
-        .getByRole("navigation", { name: copy.applets })
-        .getByRole("button", { name: copy.appletOpen("lara"), exact: true });
-    await expect.element(current()).toHaveAttribute("aria-current", "true");
-    // Whole screen stays a choice: there the applet takes all of it, no bars.
-    app.close();
-    await app.setPageLayout("whole");
-    await expect
-      .poll(() => document.querySelector(".mobile")?.getAttribute("data-bars"))
-      .toBe("false");
     await expect
       .element(page.getByRole("navigation", { name: copy.applets }))
       .not.toBeInTheDocument();
+    expect(document.querySelector(".mobile")?.getAttribute("data-bars")).toBe("false");
+    // Back in the switcher, the applet in front is marked.
+    app.open("tabs");
+    await expect
+      .element(
+        page
+          .getByRole("dialog")
+          .getByRole("button", { name: copy.appletOpen("lara"), exact: true }),
+      )
+      .toHaveAttribute("aria-current", "true");
   });
 }
 

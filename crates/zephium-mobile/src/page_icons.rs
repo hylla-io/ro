@@ -456,6 +456,7 @@ mod tests {
             essentials: essentials.iter().map(|url| item(url)).collect(),
             pinned: pinned.iter().map(|url| item(url)).collect(),
             tab_count: 0,
+            login: None,
         };
         let state = LibraryState {
             spaces: vec![

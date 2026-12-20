@@ -166,9 +166,10 @@ impl EngineHost {
             return Some((native, None));
         }
         let partition = zephium_core::ports::engine::Partition::Persistent(profile);
-        super::browsing_data::admitted_profile(
+        super::browsing_data::admitted_store(
             partition,
             &mut self.profile_persistence_classes,
+            &mut self.login_set_owners,
             &self.erasure_tombstones,
         )
         .ok()?;

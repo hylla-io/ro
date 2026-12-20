@@ -26,9 +26,11 @@ import { appletNameOf, isAppletIconUrl } from "./model/applets";
 import {
   asksToConfirm,
   browsingTabs,
+  loginSetsOf,
   openTabsInSpace,
   sameLook,
   tabsInSpace,
+  type Ask,
 } from "./model/spaces";
 import {
   LayoutReporter,
@@ -44,8 +46,9 @@ import { keptPreviews, withPreview } from "./model/previews";
 /**
  * A full-screen sheet on the phone, a panel on the iPad. "space" edits or
  * makes a space, "appletIcon" picks an applet's icon, "move" moves a tab or
- * a kept page to another space, and
- * "confirm" asks before a delete; each opens over the sheet it came from
+ * a kept page to another space,
+ * "confirm" asks before a delete, and "ask" before pages reload with other
+ * sign-ins or a set of sign-ins goes; each opens over the sheet it came from
  * and goes back to it. "devices" lists what is open on the other devices.
  */
 export type Sheet =
@@ -58,7 +61,8 @@ export type Sheet =
   | "space"
   | "appletIcon"
   | "move"
-  | "confirm";
+  | "confirm"
+  | "ask";
 
 /** What Move to space moves: one of this device's tabs, or a kept page. */
 export type Moving = { kind: "tab"; id: string } | { kind: "item"; id: string; shelf: Shelf };
@@ -72,7 +76,7 @@ const initial = (): State => ({
   tabs: [],
   activeId: null,
   sync: { paired: false, enabled: false },
-  settings: { searchEngine: "duckduckgo", contentBlocking: true, pageLayout: "standard" },
+  settings: { searchEngine: "duckduckgo", contentBlocking: true, pageLayout: "whole" },
   navigation: false,
 });
 
@@ -115,6 +119,8 @@ export class MobileController {
   /** The space the space sheet edits; null while it makes a new one. */
   editing = $state<string | null>(null);
   moving = $state<Moving | null>(null);
+  /** What the ask sheet asks before native goes on. */
+  ask = $state<Ask | null>(null);
   /** The phone's tab grid shows this device's tabs, or the other devices'. */
   gridView = $state<"here" | "devices">("here");
   /** Devices whose tabs are folded away, by id. */
@@ -157,22 +163,16 @@ export class MobileController {
   /** The panes show now: each draws in its own part of the page area. */
   panesShown = $derived(this.state.split?.shown ?? false);
   /**
-   * The applet in front, alone. In the standard layout it sits inside the
-   * bars, like a page; in the whole-screen layout it fills the screen (see
-   * {@link appletFills}). Null while a web page or the start page is in
-   * front, or the applet did not load (its failure shows with the bars).
+   * The applet in front, which takes the whole screen: native places it over
+   * the window whatever the page layout says, and its floating button is
+   * the Back button. Null while a web page or the start page is in front,
+   * or the applet did not load (its failure shows with the bars).
    */
   frontApplet = $derived(
     this.ready && this.activeTab && !this.failure && !this.panesShown
       ? appletNameOf(this.activeTab.url)
       : null,
   );
-  /**
-   * The applet in front takes the whole screen, with no bars: the
-   * whole-screen layout only. Native places it over the window, and its
-   * floating button is the Back button.
-   */
-  appletFills = $derived(this.frontApplet !== null && this.whole);
   /** Up to four tabs sharing the page area, shown or not; native keeps them. */
   split = $derived(this.state.split ?? null);
   /** Where one more pane fits beside the tab in front; native decides by the panes' least sizes. */
@@ -182,9 +182,9 @@ export class MobileController {
    * decides as well, and refuses a split on an iPhone.
    */
   canSplit = $derived((this.state.device ?? "").startsWith("iPad"));
-  /** Whether the bars show; see {@link showsNavigation}. Never over an applet that fills the screen. */
+  /** Whether the bars show; see {@link showsNavigation}. Never over an applet. */
   navigationShown = $derived(
-    !this.appletFills &&
+    this.frontApplet === null &&
       showsNavigation(this.state.settings.pageLayout, this.state.navigation, {
         blank: !this.ready || this.blank,
         failed: this.failure !== null,
@@ -360,9 +360,9 @@ export class MobileController {
   }
 
   /**
-   * Brings applet `name` to the front, as it was left: native reuses its
-   * one tab and remembers what was in front, which its Back button goes
-   * back to in the whole-screen layout.
+   * Brings applet `name` over the whole screen, as it was left: native
+   * reuses its one tab and remembers what was in front, which its Back
+   * button goes back to.
    */
   async openApplet(name: string): Promise<void> {
     this.#closeAll();
@@ -479,9 +479,9 @@ export class MobileController {
     await this.#attempt(() => this.#call("chrome_navigation", { shown }));
   }
 
-  /** Option-Command-T: the bars, or over an applet that fills the screen (never with bars) the switcher. */
+  /** Option-Command-T: the bars, or over an applet (which never shows them) the switcher. */
   async toggleNavigation(): Promise<void> {
-    if (this.appletFills) this.open("tabs");
+    if (this.frontApplet !== null) this.open("tabs");
     else if (this.whole) await this.setNavigation(!this.navigationShown);
   }
 
@@ -538,6 +538,7 @@ export class MobileController {
   close(): void {
     if (this.sheet === "confirm") this.warning = null;
     if (this.sheet === "move") this.moving = null;
+    if (this.sheet === "ask") this.ask = null;
     this.sheet = this.#under.pop() ?? null;
   }
 
@@ -546,6 +547,7 @@ export class MobileController {
     this.#under = [];
     this.warning = null;
     this.moving = null;
+    this.ask = null;
     this.sheet = null;
   }
 
@@ -737,11 +739,20 @@ export class MobileController {
     this.#over("space");
   }
 
-  /** Makes the space the sheet edits, or saves its name and look. */
-  async saveSpace(name: string, look: SpaceLook): Promise<boolean> {
+  /**
+   * Makes the space the sheet edits, or saves its name, look and, when given,
+   * its sign-ins (null: Main). Other sign-ins for a space with open tabs ask
+   * first: the sheet stays until the person answers.
+   */
+  async saveSpace(name: string, look: SpaceLook, login?: string | null): Promise<boolean> {
     const id = this.editing;
     if (id === null) {
-      const reply = await this.#library({ kind: "createSpace", name, look });
+      const reply = await this.#library({
+        kind: "createSpace",
+        name,
+        look,
+        ...(login ? { login } : {}),
+      });
       if (reply?.kind !== "created") return false;
       this.close();
       // A new space is shown at once, as on the Mac.
@@ -757,8 +768,60 @@ export class MobileController {
       return false;
     if (!sameLook(look, space.look) && !(await this.#library({ kind: "setSpaceLook", id, look })))
       return false;
+    if (login !== undefined && login !== (space.login ?? null)) {
+      const reply = await this.#library({ kind: "setSpaceLogin", id, login });
+      if (!reply) return false;
+      if (reply.kind === "asksReload") {
+        this.ask = { kind: "spaceLogin", id, login, ask: reply.ask };
+        this.#over("ask");
+        return false;
+      }
+    }
     this.close();
     return true;
+  }
+
+  /** Makes a set of sign-ins; native makes its id. Gives the id, or null when refused. */
+  async createLoginSet(name: string): Promise<string | null> {
+    const reply = await this.#library({ kind: "createLoginSet", name });
+    return reply?.kind === "created" ? reply.id : null;
+  }
+
+  async renameLoginSet(id: string, name: string): Promise<boolean> {
+    return (await this.#library({ kind: "renameLoginSet", id, name })) !== null;
+  }
+
+  /** Asks before deleting a set no space uses, with every sign-in it holds. */
+  askDeleteLoginSet(id: string): void {
+    const set = loginSetsOf(this.library).find((each) => each.id === id);
+    if (!set || set.spaceIds.length) return;
+    this.ask = { kind: "deleteLogins", id, name: set.name };
+    this.#over("ask");
+  }
+
+  /** Goes on with what the ask sheet asked about. */
+  async confirmAsk(): Promise<void> {
+    const ask = this.ask;
+    this.close();
+    if (!ask) return;
+    if (ask.kind === "moveTab") {
+      await this.#moveTab(ask.tabId, ask.ask.spaceId, true);
+    } else if (ask.kind === "spaceLogin") {
+      // The editor's other changes are saved: it closes with this one.
+      if (this.sheet === "space") this.close();
+      await this.#library({ kind: "setSpaceLogin", id: ask.id, login: ask.login, confirmed: true });
+    } else {
+      await this.#library({ kind: "deleteLoginSet", id: ask.id });
+    }
+  }
+
+  /** Moves a tab; native asks first when the space uses other sign-ins. */
+  async #moveTab(tabId: string, spaceId: string, confirmed: boolean): Promise<void> {
+    const reply = await this.#library({ kind: "moveTab", tabId, spaceId, confirmed });
+    if (reply?.kind === "asksReload") {
+      this.ask = { kind: "moveTab", tabId, ask: reply.ask };
+      this.#over("ask");
+    }
   }
 
   /** Moves a space one place earlier or later. */
@@ -843,11 +906,11 @@ export class MobileController {
     const moving = this.moving;
     this.close();
     if (!moving) return;
-    await this.#library(
-      moving.kind === "tab"
-        ? { kind: "moveTab", tabId: moving.id, spaceId }
-        : { kind: "moveItem", id: moving.id, spaceId, shelf: moving.shelf },
-    );
+    if (moving.kind === "tab") {
+      await this.#moveTab(moving.id, spaceId, false);
+      return;
+    }
+    await this.#library({ kind: "moveItem", id: moving.id, spaceId, shelf: moving.shelf });
   }
 
   /** Opens another device's tab here, in the space shown. */

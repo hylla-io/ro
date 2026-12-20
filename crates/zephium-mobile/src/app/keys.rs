@@ -337,7 +337,7 @@ fn context(app: &AppHandle) -> Context {
         can_go_forward: tab.is_some_and(|tab| tab.can_go_forward),
         closed: model.can_reopen(),
         sheet: super::page_host::sheet_open(),
-        applet: model.applet_fills_screen(),
+        applet: model.applet_alone(),
         split: model.split_shown(),
     }
 }

@@ -4,6 +4,9 @@
 //! blocks for at most a few seconds per address tried.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The sign-in stores were swept once in this run of the app.
+static STORES_SWEPT: AtomicBool = AtomicBool::new(false);
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::Instant;
@@ -11,7 +14,7 @@ use std::time::Instant;
 use tauri::{AppHandle, Manager};
 use zephium_sync::client::PairingLink;
 
-use super::{device_model, emit_notice, emit_state, library, lock, Shared};
+use super::{device_model, emit_notice, emit_state, library, lock, pages, Shared};
 use crate::backend::Backend;
 use crate::contract::SyncStatus;
 use crate::library_sync::{after_history, LinkExchange};
@@ -155,6 +158,17 @@ pub(crate) fn run(
     if let (Some(Ok(mut outcome)), Some(service)) = (exchanged, shared.library()) {
         super::site_icons::take_synced(app, std::mem::take(&mut outcome.icons));
         library::apply(app, service, outcome.effects);
+        if outcome.stores_changed {
+            pages::refresh(app);
+        }
+        pages::remove_stores(app, std::mem::take(&mut outcome.removed_stores));
+        // Once a run, with the full list of sets in hand: stores no set
+        // names go (a removal the app missed, another Mac's sets).
+        if let Some(known) = service.set_stores() {
+            if !STORES_SWEPT.swap(true, Ordering::Relaxed) {
+                pages::sweep_stores(app, known);
+            }
+        }
         for notice in &outcome.notices {
             emit_notice(app, notice);
         }

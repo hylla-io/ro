@@ -65,6 +65,7 @@ impl LibraryHost for MemoryHost {
         Ok(HostView {
             name: "Studio Mac".into(),
             spaces: state.0.spaces.clone(),
+            logins: state.0.logins.clone(),
             tabs: state
                 .1
                 .iter()

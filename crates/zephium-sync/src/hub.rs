@@ -129,6 +129,7 @@ pub fn handle_state(
     let view = host.read().map_err(|_| HubError::Library)?;
     let library = Library {
         spaces: view.spaces,
+        logins: view.logins,
         settings: LibrarySettings {
             careful_deletes: sidecar.careful_deletes()?,
         },
@@ -281,7 +282,15 @@ fn restore(
     };
     let mut outcome = Outcome::Unchanged;
     for op in record.removed.restore_ops() {
-        let applied = host.apply(&op, careful).map_err(|_| HubError::Library)?;
+        let mut applied = host.apply(&op, careful).map_err(|_| HubError::Library)?;
+        // A space whose sign-in set went since comes back on Main.
+        if applied.outcome == Outcome::Refused {
+            if let Some(on_main) = op.on_main() {
+                applied = host
+                    .apply(&on_main, careful)
+                    .map_err(|_| HubError::Library)?;
+            }
+        }
         if applied.outcome == Outcome::Applied {
             outcome = Outcome::Applied;
         }
@@ -524,6 +533,50 @@ mod tests {
         QueuedOp { id: id(n), op }
     }
 
+    #[test]
+    fn a_space_restored_after_its_set_went_comes_back_on_main() {
+        let mut lib = library();
+        lib.logins = Some(vec![crate::library::LibLoginSet {
+            id: id(70),
+            name: "Home".into(),
+        }]);
+        lib.spaces[1].login = Some(id(70));
+        let fx = Fixture {
+            host: MemoryHost::new(lib, Vec::new()),
+            ..fixture()
+        };
+        let delete_set = Op::LoginSetDelete { id: id(70) };
+        let response = exchange(
+            &fx,
+            &fx.phone,
+            request(
+                &fx.phone,
+                None,
+                vec![
+                    queued(1, delete_set.clone()),
+                    queued(2, Op::SpaceDelete { id: id(2) }),
+                    queued(3, delete_set),
+                ],
+            ),
+        );
+        assert_eq!(
+            outcomes(&response),
+            [Outcome::Refused, Outcome::Applied, Outcome::Applied],
+            "a set in use stays"
+        );
+        assert_eq!(response.library.unwrap().logins, Some(Vec::new()));
+        let entry = fx.mac.trash(NOW).unwrap()[0].id;
+        let response = exchange(
+            &fx,
+            &fx.phone,
+            request(&fx.phone, None, vec![queued(4, Op::TrashRestore { entry })]),
+        );
+        assert_eq!(outcomes(&response), [Outcome::Applied]);
+        let home = &fx.host.library().spaces[1];
+        assert_eq!((home.name.as_str(), home.login.as_ref()), ("Home", None));
+        assert_eq!(home.essentials.len(), 1, "nothing is lost");
+    }
+
     fn exchange(fx: &Fixture, device: &str, request: StateRequest) -> StateResponse {
         handle_state(&fx.host, &fx.mac, device, request, NOW)
             .unwrap()
@@ -565,6 +618,7 @@ mod tests {
                     name: "Play".into(),
                     look: Default::default(),
                     before: None,
+                    login: None,
                 },
             ),
             queued(
@@ -1157,6 +1211,7 @@ mod tests {
                 look: Default::default(),
                 essentials: vec![page(51, &long)],
                 pinned: Vec::new(),
+                login: None,
             },
             open: vec![page(52, "https://short.example/")],
         };

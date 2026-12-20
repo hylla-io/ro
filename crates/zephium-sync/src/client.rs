@@ -982,6 +982,7 @@ mod tests {
                 to: to.into(),
             }),
             look: None,
+            login: None,
         };
         let add = |n, url: &str| Op::ItemAdd {
             id: id(n),

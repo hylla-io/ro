@@ -683,6 +683,7 @@ fn a_conflicting_edit_is_declined_with_a_notice() {
             to: "Office".into(),
         }),
         look: None,
+        login: None,
     });
     let outcome = exchange(&mut model, &mut mac);
     assert_eq!(model.state().spaces[0].name, "Office", "the Mac's wins");

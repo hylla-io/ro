@@ -115,6 +115,7 @@ fn a_retried_add_and_a_stale_edit_change_nothing() {
             to: "Desk".into(),
         }),
         look: None,
+        login: None,
     };
     assert_eq!(decide(&held, &renamed, false).0.outcome, Outcome::Conflict);
 }
@@ -197,6 +198,7 @@ fn a_new_space_keeps_its_id_and_place() {
             name: "Read".into(),
             look: SpaceLook::default(),
             before: Some(held.spaces[1].id.to_string()),
+            login: None,
         },
         false,
     );
@@ -219,6 +221,7 @@ fn a_new_space_keeps_its_id_and_place() {
             name: "Read".into(),
             look: SpaceLook::default(),
             before: None,
+            login: None,
         },
         false,
     );

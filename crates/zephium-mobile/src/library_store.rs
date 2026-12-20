@@ -133,6 +133,7 @@ mod tests {
             look: Default::default(),
             essentials: Vec::new(),
             pinned: Vec::new(),
+            login: None,
         }
     }
 

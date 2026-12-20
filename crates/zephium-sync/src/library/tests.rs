@@ -21,6 +21,7 @@ fn space(n: u32, name: &str, essentials: Vec<LibItem>, pinned: Vec<LibItem>) -> 
         look: SpaceLook::default(),
         essentials,
         pinned,
+        login: None,
     }
 }
 
@@ -80,6 +81,7 @@ fn spaces_are_created_renamed_reordered_and_bounded() {
         name: "Play".into(),
         look: SpaceLook::default(),
         before: Some(id(2)),
+        login: None,
     };
     assert_eq!(run(&mut lib, &create), Outcome::Applied);
     assert_eq!(names(&lib), ["Work", "Play", "Home"]);
@@ -96,6 +98,7 @@ fn spaces_are_created_renamed_reordered_and_bounded() {
             to: to.into(),
         }),
         look: None,
+        login: None,
     };
     assert_eq!(run(&mut lib, &rename("Other", "Games")), Outcome::Conflict);
     assert_eq!(
@@ -123,6 +126,7 @@ fn spaces_are_created_renamed_reordered_and_bounded() {
         name: "More".into(),
         look: SpaceLook::default(),
         before: None,
+        login: None,
     };
     assert_eq!(run(&mut lib, &one_more), Outcome::Refused);
 }
@@ -433,6 +437,7 @@ fn edits_out_of_bounds_are_refused() {
                 name: " Work ".into(),
                 look: SpaceLook::default(),
                 before: None,
+                login: None,
             },
         ),
         (
@@ -442,6 +447,7 @@ fn edits_out_of_bounds_are_refused() {
                 name: String::new(),
                 look: SpaceLook::default(),
                 before: None,
+                login: None,
             },
         ),
         (
@@ -454,6 +460,7 @@ fn edits_out_of_bounds_are_refused() {
                     ..SpaceLook::default()
                 },
                 before: None,
+                login: None,
             },
         ),
         (
@@ -462,6 +469,7 @@ fn edits_out_of_bounds_are_refused() {
                 id: id(1),
                 name: None,
                 look: None,
+                login: None,
             },
         ),
         ("id with a space", Op::SpaceDelete { id: "a b".into() }),
@@ -574,6 +582,7 @@ fn a_conflict_shows_the_macs_value_and_is_reported() {
             to: "Job".into(),
         }),
         look: None,
+        login: None,
     };
     assert_eq!(phone.edit(rename), Ok(Outcome::Applied));
     assert_eq!(names(&phone.view()), ["Job", "Home"]);
@@ -794,6 +803,7 @@ fn what_the_mac_did_not_take_is_declined_not_removed_elsewhere() {
             name: "Play".into(),
             look: SpaceLook::default(),
             before: None,
+            login: None,
         })
         .unwrap();
     // The Mac's library was full, and so were its spaces.
@@ -884,4 +894,492 @@ fn a_phone_library_round_trips_as_json() {
     assert_eq!(back, phone);
     let empty: PhoneLibrary = serde_json::from_str("{}").unwrap();
     assert_eq!(empty, PhoneLibrary::default());
+}
+
+// Sign-in sets.
+
+fn set(n: u32, name: &str) -> LibLoginSet {
+    LibLoginSet {
+        id: id(n),
+        name: name.into(),
+    }
+}
+
+/// The test library on a Mac that takes sign-ins: set 70 "Work", which
+/// Work (space 1) uses.
+fn with_sets() -> Library {
+    let mut lib = library();
+    lib.logins = Some(vec![set(70, "Work")]);
+    lib.spaces[0].login = Some(id(70));
+    lib
+}
+
+fn use_set(space: u32, from: Option<u32>, to: Option<u32>) -> Op {
+    Op::SpaceUpdate {
+        id: id(space),
+        name: None,
+        look: None,
+        login: Some(Change {
+            from: from.map(id),
+            to: to.map(id),
+        }),
+    }
+}
+
+#[test]
+fn an_older_document_reads_as_main_with_no_sets() {
+    let old = serde_json::json!({
+        "spaces": [{"id": id(1), "name": "Work", "essentials": [], "pinned": []}],
+        "settings": {"careful_deletes": false},
+        "trash": [{
+            "id": 3, "removed_at": 1, "by": "iPad",
+            "removed": {"kind": "space", "space": {"id": id(2), "name": "Home"}}
+        }]
+    });
+    let lib: Library = serde_json::from_value(old).unwrap();
+    assert!(lib.is_valid());
+    assert_eq!(lib.spaces[0].login, None, "an older space is on Main");
+    assert_eq!(lib.logins, None);
+    assert!(!lib.takes_logins());
+    assert!(lib.login_sets().is_empty());
+    let Removed::Space { space, .. } = &lib.trash[0].removed else {
+        panic!("a space record");
+    };
+    assert_eq!(space.login, None);
+    let op: Op = serde_json::from_value(serde_json::json!({
+        "kind": "space_create", "id": id(3), "name": "Play"
+    }))
+    .unwrap();
+    assert!(matches!(op, Op::SpaceCreate { login: None, .. }));
+    let op: Op = serde_json::from_value(serde_json::json!({
+        "kind": "space_update", "id": id(1), "name": {"from": "Work", "to": "Job"}
+    }))
+    .unwrap();
+    assert!(matches!(op, Op::SpaceUpdate { login: None, .. }));
+}
+
+#[test]
+fn a_document_without_sets_is_byte_for_byte_what_an_older_mac_sends() {
+    // Main and no sets add no key, so an older device sees, and a version
+    // digest covers, the same document as before.
+    let text = serde_json::to_value(library()).unwrap();
+    assert!(text.get("logins").is_none());
+    assert!(text["spaces"][0].get("login").is_none());
+    let create = serde_json::to_value(Op::SpaceCreate {
+        id: id(3),
+        name: "Play".into(),
+        look: SpaceLook::default(),
+        before: None,
+        login: None,
+    })
+    .unwrap();
+    assert_eq!(
+        create,
+        serde_json::json!({"kind": "space_create", "id": id(3), "name": "Play"})
+    );
+    // A Mac that takes sets says so even with none.
+    let none_yet = Library {
+        logins: Some(Vec::new()),
+        ..library()
+    };
+    let text = serde_json::to_string(&none_yet).unwrap();
+    let back: Library = serde_json::from_str(&text).unwrap();
+    assert!(back.takes_logins());
+}
+
+#[test]
+fn a_newer_document_reads_on_an_older_device() {
+    /// What an older phone decodes a document into.
+    #[derive(Deserialize)]
+    struct OldSpace {
+        id: String,
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct OldLibrary {
+        spaces: Vec<OldSpace>,
+    }
+    let text = serde_json::to_string(&with_sets()).unwrap();
+    let old: OldLibrary = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        old.spaces
+            .iter()
+            .map(|space| (space.id.as_str(), space.name.as_str()))
+            .collect::<Vec<_>>(),
+        [(id(1).as_str(), "Work"), (id(2).as_str(), "Home")]
+    );
+}
+
+#[test]
+fn sets_and_their_edits_round_trip_as_tagged_json() {
+    let lib = with_sets();
+    let text = serde_json::to_value(&lib).unwrap();
+    assert_eq!(
+        text["logins"],
+        serde_json::json!([{"id": id(70), "name": "Work"}])
+    );
+    assert_eq!(text["spaces"][0]["login"], serde_json::json!(id(70)));
+    let back: Library = serde_json::from_value(text).unwrap();
+    assert_eq!(back, lib);
+
+    let ops = [
+        (
+            Op::LoginSetCreate {
+                id: id(71),
+                name: "Bank".into(),
+            },
+            serde_json::json!({"kind": "login_set_create", "id": id(71), "name": "Bank"}),
+        ),
+        (
+            Op::LoginSetRename {
+                id: id(71),
+                name: Change {
+                    from: "Bank".into(),
+                    to: "Money".into(),
+                },
+            },
+            serde_json::json!({
+                "kind": "login_set_rename", "id": id(71),
+                "name": {"from": "Bank", "to": "Money"}
+            }),
+        ),
+        (
+            Op::LoginSetDelete { id: id(71) },
+            serde_json::json!({"kind": "login_set_delete", "id": id(71)}),
+        ),
+        (
+            Op::SpaceCreate {
+                id: id(3),
+                name: "Play".into(),
+                look: SpaceLook::default(),
+                before: None,
+                login: Some(id(71)),
+            },
+            serde_json::json!({"kind": "space_create", "id": id(3), "name": "Play", "login": id(71)}),
+        ),
+        (
+            use_set(1, Some(70), None),
+            serde_json::json!({
+                "kind": "space_update", "id": id(1),
+                "login": {"from": id(70), "to": null}
+            }),
+        ),
+    ];
+    for (op, json) in ops {
+        assert!(op.is_valid(), "{op:?}");
+        assert!(op.needs_logins(), "{op:?}");
+        assert_eq!(serde_json::to_value(&op).unwrap(), json);
+        assert_eq!(serde_json::from_value::<Op>(json).unwrap(), op);
+    }
+}
+
+#[test]
+fn an_older_mac_cannot_read_an_edit_of_sets() {
+    // An older Mac's Op has no such kind: the whole request fails to
+    // decode. So a phone never sends one to a Mac whose document has no
+    // `logins` (see the phone tests below).
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    enum OldOp {
+        SpaceDelete {
+            #[allow(dead_code)]
+            id: String,
+        },
+    }
+    let new = serde_json::to_string(&Op::LoginSetDelete { id: id(70) }).unwrap();
+    assert!(serde_json::from_str::<OldOp>(&new).is_err());
+    let known = serde_json::to_string(&Op::SpaceDelete { id: id(1) }).unwrap();
+    assert!(serde_json::from_str::<OldOp>(&known).is_ok());
+}
+
+#[test]
+fn sets_are_created_renamed_and_bounded() {
+    let mut lib = with_sets();
+    let create = |n: u32, name: &str| Op::LoginSetCreate {
+        id: id(n),
+        name: name.into(),
+    };
+    assert_eq!(run(&mut lib, &create(71, "Bank")), Outcome::Applied);
+    assert_eq!(
+        run(&mut lib, &create(71, "Bank")),
+        Outcome::Unchanged,
+        "a retry adds nothing"
+    );
+    assert_eq!(lib.login_sets(), [set(70, "Work"), set(71, "Bank")]);
+
+    let rename = |from: &str, to: &str| Op::LoginSetRename {
+        id: id(71),
+        name: Change {
+            from: from.into(),
+            to: to.into(),
+        },
+    };
+    assert_eq!(run(&mut lib, &rename("Other", "Money")), Outcome::Conflict);
+    assert_eq!(
+        lib.login_sets()[1].name,
+        "Bank",
+        "a conflict changes nothing"
+    );
+    assert_eq!(run(&mut lib, &rename("Bank", "Money")), Outcome::Applied);
+    assert_eq!(run(&mut lib, &rename("Bank", "Money")), Outcome::Unchanged);
+    let gone = Op::LoginSetRename {
+        id: id(79),
+        name: Change {
+            from: "A".into(),
+            to: "B".into(),
+        },
+    };
+    assert_eq!(run(&mut lib, &gone), Outcome::Refused);
+
+    for n in 72..78 {
+        assert_eq!(run(&mut lib, &create(n, "S")), Outcome::Applied);
+    }
+    assert_eq!(lib.login_sets().len(), MAX_LIBRARY_LOGIN_SETS);
+    assert!(lib.is_valid());
+    assert_eq!(run(&mut lib, &create(78, "One more")), Outcome::Refused);
+    lib.logins.as_mut().unwrap().push(set(78, "Over"));
+    assert!(!lib.is_valid(), "a document over the cap is refused");
+}
+
+#[test]
+fn a_set_in_use_is_not_deleted() {
+    let mut lib = with_sets();
+    let delete = Op::LoginSetDelete { id: id(70) };
+    assert_eq!(run(&mut lib, &delete), Outcome::Refused);
+    assert_eq!(lib.login_sets(), [set(70, "Work")]);
+    // Deleting the space leaves its set.
+    assert_eq!(
+        run(&mut lib, &Op::SpaceDelete { id: id(1) }),
+        Outcome::Applied
+    );
+    assert_eq!(lib.login_sets(), [set(70, "Work")]);
+    assert_eq!(run(&mut lib, &delete), Outcome::Applied);
+    assert!(lib.login_sets().is_empty());
+    assert!(lib.takes_logins(), "no sets left is not an older Mac");
+    assert_eq!(run(&mut lib, &delete), Outcome::Unchanged);
+}
+
+#[test]
+fn a_space_changes_sets_only_from_what_the_sender_saw() {
+    let mut lib = with_sets();
+    run(
+        &mut lib,
+        &Op::LoginSetCreate {
+            id: id(71),
+            name: "Bank".into(),
+        },
+    );
+    assert_eq!(
+        run(&mut lib, &use_set(2, Some(70), Some(71))),
+        Outcome::Conflict
+    );
+    assert_eq!(lib.spaces[1].login, None, "a conflict changes nothing");
+    assert_eq!(run(&mut lib, &use_set(2, None, Some(71))), Outcome::Applied);
+    assert_eq!(lib.spaces[1].login, Some(id(71)));
+    assert_eq!(
+        run(&mut lib, &use_set(2, None, Some(71))),
+        Outcome::Unchanged
+    );
+    assert_eq!(
+        run(&mut lib, &use_set(2, Some(71), Some(79))),
+        Outcome::Refused,
+        "a set the library lacks is never used"
+    );
+    assert_eq!(run(&mut lib, &use_set(1, Some(70), None)), Outcome::Applied);
+    assert_eq!(lib.spaces[0].login, None, "back on Main");
+
+    let create = |login: u32| Op::SpaceCreate {
+        id: id(3),
+        name: "Play".into(),
+        look: SpaceLook::default(),
+        before: None,
+        login: Some(id(login)),
+    };
+    assert_eq!(run(&mut lib, &create(79)), Outcome::Refused);
+    assert_eq!(lib.spaces.len(), 2, "never made on Main instead");
+    assert_eq!(run(&mut lib, &create(71)), Outcome::Applied);
+    assert_eq!(lib.spaces[2].login, Some(id(71)));
+}
+
+#[test]
+fn a_library_without_sets_takes_no_edit_of_them() {
+    let mut lib = library();
+    for op in [
+        Op::LoginSetCreate {
+            id: id(70),
+            name: "Work".into(),
+        },
+        Op::LoginSetDelete { id: id(70) },
+        use_set(1, None, None),
+        Op::SpaceCreate {
+            id: id(3),
+            name: "Play".into(),
+            look: SpaceLook::default(),
+            before: None,
+            login: Some(id(70)),
+        },
+    ] {
+        assert_eq!(run(&mut lib, &op), Outcome::Refused, "{op:?}");
+    }
+    assert_eq!(lib, library());
+}
+
+#[test]
+fn edits_and_documents_of_sets_out_of_bounds_are_refused() {
+    let bad = [
+        Op::LoginSetCreate {
+            id: "not a ulid".into(),
+            name: "Work".into(),
+        },
+        Op::LoginSetCreate {
+            id: id(70),
+            name: " Work ".into(),
+        },
+        Op::LoginSetCreate {
+            id: id(70),
+            name: String::new(),
+        },
+        Op::LoginSetRename {
+            id: id(70),
+            name: Change {
+                from: "Work".into(),
+                to: String::new(),
+            },
+        },
+        Op::LoginSetDelete { id: "a b".into() },
+        Op::SpaceUpdate {
+            id: id(1),
+            name: None,
+            look: None,
+            login: Some(Change {
+                from: None,
+                to: Some("not a ulid".into()),
+            }),
+        },
+    ];
+    for op in bad {
+        assert!(!op.is_valid(), "{op:?}");
+    }
+    assert!(
+        use_set(1, None, Some(70)).is_valid(),
+        "a change of sets alone is an edit"
+    );
+
+    let mut twice = with_sets();
+    twice.logins.as_mut().unwrap().push(set(70, "Again"));
+    assert!(!twice.is_valid());
+    let mut odd = with_sets();
+    odd.spaces[1].login = Some("not a ulid".into());
+    assert!(!odd.is_valid());
+    let mut dangling = with_sets();
+    dangling.logins = Some(Vec::new());
+    assert!(
+        dangling.is_valid(),
+        "a space naming a set the document lacks does not stop the sync"
+    );
+}
+
+#[test]
+fn a_restored_space_whose_set_is_gone_comes_back_on_main() {
+    let mut lib = with_sets();
+    let removed = apply(&mut lib, &Op::SpaceDelete { id: id(1) }, false, None)
+        .removed
+        .unwrap();
+    lib.trash.push(TrashEntry {
+        id: 7,
+        removed_at: 100,
+        by: "iPad".into(),
+        removed: removed.clone(),
+    });
+    lib.trash.push(TrashEntry {
+        id: 8,
+        removed_at: 100,
+        by: "iPad".into(),
+        removed,
+    });
+    let mut kept = lib.clone();
+    assert_eq!(
+        run(&mut kept, &Op::TrashRestore { entry: 7 }),
+        Outcome::Applied
+    );
+    assert_eq!(
+        kept.space(&id(1)).unwrap().login,
+        Some(id(70)),
+        "its set is still here"
+    );
+
+    assert_eq!(
+        run(&mut lib, &Op::LoginSetDelete { id: id(70) }),
+        Outcome::Applied
+    );
+    assert_eq!(
+        run(&mut lib, &Op::TrashRestore { entry: 8 }),
+        Outcome::Applied
+    );
+    let space = lib.space(&id(1)).unwrap();
+    assert_eq!(space.login, None);
+    assert_eq!(urls(&space.essentials).len(), 2, "nothing is lost");
+}
+
+#[test]
+fn a_phone_sends_edits_of_sets_only_to_a_mac_that_takes_them() {
+    // An older Mac: the edit is refused here and never queued.
+    let mut phone = phone();
+    let create = Op::LoginSetCreate {
+        id: id(71),
+        name: "Bank".into(),
+    };
+    assert_eq!(phone.edit(create.clone()), Ok(Outcome::Refused));
+    assert!(phone.queue.is_empty());
+
+    // A Mac that takes them.
+    phone.merge("v2".into(), Some(with_sets()), &[]);
+    assert_eq!(phone.edit(create), Ok(Outcome::Applied));
+    assert_eq!(phone.edit(use_set(2, None, Some(71))), Ok(Outcome::Applied));
+    phone
+        .edit(add(40, 2, Section::Essentials, "https://new.example/"))
+        .unwrap();
+    assert_eq!(phone.outgoing().len(), 3);
+
+    // Another Mac, not yet heard from: nothing past the first edit of sets
+    // goes, so an older Mac never sees one.
+    phone.bind("mac_2");
+    let first = phone.queue[0].clone();
+    phone.queue.insert(
+        0,
+        QueuedOp {
+            id: id(500),
+            op: add(41, 1, Section::Pinned, "https://first.example/"),
+        },
+    );
+    assert_eq!(
+        phone
+            .outgoing()
+            .iter()
+            .map(|queued| queued.id.as_str())
+            .collect::<Vec<_>>(),
+        [id(500).as_str()]
+    );
+
+    // It answers with a document without sets: they are declined, and the
+    // rest goes next time.
+    let results = vec![OpResult {
+        id: id(500),
+        outcome: Outcome::Applied,
+    }];
+    let report = phone.merge("v3".into(), Some(library()), &results);
+    assert_eq!(
+        report
+            .declined
+            .iter()
+            .map(|(queued, outcome)| (queued.op.clone(), *outcome))
+            .collect::<Vec<_>>(),
+        [
+            (first.op, Outcome::Refused),
+            (use_set(2, None, Some(71)), Outcome::Refused)
+        ]
+    );
+    assert!(report.removed.is_empty());
+    assert_eq!(phone.outgoing().len(), 1);
+    assert!(!phone.outgoing()[0].op.needs_logins());
 }

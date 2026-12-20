@@ -389,6 +389,7 @@ impl LibraryModel {
                 look: SpaceLook::default(),
                 essentials: Vec::new(),
                 pinned: Vec::new(),
+                login: None,
             });
         }
         let view = self.view();
@@ -638,6 +639,7 @@ impl LibraryModel {
             name,
             look,
             before: None,
+            login: None,
         })?;
         self.current_space = Some(id.clone());
         self.settle();
@@ -662,6 +664,7 @@ impl LibraryModel {
                 to: name,
             }),
             look: None,
+            login: None,
         })?;
         Ok(Edited::of(outcome))
     }
@@ -690,6 +693,7 @@ impl LibraryModel {
                 from: space.look.clone(),
                 to: look,
             }),
+            login: None,
         })?;
         Ok(Edited::of(outcome))
     }
@@ -1047,6 +1051,7 @@ impl LibraryModel {
                 name: space.name.clone(),
                 look: space.look.clone(),
                 before: None,
+                login: None,
             });
         let items = view.spaces.iter().flat_map(|space| {
             [

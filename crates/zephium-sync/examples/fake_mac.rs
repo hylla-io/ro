@@ -72,6 +72,7 @@ mod mac {
             Ok(HostView {
                 name: "Studio Mac".into(),
                 spaces: state.0.spaces.clone(),
+                logins: state.0.logins.clone(),
                 tabs: state
                     .1
                     .iter()
@@ -141,6 +142,7 @@ mod mac {
                         item(12, "https://calendar.example.com/", "Calendar"),
                     ],
                     pinned: vec![item(13, "https://wiki.example.com/", "Team wiki")],
+                    login: None,
                 },
                 LibSpace {
                     id: home.clone(),
@@ -148,6 +150,7 @@ mod mac {
                     look: look(2, 5),
                     essentials: vec![item(21, "https://news.example.com/", "News")],
                     pinned: Vec::new(),
+                    login: None,
                 },
             ],
             ..Library::default()

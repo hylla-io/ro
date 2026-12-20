@@ -49,6 +49,8 @@ pub const LIBRARY_BYTES_BUDGET: usize = 3 * 1024 * 1024;
 const SPACES_BYTES_SLACK: usize = 256 * 1024;
 /// Characters of a folder name.
 const MAX_FOLDER_NAME_CHARS: usize = zephium_core::session::MAX_SESSION_NAME_CHARS;
+/// Sign-in sets the library holds, as one profile may on the Mac.
+pub const MAX_LIBRARY_LOGIN_SETS: usize = 8;
 
 /// Where in a space an item sits. [`Section::Open`] is the Mac's open tabs,
 /// which are not in the library: an item moved there leaves it.
@@ -78,6 +80,11 @@ pub struct LibSpace {
     pub name: String,
     #[serde(default, skip_serializing_if = "SpaceLook::is_default")]
     pub look: SpaceLook,
+    /// The sign-in set ([`LibLoginSet::id`]) the space's pages use; None is
+    /// the profile's own sign-ins (Main). Absent from older devices, which
+    /// then read every space as Main.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
     #[serde(default)]
     pub essentials: Vec<LibItem>,
     #[serde(default)]
@@ -106,6 +113,15 @@ impl LibSpace {
     }
 }
 
+/// One named set of sign-ins: a cookie store of its own. Its id is a ULID
+/// made once, by the device that made the set, so it names the same store on
+/// every device; sign-ins themselves never sync.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibLoginSet {
+    pub id: String,
+    pub name: String,
+}
+
 /// Settings every device shares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibrarySettings {
@@ -121,6 +137,12 @@ pub struct LibrarySettings {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Library {
     pub spaces: Vec<LibSpace>,
+    /// The sign-in sets, in order. None: the Mac that sent the document
+    /// takes no edit of sign-ins (an older Mac, or one whose browser does
+    /// not offer them), so a phone neither shows nor sends one. Some, even
+    /// empty: it takes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logins: Option<Vec<LibLoginSet>>,
     #[serde(default)]
     pub settings: LibrarySettings,
     #[serde(default)]
@@ -147,15 +169,22 @@ pub enum Op {
         look: SpaceLook,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before: Option<String>,
+        /// The sign-in set it uses; None is Main. A set the library does not
+        /// hold is refused, never read as Main.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        login: Option<String>,
     },
-    /// A rename or a new look; each change applies only if the value is
-    /// still what the sender saw.
+    /// A rename, a new look or other sign-ins; each change applies only if
+    /// the value is still what the sender saw. `login`'s values are a set's
+    /// id, or None for Main.
     SpaceUpdate {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<Change<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         look: Option<Change<SpaceLook>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        login: Option<Change<Option<String>>>,
     },
     SpaceReorder {
         id: String,
@@ -195,6 +224,13 @@ pub enum Op {
     SetCarefulDeletes { careful: bool },
     /// Puts back what a synced delete removed.
     TrashRestore { entry: i64 },
+    /// A new sign-in set, last. It starts signed out.
+    LoginSetCreate { id: String, name: String },
+    /// Renames a sign-in set, if its name is still what the sender saw.
+    LoginSetRename { id: String, name: Change<String> },
+    /// Deletes a sign-in set: its sign-ins go on every device. Refused while
+    /// a space uses it.
+    LoginSetDelete { id: String },
 }
 
 /// What applying one edit did.
@@ -287,6 +323,7 @@ impl Removed {
                     name: space.name.clone(),
                     look: space.look.clone(),
                     before: None,
+                    login: space.login.clone(),
                 }];
                 ops.extend(
                     space
@@ -367,6 +404,9 @@ pub struct OpenTab {
 pub struct HostView {
     pub name: String,
     pub spaces: Vec<LibSpace>,
+    /// The sign-in sets; None while the browser takes no edit of them, as
+    /// [`Library::logins`].
+    pub logins: Option<Vec<LibLoginSet>>,
     pub tabs: Vec<PresenceTab>,
 }
 
@@ -435,9 +475,18 @@ fn valid_item(item: &LibItem) -> bool {
             .is_none_or(|name| name.chars().count() <= MAX_FOLDER_NAME_CHARS)
 }
 
+fn valid_login(login: &Option<String>) -> bool {
+    login.as_deref().is_none_or(valid_ulid)
+}
+
+fn valid_login_set(set: &LibLoginSet) -> bool {
+    valid_ulid(&set.id) && set.name.len() <= MAX_TITLE_BYTES
+}
+
 fn valid_space(space: &LibSpace) -> bool {
     valid_id(&space.id)
         && space.name.len() <= MAX_TITLE_BYTES
+        && valid_login(&space.login)
         && space.essentials.len() + space.pinned.len() <= MAX_LIBRARY_ITEMS
         && space.essentials.iter().chain(&space.pinned).all(valid_item)
 }
@@ -472,8 +521,44 @@ impl Op {
         }
     }
 
+    /// Whether only a Mac that takes edits of sign-ins
+    /// ([`Library::logins`]) may be sent this edit: an older Mac refuses
+    /// the whole message for an edit it cannot read, and would read a space
+    /// made with its own sign-ins as one on Main.
+    pub fn needs_logins(&self) -> bool {
+        match self {
+            Self::SpaceCreate { login, .. } => login.is_some(),
+            Self::SpaceUpdate { login, .. } => login.is_some(),
+            Self::LoginSetCreate { .. }
+            | Self::LoginSetRename { .. }
+            | Self::LoginSetDelete { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// The same edit with Main for its sign-ins, when it makes a space with
+    /// a set: a restored space whose set is gone comes back on Main.
+    pub fn on_main(&self) -> Option<Self> {
+        match self {
+            Self::SpaceCreate {
+                id,
+                name,
+                look,
+                before,
+                login: Some(_),
+            } => Some(Self::SpaceCreate {
+                id: id.clone(),
+                name: name.clone(),
+                look: look.clone(),
+                before: before.clone(),
+                login: None,
+            }),
+            _ => None,
+        }
+    }
+
     /// The edit keeps every bound: ids made by [`new_id`], web addresses,
-    /// trimmed space names and valid looks.
+    /// trimmed space and set names and valid looks.
     pub fn is_valid(&self) -> bool {
         let before_ok = |before: &Option<String>| before.as_deref().is_none_or(valid_id);
         match self {
@@ -482,14 +567,29 @@ impl Op {
                 name,
                 look,
                 before,
-            } => valid_ulid(id) && valid_name(name) && look.valid() && before_ok(before),
-            Self::SpaceUpdate { id, name, look } => {
+                login,
+            } => {
+                valid_ulid(id)
+                    && valid_name(name)
+                    && look.valid()
+                    && before_ok(before)
+                    && valid_login(login)
+            }
+            Self::SpaceUpdate {
+                id,
+                name,
+                look,
+                login,
+            } => {
                 valid_id(id)
-                    && (name.is_some() || look.is_some())
+                    && (name.is_some() || look.is_some() || login.is_some())
                     && name.as_ref().is_none_or(|change| {
                         valid_name(&change.to) && change.from.len() <= MAX_TITLE_BYTES
                     })
                     && look.as_ref().is_none_or(|change| change.to.valid())
+                    && login
+                        .as_ref()
+                        .is_none_or(|change| valid_login(&change.from) && valid_login(&change.to))
             }
             Self::SpaceReorder { id, before } => valid_id(id) && before_ok(before),
             Self::SpaceDelete { id } => valid_id(id),
@@ -521,6 +621,11 @@ impl Op {
             }
             Self::SetCarefulDeletes { .. } => true,
             Self::TrashRestore { entry } => *entry > 0,
+            Self::LoginSetCreate { id, name } => valid_ulid(id) && valid_name(name),
+            Self::LoginSetRename { id, name } => {
+                valid_ulid(id) && valid_name(&name.to) && name.from.len() <= MAX_TITLE_BYTES
+            }
+            Self::LoginSetDelete { id } => valid_ulid(id),
         }
     }
 }
@@ -549,10 +654,18 @@ impl Library {
                     .chain(space.pinned.iter().map(|item| item.id.as_str()))
             })
             .all(|id| ids.insert(id));
+        let mut set_ids = HashSet::new();
+        let logins = self.logins.as_deref().unwrap_or_default();
+        // A space naming a set the document lacks is still read: its pages
+        // keep that set's own store, never Main's.
         self.spaces.len() <= MAX_LIBRARY_SPACES
             && items <= MAX_LIBRARY_ITEMS
             && unique
             && self.spaces.iter().all(valid_space)
+            && logins.len() <= MAX_LIBRARY_LOGIN_SETS
+            && logins
+                .iter()
+                .all(|set| valid_login_set(set) && set_ids.insert(set.id.as_str()))
             && self.trash.len() <= MAX_TRASH_IN_DOCUMENT
             && self.trash.iter().all(|entry| {
                 entry.id > 0 && entry.by.len() <= MAX_TITLE_BYTES && entry.removed.valid()
@@ -592,6 +705,21 @@ impl Library {
 
     fn space(&self, id: &str) -> Option<&LibSpace> {
         self.spaces.iter().find(|space| space.id == id)
+    }
+
+    /// The sign-in sets, in order; none when the Mac takes no edit of them.
+    pub fn login_sets(&self) -> &[LibLoginSet] {
+        self.logins.as_deref().unwrap_or_default()
+    }
+
+    /// Whether the Mac that sent the document takes edits of sign-ins.
+    pub fn takes_logins(&self) -> bool {
+        self.logins.is_some()
+    }
+
+    /// Whether `login` is Main or a set the document holds.
+    fn holds_login(&self, login: Option<&str>) -> bool {
+        login.is_none_or(|id| self.login_sets().iter().any(|set| set.id == id))
     }
 
     fn space_mut(&mut self, id: &str) -> Option<&mut LibSpace> {
@@ -651,17 +779,24 @@ pub fn apply(
         open.as_ref()
             .and_then(|tabs| tabs.iter().position(|tab| tab.item.id == id))
     };
+    // A library with no sign-in sets (an older Mac's, or one whose browser
+    // does not offer them) takes no edit of them.
+    if op.needs_logins() && !library.takes_logins() {
+        return Applied::outcome(Outcome::Refused);
+    }
     match op {
         Op::SpaceCreate {
             id,
             name,
             look,
             before,
+            login,
         } => {
             if library.space(id).is_some() {
                 return Applied::outcome(Outcome::Unchanged);
             }
-            if library.spaces.len() >= MAX_LIBRARY_SPACES {
+            if library.spaces.len() >= MAX_LIBRARY_SPACES || !library.holds_login(login.as_deref())
+            {
                 return Applied::outcome(Outcome::Refused);
             }
             let at = before
@@ -671,25 +806,44 @@ pub fn apply(
                 id: id.clone(),
                 name: name.clone(),
                 look: look.clone(),
+                login: login.clone(),
                 essentials: Vec::new(),
                 pinned: Vec::new(),
             };
             insert_before(&mut library.spaces, space, at);
             Applied::outcome(Outcome::Applied)
         }
-        Op::SpaceUpdate { id, name, look } => {
+        Op::SpaceUpdate {
+            id,
+            name,
+            look,
+            login,
+        } => {
+            let held = login
+                .as_ref()
+                .is_none_or(|change| library.holds_login(change.to.as_deref()));
             let Some(space) = library.space_mut(id) else {
                 return Applied::outcome(Outcome::Refused);
             };
             let seen = name.as_ref().is_none_or(|change| change.from == space.name)
-                && look.as_ref().is_none_or(|change| change.from == space.look);
+                && look.as_ref().is_none_or(|change| change.from == space.look)
+                && login
+                    .as_ref()
+                    .is_none_or(|change| change.from == space.login);
             let already = name.as_ref().is_none_or(|change| change.to == space.name)
-                && look.as_ref().is_none_or(|change| change.to == space.look);
+                && look.as_ref().is_none_or(|change| change.to == space.look)
+                && login.as_ref().is_none_or(|change| change.to == space.login);
             if already {
                 return Applied::outcome(Outcome::Unchanged);
             }
             if !seen {
                 return Applied::outcome(Outcome::Conflict);
+            }
+            if !held {
+                return Applied::outcome(Outcome::Refused);
+            }
+            if let Some(change) = login {
+                space.login.clone_from(&change.to);
             }
             if let Some(change) = name {
                 space.name.clone_from(&change.to);
@@ -976,7 +1130,62 @@ pub fn apply(
             };
             let record = library.trash.remove(at);
             for op in record.removed.restore_ops() {
-                apply(library, &op, careful, open.as_deref_mut());
+                let applied = apply(library, &op, careful, open.as_deref_mut());
+                if applied.outcome == Outcome::Refused {
+                    if let Some(on_main) = op.on_main() {
+                        apply(library, &on_main, careful, open.as_deref_mut());
+                    }
+                }
+            }
+            Applied::outcome(Outcome::Applied)
+        }
+        Op::LoginSetCreate { id, name } => {
+            let Some(sets) = library.logins.as_mut() else {
+                return Applied::outcome(Outcome::Refused);
+            };
+            if sets.iter().any(|set| set.id == *id) {
+                return Applied::outcome(Outcome::Unchanged);
+            }
+            if sets.len() >= MAX_LIBRARY_LOGIN_SETS {
+                return Applied::outcome(Outcome::Refused);
+            }
+            sets.push(LibLoginSet {
+                id: id.clone(),
+                name: name.clone(),
+            });
+            Applied::outcome(Outcome::Applied)
+        }
+        Op::LoginSetRename { id, name } => {
+            let Some(set) = library
+                .logins
+                .iter_mut()
+                .flatten()
+                .find(|set| set.id == *id)
+            else {
+                return Applied::outcome(Outcome::Refused);
+            };
+            if set.name == name.to {
+                return Applied::outcome(Outcome::Unchanged);
+            }
+            if set.name != name.from {
+                return Applied::outcome(Outcome::Conflict);
+            }
+            set.name.clone_from(&name.to);
+            Applied::outcome(Outcome::Applied)
+        }
+        Op::LoginSetDelete { id } => {
+            let Some(at) = library.login_sets().iter().position(|set| set.id == *id) else {
+                return Applied::outcome(Outcome::Unchanged);
+            };
+            if library
+                .spaces
+                .iter()
+                .any(|space| space.login.as_deref() == Some(id.as_str()))
+            {
+                return Applied::outcome(Outcome::Refused);
+            }
+            if let Some(sets) = library.logins.as_mut() {
+                sets.remove(at);
             }
             Applied::outcome(Outcome::Applied)
         }
@@ -1091,10 +1300,15 @@ impl PhoneLibrary {
         Ok(outcome)
     }
 
-    /// The edits the next request carries, oldest first.
+    /// The edits the next request carries, oldest first. While the copy
+    /// does not show that the Mac takes edits of sign-ins (a Mac not yet
+    /// heard from, after [`Self::bind`]), they stop before the first such
+    /// edit: an older Mac would refuse the whole message.
     pub fn outgoing(&self) -> Vec<QueuedOp> {
+        let takes_logins = self.confirmed.takes_logins();
         self.queue
             .iter()
+            .take_while(|queued| takes_logins || !queued.op.needs_logins())
             .take(MAX_OPS_PER_MESSAGE)
             .cloned()
             .collect()
@@ -1152,6 +1366,17 @@ impl PhoneLibrary {
         self.queue = again;
         if let Some(library) = library {
             self.confirmed = library;
+        }
+        // A Mac that takes no edit of sign-ins will never take these: they
+        // are declined, so the edits after them still reach it.
+        if !self.confirmed.takes_logins() {
+            let (refused, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue)
+                .into_iter()
+                .partition(|queued| queued.op.needs_logins());
+            self.queue = kept;
+            report
+                .declined
+                .extend(refused.into_iter().map(|queued| (queued, Outcome::Refused)));
         }
         self.version = Some(version);
         let after = self.view();

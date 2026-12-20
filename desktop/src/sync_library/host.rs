@@ -153,6 +153,7 @@ impl LibraryHost for ShellLibrary {
             name: mac_name(),
             spaces: library_of(&snapshot).0,
             tabs: presence_of(&snapshot),
+            logins: None,
         })
     }
 
@@ -329,6 +330,7 @@ fn space_of(space: &SyncSpace) -> LibSpace {
         look: space.look.clone(),
         essentials: space.essentials.iter().map(item_of).collect(),
         pinned: space.pinned.iter().map(item_of).collect(),
+        login: None,
     }
 }
 

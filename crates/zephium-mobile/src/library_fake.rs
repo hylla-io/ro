@@ -90,6 +90,7 @@ impl FakeMac {
                 item(12, "https://calendar.example/", "Calendar"),
             ],
             pinned: vec![item(13, "https://wiki.example/", "Team wiki")],
+            login: None,
         };
         let home = LibSpace {
             id: fixed_id(2),
@@ -97,6 +98,7 @@ impl FakeMac {
             look: Default::default(),
             essentials: vec![item(21, "https://news.example/", "News")],
             pinned: Vec::new(),
+            login: None,
         };
         let mut mac = Self::new(Library {
             spaces: vec![work, home],

@@ -288,3 +288,106 @@ test("motion stops when the system asks for less", async () => {
   expect(longest(getComputedStyle(button).transitionDuration)).toBeLessThan(0.001);
   expect(longest(getComputedStyle(chevron).transitionDuration)).toBeLessThan(0.001);
 });
+
+// The panel and its popover machinery load on demand, out of the window's
+// first load; the glyph is a plain button until they are here.
+const realPanel = () => import("../components/DevicesPanel.svelte");
+type PanelModule = Awaited<ReturnType<typeof realPanel>>;
+
+/** A panel load held until the test lets it through. */
+function heldPanel() {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const loadPanel = vi.fn(async (): Promise<PanelModule> => {
+    await gate;
+    return realPanel();
+  });
+  return { loadPanel, release };
+}
+
+test("the first press opens the panel once it has loaded, with no second press", async () => {
+  native.devices.mockResolvedValue(view([tab(1)]));
+  const { loadPanel, release } = heldPanel();
+  render(DevicesButton, { loadPanel });
+  await expect.element(glyph()).toBeVisible();
+  await glyph().click();
+  expect(loadPanel).toHaveBeenCalledOnce();
+  // Still loading: the glyph says it is closed and draws no panel yet.
+  await expect.element(glyph()).toHaveAttribute("aria-expanded", "false");
+  expect(page.getByRole("dialog").elements()).toHaveLength(0);
+  release();
+  await expect.element(panel()).toBeVisible();
+  await expect.element(glyph()).toHaveAttribute("aria-expanded", "true");
+  expect(glyph().element().getAttribute("aria-controls")).toBe(panel().element().id);
+  expect(loadPanel).toHaveBeenCalledOnce();
+});
+
+test("Enter on the glyph before the panel has loaded opens it, and Escape gives focus back", async () => {
+  native.devices.mockResolvedValue(view([tab(1)]));
+  const { loadPanel, release } = heldPanel();
+  render(DevicesButton, { loadPanel });
+  await expect.element(glyph()).toBeVisible();
+  (glyph().element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  release();
+  await expect.element(panel()).toBeVisible();
+  await expect.poll(() => panel().element().contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(glyph()).toHaveAttribute("aria-expanded", "false");
+  await expect.element(glyph()).toHaveFocus();
+  expect(loadPanel).toHaveBeenCalledOnce();
+});
+
+test("focus warms the panel and stays on the glyph as the popover takes it over", async () => {
+  native.devices.mockResolvedValue(view([tab(1)]));
+  const loadPanel = vi.fn(realPanel);
+  render(DevicesButton, { loadPanel });
+  await expect.element(glyph()).toBeVisible();
+  const before = glyph().element();
+  expect(before.hasAttribute("data-popover-trigger")).toBe(false);
+  (before as HTMLElement).focus();
+  expect(loadPanel).toHaveBeenCalledOnce();
+  // The popover's own trigger replaces the plain glyph, and holds the focus.
+  await expect.poll(() => glyph().element().hasAttribute("data-popover-trigger")).toBe(true);
+  expect(glyph().element()).not.toBe(before);
+  await expect.element(glyph()).toHaveFocus();
+  // Nothing opened on its own: focus only loads.
+  await expect.element(glyph()).toHaveAttribute("aria-expanded", "false");
+  expect(page.getByRole("dialog").elements()).toHaveLength(0);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(panel()).toBeVisible();
+  expect(loadPanel).toHaveBeenCalledOnce();
+});
+
+test("the pointer reaching the glyph warms the panel before it is pressed", async () => {
+  native.devices.mockResolvedValue(view([tab(1)]));
+  const loadPanel = vi.fn(realPanel);
+  render(DevicesButton, { loadPanel });
+  await expect.element(glyph()).toBeVisible();
+  await userEvent.hover(glyph());
+  expect(loadPanel).toHaveBeenCalledOnce();
+  await expect.poll(() => glyph().element().hasAttribute("data-popover-trigger")).toBe(true);
+  expect(page.getByRole("dialog").elements()).toHaveLength(0);
+  await glyph().click();
+  await expect.element(panel()).toBeVisible();
+  expect(loadPanel).toHaveBeenCalledOnce();
+});
+
+test("a panel that fails to load leaves the glyph usable and loads again on the next press", async () => {
+  native.devices.mockResolvedValue(view([tab(1)]));
+  const loadPanel = vi
+    .fn<() => Promise<PanelModule>>()
+    .mockRejectedValueOnce(new Error("chunk gone"))
+    .mockImplementation(realPanel);
+  render(DevicesButton, { loadPanel });
+  await expect.element(glyph()).toBeVisible();
+  (glyph().element() as HTMLElement).focus();
+  await vi.waitFor(() => expect(loadPanel).toHaveBeenCalledOnce());
+  await new Promise((settle) => setTimeout(settle, 50));
+  await expect.element(glyph()).toHaveAttribute("aria-expanded", "false");
+  await expect.element(glyph()).toHaveFocus();
+  expect(page.getByRole("dialog").elements()).toHaveLength(0);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(panel()).toBeVisible();
+  expect(loadPanel).toHaveBeenCalledTimes(2);
+});

@@ -4458,6 +4458,7 @@ fn downloads_are_profile_scoped_and_recover_interrupted_native_ownership() {
         writer: None,
         writer_released: false,
         insecure: false,
+        login_set: None,
     };
     assert!(matches!(
         hub.download_call(profile, DownloadStoreCall::Save(Box::new(record.clone()))),
@@ -4531,6 +4532,7 @@ fn clearing_downloads_forgets_finished_records_and_keeps_live_ones() {
         writer: None,
         writer_released: false,
         insecure: false,
+        login_set: None,
     };
     let live = record(DownloadState::Pending);
     let finished = record(DownloadState::Cancelled);
@@ -4581,6 +4583,7 @@ fn clearing_downloads_since_keeps_older_and_live_records() {
         writer: None,
         writer_released: false,
         insecure: false,
+        login_set: None,
     };
     let old = record(100, DownloadState::Cancelled);
     let recent = record(200, DownloadState::Cancelled);
@@ -4847,16 +4850,19 @@ fn imported_history_keeps_its_times_and_is_not_added_twice() {
             url: "https://kept.example/".into(),
             title: "Kept".into(),
             visited_at: 1_700_000_000,
+            login_set: None,
         },
         ImportedVisit {
             url: "https://kept.example/".into(),
             title: "Kept".into(),
             visited_at: 1_700_000_500,
+            login_set: None,
         },
         ImportedVisit {
             url: "chrome://settings".into(),
             title: "Settings".into(),
             visited_at: 1_700_000_000,
+            login_set: None,
         },
     ];
     assert_eq!(hub.import_history(profile, &visits), Some(2));
@@ -4914,6 +4920,7 @@ fn checked_history_pages_skip_disallowed_rows_without_shortening_export_pages() 
             url: format!("https://visit{id}.example/"),
             title: "Kept".into(),
             visited_at: id,
+            login_set: None,
         })
         .collect();
     assert_eq!(hub.import_history(profile, &visits), Some(405));

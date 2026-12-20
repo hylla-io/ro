@@ -593,6 +593,7 @@ impl Downloads {
             writer: Some(writer),
             writer_released: false,
             insecure,
+            login_set: partition.login_set(),
         };
         self.active.borrow_mut().insert(
             id,

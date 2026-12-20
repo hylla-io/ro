@@ -265,6 +265,10 @@ enum HostTaskKey {
     Extension(zephium_core::extensions::ExtensionRuntimeInstance, bool),
     #[cfg(target_os = "macos")]
     Scriptlets(ProfileId),
+    // Its own key: replacing a profile's scriptlet settlement, or being
+    // replaced by it, would leave a set's first pages or a policy waiting.
+    #[cfg(target_os = "macos")]
+    LoginSetPrepared(zephium_core::ids::LoginSetId),
     // A closed page's answer deadline: a full queue of ordinary work must not
     // drop it and leave a hung process running.
     #[cfg(target_os = "macos")]
@@ -1236,6 +1240,19 @@ where
     let _ = with_priority(
         HostTaskPriority::Lifecycle,
         Some(HostTaskKey::Scriptlets(profile)),
+        f,
+    );
+}
+
+/// A new sign-in set's context holds its first program, or failed to.
+#[cfg(target_os = "macos")]
+pub(super) fn with_login_set_prepared<F>(set: zephium_core::ids::LoginSetId, f: F)
+where
+    F: FnOnce(&mut EngineHost) + 'static,
+{
+    let _ = with_priority(
+        HostTaskPriority::Lifecycle,
+        Some(HostTaskKey::LoginSetPrepared(set)),
         f,
     );
 }

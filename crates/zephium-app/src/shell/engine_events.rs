@@ -148,6 +148,9 @@ impl Shell {
                 requested,
                 settlement,
             } => self.on_content_rules_settled(profile, requested, settlement),
+            EngineEvent::LoginSetPrepared { profile, set } => {
+                self.on_login_set_prepared(profile, set)
+            }
             EngineEvent::UserContentSettled {
                 scope,
                 requested,
@@ -838,6 +841,7 @@ impl Shell {
         let profile = match event {
             EngineEvent::RuntimeRestartRequired => None,
             EngineEvent::ContentRulesSettled { profile, .. }
+            | EngineEvent::LoginSetPrepared { profile, .. }
             | EngineEvent::ViewDiscarded { profile, .. }
             | EngineEvent::ViewDiscardRefused { profile, .. }
             | EngineEvent::DormancyRefused { profile, .. }

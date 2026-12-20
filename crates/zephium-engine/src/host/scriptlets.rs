@@ -26,7 +26,7 @@ use zephium_core::ids::{LoginSetId, ProfileId};
 use zephium_core::ports::engine::{BlockerSiteCompletion, Partition};
 use zephium_webext_macos::PageScript;
 
-use super::dispatch::with_scriptlets_ready;
+use super::dispatch::{with_login_set_prepared, with_scriptlets_ready};
 use super::EngineHost;
 
 /// How long a policy's settlement, or a site change's, waits for WebKit to
@@ -40,6 +40,8 @@ pub(super) struct Scriptlets {
     private: HashMap<ProfileId, Private>,
     /// Each sign-in set's own scriptlet-only controller, with its profile.
     sets: HashMap<LoginSetId, (ProfileId, Private)>,
+    /// Sets whose new controller is still reading its first program.
+    first_loads: HashSet<LoginSetId>,
     waits: HashMap<ProfileId, Wait>,
     loads: u64,
     swept: bool,
@@ -75,6 +77,7 @@ impl Scriptlets {
             packages: HashMap::new(),
             private: HashMap::new(),
             sets: HashMap::new(),
+            first_loads: HashSet::new(),
             waits: HashMap::new(),
             loads: 0,
             swept: false,
@@ -118,6 +121,7 @@ impl Scriptlets {
     /// Lets go of a deleted set's controller.
     pub(super) fn forget_set(&mut self, set: LoginSetId) {
         self.sets.remove(&set);
+        self.first_loads.remove(&set);
     }
 
     /// The scriptlet contexts of `profile`'s sign-in sets.
@@ -144,6 +148,8 @@ impl Scriptlets {
     pub(super) fn forget(&mut self, profile: ProfileId) {
         self.waits.remove(&profile);
         self.sets.retain(|_, (owner, _)| *owner != profile);
+        let sets = &self.sets;
+        self.first_loads.retain(|set| sets.contains_key(set));
         if self.private.remove(&profile).is_some() {
             self.packages.remove(&profile);
         }
@@ -286,26 +292,78 @@ impl EngineHost {
             // A set's view runs no extension runtime, only the profile's
             // scriptlet program, which its controller takes now: before
             // its first view, as the profile's own context is made.
-            Partition::Jar(profile, set) => self.prepare_login_set(profile, set),
+            Partition::Jar(profile, set) => self.prepare_login_set(profile, set, false),
         }
     }
 
+    /// [`Self::prepare_profile`] for a set whose first pages the shell
+    /// holds: it hears [`EngineEvent::LoginSetPrepared`] once the set's
+    /// context holds the profile's program, at once when there is nothing
+    /// to read, or when reading failed.
+    pub(crate) fn prepare_login_set_announced(&mut self, profile: ProfileId, set: LoginSetId) {
+        let partition = Partition::Jar(profile, set);
+        if self.erasure_tombstones.contains(&profile)
+            || !super::profiles::bind_profile_persistence_class(
+                &mut self.profile_persistence_classes,
+                partition,
+            )
+        {
+            // No view of the set will open; nothing is left to wait for.
+            return self.login_set_prepared(profile, set);
+        }
+        self.prepare_login_set(profile, set, true);
+    }
+
     /// Makes a sign-in set's scriptlet controller, which takes the program
-    /// the profile runs now. The program is not built again for it.
-    pub(super) fn prepare_login_set(&mut self, profile: ProfileId, set: LoginSetId) {
+    /// the profile runs now. The program is not built again for it. With
+    /// `announce`, the set is reported prepared even when it already was.
+    pub(super) fn prepare_login_set(
+        &mut self,
+        profile: ProfileId,
+        set: LoginSetId,
+        announce: bool,
+    ) {
         let package = self.scriptlets.current_package(profile);
         let Some((own, made)) = self.scriptlets.prepare_set(profile, set) else {
+            // No scriptlet context on this system: nothing to wait for.
+            if announce {
+                self.login_set_prepared(profile, set);
+            }
             return;
         };
-        if made {
-            own.script.set(package.as_deref(), |result| {
-                if let Err(error) = result {
-                    eprintln!(
-                        "content blocker: a sign-in set's scriptlet program did not load: {error}"
-                    );
-                }
-            });
+        if !made {
+            // A first load still under way reports when it ends.
+            if announce && !self.scriptlets.first_loads.contains(&set) {
+                self.login_set_prepared(profile, set);
+            }
+            return;
         }
+        let waiting = Rc::new(std::cell::Cell::new(false));
+        let notify = waiting.clone();
+        let loading = own.script.set(package.as_deref(), move |result| {
+            if let Err(error) = result {
+                eprintln!(
+                    "content blocker: a sign-in set's scriptlet program did not load: {error}"
+                );
+            }
+            if notify.get() {
+                with_login_set_prepared(set, move |host| host.login_set_prepared(profile, set));
+            }
+        });
+        waiting.set(loading);
+        if loading {
+            self.scriptlets.first_loads.insert(set);
+        } else {
+            self.login_set_prepared(profile, set);
+        }
+    }
+
+    /// The set's first program is in place, or will not be: its pages may
+    /// open.
+    fn login_set_prepared(&mut self, profile: ProfileId, set: LoginSetId) {
+        self.scriptlets.first_loads.remove(&set);
+        self.sink
+            .emit(zephium_core::ports::engine::EngineEvent::LoginSetPrepared { profile, set });
     }
 
     /// Gives a sign-in set's view configuration the set's controller, made
@@ -316,7 +374,7 @@ impl EngineHost {
         set: LoginSetId,
         configuration: &WKWebViewConfiguration,
     ) {
-        self.prepare_login_set(profile, set);
+        self.prepare_login_set(profile, set, false);
         if let Some((own, _)) = self.scriptlets.prepare_set(profile, set) {
             unsafe { configuration.setWebExtensionController(Some(&own.controller)) };
         }

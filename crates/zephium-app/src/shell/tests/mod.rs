@@ -378,6 +378,8 @@ pub(crate) struct FakeEngine {
     data_replies: Mutex<Vec<(Partition, zephium_core::browsing_data::EngineDataReply)>>,
     /// The engine of a platform that gives sign-in sets no stores.
     no_login_set_stores: std::sync::atomic::AtomicBool,
+    /// Whether a new set's preparation is reported later, as on macOS.
+    pub(super) announces_login_sets: std::sync::atomic::AtomicBool,
     download_calls: Mutex<Vec<(Partition, zephium_core::downloads::DownloadCall)>>,
     pub(crate) extension_data_answers: Mutex<
         Vec<(
@@ -1152,6 +1154,11 @@ impl Engine for FakeEngine {
         };
         self.log(format!("prepare-profile {kind} {}", partition.profile()));
     }
+    fn prepare_login_set(&self, profile: ProfileId, set: zephium_core::ids::LoginSetId) -> bool {
+        self.prepare_profile(Partition::Jar(profile, set));
+        self.announces_login_sets
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
     fn install_content_rules(
         &self,
         profile: ProfileId,
@@ -1849,6 +1856,7 @@ impl Store for FakeStore {
             url: url.clone(),
             title,
             visited_at: id,
+            login_set: None,
         });
         self.visits.lock().unwrap().push(url);
     }

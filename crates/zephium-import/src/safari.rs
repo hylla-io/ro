@@ -150,6 +150,7 @@ pub(crate) fn history(
                     url: row.get(0)?,
                     title: row.get(1)?,
                     visited_at: (row.get::<_, f64>(2)? + EPOCH_OFFSET_SECONDS) as i64,
+                    login_set: None,
                 })
             },
         )?

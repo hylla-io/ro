@@ -854,6 +854,7 @@ mod tests {
             writer: None,
             writer_released: false,
             insecure: false,
+            login_set: None,
         };
         fs::write(pending.payload(), b"keep").unwrap();
         assert!(recover_staging(&record).is_err());

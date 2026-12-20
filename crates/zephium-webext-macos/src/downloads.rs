@@ -466,6 +466,7 @@ mod tests {
             source: "https://files.example".into(),
             source_is_context: false,
             insecure: false,
+            in_login_set: false,
             state,
             received: "10".into(),
             total: Some("20".into()),

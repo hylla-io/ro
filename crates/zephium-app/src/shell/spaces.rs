@@ -336,14 +336,15 @@ impl Shell {
     }
 
     /// Lets the engine make what a set's pages need, its scriptlet program
-    /// among it, before the set's first page.
-    pub(super) fn prepare_login_set_store(&self, profile: ProfileId, set: LoginSetId) {
+    /// among it, before the set's first page. The set's pages wait until
+    /// the engine reports that program in place, for a bounded time.
+    pub(super) fn prepare_login_set_store(&mut self, profile: ProfileId, set: LoginSetId) {
         if !self.login_sets_available() {
             return;
         }
         let partition = self.partition_for(profile, Jar::Set(set));
-        if matches!(partition, Partition::Jar(..)) {
-            self.engine.prepare_profile(partition);
+        if matches!(partition, Partition::Jar(..)) && self.engine.prepare_login_set(profile, set) {
+            self.hold_login_set_pages(profile, set);
         }
     }
 
@@ -381,6 +382,8 @@ impl Shell {
                 id,
                 profile: set.profile,
             });
+        // No page of the set is left to wait for its program.
+        self.end_login_set_hold(id);
         self.erase_login_set(set.profile, id);
         self.schedule_persist();
         true

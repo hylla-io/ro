@@ -1791,6 +1791,18 @@ fn spawn_suspended_with_worker_spawner<Agent: PendingAgentLifecycle>(
                         Err(TryPushError::Closed(_)) => break,
                     }
                 }
+                TimerWake::LoginSetPrepared { set, token } => {
+                    match timer_queue.try_push(Command::LoginSetPreparedDeadline { set, token }) {
+                        Ok(()) | Err(TryPushError::Sealed(_)) => {}
+                        Err(TryPushError::Full(_)) => timer_queue
+                            .schedule_login_set_prepared_deadline(
+                                set,
+                                token,
+                                std::time::Instant::now() + std::time::Duration::from_millis(25),
+                            ),
+                        Err(TryPushError::Closed(_)) => break,
+                    }
+                }
                 TimerWake::BlockerCatalog { operation, attempt } => {
                     match timer_queue.try_push(Command::BlockerCatalogPoll { operation, attempt }) {
                         Ok(()) | Err(TryPushError::Sealed(_)) => {}

@@ -426,7 +426,15 @@ fn create(
     pencil_page::attach(mtm, id, &view);
     super::page_touch::attach(mtm, id, &web);
     super::applet_door::attach(mtm, app, id, &view);
-    let observer = PageObserver::new(mtm, app.clone(), id.to_owned(), private, restored, web);
+    let observer = PageObserver::new(
+        mtm,
+        app.clone(),
+        id.to_owned(),
+        private,
+        restored,
+        store,
+        web,
+    );
     load(&view, id, url);
     pages.views.insert(
         id.to_owned(),

@@ -42,6 +42,7 @@ enum CoalescedKey {
     BlockerStoreReady(ProfileId),
     BlockerPreferenceRetry(ProfileId),
     BlockerStartupDeadline(ProfileId),
+    LoginSetPreparedDeadline(zephium_core::ids::LoginSetId),
     BlockerCatalogPoll,
     BlockerCatalogChanged,
     ContentRules(ProfileId, ContentPolicyGeneration),
@@ -176,6 +177,8 @@ pub(crate) struct TimerState {
     profile_deletion_deadlines: std::collections::HashMap<ProfileId, (std::time::Instant, u64)>,
     blocker_preference_deadlines: std::collections::HashMap<ProfileId, (std::time::Instant, u64)>,
     blocker_startup_deadlines: std::collections::HashMap<ProfileId, (std::time::Instant, u64)>,
+    pub(crate) login_set_deadlines:
+        std::collections::HashMap<zephium_core::ids::LoginSetId, (std::time::Instant, u64)>,
     blocker_catalog_deadline: Option<(std::time::Instant, u64, u8)>,
     page_permission_deadline: Option<(
         std::time::Instant,
@@ -226,6 +229,10 @@ pub(crate) enum TimerWake {
     },
     BlockerStartup {
         profile: ProfileId,
+        token: u64,
+    },
+    LoginSetPrepared {
+        set: zephium_core::ids::LoginSetId,
         token: u64,
     },
     BlockerCatalog {
@@ -575,6 +582,7 @@ impl CommandQueue {
         timer.profile_deletion_deadlines.clear();
         timer.blocker_preference_deadlines.clear();
         timer.blocker_startup_deadlines.clear();
+        timer.login_set_deadlines.clear();
         timer.blocker_catalog_deadline = None;
         timer.page_permission_deadline = None;
         self.inner.timer_ready.notify_all();
@@ -965,6 +973,33 @@ impl CommandQueue {
         self.inner.timer_ready.notify_one();
     }
 
+    pub(crate) fn schedule_login_set_prepared_deadline(
+        &self,
+        set: zephium_core::ids::LoginSetId,
+        token: u64,
+        deadline: std::time::Instant,
+    ) {
+        let mut timer = self
+            .inner
+            .timer_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if timer.stopped {
+            return;
+        }
+        timer.login_set_deadlines.insert(set, (deadline, token));
+        self.inner.timer_ready.notify_one();
+    }
+
+    pub(crate) fn cancel_login_set_prepared_deadline(&self, set: zephium_core::ids::LoginSetId) {
+        let mut timer = self
+            .inner
+            .timer_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        timer.login_set_deadlines.remove(&set);
+    }
+
     pub(crate) fn cancel_blocker_startup_deadline(&self, profile: ProfileId) {
         let mut timer = self
             .inner
@@ -1150,6 +1185,17 @@ impl CommandQueue {
                     return TimerWake::BlockerStartup { profile, token };
                 }
             }
+            let next_login_set = timer
+                .login_set_deadlines
+                .iter()
+                .min_by_key(|(_, (deadline, _))| *deadline)
+                .map(|(set, (deadline, token))| (*set, *deadline, *token));
+            if let Some((set, deadline, token)) = next_login_set {
+                if now >= deadline {
+                    timer.login_set_deadlines.remove(&set);
+                    return TimerWake::LoginSetPrepared { set, token };
+                }
+            }
             let next_blocker_catalog = timer.blocker_catalog_deadline;
             if let Some((deadline, operation, attempt)) = next_blocker_catalog {
                 if now >= deadline {
@@ -1217,6 +1263,9 @@ impl CommandQueue {
             }
             if let Some((_, blocker_startup, _)) = next_blocker_startup {
                 deadline = deadline.min(blocker_startup);
+            }
+            if let Some((_, login_set, _)) = next_login_set {
+                deadline = deadline.min(login_set);
             }
             if let Some((blocker_catalog, _, _)) = next_blocker_catalog {
                 deadline = deadline.min(blocker_catalog);
@@ -1436,6 +1485,9 @@ fn command_coalesced_key(command: &Command) -> Option<CoalescedKey> {
         }
         Command::BlockerStartupDeadline { profile, .. } => {
             Some(CoalescedKey::BlockerStartupDeadline(*profile))
+        }
+        Command::LoginSetPreparedDeadline { set, .. } => {
+            Some(CoalescedKey::LoginSetPreparedDeadline(*set))
         }
         Command::BlockerCatalogPoll { .. } => Some(CoalescedKey::BlockerCatalogPoll),
         Command::BlockerCatalogChanged => Some(CoalescedKey::BlockerCatalogChanged),

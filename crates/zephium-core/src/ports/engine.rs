@@ -861,6 +861,16 @@ pub trait Engine {
     /// context, is made where those views will look for it. Call it before
     /// the profile's first content policy.
     fn prepare_profile(&self, _partition: Partition) {}
+    /// [`Self::prepare_profile`] for one of `profile`'s sign-in sets: its
+    /// scriptlet context is made, and takes the program the profile runs
+    /// now. True when the engine will report
+    /// [`EngineEvent::LoginSetPrepared`] once that program is in place (or
+    /// could not be read); the caller may hold the set's pages until then.
+    /// False when there is nothing to wait for.
+    fn prepare_login_set(&self, profile: ProfileId, set: LoginSetId) -> bool {
+        self.prepare_profile(Partition::Jar(profile, set));
+        false
+    }
     /// Replaces the sites in `profile` whose pages may open a new tab
     /// without a click.
     fn set_popup_sites(&self, _profile: ProfileId, _origins: Vec<crate::permissions::PageOrigin>) {}
@@ -1678,6 +1688,14 @@ pub enum EngineEvent {
         profile: ProfileId,
         requested: ContentPolicyGeneration,
         settlement: ContentRuleSettlement,
+    },
+    /// A sign-in set's scriptlet context, made by
+    /// [`Engine::prepare_login_set`], holds the program its profile runs, or
+    /// reading it failed: either way the set's first pages need wait no
+    /// longer.
+    LoginSetPrepared {
+        profile: ProfileId,
+        set: LoginSetId,
     },
     /// One exact user-content replacement settled. A retained result means
     /// the prior generation remains the only authoritative native set. The

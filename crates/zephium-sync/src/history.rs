@@ -5,7 +5,6 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use zephium_core::downloads::DownloadStoreReply;
-use zephium_core::extension_data::{HistoryReply, HistoryRequest};
 use zephium_core::ids::ProfileId;
 use zephium_core::ports::store::{HistoryPageError, ImportedVisit, Store};
 
@@ -164,6 +163,7 @@ pub(crate) fn export_after(
                 url: visit.url,
                 title: truncate_title(visit.title),
                 visited_at: visit.visited_at,
+                login_set: visit.login_set.map(|set| set.to_string()),
             };
             let size = wire.wire_bytes();
             if export.visits.len() == MAX_VISITS_PER_MESSAGE || bytes + size > VISIT_BYTES_BUDGET {
@@ -201,16 +201,11 @@ pub(crate) fn apply_tombstone(
         Tombstone::ForgetUrl { url, .. } => store
             .forget_history_urls_checked(profile, std::slice::from_ref(url))
             .is_some(),
-        Tombstone::ClearRange { start, end } => !matches!(
-            store.extension_history(
-                profile,
-                HistoryRequest::RemoveRange {
-                    start: *start,
-                    end: *end,
-                },
-            ),
-            HistoryReply::Failed
-        ),
+        // A person's clear takes every visit of the range, a sign-in set's
+        // too; an extension's own removal reaches only Main visits.
+        Tombstone::ClearRange { start, end } => {
+            store.clear_history_range(profile, *start, *end).is_some()
+        }
     }
 }
 
@@ -236,6 +231,7 @@ pub(crate) fn import(
         .into_iter()
         .filter(|visit| !coverage.covers(visit))
         .map(|visit| ImportedVisit {
+            login_set: visit.set(),
             url: visit.url,
             title: visit.title,
             visited_at: visit.visited_at,

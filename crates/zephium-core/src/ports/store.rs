@@ -26,6 +26,11 @@ pub struct ImportedVisit {
     pub title: String,
     /// Unix seconds.
     pub visited_at: i64,
+    /// The sign-in set the visit was made with, as the device that made it
+    /// names it; None for Main sign-ins and for every other browser's
+    /// history. A set this profile does not know is kept all the same, so
+    /// the visit never reads as Main.
+    pub login_set: Option<crate::ids::LoginSetId>,
 }
 
 /// Visits one import may carry; the history budget prunes the oldest after.
@@ -49,6 +54,8 @@ pub struct HistoryVisit {
     pub url: String,
     pub title: String,
     pub visited_at: i64,
+    /// The sign-in set the visit was made with; None for Main.
+    pub login_set: Option<crate::ids::LoginSetId>,
 }
 
 /// A stored assistant conversation without its body, for a history list.
@@ -580,6 +587,12 @@ pub trait Store {
     /// only what is new. Returns how many were added, or None when the
     /// profile cannot take them.
     fn import_history(&self, _profile: ProfileId, _visits: Vec<ImportedVisit>) -> Option<u32> {
+        None
+    }
+    /// Removes every visit with `start <= visited_at < end`, whatever
+    /// sign-ins it was made with: the person's own clear, as a synced
+    /// device repeats it. Returns the visits removed, or None when refused.
+    fn clear_history_range(&self, _profile: ProfileId, _start: i64, _end: i64) -> Option<u32> {
         None
     }
     /// Site icons another browser held, as fixed 32x32 rasters by origin. An

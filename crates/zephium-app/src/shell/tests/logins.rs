@@ -785,6 +785,81 @@ fn a_sets_scriptlets_are_prepared_before_its_first_page_as_mains_are() {
 }
 
 #[test]
+fn a_new_sets_first_page_waits_for_its_scriptlets_but_never_for_good() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let queue = crate::actor::CommandQueue::new();
+    shell.self_queue = Some(queue.clone());
+    engine
+        .announces_login_sets
+        .store(true, std::sync::atomic::Ordering::Release);
+    let me = profile(&shell);
+    let opened = |engine: &FakeEngine, page: ItemId| {
+        engine
+            .calls()
+            .iter()
+            .any(|call| call.starts_with(&format!("create {page} ")) && call.ends_with("[jar]"))
+    };
+    let deadline = |queue: &crate::actor::CommandQueue, set: LoginSetId| {
+        queue
+            .inner
+            .timer_state
+            .lock()
+            .unwrap()
+            .login_set_deadlines
+            .get(&set)
+            .map(|(_, token)| *token)
+    };
+
+    // A set made now: its first page waits until the engine says the set's
+    // scriptlet program is in place, as a profile's first pages wait for
+    // its policy.
+    let work = create(&mut shell, "Work", JarChoice::New("Work".into()));
+    let set = set_of(&shell, work);
+    assert!(deadline(&queue, set).is_some(), "the wait is bounded");
+    let page = active_id(&screen);
+    shell.handle(Command::Navigate {
+        id: page,
+        input: "mail.example".into(),
+    });
+    assert!(!opened(&engine, page), "{:?}", engine.calls());
+    // Another profile's word, or another set's, opens nothing.
+    shell.handle(Command::Engine(EngineEvent::LoginSetPrepared {
+        profile: ProfileId::from(0xbad),
+        set,
+    }));
+    assert!(!opened(&engine, page));
+    shell.handle(Command::Engine(EngineEvent::LoginSetPrepared {
+        profile: me,
+        set,
+    }));
+    assert!(opened(&engine, page), "{:?}", engine.calls());
+    assert_eq!(
+        deadline(&queue, set),
+        None,
+        "the deadline went with the wait"
+    );
+
+    // A set whose program never comes: past the deadline its page opens
+    // all the same, without it. An older deadline ends nothing.
+    let home = create(&mut shell, "Home", JarChoice::New("Home".into()));
+    let other = set_of(&shell, home);
+    let token = deadline(&queue, other).expect("the wait is bounded");
+    let late = active_id(&screen);
+    shell.handle(Command::Navigate {
+        id: late,
+        input: "bank.example".into(),
+    });
+    assert!(!opened(&engine, late));
+    shell.handle(Command::LoginSetPreparedDeadline {
+        set: other,
+        token: token.wrapping_sub(1),
+    });
+    assert!(!opened(&engine, late));
+    shell.handle(Command::LoginSetPreparedDeadline { set: other, token });
+    assert!(opened(&engine, late), "{:?}", engine.calls());
+}
+
+#[test]
 fn a_late_yes_changes_only_the_sign_ins_never_a_later_name() {
     let (mut shell, _engine, screen, _store) = browsed();
     let home = current(&shell);

@@ -607,6 +607,7 @@ mod tests {
             url: url.into(),
             title: String::new(),
             visited_at: 1,
+            login_set: None,
         };
         let mut origins = ImportedOrigins::default();
         origins.note(&zephium_app::ImportWork::History(vec![

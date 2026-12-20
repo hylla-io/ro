@@ -384,6 +384,7 @@ pub(crate) fn history(
                     url: row.get(0)?,
                     title: row.get(1)?,
                     visited_at: row.get::<_, i64>(2)? / 1_000_000,
+                    login_set: None,
                 })
             },
         )?

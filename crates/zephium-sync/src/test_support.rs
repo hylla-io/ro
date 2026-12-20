@@ -137,6 +137,7 @@ pub(crate) fn add(store: &dyn Store, profile: ProfileId, visits: &[(&str, i64)])
             url: (*url).into(),
             title: format!("Title of {url}"),
             visited_at: *visited_at,
+            login_set: None,
         })
         .collect();
     assert!(store.import_history(profile, visits).is_some());

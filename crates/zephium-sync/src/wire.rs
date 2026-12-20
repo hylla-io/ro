@@ -68,6 +68,12 @@ pub struct WireVisit {
     pub url: String,
     pub title: String,
     pub visited_at: i64,
+    /// The sign-in set the visit was made with, by its id; absent for Main.
+    /// An older peer ignores it, and an older peer's visits are Main. The
+    /// receiver keeps the set even when it does not know it, so the visit
+    /// never reaches its extensions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_set: Option<String>,
 }
 
 impl WireVisit {
@@ -76,13 +82,34 @@ impl WireVisit {
             && self.url.len() <= MAX_URL_BYTES
             && self.title.len() <= MAX_TITLE_BYTES
             && self.visited_at > 0
+            && self
+                .login_set
+                .as_deref()
+                .is_none_or(|set| login_set_id(set).is_some())
+    }
+
+    /// The visit's sign-in set; None for Main. Only a valid visit is read.
+    pub(crate) fn set(&self) -> Option<zephium_core::ids::LoginSetId> {
+        self.login_set.as_deref().and_then(login_set_id)
     }
 
     /// Bytes this visit adds to a message, an upper bound for budgets.
     pub(crate) fn wire_bytes(&self) -> usize {
         // Escaping can at most double plain text; 64 covers keys and digits.
-        2 * (self.url.len() + self.title.len()) + 64
+        2 * (self.url.len() + self.title.len())
+            + 64
+            + self.login_set.as_ref().map_or(0, |set| set.len() + 16)
     }
+}
+
+/// A sign-in set's id as the wire carries it: a ULID in its own spelling,
+/// within the protocol's id bound. Any other text names no set and makes the
+/// message invalid, so a visit is never taken in as Main by mistake.
+fn login_set_id(text: &str) -> Option<zephium_core::ids::LoginSetId> {
+    if !valid_id(text) {
+        return None;
+    }
+    zephium_core::ids::LoginSetId::parse(text).filter(|id| id.to_string() == text)
 }
 
 /// A deletion one side made that the other must repeat.
@@ -538,6 +565,73 @@ mod tests {
             url: url.into(),
             title: "T".into(),
             visited_at,
+            login_set: None,
+        }
+    }
+
+    const SET: &str = "01JG0000000000000000000041";
+
+    #[test]
+    fn a_visits_sign_in_set_travels_and_older_peers_still_read_each_other() {
+        // A Main visit is written as an older build wrote it.
+        let main = visit("https://a.example/", 10);
+        let written = serde_json::to_value(&main).unwrap();
+        assert!(written.get("login_set").is_none(), "{written}");
+        // An older peer's visit, which carries no set, is Main here.
+        let older: WireVisit =
+            serde_json::from_str(r#"{"url":"https://a.example/","title":"T","visited_at":10}"#)
+                .unwrap();
+        assert_eq!((older.login_set.clone(), older.set()), (None, None));
+        // A set's visit keeps its set across the wire.
+        let banks = WireVisit {
+            login_set: Some(SET.into()),
+            ..visit("https://bank.example/", 11)
+        };
+        let read: WireVisit =
+            serde_json::from_str(&serde_json::to_string(&banks).unwrap()).unwrap();
+        assert_eq!(read, banks);
+        assert_eq!(
+            read.set(),
+            Some(zephium_core::ids::LoginSetId::parse(SET).unwrap())
+        );
+        // An older peer reads a newer message: it does not know the field
+        // and ignores it, as it ignores every unknown one.
+        #[derive(serde::Deserialize)]
+        struct OlderVisit {
+            url: String,
+            visited_at: i64,
+        }
+        let older: OlderVisit = serde_json::from_str(&serde_json::to_string(&banks).unwrap())
+            .expect("an older peer reads a set's visit");
+        assert_eq!(
+            (older.url.as_str(), older.visited_at),
+            ("https://bank.example/", 11)
+        );
+        let request = SyncRequest {
+            visits: vec![main, banks],
+            ..request()
+        };
+        assert!(request.validate().is_ok());
+    }
+
+    #[test]
+    fn a_visit_naming_no_well_formed_set_makes_the_message_invalid() {
+        for bad in [
+            "",
+            "bank",
+            "01jg0000000000000000000041",
+            "01JG00000000000000000000411",
+            "8ZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "01JG000000000000000000004!",
+        ] {
+            let request = SyncRequest {
+                visits: vec![WireVisit {
+                    login_set: Some(bad.into()),
+                    ..visit("https://bank.example/", 11)
+                }],
+                ..request()
+            };
+            assert_eq!(request.validate(), Err(WireError::Invalid), "{bad:?}");
         }
     }
 

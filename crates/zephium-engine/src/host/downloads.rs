@@ -25,7 +25,7 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use zephium_core::downloads::*;
-use zephium_core::ids::{DownloadId, ProfileId};
+use zephium_core::ids::{DownloadId, LoginSetId, ProfileId};
 use zephium_core::permissions::PageOrigin;
 use zephium_core::ports::{engine::Partition, store::Store};
 
@@ -236,10 +236,6 @@ pub(crate) struct Downloads {
     notify: Notify,
     active: RefCell<HashMap<DownloadId, Transfer>>,
     recent: RefCell<VecDeque<(Partition, DownloadRecord)>>,
-    /// Downloads a page made with a sign-in set's sign-ins, this run.
-    /// Extensions run with the profile's own sign-ins and never see them.
-    #[cfg(target_os = "macos")]
-    set_downloads: RefCell<HashSet<DownloadId>>,
     forgotten: RefCell<VecDeque<(ProfileId, DownloadId)>>,
     preferences: RefCell<HashMap<ProfileId, DownloadPreferences>>,
     calls: RefCell<HashMap<u64, UiCall>>,
@@ -316,20 +312,11 @@ impl Downloads {
         }
     }
 
-    /// Notes a download a sign-in set's page made, so extensions are never
-    /// shown it.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn remember_set_download(&self, id: DownloadId) {
-        let mut known = self.set_downloads.borrow_mut();
-        if known.len() < MAX_SET_DOWNLOADS {
-            known.insert(id);
-        }
-    }
-
     /// `entries` as extensions may see them: without a set's downloads.
+    /// Each record keeps its set on disk, so this holds after a restart.
     #[cfg(target_os = "macos")]
     pub(crate) fn for_extensions(&self, entries: Vec<DownloadView>) -> Vec<DownloadView> {
-        hidden_from_extensions(entries, &self.set_downloads.borrow())
+        hidden_from_extensions(entries)
     }
 
     #[cfg(target_os = "macos")]
@@ -345,8 +332,6 @@ impl Downloads {
             notify,
             active: RefCell::new(HashMap::new()),
             recent: RefCell::new(VecDeque::new()),
-            #[cfg(target_os = "macos")]
-            set_downloads: RefCell::new(HashSet::new()),
             forgotten: RefCell::new(VecDeque::new()),
             preferences: RefCell::new(HashMap::new()),
             calls: RefCell::new(HashMap::new()),
@@ -430,7 +415,9 @@ impl Downloads {
         let Some((_, url)) = navigation.resident_document_snapshot() else {
             return;
         };
-        let Some(record) = refused_download_record(self.session, &url, error) else {
+        let Some(record) =
+            refused_download_record(self.session, &url, error, partition.login_set())
+        else {
             return;
         };
         let mut recent = self.recent.borrow_mut();
@@ -1094,6 +1081,7 @@ fn refused_download_record(
     session: DownloadId,
     context: &str,
     error: DownloadError,
+    login_set: Option<LoginSetId>,
 ) -> Option<DownloadRecord> {
     let origin = PageOrigin::from_url(&url::Url::parse(context).ok()?).ok()?;
     Some(DownloadRecord {
@@ -1117,6 +1105,7 @@ fn refused_download_record(
         writer: None,
         writer_released: true,
         insecure: false,
+        login_set,
     })
 }
 
@@ -1188,20 +1177,12 @@ fn native_terminal_transition(
     })
 }
 
-/// Sign-in set downloads remembered in one run; past it a new one is still
-/// a set's, but there is no room to say so. Far more than a run makes.
+/// `entries` without a sign-in set's downloads.
 #[cfg(target_os = "macos")]
-const MAX_SET_DOWNLOADS: usize = 65_536;
-
-/// `entries` without those in `hidden`: a sign-in set's downloads.
-#[cfg(target_os = "macos")]
-fn hidden_from_extensions(
-    entries: Vec<DownloadView>,
-    hidden: &HashSet<DownloadId>,
-) -> Vec<DownloadView> {
+fn hidden_from_extensions(entries: Vec<DownloadView>) -> Vec<DownloadView> {
     entries
         .into_iter()
-        .filter(|entry| DownloadId::parse(&entry.id).is_some_and(|id| !hidden.contains(&id)))
+        .filter(|entry| !entry.in_login_set)
         .collect()
 }
 
@@ -1209,30 +1190,64 @@ fn hidden_from_extensions(
 mod state_tests {
     use super::*;
 
+    /// Each record as the store writes it and a later run reads it back.
+    #[cfg(target_os = "macos")]
+    fn after_a_restart(records: &[DownloadRecord]) -> Vec<DownloadView> {
+        records
+            .iter()
+            .map(|record| {
+                let stored = serde_json::to_string(record).unwrap();
+                serde_json::from_str::<DownloadRecord>(&stored)
+                    .unwrap()
+                    .view()
+            })
+            .collect()
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
-    fn extensions_are_never_shown_a_sign_in_sets_downloads() {
-        let view = |id: DownloadId| {
-            let mut view = refused_download_record(
+    fn extensions_are_never_shown_a_sign_in_sets_downloads_even_after_a_restart() {
+        let bank = LoginSetId::from(5 << 100);
+        let record = |context: &str, set| {
+            refused_download_record(
                 DownloadId::generate(),
-                "https://example.test/file",
+                context,
                 DownloadError::Unavailable,
+                set,
             )
             .unwrap()
-            .view();
-            view.id = id.to_string();
-            view
         };
-        let (mine, banks) = (DownloadId::generate(), DownloadId::generate());
-        let hidden: HashSet<DownloadId> = [banks].into();
-        let shown = hidden_from_extensions(vec![view(mine), view(banks)], &hidden);
-        assert_eq!(
-            shown
+        let mine = record("https://example.test/file", None);
+        let banks = record("https://bank.example/statement", Some(bank));
+        for entries in [
+            vec![mine.view(), banks.view()],
+            after_a_restart(&[mine.clone(), banks.clone()]),
+        ] {
+            // The person's own list shows both, the set's in full.
+            let person: Vec<_> = entries
                 .iter()
-                .map(|entry| entry.id.clone())
-                .collect::<Vec<_>>(),
-            [mine.to_string()]
-        );
+                .map(|entry| (entry.id.clone(), entry.source.clone()))
+                .collect();
+            assert_eq!(
+                person,
+                [
+                    (mine.id.to_string(), "https://example.test".to_owned()),
+                    (banks.id.to_string(), "https://bank.example".to_owned()),
+                ]
+            );
+            let shown = hidden_from_extensions(entries);
+            assert_eq!(
+                shown
+                    .iter()
+                    .map(|entry| entry.id.clone())
+                    .collect::<Vec<_>>(),
+                [mine.id.to_string()]
+            );
+        }
+        // What the page and extensions are sent never names the set.
+        let sent = serde_json::to_value(banks.view()).unwrap();
+        assert!(sent.get("in_login_set").is_none(), "{sent}");
+        assert!(!sent.to_string().contains(&bank.to_string()), "{sent}");
     }
     #[test]
     fn refused_background_and_capacity_downloads_project_a_failed_row_without_paths_or_url_secrets()
@@ -1242,6 +1257,7 @@ mod state_tests {
                 DownloadId::generate(),
                 "https://example.test/export?private=token#secret",
                 reason,
+                None,
             )
             .unwrap();
             assert!(record.validate());
@@ -1257,7 +1273,8 @@ mod state_tests {
         assert!(refused_download_record(
             DownloadId::generate(),
             "about:blank",
-            DownloadError::Unavailable
+            DownloadError::Unavailable,
+            None
         )
         .is_none());
     }

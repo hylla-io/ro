@@ -496,6 +496,7 @@ mod tests {
             writer: None,
             writer_released: false,
             insecure: false,
+            login_set: None,
         };
         let identity = record.staging_identity.clone().unwrap();
         state.remember_private(profile, &record);

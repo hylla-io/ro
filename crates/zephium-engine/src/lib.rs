@@ -1136,6 +1136,9 @@ impl RetirementGate {
             event @ EngineEvent::ExtensionActionsInvalidated { profile } => {
                 self.profile_is_active(profile).then_some(event)
             }
+            event @ EngineEvent::LoginSetPrepared { profile, .. } => {
+                self.profile_is_active(profile).then_some(event)
+            }
             event @ EngineEvent::WorkPageFavicon { profile, .. } => {
                 self.profile_is_active(profile).then_some(event)
             }
@@ -2518,6 +2521,15 @@ impl Engine for WebviewEngine {
         let _ = self.run(move || {
             let _ = host::try_with(move |host| host.prepare_profile(partition));
         });
+    }
+    /// The host reports the set prepared once its context holds the
+    /// profile's program. A host that never gets the task reports nothing;
+    /// the caller's own bound then ends its wait.
+    #[cfg(target_os = "macos")]
+    fn prepare_login_set(&self, profile: ProfileId, set: zephium_core::ids::LoginSetId) -> bool {
+        self.run(move || {
+            let _ = host::try_with(move |host| host.prepare_login_set_announced(profile, set));
+        })
     }
     fn set_popup_sites(
         &self,

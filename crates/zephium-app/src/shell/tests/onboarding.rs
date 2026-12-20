@@ -436,6 +436,7 @@ fn all_queued_import_kinds_and_icons_keep_one_destination_after_focus_moves() {
             url: "https://import.example/".into(),
             title: "Imported".into(),
             visited_at: 1,
+            login_set: None,
         }]),
         crate::ImportWork::Icons(vec![(
             "https://import.example".into(),

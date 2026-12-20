@@ -27,6 +27,17 @@ pub fn set_store(id: &str) -> Option<[u8; 16]> {
     LoginSetId::parse(id).map(|id| id.bytes())
 }
 
+/// The sign-ins a page in `store` uses, as history keeps them with its
+/// visits: a set's store names the set, so the Mac learns which set a visit
+/// was made in and keeps it from its extensions. Private pages are never
+/// kept, and read as Main here only for completeness.
+pub fn jar(store: Store) -> zephium_core::logins::Jar {
+    match store {
+        Store::Set(bytes) => zephium_core::logins::Jar::Set(LoginSetId::from_bytes(bytes)),
+        Store::Default | Store::Private => zephium_core::logins::Jar::Main,
+    }
+}
+
 /// The store a tab in space `space` uses. Private always wins. A space
 /// whose set this library does not hold (none should: a set in use cannot be
 /// deleted) uses Main, as the Mac restores such a space on Main.
@@ -112,5 +123,14 @@ mod tests {
         assert_ne!(set_store(SET), set_store("01JG0000000000000000000042"));
         assert_eq!(set_store("not-a-ulid"), None);
         assert_eq!(set_store(""), None);
+    }
+
+    #[test]
+    fn a_page_in_a_sets_store_is_kept_in_history_with_that_set() {
+        use zephium_core::logins::Jar;
+        let id = LoginSetId::parse(SET).unwrap();
+        assert_eq!(jar(Store::Set(id.bytes())), Jar::Set(id));
+        assert_eq!(jar(Store::Default), Jar::Main);
+        assert_eq!(jar(Store::Private), Jar::Main);
     }
 }

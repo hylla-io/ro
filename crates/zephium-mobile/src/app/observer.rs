@@ -37,6 +37,9 @@ pub(crate) struct ObserverIvars {
     app: AppHandle,
     id: String,
     private: bool,
+    /// The sign-ins the page's view was built with; a view whose store
+    /// changes is built again, with a new observer.
+    jar: zephium_core::logins::Jar,
     web: Retained<WryWebView>,
     refresh: RefCell<Option<Retained<UIRefreshControl>>>,
     /// The address last recorded in history, whose title may still change.
@@ -87,12 +90,14 @@ impl PageObserver {
         id: String,
         private: bool,
         restored: bool,
+        store: crate::data_store::Store,
         web: Retained<WryWebView>,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(ObserverIvars {
             app,
             id,
             private,
+            jar: crate::data_store::jar(store),
             web,
             refresh: RefCell::new(None),
             recorded: RefCell::new(None),
@@ -175,7 +180,10 @@ impl PageObserver {
             emit_state(&ivars.app);
             if let Some((url, title)) = amend {
                 if let Some(backend) = ivars.app.state::<Shared>().backend() {
-                    tauri::async_runtime::spawn_blocking(move || backend.amend_title(&url, &title));
+                    let jar = ivars.jar;
+                    tauri::async_runtime::spawn_blocking(move || {
+                        backend.amend_title(&url, &title, jar)
+                    });
                 }
             }
         }
@@ -192,7 +200,7 @@ impl PageObserver {
             return;
         };
         let title = self.page_state().title;
-        backend.record_visit(url, &title);
+        backend.record_visit(url, &title, ivars.jar);
         *ivars.recorded.borrow_mut() = Some(url.to_owned());
     }
 }

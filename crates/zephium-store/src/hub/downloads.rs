@@ -338,6 +338,7 @@ mod tests {
             writer: None,
             writer_released: false,
             insecure: false,
+            login_set: None,
         }
     }
 
@@ -351,6 +352,40 @@ mod tests {
         value.state = DownloadState::Completed;
         assert!(decode_record(&serde_json::to_string(&value).unwrap()).is_err());
     }
+    #[test]
+    fn a_download_keeps_its_sign_ins_on_disk_and_an_older_row_reads_as_main() {
+        let (mut hub, profile) = registered_hub();
+        let set = zephium_core::ids::LoginSetId::from(5 << 100);
+        let mut main = record();
+        main.state = DownloadState::Cancelled;
+        main.writer_released = true;
+        let mut banks = main.clone();
+        banks.id = DownloadId::generate();
+        banks.login_set = Some(set);
+        for record in [&main, &banks] {
+            assert!(matches!(
+                hub.download_call(profile, DownloadStoreCall::Save(Box::new(record.clone()))),
+                DownloadStoreReply::Saved
+            ));
+        }
+        // A later run reads each back with the sign-ins it was made with.
+        for (id, expected) in [(main.id, None), (banks.id, Some(set))] {
+            match hub.download_call(profile, DownloadStoreCall::Get(id)) {
+                DownloadStoreReply::Record(Some(read)) => assert_eq!(read.login_set, expected),
+                reply => panic!("expected the record, got {reply:?}"),
+            }
+        }
+        // A Main row is written as an earlier build wrote it, and a row
+        // from before sets reads as Main.
+        let written = serde_json::to_value(&main).unwrap();
+        assert!(written.get("login_set").is_none(), "{written}");
+        assert_eq!(decode_record(&written.to_string()).unwrap().login_set, None);
+        // A set that is not a well-formed id is refused, as any bad field.
+        let mut bad = serde_json::to_value(&banks).unwrap();
+        bad["login_set"] = serde_json::json!("not a set");
+        assert!(decode_record(&bad.to_string()).is_err());
+    }
+
     fn registered_hub() -> (Hub, ProfileId) {
         let mut hub = Hub::in_memory().unwrap();
         let profile = ProfileId::from(1);

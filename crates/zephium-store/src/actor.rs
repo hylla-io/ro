@@ -401,6 +401,7 @@ enum Cmd {
         reply: Sender<Result<Vec<HistoryVisit>, HistoryPageError>>,
     },
     ForgetHistoryUrls(ProfileId, Vec<String>, Sender<Option<u32>>),
+    ClearHistoryRange(ProfileId, i64, i64, Sender<Option<u32>>),
     ImportHistory(
         ProfileId,
         Vec<zephium_core::ports::store::ImportedVisit>,
@@ -1474,6 +1475,17 @@ impl Store for SqliteStore {
         rx.recv_timeout(STORE_RPC_TIMEOUT).ok().flatten()
     }
 
+    fn clear_history_range(&self, profile: ProfileId, start: i64, end: i64) -> Option<u32> {
+        if start > end {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .try_send(Cmd::ClearHistoryRange(profile, start, end, tx))
+            .ok()?;
+        rx.recv_timeout(STORE_RPC_TIMEOUT).ok().flatten()
+    }
+
     fn import_history(
         &self,
         profile: ProfileId,
@@ -2211,6 +2223,17 @@ fn actor(
                     && flush_profile_visits(&mut hub, &pending_visits, &mut visit_retry, profile);
                 let result = if visits_durable {
                     hub.forget_history_urls_checked(profile, &urls)
+                } else {
+                    None
+                };
+                let _ = reply.send(result);
+            }
+            Some(Cmd::ClearHistoryRange(profile, start, end, reply)) => {
+                let session_durable = hub.knows(profile) || flush(&mut hub, &mut pending);
+                let visits_durable = session_durable
+                    && flush_profile_visits(&mut hub, &pending_visits, &mut visit_retry, profile);
+                let result = if visits_durable {
+                    hub.clear_history_range_checked(profile, start, end)
                 } else {
                     None
                 };

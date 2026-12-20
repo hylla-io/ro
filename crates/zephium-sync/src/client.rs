@@ -809,6 +809,9 @@ mod tests {
     use super::*;
     use crate::hub;
     use crate::test_support::{add, set, store_with_profile, visits};
+    use std::collections::BTreeSet;
+    use zephium_core::ids::LoginSetId;
+    use zephium_core::ports::store::ImportedVisit;
 
     /// Calls the hub in process, as the server would after checking the
     /// signature.
@@ -1423,6 +1426,101 @@ mod tests {
         let expected = set(&[("https://a.example/", 100), ("https://c.example/", 300)]);
         assert_eq!(visits(mac_store.as_ref(), mac_profile), expected);
         assert_eq!(visits(phone.store.as_ref(), phone.profile), expected);
+    }
+
+    /// Every visit the store lists, with the sign-in set it keeps.
+    fn sets_of(store: &dyn Store, profile: ProfileId) -> BTreeSet<(String, Option<LoginSetId>)> {
+        store
+            .history_page_checked(profile, "", None, None, 200)
+            .unwrap()
+            .into_iter()
+            .map(|visit| (visit.url, visit.login_set))
+            .collect()
+    }
+
+    /// The addresses extensions can read.
+    fn extensions_read(store: &dyn Store, profile: ProfileId) -> BTreeSet<String> {
+        use zephium_core::extension_data::{HistoryReply, HistoryRequest};
+        let HistoryReply::Entries(entries) = store.extension_history(
+            profile,
+            HistoryRequest::Search {
+                text: String::new(),
+                start: 0,
+                end: i64::MAX,
+                limit: 100,
+            },
+        ) else {
+            panic!("the store answers an extension");
+        };
+        entries.into_iter().map(|entry| entry.url).collect()
+    }
+
+    #[test]
+    fn a_sign_in_sets_visits_keep_their_set_both_ways_and_never_reach_mac_extensions() {
+        let (mac_store, mac_profile) = store_with_profile();
+        let mac = Sidecar::in_memory().unwrap();
+        let phone = device(&mac, "iphone");
+        // Neither set is one the Mac's session knows: a set made on the
+        // phone, or one the Mac has not heard of yet, is still not Main.
+        let (phones, macs) = (LoginSetId::from(41 << 100), LoginSetId::from(42 << 100));
+        let made = |url: &str, visited_at, login_set| ImportedVisit {
+            url: url.into(),
+            title: "T".into(),
+            visited_at,
+            login_set,
+        };
+        mac_store.import_history(
+            mac_profile,
+            vec![
+                made("https://mac-bank.example/", 1000, Some(macs)),
+                made("https://mac.example/", 1100, None),
+            ],
+        );
+        phone.store.import_history(
+            phone.profile,
+            vec![
+                made("https://phone-bank.example/", 1500, Some(phones)),
+                made("https://phone.example/", 1600, None),
+            ],
+        );
+        assert!(sync(&mac_store, &mac, &phone, NOW).complete);
+
+        let expected: BTreeSet<_> = [
+            ("https://mac-bank.example/".to_owned(), Some(macs)),
+            ("https://mac.example/".to_owned(), None),
+            ("https://phone-bank.example/".to_owned(), Some(phones)),
+            ("https://phone.example/".to_owned(), None),
+        ]
+        .into();
+        // The person sees every visit on both devices, each with its set.
+        assert_eq!(sets_of(mac_store.as_ref(), mac_profile), expected);
+        assert_eq!(sets_of(phone.store.as_ref(), phone.profile), expected);
+        // Mac extensions read only Main visits.
+        assert_eq!(
+            extensions_read(mac_store.as_ref(), mac_profile),
+            [
+                "https://mac.example/".to_owned(),
+                "https://phone.example/".to_owned()
+            ]
+            .into()
+        );
+
+        // A range the person clears on the phone takes the set's visits on
+        // the Mac too, not only the Main ones.
+        let range = Tombstone::ClearRange {
+            start: 0,
+            end: 1550,
+        };
+        assert!(history::apply_tombstone(
+            phone.store.as_ref(),
+            phone.profile,
+            &range
+        ));
+        phone.sidecar.add_tombstone(LOCAL_ORIGIN, &range).unwrap();
+        sync(&mac_store, &mac, &phone, NOW + 1);
+        let left: BTreeSet<_> = [("https://phone.example/".to_owned(), None)].into();
+        assert_eq!(sets_of(mac_store.as_ref(), mac_profile), left);
+        assert_eq!(sets_of(phone.store.as_ref(), phone.profile), left);
     }
 
     #[test]

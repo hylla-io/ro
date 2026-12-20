@@ -1562,6 +1562,9 @@ impl Shell {
             Command::BlockerStartupDeadline { profile, token } => {
                 self.on_blocker_startup_deadline(profile, token)
             }
+            Command::LoginSetPreparedDeadline { set, token } => {
+                self.on_login_set_prepared_deadline(set, token)
+            }
             Command::BlockerPreferenceRetry { profile, token } => {
                 self.on_blocker_preference_reconciliation_retry(profile, token)
             }

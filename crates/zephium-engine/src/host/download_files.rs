@@ -442,6 +442,7 @@ mod tests {
             writer: None,
             writer_released: false,
             insecure: false,
+            login_set: None,
         };
         recover_staging(&record).unwrap();
         assert!(!path.exists());

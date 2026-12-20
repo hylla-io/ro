@@ -6,6 +6,7 @@ use zephium_core::extension_data::{
     HistoryEntry, HistoryReply, HistoryRequest, TopSite, VisitEntry,
     MAX_HISTORY_RESULTS as MAX_EXTENSION_RESULTS, MAX_REMOVED_URLS, MAX_TOP_SITES, MAX_VISITS,
 };
+use zephium_core::ids::LoginSetId;
 use zephium_core::item::sanitize_page_title;
 use zephium_core::logins::Jar;
 use zephium_core::ports::store::{
@@ -285,7 +286,7 @@ impl Hub {
             .profile_conn(profile)
             .map_err(|_| HistoryPageError::Failed)?;
         let sql = if fts.is_some() {
-            "SELECT h.id, h.url, h.title, h.visited_at
+            "SELECT h.id, h.url, h.title, h.visited_at, h.login_set
              FROM history_fts f JOIN history h ON h.id = f.rowid
              WHERE history_fts MATCH ?4
                AND h.id < ?1
@@ -296,7 +297,7 @@ impl Hub {
              ORDER BY h.id DESC
              LIMIT ?5"
         } else {
-            "SELECT id, url, title, visited_at
+            "SELECT id, url, title, visited_at, login_set
              FROM history
              WHERE id < ?1
                AND visited_at >= ?6
@@ -328,6 +329,7 @@ impl Hub {
                             url: row.get(1)?,
                             title: row.get(2)?,
                             visited_at: row.get(3)?,
+                            login_set: login_set_read(row.get(4)?),
                         })
                     },
                 )
@@ -371,8 +373,8 @@ impl Hub {
             let mut added = 0usize;
             {
                 let mut insert = tx.prepare_cached(
-                    "INSERT INTO history(url, title, visited_at)
-                     SELECT ?1, ?2, ?3
+                    "INSERT INTO history(url, title, visited_at, login_set)
+                     SELECT ?1, ?2, ?3, ?4
                      WHERE NOT EXISTS (
                          SELECT 1 FROM history WHERE visited_at = ?3 AND url = ?1
                      )",
@@ -390,7 +392,8 @@ impl Hub {
                     added += insert.execute(params![
                         visit.url,
                         sanitize_page_title(&visit.title),
-                        visit.visited_at
+                        visit.visited_at,
+                        login_set_column(visit.login_set.map_or(Jar::Main, Jar::Set))
                     ])?;
                 }
             }
@@ -525,6 +528,57 @@ impl Hub {
             Ok(removed) => Some(u32::try_from(removed).unwrap_or(u32::MAX)),
             Err(e) => {
                 eprintln!("store: clear_history failed for profile {profile}: {e}");
+                None
+            }
+        }
+    }
+
+    /// Removes every visit with `start <= visited_at < end`, whatever its
+    /// sign-ins: what a person cleared on a synced device. The searches of
+    /// the range go too, and the icon of a page no visit names any more.
+    pub(crate) fn clear_history_range_checked(
+        &mut self,
+        profile: ProfileId,
+        start: i64,
+        end: i64,
+    ) -> Option<u32> {
+        if !self.registry.contains(&profile)
+            || self.degraded_profiles.contains(&profile)
+            || self.recovery_required.is_some()
+            || start > end
+        {
+            return None;
+        }
+        if let Err(error) = self.discard_session_backup(profile) {
+            eprintln!(
+                "store: clear_history_range backup disposal failed for profile {profile}: {error}"
+            );
+            return None;
+        }
+        let result = self.profile_conn(profile).and_then(|conn| {
+            let tx = conn.transaction()?;
+            let urls: Vec<String> = tx
+                .prepare_cached(
+                    "SELECT DISTINCT url FROM history WHERE visited_at >= ?1 AND visited_at < ?2",
+                )?
+                .query_map(params![start, end], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let removed = tx.execute(
+                "DELETE FROM history WHERE visited_at >= ?1 AND visited_at < ?2",
+                params![start, end],
+            )?;
+            tx.execute(
+                "DELETE FROM search_queries WHERE last_used >= ?1 AND last_used < ?2",
+                params![start, end],
+            )?;
+            forget_unvisited_page_icons(&tx, &urls)?;
+            tx.commit()?;
+            Ok(removed)
+        });
+        match result {
+            Ok(removed) => Some(u32::try_from(removed).unwrap_or(u32::MAX)),
+            Err(e) => {
+                eprintln!("store: clear_history_range failed for profile {profile}: {e}");
                 None
             }
         }
@@ -900,6 +954,17 @@ pub(crate) type Visit = (ProfileId, String, String, Jar);
 /// How a visit's sign-ins are kept: a set's id, or NULL for Main.
 fn login_set_column(jar: Jar) -> Option<Vec<u8>> {
     jar.set().map(|set| set.bytes().to_vec())
+}
+
+/// The inverse of [`login_set_column`]. The column holds 16 bytes or NULL
+/// (a CHECK keeps it so); anything else still names some set, never Main.
+fn login_set_read(column: Option<Vec<u8>>) -> Option<LoginSetId> {
+    column.map(|bytes| {
+        let mut id = [0u8; 16];
+        let kept = bytes.len().min(16);
+        id[..kept].copy_from_slice(&bytes[..kept]);
+        LoginSetId::from_bytes(id)
+    })
 }
 
 /// One address of history as an extension sees it: the oldest Main visit
@@ -1577,11 +1642,13 @@ mod import_bound_tests {
                 url: too_long,
                 title: "Unreadable".into(),
                 visited_at: 1,
+                login_set: None,
             },
             ImportedVisit {
                 url: "https://kept.example/".into(),
                 title: "Kept".into(),
                 visited_at: 2,
+                login_set: None,
             },
         ];
         assert_eq!(hub.import_history(profile, &visits), Some(1));

@@ -70,6 +70,9 @@ pub(super) type BlockerProfileState = ProfileContentPolicyState;
 /// How long views wait at startup for a profile's enabled policy before they
 /// open without it. A warm launch installs the cached list well within this.
 const STARTUP_PROTECTION_DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long a new sign-in set's pages wait for its scriptlet program, as a
+/// profile's first pages wait for its policy.
+const LOGIN_SET_PREPARED_DEADLINE: std::time::Duration = STARTUP_PROTECTION_DEADLINE;
 
 pub(super) struct BlockerProfile {
     pub(super) sites: super::blocker_sites::SitePreferencesState,
@@ -257,6 +260,11 @@ pub(super) struct BlockerCoordinator {
     /// Views that opened before their profile's enabled policy was installed
     /// because the startup deadline passed first.
     pub(super) startup_unprotected_views: u64,
+    /// New sign-in sets whose pages wait for the set's scriptlet program,
+    /// each with its profile and the token of the wait's deadline. Bounded
+    /// by the sets a session may hold; a deleted set's wait ends with it.
+    pub(super) login_set_holds: HashMap<zephium_core::ids::LoginSetId, (ProfileId, u64)>,
+    next_login_set_hold: u64,
 }
 
 impl BlockerCoordinator {
@@ -285,6 +293,8 @@ impl BlockerCoordinator {
             last_projected_degraded: Cell::new(false),
             degraded_views: HashSet::new(),
             startup_unprotected_views: 0,
+            login_set_holds: HashMap::new(),
+            next_login_set_hold: 1,
         }
     }
 
@@ -2773,6 +2783,85 @@ impl Shell {
         }
     }
 
+    /// Holds the pages of `set`, just made, until the engine reports its
+    /// scriptlet program in place or the deadline passes. Only a wait whose
+    /// deadline is armed is started, so no page can be held for good.
+    pub(super) fn hold_login_set_pages(
+        &mut self,
+        profile: ProfileId,
+        set: zephium_core::ids::LoginSetId,
+    ) {
+        let Some(queue) = &self.self_queue else {
+            return;
+        };
+        let token = self.blocker.next_login_set_hold;
+        self.blocker.next_login_set_hold = token.wrapping_add(1);
+        self.blocker.login_set_holds.insert(set, (profile, token));
+        queue.schedule_login_set_prepared_deadline(
+            set,
+            token,
+            std::time::Instant::now() + LOGIN_SET_PREPARED_DEADLINE,
+        );
+    }
+
+    /// The set's scriptlet program is in place: its held pages open.
+    pub(super) fn on_login_set_prepared(
+        &mut self,
+        profile: ProfileId,
+        set: zephium_core::ids::LoginSetId,
+    ) {
+        if self
+            .blocker
+            .login_set_holds
+            .get(&set)
+            .is_some_and(|(owner, _)| *owner == profile)
+        {
+            self.end_login_set_hold(set);
+        }
+    }
+
+    /// The set's program was not in place in time. Its pages open without
+    /// it, as a profile's do when its startup protection runs late: the
+    /// network rules still apply, and a page that never opened would be
+    /// worse than one that opens without the scriptlets.
+    pub(super) fn on_login_set_prepared_deadline(
+        &mut self,
+        set: zephium_core::ids::LoginSetId,
+        token: u64,
+    ) {
+        if self
+            .blocker
+            .login_set_holds
+            .get(&set)
+            .is_some_and(|(_, held)| *held == token)
+        {
+            crate::diagnostic!(
+                "content blocker: a new sign-in set's scriptlet program was not ready in time; its pages open without it"
+            );
+            self.end_login_set_hold(set);
+        }
+    }
+
+    /// Ends the wait of `set`'s pages, if any, and lets them open.
+    pub(super) fn end_login_set_hold(&mut self, set: zephium_core::ids::LoginSetId) {
+        let Some((profile, _)) = self.blocker.login_set_holds.remove(&set) else {
+            return;
+        };
+        if let Some(queue) = &self.self_queue {
+            queue.cancel_login_set_prepared_deadline(set);
+        }
+        self.release_held_blocker_effects(profile);
+    }
+
+    /// Whether item `id`'s page waits for its sign-in set's program.
+    fn waits_for_login_set(&self, id: ItemId) -> bool {
+        !self.blocker.login_set_holds.is_empty()
+            && matches!(
+                self.partition_of(id),
+                Partition::Jar(_, set) if self.blocker.login_set_holds.contains_key(&set)
+            )
+    }
+
     fn release_held_blocker_effects(&mut self, profile: ProfileId) {
         let effects = self.blocker.take_held_effects(profile);
         if !effects.is_empty() {
@@ -2823,6 +2912,7 @@ impl Shell {
             }
             if self.blocker.native_policy_available(profile)
                 && self.blocker.startup_hold(profile).is_none()
+                && !self.waits_for_login_set(id)
             {
                 if matches!(effect, Effect::CreateView { .. })
                     && self.blocker.profiles[&profile].startup_unprotected

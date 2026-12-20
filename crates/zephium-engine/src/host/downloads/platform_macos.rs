@@ -488,10 +488,8 @@ impl Downloads {
             writer: None,
             writer_released: false,
             insecure: false,
+            login_set: partition.login_set(),
         };
-        if matches!(partition, Partition::Jar(..)) {
-            self.remember_set_download(id);
-        }
         self.active.borrow_mut().insert(
             id,
             Transfer {

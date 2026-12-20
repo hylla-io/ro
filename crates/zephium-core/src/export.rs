@@ -171,6 +171,7 @@ mod tests {
             url: url.into(),
             title: title.into(),
             visited_at,
+            login_set: None,
         }
     }
 

@@ -146,6 +146,25 @@ fn blocker_preference_retry_timer_is_exact_and_profile_bounded() {
 }
 
 #[test]
+fn a_new_sets_deadline_wakes_once_with_its_newest_token_and_can_be_cancelled() {
+    let queue = CommandQueue::new();
+    let set = zephium_core::ids::LoginSetId::from(81);
+    let now = std::time::Instant::now();
+    queue.schedule_login_set_prepared_deadline(set, 4, now);
+    queue.schedule_login_set_prepared_deadline(set, 5, now);
+    assert!(matches!(
+        queue.wait_for_timer(now + std::time::Duration::from_secs(1)),
+        TimerWake::LoginSetPrepared { set: found, token: 5 } if found == set
+    ));
+    queue.schedule_login_set_prepared_deadline(set, 6, now);
+    queue.cancel_login_set_prepared_deadline(set);
+    assert!(!matches!(
+        queue.wait_for_timer(now + std::time::Duration::from_millis(50)),
+        TimerWake::LoginSetPrepared { .. }
+    ));
+}
+
+#[test]
 fn page_permission_timer_is_single_flight_exact_and_cancellable() {
     let queue = CommandQueue::new();
     let profile = ProfileId::from(71);

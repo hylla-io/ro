@@ -1,6 +1,6 @@
 //! Browser-owned download state and bounded native/store contracts.
 
-use crate::ids::DownloadId;
+use crate::ids::{DownloadId, LoginSetId};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::PathBuf;
@@ -98,6 +98,12 @@ pub struct DownloadRecord {
     /// network. Left out when false, so earlier builds still read the row.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insecure: bool,
+    /// The sign-in set whose store the page that made it used. Absent for
+    /// the profile's own sign-ins, so a Main row stays what earlier builds
+    /// wrote, and a row from before sets reads as Main. Extensions run with
+    /// the profile's own sign-ins and are never shown a set's download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_set: Option<LoginSetId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +178,7 @@ impl DownloadRecord {
             total: self.total.map(|value| value.to_string()),
             error: self.error,
             insecure: self.insecure,
+            in_login_set: self.login_set.is_some(),
         }
     }
 }
@@ -192,6 +199,10 @@ pub struct DownloadView {
     pub error: Option<DownloadError>,
     /// The file came over a connection that is not encrypted.
     pub insecure: bool,
+    /// A page using a sign-in set made it. Only the browser reads this, to
+    /// keep the download from extensions; it is never sent anywhere.
+    #[serde(skip)]
+    pub in_login_set: bool,
 }
 
 /// The default saves straight to the system Downloads folder, as other
@@ -845,6 +856,7 @@ mod tests {
             writer: None,
             writer_released: false,
             insecure: false,
+            login_set: None,
         };
         assert!(record.update_progress(5, Some(10)));
         assert!(!record.update_progress(5, None));

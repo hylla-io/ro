@@ -336,6 +336,7 @@ pub(crate) fn history(
                 url: row.get(0)?,
                 title: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 visited_at: row.get::<_, i64>(2)? / 1_000_000 - EPOCH_OFFSET_SECONDS,
+                login_set: None,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;

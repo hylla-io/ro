@@ -997,6 +997,12 @@ pub enum Command {
         profile: ProfileId,
         token: u64,
     },
+    /// A new sign-in set's pages waited for its scriptlet program as long as
+    /// they may; `token` names the wait it ends.
+    LoginSetPreparedDeadline {
+        set: zephium_core::ids::LoginSetId,
+        token: u64,
+    },
     /// Bounded follow-up for an exact user-requested refresh or the reserved
     /// internal activation token. Ordinary refresh scheduling remains on the
     /// low-frequency maintenance heartbeat.

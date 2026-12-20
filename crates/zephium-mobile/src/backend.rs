@@ -178,29 +178,30 @@ impl Backend {
         &self.dir
     }
 
-    /// Keeps a visit. Only web addresses are kept; the caller never passes a
-    /// private tab's page.
-    pub fn record_visit(&self, url: &str, title: &str) {
+    /// Keeps a visit with the sign-ins its page used. Only web addresses are
+    /// kept; the caller never passes a private tab's page. The phone runs no
+    /// extensions, but its visits reach the Mac, whose extensions must never
+    /// read one made with a set's sign-ins.
+    pub fn record_visit(&self, url: &str, title: &str, jar: zephium_core::logins::Jar) {
         if recordable(url) {
-            // The phone runs no extensions, the only readers the sign-ins of
-            // a visit hide it from.
             self.store.record_visit(
                 self.profile,
                 url.to_owned(),
                 truncate(title).to_owned(),
-                zephium_core::logins::Jar::Main,
+                jar,
             );
         }
     }
 
-    /// Gives the newest recent visit to `url` the page's final title.
-    pub fn amend_title(&self, url: &str, title: &str) {
+    /// Gives the newest recent visit to `url`, made with `jar`, the page's
+    /// final title.
+    pub fn amend_title(&self, url: &str, title: &str, jar: zephium_core::logins::Jar) {
         if recordable(url) && !title.is_empty() {
             self.store.amend_visit_title(
                 self.profile,
                 url.to_owned(),
                 truncate(title).to_owned(),
-                zephium_core::logins::Jar::Main,
+                jar,
             );
         }
     }
@@ -413,6 +414,7 @@ fn truncate(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zephium_core::logins::Jar;
 
     const LINK: &str = "ro-sync://pair?v=1&mac=mac1&device=dev1&host=studio.tail1.ts.net&ips=100.64.0.7&port=47821&secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -431,10 +433,10 @@ mod tests {
     #[test]
     fn a_new_store_takes_visits_and_finds_them() {
         let (_dir, backend) = open();
-        backend.record_visit("https://example.com/", "Example Domain");
-        backend.record_visit("https://rust-lang.org/", "Rust");
-        backend.record_visit("about:blank", "");
-        backend.record_visit("javascript:alert(1)", "");
+        backend.record_visit("https://example.com/", "Example Domain", Jar::Main);
+        backend.record_visit("https://rust-lang.org/", "Rust", Jar::Main);
+        backend.record_visit("about:blank", "", Jar::Main);
+        backend.record_visit("javascript:alert(1)", "", Jar::Main);
         let page = backend.page(None, 50);
         let urls: Vec<&str> = page.iter().map(|e| e.url.as_str()).collect();
         assert_eq!(urls.len(), 2, "{urls:?}");
@@ -450,8 +452,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         {
             let backend = Backend::open(dir.path()).unwrap();
-            backend.record_visit("https://a.test/", "A");
-            backend.record_visit("https://b.test/", "B");
+            backend.record_visit("https://a.test/", "A", Jar::Main);
+            backend.record_visit("https://b.test/", "B", Jar::Main);
             assert!(backend.flush(Instant::now() + std::time::Duration::from_secs(5)));
         }
         let backend = Backend::open(dir.path()).unwrap();
@@ -464,10 +466,38 @@ mod tests {
     }
 
     #[test]
+    fn a_visit_keeps_the_sign_in_set_of_its_page_and_a_clear_takes_it_too() {
+        let (_dir, backend) = open();
+        let set = zephium_core::ids::LoginSetId::from(41 << 100);
+        let store = crate::data_store::Store::Set(set.bytes());
+        backend.record_visit("https://bank.test/", "Bank", crate::data_store::jar(store));
+        backend.record_visit("https://news.test/", "News", Jar::Main);
+        assert!(backend.flush(Instant::now() + std::time::Duration::from_secs(5)));
+        let kept: Vec<_> = backend
+            .store
+            .history_page_checked(backend.profile, "", None, None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|visit| (visit.url, visit.login_set))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("https://news.test/".to_owned(), None),
+                ("https://bank.test/".to_owned(), Some(set)),
+            ]
+        );
+        // The person still sees both, and clearing takes both.
+        assert_eq!(backend.page(None, 50).len(), 2);
+        backend.clear(0, i64::MAX / 2).unwrap();
+        assert!(backend.page(None, 50).is_empty());
+    }
+
+    #[test]
     fn paging_goes_back_from_the_last_entry() {
         let (_dir, backend) = open();
         for i in 0..5 {
-            backend.record_visit(&format!("https://{i}.test/"), "");
+            backend.record_visit(&format!("https://{i}.test/"), "", Jar::Main);
         }
         let first = backend.page(None, 3);
         assert_eq!(first.len(), 3);

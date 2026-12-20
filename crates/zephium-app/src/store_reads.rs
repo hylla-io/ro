@@ -1339,6 +1339,7 @@ mod tests {
                             url: format!("https://site{id}.example/"),
                             title: "Kept".into(),
                             visited_at: 1,
+                            login_set: None,
                         })
                         .collect())
                 })
@@ -1384,6 +1385,7 @@ mod tests {
                                 url: format!("https://site{id}.example/"),
                                 title: "Kept".into(),
                                 visited_at: 1,
+                                login_set: None,
                             })
                             .collect(),
                         Some(2) => vec![HistoryVisit {
@@ -1391,6 +1393,7 @@ mod tests {
                             url: "https://last.example/".into(),
                             title: "Last".into(),
                             visited_at: 1,
+                            login_set: None,
                         }],
                         _ => panic!("unexpected cursor"),
                     })

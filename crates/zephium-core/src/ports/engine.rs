@@ -1944,6 +1944,13 @@ pub enum EngineEvent {
         /// Which document asked.
         initiator: crate::navigation::AppLinkSource,
     },
+    /// The person clicked an applet pairing link in the tab's own document.
+    /// It never loads and never goes to another application; the host takes
+    /// it to the pairing question.
+    PairingLinkRequested {
+        id: ItemId,
+        link: crate::navigation::PairingLink,
+    },
     /// A top-level load was shut because a focus round is running.
     FocusBlocked {
         id: ItemId,

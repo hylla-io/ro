@@ -686,8 +686,10 @@ impl Shell {
                     }));
                 }
             }
+            // The host takes these before the shell.
             EngineEvent::ShortcutPressed { .. }
-            | EngineEvent::ExtensionActionMenuSelected { .. } => {}
+            | EngineEvent::ExtensionActionMenuSelected { .. }
+            | EngineEvent::PairingLinkRequested { .. } => {}
             EngineEvent::TitleChanged { id, title } => {
                 self.crash.presentations.remove(&id);
                 // Pages re-publish the title they already have (counters,
@@ -889,6 +891,7 @@ impl Shell {
             | EngineEvent::PageOpenBlocked { id, .. }
             | EngineEvent::NativeNavigationRefused { id, .. }
             | EngineEvent::ExternalAppRequested { id, .. }
+            | EngineEvent::PairingLinkRequested { id, .. }
             | EngineEvent::HttpAuthRequested { id, .. }
             | EngineEvent::HttpAuthEnded { id, .. }
             | EngineEvent::DownloadPermissionRequested { id, .. }

@@ -1003,6 +1003,59 @@ mod tests {
     }
 
     #[test]
+    fn a_link_the_engine_sends_from_a_page_is_one_the_pairing_question_takes() {
+        // The engine judges a page's click by zephium_core; the host takes
+        // only what is_pair_link takes. They must agree, or a clicked link
+        // would be dropped.
+        assert_eq!(
+            MAX_LINK_BYTES,
+            zephium_core::navigation::MAX_PAIRING_LINK_BYTES
+        );
+        assert_eq!(
+            zephium_applet::link::MAX_LINK_BYTES,
+            zephium_core::navigation::MAX_PAIRING_LINK_BYTES
+        );
+        // The same schemes, both ways, in any letter case.
+        for scheme in zephium_core::navigation::PAIRING_SCHEMES {
+            assert!(zephium_applet::link::is_pair_scheme(scheme), "{scheme}");
+        }
+        for scheme in [
+            zephium_applet::link::PAIR_SCHEME,
+            zephium_applet::link::OLD_PAIR_SCHEME,
+        ] {
+            assert!(
+                zephium_core::navigation::PAIRING_SCHEMES
+                    .iter()
+                    .any(|kept| kept.eq_ignore_ascii_case(scheme)),
+                "{scheme}"
+            );
+        }
+        let long = format!("ro-applet://pair?{}", "a".repeat(MAX_LINK_BYTES));
+        let at_limit = &long[..MAX_LINK_BYTES];
+        for url in [
+            "ro-applet://pair?v=1&name=lara",
+            "RO-APPLET://pair?v=1",
+            "zephium-applet://pair?v=1&name=lara",
+            "Zephium-Applet:anything",
+            "zephium-sync://pair?v=1",
+            "ro-sync://pair?v=1",
+            "ro-applets://pair",
+            "ro-applet",
+            "",
+            "http://zephium-applet:80/",
+            "https://example.com/",
+            at_limit,
+            &long,
+        ] {
+            assert_eq!(
+                zephium_core::navigation::is_pairing_link(url),
+                is_pair_link(url),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
     fn opened_links_cannot_keep_pulling_zephium_forward() {
         let start = Instant::now();
         let at = |secs: u64| start + Duration::from_secs(secs);

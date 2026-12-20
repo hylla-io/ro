@@ -83,6 +83,22 @@ pub(crate) fn take_pair_links(
     opened::take(app, urls)
 }
 
+/// Takes a pairing link the person clicked in a page to the pairing
+/// question, through the same gate and queue as a link opened from another
+/// app. It never opens as a page.
+#[cfg(target_os = "macos")]
+pub(crate) fn take_page_pair_link(
+    app: &tauri::AppHandle,
+    link: &zephium_core::navigation::PairingLink,
+) {
+    let rest = opened::take(app, [link.as_str().to_owned()]);
+    if !rest.is_empty() {
+        // The link holds a secret: it is never printed.
+        eprintln!("applet: a pairing link clicked in a page was not one the pairing question reads; it was dropped");
+        debug_assert!(false, "the engine and the host disagree on a pairing link");
+    }
+}
+
 /// One paired applet as Settings shows it.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct AppletSummary {

@@ -7579,6 +7579,13 @@ fn finish_browser_setup(
                 let _ = execute_command(&sink_app, command);
                 return;
             }
+            // A pairing link clicked in a page goes to the pairing question,
+            // as one opened from another app does.
+            #[cfg(target_os = "macos")]
+            if let EngineEvent::PairingLinkRequested { link, .. } = &event {
+                applet::take_page_pair_link(&sink_app, link);
+                return;
+            }
             if let Some(shell) = sink_slot.get() {
                 shell.dispatch(Command::Engine(event));
             }

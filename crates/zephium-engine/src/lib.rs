@@ -1213,6 +1213,7 @@ impl RetirementGate {
             | event @ EngineEvent::MediaReturnRequested { id }
             | event @ EngineEvent::PageOpenBlocked { id, .. }
             | event @ EngineEvent::ExternalAppRequested { id, .. }
+            | event @ EngineEvent::PairingLinkRequested { id, .. }
             | event @ EngineEvent::HttpAuthRequested { id, .. }
             | event @ EngineEvent::HttpAuthEnded { id, .. }
             | event @ EngineEvent::DownloadPermissionRequested { id, .. }

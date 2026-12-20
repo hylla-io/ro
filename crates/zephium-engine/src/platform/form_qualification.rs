@@ -370,6 +370,7 @@ mod tests {
             wry::AppleNavigationAction {
                 navigation_type: wry::AppleNavigationType::Other,
                 is_get: true,
+                user_initiated: false,
                 target_is_main_frame: Some(false),
                 source: None,
             },
@@ -402,6 +403,7 @@ mod tests {
             wry::AppleNavigationAction {
                 navigation_type: wry::AppleNavigationType::FormSubmitted,
                 is_get: true,
+                user_initiated: false,
                 target_is_main_frame: Some(true),
                 source: None,
             },

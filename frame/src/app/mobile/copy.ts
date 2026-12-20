@@ -1,3 +1,5 @@
+import type { ReportWords } from "$features/report/mobile";
+
 /** "1 page", "3 pages". */
 function count(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -277,6 +279,32 @@ export const copy = {
   suggestFeature: "Suggest a feature…",
   reportFaultTitle: "Report a fault",
   suggestFeatureTitle: "Suggest a feature",
+  /** The report form's words, as the Mac's English catalog has them, but for touch. */
+  report: {
+    questions: {
+      fault: ["What happened?", "What did you expect?", "How can we make it happen again?"],
+      feature: ["What do you want to do?", "Why?"],
+    },
+    titleLabel: "Title",
+    titleHint: "Taken from the first line of your first answer. You can change it.",
+    titleMissing: "Write a title, or answer the first question.",
+    evidence: "Add to the report, if you want",
+    addDevice: "Add device info",
+    deviceText: "The device info that would be added",
+    deviceReading: "Reading the device info…",
+    deviceUnavailable: "The device info is not available.",
+    addCrash: "Add the crash note",
+    crashText: "The crash note that would be added",
+    pictures: "You can add a screenshot on the GitHub page after it opens.",
+    preview: "This is what will be sent",
+    previewTitle: "Title, as sent",
+    previewBody: "Text, as sent",
+    crashShortened: "The crash note was shortened to fit in a link.",
+    tooLong: "This is too long to fit in a link. Make your answers shorter to open GitHub.",
+    githubNote: "This opens GitHub. You need a GitHub account. Your report will be public.",
+    cancel: "Cancel",
+    open: "Open GitHub",
+  } satisfies ReportWords,
   pencil: "Apple Pencil",
   pencilHelp: "Pages hear a double-tap or squeeze of Apple Pencil. Try it on a test page.",
   pencilTest: "Open Pencil test",

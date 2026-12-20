@@ -56,6 +56,41 @@ describe("frontend architecture enforcement", () => {
   });
 });
 
+describe("the mobile chrome", () => {
+  it("takes a feature only through its mobile.ts", async () => {
+    expect(
+      await violations(
+        "src/app/mobile/components/Probe.svelte",
+        '<script>import { loadReportForm } from "$features/report";</script>',
+      ),
+    ).toContain("no-restricted-imports");
+    expect(
+      await violations(
+        "src/app/mobile/components/Probe.svelte",
+        '<script>import { loadReportForm } from "$features/report/mobile";</script>',
+      ),
+    ).not.toContain("no-restricted-imports");
+  });
+  it("names no Paraglide message", async () => {
+    expect(
+      await violations("src/app/mobile/probe.ts", 'export * as m from "$shared/i18n/messages";'),
+    ).toContain("no-restricted-imports");
+  });
+  it("still keeps native invocation in its own transport", async () => {
+    expect(
+      await violations("src/app/mobile/probe.ts", 'export { invoke } from "@tauri-apps/api/core";'),
+    ).toContain("no-restricted-imports");
+  });
+  it("cannot reach past mobile.ts into a feature", async () => {
+    expect(
+      await violations(
+        "src/app/mobile/probe.ts",
+        'export { default } from "$features/report/components/ReportDialog.svelte";',
+      ),
+    ).toContain("boundaries/dependencies");
+  });
+});
+
 describe("feature module roles", () => {
   it("rejects behavior code importing a rendered component", async () => {
     expect(
@@ -72,6 +107,11 @@ describe("feature module roles", () => {
         'export const load = () => import("../components/Launcher.svelte");',
       ),
     ).toContain("zephium-modules/structure");
+  });
+  it("allows mobile.ts as a second public root", async () => {
+    expect(
+      await violations("src/features/launcher/mobile.ts", "export const value = 1;"),
+    ).not.toContain("zephium-modules/structure");
   });
   it("keeps feature roots for the public API", async () => {
     expect(await violations("src/features/launcher/misc.ts", "export const value = 1;")).toContain(

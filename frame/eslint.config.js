@@ -3,6 +3,7 @@ import {
   architecture,
   primitiveArchitecture,
   ipcArchitecture,
+  mobileChromeArchitecture,
   mobileIpcArchitecture,
 } from "./architecture.config.js";
 import eslint from "@eslint/js";
@@ -36,6 +37,7 @@ export default tseslint.config(
   },
   primitiveArchitecture,
   ipcArchitecture,
+  mobileChromeArchitecture,
   mobileIpcArchitecture,
   {
     files: ["**/*.ts", "**/*.svelte.ts"],

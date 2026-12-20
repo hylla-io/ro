@@ -104,10 +104,12 @@ export const architecture = {
           },
           { from: { file: { categories: "test" } }, allow: { to: element("shared") } },
           {
-            to: { element: { type: ["features", "domain"], fileInternalPath: "!index.ts" } },
+            to: {
+              element: { type: ["features", "domain"], fileInternalPath: "!{index,mobile}.ts" },
+            },
             disallow: { to: element(["features", "domain"]) },
             message:
-              "Import the module public API (index.ts), not another module's implementation.",
+              "Import the module public API (index.ts, or mobile.ts from the iOS chrome), not another module's implementation.",
           },
         ],
       },
@@ -142,6 +144,36 @@ export const primitiveArchitecture = {
             regex: "(?:^\\$shared/ipc(?:/|$)|(?:^|/)ipc/)",
             message:
               "UI primitives receive props and callbacks; native transport belongs to their owner.",
+          },
+        ],
+      },
+    ],
+  },
+};
+
+/**
+ * The iOS chrome builds without the desktop's commands or message catalog: it
+ * takes a feature only through that feature's mobile.ts, and brings its own
+ * English words (src/app/mobile/copy.ts).
+ */
+export const mobileChromeArchitecture = {
+  files: ["src/app/mobile/**/*.{ts,svelte}"],
+  ignores: ["**/*.test.ts"],
+  rules: {
+    "no-restricted-imports": [
+      "error",
+      {
+        paths: architecture.rules["no-restricted-imports"][1].paths,
+        patterns: [
+          {
+            regex: "^\\$features/[^/]+(?:/index(?:\\.ts)?)?$",
+            message:
+              "The mobile chrome imports a feature through its mobile.ts; index.ts may reach desktop-only code.",
+          },
+          {
+            regex: "^\\$shared/i18n(?:/|$)",
+            message:
+              "The mobile chrome has no Paraglide build; its words live in src/app/mobile/copy.ts.",
           },
         ],
       },

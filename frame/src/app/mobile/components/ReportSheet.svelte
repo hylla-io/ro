@@ -4,7 +4,7 @@
   or Done goes back to Settings and keeps nothing.
 -->
 <script lang="ts">
-  import { deviceText, loadReportForm, type ReportKind } from "$features/report";
+  import { deviceText, loadReportForm, type ReportKind } from "$features/report/mobile";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import Sheet from "./Sheet.svelte";
@@ -44,6 +44,7 @@
     {#if Form}
       <Form
         {kind}
+        words={copy.report}
         {device}
         touch
         autofocus

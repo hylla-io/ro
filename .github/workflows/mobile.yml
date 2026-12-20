@@ -17,8 +17,10 @@ on:
       - crates/zephium-core/**
       - frame/mobile.html
       - frame/vite.mobile.config.ts
-      - frame/src/entries/mobile.ts
-      - frame/src/app/mobile/**
+      - frame/src/**
+      - frame/package.json
+      - frame/aliases.ts
+      - pnpm-lock.yaml
       - vendor/**
       - Cargo.lock
       - Cargo.toml
@@ -33,8 +35,10 @@ on:
       - crates/zephium-core/**
       - frame/mobile.html
       - frame/vite.mobile.config.ts
-      - frame/src/entries/mobile.ts
-      - frame/src/app/mobile/**
+      - frame/src/**
+      - frame/package.json
+      - frame/aliases.ts
+      - pnpm-lock.yaml
       - vendor/**
       - Cargo.lock
       - Cargo.toml

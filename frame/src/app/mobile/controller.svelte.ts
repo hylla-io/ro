@@ -1,4 +1,4 @@
-import type { ReportKind } from "$features/report";
+import type { ReportKind } from "$features/report/mobile";
 import { copy } from "./copy";
 import * as pageIcons from "./icons.svelte";
 import type {

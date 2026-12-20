@@ -19,6 +19,9 @@ function resolveImport(filename, value) {
   );
 }
 
+/** A feature's public APIs: index.ts, and mobile.ts for what the iOS chrome may import. */
+const ROOT_APIS = ["index.ts", "mobile.ts"];
+
 /** Roles apply inside every feature, including future named capability submodules. */
 export default {
   rules: {
@@ -28,7 +31,7 @@ export default {
         schema: [],
         messages: {
           placement:
-            "Feature code belongs in components/, lib/, or tests/; only index.ts is a root API.",
+            "Feature code belongs in components/, lib/, or tests/; only index.ts (and mobile.ts, the iOS chrome's API) is a root API.",
           component: "Rendered components belong in components/, not lib/.",
           test: "Tests belong in the owning module's tests/ directory.",
           dependency: "Feature logic cannot depend on components or its own public barrel.",
@@ -49,17 +52,17 @@ export default {
           if (!target) return;
           const destination = relative(target).split("/");
           if (destination[0] !== "features") return;
-          const ownBarrel = destination[1] === parts[1] && destination.at(-1) === "index.ts";
+          const ownBarrel = destination[1] === parts[1] && ROOT_APIS.includes(destination.at(-1));
           if (role === "lib" && (destination.includes("components") || ownBarrel)) {
             context.report({ node, messageId: "dependency" });
-          } else if (ownBarrel && parts.at(-1) !== "index.ts") {
+          } else if (ownBarrel && !ROOT_APIS.includes(parts.at(-1))) {
             context.report({ node, messageId: "barrel" });
           }
         }
         return {
           Program(node) {
             if (test && role !== "tests") context.report({ node, messageId: "test" });
-            else if (!role && parts.at(-1) !== "index.ts")
+            else if (!role && !ROOT_APIS.includes(parts.at(-1)))
               context.report({ node, messageId: "placement" });
             else if (role === "lib" && filename.endsWith(".svelte"))
               context.report({ node, messageId: "component" });

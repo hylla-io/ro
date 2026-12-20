@@ -6,14 +6,15 @@
 -->
 <script lang="ts">
   import { onMount } from "svelte";
-  import * as m from "$shared/i18n/messages";
   import Button from "$shared/ui/Button";
   import Field from "$shared/ui/Field";
   import TextArea from "$shared/ui/TextArea";
   import { buildReport, deriveTitle, HEADINGS, type ReportKind } from "../lib/report";
+  import type { ReportWords } from "../lib/words";
 
   let {
     kind,
+    words,
     device,
     crash = null,
     touch = false,
@@ -22,6 +23,8 @@
     oncancel,
   }: {
     kind: ReportKind;
+    /** Every word shown, from the surface that holds the form. */
+    words: ReportWords;
     /** The device facts' exact text; undefined while it is read, null when
      *  the system gave none. */
     device: string | null | undefined;
@@ -37,11 +40,7 @@
   } = $props();
 
   const uid = $props.id();
-  let questions = $derived(
-    kind === "fault"
-      ? [m.report_fault_happened(), m.report_fault_expected(), m.report_fault_again()]
-      : [m.report_feature_want(), m.report_feature_why()],
-  );
+  let questions = $derived(words.questions[kind]);
   /** Room for the longer kind's answers; the body takes as many as its kind asks. */
   let answers = $state<string[]>(
     Array.from({ length: Math.max(HEADINGS.fault.length, HEADINGS.feature.length) }, () => ""),
@@ -92,11 +91,11 @@
   {/each}
 
   <Field
-    label={m.report_title_label()}
+    label={words.titleLabel}
     name="title"
     autocomplete="off"
-    hint={m.report_title_hint()}
-    error={missingTitle && title.trim() === "" ? m.report_title_missing() : undefined}
+    hint={words.titleHint}
+    error={missingTitle && title.trim() === "" ? words.titleMissing : undefined}
     bind:value={
       () => title,
       (value) => {
@@ -107,14 +106,14 @@
   />
 
   <fieldset class="evidence">
-    <legend>{m.report_evidence()}</legend>
+    <legend>{words.evidence}</legend>
     <div class="choice">
       <label class="tick">
         <input type="checkbox" bind:checked={addDevice} disabled={!device} />
-        <span>{m.report_add_device()}</span>
+        <span>{words.addDevice}</span>
       </label>
       {#if device}
-        <label class="sr-only" for={`${uid}-device`}>{m.report_device_text()}</label>
+        <label class="sr-only" for={`${uid}-device`}>{words.deviceText}</label>
         <textarea
           id={`${uid}-device`}
           class="shown"
@@ -123,7 +122,7 @@
           value={device}></textarea>
       {:else}
         <p class="note">
-          {device === undefined ? m.report_device_reading() : m.report_device_unavailable()}
+          {device === undefined ? words.deviceReading : words.deviceUnavailable}
         </p>
       {/if}
     </div>
@@ -131,32 +130,32 @@
       <div class="choice">
         <label class="tick">
           <input type="checkbox" bind:checked={addCrash} />
-          <span>{m.report_add_crash()}</span>
+          <span>{words.addCrash}</span>
         </label>
-        <label class="sr-only" for={`${uid}-crash`}>{m.report_crash_text()}</label>
+        <label class="sr-only" for={`${uid}-crash`}>{words.crashText}</label>
         <textarea id={`${uid}-crash`} class="shown crash" readonly rows="6" value={crash}
         ></textarea>
       </div>
     {/if}
-    <p class="note">{touch ? m.report_pictures_touch() : m.report_pictures()}</p>
+    <p class="note">{words.pictures}</p>
   </fieldset>
 
   <section class="preview" aria-labelledby={`${uid}-preview`}>
-    <h3 id={`${uid}-preview`}>{m.report_preview()}</h3>
-    <label class="caption" for={`${uid}-sent-title`}>{m.report_preview_title()}</label>
+    <h3 id={`${uid}-preview`}>{words.preview}</h3>
+    <label class="caption" for={`${uid}-sent-title`}>{words.previewTitle}</label>
     <input id={`${uid}-sent-title`} class="shown" readonly value={built.title} />
-    <label class="caption" for={`${uid}-sent-body`}>{m.report_preview_body()}</label>
+    <label class="caption" for={`${uid}-sent-body`}>{words.previewBody}</label>
     <textarea id={`${uid}-sent-body`} class="shown body" readonly rows="8" value={built.body}
     ></textarea>
-    {#if built.shortened}<p class="note" role="status">{m.report_crash_shortened()}</p>{/if}
-    {#if built.tooLong}<p class="error" role="alert">{m.report_too_long()}</p>{/if}
+    {#if built.shortened}<p class="note" role="status">{words.crashShortened}</p>{/if}
+    {#if built.tooLong}<p class="error" role="alert">{words.tooLong}</p>{/if}
   </section>
 
-  <p class="note github">{m.report_github_note()}</p>
+  <p class="note github">{words.githubNote}</p>
 
   <footer>
-    <Button onclick={oncancel}>{m.action_cancel()}</Button>
-    <Button type="submit" variant="primary">{m.report_open()}</Button>
+    <Button onclick={oncancel}>{words.cancel}</Button>
+    <Button type="submit" variant="primary">{words.open}</Button>
   </footer>
 </form>
 

@@ -9,6 +9,7 @@
   import { commands } from "$shared/ipc/bindings";
   import * as m from "$shared/i18n/messages";
   import { deviceText } from "../lib/report";
+  import type { ReportWords } from "../lib/words";
   import * as request from "../lib/request.svelte";
   import ReportForm from "./ReportForm.svelte";
 
@@ -18,6 +19,33 @@
   let device = $state<string | null | undefined>(undefined);
   let crash = $state<string | null>(null);
   const uid = $props.id();
+
+  /** The form's words, from the Mac's translated catalog. */
+  const words: ReportWords = {
+    questions: {
+      fault: [m.report_fault_happened(), m.report_fault_expected(), m.report_fault_again()],
+      feature: [m.report_feature_want(), m.report_feature_why()],
+    },
+    titleLabel: m.report_title_label(),
+    titleHint: m.report_title_hint(),
+    titleMissing: m.report_title_missing(),
+    evidence: m.report_evidence(),
+    addDevice: m.report_add_device(),
+    deviceText: m.report_device_text(),
+    deviceReading: m.report_device_reading(),
+    deviceUnavailable: m.report_device_unavailable(),
+    addCrash: m.report_add_crash(),
+    crashText: m.report_crash_text(),
+    pictures: m.report_pictures(),
+    preview: m.report_preview(),
+    previewTitle: m.report_preview_title(),
+    previewBody: m.report_preview_body(),
+    crashShortened: m.report_crash_shortened(),
+    tooLong: m.report_too_long(),
+    githubNote: m.report_github_note(),
+    cancel: m.action_cancel(),
+    open: m.report_open(),
+  };
 
   // Pages leave the screen while it is open, or they would cover it.
   $effect(() => {
@@ -90,7 +118,7 @@
       <h2 id={`${uid}-title`}>
         {kind === "fault" ? m.report_fault_title() : m.report_feature_title()}
       </h2>
-      <ReportForm {kind} {device} {crash} onopen={open} oncancel={request.close} />
+      <ReportForm {kind} {words} {device} {crash} onopen={open} oncancel={request.close} />
     {/key}
   {/if}
 </dialog>

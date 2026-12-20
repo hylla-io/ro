@@ -241,7 +241,7 @@ pub fn faded(pencil_down: bool, hover: Option<(f64, f64)>, center: (f64, f64)) -
 
 /// The SF Symbol the button shows while a web page is in front: it shows
 /// or hides the bars. The one place its name is kept.
-pub const BROWSING_GLYPH: &str = "line.3.horizontal";
+pub const BROWSING_GLYPH: &str = "arrow.down.right.and.arrow.up.left";
 /// The SF Symbol of the Back button, while an applet fills the screen.
 pub const BACK_GLYPH: &str = "chevron.backward";
 /// What VoiceOver says the Back button is.
@@ -477,8 +477,18 @@ mod tests {
     fn labels() {
         // (navigation shown, an applet in front, spoken label, SF Symbol)
         let cases = [
-            (false, false, "Show navigation", "line.3.horizontal"),
-            (true, false, "Hide navigation", "line.3.horizontal"),
+            (
+                false,
+                false,
+                "Show navigation",
+                "arrow.down.right.and.arrow.up.left",
+            ),
+            (
+                true,
+                false,
+                "Hide navigation",
+                "arrow.down.right.and.arrow.up.left",
+            ),
             (false, true, "Back to Zephium", "chevron.backward"),
             (true, true, "Back to Zephium", "chevron.backward"),
         ];
@@ -486,6 +496,6 @@ mod tests {
             assert_eq!(label(shown, back), spoken, "{shown} {back}");
             assert_eq!(glyph(back), symbol, "{shown} {back}");
         }
-        assert_eq!(BROWSING_GLYPH, "line.3.horizontal");
+        assert_eq!(BROWSING_GLYPH, "arrow.down.right.and.arrow.up.left");
     }
 }

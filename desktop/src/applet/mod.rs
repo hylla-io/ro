@@ -18,6 +18,8 @@
 //!   "Switch Between Applets and Page" while applets stand beside the pages.
 //! - `upload` (macOS): the native open panel for a file input in an
 //!   applet's page; the page gets only the files the person picked.
+//! - `opened` (macOS): a pairing link opened from another app, or one that
+//!   launched Zephium, goes to the same pairing question as a pasted one.
 //!
 //! An open applet takes the whole window under the chrome's band: the shell
 //! takes every page off the stage (`zephium_app`'s applet stage) and the
@@ -42,6 +44,10 @@ mod keychain;
 #[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
+mod opened;
+#[cfg(all(target_os = "macos", feature = "applet-qa"))]
+mod qa;
+#[cfg(target_os = "macos")]
 mod upload;
 #[cfg(target_os = "macos")]
 mod view;
@@ -63,6 +69,18 @@ const NOT_HERE: &str = "applets are not available on this computer yet";
 pub(crate) fn start(app: &tauri::AppHandle, data_dir: &std::path::Path) {
     hub::start(app, data_dir);
     menu::listen(app);
+    #[cfg(feature = "applet-qa")]
+    qa::start(app);
+}
+
+/// Takes applet pairing links out of `urls` opened from outside the
+/// chrome: each goes to the pairing question. The rest open as before.
+#[cfg(target_os = "macos")]
+pub(crate) fn take_pair_links(
+    app: &tauri::AppHandle,
+    urls: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    opened::take(app, urls)
 }
 
 /// One paired applet as Settings shows it.
@@ -281,7 +299,7 @@ pub(crate) async fn applet_pair(caller: WebviewWindow, link: String) -> AppletPa
     }
     #[cfg(target_os = "macos")]
     {
-        hub::pair_pasted(&caller, link.trim()).await
+        hub::pair_pasted(&caller, link.trim(), hub::LinkFrom::Pasted).await
     }
     #[cfg(not(target_os = "macos"))]
     AppletPairing::Refused {

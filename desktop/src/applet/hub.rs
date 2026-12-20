@@ -32,7 +32,7 @@ use zephium_applet::connections::{
 use zephium_applet::copy::{offline_page, Copy, Updated};
 use zephium_applet::icon::{ChoiceIcon, IconChoice};
 use zephium_applet::link::{self, AppletLink};
-use zephium_applet::net::Https;
+use zephium_applet::net::{Https, Transport};
 use zephium_applet::registry::{Opened, Registry};
 use zephium_applet::store::{Status, Store};
 use zephium_applet::{self as bridge, sync, AppletInfo, Clock, DeviceClock, SystemClock};
@@ -109,6 +109,16 @@ struct Hub {
     outside: Mutex<HashMap<String, Bucket>>,
     /// A pairing dialog is on screen.
     asking: AtomicBool,
+}
+
+/// The network to an applet's own server: HTTPS, or in a QA build a test
+/// server on loopback that stands in for its Tailscale name.
+fn server() -> &'static dyn Transport {
+    #[cfg(feature = "applet-qa")]
+    if let Some(loopback) = super::qa::transport() {
+        return loopback;
+    }
+    &Https
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -343,7 +353,7 @@ fn run_round(app: &AppHandle, hub: &Arc<Hub>, name: &str) -> Reply<(Result<(), S
     let applet = hub.applet(name)?;
     lock(&hub.syncing).insert(name.to_owned());
     let link = lock(&applet.link).clone();
-    let (result, status) = sync::round_and_record(&applet.store, &link, &Https, &SystemClock);
+    let (result, status) = sync::round_and_record(&applet.store, &link, server(), &SystemClock);
     lock(&hub.syncing).remove(name);
     let mut detail = calls::status_json(&link, &status, false);
     let pulled = result.as_ref().map_or(0, |r| r.pulled);
@@ -421,7 +431,7 @@ fn run_call(app: &AppHandle, job: DoorJob) {
                     let slots = hub.side_calls.clone();
                     return side_call(app, &slots, job, id.clone(), applet, move |applet| {
                         let link = lock(&applet.link).clone();
-                        sync::fetch_blob(&applet.store, &link, &Https, &SystemClock, &hash)
+                        sync::fetch_blob(&applet.store, &link, server(), &SystemClock, &hash)
                             .map(|bytes| calls::blob_json(bytes.as_deref()))
                             .map_err(|e| e.to_string())
                     });
@@ -467,7 +477,7 @@ fn run_call(app: &AppHandle, job: DoorJob) {
                 applet,
                 move |applet| {
                     let link = lock(&applet.link).clone();
-                    calls::send_api(&link, &Https, &SystemClock, &request)
+                    calls::send_api(&link, server(), &SystemClock, &request)
                 },
             );
         }
@@ -738,7 +748,7 @@ fn refresh_copy(hub: &Arc<Hub>, name: &str) {
         .spawn(move || {
             if let Ok(applet) = hub.applet(&name) {
                 let link = lock(&applet.link).clone();
-                match applet.copy.update(&link, &Https) {
+                match applet.copy.update(&link, server()) {
                     Ok(Updated::New(_) | Updated::Next(_)) => hub.retry_refused(&applet),
                     Ok(Updated::Same(_)) => {}
                     Err(error) => {
@@ -832,7 +842,7 @@ fn serve(app: &AppHandle, uri: &str, path: &str, method: &str) -> HttpResponse<C
     // The first start: fetch the copy now, once at a time.
     let why = if lock(&hub.fetching).insert(name.clone()) {
         let link = lock(&applet.link).clone();
-        let result = applet.copy.update(&link, &Https);
+        let result = applet.copy.update(&link, server());
         lock(&hub.fetching).remove(&name);
         match result {
             Ok(_) => match applet.copy.serve(path) {
@@ -912,9 +922,36 @@ impl Drop for AskingGuard {
     }
 }
 
-/// A link pasted in Settings: checked, then the native confirm dialog on the
-/// main window; kept only once the person says yes. One dialog at a time.
-pub(super) async fn pair_pasted(caller: &WebviewWindow, text: &str) -> AppletPairing {
+/// The UI command the chrome hears when an applet is added or removed, so
+/// its list of applets is read again at once.
+pub(super) const CHANGED: &str = "applet.changed";
+
+/// Whether a pairing question is on screen now.
+pub(super) fn asking(app: &AppHandle) -> bool {
+    hub(app).is_some_and(|hub| hub.asking.load(Ordering::Acquire))
+}
+
+/// Where a pairing link came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LinkFrom {
+    /// The person pasted it in Settings.
+    Pasted,
+    /// Another app, a page or a launch opened it: it may not move an
+    /// applet to another server (`link::opened_move_refusal`).
+    Opened,
+}
+
+/// The refusal while another pairing question is on screen.
+pub(super) const BUSY: &str = "a pairing question is open already";
+
+/// A pairing link, pasted in Settings or opened from outside: checked, then
+/// the native confirm dialog on `caller`, the main window; kept only once
+/// the person says yes. One dialog at a time.
+pub(super) async fn pair_pasted(
+    caller: &WebviewWindow,
+    text: &str,
+    from: LinkFrom,
+) -> AppletPairing {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let refused = |message: String| AppletPairing::Refused { message };
     let app = caller.app_handle().clone();
@@ -926,10 +963,15 @@ pub(super) async fn pair_pasted(caller: &WebviewWindow, text: &str) -> AppletPai
         Err(error) => return refused(link::refused_message(&error)),
     };
     if hub.asking.swap(true, Ordering::AcqRel) {
-        return refused("a pairing question is open already".into());
+        return refused(BUSY.into());
     }
     let _asking = AskingGuard(hub.clone());
     let before = hub.registry.get(&link.name).map(|paired| paired.link);
+    if from == LinkFrom::Opened {
+        if let Some(message) = link::opened_move_refusal(&link, before.as_ref()) {
+            return refused(message);
+        }
+    }
     let moves = link::moves_server(&link, before.as_ref());
     let (tx, rx) = mpsc::channel();
     app.dialog()
@@ -974,6 +1016,7 @@ pub(super) async fn pair_pasted(caller: &WebviewWindow, text: &str) -> AppletPai
             if let Some(old) = old_origin {
                 super::view::drop_store(&app, &link.name, &old);
             }
+            crate::emit_ui_command(&app, CHANGED);
             AppletPairing::Paired {
                 message: link::paired_notice(&link),
             }
@@ -1172,6 +1215,7 @@ pub(super) async fn remove(app: &AppHandle, name: String) -> AppletDone {
             if let Some(origin) = origin {
                 super::view::drop_store(app, &store_name, &origin);
             }
+            crate::emit_ui_command(app, CHANGED);
             AppletDone::Done
         }
         Err(message) => AppletDone::Refused { message },

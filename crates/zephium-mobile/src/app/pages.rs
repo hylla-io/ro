@@ -7,7 +7,7 @@
 //! views in a main-thread-local map.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -30,6 +30,7 @@ use super::{pencil, pencil_page};
 use crate::contract::PaneRect;
 use crate::layout::{Layout, PageRect, Placement};
 use crate::model::NEW_TAB_URL;
+use crate::page_link::{self, PageLink};
 use crate::pencil_event::support_script;
 use crate::shortcuts::{self, Shortcut};
 use crate::split::{self, PaneSplit};
@@ -58,6 +59,9 @@ struct Pages {
 
 thread_local! {
     static PAGES: RefCell<Pages> = RefCell::new(Pages::default());
+    /// Tabs that already asked a pairing question: until the person types
+    /// an address or closes the tab, so a reload cannot ask again.
+    static ASKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
 /// One step a page takes in its own history or loading.
@@ -107,9 +111,23 @@ pub(crate) fn open_external(url: &str) {
     }
 }
 
+/// A pairing link a person tapped in tab `id`: the same question as a link
+/// iOS opens. Main thread.
+fn ask_from_page(app: &AppHandle, id: &str, url: &str) {
+    let Ok(url) = url::Url::parse(url) else {
+        return;
+    };
+    ASKED.with_borrow_mut(|asked| asked.insert(id.to_owned()));
+    let urls = [url];
+    super::pair_link::opened(app, &urls);
+    super::applet_host::opened(app, &urls);
+}
+
 /// What a page may navigate to: web addresses in place; a link that asks for
-/// a new window opens a tab; a tapped link of another scheme goes to iOS,
-/// except a pairing link: a page must not open the app's own pairing dialog.
+/// a new window opens a tab; a tapped link of another scheme goes to iOS. A
+/// pairing link asks the pairing question only when a person just tapped it
+/// in the main frame, once a tab (`page_link::decide`); the app never hands
+/// it to iOS.
 fn navigation_policy(
     app: &AppHandle,
     id: &str,
@@ -121,8 +139,21 @@ fn navigation_policy(
         .split_once(':')
         .map(|(scheme, _)| scheme.to_ascii_lowercase())
         .unwrap_or_default();
-    if crate::pairing::is_pairing_scheme(&scheme) || crate::applet::link::is_pair_scheme(&scheme) {
-        return false;
+    let navigation = page_link::Navigation {
+        link_activated: matches!(action.navigation_type, AppleNavigationType::LinkActivated),
+        target_main_frame: action.target_is_main_frame,
+        source_main_frame: action.source.as_ref().map(|source| source.is_main_frame),
+        asked_in_tab: ASKED.with_borrow(|asked| asked.contains(id)),
+        touch_ended_secs_ago: super::page_touch::ended_secs_ago(id),
+        assistive: super::page_touch::assistive(),
+    };
+    match page_link::decide(&url, navigation) {
+        PageLink::Ask => {
+            ask_from_page(app, id, &url);
+            return false;
+        }
+        PageLink::Refuse => return false,
+        PageLink::NotOurs => {}
     }
     if scheme == crate::applet::APPLET_SCHEME {
         return super::applet_host::admits(app, id, &url, &action);
@@ -350,6 +381,7 @@ fn create(app: &AppHandle, pages: &mut Pages, id: &str, url: &str, private: bool
     ui::enable_swipes(&web);
     pencil::attach(mtm, app, &web, &root);
     pencil_page::attach(mtm, id, &view);
+    super::page_touch::attach(mtm, id, &web);
     super::applet_door::attach(mtm, app, id, &view);
     let observer = PageObserver::new(mtm, app.clone(), id.to_owned(), private, restored, web);
     load(&view, id, url);
@@ -594,6 +626,8 @@ pub(crate) fn close(app: &AppHandle, id: String) {
         PAGES.with_borrow_mut(|pages| {
             pencil_page::detach(&id);
             super::applet_door::detach(app, &id);
+            ASKED.with_borrow_mut(|asked| asked.remove(&id));
+            super::page_touch::detach(&id);
             pages.views.remove(&id);
             place(app, pages);
         });
@@ -615,8 +649,10 @@ pub(crate) fn set_layout(app: &AppHandle, layout: Layout) {
 }
 
 /// Loads `url` in tab `id`'s view, or makes the view when it has none.
+/// The person chose this address: the tab may ask a pairing question again.
 pub(crate) fn navigate(app: &AppHandle, id: String, url: String) {
     on_main(app, move |app| {
+        ASKED.with_borrow_mut(|asked| asked.remove(&id));
         PAGES.with_borrow_mut(|pages| {
             if let Some(page) = pages.views.get(&id) {
                 load(&page.view, &id, &url);

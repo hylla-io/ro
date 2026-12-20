@@ -947,17 +947,29 @@ fn end_background_task(task: usize) {
 
 thread_local! {
     /// The newest opened or pasted pairing link, until its dialog shows.
-    static WAITING: RefCell<Option<Result<AppletLink, LinkError>>> = const { RefCell::new(None) };
+    static WAITING: RefCell<Option<(Result<AppletLink, LinkError>, LinkFrom)>> =
+        const { RefCell::new(None) };
     /// A pairing dialog is on screen.
     static ASKING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// iOS opened the app with `urls`; addresses of other schemes are ignored.
+/// Where a pairing link came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkFrom {
+    /// The person pasted it in Settings.
+    Pasted,
+    /// iOS opened it, or a page link was tapped: it may not move an applet
+    /// to another server (`link::opened_move_refusal`).
+    Opened,
+}
+
+/// iOS opened the app with `urls`, or a person tapped one in a page;
+/// addresses of other schemes are ignored.
 pub(crate) fn opened(app: &AppHandle, urls: &[Url]) {
     let Some(read) = link::read_opened(urls.iter().map(Url::as_str)) else {
         return;
     };
-    WAITING.set(Some(read));
+    WAITING.set(Some((read, LinkFrom::Opened)));
     on_main(app, ask_waiting);
 }
 
@@ -971,16 +983,24 @@ pub(crate) fn ask_waiting(app: &AppHandle) {
     else {
         return;
     };
-    let Some(waiting) = WAITING.take() else {
+    let Some((waiting, from)) = WAITING.take() else {
         return;
     };
     let asking = Rc::new(Asking(app.clone()));
     ASKING.set(true);
-    match waiting {
-        Ok(link) => {
+    let waiting = waiting
+        .map_err(|error| link::refused_message(&error))
+        .and_then(|link| {
             let before = hub(app)
                 .and_then(|hub| hub.registry.get(&link.name))
                 .map(|paired| paired.link);
+            match link::opened_move_refusal(&link, before.as_ref()) {
+                Some(refused) if from == LinkFrom::Opened => Err(refused),
+                _ => Ok((link, before)),
+            }
+        });
+    match waiting {
+        Ok((link, before)) => {
             let title = link::confirm_title(&link);
             let message = link::confirm_message(&link, before.as_ref());
             let moves = link::moves_server(&link, before.as_ref());
@@ -1010,14 +1030,9 @@ pub(crate) fn ask_waiting(app: &AppHandle) {
             ];
             ui::alert(&presenter, &title, &message, buttons);
         }
-        Err(error) => {
+        Err(message) => {
             let buttons = vec![Button::cancel(link::OK_BUTTON, move || drop(asking))];
-            ui::alert(
-                &presenter,
-                link::REFUSED_TITLE,
-                &link::refused_message(&error),
-                buttons,
-            );
+            ui::alert(&presenter, link::REFUSED_TITLE, &message, buttons);
         }
     }
 }
@@ -1080,7 +1095,7 @@ pub(crate) fn applets_list(app: AppHandle) -> Vec<Listed> {
 #[tauri::command]
 pub(crate) fn applet_pair(app: AppHandle, link: String) -> Reply<()> {
     let parsed = AppletLink::parse(&link).map_err(|error| link::refused_message(&error))?;
-    WAITING.set(Some(Ok(parsed)));
+    WAITING.set(Some((Ok(parsed), LinkFrom::Pasted)));
     on_main(&app, ask_waiting);
     Ok(())
 }

@@ -30,12 +30,14 @@
   onMount(() => stage.watch());
 
   // Native says the applet left: by the menu, a removal, or the band itself.
+  // Or an applet was added or removed: the list is read again at once.
   let handled = untrack(() => uiCommands.uiCommand().seq);
   $effect(() => {
     const command = uiCommands.uiCommand();
     if (command.seq === 0 || command.seq === handled) return;
     handled = command.seq;
     if (command.id === stage.LEFT) untrack(stage.left);
+    else if (command.id === stage.CHANGED) untrack(() => void stage.refresh());
   });
 
   // A browser page or another tab coming to the front means the pages.

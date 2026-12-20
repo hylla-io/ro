@@ -3,7 +3,9 @@
 //! the window, and which applet view shows.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use zephium_core::spaces::{SpaceIcon, SPACE_COLORS};
@@ -166,6 +168,123 @@ pub(super) const MAX_PICKED: usize = 1024;
 /// `name`'s view: only its own `applet://<name>` origin may ask.
 pub(super) fn picker_belongs(scheme: &str, host: &str, name: &str) -> bool {
     scheme == APPLET_SCHEME && host == name && check_name(name).is_ok()
+}
+
+/// The scheme of an applet pairing link (`zephium_applet::link::PAIR_SCHEME`).
+const PAIR_SCHEME: &str = "zephium-applet";
+/// Pairing links opened from outside the chrome that wait for the window,
+/// at most; more are dropped.
+pub(super) const MAX_WAITING_LINKS: usize = 4;
+
+/// Whether `url`, opened from another app, is an applet pairing link: it
+/// never opens as a page, and the pairing question takes it instead.
+pub(crate) fn is_pair_link(url: &str) -> bool {
+    url.len() <= MAX_LINK_BYTES
+        && url
+            .split_once(':')
+            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case(PAIR_SCHEME))
+}
+
+/// After a question about an opened link ends with no applet added, opened
+/// links are dropped this long: an app cannot keep pulling Zephium forward.
+pub(super) const OPENED_QUIET: Duration = Duration::from_secs(10);
+/// The same opened link again is dropped this long after it was asked about.
+pub(super) const SAME_LINK_QUIET: Duration = Duration::from_secs(60);
+
+/// Which opened pairing links may ask. It keeps a fingerprint of the last
+/// link, never the link: a link holds a secret.
+#[derive(Debug)]
+pub(super) struct OpenedGate {
+    quiet_until: Option<Instant>,
+    last: Option<(u64, Instant)>,
+}
+
+impl OpenedGate {
+    pub(super) const fn new() -> Self {
+        Self {
+            quiet_until: None,
+            last: None,
+        }
+    }
+
+    /// Whether `link`, opened at `now`, may wait for its question.
+    pub(super) fn admits(&self, link: &str, now: Instant) -> bool {
+        let quiet = self.quiet_until.is_some_and(|until| now < until);
+        let repeated = self.last.is_some_and(|(print, at)| {
+            print == fingerprint(link) && now.saturating_duration_since(at) < SAME_LINK_QUIET
+        });
+        !quiet && !repeated
+    }
+
+    /// `link`'s question went up at `now`.
+    pub(super) fn asked(&mut self, link: &str, now: Instant) {
+        self.last = Some((fingerprint(link), now));
+    }
+
+    /// The question ended at `now` with no applet added.
+    pub(super) fn not_added(&mut self, now: Instant) {
+        self.quiet_until = Some(now + OPENED_QUIET);
+    }
+}
+
+fn fingerprint(link: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    link.trim().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Takes the question `ticket` about applet `name` off `asked`. True only
+/// when it was still out: an answer that comes after the applet was
+/// removed or moved is not kept.
+pub(super) fn take_question<T: PartialEq>(
+    asked: &mut Vec<(String, T)>,
+    name: &str,
+    ticket: &T,
+) -> bool {
+    let before = asked.len();
+    asked.retain(|(asked, at)| !(asked == name && at == ticket));
+    asked.len() != before
+}
+
+/// The capture device an applet's page asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MediaAsk {
+    Microphone,
+    Camera,
+    CameraAndMicrophone,
+    Other,
+}
+
+/// What the applet's view does with such a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MediaAnswer {
+    /// The person is asked, naming the applet.
+    Ask,
+    Allow,
+    Deny,
+}
+
+/// Only the microphone, and only for applet `name`'s own page at
+/// `scheme://host`: the person is asked once a run, and the answer stands
+/// until Zephium quits (`kept`). A request while the question is out
+/// (`asking`) is denied. The camera, both together and anything else stay
+/// denied.
+pub(super) fn media_answer(
+    kind: MediaAsk,
+    (scheme, host): (&str, &str),
+    name: &str,
+    kept: Option<bool>,
+    asking: bool,
+) -> MediaAnswer {
+    if kind != MediaAsk::Microphone || !picker_belongs(scheme, host, name) {
+        return MediaAnswer::Deny;
+    }
+    match kept {
+        Some(true) => MediaAnswer::Allow,
+        Some(false) => MediaAnswer::Deny,
+        None if asking => MediaAnswer::Deny,
+        None => MediaAnswer::Ask,
+    }
 }
 
 /// Whether the person's pick may go back to the page: at least one entry,
@@ -855,5 +974,95 @@ mod tests {
                 "{index}"
             );
         }
+    }
+
+    #[test]
+    fn only_applet_pairing_links_are_taken_from_opened_urls() {
+        for link in [
+            "zephium-applet://pair?v=1&name=lara",
+            "ZEPHIUM-APPLET://pair?v=1",
+            "Zephium-Applet:anything",
+        ] {
+            assert!(is_pair_link(link), "{link}");
+        }
+        for url in [
+            "https://example.com/zephium-applet://pair",
+            "zephium-sync://pair?v=1",
+            "zephium-applets://pair",
+            "zephium-applet",
+            "",
+            "http://zephium-applet:80/",
+        ] {
+            assert!(!is_pair_link(url), "{url}");
+        }
+        let long = format!("zephium-applet://pair?{}", "a".repeat(MAX_LINK_BYTES));
+        assert!(!is_pair_link(&long));
+    }
+
+    #[test]
+    fn opened_links_cannot_keep_pulling_zephium_forward() {
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        let (a, b) = (
+            "zephium-applet://pair?v=1&name=a",
+            "zephium-applet://pair?v=1&name=b",
+        );
+        let mut gate = OpenedGate::new();
+        assert!(gate.admits(a, at(0)));
+        gate.asked(a, at(0));
+        // The same link again is dropped for a while; another link is not.
+        assert!(!gate.admits(a, at(1)));
+        assert!(!gate.admits(&format!(" {a}\n"), at(1)));
+        assert!(gate.admits(b, at(1)));
+        assert!(gate.admits(a, at(0) + SAME_LINK_QUIET));
+        // A Cancel or a refusal quiets every opened link for a while.
+        gate.not_added(at(2));
+        assert!(!gate.admits(b, at(3)));
+        assert!(!gate.admits(b, at(2) + OPENED_QUIET - Duration::from_millis(1)));
+        assert!(gate.admits(b, at(2) + OPENED_QUIET));
+    }
+
+    #[test]
+    fn a_late_microphone_answer_counts_only_while_its_question_is_out() {
+        let mut asked = vec![("lara".to_owned(), 1_u64), ("tutor".to_owned(), 2)];
+        assert!(!take_question(&mut asked, "lara", &2));
+        assert!(!take_question(&mut asked, "notes", &1));
+        assert!(take_question(&mut asked, "lara", &1));
+        assert!(!take_question(&mut asked, "lara", &1));
+        assert_eq!(asked, vec![("tutor".to_owned(), 2)]);
+    }
+
+    #[test]
+    fn only_the_applets_own_page_may_ask_for_the_microphone() {
+        use MediaAnswer::{Allow, Ask, Deny};
+        use MediaAsk::{Camera, CameraAndMicrophone, Microphone, Other};
+        let own = ("applet", "lara");
+        let cases = [
+            (Microphone, own, None, false, Ask),
+            (Microphone, own, None, true, Deny),
+            (Microphone, own, Some(true), false, Allow),
+            (Microphone, own, Some(true), true, Allow),
+            (Microphone, own, Some(false), false, Deny),
+            (Camera, own, None, false, Deny),
+            (Camera, own, Some(true), false, Deny),
+            (CameraAndMicrophone, own, None, false, Deny),
+            (CameraAndMicrophone, own, Some(true), false, Deny),
+            (Other, own, None, false, Deny),
+            (Microphone, ("applet", "other"), None, false, Deny),
+            (Microphone, ("https", "lara"), None, false, Deny),
+            (Microphone, ("applet", ""), None, false, Deny),
+        ];
+        for (kind, origin, kept, asking, want) in cases {
+            assert_eq!(
+                media_answer(kind, origin, "lara", kept, asking),
+                want,
+                "{kind:?} {origin:?} {kept:?} {asking}"
+            );
+        }
+        // A name that is not an applet name never asks.
+        assert_eq!(
+            media_answer(Microphone, ("applet", "Lara"), "Lara", None, false),
+            Deny
+        );
     }
 }

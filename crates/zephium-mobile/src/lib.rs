@@ -20,6 +20,7 @@ pub mod library_store;
 pub mod library_sync;
 pub mod model;
 pub mod nav_button;
+pub mod page_link;
 pub mod pairing;
 pub mod pencil_event;
 pub mod pencil_host;

@@ -300,6 +300,22 @@ pub fn confirm_message(link: &AppletLink, before: Option<&AppletLink>) -> String
     message
 }
 
+/// A link opened from outside the Settings field (another app, a QR code,
+/// a link tapped in a page) may add an applet, or pair one again with the
+/// same server, but never move one to another server: a page or another
+/// app could raise that question, and one press would send the applet's
+/// notes there. The refusal says how to move it on purpose.
+pub fn opened_move_refusal(link: &AppletLink, before: Option<&AppletLink>) -> Option<String> {
+    moves_server(link, before).then(|| {
+        format!(
+            "\u{201c}{name}\u{201d} is already added with another server. To move it to \
+             {server}, paste the link in Settings, Applets.",
+            name = link.name,
+            server = link.base.authority(),
+        )
+    })
+}
+
 /// Why a link was refused, as a sentence, and what to do.
 pub fn refused_message(error: &LinkError) -> String {
     let reason = error.to_string();
@@ -479,5 +495,28 @@ pub(crate) mod tests {
             refused_message(&LinkError::Secret),
             "The pairing link's secret is not 32 bytes. Make a new pairing link on the applet's server and open it again."
         );
+    }
+
+    #[test]
+    fn an_opened_link_may_add_or_pair_again_but_never_move_an_applet() {
+        let link = sample();
+        let other = AppletLink::parse(&link_text("lara", "https://evil.tail9.ts.net")).unwrap();
+        // A new applet, or the same server again (a new device), may ask.
+        assert_eq!(opened_move_refusal(&link, None), None);
+        assert_eq!(opened_move_refusal(&link, Some(&link)), None);
+        let new_device = AppletLink::parse(
+            &link_text("lara", "https://mac.tail1.ts.net")
+                .replace(DEVICE, "AAAAAAAAAAAAAAAAAAAAAA"),
+        )
+        .unwrap();
+        assert_eq!(opened_move_refusal(&new_device, Some(&link)), None);
+        // Another server under a name already here is refused, and says how.
+        let refused = opened_move_refusal(&other, Some(&link)).expect("refused");
+        assert_eq!(
+            refused,
+            "\u{201c}lara\u{201d} is already added with another server. To move it to \
+             evil.tail9.ts.net, paste the link in Settings, Applets."
+        );
+        assert!(!refused.contains(SECRET));
     }
 }

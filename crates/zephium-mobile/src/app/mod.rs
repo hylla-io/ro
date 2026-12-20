@@ -13,6 +13,7 @@ mod library;
 mod observer;
 mod ops;
 mod page_host;
+mod page_touch;
 mod pages;
 mod pair_link;
 mod pencil;

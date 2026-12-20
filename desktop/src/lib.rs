@@ -7183,7 +7183,9 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     }
     #[cfg(target_os = "macos")]
     if let tauri::RunEvent::Opened { urls } = &event {
-        external_links::hand_off(app, urls.iter().map(|url| url.to_string()), true);
+        // An applet pairing link goes to the pairing question, not a tab.
+        let urls = applet::take_pair_links(app, urls.iter().map(|url| url.to_string()));
+        external_links::hand_off(app, urls, true);
         return;
     }
     let tauri::RunEvent::ExitRequested { code, api, .. } = event else {
@@ -11291,7 +11293,7 @@ mod tests {
             plist.contains("Zephium uses the camera only when you allow a website to access it.")
         );
         assert!(plist.contains(
-            "Zephium uses the microphone while you dictate in Work, and for a website only when you allow it."
+            "Zephium uses the microphone while you dictate in Work, and for a website or an applet only when you allow it."
         ));
         assert!(plist.contains("<key>NSSpeechRecognitionUsageDescription</key>"));
         assert!(plist.contains("Zephium turns what you dictate in Work into text on this Mac."));

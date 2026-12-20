@@ -35,12 +35,17 @@ use objc2_web_kit::WKWebView;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{
-    NewWindowResponse, PageLoadEvent, Rect, WebViewBuilder, WebViewBuilderExtDarwin,
-    WebViewBuilderExtMacos, WebViewExtDarwin, WebViewExtMacOS,
+    NewWindowResponse, PageLoadEvent, PermissionKind, PermissionRequest,
+    PermissionRequestDisposition, PermissionRequestId, PermissionRequestKind, PermissionResponse,
+    Rect, WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtDarwin,
+    WebViewExtMacOS,
 };
 use zephium_applet::{calls, APPLET_SCHEME};
 
-use super::rules::{AppletEdge, AppletRect, Claim, Crash, Layout, Show, ViewBook, SIDE_RATIO};
+use super::rules::{
+    media_answer, take_question, AppletEdge, AppletRect, Claim, Crash, Layout, MediaAnswer,
+    MediaAsk, Show, ViewBook, SIDE_RATIO,
+};
 use super::stage::Saved;
 use super::{door, hub, menu, upload, AppletDone, AppletPaneView, AppletPlace, AppletStageView};
 
@@ -83,6 +88,11 @@ thread_local! {
     static FALLBACK: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The applet the person last went into.
     static FRONT: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Each applet's answer about the microphone, this run.
+    static MICROPHONE: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
+    /// The applets whose microphone question is out, with its request.
+    static MICROPHONE_ASKED: RefCell<Vec<(String, PermissionRequestId)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// What the person asked the applets to take; the shell holds the same.
@@ -646,6 +656,85 @@ fn crashed(app: &AppHandle, name: &str) {
     }
 }
 
+/// A capture request from applet `name`'s page: the microphone is asked
+/// for, naming the applet; anything else is denied. On the main thread.
+fn media(app: &AppHandle, name: &str, request: &PermissionRequest) -> PermissionRequestDisposition {
+    let kind = match request.kind() {
+        PermissionRequestKind::Single(PermissionKind::Microphone) => MediaAsk::Microphone,
+        PermissionRequestKind::Single(PermissionKind::Camera) => MediaAsk::Camera,
+        PermissionRequestKind::CameraAndMicrophone => MediaAsk::CameraAndMicrophone,
+        _ => MediaAsk::Other,
+    };
+    let origin = request.origin();
+    let kept = MICROPHONE.with_borrow(|kept| kept.get(name).copied());
+    let asking = MICROPHONE_ASKED.with_borrow(|asked| asked.iter().any(|(asked, _)| asked == name));
+    match media_answer(kind, (origin.scheme(), origin.host()), name, kept, asking) {
+        MediaAnswer::Allow => PermissionRequestDisposition::Allow,
+        MediaAnswer::Deny => PermissionRequestDisposition::Deny,
+        MediaAnswer::Ask => {
+            if ask_microphone(app, name, request.id()) {
+                MICROPHONE_ASKED
+                    .with_borrow_mut(|asked| asked.push((name.to_owned(), request.id())));
+                PermissionRequestDisposition::Defer
+            } else {
+                PermissionRequestDisposition::Deny
+            }
+        }
+    }
+}
+
+/// Asks the person, in a native dialog on the main window that names the
+/// applet, whether it may use the microphone. The answer stands until
+/// Zephium quits; macOS then asks once for Zephium itself.
+fn ask_microphone(app: &AppHandle, name: &str, id: PermissionRequestId) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let Some(main) = app.get_webview_window(crate::MAIN_LABEL) else {
+        return false;
+    };
+    let (answer_app, answer_name) = (app.clone(), name.to_owned());
+    app.dialog()
+        .message(format!(
+            "{name} can then hear you while its page is open, until you quit Zephium."
+        ))
+        .title(format!("Allow “{name}” to use the microphone?"))
+        .kind(MessageDialogKind::Info)
+        .parent(&main)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            MICROPHONE_ALLOW.into(),
+            MICROPHONE_DENY.into(),
+        ))
+        .show(move |allowed| {
+            hub::on_main(&answer_app, move |_| {
+                settle_microphone(&answer_name, id, allowed);
+            });
+        });
+    true
+}
+
+/// The buttons of the microphone question.
+const MICROPHONE_ALLOW: &str = "Allow";
+const MICROPHONE_DENY: &str = "Don’t Allow";
+
+/// Keeps the person's answer and gives it to the page that asked. An answer
+/// that comes after the applet was removed or moved (`forget`) is dropped:
+/// its view is gone, and a new server is asked afresh. On the main thread.
+fn settle_microphone(name: &str, id: PermissionRequestId, allowed: bool) {
+    if !MICROPHONE_ASKED.with_borrow_mut(|asked| take_question(asked, name, &id)) {
+        return;
+    }
+    MICROPHONE.with_borrow_mut(|kept| kept.insert(name.to_owned(), allowed));
+    let response = if allowed {
+        PermissionResponse::Allow
+    } else {
+        PermissionResponse::Deny
+    };
+    VIEWS.with_borrow(|views| {
+        if let Some(view) = views.get(name) {
+            view.resolve_permission_request(id, response);
+        }
+    });
+}
+
 /// Makes the view of `name`, hidden, at `bounds`, with its door.
 fn make(
     app: &AppHandle,
@@ -663,6 +752,7 @@ fn make(
     let (load_app, load_name) = (app.clone(), name.to_owned());
     let (crash_app, crash_name) = (app.clone(), name.to_owned());
     let upload_name = name.to_owned();
+    let (media_app, media_name) = (app.clone(), name.to_owned());
     let view = WebViewBuilder::new()
         .with_data_store_identifier(store)
         .with_initialization_script_for_main_only(calls::door_script(), true)
@@ -674,6 +764,7 @@ fn make(
             hub::admits(&policy_app, &policy_name, &url, &action)
         })
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_permission_request_handler(move |request| media(&media_app, &media_name, &request))
         .with_file_upload_handler(move |view, request, responder| {
             let shows = BOOK.with_borrow(|book| book.shows(&upload_name));
             upload::present(&upload_name, shows, view, request, responder);
@@ -701,7 +792,30 @@ fn make(
         .build_as_child(window)
         .map_err(|error| format!("the applet view was not made: {error}"))?;
     door::attach(mtm, app, name, &view);
+    offer_media_devices(&view);
     Ok(view)
+}
+
+/// WebKit leaves `navigator.mediaDevices` out of a page served by an app's
+/// own scheme unless its view says otherwise, so an applet's page could not
+/// even ask for the microphone. Its view says so here, before its first
+/// page loads; every request still goes to [`media`]. On the main thread.
+fn offer_media_devices(view: &wry::WebView) {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{msg_send, sel};
+    let page = view.webview();
+    // SAFETY: a live web view's configuration, on the main thread.
+    let prefs = unsafe { page.configuration().preferences() };
+    let prefs: &AnyObject = &prefs;
+    // SAFETY: a plain NSObject query on a live object.
+    let responds: bool =
+        unsafe { msg_send![prefs, respondsToSelector: sel!(_setMediaDevicesEnabled:)] };
+    if responds {
+        // SAFETY: WebKit's setter takes one BOOL; it answers to it.
+        let _: () = unsafe { msg_send![prefs, _setMediaDevicesEnabled: Bool::YES] };
+    } else {
+        eprintln!("applets: this WebKit offers applet pages no microphone");
+    }
 }
 
 /// Shows applet `name` in `next`, the layout it opens into: over `rect`
@@ -1120,6 +1234,9 @@ pub(super) async fn forget(app: &AppHandle, name: &str) {
             let _ = view.set_visible(false);
             drop(view);
         }
+        // A removed applet, or one moved to another server, is asked again.
+        MICROPHONE.with_borrow_mut(|kept| kept.remove(&name));
+        MICROPHONE_ASKED.with_borrow_mut(|asked| asked.retain(|(asked, _)| *asked != name));
         closed
     })
     .await;
@@ -1138,6 +1255,104 @@ pub(super) fn drop_store(app: &AppHandle, name: &str, origin: &str) {
                 eprintln!("applets: the page storage of {name} was not removed: {error}");
             }
         });
+    });
+}
+
+/// What a QA build sees of applet `name`'s view. On the main thread.
+#[cfg(feature = "applet-qa")]
+pub(super) struct QaLook {
+    /// Its view was made.
+    pub(super) made: bool,
+    /// It shows now.
+    pub(super) shown: bool,
+    /// It holds the whole window.
+    pub(super) whole: bool,
+    /// Its view is on screen and not hidden.
+    pub(super) visible: bool,
+    pub(super) place: String,
+}
+
+/// Applet `name`'s view as a QA build checks it. On the main thread.
+#[cfg(feature = "applet-qa")]
+pub(super) fn qa_look(name: &str) -> QaLook {
+    let (made, visible) = VIEWS.with_borrow(|views| {
+        views.get(name).map_or((false, false), |view| {
+            let page = view.webview();
+            let page: &NSView = &page;
+            (
+                true,
+                page.window().is_some() && !page.isHiddenOrHasHiddenAncestor(),
+            )
+        })
+    });
+    let shown = BOOK.with_borrow(|book| book.shown().iter().any(|shown| shown == name));
+    let place = place_now();
+    QaLook {
+        made,
+        shown,
+        whole: matches!(place, AppletPlace::Whole),
+        visible,
+        place: format!("{place:?}"),
+    }
+}
+
+/// A QA build's test copy runs behind the person's own apps, without
+/// focus: its applet page may ask for a capture device anyway. Loads the
+/// page again. On the main thread.
+#[cfg(feature = "applet-qa")]
+pub(super) fn qa_media_without_focus(name: &str) -> bool {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{msg_send, sel};
+    VIEWS.with_borrow(|views| {
+        let Some(view) = views.get(name) else {
+            return false;
+        };
+        let page = view.webview();
+        // SAFETY: a live web view's configuration, on the main thread.
+        let prefs = unsafe { page.configuration().preferences() };
+        let prefs: &AnyObject = &prefs;
+        // SAFETY: a plain NSObject query, then a private setter that takes
+        // one BOOL, asked only when the preferences answer to it.
+        let responds: bool =
+            unsafe { msg_send![prefs, respondsToSelector: sel!(_setGetUserMediaRequiresFocus:)] };
+        if responds {
+            let _: () = unsafe { msg_send![prefs, _setGetUserMediaRequiresFocus: Bool::NO] };
+        }
+        let _ = view.reload();
+        responds
+    })
+}
+
+/// A QA build runs `script` in applet `name`'s page. On the main thread.
+#[cfg(feature = "applet-qa")]
+pub(super) fn qa_eval(name: &str, script: &str) {
+    VIEWS.with_borrow(|views| {
+        if let Some(view) = views.get(name) {
+            let _ = view.evaluate_script(script);
+        }
+    });
+}
+
+/// The title of applet `name`'s page, for a QA build. On the main thread.
+#[cfg(feature = "applet-qa")]
+pub(super) fn qa_title(name: &str) -> Option<String> {
+    VIEWS.with_borrow(|views| {
+        let page = views.get(name)?.webview();
+        // SAFETY: a live web view, on the main thread.
+        unsafe { page.title() }.map(|title| title.to_string())
+    })
+}
+
+/// A QA build's picture of applet `name`'s page, kept at `path`. On the
+/// main thread.
+#[cfg(feature = "applet-qa")]
+pub(super) fn qa_picture(name: &str, path: std::path::PathBuf) {
+    VIEWS.with_borrow(|views| {
+        if let Some(view) = views.get(name) {
+            let page = view.webview();
+            let page: &WKWebView = &page;
+            super::qa::picture_page(page, path);
+        }
     });
 }
 

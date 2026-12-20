@@ -135,6 +135,18 @@ test("leaving by the menu takes the band away and gives the keyboard back", asyn
   await vi.waitFor(() => expect(document.activeElement).toBe(lara.element()));
 });
 
+test("an applet added or removed shows under the spaces at once", async () => {
+  await mount();
+  native.list.mockResolvedValue([applet("lara"), applet("notes"), applet("tutor")]);
+  emitNativeEvent("uiCommand", stage.CHANGED);
+  await expect.element(page.getByRole("button", { name: "Open tutor" })).toBeVisible();
+  native.list.mockResolvedValue([applet("lara")]);
+  emitNativeEvent("uiCommand", stage.CHANGED);
+  await expect
+    .element(page.getByRole("button", { name: "Open notes", exact: true }))
+    .not.toBeInTheDocument();
+});
+
 test("a refused open says why beside the applets and keeps the pages", async () => {
   native.open.mockResolvedValueOnce({ kind: "refused", message: "the applet view was not made" });
   const lara = await mount();

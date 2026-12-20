@@ -11,6 +11,7 @@
 @import "../../styles/axes/contrast.css";
 @import "../../styles/axes/motion.css";
 @import "../../styles/controls.css";
+@import "../../styles/favicon.css";
 
 @source "./";
 @source "../../shared/ui";

@@ -20,7 +20,6 @@ export type Tab = {
   canGoBack: boolean;
   canGoForward: boolean;
   private: boolean;
-  faviconUrl?: string | null;
   /** Why the last load failed; native hides the page view while it is set. */
   error?: string | null;
 };
@@ -97,6 +96,18 @@ type PaneRect = { id: string; x: number; y: number; width: number; height: numbe
 
 /** Whether one more pane fits beside (side by side) or below (stacked) the tab in front. */
 type SplitRoom = { beside: boolean; below: boolean };
+
+/**
+ * One site's icon: the fixed 32x32 RGBA raster, base64, that the page itself
+ * decoded. The chrome paints it as pixels and never loads a page's image.
+ */
+export type PageIcon = { origin: string; revision: string; rgba: string };
+
+/**
+ * A tab's page as it last looked: a small JPEG `data:` URL native made from
+ * its own snapshot of the page. No image: the tab has none now (it closed).
+ */
+export type TabPreview = { id: string; image?: string | null };
 
 export type HistoryEntry = {
   id: number;
@@ -379,6 +390,10 @@ type Commands = {
   pencil_test_open: [Record<string, never>, string];
   /** Opens the built-in keyboard and trackpad test page in a new tab; returns its id. */
   keyboard_test_open: [Record<string, never>, string];
+  /** Every site icon this device holds; new ones come by {@link Transport.onIcons}. */
+  page_icons: [Record<string, never>, PageIcon[]];
+  /** Every tab preview held; new ones and removals come by {@link Transport.onPreview}. */
+  tab_previews: [Record<string, never>, TabPreview[]];
   /** Spaces, Essentials and other devices' tabs: one command, many kinds. */
   library: [{ command: LibraryCommand }, LibraryReply];
   applets_list: [Record<string, never>, AppletInfo[]];
@@ -450,6 +465,12 @@ const COMMAND_EVENT = "mobile://command";
 /** The native event that carries the whole applet list after a pairing or a removal. */
 const APPLETS_EVENT = "mobile://applets";
 
+/** The native event that carries site icons new to the chrome. */
+const ICONS_EVENT = "mobile://icons";
+
+/** The native event that carries one tab's new preview, or its removal. */
+const PREVIEW_EVENT = "mobile://preview";
+
 /** How the chrome reaches native; a test or the browser preview supplies its own. */
 export type Transport = {
   invoke<C extends Command>(command: C, args: Args<C>): Promise<Reply<C>>;
@@ -463,6 +484,10 @@ export type Transport = {
   onCommand(handler: (command: ChromeCommand) => void): Promise<() => void>;
   /** The paired applets, after a pairing or a removal. */
   onApplets(handler: (applets: AppletInfo[]) => void): Promise<() => void>;
+  /** Site icons a page just gave. */
+  onIcons(handler: (icons: PageIcon[]) => void): Promise<() => void>;
+  /** A tab's page captured as it left the screen, or its preview gone. */
+  onPreview(handler: (preview: TabPreview) => void): Promise<() => void>;
 };
 
 export function tauriTransport(): Transport {
@@ -473,5 +498,7 @@ export function tauriTransport(): Transport {
     onNotice: (handler) => listen<string>(NOTICE_EVENT, (event) => handler(event.payload)),
     onCommand: (handler) => listen<ChromeCommand>(COMMAND_EVENT, (event) => handler(event.payload)),
     onApplets: (handler) => listen<AppletInfo[]>(APPLETS_EVENT, (event) => handler(event.payload)),
+    onIcons: (handler) => listen<PageIcon[]>(ICONS_EVENT, (event) => handler(event.payload)),
+    onPreview: (handler) => listen<TabPreview>(PREVIEW_EVENT, (event) => handler(event.payload)),
   };
 }

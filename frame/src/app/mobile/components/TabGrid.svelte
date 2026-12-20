@@ -112,7 +112,13 @@
       >
         {#each tabs as tab (tab.id)}
           {@const title = titleOf(tab, copy.untitled)}
-          <li class="card" data-active={tab.id === app.state.activeId} data-private={tab.private}>
+          {@const preview = tab.private ? null : app.previewOf(tab.id)}
+          <li
+            class="card"
+            data-active={tab.id === app.state.activeId}
+            data-private={tab.private}
+            data-preview={preview ? "" : undefined}
+          >
             <button
               type="button"
               class="open"
@@ -129,6 +135,14 @@
               oncontextmenu={(event) => event.preventDefault()}
               {@attach longPress((at) => openMenu(tab.id, at))}
             >
+              <!-- The page as it last looked; the card's name is its title. -->
+              <span class="shot" aria-hidden="true">
+                {#if preview}
+                  <img src={preview} alt="" draggable="false" />
+                {:else}
+                  <TabMark item={tab} isPrivate={tab.private} size="large" />
+                {/if}
+              </span>
               <span class="top-line">
                 <TabMark item={tab} isPrivate={tab.private} />
                 <span class="host">{tab.private ? copy.privateTab : hostOf(tab.url)}</span>
@@ -220,12 +234,12 @@
   .open {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 14px;
+    justify-content: flex-start;
+    gap: 8px;
     box-sizing: border-box;
     width: 100%;
     min-height: 8.5rem;
-    padding: 14px 14px 16px;
+    padding: 6px 6px 12px;
     border: 0;
     border-radius: inherit;
     background: transparent;
@@ -237,12 +251,29 @@
     background: var(--row-pressed);
   }
 
+  /* The page's top as it last looked, as tall as the capture is. */
+  .shot {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    aspect-ratio: 4 / 3;
+    border-radius: var(--radius-inset);
+    background: var(--color-fill);
+  }
+
+  .shot img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+  }
+
   .top-line {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding-inline-end: 36px;
+    padding-inline: 8px;
   }
 
   .host {
@@ -254,7 +285,8 @@
   }
 
   .title {
-    max-height: calc(1.3em * 3);
+    padding-inline: 8px;
+    max-height: calc(1.3em * 2);
     overflow: hidden;
     font-size: 0.9375rem;
     font-weight: 550;
@@ -289,6 +321,16 @@
   }
 
   .close:active::before {
+    background: var(--color-fill-pressed);
+  }
+
+  /* Over a page's picture the button keeps a solid ground of its own. */
+  .card[data-preview] .close::before {
+    background: var(--color-surface);
+    box-shadow: var(--shadow-control);
+  }
+
+  .card[data-preview] .close:active::before {
     background: var(--color-fill-pressed);
   }
 

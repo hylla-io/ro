@@ -21,6 +21,10 @@ pub(crate) struct MemoryHost {
     pub(crate) changes: AtomicUsize,
     /// While set, every read and edit fails, as a browser shutting down.
     pub(crate) failing: std::sync::atomic::AtomicBool,
+    /// The site icons the browser holds; it answers whatever it holds of
+    /// those asked, and every origin asked is kept in `icons_asked`.
+    pub(crate) icons: Mutex<Vec<crate::wire::SiteIcon>>,
+    pub(crate) icons_asked: Mutex<Vec<String>>,
 }
 
 impl MemoryHost {
@@ -29,6 +33,8 @@ impl MemoryHost {
             state: Mutex::new((library, open)),
             changes: AtomicUsize::new(0),
             failing: std::sync::atomic::AtomicBool::new(false),
+            icons: Mutex::new(Vec::new()),
+            icons_asked: Mutex::new(Vec::new()),
         }
     }
 
@@ -87,6 +93,13 @@ impl LibraryHost for MemoryHost {
 
     fn devices_changed(&self) {
         self.changes.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Every icon held, asked for or not, so the hub's own bounds are
+    /// what a test sees.
+    fn icons(&self, origins: &[String]) -> Vec<crate::wire::SiteIcon> {
+        self.icons_asked.lock().unwrap().extend_from_slice(origins);
+        self.icons.lock().unwrap().clone()
     }
 }
 

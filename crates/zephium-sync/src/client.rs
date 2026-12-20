@@ -24,8 +24,8 @@ use crate::presence::{DeviceView, Presence};
 use crate::sidecar::{Origins, Peer, Sidecar, SidecarError, LOCAL_ORIGIN, MAC_ORIGIN};
 use crate::tailnet;
 use crate::wire::{
-    self, Hello, LinkRequest, MacSession, NotApproved, StateRequest, StateResponse, SyncRequest,
-    SyncResponse, Tombstone, WIRE_VERSION,
+    self, Hello, LinkRequest, MacSession, NotApproved, SiteIcon, StateRequest, StateResponse,
+    SyncRequest, SyncResponse, Tombstone, WIRE_VERSION,
 };
 use crate::SharedStore;
 
@@ -547,6 +547,8 @@ pub enum StateSync {
         report: MergeReport,
         /// Every other linked device, the Mac first, with its open tabs.
         devices: Vec<DeviceView>,
+        /// The icons the Mac held of those asked for; only those.
+        icons: Vec<SiteIcon>,
     },
 }
 
@@ -565,6 +567,7 @@ pub fn sync_state(
     library: &mut PhoneLibrary,
     presence: Option<Presence>,
     kind: Option<&str>,
+    icons_wanted: &[String],
 ) -> Result<StateSync, SyncError> {
     let mut transport = HttpTransport {
         connection: Connection::new(link),
@@ -575,6 +578,7 @@ pub fn sync_state(
         library,
         presence,
         kind,
+        icons_wanted,
         &mut transport,
     )
 }
@@ -585,6 +589,7 @@ pub(crate) fn run_state(
     library: &mut PhoneLibrary,
     presence: Option<Presence>,
     kind: Option<&str>,
+    icons_wanted: &[String],
     transport: &mut dyn StateTransport,
 ) -> Result<StateSync, SyncError> {
     library.bind(mac_id);
@@ -597,6 +602,7 @@ pub(crate) fn run_state(
         ops: library.outgoing(),
         presence,
         kind: kind.map(str::to_owned),
+        icons_wanted: icons_wanted.to_vec(),
     };
     request.validate()?;
     let Some(response) = transport.state(&request)? else {
@@ -615,9 +621,15 @@ pub(crate) fn run_state(
         return Err(SyncError::Protocol);
     }
     let report = library.merge(response.version, response.library, &response.results);
+    let icons = response
+        .icons
+        .into_iter()
+        .filter(|icon| request.icons_wanted.contains(&icon.origin))
+        .collect();
     Ok(StateSync::Synced {
         report,
         devices: response.devices,
+        icons,
     })
 }
 
@@ -886,6 +898,53 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_sends_the_icons_it_wants_and_keeps_only_those() {
+        struct Generous(Vec<String>);
+        impl StateTransport for Generous {
+            fn state(
+                &mut self,
+                request: &StateRequest,
+            ) -> Result<Option<StateResponse>, SyncError> {
+                self.0.clone_from(&request.icons_wanted);
+                let rgba =
+                    zephium_core::icon::encode_rgba32(&[4; zephium_core::icon::RGBA32_BYTES])
+                        .unwrap();
+                let icon = |origin: &str| SiteIcon {
+                    origin: origin.into(),
+                    rgba: rgba.clone(),
+                };
+                Ok(Some(StateResponse {
+                    wire: WIRE_VERSION,
+                    version: "v1".into(),
+                    library: Some(crate::library::Library::default()),
+                    results: Vec::new(),
+                    devices: Vec::new(),
+                    icons: vec![icon("https://unasked.example"), icon("https://a.example")],
+                }))
+            }
+        }
+        let wanted = [
+            "https://a.example".to_owned(),
+            "https://b.example".to_owned(),
+        ];
+        let mut mac = Generous(Vec::new());
+        let mut lib = PhoneLibrary::default();
+        let StateSync::Synced { icons, .. } =
+            run_state("mac_1", "device_1", &mut lib, None, None, &wanted, &mut mac).unwrap()
+        else {
+            panic!("the Mac serves the library");
+        };
+        assert_eq!(mac.0, wanted);
+        assert_eq!(
+            icons
+                .iter()
+                .map(|icon| icon.origin.as_str())
+                .collect::<Vec<_>>(),
+            ["https://a.example"]
+        );
+    }
+
+    #[test]
     fn two_phones_edit_offline_and_converge_through_the_mac() {
         use crate::library::tests::{id, library};
         use crate::library::{Change, Op, Section};
@@ -902,7 +961,16 @@ mod tests {
         let mut phone_lib = PhoneLibrary::default();
         let mut pad_lib = PhoneLibrary::default();
         for (device, lib) in [(&iphone, &mut phone_lib), (&ipad, &mut pad_lib)] {
-            run_state(&mac_id, device, lib, None, Some("iPhone"), &mut transport).unwrap();
+            run_state(
+                &mac_id,
+                device,
+                lib,
+                None,
+                Some("iPhone"),
+                &[],
+                &mut transport,
+            )
+            .unwrap();
             assert_eq!(
                 lib.view().spaces,
                 host.library().spaces,
@@ -939,20 +1007,46 @@ mod tests {
             })
             .unwrap();
 
-        let StateSync::Synced { report, .. } =
-            run_state(&mac_id, &iphone, &mut phone_lib, None, None, &mut transport).unwrap()
-        else {
+        let StateSync::Synced { report, .. } = run_state(
+            &mac_id,
+            &iphone,
+            &mut phone_lib,
+            None,
+            None,
+            &[],
+            &mut transport,
+        )
+        .unwrap() else {
             panic!("the Mac serves the library");
         };
         assert!(report.declined.is_empty());
-        let StateSync::Synced { report, devices } =
-            run_state(&mac_id, &ipad, &mut pad_lib, None, None, &mut transport).unwrap()
+        let StateSync::Synced {
+            report, devices, ..
+        } = run_state(
+            &mac_id,
+            &ipad,
+            &mut pad_lib,
+            None,
+            None,
+            &[],
+            &mut transport,
+        )
+        .unwrap()
         else {
             panic!("the Mac serves the library");
         };
         assert_eq!(report.declined.len(), 1, "the second rename lost");
         assert_eq!(devices.len(), 2, "the Mac and the iPhone");
-        run_state(&mac_id, &iphone, &mut phone_lib, None, None, &mut transport).unwrap();
+        run_state(
+            &mac_id,
+            &iphone,
+            &mut phone_lib,
+            None,
+            None,
+            &[],
+            &mut transport,
+        )
+        .unwrap();
 
         let expected = host.library();
         assert_eq!(phone_lib.view(), pad_lib.view());
@@ -985,7 +1079,8 @@ mod tests {
         })
         .unwrap();
         let kept = lib.queue.clone();
-        let outcome = run_state("mac_1", "device_1", &mut lib, None, None, &mut OldMac).unwrap();
+        let outcome =
+            run_state("mac_1", "device_1", &mut lib, None, None, &[], &mut OldMac).unwrap();
         assert_eq!(outcome, StateSync::Unsupported);
         assert_eq!(lib.queue, kept, "nothing lost");
     }
@@ -1001,6 +1096,7 @@ mod tests {
                     library: None,
                     results: Vec::new(),
                     devices: Vec::new(),
+                    icons: Vec::new(),
                 }))
             }
         }
@@ -1010,7 +1106,7 @@ mod tests {
             ..PhoneLibrary::default()
         };
         assert!(matches!(
-            run_state("mac_1", "device_1", &mut lib, None, None, &mut Wrong),
+            run_state("mac_1", "device_1", &mut lib, None, None, &[], &mut Wrong),
             Err(SyncError::Protocol)
         ));
         assert_eq!(lib.version.as_deref(), Some("v1"), "untouched");

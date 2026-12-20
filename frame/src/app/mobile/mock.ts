@@ -10,11 +10,13 @@ import type {
   LibraryCommand,
   LibraryReply,
   LibraryState,
+  PageIcon,
   PageLayout,
   Reply,
   SpaceView,
   State,
   Tab,
+  TabPreview,
   Transport,
   TrashView,
 } from "./ipc";
@@ -80,7 +82,57 @@ export type MockTransport = Transport & {
   /** Sends a request as native would, as for Command-L on a page. */
   command(command: ChromeCommand): void;
   snapshot(): State;
+  /** Captures a tab's page as native does when it leaves the screen, then sends it. */
+  capture(id: string): void;
+  /** Sends a preview event as native would, whatever it carries. */
+  preview(preview: TabPreview): void;
 };
+
+/** Seeded sites' icons: plain marks in each site's colour, as a page would decode them. */
+const ICON_COLOURS: Array<[string, [number, number, number]]> = [
+  ["https://news.ycombinator.com", [255, 102, 0]],
+  ["https://github.com", [24, 23, 23]],
+  ["https://developer.apple.com", [0, 113, 227]],
+  ["https://www.theverge.com", [229, 18, 127]],
+  ["https://doc.rust-lang.org", [206, 66, 43]],
+];
+
+/** One fixed 32x32 RGBA raster, base64: a rounded square of one colour. */
+function rasterOf([red, green, blue]: [number, number, number]): string {
+  let binary = "";
+  for (let y = 0; y < 32; y += 1)
+    for (let x = 0; x < 32; x += 1) {
+      const corner = Math.min(x, 31 - x) + Math.min(y, 31 - y) < 4;
+      binary += String.fromCharCode(red, green, blue, corner ? 0 : 255);
+    }
+  return btoa(binary);
+}
+
+const SEED_ICONS: PageIcon[] = ICON_COLOURS.map(([origin, colour]) => ({
+  origin,
+  revision: `${origin}#1`,
+  rgba: rasterOf(colour),
+}));
+
+/** A page's top as a small JPEG, drawn: its title over lines of text. */
+function pictureOf(tab: Tab): string | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 180;
+  canvas.height = 135;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.fillStyle = "#f4f4f5";
+  context.fillRect(0, 0, 180, 135);
+  context.fillStyle = "#18181b";
+  context.font = "600 13px -apple-system, system-ui, sans-serif";
+  context.fillText(tab.title.slice(0, 24), 10, 22);
+  context.fillStyle = "#d4d4d8";
+  for (let line = 0; line < 7; line += 1)
+    context.fillRect(10, 36 + line * 13, 160 - ((line * 37) % 60), 6);
+  const url = canvas.toDataURL("image/jpeg", 0.6);
+  return url.startsWith("data:image/jpeg;base64,") ? url : null;
+}
 
 const SEED: Array<[string, string]> = [
   ["https://news.ycombinator.com/", "Hacker News"],
@@ -235,6 +287,27 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
   const noticeListeners = new Set<(message: string) => void>();
   const commandListeners = new Set<(command: ChromeCommand) => void>();
   const appletListeners = new Set<(applets: AppletInfo[]) => void>();
+  const iconListeners = new Set<(icons: PageIcon[]) => void>();
+  const previewListeners = new Set<(preview: TabPreview) => void>();
+  /** Each tab's page as it last looked, never a private tab's. */
+  const previews = new Map<string, string>();
+  const sendPreview = (preview: TabPreview) => {
+    for (const listener of previewListeners) listener({ ...preview });
+  };
+  /** As native: a tab's page is captured as it leaves the screen. */
+  const capture = (id: string | null) => {
+    const shown = id ? state.tabs.find((each) => each.id === id) : undefined;
+    if (!shown || shown.private || !/^https?:/u.test(shown.url)) return;
+    const image = pictureOf(shown);
+    if (!image) return;
+    previews.set(shown.id, image);
+    sendPreview({ id: shown.id, image });
+  };
+  /** As native: the front tab leaves the screen when another comes, or a sheet covers it. */
+  const leaving = (next: string | null) => {
+    if (state.activeId !== next) capture(state.activeId);
+  };
+  let covered = false;
   const emitApplets = () => {
     const sent = applets.map((applet) => ({ ...applet }));
     for (const listener of appletListeners) listener(sent);
@@ -662,6 +735,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       return copyOf(state);
     },
     tab_open: ({ url, private: isPrivate }) => {
+      leaving(null);
       const address = url?.trim() ? resolve(url.trim()) : "";
       const opened = tab(address, address ? hostOf(address) : "", { private: isPrivate });
       state.tabs.push(opened);
@@ -681,6 +755,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       const mates = state.tabs.filter((tab) => spaceOf(tab.id) === space);
       const mate = mates.findIndex((tab) => tab.id === id);
       state.tabs.splice(at, 1);
+      if (previews.delete(id)) sendPreview({ id });
       // A pane closing gives its room to the pane beside it, which comes to
       // the front if the closed one was there.
       const beside = takePane(id);
@@ -712,6 +787,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       emit();
     },
     tab_activate: ({ id }) => {
+      leaving(find(id).id);
       state.activeId = find(id).id;
       emit();
     },
@@ -753,7 +829,13 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     },
     tab_share: ({ id }) => void find(id),
     tab_find: ({ id }) => void find(id),
-    chrome_set_layout: ({ layout }) => options.onLayout?.(layout),
+    chrome_set_layout: ({ layout }) => {
+      if (layout.overlay && !covered) capture(state.activeId);
+      covered = layout.overlay;
+      options.onLayout?.(layout);
+    },
+    page_icons: () => (options.empty ? [] : SEED_ICONS.map((icon) => ({ ...icon }))),
+    tab_previews: () => [...previews].map(([id, image]) => ({ id, image })),
     chrome_navigation: ({ shown }) => {
       state.navigation = shown;
       emit();
@@ -983,6 +1065,8 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       emitLibrary();
     },
     snapshot: () => copyOf(state),
+    capture: (id) => capture(id),
+    preview: (preview) => sendPreview(preview),
     failNext: (command) => void failing.add(command),
     async invoke(command, args) {
       calls.push({ command, args: copyOf(args) });
@@ -1026,6 +1110,14 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     async onApplets(handler) {
       appletListeners.add(handler);
       return () => void appletListeners.delete(handler);
+    },
+    async onIcons(handler) {
+      iconListeners.add(handler);
+      return () => void iconListeners.delete(handler);
+    },
+    async onPreview(handler) {
+      previewListeners.add(handler);
+      return () => void previewListeners.delete(handler);
     },
   };
 }

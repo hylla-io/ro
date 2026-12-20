@@ -11,7 +11,11 @@
 use base64::Engine as _;
 
 mod candidates;
+mod page_scripts;
 pub use candidates::*;
+pub use page_scripts::{
+    raster_expression, valid_watch_token, watch_expression, FAVICON_RASTER_JS, FAVICON_WATCH_JS,
+};
 
 pub const ICON_SIDE: usize = 32;
 pub const RGBA32_BYTES: usize = ICON_SIDE * ICON_SIDE * 4;

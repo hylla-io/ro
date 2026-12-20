@@ -1,6 +1,8 @@
 <script lang="ts">
   import { IncognitoIcon } from "@hugeicons/core-free-icons";
+  import FavIcon from "$shared/ui/FavIcon";
   import Icon from "$shared/ui/Icon";
+  import * as pageIcons from "../icons.svelte";
   import { monogram } from "../model/format";
 
   let {
@@ -13,15 +15,28 @@
     size?: "regular" | "large";
   } = $props();
 
-  // Page favicons are remote images, which the privileged chrome never
-  // loads; a site is marked by its letter instead.
+  // The site's icon, which its page decoded into fixed pixels; the chrome
+  // never loads a page's image. Until a page has given one, its letter. A
+  // private tab shows only that it is private.
+  const icon = $derived(isPrivate ? null : pageIcons.forPage(item.url));
   const letter = $derived(monogram(item));
 </script>
 
-<span class="mark" data-size={size} data-private={isPrivate} aria-hidden="true">
+<span
+  class="mark"
+  data-size={size}
+  data-private={isPrivate}
+  data-icon={icon ? "" : undefined}
+  aria-hidden="true"
+>
   {#if isPrivate}<Icon
       icon={IncognitoIcon}
       size={size === "large" ? 22 : 16}
+    />{:else if icon}<FavIcon
+      image={icon.image}
+      tone={icon.tone}
+      size={size === "large" ? 28 : 18}
+      lit
     />{:else if letter}{letter}{:else}<span class="dot"></span>{/if}
 </span>
 

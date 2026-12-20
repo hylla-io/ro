@@ -13,11 +13,12 @@
   import Icon from "$shared/ui/Icon";
   import { SvelteSet } from "svelte/reactivity";
 
+  /** Told once a tab is opened here, so the panel holding the list can go. */
+  let { onopen }: { onopen?: () => void } = $props();
+
   // Devices start open; the owner's choice holds while the window runs.
   const collapsed = new SvelteSet<string>();
   const expanded = new SvelteSet<string>();
-
-  $effect(() => devices.watch());
 
   const spaceIds = $derived(tabs.spaces().map((space) => space.id));
   const now = $derived.by(() => {
@@ -37,95 +38,83 @@
 
   function open(tab: SyncDeviceTab) {
     void commands.browserOpenUrl(tab.url, true).catch(() => undefined);
+    onopen?.();
   }
 </script>
 
-<!-- Only the shared profile's windows show other devices: a private window
-     keeps to itself, and another profile is not the one they share. -->
-{#if devices.shares(tabs.profile()?.id)}
-  <section class="devices" aria-label={copy.groupLabel}>
-    <h2 class="devices-heading">{copy.heading}</h2>
-    {#each devices.list() as device (device.id)}
-      {@const shown = tabsInSpace(device.tabs, tabs.activeSpaceId(), spaceIds)}
-      {@const open_ = !collapsed.has(device.id)}
-      {@const all = expanded.has(device.id)}
-      {@const rows = all ? shown : shown.slice(0, FIRST_ROWS)}
-      <div class="device">
-        <button
-          type="button"
-          class="device-head"
-          aria-expanded={open_}
-          aria-controls={`device-tabs-${device.id}`}
-          onclick={() => toggle(collapsed, device.id)}
+<!-- The other devices and what each has open, as the devices panel lists them.
+     Who may see them, and keeping the list current, is the panel's business. -->
+<div class="devices">
+  {#each devices.list() as device (device.id)}
+    {@const shown = tabsInSpace(device.tabs, tabs.activeSpaceId(), spaceIds)}
+    {@const open_ = !collapsed.has(device.id)}
+    {@const all = expanded.has(device.id)}
+    {@const rows = all ? shown : shown.slice(0, FIRST_ROWS)}
+    <div class="device">
+      <button
+        type="button"
+        class="device-head"
+        aria-expanded={open_}
+        aria-controls={`device-tabs-${device.id}`}
+        onclick={() => toggle(collapsed, device.id)}
+      >
+        <span class="chevron" data-open={open_} aria-hidden="true"
+          ><Icon icon={ArrowRight01Icon} size={12} /></span
         >
-          <span class="chevron" data-open={open_} aria-hidden="true"
-            ><Icon icon={ArrowRight01Icon} size={12} /></span
-          >
-          <span class="glyph" aria-hidden="true"
-            ><Icon icon={device.kind === "Mac" ? LaptopIcon : SmartPhone01Icon} size={15} /></span
-          >
-          <span class="device-text">
-            <span class="device-name">{device.name}</span>
-            <span class="device-meta">{meta(device)}</span>
-          </span>
-        </button>
-        <div id={`device-tabs-${device.id}`} hidden={!open_}>
-          {#if open_}
-            {#if rows.length}
-              <ul class="device-tabs" aria-label={copy.tabsOf(device.name)}>
-                {#each rows as tab, at (`${at}:${tab.url}`)}
-                  <li>
-                    <button
-                      type="button"
-                      class="device-tab"
-                      title={tab.url}
-                      aria-label={copy.open(tab.title || hostOf(tab.url), device.name)}
-                      onclick={() => open(tab)}
+        <span class="glyph" aria-hidden="true"
+          ><Icon icon={device.kind === "Mac" ? LaptopIcon : SmartPhone01Icon} size={15} /></span
+        >
+        <span class="device-text">
+          <span class="device-name">{device.name}</span>
+          <span class="device-meta">{meta(device)}</span>
+        </span>
+      </button>
+      <div id={`device-tabs-${device.id}`} hidden={!open_}>
+        {#if open_}
+          {#if rows.length}
+            <ul class="device-tabs" aria-label={copy.tabsOf(device.name)}>
+              {#each rows as tab, at (`${at}:${tab.url}`)}
+                <li>
+                  <button
+                    type="button"
+                    class="device-tab"
+                    title={tab.url}
+                    aria-label={copy.open(tab.title || hostOf(tab.url), device.name)}
+                    onclick={() => open(tab)}
+                  >
+                    <span class="tab-title">{tab.title || hostOf(tab.url)}</span>
+                    <span class="tab-host"
+                      >{hostOf(tab.url)}{#if tab.active}<span class="front">
+                          · {copy.inFront}</span
+                        >{/if}</span
                     >
-                      <span class="tab-title">{tab.title || hostOf(tab.url)}</span>
-                      <span class="tab-host"
-                        >{hostOf(tab.url)}{#if tab.active}<span class="front">
-                            · {copy.inFront}</span
-                          >{/if}</span
-                      >
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-              {#if shown.length > FIRST_ROWS}
-                <button
-                  type="button"
-                  class="show-all"
-                  aria-expanded={all}
-                  onclick={() => toggle(expanded, device.id)}
-                  >{all ? copy.showFewer : copy.showAll(shown.length)}</button
-                >
-              {/if}
-            {:else}
-              <p class="device-empty">{copy.noTabs}</p>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+            {#if shown.length > FIRST_ROWS}
+              <button
+                type="button"
+                class="show-all"
+                aria-expanded={all}
+                onclick={() => toggle(expanded, device.id)}
+                >{all ? copy.showFewer : copy.showAll(shown.length)}</button
+              >
             {/if}
+          {:else}
+            <p class="device-empty">{copy.noTabs}</p>
           {/if}
-        </div>
+        {/if}
       </div>
-    {/each}
-  </section>
-{/if}
+    </div>
+  {/each}
+</div>
 
 <style>
   .devices {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin-block-start: 8px;
-    padding-inline: var(--sidebar-inset);
-  }
-
-  .devices-heading {
-    margin: 0;
-    padding: 6px 8px 2px;
-    color: var(--color-muted);
-    font-size: var(--text-label);
-    font-weight: 500;
   }
 
   .device-head,
@@ -226,6 +215,14 @@
   .device-head:hover,
   .device-tab:hover,
   .show-all:hover {
+    background: var(--row-hover);
+  }
+
+  .device-head:focus-visible,
+  .device-tab:focus-visible,
+  .show-all:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
     background: var(--row-hover);
   }
 

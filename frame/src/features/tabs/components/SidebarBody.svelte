@@ -21,17 +21,14 @@
     splitting,
     onSelect,
     extras,
-    trailing,
     underSpaces,
   }: {
     pinned: SidebarEntry[];
     today: SidebarEntry[];
     splitting: boolean;
     onSelect: (id: string) => void;
-    /** Set beside the way to open a tab: pinned extensions. */
+    /** Set beside the way to open a tab: pinned extensions and other devices. */
     extras?: Snippet;
-    /** Drawn after the open tabs, inside the scroller. */
-    trailing?: Snippet;
     /** Drawn under the spaces, above the tabs: applets. */
     underSpaces?: Snippet;
   } = $props();
@@ -156,7 +153,6 @@
           {@render extras?.()}
         </div>
       {/if}
-      {@render trailing?.()}
     </div>
     <TabSelectionBar {selection} />
     {#if peeking && after}<SpacePeek space={after} side="next" />{/if}

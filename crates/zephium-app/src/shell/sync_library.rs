@@ -155,6 +155,22 @@ pub enum SyncLibraryRequest {
     /// From now on, tell `watcher` what the person removes from the shared
     /// spaces here.
     Watch { watcher: Arc<SyncLibraryWatcher> },
+    /// The site icons the shared profile holds for `origins`, which a
+    /// linked device lacks: each origin with its 32x32 RGBA raster in
+    /// base64. The rest are looked for by the browser's own favicon rules
+    /// (its store, then the site itself), for a later exchange.
+    Icons {
+        origins: Vec<String>,
+        reply: SyncSender<Option<Vec<SyncIcon>>>,
+    },
+}
+
+/// One site's icon as the shared profile holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncIcon {
+    pub origin: String,
+    /// The fixed 32x32 RGBA raster, base64 (`zephium_core::icon`).
+    pub rgba: String,
 }
 
 impl std::fmt::Debug for SyncLibraryRequest {
@@ -163,6 +179,7 @@ impl std::fmt::Debug for SyncLibraryRequest {
             Self::Read { .. } => "SyncLibraryRequest::Read",
             Self::Apply { .. } => "SyncLibraryRequest::Apply",
             Self::Watch { .. } => "SyncLibraryRequest::Watch",
+            Self::Icons { .. } => "SyncLibraryRequest::Icons",
         })
     }
 }
@@ -294,7 +311,45 @@ impl Shell {
                 self.sync_watch.watcher = Some(watcher);
                 self.sync_watch.seen = self.sync_library_snapshot();
             }
+            SyncLibraryRequest::Icons { origins, reply } => {
+                let _ = reply.send(self.sync_library_icons(&origins));
+            }
         }
+    }
+
+    /// The icons the shared profile holds for `origins`, in their order;
+    /// asks for the rest as a listing without tabs does.
+    fn sync_library_icons(&mut self, origins: &[String]) -> Option<Vec<SyncIcon>> {
+        if !self.bootstrapped {
+            return None;
+        }
+        let profile = self.synced_profile()?;
+        let held = |shell: &Self, origin: &str| {
+            shell
+                .favicons
+                .icon_values
+                .get(&(profile, origin.to_owned()))
+                .map(|record| record.encoded.clone())
+        };
+        let missing: Vec<&str> = origins
+            .iter()
+            .map(String::as_str)
+            .filter(|origin| held(self, origin).is_none())
+            .collect();
+        if !missing.is_empty() {
+            self.want_icons(zephium_ipc::IconSurface::Chrome, profile, missing);
+        }
+        Some(
+            origins
+                .iter()
+                .filter_map(|origin| {
+                    held(self, origin).map(|rgba| SyncIcon {
+                        origin: origin.clone(),
+                        rgba,
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// At each commit, once something watches: tells it what the person
@@ -458,15 +513,33 @@ impl Shell {
         edits: Vec<SyncLibraryEdit>,
     ) -> SyncLibraryApplied {
         let mut done = SyncLibraryApplied::default();
+        // A tab another device added has never been opened here, so nothing
+        // would bring its icon: Essentials first, as they are always on show.
+        let mut arrived: Vec<(bool, String)> = Vec::new();
         for edit in edits {
+            let added = match &edit {
+                SyncLibraryEdit::AddTab { section, url, .. } => {
+                    Some((*section != SyncSection::Essentials, url.clone()))
+                }
+                _ => None,
+            };
             if self.apply_sync_edit(profile, edit) {
                 done.applied += 1;
+                arrived.extend(added);
             } else {
                 done.failed += 1;
             }
         }
         if done.applied > 0 {
             let _ = self.commit(Vec::new());
+        }
+        if !arrived.is_empty() {
+            arrived.sort_by_key(|(later, _)| *later);
+            self.want_icons(
+                zephium_ipc::IconSurface::Chrome,
+                profile,
+                arrived.iter().map(|(_, url)| url.as_str()),
+            );
         }
         done
     }

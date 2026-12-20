@@ -18,8 +18,10 @@ mod pages;
 mod pair_link;
 mod pencil;
 mod pencil_page;
+mod previews;
 mod scanner;
 mod scene;
+mod site_icons;
 mod split_host;
 mod sync;
 mod ui;
@@ -36,6 +38,8 @@ use crate::contract::{NOTICE_EVENT, STATE_EVENT};
 use crate::library_model::TabRef;
 use crate::library_sync::LibraryService;
 use crate::model::{Model, SavedTabs, NEW_TAB_URL};
+use crate::page_icons::SiteIcons;
+use crate::previews::Previews;
 use crate::schedule::Trigger;
 
 /// Label of the one window; its webview is the chrome.
@@ -56,6 +60,10 @@ pub(crate) struct Shared {
     /// The shared spaces, once `library.json` is read.
     library: OnceLock<LibraryService>,
     library_view: library::LibraryView,
+    /// Site icons the pages decoded, by origin.
+    icons: Mutex<SiteIcons>,
+    /// Each open tab's page as it last looked; never a private tab's.
+    previews: Mutex<Previews>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -66,6 +74,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Shared {
     pub(crate) fn model(&self) -> MutexGuard<'_, Model> {
         lock(&self.model)
+    }
+
+    pub(crate) fn icons(&self) -> MutexGuard<'_, SiteIcons> {
+        lock(&self.icons)
+    }
+
+    pub(crate) fn previews(&self) -> MutexGuard<'_, Previews> {
+        lock(&self.previews)
     }
 
     pub(crate) fn files(&self) -> Option<&AppFiles> {
@@ -114,6 +130,17 @@ pub(crate) fn emit_state(app: &AppHandle) {
         (model.snapshot(), model.saved_tabs())
     };
     shared.save_tabs(tabs);
+    // A closed tab's preview goes with it, and a private tab never has one.
+    let gone = shared.previews().retain_live(
+        state
+            .tabs
+            .iter()
+            .filter(|tab| !tab.private)
+            .map(|tab| tab.id.as_str()),
+    );
+    for id in gone {
+        previews::emit(app, crate::contract::TabPreview { id, image: None });
+    }
     library::after_tabs(app, &state);
     if let Err(error) = app.emit(STATE_EVENT, state) {
         eprintln!("zephium-mobile: state event not sent: {error}");
@@ -163,6 +190,8 @@ pub fn run() {
             commands::settings_set,
             commands::pencil_test_open,
             commands::keyboard_test_open,
+            commands::page_icons,
+            commands::tab_previews,
             library::library,
             applet_host::applets_list,
             applet_host::applet_pair,
@@ -254,6 +283,7 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     }
     library.follow_active();
     let _ = shared.library.set(library);
+    *shared.icons() = SiteIcons::restore(files.load_icons());
     let pending = files.pending();
     let _ = shared.files.set(files);
     shared.sync.foreground(true);
@@ -338,6 +368,7 @@ fn on_event(app: &AppHandle, event: RunEvent) {
             let spawned = std::thread::Builder::new()
                 .name("zephium-leaving".into())
                 .spawn(move || {
+                    site_icons::save(&leaving.state::<Shared>());
                     backend.flush(Instant::now() + FLUSH_LIMIT);
                     sync::run_leaving(&leaving, &backend);
                     pages::on_main(&leaving, move |_| scene::end_background_task(task));

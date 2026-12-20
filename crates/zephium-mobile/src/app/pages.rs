@@ -260,6 +260,18 @@ fn show(page: &mut Page, placed: &Placement) {
     web.setHidden(false);
 }
 
+/// Hides tab `id`'s page view. A page leaving the screen is captured
+/// first, as it last looked, for its card in the tab grid. The capture asks
+/// for no screen update, so WebKit takes it inside the call from what is on
+/// screen now; the hide below is committed only when this turn ends.
+fn hide(app: &AppHandle, id: &str, page: &Page) {
+    let web = page.view.webview();
+    if !web.isHidden() {
+        super::previews::capture(app, id, &web);
+    }
+    web.setHidden(true);
+}
+
 /// Loads `url` in tab `id`'s `view`. A built-in test page comes from the app
 /// itself, under its own address, so it reloads and restores like any page.
 /// An applet address loaded here is the app's own load, so its navigation
@@ -300,6 +312,7 @@ fn create(app: &AppHandle, pages: &mut Pages, id: &str, url: &str, private: bool
     let failed_app = app.clone();
     let failed_id = id.to_owned();
     let door_app = app.clone();
+    let icon_app = app.clone();
     // What the app has learned of the pencil so far seeds the page's
     // `appletHost.pencil`.
     let support = support_script(pencil::capabilities());
@@ -343,6 +356,18 @@ fn create(app: &AppHandle, pages: &mut Pages, id: &str, url: &str, private: bool
                     .flatten();
                 if let Some(observer) = observer {
                     observer.loaded(&url);
+                }
+                let web = PAGES
+                    .try_with(|pages| {
+                        pages
+                            .try_borrow()
+                            .ok()
+                            .and_then(|pages| pages.views.get(&load_id).map(|p| p.view.webview()))
+                    })
+                    .ok()
+                    .flatten();
+                if let Some(web) = web {
+                    super::site_icons::page_loaded(&icon_app, &url, private, web);
                 }
             }
         })
@@ -523,7 +548,7 @@ fn place(app: &AppHandle, pages: &mut Pages) {
             }
             // Hidden, never dropped: a page, an applet above all, keeps its
             // state while another is in front. Only closing its tab drops it.
-            _ => page.view.webview().setHidden(true),
+            _ => hide(app, id, page),
         }
     }
     page_host::update(layout, showing, applet);
@@ -573,7 +598,7 @@ fn place_split(
                 show(page, pane);
                 views.push((id.clone(), page.view.webview().into_super().into_super()));
             }
-            _ => page.view.webview().setHidden(true),
+            _ => hide(app, id, page),
         }
     }
     let rects = layout

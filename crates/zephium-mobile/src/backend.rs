@@ -20,8 +20,11 @@ use crate::contract::{HistoryEntry, Settings, SyncStatus};
 use crate::files;
 use crate::model::SavedTabs;
 use crate::nav_button::ButtonPlaces;
+use crate::page_icons::{SavedIcons, MAX_ICONS_FILE_BYTES};
 
 const TABS_FILE: &str = "tabs.json";
+/// Site icons the pages decoded, by origin ([`crate::page_icons`]).
+const ICONS_FILE: &str = "icons.json";
 const PREFS_FILE: &str = "settings.json";
 const LINK_FILE: &str = "pairing-link";
 /// A pairing that waits for the Mac's approval ([`PendingPairing`]).
@@ -284,6 +287,15 @@ impl AppFiles {
         files::write_private(&self.dir.join(TABS_FILE), &bytes)
     }
 
+    pub fn load_icons(&self) -> SavedIcons {
+        files::read_json(&self.dir.join(ICONS_FILE), MAX_ICONS_FILE_BYTES).unwrap_or_default()
+    }
+
+    pub fn save_icons(&self, icons: &SavedIcons) -> std::io::Result<()> {
+        let bytes = serde_json::to_vec(icons).map_err(std::io::Error::other)?;
+        files::write_private(&self.dir.join(ICONS_FILE), &bytes)
+    }
+
     pub fn load_prefs(&self) -> Prefs {
         files::read_json(&self.dir.join(PREFS_FILE), MAX_PREFS_FILE_BYTES).unwrap_or_default()
     }
@@ -499,6 +511,18 @@ mod tests {
         assert_eq!(backend.load_tabs(), split);
         backend.save_tabs(&tabs).unwrap();
         assert_eq!(backend.load_tabs(), tabs);
+    }
+
+    #[test]
+    fn site_icons_round_trip_and_default() {
+        let (_dir, backend) = files();
+        assert_eq!(backend.load_icons(), SavedIcons::default());
+        let mut icons = crate::page_icons::SiteIcons::default();
+        icons.offer("https://a.test", &[7; zephium_core::icon::RGBA32_BYTES]);
+        let saved = icons.take_saved();
+        backend.save_icons(&saved).unwrap();
+        assert_eq!(backend.load_icons(), saved);
+        assert_eq!(saved.icons.len(), 1);
     }
 
     #[test]

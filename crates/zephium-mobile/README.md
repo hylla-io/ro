@@ -24,6 +24,7 @@ Apple team id is kept in the repository: signing takes it from
 
 - `src/`: Rust. `contract.rs`, `input.rs`, `layout.rs`, `model.rs`,
   `nav_button.rs`, `backend.rs`, `files.rs`, `pairing.rs`, `pencil_event.rs`,
+  `page_icons.rs` (site icons by origin, from pages here or from the Mac), `previews.rs` (tab grid previews),
   `schedule.rs` build and test on any host.
   `src/app/` is iOS only.
 - `test-pages/`: pages built into the app for checks on a device.

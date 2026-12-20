@@ -13,6 +13,13 @@ pub const NOTICE_EVENT: &str = "mobile://notice";
 /// pressed while a page has focus does; carries a [`ChromeCommand`].
 pub const COMMAND_EVENT: &str = "mobile://command";
 
+/// Event that carries site icons new to the chrome: a list of [`PageIcon`].
+pub const ICONS_EVENT: &str = "mobile://icons";
+
+/// Event that carries one tab's new page preview, or its removal: a
+/// [`TabPreview`].
+pub const PREVIEW_EVENT: &str = "mobile://preview";
+
 /// What [`COMMAND_EVENT`] asks of the chrome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,12 +110,32 @@ pub struct Tab {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub private: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub favicon_url: Option<String>,
     /// Why the last load failed, in words a person can act on. The page view
     /// is hidden while it is set, and the chrome shows it with a retry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// One site's icon, as the desktop's favicon entry: the fixed 32x32 RGBA
+/// raster, base64, which the page decoded and the chrome paints as pixels.
+/// The revision names the exact pixels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageIcon {
+    /// The site's origin, as a URL parser serializes it.
+    pub origin: String,
+    pub revision: String,
+    pub rgba: String,
+}
+
+/// A tab's page as it last looked, small: a JPEG `data:` URL the app made
+/// from its own snapshot of the page view. `None`: the tab has none now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabPreview {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,7 +248,6 @@ mod tests {
                 can_go_back: true,
                 can_go_forward: false,
                 private: false,
-                favicon_url: None,
                 error: None,
             }],
             active_id: Some("t1".into()),
@@ -257,6 +283,7 @@ mod tests {
         );
         assert_eq!(value["activeId"], "t1");
         assert_eq!(value["tabs"][0]["canGoBack"], true);
+        // A tab names no remote icon: site icons come as pixels, by origin.
         assert!(value["tabs"][0].get("faviconUrl").is_none());
         assert!(value["tabs"][0].get("error").is_none());
         assert_eq!(value["settings"]["searchEngine"], "duckduckgo");
@@ -264,6 +291,32 @@ mod tests {
         assert_eq!(value["settings"]["pageLayout"], "whole");
         assert_eq!(value["navigation"], false);
         assert_eq!(value["sync"]["paired"], false);
+    }
+
+    #[test]
+    fn icons_and_previews_use_the_camel_case_wire_names() {
+        let icon = serde_json::to_value(PageIcon {
+            origin: "https://example.com".into(),
+            revision: "r1".into(),
+            rgba: "AAAA".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            icon,
+            serde_json::json!({"origin": "https://example.com", "revision": "r1", "rgba": "AAAA"})
+        );
+        let shown = serde_json::to_value(TabPreview {
+            id: "t1".into(),
+            image: Some("data:image/jpeg;base64,AA==".into()),
+        })
+        .unwrap();
+        assert_eq!(shown["image"], "data:image/jpeg;base64,AA==");
+        let gone = serde_json::to_value(TabPreview {
+            id: "t1".into(),
+            image: None,
+        })
+        .unwrap();
+        assert_eq!(gone, serde_json::json!({"id": "t1"}));
     }
 
     #[test]

@@ -18,8 +18,9 @@ use crate::library::{
 use crate::presence::{DeviceView, Presence, MAC_KIND};
 use crate::sidecar::{Origins, Sidecar, SidecarError};
 use crate::wire::{
-    Hello, MacSession, MacSpace, MacTab, StateRequest, StateResponse, SyncRequest, SyncResponse,
-    WireError, FEATURE_STATE, MAX_SESSION_TABS, MAX_TITLE_BYTES, MAX_URL_BYTES, WIRE_VERSION,
+    Hello, MacSession, MacSpace, MacTab, SiteIcon, StateRequest, StateResponse, SyncRequest,
+    SyncResponse, WireError, FEATURE_STATE, MAX_ICONS_PER_MESSAGE, MAX_SESSION_TABS,
+    MAX_TITLE_BYTES, MAX_URL_BYTES, WIRE_VERSION,
 };
 
 /// The body of the 503 reply the Mac sends while its owner has sync off.
@@ -155,6 +156,7 @@ pub fn handle_state(
     if changed {
         host.devices_changed();
     }
+    let icons = wanted_icons(host, &request.icons_wanted);
     Ok(StateExchange {
         response: StateResponse {
             wire: WIRE_VERSION,
@@ -162,9 +164,25 @@ pub fn handle_state(
             library,
             results,
             devices,
+            icons,
         },
         changed,
     })
+}
+
+/// The icons the host holds of those a device asked for: each asked once,
+/// well formed, within the message's bound. Icons are a nicety: a host
+/// that cannot give them answers the exchange without them.
+fn wanted_icons(host: &dyn LibraryHost, wanted: &[String]) -> Vec<SiteIcon> {
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let mut asked: HashSet<&str> = wanted.iter().map(String::as_str).collect();
+    host.icons(wanted)
+        .into_iter()
+        .filter(|icon| icon.is_valid() && asked.remove(icon.origin.as_str()))
+        .take(MAX_ICONS_PER_MESSAGE)
+        .collect()
 }
 
 /// Applies one edit: the shared setting and the record of synced deletes
@@ -498,6 +516,7 @@ mod tests {
             ops,
             presence: None,
             kind: None,
+            icons_wanted: Vec::new(),
         }
     }
 
@@ -944,6 +963,50 @@ mod tests {
     }
 
     #[test]
+    fn a_device_gets_only_the_icons_it_asked_for_that_the_mac_holds() {
+        let fx = fixture();
+        let raster = |fill: u8| {
+            zephium_core::icon::encode_rgba32(&[fill; zephium_core::icon::RGBA32_BYTES]).unwrap()
+        };
+        let icon = |origin: &str, rgba: String| SiteIcon {
+            origin: origin.into(),
+            rgba,
+        };
+        *fx.host.icons.lock().unwrap() = vec![
+            icon("https://unasked.example", raster(1)),
+            icon("https://mail.example", "not pixels".into()),
+            icon("https://wiki.example", raster(2)),
+            icon("https://wiki.example", raster(3)),
+        ];
+
+        // Asking for nothing asks the browser nothing.
+        let quiet = exchange(&fx, &fx.phone, request(&fx.phone, None, vec![]));
+        assert!(quiet.icons.is_empty());
+        assert!(fx.host.icons_asked.lock().unwrap().is_empty());
+
+        let wanted: Vec<String> = [
+            "https://wiki.example",
+            "https://mail.example",
+            "https://gone.example",
+        ]
+        .map(String::from)
+        .to_vec();
+        let seen = exchange(
+            &fx,
+            &fx.phone,
+            StateRequest {
+                icons_wanted: wanted.clone(),
+                ..request(&fx.phone, None, vec![])
+            },
+        );
+        assert_eq!(*fx.host.icons_asked.lock().unwrap(), wanted);
+        // Asked and well formed, once each: the malformed one, the unasked
+        // one and the second copy stay home.
+        assert_eq!(seen.icons, [icon("https://wiki.example", raster(2))]);
+        assert!(seen.validate().is_ok());
+    }
+
+    #[test]
     fn a_device_that_is_not_linked_gets_nothing() {
         let fx = fixture();
         let waiting = fx.mac.add_pending_device("Stranger", 3).unwrap().id;
@@ -977,7 +1040,7 @@ mod tests {
     fn requests_out_of_bounds_are_refused() {
         let fx = fixture();
         let op = || queued(900, Op::SetCarefulDeletes { careful: true });
-        let cases: [(&str, StateRequest, &str); 6] = [
+        let cases: [(&str, StateRequest, &str); 9] = [
             ("another device", request(&fx.pad, None, vec![]), "wrong"),
             (
                 "too many edits",
@@ -1027,6 +1090,32 @@ mod tests {
                 "a control character in the kind",
                 StateRequest {
                     kind: Some("i\nPad".into()),
+                    ..request(&fx.phone, None, vec![])
+                },
+                "invalid",
+            ),
+            (
+                "too many icons wanted",
+                StateRequest {
+                    icons_wanted: (0..=MAX_ICONS_PER_MESSAGE)
+                        .map(|n| format!("https://s{n}.example"))
+                        .collect(),
+                    ..request(&fx.phone, None, vec![])
+                },
+                "invalid",
+            ),
+            (
+                "an icon wanted by a page address, not an origin",
+                StateRequest {
+                    icons_wanted: vec!["https://a.example/page".into()],
+                    ..request(&fx.phone, None, vec![])
+                },
+                "invalid",
+            ),
+            (
+                "an icon wanted for a file",
+                StateRequest {
+                    icons_wanted: vec!["file:///etc".into()],
                     ..request(&fx.phone, None, vec![])
                 },
                 "invalid",

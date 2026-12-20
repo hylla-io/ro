@@ -2,10 +2,9 @@ import { SvelteMap } from "svelte/reactivity";
 import type { FaviconEntry, IconRef } from "$shared/ipc/bindings";
 import { events } from "$shared/ipc/native-events";
 import { createLifecycle, listenAll, type Unlisten } from "$shared/lib/lifecycle";
+import { decode, pageOrigin, toneOf, type IconTone } from "$domain/site-icons";
 
-const SIDE = 32;
-const BYTE_LENGTH = SIDE * SIDE * 4;
-const BASE64_LENGTH = Math.ceil(BYTE_LENGTH / 3) * 4;
+export type { IconTone } from "$domain/site-icons";
 
 // Native tracks which rasters this surface holds and sends only what it has
 // not delivered, and it never learns of an eviction here. Raster keys here are
@@ -13,15 +12,6 @@ const BASE64_LENGTH = Math.ceil(BYTE_LENGTH / 3) * 4;
 // twice native's own bound of 512 keeps every icon it still believes
 // delivered, since at most that many rasters can come and go meanwhile.
 const CAPACITY = 1024;
-
-/** How a mark sits against a surface. A near-neutral icon the colour of the
- *  chrome behind it reads as an empty square; a coloured one never does,
- *  however dark it is, which is why chroma decides alongside luminance. */
-export type IconTone = "dark" | "light" | "mid";
-
-const DARK_LUMINANCE = 70;
-const LIGHT_LUMINANCE = 200;
-const NEUTRAL_CHROMA = 40;
 
 type Entry = { image: ImageData; tone: IconTone };
 
@@ -36,45 +26,6 @@ let owner = $state<string | null>(null);
 const lifecycle = createLifecycle();
 let initializing: Promise<void> | null = null;
 let unlisten: Unlisten | null = null;
-
-/** Site renderers decode page-controlled image formats. This surface accepts
- *  one fixed-size RGBA buffer and paints it directly. */
-function decode(encoded: string): ImageData | null {
-  if (encoded.length !== BASE64_LENGTH || typeof ImageData === "undefined") return null;
-  try {
-    const binary = atob(encoded);
-    if (binary.length !== BYTE_LENGTH) return null;
-    const bytes = new Uint8ClampedArray(BYTE_LENGTH);
-    for (let index = 0; index < BYTE_LENGTH; index += 1) bytes[index] = binary.charCodeAt(index);
-    return new ImageData(bytes, SIDE, SIDE);
-  } catch {
-    return null;
-  }
-}
-
-/** Measured over the opaque pixels only, so a small mark on a transparent
- *  field is judged by the mark rather than by the empty space around it. */
-function toneOf(image: ImageData): IconTone {
-  const pixels = image.data;
-  let luminance = 0;
-  let chroma = 0;
-  let opaque = 0;
-  for (let index = 0; index < pixels.length; index += 4) {
-    if (pixels[index + 3]! < 32) continue;
-    const red = pixels[index]!;
-    const green = pixels[index + 1]!;
-    const blue = pixels[index + 2]!;
-    opaque += 1;
-    luminance += 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-    chroma += Math.max(red, green, blue) - Math.min(red, green, blue);
-  }
-  if (opaque === 0) return "mid";
-  const meanLuminance = luminance / opaque;
-  const meanChroma = chroma / opaque;
-  if (meanChroma >= NEUTRAL_CHROMA) return "mid";
-  if (meanLuminance < DARK_LUMINANCE) return "dark";
-  return meanLuminance > LIGHT_LUMINANCE ? "light" : "mid";
-}
 
 const refKey = (origin: string, revision: string) => `${origin}\u0000${revision}`;
 const siteKey = (profile: string, origin: string) => `${profile}\u0000${origin}`;
@@ -107,18 +58,6 @@ function accept(profile: string, entries: readonly FaviconEntry[]) {
 export function image(ref: IconRef | null | undefined): ImageData | null {
   if (!ref) return null;
   return rasters.get(refKey(ref.origin, ref.revision))?.image ?? null;
-}
-
-/** The origin a page's site is keyed by, as native names it: the URL
- *  parser's own serialization, so an IPv6 or international host reads the
- *  same on both sides. Null for anything that is not a web page. */
-function pageOrigin(url: string): string | null {
-  try {
-    const page = new URL(url);
-    return page.protocol === "https:" || page.protocol === "http:" ? page.origin : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Whatever raster the shown profile already holds for a page's site, at any

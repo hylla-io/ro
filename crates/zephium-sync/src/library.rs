@@ -388,6 +388,13 @@ pub trait LibraryHost: Send + Sync {
     fn preview(&self, op: &Op, careful: bool) -> Result<Applied, HostError>;
     /// Another device's open tabs, or the library, changed.
     fn devices_changed(&self);
+    /// The icons this Mac holds for `origins`, which a linked device lacks,
+    /// in their order. It may look for the rest by its own rules, for a
+    /// later exchange. A host that keeps no icons gives none.
+    fn icons(&self, origins: &[String]) -> Vec<crate::wire::SiteIcon> {
+        let _ = origins;
+        Vec::new()
+    }
 }
 
 /// A new id for a space or an item made on this device.

@@ -378,6 +378,7 @@ fn qa_settings_tab_is_dropped_and_first_bootstrap_opens_a_usable_new_tab() {
             splits: None,
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         })),
         ..Default::default()
     });
@@ -469,6 +470,7 @@ fn bootstrap_never_creates_views_for_foreign_focus_or_split_references() {
             }),
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         })),
         ..Default::default()
     });

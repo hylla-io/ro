@@ -53,6 +53,8 @@ test("going to the rail and back carries the kept sites both ways", async () => 
     tabs: all,
     active: "a",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   flushSync();
   render(Shell);

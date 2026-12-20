@@ -17,6 +17,8 @@ export function initialItemsState(): ItemsState {
     tabs: [],
     active: null,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   };
 }
 

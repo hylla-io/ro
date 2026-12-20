@@ -174,6 +174,8 @@ function spaced(active: string, empty = false) {
     tabs: [...kept, ...(empty ? [] : titled)],
     active: empty ? null : "github",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
 }
 

@@ -2,11 +2,48 @@
 //! switching them, and moving a tab from one to another. A space owns its
 //! Essentials, pinned tabs and open tabs alike.
 
+use super::scope::{store_move, StoreMove};
 use super::*;
-use crate::SpaceCommand;
+use crate::{JarChoice, SpaceCommand};
 use std::collections::HashMap;
+use zephium_core::ids::LoginSetId;
+use zephium_core::logins::{Jar, LoginSetError};
 use zephium_core::spaces::{SpaceIcon, SpaceLook, SpaceTheme};
 use zephium_ipc::{SpaceIconView, SpaceThemeView};
+
+/// A question the shell waits on before a page reloads in other sign-ins.
+/// One at a time: a newer one replaces it.
+#[derive(Clone, Debug)]
+pub(super) struct StoreAsk {
+    pub(super) serial: u64,
+    pub(super) profile: ProfileId,
+    pub(super) action: StoreAskAction,
+}
+
+/// What a yes to a [`StoreAsk`] does.
+#[derive(Clone, Debug)]
+pub(super) enum StoreAskAction {
+    MoveTab {
+        tab: ItemId,
+        space: SpaceId,
+    },
+    ChangeJar {
+        space: SpaceId,
+        name: String,
+        look: SpaceLook,
+        jar: JarChoice,
+    },
+    /// A mini window's page joining a space of other sign-ins.
+    MiniToMain {
+        window: WindowId,
+        target: Option<SpaceId>,
+    },
+}
+
+/// How many times a rebuilt page's new view is asked for while its old
+/// view still closes, before the page shows its failure instead.
+const STORE_REBUILD_ATTEMPTS: u8 = 20;
+const STORE_REBUILD_RETRY: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// How many tabs of a space the switcher stacks icons for.
 pub(super) const SPACE_PREVIEWS: usize = 3;
@@ -53,6 +90,286 @@ impl Shell {
             theme: space.look.theme.as_ref().map(theme_view),
             tabs: self.space_tab_count(space.id),
             previews: self.space_previews(space),
+            login: space.jar.set().map(|set| set.to_string()),
+        }
+    }
+
+    /// The focused profile's sign-in sets with the spaces that use each.
+    pub(super) fn login_set_views(&self, profile: ProfileId) -> Vec<zephium_ipc::LoginSetView> {
+        if self.incognito_profile(profile) {
+            return Vec::new();
+        }
+        self.logins
+            .of(profile)
+            .into_iter()
+            .filter_map(|id| self.logins.get(id))
+            .map(|set| zephium_ipc::LoginSetView {
+                id: set.id.to_string(),
+                name: set.name.clone(),
+                spaces: self
+                    .spaces
+                    .using(profile, Jar::Set(set.id))
+                    .into_iter()
+                    .filter_map(|space| self.spaces.get(space))
+                    .map(|space| space.name.clone())
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The question waiting on the person, when it is the focused
+    /// profile's.
+    pub(super) fn store_ask_view(&self, profile: ProfileId) -> Option<zephium_ipc::StoreAskView> {
+        // A mini window's page asks whichever profile the main window shows:
+        // agreeing switches it.
+        let ask = self.store_ask.as_ref().filter(|ask| {
+            ask.profile == profile || matches!(ask.action, StoreAskAction::MiniToMain { .. })
+        })?;
+        let (kind, tab, space) = match &ask.action {
+            StoreAskAction::MoveTab { tab, space } => {
+                (zephium_ipc::StoreAskKind::Move, Some(*tab), *space)
+            }
+            StoreAskAction::ChangeJar { space, .. } => {
+                (zephium_ipc::StoreAskKind::Change, None, *space)
+            }
+            StoreAskAction::MiniToMain { window, target } => {
+                let space = target.or_else(|| self.mini_target(*window))?;
+                let page = self.mini.windows.get(window).map(|mini| mini.page);
+                (zephium_ipc::StoreAskKind::Move, page, space)
+            }
+        };
+        let space = self.spaces.get(space)?;
+        Some(zephium_ipc::StoreAskView {
+            ask: ask.serial.to_string(),
+            kind,
+            tab: tab.map(|tab| tab.to_string()),
+            space: space.id.to_string(),
+            space_name: space.name.clone(),
+        })
+    }
+
+    /// Waits on the person before `action`, which may sign pages out.
+    pub(super) fn ask_store(
+        &mut self,
+        profile: ProfileId,
+        action: StoreAskAction,
+    ) -> OperationDisposition {
+        self.store_ask_serial = self.store_ask_serial.wrapping_add(1).max(1);
+        self.store_ask = Some(StoreAsk {
+            serial: self.store_ask_serial,
+            profile,
+            action,
+        });
+        self.project_items();
+        unchanged()
+    }
+
+    /// Rebuilds the live views of `ids` in the store their place now
+    /// names. A shown page is built again at once; a hidden one only closes
+    /// and opens in its new store when it is next shown. Back and forward
+    /// history and typed text go with the old view.
+    pub(super) fn rebuild_in_store(&mut self, ids: &[ItemId]) -> Vec<Effect> {
+        let shown = self.discard_protected_leaves();
+        let mut effects = Vec::new();
+        for &id in ids {
+            if !self.items.tab(id).is_some_and(TabState::has_view) {
+                continue;
+            }
+            let lifecycle = self.items.tab(id).map(|tab| tab.lifecycle);
+            self.cancel_discard_probe(id);
+            self.cancel_pending_presentation(id);
+            effects.extend(self.items.hibernate(id));
+            if shown.contains(&id) {
+                if let Some(lifecycle) = lifecycle {
+                    self.items.set_lifecycle(id, lifecycle);
+                }
+                self.store_rebuilds.insert(id, 0);
+                effects.extend(self.items.ensure_view(id));
+            }
+        }
+        effects
+    }
+
+    /// A rebuilt page's new view was refused, most likely because its old
+    /// view has not finished closing. True when it is asked for again soon.
+    pub(super) fn retry_store_rebuild(&mut self, id: ItemId) -> bool {
+        let Some(attempts) = self.store_rebuilds.get_mut(&id) else {
+            return false;
+        };
+        let Some(queue) = self.self_queue.as_ref() else {
+            self.store_rebuilds.remove(&id);
+            return false;
+        };
+        if *attempts >= STORE_REBUILD_ATTEMPTS {
+            self.store_rebuilds.remove(&id);
+            return false;
+        }
+        *attempts += 1;
+        queue.schedule_view_capacity(id, std::time::Instant::now() + STORE_REBUILD_RETRY);
+        true
+    }
+
+    /// The timer of a refused rebuild: asks for the page's view again while
+    /// it is still shown.
+    pub(super) fn resume_store_rebuild(&mut self, id: ItemId) {
+        if !self.store_rebuilds.contains_key(&id) {
+            return;
+        }
+        let waiting = self.items.tab(id).is_some_and(|tab| {
+            !tab.has_view() && tab.content == zephium_core::item::TabContent::Web
+        });
+        if !waiting || !self.discard_protected_leaves().contains(&id) {
+            self.store_rebuilds.remove(&id);
+            return;
+        }
+        if let Some(window) = self.windows.focused() {
+            if window.active == Some(id) {
+                self.items.set_lifecycle(id, Lifecycle::Active);
+            }
+        }
+        let effects = self.items.ensure_view(id);
+        self.apply(effects);
+        let _ = self.relayout();
+        self.project_tab(id);
+    }
+
+    /// The tabs with a live view in `space`: Essentials, pinned and open.
+    pub(super) fn space_views(&self, space: SpaceId) -> Vec<ItemId> {
+        self.items
+            .view_ids()
+            .into_iter()
+            .filter(|id| {
+                self.items.get(*id).is_some_and(|item| {
+                    matches!(
+                        item.placement,
+                        Placement::Favorites { space: s } | Placement::Space { space: s, .. }
+                            if s == space
+                    )
+                })
+            })
+            .collect()
+    }
+
+    /// The jar a choice names, without making anything. A new set is
+    /// `None`: it does not exist yet, and differs from every jar.
+    fn chosen_jar(&self, profile: ProfileId, jar: &JarChoice) -> Result<Option<Jar>, ()> {
+        match jar {
+            JarChoice::Main => Ok(Some(Jar::Main)),
+            JarChoice::Set(id) => {
+                let jar = Jar::Set(*id);
+                if self.logins.admits(profile, jar) {
+                    Ok(Some(jar))
+                } else {
+                    Err(())
+                }
+            }
+            JarChoice::New(name) => {
+                if zephium_core::logins::login_set_name(name).is_none()
+                    || self.logins.of(profile).len() >= zephium_core::logins::MAX_PROFILE_LOGIN_SETS
+                {
+                    Err(())
+                } else {
+                    Ok(None)
+                }
+            }
+        }
+    }
+
+    /// Makes the jar a choice names: a new set is created here, its id
+    /// minted natively.
+    fn make_jar(&mut self, profile: ProfileId, jar: &JarChoice) -> Option<Jar> {
+        match jar {
+            JarChoice::New(name) => self.create_login_set(profile, name).map(Jar::Set),
+            other => self.chosen_jar(profile, other).ok().flatten(),
+        }
+    }
+
+    /// A new, signed-out set for `profile`.
+    pub(super) fn create_login_set(
+        &mut self,
+        profile: ProfileId,
+        name: &str,
+    ) -> Option<LoginSetId> {
+        for _ in 0..8 {
+            let id = LoginSetId::generate();
+            match self.logins.create(id, profile, name, &self.profiles) {
+                Ok(()) => return Some(id),
+                Err(LoginSetError::IdTaken) => continue,
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    /// Deletes a set no space uses and erases its store. Any mini window
+    /// still in it closes first.
+    pub(super) fn delete_login_set(&mut self, id: LoginSetId) -> bool {
+        let Ok(set) = self.logins.delete(id, &self.spaces) else {
+            return false;
+        };
+        let minis: Vec<WindowId> = self
+            .mini
+            .windows
+            .iter()
+            .filter(|(_, mini)| {
+                self.items.get(mini.page).is_some_and(|item| {
+                    item.placement
+                        == Placement::Mini {
+                            profile: set.profile,
+                            jar: Jar::Set(id),
+                        }
+                })
+            })
+            .map(|(window, _)| *window)
+            .collect();
+        for window in minis {
+            let _ = self.close_mini(window);
+        }
+        if self.store_ask.as_ref().is_some_and(|ask| {
+            matches!(&ask.action, StoreAskAction::ChangeJar { jar: JarChoice::Set(chosen), .. } if *chosen == id)
+        }) {
+            self.store_ask = None;
+        }
+        self.erasing_logins
+            .push(zephium_core::session::ErasingLoginSet {
+                id,
+                profile: set.profile,
+            });
+        self.erase_login_set(set.profile, id);
+        self.schedule_persist();
+        true
+    }
+
+    /// Asks the engine to remove one deleted set's store. The answer comes
+    /// back as a command; until it proves the store gone, the set stays in
+    /// the saved list of stores to erase.
+    pub(super) fn erase_login_set(&mut self, profile: ProfileId, set: LoginSetId) {
+        let wake = self.self_queue.as_ref().map(|queue| CallbackHandle {
+            queue: Arc::downgrade(&queue.inner),
+        });
+        self.engine.erase_login_set_data(
+            profile,
+            set,
+            Box::new(move |outcome| {
+                let verified =
+                    outcome == zephium_core::ports::engine::ProfileDataErasureOutcome::Verified;
+                if let Some(wake) = wake {
+                    let _ = wake.dispatch(Command::LoginSetErased { set, verified });
+                }
+            }),
+        );
+    }
+
+    pub(super) fn on_login_set_erased(&mut self, set: LoginSetId, verified: bool) {
+        if !verified {
+            // Kept in the saved list: the next start asks again.
+            crate::diagnostic!("sign-ins: a deleted set's store was not proven gone");
+            return;
+        }
+        let before = self.erasing_logins.len();
+        self.erasing_logins.retain(|entry| entry.id != set);
+        if self.erasing_logins.len() != before {
+            self.schedule_persist();
         }
     }
 
@@ -158,7 +475,7 @@ impl Shell {
             .then_some((window.profile, window.space))
     }
 
-    fn owned_space(&self, profile: ProfileId, space: SpaceId) -> bool {
+    pub(super) fn owned_space(&self, profile: ProfileId, space: SpaceId) -> bool {
         self.spaces
             .get(space)
             .is_some_and(|candidate| candidate.profile == profile)
@@ -172,19 +489,15 @@ impl Shell {
             return rejected(OperationReason::InvalidScope);
         };
         match command {
-            SpaceCommand::Create { name, look } => self.create_space(profile, &name, look),
-            SpaceCommand::Update { id, name, look } => {
-                if !self.owned_space(profile, id) {
-                    return rejected(OperationReason::InvalidScope);
-                }
-                if !look.valid() || zephium_core::spaces::space_name(&name).is_none() {
-                    return rejected(OperationReason::InvalidInput);
-                }
-                if !self.spaces.update(id, &name, look) {
-                    return unchanged();
-                }
-                self.spaces_changed()
+            SpaceCommand::Create { name, look, jar } => {
+                self.create_space(profile, &name, look, &jar)
             }
+            SpaceCommand::Update {
+                id,
+                name,
+                look,
+                jar,
+            } => self.update_space(profile, id, name, look, jar, false),
             SpaceCommand::Reorder { id, before } => {
                 if !self.owned_space(profile, id) {
                     return rejected(OperationReason::InvalidScope);
@@ -212,14 +525,143 @@ impl Shell {
                     _ => unchanged(),
                 }
             }
-            SpaceCommand::MoveTab { tab, space } => self.move_tab_to_space(profile, tab, space),
+            SpaceCommand::MoveTab { tab, space } => {
+                self.move_tab_to_space(profile, tab, space, false)
+            }
             SpaceCommand::MoveActive(space) => {
                 match self.windows.focused().and_then(|window| window.active) {
-                    Some(tab) => self.move_tab_to_space(profile, tab, space),
+                    Some(tab) => self.move_tab_to_space(profile, tab, space, false),
                     None => unchanged(),
                 }
             }
+            SpaceCommand::Answer { ask, accept } => self.answer_store_ask(profile, ask, accept),
+            SpaceCommand::CreateLoginSet { name } => {
+                if self.create_login_set(profile, &name).is_none() {
+                    return rejected(OperationReason::InvalidInput);
+                }
+                self.spaces_changed()
+            }
+            SpaceCommand::RenameLoginSet { id, name } => {
+                if self.logins.get(id).is_none_or(|set| set.profile != profile) {
+                    return rejected(OperationReason::InvalidScope);
+                }
+                match self.logins.rename(id, &name) {
+                    Ok(true) => self.spaces_changed(),
+                    Ok(false) => unchanged(),
+                    Err(_) => rejected(OperationReason::InvalidInput),
+                }
+            }
+            SpaceCommand::DeleteLoginSet(id) => {
+                if self.logins.get(id).is_none_or(|set| set.profile != profile) {
+                    return rejected(OperationReason::InvalidScope);
+                }
+                // A set still in use is refused: Settings names its spaces.
+                if !self.delete_login_set(id) {
+                    return rejected(OperationReason::InvalidInput);
+                }
+                self.spaces_changed()
+            }
         }
+    }
+
+    /// The person answered the question `ask`. A stale answer, or a no,
+    /// changes nothing but the question.
+    fn answer_store_ask(
+        &mut self,
+        profile: ProfileId,
+        ask: u64,
+        accept: bool,
+    ) -> OperationDisposition {
+        let Some(pending) = self.store_ask.take_if(|pending| pending.serial == ask) else {
+            return unchanged();
+        };
+        let mini = matches!(pending.action, StoreAskAction::MiniToMain { .. });
+        let result = if !accept || (pending.profile != profile && !mini) {
+            unchanged()
+        } else {
+            match pending.action {
+                StoreAskAction::MoveTab { tab, space } => {
+                    self.move_tab_to_space(profile, tab, space, true)
+                }
+                StoreAskAction::ChangeJar {
+                    space,
+                    name,
+                    look,
+                    jar,
+                } => self.update_space(profile, space, name, look, jar, true),
+                StoreAskAction::MiniToMain { window, target } => {
+                    self.open_mini_in_main_answered(window, target)
+                }
+            }
+        };
+        self.project_items();
+        result
+    }
+
+    /// Names, looks and sign-ins of a space change together or not at all.
+    /// Other sign-ins for a space with open pages wait on the person.
+    fn update_space(
+        &mut self,
+        profile: ProfileId,
+        id: SpaceId,
+        name: String,
+        look: SpaceLook,
+        jar: JarChoice,
+        confirmed: bool,
+    ) -> OperationDisposition {
+        if !self.owned_space(profile, id) {
+            return rejected(OperationReason::InvalidScope);
+        }
+        if !look.valid() || zephium_core::spaces::space_name(&name).is_none() {
+            return rejected(OperationReason::InvalidInput);
+        }
+        let Ok(chosen) = self.chosen_jar(profile, &jar) else {
+            return rejected(OperationReason::InvalidInput);
+        };
+        let current = self.spaces.get(id).map_or(Jar::Main, |space| space.jar);
+        let changes_jar = chosen != Some(current);
+        let views = self.space_views(id);
+        if changes_jar && !confirmed {
+            let from = self.partition_for(profile, current);
+            let to = chosen.map(|jar| self.partition_for(profile, jar));
+            let other_store = to.is_none_or(|to| store_move(from, to) != StoreMove::Same);
+            if other_store && !views.is_empty() {
+                return self.ask_store(
+                    profile,
+                    StoreAskAction::ChangeJar {
+                        space: id,
+                        name,
+                        look,
+                        jar,
+                    },
+                );
+            }
+        }
+        let jar = if changes_jar {
+            match self.make_jar(profile, &jar) {
+                Some(jar) => jar,
+                None => return rejected(OperationReason::InvalidInput),
+            }
+        } else {
+            current
+        };
+        let named = self.spaces.update(id, &name, look);
+        let rejarred = match self.spaces.set_jar(id, jar, &self.logins) {
+            Ok(changed) => changed,
+            Err(_) => return rejected(OperationReason::InvalidInput),
+        };
+        if !named && !rejarred {
+            return unchanged();
+        }
+        let effects = if rejarred {
+            self.rebuild_in_store(&views)
+        } else {
+            Vec::new()
+        };
+        if effects.is_empty() {
+            return self.spaces_changed();
+        }
+        mutation_result(self.commit(effects))
     }
 
     /// The ⌃1…⌃9 keys: by position among the profile's spaces.
@@ -247,8 +689,9 @@ impl Shell {
         profile: ProfileId,
         name: &str,
         look: SpaceLook,
+        choice: &JarChoice,
     ) -> OperationDisposition {
-        if !look.valid() {
+        if !look.valid() || self.chosen_jar(profile, choice).is_err() {
             return rejected(OperationReason::InvalidInput);
         }
         let count = self.spaces.of(profile).len();
@@ -257,10 +700,18 @@ impl Shell {
         }
         let name = zephium_core::spaces::space_name(name)
             .unwrap_or_else(|| format!("Space {}", count + 1));
-        let Some(space) = (0..8)
-            .map(|_| SpaceId::generate())
-            .find(|id| self.spaces.create(*id, profile, &name, look.clone()))
-        else {
+        let Some(jar) = self.make_jar(profile, choice) else {
+            return rejected(OperationReason::InvalidInput);
+        };
+        let made = (0..8).map(|_| SpaceId::generate()).find(|id| {
+            self.spaces
+                .create_with_jar(*id, profile, &name, look.clone(), jar, &self.logins)
+        });
+        let Some(space) = made else {
+            // A set made for this space alone goes with it.
+            if let (JarChoice::New(_), Jar::Set(set)) = (choice, jar) {
+                let _ = self.logins.delete(set, &self.spaces);
+            }
             return rejected(OperationReason::ItemLimitReached);
         };
         self.switch_space(space)
@@ -419,15 +870,27 @@ impl Shell {
         mutation_result(native)
     }
 
+    /// Moves a tab to another space of the profile. A space with other
+    /// sign-ins asks first, and once the person agrees the page reloads in
+    /// that space's store.
     fn move_tab_to_space(
         &mut self,
         profile: ProfileId,
         tab: ItemId,
         target: SpaceId,
+        confirmed: bool,
     ) -> OperationDisposition {
         if !self.owned_space(profile, target) || !self.item_in_focused_scope(tab) {
             return rejected(OperationReason::InvalidScope);
         }
+        let Some(to) = self.space_partition(target) else {
+            return rejected(OperationReason::InvalidScope);
+        };
+        let other_store = match store_move(self.partition_of(tab), to) {
+            StoreMove::Refused => return rejected(OperationReason::InvalidScope),
+            StoreMove::Same => false,
+            StoreMove::Other => true,
+        };
         let Some(placement) = self.items.get(tab).map(|i| i.placement) else {
             return rejected(OperationReason::InvalidScope);
         };
@@ -446,6 +909,9 @@ impl Shell {
         };
         if space == target {
             return unchanged();
+        }
+        if other_store && !confirmed {
+            return self.ask_store(profile, StoreAskAction::MoveTab { tab, space: target });
         }
         let at = self
             .successor_pool(profile, space)
@@ -471,6 +937,9 @@ impl Shell {
             self.items.set_lifecycle(tab, Lifecycle::Inactive);
             self.space_memory.left_at.insert(target, tab);
             effects.extend(self.take_over(profile, space, at));
+        }
+        if other_store {
+            effects.extend(self.rebuild_in_store(&[tab]));
         }
         mutation_result(self.commit(effects))
     }

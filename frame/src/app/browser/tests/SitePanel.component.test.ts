@@ -102,6 +102,8 @@ async function shell(over: Parameters<typeof tabFixture>[0] = {}) {
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   return render(Shell);
 }

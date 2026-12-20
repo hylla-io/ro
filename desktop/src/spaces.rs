@@ -9,8 +9,8 @@ use tauri::menu::{
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::menu_text;
-use zephium_app::{Command, Handle, SpaceCommand};
-use zephium_core::ids::{ItemId, SpaceId};
+use zephium_app::{Command, Handle, JarChoice, SpaceCommand};
+use zephium_core::ids::{ItemId, LoginSetId, SpaceId};
 use zephium_core::spaces::{SpaceIcon, SpaceLook, SpaceTheme};
 use zephium_ipc::{ItemsState, OperationAdmission, SpaceIconView, SpaceThemeView};
 
@@ -26,6 +26,32 @@ pub(crate) struct SpaceLookInputV1 {
     icon: Option<SpaceIconView>,
     color: u8,
     theme: Option<SpaceThemeView>,
+}
+
+/// The sign-ins a space uses: the profile's own, a set by id, or a new
+/// set the shell makes, and names its id, for this space.
+#[derive(Clone, Debug, serde::Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SpaceLoginInputV1 {
+    Main,
+    Set { id: String },
+    New { name: String },
+}
+
+impl SpaceLoginInputV1 {
+    fn choice(self) -> Option<JarChoice> {
+        match self {
+            Self::Main => Some(JarChoice::Main),
+            Self::Set { id } => login_set_of(&id).map(JarChoice::Set),
+            Self::New { name } => {
+                super::bounded(&name, super::MAX_PROFILE_NAME_BYTES).then_some(JarChoice::New(name))
+            }
+        }
+    }
+}
+
+fn login_set_of(value: &str) -> Option<LoginSetId> {
+    LoginSetId::parse(value).filter(|id| id.to_string() == value)
 }
 
 impl SpaceLookInputV1 {
@@ -229,18 +255,19 @@ pub(crate) fn spaces_create(
     shell: State<'_, Handle>,
     name: String,
     look: SpaceLookInputV1,
+    login: SpaceLoginInputV1,
 ) -> OperationAdmission {
     if !admitted(&caller, "spaces_create") || !super::bounded(&name, super::MAX_PROFILE_NAME_BYTES)
     {
         return super::rejected_operation();
     }
-    let Some(look) = look.look() else {
+    let (Some(look), Some(jar)) = (look.look(), login.choice()) else {
         return super::rejected_operation();
     };
     dispatch(
         caller.app_handle(),
         &shell,
-        SpaceCommand::Create { name, look },
+        SpaceCommand::Create { name, look, jar },
     )
 }
 
@@ -252,8 +279,9 @@ pub(crate) fn spaces_update(
     space: String,
     name: String,
     look: SpaceLookInputV1,
+    login: SpaceLoginInputV1,
 ) -> OperationAdmission {
-    let (Some(id), Some(look)) = (space_of(&space), look.look()) else {
+    let (Some(id), Some(look), Some(jar)) = (space_of(&space), look.look(), login.choice()) else {
         return super::rejected_operation();
     };
     if !admitted(&caller, "spaces_update") || !super::bounded(&name, super::MAX_PROFILE_NAME_BYTES)
@@ -263,8 +291,96 @@ pub(crate) fn spaces_update(
     dispatch(
         caller.app_handle(),
         &shell,
-        SpaceCommand::Update { id, name, look },
+        SpaceCommand::Update {
+            id,
+            name,
+            look,
+            jar,
+        },
     )
+}
+
+/// The person's answer to the shell's question before a page reloads in
+/// other sign-ins. `ask` is the question's id from the projection.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn spaces_answer(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    ask: String,
+    accept: bool,
+) -> OperationAdmission {
+    let ask = ask
+        .parse::<u64>()
+        .ok()
+        .filter(|parsed| ask.len() <= 20 && parsed.to_string() == ask);
+    match ask.filter(|_| admitted(&caller, "spaces_answer")) {
+        Some(ask) => dispatch(
+            caller.app_handle(),
+            &shell,
+            SpaceCommand::Answer { ask, accept },
+        ),
+        None => super::rejected_operation(),
+    }
+}
+
+/// A new, signed-out sign-in set for the focused profile.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn login_sets_create(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    name: String,
+) -> OperationAdmission {
+    if !admitted(&caller, "login_sets_create")
+        || !super::bounded(&name, super::MAX_PROFILE_NAME_BYTES)
+    {
+        return super::rejected_operation();
+    }
+    dispatch(
+        caller.app_handle(),
+        &shell,
+        SpaceCommand::CreateLoginSet { name },
+    )
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn login_sets_rename(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    set: String,
+    name: String,
+) -> OperationAdmission {
+    match login_set_of(&set).filter(|_| {
+        admitted(&caller, "login_sets_rename")
+            && super::bounded(&name, super::MAX_PROFILE_NAME_BYTES)
+    }) {
+        Some(id) => dispatch(
+            caller.app_handle(),
+            &shell,
+            SpaceCommand::RenameLoginSet { id, name },
+        ),
+        None => super::rejected_operation(),
+    }
+}
+
+/// Deletes a set no space uses, signing its sites out.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn login_sets_delete(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    set: String,
+) -> OperationAdmission {
+    match login_set_of(&set).filter(|_| admitted(&caller, "login_sets_delete")) {
+        Some(id) => dispatch(
+            caller.app_handle(),
+            &shell,
+            SpaceCommand::DeleteLoginSet(id),
+        ),
+        None => super::rejected_operation(),
+    }
 }
 
 #[tauri::command]

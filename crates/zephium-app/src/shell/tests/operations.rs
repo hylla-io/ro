@@ -1426,6 +1426,7 @@ fn keyboard_selection_walks_the_sidebar_from_favorites_through_pinned_folders() 
             splits: None,
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         })),
         ..Default::default()
     });
@@ -1501,6 +1502,8 @@ fn find_follows_the_page_in_front_and_answers_only_for_it() {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let (sink, view) = (results.clone(), screen.clone());
     let mut shell = Shell::new_with_failure(
@@ -2194,6 +2197,7 @@ fn leaving_a_space_keeps_the_destination_tab_and_returning_focuses_it() {
     shell.handle(Command::Space(Box::new(SpaceCommand::Create {
         name: "Studio".into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     let studio = shell.windows.focused().unwrap().space;
     assert_ne!(studio, home);

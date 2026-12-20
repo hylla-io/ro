@@ -140,6 +140,7 @@ fn items_projection_is_one_ordered_authoritative_focused_sidebar_snapshot() {
             }),
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         })),
         ..Default::default()
     });

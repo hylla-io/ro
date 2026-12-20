@@ -310,6 +310,7 @@ fn decode_v2(stored: StoredSession) -> Option<SessionState> {
         splits,
         recently_closed: Vec::new(),
         logins: Vec::new(),
+        erasing_logins: Vec::new(),
     })
 }
 
@@ -408,6 +409,7 @@ fn decode_v1(v1: V1Session) -> Option<SessionState> {
         splits: None,
         recently_closed: Vec::new(),
         logins: Vec::new(),
+        erasing_logins: Vec::new(),
     })
 }
 

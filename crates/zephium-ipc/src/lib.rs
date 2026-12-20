@@ -589,6 +589,39 @@ pub struct SpaceView {
     /// The icons of its first tabs in sidebar order, at most three, for the
     /// switcher to stack beside the name. A tab with no icon yet is null.
     pub previews: Vec<Option<IconRef>>,
+    /// The sign-in set its pages use, or null for the profile's own.
+    pub login: Option<String>,
+}
+
+/// A named sign-in set of the focused profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct LoginSetView {
+    pub id: String,
+    pub name: String,
+    /// The names of the spaces that use it, in the person's order. A set
+    /// is deleted only once this is empty.
+    pub spaces: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum StoreAskKind {
+    /// A tab would move to a space with other sign-ins.
+    Move,
+    /// A space with open pages would change its sign-ins.
+    Change,
+}
+
+/// A question the shell waits on before a page reloads in other sign-ins.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct StoreAskView {
+    /// Names the question; the answer carries it back.
+    pub ask: String,
+    pub kind: StoreAskKind,
+    /// The tab that would move, for focus to return to.
+    pub tab: Option<String>,
+    pub space: String,
+    pub space_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -659,6 +692,10 @@ pub struct ItemsState {
     pub tabs: Vec<TabView>,
     pub active: Option<String>,
     pub split_group: Option<SplitGroupView>,
+    /// The focused profile's sign-in sets, in the order they were made.
+    /// Empty for a private window.
+    pub login_sets: Vec<LoginSetView>,
+    pub store_ask: Option<StoreAskView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -1022,6 +1059,9 @@ pub enum BrowsingDataCall {
     /// Everything stored for the site of one page, named by its origin
     /// (`https://host[:port]`), for a command on the page in front.
     ForgetPage { origin: String },
+    /// Signs every site out of one sign-in set: its cookies, site data and
+    /// cache. History and the profile's own sign-ins stay.
+    ClearSignIns { set: String },
 }
 
 impl BrowsingDataCall {
@@ -1038,6 +1078,9 @@ impl BrowsingDataCall {
             Self::ForgetSite { site } => zephium_core::browsing_data::is_site_name(site),
             Self::ForgetPage { origin } => zephium_core::browsing_data::page_origin_host(origin)
                 .is_some_and(|host| zephium_core::browsing_data::is_site_name(&host)),
+            Self::ClearSignIns { set } => {
+                zephium_core::ids::LoginSetId::parse(set).is_some_and(|id| id.to_string() == *set)
+            }
         }
     }
 }

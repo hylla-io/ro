@@ -559,6 +559,9 @@ impl Shell {
         // A tab another device added has never been opened here, so nothing
         // would bring its icon: Essentials first, as they are always on show.
         let mut arrived: Vec<(bool, String)> = Vec::new();
+        // Pages whose store changed under them close here, to open again in
+        // their new sign-ins; the person asked for it on another device.
+        let mut effects = Vec::new();
         for edit in edits {
             let added = match &edit {
                 SyncLibraryEdit::AddTab { section, url, .. } => {
@@ -566,15 +569,15 @@ impl Shell {
                 }
                 _ => None,
             };
-            if self.apply_sync_edit(profile, edit) {
+            if self.apply_sync_edit(profile, edit, &mut effects) {
                 done.applied += 1;
                 arrived.extend(added);
             } else {
                 done.failed += 1;
             }
         }
-        if done.applied > 0 {
-            let _ = self.commit(Vec::new());
+        if done.applied > 0 || !effects.is_empty() {
+            let _ = self.commit(effects);
         }
         if !arrived.is_empty() {
             arrived.sort_by_key(|(later, _)| *later);
@@ -600,11 +603,7 @@ impl Shell {
                 pending.extend_from_slice(self.items.roots(placement(space, section)));
             }
         }
-        for profile in self.profiles.iter() {
-            pending.extend_from_slice(self.items.roots(Placement::Mini {
-                profile: profile.id,
-            }));
-        }
+        pending.extend(self.mini_pages());
         let mut count = 0;
         while let Some(id) = pending.pop() {
             count += 1;
@@ -680,7 +679,12 @@ impl Shell {
         self.synced_space(profile, space).then_some(space)
     }
 
-    fn apply_sync_edit(&mut self, profile: ProfileId, edit: SyncLibraryEdit) -> bool {
+    fn apply_sync_edit(
+        &mut self,
+        profile: ProfileId,
+        edit: SyncLibraryEdit,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
         match edit {
             SyncLibraryEdit::CreateSpace {
                 id,
@@ -707,7 +711,18 @@ impl Shell {
                             == zephium_core::spaces::space_name(&name).as_deref()
                             && space.look == look
                     });
-                named && self.spaces.set_jar(id, jar, &self.logins).is_ok()
+                if !named {
+                    return false;
+                }
+                let views = self.space_views(id);
+                match self.spaces.set_jar(id, jar, &self.logins) {
+                    Ok(true) => {
+                        effects.extend(self.rebuild_in_store(&views));
+                        true
+                    }
+                    Ok(false) => true,
+                    Err(_) => false,
+                }
             }
             SyncLibraryEdit::CreateLoginSet { id, name } => self
                 .logins
@@ -716,10 +731,9 @@ impl Shell {
             SyncLibraryEdit::RenameLoginSet { id, name } => {
                 self.synced_login_set(profile, id) && self.logins.rename(id, &name).is_ok()
             }
-            // Removing the set's store, signing its sites out, is the
-            // engine's work once spaces can use one.
+            // Deleting a set signs its sites out: its store is erased too.
             SyncLibraryEdit::DeleteLoginSet(id) => {
-                self.synced_login_set(profile, id) && self.logins.delete(id, &self.spaces).is_ok()
+                self.synced_login_set(profile, id) && self.delete_login_set(id)
             }
             SyncLibraryEdit::OrderSpaces(order) => {
                 if !order.iter().all(|id| self.synced_space(profile, *id)) {
@@ -806,9 +820,14 @@ impl Shell {
                 }) {
                     return false;
                 }
+                let from = self.partition_of(id);
                 let placement = placement(space, section);
-                self.items.move_tab_to_root(id, placement, before)
-                    || self.items.move_tab_to_root(id, placement, None)
+                let moved = self.items.move_tab_to_root(id, placement, before)
+                    || self.items.move_tab_to_root(id, placement, None);
+                if moved && self.partition_of(id) != from {
+                    effects.extend(self.rebuild_in_store(&[id]));
+                }
+                moved
             }
             SyncLibraryEdit::RemoveTab(id) => {
                 let Some(space) = self.synced_tab_space(profile, id) else {

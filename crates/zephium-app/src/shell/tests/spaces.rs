@@ -31,6 +31,7 @@ fn create(shell: &mut Shell, name: &str, look: SpaceLook) -> SpaceId {
         SpaceCommand::Create {
             name: name.into(),
             look,
+            jar: crate::JarChoice::Main,
         },
     );
     assert_ne!(created.outcome, OperationOutcome::Rejected);
@@ -76,6 +77,7 @@ fn a_new_space_is_drawn_switched_to_and_opens_a_tab_of_its_own() {
         SpaceCommand::Create {
             name: "   ".into(),
             look: SpaceLook::default(),
+            jar: crate::JarChoice::Main,
         },
     );
     assert_ne!(blank.outcome, OperationOutcome::Rejected);
@@ -88,6 +90,7 @@ fn a_new_space_is_drawn_switched_to_and_opens_a_tab_of_its_own() {
                 color: 99,
                 ..SpaceLook::default()
             },
+            jar: crate::JarChoice::Main,
         },
     );
     assert_eq!(bad.outcome, OperationOutcome::Rejected);
@@ -162,6 +165,7 @@ fn spaces_are_edited_reordered_and_kept_across_a_restart() {
             id: studio,
             name: "Atelier".into(),
             look: studio_look(),
+            jar: crate::JarChoice::Main,
         },
     );
     assert_eq!(edited.outcome, OperationOutcome::Applied);
@@ -171,6 +175,7 @@ fn spaces_are_edited_reordered_and_kept_across_a_restart() {
             id: studio,
             name: "Atelier".into(),
             look: studio_look(),
+            jar: crate::JarChoice::Main,
         },
     );
     assert_eq!(same.outcome, OperationOutcome::NoOp);
@@ -190,6 +195,7 @@ fn spaces_are_edited_reordered_and_kept_across_a_restart() {
                 id: studio,
                 name: name.into(),
                 look,
+                jar: crate::JarChoice::Main,
             },
         );
         assert_eq!(refused.outcome, OperationOutcome::Rejected, "{name}");
@@ -237,6 +243,7 @@ fn a_space_starts_without_an_icon_and_an_icon_can_be_taken_away() {
             id: studio,
             name: "Studio".into(),
             look: bare.clone(),
+            jar: crate::JarChoice::Main,
         },
     );
     assert_eq!(cleared.outcome, OperationOutcome::Applied);
@@ -390,6 +397,7 @@ fn private_browsing_keeps_one_space_and_profiles_return_to_theirs() {
         SpaceCommand::Create {
             name: "Secret".into(),
             look: SpaceLook::default(),
+            jar: crate::JarChoice::Main,
         },
     );
     assert_eq!(refused.outcome, OperationOutcome::Rejected);

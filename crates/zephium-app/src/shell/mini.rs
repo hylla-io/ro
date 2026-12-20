@@ -4,7 +4,10 @@
 //! into the main window, where it becomes an ordinary tab without reloading.
 //! A mini window is never saved; closing it ends its page.
 
+use super::scope::{store_move, StoreMove};
+use super::spaces::StoreAskAction;
 use super::*;
+use zephium_core::logins::Jar;
 
 /// Mini windows open at once; a page beyond this opens as a tab instead.
 pub const MAX_MINI_WINDOWS: usize = 8;
@@ -122,7 +125,10 @@ impl Shell {
         let Some((profile, space)) = self.mini_scope() else {
             return false;
         };
-        self.open_mini_page(profile, space, MiniSeed::Navigate(url))
+        // Another application's link opens in the sign-ins of the space it
+        // lands from.
+        let jar = self.spaces.get(space).map_or(Jar::Main, |space| space.jar);
+        self.open_mini_page(profile, space, jar, MiniSeed::Navigate(url))
             .is_some()
     }
 
@@ -130,17 +136,17 @@ impl Shell {
     /// mini window of its own, in the same profile, so the person's place in
     /// the main window stays as it was. `false` when none can open.
     pub(super) fn open_linked_mini(&mut self, source: ItemId, url: &str) -> bool {
-        let Some((profile, space)) = self.mini_origin(source) else {
+        let Some((profile, space, jar)) = self.mini_origin(source) else {
             return false;
         };
-        self.open_mini_page(profile, space, MiniSeed::Navigate(url.to_owned()))
+        self.open_mini_page(profile, space, jar, MiniSeed::Navigate(url.to_owned()))
             .is_some()
     }
 
     /// A link a mini page opened when no further mini window can: it waits
     /// as a tab in the main window, which stays where it was.
     pub(super) fn open_mini_link_as_tab(&mut self, source: ItemId, url: &str) {
-        if let Some((profile, space)) = self.mini_origin(source) {
+        if let Some((profile, space, _)) = self.mini_origin(source) {
             let _ = self.open_page_tab(profile, space, None, url, false);
         }
     }
@@ -154,7 +160,7 @@ impl Shell {
         foreground: bool,
         adoption: zephium_core::ports::engine::NativeTabAdoption,
     ) {
-        let Some((profile, space)) = self.mini_origin(source) else {
+        let Some((profile, space, jar)) = self.mini_origin(source) else {
             adoption.finish(false);
             return;
         };
@@ -170,8 +176,10 @@ impl Shell {
             self.adopt_mini_link_as_tab(source, child, space, adoption);
             return;
         }
+        // A page another page opened shares its opener's store, as WebKit
+        // requires of related views.
         if self
-            .open_mini_page(profile, space, MiniSeed::Adopt { child, adoption })
+            .open_mini_page(profile, space, jar, MiniSeed::Adopt { child, adoption })
             .is_none()
         {
             return;
@@ -220,12 +228,12 @@ impl Shell {
         adoption.finish(true);
     }
 
-    /// The profile and space of the mini window showing `source`.
-    fn mini_origin(&self, source: ItemId) -> Option<(ProfileId, SpaceId)> {
+    /// The profile, space and jar of the mini window showing `source`.
+    fn mini_origin(&self, source: ItemId) -> Option<(ProfileId, SpaceId, Jar)> {
         let window = self.mini_window_of(source)?;
         let mini = self.mini.windows.get(&window)?;
         let profile = self.windows.get(window)?.profile;
-        Some((profile, mini.space))
+        Some((profile, mini.space, self.jar_of_item(source)))
     }
 
     /// Makes the window and its page. An adopted view's page takes the
@@ -235,6 +243,7 @@ impl Shell {
         &mut self,
         profile: ProfileId,
         space: SpaceId,
+        jar: Jar,
         seed: MiniSeed,
     ) -> Option<WindowId> {
         let refused = !self.bootstrapped
@@ -251,7 +260,17 @@ impl Shell {
             MiniSeed::Adopt { child, .. } => *child,
             MiniSeed::Navigate(_) => ItemId::generate(),
         };
-        if refused || !self.items.insert_tab(page, Placement::Mini { profile }) {
+        // A set the profile no longer owns falls back to its own store.
+        let jar = if self.logins.admits(profile, jar) {
+            jar
+        } else {
+            Jar::Main
+        };
+        if refused
+            || !self
+                .items
+                .insert_tab(page, Placement::Mini { profile, jar })
+        {
             if let MiniSeed::Adopt { adoption, .. } = seed {
                 adoption.finish(false);
             }
@@ -437,7 +456,7 @@ impl Shell {
     /// The space "Open in Zephium" uses by default: the one the main window
     /// shows when it is the page's profile, else the one the window opened
     /// from.
-    fn mini_target(&self, window: WindowId) -> Option<SpaceId> {
+    pub(super) fn mini_target(&self, window: WindowId) -> Option<SpaceId> {
         let profile = self.windows.get(window)?.profile;
         let origin = self.mini.windows.get(&window)?.space;
         self.mini_scope()
@@ -600,6 +619,24 @@ impl Shell {
         window: WindowId,
         target: Option<SpaceId>,
     ) -> OperationDisposition {
+        self.open_mini_in_main_with(window, target, false)
+    }
+
+    /// The same, once the person agreed to other sign-ins.
+    pub(super) fn open_mini_in_main_answered(
+        &mut self,
+        window: WindowId,
+        target: Option<SpaceId>,
+    ) -> OperationDisposition {
+        self.open_mini_in_main_with(window, target, true)
+    }
+
+    fn open_mini_in_main_with(
+        &mut self,
+        window: WindowId,
+        target: Option<SpaceId>,
+        confirmed: bool,
+    ) -> OperationDisposition {
         let Some(mini) = self.mini.windows.get(&window) else {
             return operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope);
         };
@@ -613,6 +650,42 @@ impl Shell {
                 .get(*space)
                 .is_some_and(|known| known.profile == profile)
         });
+        // The space the page will join, decided before anything changes:
+        // one with other sign-ins asks first.
+        let landing = target
+            .or_else(|| {
+                let main = self.windows.focused()?;
+                if main.profile == profile {
+                    Some(main.space)
+                } else {
+                    self.remembered_space(profile)
+                }
+            })
+            .or(Some(origin))
+            .filter(|space| self.owned_space(profile, *space));
+        let other_store = match landing.and_then(|space| self.space_partition(space)) {
+            Some(to) => match store_move(self.partition_of(id), to) {
+                StoreMove::Refused => {
+                    return operation_result(
+                        OperationOutcome::Rejected,
+                        OperationReason::InvalidScope,
+                    )
+                }
+                StoreMove::Same => false,
+                StoreMove::Other => true,
+            },
+            None => false,
+        };
+        if other_store && !confirmed {
+            return self.ask_store(
+                profile,
+                StoreAskAction::MiniToMain {
+                    window,
+                    target: landing,
+                },
+            );
+        }
+        let target = if other_store { landing } else { target };
         // A browser page in front returns first; the whole handoff runs
         // again once it has, and the mini window stays until then.
         if self.active_browser_page().is_some() && !self.browser_return_ready {
@@ -687,7 +760,10 @@ impl Shell {
         // The page leaves the mini window's stage before the main window's
         // layout takes it, both on the native thread in this order.
         let _ = self.engine.release_window(window);
-        let effects = self.focus_tab(id);
+        let mut effects = self.focus_tab(id);
+        if other_store {
+            effects.extend(self.rebuild_in_store(&[id]));
+        }
         let native = self.commit(effects);
         (self.emit)(Projection::MiniClosed(zephium_ipc::MiniClosedView {
             window,

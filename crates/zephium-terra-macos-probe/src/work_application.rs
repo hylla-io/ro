@@ -584,6 +584,7 @@ fn register_public_profile(
         splits: None,
         recently_closed: vec![],
         logins: Vec::new(),
+        erasing_logins: Vec::new(),
     });
     if store.flush() {
         Ok(())

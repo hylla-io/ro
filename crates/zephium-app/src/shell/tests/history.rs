@@ -442,6 +442,7 @@ fn new_space(shell: &mut Shell, name: &str) -> SpaceId {
     shell.handle(Command::Space(Box::new(crate::SpaceCommand::Create {
         name: name.into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     current_space(shell)
 }
@@ -784,6 +785,8 @@ fn empty_items() -> ItemsState {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }
 }
 

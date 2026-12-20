@@ -923,6 +923,7 @@ mod tests {
             splits: None,
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         })
         .unwrap();
         (hub, profile)

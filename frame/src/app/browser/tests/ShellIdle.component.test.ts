@@ -45,6 +45,8 @@ function day(count: number) {
     tabs: list,
     active: list[0]!.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   };
 }
 

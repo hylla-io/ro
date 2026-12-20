@@ -41,6 +41,8 @@ test("Cmd-click selects on macOS while Ctrl-click retains ordinary activation", 
       tabs: all,
       active: "a",
       split_group: null,
+      login_sets: [],
+      store_ask: null,
     }),
   );
   const screen = await render(SidebarBody, {

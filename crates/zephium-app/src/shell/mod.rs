@@ -258,6 +258,17 @@ pub struct Shell {
     /// The sign-in sets spaces may use instead of their profile's own
     /// store; saved with the session.
     logins: zephium_core::logins::LoginSets,
+    /// Sign-in sets whose stores still wait for erasure: of deleted
+    /// profiles, or deleted themselves. Saved with the session, so an
+    /// erasure a restart cut short still names every store.
+    erasing_logins: Vec<zephium_core::session::ErasingLoginSet>,
+    /// The one question waiting on the person before a page reloads in
+    /// other sign-ins.
+    store_ask: Option<spaces::StoreAsk>,
+    store_ask_serial: u64,
+    /// Shown pages being rebuilt in another store, with how often their new
+    /// view was refused while the old one still closed.
+    store_rebuilds: std::collections::HashMap<ItemId, u8>,
     items: Items,
     recently_closed: Vec<zephium_core::session::PersistedClosedTab>,
     windows: Windows,
@@ -541,6 +552,10 @@ impl Shell {
             profiles: Profiles::default(),
             spaces: Spaces::default(),
             logins: zephium_core::logins::LoginSets::default(),
+            erasing_logins: Vec::new(),
+            store_ask: None,
+            store_ask_serial: 0,
+            store_rebuilds: std::collections::HashMap::new(),
             items: Items::default(),
             recently_closed: Vec::new(),
             windows: Windows::default(),
@@ -1527,7 +1542,11 @@ impl Shell {
                 applied,
             ),
             Command::DiscardProbeTimeout { id, probe } => self.on_discard_probe_timeout(id, probe),
-            Command::ViewCapacityRetry(id) => self.on_view_capacity_retry(id),
+            Command::ViewCapacityRetry(id) => {
+                self.resume_store_rebuild(id);
+                self.on_view_capacity_retry(id);
+            }
+            Command::LoginSetErased { set, verified } => self.on_login_set_erased(set, verified),
             Command::ProfileDeletionReady(profile) => {
                 self.consume_profile_deletion_outcome(profile)
             }

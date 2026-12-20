@@ -64,6 +64,8 @@ fn mini(hosts: bool) -> Mini {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let log: Log = Arc::new(Mutex::new(Vec::new()));
     let (sink, record) = (screen.clone(), log.clone());
@@ -443,6 +445,7 @@ fn open_in_zephium_puts_the_page_in_the_space_the_person_picks() {
             .handle_operation(Command::Space(Box::new(crate::SpaceCommand::Create {
                 name: "Work".into(),
                 look: zephium_core::spaces::SpaceLook::default(),
+                jar: crate::JarChoice::Main,
             })));
     assert_ne!(created.outcome, OperationOutcome::Rejected);
     let work = mini.shell.windows.focused().unwrap().space;
@@ -475,6 +478,69 @@ fn open_in_zephium_puts_the_page_in_the_space_the_person_picks() {
         })
         .contains(&page));
     assert_eq!(active_id(&mini.screen), page);
+}
+
+#[test]
+fn a_mini_page_keeps_its_spaces_sign_ins_and_asks_before_joining_other_ones() {
+    let mut mini = mini(true);
+    let home = mini.shell.windows.focused().unwrap().space;
+    let profile = mini.shell.windows.focused().unwrap().profile;
+    let created =
+        mini.shell
+            .handle_operation(Command::Space(Box::new(crate::SpaceCommand::Create {
+                name: "Work".into(),
+                look: zephium_core::spaces::SpaceLook::default(),
+                jar: crate::JarChoice::New("Work".into()),
+            })));
+    assert_ne!(created.outcome, OperationOutcome::Rejected);
+    let work = mini.shell.windows.focused().unwrap().space;
+    let set = mini.shell.spaces.get(work).unwrap().jar.set().unwrap();
+
+    // Another app's link lands from the Work space: it opens in Work's set.
+    let (window, page) = mini.open_shown("https://example.com/");
+    assert_eq!(
+        mini.shell.items.get(page).unwrap().placement,
+        Placement::Mini {
+            profile,
+            jar: zephium_core::logins::Jar::Set(set),
+        }
+    );
+    assert!(mini
+        .engine
+        .calls()
+        .contains(&format!("create {page} https://example.com/ [jar]")));
+
+    // Into Home, which uses the profile's own sign-ins: asked first.
+    mini.shell.handle(Command::Mini {
+        window,
+        action: crate::MiniAction::OpenInSpace(home),
+    });
+    assert!(mini.shell.mini.windows.contains_key(&window));
+    let question = last(&mini.screen).store_ask.expect("the page asks first");
+    assert_eq!(question.tab, Some(page.to_string()));
+    assert_eq!(question.space, home.to_string());
+
+    let before = mini.engine.calls().len();
+    mini.shell
+        .handle_operation(Command::Space(Box::new(crate::SpaceCommand::Answer {
+            ask: question.ask.parse().unwrap(),
+            accept: true,
+        })));
+    assert!(!mini.shell.mini.windows.contains_key(&window));
+    assert_eq!(mini.shell.windows.focused().unwrap().space, home);
+    assert_eq!(active_id(&mini.screen), page);
+    let calls = mini.engine.calls()[before..].to_vec();
+    let close = calls
+        .iter()
+        .position(|call| call == &format!("close {page}"));
+    let create = calls.iter().position(|call| {
+        call.starts_with(&format!("create {page} https://example.com/ "))
+            && !call.ends_with("[jar]")
+    });
+    assert!(
+        matches!((close, create), (Some(close), Some(create)) if close < create),
+        "{calls:?}"
+    );
 }
 
 #[test]

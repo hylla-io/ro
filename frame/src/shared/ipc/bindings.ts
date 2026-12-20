@@ -393,14 +393,24 @@ export const commands = {
 	profilesSetAvatar: (profile: string, avatar: ProfileAvatarInputV1) => __TAURI_INVOKE<OperationAdmission>("profiles_set_avatar", { profile, avatar }),
 	/**  Picks a picture natively and stages its 256px square copy. */
 	profileAvatarPick: () => typedError<ProfileAvatarPickV1, null>(__TAURI_INVOKE("profile_avatar_pick")),
-	spacesCreate: (name: string, look: SpaceLookInputV1) => __TAURI_INVOKE<OperationAdmission>("spaces_create", { name, look }),
-	spacesUpdate: (space: string, name: string, look: SpaceLookInputV1) => __TAURI_INVOKE<OperationAdmission>("spaces_update", { space, name, look }),
+	spacesCreate: (name: string, look: SpaceLookInputV1, login: SpaceLoginInputV1) => __TAURI_INVOKE<OperationAdmission>("spaces_create", { name, look, login }),
+	spacesUpdate: (space: string, name: string, look: SpaceLookInputV1, login: SpaceLoginInputV1) => __TAURI_INVOKE<OperationAdmission>("spaces_update", { space, name, look, login }),
 	spacesDelete: (space: string) => __TAURI_INVOKE<OperationAdmission>("spaces_delete", { space }),
 	spacesReorder: (space: string, before: string | null) => __TAURI_INVOKE<OperationAdmission>("spaces_reorder", { space, before }),
 	spacesSwitch: (space: string) => __TAURI_INVOKE<OperationAdmission>("spaces_switch", { space }),
 	/**  The next (1) or previous (-1) space, for a swipe over the tab list. */
 	spacesStep: (step: number) => __TAURI_INVOKE<OperationAdmission>("spaces_step", { step }),
 	spacesMoveTab: (tab: string, space: string) => __TAURI_INVOKE<OperationAdmission>("spaces_move_tab", { tab, space }),
+	/**
+	 *  The person's answer to the shell's question before a page reloads in
+	 *  other sign-ins. `ask` is the question's id from the projection.
+	 */
+	spacesAnswer: (ask: string, accept: boolean) => __TAURI_INVOKE<OperationAdmission>("spaces_answer", { ask, accept }),
+	/**  A new, signed-out sign-in set for the focused profile. */
+	loginSetsCreate: (name: string) => __TAURI_INVOKE<OperationAdmission>("login_sets_create", { name }),
+	loginSetsRename: (set: string, name: string) => __TAURI_INVOKE<OperationAdmission>("login_sets_rename", { set, name }),
+	/**  Deletes a set no space uses, signing its sites out. */
+	loginSetsDelete: (set: string) => __TAURI_INVOKE<OperationAdmission>("login_sets_delete", { set }),
 	/**  The switcher at rail width, where the column has no room for its own. */
 	spacesMenuPopup: (x: number | null, y: number | null) => __TAURI_INVOKE<boolean>("spaces_menu_popup", { x, y }),
 	operationStatus: (operationId: string) => __TAURI_INVOKE<OperationStatus>("operation_status", { operationId }),
@@ -1254,7 +1264,12 @@ export type BrowsingDataCall =
  *  Everything stored for the site of one page, named by its origin
  *  (`https://host[:port]`), for a command on the page in front.
  */
-{ kind: "forget_page"; origin: string };
+{ kind: "forget_page"; origin: string } |
+/**
+ *  Signs every site out of one sign-in set: its cookies, site data and
+ *  cache. History and the profile's own sign-ins stay.
+ */
+{ kind: "clear_sign_ins"; set: string };
 
 export type BrowsingDataError = "invalid" | "unavailable" | "capacity" |
 /**  The engine took the request and did not complete it. */
@@ -1747,6 +1762,12 @@ export type ItemsState = {
 	tabs: TabView[],
 	active: string | null,
 	split_group: SplitGroupView | null,
+	/**
+	 *  The focused profile's sign-in sets, in the order they were made.
+	 *  Empty for a private window.
+	 */
+	login_sets: LoginSetView[],
+	store_ask: StoreAskView | null,
 };
 
 /**  The keymap changed; read it again. */
@@ -1803,6 +1824,17 @@ export type LoginItemStatus = {
 	enabled: boolean,
 	/**  Registered, but the person still has to allow it in System Settings. */
 	needs_approval: boolean,
+};
+
+/**  A named sign-in set of the focused profile. */
+export type LoginSetView = {
+	id: string,
+	name: string,
+	/**
+	 *  The names of the spaces that use it, in the person's order. A set
+	 *  is deleted only once this is empty.
+	 */
+	spaces: string[],
 };
 
 export type Material = "none" | "vibrancy" | "liquid_glass" | "acrylic" | "mica" | "mica_alt";
@@ -3217,6 +3249,12 @@ export type SpaceIconView =
 
 export type SpaceId = string;
 
+/**
+ *  The sign-ins a space uses: the profile's own, a set by id, or a new
+ *  set the shell makes, and names its id, for this space.
+ */
+export type SpaceLoginInputV1 = { kind: "main" } | { kind: "set"; id: string } | { kind: "new"; name: string };
+
 export type SpaceLookInputV1 = {
 	icon: SpaceIconView | null,
 	color: number,
@@ -3243,6 +3281,8 @@ export type SpaceView = {
 	 *  switcher to stack beside the name. A tab with no icon yet is null.
 	 */
 	previews: (IconRef | null)[],
+	/**  The sign-in set its pages use, or null for the profile's own. */
+	login: string | null,
 };
 
 /**
@@ -3252,6 +3292,23 @@ export type SpaceView = {
  */
 export type SplitGroupView = {
 	members: string[],
+};
+
+export type StoreAskKind =
+/**  A tab would move to a space with other sign-ins. */
+"move" |
+/**  A space with open pages would change its sign-ins. */
+"change";
+
+/**  A question the shell waits on before a page reloads in other sign-ins. */
+export type StoreAskView = {
+	/**  Names the question; the answer carries it back. */
+	ask: string,
+	kind: StoreAskKind,
+	/**  The tab that would move, for focus to return to. */
+	tab: string | null,
+	space: string,
+	space_name: string,
 };
 
 export type SwipePhase =

@@ -67,6 +67,8 @@ async function rail() {
     tabs: [...kept, ...open],
     active: "a",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   // The rail a Mac now keeps for Work and the tools, set directly.
   sidebar.setMode("compact");

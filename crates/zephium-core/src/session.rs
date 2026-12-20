@@ -43,6 +43,18 @@ pub struct SessionState {
     /// stays byte-for-byte what an older build wrote and reads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub logins: Vec<PersistedLoginSet>,
+    /// Sign-in sets of profiles whose deletion is authorized but whose
+    /// stores may not be erased yet. They let an erasure interrupted by a
+    /// restart still name every store. Left out while there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub erasing_logins: Vec<ErasingLoginSet>,
+}
+
+/// A store the engine still has to erase: a set of a deleted profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ErasingLoginSet {
+    pub id: LoginSetId,
+    pub profile: ProfileId,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -267,6 +279,8 @@ pub struct Restored {
     pub splits: Option<Pane>,
     pub recently_closed: Vec<PersistedClosedTab>,
     pub logins: LoginSets,
+    /// Sets of profiles no longer saved, whose stores wait for erasure.
+    pub erasing_logins: Vec<ErasingLoginSet>,
 }
 
 /// Adds the sign-in sets of the snapshot's profiles to `state`. The
@@ -302,7 +316,7 @@ pub fn with_logins(mut state: SessionState, logins: &LoginSets) -> SessionState 
 /// dangerous URLs, and oversized legacy display data never land on disk.
 pub fn canonicalize(state: SessionState) -> SessionState {
     let restored = restore(state);
-    with_logins(
+    let mut canonical = with_logins(
         snapshot_with_recently_closed(
             &restored.profiles,
             &restored.spaces,
@@ -313,7 +327,33 @@ pub fn canonicalize(state: SessionState) -> SessionState {
             &restored.recently_closed,
         ),
         &restored.logins,
-    )
+    );
+    canonical.erasing_logins = restored.erasing_logins;
+    canonical
+}
+
+/// The sets still waiting for erasure: never a live set or a profile's own
+/// store, each once, within bounds.
+fn canonical_erasing_logins(
+    input: Vec<ErasingLoginSet>,
+    profiles: &Profiles,
+    logins: &LoginSets,
+) -> Vec<ErasingLoginSet> {
+    let mut kept: Vec<ErasingLoginSet> = Vec::new();
+    for set in input {
+        if kept.len() >= crate::logins::MAX_SESSION_LOGIN_SETS {
+            break;
+        }
+        if logins.get(set.id).is_none()
+            && profiles
+                .get(ProfileId::from_bytes(set.id.bytes()))
+                .is_none()
+            && !kept.iter().any(|known| known.id == set.id)
+        {
+            kept.push(set);
+        }
+    }
+    kept
 }
 
 pub fn restore(state: SessionState) -> Restored {
@@ -346,6 +386,7 @@ pub fn restore(state: SessionState) -> Restored {
             });
         }
     }
+    let erasing_logins = canonical_erasing_logins(state.erasing_logins, &profiles, &logins);
 
     let mut spaces = Spaces::default();
     for s in state.spaces.into_iter().take(MAX_SESSION_SPACES) {
@@ -457,6 +498,7 @@ pub fn restore(state: SessionState) -> Restored {
         splits,
         recently_closed,
         logins,
+        erasing_logins,
     }
 }
 
@@ -1078,6 +1120,7 @@ mod tests {
             splits: Some(Pane::leaf(ItemId::from(10))),
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         };
         let restored = restore(state);
         assert!(restored.spaces.is_empty());
@@ -1169,6 +1212,7 @@ mod tests {
             }),
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         };
 
         let clean = canonicalize(state);
@@ -1408,6 +1452,60 @@ mod tests {
             restored.spaces.get(SpaceId::from(2)).unwrap().jar,
             Jar::Main
         );
+    }
+
+    #[test]
+    fn sets_waiting_for_erasure_survive_a_restart_but_never_a_live_store() {
+        let (mut state, work) = logins_seed();
+        let live = state.profiles[0].id;
+        let gone = ProfileId::from(77);
+        let pending = LoginSetId::from(9 << 100);
+        let other = LoginSetId::from(10 << 100);
+        state.erasing_logins = vec![
+            ErasingLoginSet {
+                id: pending,
+                profile: gone,
+            },
+            // Twice, a live set, a profile's own id.
+            ErasingLoginSet {
+                id: pending,
+                profile: gone,
+            },
+            ErasingLoginSet {
+                id: work,
+                profile: gone,
+            },
+            ErasingLoginSet {
+                id: LoginSetId::from_bytes(live.bytes()),
+                profile: gone,
+            },
+            // A set deleted from a profile that stays.
+            ErasingLoginSet {
+                id: other,
+                profile: live,
+            },
+        ];
+        let canonical = canonicalize(state.clone());
+        assert_eq!(
+            canonical.erasing_logins,
+            [
+                ErasingLoginSet {
+                    id: pending,
+                    profile: gone,
+                },
+                ErasingLoginSet {
+                    id: other,
+                    profile: live,
+                },
+            ]
+        );
+        let text = serde_json::to_string(&canonical).unwrap();
+        let back: SessionState = serde_json::from_str(&text).unwrap();
+        assert_eq!(restore(back).erasing_logins, canonical.erasing_logins);
+        // None waiting writes no key at all.
+        state.erasing_logins.clear();
+        let value = serde_json::to_value(canonicalize(state)).unwrap();
+        assert!(value.get("erasing_logins").is_none());
     }
 
     #[test]

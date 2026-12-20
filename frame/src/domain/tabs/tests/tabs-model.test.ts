@@ -35,6 +35,8 @@ function snapshot(value: number, tabs: TabView[], active: string | null): ItemsS
     tabs,
     active,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   };
 }
 

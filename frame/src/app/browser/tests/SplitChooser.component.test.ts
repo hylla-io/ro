@@ -64,6 +64,8 @@ function project(overrides: Partial<ItemsChanged> = {}) {
     tabs: all,
     active: "a",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
     ...overrides,
   };
   emitNativeEvent("itemsChanged", items);

@@ -26,7 +26,7 @@
   import { EssentialsRail } from "$features/essentials";
   import { chooseFromButtonMenu, ExtensionsSection, PinnedExtensions } from "$features/extensions";
   import { loadWebExtensionManager, StoreInstallRail } from "$features/webext";
-  import { sidebarTree } from "$features/tabs";
+  import { loadStoreAsk, sidebarTree } from "$features/tabs";
   import { SidebarBody } from "$features/tabs";
   import { DevicesButton, SyncUndo } from "$features/devices";
   import { AppletsRow } from "$features/applets";
@@ -319,6 +319,29 @@
   function linkCopied(copied: boolean) {
     if (copied) notices.show(m.notice_link_copied());
   }
+
+  // Loaded when native first asks before a page reloads in other sign-ins,
+  // then kept: the dialog closes itself, and a modal must not vanish open.
+  let StoreAsk = $state.raw<Component | null>(null);
+  $effect(() => {
+    if (!tabs.storeAsk() || untrack(() => StoreAsk)) return;
+    let live = true;
+    void loadStoreAsk().then(
+      (module) => {
+        if (live) StoreAsk = module.default;
+      },
+      () => {
+        if (!live) return;
+        const ask = tabs.storeAsk();
+        // Unanswerable here: no is the answer that changes nothing.
+        if (ask) void tabs.answerStoreAsk(ask.ask, false);
+        notices.show(m.surface_render_failed(), "data");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  });
 
   // Loaded when a command first asks to clear a site's data, then kept: the
   // dialog closes itself, and a native modal must never be removed while open.
@@ -814,6 +837,7 @@
   </div>
 </div>
 {#if ClearSiteData}<ClearSiteData />{/if}
+{#if StoreAsk}<StoreAsk />{/if}
 
 <style>
   .stage-column {

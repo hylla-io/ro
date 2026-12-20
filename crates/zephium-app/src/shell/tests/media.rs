@@ -192,6 +192,7 @@ fn the_player_follows_its_tab_across_spaces_and_goes_to_it() {
     shell.handle(Command::Space(Box::new(crate::SpaceCommand::Create {
         name: "Work".into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     assert_ne!(shell.windows.focused().unwrap().space, home);
     assert_eq!(player(&shell).unwrap().tab_id, item.to_string());

@@ -116,6 +116,9 @@ pub enum Placement {
     /// one.
     Mini {
         profile: ProfileId,
+        /// The cookie jar the page opened in: its opener's, or the space's
+        /// it was opened from. It stays the page's store for its whole life.
+        jar: crate::logins::Jar,
     },
 }
 

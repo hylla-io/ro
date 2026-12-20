@@ -333,6 +333,8 @@ fn divider_drag_updates_ratio_and_projects_strips() {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let (sink, strip_sink) = (screen.clone(), strips.clone());
     let mut shell = Shell::new(

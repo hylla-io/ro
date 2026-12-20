@@ -25,6 +25,7 @@ import {
   DashboardSquare02Icon,
   LaptopPhoneSyncIcon,
   DashboardSquare01Icon,
+  Key01Icon,
 } from "@hugeicons/core-free-icons";
 /** Navigation order: groups in `groups` order, sections within a group as
  *  listed here. Ids are deep-link targets, so a rename changes titles only. */
@@ -91,6 +92,13 @@ const allSections = [
     title: m.section_profiles,
     description: m.section_profiles_description,
     icon: UserMultiple02Icon,
+  },
+  {
+    id: "signins",
+    group: "browser",
+    title: m.section_sign_ins,
+    description: m.section_sign_ins_description,
+    icon: Key01Icon,
   },
   {
     id: "work",

@@ -149,6 +149,7 @@ fn changing_space_cancels_selection_and_keeps_each_spaces_history() {
     shell.handle(Command::Space(Box::new(crate::SpaceCommand::Create {
         name: "Other".into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     let other = loaded(&mut shell, &screen, "other");
     shell.handle(Command::TabSwitcher {

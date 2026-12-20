@@ -1,7 +1,14 @@
 import { listenAll } from "$shared/lib/lifecycle";
 import { forgetDrafts } from "$shared/lib/drafts";
 import { flushSync } from "svelte";
-import type { ItemsState, SpaceLookInputV1, TabMenuContext, TabView } from "$shared/ipc/bindings";
+import type {
+  BrowsingDataResponse,
+  ItemsState,
+  SpaceLoginInputV1,
+  SpaceLookInputV1,
+  TabMenuContext,
+  TabView,
+} from "$shared/ipc/bindings";
 import { settle } from "$domain/operations";
 import { commands } from "$shared/ipc/bindings";
 import { events } from "$shared/ipc/native-events";
@@ -18,6 +25,10 @@ export const spaces = () => state.spaces;
 export const activeSpaceId = () => state.active_space_id;
 export const activeSpace = () => state.spaces.find((space) => space.id === state.active_space_id);
 export const sidebarNodes = () => state.nodes;
+/** The focused profile's sign-in sets, each with the spaces that use it. */
+export const loginSets = () => state.login_sets;
+/** The question native waits on before a page reloads in other sign-ins. */
+export const storeAsk = () => state.store_ask;
 export const activeTab = (): TabView | undefined =>
   state.tabs.find((tab) => tab.id === state.active);
 
@@ -248,10 +259,36 @@ function copyLink(url: string | null | undefined): Promise<boolean> {
 /** Space intents settle on native's answer; the projection carries the result. */
 export const switchSpace = (id: string) => settle(commands.spacesSwitch(id));
 export const stepSpace = (step: 1 | -1) => settle(commands.spacesStep(step));
-export const createSpace = (name: string, look: SpaceLookInputV1) =>
-  settle(commands.spacesCreate(name, look));
-export const updateSpace = (id: string, name: string, look: SpaceLookInputV1) =>
-  settle(commands.spacesUpdate(id, name, look));
+const MAIN_SIGN_INS: SpaceLoginInputV1 = { kind: "main" };
+export const createSpace = (
+  name: string,
+  look: SpaceLookInputV1,
+  login: SpaceLoginInputV1 = MAIN_SIGN_INS,
+) => settle(commands.spacesCreate(name, look, login));
+/** `login` left out keeps the sign-ins the space has. */
+export const updateSpace = (
+  id: string,
+  name: string,
+  look: SpaceLookInputV1,
+  login: SpaceLoginInputV1 = keptLogin(id),
+) => settle(commands.spacesUpdate(id, name, look, login));
+function keptLogin(id: string): SpaceLoginInputV1 {
+  const set = state.spaces.find((space) => space.id === id)?.login ?? null;
+  return set === null ? MAIN_SIGN_INS : { kind: "set", id: set };
+}
+/** Answers native's question before a page reloads in other sign-ins. */
+export const answerStoreAsk = (ask: string, accept: boolean) =>
+  settle(commands.spacesAnswer(ask, accept));
+export const createLoginSet = (name: string) => settle(commands.loginSetsCreate(name));
+export const renameLoginSet = (id: string, name: string) =>
+  settle(commands.loginSetsRename(id, name));
+export const deleteLoginSet = (id: string) => settle(commands.loginSetsDelete(id));
+/** Signs every site out of one set; the profile's own sign-ins stay. */
+export async function clearLoginSet(id: string): Promise<BrowsingDataResponse> {
+  const owner = state.profile?.id;
+  if (owner === undefined) return { kind: "error", error: "invalid" };
+  return commands.browsingDataCall(owner, { kind: "clear_sign_ins", set: id });
+}
 export async function deleteSpace(id: string) {
   const owner = state.profile?.id;
   const result = await settle(commands.spacesDelete(id));

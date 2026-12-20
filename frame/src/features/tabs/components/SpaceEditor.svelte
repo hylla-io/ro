@@ -1,7 +1,12 @@
 <script lang="ts">
   import * as m from "$shared/i18n/messages";
   import { Tick02Icon, UnavailableIcon } from "@hugeicons/core-free-icons";
-  import type { SpaceIconView, SpaceThemeView, SpaceView } from "$shared/ipc/bindings";
+  import type {
+    SpaceIconView,
+    SpaceLoginInputV1,
+    SpaceThemeView,
+    SpaceView,
+  } from "$shared/ipc/bindings";
   import { tabs } from "$domain/tabs";
   import { palette, theme as appearance } from "$domain/appearance";
   import { preferences } from "$domain/preferences";
@@ -53,6 +58,62 @@
   let disposed = false;
   let again = false;
   let typing: ReturnType<typeof setTimeout> | undefined;
+  const uid = $props.id();
+
+  // Sign-ins change only when the person picks other ones, never by Escape:
+  // native asks before open pages reload, and the picker shows what native
+  // holds, so a question declined puts it back by itself.
+  const NEW_SIGN_INS = "new";
+  const signIns = $derived(tabs.spaces().find((entry) => entry.id === id)?.login ?? null);
+  const sets = $derived(tabs.loginSets());
+  const privateWindow = $derived(tabs.profile()?.kind === "incognito");
+  let picker = $state<HTMLSelectElement>();
+  let naming = $state(false);
+  let newName = $state("");
+  let nameField = $state<HTMLInputElement>();
+  let login: SpaceLoginInputV1 | undefined;
+
+  $effect(() => {
+    const shown = signIns ?? "";
+    if (picker && !naming && picker.value !== shown) picker.value = shown;
+  });
+
+  function pickSignIns(value: string) {
+    if (value === NEW_SIGN_INS) {
+      naming = true;
+      newName = "";
+      queueMicrotask(() => nameField?.focus());
+      return;
+    }
+    naming = false;
+    login = value === "" ? { kind: "main" } : { kind: "set", id: value };
+    void settlePicker();
+  }
+
+  /** Once native answered, the picker shows what it holds: a question
+   *  still open, or declined, leaves the space's sign-ins as they were. */
+  async function settlePicker() {
+    await commit();
+    if (picker && !naming) picker.value = signIns ?? "";
+  }
+
+  function stopNaming() {
+    naming = false;
+    if (picker) picker.value = signIns ?? "";
+    picker?.focus();
+  }
+
+  function addSignIns() {
+    const chosen = newName.trim();
+    if (!chosen) {
+      nameField?.focus();
+      return;
+    }
+    naming = false;
+    login = { kind: "new", name: chosen };
+    void settlePicker();
+    picker?.focus();
+  }
 
   async function commit() {
     clearTimeout(typing);
@@ -70,7 +131,12 @@
       again = false;
       named = name.trim() || named;
       try {
-        const { outcome } = await tabs.updateSpace(id, named, { icon, color, theme: chosen });
+        const asked = login;
+        login = undefined;
+        const look = { icon, color, theme: chosen };
+        const { outcome } = await (asked === undefined
+          ? tabs.updateSpace(id, named, look)
+          : tabs.updateSpace(id, named, look, asked));
         failed = outcome !== "applied" && outcome !== "no_op";
       } catch {
         failed = true;
@@ -180,6 +246,7 @@
       event.stopPropagation();
       if (deleting) return;
       if (confirming) confirming = false;
+      else if (naming) stopNaming();
       else restore();
     };
     window.addEventListener("keydown", escape, true);
@@ -272,6 +339,53 @@
               )}{/if}{/if}
         </div>
       </div>
+
+      {#if !privateWindow}
+        <div class="group">
+          <label class="group-head" for={`${uid}-sign-ins`}>{m.sign_ins_label()}</label>
+          <select
+            bind:this={picker}
+            id={`${uid}-sign-ins`}
+            class="editor-select"
+            aria-describedby={signIns !== null || naming ? `${uid}-sign-ins-help` : undefined}
+            onchange={(event) => pickSignIns(event.currentTarget.value)}
+          >
+            <option value="" selected={signIns === null}>{m.sign_ins_main()}</option>
+            {#each sets as set (set.id)}
+              <option value={set.id} selected={signIns === set.id}>{set.name}</option>
+            {/each}
+            <option value={NEW_SIGN_INS}>{m.sign_ins_new()}</option>
+          </select>
+          {#if naming}
+            <div class="sign-ins-new">
+              <input
+                bind:this={nameField}
+                bind:value={newName}
+                class="editor-name sign-ins-name"
+                maxlength={48}
+                aria-label={m.sign_ins_new_name()}
+                placeholder={m.sign_ins_new_placeholder()}
+                spellcheck="false"
+                autocomplete="off"
+                onkeydown={(event) => {
+                  if (event.key !== "Enter" || event.isComposing) return;
+                  event.preventDefault();
+                  addSignIns();
+                }}
+              />
+              <Button size="compact" variant="ghost" onclick={stopNaming}
+                >{m.sign_ins_cancel()}</Button
+              >
+              <Button size="compact" variant="secondary" onclick={addSignIns}
+                >{m.sign_ins_add()}</Button
+              >
+            </div>
+          {/if}
+          {#if signIns !== null || naming}
+            <p id={`${uid}-sign-ins-help`} class="group-help">{m.sign_ins_help()}</p>
+          {/if}
+        </div>
+      {/if}
 
       {#if failed}<p class="editor-error" role="alert">{m.space_save_failed()}</p>{/if}
     </div>
@@ -483,6 +597,42 @@
   .editor-error {
     color: var(--color-danger);
     font-size: var(--text-label);
+  }
+
+  .editor-select {
+    min-width: 0;
+    min-height: 32px;
+    padding-inline: 8px;
+    border: 0;
+    border-radius: var(--radius-inset);
+    background: var(--row-hover);
+    box-shadow: var(--row-rim);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--text-body);
+  }
+
+  .editor-select:focus-visible {
+    box-shadow: var(--shadow-field-focus);
+    outline: none;
+  }
+
+  .sign-ins-new {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sign-ins-name {
+    flex: 1 1 120px;
+  }
+
+  .group-help {
+    padding-inline: 2px;
+    color: var(--color-muted);
+    font-size: var(--text-caption);
+    line-height: 1.45;
   }
 
   .editor-foot {

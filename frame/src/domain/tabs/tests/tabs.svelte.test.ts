@@ -137,6 +137,8 @@ describe("Svelte tab state lifecycle", () => {
       tabs,
       active: tabs[0]?.id ?? null,
       split_group: null,
+      login_sets: [],
+      store_ask: null,
     });
     const empty = { ...tab("fresh", 1), url: null };
     harness.listeners.items?.({ payload: snapshot(2, [empty]) });
@@ -163,6 +165,8 @@ describe("Svelte tab state lifecycle", () => {
         tabs: [tab("a", 2), tab("b", 2)],
         active: "a",
         split_group: null,
+        login_sets: [],
+        store_ask: null,
       },
     });
     state.openTabMenu("b", 10, 20);
@@ -198,6 +202,8 @@ describe("Svelte tab state lifecycle", () => {
         tabs: [first],
         active: "a",
         split_group: null,
+        login_sets: [],
+        store_ask: null,
       },
     });
 
@@ -233,6 +239,8 @@ describe("Svelte tab state lifecycle", () => {
       tabs,
       active,
       split_group: split,
+      login_sets: [],
+      store_ask: null,
     });
 
     harness.listeners.items?.({ payload: snapshot(2, [tab("a", 2), tab("b", 2)], "a") });

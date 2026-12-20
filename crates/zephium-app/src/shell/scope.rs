@@ -1,6 +1,33 @@
 //! Profile, space, and item authorization scope helpers.
 
 use super::*;
+use zephium_core::logins::Jar;
+
+/// What moving a page from one store to another asks of its view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StoreMove {
+    /// Both stores are the same: the live page simply moves.
+    Same,
+    /// The page must be rebuilt in the other store, which may sign it out,
+    /// so the person is asked first.
+    Other,
+    /// A page never crosses profiles, and a private page never leaves its
+    /// private store.
+    Refused,
+}
+
+/// Plain data: whether a page now in `from` may live in `to`, and at
+/// what cost.
+pub(crate) fn store_move(from: Partition, to: Partition) -> StoreMove {
+    let private = |partition| matches!(partition, Partition::Ephemeral(_));
+    if from.profile() != to.profile() || private(from) != private(to) {
+        StoreMove::Refused
+    } else if from.store_identifier() == to.store_identifier() {
+        StoreMove::Same
+    } else {
+        StoreMove::Other
+    }
+}
 
 impl Shell {
     /// Extensions may address Browse tabs throughout their profile, but never
@@ -18,8 +45,26 @@ impl Shell {
             Placement::Favorites { space } | Placement::Space { space, .. } => {
                 self.spaces.get(space).map(|s| s.profile)
             }
-            Placement::Mini { profile } => Some(profile),
+            Placement::Mini { profile, .. } => Some(profile),
         }
+    }
+
+    /// The cookie jar an item's page uses: its space's, or for a mini
+    /// window's page the jar it opened in.
+    pub(super) fn jar_of_item(&self, id: ItemId) -> Jar {
+        match self.items.get(id).map(|item| item.placement) {
+            Some(Placement::Favorites { space } | Placement::Space { space, .. }) => {
+                self.spaces.get(space).map_or(Jar::Main, |space| space.jar)
+            }
+            Some(Placement::Mini { jar, .. }) => jar,
+            None => Jar::Main,
+        }
+    }
+
+    /// The store a page of `space` uses, if the space exists.
+    pub(super) fn space_partition(&self, space: SpaceId) -> Option<Partition> {
+        let space = self.spaces.get(space)?;
+        Some(self.partition_for(space.profile, space.jar))
     }
 
     /// A space is an authorization boundary for UI-directed item IDs: its
@@ -75,7 +120,22 @@ impl Shell {
                     .default_profile()
                     .unwrap_or(ProfileId::from(0))
             });
-        self.partition_of_profile(profile)
+        self.partition_for(profile, self.jar_of_item(id))
+    }
+
+    /// The store for pages of `profile` in `jar`. A private profile always
+    /// keeps its own ephemeral store, and a set the profile does not own, or
+    /// that is gone, falls back to the profile's own store.
+    pub(super) fn partition_for(&self, profile: ProfileId, jar: Jar) -> Partition {
+        let main = self.partition_of_profile(profile);
+        match (main, jar) {
+            (Partition::Default(_) | Partition::Persistent(_), Jar::Set(set))
+                if self.logins.admits(profile, jar) =>
+            {
+                Partition::Jar(profile, set)
+            }
+            _ => main,
+        }
     }
 
     pub(super) fn partition_of_profile(&self, profile: ProfileId) -> Partition {
@@ -162,5 +222,81 @@ impl Shell {
             .copied()
             .filter(|id| self.items.tab(*id).is_some())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zephium_core::ids::LoginSetId;
+
+    #[test]
+    fn a_move_keeps_its_view_only_within_one_store() {
+        let me = ProfileId::from(1);
+        let you = ProfileId::from(2);
+        let work = LoginSetId::from(3 << 100);
+        let play = LoginSetId::from(4 << 100);
+        let cases = [
+            (
+                Partition::Default(me),
+                Partition::Default(me),
+                StoreMove::Same,
+            ),
+            (
+                Partition::Persistent(me),
+                Partition::Persistent(me),
+                StoreMove::Same,
+            ),
+            (
+                Partition::Jar(me, work),
+                Partition::Jar(me, work),
+                StoreMove::Same,
+            ),
+            (
+                Partition::Ephemeral(me),
+                Partition::Ephemeral(me),
+                StoreMove::Same,
+            ),
+            (
+                Partition::Persistent(me),
+                Partition::Jar(me, work),
+                StoreMove::Other,
+            ),
+            (
+                Partition::Jar(me, work),
+                Partition::Default(me),
+                StoreMove::Other,
+            ),
+            (
+                Partition::Jar(me, work),
+                Partition::Jar(me, play),
+                StoreMove::Other,
+            ),
+            // A private page never leaves its store, nor does one enter it.
+            (
+                Partition::Ephemeral(me),
+                Partition::Persistent(me),
+                StoreMove::Refused,
+            ),
+            (
+                Partition::Jar(me, work),
+                Partition::Ephemeral(me),
+                StoreMove::Refused,
+            ),
+            // Nor does a page cross profiles.
+            (
+                Partition::Persistent(me),
+                Partition::Persistent(you),
+                StoreMove::Refused,
+            ),
+            (
+                Partition::Jar(me, work),
+                Partition::Jar(you, work),
+                StoreMove::Refused,
+            ),
+        ];
+        for (from, to, expected) in cases {
+            assert_eq!(store_move(from, to), expected, "{from:?} to {to:?}");
+        }
     }
 }

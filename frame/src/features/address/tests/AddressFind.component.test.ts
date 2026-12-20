@@ -38,6 +38,8 @@ async function field() {
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const screen = await render(AddressField);
   const address = screen.container.querySelector<HTMLInputElement>("[data-zephium-address]")!;

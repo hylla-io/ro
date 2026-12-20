@@ -5,7 +5,16 @@ import RailSpaces from "../components/RailSpaces.svelte";
 import type { SpaceView } from "$shared/ipc/bindings";
 
 const fixture = vi.hoisted(() => ({
-  active: { id: "space", name: "Main", icon: null, color: 0, theme: null, tabs: 0, previews: [] },
+  active: {
+    id: "space",
+    name: "Main",
+    icon: null,
+    color: 0,
+    theme: null,
+    tabs: 0,
+    previews: [],
+    login: null,
+  },
 }));
 const active: SpaceView = fixture.active;
 vi.mock("$domain/tabs", () => ({ tabs: { spaces: () => [fixture.active] } }));

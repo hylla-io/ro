@@ -314,6 +314,7 @@ fn durable_result_process() {
             splits: None,
             recently_closed: vec![],
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         });
         assert!(store.flush());
     }

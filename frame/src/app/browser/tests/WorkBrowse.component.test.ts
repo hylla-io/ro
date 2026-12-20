@@ -64,6 +64,8 @@ async function workspace() {
     active: tab.id,
     nodes: [],
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const session = environmentSession(profile, space)!;
   vi.spyOn(session, "start").mockResolvedValue();

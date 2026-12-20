@@ -59,6 +59,8 @@ test("activating either Essentials list clears the sidebar selection before nati
     tabs: all,
     active: "a",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const screen = await render(Shell);
   const selected = () => screen.container.querySelectorAll('[data-multi-selected="true"]');
@@ -102,6 +104,8 @@ test("Settings takes the whole column and returns to the same web tab", async ()
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   };
   emitNativeEvent("itemsChanged", items);
   const screen = await render(Shell);
@@ -135,6 +139,8 @@ test("Work keeps the column as the rail of tabs, and a tab chosen there opens ov
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const screen = await render(Shell);
   const column = screen.container.querySelector("aside")!;
@@ -183,6 +189,8 @@ test("leaving Work or Settings gives back the column the window had", async () =
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   };
   emitNativeEvent("itemsChanged", items);
   const screen = await render(Shell);
@@ -228,6 +236,8 @@ test("the new tab settings button opens General after another section was select
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const screen = await render(Shell);
   await screen.getByRole("button", { name: "Customize New Tab" }).click();

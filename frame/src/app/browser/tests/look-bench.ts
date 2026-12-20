@@ -78,6 +78,8 @@ export async function paint() {
     tabs: [...kept, ...open],
     active: "github",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
 }
 

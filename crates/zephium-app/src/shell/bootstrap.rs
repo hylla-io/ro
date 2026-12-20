@@ -87,6 +87,7 @@ impl Shell {
                 self.profiles = restored.profiles;
                 self.spaces = restored.spaces;
                 self.logins = restored.logins;
+                self.erasing_logins = restored.erasing_logins;
                 self.items = restored.items;
                 active_item = restored.active_item;
                 active_space = restored.active_space;
@@ -125,6 +126,7 @@ impl Shell {
                 self.profiles = restored.profiles;
                 self.spaces = restored.spaces;
                 self.logins = restored.logins;
+                self.erasing_logins = restored.erasing_logins;
                 self.items = restored.items;
                 active_item = restored.active_item;
                 active_space = restored.active_space;
@@ -197,6 +199,12 @@ impl Shell {
             }
         }
 
+        // A deleted set's store waits for erasure with its own profile, or
+        // with a deletion still in the journal; one of a finished deletion
+        // is gone already.
+        self.erasing_logins.retain(|set| {
+            self.profiles.get(set.profile).is_some() || journal_profiles.contains(&set.profile)
+        });
         for PendingProfileDeletion {
             profile,
             native_erasure_verified,
@@ -232,6 +240,15 @@ impl Shell {
             }
         }
         self.profile_deletion.batch_deadline = None;
+        let unerased: Vec<_> = self
+            .erasing_logins
+            .iter()
+            .filter(|set| self.profiles.get(set.profile).is_some())
+            .map(|set| (set.profile, set.id))
+            .collect();
+        for (profile, set) in unerased {
+            self.erase_login_set(profile, set);
+        }
         if splits
             .as_ref()
             .is_some_and(|tree| tree.tabs().len() > MAX_VISIBLE_PANES)

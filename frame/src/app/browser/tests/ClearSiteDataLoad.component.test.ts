@@ -58,6 +58,8 @@ function project(profile: string) {
     tabs: [tab, other],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
 }
 

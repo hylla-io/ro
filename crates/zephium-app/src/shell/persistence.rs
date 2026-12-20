@@ -81,7 +81,7 @@ impl Shell {
             return;
         }
         let (space, active, splits) = self.persisted_scope();
-        let state = session::with_logins(
+        let mut state = session::with_logins(
             session::snapshot_with_recently_closed(
                 &self.profiles,
                 &self.spaces,
@@ -93,6 +93,7 @@ impl Shell {
             ),
             &self.logins,
         );
+        state.erasing_logins = self.erasing_logins.clone();
         self.store.save_session(state);
     }
 }

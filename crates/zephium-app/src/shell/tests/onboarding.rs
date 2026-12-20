@@ -138,6 +138,7 @@ fn a_kept_site_belongs_to_the_space_it_was_kept_in() {
     shell.handle_operation(Command::Space(Box::new(crate::SpaceCommand::Create {
         name: "Studio".into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     assert_ne!(shell.windows.focused().unwrap().space, home);
     assert!(kept(&shell).is_empty());

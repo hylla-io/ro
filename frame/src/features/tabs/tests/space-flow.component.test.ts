@@ -27,7 +27,7 @@ import * as requests from "../lib/space-requests.svelte";
 import { effectRoot } from "./effect-root.svelte";
 
 function space(id: string): SpaceView {
-  return { id, name: id, icon: null, color: 0, theme: null, tabs: 0, previews: [] };
+  return { id, name: id, icon: null, color: 0, theme: null, tabs: 0, previews: [], login: null };
 }
 
 test("a later request does not drop the column release the first took", () => {

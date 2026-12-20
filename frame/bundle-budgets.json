@@ -190,6 +190,10 @@
       "js": 14393,
       "css": 2307
     },
+    "lazy:features/settings/components/sections/SignInsPage.svelte": {
+      "js": 10500,
+      "css": 2532
+    },
     "lazy:features/settings/components/sections/SitesPage.svelte": {
       "js": 12328,
       "css": 1661
@@ -233,6 +237,10 @@
     "lazy:features/tabs/components/SpaceSwitcher.svelte": {
       "js": 5802,
       "css": 4029
+    },
+    "lazy:features/tabs/components/StoreAskDialog.svelte": {
+      "js": 2889,
+      "css": 807
     },
     "lazy:features/tabs/components/TabCapacityState.svelte": {
       "js": 1546,

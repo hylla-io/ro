@@ -240,11 +240,13 @@ pub enum SpaceCommand {
     Create {
         name: String,
         look: zephium_core::spaces::SpaceLook,
+        jar: JarChoice,
     },
     Update {
         id: zephium_core::ids::SpaceId,
         name: String,
         look: zephium_core::spaces::SpaceLook,
+        jar: JarChoice,
     },
     Delete(zephium_core::ids::SpaceId),
     Reorder {
@@ -260,6 +262,33 @@ pub enum SpaceCommand {
     },
     /// Moves the tab in front, for the menu bar.
     MoveActive(zephium_core::ids::SpaceId),
+    /// The person's answer to the question the shell asked before a page
+    /// moves to other sign-ins: `ask` names the question it answers.
+    Answer {
+        ask: u64,
+        accept: bool,
+    },
+    /// A new, signed-out sign-in set for the focused profile; the shell
+    /// mints its id.
+    CreateLoginSet {
+        name: String,
+    },
+    RenameLoginSet {
+        id: zephium_core::ids::LoginSetId,
+        name: String,
+    },
+    /// Deletes a set no space uses and erases its store.
+    DeleteLoginSet(zephium_core::ids::LoginSetId),
+}
+
+/// The sign-ins a space's pages use, as the person chose them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JarChoice {
+    /// The profile's own sign-ins.
+    Main,
+    Set(zephium_core::ids::LoginSetId),
+    /// A new, signed-out set with this name, made for the space.
+    New(String),
 }
 
 /// Something the toolbar of a mini window asks of its page.
@@ -938,6 +967,11 @@ pub enum Command {
     /// outcome itself stays in a bounded inbox so queue overload cannot lose
     /// the security-critical proof.
     ProfileDeletionReady(ProfileId),
+    /// The engine answered the erasure of a deleted sign-in set's store.
+    LoginSetErased {
+        set: zephium_core::ids::LoginSetId,
+        verified: bool,
+    },
     /// Small wake for one exact compiler result retained in the bounded
     /// profile inbox. The immutable compiled artifact never enters the actor
     /// command queue.

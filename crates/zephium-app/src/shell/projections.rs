@@ -217,6 +217,8 @@ impl Shell {
                 && offered.tabs == snapshot.tabs
                 && offered.active == snapshot.active
                 && offered.split_group == snapshot.split_group
+                && offered.login_sets == snapshot.login_sets
+                && offered.store_ask == snapshot.store_ask
         });
         if !same {
             *last = Some(snapshot.clone());
@@ -341,6 +343,8 @@ impl Shell {
                 .filter(|id| sidebar.tab_ids.contains(id))
                 .map(|id| id.to_string()),
             split_group,
+            login_sets: self.login_set_views(profile.id),
+            store_ask: self.store_ask_view(profile.id),
         })
     }
 

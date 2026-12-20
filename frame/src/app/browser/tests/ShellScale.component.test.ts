@@ -48,6 +48,8 @@ function state(count: number, active: number, titled = -1, step = 0) {
     tabs: list,
     active: list[active]!.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   };
 }
 

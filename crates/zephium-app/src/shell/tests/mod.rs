@@ -2411,6 +2411,8 @@ fn setup_with(store: Arc<FakeStore>) -> (Shell, Arc<FakeEngine>, Screen) {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let sink = screen.clone();
     let mut shell = Shell::new_with_failure(
@@ -2477,6 +2479,8 @@ fn setup_with_icon_log(store: Arc<FakeStore>) -> (Shell, Arc<FakeEngine>, Screen
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let icons: IconLog = Arc::new(Mutex::new(Vec::new()));
     let sink = screen.clone();
@@ -2513,6 +2517,8 @@ fn setup_with_async_chrome() -> (Shell, Arc<FakeEngine>, Arc<AsyncChrome>, Scree
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let sink = screen.clone();
     let mut shell = Shell::new(
@@ -2550,6 +2556,8 @@ pub(super) fn setup_with_operation_log_and_failure(
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let operations: OperationLog = Arc::new(Mutex::new(Vec::new()));
     let sink = screen.clone();
@@ -2720,6 +2728,7 @@ mod favicons;
 mod fullscreen;
 mod history;
 mod history_list;
+mod logins;
 mod lookup;
 mod media;
 mod mini;

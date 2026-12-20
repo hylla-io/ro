@@ -30,6 +30,8 @@ test("a new tab opened from Settings over a page shows the new tab", async () =>
     active_space_id: "space",
     nodes: [],
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   };
   emitNativeEvent("itemsChanged", {
     ...base,

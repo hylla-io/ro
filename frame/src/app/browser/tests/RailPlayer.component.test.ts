@@ -161,6 +161,8 @@ test("with none kept it stands one gap above the rule, as the profile does below
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const { query } = await rail();
   const disc = query(".media-disc");

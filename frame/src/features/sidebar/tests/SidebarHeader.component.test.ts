@@ -73,6 +73,8 @@ async function rail(over: Parameters<typeof tabFixture>[0]) {
     tabs: [tab],
     active: tab.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const screen = await render(SidebarHeader, { compact: true, ontoggle: () => {} });
   await screen.getByRole("button", { name: "Sidebar options" }).click();

@@ -9,12 +9,17 @@ const native = vi.hoisted(() => ({
   update: vi.fn<typeof import("$domain/tabs").tabs.updateSpace>(),
   remove: vi.fn<typeof import("$domain/tabs").tabs.deleteSpace>(),
   profile: "personal",
+  kind: "default" as "default" | "incognito",
+  login: null as string | null,
+  sets: [] as { id: string; name: string; spaces: string[] }[],
 }));
 vi.mock("$domain/tabs", () => ({
   tabs: {
     updateSpace: native.update,
     deleteSpace: native.remove,
-    profile: () => ({ id: native.profile }),
+    profile: () => ({ id: native.profile, kind: native.kind }),
+    spaces: () => [{ id: "studio", login: native.login }],
+    loginSets: () => native.sets,
   },
 }));
 
@@ -44,6 +49,9 @@ afterEach(() => {
   native.update.mockReset();
   native.remove.mockReset();
   native.profile = "personal";
+  native.kind = "default";
+  native.login = null;
+  native.sets = [];
 });
 
 test("Done waits for the name and keeps it available to retry after a refusal", async () => {
@@ -205,4 +213,78 @@ test("canceling a refused removal does not repeat the last save", async () => {
   await done.click();
   expect(close.mock.calls).toEqual([[true]]);
   expect(native.update).not.toHaveBeenCalled();
+});
+
+const HELP =
+  "Sites in this space keep their own sign-ins. Extensions do not run in these tabs yet.";
+
+test("one labelled picker offers Main, each set and New sign-ins…", async () => {
+  native.sets = [
+    { id: "work", name: "Work", spaces: [] },
+    { id: "client", name: "Client", spaces: [] },
+  ];
+  const { screen } = await edit();
+  const picker = screen.getByRole("combobox", { name: "Sign-ins" });
+  await expect.element(picker).toHaveValue("");
+  const options = [...picker.element().querySelectorAll("option")].map((option) => option.text);
+  expect(options).toEqual(["Main", "Work", "Client", "New sign-ins…"]);
+  // Main keeps the profile's own sign-ins: nothing to explain.
+  expect(screen.getByText(HELP).query()).toBeNull();
+});
+
+test("choosing a set sends it alone and the picker follows what native holds", async () => {
+  native.sets = [{ id: "work", name: "Work", spaces: [] }];
+  const { screen } = await edit();
+  const picker = screen.getByRole("combobox", { name: "Sign-ins" });
+  await picker.selectOptions("Work");
+  await expect
+    .poll(() => native.update.mock.lastCall)
+    .toEqual([
+      "studio",
+      "Studio",
+      { icon: null, color: 0, theme: null },
+      { kind: "set", id: "work" },
+    ]);
+  // Native asked first and has not changed it: the picker shows Main again.
+  await expect.element(picker).toHaveValue("");
+  // A later change keeps whatever native holds.
+  await screen.getByRole("radio", { name: "Color 7" }).click();
+  await expect.poll(() => native.update.mock.calls.length).toBe(2);
+  expect(native.update.mock.lastCall).toHaveLength(3);
+});
+
+test("a space with its own sign-ins says what that means, extensions included", async () => {
+  native.login = "work";
+  native.sets = [{ id: "work", name: "Work", spaces: ["Studio"] }];
+  const { screen } = await edit();
+  const picker = screen.getByRole("combobox", { name: "Sign-ins" });
+  await expect.element(picker).toHaveValue("work");
+  await expect.element(picker).toHaveAccessibleDescription(HELP);
+});
+
+test("New sign-ins… asks for a name, by keyboard too, and Escape steps back", async () => {
+  const { screen, close } = await edit();
+  const picker = screen.getByRole("combobox", { name: "Sign-ins" });
+  await picker.selectOptions("New sign-ins…");
+  const name = screen.getByRole("textbox", { name: "Name for the new sign-ins" });
+  await expect.element(name).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(name).not.toBeInTheDocument();
+  await expect.element(picker).toHaveFocus();
+  await expect.element(picker).toHaveValue("");
+  expect(close).not.toHaveBeenCalled();
+
+  await picker.selectOptions("New sign-ins…");
+  await screen.getByRole("textbox", { name: "Name for the new sign-ins" }).fill("  Client  ");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => native.update.mock.lastCall?.[3])
+    .toEqual({ kind: "new", name: "Client" });
+  expect(close).not.toHaveBeenCalled();
+});
+
+test("a private window shows no sign-ins picker", async () => {
+  native.kind = "incognito";
+  const { screen } = await edit();
+  expect(screen.getByRole("combobox", { name: "Sign-ins" }).query()).toBeNull();
 });

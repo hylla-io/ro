@@ -68,6 +68,8 @@ async function rail(
     tabs: open,
     active: "a",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   sidebar.setMode("compact");
   return render(TabRail, { entries: open, closable: options.closable, onSelect: () => {} });

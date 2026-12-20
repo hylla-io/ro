@@ -140,6 +140,8 @@ async function paint(options: { kept: string[]; open: string[]; active: string }
     tabs: [...kept, ...open],
     active: [...kept, ...open].find((entry) => entry.id.startsWith(options.active))!.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
 }
 

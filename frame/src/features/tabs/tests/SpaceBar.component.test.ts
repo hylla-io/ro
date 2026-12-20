@@ -46,6 +46,9 @@ vi.mock("$shared/ipc/bindings", async () => {
   });
 });
 
+/** The sign-ins a space keeps when the editor does not change them. */
+const MAIN = { kind: "main" };
+
 const HOME = spaceFixture("home", "Home", {
   icon: { kind: "symbol", index: 2 },
   color: 1,
@@ -76,6 +79,8 @@ function project(state: Partial<ItemsState>) {
     tabs: open,
     active: "a",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
     ...state,
   });
 }
@@ -274,18 +279,25 @@ test("a space changes as it is edited, and Done keeps it", async () => {
     theme: { kind: "preset", id: "nord" },
   };
   await screen.getByRole("textbox", { name: "Name" }).fill("Atelier");
-  await expect.poll(() => native.update.mock.calls.at(-1)).toEqual(["studio", "Atelier", look]);
+  await expect
+    .poll(() => native.update.mock.calls.at(-1))
+    .toEqual(["studio", "Atelier", look, MAIN]);
   await screen.getByRole("radio", { name: "Symbol 4" }).click();
-  expect(native.update).toHaveBeenLastCalledWith("studio", "Atelier", {
-    ...look,
-    icon: { kind: "symbol", index: 3 },
-  });
+  expect(native.update).toHaveBeenLastCalledWith(
+    "studio",
+    "Atelier",
+    {
+      ...look,
+      icon: { kind: "symbol", index: 3 },
+    },
+    MAIN,
+  );
   await screen.getByRole("radio", { name: "No icon" }).click();
   await screen.getByRole("radio", { name: "Color 7" }).click();
   await screen.getByRole("radio", { name: "None", exact: true }).click();
   await expect
     .poll(() => native.update.mock.calls.at(-1))
-    .toEqual(["studio", "Atelier", { icon: null, color: 6, theme: null }]);
+    .toEqual(["studio", "Atelier", { icon: null, color: 6, theme: null }, MAIN]);
   await screen.getByRole("button", { name: "Done" }).click();
   await expect
     .element(screen.getByRole("button", { name: "Spaces — Home" }))
@@ -305,6 +317,7 @@ test("Escape puts the space back as it was", async () => {
       "studio",
       "Studio",
       { icon: { kind: "emoji", text: "🎨" }, color: 4, theme: { kind: "preset", id: "nord" } },
+      MAIN,
     ]);
   // Opened from the list, so Escape steps back to it.
   await expect.element(screen.getByRole("menuitemradio").first()).toBeVisible();
@@ -374,7 +387,7 @@ test("New Space makes one at once, with no icon, and opens it to be named", asyn
   const screen = await mount();
   await screen.getByRole("button", { name: "Spaces — Home" }).click();
   await screen.getByRole("menuitem", { name: "New Space" }).click();
-  expect(native.create).toHaveBeenCalledWith("", { icon: null, color: 0, theme: null });
+  expect(native.create).toHaveBeenCalledWith("", { icon: null, color: 0, theme: null }, MAIN);
   project({
     spaces: [HOME, STUDIO, spaceFixture("made", "Space 3", { tabs: 1 })],
     active_space_id: "made",

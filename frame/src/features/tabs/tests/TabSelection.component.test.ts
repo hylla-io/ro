@@ -85,6 +85,8 @@ async function list(
     tabs: all,
     active: "a",
     split_group: options.split ? { members: options.split } : null,
+    login_sets: [],
+    store_ask: null,
   };
   flushSync(() => emitNativeEvent("itemsChanged", snapshot));
   const tree = sidebarTree(nodes, all);

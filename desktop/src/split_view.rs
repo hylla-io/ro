@@ -117,6 +117,8 @@ mod tests {
             split_group: (!members.is_empty()).then(|| zephium_ipc::SplitGroupView {
                 members: members.iter().map(|id| (*id).to_owned()).collect(),
             }),
+            login_sets: Vec::new(),
+            store_ask: None,
         }
     }
 

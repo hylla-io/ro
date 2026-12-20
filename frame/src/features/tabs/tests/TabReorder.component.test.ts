@@ -66,6 +66,8 @@ async function list(
     tabs: open,
     active: "a",
     split_group: split.length > 0 ? { members: split } : null,
+    login_sets: [],
+    store_ask: null,
   });
   flushSync();
   const tree = sidebarTree(nodes, open);

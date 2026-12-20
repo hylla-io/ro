@@ -188,6 +188,15 @@ impl Shell {
                         .engine
                         .create_view(id, self.partition_of(id), &url, bounds)
                     {
+                        if self.retry_store_rebuild(id) {
+                            // The page's old view in its former store is
+                            // still closing; its new one is asked for again.
+                            self.zoom.pending.remove(&id);
+                            self.items.mark_view_discarded(id);
+                            rejected_creates.insert(id);
+                            native.scheduled = true;
+                            continue;
+                        }
                         crate::diagnostic!("view-create: native dispatch refused");
                         // Dispatch rejection is synchronous and must not rely
                         // on a callback entering an already-overloaded queue.
@@ -197,6 +206,7 @@ impl Shell {
                         native.rejected = true;
                         continue;
                     }
+                    self.store_rebuilds.remove(&id);
                     self.record_view_creation(id);
                     self.restore_tab_mute(id);
                     logical_residents += 1;

@@ -38,6 +38,13 @@
   } = $props();
 
   let list = $state<HTMLElement>();
+  const uid = $props.id();
+  /** The name of the sign-in set a space uses, said with its row; nothing
+   *  is drawn for it. */
+  const signInsOf = (space: SpaceView) =>
+    space.login === null
+      ? null
+      : (tabs.loginSets().find((set) => set.id === space.login)?.name ?? null);
   let held = $state<{ id: string; pointerId: number; from: number; y: number; to: number } | null>(
     null,
   );
@@ -151,6 +158,7 @@
     {@const current = space.id === active}
     {@const keys = spaceKeys(index)}
     {@const shown = Math.min(space.tabs, 3)}
+    {@const signIns = signInsOf(space)}
     <div
       role="presentation"
       class="switch-row"
@@ -174,6 +182,7 @@
         data-space-id={space.id}
         aria-checked={current}
         aria-keyshortcuts={keys ?? undefined}
+        aria-describedby={signIns === null ? undefined : `${uid}-sign-ins-${index}`}
         onpointerdown={(event) => down(event, space.id, index)}
         onpointermove={move}
         onpointerup={up}
@@ -200,6 +209,11 @@
           {#if keys}<span class="switch-keys" aria-hidden="true">{keys}</span>{/if}
         </span>
       </button>
+      {#if signIns !== null}<span
+          id={`${uid}-sign-ins-${index}`}
+          class="switch-described"
+          aria-hidden="true">{m.sign_ins_of({ name: signIns })}</span
+        >{/if}
       <button
         type="button"
         class="switch-edit"
@@ -224,6 +238,16 @@
 </div>
 
 <style>
+  /* Heard with the row, never drawn: the row shows no badge. */
+  .switch-described {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    white-space: nowrap;
+  }
+
   .switcher {
     display: flex;
     flex-direction: column;

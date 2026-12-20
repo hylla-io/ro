@@ -16,6 +16,7 @@ use zephium_core::browsing_data::{
     EngineDataReply, EngineSite, MAX_SITE_ORIGINS,
 };
 use zephium_core::downloads::{DownloadCall, DownloadCompletion, DownloadResponse};
+use zephium_core::logins::Jar;
 use zephium_ipc::{
     BrowsingDataCall, BrowsingDataError, BrowsingDataRange, BrowsingDataResponse, HistoryCall,
     HistoryRange, HistoryResponse, SiteDataView,
@@ -196,6 +197,31 @@ impl Shell {
                 );
             }
             BrowsingDataCall::ForgetSite { site } => self.forget_site(partition, site, None, done),
+            BrowsingDataCall::ClearSignIns { set } => {
+                // Only a set of this profile, and only its own store: Main
+                // and every other set keep their sign-ins.
+                let set = zephium_core::ids::LoginSetId::parse(&set)
+                    .filter(|id| self.logins.admits(expected_profile, Jar::Set(*id)));
+                let Some(set) = set else {
+                    done.finish(error(BrowsingDataError::Invalid));
+                    return;
+                };
+                let join = Join::new(1, done);
+                self.engine.browsing_data_call(
+                    Partition::Jar(expected_profile, set),
+                    EngineDataCall::Clear {
+                        kinds: EngineDataKinds {
+                            history: false,
+                            site_data: true,
+                            cache: true,
+                        },
+                        since: None,
+                    },
+                    EngineDataCompletion::new(move |reply| {
+                        Join::settle(&join, reply == EngineDataReply::Cleared)
+                    }),
+                );
+            }
             BrowsingDataCall::ForgetPage { origin } => {
                 let Some(host) = zephium_core::browsing_data::page_origin_host(&origin) else {
                     done.finish(error(BrowsingDataError::Invalid));

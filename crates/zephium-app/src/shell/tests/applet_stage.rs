@@ -739,6 +739,8 @@ fn beside_an_applet_the_chrome_fills_the_window_and_the_pages_stay_on_the_stage(
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let sink = screen.clone();
     let mut shell = Shell::new_with_failure(

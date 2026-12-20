@@ -333,6 +333,7 @@ fn sample() -> SessionState {
         }),
         recently_closed: Vec::new(),
         logins: Vec::new(),
+        erasing_logins: Vec::new(),
     }
 }
 
@@ -3290,6 +3291,7 @@ fn maximum_valid_session_fits_snapshot_budget() {
         splits: None,
         recently_closed: Vec::new(),
         logins: Vec::new(),
+        erasing_logins: Vec::new(),
     });
     let encoded = serde_json::to_vec(&state).unwrap();
     assert!(
@@ -3750,6 +3752,7 @@ fn profile_deletion_rejects_a_hard_link_to_another_profile_database() {
         splits: None,
         recently_closed: Vec::new(),
         logins: Vec::new(),
+        erasing_logins: Vec::new(),
     };
     assert_eq!(
         hub.authorize_profile_deletion(deleted, &filtered).unwrap(),

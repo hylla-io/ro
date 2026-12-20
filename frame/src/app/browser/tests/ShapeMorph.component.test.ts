@@ -54,6 +54,8 @@ async function shell(inWork = false) {
     tabs: open,
     active: "a",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   if (inWork) emitNativeEvent("uiCommand", "browser.work");
   flushSync();

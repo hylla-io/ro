@@ -119,6 +119,7 @@ fn register(hub: &mut Hub) {
         splits: None,
         recently_closed: vec![],
         logins: Vec::new(),
+        erasing_logins: Vec::new(),
     })
     .unwrap();
 }

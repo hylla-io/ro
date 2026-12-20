@@ -64,6 +64,8 @@ test("a first load that failed explains itself beside the sidebar", async () => 
     tabs: [open, failed],
     active: "failed",
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const screen = await render(Shell);
   await settle();
@@ -106,6 +108,8 @@ test("a new tab opened from settings shows the new tab", async () => {
     tabs: list,
     active,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   emitNativeEvent("itemsChanged", items([site], "site", 30));
   await render(Shell);
@@ -140,6 +144,8 @@ test("a private window names itself at the foot of the column", async () => {
     tabs: [fresh],
     active: fresh.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   await render(Shell);
   await settle();
@@ -177,6 +183,8 @@ test("a page replaced by an error document is covered by the explanation", async
     tabs: [covered],
     active: covered.id,
     split_group: null,
+    login_sets: [],
+    store_ask: null,
   });
   const screen = await render(Shell);
   await settle();

@@ -227,6 +227,15 @@ impl Shell {
             .recently_closed
             .retain(|entry| entry.profile != profile);
         filtered.spaces.retain(|space| space.profile != profile);
+        // The erased profile's sets leave the saved sets but stay named as
+        // stores to erase, so a restart mid-erasure still removes them.
+        let mut erasing = self.erasing_logins.clone();
+        for set in self.logins.of(profile) {
+            if !erasing.iter().any(|known| known.id == set) {
+                erasing.push(session::ErasingLoginSet { id: set, profile });
+            }
+        }
+        filtered.erasing_logins = erasing;
         filtered.logins.retain(|set| set.profile != profile);
         filtered.items.retain(|item| match item.placement {
             Placement::Favorites { space } | Placement::Space { space, .. } => {
@@ -234,6 +243,7 @@ impl Shell {
             }
             Placement::Mini {
                 profile: item_profile,
+                ..
             } => item_profile != profile,
         });
 
@@ -299,8 +309,23 @@ impl Shell {
         }
 
         let removed_spaces = self.spaces.remove_for_profile(profile);
-        // Their stores go with the profile's erasure, not here.
-        let _removed_sets = self.logins.remove_for_profile(profile);
+        // Their stores go with the profile's erasure, which names them from
+        // the stores still to erase.
+        for set in self.logins.remove_for_profile(profile) {
+            if !self.erasing_logins.iter().any(|known| known.id == set.id) {
+                self.erasing_logins.push(session::ErasingLoginSet {
+                    id: set.id,
+                    profile,
+                });
+            }
+        }
+        if self
+            .store_ask
+            .as_ref()
+            .is_some_and(|ask| ask.profile == profile)
+        {
+            self.store_ask = None;
+        }
         let _native_erasure_owns_close = self.items.remove_for_profile(&removed_spaces);
         self.sources.retain(|id| self.items.tab(id).is_some());
         self.new_tab_destinations
@@ -768,13 +793,17 @@ impl Shell {
         let wake = self.self_queue.as_ref().map(|queue| CallbackHandle {
             queue: Arc::downgrade(&queue.inner),
         });
+        // Every set the profile had, kept since the tombstone and across a
+        // restart; the engine adds any set store it opened in this run.
+        let login_sets: Vec<_> = self
+            .erasing_logins
+            .iter()
+            .filter(|set| set.profile == profile)
+            .map(|set| set.id)
+            .collect();
         self.engine.erase_profile_data(
             profile,
-            // The shell keeps no sign-in sets yet, so names none; the engine
-            // still erases every set store it opened for the profile. The
-            // piece that gives the shell its sets must pass the profile's
-            // sets here.
-            Vec::new(),
+            login_sets,
             Box::new(move |outcome| {
                 let mut pending = inbox
                     .lock()
@@ -944,6 +973,12 @@ impl Shell {
             && reason == OperationReason::ProfileDeletionCompleted
         {
             self.degraded_storage_profiles.remove(&profile);
+            // Its sets' stores went with the verified native erasure.
+            let before = self.erasing_logins.len();
+            self.erasing_logins.retain(|set| set.profile != profile);
+            if self.erasing_logins.len() != before {
+                self.schedule_persist();
+            }
         }
         let operation_id = self
             .profile_deletion

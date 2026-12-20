@@ -32,6 +32,16 @@ struct BoundedSessionState {
     /// Absent on snapshots from before sign-in sets.
     #[serde(default, deserialize_with = "deserialize_bounded_logins")]
     logins: Vec<BoundedLoginSet>,
+    /// Present only while a deleted profile's sets wait for erasure.
+    #[serde(default, deserialize_with = "deserialize_bounded_erasing_logins")]
+    erasing_logins: Vec<BoundedErasingLoginSet>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoundedErasingLoginSet {
+    id: zephium_core::ids::LoginSetId,
+    profile: ProfileId,
 }
 
 #[derive(serde::Deserialize)]
@@ -160,6 +170,19 @@ where
         deserializer,
         zephium_core::logins::MAX_SESSION_LOGIN_SETS,
         |set| set.name.len() <= MAX_NAME_BYTES,
+    )
+}
+
+fn deserialize_bounded_erasing_logins<'de, D>(
+    deserializer: D,
+) -> Result<Vec<BoundedErasingLoginSet>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    bounded_json::deserialize_bounded_vec(
+        deserializer,
+        zephium_core::logins::MAX_SESSION_LOGIN_SETS,
+        |_| true,
     )
 }
 
@@ -307,6 +330,14 @@ impl BoundedSessionState {
                     id: set.id,
                     profile: set.profile,
                     name: set.name,
+                })
+                .collect(),
+            erasing_logins: self
+                .erasing_logins
+                .into_iter()
+                .map(|set| zephium_core::session::ErasingLoginSet {
+                    id: set.id,
+                    profile: set.profile,
                 })
                 .collect(),
         })
@@ -592,6 +623,7 @@ mod qa_settings_recovery_tests {
             splits: None,
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         }
     }
 
@@ -2012,6 +2044,19 @@ mod login_set_wire_tests {
     }
 
     #[test]
+    fn sets_waiting_for_erasure_survive_a_restart() {
+        let mut state = session(Jar::Main, Vec::new());
+        state.erasing_logins = vec![zephium_core::session::ErasingLoginSet {
+            id: LoginSetId::from(WORK),
+            profile: ProfileId::from(99),
+        }];
+        assert_eq!(reload(&state), state);
+        let mut value = serde_json::to_value(&state).unwrap();
+        value["erasing_logins"][0]["name"] = serde_json::json!("Work");
+        assert!(decode_authoritative_snapshot(&value.to_string()).is_none());
+    }
+
+    #[test]
     fn damaged_or_oversized_sign_in_sets_are_refused() {
         let mut value =
             serde_json::to_value(session(Jar::Set(LoginSetId::from(WORK)), work())).unwrap();
@@ -2942,6 +2987,7 @@ mod essentials_per_space_tests {
             splits: None,
             recently_closed: Vec::new(),
             logins: Vec::new(),
+            erasing_logins: Vec::new(),
         }
     }
 

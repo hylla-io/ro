@@ -15,6 +15,8 @@ fn favicon_pipeline_accepts_only_fixed_renderer_rasters_for_current_origin() {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let sink = screen.clone();
     let mut shell = Shell::new(
@@ -258,6 +260,8 @@ fn private_favicon_is_visible_but_never_written_to_persistent_storage() {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let sink = screen.clone();
     let mut shell = Shell::new(
@@ -1360,6 +1364,8 @@ fn a_private_pages_own_icon_is_drawn_but_never_written() {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let sink = screen.clone();
     let mut shell = Shell::new(

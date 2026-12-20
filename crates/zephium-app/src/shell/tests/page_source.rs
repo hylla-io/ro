@@ -332,6 +332,7 @@ fn closing_a_source_tab_releases_its_document_immediately() {
             shell.handle(Command::Space(Box::new(crate::SpaceCommand::Create {
                 name: "Other space".into(),
                 look: Default::default(),
+                jar: crate::JarChoice::Main,
             })));
             assert!(!shell.item_in_focused_scope(tab));
             shell.close_in_any_space(tab);

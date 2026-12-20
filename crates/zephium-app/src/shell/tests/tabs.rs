@@ -883,6 +883,8 @@ fn setup_with_raises() -> (Shell, Arc<FakeEngine>, Screen, RaiseLog) {
         tabs: Vec::new(),
         active: None,
         split_group: None,
+        login_sets: Vec::new(),
+        store_ask: None,
     }));
     let raises: RaiseLog = Arc::new(Mutex::new(0));
     let (sink, raise_sink) = (screen.clone(), raises.clone());
@@ -939,6 +941,7 @@ fn picture_in_picture_return_opens_the_space_holding_its_tab_on_that_tab() {
     let created = shell.handle_operation(Command::Space(Box::new(crate::SpaceCommand::Create {
         name: "Studio".into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     assert_ne!(created.outcome, OperationOutcome::Rejected);
     assert_ne!(shell.windows.focused().unwrap().space, home);
@@ -974,6 +977,7 @@ fn picture_in_picture_return_from_work_steps_back_to_browse_and_its_tab() {
     let created = shell.handle_operation(Command::Space(Box::new(crate::SpaceCommand::Create {
         name: "Studio".into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     assert_ne!(created.outcome, OperationOutcome::Rejected);
     shell.handle_operation(Command::ShowBrowserPage(Some(crate::BrowserPage::Work)));
@@ -1242,6 +1246,7 @@ fn moving_the_front_tab_out_of_its_space_leaves_a_new_tab_behind() {
     shell.handle(Command::Space(Box::new(crate::SpaceCommand::Create {
         name: "Other".into(),
         look: Default::default(),
+        jar: crate::JarChoice::Main,
     })));
     let other = focused_scope(&shell).1;
     shell.handle(Command::Space(Box::new(crate::SpaceCommand::Switch(home))));

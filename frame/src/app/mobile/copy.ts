@@ -63,8 +63,8 @@ export const copy = {
   engines: { duckduckgo: "DuckDuckGo", google: "Google" },
   pageLayout: "Page layout",
   pageLayoutHelp:
-    "Standard keeps the bars, and an applet opens inside them like a page. Whole screen gives the page all of it, and an applet takes the whole screen unless it is opened beside a page on iPad. Tap the round floating button, drag it anywhere, or press Option-Command-T to show the bars. Command-L opens the address.",
-  pageLayouts: { standard: "Standard", whole: "Whole screen" },
+    "Whole screen gives the page all of it. Tap the round floating button, drag it anywhere, or press Option-Command-T to show the bars. Command-L opens the address. An applet takes the whole screen, unless it is opened beside a page on iPad.",
+  pageLayouts: { whole: "Whole screen", standard: "Standard" },
   privacy: "Privacy",
   contentBlocking: "Block ads and trackers",
   contentBlockingHelp: "Uses ro's built-in lists.",

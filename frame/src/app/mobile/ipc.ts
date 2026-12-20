@@ -49,7 +49,7 @@ type SyncStatus = {
   pairing?: PairingStatus | null;
 };
 
-/** How a page, or an applet, shares the screen with the navigation; standard by default. */
+/** How a page shares the screen with the navigation. */
 export type PageLayoutMode = "whole" | "standard";
 
 export type Settings = {
@@ -402,7 +402,7 @@ type Commands = {
   /** Checks a pasted applet pairing link; native then asks the person to confirm. */
   applet_pair: [{ link: string }, void];
   applet_sync_now: [{ name: string }, AppletInfo];
-  /** Brings the applet to the front (the whole screen only in that layout): its tab, else a new one; returns its id. */
+  /** Brings the applet to the front over the whole screen: its tab, else a new one; returns its id. */
   applet_open: [{ name: string }, string];
   /** Opens the applet beside the tab in front, as a pane, not the whole screen (iPad); returns its tab's id. */
   applet_open_beside: [{ name: string }, string];

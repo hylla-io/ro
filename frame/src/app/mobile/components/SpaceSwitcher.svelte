@@ -120,8 +120,7 @@
   </nav>
   <!-- The applets are a section of their own after the spaces: like a
        space they are not of any one space. Each is its own app icon, with
-       no name under it, and opens as a page does (the whole screen in that
-       layout). -->
+       no name under it, and takes the whole screen, as an app does. -->
   {#if applets.length > 0}
     <h2 class="heading" id={`${uid}-applets`}>{copy.applets}</h2>
     <nav aria-labelledby={`${uid}-applets`}>

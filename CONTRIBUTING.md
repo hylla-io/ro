@@ -57,6 +57,7 @@ Rust policy (`ci.yml`, job Rust policy):
 ```sh
 cargo fmt --all -- --check
 node scripts/blocker-scriptlets/library.test.mjs
+node --test scripts/test-autofill-focus.mjs
 cargo xtask check-engine-floors
 cargo xtask check-advisory-exceptions
 cargo fetch --locked

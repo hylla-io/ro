@@ -150,6 +150,8 @@ jobs:
       - run: cargo fmt --all -- --check
       # The scriptlet library on synthetic payloads, outside any browser.
       - run: node scripts/blocker-scriptlets/library.test.mjs
+      # The Mac AutoFill chip's focus reporter on a fake page.
+      - run: node --test scripts/test-autofill-focus.mjs
       - name: Security review deadlines (warn only)
         run: |
           cargo xtask check-engine-floors

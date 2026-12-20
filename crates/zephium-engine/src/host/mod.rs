@@ -306,6 +306,9 @@ struct ObservedView {
     native_terminal_failure: Arc<dyn Fn(&'static str) + Send + Sync>,
     // Before `view`, so a running search is stopped while its view lives.
     find: Option<crate::platform::imp::FindSession>,
+    // Before `view`: it removes its button and handler while the view lives.
+    #[cfg(target_os = "macos")]
+    _autofill_chip: Option<crate::platform::macos::autofill_chip::AutofillChip>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     store_button: store_button::StoreButtonSlot,
     // Before `view`: the Ask panel's reader removes its scripts and

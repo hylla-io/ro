@@ -3,7 +3,9 @@
 //!
 //! It is never shown by itself on focus: the panel is drawn by another
 //! process that takes the keyboard while it is open, so typing that follows a
-//! click into a field would go to the panel instead of the field.
+//! click into a field would go to the panel instead of the field. On focus ro
+//! shows only its own chip, which never takes the keyboard
+//! (`autofill_chip.rs`); a click on the chip asks for the panel.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
@@ -21,6 +23,25 @@ thread_local! {
     static VIEWS: RefCell<Vec<(ProfileId, Weak<WKWebView>)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Which inputs are sign-in fields, given to each script below as `signIn`.
+macro_rules! with_sign_in {
+    ($body:literal) => {
+        concat!(
+            "(() => {\nconst signIn = ",
+            include_str!("autofill_sign_in.js"),
+            ";\n",
+            include_str!($body),
+            "})();\n"
+        )
+    };
+}
+
+/// Draws WebKit's key in a focused sign-in field, in every frame.
+const KEY_SCRIPT: &str = with_sign_in!("autofill_key.js");
+
+/// Reports a focused sign-in field of the top document to ro's chip.
+pub(super) const FOCUS_SCRIPT: &str = with_sign_in!("autofill_focus.js");
+
 /// Puts WebKit's AutoFill key in sign-in fields of `page`; a click on it
 /// opens the panel through the view's AutoFill button handler. It needs a
 /// content world allowed to drive AutoFill, new in macOS 27; before that the
@@ -29,10 +50,11 @@ pub(crate) fn show_key_in_sign_in_fields(page: &WKWebView, profile: ProfileId) {
     let Some(world) = autofill_world() else {
         return;
     };
-    add_script(page, &world, include_str!("autofill_key.js"));
-    if OFF.with(|off| off.borrow().contains(&profile)) {
-        add_script(page, &world, &state_script(false));
+    // Before the key's script and the chip's, which both read it.
+    if !filling_on(profile) {
+        add_script(page, &world, &state_script(false), false);
     }
+    add_script(page, &world, KEY_SCRIPT, false);
     VIEWS.with(|views| {
         let mut views = views.borrow_mut();
         views.retain(|(_, view)| view.load().is_some());
@@ -54,6 +76,9 @@ pub(crate) fn set_filling(profile: ProfileId, enabled: bool) {
             off.insert(profile)
         }
     });
+    if changed && !enabled {
+        super::autofill_chip::hide_in_profile(profile);
+    }
     let Some(world) = autofill_world().filter(|_| changed) else {
         return;
     };
@@ -68,7 +93,7 @@ pub(crate) fn set_filling(profile: ProfileId, enabled: bool) {
             .collect()
     });
     for view in views {
-        add_script(&view, &world, &script);
+        add_script(&view, &world, &script, false);
         // SAFETY: main-thread WebKit call on a live view and world.
         unsafe {
             view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
@@ -81,11 +106,24 @@ pub(crate) fn set_filling(profile: ProfileId, enabled: bool) {
     }
 }
 
+/// False while a password manager has turned ro's own filling off in
+/// `profile`.
+pub(super) fn filling_on(profile: ProfileId) -> bool {
+    OFF.with(|off| !off.borrow().contains(&profile))
+}
+
 fn state_script(enabled: bool) -> String {
     format!("globalThis.__zephiumFillingOff = {};", !enabled)
 }
 
-fn add_script(page: &WKWebView, world: &WKContentWorld, source: &str) {
+/// Adds `source` to every later document of `page`, in `world`; with
+/// `main_frame_only` only to the top document, never to a frame in it.
+pub(super) fn add_script(
+    page: &WKWebView,
+    world: &WKContentWorld,
+    source: &str,
+    main_frame_only: bool,
+) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
@@ -95,7 +133,7 @@ fn add_script(page: &WKWebView, world: &WKContentWorld, source: &str) {
             WKUserScript::alloc(mtm),
             &NSString::from_str(source),
             WKUserScriptInjectionTime::AtDocumentStart,
-            false,
+            main_frame_only,
             world,
         );
         page.configuration()
@@ -104,7 +142,9 @@ fn add_script(page: &WKWebView, world: &WKContentWorld, source: &str) {
     }
 }
 
-fn autofill_world() -> Option<Retained<WKContentWorld>> {
+/// The one content world allowed to drive AutoFill, shared by all views. None
+/// before macOS 27.
+pub(super) fn autofill_world() -> Option<Retained<WKContentWorld>> {
     thread_local! {
         // WebKit cannot hand back a world made from a configuration, so the
         // one world all views share is kept here.
@@ -137,15 +177,7 @@ fn autofill_world() -> Option<Retained<WKContentWorld>> {
 /// field in it has focus: WebKit has an input context only for an editable
 /// element.
 pub(crate) fn show_passwords(page: &WKWebView) -> bool {
-    let Some(window) = page.window() else {
-        return false;
-    };
-    let typing_here = window.isKeyWindow()
-        && window.attachedSheet().is_none()
-        && window
-            .firstResponder()
-            .is_some_and(|responder| std::ptr::addr_eq(&*responder, page));
-    if !typing_here {
+    if !typing_here(page) {
         return false;
     }
     let Some(context) = page.inputContext() else {
@@ -176,6 +208,18 @@ pub(crate) fn show_passwords(page: &WKWebView) -> bool {
         ];
     }
     true
+}
+
+/// True when `page` has the keyboard: its window is key, shows no sheet, and
+/// the page is the window's first responder.
+pub(super) fn typing_here(page: &WKWebView) -> bool {
+    page.window().is_some_and(|window| {
+        window.isKeyWindow()
+            && window.attachedSheet().is_none()
+            && window
+                .firstResponder()
+                .is_some_and(|responder| std::ptr::addr_eq(&*responder, page))
+    })
 }
 
 #[cfg(test)]
@@ -214,7 +258,7 @@ mod tests {
 
     #[test]
     fn the_key_waits_for_focus_and_skips_new_passwords() {
-        let script = include_str!("autofill_key.js");
+        let script = super::KEY_SCRIPT;
         for idle in [
             "MutationObserver",
             "setTimeout",
@@ -225,6 +269,67 @@ mod tests {
         }
         assert!(script.contains(r#""focusin""#) && script.contains(r#""focusout""#));
         assert!(script.contains("new-password|one-time-code"));
+    }
+
+    #[test]
+    fn both_scripts_share_one_sign_in_rule_and_run_alone() {
+        let rule = include_str!("autofill_sign_in.js");
+        for script in [super::KEY_SCRIPT, super::FOCUS_SCRIPT] {
+            assert!(script.starts_with("(() => {\nconst signIn = "));
+            assert!(script.ends_with("})();\n"));
+            assert_eq!(script.matches(rule).count(), 1);
+        }
+    }
+
+    // How the chip's reporter behaves on a page is tested in node:
+    // scripts/test-autofill-focus.mjs.
+    #[test]
+    fn the_chip_reporter_posts_to_the_chip_s_handler_in_the_top_document() {
+        let script = include_str!("autofill_focus.js");
+        for idle in ["MutationObserver", "setTimeout", "setInterval"] {
+            assert!(!script.contains(idle), "{idle}");
+        }
+        assert!(script.contains("window === top && handler"));
+        assert!(script.contains(&format!(
+            "messageHandlers?.{}",
+            super::super::autofill_chip::HANDLER
+        )));
+    }
+
+    #[test]
+    fn the_chip_reporter_sends_only_a_box_never_what_a_field_holds() {
+        let script = include_str!("autofill_focus.js");
+        let code: String = script
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect();
+        assert_eq!(code.matches("postMessage(").count(), 1);
+        assert!(code.contains("handler.postMessage(body)"));
+        assert_eq!(code.matches("post(").count(), 3);
+        assert!(code.contains(r#"post("hide")"#));
+        assert!(code.contains(r#"post(["show", ...at].join(" "))"#));
+        for leak in [
+            ".value",
+            ".name",
+            ".id",
+            "location",
+            "document.URL",
+            "origin",
+            "cookie",
+            "autofilled",
+        ] {
+            assert!(!code.contains(leak), "{leak}");
+        }
+    }
+
+    #[test]
+    fn filling_off_reaches_a_page_before_its_scripts_read_it() {
+        let body = body();
+        let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("{text}"));
+        assert!(
+            at("add_script(page, &world, &state_script(false), false)")
+                < at("add_script(page, &world, KEY_SCRIPT, false)")
+        );
     }
 
     #[test]

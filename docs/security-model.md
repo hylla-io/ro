@@ -1696,6 +1696,32 @@ These inherited properties must not be overstated:
   not atomic with native construction.
 - WKWebView does not expose Safari's complete browser UI or Safari-only Safe Browsing
   behavior to ro.
+- macOS website passwords stay in the system store, and ro opens them only on request.
+  On macOS 27 the AutoFill world (`WKContentWorldConfiguration.autofillScriptingEnabled`)
+  draws WebKit's key in a focused sign-in field in every frame. In the top document of a
+  tab in a persistent profile, a reporter in that world tells ro only a focused field's
+  box, never a value, name or address; its handler exists only in that world and admits
+  only messages of its own view, world and top frame. The reporter speaks only when focus
+  follows the person's own trusted press on the field or its label, or a Tab, within a
+  second, and only for a field that is at least 24 by 12 CSS pixels, not hidden or fully
+  transparent, and is what a press at its middle would reach. A page can still focus a
+  visible field of its own choosing after a Tab, and a field styled to look invisible
+  without opacity 0 passes, so these checks narrow misuse and do not stop it. ro then
+  shows its own "Fill from Passwords…" chip beside the field (else below or above it), a
+  button that refuses first responder, so typing stays in the field. The chip follows the
+  field as it moves. A click within 500 ms of the chip appearing or moving opens nothing
+  and puts the chip away; after any click it stays away until the field loses focus, and
+  focus that returns without a new press (after a fill or an app switch) shows no chip. A
+  later click opens
+  the system panel (private `NSAutoFillHeuristicController`, guarded and listed in
+  `private_api.rs`) only if filling is on, the page has the keyboard at unmagnified
+  size, it still shows the http(s) origin the field was reported from, and the top
+  document still has that same field in focus. A plain-http page asks first. The system
+  fills only the login the person picks; ro and the page see no password, and nothing
+  tells ro or the page whether any login is saved. Private windows and agent views get
+  no chip. ro cannot list matching logins or offer to save one: without Apple's managed
+  browser entitlement no public API does either. Whether the panel narrows its list to
+  the page's domain has not been checked on a native build.
 - Arbitrary relying-party passkey registration and assertion require Apple's
   managed `com.apple.developer.web-browser.public-key-credential` entitlement.
   The credential boundary reads the current task's exact signed Boolean before

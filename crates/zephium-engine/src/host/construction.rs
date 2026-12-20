@@ -2500,6 +2500,21 @@ impl EngineHost {
             &crate::platform::imp::native_webview(&view),
             partition.profile(),
         );
+        // ro's chip under a focused sign-in field; never in a private window.
+        #[cfg(target_os = "macos")]
+        let autofill_chip = if matches!(partition, Partition::Ephemeral(_)) {
+            None
+        } else {
+            let tab = id.clone();
+            crate::platform::macos::autofill_chip::AutofillChip::install(
+                &crate::platform::imp::native_webview(&view),
+                partition.profile(),
+                move || {
+                    let id = tab.get();
+                    let _ = super::try_with(move |host| host.autofill_password(id));
+                },
+            )
+        };
         // Private windows run no extensions, so their pages carry no button.
         #[cfg(target_os = "macos")]
         let store_button = if matches!(partition, Partition::Ephemeral(_)) {
@@ -2971,6 +2986,8 @@ impl EngineHost {
             #[cfg(target_os = "windows")]
             native_terminal_failure: self.native_terminal_failure.clone(),
             find: None,
+            #[cfg(target_os = "macos")]
+            _autofill_chip: autofill_chip,
             #[cfg(target_os = "macos")]
             store_button,
             #[cfg(target_os = "windows")]

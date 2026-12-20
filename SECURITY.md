@@ -29,7 +29,11 @@ Only the latest release gets security fixes.
 
 ro keeps provider API keys and connection secrets in the macOS or iOS
 Keychain, not in plain settings files. ro has no password vault of its own;
-system password autofill and passkeys stay with the system.
+system password autofill and passkeys stay with the system. On the Mac, ro
+opens the system Passwords panel only when you ask: from the key in a
+sign-in field, from its own "Fill from Passwords…" chip, or from Edit >
+AutoFill Password. ro never sees the password, and cannot list or save
+logins.
 
 WebKit owns website cookies and site data. Folders ro owns use owner-only
 permissions. ro adds no encryption layer of its own to WebKit data. History,

@@ -1365,6 +1365,8 @@ impl EngineHost {
             #[cfg(feature = "agentic-browser")]
             let action_reader = Rc::downgrade(&page_reader);
             let auth_tab = id.clone();
+            let pairing_tab = id.clone();
+            let pairing_sink = self.sink.clone();
             let action_app_link = app_link.clone();
             let action_refused = navigation_refused.clone();
             builder = builder.with_apple_navigation_action_handler(move |target, action| {
@@ -1378,6 +1380,20 @@ impl EngineHost {
                 {
                     return frame_permit.allows_navigation("about:blank")
                         && frame_navigation.admits_target("about:blank");
+                }
+                // A pairing link goes straight to the pairing question, not
+                // through macOS to whichever app claims the scheme.
+                if let Some(route) = apple_pairing_link_route(&target, &action) {
+                    if let zephium_core::navigation::PairingLinkRoute::Pair(link) = route {
+                        frame_permit.emit(
+                            &pairing_sink,
+                            EngineEvent::PairingLinkRequested {
+                                id: pairing_tab.get(),
+                                link,
+                            },
+                        );
+                    }
+                    return false;
                 }
                 let admitted = frame_permit.allows_navigation(&target)
                     && frame_navigation.admits_target(&target);
@@ -1495,6 +1511,24 @@ impl EngineHost {
                         .as_ref()
                         .map(|(_, committed)| committed.as_str()),
                 );
+                // A pairing link never opens a tab. A Command-click or middle
+                // click on one in the tab itself pairs, as a plain click does;
+                // `window.open` and anything else is dropped.
+                #[cfg(target_os = "macos")]
+                if let Some(route) =
+                    apple_new_window_pairing_link_route(&url, features.navigation_action.as_ref())
+                {
+                    if let zephium_core::navigation::PairingLinkRoute::Pair(link) = route {
+                        permit.emit(
+                            &popup_sink,
+                            EngineEvent::PairingLinkRequested {
+                                id: source.get(),
+                                link,
+                            },
+                        );
+                    }
+                    return wry::NewWindowResponse::Deny;
+                }
                 // A new window does not say which frame asked, so no kept
                 // answer opens it.
                 if features.user_initiated
@@ -3412,6 +3446,47 @@ fn heard_app_link_source(
         AppLinkSource::Frame(origin) if committed == Some(&origin) => Some(AppLinkSource::Page),
         AppLinkSource::Frame(_) if !user_gesture => None,
         source => Some(source),
+    }
+}
+
+/// Where a page's navigation to a pairing link goes; `None` when it is no
+/// pairing link. Only a link the person clicked (`LinkActivated`, and
+/// WebKit says a real click was being handled) in the tab's top document may
+/// pair: a link loaded into a frame, asked for by a frame, or clicked by a
+/// script (`anchor.click()`, a dispatched click event) is dropped. A
+/// target-less action is a click on a link that opens a new tab
+/// (`target=_blank`), judged by the frame it came from.
+#[cfg(target_os = "macos")]
+fn apple_pairing_link_route(
+    target: &str,
+    action: &wry::AppleNavigationAction,
+) -> Option<zephium_core::navigation::PairingLinkRoute> {
+    let gesture = action.user_initiated
+        && matches!(
+            action.navigation_type,
+            wry::AppleNavigationType::LinkActivated
+        );
+    let from_main_frame = action.target_is_main_frame != Some(false)
+        && action
+            .source
+            .as_ref()
+            .is_some_and(|source| source.is_main_frame);
+    zephium_core::navigation::pairing_link_route(target, gesture, from_main_frame)
+}
+
+/// Where a new-window request for a pairing link goes; `None` when it is no
+/// pairing link. A Command-click or middle click on a link carries the link
+/// click it replaced, judged as that click is. A request with none
+/// (`window.open`, or a web view WebKit asked for) cannot say who asked, so
+/// it is dropped.
+#[cfg(target_os = "macos")]
+fn apple_new_window_pairing_link_route(
+    target: &str,
+    replaced_click: Option<&wry::AppleNavigationAction>,
+) -> Option<zephium_core::navigation::PairingLinkRoute> {
+    match replaced_click {
+        Some(action) => apple_pairing_link_route(target, action),
+        None => zephium_core::navigation::pairing_link_route(target, false, false),
     }
 }
 

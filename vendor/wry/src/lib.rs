@@ -627,6 +627,11 @@ pub struct NewWindowFeatures {
   pub position: Option<dpi::LogicalPosition<f64>>,
   /// Information about the webview opener containing data that must be used when creating the new webview.
   pub opener: NewWindowOpener,
+  /// The link navigation this window was asked for in place of, when a
+  /// modifier or middle click turned a link click into a new window. `None`
+  /// when WebKit asked for a new web view (`window.open`, a `target` link).
+  #[cfg(target_os = "macos")]
+  pub navigation_action: Option<AppleNavigationAction>,
 }
 
 /// An id for a webview
@@ -3643,6 +3648,10 @@ pub struct AppleNavigationAction {
   pub navigation_type: AppleNavigationType,
   /// Whether the request method is exactly `GET`.
   pub is_get: bool,
+  /// Whether WebKit says the person made it: a real click or key press was
+  /// being handled. A script's `anchor.click()` is `LinkActivated` but not
+  /// user-initiated. False where WebKit cannot say.
+  pub user_initiated: bool,
   /// Whether WebKit identified the target as the main frame. `None` denotes a
   /// target-less/new-window action and must not be treated as main-frame work.
   pub target_is_main_frame: Option<bool>,

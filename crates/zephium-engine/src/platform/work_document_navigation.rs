@@ -1877,6 +1877,7 @@ mod tests {
         wry::AppleNavigationAction {
             navigation_type,
             is_get,
+            user_initiated: false,
             target_is_main_frame: Some(true),
             source: None,
         }

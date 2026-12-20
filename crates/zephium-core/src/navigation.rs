@@ -394,6 +394,7 @@ pub fn app_link_scheme(scheme: &str) -> bool {
         })
         && !NOT_FOR_APPS.contains(&scheme)
         && !scheme.starts_with("zephium")
+        && !kept_pairing_scheme(scheme)
 }
 
 /// The https address an `http` page is first tried at, as Chrome's HTTPS
@@ -428,9 +429,88 @@ pub fn external_app_link(target: &str) -> Option<Url> {
     (scheme.len() <= 64
         && !NOT_FOR_APPS.contains(&scheme)
         && !scheme.starts_with("zephium")
+        && !kept_pairing_scheme(scheme)
         && url.username().is_empty()
         && url.password().is_none())
     .then_some(url)
+}
+
+/// The schemes of this browser's own applet pairing links, the current
+/// name first. `zephium_applet::link` is where they are read; a desktop test
+/// holds the two lists, and the two length limits, the same.
+pub const PAIRING_SCHEMES: [&str; 2] = ["ro-applet", "zephium-applet"];
+
+/// Whether a link in `scheme` stays with this browser and never goes to
+/// another application. Only the Mac app pairs applets: it takes such a
+/// link to its pairing question. Elsewhere it is an application link as
+/// any other, and the person is asked, or told no app opens it.
+fn kept_pairing_scheme(scheme: &str) -> bool {
+    cfg!(target_os = "macos") && PAIRING_SCHEMES.contains(&scheme)
+}
+/// A pairing link, at most (`zephium_applet::link::MAX_LINK_BYTES`).
+pub const MAX_PAIRING_LINK_BYTES: usize = 2048;
+
+fn has_pairing_scheme(target: &str) -> bool {
+    target.split_once(':').is_some_and(|(scheme, _)| {
+        PAIRING_SCHEMES
+            .iter()
+            .any(|pairing| scheme.eq_ignore_ascii_case(pairing))
+    })
+}
+
+/// Whether `target` is an applet pairing link for this browser, under its
+/// current or its old name, in any letter case. It never loads as a page and
+/// never goes to another application: only the pairing question reads it.
+pub fn is_pairing_link(target: &str) -> bool {
+    target.len() <= MAX_PAIRING_LINK_BYTES && has_pairing_scheme(target)
+}
+
+/// A pairing link a page handed over. It holds a secret, so it never prints.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PairingLink(String);
+
+impl PairingLink {
+    pub fn new(target: &str) -> Option<Self> {
+        is_pairing_link(target).then(|| Self(target.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for PairingLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PairingLink(..)")
+    }
+}
+
+/// What a page's navigation to a pairing link becomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PairingLinkRoute {
+    /// The person clicked it in the tab's own document: it goes straight to
+    /// the pairing question, as a link opened from another app does.
+    Pair(PairingLink),
+    /// A script, a frame, or a link too long to be one asked: it is cancelled
+    /// and goes nowhere, not to a tab and not to another app.
+    Drop,
+}
+
+/// Routes a page's navigation to `target`; `None` when it is no pairing
+/// link, so it goes on as before. Only a click (`user_gesture`) made in the
+/// tab's main frame (`from_main_frame`) may start pairing.
+pub fn pairing_link_route(
+    target: &str,
+    user_gesture: bool,
+    from_main_frame: bool,
+) -> Option<PairingLinkRoute> {
+    if !has_pairing_scheme(target) {
+        return None;
+    }
+    Some(match PairingLink::new(target) {
+        Some(link) if user_gesture && from_main_frame => PairingLinkRoute::Pair(link),
+        _ => PairingLinkRoute::Drop,
+    })
 }
 
 /// What a link for another application leads to.
@@ -757,6 +837,107 @@ mod tests {
         ] {
             assert!(super::external_app_link(link).is_none(), "{link}");
         }
+        // The Mac takes a pairing link to its own pairing question; where
+        // applets are not paired it is an application link as before.
+        for link in [
+            "ro-applet://pair?v=1",
+            "RO-APPLET://pair?v=1",
+            "zephium-applet://pair?v=1",
+        ] {
+            assert_eq!(
+                super::external_app_link(link).is_none(),
+                cfg!(target_os = "macos"),
+                "{link}"
+            );
+        }
+    }
+
+    #[test]
+    fn pairing_links_are_known_by_either_name_in_any_case() {
+        for link in [
+            "ro-applet://pair?v=1&name=lara",
+            "RO-APPLET://pair?v=1",
+            "zephium-applet://pair?v=1&name=lara",
+            "ZEPHIUM-APPLET://pair?v=1",
+            "Zephium-Applet:anything",
+        ] {
+            assert!(super::is_pairing_link(link), "{link}");
+        }
+        for url in [
+            "https://example.com/zephium-applet://pair",
+            "zephium-sync://pair?v=1",
+            "ro-sync://pair?v=1",
+            "zephium-applets://pair",
+            "ro-applets://pair",
+            "ro-applet",
+            "zephium-applet",
+            "",
+            "http://zephium-applet:80/",
+            "zoommtg://zoom.us/join",
+        ] {
+            assert!(!super::is_pairing_link(url), "{url}");
+        }
+        let at_limit = format!(
+            "ro-applet://pair?{}",
+            "a".repeat(super::MAX_PAIRING_LINK_BYTES - 17)
+        );
+        assert_eq!(at_limit.len(), super::MAX_PAIRING_LINK_BYTES);
+        assert!(super::is_pairing_link(&at_limit));
+        assert!(!super::is_pairing_link(&format!("{at_limit}a")));
+        // On the Mac no kept answer can hand one to another application.
+        for scheme in super::PAIRING_SCHEMES {
+            assert_eq!(
+                super::app_link_scheme(scheme),
+                !cfg!(target_os = "macos"),
+                "{scheme}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_click_in_the_tab_itself_starts_pairing() {
+        use super::{pairing_link_route, PairingLink, PairingLinkRoute};
+        let link = "ro-applet://pair?v=1&name=lara";
+        let old = "zephium-applet://pair?v=1&name=lara";
+        assert_eq!(
+            pairing_link_route(link, true, true),
+            Some(PairingLinkRoute::Pair(PairingLink::new(link).unwrap()))
+        );
+        assert_eq!(
+            pairing_link_route(old, true, true),
+            Some(PairingLinkRoute::Pair(PairingLink::new(old).unwrap())),
+            "a link under the old name is not dropped"
+        );
+        for (gesture, main_frame) in [(false, true), (true, false), (false, false)] {
+            assert_eq!(
+                pairing_link_route(link, gesture, main_frame),
+                Some(PairingLinkRoute::Drop),
+                "gesture={gesture} main_frame={main_frame}"
+            );
+        }
+        let long = format!(
+            "ro-applet://pair?{}",
+            "a".repeat(super::MAX_PAIRING_LINK_BYTES)
+        );
+        assert_eq!(
+            pairing_link_route(&long, true, true),
+            Some(PairingLinkRoute::Drop)
+        );
+        for other in [
+            "https://example.com/",
+            "zoommtg://zoom.us/join",
+            "ro-sync://pair?v=1",
+            "zephium-sync://pair?v=1",
+        ] {
+            assert_eq!(pairing_link_route(other, true, true), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_pairing_link_never_prints() {
+        let link = super::PairingLink::new("ro-applet://pair?v=1&k=secret").unwrap();
+        assert!(!format!("{link:?}").contains("secret"));
+        assert_eq!(link.as_str(), "ro-applet://pair?v=1&k=secret");
     }
 
     use super::*;

@@ -905,6 +905,81 @@ pub(crate) fn did_finish_navigation(
   }
 }
 
+/// Whether WebKit counts `action` as made by the person: a real click or key
+/// press was being handled when the page asked for it. A script's
+/// `anchor.click()` or a dispatched click event outside such a moment is
+/// `LinkActivated` too, but not user-initiated. WebKit names this only in its
+/// `_isUserInitiated` SPI (there since macOS 10.11 and iOS 9); where it is
+/// missing the action counts as not made by the person.
+///
+/// Read on macOS only. An iOS binary must name no private selector, or App
+/// Store review refuses it; there every action counts as not made by the
+/// person, and nothing on iOS reads the field to allow anything.
+#[cfg(target_os = "macos")]
+fn is_user_initiated(action: &WKNavigationAction) -> bool {
+  let selector = objc2::sel!(_isUserInitiated);
+  // SAFETY: the selector is checked first; it takes no argument and returns
+  // a BOOL.
+  action.respondsToSelector(selector) && unsafe { msg_send![action, _isUserInitiated] }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_user_initiated(_action: &WKNavigationAction) -> bool {
+  false
+}
+
+/// The bounded provenance of `action` that the embedder's policy reads.
+fn apple_navigation_action(
+  action: &WKNavigationAction,
+  target_is_main_frame: Option<bool>,
+) -> AppleNavigationAction {
+  // SAFETY: plain WKNavigationAction property reads on the main thread,
+  // inside WebKit's policy callback.
+  unsafe {
+    let navigation_type = match action.navigationType() {
+      WKNavigationType::LinkActivated => AppleNavigationType::LinkActivated,
+      WKNavigationType::FormSubmitted => AppleNavigationType::FormSubmitted,
+      WKNavigationType::BackForward => AppleNavigationType::BackForward,
+      WKNavigationType::Reload => AppleNavigationType::Reload,
+      WKNavigationType::FormResubmitted => AppleNavigationType::FormResubmitted,
+      _ => AppleNavigationType::Other,
+    };
+    let is_get = action
+      .request()
+      .HTTPMethod()
+      .and_then(|method| bounded_nsstring(&method, CUSTOM_PROTOCOL_METHOD_LIMIT))
+      .is_some_and(|method| method == "GET");
+    let source = action.sourceFrame().map(|frame| {
+      let origin = frame.securityOrigin();
+      // An origin that does not fit is left empty: the frame is still
+      // known, its site is not.
+      let (scheme, host, port) = u16::try_from(origin.port())
+        .ok()
+        .and_then(|port| {
+          Some((
+            bounded_nsstring(&origin.protocol(), ORIGIN_PART_LIMIT)?,
+            bounded_nsstring(&origin.host(), ORIGIN_PART_LIMIT)?,
+            port,
+          ))
+        })
+        .unwrap_or_default();
+      crate::AppleNavigationSource {
+        is_main_frame: frame.isMainFrame(),
+        scheme,
+        host,
+        port,
+      }
+    });
+    AppleNavigationAction {
+      navigation_type,
+      is_get,
+      user_initiated: is_user_initiated(action),
+      target_is_main_frame,
+      source,
+    }
+  }
+}
+
 // Navigation handler
 pub(crate) fn navigation_policy(
   this: &WryNavigationDelegate,
@@ -960,6 +1035,10 @@ pub(crate) fn navigation_policy(
                   foreground: flags.contains(Flags::Shift),
                   size: None,
                   position: None,
+                  navigation_action: Some(apple_navigation_action(
+                    action,
+                    action.targetFrame().map(|frame| frame.isMainFrame()),
+                  )),
                   opener: crate::NewWindowOpener {
                     webview: objc2::rc::Retained::retain(webview as *const _ as *mut _)
                       .expect("borrowed live webview"),
@@ -998,47 +1077,9 @@ pub(crate) fn navigation_policy(
         return;
       }
       let function = &this.ivars().navigation_policy_function;
-      let navigation_type = match action.navigationType() {
-        WKNavigationType::LinkActivated => AppleNavigationType::LinkActivated,
-        WKNavigationType::FormSubmitted => AppleNavigationType::FormSubmitted,
-        WKNavigationType::BackForward => AppleNavigationType::BackForward,
-        WKNavigationType::Reload => AppleNavigationType::Reload,
-        WKNavigationType::FormResubmitted => AppleNavigationType::FormResubmitted,
-        _ => AppleNavigationType::Other,
-      };
-      let is_get = request
-        .HTTPMethod()
-        .and_then(|method| bounded_nsstring(&method, CUSTOM_PROTOCOL_METHOD_LIMIT))
-        .is_some_and(|method| method == "GET");
-      let source = action.sourceFrame().map(|frame| {
-        let origin = frame.securityOrigin();
-        // An origin that does not fit is left empty: the frame is still
-        // known, its site is not.
-        let (scheme, host, port) = u16::try_from(origin.port())
-          .ok()
-          .and_then(|port| {
-            Some((
-              bounded_nsstring(&origin.protocol(), ORIGIN_PART_LIMIT)?,
-              bounded_nsstring(&origin.host(), ORIGIN_PART_LIMIT)?,
-              port,
-            ))
-          })
-          .unwrap_or_default();
-        crate::AppleNavigationSource {
-          is_main_frame: frame.isMainFrame(),
-          scheme,
-          host,
-          port,
-        }
-      });
       let policy_allows = function(
         url.clone(),
-        AppleNavigationAction {
-          navigation_type,
-          is_get,
-          target_is_main_frame,
-          source,
-        },
+        apple_navigation_action(action, target_is_main_frame),
       );
       #[cfg(target_os = "macos")]
       if extension_tab_trace_enabled() {

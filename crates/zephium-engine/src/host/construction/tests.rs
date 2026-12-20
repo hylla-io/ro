@@ -283,6 +283,151 @@ fn a_frame_whose_site_cannot_be_named_never_speaks_for_the_tab() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn only_a_click_in_the_tab_itself_sends_a_pairing_link_to_the_pairing_question() {
+    use zephium_core::navigation::{PairingLink, PairingLinkRoute};
+    let action = |navigation_type, target_is_main_frame, source_is_main_frame: Option<bool>| {
+        wry::AppleNavigationAction {
+            navigation_type,
+            is_get: true,
+            user_initiated: true,
+            target_is_main_frame,
+            source: source_is_main_frame.map(|is_main_frame| wry::AppleNavigationSource {
+                is_main_frame,
+                scheme: "https".into(),
+                host: "news.example".into(),
+                port: 0,
+            }),
+        }
+    };
+    let click = wry::AppleNavigationType::LinkActivated;
+    let link = "ro-applet://pair?v=1&name=lara";
+    let old = "zephium-applet://pair?v=1&name=lara";
+    let pair = |link| Some(PairingLinkRoute::Pair(PairingLink::new(link).unwrap()));
+
+    assert_eq!(
+        apple_pairing_link_route(link, &action(click, Some(true), Some(true))),
+        pair(link)
+    );
+    assert_eq!(
+        apple_pairing_link_route(old, &action(click, Some(true), Some(true))),
+        pair(old),
+        "a link under the old name pairs too"
+    );
+    assert_eq!(
+        apple_pairing_link_route(link, &action(click, None, Some(true))),
+        pair(link),
+        "a target=_blank link clicked in the tab itself"
+    );
+    for (navigation_type, target, source, why) in [
+        (
+            wry::AppleNavigationType::Other,
+            Some(true),
+            Some(true),
+            "a script navigated",
+        ),
+        (
+            wry::AppleNavigationType::FormSubmitted,
+            Some(true),
+            Some(true),
+            "a form",
+        ),
+        (click, Some(true), Some(false), "a frame asked for the tab"),
+        (click, Some(false), Some(true), "a link loaded into a frame"),
+        (click, Some(false), Some(false), "a click inside a frame"),
+        (click, None, Some(false), "a frame opened a new tab"),
+        (click, Some(true), None, "no frame is named"),
+    ] {
+        assert_eq!(
+            apple_pairing_link_route(link, &action(navigation_type, target, source)),
+            Some(PairingLinkRoute::Drop),
+            "{why}"
+        );
+    }
+    // A script's `anchor.click()`, or a click event it dispatched, is
+    // `LinkActivated` too; WebKit says no real click was being handled.
+    for (target, why) in [
+        (Some(true), "a script clicked a link in the tab"),
+        (None, "a script clicked a target=_blank link"),
+    ] {
+        let scripted = wry::AppleNavigationAction {
+            user_initiated: false,
+            ..action(click, target, Some(true))
+        };
+        assert_eq!(
+            apple_pairing_link_route(link, &scripted),
+            Some(PairingLinkRoute::Drop),
+            "{why}"
+        );
+    }
+    for other in [
+        "https://example.com/",
+        "zoommtg://zoom.us/join",
+        "ro-sync://pair?v=1",
+    ] {
+        assert_eq!(
+            apple_pairing_link_route(other, &action(click, Some(true), Some(true))),
+            None,
+            "{other} goes on as before"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_command_click_on_a_pairing_link_pairs_and_window_open_does_not() {
+    use zephium_core::navigation::{PairingLink, PairingLinkRoute};
+    let click = |user_initiated, source_is_main_frame| wry::AppleNavigationAction {
+        navigation_type: wry::AppleNavigationType::LinkActivated,
+        is_get: true,
+        user_initiated,
+        target_is_main_frame: Some(true),
+        source: Some(wry::AppleNavigationSource {
+            is_main_frame: source_is_main_frame,
+            scheme: "https".into(),
+            host: "news.example".into(),
+            port: 0,
+        }),
+    };
+    let link = "ro-applet://pair?v=1&name=lara";
+    let old = "zephium-applet://pair?v=1&name=lara";
+    for link in [link, old] {
+        assert_eq!(
+            apple_new_window_pairing_link_route(link, Some(&click(true, true))),
+            Some(PairingLinkRoute::Pair(PairingLink::new(link).unwrap())),
+            "a Command-click in the tab itself: {link}"
+        );
+    }
+    for (replaced, why) in [
+        (None, "window.open, or a web view WebKit asked for"),
+        (Some(click(false, true)), "a script's click"),
+        (Some(click(true, false)), "a Command-click inside a frame"),
+    ] {
+        assert_eq!(
+            apple_new_window_pairing_link_route(link, replaced.as_ref()),
+            Some(PairingLinkRoute::Drop),
+            "{why}"
+        );
+    }
+    for other in [
+        "https://example.com/",
+        "zoommtg://zoom.us/join",
+        "ro-sync://pair?v=1",
+    ] {
+        assert_eq!(
+            apple_new_window_pairing_link_route(other, None),
+            None,
+            "{other}"
+        );
+        assert_eq!(
+            apple_new_window_pairing_link_route(other, Some(&click(true, true))),
+            None,
+            "{other}"
+        );
+    }
+}
+
 #[test]
 fn a_webview2_origin_that_is_no_site_is_unknown_rather_than_the_tab() {
     use zephium_core::navigation::AppLinkSource;

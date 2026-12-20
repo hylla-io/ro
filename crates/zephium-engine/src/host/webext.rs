@@ -2468,6 +2468,7 @@ mod tests {
             wry::AppleNavigationAction {
                 navigation_type: wry::AppleNavigationType::LinkActivated,
                 is_get: true,
+                user_initiated: false,
                 target_is_main_frame: Some(true),
                 source: None,
             },
@@ -2501,6 +2502,7 @@ mod tests {
                 wry::AppleNavigationAction {
                     navigation_type: kind,
                     is_get: true,
+                    user_initiated: false,
                     target_is_main_frame: frame,
                     source: None,
                 },

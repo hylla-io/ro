@@ -8,6 +8,7 @@ import {
 import { IS_MAC } from "$shared/platform";
 import { appletCopy } from "./copy";
 import { wholeRect } from "./rect";
+import * as icons from "./icons.svelte";
 
 /*
  * Which applets show, as the chrome draws them. Native owns the truth: the
@@ -104,6 +105,7 @@ export async function refresh(): Promise<void> {
   }
   if (at !== generation) return;
   applets = next;
+  void icons.follow(next);
   const again = next
     .filter((applet) => applet.resume)
     .sort((a, b) => (a.resume_at ?? 0) - (b.resume_at ?? 0));
@@ -326,6 +328,7 @@ export function watch(): () => void {
 /** Forgets everything: for a chrome that starts again, and tests. */
 export function reset(): void {
   generation += 1;
+  icons.reset();
   applets = [];
   shown = [];
   opening = null;

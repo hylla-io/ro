@@ -16,6 +16,8 @@
 //! - [`calls`]: what the applet's page may ask through `window.appletHost`.
 //! - [`connections`]: the outside AI connections an applet may use when its
 //!   own server is off.
+//! - [`icon`]: the applet's icon in the chrome: the owner's choice, else
+//!   its own.
 //!
 //! `BRIDGE.md` here is the page-facing contract of `window.appletHost`.
 //!
@@ -29,6 +31,7 @@ pub mod copy;
 #[cfg(target_vendor = "apple")]
 mod device_clock;
 pub mod files;
+pub mod icon;
 pub mod link;
 pub mod manifest;
 pub mod net;

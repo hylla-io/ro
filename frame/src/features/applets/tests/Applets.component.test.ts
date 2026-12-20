@@ -4,6 +4,7 @@ import { page, userEvent } from "vitest/browser";
 import type {
   AppletDone,
   AppletEdge,
+  AppletLook,
   AppletPaneView,
   AppletPlace,
   AppletRect,
@@ -14,6 +15,7 @@ import { uiCommands } from "$domain/ui-commands";
 import { emitNativeEvent } from "$shared/testing/native-events";
 import AppletBand from "../components/AppletBand.svelte";
 import AppletsRow from "../components/AppletsRow.svelte";
+import AppletsSection from "../components/AppletsSection.svelte";
 import * as stage from "../lib/stage.svelte";
 
 const native = vi.hoisted(() => ({
@@ -33,6 +35,10 @@ const native = vi.hoisted(() => ({
   setRect: vi.fn(async (_rect: AppletRect, _name: string | null): Promise<AppletPlace> => ({
     kind: "whole",
   })),
+  icon: vi.fn(async (_name: string): Promise<string | null> => null),
+  setLook: vi.fn(async (_name: string, _look: AppletLook | null): Promise<AppletDone> => ({
+    kind: "done",
+  })),
 }));
 
 vi.mock("$shared/ipc/bindings", async () => {
@@ -42,6 +48,8 @@ vi.mock("$shared/ipc/bindings", async () => {
     appletOpen: native.open,
     appletLeave: native.leave,
     appletSetRect: native.setRect,
+    appletIcon: native.icon,
+    appletSetLook: native.setLook,
   });
 });
 
@@ -79,11 +87,14 @@ async function mount() {
   return lara;
 }
 
-test("each applet is a named button under the spaces, reached by keyboard", async () => {
+test("each applet is a named button in its own section under the spaces, reached by keyboard", async () => {
   const lara = await mount();
   await expect.element(page.getByRole("navigation", { name: "Applets" })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Applets" })).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Open notes", exact: true })).toBeVisible();
   (lara.element() as HTMLElement).focus();
+  await userEvent.tab();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Change the icon of lara");
   await userEvent.tab();
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Open notes");
 });
@@ -564,4 +575,157 @@ test("an applet kept beside the pages that no longer fits is passed over, not th
   await vi.waitFor(() => expect(native.open).toHaveBeenCalledTimes(3));
   expect(native.open.mock.calls.map((call) => call[0])).toEqual(["lara", "notes", "clock"]);
   await vi.waitFor(() => expect(stage.shownApplets()).toEqual(["lara", "clock"]));
+});
+
+/** A whole 1×1 PNG, so the image decodes. */
+const PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+const markOf = (name: string) =>
+  page
+    .getByRole("button", { name: `Open ${name}`, exact: true })
+    .element()
+    .querySelector("[data-applet-mark], .space-glyph") as HTMLElement | null;
+
+test("each applet wears the picked mark, else its own icon, else its first letter", async () => {
+  native.list.mockResolvedValue([
+    applet("lara", { look: { icon: { kind: "symbol", index: 2 }, color: 3 }, icon_key: "k1" }),
+    applet("notes", { icon_key: "k2" }),
+    applet("plain"),
+  ]);
+  native.icon.mockResolvedValue(PNG);
+  await mount();
+  await vi.waitFor(() => expect(markOf("notes")?.getAttribute("data-applet-mark")).toBe("own"));
+  expect(markOf("notes")?.getAttribute("src")).toBe(PNG);
+  expect(markOf("notes")?.getAttribute("alt")).toBe("");
+  expect(markOf("lara")?.classList.contains("space-glyph")).toBe(true);
+  expect(markOf("lara")?.getAttribute("data-space-hue")).toBe("3");
+  expect(markOf("plain")?.getAttribute("data-applet-mark")).toBe("letter");
+  expect(markOf("plain")?.textContent).toBe("P");
+  // The icon bytes come by command, never from applet:// in the chrome.
+  expect(native.icon.mock.calls.map(([name]) => name).sort()).toEqual(["lara", "notes"]);
+  expect(document.querySelector('img[src^="applet:"]')).toBeNull();
+});
+
+test("an icon that passed every check but does not decode shows the first letter", async () => {
+  native.list.mockResolvedValue([applet("lara"), applet("notes", { icon_key: "k2" })]);
+  native.icon.mockResolvedValue("data:image/png;base64,AAAAAAAA");
+  await mount();
+  await vi.waitFor(() => expect(native.icon).toHaveBeenCalled());
+  await vi.waitFor(() => expect(markOf("notes")?.getAttribute("data-applet-mark")).toBe("letter"));
+  expect(markOf("notes")?.textContent).toBe("N");
+});
+
+test("Escape while a pick is still being kept reads the list again once it is put back", async () => {
+  native.list.mockResolvedValue([applet("lara")]);
+  await mount();
+  let release = () => {};
+  native.setLook.mockImplementationOnce(
+    () => new Promise<AppletDone>((done) => (release = () => done({ kind: "done" }))),
+  );
+  await page.getByRole("button", { name: "Change the icon of lara" }).click();
+  const picker = page.getByRole("group", { name: "Icon of lara" });
+  await picker.getByRole("radio", { name: "Symbol 5" }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(picker).not.toBeInTheDocument();
+  const reads = native.list.mock.calls.length;
+  release();
+  await vi.waitFor(() => expect(native.setLook).toHaveBeenLastCalledWith("lara", null));
+  await vi.waitFor(() => expect(native.list.mock.calls.length).toBeGreaterThan(reads));
+});
+
+test("Escape in another layer is left to it", async () => {
+  native.list.mockResolvedValue([applet("lara")]);
+  await mount();
+  await page.getByRole("button", { name: "Change the icon of lara" }).click();
+  const picker = page.getByRole("group", { name: "Icon of lara" });
+  await picker.getByRole("radio", { name: "Symbol 5" }).click();
+  const field = document.createElement("input");
+  field.setAttribute("aria-label", "Address");
+  document.body.append(field);
+  try {
+    field.focus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(picker).toBeVisible();
+    expect(native.setLook).toHaveBeenCalledTimes(1);
+  } finally {
+    field.remove();
+  }
+});
+
+test("the space picker sets an applet's icon, kept at once, and its own icon comes back", async () => {
+  native.list.mockResolvedValue([applet("lara"), applet("notes")]);
+  await mount();
+  const pencil = page.getByRole("button", { name: "Change the icon of lara" });
+  (pencil.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const picker = page.getByRole("group", { name: "Icon of lara" });
+  await expect.element(picker).toBeVisible();
+  await expect.element(pencil).toHaveAttribute("aria-expanded", "true");
+  const own = picker.getByRole("radio", { name: "Use the applet's own icon" });
+  await expect.element(own).toHaveAttribute("aria-checked", "true");
+  await vi.waitFor(() => expect(document.activeElement).toBe(own.element()));
+
+  native.list.mockResolvedValue([
+    applet("lara", { look: { icon: { kind: "symbol", index: 4 }, color: 0 } }),
+    applet("notes"),
+  ]);
+  await picker.getByRole("radio", { name: "Symbol 5" }).click();
+  expect(native.setLook).toHaveBeenLastCalledWith("lara", {
+    icon: { kind: "symbol", index: 4 },
+    color: 0,
+  });
+  await vi.waitFor(() => expect(markOf("lara")?.classList.contains("space-glyph")).toBe(true));
+
+  await own.click();
+  expect(native.setLook).toHaveBeenLastCalledWith("lara", null);
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect.element(picker).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(document.activeElement).toBe(pencil.element()));
+});
+
+test("a secondary click opens the picker; Escape puts the icon back as it was", async () => {
+  native.list.mockResolvedValue([
+    applet("lara", { look: { icon: { kind: "emoji", text: "🚀" }, color: 2 } }),
+  ]);
+  const lara = await mount();
+  await lara.click({ button: "right" });
+  const picker = page.getByRole("group", { name: "Icon of lara" });
+  await expect.element(picker).toBeVisible();
+  expect(native.open).not.toHaveBeenCalled();
+  await picker.getByRole("radio", { name: "Color 6" }).click();
+  expect(native.setLook).toHaveBeenLastCalledWith("lara", {
+    icon: { kind: "emoji", text: "🚀" },
+    color: 5,
+  });
+  await userEvent.keyboard("{Escape}");
+  await expect.element(picker).not.toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(native.setLook).toHaveBeenLastCalledWith("lara", {
+      icon: { kind: "emoji", text: "🚀" },
+      color: 2,
+    }),
+  );
+});
+
+test("a pick native refused says why and stays open", async () => {
+  native.setLook.mockResolvedValueOnce({ kind: "refused", message: "this applet is not added" });
+  await mount();
+  await page.getByRole("button", { name: "Change the icon of lara" }).click();
+  await page.getByRole("radio", { name: "Symbol 1", exact: true }).click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("The icon was not kept: this applet is not added");
+  await expect.element(page.getByRole("group", { name: "Icon of lara" })).toBeVisible();
+});
+
+test("the section loads only once there is an applet to show", async () => {
+  native.list.mockResolvedValue([]);
+  render(AppletsSection);
+  await stage.refresh();
+  await expect.element(page.getByRole("heading", { name: "Applets" })).not.toBeInTheDocument();
+  native.list.mockResolvedValue([applet("lara")]);
+  await stage.refresh();
+  await expect.element(page.getByRole("heading", { name: "Applets" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Open lara" })).toBeVisible();
 });

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { copy } from "../copy";
 import { createMockTransport } from "../mock";
+import type { AppletInfo } from "../ipc";
 import {
+  appletMarkOf,
   appletNameOf,
   capReached,
   formatCount,
+  isAppletIconUrl,
   isAppletLink,
   isAppletUrl,
   isConnectionBase,
@@ -211,5 +214,69 @@ describe("applets", () => {
     await expect(transport.invoke("applet_open", { name: "other" })).rejects.toThrow();
     await transport.invoke("applet_remove", { name: "lara" });
     expect(await transport.invoke("applets_list", {})).toEqual([]);
+  });
+});
+
+describe("an applet's mark", () => {
+  const applet = (more: Partial<AppletInfo> = {}): AppletInfo => ({
+    name: "lara",
+    server: "mac.ts.net",
+    pendingEntries: 0,
+    pendingBlobs: 0,
+    syncing: false,
+    ready: true,
+    ...more,
+  });
+  const own = "data:image/png;base64,AAAA";
+
+  it("is the icon the owner picked, else its own, else its first letter", () => {
+    const cases: Array<[string, AppletInfo, string | null, ReturnType<typeof appletMarkOf>]> = [
+      ["nothing: the letter", applet(), null, { look: {} }],
+      ["its own icon", applet({ iconHash: "h" }), own, { image: own }],
+      [
+        "a picked symbol wins over its own",
+        applet({ iconChoice: { icon: { symbol: 3 }, color: 2 } }),
+        own,
+        { look: { icon: { symbol: 3 }, color: 2 } },
+      ],
+      [
+        "a picked emoji",
+        applet({ iconChoice: { icon: { emoji: "🚀" } } }),
+        null,
+        { look: { icon: { emoji: "🚀" }, color: 0 } },
+      ],
+      [
+        "a hue alone keeps its own icon",
+        applet({ iconChoice: { icon: null, color: 4 } }),
+        own,
+        { image: own },
+      ],
+      [
+        "a hue alone colours the letter",
+        applet({ iconChoice: { color: 4 } }),
+        null,
+        { look: { color: 4 } },
+      ],
+      ["an address is no icon", applet({ iconHash: "h" }), "applet://lara/icon.png", { look: {} }],
+    ];
+    for (const [what, info, image, want] of cases)
+      expect(appletMarkOf(info, image), what).toEqual(want);
+  });
+
+  it("takes only a base64 PNG or SVG data URL as an icon", () => {
+    for (const ok of [own, "data:image/svg+xml;base64,PHN2Zy8+"])
+      expect(isAppletIconUrl(ok), ok).toBe(true);
+    for (const bad of [
+      null,
+      3,
+      "",
+      "applet://lara/icon.png",
+      "https://example.com/icon.png",
+      "data:text/html;base64,PHA+",
+      "data:image/svg+xml,<svg onload=alert(1)>",
+      "data:image/png;base64,AA AA",
+      "javascript:alert(1)",
+    ])
+      expect(isAppletIconUrl(bad), String(bad)).toBe(false);
   });
 });

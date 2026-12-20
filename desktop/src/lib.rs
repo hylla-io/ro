@@ -2246,6 +2246,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             applet::applet_set_rect,
             applet::applet_leave,
             applet::applet_remove,
+            applet::applet_icon,
+            applet::applet_set_look,
             applet::applet_connections_list,
             applet::applet_connection_save,
             applet::applet_connection_remove,

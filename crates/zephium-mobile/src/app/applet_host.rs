@@ -40,6 +40,7 @@ use crate::applet::connections::{
     OutsideRequest, Streams,
 };
 use crate::applet::copy::{offline_page, Copy, Updated};
+use crate::applet::icon::{IconChoice, IconInfo};
 use crate::applet::link::{self, AppletLink, LinkError};
 use crate::applet::net::Https;
 use crate::applet::registry::{Opened, Registry};
@@ -57,6 +58,16 @@ const MAX_SIDE_CALLS: usize = 4;
 const MAX_OUTSIDE_CALLS: usize = 4;
 
 type Reply<T> = Result<T, String>;
+
+/// One applet as the chrome lists it: its status, the icon the owner picked
+/// for it here, and the hash of its own icon.
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct Listed {
+    #[serde(flatten)]
+    info: AppletInfo,
+    #[serde(flatten)]
+    icon: IconInfo,
+}
 type Done = Box<dyn FnOnce(Result<(), String>, Status) + Send>;
 
 enum Job {
@@ -163,11 +174,26 @@ impl Hub {
         })
     }
 
-    fn list(&self) -> Vec<AppletInfo> {
+    fn listed(&self, name: &str) -> Option<Listed> {
+        let info = self.info(name)?;
+        let icon_hash = self
+            .applet(name)
+            .ok()
+            .and_then(|applet| applet.copy.icon_hash());
+        Some(Listed {
+            info,
+            icon: IconInfo {
+                icon_choice: self.registry.icon_choice(name),
+                icon_hash,
+            },
+        })
+    }
+
+    fn list(&self) -> Vec<Listed> {
         self.registry
             .list()
             .iter()
-            .filter_map(|p| self.info(&p.link.name))
+            .filter_map(|p| self.listed(&p.link.name))
             .collect()
     }
 
@@ -791,8 +817,13 @@ fn serve(app: &AppHandle, uri: &str, method: &str) -> HttpResponse<Cow<'static, 
     let entry = matches!(path, "" | "/" | "/index.html");
     if entry {
         // The applet starts: a version fetched while it was open goes in place.
-        if let Err(error) = applet.copy.start() {
-            eprintln!("zephium-mobile: the applet {name}'s new version waits: {error}");
+        match applet.copy.start() {
+            // Its icon may have changed with it.
+            Ok(true) => emit_list(app),
+            Ok(false) => {}
+            Err(error) => {
+                eprintln!("zephium-mobile: the applet {name}'s new version waits: {error}");
+            }
         }
     }
     if let Some(served) = applet.copy.serve(path) {
@@ -1040,7 +1071,7 @@ pub(crate) fn on_front(app: &AppHandle) {
 }
 
 #[tauri::command(async)]
-pub(crate) fn applets_list(app: AppHandle) -> Vec<AppletInfo> {
+pub(crate) fn applets_list(app: AppHandle) -> Vec<Listed> {
     hub(&app).map(|hub| hub.list()).unwrap_or_default()
 }
 
@@ -1055,7 +1086,7 @@ pub(crate) fn applet_pair(app: AppHandle, link: String) -> Reply<()> {
 }
 
 #[tauri::command]
-pub(crate) async fn applet_sync_now(app: AppHandle, name: String) -> Reply<AppletInfo> {
+pub(crate) async fn applet_sync_now(app: AppHandle, name: String) -> Reply<Listed> {
     let hub = hub(&app).ok_or("the applet host is not ready")?;
     hub.registry.get(&name).ok_or("this applet is not added")?;
     if let Ok(applet) = hub.applet(&name) {
@@ -1070,7 +1101,7 @@ pub(crate) async fn applet_sync_now(app: AppHandle, name: String) -> Reply<Apple
     ));
     tauri::async_runtime::spawn_blocking(move || {
         let _ = rx.recv_timeout(Duration::from_secs(600));
-        hub.info(&name)
+        hub.listed(&name)
             .ok_or_else(|| "this applet is not added".to_owned())
     })
     .await
@@ -1112,6 +1143,34 @@ fn applet_in_split(app: &AppHandle, name: &str, place: crate::split::Place) -> R
     let hub = hub(app).ok_or("the applet host is not ready")?;
     hub.registry.get(name).ok_or("this applet is not added")?;
     super::ops::open_applet_in_split(app, name, place)
+}
+
+/// Applet `name`'s own icon, the one its manifest names, as a `data:` URL
+/// the chrome shows only in an image; `None` when it has none here. The
+/// chrome never loads `applet://` itself.
+#[tauri::command(async)]
+pub(crate) fn applet_icon(app: AppHandle, name: String) -> Reply<Option<String>> {
+    let hub = hub(&app).ok_or("the applet host is not ready")?;
+    hub.registry.get(&name).ok_or("this applet is not added")?;
+    let applet = hub.applet(&name)?;
+    Ok(applet.copy.icon().map(|icon| icon.data_url()))
+}
+
+/// Keeps the icon the owner picked for applet `name` on this device; `None`
+/// goes back to the applet's own icon.
+#[tauri::command(async)]
+pub(crate) fn applet_set_icon(
+    app: AppHandle,
+    name: String,
+    choice: Option<IconChoice>,
+) -> Reply<()> {
+    let hub = hub(&app).ok_or("the applet host is not ready")?;
+    let result = hub
+        .registry
+        .set_icon_choice(&name, choice)
+        .map_err(|e| e.to_string());
+    emit_list(&app);
+    result
 }
 
 /// Removes applet `name` and every file it kept here, and the keys of its

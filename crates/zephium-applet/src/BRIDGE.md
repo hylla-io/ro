@@ -21,6 +21,37 @@ the strings given here (or, for a call that does not parse, `bad arguments: <ser
 - A reply reaches only the document that made the call; a new document of the same tab never gets
   an older one's replies or stream events.
 
+## The manifest's icon
+
+An applet may name its own icon in its manifest (`GET /applet/manifest.json`, `manifest.rs`), with
+one optional key beside the others:
+
+```json
+{ "v": 1, "name": "lara", "version": "…", "entry": "index.html", "files": [ … ], "icon": "icon.svg" }
+```
+
+- `icon` is the `path` of one of the manifest's `files`, fetched, hashed and kept with the rest
+  of the copy; no other address. The file is a PNG (the path ends `.png`, `type` `image/png`) or an
+  SVG (`.svg`, `image/svg+xml`), at most 256 KiB (262,144 bytes). A manifest whose `icon` breaks
+  any of this is refused whole, as for any other bad key, with
+  `the manifest's icon <path> is not a PNG or SVG file of at most 256 KiB among its files`. A
+  manifest without `icon` is valid, as before.
+- The icon changes with the version: a new one shows once that version is in place, at the
+  applet's next start.
+- Zephium shows the icon in its own chrome (the Applets section beside the spaces). It reads the
+  bytes from the kept copy, checks them again (the hash, the size, a PNG's signature, an SVG's
+  UTF-8 and `<svg`) and gives them to the chrome as a `data:` URL of the fixed type. The chrome
+  never loads `applet://` and shows an SVG only as an image (`<img>`), where it runs no script and
+  loads nothing; it is never put into the chrome's markup.
+- What may be drawn: a PNG's header must say at most 1024 pixels wide and tall. An SVG must not
+  hold a `filter`, `foreignObject` or `image` element (with or without a prefix, in any case) or
+  an `<!ENTITY`. A file that fails these checks, or that the chrome cannot decode, shows the
+  applet's first letter instead; the manifest itself is still kept.
+- The owner can pick another icon on each device (a symbol or emoji and a colour, as for a space),
+  or go back to the applet's own. That choice is kept in the device's list of applets, beside the
+  pairing, survives a relaunch, a new copy and a new pairing of the same name, and goes when the
+  applet is removed. The applet's page never sees it.
+
 ## Existing calls, unchanged
 
 `log.append`, `log.since`, `blobs.put`, `blobs.get`, `kv.get`, `kv.set`, `kv.delete`,

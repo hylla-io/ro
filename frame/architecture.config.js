@@ -76,6 +76,11 @@ export const architecture = {
             from: { element: { type: "features", captured: { module: "assist" } } },
             allow: { to: { element: { type: "features", captured: { module: "work" } } } },
           },
+          // Applets wear a space's marks and are edited with the space picker.
+          {
+            from: { element: { type: "features", captured: { module: "applets" } } },
+            allow: { to: { element: { type: "features", captured: { module: "tabs" } } } },
+          },
           {
             from: { element: { type: "features", captured: { module: "library" } } },
             allow: { to: { element: { type: "features", captured: { module: "downloads" } } } },

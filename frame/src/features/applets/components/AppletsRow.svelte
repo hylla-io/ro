@@ -1,13 +1,21 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { PencilEdit02Icon } from "@hugeicons/core-free-icons";
   import { IS_MAC } from "$shared/platform";
+  import Icon from "$shared/ui/Icon";
   import * as stage from "../lib/stage.svelte";
   import { appletCopy } from "../lib/copy";
-  // The "where to open" choice loads the first time it is asked.
+  import AppletMark from "./AppletMark.svelte";
+  // The "where to open" choice and the icon picker load the first time
+  // they are asked for.
   const loadChoice = () => import("./AppletChoice.svelte");
+  const loadEditor = () => import("./AppletLookEditor.svelte");
 
   /*
-   * The applets, under the spaces: each opens over the whole window, like a
-   * space that takes the screen. While applets stand beside the page,
+   * The applets, a section of their own under the spaces: each opens over
+   * the whole window, like a space that takes the screen. Each wears a mark
+   * as a space does, and its pencil (or a secondary click) opens the space
+   * picker for it. While applets stand beside the page,
    * another one asks where to open: beside the page too (when the window
    * has room for one more pane) or over the whole window. Nothing shows
    * until one is added in Settings › Applets.
@@ -17,7 +25,30 @@
   let choosing = $state<string | null>(null);
   let asker: HTMLElement | null = null;
 
+  /** The applet whose icon picker is out. */
+  let editing = $state<string | null>(null);
+  let list = $state<HTMLElement>();
+
   const choiceId = (name: string) => `applet-choice-${name}`;
+  const editorId = (name: string) => `applet-look-${name}`;
+  const headingId = "applets-heading";
+
+  $effect(() => {
+    // The picker goes with its applet.
+    if (editing !== null && !applets.some((applet) => applet.name === editing)) editing = null;
+  });
+
+  function edit(name: string) {
+    choosing = null;
+    editing = editing === name ? null : name;
+  }
+
+  async function edited(name: string) {
+    editing = null;
+    void stage.refresh();
+    await tick();
+    list?.querySelector<HTMLElement>(`[data-applet-edit="${name}"]`)?.focus();
+  }
   const asks = (name: string) => stage.besidePages() && !stage.isShown(name);
 
   $effect(() => {
@@ -32,6 +63,7 @@
       return;
     }
     asker = from;
+    editing = null;
     choosing = choosing === name ? null : name;
   }
 
@@ -49,24 +81,40 @@
 </script>
 
 {#if applets.length > 0}
-  <nav class="applets" aria-label={appletCopy.group}>
-    <ul role="list">
+  <nav class="applets" aria-labelledby={headingId}>
+    <h2 class="applets-head" id={headingId}>{appletCopy.group}</h2>
+    <ul role="list" bind:this={list}>
       {#each applets as applet (applet.name)}
         <li>
-          <button
-            type="button"
-            class="applet"
-            aria-label={appletCopy.open(applet.name)}
-            aria-current={stage.isShown(applet.name) ? "page" : undefined}
-            aria-expanded={asks(applet.name) ? choosing === applet.name : undefined}
-            aria-controls={choosing === applet.name ? choiceId(applet.name) : undefined}
-            title={applet.ready ? undefined : appletCopy.notReady(applet.name)}
-            onclick={(event) => pick(applet.name, event.currentTarget)}
-          >
-            <span class="applet-mark" aria-hidden="true">{applet.name.charAt(0).toUpperCase()}</span
+          <div class="applet-row">
+            <button
+              type="button"
+              class="applet"
+              aria-label={appletCopy.open(applet.name)}
+              aria-current={stage.isShown(applet.name) ? "page" : undefined}
+              aria-expanded={asks(applet.name) ? choosing === applet.name : undefined}
+              aria-controls={choosing === applet.name ? choiceId(applet.name) : undefined}
+              title={applet.ready ? undefined : appletCopy.notReady(applet.name)}
+              onclick={(event) => pick(applet.name, event.currentTarget)}
+              oncontextmenu={(event) => {
+                event.preventDefault();
+                edit(applet.name);
+              }}
             >
-            <span class="applet-label">{applet.name}</span>
-          </button>
+              <AppletMark name={applet.name} look={applet.look} />
+              <span class="applet-label">{applet.name}</span>
+            </button>
+            <button
+              type="button"
+              class="applet-edit"
+              data-applet-edit={applet.name}
+              title={appletCopy.edit(applet.name)}
+              aria-label={appletCopy.edit(applet.name)}
+              aria-expanded={editing === applet.name}
+              aria-controls={editing === applet.name ? editorId(applet.name) : undefined}
+              onclick={() => edit(applet.name)}><Icon icon={PencilEdit02Icon} size={13} /></button
+            >
+          </div>
           {#if choosing === applet.name}
             {#await loadChoice() then { default: AppletChoice }}
               <AppletChoice
@@ -75,6 +123,17 @@
                 beside={stage.offers().length > 0}
                 onpick={(beside) => openAs(applet.name, beside)}
                 ondismiss={dismiss}
+              />
+            {/await}
+          {/if}
+          {#if editing === applet.name}
+            {#await loadEditor() then { default: AppletLookEditor }}
+              <AppletLookEditor
+                id={editorId(applet.name)}
+                name={applet.name}
+                look={applet.look}
+                onsaved={() => void stage.refresh()}
+                onclose={() => void edited(applet.name)}
               />
             {/await}
           {/if}
@@ -90,6 +149,15 @@
     flex: none;
     padding-inline: var(--sidebar-inset);
     padding-block: 2px 4px;
+  }
+
+  .applets-head {
+    margin: 0;
+    padding: 6px 8px 2px;
+    color: var(--color-faint);
+    font-size: var(--text-caption);
+    font-weight: 550;
+    letter-spacing: 0.01em;
   }
 
   ul {
@@ -108,7 +176,7 @@
     inline-size: 100%;
     min-inline-size: 0;
     block-size: var(--row-sidebar);
-    padding-inline: 8px;
+    padding-inline: 8px 32px;
     border: 0;
     border-radius: var(--radius-row);
     background: transparent;
@@ -134,17 +202,41 @@
     box-shadow: var(--row-rim);
   }
 
-  .applet-mark {
+  .applet-row {
+    position: relative;
+  }
+
+  /* The pencil comes on approach, as a space's does in the switcher. */
+  .applet-edit {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 4px;
+    margin-block: auto;
     display: grid;
-    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control-compact);
+    background: transparent;
+    color: var(--color-muted);
+    opacity: 0;
     place-items: center;
-    inline-size: 16px;
-    block-size: 16px;
-    border-radius: 4px;
-    background: var(--color-fill-strong);
+    transition:
+      opacity var(--motion-fast) var(--ease-out),
+      background-color var(--motion-instant) var(--ease-out);
+  }
+
+  .applet-edit:hover,
+  .applet-edit:focus-visible {
+    outline: none;
+    background: var(--row-pressed);
     color: var(--color-text);
-    font-size: 10px;
-    font-weight: 700;
+  }
+
+  .applet-row:is(:hover, :focus-within) .applet-edit,
+  .applet-edit[aria-expanded="true"] {
+    opacity: 1;
   }
 
   .applet-label {
@@ -166,13 +258,15 @@
   }
 
   @media (forced-colors: active) {
-    .applet:focus-visible {
+    .applet:focus-visible,
+    .applet-edit:focus-visible {
       outline: 2px solid Highlight;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .applet {
+    .applet,
+    .applet-edit {
       transition: none;
     }
   }

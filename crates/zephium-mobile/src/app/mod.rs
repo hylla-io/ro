@@ -169,6 +169,8 @@ pub fn run() {
             applet_host::applet_open_beside,
             applet_host::applet_open_below,
             applet_host::applet_remove,
+            applet_host::applet_icon,
+            applet_host::applet_set_icon,
             applet_host::applet_connections_list,
             applet_host::applet_connection_save,
             applet_host::applet_connection_remove,

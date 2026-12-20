@@ -6,6 +6,7 @@ import { MobileController } from "../controller.svelte";
 import { copy } from "../copy";
 import { createMockTransport } from "../mock";
 import MobileApp from "../MobileApp.svelte";
+import AppletMark from "../components/AppletMark.svelte";
 
 // Spaces in the chrome, in WebKit: the iPad sidebar and the iPhone tab grid
 // with the space switcher, Essentials, other devices' tabs, the delete
@@ -187,7 +188,7 @@ test("the iPhone tab grid: the space switcher, This iPhone or Devices, and Histo
 });
 
 for (const wide of [false, true]) {
-  test(`the switcher's Applets group on ${wide ? "an iPad" : "a phone"}: named 44-point buttons after the spaces, arrow keys, takeover`, async () => {
+  test(`the switcher's Applets section on ${wide ? "an iPad" : "a phone"}: a heading, named 44-point buttons after the spaces, arrow keys, takeover`, async () => {
     const { app, transport } = await chrome({ wide, paired: true });
     await transport.invoke("applet_pair", {
       link: "zephium-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
@@ -198,11 +199,16 @@ for (const wide of [false, true]) {
       : page.getByRole("dialog");
     const group = scope.getByRole("navigation", { name: copy.applets });
     await expect.element(group).toBeVisible();
+    // A visible heading names the section, not a stray letter.
+    await expect.element(scope.getByRole("heading", { name: copy.applets })).toBeVisible();
     // After the spaces, in reading order.
     const navs = [...scope.element().querySelectorAll<HTMLElement>(".switcher nav")];
-    expect(navs.map((nav) => nav.getAttribute("aria-label"))).toEqual([copy.spaces, copy.applets]);
-    const lara = group.getByRole("button", { name: "lara", exact: true });
-    const notes = group.getByRole("button", { name: "notes", exact: true });
+    const nameOf = (nav: HTMLElement) =>
+      nav.getAttribute("aria-label") ??
+      document.getElementById(nav.getAttribute("aria-labelledby") ?? "")?.textContent;
+    expect(navs.map(nameOf)).toEqual([copy.spaces, copy.applets]);
+    const lara = group.getByRole("button", { name: copy.appletOpen("lara"), exact: true });
+    const notes = group.getByRole("button", { name: copy.appletOpen("notes"), exact: true });
     for (const button of [lara, notes]) {
       const box = button.element().getBoundingClientRect();
       expect(box.width).toBeGreaterThanOrEqual(44);
@@ -211,9 +217,9 @@ for (const wide of [false, true]) {
     // The same roving as the spaces, inside the group.
     (lara.element() as HTMLElement).focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(focused()?.getAttribute("aria-label")).toBe("notes");
+    expect(focused()?.getAttribute("aria-label")).toBe(copy.appletOpen("notes"));
     await userEvent.keyboard("{Home}");
-    expect(focused()?.getAttribute("aria-label")).toBe("lara");
+    expect(focused()?.getAttribute("aria-label")).toBe(copy.appletOpen("lara"));
     // Opening one takes the whole screen: no bars, no sheet, its tab in no space.
     const tabs = app.spaceTabs.length;
     await userEvent.keyboard("{Enter}");
@@ -227,10 +233,118 @@ for (const wide of [false, true]) {
     // Back in the switcher, the applet in front is marked.
     app.open("tabs");
     await expect
-      .element(page.getByRole("dialog").getByRole("button", { name: "lara", exact: true }))
+      .element(
+        page
+          .getByRole("dialog")
+          .getByRole("button", { name: copy.appletOpen("lara"), exact: true }),
+      )
       .toHaveAttribute("aria-current", "true");
   });
 }
+
+for (const wide of [false, true]) {
+  test(`an applet's icon on ${wide ? "an iPad" : "a phone"}: its own, else its letter; picked with the space picker; back to its own`, async () => {
+    const { app, transport } = await chrome({ wide, paired: true });
+    await transport.invoke("applet_pair", {
+      link: "zephium-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
+    });
+    const switcher = () => {
+      if (!wide) app.open("tabs");
+      return (
+        wide ? page.getByRole("complementary", { name: copy.sidebar }) : page.getByRole("dialog")
+      ).getByRole("navigation", { name: copy.applets });
+    };
+    let group = switcher();
+    const lara = () => group.getByRole("button", { name: copy.appletOpen("lara"), exact: true });
+    const notes = group.getByRole("button", { name: copy.appletOpen("notes"), exact: true });
+    // Its own icon, fetched from native as a data: URL, shown only as an image.
+    await expect
+      .poll(() => lara().element().querySelector("img")?.getAttribute("src") ?? "")
+      .toMatch(/^data:image\/svg\+xml;base64,/u);
+    expect(transport.calls.some((call) => call.command === "applet_icon")).toBe(true);
+    expect(lara().element().querySelector("svg")).toBeNull();
+    // An applet with no icon of its own: its first letter, in the space tile style.
+    await expect.element(notes).toHaveTextContent("N");
+    expect(notes.element().querySelector(".space-mark")).not.toBeNull();
+
+    // The edit action, by keyboard: Shift-F10 on the applet's button.
+    (lara().element() as HTMLElement).focus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await page.getByRole("menuitem", { name: copy.editAppletIcon("lara") }).click();
+    await expect.poll(() => app.sheet).toBe("appletIcon");
+    const sheet = page.getByRole("dialog", { name: copy.appletIconTitle });
+    await expect.element(sheet).toBeVisible();
+    // The same choices a space has.
+    await expect.element(sheet.getByRole("group", { name: copy.spaceColor })).toBeVisible();
+    await expect.element(sheet.getByRole("group", { name: copy.spaceIcon })).toBeVisible();
+    // No mark here means the applet's own icon, and says so.
+    await expect
+      .element(sheet.getByRole("button", { name: copy.appletOwnMark, exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(sheet.getByRole("button", { name: copy.noIcon, exact: true }))
+      .not.toBeInTheDocument();
+    await sheet.getByRole("button", { name: copy.iconN(15) }).click();
+    await sheet.getByRole("button", { name: copy.colorN(3) }).click();
+    await sheet.getByRole("button", { name: copy.save }).click();
+    await expect.poll(() => app.sheet).toBe(wide ? null : "tabs");
+    const set = transport.calls.filter((call) => call.command === "applet_set_icon").at(-1);
+    expect(set?.args).toEqual({ name: "lara", choice: { icon: { symbol: 14 }, color: 3 } });
+    // The picked icon wins over its own.
+    group = switcher();
+    await expect.poll(() => lara().element().querySelector("img")).toBeNull();
+    expect(lara().element().querySelector(".space-mark svg")).not.toBeNull();
+    expect(lara().element().querySelector(".space-mark")?.getAttribute("data-hue")).toBe("3");
+
+    // The edit action, by a secondary click; then back to the applet's own icon.
+    const box = lara().element().getBoundingClientRect();
+    lara()
+      .element()
+      .dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 2,
+          clientX: box.left + 8,
+          clientY: box.top + 8,
+        }),
+      );
+    await page.getByRole("menuitem", { name: copy.editAppletIcon("lara") }).click();
+    await page
+      .getByRole("dialog", { name: copy.appletIconTitle })
+      .getByRole("button", { name: copy.appletOwnIcon })
+      .click();
+    await expect.poll(() => app.sheet).toBe(wide ? null : "tabs");
+    expect(
+      transport.calls.filter((call) => call.command === "applet_set_icon").at(-1)?.args,
+    ).toEqual({
+      name: "lara",
+      choice: null,
+    });
+    group = switcher();
+    await expect.poll(() => lara().element().querySelector("img")).not.toBeNull();
+  });
+}
+
+test("an applet icon that does not decode shows its first letter", async () => {
+  const screen = await render(AppletMark, {
+    applet: { name: "lara", iconChoice: null },
+    image: "data:image/png;base64,AAAAAAAA",
+  });
+  await expect.poll(() => screen.container.querySelector("img")).toBeNull();
+  expect(screen.container.querySelector(".space-mark")?.textContent).toContain("L");
+});
+
+test("a refused icon keeps the sheet open and says why", async () => {
+  const { app, transport } = await chrome({ wide: true, paired: true });
+  app.editAppletIcon("lara");
+  const sheet = page.getByRole("dialog", { name: copy.appletIconTitle });
+  await expect.element(sheet).toBeVisible();
+  transport.failNext("applet_set_icon");
+  await sheet.getByRole("button", { name: copy.iconN(2), exact: true }).click();
+  await sheet.getByRole("button", { name: copy.save }).click();
+  await expect.poll(() => app.notice).not.toBeNull();
+  expect(app.sheet).toBe("appletIcon");
+});
 
 test("a tab card's long press keeps it as an Essential or moves it", async () => {
   const { app } = await chrome({ wide: false, paired: true });

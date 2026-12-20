@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::{Deserialize, Serialize};
+use zephium_core::spaces::{SpaceIcon, SPACE_COLORS};
+use zephium_ipc::SpaceIconView;
 
 /// What a command from anywhere but the main window's chrome hears.
 pub(super) const REFUSED: &str = "this window cannot change applets";
@@ -461,9 +463,43 @@ impl Claim {
     }
 }
 
+/// The mark the person chose for an applet on this Mac, in a space's own
+/// shape: one of a space's marks or none, and one of a space's hues.
+/// Absent, the applet wears its own icon, else its first letter.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct AppletLook {
+    pub(crate) icon: Option<SpaceIconView>,
+    pub(crate) color: u8,
+}
+
+impl AppletLook {
+    /// A look with no mark and the first hue chooses nothing: it is kept as
+    /// no choice at all, so the applet's own icon shows again.
+    pub(super) fn chooses(&self) -> bool {
+        self.icon.is_some() || self.color != 0
+    }
+}
+
+/// A look a space could wear: a known symbol or one short emoji, and one
+/// of the avatar hues.
+pub(super) fn check_look(look: &AppletLook) -> Result<(), String> {
+    if look.color >= SPACE_COLORS {
+        return Err("this colour is not one a space can wear".into());
+    }
+    let icon = look.icon.clone().map(|icon| match icon {
+        SpaceIconView::Symbol { index } => SpaceIcon::Symbol(index),
+        SpaceIconView::Emoji { text } => SpaceIcon::Emoji(text),
+    });
+    if icon.as_ref().is_some_and(|icon| !icon.valid()) {
+        return Err("this icon is not one a space can wear".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zephium_core::spaces::SPACE_SYMBOLS;
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> AppletRect {
         AppletRect {
@@ -748,5 +784,76 @@ mod tests {
         assert!(claim.drop_unless_taken());
         assert!(!claim.take());
         assert!(claim.drop_unless_taken());
+    }
+    #[test]
+    fn a_look_is_one_a_space_could_wear() {
+        let look = |icon: Option<SpaceIconView>, color: u8| AppletLook { icon, color };
+        let symbol = |index: u8| Some(SpaceIconView::Symbol { index });
+        let emoji = |text: &str| Some(SpaceIconView::Emoji { text: text.into() });
+        let cases = [
+            ("no mark, first hue", look(None, 0), true),
+            ("a symbol", look(symbol(4), 3), true),
+            ("the last symbol", look(symbol(SPACE_SYMBOLS - 1), 0), true),
+            ("an emoji", look(emoji("🚀"), 9), true),
+            (
+                "a symbol past the set",
+                look(symbol(SPACE_SYMBOLS), 0),
+                false,
+            ),
+            ("a hue past the set", look(None, SPACE_COLORS), false),
+            ("letters for an emoji", look(emoji("abc"), 0), false),
+            ("an empty emoji", look(emoji(""), 0), false),
+            ("a long emoji", look(emoji(&"🚀".repeat(12)), 0), false),
+        ];
+        for (what, given, ok) in cases {
+            assert_eq!(check_look(&given).is_ok(), ok, "{what}");
+        }
+        assert!(!look(None, 0).chooses());
+        assert!(look(None, 2).chooses());
+        assert!(look(symbol(0), 0).chooses());
+    }
+
+    /// The Mac checks a pick with the space rule and the registry keeps it
+    /// with its own copy of that rule: the two must agree, or a pick the Mac
+    /// lets through is then refused.
+    #[test]
+    fn the_space_and_applet_icon_rules_agree() {
+        use zephium_applet::icon::{ChoiceIcon, ICON_COLORS, ICON_SYMBOLS};
+        assert_eq!(ICON_SYMBOLS, SPACE_SYMBOLS);
+        assert_eq!(ICON_COLORS, SPACE_COLORS);
+        let long = "🚀".repeat(8);
+        let longer = "🚀".repeat(9);
+        let many = "\u{fe0f}".repeat(11);
+        let emoji = [
+            "🚀",
+            "👩‍💻",
+            "🇸🇪",
+            "1\u{fe0f}\u{20e3}",
+            "#\u{20e3}",
+            long.as_str(),
+            longer.as_str(),
+            many.as_str(),
+            "",
+            "a",
+            "abc",
+            "🚀 🚀",
+            "🚀\n",
+            "\u{7}",
+            "é",
+        ];
+        for text in emoji {
+            assert_eq!(
+                SpaceIcon::Emoji(text.into()).valid(),
+                ChoiceIcon::Emoji(text.into()).valid(),
+                "{text:?}"
+            );
+        }
+        for index in [0, SPACE_SYMBOLS - 1, SPACE_SYMBOLS, u8::MAX] {
+            assert_eq!(
+                SpaceIcon::Symbol(index).valid(),
+                ChoiceIcon::Symbol(index).valid(),
+                "{index}"
+            );
+        }
     }
 }

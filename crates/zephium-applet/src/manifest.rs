@@ -1,6 +1,8 @@
 //! The applet's manifest, `GET {base}/applet/manifest.json`, as lara-delat's
 //! `validateManifest` reads it: `{ v: 1, name, version, entry: "index.html",
-//! files: [{ path, sha256, size, type }] }`, exactly these keys. Each file is
+//! files: [{ path, sha256, size, type }] }`, these keys (others are passed over), and an
+//! optional `icon`: the path of one of its files, a PNG or SVG of at most
+//! 256 KiB, that the chrome shows for the applet. Each file is
 //! then `GET {base}/applet/files/<path>`, checked against its size and hash.
 
 use std::collections::HashSet;
@@ -8,6 +10,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use super::is_sha256_hex;
+use crate::icon::{IconKind, MAX_ICON_BYTES};
 
 /// Where the manifest and the files are on the applet's server.
 pub const MANIFEST_PATH: &str = "/applet/manifest.json";
@@ -38,6 +41,8 @@ pub struct ManifestFile {
 pub struct Manifest {
     pub version: String,
     pub files: Vec<ManifestFile>,
+    /// The path of the applet's own icon, one of `files`; see [`crate::icon`].
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -64,10 +69,11 @@ pub enum ManifestError {
     Type(String),
     #[error("the applet is larger than this Zephium keeps")]
     Size,
+    #[error("the manifest's icon {0} is not a PNG or SVG file of at most 256 KiB among its files")]
+    Icon(String),
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RawFile {
     path: String,
     sha256: String,
@@ -76,14 +82,17 @@ struct RawFile {
     media_type: String,
 }
 
+// A key this build does not know is passed over, so a newer server
+// can add one without stopping older builds from updating.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RawManifest {
     v: u64,
     name: String,
     version: String,
     entry: String,
     files: Vec<RawFile>,
+    #[serde(default)]
+    icon: Option<String>,
 }
 
 /// A relative path of plain parts: each starts with a letter, digit or `_`,
@@ -176,9 +185,18 @@ impl Manifest {
         if !seen.contains(ENTRY) {
             return Err(ManifestError::Entry);
         }
+        if let Some(icon) = &raw.icon {
+            let fits = files.iter().find(|f| &f.path == icon).is_some_and(|f| {
+                f.size <= MAX_ICON_BYTES && IconKind::of(&f.path, &f.media_type).is_some()
+            });
+            if !fits {
+                return Err(ManifestError::Icon(icon.clone()));
+            }
+        }
         Ok(Self {
             version: raw.version,
             files,
+            icon: raw.icon,
         })
     }
 
@@ -186,9 +204,14 @@ impl Manifest {
         self.files.iter().find(|f| f.path == path)
     }
 
+    /// The file of the applet's own icon, when the manifest names one.
+    pub fn icon_file(&self) -> Option<&ManifestFile> {
+        self.file(self.icon.as_deref()?)
+    }
+
     /// The manifest as the server wrote it, for keeping beside the files.
     pub fn to_json(&self, name: &str) -> serde_json::Value {
-        serde_json::json!({
+        let mut value = serde_json::json!({
             "v": 1,
             "name": name,
             "version": self.version,
@@ -196,7 +219,11 @@ impl Manifest {
             "files": self.files.iter().map(|f| serde_json::json!({
                 "path": f.path, "sha256": f.sha256, "size": f.size, "type": f.media_type,
             })).collect::<Vec<_>>(),
-        })
+        });
+        if let Some(icon) = &self.icon {
+            value["icon"] = serde_json::Value::String(icon.clone());
+        }
+        value
     }
 }
 
@@ -282,11 +309,72 @@ pub(crate) mod tests {
         ));
         let mut extra = good.clone();
         extra["more"] = json!(1);
-        assert!(Manifest::parse(extra.to_string().as_bytes(), "lara").is_err());
+        // A key a newer server adds is passed over, in the manifest and in a file.
+        extra["files"][0]["more"] = json!(1);
+        assert!(Manifest::parse(extra.to_string().as_bytes(), "lara").is_ok());
         assert_eq!(
             Manifest::parse(&vec![b' '; MAX_MANIFEST_BYTES + 1], "lara"),
             Err(ManifestError::TooLarge)
         );
+    }
+
+    #[test]
+    fn an_icon_is_optional_and_kept() {
+        let mut value = manifest_json(&[
+            ("index.html", b"x", "text/html"),
+            ("icon.png", b"\x89PNG\r\n\x1a\nrest", "image/png"),
+        ]);
+        let plain = Manifest::parse(value.to_string().as_bytes(), "lara").unwrap();
+        assert_eq!(plain.icon, None);
+        assert!(plain.icon_file().is_none());
+        assert!(plain.to_json("lara").get("icon").is_none());
+        value["icon"] = json!("icon.png");
+        let manifest = Manifest::parse(value.to_string().as_bytes(), "lara").unwrap();
+        assert_eq!(manifest.icon.as_deref(), Some("icon.png"));
+        assert_eq!(manifest.icon_file().unwrap().media_type, "image/png");
+        let again = manifest.to_json("lara");
+        assert_eq!(
+            Manifest::parse(again.to_string().as_bytes(), "lara").unwrap(),
+            manifest
+        );
+    }
+
+    #[test]
+    fn a_bad_icon_is_refused() {
+        let big = vec![0u8; crate::icon::MAX_ICON_BYTES as usize + 1];
+        let base = manifest_json(&[
+            ("index.html", b"x", "text/html"),
+            ("icon.png", b"p", "image/png"),
+            ("icon.svg", b"<svg/>", "image/svg+xml"),
+            ("big.png", &big, "image/png"),
+            ("page.js", b"1", "text/javascript"),
+            ("wrong.png", b"1", "text/html"),
+        ]);
+        for icon in [
+            json!("missing.png"),
+            json!("big.png"),
+            json!("page.js"),
+            json!("wrong.png"),
+            json!("../icon.png"),
+            json!(""),
+            json!(3),
+        ] {
+            let mut value = base.clone();
+            value["icon"] = icon.clone();
+            let error = Manifest::parse(value.to_string().as_bytes(), "lara").unwrap_err();
+            assert!(
+                matches!(error, ManifestError::Icon(_) | ManifestError::Shape(_)),
+                "{icon}: {error}"
+            );
+        }
+        for icon in ["icon.png", "icon.svg"] {
+            let mut value = base.clone();
+            value["icon"] = json!(icon);
+            assert!(
+                Manifest::parse(value.to_string().as_bytes(), "lara").is_ok(),
+                "{icon}"
+            );
+        }
     }
 
     #[test]

@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
+use super::icon::IconChoice;
 use super::link::{is_applet_name, AppletLink, Base, Secret};
 use crate::files;
 
@@ -59,6 +60,12 @@ struct Kept {
     secret: String,
     /// Epoch milliseconds.
     paired_at: u64,
+    /// The icon the owner picked for it on this device; kept across a new
+    /// pairing of the same name, gone with the entry. Kept as raw JSON, so a
+    /// choice this build cannot read (a later build's) never makes the whole
+    /// list unreadable: it reads as no choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon_choice: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -82,6 +89,10 @@ pub enum RegistryError {
     Unreadable,
     #[error("at most {MAX_APPLETS} applets can be added")]
     Full,
+    #[error("this applet is not added")]
+    NotPaired,
+    #[error("that icon is not one this Zephium offers")]
+    Icon,
     #[error("the list of applets could not be saved: {0}")]
     Io(#[from] io::Error),
 }
@@ -90,6 +101,9 @@ pub enum RegistryError {
 #[derive(Debug, Clone)]
 pub struct Registry {
     dir: PathBuf,
+    /// One change to the kept list at a time, across clones: each reads the
+    /// list, changes it and writes it whole, so two at once would lose one.
+    edits: Arc<Mutex<()>>,
 }
 
 impl Registry {
@@ -97,7 +111,14 @@ impl Registry {
     pub fn new(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join(APPLETS_DIR),
+            edits: Arc::new(Mutex::new(())),
         }
+    }
+
+    fn edit(&self) -> MutexGuard<'_, ()> {
+        self.edits
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
     }
 
     pub fn paths(&self, name: &str) -> Option<AppletPaths> {
@@ -160,7 +181,13 @@ impl Registry {
     /// Keeps a pairing, replacing one of the same name. The applet's data
     /// folder is untouched.
     pub fn pair(&self, link: &AppletLink, now_ms: u64) -> Result<(), RegistryError> {
+        let _edit = self.edit();
         let mut kept = self.read()?;
+        let icon_choice = kept
+            .applets
+            .iter()
+            .find(|k| k.name == link.name)
+            .and_then(|k| k.icon_choice.clone());
         kept.applets.retain(|k| k.name != link.name);
         if kept.applets.len() >= MAX_APPLETS {
             return Err(RegistryError::Full);
@@ -171,7 +198,51 @@ impl Registry {
             device: link.device.clone(),
             secret: link.secret.encoded(),
             paired_at: now_ms,
+            icon_choice,
         });
+        self.save(&kept)
+    }
+
+    /// The icon the owner picked for applet `name` on this device, if any.
+    /// A kept choice out of bounds reads as the parts that hold; one this
+    /// build cannot read at all (an unknown field or kind) reads as none.
+    pub fn icon_choice(&self, name: &str) -> Option<IconChoice> {
+        let raw = self
+            .read()
+            .ok()?
+            .applets
+            .into_iter()
+            .find(|k| k.name == name)?
+            .icon_choice?;
+        serde_json::from_value::<IconChoice>(raw).ok()?.sanitized()
+    }
+
+    /// Keeps the icon the owner picked for applet `name`; `None`, or a
+    /// choice of nothing, goes back to the applet's own icon.
+    pub fn set_icon_choice(
+        &self,
+        name: &str,
+        choice: Option<IconChoice>,
+    ) -> Result<(), RegistryError> {
+        if choice.as_ref().is_some_and(|c| !c.valid()) {
+            return Err(RegistryError::Icon);
+        }
+        let choice = choice
+            .filter(|c| !c.is_empty())
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(io::Error::other)?;
+        let _edit = self.edit();
+        let mut kept = self.read()?;
+        let entry = kept
+            .applets
+            .iter_mut()
+            .find(|k| k.name == name)
+            .ok_or(RegistryError::NotPaired)?;
+        if entry.icon_choice == choice {
+            return Ok(());
+        }
+        entry.icon_choice = choice;
         self.save(&kept)
     }
 
@@ -181,6 +252,7 @@ impl Registry {
         let Some(paths) = self.paths(name) else {
             return Ok(());
         };
+        let _edit = self.edit();
         let mut kept = self.read()?;
         let before = kept.applets.len();
         kept.applets.retain(|k| k.name != name);
@@ -356,6 +428,136 @@ mod tests {
             .unwrap();
         assert!(opened.is_open("lara"));
         assert!(opened.pair(&sample(), 3).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_icon_choice_is_kept_per_applet_through_a_new_pairing_and_goes_with_it() {
+        use crate::icon::ChoiceIcon;
+
+        let dir = tempfile::tempdir().unwrap();
+        let registry = Registry::new(dir.path());
+        let rocket = IconChoice {
+            icon: Some(ChoiceIcon::Symbol(14)),
+            color: 3,
+        };
+        assert!(matches!(
+            registry.set_icon_choice("lara", Some(rocket.clone())),
+            Err(RegistryError::NotPaired)
+        ));
+        registry.pair(&sample(), 1).unwrap();
+        assert_eq!(registry.icon_choice("lara"), None);
+        registry
+            .set_icon_choice("lara", Some(rocket.clone()))
+            .unwrap();
+        // As a relaunch reads it.
+        assert_eq!(
+            Registry::new(dir.path()).icon_choice("lara"),
+            Some(rocket.clone())
+        );
+        // A new pairing of the same name, or another server, keeps it.
+        let moved =
+            AppletLink::parse(&link_text("lara", "https://other.tail2.ts.net:8443")).unwrap();
+        registry.pair(&moved, 2).unwrap();
+        assert_eq!(registry.icon_choice("lara"), Some(rocket.clone()));
+        // Out of bounds is refused and changes nothing.
+        let wrong = IconChoice {
+            icon: Some(ChoiceIcon::Symbol(20)),
+            color: 0,
+        };
+        assert!(matches!(
+            registry.set_icon_choice("lara", Some(wrong)),
+            Err(RegistryError::Icon)
+        ));
+        assert_eq!(registry.icon_choice("lara"), Some(rocket.clone()));
+        // A choice of nothing is the applet's own icon again.
+        registry
+            .set_icon_choice("lara", Some(IconChoice::default()))
+            .unwrap();
+        assert_eq!(registry.icon_choice("lara"), None);
+        assert!(!fs::read_to_string(registry.file())
+            .unwrap()
+            .contains("iconChoice"));
+        registry
+            .set_icon_choice("lara", Some(rocket.clone()))
+            .unwrap();
+        registry.set_icon_choice("lara", None).unwrap();
+        assert_eq!(registry.icon_choice("lara"), None);
+        // Removing the applet takes its choice; a new pairing starts without one.
+        registry.set_icon_choice("lara", Some(rocket)).unwrap();
+        registry.remove("lara").unwrap();
+        registry.pair(&sample(), 3).unwrap();
+        assert_eq!(registry.icon_choice("lara"), None);
+    }
+
+    #[test]
+    fn a_list_without_icon_choices_still_reads_and_a_bad_choice_reads_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = Registry::new(dir.path());
+        registry.pair(&sample(), 1).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(registry.file()).unwrap()).unwrap();
+        assert!(value["applets"][0].get("iconChoice").is_none());
+        value["applets"][0]["iconChoice"] = serde_json::json!({"icon": {"symbol": 99}});
+        fs::write(registry.file(), value.to_string()).unwrap();
+        assert_eq!(registry.list().len(), 1);
+        assert_eq!(registry.icon_choice("lara"), None);
+    }
+
+    #[test]
+    fn a_choice_this_build_cannot_read_reads_as_none_and_the_list_still_loads() {
+        for unknown in [
+            serde_json::json!({"icon": {"symbol": 3}, "color": 2, "variant": "dark"}),
+            serde_json::json!({"icon": {"symbol": 300}}),
+            serde_json::json!({"icon": {"picture": "x"}}),
+            serde_json::json!("rocket"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let registry = Registry::new(dir.path());
+            registry.pair(&sample(), 1).unwrap();
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&fs::read(registry.file()).unwrap()).unwrap();
+            value["applets"][0]["iconChoice"] = unknown.clone();
+            fs::write(registry.file(), value.to_string()).unwrap();
+            assert_eq!(registry.list().len(), 1, "{unknown}");
+            assert_eq!(registry.names().unwrap(), vec![sample().name], "{unknown}");
+            assert_eq!(registry.icon_choice("lara"), None, "{unknown}");
+            // A new pairing keeps it as it was; a new choice replaces it.
+            registry.pair(&sample(), 2).unwrap();
+            let kept: serde_json::Value =
+                serde_json::from_slice(&fs::read(registry.file()).unwrap()).unwrap();
+            assert_eq!(kept["applets"][0]["iconChoice"], unknown);
+            let choice = IconChoice {
+                icon: None,
+                color: 2,
+            };
+            registry
+                .set_icon_choice("lara", Some(choice.clone()))
+                .unwrap();
+            assert_eq!(registry.icon_choice("lara"), Some(choice));
+        }
+    }
+
+    #[test]
+    fn a_choice_racing_a_removal_never_brings_the_applet_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = Registry::new(dir.path());
+        let choice = IconChoice {
+            icon: None,
+            color: 2,
+        };
+        for _ in 0..20 {
+            registry.pair(&sample(), 1).unwrap();
+            let setter = {
+                let registry = registry.clone();
+                let choice = choice.clone();
+                std::thread::spawn(move || {
+                    let _ = registry.set_icon_choice("lara", Some(choice));
+                })
+            };
+            registry.remove("lara").unwrap();
+            setter.join().unwrap();
+            assert!(registry.get("lara").is_none());
+        }
     }
 
     #[test]

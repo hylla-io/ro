@@ -5,6 +5,7 @@
   import { copy } from "../copy";
   import { longPress } from "../gestures";
   import { arrowMove, opensContextMenu } from "../model/keyboard";
+  import AppletMark from "./AppletMark.svelte";
   import SpaceMark from "./SpaceMark.svelte";
   import TabMenu, { type MenuItem } from "./TabMenu.svelte";
 
@@ -14,13 +15,12 @@
   const current = $derived(app.currentSpace);
   const applets = $derived(app.applets);
 
+  const uid = $props.id();
   let switcher: HTMLElement | undefined = $state();
   let menu = $state<{ name: string; at: { x: number; y: number }; bounds: DOMRect } | null>(null);
 
   /** An applet's actions: a long press, a secondary click, the menu key or Shift-F10. */
   function openMenu(name: string, at: { x: number; y: number }) {
-    // An iPhone never splits: the applet's one action is its tap.
-    if (!app.canSplit) return;
     const area = switcher?.closest<HTMLElement>(".sheet, .sidebar") ?? switcher;
     if (area) menu = { name, at, bounds: area.getBoundingClientRect() };
   }
@@ -33,6 +33,7 @@
       list.push({ label: copy.openAppletBeside(name), run: () => void app.openAppletBeside(name) });
     if (app.canOpenAppletBelow(name))
       list.push({ label: copy.openAppletBelow(name), run: () => void app.openAppletBelow(name) });
+    list.push({ label: copy.editAppletIcon(name), run: () => app.editAppletIcon(name) });
     return list;
   }
 
@@ -107,9 +108,11 @@
       </li>
     </ul>
   </nav>
-  <!-- The applets sit beside the spaces: each takes the whole screen. -->
+  <!-- The applets are a section of their own beside the spaces, in the same
+       strip of buttons: each takes the whole screen. -->
   {#if applets.length > 0}
-    <nav aria-label={copy.applets}>
+    <h2 class="heading" id={`${uid}-applets`}>{copy.applets}</h2>
+    <nav aria-labelledby={`${uid}-applets`}>
       <ul class="strip">
         {#each applets as applet (applet.name)}
           <li>
@@ -117,12 +120,12 @@
               type="button"
               class="space"
               data-current={applet.name === app.frontApplet}
-              aria-label={applet.name}
+              aria-label={copy.appletOpen(applet.name)}
               aria-current={applet.name === app.frontApplet ? "true" : undefined}
               title={applet.name}
               data-applet={applet.name}
-              aria-haspopup={app.canSplit ? "menu" : undefined}
-              aria-keyshortcuts={app.canSplit ? "Shift+F10" : undefined}
+              aria-haspopup="menu"
+              aria-keyshortcuts="Shift+F10"
               onclick={() => void app.openApplet(applet.name)}
               onkeydown={keydown}
               onpointerdown={(event) => {
@@ -133,7 +136,7 @@
               oncontextmenu={(event) => event.preventDefault()}
               {@attach longPress((at) => openMenu(applet.name, at))}
             >
-              <SpaceMark space={{ name: applet.name, look: {} }} size={18} />
+              <AppletMark {applet} image={app.appletIcon(applet.name)} size={18} />
             </button>
           </li>
         {/each}
@@ -206,6 +209,13 @@
     height: 0.4375rem;
     border-radius: 50%;
     background: var(--color-warning);
+  }
+
+  .heading {
+    margin: 6px 8px 0;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
   }
 
   .strip {

@@ -16,6 +16,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use super::icon::{AppletIcon, IconKind, MAX_ICON_BYTES};
 use super::link::AppletLink;
 use super::manifest::{
     Manifest, ManifestError, ENTRY, FILES_PREFIX, MANIFEST_PATH, MAX_FILE_BYTES, MAX_MANIFEST_BYTES,
@@ -104,10 +105,10 @@ impl Copy {
     }
 
     /// The applet starts (its entry page is asked for): a version fetched
-    /// since the last start goes in place now.
-    pub fn start(&self) -> Result<(), CopyError> {
+    /// since the last start goes in place now. True when one did.
+    pub fn start(&self) -> Result<bool, CopyError> {
         let Some(next) = self.next() else {
-            return Ok(());
+            return Ok(false);
         };
         files::write_private(
             &self.dir.join(CURRENT),
@@ -115,7 +116,32 @@ impl Copy {
         )?;
         fs::remove_file(self.dir.join(NEXT))?;
         self.sweep(&[&next.version]);
-        Ok(())
+        Ok(true)
+    }
+
+    /// The SHA-256 of the icon file the version in place names, if any: what
+    /// changes when the icon does.
+    pub fn icon_hash(&self) -> Option<String> {
+        Some(self.current()?.icon_file()?.sha256.clone())
+    }
+
+    /// The applet's own icon, from the version in place, checked again as it
+    /// is read; `None` when it names none or the file does not hold one.
+    pub fn icon(&self) -> Option<AppletIcon> {
+        let manifest = self.current()?;
+        let file = manifest.icon_file()?;
+        let kind = IconKind::of(&file.path, &file.media_type)?;
+        if file.size > MAX_ICON_BYTES {
+            return None;
+        }
+        let bytes = files::read_bounded(
+            &self.dir.join(&manifest.version).join(&file.path),
+            file.size,
+        )?;
+        if bytes.len() as u64 != file.size || sha256_hex(&bytes) != file.sha256 {
+            return None;
+        }
+        AppletIcon::new(kind, bytes)
     }
 
     /// The file a page address path names (`/` is the entry), from the
@@ -441,6 +467,53 @@ pub(crate) mod tests {
         let store = crate::store::Store::open(&paths).unwrap();
         assert_eq!(store.since(0, 10, usize::MAX).unwrap().entries.len(), 1);
         assert_eq!(store.status().unwrap().pending_blobs, 1);
+    }
+
+    #[test]
+    fn the_icon_comes_from_the_version_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = FakeServer::new();
+        let png: &[u8] = &crate::icon::test_png(16, 16);
+        server.set_applet(&[("index.html", b"<p>one</p>"), ("icon.png", png)]);
+        let copy = Copy::new(dir.path(), "lara");
+        copy.update(&sample(), &server).unwrap();
+        // No icon named: none, though a PNG is among the files.
+        assert!(copy.icon().is_none());
+        assert!(copy.icon_hash().is_none());
+        server.set_icon(Some("icon.png"));
+        copy.update(&sample(), &server).unwrap();
+        // The named icon waits for the next start with its version.
+        assert!(copy.icon().is_none());
+        assert!(copy.start().unwrap());
+        assert!(!copy.start().unwrap());
+        let icon = copy.icon().unwrap();
+        assert_eq!(icon.kind, IconKind::Png);
+        assert_eq!(icon.bytes, png);
+        assert_eq!(copy.icon_hash(), Some(sha256_hex(png)));
+        // A file that is not what its name says shows no icon.
+        server.set_applet(&[("index.html", b"<p>two</p>"), ("icon.png", b"<svg/>")]);
+        copy.update(&sample(), &server).unwrap();
+        copy.start().unwrap();
+        assert!(copy.icon().is_none());
+        assert!(copy.icon_hash().is_some());
+        // An SVG is kept as bytes for an image, never as markup.
+        let svg: &[u8] = b"<svg xmlns='http://www.w3.org/2000/svg'><script>x</script></svg>";
+        server.set_applet(&[("index.html", b"<p>3</p>"), ("a/i.svg", svg)]);
+        server.set_icon(Some("a/i.svg"));
+        copy.update(&sample(), &server).unwrap();
+        copy.start().unwrap();
+        assert!(copy
+            .icon()
+            .unwrap()
+            .data_url()
+            .starts_with("data:image/svg+xml;base64,"));
+        // A manifest whose icon is not among its files is refused whole.
+        server.set_icon(Some("gone.png"));
+        assert!(matches!(
+            copy.update(&sample(), &server),
+            Err(CopyError::Manifest(ManifestError::Icon(_)))
+        ));
+        assert!(copy.icon().is_some());
     }
 
     #[test]

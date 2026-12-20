@@ -98,6 +98,11 @@ const SEED: Array<[string, string]> = [
   ["https://doc.rust-lang.org/book/", "The Rust Programming Language"],
 ];
 
+/** The preview applet's own icon, as native gives one: a data: URL of an SVG. */
+const APPLET_ICON = `data:image/svg+xml;base64,${btoa(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#4f7cff"/><path d="M7 6v12h10" stroke="#fff" stroke-width="2.5" fill="none"/></svg>',
+)}`;
+
 const APPLET: AppletInfo = {
   name: "lara",
   server: "mac.tail1234.ts.net",
@@ -107,6 +112,8 @@ const APPLET: AppletInfo = {
   pendingBlobs: 0,
   syncing: false,
   ready: true,
+  iconChoice: null,
+  iconHash: "lara-icon-1",
 };
 
 const item = (id: string, url: string, title: string): ItemView => ({
@@ -816,7 +823,8 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       const name = new URLSearchParams(link.slice(link.indexOf("?") + 1)).get("name");
       if (!name) throw new Error("not an applet pairing link");
       if (!applets.some((applet) => applet.name === name)) {
-        applets.push({ ...APPLET, name, ready: false });
+        // As native: a new copy names no icon until it is fetched.
+        applets.push({ ...APPLET, name, ready: false, iconHash: null });
         emitApplets();
       }
     },
@@ -872,6 +880,26 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       openInSplit(opened.id);
       emit();
       return opened.id;
+    },
+    applet_icon: ({ name }) => {
+      const applet = applets.find((item) => item.name === name);
+      if (!applet) throw new Error("this applet is not added");
+      return applet.iconHash ? APPLET_ICON : null;
+    },
+    applet_set_icon: ({ name, choice }) => {
+      const applet = applets.find((item) => item.name === name);
+      if (!applet) throw new Error("this applet is not added");
+      const icon = choice?.icon ?? null;
+      const color = choice?.color ?? 0;
+      if (
+        (icon && "symbol" in icon && (icon.symbol < 0 || icon.symbol > 19)) ||
+        color < 0 ||
+        color > 9
+      )
+        throw new Error("that icon is not one this Zephium offers");
+      // As native: a choice of nothing is no choice.
+      applet.iconChoice = icon || color ? { ...(icon ? { icon } : {}), color } : null;
+      emitApplets();
     },
     applet_remove: ({ name }) => {
       const at = applets.findIndex((applet) => applet.name === name);

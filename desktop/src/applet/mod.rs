@@ -52,7 +52,7 @@ use tauri::Manager;
 use tauri::WebviewWindow;
 
 use super::{authorize, CallerPolicy};
-pub(crate) use rules::{AppletEdge, AppletRect};
+pub(crate) use rules::{AppletEdge, AppletLook, AppletRect};
 
 /// What a command says off macOS.
 #[cfg(not(target_os = "macos"))]
@@ -96,6 +96,18 @@ pub(crate) struct AppletSummary {
     #[serde(default)]
     #[specta(optional)]
     pub(crate) beside: Option<AppletEdge>,
+    /// The mark the person chose for it on this Mac, kept beside its
+    /// pairing; left out: none was chosen.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) look: Option<AppletLook>,
+    /// Names the applet's own icon in the copy in place, and changes when a
+    /// sync puts a copy with another icon in place: the chrome asks for
+    /// the icon again (`applet_icon`) only then. Left out: the copy has
+    /// no icon, or there is no copy yet.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) icon_key: Option<String>,
 }
 
 /// Where one applet beside the pages stands, as the chrome draws around
@@ -419,6 +431,61 @@ pub(crate) async fn applet_remove(caller: WebviewWindow, name: String) -> Applet
     }
     #[cfg(not(target_os = "macos"))]
     refused_done(NOT_HERE)
+}
+
+/// Applet `name`'s own icon, from the copy kept on this Mac, as a
+/// `data:` URL of a PNG or an SVG for an image; null when it has none.
+/// The chrome never loads `applet://` itself.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn applet_icon(caller: WebviewWindow, name: String) -> Option<String> {
+    if !authorize(&caller, CallerPolicy::Main, "applet_icon") || rules::check_name(&name).is_err() {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app = caller.app_handle().clone();
+        tauri::async_runtime::spawn_blocking(move || hub::icon(&app, &name))
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// Keeps the mark the person chose for applet `name` on this Mac, beside
+/// its pairing; null, or no mark in the first hue, goes back to the
+/// applet's own icon.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn applet_set_look(
+    caller: WebviewWindow,
+    name: String,
+    look: Option<AppletLook>,
+) -> AppletDone {
+    if !authorize(&caller, CallerPolicy::Main, "applet_set_look") {
+        return refused_done(rules::REFUSED);
+    }
+    if let Err(message) = rules::check_name(&name) {
+        return refused_done(message);
+    }
+    if let Some(Err(message)) = look.as_ref().map(rules::check_look) {
+        return refused_done(message);
+    }
+    let look = look.filter(AppletLook::chooses);
+    #[cfg(target_os = "macos")]
+    {
+        let app = caller.app_handle().clone();
+        tauri::async_runtime::spawn_blocking(move || hub::set_look(&app, &name, look))
+            .await
+            .unwrap_or_else(|_| refused_done(rules::FAILED))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = look;
+        refused_done(NOT_HERE)
+    }
 }
 
 /// Applet `name`'s outside AI connections: names and bases, never a key.

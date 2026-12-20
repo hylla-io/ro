@@ -79,6 +79,13 @@ export const copy = {
   appletInvalid: "That is not an applet pairing link.",
   appletAdd: "Add",
   appletOpen: (name: string) => `Open ${name}`,
+  editAppletIcon: (name: string) => `Change the icon of ${name}`,
+  appletIconTitle: "Applet icon",
+  appletOwnIcon: "Use the applet's own icon",
+  /** The picker's no-mark choice in the applet sheet: its own icon shows. */
+  appletOwnMark: "Applet's own icon",
+  appletOwnIconHelp: (name: string) =>
+    `Shows the icon ${name} comes with, or its first letter when it has none.`,
   appletSyncNow: (name: string) => `Sync ${name} now`,
   appletRemove: (name: string) => `Remove ${name}`,
   appletRemoveConfirm: (name: string, unsent: number) =>

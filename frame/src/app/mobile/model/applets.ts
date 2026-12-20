@@ -1,4 +1,4 @@
-import type { AppletInfo, ConnectionUsage } from "../ipc";
+import type { AppletInfo, ConnectionUsage, SpaceLook } from "../ipc";
 
 /** The scheme an applet's server prints its pairing link in. */
 const PREFIX = "zephium-applet://pair?";
@@ -100,4 +100,28 @@ export function isAppletUrl(url: string): boolean {
 /** What is on this device only: notes and files not yet on the server. */
 export function unsent(applet: AppletInfo): number {
   return applet.pendingEntries + applet.pendingBlobs;
+}
+
+/** Only an image native made from a PNG or an SVG: never markup or an address. */
+const ICON_URL = /^data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/u;
+
+/** Whether `url` is an applet icon the chrome may put in an image. */
+export function isAppletIconUrl(url: unknown): url is string {
+  return typeof url === "string" && ICON_URL.test(url);
+}
+
+/**
+ * What marks an applet beside the spaces: the icon the owner picked (a
+ * symbol or emoji in its hue, drawn as a space's), else the applet's own
+ * icon (`image`, a data: URL native gave), else its first letter in the hue
+ * picked, if any. A hue alone never tints the applet's own picture.
+ */
+export function appletMarkOf(
+  applet: Pick<AppletInfo, "iconChoice">,
+  image: string | null,
+): { look: SpaceLook } | { image: string } {
+  const choice = applet.iconChoice;
+  if (choice?.icon) return { look: { icon: choice.icon, color: choice.color ?? 0 } };
+  if (isAppletIconUrl(image)) return { image };
+  return { look: choice?.color ? { color: choice.color } : {} };
 }

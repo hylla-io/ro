@@ -39,4 +39,9 @@ export const appletCopy = {
   wholeOpenLabel: (name: string) => `Open ${name} in the whole window`,
   noRoom: "No room beside the page for another applet",
   cancel: "Cancel",
+  edit: (name: string) => `Change the icon of ${name}`,
+  look: (name: string) => `Icon of ${name}`,
+  ownIcon: "Use the applet's own icon",
+  lookFailed: (why: string) => `The icon was not kept: ${why}`,
+  done: "Done",
 };

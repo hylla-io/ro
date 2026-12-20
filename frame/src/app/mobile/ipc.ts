@@ -275,7 +275,15 @@ export type AppletInfo = {
   syncing: boolean;
   /** A copy is on this device, so the applet opens offline. */
   ready: boolean;
+  /** The icon the owner picked for it on this device; none: its own icon. */
+  iconChoice?: AppletIconChoice | null;
+  /** The hash of its own icon file, when its manifest names one; ask
+   *  `applet_icon` again only when it changes. */
+  iconHash?: string | null;
 };
+
+/** The icon and hue the owner picked for an applet: a space's look, less its theme. */
+export type AppletIconChoice = { icon?: SpaceIcon | null; color?: number };
 
 /** An applet's outside AI connection as Settings shows it: never its key. */
 export type ConnectionInfo = {
@@ -385,6 +393,10 @@ type Commands = {
   applet_open_below: [{ name: string }, string];
   /** Removes the applet and every note it kept on this device. */
   applet_remove: [{ name: string }, void];
+  /** The applet's own icon as a data: URL, shown only as an image; null when it has none. */
+  applet_icon: [{ name: string }, string | null];
+  /** Keeps the icon the owner picked for the applet here; null: its own icon again. */
+  applet_set_icon: [{ name: string; choice: AppletIconChoice | null }, void];
   /** The applet's outside AI connections; never a key. */
   applet_connections_list: [{ name: string }, ConnectionInfo[]];
   /** Adds or changes a connection; a null key keeps the present one, and a

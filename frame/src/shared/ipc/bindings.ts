@@ -752,6 +752,21 @@ export const commands = {
 	 *  outside connections. The chrome asks first.
 	 */
 	appletRemove: (name: string) => __TAURI_INVOKE<AppletDone>("applet_remove", { name }),
+	/**
+	 *  Applet `name`'s own icon, from the copy kept on this Mac, as a
+	 *  `data:` URL of a PNG or an SVG for an image; null when it has none.
+	 *  The chrome never loads `applet://` itself.
+	 */
+	appletIcon: (name: string) => __TAURI_INVOKE<string | null>("applet_icon", { name }),
+	/**
+	 *  Keeps the mark the person chose for applet `name` on this Mac, beside
+	 *  its pairing; null, or no mark in the first hue, goes back to the
+	 *  applet's own icon.
+	 */
+	appletSetLook: (name: string, look: {
+	icon: SpaceIconView | null,
+	color: number,
+} | null) => __TAURI_INVOKE<AppletDone>("applet_set_look", { name, look }),
 	/**  Applet `name`'s outside AI connections: names and bases, never a key. */
 	appletConnectionsList: (name: string) => __TAURI_INVOKE<AppletConnections>("applet_connections_list", { name }),
 	/**
@@ -1149,6 +1164,16 @@ export type AppletDone = { kind: "done" } | { kind: "refused"; message: string }
 /**  The edge of the page area an applet's pane stands on. */
 export type AppletEdge = "left" | "right" | "bottom";
 
+/**
+ *  The mark the person chose for an applet on this Mac, in a space's own
+ *  shape: one of a space's marks or none, and one of a space's hues.
+ *  Absent, the applet wears its own icon, else its first letter.
+ */
+export type AppletLook = {
+	icon: SpaceIconView | null,
+	color: number,
+};
+
 /**  How a pasted pairing link ended. */
 export type AppletPairing =
 /**  The person confirmed and the applet is kept; `message` says so. */
@@ -1263,6 +1288,18 @@ export type AppletSummary = {
 	 *  at. Left out: the whole window.
 	 */
 	beside?: AppletEdge | null,
+	/**
+	 *  The mark the person chose for it on this Mac, kept beside its
+	 *  pairing; left out: none was chosen.
+	 */
+	look?: AppletLook | null,
+	/**
+	 *  Names the applet's own icon in the copy in place, and changes when a
+	 *  sync puts a copy with another icon in place: the chrome asks for
+	 *  the icon again (`applet_icon`) only then. Left out: the copy has
+	 *  no icon, or there is no copy yet.
+	 */
+	icon_key?: string | null,
 };
 
 /**  One applet after a sync the person asked for. */

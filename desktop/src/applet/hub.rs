@@ -30,16 +30,18 @@ use zephium_applet::connections::{
     self, Connection, ConnectionFile, ConnectionInfo, Key, KeyStore, Meter, OutsideRequest, Streams,
 };
 use zephium_applet::copy::{offline_page, Copy, Updated};
+use zephium_applet::icon::{ChoiceIcon, IconChoice};
 use zephium_applet::link::{self, AppletLink};
 use zephium_applet::net::Https;
 use zephium_applet::registry::{Opened, Registry};
 use zephium_applet::store::{Status, Store};
 use zephium_applet::{self as bridge, sync, AppletInfo, Clock, DeviceClock, SystemClock};
+use zephium_ipc::SpaceIconView;
 
 use super::keychain::Keychain;
 use super::{
-    door, rules, AppletConnection, AppletDone, AppletPairing, AppletSummary, AppletSynced,
-    AppletUsage,
+    door, rules, AppletConnection, AppletDone, AppletLook, AppletPairing, AppletSummary,
+    AppletSynced, AppletUsage,
 };
 
 /// How often an open applet syncs.
@@ -145,6 +147,8 @@ fn summary(info: AppletInfo) -> AppletSummary {
         resume: false,
         resume_at: None,
         beside: None,
+        look: None,
+        icon_key: None,
     }
 }
 
@@ -214,6 +218,11 @@ impl Hub {
             syncing: lock(&self.syncing).contains(name),
             ready,
         })
+    }
+
+    /// The hash of the icon file the copy in place names, while it names one.
+    fn icon_key(&self, name: &str) -> Option<String> {
+        self.applet(name).ok()?.copy.icon_hash()
     }
 
     fn list(&self) -> Vec<AppletInfo> {
@@ -1024,9 +1033,62 @@ pub(super) fn list(app: &AppHandle) -> Vec<AppletSummary> {
             applet.resume = at.is_some();
             applet.resume_at = at.and_then(|at| u32::try_from(at).ok());
             applet.beside = resume.pane(&applet.name).map(|pane| pane.edge);
+            applet.look = kept_look(&hub, &applet.name);
+            applet.icon_key = hub.icon_key(&applet.name);
             applet
         })
         .collect()
+}
+
+/// Applet `name`'s own icon from the copy in place, for an image in the
+/// chrome; `None` when the copy has none, or its file is not a small PNG
+/// or SVG.
+pub(super) fn icon(app: &AppHandle, name: &str) -> Option<String> {
+    let hub = hub(app)?;
+    hub.registry.get(name)?;
+    Some(hub.applet(name).ok()?.copy.icon()?.data_url())
+}
+
+/// Keeps the person's look for applet `name` beside its pairing, or
+/// forgets it. Removing the applet forgets it too; a sync never touches it.
+pub(super) fn set_look(app: &AppHandle, name: &str, look: Option<AppletLook>) -> AppletDone {
+    let Some(hub) = hub(app) else {
+        return AppletDone::Refused {
+            message: "the applet host is not ready".into(),
+        };
+    };
+    match hub.registry.set_icon_choice(name, look.map(choice_of)) {
+        Ok(()) => AppletDone::Done,
+        Err(error) => AppletDone::Refused {
+            message: error.to_string(),
+        },
+    }
+}
+
+/// The look kept for applet `name`, as the chrome reads it.
+fn kept_look(hub: &Hub, name: &str) -> Option<AppletLook> {
+    hub.registry.icon_choice(name).map(look_of)
+}
+
+/// The shared crate's choice in the shape the Mac's space picker edits.
+fn look_of(choice: IconChoice) -> AppletLook {
+    AppletLook {
+        icon: choice.icon.map(|icon| match icon {
+            ChoiceIcon::Symbol(index) => SpaceIconView::Symbol { index },
+            ChoiceIcon::Emoji(text) => SpaceIconView::Emoji { text },
+        }),
+        color: choice.color,
+    }
+}
+
+fn choice_of(look: AppletLook) -> IconChoice {
+    IconChoice {
+        icon: look.icon.map(|icon| match icon {
+            SpaceIconView::Symbol { index } => ChoiceIcon::Symbol(index),
+            SpaceIconView::Emoji { text } => ChoiceIcon::Emoji(text),
+        }),
+        color: look.color,
+    }
 }
 
 /// The applet folder, where the stage is kept.
@@ -1179,6 +1241,45 @@ mod tests {
         assert_eq!(view.pending_entries, u32::MAX);
         assert_eq!(view.pending_blobs, 3);
         assert_eq!(view.last_sync_at, Some(1_700_000_000_000));
+    }
+
+    #[test]
+    fn a_look_goes_to_the_shared_crate_and_back_unchanged() {
+        use zephium_applet::icon::{ICON_COLORS, ICON_SYMBOLS};
+        use zephium_core::spaces::{SPACE_COLORS, SPACE_SYMBOLS};
+        // The picker is the space picker: the same symbols and hues.
+        assert_eq!(ICON_SYMBOLS, SPACE_SYMBOLS);
+        assert_eq!(ICON_COLORS, SPACE_COLORS);
+        for look in [
+            AppletLook {
+                icon: Some(SpaceIconView::Symbol { index: 7 }),
+                color: 3,
+            },
+            AppletLook {
+                icon: Some(SpaceIconView::Emoji {
+                    text: "🚀".into()
+                }),
+                color: 0,
+            },
+            AppletLook {
+                icon: None,
+                color: 9,
+            },
+        ] {
+            let choice = choice_of(look.clone());
+            assert!(choice.valid(), "{look:?}");
+            assert_eq!(look_of(choice), look);
+        }
+        assert_eq!(
+            choice_of(AppletLook {
+                icon: Some(SpaceIconView::Symbol { index: 2 }),
+                color: 4,
+            }),
+            IconChoice {
+                icon: Some(ChoiceIcon::Symbol(2)),
+                color: 4,
+            }
+        );
     }
 
     #[test]

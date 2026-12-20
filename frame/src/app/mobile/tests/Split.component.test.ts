@@ -69,7 +69,7 @@ test("iPad switcher: an applet's menu opens it beside the page in front, as a pa
   const group = page
     .getByRole("complementary", { name: copy.sidebar })
     .getByRole("navigation", { name: copy.applets });
-  const lara = group.getByRole("button", { name: "lara", exact: true });
+  const lara = group.getByRole("button", { name: copy.appletOpen("lara"), exact: true });
   await expect.element(lara).toHaveAttribute("aria-haspopup", "menu");
   (lara.element() as HTMLElement).focus();
   await userEvent.keyboard("{Shift>}{F10}{/Shift}");
@@ -78,6 +78,7 @@ test("iPad switcher: an applet's menu opens it beside the page in front, as a pa
     copy.appletOpen("lara"),
     copy.openAppletBeside("lara"),
     copy.openAppletBelow("lara"),
+    copy.editAppletIcon("lara"),
   ]);
   await page.getByRole("menuitem", { name: copy.openAppletBeside("lara") }).click();
   await expect.poll(() => app.split?.shown).toBe(true);
@@ -179,9 +180,13 @@ test("an iPhone offers no Open beside", async () => {
   expect(items()).not.toContain(copy.openBeside);
   expect(items()).not.toContain(copy.openBelow);
   await userEvent.keyboard("{Escape}");
+  // An applet's menu on an iPhone: open it or change its icon, never beside.
   const lara = page
     .getByRole("dialog")
     .getByRole("navigation", { name: copy.applets })
-    .getByRole("button", { name: "lara", exact: true });
-  expect(lara.element().getAttribute("aria-haspopup")).toBeNull();
+    .getByRole("button", { name: copy.appletOpen("lara"), exact: true });
+  (lara.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await expect.element(page.getByRole("menu")).toBeVisible();
+  expect(items()).toEqual([copy.appletOpen("lara"), copy.editAppletIcon("lara")]);
 });

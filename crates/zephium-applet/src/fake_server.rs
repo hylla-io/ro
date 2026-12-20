@@ -25,6 +25,8 @@ struct State {
     corrupt: HashSet<String>,
     /// A manifest version to give in place of the files' own.
     version: Option<String>,
+    /// The manifest's `icon`, when it names one.
+    icon: Option<String>,
     offline: bool,
     /// Requests seen, by target, for checks.
     seen: Vec<String>,
@@ -42,6 +44,8 @@ fn content_type(path: &str) -> &'static str {
         Some("js") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("json") => "application/json",
+        Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
         _ => "application/octet-stream",
     }
 }
@@ -96,6 +100,11 @@ impl FakeServer {
         self.state().version = version.map(str::to_owned);
     }
 
+    /// Names one of the files as the applet's icon in its manifest.
+    pub(crate) fn set_icon(&self, icon: Option<&str>) {
+        self.state().icon = icon.map(str::to_owned);
+    }
+
     /// Forgets the log, as a server whose log was replaced.
     pub(crate) fn replace_log(&self, log: Vec<Entry>) {
         self.state().log = log;
@@ -123,9 +132,13 @@ impl FakeServer {
             .iter()
             .map(|(path, bytes)| json!({"path": path, "sha256": sha256_hex(bytes), "size": bytes.len(), "type": content_type(path)}))
             .collect();
-        let hashed = sha256_hex(json!(files).to_string().as_bytes());
+        let hashed = sha256_hex(json!([files, state.icon]).to_string().as_bytes());
         let version = state.version.as_deref().unwrap_or(&hashed[..16]);
-        json!({"v": 1, "name": "lara", "version": version, "entry": "index.html", "files": files})
+        let mut manifest = json!({"v": 1, "name": "lara", "version": version, "entry": "index.html", "files": files});
+        if let Some(icon) = &state.icon {
+            manifest["icon"] = json!(icon);
+        }
+        manifest
     }
 
     fn reply(

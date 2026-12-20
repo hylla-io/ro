@@ -1,5 +1,6 @@
 import { copy } from "./copy";
 import type {
+  AppletIconChoice,
   AppletInfo,
   Args,
   ChromeCommand,
@@ -18,7 +19,7 @@ import type {
   Transport,
 } from "./ipc";
 import { isBlank } from "./model/format";
-import { appletNameOf } from "./model/applets";
+import { appletNameOf, isAppletIconUrl } from "./model/applets";
 import {
   asksToConfirm,
   browsingTabs,
@@ -38,12 +39,13 @@ import { isPairingLink } from "./model/pairing";
 
 /**
  * A full-screen sheet on the phone, a panel on the iPad. "space" edits or
- * makes a space, "move" moves a tab or a kept page to another space, and
+ * makes a space, "appletIcon" picks an applet's icon, "move" moves a tab or
+ * a kept page to another space, and
  * "confirm" asks before a delete; each opens over the sheet it came from
  * and goes back to it.
  */
 export type Sheet =
-  "search" | "tabs" | "history" | "settings" | "menu" | "space" | "move" | "confirm";
+  "search" | "tabs" | "history" | "settings" | "menu" | "space" | "appletIcon" | "move" | "confirm";
 
 /** What Move to space moves: one of this device's tabs, or a kept page. */
 export type Moving = { kind: "tab"; id: string } | { kind: "item"; id: string; shelf: Shelf };
@@ -110,6 +112,10 @@ export class MobileController {
   sidebar = $state(true);
   /** The paired applets, which the switcher lists after the spaces. */
   applets = $state<AppletInfo[]>([]);
+  /** The applet whose icon the icon sheet picks. */
+  editingApplet = $state<string | null>(null);
+  /** Each applet's own icon as native last gave it, by name, with the hash it is of. */
+  appletIcons = $state<Record<string, { hash: string; url: string | null }>>({});
 
   activeTab = $derived(this.state.tabs.find((tab) => tab.id === this.state.activeId) ?? null);
   currentSpace = $derived(
@@ -195,7 +201,7 @@ export class MobileController {
       }),
       this.#transport.onNotice((message) => this.#say(message)),
       this.#transport.onCommand((command) => this.#command(command)),
-      this.#transport.onApplets((applets) => (this.applets = applets)),
+      this.#transport.onApplets((applets) => this.#setApplets(applets)),
     ]);
     if (this.#disposed) {
       for (const stop of unlisten) stop();
@@ -224,10 +230,75 @@ export class MobileController {
   async refreshApplets(): Promise<void> {
     try {
       const applets = await this.#transport.invoke("applets_list", {});
-      if (!this.#disposed) this.applets = applets;
+      if (!this.#disposed) this.#setApplets(applets);
     } catch {
       // The applets event brings the list after the next pairing.
     }
+  }
+
+  #setApplets(applets: AppletInfo[]): void {
+    this.applets = applets;
+    void this.#loadIcons(applets);
+  }
+
+  /**
+   * Asks native for each applet's own icon whose file changed since it was
+   * last read, and forgets those of applets gone. Native gives the bytes as
+   * a data: URL; the chrome never loads `applet://`.
+   */
+  async #loadIcons(applets: AppletInfo[]): Promise<void> {
+    const kept: Record<string, { hash: string; url: string | null }> = {};
+    const wanted: Array<{ name: string; hash: string }> = [];
+    for (const applet of applets) {
+      const hash = applet.iconHash ?? null;
+      if (!hash) continue;
+      const known = this.appletIcons[applet.name];
+      if (known?.hash === hash) kept[applet.name] = known;
+      else wanted.push({ name: applet.name, hash });
+    }
+    this.appletIcons = kept;
+    for (const { name, hash } of wanted) {
+      let url: string | null;
+      try {
+        const answer = await this.#transport.invoke("applet_icon", { name });
+        url = isAppletIconUrl(answer) ? answer : null;
+      } catch {
+        // No icon this time: its letter shows, and the next list asks again.
+        continue;
+      }
+      const now = this.applets.find((applet) => applet.name === name);
+      if (this.#disposed || now?.iconHash !== hash) continue;
+      this.appletIcons = { ...this.appletIcons, [name]: { hash, url } };
+    }
+  }
+
+  /** Applet `name`'s own icon, a data: URL, when it has one here. */
+  appletIcon(name: string): string | null {
+    return this.appletIcons[name]?.url ?? null;
+  }
+
+  /** Opens the icon sheet for applet `name`. */
+  editAppletIcon(name: string): void {
+    this.editingApplet = name;
+    this.#over("appletIcon");
+  }
+
+  /**
+   * Keeps the icon picked for the applet the icon sheet shows, or with null
+   * goes back to its own; the sheet closes once native has kept it.
+   */
+  async saveAppletIcon(choice: AppletIconChoice | null): Promise<boolean> {
+    const name = this.editingApplet;
+    if (name === null) return false;
+    try {
+      await this.#call("applet_set_icon", { name, choice });
+    } catch (error) {
+      this.#say(refusalOf(error));
+      return false;
+    }
+    if (this.sheet === "appletIcon") this.close();
+    await this.refreshApplets();
+    return true;
   }
 
   /**

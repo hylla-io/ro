@@ -668,3 +668,24 @@ fn a_shell_turn_that_started_is_waited_for_past_the_wait() {
     shell.join().unwrap();
     assert!(!turn.call_off(), "a started turn is never called off");
 }
+
+#[test]
+fn devices_changed_reaches_every_window_that_may_read_the_devices() {
+    let labels = [
+        MAIN_LABEL,
+        overlay::PANEL_LABEL,
+        "mini-7",
+        "mini-07",
+        "devtools",
+    ];
+    assert_eq!(devices_readers(labels), vec![MAIN_LABEL]);
+    // Every window told is one `sync_devices` answers, and the other way round.
+    for label in labels {
+        assert_eq!(
+            devices_readers([label]).len() == 1,
+            caller_allowed(super::super::DEVICES_READERS, label),
+            "{label}"
+        );
+    }
+    assert!(devices_readers(std::iter::empty()).is_empty());
+}

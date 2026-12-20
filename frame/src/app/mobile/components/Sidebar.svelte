@@ -17,7 +17,7 @@
   import { swipe } from "../gestures";
   import { hostOf, isBlank, titleOf } from "../model/format";
   import { arrowMove, opensContextMenu } from "../model/keyboard";
-  import DevicesList from "./DevicesList.svelte";
+  import DevicesButton from "./DevicesButton.svelte";
   import KeptItems from "./KeptItems.svelte";
   import SpaceSwitcher from "./SpaceSwitcher.svelte";
   import SplitExit from "./SplitExit.svelte";
@@ -161,8 +161,9 @@
 
   <SpaceSwitcher {app} />
 
-  <!-- One scroller: the space's Essentials, kept pages and tabs, then what
-       is open on the other devices. A sideways swipe shows the next space. -->
+  <!-- One scroller: the space's Essentials, kept pages and tabs. A sideways
+       swipe shows the next space. The other devices are behind the Devices
+       button in the foot. -->
   <div class="scroller scrolls" {@attach swipe((forward) => void app.stepSpace(forward))}>
     {#if space?.essentials.length}
       <section class="group" aria-label={copy.essentials}>
@@ -210,10 +211,6 @@
         <span>{copy.newTab}</span>
       </button>
     </nav>
-    <section class="group devices" aria-labelledby={`${uid}-devices`}>
-      <h2 id={`${uid}-devices`}>{copy.devices}</h2>
-      <DevicesList {app} />
-    </section>
   </div>
 
   <div class="foot">
@@ -231,6 +228,7 @@
       buttonSize={44}
       onclick={() => app.open("history")}
     />
+    <DevicesButton {app} />
     <span class="spacer"></span>
     <IconButton
       icon={Settings02Icon}
@@ -348,11 +346,6 @@
     color: var(--color-muted);
     font-size: 0.75rem;
     font-weight: 600;
-  }
-
-  .devices {
-    padding-top: 8px;
-    border-top: 1px solid var(--color-border);
   }
 
   .tabs ul {

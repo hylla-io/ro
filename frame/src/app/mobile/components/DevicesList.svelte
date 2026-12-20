@@ -7,12 +7,13 @@
     TabletIcon,
   } from "@hugeicons/core-free-icons";
   import Icon from "$shared/ui/Icon";
+  import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import { hostOf, relativeTime, titleOf } from "../model/format";
   import { arrowMove } from "../model/keyboard";
-  import { FIRST_REMOTE_TABS, remoteTabsIn, seenAt } from "../model/spaces";
+  import { FIRST_REMOTE_TABS, isStale, remoteTabsBySpace, seenAt } from "../model/spaces";
   import TabMark from "./TabMark.svelte";
 
   let { app }: { app: MobileController } = $props();
@@ -21,14 +22,31 @@
   const devices = $derived(app.library.devices);
   const tooOld = $derived(app.library.sync.macSupported === false);
   let root: HTMLElement | undefined = $state();
-  /** Devices whose every tab is listed, not only the first few. */
+  /** A device's spaces whose every tab is listed, not only the first few. */
   const whole = new SvelteSet<string>();
+  const groupKey = (device: string, space: string | null) => `${device}\u0000${space ?? ""}`;
+  /** The time "seen" and out of date are told by, moved on while the list shows. */
+  let now = $state(Math.floor(Date.now() / 1000));
+
+  onMount(() => {
+    const tick = setInterval(() => (now = Math.floor(Date.now() / 1000)), 30_000);
+    return () => clearInterval(tick);
+  });
+
+  // While the list shows, native fetches the other devices' tabs now and
+  // every 15 seconds; never before this device is linked.
+  $effect(() => {
+    if (app.paired) return app.watchDevices();
+  });
 
   const kindIcon = (kind: string) =>
     kind === "Mac" ? LaptopIcon : kind === "iPad" ? TabletIcon : SmartPhone01Icon;
 
-  function seen(at: number | null): string {
-    return at === null ? "" : copy.seen(relativeTime(at, Math.floor(Date.now() / 1000)));
+  /** "Seen 2 min ago", or "Last synced 1 hr ago" once a device is out of date. */
+  function seen(at: number | null, stale: boolean): string {
+    if (at === null) return "";
+    const when = relativeTime(at, now);
+    return stale ? copy.lastSynced(when) : copy.seen(when);
   }
 
   /** Up and Down, Home and End walk the devices and their tabs. */
@@ -58,12 +76,12 @@
   {:else}
     <ul class="list">
       {#each devices as device, index (device.id)}
-        {@const tabs = remoteTabsIn(device, app.library, app.library.currentSpaceId)}
-        {@const all = whole.has(device.id)}
-        {@const rows = all ? tabs : tabs.slice(0, FIRST_REMOTE_TABS)}
+        {@const groups = remoteTabsBySpace(device, app.library, app.library.currentSpaceId)}
         {@const open = !app.folded[device.id]}
-        {@const when = seen(seenAt(device, app.library))}
-        <li>
+        {@const at = seenAt(device, app.library)}
+        {@const stale = isStale(at, now)}
+        {@const when = seen(at, stale)}
+        <li data-stale={stale}>
           <h3>
             <button
               type="button"
@@ -80,43 +98,52 @@
             </button>
           </h3>
           {#if open}
-            <ul id={`${uid}-${index}`} class="tabs" aria-label={device.name}>
-              {#each rows as tab, at (`${at}:${tab.url}`)}
-                {@const title = titleOf(tab, copy.untitled)}
-                <li>
-                  <button
-                    type="button"
-                    class="remote"
-                    data-front={tab.active}
-                    aria-label={copy.openOnDevice(title, device.name)}
-                    onclick={() => void app.openRemote(tab.url, tab.title)}
-                    onkeydown={keydown}
-                  >
-                    <TabMark item={tab} />
-                    <span class="text">
-                      <span class="title">{title}</span>
-                      <span class="host">{hostOf(tab.url)}</span>
-                    </span>
-                  </button>
-                </li>
+            <div id={`${uid}-${index}`} class="groups">
+              {#each groups as group (group.id ?? "")}
+                {@const key = groupKey(device.id, group.id)}
+                {@const all = whole.has(key)}
+                {@const rows = all ? group.tabs : group.tabs.slice(0, FIRST_REMOTE_TABS)}
+                <h4>{group.name}</h4>
+                <ul class="tabs" aria-label={copy.spaceOnDevice(group.name, device.name)}>
+                  {#each rows as tab, row (`${row}:${tab.url}`)}
+                    {@const title = titleOf(tab, copy.untitled)}
+                    <li>
+                      <button
+                        type="button"
+                        class="remote"
+                        data-front={tab.active}
+                        aria-label={copy.openOnDevice(title, device.name)}
+                        onclick={() => void app.openRemote(tab.url, tab.title)}
+                        onkeydown={keydown}
+                      >
+                        <TabMark item={tab} />
+                        <span class="text">
+                          <span class="title">{title}</span>
+                          <span class="host">{hostOf(tab.url)}</span>
+                        </span>
+                      </button>
+                    </li>
+                  {/each}
+                  {#if group.tabs.length > FIRST_REMOTE_TABS}
+                    <li>
+                      <button
+                        type="button"
+                        class="more"
+                        aria-expanded={all}
+                        aria-label={all
+                          ? copy.showFewerIn(group.name, device.name)
+                          : copy.showAllIn(group.tabs.length, group.name, device.name)}
+                        onclick={() => (all ? whole.delete(key) : whole.add(key))}
+                        onkeydown={keydown}
+                        >{all ? copy.showFewer : copy.showAll(group.tabs.length)}</button
+                      >
+                    </li>
+                  {/if}
+                </ul>
               {:else}
-                <li class="none">{copy.noTabsThere}</li>
+                <p class="none">{copy.noTabsOpen}</p>
               {/each}
-              {#if tabs.length > FIRST_REMOTE_TABS}
-                <li>
-                  <button
-                    type="button"
-                    class="more"
-                    aria-expanded={all}
-                    onclick={() => (all ? whole.delete(device.id) : whole.add(device.id))}
-                    onkeydown={keydown}
-                    >{all
-                      ? copy.showFewerTabs(device.name)
-                      : copy.showAllTabs(tabs.length, device.name)}</button
-                  >
-                </li>
-              {/if}
-            </ul>
+            </div>
           {/if}
         </li>
       {/each}
@@ -166,6 +193,13 @@
     margin: 0;
     font-size: inherit;
     font-weight: inherit;
+  }
+
+  h4 {
+    margin: 6px 8px 2px 16px;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
   }
 
   .device {
@@ -253,7 +287,25 @@
     font-weight: 550;
   }
 
+  /* Out of date: quieter text, never fainter than the muted colour, and the
+     words say so; no opacity, which would take the contrast below the floor. */
+  li[data-stale="true"] .name {
+    color: var(--color-muted);
+    font-weight: 500;
+  }
+
+  li[data-stale="true"] .remote,
+  li[data-stale="true"] .remote[data-front="true"] .title {
+    color: var(--color-muted);
+    font-weight: 450;
+  }
+
+  li[data-stale="true"] .remote :global(.mark) {
+    filter: grayscale(1);
+  }
+
   .none {
+    margin: 0;
     padding: 8px 16px;
     color: var(--color-muted);
     font-size: 0.8125rem;

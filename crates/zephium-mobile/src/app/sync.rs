@@ -21,6 +21,8 @@ use crate::schedule::{Schedule, Scope, Trigger};
 pub(crate) struct SyncControl {
     triggers: Mutex<Option<Sender<Trigger>>>,
     foreground: AtomicBool,
+    /// The chrome shows the Devices view.
+    watching: AtomicBool,
     /// One run at a time, from the worker or from leaving the front.
     running: Mutex<()>,
 }
@@ -39,6 +41,20 @@ impl SyncControl {
     fn is_foreground(&self) -> bool {
         self.foreground.load(Ordering::Relaxed)
     }
+
+    /// The Devices view opened or closed. Opening it asks for an exchange
+    /// now, which the schedule lets go unless a run went a moment ago;
+    /// while it stays open the worker polls every 15 seconds.
+    pub(crate) fn watch(&self, watching: bool) {
+        self.watching.store(watching, Ordering::Relaxed);
+        if watching {
+            self.trigger(Trigger::Devices);
+        }
+    }
+
+    fn is_watching(&self) -> bool {
+        self.watching.load(Ordering::Relaxed)
+    }
 }
 
 pub(crate) fn start(app: &AppHandle) {
@@ -50,7 +66,9 @@ pub(crate) fn start(app: &AppHandle) {
         .spawn(move || {
             let mut schedule = Schedule::default();
             loop {
-                let front = app.state::<Shared>().sync.is_foreground();
+                let control = app.state::<Shared>();
+                let front = control.sync.is_foreground();
+                schedule.watch(control.sync.is_watching());
                 let trigger = match rx.recv_timeout(schedule.wait(Instant::now(), front)) {
                     // A change goes a little later, with any that follow it.
                     Ok(Trigger::Changed) => {

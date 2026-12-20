@@ -20,7 +20,12 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Reply<T> + Send + 's
 
 #[tauri::command]
 pub(crate) fn mobile_bootstrap(app: AppHandle) -> State {
-    app.state::<Shared>().model().snapshot()
+    let shared = app.state::<Shared>();
+    // A chrome that starts again shows no Devices view yet, whatever the
+    // one before it left open.
+    shared.sync.watch(false);
+    let snapshot = shared.model().snapshot();
+    snapshot
 }
 
 /// Every site icon this device holds, for the chrome at launch; new ones
@@ -188,6 +193,13 @@ pub(crate) fn sync_scan(app: AppHandle) {
 #[tauri::command]
 pub(crate) async fn sync_now(app: AppHandle) -> Reply<SyncStatus> {
     blocking(move || ops::sync_now(&app)).await
+}
+
+/// The chrome opened or closed the Devices view: open, the other devices'
+/// tabs are fetched at once and every 15 seconds.
+#[tauri::command]
+pub(crate) fn sync_devices_watch(app: AppHandle, watching: bool) {
+    app.state::<Shared>().sync.watch(watching);
 }
 
 #[tauri::command]

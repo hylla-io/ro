@@ -122,27 +122,46 @@ export function openTabsInSpace(
   return tabsInSpace(tabs, library, space).filter((tab) => !library.tabItems[tab.id]);
 }
 
-/**
- * Another device's tabs in a space. A device that puts its tabs in shared
- * spaces shows only the space's own, and a tab whose space is gone or not
- * named shows in the first space; a device that names no shared space at
- * all (an older build) shows every tab in every space.
- */
-/** Another device's tabs listed before "Show all", as on the Mac. */
+/** Another device's tabs listed in each space before "Show all", as on the Mac. */
 export const FIRST_REMOTE_TABS = 5;
 
-export function remoteTabsIn(
+/** One space's share of another device's tabs; `id` is null for "Other". */
+export type RemoteGroup = { id: string | null; name: string; tabs: RemoteTab[] };
+
+/**
+ * Every one of another device's tabs, grouped by the shared space it is in
+ * there: the space shown first, then the other spaces in library order, then
+ * "Other" for a tab whose space is not named or not known here (an older
+ * build, or a space deleted since). A space with none of its tabs is left
+ * out; each group keeps the device's own order.
+ */
+export function remoteTabsBySpace(
   device: DeviceTabs,
   library: LibraryState,
-  space: string | null,
-): RemoteTab[] {
-  const known = new Set(library.spaces.map((each) => each.id));
-  const first = library.spaces[0]?.id ?? null;
-  const placed = device.tabs.some((tab) => !!tab.spaceId && known.has(tab.spaceId));
-  if (!placed || space === null) return device.tabs;
-  return device.tabs.filter(
-    (tab) => (tab.spaceId && known.has(tab.spaceId) ? tab.spaceId : first) === space,
+  current: string | null,
+): RemoteGroup[] {
+  const bySpace = new Map<string, RemoteTab[]>(library.spaces.map((space) => [space.id, []]));
+  const other: RemoteTab[] = [];
+  for (const tab of device.tabs) {
+    const shelf = tab.spaceId ? bySpace.get(tab.spaceId) : undefined;
+    (shelf ?? other).push(tab);
+  }
+  const ordered = [...library.spaces].sort(
+    (a, b) => Number(b.id === current) - Number(a.id === current),
   );
+  const groups: RemoteGroup[] = ordered
+    .map((space) => ({ id: space.id, name: space.name, tabs: bySpace.get(space.id) ?? [] }))
+    .filter((group) => group.tabs.length > 0);
+  if (other.length) groups.push({ id: null, name: copy.otherSpace, tabs: other });
+  return groups;
+}
+
+/** A device not heard from for longer than this, in seconds, shows as out of date. */
+const STALE_AFTER = 600;
+
+/** Whether a device's tabs are out of date: not heard from for more than ten minutes. */
+export function isStale(seen: number | null, now: number): boolean {
+  return seen !== null && now - seen > STALE_AFTER;
 }
 
 /** When a device was last heard of: the Mac's tabs are as old as the last exchange. */

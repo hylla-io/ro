@@ -16,6 +16,10 @@ export type IconTone = "dark" | "light" | "mid";
 const DARK_LUMINANCE = 70;
 const LIGHT_LUMINANCE = 200;
 const NEUTRAL_CHROMA = 40;
+/** The share of the raster an icon must cover to count as a tile: a filled
+ *  shape that brings its own ground, as an app icon does. A plate behind a
+ *  tile only shows as a rim around it. */
+const TILE_COVERAGE = 0.6;
 
 /** Site renderers decode page-controlled image formats. This surface accepts
  *  one fixed-size RGBA buffer and paints it directly. */
@@ -33,7 +37,8 @@ export function decode(encoded: string): ImageData | null {
 }
 
 /** Measured over the opaque pixels only, so a small mark on a transparent
- *  field is judged by the mark rather than by the empty space around it. */
+ *  field is judged by the mark rather than by the empty space around it. A
+ *  tile is never plated, whatever its colour. */
 export function toneOf(image: ImageData): IconTone {
   const pixels = image.data;
   let luminance = 0;
@@ -49,6 +54,7 @@ export function toneOf(image: ImageData): IconTone {
     chroma += Math.max(red, green, blue) - Math.min(red, green, blue);
   }
   if (opaque === 0) return "mid";
+  if (opaque >= SIDE * SIDE * TILE_COVERAGE) return "mid";
   const meanLuminance = luminance / opaque;
   const meanChroma = chroma / opaque;
   if (meanChroma >= NEUTRAL_CHROMA) return "mid";

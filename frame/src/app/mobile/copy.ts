@@ -190,9 +190,15 @@ export const copy = {
   devices: "Devices",
   showDevice: (name: string) => `${name}`,
   seen: (when: string) => `Seen ${when}`,
-  noTabsThere: "No tabs open in this space.",
-  showAllTabs: (count: number, device: string) => `Show all ${count} tabs on ${device}`,
-  showFewerTabs: (device: string) => `Show fewer tabs on ${device}`,
+  noTabsOpen: "No tabs open.",
+  otherSpace: "Other",
+  spaceOnDevice: (space: string, device: string) => `${space} on ${device}`,
+  showAll: (count: number) => `Show all (${count})`,
+  showFewer: "Show fewer",
+  /** The visible words first, so a voice command that says them finds the button. */
+  showAllIn: (count: number, space: string, device: string) =>
+    `Show all (${count}), ${space} on ${device}`,
+  showFewerIn: (space: string, device: string) => `Show fewer, ${space} on ${device}`,
   noDevicesYet: "Your other devices show here after the first sync with your Mac.",
   linkFirst:
     "Link this device with your Mac to see the tabs open on your Mac and your other devices, and to share spaces. Until then, everything stays on this device.",

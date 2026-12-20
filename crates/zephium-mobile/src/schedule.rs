@@ -3,7 +3,10 @@
 //! front, right after pairing, and when the person asks. Leaving the front
 //! also syncs, in a background task (`app::sync::run_leaving`). A change to
 //! the library or to this device's open tabs syncs them alone two seconds
-//! later ([`Trigger::Changed`]), so other devices see it soon.
+//! later ([`Trigger::Changed`]), so other devices see it soon. While the
+//! Devices view is open the phone exchanges its tabs every 15 seconds, and
+//! opening the view exchanges them at once unless a run went a moment ago
+//! ([`Trigger::Devices`]).
 
 use std::time::{Duration, Instant};
 
@@ -15,6 +18,14 @@ const FOREGROUND_GAP: Duration = Duration::from_secs(30);
 pub const CHANGE_DELAY: Duration = Duration::from_secs(2);
 /// A change waits at most this long, however long the burst goes on.
 pub const CHANGE_MAX_DELAY: Duration = Duration::from_secs(10);
+/// Time between exchanges while the Devices view is open in front.
+pub const WATCH_PERIOD: Duration = Duration::from_secs(15);
+/// Opening the Devices view this soon after a sync does not sync again, so
+/// opening and closing it over and over never floods the Mac.
+pub const DEVICES_GAP: Duration = Duration::from_secs(5);
+/// A timer wakes a little early or late; this much slack keeps a rhythm
+/// from slipping to twice its period.
+const SLACK: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trigger {
@@ -25,6 +36,8 @@ pub enum Trigger {
     Manual,
     /// The library or this device's open tabs changed.
     Changed,
+    /// The Devices view opened, or its 15-second poll came round.
+    Devices,
 }
 
 /// What one run syncs.
@@ -39,7 +52,7 @@ pub enum Scope {
 impl Trigger {
     pub fn scope(self) -> Scope {
         match self {
-            Self::Changed => Scope::State,
+            Self::Changed | Self::Devices => Scope::State,
             _ => Scope::Full,
         }
     }
@@ -61,9 +74,25 @@ impl PendingChange {
 pub struct Schedule {
     last_attempt: Option<Instant>,
     change: Option<PendingChange>,
+    /// The Devices view is open: the other devices' tabs are being read.
+    watching: bool,
 }
 
 impl Schedule {
+    /// Notes whether the Devices view is open.
+    pub fn watch(&mut self, watching: bool) {
+        self.watching = watching;
+    }
+
+    /// The time between runs while in front.
+    fn period(&self) -> Duration {
+        if self.watching {
+            WATCH_PERIOD
+        } else {
+            PERIOD
+        }
+    }
+
     /// Notes a change that other devices should see soon.
     pub fn changed(&mut self, now: Instant) {
         self.change = Some(match self.change {
@@ -88,16 +117,26 @@ impl Schedule {
         if self.change_due().is_some_and(|due| due <= now) {
             return Some(Trigger::Changed);
         }
-        let period_due = self
+        if !foreground {
+            return None;
+        }
+        // While the Devices view is open the poll goes every 15 seconds, and
+        // carries the open tabs alone: the history waits for the next full run.
+        match self
             .last_attempt
-            .is_none_or(|at| now.saturating_duration_since(at) + Duration::from_secs(1) >= PERIOD);
-        (foreground && period_due).then_some(Trigger::Periodic)
+            .map(|at| now.saturating_duration_since(at))
+        {
+            None => Some(Trigger::Periodic),
+            Some(gap) if gap + SLACK >= PERIOD => Some(Trigger::Periodic),
+            Some(gap) if self.watching && gap + SLACK >= WATCH_PERIOD => Some(Trigger::Devices),
+            Some(_) => None,
+        }
     }
 
     /// How long the worker may wait for a trigger before something is due.
     pub fn wait(&self, now: Instant, foreground: bool) -> Duration {
         let period = match (foreground, self.last_attempt) {
-            (true, Some(at)) => (at + PERIOD).saturating_duration_since(now),
+            (true, Some(at)) => (at + self.period()).saturating_duration_since(now),
             _ => PERIOD,
         };
         self.change_due()
@@ -125,12 +164,10 @@ impl Schedule {
         let due = match trigger {
             Trigger::Launch | Trigger::Paired | Trigger::Manual => true,
             Trigger::Foreground => since.is_none_or(|gap| gap >= FOREGROUND_GAP),
-            // A timer wakes a little early or late; one second of slack keeps
-            // a five-minute rhythm from slipping to ten.
-            Trigger::Periodic => {
-                foreground && since.is_none_or(|gap| gap + Duration::from_secs(1) >= PERIOD)
-            }
+            Trigger::Periodic => foreground && since.is_none_or(|gap| gap + SLACK >= PERIOD),
             Trigger::Changed => self.change_due().is_some_and(|due| due <= now),
+            // Opening the view, or its poll: never twice within a few seconds.
+            Trigger::Devices => foreground && since.is_none_or(|gap| gap >= DEVICES_GAP),
         };
         if due {
             self.last_attempt = Some(now);
@@ -260,6 +297,51 @@ mod tests {
                 false,
                 false,
             ),
+            (
+                "opening the devices syncs",
+                Trigger::Devices,
+                Some(5),
+                true,
+                true,
+                true,
+                true,
+            ),
+            (
+                "opening the devices first syncs",
+                Trigger::Devices,
+                None,
+                true,
+                true,
+                true,
+                true,
+            ),
+            (
+                "opening the devices right after a sync waits",
+                Trigger::Devices,
+                Some(4),
+                true,
+                true,
+                true,
+                false,
+            ),
+            (
+                "the devices in back wait",
+                Trigger::Devices,
+                Some(900),
+                true,
+                true,
+                false,
+                false,
+            ),
+            (
+                "the devices unpaired never sync",
+                Trigger::Devices,
+                Some(900),
+                false,
+                true,
+                true,
+                false,
+            ),
         ];
         let base = Instant::now();
         for (name, trigger, since, paired, enabled, foreground, runs) in cases {
@@ -345,5 +427,40 @@ mod tests {
         assert_eq!(schedule.wait(base + s(20), true), s(2));
         assert_eq!(schedule.wait(base + s(30), true), Duration::ZERO, "overdue");
         assert_eq!(schedule.due(base + s(61), true), Some(Trigger::Changed));
+    }
+
+    #[test]
+    fn the_open_devices_view_polls_every_fifteen_seconds_for_tabs_alone() {
+        let s = Duration::from_secs;
+        let base = Instant::now();
+        let mut schedule = Schedule::default();
+        assert!(schedule.should_run(Trigger::Launch, base, true, true, true));
+        assert_eq!(schedule.due(base + s(15), true), None, "closed: a minute");
+        assert_eq!(schedule.wait(base + s(15), true), s(45));
+
+        schedule.watch(true);
+        assert_eq!(schedule.wait(base + s(5), true), s(10));
+        assert_eq!(schedule.due(base + s(10), true), None, "too soon");
+        assert_eq!(
+            schedule.due(base + s(14), true),
+            Some(Trigger::Devices),
+            "a second early"
+        );
+        assert_eq!(schedule.due(base + s(15), false), None, "never in back");
+        assert_eq!(schedule.wait(base + s(15), false), PERIOD, "in back");
+        assert!(schedule.should_run(Trigger::Devices, base + s(15), true, true, true));
+        assert_eq!(Trigger::Devices.scope(), Scope::State, "the tabs alone");
+        // Opening it again at once does not stampede.
+        assert!(!schedule.should_run(Trigger::Devices, base + s(17), true, true, true));
+        assert!(schedule.should_run(Trigger::Devices, base + s(20), true, true, true));
+
+        schedule.watch(false);
+        assert_eq!(
+            schedule.due(base + s(40), true),
+            None,
+            "closed again: a minute"
+        );
+        assert_eq!(schedule.wait(base + s(40), true), s(40));
+        assert_eq!(schedule.due(base + s(80), true), Some(Trigger::Periodic));
     }
 }

@@ -6,6 +6,7 @@
   import { titleOf } from "../model/format";
   import { arrowMove, opensContextMenu } from "../model/keyboard";
   import TabMark from "./TabMark.svelte";
+  import Tile from "./Tile.svelte";
   import TabMenu, { type MenuItem } from "./TabMenu.svelte";
 
   let {
@@ -44,7 +45,7 @@
   }
 
   function keydown(event: KeyboardEvent, id: string) {
-    const buttons = [...(list?.querySelectorAll<HTMLElement>("button.item") ?? [])];
+    const buttons = [...(list?.querySelectorAll<HTMLElement>(":scope > li > button") ?? [])];
     const index = buttons.indexOf(event.target as HTMLElement);
     if (index < 0) return;
     if (opensContextMenu(event)) {
@@ -67,28 +68,50 @@
   }
 </script>
 
-<ul class="items" data-layout={layout} bind:this={list}>
+<ul class="items" class:tile-grid={layout === "tiles"} data-layout={layout} bind:this={list}>
   {#each items as item (item.id)}
     {@const title = titleOf(item, item.url)}
+    {@const active = item.id === front}
+    {@const label = item.pending ? `${title}, ${copy.notSynced}` : title}
     <li>
-      <button
-        type="button"
-        class="item"
-        data-active={item.id === front}
-        aria-current={item.id === front ? "page" : undefined}
-        aria-haspopup="menu"
-        aria-keyshortcuts="Shift+F10"
-        aria-label={item.pending ? `${title}, ${copy.notSynced}` : title}
-        onclick={() => void app.openItem(item.id)}
-        onkeydown={(event) => keydown(event, item.id)}
-        onpointerdown={(event) => pointerdown(event, item.id)}
-        oncontextmenu={(event) => event.preventDefault()}
-        {@attach longPress((at) => openMenu(item.id, at))}
-      >
-        <TabMark {item} size={layout === "tiles" ? "large" : "regular"} />
-        <span class="title">{title}</span>
-        {#if item.pending}<span class="pending" aria-hidden="true"></span>{/if}
-      </button>
+      {#if layout === "tiles"}
+        <Tile
+          {title}
+          {active}
+          aria-current={active ? "page" : undefined}
+          aria-haspopup="menu"
+          aria-keyshortcuts="Shift+F10"
+          aria-label={label}
+          onclick={() => void app.openItem(item.id)}
+          onkeydown={(event) => keydown(event, item.id)}
+          onpointerdown={(event) => pointerdown(event, item.id)}
+          oncontextmenu={(event) => event.preventDefault()}
+          {@attach longPress((at) => openMenu(item.id, at))}
+        >
+          {#snippet mark()}<TabMark {item} size="large" />{/snippet}
+          {#snippet badge()}{#if item.pending}<span class="pending" aria-hidden="true"
+              ></span>{/if}{/snippet}
+        </Tile>
+      {:else}
+        <button
+          type="button"
+          class="item"
+          data-active={active}
+          aria-current={active ? "page" : undefined}
+          aria-haspopup="menu"
+          aria-keyshortcuts="Shift+F10"
+          aria-label={label}
+          onclick={() => void app.openItem(item.id)}
+          onkeydown={(event) => keydown(event, item.id)}
+          onpointerdown={(event) => pointerdown(event, item.id)}
+          oncontextmenu={(event) => event.preventDefault()}
+          {@attach longPress((at) => openMenu(item.id, at))}
+        >
+          <TabMark {item} />
+          <span class="title">{title}</span>
+          {#if item.pending}<span class="pending" aria-hidden="true"></span>{/if}
+        </button>
+      {/if}
     </li>
   {/each}
 </ul>
@@ -103,17 +126,12 @@
 {/if}
 
 <style>
-  .items {
+  .items[data-layout="rows"] {
     display: grid;
     gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  .items[data-layout="tiles"] {
-    grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));
-    gap: 6px;
   }
 
   .item {
@@ -134,17 +152,6 @@
     -webkit-touch-callout: none;
   }
 
-  .items[data-layout="tiles"] .item {
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-    min-height: 4.5rem;
-    padding: 6px 2px;
-    background: var(--color-fill);
-    font-size: 0.6875rem;
-    text-align: center;
-  }
-
   .items .item[data-active="true"] {
     background: var(--row-active);
     box-shadow: var(--row-rim);
@@ -162,10 +169,6 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-
-  .items[data-layout="tiles"] .title {
-    flex: none;
   }
 
   .pending {

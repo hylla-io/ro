@@ -9,6 +9,8 @@
 
 use super::*;
 use std::sync::mpsc::SyncSender;
+use zephium_core::ids::LoginSetId;
+use zephium_core::logins::Jar;
 use zephium_core::spaces::SpaceLook;
 
 /// Tab places a linked device never fills: the browser holds at most
@@ -45,6 +47,8 @@ pub struct SyncSpace {
     pub id: SpaceId,
     pub name: String,
     pub look: SpaceLook,
+    /// The sign-ins its pages use.
+    pub jar: Jar,
     pub essentials: Vec<SyncTab>,
     pub pinned: Vec<SyncTab>,
     pub open: Vec<SyncTab>,
@@ -54,27 +58,51 @@ pub struct SyncSpace {
     pub shown_elsewhere: bool,
 }
 
+/// One sign-in set of the shared profile: a name, never its cookies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncLoginSet {
+    pub id: LoginSetId,
+    pub name: String,
+}
+
 /// The shared profile's spaces, read in one turn of the shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncLibrarySnapshot {
     pub profile: ProfileId,
     pub spaces: Vec<SyncSpace>,
+    /// The shared profile's sign-in sets, in the order they were made.
+    pub logins: Vec<SyncLoginSet>,
 }
 
 /// One change to the shared profile. The shell checks each against its
 /// state and applies what still fits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncLibraryEdit {
+    /// A new space; its sign-ins must be the shared profile's.
     CreateSpace {
         id: SpaceId,
         name: String,
         look: SpaceLook,
+        jar: Jar,
     },
+    /// A space's name, look and sign-ins, all or none.
     UpdateSpace {
         id: SpaceId,
         name: String,
         look: SpaceLook,
+        jar: Jar,
     },
+    /// A new, signed-out sign-in set of the shared profile.
+    CreateLoginSet {
+        id: LoginSetId,
+        name: String,
+    },
+    RenameLoginSet {
+        id: LoginSetId,
+        name: String,
+    },
+    /// Deletes a set no space uses.
+    DeleteLoginSet(LoginSetId),
     /// The shared profile's spaces in this order.
     OrderSpaces(Vec<SpaceId>),
     /// Deletes the space with every tab in it, as the person deleting it
@@ -493,6 +521,7 @@ impl Shell {
                     id: space.id,
                     name: space.name.clone(),
                     look: space.look.clone(),
+                    jar: space.jar,
                     essentials: tabs(placement(space.id, SyncSection::Essentials)),
                     pinned: tabs(placement(space.id, SyncSection::Pinned)),
                     open: tabs(placement(space.id, SyncSection::Open)),
@@ -504,7 +533,21 @@ impl Shell {
                 }
             })
             .collect();
-        Some(SyncLibrarySnapshot { profile, spaces })
+        let logins = self
+            .logins
+            .of(profile)
+            .into_iter()
+            .filter_map(|id| self.logins.get(id))
+            .map(|set| SyncLoginSet {
+                id: set.id,
+                name: set.name.clone(),
+            })
+            .collect();
+        Some(SyncLibrarySnapshot {
+            profile,
+            spaces,
+            logins,
+        })
     }
 
     fn apply_sync_edits(
@@ -614,6 +657,12 @@ impl Shell {
         false
     }
 
+    fn synced_login_set(&self, profile: ProfileId, id: LoginSetId) -> bool {
+        self.logins
+            .get(id)
+            .is_some_and(|set| set.profile == profile)
+    }
+
     fn synced_space(&self, profile: ProfileId, space: SpaceId) -> bool {
         self.spaces
             .get(space)
@@ -633,17 +682,44 @@ impl Shell {
 
     fn apply_sync_edit(&mut self, profile: ProfileId, edit: SyncLibraryEdit) -> bool {
         match edit {
-            SyncLibraryEdit::CreateSpace { id, name, look } => {
-                self.spaces.create(id, profile, &name, look)
+            SyncLibraryEdit::CreateSpace {
+                id,
+                name,
+                look,
+                jar,
+            } => self
+                .spaces
+                .create_with_jar(id, profile, &name, look, jar, &self.logins),
+            SyncLibraryEdit::UpdateSpace {
+                id,
+                name,
+                look,
+                jar,
+            } => {
+                // The sign-ins are checked first, so a refused set changes
+                // nothing at all.
+                if !self.synced_space(profile, id) || !self.logins.admits(profile, jar) {
+                    return false;
+                }
+                let named = self.spaces.update(id, &name, look.clone())
+                    || self.spaces.get(id).is_some_and(|space| {
+                        Some(space.name.as_str())
+                            == zephium_core::spaces::space_name(&name).as_deref()
+                            && space.look == look
+                    });
+                named && self.spaces.set_jar(id, jar, &self.logins).is_ok()
             }
-            SyncLibraryEdit::UpdateSpace { id, name, look } => {
-                self.synced_space(profile, id)
-                    && (self.spaces.update(id, &name, look.clone())
-                        || self.spaces.get(id).is_some_and(|space| {
-                            Some(space.name.as_str())
-                                == zephium_core::spaces::space_name(&name).as_deref()
-                                && space.look == look
-                        }))
+            SyncLibraryEdit::CreateLoginSet { id, name } => self
+                .logins
+                .create(id, profile, &name, &self.profiles)
+                .is_ok(),
+            SyncLibraryEdit::RenameLoginSet { id, name } => {
+                self.synced_login_set(profile, id) && self.logins.rename(id, &name).is_ok()
+            }
+            // Removing the set's store, signing its sites out, is the
+            // engine's work once spaces can use one.
+            SyncLibraryEdit::DeleteLoginSet(id) => {
+                self.synced_login_set(profile, id) && self.logins.delete(id, &self.spaces).is_ok()
             }
             SyncLibraryEdit::OrderSpaces(order) => {
                 if !order.iter().all(|id| self.synced_space(profile, *id)) {

@@ -81,14 +81,17 @@ impl Shell {
             return;
         }
         let (space, active, splits) = self.persisted_scope();
-        let state = session::snapshot_with_recently_closed(
-            &self.profiles,
-            &self.spaces,
-            &self.items,
-            space,
-            active,
-            splits,
-            &self.recently_closed,
+        let state = session::with_logins(
+            session::snapshot_with_recently_closed(
+                &self.profiles,
+                &self.spaces,
+                &self.items,
+                space,
+                active,
+                splits,
+                &self.recently_closed,
+            ),
+            &self.logins,
         );
         self.store.save_session(state);
     }

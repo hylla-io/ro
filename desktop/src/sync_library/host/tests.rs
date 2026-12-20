@@ -20,6 +20,7 @@ fn space(name: &str) -> SyncSpace {
         id: SpaceId::generate(),
         name: name.into(),
         look: SpaceLook::default(),
+        jar: Jar::Main,
         essentials: Vec::new(),
         pinned: Vec::new(),
         open: Vec::new(),
@@ -44,6 +45,7 @@ fn snapshot() -> SyncLibrarySnapshot {
     SyncLibrarySnapshot {
         profile: ProfileId::generate(),
         spaces: vec![work, play],
+        logins: Vec::new(),
     }
 }
 
@@ -210,6 +212,7 @@ fn a_new_space_keeps_its_id_and_place() {
                 id: made,
                 name: "Read".into(),
                 look: SpaceLook::default(),
+                jar: Jar::Main,
             },
             SyncLibraryEdit::OrderSpaces(vec![held.spaces[0].id, made, held.spaces[1].id]),
         ]
@@ -691,4 +694,187 @@ fn devices_changed_reaches_every_window_that_may_read_the_devices() {
         );
     }
     assert!(devices_readers(std::iter::empty()).is_empty());
+}
+
+/// `snapshot` with a "Work" set its first space uses.
+fn signed_in() -> (SyncLibrarySnapshot, LoginSetId) {
+    let mut held = snapshot();
+    let set = LoginSetId::generate();
+    held.logins.push(SyncLoginSet {
+        id: set,
+        name: "Work".into(),
+    });
+    held.spaces[0].jar = Jar::Set(set);
+    (held, set)
+}
+
+#[test]
+fn the_mac_shares_its_sets_and_each_spaces_sign_ins() {
+    let (held, set) = signed_in();
+    assert_eq!(
+        logins_of(&held),
+        [LibLoginSet {
+            id: set.to_string(),
+            name: "Work".into(),
+        }]
+    );
+    let (spaces, _) = library_of(&held);
+    assert_eq!(spaces[0].login, Some(set.to_string()));
+    assert_eq!(spaces[1].login, None);
+    // No sets is still a list: this Mac takes sign-in edits.
+    assert_eq!(logins_of(&snapshot()), Vec::<LibLoginSet>::new());
+}
+
+#[test]
+fn a_devices_set_edits_become_shell_edits() {
+    let (held, set) = signed_in();
+    let new = LoginSetId::generate();
+    assert_eq!(
+        decide(
+            &held,
+            &Op::LoginSetCreate {
+                id: new.to_string(),
+                name: "Bank".into(),
+            },
+            false,
+        ),
+        (
+            Applied::outcome(Outcome::Applied),
+            vec![SyncLibraryEdit::CreateLoginSet {
+                id: new,
+                name: "Bank".into(),
+            }]
+        )
+    );
+    assert_eq!(
+        decide(
+            &held,
+            &Op::LoginSetRename {
+                id: set.to_string(),
+                name: Change {
+                    from: "Work".into(),
+                    to: "Office".into(),
+                },
+            },
+            false,
+        ),
+        (
+            Applied::outcome(Outcome::Applied),
+            vec![SyncLibraryEdit::RenameLoginSet {
+                id: set,
+                name: "Office".into(),
+            }]
+        )
+    );
+    let stale = Op::LoginSetRename {
+        id: set.to_string(),
+        name: Change {
+            from: "Old".into(),
+            to: "Office".into(),
+        },
+    };
+    assert_eq!(
+        decide(&held, &stale, false),
+        (Applied::outcome(Outcome::Conflict), Vec::new())
+    );
+    // Work uses it: it stays.
+    let delete = Op::LoginSetDelete {
+        id: set.to_string(),
+    };
+    assert_eq!(
+        decide(&held, &delete, false),
+        (Applied::outcome(Outcome::Refused), Vec::new())
+    );
+    let mut unused = held.clone();
+    unused.spaces[0].jar = Jar::Main;
+    assert_eq!(
+        decide(&unused, &delete, false),
+        (
+            Applied::outcome(Outcome::Applied),
+            vec![SyncLibraryEdit::DeleteLoginSet(set)]
+        )
+    );
+}
+
+#[test]
+fn a_space_moves_to_a_set_only_the_mac_holds() {
+    let (held, set) = signed_in();
+    let play = &held.spaces[1];
+    let to_set = |login: Option<String>| Op::SpaceUpdate {
+        id: play.id.to_string(),
+        name: None,
+        look: None,
+        login: Some(Change {
+            from: None,
+            to: login,
+        }),
+    };
+    assert_eq!(
+        decide(&held, &to_set(Some(set.to_string())), false),
+        (
+            Applied::outcome(Outcome::Applied),
+            vec![SyncLibraryEdit::UpdateSpace {
+                id: play.id,
+                name: play.name.clone(),
+                look: play.look.clone(),
+                jar: Jar::Set(set),
+            }]
+        )
+    );
+    // A set the Mac lacks is refused, never made Main.
+    assert_eq!(
+        decide(
+            &held,
+            &to_set(Some(LoginSetId::generate().to_string())),
+            false
+        ),
+        (Applied::outcome(Outcome::Refused), Vec::new())
+    );
+    let made = SpaceId::generate();
+    assert_eq!(
+        decide(
+            &held,
+            &Op::SpaceCreate {
+                id: made.to_string(),
+                name: "Desk".into(),
+                look: SpaceLook::default(),
+                before: None,
+                login: Some(set.to_string()),
+            },
+            false,
+        ),
+        (
+            Applied::outcome(Outcome::Applied),
+            vec![SyncLibraryEdit::CreateSpace {
+                id: made,
+                name: "Desk".into(),
+                look: SpaceLook::default(),
+                jar: Jar::Set(set),
+            }]
+        )
+    );
+    // Back to Main.
+    let work = &held.spaces[0];
+    assert_eq!(
+        decide(
+            &held,
+            &Op::SpaceUpdate {
+                id: work.id.to_string(),
+                name: None,
+                look: None,
+                login: Some(Change {
+                    from: Some(set.to_string()),
+                    to: None,
+                }),
+            },
+            false,
+        )
+        .1,
+        [SyncLibraryEdit::UpdateSpace {
+            id: work.id,
+            name: work.name.clone(),
+            look: work.look.clone(),
+            jar: Jar::Main,
+        }]
+    );
 }

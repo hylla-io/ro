@@ -50,7 +50,7 @@ const SPACES_BYTES_SLACK: usize = 256 * 1024;
 /// Characters of a folder name.
 const MAX_FOLDER_NAME_CHARS: usize = zephium_core::session::MAX_SESSION_NAME_CHARS;
 /// Sign-in sets the library holds, as one profile may on the Mac.
-pub const MAX_LIBRARY_LOGIN_SETS: usize = 8;
+pub const MAX_LIBRARY_LOGIN_SETS: usize = zephium_core::logins::MAX_PROFILE_LOGIN_SETS;
 
 /// Where in a space an item sits. [`Section::Open`] is the Mac's open tabs,
 /// which are not in the library: an item moved there leaves it.

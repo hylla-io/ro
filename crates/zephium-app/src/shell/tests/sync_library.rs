@@ -1,9 +1,11 @@
 use super::*;
 use crate::sync_library::{
     SyncLibraryApplied, SyncLibraryEdit, SyncLibraryLoss, SyncLibraryRequest, SyncLibrarySnapshot,
-    SyncSection,
+    SyncLoginSet, SyncSection,
 };
 use crate::SpaceCommand;
+use zephium_core::ids::LoginSetId;
+use zephium_core::logins::Jar;
 use zephium_core::spaces::SpaceLook;
 
 fn browsed() -> (Shell, Screen, Arc<FakeStore>) {
@@ -165,6 +167,7 @@ fn a_device_adds_to_a_space_that_is_not_in_front_with_its_own_ids() {
                 id: made,
                 name: "Play".into(),
                 look: SpaceLook::default(),
+                jar: Jar::Main,
             },
             add(
                 essential,
@@ -323,6 +326,7 @@ fn deleting_the_space_in_front_shows_another_and_the_last_space_stays() {
                 id: made,
                 name: "Play".into(),
                 look: SpaceLook::default(),
+                jar: Jar::Main,
             },
             add(
                 essential,
@@ -360,6 +364,7 @@ fn spaces_are_renamed_and_ordered_as_sent() {
             id: made,
             name: "Play".into(),
             look: SpaceLook::default(),
+            jar: Jar::Main,
         }],
     );
     let outcome = apply(
@@ -369,6 +374,7 @@ fn spaces_are_renamed_and_ordered_as_sent() {
                 id: home,
                 name: "Work".into(),
                 look: SpaceLook::default(),
+                jar: Jar::Main,
             },
             SyncLibraryEdit::OrderSpaces(vec![made, home]),
         ],
@@ -406,6 +412,7 @@ fn another_profile_is_never_read_or_changed() {
                 id: theirs,
                 name: "Mine".into(),
                 look: SpaceLook::default(),
+                jar: Jar::Main,
             },
             SyncLibraryEdit::OrderSpaces(vec![theirs, home]),
         ],
@@ -585,6 +592,7 @@ fn a_space_deleted_here_is_told_with_what_it_held() {
                 id: made,
                 name: "Play".into(),
                 look: SpaceLook::default(),
+                jar: Jar::Main,
             },
             add(
                 essential,
@@ -675,4 +683,179 @@ fn a_restore_puts_tabs_back_in_their_folder() {
         .iter()
         .all(|tab| tab.folder.as_deref() == Some("Reading")));
     assert!(!shell.items.tab(first).unwrap().has_view(), "unloaded");
+}
+
+#[test]
+fn a_devices_sign_in_set_is_kept_used_and_saved_across_a_restart() {
+    let (mut shell, _screen, store) = browsed();
+    let home = current(&shell);
+    let home_name = shell.spaces.get(home).unwrap().name.clone();
+    let set = LoginSetId::generate();
+    let made = SpaceId::generate();
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![
+                SyncLibraryEdit::CreateLoginSet {
+                    id: set,
+                    name: "Work".into(),
+                },
+                SyncLibraryEdit::CreateSpace {
+                    id: made,
+                    name: "Office".into(),
+                    look: SpaceLook::default(),
+                    jar: Jar::Set(set),
+                },
+                SyncLibraryEdit::UpdateSpace {
+                    id: home,
+                    name: home_name.clone(),
+                    look: SpaceLook::default(),
+                    jar: Jar::Set(set),
+                },
+            ]
+        ),
+        applied(3, 0)
+    );
+    let snapshot = read(&mut shell);
+    assert_eq!(
+        snapshot.logins,
+        [SyncLoginSet {
+            id: set,
+            name: "Work".into()
+        }]
+    );
+    assert!(snapshot
+        .spaces
+        .iter()
+        .all(|space| space.jar == Jar::Set(set)));
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![SyncLibraryEdit::RenameLoginSet {
+                id: set,
+                name: "Desk".into(),
+            }]
+        ),
+        applied(1, 0)
+    );
+    // Spaces use it: it stays.
+    assert_eq!(
+        apply(&mut shell, vec![SyncLibraryEdit::DeleteLoginSet(set)]),
+        applied(0, 1)
+    );
+    assert_eq!(shell.logins.get(set).unwrap().name, "Desk");
+
+    shell.persist();
+    let saved = store.saved.lock().unwrap().clone().unwrap();
+    assert_eq!(saved.logins.len(), 1);
+    assert_eq!(saved.logins[0].id, set);
+    assert_eq!(saved.logins[0].name, "Desk");
+    assert!(saved.spaces.iter().all(|space| space.jar == Jar::Set(set)));
+    drop(shell);
+
+    let (mut restored, _engine, _screen) = setup_with(store);
+    restored.handle(Command::Bootstrap);
+    assert_eq!(restored.logins.get(set).unwrap().name, "Desk");
+    assert_eq!(restored.spaces.get(made).unwrap().jar, Jar::Set(set));
+    assert_eq!(read(&mut restored).logins.len(), 1);
+    // Back on Main, the set may go.
+    assert_eq!(
+        apply(
+            &mut restored,
+            vec![
+                SyncLibraryEdit::UpdateSpace {
+                    id: home,
+                    name: home_name,
+                    look: SpaceLook::default(),
+                    jar: Jar::Main,
+                },
+                SyncLibraryEdit::DeleteSpace(made),
+                SyncLibraryEdit::DeleteLoginSet(set),
+            ]
+        ),
+        applied(3, 0)
+    );
+    assert!(restored.logins.get(set).is_none());
+    assert_eq!(restored.spaces.get(home).unwrap().jar, Jar::Main);
+    assert!(read(&mut restored).logins.is_empty());
+}
+
+#[test]
+fn a_set_the_shared_profile_lacks_is_refused_and_changes_nothing() {
+    let (mut shell, _screen, _store) = browsed();
+    let home = current(&shell);
+    let home_name = shell.spaces.get(home).unwrap().name.clone();
+    let other = add_inactive_named_profile(&mut shell, u128::MAX - 8);
+    let theirs = LoginSetId::generate();
+    shell
+        .logins
+        .create(theirs, other, "Theirs", &shell.profiles)
+        .unwrap();
+    let ours = LoginSetId::generate();
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![SyncLibraryEdit::CreateLoginSet {
+                id: ours,
+                name: "Ours".into(),
+            }]
+        ),
+        applied(1, 0)
+    );
+    let outcome = apply(
+        &mut shell,
+        vec![
+            SyncLibraryEdit::CreateSpace {
+                id: SpaceId::generate(),
+                name: "Nowhere".into(),
+                look: SpaceLook::default(),
+                jar: Jar::Set(LoginSetId::generate()),
+            },
+            SyncLibraryEdit::CreateSpace {
+                id: SpaceId::generate(),
+                name: "Borrowed".into(),
+                look: SpaceLook::default(),
+                jar: Jar::Set(theirs),
+            },
+            SyncLibraryEdit::UpdateSpace {
+                id: home,
+                name: "Renamed".into(),
+                look: SpaceLook::default(),
+                jar: Jar::Set(theirs),
+            },
+            SyncLibraryEdit::RenameLoginSet {
+                id: theirs,
+                name: "Mine".into(),
+            },
+            SyncLibraryEdit::DeleteLoginSet(theirs),
+            // The id names a profile's own store.
+            SyncLibraryEdit::CreateLoginSet {
+                id: LoginSetId::from_bytes(other.bytes()),
+                name: "Clash".into(),
+            },
+        ],
+    );
+    assert_eq!(outcome, applied(0, 6));
+    assert_eq!(shell.spaces.get(home).unwrap().name, home_name);
+    assert_eq!(shell.spaces.get(home).unwrap().jar, Jar::Main);
+    assert_eq!(shell.logins.get(theirs).unwrap().name, "Theirs");
+    let snapshot = read(&mut shell);
+    assert_eq!(snapshot.spaces.len(), 1);
+    assert_eq!(
+        snapshot.logins.iter().map(|set| set.id).collect::<Vec<_>>(),
+        [ours]
+    );
+
+    // Erasing the other profile keeps our set and drops theirs, in the saved
+    // session and in the shell.
+    let filtered = shell
+        .filtered_session_for_profile_deletion(other)
+        .expect("a deletable profile");
+    assert_eq!(
+        filtered.logins.iter().map(|set| set.id).collect::<Vec<_>>(),
+        [ours]
+    );
+    shell.apply_profile_tombstone(other);
+    assert!(shell.logins.get(theirs).is_none());
+    assert!(shell.logins.get(ours).is_some());
 }

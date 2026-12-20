@@ -11,12 +11,13 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 use zephium_app::sync_library::{
     SyncLibraryApplied, SyncLibraryDecider, SyncLibraryEdit, SyncLibraryLoss, SyncLibraryRequest,
-    SyncLibrarySnapshot, SyncLibraryWatcher, SyncSection, SyncSpace, SyncTab,
+    SyncLibrarySnapshot, SyncLibraryWatcher, SyncLoginSet, SyncSection, SyncSpace, SyncTab,
 };
-use zephium_core::ids::{ItemId, SpaceId};
+use zephium_core::ids::{ItemId, LoginSetId, SpaceId};
+use zephium_core::logins::Jar;
 use zephium_sync::library::{
-    Applied, HostError, HostView, LibItem, LibSpace, Library, LibraryHost, Op, OpenTab, Outcome,
-    Removed, Section,
+    Applied, HostError, HostView, LibItem, LibLoginSet, LibSpace, Library, LibraryHost, Op,
+    OpenTab, Outcome, Removed, Section,
 };
 use zephium_sync::presence::PresenceTab;
 use zephium_sync::wire::SiteIcon;
@@ -153,7 +154,9 @@ impl LibraryHost for ShellLibrary {
             name: mac_name(),
             spaces: library_of(&snapshot).0,
             tabs: presence_of(&snapshot),
-            logins: None,
+            // Always a list, empty too: it tells each device that this Mac
+            // takes sign-in edits.
+            logins: Some(logins_of(&snapshot)),
         })
     }
 
@@ -330,7 +333,28 @@ fn space_of(space: &SyncSpace) -> LibSpace {
         look: space.look.clone(),
         essentials: space.essentials.iter().map(item_of).collect(),
         pinned: space.pinned.iter().map(item_of).collect(),
-        login: None,
+        login: space.jar.set().map(|id| id.to_string()),
+    }
+}
+
+/// The shared profile's sign-in sets as the library holds them.
+fn logins_of(snapshot: &SyncLibrarySnapshot) -> Vec<LibLoginSet> {
+    snapshot
+        .logins
+        .iter()
+        .map(|set: &SyncLoginSet| LibLoginSet {
+            id: set.id.to_string(),
+            name: set.name.clone(),
+        })
+        .collect()
+}
+
+/// A space's sign-ins from the library's `login`; none when it names no set
+/// id at all.
+fn jar_of(login: Option<&str>) -> Option<Jar> {
+    match login {
+        None => Some(Jar::Main),
+        Some(id) => LoginSetId::parse(id).map(Jar::Set),
     }
 }
 
@@ -377,8 +401,10 @@ fn decide(
         return (Applied::outcome(Outcome::Refused), Vec::new());
     }
     let (spaces, open) = library_of(snapshot);
+    let logins = logins_of(snapshot);
     let mut library = Library {
         spaces: spaces.clone(),
+        logins: Some(logins.clone()),
         ..Library::default()
     };
     let mut after_open = open.clone();
@@ -386,8 +412,48 @@ fn decide(
     if applied.outcome != Outcome::Applied {
         return (applied, Vec::new());
     }
-    let edits = edits_between((&spaces, &open), (&library.spaces, &after_open));
+    // A new set comes before the spaces that use it; a deleted one after the
+    // last space that used it is gone or moved off it.
+    let (made, gone) = login_edits(&logins, library.login_sets());
+    let mut edits = made;
+    edits.extend(edits_between(
+        (&spaces, &open),
+        (&library.spaces, &after_open),
+    ));
+    edits.extend(gone);
     (applied, edits)
+}
+
+/// The shell edits that turn sign-in sets `before` into `after`: new and
+/// renamed sets, then, apart, deleted ones.
+fn login_edits(
+    before: &[LibLoginSet],
+    after: &[LibLoginSet],
+) -> (Vec<SyncLibraryEdit>, Vec<SyncLibraryEdit>) {
+    let mut made = Vec::new();
+    for set in after {
+        let Some(id) = LoginSetId::parse(&set.id) else {
+            continue;
+        };
+        match before.iter().find(|held| held.id == set.id) {
+            None => made.push(SyncLibraryEdit::CreateLoginSet {
+                id,
+                name: set.name.clone(),
+            }),
+            Some(held) if held.name != set.name => made.push(SyncLibraryEdit::RenameLoginSet {
+                id,
+                name: set.name.clone(),
+            }),
+            Some(_) => {}
+        }
+    }
+    let gone = before
+        .iter()
+        .filter(|held| after.iter().all(|set| set.id != held.id))
+        .filter_map(|held| LoginSetId::parse(&held.id))
+        .map(SyncLibraryEdit::DeleteLoginSet)
+        .collect();
+    (made, gone)
 }
 
 /// The Mac's own rules, on top of the library's: a space a window other than
@@ -464,17 +530,26 @@ fn edits_between(before: Held<'_>, after: Held<'_>) -> Vec<SyncLibraryEdit> {
         let Some(id) = space_id(&space.id) else {
             continue;
         };
+        let Some(jar) = jar_of(space.login.as_deref()) else {
+            continue;
+        };
         match had.get(space.id.as_str()) {
             None => edits.push(SyncLibraryEdit::CreateSpace {
                 id,
                 name: space.name.clone(),
                 look: space.look.clone(),
+                jar,
             }),
-            Some(held) if held.name != space.name || held.look != space.look => {
+            Some(held)
+                if held.name != space.name
+                    || held.look != space.look
+                    || held.login != space.login =>
+            {
                 edits.push(SyncLibraryEdit::UpdateSpace {
                     id,
                     name: space.name.clone(),
                     look: space.look.clone(),
+                    jar,
                 });
             }
             Some(_) => {}

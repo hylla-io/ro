@@ -195,14 +195,17 @@ impl Shell {
         }
 
         let window = self.windows.focused();
-        let mut filtered = session::snapshot_with_recently_closed(
-            &self.profiles,
-            &self.spaces,
-            &self.items,
-            window.map(|window| window.space),
-            window.and_then(|window| window.active),
-            window.and_then(|window| window.splits.as_ref()),
-            &self.recently_closed,
+        let mut filtered = session::with_logins(
+            session::snapshot_with_recently_closed(
+                &self.profiles,
+                &self.spaces,
+                &self.items,
+                window.map(|window| window.space),
+                window.and_then(|window| window.active),
+                window.and_then(|window| window.splits.as_ref()),
+                &self.recently_closed,
+            ),
+            &self.logins,
         );
         if !filtered
             .profiles
@@ -224,6 +227,7 @@ impl Shell {
             .recently_closed
             .retain(|entry| entry.profile != profile);
         filtered.spaces.retain(|space| space.profile != profile);
+        filtered.logins.retain(|set| set.profile != profile);
         filtered.items.retain(|item| match item.placement {
             Placement::Favorites { space } | Placement::Space { space, .. } => {
                 !removed_spaces.contains(&space)
@@ -295,6 +299,8 @@ impl Shell {
         }
 
         let removed_spaces = self.spaces.remove_for_profile(profile);
+        // Their stores go with the profile's erasure, not here.
+        let _removed_sets = self.logins.remove_for_profile(profile);
         let _native_erasure_owns_close = self.items.remove_for_profile(&removed_spaces);
         self.sources.retain(|id| self.items.tab(id).is_some());
         self.new_tab_destinations

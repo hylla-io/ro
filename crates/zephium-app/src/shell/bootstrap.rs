@@ -86,6 +86,7 @@ impl Shell {
                 self.recently_closed = restored.recently_closed;
                 self.profiles = restored.profiles;
                 self.spaces = restored.spaces;
+                self.logins = restored.logins;
                 self.items = restored.items;
                 active_item = restored.active_item;
                 active_space = restored.active_space;
@@ -123,6 +124,7 @@ impl Shell {
                 self.recently_closed = restored.recently_closed;
                 self.profiles = restored.profiles;
                 self.spaces = restored.spaces;
+                self.logins = restored.logins;
                 self.items = restored.items;
                 active_item = restored.active_item;
                 active_space = restored.active_space;

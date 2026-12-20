@@ -255,6 +255,9 @@ pub struct Shell {
     retained_graveyard: Vec<crate::work_resources::product::ProductWork>,
     profiles: Profiles,
     spaces: Spaces,
+    /// The sign-in sets spaces may use instead of their profile's own
+    /// store; saved with the session.
+    logins: zephium_core::logins::LoginSets,
     items: Items,
     recently_closed: Vec<zephium_core::session::PersistedClosedTab>,
     windows: Windows,
@@ -537,6 +540,7 @@ impl Shell {
         Self {
             profiles: Profiles::default(),
             spaces: Spaces::default(),
+            logins: zephium_core::logins::LoginSets::default(),
             items: Items::default(),
             recently_closed: Vec::new(),
             windows: Windows::default(),

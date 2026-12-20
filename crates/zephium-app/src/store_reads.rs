@@ -1075,22 +1075,43 @@ fn run_with(
                     }
                 }
                 zephium_ipc::HistoryCall::Forget { urls } => {
-                    match store.forget_history_urls_checked(profile, &urls) {
-                        Some(removed) => {
-                            if queue.interest(profile).history {
-                                change = Some((
-                                    profile,
-                                    ExtensionDataChange::VisitsRemoved { urls, all: false },
-                                ));
-                            }
-                            StoreReadResult::HistorySurface {
-                                token,
+                    // Listeners hear only of addresses visited with Main
+                    // sign-ins: those visits are taken first, naming them,
+                    // and the forget takes what a sign-in set holds.
+                    let mut taken = 0;
+                    if queue.interest(profile).history {
+                        let mut named = Vec::new();
+                        for url in &urls {
+                            if let HistoryReply::Removed {
+                                visits, urls: gone, ..
+                            } = store.extension_history(
                                 profile,
-                                visits: Vec::new(),
-                                next: None,
-                                removed: Some(removed),
+                                HistoryRequest::RemoveUrl { url: url.clone() },
+                            ) {
+                                if visits > 0 {
+                                    taken += visits;
+                                    named.extend(gone);
+                                }
                             }
                         }
+                        if !named.is_empty() {
+                            change = Some((
+                                profile,
+                                ExtensionDataChange::VisitsRemoved {
+                                    urls: named,
+                                    all: false,
+                                },
+                            ));
+                        }
+                    }
+                    match store.forget_history_urls_checked(profile, &urls) {
+                        Some(removed) => StoreReadResult::HistorySurface {
+                            token,
+                            profile,
+                            visits: Vec::new(),
+                            next: None,
+                            removed: Some(removed.saturating_add(taken)),
+                        },
                         None => StoreReadResult::HistorySurfaceFailed { token, profile },
                     }
                 }
@@ -1515,6 +1536,74 @@ mod tests {
                 None => assert_eq!(since, None),
             }
         }
+    }
+
+    #[test]
+    fn forgetting_an_address_tells_extensions_only_of_main_visits() {
+        use zephium_core::logins::Jar;
+
+        let store: SharedStore = Arc::new(crate::shell::tests::FakeStore::default());
+        let profile = ProfileId::from(1);
+        let set = Jar::Set(zephium_core::ids::LoginSetId::from(9));
+        let main_only = "https://main.example/".to_owned();
+        let set_only = "https://set.example/".to_owned();
+        let both = "https://both.example/".to_owned();
+        for (url, jar) in [
+            (&main_only, Jar::Main),
+            (&set_only, set),
+            (&both, Jar::Main),
+            (&both, set),
+        ] {
+            store.record_visit(profile, url.clone(), "Page".into(), jar);
+        }
+        assert_eq!(store.history_page(profile, "", None, None, 10).len(), 4);
+
+        let queue = StoreReadQueue::new();
+        queue.set_interest(
+            profile,
+            ExtensionDataInterest {
+                history: true,
+                ..Default::default()
+            },
+        );
+        assert!(queue.request_history_call(
+            44,
+            profile,
+            zephium_ipc::HistoryCall::Forget {
+                urls: vec![main_only.clone(), set_only, both.clone()],
+            }
+        ));
+        let mut results = Vec::new();
+        let stop = queue.clone();
+        run_with(store.clone(), queue, |reply| {
+            // The change, if any, follows in the same turn of the loop.
+            stop.stop();
+            results.push(reply);
+            false
+        });
+
+        let [StoreReadResult::HistorySurface {
+            token: 44,
+            removed: Some(removed),
+            ..
+        }, StoreReadResult::ExtensionDataChanged {
+            profile: owner,
+            change,
+        }] = &results[..]
+        else {
+            panic!("unexpected replies: {}", results.len());
+        };
+        assert_eq!(*removed, 4, "every visit is forgotten and counted once");
+        assert_eq!(*owner, profile);
+        assert!(
+            matches!(
+                &**change,
+                ExtensionDataChange::VisitsRemoved { urls, all: false }
+                    if *urls == [main_only, both]
+            ),
+            "listeners hear only of addresses visited with Main sign-ins"
+        );
+        assert!(store.history_page(profile, "", None, None, 10).is_empty());
     }
 
     #[test]

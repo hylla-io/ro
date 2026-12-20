@@ -1856,7 +1856,7 @@ impl Store for FakeStore {
             url: url.clone(),
             title,
             visited_at: id,
-            login_set: None,
+            login_set: jar.set(),
         });
         self.visits.lock().unwrap().push(url);
     }
@@ -1939,7 +1939,22 @@ impl Store for FakeStore {
         request: zephium_core::extension_data::HistoryRequest,
     ) -> zephium_core::extension_data::HistoryReply {
         use zephium_core::extension_data::{HistoryEntry, HistoryReply, HistoryRequest};
-        let visits = self.recorded_visits.lock().unwrap();
+        let mut visits = self.recorded_visits.lock().unwrap();
+        // Extensions run with Main sign-ins: they remove only Main visits.
+        if let HistoryRequest::RemoveUrl { url } = &request {
+            let before = visits.len();
+            visits.retain(|visit| visit.url != *url || visit.login_set.is_some());
+            let removed = u32::try_from(before - visits.len()).unwrap_or(u32::MAX);
+            return HistoryReply::Removed {
+                visits: removed,
+                urls: if removed > 0 {
+                    vec![url.clone()]
+                } else {
+                    Vec::new()
+                },
+                all: false,
+            };
+        }
         let entry = |url: &str| {
             let of: Vec<_> = visits.iter().filter(|visit| visit.url == url).collect();
             of.first().map(|first| HistoryEntry {

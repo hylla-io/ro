@@ -31,6 +31,8 @@
 //! Every command answers only the main window's chrome. Off macOS each one
 //! says applets are not available here.
 
+// Only the Mac hosts applets so far: off macOS the rules have tests but no caller.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod rules;
 #[cfg(any(target_os = "macos", test))]
 mod stage;

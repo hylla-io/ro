@@ -5,7 +5,7 @@ use url::Url;
 use crate::contract::SearchEngine;
 
 /// Longest input accepted, in bytes; longer text is cut before searching.
-const MAX_INPUT: usize = 8 * 1024;
+pub const MAX_INPUT: usize = 8 * 1024;
 
 /// A web URL for `input`: the URL itself when it is an http(s) address or a
 /// bare host, else a search on `engine`. Other schemes (`javascript:`,

@@ -63,6 +63,10 @@ targets:
           # the person confirms.
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).applet-pairing
             CFBundleURLSchemes: [ro-applet, zephium-applet]
+          # Web links: a browser must name http and https for iOS to offer
+          # it as the default browser. Each opens in a new tab.
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).web
+            CFBundleURLSchemes: [http, https]
         # HTTPS goes through the system; sync uses HMAC over the tailnet.
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: ro syncs history with ro on your Mac over your Tailscale network.

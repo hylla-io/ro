@@ -23,6 +23,7 @@ mod scene;
 mod split_host;
 mod sync;
 mod ui;
+mod web_link;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -309,6 +310,7 @@ fn on_event(app: &AppHandle, event: RunEvent) {
         RunEvent::Opened { urls } => {
             pair_link::opened(app, &urls);
             applet_host::opened(app, &urls);
+            web_link::opened(app, &urls);
             return;
         }
         _ => return,
@@ -320,6 +322,7 @@ fn on_event(app: &AppHandle, event: RunEvent) {
             shared.sync.trigger(Trigger::Foreground);
             pages::on_main(app, pair_link::ask_waiting);
             pages::on_main(app, applet_host::on_front);
+            pages::on_main(app, web_link::open_waiting);
             pages::on_main(app, keys::ensure_focus);
         }
         WindowEvent::Focused(false) => {

@@ -6,78 +6,71 @@
 <meta name="referrer" content="no-referrer">
 <title>ro — a calm browser for Mac, iPhone and iPad</title>
 <meta name="description" content="ro is a calm, minimal web browser for Mac, iPhone and iPad.">
-<style>
-:root{color-scheme:dark}
-*{box-sizing:border-box}
-body{margin:0;background:#0F1C2E;color:#DCE6F0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Helvetica,Arial,sans-serif;font-size:1.0625rem;line-height:1.65}
-main,header,footer{max-width:40rem;margin:0 auto;padding:0 1.5rem}
-header{padding-top:3.5rem;display:flex;align-items:center;gap:1rem}
-header svg{width:3rem;height:3rem;flex:none}
-h1{font-size:2rem;font-weight:600;letter-spacing:-0.01em;margin:0}
-h2{font-size:1.25rem;font-weight:600;margin:3rem 0 0.75rem}
-p,ul{margin:0 0 1rem}
-ul{padding-left:1.25rem}
-li{margin-bottom:0.5rem}
-a{color:#F2C14E;text-underline-offset:0.2em}
-a:hover{text-decoration-thickness:2px}
-a:focus-visible{outline:3px solid #F2C14E;outline-offset:3px;border-radius:2px}
-.muted{color:#B4C3D3}
-nav ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem}
-footer{padding-top:2rem;padding-bottom:3rem;margin-top:3rem;border-top:1px solid #2A3B52}
-footer p{font-size:0.9375rem}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<link rel="icon" type="image/png" sizes="128x128" href="zephium-icon.png">
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
-<header>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-<defs><clipPath id="t"><rect width="512" height="512" rx="112"/></clipPath></defs>
-<g clip-path="url(#t)">
-<rect width="512" height="512" fill="#0F1C2E"/>
+<div class="wrap">
+<header class="site-header">
+<a class="brand" href="index.html"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect width="512" height="512" rx="112" fill="#0F1C2E"/>
 <circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
-<path d="M205.53 183.91 A88 88 0 1 1 168.33 248.33" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
-<circle cx="179.79" cy="212" r="7.5" fill="#F2C14E"/>
+<path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+<circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
 <path d="M405.92 230.91 A152 152 0 1 1 342.09 130.73" fill="none" stroke="#DCE6F0" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
-<circle cx="384.2" cy="174.33" r="6.5" fill="#DCE6F0"/>
-</g>
-</svg>
-<h1>ro</h1>
-</header>
-<main>
-<p>ro is a calm, minimal web browser.</p>
-<p>It runs on Mac, iPhone and iPad.</p>
-
-<h2>Where it comes from</h2>
-<p>ro is a separate product. It is based on Zephium, an open-source browser.</p>
-<p>Thanks to the Zephium authors. Their code is under the Mozilla Public License 2.0 (MPL-2.0), and so is ro.</p>
-<p>The source code is on GitHub: <a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a>.</p>
-
-<h2>Early days</h2>
-<p>ro is early. The current version is 0.0.1.</p>
-<p>Expect rough edges.</p>
-
-<h2>Get ro</h2>
+<circle cx="384.20" cy="174.33" r="6.5" fill="#DCE6F0"/>
+</svg><span>ro</span></a>
+<nav class="site-nav" aria-label="Site">
 <ul>
-<li>Mac: download it from the <a href="https://github.com/hylla-io/ro/releases">releases page</a>, once a release is published.</li>
-<li>iPhone and iPad: not yet available to the public.</li>
-</ul>
-
-<h2>More</h2>
-<ul>
-<li><a href="privacy.html">Privacy policy</a></li>
-<li><a href="support.html">Support</a></li>
-</ul>
-</main>
-<footer>
-<nav aria-label="Site">
-<ul>
-<li><a href="index.html">Home</a></li>
 <li><a href="privacy.html">Privacy</a></li>
 <li><a href="support.html">Support</a></li>
 <li><a href="https://github.com/hylla-io/ro">Source</a></li>
 </ul>
 </nav>
-<p class="muted">ro is based on Zephium and shares its MPL-2.0 licence.</p>
+</header>
+<main>
+<section class="hero">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="logo" role="img" aria-label="ro logo">
+<rect width="512" height="512" rx="112" fill="#0F1C2E"/>
+<circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
+<path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+<circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
+<path d="M405.92 230.91 A152 152 0 1 1 342.09 130.73" fill="none" stroke="#DCE6F0" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
+<circle cx="384.20" cy="174.33" r="6.5" fill="#DCE6F0"/>
+</svg>
+<h1>ro</h1>
+<p class="tagline">A calm, minimal web browser for Mac, iPhone and iPad.</p>
+<p class="meaning">ro (Swedish): calm, peace, tranquility.</p>
+<span class="pill">Version 0.0.1 · early days</span>
+</section>
+
+<h2>Get ro</h2>
+<div class="cards">
+<div class="card">
+<h3>Mac</h3>
+<p>Download the app from the releases page, once a release is published.</p>
+<a class="btn" href="https://github.com/hylla-io/ro/releases">Releases</a>
+</div>
+<div class="card">
+<h3>iPhone and iPad</h3>
+<p>In TestFlight by invitation. Not yet available to the public.</p>
+<a class="btn secondary" href="support.html">Ask about access</a>
+</div>
+</div>
+
+<h2>Good to know</h2>
+<ul class="facts">
+<li><strong>A separate product</strong><span>ro is based on Zephium, an open-source browser. Thanks to the Zephium authors.</span></li>
+<li><strong>No accounts, no purchases, no analytics</strong><span>ro has no account server, sells nothing and sends no telemetry or crash reports.</span></li>
+<li><strong>Sync on your own network</strong><span>Your devices sync directly with each other over your own Tailscale network. No server of ours is involved.</span></li>
+<li><strong>Passwords stay with the system</strong><span>The system Passwords panel fills your logins. ro never reads or stores them.</span></li>
+<li><strong>Early days</strong><span>ro is at version 0.0.1. Expect rough edges.</span></li>
+</ul>
+</main>
+<footer class="site-footer">
+<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>
+<p><a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a></p>
 </footer>
+</div>
 </body>
 </html>

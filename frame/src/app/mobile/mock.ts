@@ -890,6 +890,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       emit();
       return copyOf(state.sync);
     },
+    sync_devices_watch: () => undefined,
     sync_set_enabled: ({ enabled }) => {
       if (!state.sync.paired) throw new Error("not paired");
       state.sync = { ...state.sync, enabled };

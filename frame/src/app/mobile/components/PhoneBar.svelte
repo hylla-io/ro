@@ -12,6 +12,7 @@
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import { hostOf, isBlank } from "../model/format";
+  import DevicesButton from "./DevicesButton.svelte";
   import SplitExit from "./SplitExit.svelte";
 
   let { app }: { app: MobileController } = $props();
@@ -76,6 +77,7 @@
   <!-- A split shows in this bar too: an iPad window under the wide layout's
        size that is still wide enough for panes. -->
   <SplitExit {app} refocus={() => address} />
+  <DevicesButton {app} size={22} />
   <button
     type="button"
     class="count"

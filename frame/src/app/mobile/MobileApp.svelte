@@ -4,6 +4,7 @@
   import AddressSheet from "./components/AddressSheet.svelte";
   import HistorySheet from "./components/HistorySheet.svelte";
   import ConfirmSheet from "./components/ConfirmSheet.svelte";
+  import DevicesSheet from "./components/DevicesSheet.svelte";
   import MenuSheet from "./components/MenuSheet.svelte";
   import MoveSheet from "./components/MoveSheet.svelte";
   import PaneBoxes from "./components/PaneBoxes.svelte";
@@ -207,6 +208,8 @@
     {#key app.target}<AddressSheet {app} {transport} {wide} />{/key}
   {:else if app.sheet === "tabs"}
     <TabGrid {app} {wide} />
+  {:else if app.sheet === "devices"}
+    <DevicesSheet {app} {wide} />
   {:else if app.sheet === "menu"}
     <MenuSheet {app} {wide} oncopy={(url) => void copyLink(url)} />
   {:else if app.sheet === "history"}

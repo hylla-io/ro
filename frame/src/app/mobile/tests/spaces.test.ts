@@ -7,8 +7,9 @@ import {
   asksToConfirm,
   browsingTabs,
   deleteWording,
+  isStale,
   openTabsInSpace,
-  remoteTabsIn,
+  remoteTabsBySpace,
   sameLook,
   tabsInSpace,
 } from "../model/spaces";
@@ -204,6 +205,24 @@ describe("spaces in the controller", () => {
     expect(app.notice).toBe("That space no longer exists.");
   });
 
+  it("the Devices sheet asks native to watch the devices while any view of them shows", async () => {
+    const { app, transport } = await started({ paired: true });
+    const watches = () =>
+      transport.calls
+        .filter((call) => call.command === "sync_devices_watch")
+        .map((call) => (call.args as { watching: boolean }).watching);
+    app.open("devices");
+    expect(app.sheet).toBe("devices");
+    const first = app.watchDevices();
+    const second = app.watchDevices();
+    first();
+    first();
+    expect(watches()).toEqual([true]);
+    second();
+    await settle();
+    expect(watches()).toEqual([true, false]);
+  });
+
   it("hears another device's change", async () => {
     const { app, transport } = await started({ paired: true });
     transport.remote((library) => library.spaces.pop());
@@ -226,20 +245,58 @@ describe("space rules the chrome reads", () => {
     active: false,
   });
 
-  it("another device's tabs: by space, the first space for an unknown one, all when none are placed", () => {
-    const state = library(["a", "b"]);
+  it("another device's tabs: every one, grouped by space, the space shown first, Other last", () => {
+    const state = library(["a", "b", "c"]);
     const placed = device([
       tab("https://1/", "a"),
       tab("https://2/", "b"),
       tab("https://3/", "gone"),
+      tab("https://4/", "b"),
+      tab("https://5/"),
+      tab("https://6/", null),
     ]);
-    expect(remoteTabsIn(placed, state, "a").map((each) => each.url)).toEqual([
-      "https://1/",
-      "https://3/",
+    const shape = (current: string | null) =>
+      remoteTabsBySpace(placed, state, current).map((group) => [
+        group.id,
+        group.name,
+        group.tabs.map((each) => each.url),
+      ]);
+    const other = [null, copy.otherSpace, ["https://3/", "https://5/", "https://6/"]];
+    // The space shown first; an empty space ("c") has no group.
+    expect(shape("b")).toEqual([
+      ["b", "b", ["https://2/", "https://4/"]],
+      ["a", "a", ["https://1/"]],
+      other,
     ]);
-    expect(remoteTabsIn(placed, state, "b").map((each) => each.url)).toEqual(["https://2/"]);
-    const older = device([tab("https://4/"), tab("https://5/", null)]);
-    expect(remoteTabsIn(older, state, "b")).toHaveLength(2);
+    // Library order after it; the space shown with none of its tabs is left out.
+    expect(shape("c")).toEqual([
+      ["a", "a", ["https://1/"]],
+      ["b", "b", ["https://2/", "https://4/"]],
+      other,
+    ]);
+    // No space shown: library order.
+    expect(shape(null).map(([id]) => id)).toEqual(["a", "b", null]);
+    // Nothing is lost: every tab is in exactly one group.
+    expect(shape("a").flatMap(([, , urls]) => urls as string[])).toHaveLength(6);
+    // An older build names no space: all of it under Other.
+    const older = device([tab("https://7/"), tab("https://8/", null)]);
+    expect(remoteTabsBySpace(older, state, "a")).toEqual([
+      { id: null, name: copy.otherSpace, tabs: older.tabs },
+    ]);
+    expect(remoteTabsBySpace(device([]), state, "a")).toEqual([]);
+  });
+
+  it("a device not heard from for more than ten minutes is out of date", () => {
+    const now = 10_000;
+    const cases: Array<[string, number | null, boolean]> = [
+      ["never heard of", null, false],
+      ["just now", now, false],
+      ["exactly ten minutes", now - 600, false],
+      ["ten minutes and a second", now - 601, true],
+      ["a day", now - 86_400, true],
+      ["a clock ahead", now + 60, false],
+    ];
+    for (const [name, seen, stale] of cases) expect(isStale(seen, now), name).toBe(stale);
   });
 
   it("asks before a delete that spreads, is refused, or takes pages and tabs", () => {

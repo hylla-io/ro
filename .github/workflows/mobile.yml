@@ -64,7 +64,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: rustup toolchain install --profile minimal --target aarch64-apple-ios-sim --target aarch64-apple-ios
+      # With no toolchain named, rustup installs the one rust-toolchain.toml pins
+      # and drops --target, so the iOS targets are added to it afterwards.
+      - run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: mobile-ios
@@ -102,7 +106,9 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: rustup toolchain install --profile minimal --target aarch64-apple-ios-sim
+      - run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: mobile-simulator
@@ -110,7 +116,10 @@ jobs:
       # Xcode's Rust build phase (scripts/xcode-build-rust.sh) runs its tools
       # with a clean PATH of ~/.cargo/bin, /opt/homebrew/bin, /usr/local/bin
       # and the system folders, which leaves out the node and pnpm the setup
-      # steps installed. Put both where that PATH finds them.
+      # steps installed. Put both where that PATH finds them. The clean env
+      # also drops PNPM_HOME, so pnpm would look for another store, find the
+      # installed node_modules foreign, and refuse to purge them without a
+      # TTY; the wrapper keeps the store the install step used.
       - name: Put node and pnpm on the build phase's PATH
         run: |
           set -euo pipefail
@@ -120,10 +129,11 @@ jobs:
           sudo ln -sf "$(realpath "${node_bin}")" /usr/local/bin/node
           sudo tee /usr/local/bin/pnpm > /dev/null <<EOF
           #!/bin/sh
-          PATH="$(dirname "${node_bin}"):$(dirname "${pnpm_bin}"):\$PATH" exec "${pnpm_bin}" "\$@"
+          PNPM_HOME="${PNPM_HOME}" PATH="$(dirname "${node_bin}"):$(dirname "${pnpm_bin}"):\$PATH" exec "${pnpm_bin}" "\$@"
           EOF
           sudo chmod 755 /usr/local/bin/pnpm
           env -i PATH=/usr/local/bin:/usr/bin:/bin pnpm --version
+          env -i HOME="${HOME}" PATH=/usr/local/bin:/usr/bin:/bin pnpm --dir frame exec node --version
       - name: Show the Xcode and SDKs
         run: |
           xcodebuild -version

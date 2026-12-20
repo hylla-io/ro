@@ -1,5 +1,5 @@
-//! Protection QA only: a PNG of one of the app's own windows, as the window
-//! server composites it. An app may capture its own windows without the
+//! QA builds only (protection QA and applet QA): a PNG of one of the app's
+//! own windows, as the window server composites it. An app may capture its own windows without the
 //! screen-recording permission, so no prompt appears.
 
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWindow};

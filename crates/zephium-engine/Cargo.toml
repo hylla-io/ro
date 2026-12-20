@@ -48,6 +48,9 @@ agentic-browser-qa = ["agentic-browser", "objc2-web-kit/WKHTTPCookieStore"]
 # Page script evaluation for the protection QA benchmark driver. Only the
 # desktop `adblock-qa` feature enables it; optimized builds refuse it.
 blocker-bench = []
+# A picture of one of the app's own windows, for the desktop `applet-qa`
+# debug build. Optimized builds refuse it.
+qa-window-capture = []
 # Builds the headless loopback qualification of the Ask panel's Browse
 # reader and its measurements. Never part of a shipped binary.
 page-reader-probe = ["agentic-browser"]

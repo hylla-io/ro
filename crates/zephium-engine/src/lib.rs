@@ -46,7 +46,10 @@ pub use reputation::{
 
 #[cfg(feature = "agentic-browser")]
 pub mod page_reader;
-#[cfg(all(target_os = "macos", feature = "blocker-bench"))]
+#[cfg(all(
+    target_os = "macos",
+    any(feature = "blocker-bench", feature = "qa-window-capture")
+))]
 pub use platform::macos::qa_capture::capture_window_png;
 mod pane_geometry;
 mod platform;
@@ -71,6 +74,9 @@ pub use platform::windows::{install_work_rendering_backing, remove_work_renderin
 
 #[cfg(all(feature = "agentic-browser-qa", not(debug_assertions)))]
 compile_error!("agent browser QA is forbidden in optimized builds");
+
+#[cfg(all(feature = "qa-window-capture", not(debug_assertions)))]
+compile_error!("QA window capture is forbidden in optimized builds");
 
 #[cfg(all(
     feature = "blocker-bench",

@@ -522,6 +522,7 @@ mod tests {
         assert_eq!(prefs.button, ButtonPlaces::default());
     }
 
+    #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -544,8 +545,10 @@ mod tests {
             backend.link().is_none(),
             "not paired before the Mac approves"
         );
+        let pending_file = dir.path().join(PENDING_FILE);
+        assert!(pending_file.is_file());
         #[cfg(unix)]
-        assert_eq!(mode(&dir.path().join(PENDING_FILE)), 0o600);
+        assert_eq!(mode(&pending_file), 0o600);
 
         let scanned = pending.scanned().unwrap();
         let value = zephium_sync::auth::b64(&[2u8; zephium_sync::auth::SHARE_BYTES]);
@@ -564,8 +567,10 @@ mod tests {
             scanned.to_link_string().as_str(),
             "kept with the key the Mac approved, not the code's secret"
         );
+        let link_file = dir.path().join(LINK_FILE);
+        assert!(link_file.is_file());
         #[cfg(unix)]
-        assert_eq!(mode(&dir.path().join(LINK_FILE)), 0o600);
+        assert_eq!(mode(&link_file), 0o600);
         let status = sync_status(Some(&kept), true, Some(5), None);
         assert!(status.paired && status.enabled && status.pairing.is_none());
 

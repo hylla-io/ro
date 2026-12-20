@@ -60,7 +60,7 @@ adblock-qa = ["tauri/custom-protocol", "zephium-engine/blocker-bench", "zephium-
 file-workflows-qa = ["tauri/custom-protocol"]
 # Native applet pairing check against a loopback test server; debug builds
 # only, never a shipping application.
-applet-qa = ["tauri/custom-protocol", "zephium-engine/blocker-bench"]
+applet-qa = ["tauri/custom-protocol", "zephium-engine/qa-window-capture"]
 # Isolated user-resource UI verification; never a shipping application.
 resource-ui-qa = ["tauri/custom-protocol"]
 # The extension runtime in an isolated, bundled QA application.

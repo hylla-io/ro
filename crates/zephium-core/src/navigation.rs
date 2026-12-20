@@ -442,8 +442,10 @@ pub const PAIRING_SCHEMES: [&str; 2] = ["ro-applet", "zephium-applet"];
 
 /// Whether a link in `scheme` stays with this browser and never goes to
 /// another application. Only the Mac app pairs applets: it takes such a
-/// link to its pairing question. Elsewhere it is an application link as
-/// any other, and the person is asked, or told no app opens it.
+/// link to its pairing question. Elsewhere a `ro-applet` link is an
+/// application link as any other, and the person is asked, or told no app
+/// opens it; a `zephium-applet` link never goes out, as no `zephium`
+/// scheme does.
 fn kept_pairing_scheme(scheme: &str) -> bool {
     cfg!(target_os = "macos") && PAIRING_SCHEMES.contains(&scheme)
 }
@@ -838,17 +840,16 @@ mod tests {
             assert!(super::external_app_link(link).is_none(), "{link}");
         }
         // The Mac takes a pairing link to its own pairing question; where
-        // applets are not paired it is an application link as before.
-        for link in [
-            "ro-applet://pair?v=1",
-            "RO-APPLET://pair?v=1",
-            "zephium-applet://pair?v=1",
+        // applets are not paired it is what it was before: `ro-applet` an
+        // application link, and the old name, a `zephium` scheme of this
+        // browser's own, still never handed to another application.
+        for (link, kept) in [
+            ("ro-applet://pair?v=1", cfg!(target_os = "macos")),
+            ("RO-APPLET://pair?v=1", cfg!(target_os = "macos")),
+            ("zephium-applet://pair?v=1", true),
+            ("ZEPHIUM-APPLET://pair?v=1", true),
         ] {
-            assert_eq!(
-                super::external_app_link(link).is_none(),
-                cfg!(target_os = "macos"),
-                "{link}"
-            );
+            assert_eq!(super::external_app_link(link).is_none(), kept, "{link}");
         }
     }
 
@@ -884,14 +885,14 @@ mod tests {
         assert_eq!(at_limit.len(), super::MAX_PAIRING_LINK_BYTES);
         assert!(super::is_pairing_link(&at_limit));
         assert!(!super::is_pairing_link(&format!("{at_limit}a")));
-        // On the Mac no kept answer can hand one to another application.
-        for scheme in super::PAIRING_SCHEMES {
-            assert_eq!(
-                super::app_link_scheme(scheme),
-                !cfg!(target_os = "macos"),
-                "{scheme}"
-            );
-        }
+        // On the Mac no kept answer can hand one to another application;
+        // elsewhere only the current name can be, as before pairing links
+        // were known: the old name is a `zephium` scheme, never kept.
+        assert_eq!(
+            super::app_link_scheme("ro-applet"),
+            !cfg!(target_os = "macos")
+        );
+        assert!(!super::app_link_scheme("zephium-applet"));
     }
 
     #[test]

@@ -600,7 +600,12 @@ fn set_state(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> 
 }
 
 /// Writes `bytes` to `path` so a reader sees the whole file or none: a
-/// synced temporary file renamed into place, then the folder synced.
+/// synced temporary file renamed into place, then, on Unix, the folder
+/// synced, so a crash cannot lose the rename once this returns.
+///
+/// Windows cannot open a folder with `File::open` (it is refused as access
+/// denied) and has no folder sync to ask for: NTFS keeps the rename in its
+/// metadata journal, as `files::write_private` also relies on.
 fn write_synced(dir: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(format!(".tmp-{}", wire::new_uuid()));
@@ -617,7 +622,11 @@ fn write_synced(dir: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&temporary, path)?;
-        fs::File::open(dir)?.sync_all()
+        #[cfg(unix)]
+        fs::File::open(dir)?.sync_all()?;
+        #[cfg(not(unix))]
+        let _ = dir;
+        Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);

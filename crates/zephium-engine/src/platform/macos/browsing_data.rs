@@ -1,6 +1,7 @@
-//! Clears and lists the website data of one persistent profile's own
-//! `WKWebsiteDataStore`. Work's store, another profile's and a private
-//! window's are other objects this module never addresses.
+//! Clears and lists the website data of one durable `WKWebsiteDataStore`:
+//! a profile's own, or one of its sign-in sets', named by the identifier the
+//! host admitted. Work's store, another profile's and a private window's are
+//! other objects this module never addresses.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -20,28 +21,21 @@ use objc2_web_kit::{
 use zephium_core::browsing_data::{
     host_is_on_site, EngineDataCompletion, EngineDataFailure, EngineDataKinds, EngineDataReply,
 };
-use zephium_core::ids::ProfileId;
 
 use crate::data_kinds::{
     merge_sites, webkit_plan, WebKitDataType, WebKitStep, WEBKIT_CACHE, WEBKIT_SITE_DATA,
 };
 
-/// The native identifier of the profile's own store. Work's store is named by
-/// a different, derived identifier and never by this one.
-pub(crate) fn profile_store_identifier(profile: ProfileId) -> [u8; 16] {
-    profile.bytes()
-}
-
-fn profile_store(profile: ProfileId) -> Option<Retained<WKWebsiteDataStore>> {
+/// The durable store named by `identifier`, only when WebKit hands back
+/// exactly that persistent store.
+fn durable_store(identifier: [u8; 16]) -> Option<Retained<WKWebsiteDataStore>> {
     let mtm = MainThreadMarker::new()?;
-    let identifier = NSUUID::from_bytes(profile_store_identifier(profile));
     // SAFETY: main thread (`mtm`); the retained store outlives these calls.
-    let store = unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&identifier, mtm) };
+    let store =
+        unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(identifier), mtm) };
     // SAFETY: as above.
     let exact = unsafe {
-        store.isPersistent()
-            && store.identifier().map(|value| value.as_bytes())
-                == Some(profile_store_identifier(profile))
+        store.isPersistent() && store.identifier().map(|value| value.as_bytes()) == Some(identifier)
     };
     exact.then_some(store)
 }
@@ -81,7 +75,7 @@ fn finish_once(
 /// Removes `kinds` modified at or after `since`, or all of them. Open pages
 /// keep running: nothing here reloads or closes a view.
 pub(crate) fn clear(
-    profile: ProfileId,
+    store: [u8; 16],
     kinds: EngineDataKinds,
     since: Option<i64>,
     done: EngineDataCompletion,
@@ -91,7 +85,7 @@ pub(crate) fn clear(
         done.finish(EngineDataReply::Cleared);
         return;
     }
-    let Some(store) = profile_store(profile) else {
+    let Some(store) = durable_store(store) else {
         done.finish(EngineDataReply::Failed(EngineDataFailure::Unavailable));
         return;
     };
@@ -176,9 +170,9 @@ fn remove_records(
     unsafe { store.fetchDataRecordsOfTypes_completionHandler(&set, &fetched) };
 }
 
-/// The hosts the profile holds cookies and site data for.
-pub(crate) fn sites(profile: ProfileId, done: EngineDataCompletion) {
-    let Some(store) = profile_store(profile) else {
+/// The hosts the store holds cookies and site data for.
+pub(crate) fn sites(store: [u8; 16], done: EngineDataCompletion) {
+    let Some(store) = durable_store(store) else {
         done.finish(EngineDataReply::Failed(EngineDataFailure::Unavailable));
         return;
     };
@@ -207,8 +201,8 @@ pub(crate) fn sites(profile: ProfileId, done: EngineDataCompletion) {
 }
 
 /// Removes cookies, storage and cache for every record on `site`.
-pub(crate) fn forget_site(profile: ProfileId, site: String, done: EngineDataCompletion) {
-    let Some(store) = profile_store(profile) else {
+pub(crate) fn forget_site(store: [u8; 16], site: String, done: EngineDataCompletion) {
+    let Some(store) = durable_store(store) else {
         done.finish(EngineDataReply::Failed(EngineDataFailure::Unavailable));
         return;
     };
@@ -238,22 +232,23 @@ mod tests {
     }
 
     #[test]
-    fn the_profile_store_is_never_the_work_store_or_another_profiles() {
+    fn the_profile_store_is_never_the_work_store_or_another_profiles_or_a_sets() {
+        use zephium_core::ids::{LoginSetId, ProfileId};
+        use zephium_core::ports::engine::Partition;
+        let store = |partition: Partition| partition.store_identifier().unwrap();
         let first = ProfileId::generate();
         let second = ProfileId::generate();
-        assert_eq!(profile_store_identifier(first), first.bytes());
-        assert_ne!(
-            profile_store_identifier(first),
-            crate::work_website_data::identifier(first)
-        );
-        assert_ne!(
-            profile_store_identifier(first),
-            profile_store_identifier(second)
-        );
-        assert_ne!(
-            profile_store_identifier(first),
-            crate::work_website_data::identifier(second)
-        );
+        let set = LoginSetId::generate();
+        assert_eq!(store(Partition::Persistent(first)), first.bytes());
+        assert_eq!(store(Partition::Jar(first, set)), set.bytes());
+        for other in [
+            crate::work_website_data::identifier(first),
+            crate::work_website_data::identifier(second),
+            store(Partition::Persistent(second)),
+            store(Partition::Jar(first, set)),
+        ] {
+            assert_ne!(store(Partition::Persistent(first)), other);
+        }
     }
 
     #[test]

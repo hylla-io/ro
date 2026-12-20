@@ -685,6 +685,7 @@ impl Engine for FakeEngine {
             Partition::Default(_) => "default",
             Partition::Persistent(_) => "persistent",
             Partition::Ephemeral(_) => "ephemeral",
+            Partition::Jar(..) => "jar",
         };
         self.log(format!("create {id} {url} [{kind}]"));
         true
@@ -1130,6 +1131,7 @@ impl Engine for FakeEngine {
             Partition::Default(_) => "default",
             Partition::Persistent(_) => "persistent",
             Partition::Ephemeral(_) => "ephemeral",
+            Partition::Jar(..) => "jar",
         };
         self.log(format!("prepare-profile {kind} {}", partition.profile()));
     }
@@ -1145,11 +1147,24 @@ impl Engine for FakeEngine {
         ));
         self.native_admission()
     }
+    fn erase_login_set_data(
+        &self,
+        profile: ProfileId,
+        set: zephium_core::ids::LoginSetId,
+        done: Box<dyn FnOnce(zephium_core::ports::engine::ProfileDataErasureOutcome) + Send>,
+    ) {
+        self.log(format!("erase-login-set {profile} {set}"));
+        done(ProfileDataErasureOutcome::Verified);
+    }
     fn erase_profile_data(
         &self,
         profile: ProfileId,
+        login_sets: Vec<zephium_core::ids::LoginSetId>,
         done: Box<dyn FnOnce(zephium_core::ports::engine::ProfileDataErasureOutcome) + Send>,
     ) {
+        for set in &login_sets {
+            self.log(format!("erase-profile-login-set {profile} {set}"));
+        }
         self.log(format!("erase-profile {profile}"));
         self.erasure_requests.lock().unwrap().push(profile);
         if self

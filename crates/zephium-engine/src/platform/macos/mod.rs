@@ -434,6 +434,44 @@ pub(crate) fn new_configuration_with_data_store(
     Ok(configuration)
 }
 
+/// A configuration on a sign-in set's own persistent store, named by the
+/// set's id, with no extension controller. The store must come back
+/// persistent and with exactly that identifier.
+pub(crate) fn new_login_set_configuration(
+    identifier: [u8; 16],
+) -> Result<Retained<WKWebViewConfiguration>, &'static str> {
+    use objc2_foundation::{MainThreadMarker, NSUUID};
+    use objc2_web_kit::WKWebsiteDataStore;
+
+    let mtm = MainThreadMarker::new().ok_or("WKWebViewConfiguration requires the main thread")?;
+    // SAFETY: main thread (`mtm`); public WebKit API since macOS 14, the
+    // floor. The retained store outlives the configuration's use of it.
+    let store =
+        unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(identifier), mtm) };
+    // SAFETY: as above.
+    let exact = unsafe {
+        store.isPersistent() && store.identifier().map(|value| value.as_bytes()) == Some(identifier)
+    };
+    if !exact {
+        return Err("a sign-in set's store is not its own persistent store");
+    }
+    // SAFETY: `mtm` proves main-thread affinity; `new` has no other
+    // preconditions.
+    let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
+    unsafe {
+        configuration.setApplicationNameForUserAgent(Some(&objc2_foundation::NSString::from_str(
+            zephium_webext_macos::application_name(),
+        )));
+        configuration.setWebsiteDataStore(&store);
+    }
+    let configured_store = unsafe { configuration.websiteDataStore() };
+    if Retained::as_ptr(&configured_store) != Retained::as_ptr(&store) {
+        return Err("WKWebViewConfiguration did not retain the sign-in set's store");
+    }
+    proxy::apply(&configuration, crate::network::current().as_ref())?;
+    Ok(configuration)
+}
+
 fn validate_ephemeral_data_store(store: &WebsiteDataStore) -> Result<(), &'static str> {
     if unsafe { store.isPersistent() } {
         return Err("private profile received a persistent WKWebsiteDataStore");
@@ -447,6 +485,8 @@ fn validate_ephemeral_data_store(store: &WebsiteDataStore) -> Result<(), &'stati
 #[derive(Clone)]
 struct ProfileErasure {
     profile: zephium_core::ids::ProfileId,
+    /// The identifiers of the profile's sign-in set stores.
+    set_stores: Vec<[u8; 16]>,
     completion: Arc<crate::erasure::Completion>,
     attempt: Arc<AtomicBool>,
 }
@@ -454,10 +494,12 @@ struct ProfileErasure {
 impl ProfileErasure {
     fn new(
         profile: zephium_core::ids::ProfileId,
+        set_stores: Vec<[u8; 16]>,
         completion: Arc<crate::erasure::Completion>,
     ) -> Self {
         Self {
             profile,
+            set_stores,
             attempt: completion.attempt_flag(),
             completion,
         }
@@ -551,10 +593,11 @@ fn apply_ephemeral_cohort_progress(progress: EphemeralCohortProgress, erasure: P
 /// identifiers again and acknowledge only when this identifier is absent.
 pub(crate) fn erase_profile_data(
     profile: zephium_core::ids::ProfileId,
+    set_stores: Vec<[u8; 16]>,
     mut ephemeral_stores: Vec<WebsiteDataStore>,
     completion: Arc<crate::erasure::Completion>,
 ) {
-    let erasure = ProfileErasure::new(profile, completion);
+    let erasure = ProfileErasure::new(profile, set_stores, completion);
     let mut seen = std::collections::HashSet::new();
     ephemeral_stores.retain(|store| seen.insert(Retained::as_ptr(store) as usize));
     if ephemeral_stores.is_empty() {
@@ -625,47 +668,75 @@ fn erase_named_profile_data(erasure: ProfileErasure) {
         erasure.finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
         return;
     }
-    // The profile's own store, then Work's own store for the profile.
-    let identifiers = vec![
-        erasure.profile.bytes(),
-        crate::work_website_data::identifier(erasure.profile),
+    let identifiers = profile_store_plan(erasure.profile, &erasure.set_stores);
+    let finish = move |outcome| erasure.finish(outcome);
+    remove_named_stores(identifiers, Vec::new(), finish);
+}
+
+/// Every named store a profile's erasure removes: the profile's own store,
+/// Work's own store for the profile, then each of its sign-in set stores.
+fn profile_store_plan(
+    profile: zephium_core::ids::ProfileId,
+    set_stores: &[[u8; 16]],
+) -> Vec<[u8; 16]> {
+    let mut identifiers = vec![
+        profile.bytes(),
+        crate::work_website_data::identifier(profile),
     ];
-    remove_named_stores(identifiers, Vec::new(), erasure);
+    for store in set_stores {
+        if !identifiers.contains(store) {
+            identifiers.push(*store);
+        }
+    }
+    identifiers
+}
+
+/// Removes one sign-in set's store, once no view holds it, and verifies it
+/// is gone from the app's identifiers.
+pub(crate) fn erase_login_set_store(
+    store: [u8; 16],
+    finish: impl Fn(zephium_core::ports::engine::ProfileDataErasureOutcome) + Clone + Send + 'static,
+) {
+    if initialize_data_store_enumeration().is_err() {
+        finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
+        return;
+    }
+    remove_named_stores(vec![store], Vec::new(), finish);
 }
 
 /// Removes each present named store in turn. Every step re-enumerates the
 /// app's identifiers, so a removed store still listed fails the erasure.
-fn remove_named_stores(pending: Vec<[u8; 16]>, removed: Vec<[u8; 16]>, erasure: ProfileErasure) {
+fn remove_named_stores<F>(pending: Vec<[u8; 16]>, removed: Vec<[u8; 16]>, finish: F)
+where
+    F: Fn(zephium_core::ports::engine::ProfileDataErasureOutcome) + Clone + Send + 'static,
+{
     use wry::WebViewExtDarwin;
 
-    let listed_erasure = erasure.clone();
+    let listed = finish.clone();
     let result =
         <wry::WebView as WebViewExtDarwin>::fetch_data_store_identifiers(move |identifiers| {
             if removed.iter().any(|id| identifiers.contains(id)) {
-                listed_erasure
-                    .finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
+                listed(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
                 return;
             }
             let mut present = pending.into_iter().filter(|id| identifiers.contains(id));
             let Some(identifier) = present.next() else {
-                listed_erasure
-                    .finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Verified);
+                listed(zephium_core::ports::engine::ProfileDataErasureOutcome::Verified);
                 return;
             };
             let rest: Vec<_> = present.collect();
             let mut removed = removed;
             <wry::WebView as WebViewExtDarwin>::remove_data_store(&identifier, move |result| {
                 if result.is_err() {
-                    listed_erasure
-                        .finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
+                    listed(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
                     return;
                 }
                 removed.push(identifier);
-                remove_named_stores(rest, removed, listed_erasure);
+                remove_named_stores(rest, removed, listed);
             });
         });
     if result.is_err() {
-        erasure.finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
+        finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
     }
 }
 
@@ -715,6 +786,22 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn profile_erasure_plans_its_own_store_work_store_and_every_set_store() {
+        let profile = zephium_core::ids::ProfileId::from(7);
+        let first = zephium_core::ids::LoginSetId::from(0x05e7_0001).bytes();
+        let second = zephium_core::ids::LoginSetId::from(0x05e7_0002).bytes();
+        let work = crate::work_website_data::identifier(profile);
+        assert_eq!(
+            profile_store_plan(profile, &[]),
+            vec![profile.bytes(), work]
+        );
+        assert_eq!(
+            profile_store_plan(profile, &[first, second, first, profile.bytes()]),
+            vec![profile.bytes(), work, first, second]
+        );
+    }
 
     #[test]
     fn cold_erasure_initializes_only_a_configuration_before_identifier_enumeration() {
@@ -769,7 +856,11 @@ mod tests {
         );
         apply_ephemeral_cohort_progress(
             progress,
-            ProfileErasure::new(zephium_core::ids::ProfileId::from(7), completion),
+            ProfileErasure::new(
+                zephium_core::ids::ProfileId::from(7),
+                Vec::new(),
+                completion,
+            ),
         );
 
         assert_eq!(

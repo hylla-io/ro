@@ -606,3 +606,152 @@ fn a_quarantine_offers_the_restart_once_and_names_the_runtime_first() {
         1
     );
 }
+
+#[test]
+fn a_set_store_is_durable_for_its_profile() {
+    let profile = ProfileId::from(41);
+    let mut classes = HashMap::new();
+    assert!(bind_profile_persistence_class(
+        &mut classes,
+        Partition::Jar(profile, LoginSetId::from(0x05e7_0041))
+    ));
+    assert!(bind_profile_persistence_class(
+        &mut classes,
+        Partition::Persistent(profile)
+    ));
+    assert!(!bind_profile_persistence_class(
+        &mut classes,
+        Partition::Ephemeral(profile)
+    ));
+}
+
+#[test]
+fn a_set_belongs_to_one_profile_for_the_process() {
+    let first = ProfileId::from(51);
+    let second = ProfileId::from(52);
+    let set = LoginSetId::from(0x05e7_0051);
+    let classes = HashMap::from([
+        (first, ProfilePersistenceClass::Durable),
+        (second, ProfilePersistenceClass::Durable),
+    ]);
+    let mut owners = HashMap::new();
+    let bound = bind_login_set_store(&mut owners, &classes, Partition::Jar(first, set));
+    assert_eq!(bound, PLATFORM_HAS_LOGIN_SET_STORES);
+    if !PLATFORM_HAS_LOGIN_SET_STORES {
+        assert!(owners.is_empty());
+        return;
+    }
+    assert!(bind_login_set_store(
+        &mut owners,
+        &classes,
+        Partition::Jar(first, set)
+    ));
+    assert!(!bind_login_set_store(
+        &mut owners,
+        &classes,
+        Partition::Jar(second, set)
+    ));
+    assert_eq!(owners.get(&set), Some(&first));
+    // Other partitions pass untouched.
+    for partition in [
+        Partition::Persistent(second),
+        Partition::Default(second),
+        Partition::Ephemeral(ProfileId::from(53)),
+    ] {
+        assert!(bind_login_set_store(&mut owners, &classes, partition));
+    }
+    assert_eq!(owners.len(), 1);
+}
+
+#[test]
+fn a_set_store_never_names_a_profile_or_work_store() {
+    if !PLATFORM_HAS_LOGIN_SET_STORES {
+        return;
+    }
+    let profile = ProfileId::from(61);
+    let other = ProfileId::from(62);
+    let classes = HashMap::from([(other, ProfilePersistenceClass::Durable)]);
+    let mut owners = HashMap::new();
+    for set in [
+        LoginSetId::from_bytes(profile.bytes()),
+        LoginSetId::from_bytes(other.bytes()),
+        LoginSetId::from_bytes(crate::work_website_data::identifier(profile)),
+        LoginSetId::from_bytes(crate::work_website_data::identifier(other)),
+    ] {
+        assert!(!bind_login_set_store(
+            &mut owners,
+            &classes,
+            Partition::Jar(profile, set)
+        ));
+    }
+    assert!(owners.is_empty());
+    // A profile whose own store is a bound set's is refused in turn.
+    let set = LoginSetId::from(0x05e7_0061);
+    assert!(bind_login_set_store(
+        &mut owners,
+        &classes,
+        Partition::Jar(profile, set)
+    ));
+    let alias = ProfileId::from_bytes(set.bytes());
+    assert!(!bind_login_set_store(
+        &mut owners,
+        &classes,
+        Partition::Persistent(alias)
+    ));
+}
+
+#[test]
+fn set_bindings_are_bounded() {
+    if !PLATFORM_HAS_LOGIN_SET_STORES {
+        return;
+    }
+    let profile = ProfileId::from(71);
+    let classes = HashMap::new();
+    let mut owners = HashMap::new();
+    for n in 0..MAX_LOGIN_SET_BINDINGS {
+        assert!(bind_login_set_store(
+            &mut owners,
+            &classes,
+            Partition::Jar(profile, LoginSetId::from(0x05e7_0000 + n as u128))
+        ));
+    }
+    assert!(!bind_login_set_store(
+        &mut owners,
+        &classes,
+        Partition::Jar(profile, LoginSetId::from(0x05e8_0000))
+    ));
+}
+
+#[test]
+fn profile_erasure_lists_every_set_store_of_the_profile_and_no_other() {
+    let profile = ProfileId::from(81);
+    let other = ProfileId::from(82);
+    let named = LoginSetId::from(0x05e7_0081);
+    let opened = LoginSetId::from(0x05e7_0082);
+    let both = LoginSetId::from(0x05e7_0083);
+    let theirs = LoginSetId::from(0x05e7_0084);
+    let owners = HashMap::from([(opened, profile), (both, profile), (theirs, other)]);
+    let plan = login_set_stores_to_erase(
+        profile,
+        &[
+            named,
+            both,
+            both,
+            theirs,
+            LoginSetId::from_bytes(other.bytes()),
+            LoginSetId::from_bytes(crate::work_website_data::identifier(profile)),
+        ],
+        &owners,
+        [other],
+    );
+    assert_eq!(plan, vec![named.bytes(), opened.bytes(), both.bytes()]);
+    assert!(!plan.contains(&profile.bytes()));
+    assert!(!plan.contains(&theirs.bytes()));
+}
+
+#[test]
+fn a_profile_without_sets_erases_no_set_store() {
+    let profile = ProfileId::from(91);
+    let owners = HashMap::from([(LoginSetId::from(0x05e7_0091), ProfileId::from(92))]);
+    assert!(login_set_stores_to_erase(profile, &[], &owners, []).is_empty());
+}

@@ -135,9 +135,13 @@ impl EngineHost {
             self.webext.publish(
                 &surface,
                 |id| {
+                    // A sign-in set's tab runs no extensions: its view is
+                    // never handed to the profile's runtime.
                     partitions
                         .get(&id)
-                        .filter(|partition| partition.profile() == profile)
+                        .filter(|partition| {
+                            partition.profile() == profile && partition.login_set().is_none()
+                        })
                         .and_then(|_| views.get(&id))
                         .map(|view| crate::platform::imp::native_webview(&view.view))
                 },
@@ -159,6 +163,12 @@ impl EngineHost {
         let webview = self
             .views
             .get(&id)
+            .filter(|_| {
+                // A sign-in set's tab runs no extensions.
+                self.partitions
+                    .get(&id)
+                    .is_none_or(|partition| partition.login_set().is_none())
+            })
             .map(|view| crate::platform::imp::native_webview(&view.view));
         self.webext.bind_view(profile, id, webview.as_deref());
         true

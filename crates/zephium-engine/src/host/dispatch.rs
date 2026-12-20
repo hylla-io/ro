@@ -452,6 +452,7 @@ pub(crate) fn install(
             navigation_snapshots: HashMap::new(),
             partitions: HashMap::new(),
             profile_persistence_classes: HashMap::new(),
+            login_set_owners: HashMap::new(),
             content_policies: HashMap::new(),
             style_worker: None,
             main_dispatch,

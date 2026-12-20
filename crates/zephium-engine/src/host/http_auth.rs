@@ -325,7 +325,12 @@ impl EngineHost {
         mut details: zephium_webext_macos::AuthDetails,
     ) {
         let profile = match self.partitions.get(&item) {
-            Some(zephium_core::ports::engine::Partition::Ephemeral(_)) | None => None,
+            // A sign-in set's tab runs no extensions, so none answers for it.
+            Some(
+                zephium_core::ports::engine::Partition::Ephemeral(_)
+                | zephium_core::ports::engine::Partition::Jar(..),
+            )
+            | None => None,
             Some(partition) => Some(partition.profile()),
         };
         let settle = move |answer: Option<zephium_webext_macos::AuthAnswer>| {

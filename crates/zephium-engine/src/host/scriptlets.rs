@@ -225,6 +225,8 @@ impl EngineHost {
             Partition::Default(_) | Partition::Persistent(_) => {
                 self.webext.prepare(profile, &self.sink);
             }
+            // A set's view runs no extension runtime, so has nothing to make.
+            Partition::Jar(..) => {}
         }
     }
 

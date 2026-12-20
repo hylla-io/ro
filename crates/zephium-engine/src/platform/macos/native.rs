@@ -340,7 +340,7 @@ fn validate_data_store_postcondition(
                 return Err("ephemeral WKWebView exposed a durable data-store identifier".into());
             }
         }
-        Partition::Default(profile) | Partition::Persistent(profile) => {
+        Partition::Default(_) | Partition::Persistent(_) | Partition::Jar(..) => {
             if has_expected_ephemeral_store {
                 return Err("durable WKWebView received an ephemeral data-store proof".into());
             }
@@ -349,9 +349,9 @@ fn validate_data_store_postcondition(
                     "durable WKWebView received a non-persistent website data store".into(),
                 );
             }
-            if identifier != Some(profile.bytes()) {
+            if identifier.is_none() || identifier != partition.store_identifier() {
                 return Err(
-                    "durable WKWebView data-store identifier does not match its profile".into(),
+                    "durable WKWebView data-store identifier does not match its partition".into(),
                 );
             }
         }
@@ -1772,5 +1772,32 @@ mod tests {
             true,
         )
         .is_err());
+    }
+
+    #[test]
+    fn a_set_view_must_be_in_its_own_store_and_no_other() {
+        let profile = ProfileId::from(7);
+        let set = zephium_core::ids::LoginSetId::from(0x05e7_0007);
+        let other_set = zephium_core::ids::LoginSetId::from(0x05e7_0008);
+        let jar = Partition::Jar(profile, set);
+
+        assert!(validate_data_store_postcondition(jar, true, Some(set.bytes()), false).is_ok());
+        // The profile's own store offered to a set's view is refused.
+        assert!(
+            validate_data_store_postcondition(jar, true, Some(profile.bytes()), false).is_err()
+        );
+        assert!(
+            validate_data_store_postcondition(jar, true, Some(other_set.bytes()), false).is_err()
+        );
+        assert!(validate_data_store_postcondition(jar, true, None, false).is_err());
+        assert!(validate_data_store_postcondition(jar, false, Some(set.bytes()), false).is_err());
+        assert!(validate_data_store_postcondition(jar, true, Some(set.bytes()), true).is_err());
+        // And the reverse: a set's store offered to the profile's own view.
+        for partition in [Partition::Persistent(profile), Partition::Default(profile)] {
+            assert!(
+                validate_data_store_postcondition(partition, true, Some(set.bytes()), false)
+                    .is_err()
+            );
+        }
     }
 }

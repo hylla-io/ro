@@ -676,6 +676,10 @@ fn validate_storage_postcondition(
                 );
             }
         }
+        // WebKitGTK gives a sign-in set no store of its own here.
+        Partition::Jar(..) => {
+            return Err("WebKitGTK has no store for a sign-in set".into());
+        }
         Partition::Default(_) | Partition::Persistent(_) => {
             if manager_is_ephemeral {
                 return Err("durable view received an ephemeral WebKitGTK data manager".into());

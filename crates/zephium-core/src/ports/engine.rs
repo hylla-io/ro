@@ -7,7 +7,9 @@ use crate::extensions::{
     ExtensionBrowserSurface,
 };
 use crate::geometry::Rect;
-use crate::ids::{ExtensionInstallId, ItemId, ProfileId, ScriptId, UserscriptId, WindowId};
+use crate::ids::{
+    ExtensionInstallId, ItemId, LoginSetId, ProfileId, ScriptId, UserscriptId, WindowId,
+};
 use crate::injection::MatchSet;
 pub use crate::permissions::PagePermissionKind as PermissionKind;
 use crate::permissions::{
@@ -76,19 +78,56 @@ pub struct WebExtensionLoaded {
 /// Which engine data partition a view lives in. Every persistent profile gets
 /// its own engine store; incognito is ephemeral and never intentionally
 /// persists browsing data. Within one engine process a `ProfileId` is
-/// permanently bound to either the durable class (`Default`/`Persistent`) or
-/// `Ephemeral`; callers must mint a new id instead of changing that class.
+/// permanently bound to either the durable class (`Default`/`Persistent`/
+/// `Jar`) or `Ephemeral`; callers must mint a new id instead of changing
+/// that class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Partition {
     Default(ProfileId),
     Persistent(ProfileId),
     Ephemeral(ProfileId),
+    /// One of a durable profile's named sign-in sets: its own cookie store,
+    /// named by the set's id. Everything else about the view (history,
+    /// permissions, downloads) still belongs to the profile. A private
+    /// profile never has one.
+    Jar(ProfileId, LoginSetId),
 }
 
 impl Partition {
     pub fn profile(self) -> ProfileId {
         match self {
-            Partition::Default(p) | Partition::Persistent(p) | Partition::Ephemeral(p) => p,
+            Partition::Default(p)
+            | Partition::Persistent(p)
+            | Partition::Ephemeral(p)
+            | Partition::Jar(p, _) => p,
+        }
+    }
+
+    /// The sign-in set whose store the view uses; `None` for the profile's
+    /// own store and for a private one.
+    pub fn login_set(self) -> Option<LoginSetId> {
+        match self {
+            Partition::Jar(_, set) => Some(set),
+            Partition::Default(_) | Partition::Persistent(_) | Partition::Ephemeral(_) => None,
+        }
+    }
+
+    /// The 16 bytes that name the view's durable engine store: the profile's
+    /// id for its own store, the set's id for a sign-in set. A private
+    /// partition has no named store.
+    pub fn store_identifier(self) -> Option<[u8; 16]> {
+        match self {
+            Partition::Default(profile) | Partition::Persistent(profile) => Some(profile.bytes()),
+            Partition::Jar(_, set) => Some(set.bytes()),
+            Partition::Ephemeral(_) => None,
+        }
+    }
+
+    /// Whether the view's data outlives the process.
+    pub fn is_durable(self) -> bool {
+        match self {
+            Partition::Default(_) | Partition::Persistent(_) | Partition::Jar(..) => true,
+            Partition::Ephemeral(_) => false,
         }
     }
 }
@@ -1349,9 +1388,27 @@ pub trait Engine {
     /// `TimedOut` is only a one-shot report to the caller: retry remains denied
     /// while the old native work might still be running, and a late terminal
     /// callback releases admission without invoking `done` again.
+    ///
+    /// `login_sets` names every sign-in set the profile owns. Each one's
+    /// store is removed with the profile's own; the engine adds any set it
+    /// has opened for the profile in this process, and skips a set it knows
+    /// to be another profile's.
     fn erase_profile_data(
         &self,
         _profile: ProfileId,
+        login_sets: Vec<LoginSetId>,
+        done: Box<dyn FnOnce(ProfileDataErasureOutcome) + Send>,
+    );
+    /// Closes every view in the sign-in set's store and removes that store,
+    /// signing the person out of every site in it. The profile's own store
+    /// and its other sets are untouched. `Verified` only once the store is
+    /// gone, or when this platform never made one. A set the engine knows
+    /// to be another profile's, or a profile being erased, gives `Failed`.
+    /// The completion is invoked exactly once.
+    fn erase_login_set_data(
+        &self,
+        profile: ProfileId,
+        set: LoginSetId,
         done: Box<dyn FnOnce(ProfileDataErasureOutcome) + Send>,
     );
     /// Close every native view/context on its owning thread. Completion runs
@@ -2380,5 +2437,56 @@ mod history_entries_tests {
             HistoryEntries::from_session(&session(&["https://a.example/"]), 9),
             HistoryEntries::default()
         );
+    }
+}
+
+#[cfg(test)]
+mod partition_tests {
+    use super::*;
+
+    #[test]
+    fn each_partition_names_its_own_store() {
+        let profile = ProfileId::from(0x1001);
+        let set = LoginSetId::from(0x05e7_0001);
+        let table = [
+            (
+                Partition::Default(profile),
+                Some(profile.bytes()),
+                true,
+                None,
+            ),
+            (
+                Partition::Persistent(profile),
+                Some(profile.bytes()),
+                true,
+                None,
+            ),
+            (Partition::Ephemeral(profile), None, false, None),
+            (
+                Partition::Jar(profile, set),
+                Some(set.bytes()),
+                true,
+                Some(set),
+            ),
+        ];
+        for (partition, store, durable, login_set) in table {
+            assert_eq!(partition.profile(), profile, "{partition:?}");
+            assert_eq!(partition.store_identifier(), store, "{partition:?}");
+            assert_eq!(partition.is_durable(), durable, "{partition:?}");
+            assert_eq!(partition.login_set(), login_set, "{partition:?}");
+        }
+    }
+
+    #[test]
+    fn a_set_store_is_never_its_profiles_store() {
+        let profile = ProfileId::from(0x1001);
+        let first = Partition::Jar(profile, LoginSetId::from(0x05e7_0001));
+        let second = Partition::Jar(profile, LoginSetId::from(0x05e7_0002));
+        assert_ne!(
+            first.store_identifier(),
+            Partition::Persistent(profile).store_identifier()
+        );
+        assert_ne!(first.store_identifier(), second.store_identifier());
+        assert_ne!(first, second);
     }
 }

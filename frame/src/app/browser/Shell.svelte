@@ -28,7 +28,7 @@
   import { loadWebExtensionManager, StoreInstallRail } from "$features/webext";
   import { sidebarTree } from "$features/tabs";
   import { SidebarBody } from "$features/tabs";
-  import { DeviceTabs, SyncUndo } from "$features/devices";
+  import { DevicesButton, SyncUndo } from "$features/devices";
   import { AppletsRow } from "$features/applets";
   import { TabList } from "$features/tabs";
   import { TabRail } from "$features/tabs";
@@ -552,8 +552,7 @@
               {splitting}
               onSelect={selectTab}
             >
-              {#snippet extras()}<PinnedExtensions />{/snippet}
-              {#snippet trailing()}<DeviceTabs />{/snippet}
+              {#snippet extras()}<PinnedExtensions /><DevicesButton />{/snippet}
               {#snippet underSpaces()}<AppletsRow />{/snippet}
             </SidebarBody>
             <!-- Brief notices and downloads sit at the foot of the column, by the dock. -->

@@ -678,11 +678,7 @@ impl<'a> Connection<'a> {
         if let Some(host) = self.link.host.as_deref() {
             let resolved: Vec<SocketAddr> = (host, self.link.port)
                 .to_socket_addrs()
-                .map(|found| {
-                    found
-                        .filter(|addr| tailnet::is_tailnet(addr.ip()))
-                        .collect()
-                })
+                .map(tailnet::tailnet_addrs)
                 .unwrap_or_default();
             for addr in resolved {
                 if let Some(stream) = self.try_connect(addr, &mut tried) {

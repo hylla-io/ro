@@ -30,6 +30,12 @@ let removalTimer: ReturnType<typeof setTimeout> | undefined;
 // An extension whose Remove… was chosen from its toolbar button; its row on
 // the Extensions page asks to confirm.
 let removalRequested = $state<string | null>(null);
+// A moment to ask whether ro may check for updates on its own came: a store
+// extension was just added, or the Extensions page opened. Whether to ask is
+// the person's stored answer's call (`updateChecks.askAboutUpdateChecks`).
+let updateAskMoment = $state(false);
+let checkingUpdates = $state(false);
+let updateCheck = $state<{ found: number } | { error: string } | null>(null);
 
 export const isAvailable = () => available === true;
 export const list = () => installed;
@@ -49,6 +55,28 @@ export const settleRemovalAsk = () => (removalAsked = null);
 export const requestRemoval = (id: string) => (removalRequested = id);
 export const isRemovalRequested = (id: string) => removalRequested === id;
 export const settleRemovalRequest = () => (removalRequested = null);
+export const updateAskDue = () => updateAskMoment;
+export const markUpdateAsk = () => (updateAskMoment = true);
+export const settleUpdateAsk = () => (updateAskMoment = false);
+export const isCheckingUpdates = () => checkingUpdates;
+export const updateCheckOutcome = () => updateCheck;
+
+/** One check for newer versions, because the person asked: it runs whether
+ * or not automatic checks are allowed. */
+export async function checkUpdatesNow(): Promise<void> {
+  if (checkingUpdates) return;
+  checkingUpdates = true;
+  updateCheck = null;
+  try {
+    const result = await commands.webExtensionCheckUpdates();
+    updateCheck = result.status === "ok" ? { found: result.data } : { error: result.error };
+  } catch (error) {
+    updateCheck = { error: String(error) };
+  } finally {
+    checkingUpdates = false;
+  }
+  await refresh();
+}
 
 /** What the store's in-page button shows on the listing `extensionId` in
  * `tabId`; native shows it only on that listing in front. */
@@ -161,6 +189,8 @@ export async function confirm(reviewId: string): Promise<void> {
       failure = null;
     }
     settling = current.id;
+    // A store extension may now be checked for updates; ask once.
+    if (!current.from_file) updateAskMoment = true;
     await refresh();
   } else if (pendingReview?.review_id === current.review_id) {
     failure = result.error;

@@ -44,6 +44,9 @@ pub fn is_applet_name(name: &str) -> bool {
 pub struct Base {
     host: String,
     port: Option<u16>,
+    /// An applet's server, reached only at tailnet addresses; false for an
+    /// outside connection's server.
+    tailnet: bool,
 }
 
 impl Base {
@@ -74,13 +77,24 @@ impl Base {
         Ok(Self {
             host,
             port: url.port(),
+            tailnet: true,
         })
     }
 
     /// Any https host and port: an outside AI connection's server, which
     /// `connections::OutsideBase::parse` checked. Never an applet's server.
     pub(crate) fn outside(host: String, port: Option<u16>) -> Self {
-        Self { host, port }
+        Self {
+            host,
+            port,
+            tailnet: false,
+        }
+    }
+
+    /// Whether the name may be connected to only at tailnet addresses, as
+    /// an applet's server always is.
+    pub(crate) fn tailnet_only(&self) -> bool {
+        self.tailnet
     }
 
     /// The name, without the port.

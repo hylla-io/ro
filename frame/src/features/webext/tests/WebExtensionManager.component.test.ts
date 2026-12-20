@@ -5,10 +5,19 @@ import "$styles/global.css";
 import type { WebExtensionView } from "$shared/ipc/bindings";
 import WebExtensionManager from "../components/WebExtensionManager.svelte";
 
-const native = vi.hoisted(() => ({ list: vi.fn(), retry: vi.fn(), close: vi.fn() }));
+const native = vi.hoisted(() => ({
+  list: vi.fn(),
+  retry: vi.fn(),
+  close: vi.fn(),
+  checkUpdates: vi.fn(),
+}));
 vi.mock("$shared/ipc/bindings", async () => {
   const { mockBindings } = await import("$shared/testing/bindings");
-  return mockBindings({ webExtensionList: native.list, webExtensionRetry: native.retry });
+  return mockBindings({
+    webExtensionList: native.list,
+    webExtensionRetry: native.retry,
+    webExtensionCheckUpdates: native.checkUpdates,
+  });
 });
 vi.mock("$domain/surface", () => ({ surface: { close: native.close } }));
 vi.mock("../lib/catalog", () => ({ catalog: [], storeListing: () => "" }));
@@ -53,4 +62,35 @@ test("startup preparation failure becomes visible and retry retains the displaye
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   expect(native.retry).toHaveBeenCalledExactlyOnceWith("profile-a", "install-a");
   await expect.element(page.getByText("Version 1.0")).toBeVisible();
+});
+
+test("update checks stay off until allowed, and Check now runs one check on demand", async () => {
+  native.list.mockResolvedValue({ status: "ok", data: [{ ...extension, state: "running" }] });
+  native.checkUpdates.mockResolvedValue({ status: "ok", data: 0 });
+  render(WebExtensionManager);
+  const updates = page.getByRole("group", { name: "Updates" });
+  await expect.element(updates).toBeVisible();
+  const automatic = updates.getByRole("switch", { name: "Check for updates automatically" });
+  await expect.element(automatic).toHaveAttribute("aria-checked", "false");
+  await expect
+    .element(automatic)
+    .toHaveAccessibleDescription(
+      "Sends the ids of your Chrome Web Store extensions to Google every few hours.",
+    );
+  expect(native.checkUpdates).not.toHaveBeenCalled();
+  await updates.getByRole("button", { name: "Check now", exact: true }).click();
+  expect(native.checkUpdates).toHaveBeenCalledOnce();
+  await expect
+    .element(updates.getByRole("status"))
+    .toHaveTextContent("Your extensions are up to date.");
+});
+
+test("extensions installed from files alone offer no update checks", async () => {
+  native.list.mockResolvedValue({
+    status: "ok",
+    data: [{ ...extension, state: "running", sideloaded: true }],
+  });
+  render(WebExtensionManager);
+  await expect.element(page.getByText("Version 1.0")).toBeVisible();
+  await expect.element(page.getByRole("group", { name: "Updates" })).not.toBeInTheDocument();
 });

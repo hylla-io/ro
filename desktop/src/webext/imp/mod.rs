@@ -8,7 +8,7 @@ mod updates;
 pub(in crate::webext) use install::{
     choose_file, confirm, discard, prepare, prepare_file, review_update, take_pending,
 };
-pub(in crate::webext) use updates::start_updates;
+pub(in crate::webext) use updates::{check_now, start_updates};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

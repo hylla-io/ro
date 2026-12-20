@@ -190,13 +190,16 @@ pub(super) fn schedule(
             if private || !remote_possible {
                 return;
             }
-            let settings = tauri::async_runtime::spawn_blocking(|| {
+            let settings = tauri::async_runtime::spawn_blocking(move || {
                 let store = crate::APP_STORE.get()?;
                 Some((
                     store
                         .app_setting("search.engine")
                         .unwrap_or_else(|| "duckduckgo".into()),
-                    store.app_setting("search.suggestions").as_deref() != Some("false"),
+                    engine_suggestions_allowed(
+                        private,
+                        store.app_setting("search.suggestions").as_deref(),
+                    ),
                     store
                         .app_setting("search.shortcuts")
                         .as_deref()
@@ -284,6 +287,14 @@ pub(super) fn schedule(
         .insert(session, Pending { token, task });
 }
 
+/// Whether what the person types may go to their search engine for
+/// suggestions before they press Enter. Off unless they turned it on, and
+/// never from a private window. Matches from their own history, tabs and
+/// notes do not depend on it: they never leave this device.
+fn engine_suggestions_allowed(private: bool, setting: Option<&str>) -> bool {
+    !private && setting == Some("true")
+}
+
 fn suggestion_query<'registry, 'input>(
     shortcuts: &'registry ShortcutRegistry,
     input: &'input str,
@@ -348,6 +359,26 @@ fn parse_suggestions(engine: SearchEngine, bytes: &[u8], query: &str) -> Vec<Sea
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn engine_suggestions_are_off_until_turned_on_and_never_private() {
+        let cases = [
+            ("unset", false, None, false),
+            ("empty", false, Some(""), false),
+            ("off", false, Some("false"), false),
+            ("malformed", false, Some("yes"), false),
+            ("on", false, Some("true"), true),
+            ("private, unset", true, None, false),
+            ("private, on", true, Some("true"), false),
+        ];
+        for (name, private, setting, expected) in cases {
+            assert_eq!(
+                engine_suggestions_allowed(private, setting),
+                expected,
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn shortcut_suggestions_use_only_the_selected_provider_and_safe_query() {
         let registry = ShortcutRegistry::default();

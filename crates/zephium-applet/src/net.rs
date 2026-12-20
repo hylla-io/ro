@@ -65,6 +65,8 @@ pub enum NetError {
     Malformed,
     #[error("the connection to the applet's server broke")]
     Broken,
+    #[error("the applet's server name gave no Tailscale address; check that Tailscale is on")]
+    OffTailnet,
 }
 
 impl From<io::Error> for NetError {
@@ -527,6 +529,22 @@ pub(crate) fn connect(addrs: &[SocketAddr], deadline: Instant) -> Result<Deadlin
     Err(last)
 }
 
+/// The resolved addresses `base` may be connected at. An applet's server
+/// is only ever reached on the tailnet, as the phone reaches the Mac
+/// (`zephium_sync::tailnet::tailnet_addrs`): a `.ts.net` name that resolves
+/// anywhere else is refused rather than followed. An outside connection's
+/// server takes what its name resolves to.
+fn admitted(base: &Base, resolved: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, NetError> {
+    if !base.tailnet_only() {
+        return Ok(resolved);
+    }
+    let kept = zephium_sync::tailnet::tailnet_addrs(resolved);
+    if kept.is_empty() {
+        return Err(NetError::OffTailnet);
+    }
+    Ok(kept)
+}
+
 /// The real network: HTTPS with the system's trust.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Https;
@@ -557,10 +575,11 @@ impl Https {
         deadline: Instant,
         connected: &mut dyn FnMut(Closer),
     ) -> Result<rustls::StreamOwned<rustls::ClientConnection, DeadlineSocket>, NetError> {
-        let addrs: Vec<SocketAddr> = (base.host(), base.port())
+        let resolved: Vec<SocketAddr> = (base.host(), base.port())
             .to_socket_addrs()
             .map_err(|_| NetError::Unreachable)?
             .collect();
+        let addrs = admitted(base, resolved)?;
         let socket = connect(&addrs, deadline)?;
         if let Ok(stream) = socket.stream.try_clone() {
             connected(Closer(stream));
@@ -631,6 +650,45 @@ mod tests {
 
     fn parse(bytes: &[u8], max: usize) -> Result<Response, NetError> {
         read_response(bytes, "GET", max, Instant::now() + Duration::from_secs(5))
+    }
+
+    fn addrs(list: &[&str]) -> Vec<SocketAddr> {
+        list.iter().map(|addr| addr.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn an_applet_server_is_reached_only_at_its_tailnet_addresses() {
+        let applet = Base::parse("https://mac.tail1.ts.net").unwrap();
+        let mixed = addrs(&[
+            "93.184.216.34:443",
+            "100.101.102.103:443",
+            "192.168.1.2:443",
+            "[fd7a:115c:a1e0::1]:443",
+        ]);
+        assert_eq!(
+            admitted(&applet, mixed).unwrap(),
+            addrs(&["100.101.102.103:443", "[fd7a:115c:a1e0::1]:443"])
+        );
+        for elsewhere in [
+            addrs(&["93.184.216.34:443"]),
+            addrs(&["127.0.0.1:443", "[::1]:443"]),
+            addrs(&["10.0.0.1:443", "100.128.0.1:443"]),
+            Vec::new(),
+        ] {
+            assert_eq!(
+                admitted(&applet, elsewhere.clone()),
+                Err(NetError::OffTailnet),
+                "{elsewhere:?}"
+            );
+        }
+        assert!(NetError::OffTailnet.to_string().contains("Tailscale"));
+    }
+
+    #[test]
+    fn an_outside_server_takes_what_its_name_resolves_to() {
+        let outside = Base::outside("api.example.com".into(), None);
+        let public = addrs(&["93.184.216.34:443", "[2001:db8::1]:443"]);
+        assert_eq!(admitted(&outside, public.clone()).unwrap(), public);
     }
 
     #[test]

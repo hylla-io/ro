@@ -2,8 +2,12 @@
   import { installCloseService } from "$shared/lib/close";
   import "$styles/global.css";
   import { onMount, untrack } from "svelte";
-  import { WebExtensionAccessPrompt, WebExtensionReview } from "$features/webext";
-  import { webext } from "$domain/webext";
+  import {
+    UpdateChecksPrompt,
+    WebExtensionAccessPrompt,
+    WebExtensionReview,
+  } from "$features/webext";
+  import { updateChecks, webext } from "$domain/webext";
   import { PagePermissionPrompt } from "$features/permissions";
   import { updateNotices } from "$features/updates";
   import * as sidebar from "$session/sidebar-mode.svelte";
@@ -264,4 +268,6 @@
   {#key `${pagePermissionSheet.profile_id}:${pagePermissionSheet.item_id}:${pagePermissionSheet.request_id}`}
     <PagePermissionPrompt prompt={pagePermissionSheet} />
   {/key}
+{:else if webext.updateAskDue() && updateChecks.askAboutUpdateChecks(preferences.value(updateChecks.UPDATE_CHECKS), webext.list())}
+  <UpdateChecksPrompt />
 {/if}

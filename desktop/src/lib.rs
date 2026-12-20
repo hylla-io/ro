@@ -2117,6 +2117,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             webext::web_extension_set_pinned,
             webext::web_extension_retry,
             webext::web_extension_uninstall,
+            webext::web_extension_check_updates,
             webext::web_extension_answer_access,
             webext::web_extension_set_access,
             webext::web_extension_open_options,

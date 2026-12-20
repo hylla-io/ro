@@ -636,7 +636,9 @@ pub fn outgoing(connection: &Connection, key: &Key, request: &OutsideRequest) ->
 /// Words for a network failure on an outside connection.
 pub fn outside_error(error: &NetError) -> String {
     match error {
-        NetError::Unreachable => "the connection's server cannot be reached",
+        // An outside server is never held to the tailnet; the words stay
+        // its own all the same.
+        NetError::Unreachable | NetError::OffTailnet => "the connection's server cannot be reached",
         NetError::Tls => "a secure connection to the connection's server could not be made",
         NetError::TimedOut => "the connection's server took too long to answer",
         NetError::TooLarge => "the connection's server sent an answer larger than allowed",
@@ -1553,6 +1555,7 @@ pub(crate) mod tests {
             NetError::TooLarge,
             NetError::Malformed,
             NetError::Broken,
+            NetError::OffTailnet,
         ] {
             let words = outside_error(&error);
             assert!(words.contains("connection"), "{words}");

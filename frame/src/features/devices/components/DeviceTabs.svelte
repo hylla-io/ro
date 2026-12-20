@@ -1,20 +1,38 @@
+<script module lang="ts">
+  import type * as Devices from "$domain/devices";
+  import type { SyncDeviceTabs } from "$shared/ipc/bindings";
+
+  /** What the list reads of the devices module, handed in by the button
+   *  that is always loaded. This list loads on demand, and any import of the
+   *  module from here makes the bundler split the window's first load into
+   *  more requests than the native protocol allows (bootstrap-report.ts). */
+  export type DevicesKit = {
+    /** The other devices, kept current by the button's watch. */
+    list: readonly SyncDeviceTabs[];
+    copy: typeof Devices.devicesCopy;
+    FIRST_ROWS: typeof Devices.FIRST_ROWS;
+    hostOf: typeof Devices.hostOf;
+    seenAgo: typeof Devices.seenAgo;
+    tabsInSpace: typeof Devices.tabsInSpace;
+  };
+</script>
+
 <script lang="ts">
   import { ArrowRight01Icon, LaptopIcon, SmartPhone01Icon } from "@hugeicons/core-free-icons";
-  import {
-    devices,
-    devicesCopy as copy,
-    FIRST_ROWS,
-    hostOf,
-    seenAgo,
-    tabsInSpace,
-  } from "$domain/devices";
   import { tabs } from "$domain/tabs";
-  import { commands, type SyncDeviceTab, type SyncDeviceTabs } from "$shared/ipc/bindings";
+  import { commands, type SyncDeviceTab } from "$shared/ipc/bindings";
   import Icon from "$shared/ui/Icon";
   import { SvelteSet } from "svelte/reactivity";
 
-  /** Told once a tab is opened here, so the panel holding the list can go. */
-  let { onopen }: { onopen?: () => void } = $props();
+  let {
+    kit,
+    onopen,
+  }: {
+    kit: DevicesKit;
+    /** Told once a tab is opened here, so the panel holding the list can go. */
+    onopen?: () => void;
+  } = $props();
+  const { list, copy, FIRST_ROWS, hostOf, seenAgo, tabsInSpace } = $derived(kit);
 
   // Devices start open; the owner's choice holds while the window runs.
   const collapsed = new SvelteSet<string>();
@@ -22,7 +40,7 @@
 
   const spaceIds = $derived(tabs.spaces().map((space) => space.id));
   const now = $derived.by(() => {
-    void devices.list();
+    void list;
     return Math.floor(Date.now() / 1000);
   });
 
@@ -45,7 +63,7 @@
 <!-- The other devices and what each has open, as the devices panel lists them.
      Who may see them, and keeping the list current, is the panel's business. -->
 <div class="devices">
-  {#each devices.list() as device (device.id)}
+  {#each list as device (device.id)}
     {@const shown = tabsInSpace(device.tabs, tabs.activeSpaceId(), spaceIds)}
     {@const open_ = !collapsed.has(device.id)}
     {@const all = expanded.has(device.id)}

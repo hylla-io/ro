@@ -1,12 +1,10 @@
 import { expect, test, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
-import type { AccountV1, ProfileEntryView, ProfilesView } from "$shared/ipc/bindings";
-import { accountFixture, usageFixture } from "$shared/testing/account";
+import type { ProfileEntryView, ProfilesView } from "$shared/ipc/bindings";
 import AccountMenuStage from "./AccountMenuStage.svelte";
 
 const native = vi.hoisted(() => ({
-  account: null as unknown as AccountV1,
   profiles: null as unknown as ProfilesView,
   command: vi.fn(async (_id: string) => ({ operation_id: "op", accepted: true })),
   switch: vi.fn(async (_id: string) => ({ status: "ok", data: null })),
@@ -15,7 +13,6 @@ const native = vi.hoisted(() => ({
 vi.mock("$shared/ipc/bindings", async () => {
   const { mockBindings } = await import("$shared/testing/bindings");
   return mockBindings({
-    accountGet: vi.fn(async () => ({ account: native.account, fault: null, retry_after: null })),
     profilesGet: vi.fn(async () => ({ status: "ok" as const, data: native.profiles })),
     profilesSwitch: native.switch as never,
     runCommand: native.command as never,
@@ -48,8 +45,7 @@ async function shoot(name: string) {
   document.documentElement.dataset.theme = "dark";
 }
 
-async function open(account: AccountV1, profiles: ProfileEntryView[], name = "Account") {
-  native.account = account;
+async function open(profiles: ProfileEntryView[], name = "Account") {
   native.profiles = { current: ID(1), private: false, profiles };
   const screen = await render(AccountMenuStage);
   await settle(200);
@@ -59,17 +55,10 @@ async function open(account: AccountV1, profiles: ProfileEntryView[], name = "Ac
   return screen;
 }
 
-const signedIn = accountFixture({
-  signed_in: true,
-  email: "ada@example.com",
-  plan: "pro",
-  usage: usageFixture(),
-});
-
-test("the menu leads with who you are, then account, models and settings", async () => {
+test("the menu leads with who you are, then models and settings", async () => {
   await page.viewport(520, 420);
   native.command.mockClear();
-  const screen = await open(signedIn, three);
+  const screen = await open(three);
 
   const items = page.getByRole("menuitem").all();
   expect(
@@ -80,16 +69,11 @@ test("the menu leads with who you are, then account, models and settings", async
     "Ada Lovelace — Profile Settings",
     "Switch to Work",
     "Switch to Side Project",
-    "Account — ada@example.com",
     "Models",
     expect.stringContaining("Settings"),
   ]);
-  await expect
-    .element(page.getByRole("menuitem", { name: /^Account/u }))
-    .toHaveTextContent(/ada@example\.com.*Pro.*42% used/u);
-  await expect
-    .element(page.getByRole("meter", { name: "Included usage used" }))
-    .toHaveAttribute("aria-valuenow", "42");
+  expect(page.getByRole("menuitem", { name: /^Account/u }).query()).toBeNull();
+  expect(page.getByRole("menuitem", { name: /Sign in/u }).query()).toBeNull();
   expect(page.getByText("History").query()).toBeNull();
   expect(page.getByText("Downloads").query()).toBeNull();
 
@@ -99,9 +83,6 @@ test("the menu leads with who you are, then account, models and settings", async
   await page.getByRole("menuitem", { name: "Models" }).click();
   expect(native.command).toHaveBeenLastCalledWith("settings.ai");
   await screen.getByRole("button", { name: "Account", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Account/u }).click();
-  expect(native.command).toHaveBeenLastCalledWith("settings.account");
-  await screen.getByRole("button", { name: "Account", exact: true }).click();
   await page.getByRole("menuitem", { name: /^Settings/u }).click();
   expect(native.command).toHaveBeenLastCalledWith("browser.settings");
 });
@@ -109,25 +90,22 @@ test("the menu leads with who you are, then account, models and settings", async
 test("another profile is one click away", async () => {
   await page.viewport(520, 420);
   native.switch.mockClear();
-  await open(signedIn, three);
+  await open(three);
   await page.getByRole("menuitem", { name: "Switch to Side Project" }).click();
   expect(native.switch).toHaveBeenCalledWith(ID(3));
 });
 
-test("a lone profile has no one to switch to, and signed out offers to sign in", async () => {
+test("a lone profile has no one to switch to", async () => {
   await page.viewport(520, 420);
-  await open(accountFixture(), solo);
+  await open(solo);
   expect(page.getByRole("menuitem", { name: /Switch to/u }).query()).toBeNull();
-  await expect
-    .element(page.getByRole("menuitem", { name: "Sign in to ro", exact: true }))
-    .toBeVisible();
-  expect(page.getByRole("menuitem", { name: /^Account/u }).query()).toBeNull();
+  await expect.element(page.getByRole("menuitem", { name: "Models" })).toBeVisible();
 });
 
 test("the menu is part of the keyboard", async () => {
   await page.viewport(520, 420);
   native.command.mockClear();
-  const screen = await open(signedIn, solo);
+  const screen = await open(solo);
   await expect.element(page.getByRole("menuitem", { name: /Profile Settings/u })).toHaveFocus();
   await expect
     .element(page.getByRole("button", { name: "Account", exact: true }))
@@ -141,50 +119,14 @@ test("the menu is part of the keyboard", async () => {
     .toHaveAttribute("aria-expanded", "false");
 });
 
-test(
-  "what the menu looks like, signed in and out, with one profile and three",
-  { timeout: 90_000 },
-  async () => {
-    await page.viewport(520, 420);
-    for (const [name, account, profiles] of [
-      ["in-three", signedIn, three],
-      ["in-one", signedIn, solo],
-      ["out-three", accountFixture(), three],
-      ["out-one", accountFixture(), solo],
-      [
-        "usage-high",
-        accountFixture({
-          signed_in: true,
-          email: "ada@example.com",
-          plan: "pro",
-          usage: usageFixture({ used_percent: 91 }),
-        }),
-        three,
-      ],
-      [
-        "usage-full",
-        accountFixture({
-          signed_in: true,
-          email: "ada@example.com",
-          plan: "pro",
-          usage: usageFixture({ used_percent: 100 }),
-        }),
-        three,
-      ],
-      [
-        "in-long",
-        accountFixture({
-          signed_in: true,
-          email: "ada.lovelace@analytical-engine.example",
-          plan: "pro",
-          usage: usageFixture(),
-        }),
-        three,
-      ],
-    ] as const) {
-      const screen = await open(account, [...profiles]);
-      await shoot(name);
-      await screen.unmount();
-    }
-  },
-);
+test("what the menu looks like, with one profile and three", { timeout: 90_000 }, async () => {
+  await page.viewport(520, 420);
+  for (const [name, profiles] of [
+    ["three", three],
+    ["one", solo],
+  ] as const) {
+    const screen = await open([...profiles]);
+    await shoot(name);
+    await screen.unmount();
+  }
+});

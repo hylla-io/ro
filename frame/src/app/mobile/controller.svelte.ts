@@ -46,10 +46,19 @@ import { keptPreviews, withPreview } from "./model/previews";
  * makes a space, "appletIcon" picks an applet's icon, "move" moves a tab or
  * a kept page to another space, and
  * "confirm" asks before a delete; each opens over the sheet it came from
- * and goes back to it.
+ * and goes back to it. "devices" lists what is open on the other devices.
  */
 export type Sheet =
-  "search" | "tabs" | "history" | "settings" | "menu" | "space" | "appletIcon" | "move" | "confirm";
+  | "search"
+  | "tabs"
+  | "devices"
+  | "history"
+  | "settings"
+  | "menu"
+  | "space"
+  | "appletIcon"
+  | "move"
+  | "confirm";
 
 /** What Move to space moves: one of this device's tabs, or a kept page. */
 export type Moving = { kind: "tab"; id: string } | { kind: "item"; id: string; shelf: Shelf };
@@ -187,6 +196,8 @@ export class MobileController {
   #unlisten: Array<() => void> = [];
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
   #disposed = false;
+  /** The views showing the other devices' tabs now. */
+  #watching = 0;
 
   constructor(transport: Transport) {
     this.#transport = transport;
@@ -837,6 +848,29 @@ export class MobileController {
   async openRemote(url: string, title: string): Promise<void> {
     this.#closeAll();
     await this.#library({ kind: "openRemoteTab", url, title });
+  }
+
+  /**
+   * Says a view of the other devices' tabs is showing: native syncs now and,
+   * while one shows, every 15 seconds. Call what it returns when it goes.
+   */
+  watchDevices(): () => void {
+    if (this.#watching++ === 0) void this.#tellWatching(true);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      if (--this.#watching === 0) void this.#tellWatching(false);
+    };
+  }
+
+  async #tellWatching(watching: boolean): Promise<void> {
+    if (this.#disposed) return;
+    try {
+      await this.#call("sync_devices_watch", { watching });
+    } catch {
+      // The list shows what the last sync brought; the regular one goes on.
+    }
   }
 
   toggleDevice(id: string): void {

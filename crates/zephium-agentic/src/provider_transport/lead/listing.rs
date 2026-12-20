@@ -209,45 +209,6 @@ pub async fn list_models(
     Ok(parse_list(target, &body))
 }
 
-/// A signed-in session's hosted catalog.
-#[derive(Clone, Debug, Default)]
-pub struct CloudCatalog {
-    /// Chat models for the Work roles.
-    pub models: Vec<super::models::CloudModel>,
-    /// The server's per-role defaults, when it states them.
-    pub defaults: Option<super::models::CloudDefaults>,
-    /// The speech-to-text model, when the account has one.
-    pub transcriber: Option<super::models::CloudTranscriber>,
-}
-
-/// Fetches Zephium Cloud's `GET /v1/models` for a signed-in session.
-pub async fn fetch_cloud_catalog(
-    base: &str,
-    secret: &LeadSecret,
-) -> Result<CloudCatalog, WorkModelError> {
-    let root = reqwest::Url::parse(base).map_err(|_| WorkModelError::BadRequest)?;
-    let target = LeadTarget {
-        wire: WorkModelWire::ChatCompletions,
-        upstream: WorkModelProvider::Cloud,
-        base: join(&root, "v1")?,
-        cloud: true,
-        search_calls: None,
-        go: false,
-    };
-    let (status, body) = get(&target, "models", None, secret).await?;
-    match status {
-        200..=299 => {}
-        401 | 403 => return Err(WorkModelError::Unauthorized),
-        _ => return Err(WorkModelError::Protocol),
-    }
-    let body: Value = serde_json::from_slice(&body).map_err(|_| WorkModelError::Protocol)?;
-    Ok(CloudCatalog {
-        models: super::models::parse_cloud(&body),
-        defaults: super::models::parse_cloud_defaults(&body),
-        transcriber: super::models::parse_cloud_transcriber(&body),
-    })
-}
-
 pub(super) fn parse_list(target: &LeadTarget, body: &Value) -> Vec<WorkModelEntry> {
     let provider = target.upstream;
     let rows = body
@@ -388,7 +349,6 @@ fn row_entry(
                 number(row.get("context_window")).or_else(|| number(row.get("max_context_length")));
             (id.to_owned(), id.to_owned(), window, None, false, true)
         }
-        WorkModelProvider::Cloud => return None,
     };
     if deprecated(provider, &model) || !valid_text(&model, 160) || !valid_text(&name, 96) {
         return None;

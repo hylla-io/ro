@@ -10,6 +10,7 @@
     SidebarLeftIcon,
   } from "@hugeicons/core-free-icons";
   import IconButton from "$shared/ui/IconButton";
+  import DevicesButton from "./DevicesButton.svelte";
   import SplitExit from "./SplitExit.svelte";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
@@ -65,6 +66,7 @@
     <span class:placeholder={!host}>{host || copy.addressPlaceholder}</span>
   </button>
   <SplitExit {app} refocus={() => address} />
+  <DevicesButton {app} />
   <IconButton
     icon={LayoutGridIcon}
     label={copy.showTabs(app.browsingTabs.length)}

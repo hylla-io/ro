@@ -102,7 +102,7 @@ test("updates are checked, downloaded and relaunched from About", async () => {
   expect(preferences.set).toHaveBeenCalledWith("updates.auto-check", "false");
 
   await screen.getByRole("button", { name: "Release Notes" }).click();
-  expect(native.openUrl).toHaveBeenCalledWith("https://zephium.app/changelog#v1-0-1", true);
+  expect(native.openUrl).toHaveBeenCalledWith("https://github.com/hylla-io/ro/releases", true);
 });
 
 test("a failed check says so and can be tried again", async () => {
@@ -157,11 +157,15 @@ test("settings search finds the update controls", () => {
   expect(searchSettings("new version").map((result) => result.target)).toContain("about.updates");
 });
 
-test("manual installation opens the exact release instead of retrying an impossible swap", async () => {
+test("manual installation opens the releases page instead of retrying an impossible swap", async () => {
   native.status = { state: "manualInstall", version: "1.0.2" };
   const screen = await render(AboutPage);
-  await screen.getByRole("button", { name: "Download and install manually" }).click();
-  expect(native.openUrl).toHaveBeenCalledWith("https://zephium.app/changelog#v1-0-2", true);
+  const manual = screen.getByRole("button", { name: "Download and install manually" });
+  await expect.element(manual).toBeVisible();
+  // The page opens only on the person's click, never by itself.
+  expect(native.openUrl).not.toHaveBeenCalled();
+  await manual.click();
+  expect(native.openUrl).toHaveBeenCalledWith("https://github.com/hylla-io/ro/releases", true);
   expect(screen.getByRole("button", { name: "Relaunch to update" }).query()).toBeNull();
 });
 

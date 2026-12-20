@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 use zephium_core::work::model::{
-    HostedRefusal, WorkModelClient, WorkModelEntry, WorkModelError, WorkModelEvent, WorkModelPrice,
-    WorkModelRef, WorkModelUsage,
+    WorkModelClient, WorkModelEntry, WorkModelError, WorkModelEvent, WorkModelPrice, WorkModelRef,
+    WorkModelUsage,
 };
 
 use super::*;
@@ -332,16 +332,6 @@ const fn failure_for(error: WorkModelError) -> AgentProviderFailure {
         WorkModelError::OverBudget | WorkModelError::PlanLimit => {
             AgentProviderFailureClass::Provider
         }
-        WorkModelError::Hosted { refusal, .. } => match refusal {
-            HostedRefusal::PlanRequired | HostedRefusal::BillingReview => {
-                AgentProviderFailureClass::Permission
-            }
-            HostedRefusal::AlreadySent => AgentProviderFailureClass::Conflict,
-            HostedRefusal::InvalidAudio
-            | HostedRefusal::UnsupportedAudio
-            | HostedRefusal::AudioTooLong => AgentProviderFailureClass::InvalidRequest,
-            _ => AgentProviderFailureClass::Provider,
-        },
     };
     AgentProviderFailure::new(class)
 }

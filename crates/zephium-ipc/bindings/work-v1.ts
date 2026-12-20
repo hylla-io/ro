@@ -1978,29 +1978,11 @@ export type WorkModelFaultV1 =
 /**  The person's own provider account is out of credit. */
 "provider_credit" |
 /**  The provider plan's per-minute limit is smaller than one request. */
-"plan_limit" |
-/**  The account's included Zephium AI usage, and any extra, is spent. */
-"hosted_usage" |
-/**  The chosen Zephium AI model needs another plan. */
-"plan_required" |
-/**  The Zephium account is under billing review. */
-"billing_review" |
-/**  The account's daily Zephium AI limit is reached. */
-"daily_limit" |
-/**  Free Zephium AI usage is paused for now; credits and keys still work. */
-"free_usage_paused" |
-/**  Earlier Zephium AI requests are still being confirmed. */
-"hosted_busy" |
-/**  Zephium AI is paused as a spending protection. */
-"hosted_paused" |
-/**  The Zephium account's session ended. */
-"signed_out" | "rate_limited" | "provider_down" | "unreachable" | "too_large";
+"plan_limit" | "rate_limited" | "provider_down" | "unreachable" | "too_large";
 
 export type WorkModelProvider = "open_ai" | "anthropic" | "google" | "deep_seek" | "open_router" | "xai" | "mistral" | "groq" | "cerebras" |
 /**  Any OpenAI-compatible chat endpoint the person configured. */
-"compatible" |
-/**  Zephium Cloud: the upstream's native body, our base URL and bearer. */
-"cloud";
+"compatible";
 
 export type WorkModelRef = {
 	provider: WorkModelProvider,
@@ -2009,7 +1991,7 @@ export type WorkModelRef = {
 	model: string,
 };
 
-/**  The wire family a model speaks; Cloud models name their upstream's. */
+/**  The wire family a model speaks. */
 export type WorkModelWire = "open_ai_responses" | "anthropic_messages" | "gemini" | "chat_completions";
 
 export type WorkNodeExecutionSpec = WorkNodeExecutionSpec_Serialize | WorkNodeExecutionSpec_Deserialize;

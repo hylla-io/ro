@@ -384,6 +384,8 @@ type Commands = {
   sync_scan: [Record<string, never>, void];
   sync_unpair: [Record<string, never>, void];
   sync_now: [Record<string, never>, SyncStatus];
+  /** The Devices view opened or closed: open, it syncs now and every 15 seconds. */
+  sync_devices_watch: [{ watching: boolean }, void];
   sync_set_enabled: [{ enabled: boolean }, void];
   settings_set: [{ settings: Settings }, void];
   /** Opens the built-in Apple Pencil test page in a new tab; returns its id. */

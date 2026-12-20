@@ -4,7 +4,6 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { emitNativeEvent } from "$shared/testing/native-events";
 import { tabFixture, revision, spaceFixture } from "$shared/testing/fixtures";
-import { accountFixture } from "$shared/testing/account";
 import { tabs } from "$domain/tabs";
 import { surface } from "$domain/surface";
 import Shell from "../Shell.svelte";
@@ -14,11 +13,6 @@ vi.mock("../WorkWorkspace.svelte", async () => await import("./StageStub.svelte"
 vi.mock("$shared/ipc/bindings", async () => {
   const { mockBindings } = await import("$shared/testing/bindings");
   return mockBindings({
-    accountGet: async () => ({
-      account: accountFixture(),
-      fault: null,
-      retry_after: null,
-    }),
     pagePermissionCardHost: async () => {},
     tabsBootstrap: async () => {},
   });

@@ -1,11 +1,49 @@
 import { fileURLToPath } from "node:url";
-import type { UserConfig } from "vite";
+import type { Rolldown, UserConfig } from "vite";
 import { alias } from "./aliases.ts";
 import { i18nLocales } from "./i18n-locales.ts";
 import { bootstrapReport, type Page } from "./bootstrap-report.ts";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
+
+/**
+ * Names the modules that one page loads at startup and its lazy destinations
+ * load again: every route to them, static or lazy, starts at that page's HTML
+ * entry, and at least one passes through a lazy import. Any other module gets
+ * no name and keeps the default chunking.
+ *
+ * The routes come from the module graph before tree shaking, so a module can
+ * look reachable from another page when it is not. That errs toward leaving a
+ * module to the default chunking, never toward sharing a page's code.
+ */
+function sharedWithLazy(page: Page): Rolldown.CodeSplittingNameFunction {
+  const parents = new Map<string, readonly string[]>();
+  const lazy = new Set<string>();
+  return (id, ctx) => {
+    const roots = new Set<string>();
+    const seen = new Set<string>([id]);
+    const queue = [id];
+    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+      const root = /[\\/]([a-z]+)\.html$/u.exec(next)?.[1];
+      if (root) roots.add(root);
+      let up = parents.get(next);
+      if (!up) {
+        const info = ctx.getModuleInfo(next);
+        up = [...(info?.importers ?? []), ...(info?.dynamicImporters ?? [])];
+        parents.set(next, up);
+        if (info?.dynamicImporters.length) lazy.add(next);
+      }
+      for (const parent of up) {
+        if (seen.has(parent)) continue;
+        seen.add(parent);
+        queue.push(parent);
+      }
+    }
+    const onlyPage = roots.size === 1 && roots.has(page);
+    return onlyPage && [...seen].some((module) => lazy.has(module)) ? `${page}-shared` : null;
+  };
+}
 
 /**
  * One build of the frame. The browser and the launcher share a graph, so
@@ -97,6 +135,21 @@ export function frameConfig(pages: readonly Page[]): UserConfig {
                 // in this one chunk rather than splitting per set of pages.
                 test: /[\\/]src[\\/](?:shared[\\/](ipc[\\/]|platform\.ts|lib[\\/](?:motion\.ts|locale\.svelte\.ts)|i18n[\\/]runtime\.js)|domain[\\/](?:preferences|appearance)[\\/])|[\\/]@tauri-apps[\\/]api[\\/](?:window|dpi|image)\.js$/u,
                 tags: ["$initial"],
+              },
+              {
+                // Browser code that its startup and its lazy destinations
+                // both use. Rolldown folds such code into the entry chunk only
+                // when its merge order happens to allow it, and with groups
+                // it never retries a refused merge, so each module could ship
+                // as a startup file of its own. One chunk keeps the count
+                // fixed, and a destination imports it instead of the entry.
+                // Code a side window can reach is never named here, and the
+                // group pulls in no dependencies, so the launcher and mini
+                // windows never load this chunk.
+                name: sharedWithLazy("browser"),
+                debugName: "browser-shared",
+                tags: ["$initial"],
+                includeDependenciesRecursively: false,
               },
             ],
           },

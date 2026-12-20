@@ -30,10 +30,16 @@ async function chrome(options: { wide: boolean; paired: boolean }) {
 }
 
 const focused = () => document.activeElement as HTMLElement | null;
-const lastCommand = (transport: ReturnType<typeof createMockTransport>) =>
-  transport.calls.at(-1)?.args as { command?: { kind: string } } | undefined;
+/** Opens the Devices sheet by its one button: the sidebar's on an iPad, the bar's on a phone. */
+async function openDevices(wide: boolean) {
+  const scope = wide ? page.getByRole("complementary", { name: copy.sidebar }) : page;
+  await scope.getByRole("button", { name: copy.devices, exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: copy.devices });
+  await expect.element(sheet).toBeVisible();
+  return sheet;
+}
 
-test("the iPad sidebar: spaces, Essentials, kept pages, this iPad's tabs, then the devices", async () => {
+test("the iPad sidebar: spaces, Essentials, kept pages, this iPad's tabs, and one Devices button", async () => {
   const { app } = await chrome({ wide: true, paired: true });
   const sidebar = page.getByRole("complementary", { name: copy.sidebar });
   await expect.element(sidebar.getByRole("navigation", { name: copy.spaces })).toBeVisible();
@@ -41,63 +47,121 @@ test("the iPad sidebar: spaces, Essentials, kept pages, this iPad's tabs, then t
   await expect.element(work).toHaveAttribute("aria-current", "true");
   await expect.element(sidebar.getByRole("button", { name: "Proton Mail" })).toBeVisible();
   await expect.element(sidebar.getByRole("heading", { name: copy.kept })).toBeVisible();
-  await expect.element(sidebar.getByRole("heading", { name: copy.devices })).toBeVisible();
-  // The Mac first, its tabs in this space only.
-  const mac = sidebar.getByRole("button", { name: /^MacBook Pro/ });
-  await expect.element(mac).toHaveAttribute("aria-expanded", "true");
+  // The devices are no longer listed under the tabs.
   await expect
-    .element(
-      sidebar.getByRole("button", { name: copy.openOnDevice("tauri - Rust", "MacBook Pro") }),
-    )
-    .toBeVisible();
-  await expect
-    .element(sidebar.getByRole("button", { name: copy.openOnDevice("BBC Food", "MacBook Pro") }))
+    .element(sidebar.getByRole("heading", { name: copy.devices }))
     .not.toBeInTheDocument();
-  // "On your Mac" is gone; the foot is Private, History, Settings.
+  await expect
+    .element(sidebar.getByRole("button", { name: /^MacBook Pro/ }))
+    .not.toBeInTheDocument();
+  // "On your Mac" is gone; the foot is Private, History, Devices, Settings.
   await expect
     .element(sidebar.getByRole("button", { name: "On your Mac" }))
     .not.toBeInTheDocument();
+  const devices = sidebar.getByRole("button", { name: copy.devices, exact: true });
+  await expect.element(devices).toHaveAttribute("aria-haspopup", "dialog");
+  await expect.element(devices).toHaveAttribute("aria-expanded", "false");
   // Every new control is a 44-point target.
   for (const button of document.querySelectorAll<HTMLElement>(
-    ".sidebar .switcher button, .sidebar .items button, .sidebar .devices button",
+    ".sidebar .switcher button, .sidebar .items button, .sidebar .foot button",
   )) {
     const box = button.getBoundingClientRect();
     expect(box.height, button.getAttribute("aria-label") ?? "").toBeGreaterThanOrEqual(44);
     expect(box.width, button.getAttribute("aria-label") ?? "").toBeGreaterThanOrEqual(44);
   }
-  // Another space: its own tabs, and the devices' tabs in it.
+  // Another space: its own tabs; the start page shows the space's Essentials.
   await sidebar.getByRole("button", { name: "Home", exact: true }).click();
   await expect
     .element(sidebar.getByRole("button", { name: "Home", exact: true }))
     .toHaveAttribute("aria-current", "true");
   expect(app.activeTab).toBeNull();
   await expect
-    .element(sidebar.getByRole("button", { name: copy.openOnDevice("BBC Food", "MacBook Pro") }))
-    .toBeVisible();
-  await expect
-    .element(sidebar.getByRole("button", { name: copy.openOnDevice("Kite - Wikipedia", "iPad") }))
-    .toBeVisible();
-  // The start page shows the space's Essentials.
-  await expect
     .element(page.getByRole("main").getByRole("button", { name: "The New York Times" }))
     .toBeVisible();
 });
 
+for (const wide of [false, true]) {
+  test(`the Devices sheet on ${wide ? "an iPad" : "a phone"}: every tab of every device, by space, the space shown first`, async () => {
+    const { app, transport } = await chrome({ wide, paired: true });
+    const sheet = await openDevices(wide);
+    expect(app.sheet).toBe("devices");
+    // Opening it asks native for the devices now, and every 15 seconds while it shows.
+    expect(
+      transport.calls.filter((call) => call.command === "sync_devices_watch").at(-1)?.args,
+    ).toEqual({
+      watching: true,
+    });
+    // The Mac first; under it Work (the space shown), then Home.
+    const mac = sheet.getByRole("button", { name: /^MacBook Pro/ });
+    await expect.element(mac).toHaveAttribute("aria-expanded", "true");
+    const macGroups = [...mac.element().closest("li")!.querySelectorAll<HTMLElement>("h4")].map(
+      (heading) => heading.textContent?.trim(),
+    );
+    expect(macGroups).toEqual(["Work", "Home"]);
+    await expect
+      .element(sheet.getByRole("list", { name: copy.spaceOnDevice("Work", "MacBook Pro") }))
+      .toBeVisible();
+    await expect
+      .element(
+        sheet.getByRole("button", { name: copy.openOnDevice("tauri - Rust", "MacBook Pro") }),
+      )
+      .toBeVisible();
+    // A tab in a space not shown is listed too, under its space's name.
+    await expect
+      .element(
+        sheet
+          .getByRole("list", { name: copy.spaceOnDevice("Home", "MacBook Pro") })
+          .getByRole("button", { name: copy.openOnDevice("BBC Food", "MacBook Pro") }),
+      )
+      .toBeVisible();
+    await expect
+      .element(sheet.getByRole("button", { name: copy.openOnDevice("Kite - Wikipedia", "iPad") }))
+      .toBeVisible();
+    // The devices and their spaces are headings, in order under the sheet's own.
+    await expect.element(sheet.getByRole("heading", { level: 3, name: /^iPad/ })).toBeVisible();
+    await expect
+      .element(sheet.getByRole("heading", { level: 4, name: "Home" }).first())
+      .toBeVisible();
+    for (const button of sheet.element().querySelectorAll<HTMLElement>(".devices button")) {
+      const box = button.getBoundingClientRect();
+      expect(box.height, button.getAttribute("aria-label") ?? "").toBeGreaterThanOrEqual(44);
+    }
+    // Closing it tells native the view went.
+    await sheet.getByRole("button", { name: copy.done }).click();
+    await expect.poll(() => app.sheet).toBeNull();
+    await expect
+      .poll(
+        () => transport.calls.filter((call) => call.command === "sync_devices_watch").at(-1)?.args,
+      )
+      .toEqual({ watching: false });
+  });
+}
+
 test("a device folds away, and its tab opens here in the space shown", async () => {
   const { app, transport } = await chrome({ wide: true, paired: true });
-  const sidebar = page.getByRole("complementary", { name: copy.sidebar });
-  const mac = sidebar.getByRole("button", { name: /^MacBook Pro/ });
+  const sheet = await openDevices(true);
+  const mac = sheet.getByRole("button", { name: /^MacBook Pro/ });
   await mac.click();
   await expect.element(mac).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .element(sheet.getByRole("button", { name: copy.openOnDevice("tauri - Rust", "MacBook Pro") }))
+    .not.toBeInTheDocument();
   await mac.click();
-  await sidebar
-    .getByRole("button", { name: copy.openOnDevice("tauri - Rust", "MacBook Pro") })
-    .click();
-  await expect.poll(() => lastCommand(transport)?.command?.kind).toBe("openRemoteTab");
-  expect(app.activeTab?.url).toBe("https://docs.rs/tauri/latest/tauri/");
+  await sheet.getByRole("button", { name: copy.openOnDevice("BBC Food", "MacBook Pro") }).click();
+  // The sheet closes too, so its watch ending is the last call; the open came before it.
+  await expect
+    .poll(() =>
+      transport.calls
+        .filter((call) => call.command === "library")
+        .map((call) => (call.args as { command: { kind: string } }).command.kind)
+        .at(-1),
+    )
+    .toBe("openRemoteTab");
+  expect(app.activeTab?.url).toBe("https://www.bbc.co.uk/food");
+  expect(app.sheet).toBeNull();
 });
 
-test("a device lists five tabs, then Show all", async () => {
+test("each space of a device lists five tabs, then Show all", async () => {
   const { transport } = await chrome({ wide: true, paired: true });
   transport.remote((library) => {
     const mac = library.devices.find((device) => device.name === "MacBook Pro")!;
@@ -109,20 +173,53 @@ test("a device lists five tabs, then Show all", async () => {
         active: false,
       });
   });
-  const sidebar = page.getByRole("complementary", { name: copy.sidebar });
-  const list = sidebar.getByRole("list", { name: "MacBook Pro" });
+  const sheet = await openDevices(true);
+  const list = sheet.getByRole("list", { name: copy.spaceOnDevice("Work", "MacBook Pro") });
   const tabRows = () => list.getByRole("button", { name: /, open on MacBook Pro$/ }).elements();
   await expect.poll(() => tabRows().length).toBe(5);
-  const more = sidebar.getByRole("button", { name: copy.showAllTabs(8, "MacBook Pro") });
+  // Home has one tab: no Show all of its own.
+  await expect
+    .element(sheet.getByRole("button", { name: copy.showAllIn(1, "Home", "MacBook Pro") }))
+    .not.toBeInTheDocument();
+  const more = sheet.getByRole("button", { name: copy.showAllIn(8, "Work", "MacBook Pro") });
   await expect.element(more).toHaveAttribute("aria-expanded", "false");
+  await expect.element(more).toHaveTextContent(copy.showAll(8));
   (more.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => tabRows().length).toBe(8);
-  const fewer = sidebar.getByRole("button", { name: copy.showFewerTabs("MacBook Pro") });
+  const fewer = sheet.getByRole("button", { name: copy.showFewerIn("Work", "MacBook Pro") });
   await expect.element(fewer).toHaveAttribute("aria-expanded", "true");
   expect(fewer.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   await fewer.click();
   await expect.poll(() => tabRows().length).toBe(5);
+});
+
+test("a device not heard from for over ten minutes says when it last synced", async () => {
+  const { transport } = await chrome({ wide: false, paired: true });
+  transport.remote((library) => {
+    library.devices.find((device) => device.name === "iPad")!.lastSeen =
+      Math.floor(Date.now() / 1000) - 3_600;
+  });
+  const sheet = await openDevices(false);
+  const ipad = sheet.getByRole("button", { name: /^iPad/ });
+  await expect.element(ipad).toHaveTextContent(copy.lastSynced(copy.hoursAgo(1)));
+  expect(ipad.element().closest("li")?.dataset.stale).toBe("true");
+  const mac = sheet.getByRole("button", { name: /^MacBook Pro/ });
+  await expect.element(mac).toHaveTextContent(copy.seen(copy.justNow));
+  expect(mac.element().closest("li")?.dataset.stale).toBe("false");
+});
+
+test("unlinked, there is no Devices button; the tab grid says how to link", async () => {
+  const { app } = await chrome({ wide: false, paired: false });
+  await expect
+    .element(page.getByRole("button", { name: copy.devices, exact: true }))
+    .not.toBeInTheDocument();
+  app.open("tabs");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: copy.devices }).click();
+  await expect.element(dialog.getByText(copy.linkFirst)).toBeVisible();
+  await dialog.getByRole("button", { name: copy.linkInSettings }).click();
+  await expect.poll(() => app.sheet).toBe("settings");
 });
 
 test("the arrow keys walk the spaces; Return switches", async () => {
@@ -325,6 +422,58 @@ for (const wide of [false, true]) {
   });
 }
 
+for (const wide of [false, true]) {
+  test(`the applets on ${wide ? "an iPad" : "a phone"} are tiles the size of Essentials: named, their icon as large as a site's, else their letter`, async () => {
+    const { app, transport } = await chrome({ wide, paired: true });
+    await transport.invoke("applet_pair", {
+      link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
+    });
+    if (!wide) app.open("tabs");
+    const scope = wide
+      ? page.getByRole("complementary", { name: copy.sidebar })
+      : page.getByRole("dialog");
+    const group = scope.getByRole("navigation", { name: copy.applets });
+    const lara = group.getByRole("button", { name: copy.appletOpen("lara"), exact: true });
+    const notes = group.getByRole("button", { name: copy.appletOpen("notes"), exact: true });
+    await expect.element(lara).toBeVisible();
+    // An Essential's tile, its square and its site icon's box, to measure against.
+    const essential = scope
+      .element()
+      .querySelector<HTMLElement>(".items[data-layout='tiles'] li button")!;
+    expect(essential).not.toBeNull();
+    const essentialBox = essential.getBoundingClientRect();
+    const essentialSquare = essential.querySelector(".mark")!.getBoundingClientRect();
+    expect(essentialSquare.width).toBeGreaterThanOrEqual(44);
+
+    for (const tile of [lara, notes]) {
+      const button = tile.element() as HTMLElement;
+      const box = button.getBoundingClientRect();
+      // The same tile: as wide and as tall as an Essential, a 44-point target.
+      expect(box.width).toBeCloseTo(essentialBox.width, 0);
+      expect(box.height).toBeCloseTo(essentialBox.height, 0);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      // The same square for its mark.
+      const square = button.querySelector(".mark")!.getBoundingClientRect();
+      expect(square.width).toBeCloseTo(essentialSquare.width, 0);
+      expect(square.height).toBeCloseTo(essentialSquare.height, 0);
+    }
+    // Its name under the mark, visible, cut to one line as an Essential's is.
+    await expect.element(lara).toHaveTextContent("lara");
+    const title = lara.element().querySelector<HTMLElement>(".title")!;
+    expect(getComputedStyle(title).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(title).whiteSpace).toBe("nowrap");
+    // Its own icon fills the square as a site's icon would: 28 of its 44 points.
+    await expect.poll(() => lara.element().querySelector("img")).not.toBeNull();
+    const image = lara.element().querySelector("img")!.getBoundingClientRect();
+    expect(image.width).toBeGreaterThanOrEqual(28);
+    expect(image.height).toBeGreaterThanOrEqual(28);
+    // No icon of its own: its first letter, as large as an Essential's letter.
+    await expect.element(notes).toHaveTextContent("N");
+    const letter = notes.element().querySelector<HTMLElement>(".space-mark .text")!;
+    expect(parseFloat(getComputedStyle(letter).fontSize)).toBeGreaterThanOrEqual(18);
+  });
+}
+
 test("an applet icon that does not decode shows its first letter", async () => {
   const screen = await render(AppletMark, {
     applet: { name: "lara", iconChoice: null },
@@ -360,15 +509,15 @@ test("a tab card's long press keeps it as an Essential or moves it", async () =>
   await expect.poll(() => app.currentSpace?.name).toBe("Home");
 });
 
-test("unlinked: one space of its own, and the devices say how to link", async () => {
-  const { app } = await chrome({ wide: true, paired: false });
+test("unlinked: one space of its own, and no Devices button", async () => {
+  await chrome({ wide: true, paired: false });
   const sidebar = page.getByRole("complementary", { name: copy.sidebar });
   await expect
     .element(sidebar.getByRole("button", { name: "Personal", exact: true }))
     .toBeVisible();
-  await expect.element(sidebar.getByText(copy.linkFirst)).toBeVisible();
-  await sidebar.getByRole("button", { name: copy.linkInSettings }).click();
-  await expect.poll(() => app.sheet).toBe("settings");
+  await expect
+    .element(sidebar.getByRole("button", { name: copy.devices, exact: true }))
+    .not.toBeInTheDocument();
 });
 
 test("Settings › Sync: careful deletes, and a restore moves the focus to the next row", async () => {

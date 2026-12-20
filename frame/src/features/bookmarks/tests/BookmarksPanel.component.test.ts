@@ -18,7 +18,7 @@ const view = (id: string, title: string, url: string | null, children = 0): Book
 
 const top = [
   view("1", "Reading", null, 2),
-  view("2", "Zephium", "https://zephium.app/"),
+  view("2", "Zephium", "https://browser.example/"),
   view("3", "Rust docs", "https://doc.rust-lang.org/std/"),
 ];
 const reading = [view("4", "Long read", "https://essay.example/a")];
@@ -52,7 +52,7 @@ test("browses folders, opens links, and renames in place", async () => {
   await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
 
   await screen.getByRole("button", { name: /Zephium/u }).click();
-  expect(native.open).toHaveBeenLastCalledWith("https://zephium.app/", false);
+  expect(native.open).toHaveBeenLastCalledWith("https://browser.example/", false);
 
   await screen
     .getByRole("button", { name: /Reading/u })
@@ -151,7 +151,7 @@ test("a requested bookmark opens where it lives, drawn apart", async () => {
 test("takes its query from the frame that owns the field", async () => {
   native.call.mockImplementation(async (_profile: string, call: BookmarkCall) =>
     call.kind === "search"
-      ? { kind: "results", items: [view("2", "Zephium", "https://zephium.app/")] }
+      ? { kind: "results", items: [view("2", "Zephium", "https://browser.example/")] }
       : answer(call),
   );
   await render(BookmarksPanel, { profile: "p", query: "Zeph" });

@@ -34,7 +34,6 @@
     sites: () => import("./sections/SitesPage.svelte"),
     mcp: () => import("./sections/ConnectionsPage.svelte"),
     performance: () => import("./sections/PerformancePage.svelte"),
-    account: () => import("./sections/AccountPage.svelte"),
     about: () => import("./sections/AboutPage.svelte"),
     sync: () => import("./sections/SyncPage.svelte"),
     applets: () => import("./sections/AppletsPage.svelte"),

@@ -1,3 +1,4 @@
 export * as profiles from "./profiles.svelte";
 export type { AvatarDraft } from "./profiles.svelte";
-export { drawn, identityAvatar, initialsOf, stagedUrl } from "./avatar";
+export { drawn, initialsOf, stagedUrl } from "./avatar";
+export { profileFace } from "./face.svelte";

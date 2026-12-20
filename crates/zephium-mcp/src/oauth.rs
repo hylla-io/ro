@@ -125,7 +125,7 @@ fn config(url: &str) -> StreamableHttpClientTransportConfig {
 fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
-        .user_agent(concat!("Zephium/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("ro/", env!("CARGO_PKG_VERSION")))
         .build()
         .unwrap_or_default()
 }

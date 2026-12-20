@@ -32,7 +32,6 @@ const names: Record<WorkModelProvider, string> = {
   groq: "Groq",
   cerebras: "Cerebras",
   compatible: "Custom",
-  cloud: "ro",
 };
 
 export function providerName(provider: WorkModelProvider): string {
@@ -86,13 +85,6 @@ export function keyState(models: WorkModelsV1 | null, provider: WorkModelProvide
 /** A provider can run calls now: its key is set and not refused. */
 export function usable(models: WorkModelsV1 | null, provider: WorkModelProvider): boolean {
   if (!models) return false;
-  if (provider === "cloud")
-    return (
-      models.cloud.signed_in &&
-      models.entries.some(
-        (entry) => entry.model.provider === "cloud" && !models.cloud.locked.includes(entry.id),
-      )
-    );
   if (provider === "compatible")
     return (
       !!models.providers.find((row) => row.provider === "compatible")?.base &&
@@ -109,8 +101,8 @@ const suggested: readonly WorkModelProvider[] = ["anthropic", "open_ai", "google
 
 /**
  * The picker's list for a role: every curated model of usable providers,
- * recommended first, grouped by provider, the signed-in account's hosted
- * models first. The person's own server adds the models it serves.
+ * recommended first, grouped by provider. The person's own server adds the
+ * models it serves.
  * The best-known providers without a key are listed apart, as needing one.
  */
 export function pickerGroups(
@@ -119,7 +111,7 @@ export function pickerGroups(
   endpoint: readonly WorkModelEntry[] = [],
 ) {
   const entries = [...(models?.entries ?? []), ...endpoint];
-  const order: readonly WorkModelProvider[] = ["cloud", ...keyedProviders];
+  const order = keyedProviders;
   const ready: ModelGroup[] = [];
   const needsKey: WorkModelProvider[] = [];
   for (const provider of order) {
@@ -139,16 +131,6 @@ export function pickerGroups(
     }
   }
   return { ready, needsKey };
-}
-
-/** A hosted model the account's plan does not include: listed to explain the plan, never chosen. */
-export function locked(models: WorkModelsV1 | null, id: string): boolean {
-  return !!models?.cloud.locked.includes(id);
-}
-
-/** The plan a locked hosted model needs, as the server names it; null when it does not say. */
-export function requiredPlan(models: WorkModelsV1 | null, id: string): string | null {
-  return models?.cloud.required.find((row) => row.id === id)?.plan ?? null;
 }
 
 export function entryOf(models: WorkModelsV1 | null, id: string | null | undefined) {

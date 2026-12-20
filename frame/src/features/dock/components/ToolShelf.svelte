@@ -5,10 +5,9 @@
   import { commands } from "$shared/ipc/bindings";
   import * as tools from "$session/tools.svelte";
   import type { ToolKind } from "$session/tools.svelte";
-  import { accountFoot } from "$domain/account";
   import { preferences } from "$domain/preferences";
   import { tabs } from "$domain/tabs";
-  import { drawn, profiles } from "$domain/profiles";
+  import { drawn, profileFace, profiles } from "$domain/profiles";
   import Disclosure from "$shared/ui/Disclosure";
   import Icon from "$shared/ui/Icon";
   import ProfileAvatar from "$shared/ui/ProfileAvatar";
@@ -33,7 +32,7 @@
   const aside = $derived(profiles.privateAside());
   const privateLabel = $derived(aside ? m.private_return() : m.browse_incognito_window());
   /** The avatar the profile chose; a private window shows none. */
-  const foot = accountFoot({ private: () => privately });
+  const foot = profileFace({ private: () => privately });
   // A tool whose feature is off is not offered here either.
   const shelf = $derived<ToolKind[]>([
     ...(preferences.aiEnabled() && !privately ? [ASK_TOOL] : []),

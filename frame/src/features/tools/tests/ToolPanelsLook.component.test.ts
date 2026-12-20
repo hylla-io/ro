@@ -57,7 +57,7 @@ const view = (
 const TOP = [
   view("f1", "Reading", null, 4),
   view("f2", "Design", null, 12),
-  view("1", "ro", "https://zephium.app/"),
+  view("1", "ro", "https://ro.example/"),
   view("2", "Rust documentation", "https://doc.rust-lang.org/std/"),
   view("3", "The Verge", "https://www.theverge.com/"),
   view(
@@ -110,7 +110,7 @@ function downloads(): DownloadView[] {
       id: "d1",
       created_at: String(now - 60),
       filename: "ro-0.9.0-arm64.dmg",
-      source: "https://zephium.app",
+      source: "https://ro.example",
       state: "receiving",
       received: "48000000",
       total: "120000000",

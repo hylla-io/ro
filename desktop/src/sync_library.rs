@@ -142,11 +142,15 @@ fn devices_now() -> SyncDevicesView {
     }
 }
 
+/// The windows that may read the linked devices and what was removed from
+/// them; the devices-changed event goes to each of them and no other.
+const DEVICES_READERS: CallerPolicy = CallerPolicy::Main;
+
 /// The other linked devices and the tabs each has open.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_devices(caller: WebviewWindow) -> SyncDevicesView {
-    if !authorize(&caller, CallerPolicy::Main, "sync_devices") {
+    if !authorize(&caller, DEVICES_READERS, "sync_devices") {
         return SyncDevicesView::default();
     }
     tauri::async_runtime::spawn_blocking(devices_now)
@@ -238,7 +242,7 @@ fn removed_now() -> Vec<SyncRemoved> {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_removed(caller: WebviewWindow) -> Vec<SyncRemoved> {
-    if !authorize(&caller, CallerPolicy::Main, "sync_removed") {
+    if !authorize(&caller, DEVICES_READERS, "sync_removed") {
         return Vec::new();
     }
     tauri::async_runtime::spawn_blocking(removed_now)

@@ -14,11 +14,9 @@ import { paint, settle } from "./look-bench";
 vi.mock("../WorkWorkspace.svelte", async () => await import("./StageStub.svelte"));
 vi.mock("$shared/ipc/bindings", async () => {
   const { mockBindings } = await import("$shared/testing/bindings");
-  const { accountFixture } = await import("$shared/testing/account");
   const id = "01J00000000000000000000001";
   return mockBindings({
     pagePermissionCardHost: async () => {},
-    accountGet: async () => ({ account: accountFixture(), fault: null, retry_after: null }),
     profilesGet: async () => ({
       status: "ok" as const,
       data: {
@@ -108,9 +106,6 @@ test("the rail's foot stands in the same place in Browse and in Work", async () 
   expect(stand(work)).toEqual(stand(browse));
   screen.container.querySelector<HTMLElement>(".work-case")!.click();
   await settle();
-  await expect
-    .element(page.getByRole("menuitem", { name: "Sign in to ro", exact: true }))
-    .toBeVisible();
   await expect.element(page.getByRole("menuitem", { name: /^Ada Lovelace/u })).toBeVisible();
   await shoot("foot-work-menu");
 });

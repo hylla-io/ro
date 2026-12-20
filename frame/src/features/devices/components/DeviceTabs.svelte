@@ -11,14 +11,24 @@
     list: readonly SyncDeviceTabs[];
     copy: typeof Devices.devicesCopy;
     FIRST_ROWS: typeof Devices.FIRST_ROWS;
+    groupBySpace: typeof Devices.groupBySpace;
     hostOf: typeof Devices.hostOf;
+    isLive: typeof Devices.isLive;
+    deviceShape: typeof Devices.deviceShape;
     seenAgo: typeof Devices.seenAgo;
-    tabsInSpace: typeof Devices.tabsInSpace;
   };
+
+  /** One group of a device's tabs, as `groupBySpace` gives it. */
+  type TabGroup = ReturnType<typeof Devices.groupBySpace>[number];
 </script>
 
 <script lang="ts">
-  import { ArrowRight01Icon, LaptopIcon, SmartPhone01Icon } from "@hugeicons/core-free-icons";
+  import {
+    ArrowRight01Icon,
+    LaptopIcon,
+    SmartPhone01Icon,
+    TabletIcon,
+  } from "@hugeicons/core-free-icons";
   import { tabs } from "$domain/tabs";
   import { commands, type SyncDeviceTab } from "$shared/ipc/bindings";
   import Icon from "$shared/ui/Icon";
@@ -32,13 +42,17 @@
     /** Told once a tab is opened here, so the panel holding the list can go. */
     onopen?: () => void;
   } = $props();
-  const { list, copy, FIRST_ROWS, hostOf, seenAgo, tabsInSpace } = $derived(kit);
+  const { list, copy, FIRST_ROWS, groupBySpace, hostOf, isLive, deviceShape, seenAgo } =
+    $derived(kit);
 
+  const uid = $props.id();
   // Devices start open; the owner's choice holds while the window runs.
   const collapsed = new SvelteSet<string>();
+  // Groups showing every tab, by device and group.
   const expanded = new SvelteSet<string>();
 
-  const spaceIds = $derived(tabs.spaces().map((space) => space.id));
+  const spaces = $derived(tabs.spaces().map(({ id, name }) => ({ id, name })));
+  const shapes = { laptop: LaptopIcon, tablet: TabletIcon, phone: SmartPhone01Icon };
   const now = $derived.by(() => {
     void list;
     return Math.floor(Date.now() / 1000);
@@ -48,11 +62,60 @@
     if (!set.delete(id)) set.add(id);
   }
 
-  function meta(device: SyncDeviceTabs) {
-    return device.last_seen === null
-      ? copy.notSeen(device.kind)
-      : copy.seen(device.kind, seenAgo(device.last_seen, now));
+  function meta(device: SyncDeviceTabs, live: boolean) {
+    if (device.last_seen === null) return copy.notSeen(device.kind);
+    const when = seenAgo(device.last_seen, now);
+    return live ? copy.seen(device.kind, when) : copy.lastSeen(device.kind, when);
   }
+
+  /** What a group is called: its space, "Other", or nothing when a device
+   *  names no space and its one group needs no heading. */
+  function nameOf(group: TabGroup): string | null {
+    if (group.kind === "space") return group.name;
+    return group.kind === "other" ? copy.otherSpace : null;
+  }
+
+  const keyOf = (group: TabGroup) => (group.kind === "space" ? `s:${group.id}` : group.kind);
+
+  function listLabel(group: TabGroup, device: string) {
+    if (group.kind === "space") return copy.tabsIn(device, group.name);
+    return group.kind === "other" ? copy.otherTabsOf(device) : copy.tabsOf(device);
+  }
+
+  /** What each device row draws: worked out here, once, so the markup only
+   *  reads plain values. */
+  const cards = $derived(
+    list.map((device, at) => {
+      const live = isLive(device.last_seen, now);
+      const body = `${uid}-device-${at}`;
+      const groups = groupBySpace(device.tabs, tabs.activeSpaceId(), spaces).map((group, g) => {
+        const name = nameOf(group);
+        const key = `${device.id}\u0000${keyOf(group)}`;
+        const all = expanded.has(key);
+        const count = group.tabs.length;
+        return {
+          key,
+          name,
+          all,
+          listId: `${body}-group-${g}`,
+          label: listLabel(group, device.name),
+          rows: all ? group.tabs : group.tabs.slice(0, FIRST_ROWS),
+          more: count > FIRST_ROWS,
+          toggleText: all ? copy.showFewer : copy.showAll(count),
+          toggleLabel:
+            name === null ? undefined : all ? copy.showFewerIn(name) : copy.showAllIn(count, name),
+        };
+      });
+      return {
+        device,
+        live,
+        body,
+        meta: meta(device, live),
+        open: !collapsed.has(device.id),
+        groups,
+      };
+    }),
+  );
 
   function open(tab: SyncDeviceTab) {
     void commands.browserOpenUrl(tab.url, true).catch(() => undefined);
@@ -60,68 +123,73 @@
   }
 </script>
 
-<!-- The other devices and what each has open, as the devices panel lists them.
-     Who may see them, and keeping the list current, is the panel's business. -->
+<!-- The other devices and what each has open, grouped by the space each tab
+     is in, as the devices panel lists them. Who may see them, and keeping the
+     list current, is the panel's business. -->
 <div class="devices">
-  {#each list as device (device.id)}
-    {@const shown = tabsInSpace(device.tabs, tabs.activeSpaceId(), spaceIds)}
-    {@const open_ = !collapsed.has(device.id)}
-    {@const all = expanded.has(device.id)}
-    {@const rows = all ? shown : shown.slice(0, FIRST_ROWS)}
-    <div class="device">
-      <button
-        type="button"
-        class="device-head"
-        aria-expanded={open_}
-        aria-controls={`device-tabs-${device.id}`}
-        onclick={() => toggle(collapsed, device.id)}
-      >
-        <span class="chevron" data-open={open_} aria-hidden="true"
-          ><Icon icon={ArrowRight01Icon} size={12} /></span
+  {#each cards as card (card.device.id)}
+    <div class="device" data-live={card.live}>
+      <h3 class="device-title">
+        <button
+          type="button"
+          class="device-head"
+          aria-expanded={card.open}
+          aria-controls={card.body}
+          onclick={() => toggle(collapsed, card.device.id)}
         >
-        <span class="glyph" aria-hidden="true"
-          ><Icon icon={device.kind === "Mac" ? LaptopIcon : SmartPhone01Icon} size={15} /></span
-        >
-        <span class="device-text">
-          <span class="device-name">{device.name}</span>
-          <span class="device-meta">{meta(device)}</span>
-        </span>
-      </button>
-      <div id={`device-tabs-${device.id}`} hidden={!open_}>
-        {#if open_}
-          {#if rows.length}
-            <ul class="device-tabs" aria-label={copy.tabsOf(device.name)}>
-              {#each rows as tab, at (`${at}:${tab.url}`)}
-                <li>
-                  <button
-                    type="button"
-                    class="device-tab"
-                    title={tab.url}
-                    aria-label={copy.open(tab.title || hostOf(tab.url), device.name)}
-                    onclick={() => open(tab)}
-                  >
-                    <span class="tab-title">{tab.title || hostOf(tab.url)}</span>
-                    <span class="tab-host"
-                      >{hostOf(tab.url)}{#if tab.active}<span class="front">
-                          · {copy.inFront}</span
-                        >{/if}</span
+          <span class="chevron" data-open={card.open} aria-hidden="true"
+            ><Icon icon={ArrowRight01Icon} size={12} /></span
+          >
+          <span class="glyph" aria-hidden="true"
+            ><Icon icon={shapes[deviceShape(card.device.kind)]} size={15} /></span
+          >
+          <span class="device-text">
+            <span class="device-name">{card.device.name}</span>
+            <span class="device-meta">{card.meta}</span>
+          </span>
+        </button>
+      </h3>
+      <div id={card.body} hidden={!card.open}>
+        {#if card.open}
+          {#each card.groups as group (group.key)}
+            <div class="space-group">
+              {#if group.name !== null}
+                <h4 class="space-name">{group.name}</h4>
+              {/if}
+              <ul id={group.listId} class="device-tabs" aria-label={group.label}>
+                {#each group.rows as tab, row (`${row}:${tab.url}`)}
+                  <li>
+                    <button
+                      type="button"
+                      class="device-tab"
+                      title={tab.url}
+                      aria-label={copy.open(tab.title || hostOf(tab.url), card.device.name)}
+                      onclick={() => open(tab)}
                     >
-                  </button>
-                </li>
-              {/each}
-            </ul>
-            {#if shown.length > FIRST_ROWS}
-              <button
-                type="button"
-                class="show-all"
-                aria-expanded={all}
-                onclick={() => toggle(expanded, device.id)}
-                >{all ? copy.showFewer : copy.showAll(shown.length)}</button
-              >
-            {/if}
+                      <span class="tab-title">{tab.title || hostOf(tab.url)}</span>
+                      <span class="tab-host"
+                        >{hostOf(tab.url)}{#if tab.active}<span class="front">
+                            · {copy.inFront}</span
+                          >{/if}</span
+                      >
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+              {#if group.more}
+                <button
+                  type="button"
+                  class="show-all"
+                  aria-expanded={group.all}
+                  aria-controls={group.listId}
+                  aria-label={group.toggleLabel}
+                  onclick={() => toggle(expanded, group.key)}>{group.toggleText}</button
+                >
+              {/if}
+            </div>
           {:else}
             <p class="device-empty">{copy.noTabs}</p>
-          {/if}
+          {/each}
         {/if}
       </div>
     </div>
@@ -133,6 +201,20 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+
+  /* The accordion's heading only names the button inside it. */
+  .device-title {
+    margin: 0;
+    font: inherit;
+  }
+
+  .space-name {
+    margin: 0;
+    padding: 6px 8px 2px 28px;
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    font-weight: 500;
   }
 
   .device-head,
@@ -242,6 +324,14 @@
     outline: 2px solid var(--color-ring);
     outline-offset: -2px;
     background: var(--row-hover);
+  }
+
+  /* A device not heard from for a while steps back, still readable: its
+     line says "last synced" in words as well. */
+  .device[data-live="false"] .device-name,
+  .device[data-live="false"] .tab-title,
+  .device[data-live="false"] .glyph {
+    color: var(--color-muted);
   }
 
   @media (prefers-reduced-motion: reduce) {

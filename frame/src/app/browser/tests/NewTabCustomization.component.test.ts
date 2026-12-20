@@ -7,7 +7,7 @@ import { preferences } from "$domain/preferences";
 import { retryImage, newTabImage } from "$session/newtab-background.svelte";
 import { emitNativeEvent } from "$shared/testing/native-events";
 import { resourceTestServer } from "$shared/testing/resources/server";
-import { landscapeFixture } from "$shared/testing/account";
+import { landscapeFixture } from "$shared/testing/pictures";
 import type { MediaImportV1_Deserialize } from "$shared/ipc/bindings";
 import { loadNewTab } from "$features/newtab";
 import { loadSettings, handleNativeSection } from "$features/settings";

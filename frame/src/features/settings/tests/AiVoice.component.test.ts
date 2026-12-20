@@ -24,7 +24,7 @@ afterEach(() => vi.clearAllMocks());
 
 const status = (rest: Partial<VoiceStatusV1> = {}): VoiceStatusV1 => ({
   version: 1,
-  engines: ["on_device", "zephium", "open_ai"],
+  engines: ["on_device", "open_ai"],
   chosen: null,
   effective: "on_device",
   language: null,
@@ -56,14 +56,16 @@ test("Voice lists only usable engines and says where audio goes, in both themes"
   await shoot("on-device");
 
   native.language.mockResolvedValue(
-    status({ language: "pl-PL", on_device: null, effective: "zephium" }),
+    status({ language: "pl-PL", on_device: null, effective: "open_ai" }),
   );
   await page.getByRole("button", { name: "Language" }).click();
   await page.getByRole("option", { name: "Polish (Poland)" }).click();
   expect(native.language).toHaveBeenCalledWith("pl-PL");
   await expect
     .element(
-      page.getByText("This device can’t recognize Polish (Poland), so dictation in it uses ro AI."),
+      page.getByText(
+        "This device can’t recognize Polish (Poland), so dictation in it uses OpenAI.",
+      ),
     )
     .toBeVisible();
   await shoot("fallback");
@@ -87,9 +89,7 @@ test("with no engine on Windows the row says how to set one up", async () => {
     status({ engines: [], effective: null, on_device: null, languages: ["en-US"] }),
   );
   const screen = await render(VoiceRowStage);
-  await expect
-    .element(page.getByText("Sign in to ro AI or add an OpenAI or Groq key to dictate."))
-    .toBeVisible();
+  await expect.element(page.getByText("Add an OpenAI or Groq key to dictate.")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Dictation" })).toBeDisabled();
   await shoot("none");
   await screen.unmount();

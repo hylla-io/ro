@@ -47,7 +47,7 @@
       list.push({ label: copy.openBelow, run: () => void app.openBelow(tab.id) });
     if (app.inSplit(tab.id)) {
       list.push({ label: copy.closePane, run: () => void app.closePane(tab.id) });
-      list.push({ label: copy.closeSplit, run: () => void app.closeSplit() });
+      list.push({ label: copy.exitSplit, run: () => void app.closeSplit() });
     }
     list.push({
       label: copy.closeTab(titleOf(tab, copy.untitled)),

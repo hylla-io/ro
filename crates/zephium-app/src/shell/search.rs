@@ -536,6 +536,14 @@ impl Shell {
                                 )
                             })
                     })
+                    // Exit Split View is offered only where there is a split.
+                    .filter(|c| {
+                        c.id != "split.exit"
+                            || self
+                                .windows
+                                .focused()
+                                .is_some_and(|window| window.splits.is_some())
+                    })
                     .filter(|c| c.title.to_lowercase().contains(&needle))
                     .take(3)
                     .map(|c| SearchResult {

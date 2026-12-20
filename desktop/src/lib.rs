@@ -125,6 +125,7 @@ mod renderer_recovery;
 mod resource_close;
 mod search_providers;
 mod spaces;
+mod split_view;
 mod startup_alert;
 mod startup_recovery;
 #[cfg(feature = "work-development-traces")]
@@ -6540,6 +6541,12 @@ fn build_menu(
         .item(&item("window.newMini")?)
         .item(&item("note.new")?)
         .item(&item("split.choose")?)
+        .item(&build_command_menu_item_enabled(
+            handle,
+            &resolved,
+            split_view::EXIT,
+            split_view::shown(),
+        )?)
         .separator()
         .item(&item("page.save")?)
         .item(&item("page.print")?)
@@ -6930,6 +6937,7 @@ fn build_chrome_menu(
     let copy_link = item("page.copyLink", page)?;
     let second = PredefinedMenuItem::separator(handle)?;
     let split = item("split.choose", can_split)?;
+    let exit_split = item(split_view::EXIT, split_view::shown())?;
     let compact = item(SIDEBAR_COMPACT_COMMAND, true)?;
     let third = PredefinedMenuItem::separator(handle)?;
     let bookmarks = item("tool.bookmarks", true)?;
@@ -6943,6 +6951,7 @@ fn build_chrome_menu(
         &copy_link,
         &second,
         &split,
+        &exit_split,
         &compact,
         &third,
         &bookmarks,
@@ -7105,6 +7114,8 @@ fn build_profile_menu(
     let sides = private_window::items(handle, &resolved)?;
     let split =
         MenuItemBuilder::with_id("split.choose", menu_text::label("Split View…")).build(handle)?;
+    let exit_split =
+        build_command_menu_item_enabled(handle, &resolved, split_view::EXIT, split_view::shown())?;
     let second = PredefinedMenuItem::separator(handle)?;
     let notes = item("tool.notes")?;
     let tasks = item("tool.tasks")?;
@@ -7122,6 +7133,7 @@ fn build_profile_menu(
     items.extend(private_window::refs(&sides));
     items.extend([
         &split as &dyn tauri::menu::IsMenuItem<tauri::Wry>,
+        &exit_split,
         &second,
         &notes,
         &tasks,
@@ -7725,6 +7737,7 @@ fn finish_browser_setup(
             #[cfg(feature = "adblock-qa")]
             blocker_bench::items(&state);
             spaces::follow(&emit_handle, &state);
+            split_view::follow(&emit_handle, &state);
             page_assist::observe_items(&state);
             emit_to_privileged(&emit_handle, MAIN_LABEL, EVENT_ITEMS, &state)
         }
@@ -9822,6 +9835,44 @@ mod tests {
     }
 
     #[test]
+    fn every_native_menu_that_offers_split_view_offers_its_exit_only_in_a_split() {
+        let source = include_str!("lib.rs");
+        let body = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .unwrap_or_else(|| panic!("{start}"))
+        };
+        // Whitespace is dropped so the checks read the code, not its layout.
+        let flat = |text: &str| text.split_whitespace().collect::<String>();
+        // Each menu builds the item, enabled only in a split, and lists it
+        // right after Split View: an item built but left out of the list
+        // would never show.
+        for (menu, listed) in [
+            (
+                body("fn build_menu(", "fn install_menu_bar"),
+                ".item(&item(\"split.choose\")?).item(&build_command_menu_item_enabled(handle,&resolved,split_view::EXIT,split_view::shown(),)?)",
+            ),
+            (
+                body("fn build_chrome_menu(", "fn build_tab_menu("),
+                "&split,&exit_split,",
+            ),
+            (
+                body("fn build_profile_menu(", "fn handle_run_event"),
+                "&splitas&dyntauri::menu::IsMenuItem<tauri::Wry>,&exit_split,",
+            ),
+        ] {
+            let menu = flat(menu);
+            assert!(menu.contains("\"split.choose\""));
+            assert!(menu.contains("split_view::EXIT,split_view::shown()"));
+            assert!(menu.contains(listed), "{listed}");
+        }
+        let items = body("Projection::Items(state) => {", "Projection::Tab(tab)");
+        assert!(items.contains("split_view::follow(&emit_handle, &state);"));
+    }
+
+    #[test]
     fn svelte_sidebar_routes_add_and_split_selection_through_trusted_native_state() {
         let sidebar = crate::frame_sources::SRC_APP_SHELL_SVELTE;
         let shelf = crate::frame_sources::SRC_FEATURES_DOCK_TOOLSHELF_SVELTE;
@@ -9841,6 +9892,7 @@ mod tests {
             .next()
             .unwrap();
         assert!(native_menu.contains(r#"with_id("split.choose", menu_text::label("Split View…"))"#));
+        assert!(native_menu.contains("split_view::EXIT, split_view::shown()"));
         assert!(native_menu.contains(r#"item("tab.new")"#));
         assert!(sidebar.contains(r#"command.id === "split.choose""#));
         assert!(sidebar.contains("splitting = true"));

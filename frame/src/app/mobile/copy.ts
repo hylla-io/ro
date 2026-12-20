@@ -277,7 +277,7 @@ export const copy = {
   openAppletBelow: (name: string) => `Open ${name} below`,
   appletActions: (name: string) => `${name} actions`,
   closePane: "Close pane",
-  closeSplit: "Close split",
+  exitSplit: "Exit split view",
   /** A pane's name for VoiceOver, as a region. */
   paneLabel: (name: string) => `Pane: ${name}`,
   /** The button that makes a pane that is not focused the focused one. */

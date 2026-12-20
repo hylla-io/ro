@@ -12,6 +12,7 @@
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import { hostOf, isBlank } from "../model/format";
+  import SplitExit from "./SplitExit.svelte";
 
   let { app }: { app: MobileController } = $props();
 
@@ -19,6 +20,7 @@
   const host = $derived(tab && !isBlank(tab.url) ? hostOf(tab.url) : "");
   /** The space shown's tabs: the grid this opens shows them. */
   const count = $derived(app.spaceTabs.length);
+  let address: HTMLButtonElement | undefined = $state();
 </script>
 
 <nav class="bar" aria-label={copy.appName} data-private={tab?.private ?? false}>
@@ -51,6 +53,7 @@
   />
   <div class="pill">
     <button
+      bind:this={address}
       type="button"
       class="address"
       aria-label={copy.addressButton(host)}
@@ -70,6 +73,9 @@
       </button>
     {/if}
   </div>
+  <!-- A split shows in this bar too: an iPad window under the wide layout's
+       size that is still wide enough for panes. -->
+  <SplitExit {app} refocus={() => address} />
   <button
     type="button"
     class="count"

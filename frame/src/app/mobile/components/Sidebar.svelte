@@ -20,6 +20,7 @@
   import DevicesList from "./DevicesList.svelte";
   import KeptItems from "./KeptItems.svelte";
   import SpaceSwitcher from "./SpaceSwitcher.svelte";
+  import SplitExit from "./SplitExit.svelte";
   import TabMark from "./TabMark.svelte";
   import TabMenu, { type MenuItem } from "./TabMenu.svelte";
 
@@ -38,6 +39,7 @@
   const uid = $props.id();
   let aside: HTMLElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
+  let address: HTMLButtonElement | undefined = $state();
   let menu = $state<{ id: string; at: { x: number; y: number }; bounds: DOMRect } | null>(null);
   const menuTab = $derived(menu ? (tabs.find((item) => item.id === menu?.id) ?? null) : null);
 
@@ -66,7 +68,7 @@
       actions.push({ label: copy.openBelow, run: () => void app.openBelow(item.id) });
     if (app.inSplit(item.id)) {
       actions.push({ label: copy.closePane, run: () => void app.closePane(item.id) });
-      actions.push({ label: copy.closeSplit, run: () => void app.closeSplit() });
+      actions.push({ label: copy.exitSplit, run: () => void app.closeSplit() });
     }
     actions.push({
       label: copy.closeTab(titleOf(item, copy.untitled)),
@@ -116,6 +118,7 @@
       onclick={oncollapse}
     />
     <span class="spacer"></span>
+    <SplitExit {app} refocus={() => address} />
     <IconButton
       icon={ArrowLeft01Icon}
       label={copy.back}
@@ -143,6 +146,7 @@
   </div>
 
   <button
+    bind:this={address}
     type="button"
     class="address"
     data-private={tab?.private ?? false}

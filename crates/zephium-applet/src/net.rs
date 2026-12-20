@@ -553,6 +553,10 @@ fn tls_config() -> Result<Arc<rustls::ClientConfig>, NetError> {
     static CONFIG: OnceLock<Option<Arc<rustls::ClientConfig>>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
+            // rustls 0.23.48 deprecates the ring provider because ring has no
+            // post-quantum key exchange. The aws-lc-rs provider would add a C
+            // build to the iPhone and iPad binary; moving to it is its own change.
+            #[allow(deprecated)]
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let verifier = rustls_platform_verifier::Verifier::new(provider.clone()).ok()?;
             let mut config = rustls::ClientConfig::builder_with_provider(provider)

@@ -2312,8 +2312,8 @@ fn verify_blocker_product_lock(repository: &Path) -> Result<(), String> {
     const REGISTRY: [(&str, &str); 5] = [
         ("aws-lc-rs", "1.18.1"),
         ("reqwest", "0.13.4"),
-        ("rustls", "0.23.46"),
-        ("rustls-platform-verifier", "0.7.0"),
+        ("rustls", "0.23.49"),
+        ("rustls-platform-verifier", "0.7.1"),
         ("tough", "0.24.0"),
     ];
     const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";

@@ -506,6 +506,7 @@ fn trusted_extension_page_closure_removes_only_matching_typed_marker() {
         profile: other_profile,
         name: "Other".into(),
         look: Default::default(),
+        jar: zephium_core::logins::Jar::Main,
     }));
     let inactive_guest = ItemId::from(903);
     assert!(shell.items.insert_extension_tab(
@@ -1394,6 +1395,7 @@ fn keyboard_selection_walks_the_sidebar_from_favorites_through_pinned_folders() 
                 profile,
                 name: "Main".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             }],
             items: vec![
                 item(
@@ -1423,6 +1425,7 @@ fn keyboard_selection_walks_the_sidebar_from_favorites_through_pinned_folders() 
             active_item: Some(today_first),
             splits: None,
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         })),
         ..Default::default()
     });

@@ -568,12 +568,14 @@ fn register_public_profile(
                 profile: default,
                 name: "Public test default".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             },
             PersistedSpace {
                 id: SpaceId::generate(),
                 profile,
                 name: "Public Work test".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             },
         ],
         items: vec![],
@@ -581,6 +583,7 @@ fn register_public_profile(
         active_item: None,
         splits: None,
         recently_closed: vec![],
+        logins: Vec::new(),
     });
     if store.flush() {
         Ok(())

@@ -105,6 +105,7 @@ fn first_session() -> SessionState {
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         active_space: Some(space),
         ..SessionState::default()

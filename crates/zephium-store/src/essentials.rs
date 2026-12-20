@@ -126,6 +126,7 @@ mod tests {
             profile: ProfileId::from(profile),
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }
     }
 

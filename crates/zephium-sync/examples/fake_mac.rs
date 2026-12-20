@@ -184,6 +184,7 @@ mod mac {
                 profile,
                 name: "Space".into(),
                 look: SpaceLook::default(),
+                jar: zephium_core::logins::Jar::Main,
             }],
             active_space: Some(space),
             ..SessionState::default()

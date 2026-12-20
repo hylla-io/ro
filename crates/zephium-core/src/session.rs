@@ -6,11 +6,12 @@ use std::collections::HashSet;
 
 use url::Url;
 
-use crate::ids::{ClosedSessionId, ItemId, ProfileId, SpaceId};
+use crate::ids::{ClosedSessionId, ItemId, LoginSetId, ProfileId, SpaceId};
 use crate::item::{
     sanitize_page_title, BrowserOwnedTab, Item, ItemKind, Placement, TabContent, TabState,
 };
 use crate::items::Items;
+use crate::logins::{Jar, LoginSet, LoginSets};
 use crate::navigation;
 use crate::profiles::{Profile, ProfileKind, Profiles};
 use crate::spaces::{Space, SpaceLook, Spaces};
@@ -37,6 +38,18 @@ pub struct SessionState {
     pub splits: Option<Pane>,
     #[serde(default)]
     pub recently_closed: Vec<PersistedClosedTab>,
+    /// Sign-in sets of the saved profiles. Absent on snapshots from before
+    /// sets existed, and left out while there are none, so such a snapshot
+    /// stays byte-for-byte what an older build wrote and reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logins: Vec<PersistedLoginSet>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PersistedLoginSet {
+    pub id: LoginSetId,
+    pub profile: ProfileId,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -54,6 +67,10 @@ pub struct PersistedSpace {
     /// Absent on snapshots from before spaces had looks.
     #[serde(default, skip_serializing_if = "SpaceLook::is_default")]
     pub look: SpaceLook,
+    /// Absent, or null, on snapshots from before sign-in sets, and for a
+    /// space on Main sign-ins: both read as `Jar::Main`.
+    #[serde(default, skip_serializing_if = "Jar::is_main")]
+    pub jar: Jar,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -153,6 +170,7 @@ pub fn snapshot_with_recently_closed(
             profile: space.profile,
             name: space.name.clone(),
             look: space.look.clone(),
+            jar: space.jar,
         });
         for placement in space_placements(space.id) {
             collect(items, placement, &mut state.items);
@@ -248,6 +266,35 @@ pub struct Restored {
     pub active_item: Option<ItemId>,
     pub splits: Option<Pane>,
     pub recently_closed: Vec<PersistedClosedTab>,
+    pub logins: LoginSets,
+}
+
+/// Adds the sign-in sets of the snapshot's profiles to `state`. The
+/// `snapshot` functions leave them out; a caller that keeps sets passes them
+/// here, or a space's set would read back as Main.
+pub fn with_logins(mut state: SessionState, logins: &LoginSets) -> SessionState {
+    state.logins = logins
+        .iter()
+        .filter(|set| state.profiles.iter().any(|p| p.id == set.profile))
+        .map(|set| PersistedLoginSet {
+            id: set.id,
+            profile: set.profile,
+            name: set.name.clone(),
+        })
+        .collect();
+    // A jar whose set is not saved would read back as Main; save it as Main.
+    for space in &mut state.spaces {
+        if let Jar::Set(id) = space.jar {
+            if !state
+                .logins
+                .iter()
+                .any(|set| set.id == id && set.profile == space.profile)
+            {
+                space.jar = Jar::Main;
+            }
+        }
+    }
+    state
 }
 
 /// Rebuilds a persistence snapshot through the same validation path used at
@@ -255,14 +302,17 @@ pub struct Restored {
 /// dangerous URLs, and oversized legacy display data never land on disk.
 pub fn canonicalize(state: SessionState) -> SessionState {
     let restored = restore(state);
-    snapshot_with_recently_closed(
-        &restored.profiles,
-        &restored.spaces,
-        &restored.items,
-        restored.active_space,
-        restored.active_item,
-        restored.splits.as_ref(),
-        &restored.recently_closed,
+    with_logins(
+        snapshot_with_recently_closed(
+            &restored.profiles,
+            &restored.spaces,
+            &restored.items,
+            restored.active_space,
+            restored.active_item,
+            restored.splits.as_ref(),
+            &restored.recently_closed,
+        ),
+        &restored.logins,
     )
 }
 
@@ -279,14 +329,40 @@ pub fn restore(state: SessionState) -> Restored {
         });
     }
 
+    let mut logins = LoginSets::default();
+    for set in state
+        .logins
+        .into_iter()
+        .take(crate::logins::MAX_SESSION_LOGIN_SETS)
+    {
+        // A set's id names its store; one equal to a profile's id would share
+        // that profile's store, so it is dropped.
+        let profile_store = ProfileId::from_bytes(set.id.bytes());
+        if profiles.get(set.profile).is_some() && profiles.get(profile_store).is_none() {
+            logins.insert(LoginSet {
+                id: set.id,
+                profile: set.profile,
+                name: crate::logins::login_set_name(&set.name).unwrap_or_else(|| "Sign-ins".into()),
+            });
+        }
+    }
+
     let mut spaces = Spaces::default();
     for s in state.spaces.into_iter().take(MAX_SESSION_SPACES) {
         if profiles.get(s.profile).is_some() {
+            // A set that is gone, or another profile's, cannot hold this
+            // space's pages: they fall back to the profile's own store.
+            let jar = if logins.admits(s.profile, s.jar) {
+                s.jar
+            } else {
+                Jar::Main
+            };
             spaces.insert(Space {
                 id: s.id,
                 profile: s.profile,
                 name: bounded_name(&s.name, "Space"),
                 look: s.look.sanitized(),
+                jar,
             });
         }
     }
@@ -380,6 +456,7 @@ pub fn restore(state: SessionState) -> Restored {
         active_item,
         splits,
         recently_closed,
+        logins,
     }
 }
 
@@ -522,6 +599,7 @@ mod tests {
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: Jar::Main,
         });
         (profiles, spaces, Items::default(), profile, space)
     }
@@ -576,6 +654,7 @@ mod tests {
             profile,
             name: "Second".into(),
             look: Default::default(),
+            jar: Jar::Main,
         });
         let (kept_first, open_first, kept_second) =
             (ItemId::from(10), ItemId::from(11), ItemId::from(12));
@@ -793,6 +872,7 @@ mod tests {
             profile: incognito,
             name: "Private".into(),
             look: Default::default(),
+            jar: Jar::Main,
         });
         let fav = ItemId::from(20);
         items.insert_tab(
@@ -944,6 +1024,7 @@ mod tests {
                 profile,
                 name: "S".into(),
                 look: Default::default(),
+                jar: Jar::Main,
             }],
             items: vec![tab(10, Some(1_700_000_000_000)), tab(11, None)],
             ..SessionState::default()
@@ -979,6 +1060,7 @@ mod tests {
                 profile: ProfileId::from(1),
                 name: "Orphan".into(),
                 look: Default::default(),
+                jar: Jar::Main,
             }],
             items: vec![PersistedItem {
                 id: ItemId::from(10),
@@ -995,6 +1077,7 @@ mod tests {
             active_item: Some(ItemId::from(10)),
             splits: Some(Pane::leaf(ItemId::from(10))),
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         };
         let restored = restore(state);
         assert!(restored.spaces.is_empty());
@@ -1031,12 +1114,14 @@ mod tests {
                     profile,
                     name: "\u{2066}Work\n".into(),
                     look: Default::default(),
+                    jar: Jar::Main,
                 },
                 PersistedSpace {
                     id: private_space,
                     profile: private,
                     name: "Secret".into(),
                     look: Default::default(),
+                    jar: Jar::Main,
                 },
             ],
             items: vec![
@@ -1083,6 +1168,7 @@ mod tests {
                 b: Box::new(Pane::Leaf(kept)),
             }),
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         };
 
         let clean = canonicalize(state);
@@ -1121,6 +1207,7 @@ mod tests {
             profile,
             name: "Sibling".into(),
             look: Default::default(),
+            jar: Jar::Main,
         });
         let foreign_profile = ProfileId::from(4);
         let foreign_space = SpaceId::from(5);
@@ -1134,6 +1221,7 @@ mod tests {
             profile: foreign_profile,
             name: "Foreign".into(),
             look: Default::default(),
+            jar: Jar::Main,
         });
 
         let local = ItemId::from(10);
@@ -1282,5 +1370,155 @@ mod tests {
         let look = &restored.spaces.get(SpaceId::from(3)).unwrap().look;
         assert_eq!((look.color, &look.theme), (0, &None));
         assert_eq!(look.icon, Some(SpaceIcon::Symbol(4)));
+    }
+
+    fn logins_seed() -> (SessionState, LoginSetId) {
+        let (profiles, spaces, items, profile, _) = seed();
+        let mut sets = LoginSets::default();
+        let work = LoginSetId::from(7 << 100);
+        sets.create(work, profile, "Work", &profiles).unwrap();
+        let mut spaces = spaces;
+        assert!(spaces.create(SpaceId::from(3), profile, "Job", SpaceLook::default()));
+        assert_eq!(
+            spaces.set_jar(SpaceId::from(3), Jar::Set(work), &sets),
+            Ok(true)
+        );
+        let state = with_logins(
+            snapshot(&profiles, &spaces, &items, None, None, None),
+            &sets,
+        );
+        (state, work)
+    }
+
+    #[test]
+    fn sign_in_sets_and_a_spaces_jar_survive_a_restart() {
+        let (state, work) = logins_seed();
+        assert_eq!(state.logins.len(), 1);
+        assert_eq!(state.spaces[1].jar, Jar::Set(work));
+        assert_eq!(canonicalize(state.clone()), state);
+        let text = serde_json::to_string(&state).unwrap();
+        let back: SessionState = serde_json::from_str(&text).unwrap();
+        let restored = restore(back);
+        assert_eq!(restored.logins.get(work).unwrap().name, "Work");
+        assert_eq!(
+            restored.spaces.get(SpaceId::from(3)).unwrap().jar,
+            Jar::Set(work)
+        );
+        assert_eq!(
+            restored.spaces.get(SpaceId::from(2)).unwrap().jar,
+            Jar::Main
+        );
+    }
+
+    #[test]
+    fn a_snapshot_without_sign_in_sets_reads_as_main_and_writes_no_new_keys() {
+        let (profiles, spaces, items, _, space) = seed();
+        let state = snapshot(&profiles, &spaces, &items, None, None, None);
+        let value = serde_json::to_value(&state).unwrap();
+        assert!(value.get("logins").is_none());
+        assert!(value["spaces"][0].get("jar").is_none());
+        let old = r#"{"profiles":[{"id":"00000000000000000000000001","name":"P","kind":"Default"}],
+            "spaces":[{"id":"00000000000000000000000002","profile":"00000000000000000000000001","name":"S"}],
+            "items":[],"active_space":null,"active_item":null,"splits":null}"#;
+        let restored = restore(serde_json::from_str(old).unwrap());
+        assert_eq!(restored.spaces.get(space).unwrap().jar, Jar::Main);
+        assert!(restored.logins.is_empty());
+    }
+
+    #[test]
+    fn a_jar_naming_a_missing_or_foreign_set_reads_as_main() {
+        let (mut state, work) = logins_seed();
+        let other = ProfileId::from(9);
+        state.profiles.push(PersistedProfile {
+            id: other,
+            name: "Other".into(),
+            kind: ProfileKind::Named,
+        });
+        // The set now belongs to another profile than the space.
+        state.logins[0].profile = other;
+        let restored = restore(state.clone());
+        assert_eq!(
+            restored.spaces.get(SpaceId::from(3)).unwrap().jar,
+            Jar::Main
+        );
+        assert_eq!(restored.logins.of(other), [work]);
+        // The set is gone.
+        state.logins.clear();
+        let restored = restore(state);
+        assert_eq!(
+            restored.spaces.get(SpaceId::from(3)).unwrap().jar,
+            Jar::Main
+        );
+    }
+
+    #[test]
+    fn a_set_whose_id_names_a_profile_store_or_an_unsaved_profile_is_dropped() {
+        let (mut state, _) = logins_seed();
+        let clash = LoginSetId::from_bytes(state.profiles[0].id.bytes());
+        state.logins.push(PersistedLoginSet {
+            id: clash,
+            profile: state.profiles[0].id,
+            name: "Clash".into(),
+        });
+        state.logins.push(PersistedLoginSet {
+            id: LoginSetId::from(8 << 100),
+            profile: ProfileId::from(404),
+            name: "Orphan".into(),
+        });
+        state.logins.push(PersistedLoginSet {
+            id: LoginSetId::from(9 << 100),
+            profile: state.profiles[0].id,
+            name: "\u{202e}  ".into(),
+        });
+        let restored = restore(state);
+        assert!(restored.logins.get(clash).is_none());
+        assert!(restored.logins.get(LoginSetId::from(8 << 100)).is_none());
+        assert_eq!(
+            restored
+                .logins
+                .get(LoginSetId::from(9 << 100))
+                .unwrap()
+                .name,
+            "Sign-ins"
+        );
+    }
+
+    #[test]
+    fn with_logins_keeps_only_saved_profiles_sets_and_no_dangling_jar() {
+        let (profiles, spaces, items, profile, _) = seed();
+        let mut profiles = profiles;
+        let private = ProfileId::from(5);
+        profiles.insert(Profile {
+            id: private,
+            name: "Private".into(),
+            kind: ProfileKind::Incognito,
+        });
+        let mut sets = LoginSets::default();
+        let mine = LoginSetId::from(7 << 100);
+        sets.create(mine, profile, "Work", &profiles).unwrap();
+        assert!(sets.insert(LoginSet {
+            id: LoginSetId::from(8 << 100),
+            profile: private,
+            name: "Secret".into(),
+        }));
+        let mut spaces = spaces;
+        assert_eq!(
+            spaces.set_jar(SpaceId::from(2), Jar::Set(mine), &sets),
+            Ok(true)
+        );
+        let state = with_logins(
+            snapshot(&profiles, &spaces, &items, None, None, None),
+            &sets,
+        );
+        assert_eq!(
+            state.logins.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [mine]
+        );
+        assert_eq!(state.spaces[0].jar, Jar::Set(mine));
+        let bare = with_logins(
+            snapshot(&profiles, &spaces, &items, None, None, None),
+            &LoginSets::default(),
+        );
+        assert_eq!(bare.spaces[0].jar, Jar::Main);
     }
 }

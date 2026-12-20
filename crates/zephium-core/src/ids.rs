@@ -27,6 +27,11 @@ macro_rules! ulid_id {
             pub fn bytes(self) -> [u8; 16] {
                 self.0 .0.to_be_bytes()
             }
+
+            /// The inverse of [`Self::bytes`].
+            pub fn from_bytes(bytes: [u8; 16]) -> Self {
+                Self(Ulid(u128::from_be_bytes(bytes)))
+            }
         }
 
         impl fmt::Display for $name {
@@ -78,6 +83,7 @@ ulid_id!(ExtensionInstallId);
 ulid_id!(PagePermissionGrantId);
 ulid_id!(ScriptId);
 ulid_id!(UserscriptId);
+ulid_id!(LoginSetId);
 
 impl ExtensionInstallId {
     /// Mints a shell-edge identity strictly above the profile's durable

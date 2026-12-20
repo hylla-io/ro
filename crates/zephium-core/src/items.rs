@@ -977,6 +977,7 @@ mod tests {
                 profile,
                 name: "Space".into(),
                 look: Default::default(),
+                jar: crate::logins::Jar::Main,
             }));
         }
 

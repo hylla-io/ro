@@ -540,6 +540,7 @@ fn restart_with_native_proof_skips_engine_and_finishes_local_purge() {
             profile: default_profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         active_space: Some(default_space),
         ..SessionState::default()
@@ -585,6 +586,7 @@ fn recovered_finalize_not_authorized_is_a_terminal_invariant() {
             profile: default_profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         active_space: Some(default_space),
         ..SessionState::default()

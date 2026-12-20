@@ -20,6 +20,8 @@ pub mod injection;
 pub mod item;
 pub mod items;
 pub mod layout;
+/// Named sign-in sets: the cookie jars a profile's spaces may use.
+pub mod logins;
 pub mod macos;
 /// What a tab's media is doing, and which tab the sidebar's player follows.
 pub mod media;

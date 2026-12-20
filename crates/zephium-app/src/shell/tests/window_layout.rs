@@ -518,6 +518,7 @@ fn native_split_update_cannot_ratify_a_cross_space_tree() {
         profile,
         name: "Foreign".into(),
         look: Default::default(),
+        jar: zephium_core::logins::Jar::Main,
     }));
     assert!(shell.items.insert_tab(
         foreign,

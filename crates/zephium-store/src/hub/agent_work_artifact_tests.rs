@@ -111,12 +111,14 @@ fn register(hub: &mut Hub) {
             profile: 1_u128.into(),
             name: "Fixture".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         items: vec![],
         active_space: Some(2_u128.into()),
         active_item: None,
         splits: None,
         recently_closed: vec![],
+        logins: Vec::new(),
     })
     .unwrap();
 }

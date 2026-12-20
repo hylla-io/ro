@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
-use crate::ids::{ProfileId, SpaceId};
+use std::collections::BTreeSet;
+
+use crate::ids::{LoginSetId, ProfileId, SpaceId};
+use crate::logins::{Jar, LoginSetError, LoginSets};
 
 /// Curated symbols the frame draws by index, and the avatar hues shared with
 /// profiles.
@@ -124,6 +127,9 @@ pub struct Space {
     pub profile: ProfileId,
     pub name: String,
     pub look: SpaceLook,
+    /// Where the space's pages keep sign-ins. `Jar::Main` unless the person
+    /// picked a set of the space's own profile.
+    pub jar: Jar,
 }
 
 /// Unforgeable aggregate proof of the exact spaces removed for one profile.
@@ -208,7 +214,7 @@ impl Spaces {
     }
 
     /// Adds a space for `profile` within both the profile's and the
-    /// aggregate's bounds.
+    /// aggregate's bounds. Its pages use the profile's Main sign-ins.
     pub fn create(&mut self, id: SpaceId, profile: ProfileId, name: &str, look: SpaceLook) -> bool {
         let Some(name) = space_name(name) else {
             return false;
@@ -220,7 +226,67 @@ impl Spaces {
                 profile,
                 name,
                 look,
+                jar: Jar::Main,
             })
+    }
+
+    /// `create`, with the sign-ins the space uses. A set of another profile,
+    /// or one `sets` does not hold, is refused.
+    pub fn create_with_jar(
+        &mut self,
+        id: SpaceId,
+        profile: ProfileId,
+        name: &str,
+        look: SpaceLook,
+        jar: Jar,
+        sets: &LoginSets,
+    ) -> bool {
+        sets.admits(profile, jar) && self.create(id, profile, name, look) && {
+            self.map.get_mut(&id).expect("just created").jar = jar;
+            true
+        }
+    }
+
+    /// Points a space at other sign-ins. `Ok(false)` when it already uses
+    /// them. Views of the space whose store differs are the shell's to
+    /// rebuild.
+    pub fn set_jar(
+        &mut self,
+        id: SpaceId,
+        jar: Jar,
+        sets: &LoginSets,
+    ) -> Result<bool, LoginSetError> {
+        let space = self.map.get_mut(&id).ok_or(LoginSetError::UnknownSpace)?;
+        if let Jar::Set(set) = jar {
+            match sets.get(set) {
+                None => return Err(LoginSetError::Unknown),
+                Some(found) if found.profile != space.profile => {
+                    return Err(LoginSetError::OtherProfile)
+                }
+                Some(_) => {}
+            }
+        }
+        if space.jar == jar {
+            return Ok(false);
+        }
+        space.jar = jar;
+        Ok(true)
+    }
+
+    /// The sign-in sets that `profile`'s spaces use.
+    pub fn sets_in_use(&self, profile: ProfileId) -> BTreeSet<LoginSetId> {
+        self.iter()
+            .filter(|space| space.profile == profile)
+            .filter_map(|space| space.jar.set())
+            .collect()
+    }
+
+    /// `profile`'s spaces that use `jar`, in the person's order.
+    pub fn using(&self, profile: ProfileId, jar: Jar) -> Vec<SpaceId> {
+        self.iter()
+            .filter(|space| space.profile == profile && space.jar == jar)
+            .map(|space| space.id)
+            .collect()
     }
 
     pub fn update(&mut self, id: SpaceId, name: &str, look: SpaceLook) -> bool {
@@ -288,6 +354,7 @@ mod tests {
             profile: ProfileId::from(profile),
             name: format!("Space {id}"),
             look: SpaceLook::default(),
+            jar: Jar::Main,
         }
     }
 
@@ -409,5 +476,84 @@ mod tests {
         assert!(spaces.remove(SpaceId::from(2)).is_none());
         assert!(spaces.remove(SpaceId::from(9)).is_none());
         assert_eq!(spaces.of(ProfileId::from(1)), [SpaceId::from(2)]);
+    }
+
+    fn sets() -> (LoginSets, LoginSetId, LoginSetId) {
+        use crate::profiles::{Profile, ProfileKind, Profiles};
+        let mut profiles = Profiles::default();
+        for id in [1, 2] {
+            assert!(profiles.insert(Profile {
+                id: ProfileId::from(id),
+                name: "P".into(),
+                kind: ProfileKind::Named,
+            }));
+        }
+        let (mine, theirs) = (LoginSetId::from(1 << 100), LoginSetId::from(2 << 100));
+        let mut sets = LoginSets::default();
+        sets.create(mine, ProfileId::from(1), "Work", &profiles)
+            .unwrap();
+        sets.create(theirs, ProfileId::from(2), "Bank", &profiles)
+            .unwrap();
+        (sets, mine, theirs)
+    }
+
+    #[test]
+    fn a_new_space_uses_main_sign_ins() {
+        let mut spaces = Spaces::default();
+        assert!(spaces.create(
+            SpaceId::from(1),
+            ProfileId::from(1),
+            "S",
+            SpaceLook::default()
+        ));
+        assert_eq!(spaces.get(SpaceId::from(1)).unwrap().jar, Jar::Main);
+        assert!(spaces.sets_in_use(ProfileId::from(1)).is_empty());
+    }
+
+    #[test]
+    fn a_space_takes_only_a_set_of_its_own_profile() {
+        let (sets, mine, theirs) = sets();
+        let me = ProfileId::from(1);
+        let mut spaces = Spaces::default();
+        let look = SpaceLook::default;
+        assert!(!spaces.create_with_jar(
+            SpaceId::from(1),
+            me,
+            "S",
+            look(),
+            Jar::Set(theirs),
+            &sets
+        ));
+        assert!(spaces.get(SpaceId::from(1)).is_none());
+        let gone = LoginSetId::from(3 << 100);
+        assert!(!spaces.create_with_jar(SpaceId::from(1), me, "S", look(), Jar::Set(gone), &sets));
+        assert!(spaces.create_with_jar(SpaceId::from(1), me, "S", look(), Jar::Set(mine), &sets));
+        assert_eq!(spaces.get(SpaceId::from(1)).unwrap().jar, Jar::Set(mine));
+        assert!(spaces.create(SpaceId::from(2), me, "T", look()));
+
+        let two = SpaceId::from(2);
+        assert_eq!(
+            spaces.set_jar(two, Jar::Set(theirs), &sets),
+            Err(LoginSetError::OtherProfile)
+        );
+        assert_eq!(
+            spaces.set_jar(two, Jar::Set(gone), &sets),
+            Err(LoginSetError::Unknown)
+        );
+        assert_eq!(
+            spaces.set_jar(SpaceId::from(9), Jar::Main, &sets),
+            Err(LoginSetError::UnknownSpace)
+        );
+        assert_eq!(spaces.get(two).unwrap().jar, Jar::Main);
+        assert_eq!(spaces.set_jar(two, Jar::Set(mine), &sets), Ok(true));
+        assert_eq!(spaces.set_jar(two, Jar::Set(mine), &sets), Ok(false));
+        assert_eq!(spaces.sets_in_use(me), BTreeSet::from([mine]));
+        assert_eq!(spaces.using(me, Jar::Set(mine)), [SpaceId::from(1), two]);
+        assert_eq!(spaces.set_jar(two, Jar::Main, &sets), Ok(true));
+        assert_eq!(spaces.using(me, Jar::Main), [two]);
+        assert!(spaces.sets_in_use(ProfileId::from(2)).is_empty());
+        // A rename or a new look leaves the sign-ins as they were.
+        assert!(spaces.update(SpaceId::from(1), "Renamed", look()));
+        assert_eq!(spaces.get(SpaceId::from(1)).unwrap().jar, Jar::Set(mine));
     }
 }

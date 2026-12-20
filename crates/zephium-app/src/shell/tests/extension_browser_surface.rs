@@ -13,6 +13,7 @@ pub(super) fn install_profile(shell: &mut Shell, profile: ProfileId, spaces: &[S
             profile,
             name: format!("Space {space}"),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }));
     }
 }

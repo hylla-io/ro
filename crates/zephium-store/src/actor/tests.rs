@@ -292,6 +292,7 @@ fn sample() -> SessionState {
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         items: vec![
             PersistedItem {
@@ -331,6 +332,7 @@ fn sample() -> SessionState {
             b: Box::new(Pane::Leaf(ItemId::from(11))),
         }),
         recently_closed: Vec::new(),
+        logins: Vec::new(),
     }
 }
 
@@ -346,6 +348,7 @@ fn two_profile_sample() -> SessionState {
         profile: ProfileId::from(3),
         name: "Work".into(),
         look: Default::default(),
+        jar: zephium_core::logins::Jar::Main,
     });
     state
 }
@@ -3279,12 +3282,14 @@ fn maximum_valid_session_fits_snapshot_budget() {
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         items,
         active_space: Some(space),
         active_item: Some(ItemId::from(100)),
         splits: None,
         recently_closed: Vec::new(),
+        logins: Vec::new(),
     });
     let encoded = serde_json::to_vec(&state).unwrap();
     assert!(
@@ -3737,12 +3742,14 @@ fn profile_deletion_rejects_a_hard_link_to_another_profile_database() {
             profile: survivor,
             name: "Work".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         items: Vec::new(),
         active_space: Some(SpaceId::from(4)),
         active_item: None,
         splits: None,
         recently_closed: Vec::new(),
+        logins: Vec::new(),
     };
     assert_eq!(
         hub.authorize_profile_deletion(deleted, &filtered).unwrap(),

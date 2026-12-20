@@ -152,6 +152,11 @@ impl EngineHost {
                 .emit_for(event_token, EngineEvent::ViewCreationFailed { id });
             return;
         }
+        if !self.admit_login_set_store(partition) {
+            self.sink
+                .emit_for(event_token, EngineEvent::ViewCreationFailed { id });
+            return;
+        }
         if self.views.contains_key(&id) {
             eprintln!("view-create: duplicate live tab identity");
             self.sink
@@ -712,6 +717,12 @@ impl EngineHost {
             }
             return None;
         }
+        if !self.admit_login_set_store(partition) {
+            if report_failure {
+                event_permit.emit(&self.sink, EngineEvent::ViewCreationFailed { id: id.get() });
+            }
+            return None;
+        }
         let title_permit = event_permit.clone();
         let site_preferences = self
             .blocker_sites
@@ -945,6 +956,15 @@ impl EngineHost {
             let profile = partition.profile();
             let expected_directory = match partition {
                 Partition::Ephemeral(_) => None,
+                // WebKitGTK keeps one context per profile here; a set's view
+                // was refused at admission rather than put in that context.
+                Partition::Jar(..) => {
+                    if report_failure {
+                        event_permit
+                            .emit(&self.sink, EngineEvent::ViewCreationFailed { id: id.get() });
+                    }
+                    return None;
+                }
                 Partition::Default(_) | Partition::Persistent(_) => {
                     match crate::erasure::prepare_profile_directory(&self.profiles_root, profile) {
                         Ok(path) => Some(path),
@@ -970,7 +990,7 @@ impl EngineHost {
             let builder = if context_is_new {
                 let context = match match partition {
                     Partition::Ephemeral(_) => wry::WebContext::new_ephemeral(),
-                    Partition::Default(_) | Partition::Persistent(_) => {
+                    Partition::Default(_) | Partition::Persistent(_) | Partition::Jar(..) => {
                         wry::WebContext::try_new(expected_directory.clone())
                     }
                 } {
@@ -1009,7 +1029,16 @@ impl EngineHost {
             let profile = partition.profile();
             let root = match partition {
                 Partition::Ephemeral(_) => self.private_runtime.root(),
-                _ => &self.profiles_root,
+                // A WebView2 user data folder is the profile's; a set's view
+                // was refused at admission rather than put in it.
+                Partition::Jar(..) => {
+                    if report_failure {
+                        event_permit
+                            .emit(&self.sink, EngineEvent::ViewCreationFailed { id: id.get() });
+                    }
+                    return None;
+                }
+                Partition::Default(_) | Partition::Persistent(_) => &self.profiles_root,
             };
             let path = match crate::erasure::prepare_profile_directory(root, profile) {
                 Ok(path) => path,
@@ -1146,6 +1175,30 @@ impl EngineHost {
                         builder.with_webview_configuration(configuration),
                         Some(store),
                     )
+                }
+                // A sign-in set's own store, with no extension runtime: one
+                // runtime serves one store, and tabs of other sign-ins run
+                // without extensions at first. No scriptlet context either,
+                // as it rides on that runtime.
+                Partition::Jar(_, set) => {
+                    use wry::WebViewBuilderExtMacos;
+                    let configuration =
+                        match crate::platform::imp::new_login_set_configuration(set.bytes()) {
+                            Ok(configuration) => configuration,
+                            Err(error) => {
+                                eprintln!(
+                                    "privacy: cannot configure a sign-in set's view: {error}"
+                                );
+                                if report_failure {
+                                    event_permit.emit(
+                                        &self.sink,
+                                        EngineEvent::ViewCreationFailed { id: id.get() },
+                                    );
+                                }
+                                return None;
+                            }
+                        };
+                    (builder.with_webview_configuration(configuration), None)
                 }
                 Partition::Default(profile) | Partition::Persistent(profile) => {
                     use wry::WebViewBuilderExtMacos;
@@ -1929,15 +1982,17 @@ impl EngineHost {
         }
 
         builder = match partition {
-            Partition::Default(profile) | Partition::Persistent(profile) => {
+            Partition::Default(_) | Partition::Persistent(_) | Partition::Jar(..) => {
                 #[cfg(target_os = "macos")]
-                {
-                    use wry::WebViewBuilderExtDarwin;
-                    builder.with_data_store_identifier(profile.bytes())
+                match partition.store_identifier() {
+                    Some(identifier) => {
+                        use wry::WebViewBuilderExtDarwin;
+                        builder.with_data_store_identifier(identifier)
+                    }
+                    None => return None,
                 }
                 #[cfg(not(target_os = "macos"))]
                 {
-                    let _ = profile;
                     builder
                 }
             }

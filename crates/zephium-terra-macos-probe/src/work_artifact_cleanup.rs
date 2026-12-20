@@ -46,6 +46,8 @@ impl Cleanup {
                 let result = native.clone();
                 engine.erase_profile_data(
                     profile,
+                    // A probe's own profile never has sign-in sets.
+                    Vec::new(),
                     Box::new(move |outcome| {
                         result.store(
                             match outcome {

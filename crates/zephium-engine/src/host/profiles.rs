@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use zephium_core::ids::{ItemId, ProfileId};
+use zephium_core::ids::{ItemId, LoginSetId, ProfileId};
 #[cfg(target_os = "windows")]
 use zephium_core::ports::engine::EngineEvent;
 use zephium_core::ports::engine::Partition;
@@ -217,9 +217,213 @@ pub(super) const MAX_PROFILE_PERSISTENCE_BINDINGS: usize =
 
 fn profile_persistence_class(partition: Partition) -> ProfilePersistenceClass {
     match partition {
-        Partition::Default(_) | Partition::Persistent(_) => ProfilePersistenceClass::Durable,
+        Partition::Default(_) | Partition::Persistent(_) | Partition::Jar(..) => {
+            ProfilePersistenceClass::Durable
+        }
         Partition::Ephemeral(_) => ProfilePersistenceClass::Ephemeral,
     }
+}
+
+impl EngineHost {
+    /// Admits the partition's store: a sign-in set only where this platform
+    /// gives it one, only for the profile that owns it, and never a store
+    /// that is a profile's own or Work's.
+    pub(super) fn admit_login_set_store(&mut self, partition: Partition) -> bool {
+        let admitted = bind_login_set_store(
+            &mut self.login_set_owners,
+            &self.profile_persistence_classes,
+            partition,
+        );
+        if !admitted {
+            eprintln!("privacy: rejected a sign-in set's store for this profile or platform");
+        }
+        admitted
+    }
+}
+
+/// Whether this platform gives a sign-in set a store of its own. Where it
+/// does not, a set's view is refused, never put in the profile's store.
+pub(super) const PLATFORM_HAS_LOGIN_SET_STORES: bool = cfg!(target_os = "macos");
+
+pub(super) const MAX_LOGIN_SET_BINDINGS: usize = zephium_core::logins::MAX_SESSION_LOGIN_SETS;
+
+/// Whether the set's id names a profile's own store or a profile's Work
+/// store, so that its store would be another's.
+fn names_another_store(set: LoginSetId, profiles: impl IntoIterator<Item = ProfileId>) -> bool {
+    let store = set.bytes();
+    profiles.into_iter().any(|profile| {
+        profile.bytes() == store || crate::work_website_data::identifier(profile) == store
+    })
+}
+
+/// Binds a sign-in set to the one profile that owns it, for the rest of the
+/// process, and refuses a set whose store would be any profile's own or
+/// Work's, or a profile whose own store is a known set's. Every other
+/// partition passes untouched.
+pub(super) fn bind_login_set_store(
+    owners: &mut HashMap<LoginSetId, ProfileId>,
+    profiles: &HashMap<ProfileId, ProfilePersistenceClass>,
+    partition: Partition,
+) -> bool {
+    let profile = partition.profile();
+    if owners.contains_key(&LoginSetId::from_bytes(profile.bytes())) {
+        return false;
+    }
+    let Partition::Jar(_, set) = partition else {
+        return true;
+    };
+    if !PLATFORM_HAS_LOGIN_SET_STORES
+        || names_another_store(set, profiles.keys().copied().chain([profile]))
+    {
+        return false;
+    }
+    match owners.get(&set) {
+        Some(owner) => *owner == profile,
+        None if owners.len() >= MAX_LOGIN_SET_BINDINGS => false,
+        None => {
+            owners.insert(set, profile);
+            true
+        }
+    }
+}
+
+/// Whether `set` may be `profile`'s: not bound to another profile, and not
+/// naming any profile's own or Work store.
+fn set_may_be_profiles(
+    profile: ProfileId,
+    set: LoginSetId,
+    owners: &HashMap<LoginSetId, ProfileId>,
+    profiles: &[ProfileId],
+) -> bool {
+    owners.get(&set).is_none_or(|owner| *owner == profile)
+        && !names_another_store(set, profiles.iter().copied())
+}
+
+/// The completion of one sign-in set's erasure, answered once. Dropped
+/// unanswered, it answers `Failed`, so a refused dispatch never leaves the
+/// caller waiting.
+#[derive(Clone)]
+pub(crate) struct LoginSetErasureDone(Arc<OnceOutcome>);
+
+type OutcomeDone = Box<dyn FnOnce(zephium_core::ports::engine::ProfileDataErasureOutcome) + Send>;
+
+struct OnceOutcome(std::sync::Mutex<Option<OutcomeDone>>);
+
+impl OnceOutcome {
+    fn finish(&self, outcome: zephium_core::ports::engine::ProfileDataErasureOutcome) {
+        let done = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(done) = done {
+            done(outcome);
+        }
+    }
+}
+
+impl Drop for OnceOutcome {
+    fn drop(&mut self) {
+        self.finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
+    }
+}
+
+impl LoginSetErasureDone {
+    pub(crate) fn new(done: OutcomeDone) -> Self {
+        Self(Arc::new(OnceOutcome(std::sync::Mutex::new(Some(done)))))
+    }
+
+    pub(crate) fn finish(&self, outcome: zephium_core::ports::engine::ProfileDataErasureOutcome) {
+        self.0.finish(outcome);
+    }
+}
+
+impl EngineHost {
+    /// Closes every view in one sign-in set's store and removes the store.
+    /// Refused for a profile being erased, which removes it anyway, and for
+    /// a set this process knows as another profile's.
+    pub(crate) fn erase_login_set_data(
+        &mut self,
+        profile: ProfileId,
+        set: LoginSetId,
+        done: LoginSetErasureDone,
+    ) {
+        use zephium_core::ports::engine::ProfileDataErasureOutcome as Outcome;
+        let profiles: Vec<ProfileId> = self
+            .profile_persistence_classes
+            .keys()
+            .chain(self.erasure_tombstones.iter())
+            .copied()
+            .chain([profile])
+            .collect();
+        if self.erasure_tombstones.contains(&profile)
+            || !set_may_be_profiles(profile, set, &self.login_set_owners, &profiles)
+        {
+            done.finish(Outcome::Failed);
+            return;
+        }
+        let jar = Partition::Jar(profile, set);
+        let mut ids: Vec<ItemId> = self
+            .partitions
+            .iter()
+            .filter_map(|(id, partition)| (*partition == jar).then_some(*id))
+            .collect();
+        ids.sort();
+        for id in ids {
+            self.close(id);
+        }
+        if self
+            .spare
+            .as_ref()
+            .is_some_and(|spare| spare.partition == jar)
+        {
+            self.spare = None;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // WebKit removes a named store only once nothing holds it.
+            self.release_closing_views(profile);
+            crate::platform::imp::erase_login_set_store(set.bytes(), move |outcome| {
+                done.finish(outcome)
+            });
+        }
+        // No other platform makes a set store: a set's view is refused there.
+        #[cfg(not(target_os = "macos"))]
+        done.finish(Outcome::Verified);
+    }
+}
+
+/// The sign-in set stores erased with `profile`: each set the caller names
+/// and each set the profile opened in this process, once each, in id order.
+/// A set this process knows as another profile's, or whose id names a
+/// profile's own or Work store, is left alone: it is not this profile's.
+pub(super) fn login_set_stores_to_erase(
+    profile: ProfileId,
+    named: &[LoginSetId],
+    owners: &HashMap<LoginSetId, ProfileId>,
+    profiles: impl IntoIterator<Item = ProfileId>,
+) -> Vec<[u8; 16]> {
+    let profiles: Vec<ProfileId> = profiles.into_iter().chain([profile]).collect();
+    let sets: std::collections::BTreeSet<LoginSetId> = named
+        .iter()
+        .copied()
+        .chain(
+            owners
+                .iter()
+                .filter(|(_, owner)| **owner == profile)
+                .map(|(set, _)| *set),
+        )
+        .collect();
+    sets.into_iter()
+        .filter(|set| {
+            let theirs = set_may_be_profiles(profile, *set, owners, &profiles);
+            if !theirs {
+                eprintln!("privacy: a named sign-in set is not this profile's; left alone");
+            }
+            theirs
+        })
+        .map(LoginSetId::bytes)
+        .collect()
 }
 
 pub(super) fn bind_profile_persistence_class(
@@ -842,6 +1046,7 @@ impl EngineHost {
     pub(crate) fn erase_profile_data(
         &mut self,
         profile: ProfileId,
+        login_sets: Vec<LoginSetId>,
         completion: Arc<crate::erasure::Completion>,
     ) {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -862,7 +1067,7 @@ impl EngineHost {
                     }
                     let rejected = completion.clone();
                     if !super::dispatch::try_with_profile_erasure(move |host| {
-                        host.erase_profile_data(profile, completion)
+                        host.erase_profile_data(profile, login_sets, completion)
                     }) {
                         rejected
                             .finish(zephium_core::ports::engine::ProfileDataErasureOutcome::Failed);
@@ -880,6 +1085,19 @@ impl EngineHost {
             return;
         }
         self.forget_discarded_state(profile, None);
+        // Every sign-in set store of the profile: those the caller names and
+        // those this process opened for it. The bindings stay, like the
+        // profile's tombstone, so a retry lists the same stores.
+        let set_stores = login_set_stores_to_erase(
+            profile,
+            &login_sets,
+            &self.login_set_owners,
+            self.profile_persistence_classes
+                .keys()
+                .chain(self.erasure_tombstones.iter())
+                .copied()
+                .filter(|known| *known != profile),
+        );
         #[cfg(all(
             feature = "agentic-browser",
             any(target_os = "macos", target_os = "windows")
@@ -1038,7 +1256,10 @@ impl EngineHost {
         #[cfg(all(target_os = "macos", feature = "agentic-browser"))]
         self.work_data_stores.remove(&profile);
         #[cfg(target_os = "macos")]
-        crate::platform::imp::erase_profile_data(profile, ephemeral_stores, completion);
+        crate::platform::imp::erase_profile_data(profile, set_stores, ephemeral_stores, completion);
+        // No other platform makes a set store: a set's view is refused there.
+        #[cfg(not(target_os = "macos"))]
+        let _ = set_stores;
         #[cfg(all(unix, not(target_os = "macos")))]
         crate::platform::imp::erase_profile_data(
             managers,

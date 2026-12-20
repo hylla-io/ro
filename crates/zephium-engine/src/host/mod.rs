@@ -125,6 +125,7 @@ pub(crate) use dispatch::{
 pub(crate) use profiles::release_linux_erasure_obligations;
 #[cfg(target_os = "macos")]
 pub(crate) use profiles::release_macos_erasure_obligation;
+pub(crate) use profiles::LoginSetErasureDone;
 #[cfg(all(target_os = "macos", feature = "agentic-browser-qa"))]
 pub(crate) use scripts::protected_script_specs_for_native_probe;
 
@@ -596,6 +597,9 @@ pub(crate) struct EngineHost {
     // storage in one process. Closing, crashing, or erasing a profile does not
     // relax this binding and therefore cannot resurrect a UDF in private mode.
     profile_persistence_classes: HashMap<ProfileId, ProfilePersistenceClass>,
+    // Each sign-in set this process has given a store, and the one profile
+    // that owns it. Never relaxed by a close; erasure lists from it too.
+    login_set_owners: HashMap<zephium_core::ids::LoginSetId, ProfileId>,
     content_policies: HashMap<ProfileId, ProfileContentPolicy>,
     style_worker: Option<style_worker::StyleWorker>,
     main_dispatch: crate::MainThreadDispatch,

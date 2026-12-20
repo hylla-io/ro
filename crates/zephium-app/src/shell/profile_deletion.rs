@@ -770,6 +770,11 @@ impl Shell {
         });
         self.engine.erase_profile_data(
             profile,
+            // The shell keeps no sign-in sets yet, so names none; the engine
+            // still erases every set store it opened for the profile. The
+            // piece that gives the shell its sets must pass the profile's
+            // sets here.
+            Vec::new(),
             Box::new(move |outcome| {
                 let mut pending = inbox
                     .lock()

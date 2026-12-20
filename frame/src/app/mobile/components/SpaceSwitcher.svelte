@@ -7,7 +7,6 @@
   import { arrowMove, opensContextMenu } from "../model/keyboard";
   import AppletMark from "./AppletMark.svelte";
   import SpaceMark from "./SpaceMark.svelte";
-  import MarkSquare from "./MarkSquare.svelte";
   import TabMenu, { type MenuItem } from "./TabMenu.svelte";
   import Tile from "./Tile.svelte";
 
@@ -119,8 +118,10 @@
       </li>
     </ul>
   </nav>
-  <!-- The applets are a section of their own after the spaces, drawn as
-       tiles the size of Essentials: each takes the whole screen. -->
+  <!-- The applets are a section of their own after the spaces: like a
+       space they are not of any one space. Each is its own app icon, with
+       no name under it, and opens as a page does (the whole screen in that
+       layout). -->
   {#if applets.length > 0}
     <h2 class="heading" id={`${uid}-applets`}>{copy.applets}</h2>
     <nav aria-labelledby={`${uid}-applets`}>
@@ -147,14 +148,13 @@
               {@attach longPress((at) => openMenu(applet.name, at))}
             >
               {#snippet mark()}
-                <MarkSquare size="large">
-                  <AppletMark
-                    {applet}
-                    image={app.appletIcon(applet.name)}
-                    size={28}
-                    letterSize={22}
-                  />
-                </MarkSquare>
+                <AppletMark
+                  {applet}
+                  image={app.appletIcon(applet.name)}
+                  size={44}
+                  letterSize={26}
+                  tile
+                />
               {/snippet}
             </Tile>
           </li>
@@ -231,7 +231,7 @@
   }
 
   .heading {
-    margin: 6px 8px 0;
+    margin: 10px 8px 4px;
     color: var(--color-muted);
     font-size: 0.75rem;
     font-weight: 600;

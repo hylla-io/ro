@@ -161,12 +161,14 @@
 
   <SpaceSwitcher {app} />
 
-  <!-- One scroller: the space's Essentials, kept pages and tabs. A sideways
-       swipe shows the next space. The other devices are behind the Devices
-       button in the foot. -->
+  <!-- One scroller under a hairline: the space's Essentials, kept pages and
+       tabs; above it, what is in no one space (the spaces, the applets). A
+       sideways swipe shows the next space. New tab stays put under it, and
+       the other devices are behind the Devices button in the foot. -->
   <div class="scroller scrolls" {@attach swipe((forward) => void app.stepSpace(forward))}>
     {#if space?.essentials.length}
-      <section class="group" aria-label={copy.essentials}>
+      <section class="group" aria-labelledby={`${uid}-essentials`}>
+        <h2 id={`${uid}-essentials`}>{copy.essentials}</h2>
         <KeptItems {app} shelf="essentials" items={space.essentials} layout="tiles" />
       </section>
     {/if}
@@ -206,12 +208,13 @@
           </li>
         {/each}
       </ul>
-      <button type="button" class="new" onclick={() => app.startNewTab()}>
-        <span class="plus" aria-hidden="true"><Icon icon={Add01Icon} size={16} /></span>
-        <span>{copy.newTab}</span>
-      </button>
     </nav>
   </div>
+
+  <button type="button" class="new" onclick={() => app.startNewTab()}>
+    <span class="plus" aria-hidden="true"><Icon icon={Add01Icon} size={16} /></span>
+    <span>{copy.newTab}</span>
+  </button>
 
   <div class="foot">
     <IconButton
@@ -337,7 +340,9 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-top: 4px;
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border);
     touch-action: pan-y;
   }
 
@@ -423,8 +428,9 @@
     align-items: center;
     gap: 10px;
     width: 100%;
+    flex: none;
     min-height: 44px;
-    margin-top: 2px;
+    margin-block: 4px;
     padding: 0 8px;
     border: 0;
     border-radius: var(--radius-row);

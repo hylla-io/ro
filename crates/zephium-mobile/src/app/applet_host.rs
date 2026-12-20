@@ -1123,8 +1123,9 @@ pub(crate) async fn applet_sync_now(app: AppHandle, name: String) -> Reply<Liste
     .map_err(|error| error.to_string())?
 }
 
-/// Brings applet `name` to the front over the whole screen: its tab when
-/// it has one, so it is as it was left, else a new one. Returns the tab's id.
+/// Brings applet `name` to the front: its tab when it has one, so it is as
+/// it was left, else a new one. It takes the page area as a page does, or
+/// the whole screen in the whole-screen layout. Returns the tab's id.
 #[tauri::command]
 pub(crate) fn applet_open(app: AppHandle, name: String) -> Reply<String> {
     let hub = hub(&app).ok_or("the applet host is not ready")?;

@@ -518,11 +518,13 @@ fn place(app: &AppHandle, pages: &mut Pages) {
             create(app, pages, id, url, *private, *restored);
         }
     }
-    // An applet in front takes the bare whole screen, whatever the page
-    // layout says (`Layout::for_applet`).
-    let applet = active
-        .as_ref()
-        .is_some_and(|shown| crate::applet::is_applet_url(&shown.url));
+    // An applet in front takes the bare whole screen in the whole-screen
+    // layout (`Layout::for_applet`); in the standard layout it is placed as
+    // a page is, inside the bars.
+    let applet = pages.layout.is_some_and(|layout| layout.whole)
+        && active
+            .as_ref()
+            .is_some_and(|shown| crate::applet::is_applet_url(&shown.url));
     let layout = if applet {
         pages.layout.map(Layout::for_applet)
     } else {

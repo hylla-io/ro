@@ -23,6 +23,7 @@
     { value: "here", label: copy.thisDevice(app.state.device) },
     { value: "devices", label: copy.devices },
   ]);
+  const uid = $props.id();
   let grid: HTMLElement | undefined = $state();
   let menu = $state<{ id: string; at: { x: number; y: number }; bounds: DOMRect } | null>(null);
   const menuTab = $derived(menu ? (tabs.find((tab) => tab.id === menu?.id) ?? null) : null);
@@ -95,7 +96,8 @@
     <div class="devices"><DevicesList {app} /></div>
   {:else}
     {#if space?.essentials.length}
-      <section class="kept" aria-label={copy.essentials}>
+      <section class="kept" aria-labelledby={`${uid}-essentials`}>
+        <h2 id={`${uid}-essentials`}>{copy.essentials}</h2>
         <KeptItems {app} shelf="essentials" items={space.essentials} layout="tiles" />
       </section>
     {/if}
@@ -205,6 +207,13 @@
 
   .kept {
     padding: 0 16px 12px;
+  }
+
+  .kept h2 {
+    margin: 0 8px 4px;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
   }
 
   .devices {

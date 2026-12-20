@@ -13,7 +13,8 @@
   }: {
     item: { title: string; url: string };
     isPrivate?: boolean;
-    size?: "regular" | "large";
+    /** "tile": the icon alone, 44 points, for an Essential (`Tile`). */
+    size?: "regular" | "large" | "tile";
   } = $props();
 
   // The site's icon, which its page decoded into fixed pixels; the chrome
@@ -21,16 +22,20 @@
   // private tab shows only that it is private.
   const icon = $derived(isPrivate ? null : pageIcons.forPage(item.url));
   const letter = $derived(monogram(item));
+  const big = $derived(size !== "regular");
 </script>
 
-<MarkSquare {size} lit={isPrivate} data-private={isPrivate} data-icon={icon ? "" : undefined}>
-  {#if isPrivate}<Icon
-      icon={IncognitoIcon}
-      size={size === "large" ? 22 : 16}
-    />{:else if icon}<FavIcon
+<MarkSquare
+  {size}
+  lit={isPrivate}
+  bare={size === "tile" && !isPrivate && !!icon}
+  data-private={isPrivate}
+  data-icon={icon ? "" : undefined}
+>
+  {#if isPrivate}<Icon icon={IncognitoIcon} size={big ? 22 : 16} />{:else if icon}<FavIcon
       image={icon.image}
       tone={icon.tone}
-      size={size === "large" ? 28 : 18}
+      size={size === "tile" ? 44 : size === "large" ? 28 : 18}
       lit
     />{:else if letter}{letter}{:else}<span class="dot"></span>{/if}
 </MarkSquare>

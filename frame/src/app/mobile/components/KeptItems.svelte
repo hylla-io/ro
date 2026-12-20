@@ -88,7 +88,7 @@
           oncontextmenu={(event) => event.preventDefault()}
           {@attach longPress((at) => openMenu(item.id, at))}
         >
-          {#snippet mark()}<TabMark {item} size="large" />{/snippet}
+          {#snippet mark()}<TabMark {item} size="tile" />{/snippet}
           {#snippet badge()}{#if item.pending}<span class="pending" aria-hidden="true"
               ></span>{/if}{/snippet}
         </Tile>

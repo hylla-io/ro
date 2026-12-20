@@ -190,15 +190,17 @@ pub enum SearchEngine {
     Google,
 }
 
-/// How a page shares the screen with the navigation.
+/// How a page, or an applet, shares the screen with the navigation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PageLayout {
     /// The page takes the whole screen; a small floating button brings the
-    /// navigation back over it.
-    #[default]
+    /// navigation back over it. An applet in front takes it bare, and its
+    /// floating button is the Back button.
     Whole,
-    /// The bars stay, and the page gets the room they leave.
+    /// The bars stay, and the page gets the room they leave; an applet
+    /// opens the same way, inside the bars, like a page.
+    #[default]
     Standard,
 }
 
@@ -288,7 +290,7 @@ mod tests {
         assert!(value["tabs"][0].get("error").is_none());
         assert_eq!(value["settings"]["searchEngine"], "duckduckgo");
         assert_eq!(value["settings"]["contentBlocking"], true);
-        assert_eq!(value["settings"]["pageLayout"], "whole");
+        assert_eq!(value["settings"]["pageLayout"], "standard");
         assert_eq!(value["navigation"], false);
         assert_eq!(value["sync"]["paired"], false);
     }
@@ -325,7 +327,7 @@ mod tests {
             (
                 "kept before the setting existed",
                 r#"{"searchEngine":"google","contentBlocking":false}"#,
-                Some(PageLayout::Whole),
+                Some(PageLayout::Standard),
             ),
             (
                 "standard",

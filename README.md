@@ -6,18 +6,49 @@
 
 ro (Swedish for "inner peace" or "tranquility") is a quiet, minimal browser. It
 draws pages with the system's own WebKit, keeps your data on your devices, and
-stays out of the way.
+stays out of the way. ro is made by Hylla, Inc.
+
+## What ro will never do
+
+1. **See your data.** We have no server that could.
+2. **Track you, or send telemetry.**
+3. **Make money.** ro is not for sale and sells nothing.
+4. **Sell you AI.** You bring your own key.
+5. **Close its source.**
+
+ro contains no code that contacts a server of ours. All of its code is in this
+repository, so anyone can check these claims. The
+[privacy page](https://ro.hylla.io/privacy.html) lists everything ro sends,
+who gets it, and when.
+
+## What it is
 
 - **Mac, iPhone and iPad.** One Rust core, a Svelte interface, and each page
   in the system WebKit view.
-- **Sync over your own Tailscale.** History syncs between your Mac and your
-  phone over your own tailnet. The Mac is the hub. Nothing goes through a
-  server of ours.
+- **Sync over your own Tailscale.** ro does not sync for you. Your devices
+  talk to each other over your own Tailscale network. We are never in
+  between, and we never see anything. The connection is built in, in
+  Settings › Sync. History, your library (spaces, Essentials and kept tabs),
+  each device's open tabs and site icons sync. Private windows, cookies,
+  sign-ins and downloads do not.
 - **Applets.** Small web apps, each with its own entry, that open
   whole-screen or beside a page.
 - **Built-in protection.** A native ad and tracker blocker, built on Brave's
   [adblock-rust](https://github.com/brave/adblock-rust) with the EasyList,
-  EasyPrivacy and uBlock Origin lists.
+  EasyPrivacy and uBlock Origin lists. ro aims to protect you from ad
+  tracking and from personalized ("surveillance") pricing; today, that means
+  this blocker.
+- **Your own AI key.** Hylla offers no AI service in ro. AI features do
+  nothing until you add your own key, and you can change the prompts.
+
+## Get ro
+
+ro is at version 0.0.1, early. The Mac app is on the
+[releases page](https://github.com/hylla-io/ro/releases). The iPhone and iPad
+app is in TestFlight, by invitation.
+
+Report a fault or ask for a feature in
+[GitHub issues](https://github.com/hylla-io/ro/issues).
 
 ## Build and check
 
@@ -60,8 +91,9 @@ Report a vulnerability privately. See [SECURITY.md](SECURITY.md).
 
 ## Credit and licence
 
-ro is based on [Zephium](https://github.com/zephium-browser/Zephium),
-(c) its authors, under the Mozilla Public License 2.0. See [NOTICE](NOTICE).
+ro is a fork of Zephium, MPL-2.0. The upstream project is
+[Zephium](https://github.com/zephium-browser/Zephium), (c) its authors, under
+the Mozilla Public License 2.0. See [NOTICE](NOTICE).
 
 ro is licensed under the [Mozilla Public License 2.0](LICENSE).
 

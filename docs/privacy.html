@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Privacy — ro</title>
-<meta name="description" content="What ro stores, what it syncs and which connections it makes.">
-<link rel="icon" type="image/png" sizes="128x128" href="zephium-icon.png">
+<meta name="description" content="What ro will never do, what leaves your device and when, and what stays on it.">
+<link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -29,13 +29,54 @@
 </nav>
 </header>
 <main>
-<p class="updated">Last updated: 19 December 2026</p>
-<p>This page says what ro keeps, what it sends, and where.</p>
-<p>It is written from ro's source code. ro is early (version 0.0.1), and this page will change with it.</p>
+<h1>Privacy</h1>
+<p class="updated">Last updated: 20 December 2026</p>
 
-<h2>What ro stores on your device</h2>
+<h2>What ro will never do</h2>
+<ol class="promises">
+<li><strong>See your data.</strong> We have no server that could.</li>
+<li><strong>Track you, or send telemetry.</strong></li>
+<li><strong>Make money.</strong> ro is not for sale and sells nothing.</li>
+<li><strong>Sell you AI.</strong> You bring your own key.</li>
+<li><strong>Close its source.</strong></li>
+</ol>
+
+<h2>ro does not sync for you</h2>
+<p>Your devices talk to each other over your own Tailscale network. We are never in between, and we never see anything.</p>
+<p>If you want your devices to share tabs and history, you use your own Tailscale network. ro has the connection built in, in Settings › Sync.</p>
+<p>ro contains no code that contacts a server of ours. All of ro's code is open source, so anyone can check this.</p>
+
+<h2>What leaves your device, and when</h2>
+<p>Pages you open talk to their own sites. Beyond that, this is everything ro sends, who gets it, and whether it is on from the start.</p>
 <ul>
-<li>On a Mac, ro keeps your history, bookmarks, download records, settings, profiles, spaces, tabs and site icons in local database files in its app data folder. The same folder holds your Work documents and runs, AI chats, notes, per-site permissions and zoom levels, user scripts, installed extensions and their data, applets, sync data (paired devices and their secrets), and a backup copy of the main database.</li>
+<li><strong>Search suggestions</strong>: off from the start. Only if you turn them on does what you type in the address bar go to your search engine before you press Enter. Suggestions from your own history and tabs never leave your device.</li>
+<li><strong>Blocker filter lists</strong> (Mac): always on. Blocking ads and trackers is part of what ro is, so there is no switch. About once a day, ro downloads its filter lists from easylist.to and ublockorigin.github.io. Those sites see your IP address and the name of the app asking, nothing else. On iPhone and iPad, the rules come with the app.</li>
+<li><strong>Extension updates</strong> (Mac): off until you allow them. ro asks once, when you install your first extension from the Chrome Web Store. If you allow it, ro sends the ids and versions of your store extensions, and a Chrome version number, to Google every 5 hours, and downloads newer versions from Google. &ldquo;Check now&rdquo; does one check when you ask.</li>
+<li><strong>Site icons</strong>: ro fetches a site's icon from that site itself, over https, with no cookies and no referrer. It never uses an icon service, and never fetches icons in private windows.</li>
+<li><strong>Sync</strong>: off until you pair a device. It goes only to your own devices, over your own Tailscale network. See &ldquo;Sync, in detail&rdquo; below.</li>
+<li><strong>Applets</strong>: only applets you pair. An applet keeps a copy on your device and talks only to its own server, over your Tailscale network. It reaches an AI service only if you add a connection with your own key. That key is kept in the Keychain.</li>
+<li><strong>AI and Work</strong>: these do nothing until you add your own key. Then your prompts and page content go to the provider you chose. Hylla runs no AI service, and you can change the prompts. When you use Work, it also reads public web pages, fetches a YouTube link's title and picture from YouTube, and reaches GitHub or MCP servers you connect.</li>
+<li><strong>Dictation in Work</strong> (Mac): runs on the Mac when the Mac can recognize your language. Audio goes to OpenAI or Groq only if you choose one of them, or if the Mac cannot recognize your language and you have added a key for one of them.</li>
+<li><strong>Safe browsing</strong>: ro has no list of its own. ro leaves the system web engine's fraudulent-website setting at Apple's default. We have not yet checked what that default contacts for ro.</li>
+</ul>
+<p>This version makes no update checks. There is no telemetry, no analytics and no crash upload. There is no account, no purchase and no subscription.</p>
+
+<h3>Sync, in detail</h3>
+<ul>
+<li>Sync starts only after you pair a device. You can turn it off.</li>
+<li>The Mac listens only on its Tailscale addresses. It refuses any caller that is not on your Tailscale network.</li>
+<li>Every request is signed with a secret made at pairing. The pairing link or code carries that secret, so show it only to your own devices.</li>
+<li>A pairing code lasts 10 minutes, and you approve each new device on your Mac.</li>
+<li>Tailscale encrypts the traffic between your devices. When a direct path is not possible, Tailscale may relay the traffic, still encrypted. ro adds signing on top; it does not add a second layer of encryption.</li>
+<li>What syncs: history, your library (spaces, Essentials and kept tabs), each device's open tabs, and site icons. Your Mac can hand site icons to your phone.</li>
+<li>Private windows are never shared. Cookies, sign-ins and downloads do not sync.</li>
+<li>The pairing secret is stored in a private file on each device, not in the Keychain.</li>
+</ul>
+
+<h2>What stays on your device</h2>
+<p>All of this stays on your device. We cannot see it.</p>
+<ul>
+<li>On a Mac, ro keeps your history, Essentials and kept tabs, download records, settings, profiles, spaces, tabs and site icons in local database files in its app data folder. The same folder holds your Work documents and runs, AI chats, notes, per-site permissions and zoom levels, user scripts, installed extensions and their data, applets, sync data (paired devices and their secrets), and a backup copy of the main database.</li>
 <li>ro adds no encryption of its own to these files. They rely on your device's own protection.</li>
 <li>History is capped at about 50,000 entries and 64 MB per profile. The cap is applied every few hundred visits, so history can briefly run a little over it.</li>
 <li>Cookies and site data are kept by the system web engine (WebKit), one store per profile. Sites that Work visits get a store of their own, kept apart from your browsing.</li>
@@ -43,39 +84,7 @@
 <li>Downloaded files go to the folder you choose. Only a small record of each download is kept in ro's database.</li>
 <li>On a Mac, ro writes a private log, and a crash note if it crashes, under <code>~/Library/Logs</code>. Old log files are removed after about a week. ro never sends them anywhere.</li>
 <li>On iPhone and iPad, ro keeps your history in a local database, and your tabs, settings, synced spaces and pairing in small private files in the app's folder. Applets you pair keep their files and notes there too.</li>
-<li>Keys you add for AI connections go into the system Keychain, never into a file. On iPhone and iPad they stay on that device and are not in iCloud.</li>
-</ul>
-
-<h2>Sync between your own devices</h2>
-<ul>
-<li>Sync starts only after you pair a device. You can turn it off.</li>
-<li>Your devices talk to each other over your own Tailscale network, encrypted end to end. No server of ours is involved. When a direct path is not possible, Tailscale may pass the encrypted traffic through one of its relays.</li>
-<li>The Mac listens only on its Tailscale addresses, never on your local network.</li>
-<li>Every request and reply is signed with a secret made at pairing. The pairing link or code carries that secret, so show it only to your own devices.</li>
-<li>A pairing code lasts 10 minutes, and you approve each new device on your Mac.</li>
-<li>What syncs: history, your library (spaces, Essentials, kept tabs) and each device's open tabs. Deletions sync too.</li>
-<li>Bookmarks, downloads and cookies do not sync.</li>
-<li>The pairing secret is stored in a private file on each device, not in the Keychain.</li>
-</ul>
-
-<h2>Connections ro makes on its own</h2>
-<p>Pages you open talk to their own sites. Beyond that, these are the connections ro makes by itself.</p>
-<ul>
-<li><strong>Search suggestions</strong> (Mac). As you type in the address bar, ro sends what you type to your search engine for suggestions. The default engine is DuckDuckGo. Not in private windows. You can turn this off: Settings, Search suggestions. The iPhone and iPad app does not fetch suggestions.</li>
-<li><strong>Blocker filter lists</strong> (Mac). ro downloads its ad and tracker filter lists from easylist.to and ublockorigin.github.io, and checks them for updates about once a day; one list is checked every few hours. There is no setting to stop this yet. The iPhone and iPad app downloads no lists; its rules come with the app.</li>
-<li><strong>Site icons</strong> (Mac). When ro needs a site's icon (for a page you open, a Work source, or a site in Settings), ro may fetch it from that site by itself. It sends no cookies and no referrer. It never does this in private windows or when a proxy is set. There is no setting to stop this yet.</li>
-<li><strong>Extension updates</strong> (Mac). If you installed extensions from the Chrome Web Store, ro checks Google's update service for them every 5 hours. It sends each extension's id and version and a Chrome version number, and downloads any newer version from Google. With no store extensions, nothing is sent. To stop it, remove those extensions.</li>
-<li><strong>Safe browsing</strong>. ro has no list of its own. On Mac, iPhone and iPad, ro leaves the system web engine's fraudulent-website setting at Apple's default. We have not yet checked what that default contacts for ro.</li>
-</ul>
-<p>ro makes no update checks: the updater is switched off in this version.</p>
-<p>On iPhone and iPad, ro's own code makes no connections by itself, except sync with your Mac and applets you pair. An applet keeps a copy of its web app and its notes on your device, and syncs with its own server over Tailscale every few minutes. If you set up an AI connection for an applet, it can reach that AI service; its key goes in the Keychain. Applets work the same way on the Mac.</p>
-
-<h2>Features you set up yourself</h2>
-<ul>
-<li>Work and AI features are off until you use them. When you use them, ro sends your request and page content to the AI provider you set up, with your own key. Work also reads public web pages and search results, fetches icons and pictures for its sources, and reaches GitHub or MCP servers if you connect them. Sites that Work visits get their own cookie store, kept apart from your browsing.</li>
-<li>Secrets for MCP servers you add go into the system Keychain.</li>
-<li>Voice dictation on Mac runs on the Mac when the Mac can recognize your language. Audio goes to OpenAI or Groq if you choose one of them, or if the Mac cannot recognize your language and you have added a key for one of them.</li>
-<li>Pasting a YouTube link into Work looks up its title at youtube.com and fetches its picture from YouTube's image server (i.ytimg.com), without cookies.</li>
+<li>Keys you add for AI connections, and secrets for MCP servers you add, go into the system Keychain, never into a file. On iPhone and iPad they stay on that device and are not in iCloud.</li>
 </ul>
 
 <h2>Permissions ro asks for</h2>
@@ -92,34 +101,17 @@
 
 <h2>Passwords and passkeys</h2>
 <ul>
-<li>ro never stores your passwords and is not shown them. When you pick a login in the system Passwords panel, the system fills it into the page, as in Safari.</li>
-<li>When you ask to fill a login, the system Passwords panel opens. You pick a login, and the system fills it.</li>
-<li>ro and the page are not told which logins you have saved.</li>
-<li>Passkeys are handled by the system. ro only asks whether passkeys are allowed. It never reads them.</li>
+<li>ro never stores your passwords and never sees them. When you ask to fill a login, the system Passwords panel opens. You pick a login, and the system fills it into the page, as in Safari.</li>
+<li>Passkeys are handled by the system. ro never reads them.</li>
 </ul>
 
-<h2>Accounts, purchases and analytics</h2>
-<ul>
-<li>No accounts. Account features are switched off, and ro contacts no account server.</li>
-<li>No purchases. The account and billing features are switched off in this build.</li>
-<li>No analytics, telemetry or crash uploads. A diagnostic summary is put together only when you ask, and you decide whether to share it.</li>
-</ul>
+<h2>How to check us</h2>
+<p>All of ro's code is open source, under the Mozilla Public License 2.0, at <a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a>. Anyone can read it and check what this page says.</p>
+<p>This page comes from reading the code, not from watching network traffic. ro is early (version 0.0.1), and this page will change with it.</p>
 
-<h2>App Sandbox</h2>
-<p>The Mac app does not run in Apple's App Sandbox; it relies on macOS's own permission prompts.</p>
-
-<h2>Not yet checked</h2>
-<p>We say plainly what we have not yet verified:</p>
-<ul>
-<li>What the system web engine's safe-browsing check contacts on Mac, iPhone and iPad.</li>
-<li>Whether turning the blocker off for a profile also pauses filter-list downloads.</li>
-<li>Where exactly WebKit keeps cookies on disk.</li>
-<li>Whether the Passwords panel shows only logins for the current site.</li>
-</ul>
-<p>This page comes from reading the code, not from watching network traffic.</p>
-
-<h2>Questions</h2>
-<p>Ask on GitHub: <a href="https://github.com/hylla-io/ro/issues">github.com/hylla-io/ro/issues</a>. Issues there are public, so do not post anything private.</p>
+<h2>Contact</h2>
+<p>ro is made by Hylla, Inc.</p>
+<p>Ask a question or report a fault on GitHub: <a href="https://github.com/hylla-io/ro/issues">github.com/hylla-io/ro/issues</a>. You need a GitHub account. Issues there are public, so do not post anything private.</p>
 </main>
 <footer class="site-footer">
 <p>ro is based on Zephium and shares its MPL-2.0 licence.</p>

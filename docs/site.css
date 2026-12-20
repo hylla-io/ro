@@ -46,6 +46,11 @@ p { margin: 0 0 1rem; }
 .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--rule); }
 .btn.secondary:hover { border-color: var(--muted); }
 .facts { list-style: none; margin: 0 0 3rem; padding: 0; }
+.promises { margin: 0 0 1.5rem; padding-left: 1.5rem; }
+.promises li { margin-bottom: 0.5rem; }
+.promises li::marker { color: var(--accent); }
+.promises strong { font-weight: 600; }
+.note { color: var(--muted); margin: 0 0 3rem; }
 .facts li { padding: 0.875rem 0; border-bottom: 1px solid var(--rule); }
 .facts li:first-child { border-top: 1px solid var(--rule); }
 .facts strong { display: block; font-weight: 600; }

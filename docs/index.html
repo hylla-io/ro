@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>ro — a calm browser for Mac, iPhone and iPad</title>
-<meta name="description" content="ro is a calm, minimal web browser for Mac, iPhone and iPad.">
-<link rel="icon" type="image/png" sizes="128x128" href="zephium-icon.png">
+<meta name="description" content="ro is a calm, minimal web browser for Mac, iPhone and iPad. It never sees your data, never tracks you, and its source is open.">
+<link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -44,6 +44,16 @@
 <span class="pill">Version 0.0.1 · early days</span>
 </section>
 
+<h2>What ro will never do</h2>
+<ol class="promises">
+<li><strong>See your data.</strong> We have no server that could.</li>
+<li><strong>Track you, or send telemetry.</strong></li>
+<li><strong>Make money.</strong> ro is not for sale and sells nothing.</li>
+<li><strong>Sell you AI.</strong> You bring your own key.</li>
+<li><strong>Close its source.</strong></li>
+</ol>
+<p class="note">ro does not sync for you. Your devices talk to each other over your own Tailscale network. We are never in between, and we never see anything.</p>
+
 <h2>Get ro</h2>
 <div class="cards">
 <div class="card">
@@ -60,9 +70,12 @@
 
 <h2>Good to know</h2>
 <ul class="facts">
-<li><strong>A separate product</strong><span>ro is based on Zephium, an open-source browser. Thanks to the Zephium authors.</span></li>
-<li><strong>No accounts, no purchases, no analytics</strong><span>ro has no account server, sells nothing and sends no telemetry or crash reports.</span></li>
-<li><strong>Sync on your own network</strong><span>Your devices sync directly with each other over your own Tailscale network. No server of ours is involved.</span></li>
+<li><strong>Made by Hylla, Inc.</strong><span>ro is based on Zephium, an open-source browser. Thanks to the Zephium authors.</span></li>
+<li><strong>No account, no purchase, no telemetry</strong><span>ro contains no code that contacts a server of ours. It sends no analytics or crash reports.</span></li>
+<li><strong>Sync on your own network</strong><span>To share tabs and history between your devices, you use your own Tailscale network. The connection is built in, in Settings › Sync.</span></li>
+<li><strong>Your own AI key</strong><span>Hylla offers no AI service in ro. AI features do nothing until you add your own key, and you can change the prompts.</span></li>
+<li><strong>Less tracking</strong><span>ro aims to protect you from ad tracking and from personalized (&ldquo;surveillance&rdquo;) pricing. Today, that means a built-in ad and tracker blocker.</span></li>
+<li><strong>Open source</strong><span>All of ro's code is open, under the Mozilla Public License 2.0, so anyone can check these claims.</span></li>
 <li><strong>Passwords stay with the system</strong><span>The system Passwords panel fills your logins. ro never reads or stores them.</span></li>
 <li><strong>Early days</strong><span>ro is at version 0.0.1. Expect rough edges.</span></li>
 </ul>

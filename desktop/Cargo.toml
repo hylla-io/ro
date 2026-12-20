@@ -120,6 +120,9 @@ json-patch = "3"
 
 [dependencies]
 tao = "=0.35.3"
+# Sync and applets are shared by every desktop, not only the Mac.
+zephium-sync = { path = "../crates/zephium-sync", version = "=0.1.0" }
+zephium-applet = { path = "../crates/zephium-applet", version = "=0.1.0" }
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "stream", "system-proxy"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "ico", "bmp"] }
 tokio = { workspace = true, features = ["time", "fs", "io-util"] }
@@ -207,7 +210,5 @@ objc2-web-kit = "0.3"
 objc2-user-notifications = "0.3"
 objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 raw-window-handle.workspace = true
-zephium-sync = { path = "../crates/zephium-sync", version = "=0.1.0" }
-zephium-applet = { path = "../crates/zephium-applet", version = "=0.1.0" }
 wry.workspace = true
 security-framework = { version = "=3.7.0", default-features = false }

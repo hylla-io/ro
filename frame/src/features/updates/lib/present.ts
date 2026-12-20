@@ -109,8 +109,7 @@ export const pillBusy = (pill: UpdatePill) =>
   pill.kind === "installing" || (pill.kind === "restart" && pill.pending);
 
 export function activatePill(pill: UpdatePill) {
-  if (pill.kind === "manual")
-    void commands.browserOpenUrl(releaseNotesUrl(pill.version), true).catch(() => {});
+  if (pill.kind === "manual") void commands.browserOpenUrl(releaseNotesUrl(), true).catch(() => {});
   else if (pill.kind === "ready") void updates.relaunch();
   else if (pill.kind === "restart") void runtime.relaunch();
 }

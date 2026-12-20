@@ -643,7 +643,7 @@ test("a run that ended short says what is missing and offers the one thing that 
   session.dispose();
 });
 
-test("a run stopped by spent ro AI usage says so and offers the fix", async () => {
+test("a run stopped by a provider out of credit says so and offers the fix", async () => {
   const session = new WorkSession("profile");
   session.selected = "objective";
   const failed = agentRun("failed");
@@ -654,85 +654,17 @@ test("a run stopped by spent ro AI usage says so and offers the fix", async () =
       turn: 2,
       kind: { kind: "turn" },
       status: "failed",
-      note: "ro AI's included usage is spent",
-      model_fault: "hosted_usage",
+      note: "OpenAI refused: out of credit",
+      model_fault: "provider_credit",
     },
   ];
   session.projection = { ...structuredClone(projection), executions: [failed] };
   const screen = await render(AgentLine, { session });
   await expect
-    .element(screen.getByText("You’ve used your included ro AI usage.", { exact: true }))
+    .element(screen.getByText("The model provider’s account is out of credit.", { exact: true }))
     .toBeVisible();
-  await screen.getByRole("button", { name: "Upgrade or use a key" }).click();
-  expect(native.command).toHaveBeenCalledWith("settings.account");
-  await screen.unmount();
-  session.dispose();
-});
-
-test.each([
-  ["plan_required", "This model needs a different ro plan.", "See plans", "settings.account"],
-  [
-    "billing_review",
-    "Your ro account is under billing review.",
-    "Open account",
-    "settings.account",
-  ],
-  [
-    "daily_limit",
-    "You’ve reached your daily limit. It resets at",
-    "Change limit",
-    "settings.account",
-  ],
-  [
-    "free_usage_paused",
-    "Free ro AI usage is paused right now. Credits and your own key still work.",
-    "See plans",
-    "settings.account",
-  ],
-  [
-    "hosted_paused",
-    "ro AI is paused for now. Try again later, or use your own key.",
-    "Use your own key",
-    "settings.ai",
-  ],
-] as const)(
-  "a hosted %s refusal says so and offers its one fix",
-  async (fault, line, label, command) => {
-    const session = new WorkSession("profile");
-    session.selected = "objective";
-    const failed = agentRun("failed");
-    failed.steps = [
-      ...failed.steps!,
-      { id: "turn-2", turn: 2, kind: { kind: "turn" }, status: "failed", model_fault: fault },
-    ];
-    session.projection = { ...structuredClone(projection), executions: [failed] };
-    const screen = await render(AgentLine, { session });
-    await expect.element(screen.getByText(line)).toBeVisible();
-    await screen.getByRole("button", { name: label, exact: true }).click();
-    expect(native.command).toHaveBeenCalledWith(command);
-    await screen.unmount();
-    session.dispose();
-  },
-);
-
-test("zephium still confirming earlier requests asks for a moment and offers a plain retry", async () => {
-  const session = new WorkSession("profile");
-  session.selected = "objective";
-  const failed = agentRun("failed");
-  failed.steps = [
-    ...failed.steps!,
-    { id: "turn-2", turn: 2, kind: { kind: "turn" }, status: "failed", model_fault: "hosted_busy" },
-  ];
-  session.projection = { ...structuredClone(projection), executions: [failed] };
-  const screen = await render(AgentLine, { session });
-  await expect
-    .element(
-      screen.getByText("ro AI is still confirming your earlier requests. Try again in a moment."),
-    )
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Try again", exact: true }))
-    .toBeVisible();
+  await screen.getByRole("button", { name: "Models and keys…" }).click();
+  expect(native.command).toHaveBeenCalledWith("settings.ai");
   await screen.unmount();
   session.dispose();
 });

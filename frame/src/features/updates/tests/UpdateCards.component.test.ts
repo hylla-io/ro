@@ -210,7 +210,7 @@ test("manual installation remains actionable in the sidebar and compact rail", a
   await start({ state: "manualInstall", version: "1.0.2" }, { "notice.seen-version": "1.0.1" });
   const screen = await render(UpdateCards);
   await screen.getByRole("button", { name: "Download and install manually" }).click();
-  expect(native.openUrl).toHaveBeenCalledWith("https://zephium.app/changelog#v1-0-2", true);
+  expect(native.openUrl).toHaveBeenCalledWith("https://github.com/hylla-io/ro/releases", true);
   await screen.unmount();
   const rail = await render(UpdateGlyph, { props: { onabout: vi.fn() } });
   await rail.getByRole("button", { name: "Download and install manually" }).click();

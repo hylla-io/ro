@@ -11,8 +11,6 @@ export function engineName(engine: VoiceEngineV1): string {
   switch (engine) {
     case "on_device":
       return IS_MAC ? m.voice_engine_mac() : m.voice_engine_device();
-    case "zephium":
-      return m.voice_engine_zephium();
     case "open_ai":
       return m.voice_engine_openai();
     case "groq":
@@ -56,10 +54,7 @@ export class VoiceSettings {
     };
     let stops: (() => void)[];
     try {
-      stops = await listenAll([
-        events.workModelsChanged.listen(refresh),
-        events.accountChanged.listen(refresh),
-      ]);
+      stops = await listenAll([events.workModelsChanged.listen(refresh)]);
     } catch {
       if (generation === this.generation) {
         this.active = false;

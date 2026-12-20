@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn windows_targets_share_legacy_names_only_for_shipped_and_dev() {
-        let target = "app.zephium.account|https://api.zephium.app";
+        let target = "app.zephium.agent-provider.openai";
         for identity in ["app.zephium", "app.zephium.dev"] {
             let namespace = TargetNamespace::new(identity).unwrap();
             assert_eq!(namespace.wide(target, false).unwrap(), terminated(target));
@@ -83,7 +83,7 @@ mod tests {
         let name = qa.wide(target, false).unwrap();
         assert_eq!(
             name,
-            terminated("app.zephium-build/7161/app.zephium.account|https://api.zephium.app")
+            terminated("app.zephium-build/7161/app.zephium.agent-provider.openai")
         );
         for identity in ["QA", "qa-other", "zephium", "app.zephium.work-integration"] {
             let other = TargetNamespace::new(identity).unwrap();

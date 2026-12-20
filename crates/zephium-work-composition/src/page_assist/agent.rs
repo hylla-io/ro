@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
-use zephium_app::work_models::WorkCallSource;
 use zephium_core::ids::ProfileId;
 use zephium_core::work::model::{
     work_model_cache_key, WorkModelEvent, WorkModelMessage, WorkModelPart, WorkModelRequest,
@@ -507,13 +506,11 @@ impl Reply {
         model: &ResolvedModel,
         request: WorkModelRequest,
         text: &mut Text,
-        hosted: bool,
     ) -> Result<zephium_core::work::model::WorkModelOutcome, End> {
         self.call_limited(
             model,
             request,
             text,
-            hosted,
             CALL_IDLE_TIMEOUT,
             CALL_OVERALL_TIMEOUT,
         )
@@ -525,7 +522,6 @@ impl Reply {
         model: &ResolvedModel,
         request: WorkModelRequest,
         text: &mut Text,
-        hosted: bool,
         idle_timeout: Duration,
         overall_timeout: Duration,
     ) -> Result<zephium_core::work::model::WorkModelOutcome, End> {
@@ -570,7 +566,7 @@ impl Reply {
         }
         match outcome {
             Some(Ok(Ok(outcome))) => Ok(outcome),
-            Some(Ok(Err(error))) => Err(End::Failed(fault::model_fault(error, hosted))),
+            Some(Ok(Err(error))) => Err(End::Failed(fault::model_fault(error))),
             Some(Err(_)) | None => Err(End::Failed(PageAssistFaultV1::TimedOut)),
         }
     }
@@ -588,7 +584,6 @@ impl Reply {
                 model,
                 request,
                 &mut Text::default(),
-                false,
                 idle_timeout,
                 overall_timeout,
             )
@@ -663,16 +658,11 @@ pub(super) async fn run(reply: Reply) {
 
 async fn body(reply: &Reply) -> End {
     let ports = reply.service.ports();
-    let source = WorkCallSource::Page {
-        conversation: reply.conversation.clone(),
-        reply: reply.reply,
-    };
     reply.phase(Some(PageAssistPhaseV1::Thinking));
-    let model = match ports.models.resolve(&reply.profile, source).await {
+    let model = match ports.models.resolve(&reply.profile).await {
         Ok(model) => model,
-        Err(error) => return End::Failed(fault::model_fault(error, false)),
+        Err(error) => return End::Failed(fault::model_fault(error)),
     };
-    let hosted = model.entry.model.provider == zephium_core::work::model::WorkModelProvider::Cloud;
     reply.note(format_args!(
         "start model={} effort={:?} tools={} attachments={} suggestion={:?}",
         model.entry.id,
@@ -721,7 +711,7 @@ async fn body(reply: &Reply) -> End {
             tool_choice: WorkModelToolChoice::Auto,
             volatile_tail: 0,
         };
-        let outcome = match reply.call(&model, request, &mut text, hosted).await {
+        let outcome = match reply.call(&model, request, &mut text).await {
             Ok(outcome) => outcome,
             Err(end) => {
                 reply.flush(&mut text);

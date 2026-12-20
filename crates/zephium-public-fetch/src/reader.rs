@@ -31,7 +31,7 @@ use crate::types::{
 };
 
 /// The one identity every anonymous Zephium request presents.
-pub const USER_AGENT: &str = "Zephium-Agent-Browser/0.1";
+pub const USER_AGENT: &str = "ro-Agent-Browser/0.1";
 const ACCEPTED_CODINGS: &str = "gzip, br";
 
 pub(crate) enum Policy {

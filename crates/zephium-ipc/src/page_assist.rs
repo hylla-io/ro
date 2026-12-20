@@ -56,7 +56,7 @@ pub enum PageAssistAvailabilityV1 {
     NotWeb,
     /// Banks, payments, health and government sites are never read.
     Sensitive,
-    /// No model is set up: no Zephium account and no key.
+    /// No model is set up: no key and no local server.
     NoModel,
     /// The page is still loading; ask again when it settles.
     Loading,
@@ -74,8 +74,6 @@ pub struct PageAssistModelV1 {
     pub id: String,
     /// Display name, such as GPT-6 Luna.
     pub name: String,
-    /// Zephium AI (credits) rather than the person's own key.
-    pub hosted: bool,
     /// The effort it runs at, such as "high"; null when it has none.
     pub effort: Option<String>,
 }
@@ -110,7 +108,7 @@ pub enum PageAssistFaultV1 {
     /// The model stopped making progress or exceeded the call's overall cap.
     TimedOut,
     /// The model call failed. `retry_after_ms` is set for `rate_limited`
-    /// (and hosted limits) when the provider or server said when to retry.
+    /// when the provider said when to retry.
     Model {
         fault: WorkModelFaultV1,
         retry_after_ms: Option<u32>,
@@ -341,8 +339,8 @@ pub enum PageAssistBringKindV1 {
 #[serde(deny_unknown_fields)]
 pub struct PageAssistBringV1 {
     pub kind: PageAssistBringKindV1,
-    /// Such as "Set up status.zephium.app", "zephium-browser/Zephium" or
-    /// "~/Dev/zephium-infra".
+    /// Such as "Set up status.example.com", "example/browser" or
+    /// "~/Dev/infra".
     pub label: String,
     /// The quiet word on the right, such as "This week", "Open tab",
     /// "Releases" or "Local folder".
@@ -427,12 +425,6 @@ pub enum PageAssistBlockV1 {
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq, Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PageAssistCostV1 {
-    /// Zephium AI. `credits` is a decimal string such as "0.3"; null while
-    /// the charge is being confirmed.
-    Hosted {
-        model: String,
-        credits: Option<String>,
-    },
     /// The person's own key. `usd` is an estimate as a decimal string such
     /// as "0.004"; null when no price is known.
     Byok {
@@ -695,12 +687,12 @@ mod tests {
         assert_eq!(json["kind"]["type"], "block");
         assert_eq!(json["kind"]["value"]["kind"], "items");
         let fault = serde_json::to_value(PageAssistFaultV1::Model {
-            fault: WorkModelFaultV1::DailyLimit,
+            fault: WorkModelFaultV1::RateLimited,
             retry_after_ms: None,
         })
         .unwrap();
         assert_eq!(fault["reason"], "model");
-        assert_eq!(fault["fault"], "daily_limit");
+        assert_eq!(fault["fault"], "rate_limited");
         let state =
             serde_json::to_value(PageAssistHandoffStateV1::Started { work: "w".into() }).unwrap();
         assert_eq!(state["state"], "started");

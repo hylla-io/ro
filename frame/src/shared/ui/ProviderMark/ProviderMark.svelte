@@ -14,8 +14,7 @@
     | "mistral"
     | "groq"
     | "cerebras"
-    | "compatible"
-    | "cloud";
+    | "compatible";
 
   /** A provider's own mark in its own colours; a monochrome mark takes the
    *  surrounding ink, so it holds on a light tile and a dark one. */

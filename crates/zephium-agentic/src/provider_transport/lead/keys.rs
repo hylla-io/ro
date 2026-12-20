@@ -25,7 +25,6 @@ pub fn service(provider: WorkModelProvider) -> Option<&'static str> {
         WorkModelProvider::Groq => "app.zephium.agent-provider.groq",
         WorkModelProvider::Cerebras => "app.zephium.agent-provider.cerebras",
         WorkModelProvider::Compatible => "app.zephium.agent-provider.compatible",
-        WorkModelProvider::Cloud => return None,
     })
 }
 
@@ -348,6 +347,5 @@ mod tests {
             service(WorkModelProvider::OpenAi),
             Some("app.zephium.agent-provider.openai")
         );
-        assert_eq!(service(WorkModelProvider::Cloud), None);
     }
 }

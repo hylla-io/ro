@@ -19,10 +19,8 @@ vi.mock("$domain/tabs", () => ({
 }));
 vi.mock("$shared/ipc/bindings", async () => {
   const { mockBindings } = await import("$shared/testing/bindings");
-  const { accountFixture } = await import("$shared/testing/account");
   return mockBindings({
     workConnections: vi.fn(async () => list()),
-    accountGet: async () => ({ account: accountFixture(), fault: null, retry_after: null }),
   });
 });
 

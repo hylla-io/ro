@@ -135,23 +135,6 @@ export const MARKS: Readonly<Partial<Record<string, VectorMark>>> = {
       },
     ],
   },
-  // ro's own mark, as on the app icon: an orbit around a centre point,
-  // with one small body beside it.
-  cloud: {
-    scale: 1,
-    layers: [
-      {
-        d: "M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12ZM18.4 12A6.4 6.4 0 1 0 5.6 12A6.4 6.4 0 1 0 18.4 12Z",
-        evenOdd: true,
-      },
-      {
-        d: "M14.2 12A2.2 2.2 0 1 1 9.8 12A2.2 2.2 0 1 1 14.2 12Z",
-      },
-      {
-        d: "M22.6 4.2A1.4 1.4 0 1 1 19.8 4.2A1.4 1.4 0 1 1 22.6 4.2Z",
-      },
-    ],
-  },
   open_ai: {
     scale: 0.86,
     layers: [

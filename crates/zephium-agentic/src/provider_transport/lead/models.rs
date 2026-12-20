@@ -1,9 +1,7 @@
 //! The built-in model list: a short, curated set of current models per
 //! provider, lead and small, checked against each provider's own model and
-//! pricing pages (and OpenRouter's catalog) on 2026-09-30; and the Zephium
-//! Cloud catalog parser, whose list replaces this one when signed in.
+//! pricing pages (and OpenRouter's catalog) on 2026-09-30.
 
-use serde_json::Value;
 use zephium_core::work::model::*;
 
 use WorkModelProvider as P;
@@ -406,13 +404,9 @@ pub fn wire(provider: WorkModelProvider) -> WorkModelWire {
         P::Anthropic => WorkModelWire::AnthropicMessages,
         P::Google => WorkModelWire::Gemini,
         P::XAi => WorkModelWire::OpenAiResponses,
-        P::DeepSeek
-        | P::OpenRouter
-        | P::Mistral
-        | P::Groq
-        | P::Cerebras
-        | P::Compatible
-        | P::Cloud => WorkModelWire::ChatCompletions,
+        P::DeepSeek | P::OpenRouter | P::Mistral | P::Groq | P::Cerebras | P::Compatible => {
+            WorkModelWire::ChatCompletions
+        }
     }
 }
 
@@ -434,7 +428,6 @@ pub fn provider_slug(provider: WorkModelProvider) -> &'static str {
         P::Groq => "groq",
         P::Cerebras => "cerebras",
         P::Compatible => "compatible",
-        P::Cloud => "zephium",
     }
 }
 
@@ -451,7 +444,6 @@ pub fn provider_from_slug(slug: &str) -> Option<WorkModelProvider> {
         "groq" => P::Groq,
         "cerebras" => P::Cerebras,
         "compatible" => P::Compatible,
-        "zephium" => P::Cloud,
         _ => return None,
     })
 }
@@ -585,241 +577,6 @@ pub fn default_effort(
     nearest_effort(levels, wanted)
 }
 
-/// A Cloud catalog model with the upstream whose path it travels.
-#[derive(Clone, Debug)]
-pub struct CloudModel {
-    /// The entry as the picker shows it; its provider is Cloud.
-    pub entry: WorkModelEntry,
-    /// The provider whose native wire and path it uses.
-    pub upstream: WorkModelProvider,
-    /// Smallest plan that may use it, as the server names it.
-    pub plan_min: Option<String>,
-    /// False when listed for this account but locked by its plan: shown,
-    /// never called.
-    pub available: bool,
-    /// One line about the model, as the server states it.
-    pub description: Option<String>,
-    /// `fast`, `balanced` or `frontier`.
-    pub tier: Option<String>,
-    /// The largest request body the server admits for it.
-    pub max_request_bytes: Option<u64>,
-    /// Native search calls one request may make; zero means the row has none.
-    pub max_search_calls: Option<u32>,
-    /// How long the server waits on a silent provider stream before ending it.
-    pub idle_timeout_ms: Option<u64>,
-    /// The longest the server lets one call run.
-    pub max_duration_ms: Option<u64>,
-}
-
-/// The server's model per role for this account; `None` where it names none.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CloudDefaults {
-    /// The lead agent.
-    pub lead: Option<String>,
-    /// Page agents.
-    pub page: Option<String>,
-    /// Light work: titles, summaries, picks.
-    pub light: Option<String>,
-    /// Typed decisions.
-    pub decision: Option<String>,
-}
-
-impl CloudDefaults {
-    /// The entry id of the default for `role`.
-    pub fn get(&self, role: WorkModelRole) -> Option<&str> {
-        match role {
-            R::Lead => self.lead.as_deref(),
-            R::Page => self.page.as_deref(),
-            R::Light => self.light.as_deref(),
-            R::Decision => self.decision.as_deref(),
-        }
-    }
-}
-
-const MAX_CLOUD_MODELS: usize = 200;
-
-/// Parses `GET /v1/models`. Unknown providers, roles or malformed rows are
-/// skipped; the server decides which models exist. Cloud prices are credits,
-/// so cost estimates use the upstream's built-in price where one is known.
-pub fn parse_cloud(body: &Value) -> Vec<CloudModel> {
-    let rows = body
-        .get("data")
-        .or_else(|| body.get("models"))
-        .unwrap_or(body)
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    rows.iter()
-        .filter_map(cloud_row)
-        .take(MAX_CLOUD_MODELS)
-        .collect()
-}
-
-/// The catalog's `defaults`, as entry ids. `None` when the answer has none
-/// (an older server); a role the server leaves null stays empty.
-pub fn parse_cloud_defaults(body: &Value) -> Option<CloudDefaults> {
-    let defaults = body.get("defaults")?.as_object()?;
-    let role = |key: &str| {
-        defaults
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|id| valid_text(id, 128))
-            .map(|id| format!("zephium/{id}"))
-    };
-    Some(CloudDefaults {
-        lead: role("lead"),
-        page: role("page"),
-        light: role("light"),
-        decision: role("decision"),
-    })
-}
-
-fn cloud_row(row: &Value) -> Option<CloudModel> {
-    let text = |key: &str| row.get(key).and_then(Value::as_str);
-    let upstream = provider_from_slug(text("provider")?)?;
-    if matches!(upstream, P::Cloud | P::Compatible) {
-        return None;
-    }
-    let id = text("id").filter(|id| valid_text(id, 128))?;
-    let model = text("upstream_model").filter(|m| valid_text(m, 128))?;
-    let roles: Vec<WorkModelRole> = row
-        .get("roles")?
-        .as_array()?
-        .iter()
-        .filter_map(|role| match role.as_str()? {
-            "lead" => Some(R::Lead),
-            "page" => Some(R::Page),
-            "light" => Some(R::Light),
-            "decision" => Some(R::Decision),
-            _ => None,
-        })
-        .collect();
-    if roles.is_empty() {
-        return None;
-    }
-    let supports = row.get("supports");
-    let flag = |key: &str| {
-        supports
-            .and_then(|s| s.get(key))
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    };
-    let number = |key: &str| {
-        row.get(key)
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-    };
-    let limit = |key: &str| {
-        row.get("limits")
-            .and_then(|limits| limits.get(key))
-            .and_then(Value::as_u64)
-    };
-    Some(CloudModel {
-        entry: WorkModelEntry {
-            id: format!("zephium/{id}"),
-            model: WorkModelRef {
-                provider: P::Cloud,
-                wire: wire(upstream),
-                model: model.to_owned(),
-            },
-            display_name: text("display_name")
-                .filter(|name| valid_text(name, 64))
-                .unwrap_or(model)
-                .to_owned(),
-            roles,
-            recommended: row
-                .get("recommended")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            context_window: number("context_window").unwrap_or(128_000),
-            max_output: number("max_output").unwrap_or(8_192),
-            supports: WorkModelSupports {
-                tools: flag("tools"),
-                vision: flag("vision"),
-                prompt_cache: flag("prompt_cache"),
-                reasoning: flag("reasoning"),
-                native_search: flag("native_search"),
-            },
-            price: builtin_price(upstream, model),
-        },
-        upstream,
-        plan_min: text("plan_min")
-            .filter(|plan| valid_text(plan, 32))
-            .map(str::to_owned),
-        // A server from before the flag listed only what the account may use.
-        available: row
-            .get("available")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        description: text("description")
-            .filter(|line| valid_text(line, 300))
-            .map(str::to_owned),
-        tier: text("tier")
-            .filter(|tier| matches!(*tier, "fast" | "balanced" | "frontier"))
-            .map(str::to_owned),
-        max_request_bytes: limit("max_request_bytes").filter(|bytes| *bytes > 0),
-        max_search_calls: limit("max_search_calls").and_then(|n| u32::try_from(n).ok()),
-        idle_timeout_ms: limit("idle_timeout_ms").filter(|ms| *ms > 0),
-        max_duration_ms: limit("max_duration_ms").filter(|ms| *ms > 0),
-    })
-}
-
-/// A hosted speech-to-text model: a catalog row whose roles name
-/// `transcribe`. It travels OpenAI's `audio/transcriptions` wire.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CloudTranscriber {
-    /// The catalog id, sent as the upload's `model`.
-    pub id: String,
-    /// The upstream model, for display and the stored catalog.
-    pub upstream_model: String,
-    /// The row's `limits.max_request_bytes`, when it states one.
-    pub max_request_bytes: Option<u64>,
-}
-
-/// The transcriber in `GET /v1/models`: `defaults.transcribe` when it names
-/// an available row, else the first available one. Locked rows
-/// (`available: false`) and non-OpenAI upstreams are skipped.
-pub fn parse_cloud_transcriber(body: &Value) -> Option<CloudTranscriber> {
-    let rows = body
-        .get("data")
-        .or_else(|| body.get("models"))
-        .unwrap_or(body)
-        .as_array()?;
-    let preferred = body
-        .get("defaults")
-        .and_then(|defaults| defaults.get("transcribe"))
-        .and_then(Value::as_str);
-    let usable: Vec<CloudTranscriber> = rows
-        .iter()
-        .take(MAX_CLOUD_MODELS)
-        .filter_map(|row| {
-            let text = |key: &str| row.get(key).and_then(Value::as_str);
-            let transcribes = row
-                .get("roles")?
-                .as_array()?
-                .iter()
-                .any(|role| role.as_str() == Some("transcribe"));
-            let available = row.get("available").and_then(Value::as_bool) != Some(false);
-            if !transcribes || !available || text("provider")? != "openai" {
-                return None;
-            }
-            Some(CloudTranscriber {
-                id: text("id").filter(|id| valid_text(id, 100))?.to_owned(),
-                upstream_model: text("upstream_model")
-                    .filter(|model| valid_text(model, 128))?
-                    .to_owned(),
-                max_request_bytes: row
-                    .get("limits")
-                    .and_then(|limits| limits.get("max_request_bytes"))
-                    .and_then(Value::as_u64),
-            })
-        })
-        .collect();
-    preferred
-        .and_then(|id| usable.iter().find(|row| row.id == id).cloned())
-        .or_else(|| usable.into_iter().next())
-}
-
 pub(crate) fn valid_text(text: &str, max: usize) -> bool {
     !text.trim().is_empty() && text.len() <= max && !text.chars().any(char::is_control)
 }
@@ -827,7 +584,6 @@ pub(crate) fn valid_text(text: &str, max: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn every_builtin_is_unique_priced_and_has_a_family_default_for_lead() {
@@ -917,91 +673,5 @@ mod tests {
             default_effort(P::DeepSeek, "deepseek-v4-pro", &[Low, High]),
             Some(High)
         );
-    }
-
-    #[test]
-    fn the_hosted_transcriber_is_the_default_or_the_first_available_row() {
-        let catalog = json!({
-            "defaults": {"lead": "sonnet", "transcribe": "listen-pro"},
-            "models": [
-                {"id": "sonnet", "provider": "anthropic", "upstream_model": "claude-sonnet-5-5",
-                 "roles": ["lead"]},
-                {"id": "listen", "provider": "openai", "upstream_model": "gpt-4o-mini-transcribe",
-                 "roles": ["transcribe"], "available": true,
-                 "limits": {"max_request_bytes": 8388608}},
-                {"id": "listen-pro", "provider": "openai", "upstream_model": "gpt-4o-transcribe",
-                 "roles": ["transcribe"], "available": false}
-            ]
-        });
-        let transcriber = parse_cloud_transcriber(&catalog).unwrap();
-        assert_eq!(transcriber.id, "listen");
-        assert_eq!(transcriber.upstream_model, "gpt-4o-mini-transcribe");
-        assert_eq!(transcriber.max_request_bytes, Some(8_388_608));
-        assert!(parse_cloud(&catalog)
-            .iter()
-            .all(|model| model.entry.id != "zephium/listen"));
-
-        let mut unlocked = catalog.clone();
-        unlocked["models"][2]["available"] = json!(true);
-        assert_eq!(parse_cloud_transcriber(&unlocked).unwrap().id, "listen-pro");
-        assert_eq!(parse_cloud_transcriber(&json!({"models": []})), None);
-        assert_eq!(
-            parse_cloud_transcriber(&json!({"models": [{"id": "g", "provider": "google",
-                "upstream_model": "chirp", "roles": ["transcribe"]}]})),
-            None
-        );
-    }
-
-    #[test]
-    fn the_cloud_catalog_keeps_known_rows_and_skips_the_rest() {
-        let parsed = parse_cloud(&json!({"data": [
-            {"id": "sonnet", "provider": "anthropic", "upstream_model": "claude-sonnet-5-5",
-             "display_name": "Claude Sonnet 5.5", "roles": ["lead", "page"], "recommended": true,
-             "context_window": 1000000, "max_output": 64000,
-             "supports": {"tools": true, "vision": true, "native_search": true}, "plan_min": "free"},
-            {"id": "x", "provider": "mystery", "upstream_model": "m", "roles": ["lead"]},
-            {"id": "y", "provider": "openai", "upstream_model": "gpt-6-sol", "roles": []}
-        ]}));
-        assert_eq!(parsed.len(), 1);
-        let model = &parsed[0];
-        assert_eq!(model.entry.id, "zephium/sonnet");
-        assert_eq!(model.entry.model.provider, P::Cloud);
-        assert_eq!(model.entry.model.wire, WorkModelWire::AnthropicMessages);
-        assert_eq!(model.upstream, P::Anthropic);
-        assert!(model.entry.supports.native_search);
-        assert_eq!(model.entry.price.as_ref().unwrap().output, 10_000_000);
-        assert!(model.available);
-    }
-
-    #[test]
-    fn the_cloud_catalog_reads_locks_limits_and_null_defaults() {
-        let body = json!({
-            "schema_version": 1, "policy_revision": 4, "cloud_enabled": true,
-            "defaults": {"lead": "fast", "page": null, "light": "fast", "decision": "gone/../x\u{7}"},
-            "models": [
-                {"id": "fast", "provider": "openai", "upstream_model": "gpt-6-luna",
-                 "display_name": "Fast", "description": "Quick everyday work.", "tier": "fast",
-                 "available": true, "roles": ["lead", "light"],
-                 "limits": {"max_request_bytes": 1048576, "max_search_calls": 2,
-                            "idle_timeout_ms": 90000, "max_duration_ms": 600000}},
-                {"id": "deep", "provider": "anthropic", "upstream_model": "claude-opus-5-5",
-                 "display_name": "Deep", "tier": "frontier", "available": false, "roles": ["lead"]}
-            ]
-        });
-        let parsed = parse_cloud(&body);
-        assert_eq!(parsed.len(), 2);
-        assert!(parsed[0].available);
-        assert_eq!(parsed[0].max_request_bytes, Some(1_048_576));
-        assert_eq!(parsed[0].tier.as_deref(), Some("fast"));
-        assert_eq!(parsed[0].max_search_calls, Some(2));
-        assert_eq!(parsed[0].idle_timeout_ms, Some(90_000));
-        assert_eq!(parsed[0].max_duration_ms, Some(600_000));
-        assert_eq!(parsed[1].max_search_calls, None);
-        assert!(!parsed[1].available);
-        let defaults = parse_cloud_defaults(&body).unwrap();
-        assert_eq!(defaults.get(R::Lead), Some("zephium/fast"));
-        assert_eq!(defaults.get(R::Page), None);
-        assert_eq!(defaults.get(R::Decision), None);
-        assert_eq!(parse_cloud_defaults(&json!({"data": []})), None);
     }
 }

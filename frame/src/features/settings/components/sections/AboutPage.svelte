@@ -153,8 +153,7 @@
       {#if updatable && about}<Button
           size="compact"
           variant="ghost"
-          onclick={() =>
-            void commands.browserOpenUrl(releaseNotesUrl(about!.version), true).catch(() => {})}
+          onclick={() => void commands.browserOpenUrl(releaseNotesUrl(), true).catch(() => {})}
           >{m.update_release_notes()}</Button
         >{/if}
     </p>
@@ -177,7 +176,7 @@
         size="compact"
         onclick={() => {
           if (update.state === "manualInstall")
-            void commands.browserOpenUrl(releaseNotesUrl(update.version), true).catch(() => {});
+            void commands.browserOpenUrl(releaseNotesUrl(), true).catch(() => {});
         }}>{m.update_install_manual()}</Button
       >
     {:else if update.state === "failed"}

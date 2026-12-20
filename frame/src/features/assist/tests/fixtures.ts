@@ -19,7 +19,7 @@ export const status = (
   tab: TAB,
   availability: "ready",
   page: { tab: TAB, host: "news.ycombinator.com", title: "Hacker News" },
-  model: { id: "openai/gpt-6-luna", name: "GPT-6 Luna", hosted: false, effort: "high" },
+  model: { id: "openai/gpt-6-luna", name: "GPT-6 Luna", effort: "high" },
   suggestions: ["summarize", "picks", "key_points", "redesign", "darker"],
   selection: null,
   can_pick: true,
@@ -123,12 +123,12 @@ export const HANDOFF = (
 ): PageAssistBlockV1 => ({
   kind: "handoff",
   handoff: {
-    title: "Set up status.zephium.app",
+    title: "Set up status.example.com",
     summary: "Create the status page, wire the release checks and open a pull request for review.",
     brings: [
-      { kind: "task", label: "Set up status.zephium.app", detail: "This week", tab: null },
-      { kind: "repository", label: "zephium-browser/Zephium", detail: "Releases", tab: null },
-      { kind: "folder", label: "~/Dev/zephium-infra", detail: "Local folder", tab: null },
+      { kind: "task", label: "Set up status.example.com", detail: "This week", tab: null },
+      { kind: "repository", label: "example/browser", detail: "Releases", tab: null },
+      { kind: "folder", label: "~/Dev/infra", detail: "Local folder", tab: null },
       { kind: "tab", label: "Status page docs", detail: "Open tab", tab: TAB },
       { kind: "conversation", label: "This conversation", detail: null, tab: null },
     ],

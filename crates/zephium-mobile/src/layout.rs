@@ -244,10 +244,9 @@ impl Layout {
         })
     }
 
-    /// The layout an applet in front gets in the whole-screen page layout:
-    /// the bare whole screen, with no bars. An open sheet still hides the
-    /// applet, or cuts its panel out of it. In the standard layout an applet
-    /// is placed as a page is.
+    /// The layout an applet in front gets: the bare whole screen whatever
+    /// the page-layout setting says, with no bars. An open sheet still
+    /// hides the applet, or cuts its panel out of it.
     pub fn for_applet(self) -> Self {
         Self {
             top: 0.0,

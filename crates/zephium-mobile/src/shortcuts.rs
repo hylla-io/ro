@@ -567,7 +567,7 @@ pub struct Context {
     pub sheet: bool,
     /// Spaces there are to switch between.
     pub spaces: usize,
-    /// An applet fills the screen: alone, in the whole-screen layout.
+    /// An applet fills the screen.
     pub applet: bool,
     /// Panes show.
     pub split: bool,

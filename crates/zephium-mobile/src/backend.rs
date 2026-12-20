@@ -542,7 +542,7 @@ mod tests {
         assert!(!prefs.settings.content_blocking && !prefs.sync_enabled);
         assert_eq!(
             prefs.settings.page_layout,
-            crate::contract::PageLayout::Standard
+            crate::contract::PageLayout::Whole
         );
         assert_eq!(prefs.button, ButtonPlaces::default());
     }

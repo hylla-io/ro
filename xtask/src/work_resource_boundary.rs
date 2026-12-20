@@ -269,11 +269,19 @@ const ADAPTER_RULES: &[(&str, &[&str], &[&str])] = &[
         // without the person's session (2026-10-09): a stable, hash-derived
         // identifier per profile that can never equal the profile's own.
         "crates/zephium-engine/src/work_website_data.rs",
+        &["zephium_core::logins::work_store_identifier(profile)"],
+        &["dataStoreForIdentifier", "ProfileId::generate()"],
+    ),
+    (
+        // The derivation itself moved to the core (2026-12-20), unchanged, so
+        // that a sign-in set can be refused a Work store's bytes on every
+        // platform. The engine names the store with what the core derives.
+        "crates/zephium-core/src/logins.rs",
         &[
             "Sha256::new().chain_update(DOMAIN).chain_update(profile.bytes())",
             "ifid==profile.bytes(){id[15]^=1;}",
         ],
-        &["dataStoreForIdentifier", "ProfileId::generate()"],
+        &["dataStoreForIdentifier"],
     ),
     (
         "crates/zephium-app/src/work_resources_probe.rs",

@@ -38,8 +38,9 @@
       class="plain"
       style:--size="{size}px"
       aria-hidden="true"
-      ><Icon icon={UserIcon} size={Math.round(size * 0.58)} strokeWidth={1.8} /></span
-    >{/if}{/snippet}
+    >
+      <Icon icon={UserIcon} size={Math.round(size * 0.58)} strokeWidth={1.8} />
+    </span>{/if}{/snippet}
 
 {#snippet row(
   icon: typeof UserIcon,
@@ -93,8 +94,9 @@
             title={profile.name}
             aria-label={m.profiles_menu_label({ name: profile.name })}
             onclick={() => void profiles.switchTo(profile.id)}
-            ><ProfileAvatar view={drawn(profile)} size={20} /></button
           >
+            <ProfileAvatar view={drawn(profile)} size={20} />
+          </button>
         {/each}
       </div>{/if}
   </div>

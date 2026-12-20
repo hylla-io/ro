@@ -17,11 +17,11 @@
   });
 </script>
 
-<span class="shimmer" class:running data-still={running && still ? "" : undefined} bind:this={host}
-  ><span class="words">{text}</span>{#if running}<span class="band" aria-hidden="true"
-      ><span class="lit">{text}</span></span
-    >{/if}</span
->
+<span class="shimmer" class:running data-still={running && still ? "" : undefined} bind:this={host}>
+  <span class="words">{text}</span>{#if running}<span class="band" aria-hidden="true">
+      <span class="lit">{text}</span>
+    </span>{/if}
+</span>
 
 <style>
   .shimmer {

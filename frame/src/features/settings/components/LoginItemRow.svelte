@@ -62,8 +62,9 @@
       {#if status.needs_approval}<Button
           size="compact"
           onclick={() => void commands.loginItemOpenSettings().catch(() => false)}
-          >{m.general_login_approve()}</Button
-        >{/if}
+        >
+          {m.general_login_approve()}
+        </Button>{/if}
       <Switch
         label={m.general_login_title()}
         labelHidden

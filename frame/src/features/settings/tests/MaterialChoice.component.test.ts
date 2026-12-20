@@ -27,7 +27,7 @@ afterEach(() => preferences.dispose());
 test("Windows offers all five materials and saves the selected backdrop", async () => {
   await preferences.init();
   const screen = await render(AppearancePage);
-  await screen.getByRole("button", { name: "Window material" }).click();
+  await screen.getByRole("combobox", { name: "Window material" }).click();
   expect(
     page
       .getByRole("option")

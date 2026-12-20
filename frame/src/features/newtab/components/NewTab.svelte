@@ -436,13 +436,15 @@
 
   {#if page.when !== null}
     <p class="when" style:top={`${page.when}px`}>
-      <time class="time" datetime={now.toISOString()}
-        >{#if face.period !== null && face.periodLeading}<span class="period"
-            >{`${face.period} `}</span
-          >{/if}{face.time}{#if face.period !== null && !face.periodLeading}<span class="period"
-            >{` ${face.period}`}</span
-          >{/if}</time
-      ><span class="date">{date}</span>
+      <time class="time" datetime={now.toISOString()}>
+        {#if face.period !== null && face.periodLeading}<span class="period">
+            {`${face.period} `}
+          </span>{/if}{face.time}{#if face.period !== null && !face.periodLeading}<span
+            class="period"
+          >
+            {` ${face.period}`}
+          </span>{/if}
+      </time><span class="date">{date}</span>
     </p>
   {/if}
 
@@ -475,32 +477,37 @@
       {#each figures as figure (figure)}
         {#if figure === "trackers"}
           <div class="figure">
-            <Icon icon={Shield01Icon} size={14} /><span class="name"
-              >{m.ntp_trackers_blocked()}</span
-            ><span class="value">{number.format(blocked ?? 0)}</span>
+            <Icon icon={Shield01Icon} size={14} /><span class="name">
+              {m.ntp_trackers_blocked()}
+            </span><span class="value">{number.format(blocked ?? 0)}</span>
           </div>
         {:else if figure === "focus"}
           <button type="button" class="figure" onclick={ontime}>
             <Icon icon={Clock01Icon} size={14} /><span class="name">{m.ntp_focused()}</span><span
-              class="value">{focusSpan(focusMinutes)}</span
-            ><span
+              class="value"
+            >
+              {focusSpan(focusMinutes)}
+            </span><span
               class="meter"
               role="meter"
               aria-label={m.ntp_focus_goal({ goal: focusSpan(focusGoalMinutes) })}
               aria-valuemin={0}
               aria-valuemax={focusGoalMinutes}
               aria-valuenow={Math.min(focusMinutes, focusGoalMinutes)}
-              ><span class="fill" style:transform={`scaleX(${focusShare})`}></span></span
             >
+              <span class="fill" style:transform={`scaleX(${focusShare})`}></span>
+            </span>
           </button>
         {:else}
           <button type="button" class="figure" onclick={ontasks}>
-            <Icon icon={CheckListIcon} size={14} /><span class="name">{m.ntp_due_today()}</span
-            ><span class="value">{due.today}</span><span class="foot" class:late={due.overdue > 0}
-              >{due.overdue > 0
-                ? m.ntp_overdue({ count: due.overdue })
-                : m.ntp_nothing_overdue()}</span
+            <Icon icon={CheckListIcon} size={14} /><span class="name">
+              {m.ntp_due_today()}
+            </span><span class="value">{due.today}</span><span
+              class="foot"
+              class:late={due.overdue > 0}
             >
+              {due.overdue > 0 ? m.ntp_overdue({ count: due.overdue }) : m.ntp_nothing_overdue()}
+            </span>
           </button>
         {/if}
       {/each}

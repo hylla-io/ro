@@ -58,7 +58,7 @@ test("Voice lists only usable engines and says where audio goes, in both themes"
   native.language.mockResolvedValue(
     status({ language: "pl-PL", on_device: null, effective: "open_ai" }),
   );
-  await page.getByRole("button", { name: "Language" }).click();
+  await page.getByRole("combobox", { name: "Language" }).click();
   await page.getByRole("option", { name: "Polish (Poland)" }).click();
   expect(native.language).toHaveBeenCalledWith("pl-PL");
   await expect
@@ -71,7 +71,7 @@ test("Voice lists only usable engines and says where audio goes, in both themes"
   await shoot("fallback");
 
   native.engine.mockResolvedValue(status({ chosen: "open_ai", effective: "open_ai" }));
-  await page.getByRole("button", { name: "Dictation" }).click();
+  await page.getByRole("combobox", { name: "Dictation" }).click();
   await expect
     .element(page.getByRole("option", { name: "Groq · your key" }))
     .not.toBeInTheDocument();
@@ -90,7 +90,7 @@ test("with no engine on Windows the row says how to set one up", async () => {
   );
   const screen = await render(VoiceRowStage);
   await expect.element(page.getByText("Add an OpenAI or Groq key to dictate.")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Dictation" })).toBeDisabled();
+  await expect.element(page.getByRole("combobox", { name: "Dictation" })).toBeDisabled();
   await shoot("none");
   await screen.unmount();
 });
@@ -99,7 +99,7 @@ test("a system language hides only its own tag, not another script of it", async
   await page.viewport(900, 420);
   native.status.mockResolvedValue(status({ languages: ["zh-CN"] }));
   const screen = await render(VoiceRowStage);
-  await page.getByRole("button", { name: "Language" }).click();
+  await page.getByRole("combobox", { name: "Language" }).click();
   await expect.element(page.getByRole("option", { name: "Chinese (Taiwan)" })).toBeVisible();
   await screen.unmount();
 });

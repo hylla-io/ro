@@ -24,8 +24,9 @@
           variant="secondary"
           pending={browserCredentials.busy()}
           onclick={() => void browserCredentials.requestPasskeyAuthorization()}
-          >{m.settings_enable_passkeys()}</Button
         >
+          {m.settings_enable_passkeys()}
+        </Button>
       {/if}
     </SettingsRow>
   </SettingsGroup>

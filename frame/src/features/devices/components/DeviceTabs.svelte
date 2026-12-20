@@ -137,12 +137,12 @@
           aria-controls={card.body}
           onclick={() => toggle(collapsed, card.device.id)}
         >
-          <span class="chevron" data-open={card.open} aria-hidden="true"
-            ><Icon icon={ArrowRight01Icon} size={12} /></span
-          >
-          <span class="glyph" aria-hidden="true"
-            ><Icon icon={shapes[deviceShape(card.device.kind)]} size={15} /></span
-          >
+          <span class="chevron" data-open={card.open} aria-hidden="true">
+            <Icon icon={ArrowRight01Icon} size={12} />
+          </span>
+          <span class="glyph" aria-hidden="true">
+            <Icon icon={shapes[deviceShape(card.device.kind)]} size={15} />
+          </span>
           <span class="device-text">
             <span class="device-name">{card.device.name}</span>
             <span class="device-meta">{card.meta}</span>
@@ -167,11 +167,11 @@
                       onclick={() => open(tab)}
                     >
                       <span class="tab-title">{tab.title || hostOf(tab.url)}</span>
-                      <span class="tab-host"
-                        >{hostOf(tab.url)}{#if tab.active}<span class="front">
-                            · {copy.inFront}</span
-                          >{/if}</span
-                      >
+                      <span class="tab-host">
+                        {hostOf(tab.url)}{#if tab.active}<span class="front">
+                            · {copy.inFront}
+                          </span>{/if}
+                      </span>
                     </button>
                   </li>
                 {/each}
@@ -183,8 +183,10 @@
                   aria-expanded={group.all}
                   aria-controls={group.listId}
                   aria-label={group.toggleLabel}
-                  onclick={() => toggle(expanded, group.key)}>{group.toggleText}</button
+                  onclick={() => toggle(expanded, group.key)}
                 >
+                  {group.toggleText}
+                </button>
               {/if}
             </div>
           {:else}

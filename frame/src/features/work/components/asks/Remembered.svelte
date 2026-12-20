@@ -47,17 +47,17 @@
     {#each facts as fact (fact.id)}
       <li>
         <span class="glyph" aria-hidden="true"><Icon icon={Brain02Icon} size={13} /></span>
-        <span class="words"
-          ><span class="lead">{m.work_remembered()}</span><span class="fact">{fact.text}</span
-          ></span
-        >
+        <span class="words">
+          <span class="lead">{m.work_remembered()}</span><span class="fact">{fact.text}</span>
+        </span>
         <button
           type="button"
           class="undo"
           disabled={session?.busy}
           onclick={() => void session?.change({ kind: "forget", id: fact.id })}
-          >{m.work_remembered_undo()}</button
         >
+          {m.work_remembered_undo()}
+        </button>
       </li>
     {/each}
   </ul>

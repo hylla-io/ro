@@ -103,12 +103,12 @@
   <h2 id={`${uid}-title`}>{title}</h2>
   <p id={`${uid}-body`}>{body}</p>
   <footer>
-    <Button bind:ref={cancel} disabled={answering} onclick={() => void answer(false)}
-      >{m.store_ask_cancel()}</Button
-    >
-    <Button variant="primary" pending={answering} onclick={() => void answer(true)}
-      >{shown?.kind === "change" ? m.store_ask_change() : m.store_ask_move()}</Button
-    >
+    <Button bind:ref={cancel} disabled={answering} onclick={() => void answer(false)}>
+      {m.store_ask_cancel()}
+    </Button>
+    <Button variant="primary" pending={answering} onclick={() => void answer(true)}>
+      {shown?.kind === "change" ? m.store_ask_change() : m.store_ask_move()}
+    </Button>
   </footer>
 </dialog>
 

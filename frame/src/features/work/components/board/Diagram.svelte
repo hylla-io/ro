@@ -170,11 +170,12 @@
           class:back={flow.back}
           class:lit={lit(flow)}
           class:away={!!focus && !lit(flow)}
-          >{#if !flow.twin}<path d={flowPath(points, 5)} />{/if}<path
+        >
+          {#if !flow.twin}<path d={flowPath(points, 5)} />{/if}<path
             class="head"
             d={arrowHead(points)}
-          /></g
-        >{/each}
+          />
+        </g>{/each}
     </svg>
     {#each plates as plate (plate.index)}<span
         class="plate"
@@ -182,8 +183,10 @@
         style:inset-inline-start={`${plate.x}px`}
         style:inset-block-start={`${plate.y}px`}
         style:inline-size={`${plateWidth(plate.label)}px`}
-        style:block-size={`${plateHeight(plate.label)}px`}>{plate.label}</span
-      >{/each}
+        style:block-size={`${plateHeight(plate.label)}px`}
+      >
+        {plate.label}
+      </span>{/each}
     {#each nodes as node (node.id)}{@const logo = mark(node.vendor)}{@const said = note(node)}
       <div
         class="part"
@@ -208,12 +211,12 @@
             opened = opened === node.id ? null : node.id;
           }}
         >
-          <span class="mark" class:logo={!!logo}
-            >{#if logo}<FavIcon image={logo.image} tone={logo.tone} size={18} />{:else}<Icon
+          <span class="mark" class:logo={!!logo}>
+            {#if logo}<FavIcon image={logo.image} tone={logo.tone} size={18} />{:else}<Icon
                 icon={roleGlyph(node)}
                 size={16}
-              />{/if}</span
-          >
+              />{/if}
+          </span>
           <span class="words">
             <strong class="name">{node.name}</strong>
             {#if said}<span class="line">{said}</span>{/if}
@@ -239,8 +242,10 @@
                 onclick={() => {
                   opened = null;
                   ask(node.name);
-                }}>{m.work_board_ask()}</button
-              >{/if}
+                }}
+              >
+                {m.work_board_ask()}
+              </button>{/if}
           </Popover>
         {/if}
       </div>

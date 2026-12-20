@@ -117,8 +117,9 @@
     {#if problem}
       <span class="problem-mark" aria-hidden="true"><Icon icon={Alert02Icon} size={15} /></span>
       <p class="message" role="alert">{problem.message}</p>
-      {#if remedyLabel}<button type="button" class="remedy" onclick={remedy}>{remedyLabel}</button
-        >{/if}
+      {#if remedyLabel}<button type="button" class="remedy" onclick={remedy}>
+          {remedyLabel}
+        </button>{/if}
       <button type="button" class="ghost" aria-label={m.voice_dismiss()} onclick={cancel}>
         <Icon icon={Cancel01Icon} size={15} strokeWidth={1.8} />
       </button>
@@ -134,13 +135,14 @@
       </button>
       <div class="listen">
         <VoiceWave {take} phase={take.phase} />
-        {#if take.phase === "transcribing"}<span class="working">{m.voice_transcribing()}</span
-          >{/if}
+        {#if take.phase === "transcribing"}<span class="working">
+            {m.voice_transcribing()}
+          </span>{/if}
       </div>
       <span class="meta">
-        {#if cloud && take.engine}<span class="engine" title={m.voice_cloud_note()}
-            >{engineName(take.engine)}</span
-          >{/if}
+        {#if cloud && take.engine}<span class="engine" title={m.voice_cloud_note()}>
+            {engineName(take.engine)}
+          </span>{/if}
         <span class="time" aria-hidden="true">{elapsed}</span>
       </span>
       <button

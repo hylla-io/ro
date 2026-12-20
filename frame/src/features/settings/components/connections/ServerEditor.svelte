@@ -132,12 +132,9 @@
           class="preset"
           aria-pressed={form.kind === "http" && form.url === item.url}
           onclick={() => preset(index)}
-          ><Icon
-            icon={serviceMark(serviceKey(item.name))}
-            size={13}
-            strokeWidth={1.6}
-          />{item.name}</button
-        >{/each}
+        >
+          <Icon icon={serviceMark(serviceKey(item.name))} size={13} strokeWidth={1.6} />{item.name}
+        </button>{/each}
     </div>
   {/if}
   <Field
@@ -240,8 +237,9 @@
             aria-label={m.connections_env_secret()}
             title={m.connections_env_secret()}
             onclick={() => (form.env[index] = { ...variable, secret: !variable.secret })}
-            ><Icon icon={SquareLock02Icon} size={14} /></button
           >
+            <Icon icon={SquareLock02Icon} size={14} />
+          </button>
           <button
             type="button"
             class="square"
@@ -249,14 +247,15 @@
               name: variable.name || m.connections_env_name(),
             })}
             onclick={() => (form.env = form.env.filter((_, at) => at !== index))}
-            ><Icon icon={Cancel01Icon} size={14} /></button
           >
+            <Icon icon={Cancel01Icon} size={14} />
+          </button>
         </div>
       {/each}
       {#if shown === "env"}<p class="fault" role="alert">{FAULTS.env()}</p>{/if}
-      <Button variant="ghost" class="add-variable" onclick={addVariable}
-        ><Icon icon={Add01Icon} size={13} />{m.connections_env_add()}</Button
-      >
+      <Button variant="ghost" class="add-variable" onclick={addVariable}>
+        <Icon icon={Add01Icon} size={13} />{m.connections_env_add()}
+      </Button>
     </div>
   {/if}
   {#if verified && preview}
@@ -277,9 +276,9 @@
   {/if}
   <div class="buttons">
     <Button size="compact" variant="ghost" onclick={oncancel}>{m.connections_cancel()}</Button>
-    <Button size="compact" variant="primary" type="submit" pending={saving || checking}
-      >{verified ? m.connections_save() : m.connections_preview()}</Button
-    >
+    <Button size="compact" variant="primary" type="submit" pending={saving || checking}>
+      {verified ? m.connections_save() : m.connections_preview()}
+    </Button>
   </div>
 </form>
 

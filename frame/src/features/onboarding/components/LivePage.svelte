@@ -40,11 +40,11 @@
     {:else}
       {#each [0, 1, 2] as message (message)}
         <div class="message" style:--row={message}>
-          <i class="who"></i><span
-            ><i style:inline-size={`${[70, 54, 62][message]}%`}></i><i
+          <i class="who"></i><span>
+            <i style:inline-size={`${[70, 54, 62][message]}%`}></i><i
               style:inline-size={`${[44, 66, 38][message]}%`}
-            ></i></span
-          >
+            ></i>
+          </span>
         </div>
       {/each}
     {/if}

@@ -19,20 +19,21 @@
   </aside>
   <div style="flex: 1; min-inline-size: 0; padding-inline-start: 8px">
     <div class="content-pane" data-ground="own" style="block-size: 100%">
-      <LazyView loader={loadNewTab} loadingLabel="" failureLabel="failed" retryLabel="retry"
-        >{#snippet children(NewTab)}<NewTab oncustomize={() => {}} {ontasks}
-            >{#snippet search()}<LazyView
+      <LazyView loader={loadNewTab} loadingLabel="" failureLabel="failed" retryLabel="retry">
+        {#snippet children(NewTab)}<NewTab oncustomize={() => {}} {ontasks}>
+            {#snippet search()}<LazyView
                 loader={loadNewTabSearch}
                 loadingLabel=""
                 failureLabel="failed"
                 retryLabel="retry"
-                >{#snippet children(Search)}<Search
+              >
+                {#snippet children(Search)}<Search
                     tabId="tab"
                     loadMenu={() => import("$shared/ui/Menu")}
-                  />{/snippet}</LazyView
-              >{/snippet}</NewTab
-          >{/snippet}</LazyView
-      >
+                  />{/snippet}
+              </LazyView>{/snippet}
+          </NewTab>{/snippet}
+      </LazyView>
     </div>
   </div>
 </div>

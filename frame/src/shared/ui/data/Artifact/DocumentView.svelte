@@ -44,12 +44,14 @@
           class:bold={styled(text, "bold")}
           class:italic={styled(text, "italic")}
           title={link}
-          onclick={() => onlink?.(link)}>{text.text}</button
+          onclick={() => onlink?.(link)}
         >
+          {text.text}
+        </button>
       {:else if styled(text, "code")}<code>{text.text}</code>
-      {:else}<span class:bold={styled(text, "bold")} class:italic={styled(text, "italic")}
-          >{text.text}</span
-        >{/if}
+      {:else}<span class:bold={styled(text, "bold")} class:italic={styled(text, "italic")}>
+          {text.text}
+        </span>{/if}
     {/if}
   {/each}
 {/snippet}

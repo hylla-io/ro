@@ -116,9 +116,9 @@
     }}
   >
     {#each lines as line (line)}
-      <span class="rule" style:bottom={`${percent(line)}%`}
-        ><span class="value">{format(line)}</span></span
-      >
+      <span class="rule" style:bottom={`${percent(line)}%`}>
+        <span class="value">{format(line)}</span>
+      </span>
     {/each}
     {#if average !== null && average > 0}
       <span class="average" style:bottom={`${percent(average)}%`}></span>
@@ -155,10 +155,11 @@
         aria-hidden="true"
         bind:clientWidth={readoutWidth}
         style:inset-inline-start={`${readoutLeft}px`}
-        ><span class="when">{describe(hover)}</span><span class="amount"
-          >{format(highlight?.[hover] ?? values[hover] ?? 0)}</span
-        ></span
       >
+        <span class="when">{describe(hover)}</span><span class="amount">
+          {format(highlight?.[hover] ?? values[hover] ?? 0)}
+        </span>
+      </span>
     {/if}
   </div>
   {#if summary}<span id={`${uid}-summary`} class="summary">{summary}</span>{/if}
@@ -172,8 +173,10 @@
           class:first={tick.index === 0 && count > 7}
           style:inset-inline-start={tick.index === 0 && count > 7
             ? "0px"
-            : `${((tick.index + 0.5) / Math.max(1, count)) * 100}%`}>{tick.label}</span
+            : `${((tick.index + 0.5) / Math.max(1, count)) * 100}%`}
         >
+          {tick.label}
+        </span>
       {/each}
     </div>
   {/if}

@@ -38,7 +38,7 @@ test("opening a settings section retries only its unread values before showing c
   const pip = screen.getByRole("switch", { name: "Automatic picture-in-picture" });
   await expect.element(pip).not.toBeChecked();
   await expect
-    .element(screen.getByRole("button", { name: "New tab position" }))
+    .element(screen.getByRole("combobox", { name: "New tab position" }))
     .toHaveTextContent("After current tab");
   expect(native.get.mock.calls.map(([key]) => key).sort()).toEqual([
     "tabs.automatic-pip",
@@ -89,7 +89,7 @@ test("a late retry leaves focus on the next field", async () => {
   (next.element() as HTMLButtonElement).focus();
   resolve("after-current");
   await expect
-    .element(screen.getByRole("button", { name: "New tab position" }))
+    .element(screen.getByRole("combobox", { name: "New tab position" }))
     .toHaveTextContent("After current tab");
   await expect.element(next).toHaveFocus();
   expect(native.set).not.toHaveBeenCalled();

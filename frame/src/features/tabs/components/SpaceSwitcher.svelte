@@ -193,34 +193,40 @@
         <SpaceGlyph icon={space.icon} color={space.color} size={16} />
         <span class="switch-name">{space.name}</span>
         <span class="switch-tail">
-          {#if shown > 0}<span class="switch-stack" aria-hidden="true"
-              >{#each { length: shown }, at (at)}{@const ref = space.previews[at] ?? null}<span
+          {#if shown > 0}<span class="switch-stack" aria-hidden="true">
+              {#each { length: shown }, at (at)}{@const ref = space.previews[at] ?? null}<span
                   class="switch-fav"
                   style:--at={at}
-                  ><FavIcon
+                >
+                  <FavIcon
                     image={favicons.image(ref)}
                     tone={favicons.tone(ref)}
                     size={16}
                     fallback={Globe02Icon}
-                  /></span
-                >{/each}{#if space.tabs > 3}<span class="switch-more">+{space.tabs - 3}</span
-                >{/if}</span
-            >{/if}
+                  />
+                </span>{/each}{#if space.tabs > 3}<span class="switch-more">
+                  +{space.tabs - 3}
+                </span>{/if}
+            </span>{/if}
           {#if keys}<span class="switch-keys" aria-hidden="true">{keys}</span>{/if}
         </span>
       </button>
       {#if signIns !== null}<span
           id={`${uid}-sign-ins-${index}`}
           class="switch-described"
-          aria-hidden="true">{m.sign_ins_of({ name: signIns })}</span
-        >{/if}
+          aria-hidden="true"
+        >
+          {m.sign_ins_of({ name: signIns })}
+        </span>{/if}
       <button
         type="button"
         class="switch-edit"
         title={m.space_edit_label({ name: space.name })}
         aria-label={m.space_edit_label({ name: space.name })}
-        onclick={() => onedit(space)}><Icon icon={PencilEdit02Icon} size={13} /></button
+        onclick={() => onedit(space)}
       >
+        <Icon icon={PencilEdit02Icon} size={13} />
+      </button>
     </div>
   {/each}
   <div class="switch-rule" role="separator"></div>

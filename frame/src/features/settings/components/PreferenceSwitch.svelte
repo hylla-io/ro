@@ -19,12 +19,12 @@
   let field = $derived(fields[id]);
 </script>
 
-<SettingsRow {id} {preference} {description}
-  ><Switch
+<SettingsRow {id} {preference} {description}>
+  <Switch
     label={field.label()}
     labelHidden
     checked={preferences.value(preference) === "true"}
     disabled={disabled || preferences.saving()}
     onchange={(value) => void preferences.set(preference, String(value))}
-  /></SettingsRow
->
+  />
+</SettingsRow>

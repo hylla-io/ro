@@ -56,14 +56,9 @@
     {#each rows as row (`${row.site}/${row.id}`)}
       {@const mark = favicons.forPage(`https://${row.site}`)}
       <div class="row">
-        <span class="mark"
-          ><FavIcon
-            image={mark?.image ?? null}
-            tone={mark?.tone}
-            size={20}
-            fallback={Globe02Icon}
-          /></span
-        >
+        <span class="mark">
+          <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={20} fallback={Globe02Icon} />
+        </span>
         <span class="words">
           <strong>{row.site}</strong>
           <span>{row.summary}</span>

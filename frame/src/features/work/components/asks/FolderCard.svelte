@@ -58,17 +58,17 @@
   >
     {#snippet mark()}<Icon icon={Folder01Icon} size={16} />{/snippet}
     {#snippet actions()}
-      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.decline)}
-        >{m.work_ask_not_now()}</Button
-      >
+      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.decline)}>
+        {m.work_ask_not_now()}
+      </Button>
       {#if ask.choose && onchoose}
-        <Button variant="primary" pending={busy} onclick={onchoose}
-          >{m.work_ask_folder_choose()}</Button
-        >
+        <Button variant="primary" pending={busy} onclick={onchoose}>
+          {m.work_ask_folder_choose()}
+        </Button>
       {:else}
-        <Button variant="primary" pending={busy} onclick={() => onanswer(ask.allow)}
-          >{m.work_ask_folder_allow()}</Button
-        >
+        <Button variant="primary" pending={busy} onclick={() => onanswer(ask.allow)}>
+          {m.work_ask_folder_allow()}
+        </Button>
       {/if}
     {/snippet}
   </AskShell>

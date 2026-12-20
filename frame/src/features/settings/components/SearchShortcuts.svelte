@@ -73,15 +73,15 @@
 {#snippet row(entry: SearchShortcut)}
   {@const mark = favicons.forPage(entry.home_url)}
   <li class="shortcut" data-enabled={entry.enabled}>
-    <span class="mark" aria-hidden="true"
-      >{#if engineMarkUrl(entry.id)}<EngineMark engine={entry.id} size={18} />{:else}<FavIcon
+    <span class="mark" aria-hidden="true">
+      {#if engineMarkUrl(entry.id)}<EngineMark engine={entry.id} size={18} />{:else}<FavIcon
           image={mark?.image ?? null}
           tone={mark?.tone}
           size={18}
           lit
           fallback={Globe02Icon}
-        />{/if}</span
-    >
+        />{/if}
+    </span>
     <span class="name">{entry.name}<span class="domain">{entry.domain}</span></span>
     <label class="keyword">
       <input
@@ -112,14 +112,14 @@
         void save(entries.map((item) => (item.id === entry.id ? { ...item, enabled } : item)));
       }}
     />
-    {#if entry.id.startsWith("custom:")}<span class="remove"
-        ><IconButton
+    {#if entry.id.startsWith("custom:")}<span class="remove">
+        <IconButton
           icon={Cancel01Icon}
           label={`${m.search_shortcut_remove()}, ${entry.name}`}
           disabled={preferences.saving()}
           onclick={() => void save(entries.filter((item) => item.id !== entry.id))}
-        /></span
-      >{/if}
+        />
+      </span>{/if}
   </li>
 {/snippet}
 
@@ -160,25 +160,23 @@
       />
       <div class="actions">
         <Button variant="ghost" onclick={() => (adding = false)}>{m.action_cancel()}</Button>
-        <Button type="submit" disabled={preferences.saving() || entries.length >= 64}
-          >{m.action_add()}</Button
-        >
+        <Button type="submit" disabled={preferences.saving() || entries.length >= 64}>
+          {m.action_add()}
+        </Button>
       </div>
     </form>
   {/if}
   <div class="foot">
-    {#if off.length}<Button variant="ghost" onclick={() => (more = !more)}
-        >{more
-          ? m.search_shortcuts_fewer()
-          : m.search_shortcuts_more({ count: off.length })}</Button
-      >{/if}
-    {#if !adding}<Button variant="ghost" onclick={() => (adding = true)}
-        >{m.search_shortcut_add()}</Button
-      >{/if}
+    {#if off.length}<Button variant="ghost" onclick={() => (more = !more)}>
+        {more ? m.search_shortcuts_fewer() : m.search_shortcuts_more({ count: off.length })}
+      </Button>{/if}
+    {#if !adding}<Button variant="ghost" onclick={() => (adding = true)}>
+        {m.search_shortcut_add()}
+      </Button>{/if}
     <span class="spacer"></span>
-    <Button variant="ghost" disabled={preferences.saving()} onclick={() => void save("")}
-      >{m.search_shortcuts_reset()}</Button
-    >
+    <Button variant="ghost" disabled={preferences.saving()} onclick={() => void save("")}>
+      {m.search_shortcuts_reset()}
+    </Button>
   </div>
 </SettingsGroup>
 

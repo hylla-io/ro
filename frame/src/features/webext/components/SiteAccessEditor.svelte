@@ -44,8 +44,9 @@
             type="button"
             aria-label={m.webext_sites_remove({ site })}
             onclick={() => (sites = sites.filter((entry) => entry !== site))}
-            ><Icon icon={Cancel01Icon} size={12} /></button
           >
+            <Icon icon={Cancel01Icon} size={12} />
+          </button>
         </li>
       {/each}
     </ul>

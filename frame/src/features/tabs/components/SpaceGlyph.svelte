@@ -27,12 +27,13 @@
     data-kind={icon.kind}
     style:--glyph-size={`${size}px`}
     aria-hidden="true"
-    >{#if icon.kind === "emoji"}<span class="emoji">{icon.text}</span>{:else if symbol}<Icon
+  >
+    {#if icon.kind === "emoji"}<span class="emoji">{icon.text}</span>{:else if symbol}<Icon
         icon={symbol}
         {size}
         strokeWidth={size >= 24 ? 1.6 : 1.8}
-      />{/if}</span
-  >{/if}
+      />{/if}
+  </span>{/if}
 
 <style>
   .space-glyph {

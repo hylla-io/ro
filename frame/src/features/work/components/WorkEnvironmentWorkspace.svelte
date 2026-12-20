@@ -2504,7 +2504,8 @@
     onaddlink={(raw: string) => closeAfterPlacement(placing.addLink(raw))}
     onaddfolder={(path: string) => closeAfterPlacement(placing.addFolder(path))}
     onchoosefolder={() => void closeAfterPlacement(placing.chooseFolder())}
-    >{#snippet picker()}<WorkTabPicker
+  >
+    {#snippet picker()}<WorkTabPicker
         {tabs}
         {browsing}
         {openTabs}
@@ -2525,15 +2526,16 @@
         ) ?? []}
         pending={busy}
         onattach={(ids) => void closeAfterPlacement(attachResources(ids))}
-      />{/snippet}</AttachPanel
-  >{/snippet}
+      />{/snippet}
+  </AttachPanel>{/snippet}
 {#snippet notesList(back: () => void)}{#if notes}
     <LazyView
       loader={loadNotePanel}
       loadingLabel={m.surface_loading()}
       failureLabel={m.surface_render_failed()}
       retryLabel={m.surface_retry()}
-      >{#snippet children(NotePanel)}<NotePanel
+    >
+      {#snippet children(NotePanel)}<NotePanel
           {notes}
           placed={snapshot?.elements.flatMap((element) =>
             element.reference.kind === "resource" ? [element.reference.resource] : [],
@@ -2543,8 +2545,8 @@
           oncreate={() => void createNote()}
           onpick={(id) => void placeNote(id)}
           onback={back}
-        />{/snippet}</LazyView
-    >
+        />{/snippet}
+    </LazyView>
   {/if}{/snippet}
 {#snippet barTools()}
   {@const hand = pointerTool() === "hand"}
@@ -2566,13 +2568,14 @@
       if (open && panel !== "blocks") blocksView = "blocks";
       openPanel("blocks", open);
     }}
-    >{#snippet content()}<BlocksPanel
+  >
+    {#snippet content()}<BlocksPanel
         {busy}
         bind:view={blocksView}
         notes={preferences.enabled("notes") && notes ? notesList : undefined}
         onpick={(kind) => void createBlock(kind)}
-      />{/snippet}</BarTool
-  >
+      />{/snippet}
+  </BarTool>
   {#if preferences.enabled("tasks")}<BarTool
       icon={CheckListIcon}
       label={m.panel_tasks()}
@@ -2581,8 +2584,9 @@
       wide
       open={panel === "tasks"}
       onopenchange={(open) => openPanel("tasks", open)}
-      >{#snippet content()}<TasksPanel profile={session.profile} />{/snippet}</BarTool
-    >{/if}
+    >
+      {#snippet content()}<TasksPanel profile={session.profile} />{/snippet}
+    </BarTool>{/if}
   <BarTool
     icon={PlusSignIcon}
     label={m.work_tool_attach()}
@@ -2610,7 +2614,8 @@
     loadingLabel=""
     failureLabel={m.surface_render_failed()}
     retryLabel={m.surface_retry()}
-    >{#snippet children(Line)}
+  >
+    {#snippet children(Line)}
       <Line
         session={objectiveSession!}
         viewed={viewedExecution}
@@ -2648,8 +2653,8 @@
         }}
         {human}
         onopenstep={openStep}
-      />{/snippet}</LazyView
-  >
+      />{/snippet}
+  </LazyView>
 {/snippet}
 {#snippet composerContext()}
   {#if openTabs}<OpenTabsChip
@@ -2669,7 +2674,8 @@
           loadingLabel={m.surface_loading()}
           failureLabel={m.surface_render_failed()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(Canvas)}<Canvas
+        >
+          {#snippet children(Canvas)}<Canvas
               {items}
               {links}
               areas={snapshot.areas}
@@ -2771,14 +2777,15 @@
                 if (results.references.has(id)) void saveResult(id);
               }}
               onviewchange={checkpoint}
-            />{/snippet}</LazyView
-        >
+            />{/snippet}
+        </LazyView>
         {#if snapshot.elements.length === 0}{#if aiEnabled}<LazyView
               loader={loadStart}
               loadingLabel=""
               failureLabel={m.surface_render_failed()}
               retryLabel={m.surface_retry()}
-              >{#snippet children(Start)}<Start
+            >
+              {#snippet children(Start)}<Start
                   bind:value={session.composer}
                   onskill={(skill: string | null) => (startSkill = skill)}
                   field={composerElement}
@@ -2786,8 +2793,8 @@
                   profile={session.profile}
                   disabled={busy || objectivePending}
                   inset={composerHeight}
-                />{/snippet}</LazyView
-            >{:else}<div class="welcome"><p>{m.work_env_ai_off_hint()}</p></div>{/if}{/if}
+                />{/snippet}
+            </LazyView>{:else}<div class="welcome"><p>{m.work_env_ai_off_hint()}</p></div>{/if}{/if}
       {/key}{:else}<div class="welcome">
         <p>{session.loading ? m.surface_loading() : m.work_env_preparing()}</p>
       </div>{/if}
@@ -2805,21 +2812,28 @@
           <span>{m.work_env_put_clear()}</span>
         </div>{/if}
       {#if troubled}<div class="status" role="status">
-          <span
-            >{session.failure
+          <span>
+            {session.failure
               ? m.work_request_failed()
               : placing.folderRefused
                 ? m.work_env_folder_refused()
-                : m.work_env_view_unsaved()}</span
-          >{#if session.delivery === "unknown"}<Button
+                : m.work_env_view_unsaved()}
+          </span>{#if session.delivery === "unknown"}<Button
               size="compact"
-              onclick={() => void session.retry()}>{m.work_reconcile()}</Button
-            >{:else if session.delivery === "conflict" && session.viewDraft}<Button
+              onclick={() => void session.retry()}
+            >
+              {m.work_reconcile()}
+            </Button>{:else if session.delivery === "conflict" && session.viewDraft}<Button
               size="compact"
-              onclick={() => void session.discardView()}>{m.work_env_discard_view()}</Button
-            >{:else if session.failure}<Button size="compact" onclick={() => void session.refresh()}
-              >{m.work_env_reload()}</Button
-            >{/if}
+              onclick={() => void session.discardView()}
+            >
+              {m.work_env_discard_view()}
+            </Button>{:else if session.failure}<Button
+              size="compact"
+              onclick={() => void session.refresh()}
+            >
+              {m.work_env_reload()}
+            </Button>{/if}
         </div>{/if}
       <!-- The zoom level reads in the top-right corner, a quiet counterpart to the work's name. -->
       <div class="zoom-slot" data-work-zoom-slot></div>
@@ -2849,23 +2863,25 @@
           loadingLabel={m.surface_loading()}
           failureLabel={m.surface_render_failed()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(FileView)}<FileView
+        >
+          {#snippet children(FileView)}<FileView
               proposal={{ session: objectiveSession!, step: lifted!.proposal! }}
               ondecided={() => (lifted = null)}
-            />{/snippet}</LazyView
-        >
+            />{/snippet}
+        </LazyView>
       {:else if liftFile}
         <LazyView
           loader={loadFile}
           loadingLabel={m.surface_loading()}
           failureLabel={m.surface_render_failed()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(FileView)}<FileView
+        >
+          {#snippet children(FileView)}<FileView
               file={liftFile!}
               onreveal={(path: string) => placing.reveal(path)}
               onback={() => (liftFile = null)}
-            />{/snippet}</LazyView
-        >
+            />{/snippet}
+        </LazyView>
       {:else if liftedCommand}
         <div class="lift-body">
           <LiftHeader
@@ -2931,14 +2947,15 @@
           loadingLabel={m.surface_loading()}
           failureLabel={m.surface_render_failed()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(Host)}<Host
+        >
+          {#snippet children(Host)}<Host
               profile={session.profile}
               host={`${notesHost}:lift`}
               id={liftedElement.reference.kind === "resource"
                 ? liftedElement.reference.resource
                 : ""}
-            />{/snippet}</LazyView
-        >
+            />{/snippet}
+        </LazyView>
       {:else if liftedElement?.reference.kind === "folder"}
         {@const folder = liftedElement.reference.path}
         <div class="lift-body lift-plain">
@@ -2948,9 +2965,9 @@
             meta={homePath(folder)}
             icon={FolderAddIcon}
           >
-            {#snippet actions()}<Button size="compact" onclick={() => placing.reveal(folder)}
-                >{m.work_env_reveal()}</Button
-              >{/snippet}
+            {#snippet actions()}<Button size="compact" onclick={() => placing.reveal(folder)}>
+                {m.work_env_reveal()}
+              </Button>{/snippet}
           </LiftHeader>
           <p>{m.work_env_folder_grant_note()}</p>
         </div>
@@ -2961,7 +2978,8 @@
           loadingLabel={m.surface_loading()}
           failureLabel={m.surface_render_failed()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(Product)}<Product
+        >
+          {#snippet children(Product)}<Product
               reference={subject}
               objectives={context.objectives}
               pictures={liftedPictures}
@@ -2971,8 +2989,8 @@
               onopen={openCitation}
               onfile={(record: string) =>
                 (liftFile = fileEvidence(context.objectives, record) ?? null)}
-            />{/snippet}</LazyView
-        >
+            />{/snippet}
+        </LazyView>
       {:else if liftedStage}
         <RequestLift
           request={liftedStage.request}
@@ -3004,20 +3022,21 @@
             icon={objectIcon(liftedObject.kind)}
             primary={liftedItem ? resultAction(liftedItem.id) : undefined}
           >
-            {#snippet actions()}{#if named}<Button size="compact" onclick={() => askAbout(named)}
-                  >{m.work_lift_ask()}</Button
-                >{/if}{/snippet}
+            {#snippet actions()}{#if named}<Button size="compact" onclick={() => askAbout(named)}>
+                  {m.work_lift_ask()}
+                </Button>{/if}{/snippet}
           </LiftHeader>
           <LazyView
             loader={loadCentre}
             loadingLabel={m.surface_loading()}
             failureLabel={m.surface_render_failed()}
             retryLabel={m.surface_retry()}
-            >{#snippet children(Centre)}<Centre
+          >
+            {#snippet children(Centre)}<Centre
                 object={liftedObject!}
                 actions={centreActions}
-              />{/snippet}</LazyView
-          >
+              />{/snippet}
+          </LazyView>
         </div>
       {:else if liftedItem?.artifact}
         <div class="lift-result">
@@ -3027,7 +3046,8 @@
               loadingLabel={m.surface_loading()}
               failureLabel={m.surface_render_failed()}
               retryLabel={m.surface_retry()}
-              >{#snippet children(Result)}<Result
+            >
+              {#snippet children(Result)}<Result
                   session={objectiveSession!}
                   reference={results.references.get(liftedItem!.id)!}
                   source={liftSource}
@@ -3039,8 +3059,8 @@
                   onopen={openCitation}
                   onfile={(record: string) =>
                     (liftFile = fileEvidence(context.objectives, record) ?? null)}
-                />{/snippet}</LazyView
-            >
+                />{/snippet}
+            </LazyView>
           {:else}<LiftHeader kind={liftedItem.kind} title={liftedItem.title} />{/if}
         </div>
       {:else if liftedItem}
@@ -3096,7 +3116,8 @@
       loadingLabel={m.surface_loading()}
       failureLabel={m.surface_render_failed()}
       retryLabel={m.surface_retry()}
-      >{#snippet children(Takeover)}<Takeover
+    >
+      {#snippet children(Takeover)}<Takeover
           host={takeoverView.current.host}
           url={takeoverView.current.url}
           bounds={takeoverView.bounds}
@@ -3106,8 +3127,8 @@
           onregion={takeoverRegion}
           oncontinue={continueTakeover}
           onclose={() => void skipTakeover()}
-        />{/snippet}</LazyView
-    >
+        />{/snippet}
+    </LazyView>
   {/if}
   <div class="bar-dock" bind:clientHeight={dockHeight}>
     {#if blockSaveFailed || owned.failed}<p role="alert">{m.resource_conflict()}</p>{/if}
@@ -3120,16 +3141,16 @@
         </p>
         {#if session.composerFailure === "conflict"}
           <p>{m.resource_overwrite_explanation()}</p>
-          <Button size="compact" onclick={() => void session.resolveComposer("load")}
-            >{m.resource_load_saved()}</Button
-          >
-          <Button size="compact" onclick={() => void session.resolveComposer("replace")}
-            >{m.resource_confirm_replace()}</Button
-          >
+          <Button size="compact" onclick={() => void session.resolveComposer("load")}>
+            {m.resource_load_saved()}
+          </Button>
+          <Button size="compact" onclick={() => void session.resolveComposer("replace")}>
+            {m.resource_confirm_replace()}
+          </Button>
         {:else}
-          <Button size="compact" onclick={() => void session.resolveComposer("retry")}
-            >{m.surface_retry()}</Button
-          >
+          <Button size="compact" onclick={() => void session.resolveComposer("retry")}>
+            {m.surface_retry()}
+          </Button>
         {/if}
       </div>
     {/if}

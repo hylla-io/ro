@@ -65,8 +65,9 @@
         aria-label={none}
         title={none}
         onclick={() => onicon(null)}
-        ><Icon icon={UnavailableIcon} size={15} strokeWidth={1.6} /></button
       >
+        <Icon icon={UnavailableIcon} size={15} strokeWidth={1.6} />
+      </button>
       {#each SPACE_SYMBOLS as symbol, index (index)}
         <button
           type="button"
@@ -75,8 +76,9 @@
           aria-checked={icon?.kind === "symbol" && icon.index === index}
           aria-label={m.space_symbol({ index: String(index + 1) })}
           onclick={() => onicon({ kind: "symbol", index })}
-          ><Icon icon={symbol} size={15} strokeWidth={1.8} /></button
         >
+          <Icon icon={symbol} size={15} strokeWidth={1.8} />
+        </button>
       {/each}
     </div>
   </div>

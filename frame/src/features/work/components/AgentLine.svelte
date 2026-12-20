@@ -537,15 +537,15 @@
                       onfocusagent?.(part.id);
                     }}
                   >
-                    <span class="row-mark"
-                      ><Character
+                    <span class="row-mark">
+                      <Character
                         kind={helperOf(part)}
                         mood={HELPER_MOOD[helperOf(part)]}
                         size={22}
-                      />{#if part.host && siteMark(part.host)}<span class="row-badge"
-                          ><HostGlyph host={part.host} size={10} initial={false} /></span
-                        >{/if}</span
-                    >
+                      />{#if part.host && siteMark(part.host)}<span class="row-badge">
+                          <HostGlyph host={part.host} size={10} initial={false} />
+                        </span>{/if}
+                    </span>
                     <span class="said">
                       <span class="who">{part.title}</span>
                       {#if part.now}<span class="doing">{part.now}</span>{/if}
@@ -565,8 +565,10 @@
                     onclick={() => {
                       want = null;
                       void session.continueWith(followup);
-                    }}><span>{followup}</span><Icon icon={ArrowRight02Icon} size={13} /></button
+                    }}
                   >
+                    <span>{followup}</span><Icon icon={ArrowRight02Icon} size={13} />
+                  </button>
                 </li>
               {/each}
               {#if writeupOffer}{#if followups.length}<li class="rule" aria-hidden="true"></li>{/if}
@@ -578,9 +580,9 @@
                       want = null;
                       writeupOffer?.();
                     }}
-                    ><Icon icon={NoteAddIcon} size={14} /><span>{m.work_line_write_note()}</span
-                    ></button
                   >
+                    <Icon icon={NoteAddIcon} size={14} /><span>{m.work_line_write_note()}</span>
+                  </button>
                 </li>{/if}
             </ul>
           {:else if held === "question" && question}
@@ -597,8 +599,10 @@
                     type="button"
                     class="chip"
                     disabled={blocked}
-                    onclick={() => (answer = option)}>{option}</button
+                    onclick={() => (answer = option)}
                   >
+                    {option}
+                  </button>
                 {/each}
               </div>
               <div class="answer">
@@ -656,17 +660,21 @@
               onclick={() => onwaitingpage?.(waiting.card)}
             >
               <span class="said-title">{headline}</span>{#if cardCountdown(waiting.remaining)}<span
-                  class="left">{cardCountdown(waiting.remaining)}</span
-                >{/if}
+                  class="left"
+                >
+                  {cardCountdown(waiting.remaining)}
+                </span>{/if}
             </button>
           {:else if problem}
-            <span class="problem" role="alert"
-              ><button
+            <span class="problem" role="alert">
+              <button
                 type="button"
                 title={m.work_line_dismiss()}
-                onclick={() => ondismissproblem?.()}>{problem}</button
-              ></span
-            >
+                onclick={() => ondismissproblem?.()}
+              >
+                {problem}
+              </button>
+            </span>
           {:else}
             {#key headline}
               {#if clipped || whole}
@@ -676,15 +684,18 @@
                   class:whole
                   aria-expanded={whole}
                   onclick={() => (whole = !whole)}
-                  ><span class="text" bind:this={words}>{headline}</span><span
+                >
+                  <span class="text" bind:this={words}>{headline}</span><span
                     class="turn"
-                    aria-hidden="true"><Icon icon={ArrowDown01Icon} size={12} /></span
-                  ></button
-                >
+                    aria-hidden="true"
+                  >
+                    <Icon icon={ArrowDown01Icon} size={12} />
+                  </span>
+                </button>
               {:else if thinking}
-                <span class="words"
-                  ><span class="text" bind:this={words}><Shimmer text={liveWords} /></span></span
-                >
+                <span class="words">
+                  <span class="text" bind:this={words}><Shimmer text={liveWords} /></span>
+                </span>
               {:else}
                 <span class="words"><span class="text" bind:this={words}>{headline}</span></span>
               {/if}
@@ -698,30 +709,35 @@
               type="button"
               class="action"
               title={m.work_line_steer_hint()}
-              onclick={() => void steer()}>{m.work_line_steer()}</button
+              onclick={() => void steer()}
             >
+              {m.work_line_steer()}
+            </button>
           {:else if waiting || askedOnCanvas}
             <button
               type="button"
               class="action"
               onclick={() => onwaitingpage?.(waiting?.card ?? askedOnCanvas?.card ?? "")}
-              >{m.work_line_show()}</button
             >
+              {m.work_line_show()}
+            </button>
           {:else if proposal}
             <button
               type="button"
               class="action"
               disabled={blocked}
-              onclick={() => onreview?.(proposal.id)}>{m.work_line_review()}</button
+              onclick={() => onreview?.(proposal.id)}
             >
+              {m.work_line_review()}
+            </button>
           {:else if question && !expanded}
-            <button type="button" class="action" onclick={() => (want = "answer")}
-              >{m.work_line_answer()}</button
-            >
+            <button type="button" class="action" onclick={() => (want = "answer")}>
+              {m.work_line_answer()}
+            </button>
           {:else if remedy}
-            <button type="button" class="action" disabled={blocked} onclick={() => remedy?.run()}
-              >{remedy.label}</button
-            >
+            <button type="button" class="action" disabled={blocked} onclick={() => remedy?.run()}>
+              {remedy.label}
+            </button>
           {:else if nextRows}
             <!-- The disclosure of the capsule's growth, not a second surface. -->
             <button
@@ -729,8 +745,9 @@
               class="action disclosure"
               aria-expanded={panel === "next"}
               onclick={() => (want = want === "next" ? null : "next")}
-              >{m.work_line_next()}<Icon icon={ArrowDown01Icon} size={12} /></button
             >
+              {m.work_line_next()}<Icon icon={ArrowDown01Icon} size={12} />
+            </button>
           {/if}
           {#if live}
             <button

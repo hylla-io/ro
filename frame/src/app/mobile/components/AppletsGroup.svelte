@@ -106,9 +106,9 @@
       <div class="status">
         <strong>{applet.name}</strong>
         <span>{applet.server}</span>
-        <span class:error={!!applet.lastError && !applet.syncing} role="status"
-          >{status(applet)}</span
-        >
+        <span class:error={!!applet.lastError && !applet.syncing} role="status">
+          {status(applet)}
+        </span>
         {#if unsent(applet) > 0}
           <span>{copy.appletUnsent(unsent(applet))}</span>
         {/if}
@@ -120,28 +120,34 @@
         <Button
           variant="primary"
           aria-label={copy.appletOpen(applet.name)}
-          onclick={() => void open(applet.name)}>{copy.appletOpen(applet.name)}</Button
+          onclick={() => void open(applet.name)}
         >
+          {copy.appletOpen(applet.name)}
+        </Button>
         <Button
           variant="secondary"
           aria-label={copy.appletSyncNow(applet.name)}
           pending={syncing === applet.name || applet.syncing}
-          onclick={() => void syncNow(applet.name)}>{copy.syncNow}</Button
+          onclick={() => void syncNow(applet.name)}
         >
+          {copy.syncNow}
+        </Button>
         {#if confirming === applet.name}
-          <span class="confirm" id={`${uid}-${applet.name}-remove`}
-            >{copy.appletRemoveConfirm(applet.name, unsent(applet))}</span
-          >
+          <span class="confirm" id={`${uid}-${applet.name}-remove`}>
+            {copy.appletRemoveConfirm(applet.name, unsent(applet))}
+          </span>
           <Button
             variant="danger"
             aria-describedby={`${uid}-${applet.name}-remove`}
-            onclick={() => void remove(applet.name)}>{copy.appletRemove(applet.name)}</Button
+            onclick={() => void remove(applet.name)}
           >
+            {copy.appletRemove(applet.name)}
+          </Button>
           <Button variant="ghost" onclick={() => (confirming = null)}>{copy.cancel}</Button>
         {:else}
-          <Button variant="ghost" onclick={() => (confirming = applet.name)}
-            >{copy.appletRemove(applet.name)}</Button
-          >
+          <Button variant="ghost" onclick={() => (confirming = applet.name)}>
+            {copy.appletRemove(applet.name)}
+          </Button>
         {/if}
       </div>
       <AppletConnections {app} {transport} applet={applet.name} />
@@ -181,9 +187,9 @@
         {#if link.trim() && !isAppletLink(link)}
           <p class="error" role="alert">{copy.appletInvalid}</p>
         {/if}
-        <Button type="submit" variant="primary" pending={adding} disabled={!isAppletLink(link)}
-          >{copy.appletAdd}</Button
-        >
+        <Button type="submit" variant="primary" pending={adding} disabled={!isAppletLink(link)}>
+          {copy.appletAdd}
+        </Button>
       </form>
     </details>
   </div>

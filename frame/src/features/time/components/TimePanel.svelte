@@ -102,16 +102,19 @@
     {#snippet action()}<Button
         variant="primary"
         shape="capsule"
-        onclick={() => void preferences.set("time.track", "true")}>{m.time_turn_on()}</Button
-      >{/snippet}
+        onclick={() => void preferences.set("time.track", "true")}
+      >
+        {m.time_turn_on()}
+      </Button>{/snippet}
   </EmptyState>
 {:else}
   <div class="panel">
     <section class="overview" aria-live="polite">
       <p class="total">{duration(sum.all)}</p>
       <p class="sub">
-        {m.time_on_web()}{#if sum.work >= 60}<span class="dot" aria-hidden="true">·</span
-          >{m.time_in_work({ duration: duration(sum.work) })}{/if}
+        {m.time_on_web()}{#if sum.work >= 60}<span class="dot" aria-hidden="true">
+            ·
+          </span>{m.time_in_work({ duration: duration(sum.work) })}{/if}
       </p>
       {#if changeLabel !== null}
         <p class="change">

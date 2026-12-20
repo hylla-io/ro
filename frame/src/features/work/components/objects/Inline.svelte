@@ -4,8 +4,9 @@
   let { text, plain = false }: { text: string; plain?: boolean } = $props();
 </script>
 
-{#each inline(text) as run, index (index)}{#if run.strong}<strong class:plain>{run.text}</strong
-    >{:else if run.code}<code>{run.text}</code>{:else}{run.text}{/if}{/each}
+{#each inline(text) as run, index (index)}{#if run.strong}<strong class:plain>
+      {run.text}
+    </strong>{:else if run.code}<code>{run.text}</code>{:else}{run.text}{/if}{/each}
 
 <style>
   /* A term the text leans on reads in a soft accent, never a highlight. */

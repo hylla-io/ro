@@ -64,8 +64,9 @@
       style:--favicon-inset={`${inset}px`}
       class:favicon-plate-lit={lit}
       class="favicon-plate"
-      ><canvas bind:this={canvas} width={image.width} height={image.height}></canvas></span
     >
+      <canvas bind:this={canvas} width={image.width} height={image.height}></canvas>
+    </span>
   {:else if fallback}
     <span class="favicon-fallback"><Icon icon={fallback} size={Math.round(size * 0.85)} /></span>
   {:else}

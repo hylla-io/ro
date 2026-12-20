@@ -182,11 +182,13 @@
           onclick={() => {
             href = "";
             applyLink();
-          }}><Icon icon={Unlink02Icon} size={15} /></button
-        >{/if}
-      <button type="submit" class="format-button" aria-label={m.note_link()}
-        ><Icon icon={Tick02Icon} size={15} /></button
-      >
+          }}
+        >
+          <Icon icon={Unlink02Icon} size={15} />
+        </button>{/if}
+      <button type="submit" class="format-button" aria-label={m.note_link()}>
+        <Icon icon={Tick02Icon} size={15} />
+      </button>
     </form>
   {:else}
     <button
@@ -200,10 +202,10 @@
       title={compact ? active.block.label() : undefined}
       onclick={() => (styles = !styles)}
     >
-      {#if compact}<Icon icon={active.block.icon} size={15} />{:else}<span
-          >{active.block.label()}</span
-        >{/if}<Icon icon={ArrowDown01Icon} size={12} /></button
-    >
+      {#if compact}<Icon icon={active.block.icon} size={15} />{:else}<span>
+          {active.block.label()}
+        </span>{/if}<Icon icon={ArrowDown01Icon} size={12} />
+    </button>
     <span class="format-rule" aria-hidden="true"></span>
     {#each MARKS as mark (mark.id)}
       <button
@@ -212,8 +214,10 @@
         aria-label={mark.label()}
         title="{mark.label()}  {mark.hint}"
         aria-pressed={active.marks[mark.id]}
-        onclick={() => mark.toggle(editor)}><Icon icon={mark.icon} size={15} /></button
+        onclick={() => mark.toggle(editor)}
       >
+        <Icon icon={mark.icon} size={15} />
+      </button>
     {/each}
     <span class="format-rule" aria-hidden="true"></span>
     <button
@@ -222,16 +226,20 @@
       aria-label={m.note_link()}
       title="{m.note_link()}  {shortcutHint('CmdOrCtrl+K')}"
       aria-pressed={active.link}
-      onclick={() => (linking = true)}><Icon icon={Link01Icon} size={15} /></button
+      onclick={() => (linking = true)}
     >
+      <Icon icon={Link01Icon} size={15} />
+    </button>
     <button
       type="button"
       class="format-button"
       aria-label={m.note_checklist()}
       title="{m.note_checklist()}  {shortcutHint('CmdOrCtrl+Shift+L')}"
       aria-pressed={active.checklist}
-      onclick={() => toggleChecklist(editor)}><Icon icon={CheckListIcon} size={15} /></button
+      onclick={() => toggleChecklist(editor)}
     >
+      <Icon icon={CheckListIcon} size={15} />
+    </button>
   {/if}
 </div>
 {#if styles && styleButton && !linking}<BlockMenu

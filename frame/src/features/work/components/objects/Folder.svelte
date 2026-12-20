@@ -36,9 +36,9 @@
                 width="18"
                 height="18"
                 decoding="async"
-              />{:else}<Icon icon={entry.folder ? Folder01Icon : File01Icon} size={15} />{/if}<span
-              >{entry.name}</span
-            >
+              />{:else}<Icon icon={entry.folder ? Folder01Icon : File01Icon} size={15} />{/if}<span>
+              {entry.name}
+            </span>
           </li>
         {/each}
       </ul>

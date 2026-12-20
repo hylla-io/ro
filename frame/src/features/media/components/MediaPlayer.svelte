@@ -205,9 +205,9 @@
                 <Icon icon={Cancel01Icon} size={12} />
               </button>
             </span>
-            {#if duration !== null}<span class="media-time"
-                >-{clock(Math.max(0, duration - position))}</span
-              >{/if}
+            {#if duration !== null}<span class="media-time">
+                -{clock(Math.max(0, duration - position))}
+              </span>{/if}
           </div>
         </div>
       </div>

@@ -47,28 +47,31 @@
 {#if hiding.isActive()}
   <div class="hiding" role="status" aria-live="polite">
     <span class="text">
-      <span class="title"
-        >{m.blocker_hiding_title()}{#if added.length > 0}<span class="count">{added.length}</span
-          >{/if}</span
-      >
-      <span class="detail"
-        >{hiding.isSaving()
+      <span class="title">
+        {m.blocker_hiding_title()}{#if added.length > 0}<span class="count">
+            {added.length}
+          </span>{/if}
+      </span>
+      <span class="detail">
+        {hiding.isSaving()
           ? m.blocker_hiding_saving()
           : last
             ? m.blocker_hiding_hidden({ label: last.label })
-            : m.blocker_hiding_pick()}</span
-      >
+            : m.blocker_hiding_pick()}
+      </span>
     </span>
     <button
       type="button"
       class="undo"
       disabled={!last || hiding.isSaving()}
       title="{m.blocker_hiding_undo()} ({undoHint})"
-      onclick={() => void hiding.undo()}>{m.blocker_hiding_undo()}</button
+      onclick={() => void hiding.undo()}
     >
-    <button type="button" class="done" onclick={() => hiding.finish()}
-      >{m.blocker_hiding_done()}</button
-    >
+      {m.blocker_hiding_undo()}
+    </button>
+    <button type="button" class="done" onclick={() => hiding.finish()}>
+      {m.blocker_hiding_done()}
+    </button>
   </div>
 {/if}
 

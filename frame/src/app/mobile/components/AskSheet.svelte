@@ -26,16 +26,18 @@
       {#each wording.lines as line, at (at)}<p>{line}</p>{/each}
     </div>
     {#snippet footer()}
-      <button type="button" class="action" data-autofocus onclick={() => app.close()}
-        >{copy.cancel}</button
-      >
+      <button type="button" class="action" data-autofocus onclick={() => app.close()}>
+        {copy.cancel}
+      </button>
       <button
         type="button"
         class="action"
         class:danger={wording.danger}
         class:primary={!wording.danger}
-        onclick={() => void app.confirmAsk()}>{wording.confirm}</button
+        onclick={() => void app.confirmAsk()}
       >
+        {wording.confirm}
+      </button>
     {/snippet}
   </Sheet>
 {/if}

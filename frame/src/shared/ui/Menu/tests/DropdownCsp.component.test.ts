@@ -27,7 +27,7 @@ test("packaged style policy allows dropdown selection and restores pointer input
     await expect.poll(() => getComputedStyle(document.body).pointerEvents).toBe("auto");
     await page.getByRole("button", { name: "After dropdown" }).click();
     await expect.element(page.getByText("Clicks: 2", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Choice", exact: true }).click();
+    await page.getByRole("combobox", { name: "Choice", exact: true }).click();
     await page.getByRole("option", { name: "Second", exact: true }).click();
     await expect.poll(() => getComputedStyle(document.body).pointerEvents).toBe("auto");
     await page.getByRole("button", { name: "After dropdown" }).click();

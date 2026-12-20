@@ -65,8 +65,10 @@
         class="back"
         aria-label={m.work_tool_blocks()}
         title={m.work_tool_blocks()}
-        onclick={onback}><Icon icon={ArrowLeft01Icon} size={15} strokeWidth={1.9} /></button
-      >{/if}
+        onclick={onback}
+      >
+        <Icon icon={ArrowLeft01Icon} size={15} strokeWidth={1.9} />
+      </button>{/if}
     <button type="button" class="ui-menu-item create" disabled={busy} onclick={oncreate}>
       <span class="ui-menu-icon" aria-hidden="true"><Icon icon={Add01Icon} size={15} /></span>
       {m.work_note_new()}
@@ -103,9 +105,9 @@
             <span class="title">{note.title || m.note_untitled()}</span>
             {#if note.preview}<span class="preview">{note.preview}</span>{/if}
           </span>
-          {#if here}<span class="mark" aria-label={m.work_note_on_canvas()}
-              ><Icon icon={Tick02Icon} size={14} strokeWidth={2} /></span
-            >{/if}
+          {#if here}<span class="mark" aria-label={m.work_note_on_canvas()}>
+              <Icon icon={Tick02Icon} size={14} strokeWidth={2} />
+            </span>{/if}
         </button>
       </li>
     {:else}
@@ -118,8 +120,10 @@
             onclick={() => {
               field?.focus();
               search(query);
-            }}>{m.surface_retry()}</button
+            }}
           >
+            {m.surface_retry()}
+          </button>
         </li>
       {:else if items}
         <li class="empty">{query.trim() ? m.work_note_none_match() : m.work_note_none()}</li>

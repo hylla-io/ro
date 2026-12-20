@@ -37,8 +37,9 @@
     <Button
       disabled={session.busy || !session.preferences || !session.supported}
       onclick={() => void session.perform({ kind: "choose_directory" })}
-      >{m.settings_choose_folder()}</Button
     >
+      {m.settings_choose_folder()}
+    </Button>
   </SettingsRow>
   <SettingsRow
     settingId="downloads.ask"

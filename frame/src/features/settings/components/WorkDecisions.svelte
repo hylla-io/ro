@@ -88,13 +88,13 @@
     description={m.ai_jev_key_desc()}
   >
     <div class="decisions">
-      <span class="decisions-active" role="status"
-        >{preference?.typesafe_key_present ? m.ai_key_set() : m.ai_key_missing()}</span
-      >
+      <span class="decisions-active" role="status">
+        {preference?.typesafe_key_present ? m.ai_key_set() : m.ai_key_missing()}
+      </span>
       <div class="key-actions">
-        <Button size="compact" disabled={!preference || session?.busy} onclick={() => void edit()}
-          >{preference?.typesafe_key_present ? m.ai_key_replace() : m.ai_jev_key_add()}</Button
-        >
+        <Button size="compact" disabled={!preference || session?.busy} onclick={() => void edit()}>
+          {preference?.typesafe_key_present ? m.ai_key_replace() : m.ai_jev_key_add()}
+        </Button>
         {#if preference?.typesafe_key_present}<Button
             size="compact"
             variant="ghost"
@@ -103,8 +103,10 @@
               secret = "";
               editing = false;
               void session?.clearKey();
-            }}>{m.ai_key_remove()}</Button
-          >{/if}
+            }}
+          >
+            {m.ai_key_remove()}
+          </Button>{/if}
       </div>
     </div>
   </SettingsRow>
@@ -135,8 +137,10 @@
           type="submit"
           variant="primary"
           pending={session?.busy}
-          disabled={!secret.trim() || session?.busy}>{m.ai_key_save()}</Button
+          disabled={!secret.trim() || session?.busy}
         >
+          {m.ai_key_save()}
+        </Button>
       </div>
     </form>{/if}
   {#if keyMessage}<p class="key-message" role="alert">{keyMessage}</p>{/if}

@@ -134,21 +134,30 @@
       class="step nodrag nopan"
       title={step.detail ? `${step.title} — ${step.detail}` : step.title}
       onclick={() => void rename(index)}
-      ><i class="mark"></i><span class="title">{step.title}</span></button
-    >{:else if object.checkable && actions.check}<button
+    >
+      <i class="mark"></i><span class="title">{step.title}</span>
+    </button>{:else if object.checkable && actions.check}<button
       type="button"
       class="step nodrag nopan"
       title={step.detail ? `${step.title} — ${step.detail}` : step.title}
       aria-pressed={!!step.done}
       onclick={() => actions.check?.(object.id, index, !step.done)}
-      >{#if step.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"></i>{/if}<span
-        class="title">{step.title}</span
-      ></button
-    >{:else}<span class="step" title={step.detail ? `${step.title} — ${step.detail}` : step.title}
-      >{#if step.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"></i>{/if}<span
-        class="title">{step.title}</span
-      ></span
-    >{/if}
+    >
+      {#if step.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"></i>{/if}<span
+        class="title"
+      >
+        {step.title}
+      </span>
+    </button>{:else}<span
+      class="step"
+      title={step.detail ? `${step.title} — ${step.detail}` : step.title}
+    >
+      {#if step.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"></i>{/if}<span
+        class="title"
+      >
+        {step.title}
+      </span>
+    </span>{/if}
 {/snippet}
 
 <div
@@ -170,11 +179,11 @@
   {#each rows as row, at (at)}
     {#if row.kind === "quiet"}
       <div class="quiet" role="row" style:block-size={`${CALENDAR.quiet + CALENDAR.rule}px`}>
-        <span role="gridcell" aria-colspan="8"
-          >{m.work_plan_quiet_weeks({ count: row.weeks })}<span class="dates">
-            {range(row.from, row.to)}</span
-          ></span
-        >
+        <span role="gridcell" aria-colspan="8">
+          {m.work_plan_quiet_weeks({ count: row.weeks })}<span class="dates">
+            {range(row.from, row.to)}
+          </span>
+        </span>
       </div>
     {:else}
       <div class="week" role="row" style:block-size={`${height(row)}px`}>
@@ -182,8 +191,9 @@
           class="rail"
           aria-hidden="true"
           title={row.month ? rail(row.month, railLong) : undefined}
-          >{row.month ? rail(row.month, railShort) : ""}</span
         >
+          {row.month ? rail(row.month, railShort) : ""}
+        </span>
         {#each row.days as day (day.date)}
           {@const shown = day.steps.length > SHOWN ? day.steps.slice(0, SHOWN - 1) : day.steps}
           <div
@@ -224,16 +234,18 @@
                           title={barTitle(slot)}
                           aria-pressed={slot.done}
                           onclick={() => toggle(slot)}
-                          >{#if slot.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"
-                            ></i>{/if}<span class="title">{slot.title}</span></button
-                        >{:else}<span
+                        >
+                          {#if slot.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"
+                            ></i>{/if}<span class="title">{slot.title}</span>
+                        </button>{:else}<span
                           class="step label"
                           style:--span={slot.span}
                           style:--lose={`${(slot.starts ? 4 : 0) + (slot.ends ? 4 : 0)}px`}
                           title={barTitle(slot)}
-                          >{#if slot.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"
-                            ></i>{/if}<span class="title">{slot.title}</span></span
-                        >{/if}
+                        >
+                          {#if slot.done}<Icon icon={Tick02Icon} size={11} />{:else}<i class="mark"
+                            ></i>{/if}<span class="title">{slot.title}</span>
+                        </span>{/if}
                     {/if}
                   </li>
                 {/each}
@@ -249,10 +261,11 @@
                       <Popover.Trigger
                         class="more nodrag nopan"
                         aria-label={`${m.work_plan_more_events({ count: day.steps.length - shown.length })}, ${spoken(day)}`}
-                        >{m.work_plan_more_events({
-                          count: day.steps.length - shown.length,
-                        })}</Popover.Trigger
                       >
+                        {m.work_plan_more_events({
+                          count: day.steps.length - shown.length,
+                        })}
+                      </Popover.Trigger>
                       <Popover.Portal>
                         <Popover.Content
                           class="ui-menu ui-popover"

@@ -32,13 +32,13 @@
     rows="12"
     aria-label={m.work_local_output()}
     value={record.command.text || m.work_local_no_output()}></textarea>
-  <span class="status" role="status"
-    >{copyState === "copied"
+  <span class="status" role="status">
+    {copyState === "copied"
       ? m.work_local_copied()
       : copyState === "failed"
         ? m.work_local_copy_failed()
-        : ""}</span
-  >
+        : ""}
+  </span>
 </section>
 
 <style>

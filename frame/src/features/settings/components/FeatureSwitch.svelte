@@ -129,9 +129,9 @@
       </ul>
       <footer>
         <Button onclick={() => (asking = false)}>{m.action_cancel()}</Button>
-        <Button variant="primary" onclick={() => void turnOff()}
-          >{m.ai_switch_confirm_action()}</Button
-        >
+        <Button variant="primary" onclick={() => void turnOff()}>
+          {m.ai_switch_confirm_action()}
+        </Button>
       </footer>
     </dialog>{/if}
 </div>

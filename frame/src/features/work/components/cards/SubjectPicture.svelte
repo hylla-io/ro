@@ -43,9 +43,9 @@
 {#if source && failed !== source}
   <img src={source} alt="" decoding="async" draggable="false" onerror={() => (failed = source)} />
 {:else if homepage !== undefined && marked}
-  <span class="mark site" aria-hidden="true" title={name}
-    ><HostGlyph url={homepage} size={markSize} initial={false} /></span
-  >
+  <span class="mark site" aria-hidden="true" title={name}>
+    <HostGlyph url={homepage} size={markSize} initial={false} />
+  </span>
 {:else}
   <!-- No picture and no mark: the subject is its name, set, never a letter or a stock icon. -->
   <span class="mark named" class:large aria-hidden="true">{name}</span>

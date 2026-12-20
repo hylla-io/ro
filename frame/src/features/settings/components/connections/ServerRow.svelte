@@ -79,37 +79,38 @@
 
 <div class="server-row" data-setting={setting} data-off={!server.enabled}>
   <div class="head">
-    <span class="tile" aria-hidden="true"
-      ><Icon icon={serviceMark(serverKey(server))} size={17} strokeWidth={1.5} /></span
-    >
+    <span class="tile" aria-hidden="true">
+      <Icon icon={serviceMark(serverKey(server))} size={17} strokeWidth={1.5} />
+    </span>
     <div class="copy">
       <h3>{server.name}</h3>
       <p>
-        {#if status}<span class="status" data-tone={status.tone}
-            ><span class="dot" aria-hidden="true"></span>{status.text}</span
-          >{:else}<span class="address">{serverAddress(server)}</span>{/if}
+        {#if status}<span class="status" data-tone={status.tone}>
+            <span class="dot" aria-hidden="true"></span>{status.text}
+          </span>{:else}<span class="address">{serverAddress(server)}</span>{/if}
       </p>
     </div>
     {#if !editing}
       <div class="actions">
-        {#if signing}<Button size="compact" onclick={() => void session.cancelSignIn(id)}
-            >{m.connections_cancel()}</Button
-          >{/if}
+        {#if signing}<Button size="compact" onclick={() => void session.cancelSignIn(id)}>
+            {m.connections_cancel()}
+          </Button>{/if}
         {#if needsSignIn && server.enabled}<Button
             size="compact"
             pending={signing}
             disabled={!!session.busy && !signing}
-            onclick={() => void session.signIn(id)}>{m.connections_sign_in()}</Button
-          >{:else if server.enabled}<Button
+            onclick={() => void session.signIn(id)}
+          >
+            {m.connections_sign_in()}
+          </Button>{:else if server.enabled}<Button
             size="compact"
             variant="ghost"
             pending={checking}
             disabled={!!session.busy && !checking}
             onclick={() => void session.check(id)}
-            >{check && check.outcome !== "ready"
-              ? m.connections_retry()
-              : m.connections_reconnect()}</Button
-          >{/if}
+          >
+            {check && check.outcome !== "ready" ? m.connections_retry() : m.connections_reconnect()}
+          </Button>{/if}
         <Menu
           label={m.connections_options({ name: server.name })}
           triggerClass="server-row-more"

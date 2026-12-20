@@ -104,18 +104,18 @@
             <h2><LiveText text={copy.signInsWaitingTitle} /></h2>
             <p><LiveText text={copy.signInsWaiting} /></p>
           </div>
-          <button type="button" class="action" onclick={() => void app.useMainSignIns(box.tab.id)}
-            >{copy.useMainSignIns}</button
-          >
+          <button type="button" class="action" onclick={() => void app.useMainSignIns(box.tab.id)}>
+            {copy.useMainSignIns}
+          </button>
         </div>
       {:else if box.focused}
         <div class="failure" role="alert">
           <h2>{copy.loadFailed}</h2>
           <p>{box.failure}</p>
           <p class="failed-host">{hostOf(box.tab.url)}</p>
-          <button type="button" class="action" onclick={() => void app.reloadOrStop()}
-            >{copy.retry}</button
-          >
+          <button type="button" class="action" onclick={() => void app.reloadOrStop()}>
+            {copy.retry}
+          </button>
         </div>
       {:else}
         <div class="idle">
@@ -132,8 +132,10 @@
             type="button"
             class="action"
             aria-label={copy.focusPaneNamed(box.name)}
-            onclick={() => enter(box.tab.id)}>{copy.focusPane}</button
+            onclick={() => enter(box.tab.id)}
           >
+            {copy.focusPane}
+          </button>
         </div>
       {/if}
     </section>

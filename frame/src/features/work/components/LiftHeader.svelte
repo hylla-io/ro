@@ -58,8 +58,12 @@
             type="button"
             class="host link"
             title={url || host}
-            onclick={onhost}>{host}</button
-          >{:else if host}<span class="host"><HostGlyph {host} {url} size={14} />{host}</span>{/if}
+            onclick={onhost}
+          >
+            {host}
+          </button>{:else if host}<span class="host">
+            <HostGlyph {host} {url} size={14} />{host}
+          </span>{/if}
         {#if meta}<span class="text">{meta}</span>{/if}
       </p>{/if}
   </div>
@@ -70,8 +74,10 @@
           size="compact"
           disabled={primary.disabled}
           title={primary.title}
-          onclick={primary.onclick}>{primary.label}</Button
-        >{/if}
+          onclick={primary.onclick}
+        >
+          {primary.label}
+        </Button>{/if}
     </div>{/if}
 </header>
 

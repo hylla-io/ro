@@ -44,23 +44,24 @@
 </script>
 
 {#if block.headline}<p class="headline">
-    <span class="figure">{block.headline.value}</span><span class="what"
-      >{block.headline.label}</span
-    >
+    <span class="figure">{block.headline.value}</span><span class="what">
+      {block.headline.label}
+    </span>
   </p>{/if}
 <LazyView
   loader={loadChart}
   loadingLabel={m.surface_loading()}
   failureLabel={m.work_artifact_unavailable()}
   retryLabel={m.surface_retry()}
-  >{#snippet children(Plot)}<Plot title={block.title ?? ""} {spec} />{/snippet}</LazyView
 >
+  {#snippet children(Plot)}<Plot title={block.title ?? ""} {spec} />{/snippet}
+</LazyView>
 {#if values}
   {#if open}<div class="values"><Table block={values} open within /></div>{/if}
   <footer>
-    <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}
-      >{open ? m.work_board_fewer() : m.work_board_values()}</button
-    >
+    <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}>
+      {open ? m.work_board_fewer() : m.work_board_values()}
+    </button>
   </footer>
 {/if}
 

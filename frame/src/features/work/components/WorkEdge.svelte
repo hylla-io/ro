@@ -163,21 +163,23 @@
   stroke-dasharray={tone === "relation" ? undefined : "1"}
   fill="none"
 />
-{#if stretches.length}<ViewportPortal target="back"
-    ><span
+{#if stretches.length}<ViewportPortal target="back">
+    <span
       class="flow"
       data-still={still ? "" : undefined}
       style:--period="{PERIOD}px"
       aria-hidden="true"
-      >{#each stretches as stretch, index (index)}<span
+    >
+      {#each stretches as stretch, index (index)}<span
           class="stretch"
           bind:this={pieces[index]}
           style:inline-size="{stretch.length}px"
           style:transform="translate({stretch.x}px, {stretch.y}px) rotate({stretch.angle}deg)"
-          ><span class="dashes"></span></span
-        >{/each}</span
-    ></ViewportPortal
-  >{/if}
+        >
+          <span class="dashes"></span>
+        </span>{/each}
+    </span>
+  </ViewportPortal>{/if}
 
 <style>
   .work-edge-line {

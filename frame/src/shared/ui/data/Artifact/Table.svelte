@@ -55,19 +55,21 @@
               scope="col"
               class:figure={shape.numeric[index]}
               aria-sort={direction(index)}
-              ><button
+            >
+              <button
                 type="button"
                 class="sort"
                 title={m.work_table_sort({ column: column || m.work_table_row() })}
                 onclick={() => toggle(index)}
-                ><span class="label">{column}</span><span
+              >
+                <span class="label">{column}</span><span
                   class="arrow"
                   class:on={sort?.column === index}
                   class:down={sort?.column === index && sort.descending}
                   aria-hidden="true"
-                ></span></button
-              ></th
-            >{/each}
+                ></span>
+              </button>
+            </th>{/each}
         </tr>
       </thead>
       <tbody>
@@ -76,28 +78,28 @@
                 .get(column)
                 ?.includes(index)}{#if column === 0}<th scope="row">{cell}</th>{:else}<td
                   class:figure={shape.numeric[column]}
-                  >{#if marked}<span
+                >
+                  {#if marked}<span
                       class="best"
                       role="img"
                       title={m.work_compare_best()}
                       aria-label={m.work_compare_best()}
-                    ></span>{/if}{cell}</td
-                >{/if}{/each}
+                    ></span>{/if}{cell}
+                </td>{/if}{/each}
           </tr>{/each}
       </tbody>
     </table>
   </div>
   <footer>
-    <span class="count"
-      >{rows.length === 1
-        ? m.work_table_count_one()
-        : m.work_table_count({ count: rows.length })}</span
-    >
-    {#if copied === "failed"}<span class="failed" role="alert">{m.work_code_copy_failed()}</span
-      >{/if}
-    <button type="button" class="copy" onclick={copy}
-      >{copied === "copied" ? m.work_code_copied() : m.work_table_copy_csv()}</button
-    >
+    <span class="count">
+      {rows.length === 1 ? m.work_table_count_one() : m.work_table_count({ count: rows.length })}
+    </span>
+    {#if copied === "failed"}<span class="failed" role="alert">
+        {m.work_code_copy_failed()}
+      </span>{/if}
+    <button type="button" class="copy" onclick={copy}>
+      {copied === "copied" ? m.work_code_copied() : m.work_table_copy_csv()}
+    </button>
   </footer>
 </div>
 

@@ -66,8 +66,9 @@
       type="button"
       class="toolbar-action"
       onclick={() => openInTab("https://chromewebstore.google.com/")}
-      >{m.webext_open_store()}</button
     >
+      {m.webext_open_store()}
+    </button>
   </header>
 
   <div class="content">
@@ -113,8 +114,10 @@
           <Button
             size="compact"
             pending={webext.isCheckingUpdates()}
-            onclick={() => void webext.checkUpdatesNow()}>{m.webext_updates_check_now()}</Button
+            onclick={() => void webext.checkUpdatesNow()}
           >
+            {m.webext_updates_check_now()}
+          </Button>
         </div>
       </div>
     {/if}

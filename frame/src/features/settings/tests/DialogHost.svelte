@@ -20,6 +20,8 @@
     onclick={() => {
       pending = false;
       failed = true;
-    }}>Finish with failure</button
+    }}
   >
+    Finish with failure
+  </button>
 </AccountDialog>

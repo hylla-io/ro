@@ -162,10 +162,11 @@
             data-danger={entry.danger || undefined}
             disabled={entry.disabled}
             onclick={() => chose(entry.id)}
-            >{#if entry.icon}<span class="ui-menu-icon" aria-hidden="true"
-                ><Icon icon={entry.icon} size={15} /></span
-              >{/if}<span>{entry.label}</span></button
-          >{/if}{/each}
+          >
+            {#if entry.icon}<span class="ui-menu-icon" aria-hidden="true">
+                <Icon icon={entry.icon} size={15} />
+              </span>{/if}<span>{entry.label}</span>
+          </button>{/if}{/each}
     </Disclosure>
   </header>
   {#if (searchLabel && searchOpen) || filters}<div
@@ -196,8 +197,10 @@
               onclick={(event) => {
                 edit({ query: "" });
                 event.currentTarget.parentElement?.querySelector("input")?.focus();
-              }}><Icon icon={Cancel01Icon} size={10} strokeWidth={2.4} /></button
-            >{/if}
+              }}
+            >
+              <Icon icon={Cancel01Icon} size={10} strokeWidth={2.4} />
+            </button>{/if}
         </div>{/if}{#if filters}<SegmentedControl
           label={meta.title()}
           full

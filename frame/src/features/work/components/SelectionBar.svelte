@@ -100,11 +100,12 @@
         aria-expanded={open === menu}
         class:open={open === menu}
         onclick={() => void toggle(menu)}
-        ><Icon icon={menus[menu].icon} size={14} />{menus[menu].label}<Icon
+      >
+        <Icon icon={menus[menu].icon} size={14} />{menus[menu].label}<Icon
           icon={ArrowDown01Icon}
           size={12}
-        /></button
-      >
+        />
+      </button>
       {#if open === menu}<div class="popover" role="menu" aria-label={menus[menu].label}>
           {#each menus[menu].choices as choice (choice.id)}<button
               type="button"
@@ -112,8 +113,10 @@
               onclick={() => {
                 close();
                 menus[menu].choose(choice.id);
-              }}>{choice.label}</button
-            >{/each}
+              }}
+            >
+              {choice.label}
+            </button>{/each}
         </div>{/if}
     </div>
   {/each}

@@ -65,17 +65,20 @@
       aria-keyshortcuts={keys ?? undefined}
       onclick={() => space.id !== active.id && void tabs.switchSpace(space.id)}
     >
-      {#if ctrl && keys && !roomy}<span class="rail-space-keys">{keys}</span
-        >{:else if space.icon}<SpaceGlyph
+      {#if ctrl && keys && !roomy}<span class="rail-space-keys">
+          {keys}
+        </span>{:else if space.icon}<SpaceGlyph
           icon={space.icon}
           color={space.color}
           size={18}
-        />{:else}<span class="rail-space-initial" data-space-hue={space.color} aria-hidden="true"
-          >{firstGrapheme(space.name)}</span
-        >{/if}
+        />{:else}<span class="rail-space-initial" data-space-hue={space.color} aria-hidden="true">
+          {firstGrapheme(space.name)}
+        </span>{/if}
       {#if roomy}<span class="rail-space-name">{space.name}</span>{#if keys}<span
-            class="rail-space-keys">{keys}</span
-          >{/if}{/if}
+            class="rail-space-keys"
+          >
+            {keys}
+          </span>{/if}{/if}
     </button>
   {/each}
   <div class="rail-space-rule" role="separator"></div>

@@ -197,7 +197,8 @@
         onrename={() => void beginRename(work)}
         onarchive={() => void archive(work)}
         onrestore={() => restore(work)}
-        >{#snippet children(openAt)}
+      >
+        {#snippet children(openAt)}
           <div class="row-shell">
             <button
               type="button"
@@ -212,10 +213,11 @@
                 <span class="name">{shown(work)}</span>
                 {#if asked(work)}<span class="asked">{asked(work)}</span>{/if}
               </span>
-              {#if selected}<span class="mark" aria-hidden="true"
-                  ><Icon icon={Tick02Icon} size={14} strokeWidth={2} /></span
-                >{:else if touched(work)}<span class="when">{workedAt(touched(work), now)}</span
-                >{/if}
+              {#if selected}<span class="mark" aria-hidden="true">
+                  <Icon icon={Tick02Icon} size={14} strokeWidth={2} />
+                </span>{:else if touched(work)}<span class="when">
+                  {workedAt(touched(work), now)}
+                </span>{/if}
             </button>
             <button
               type="button"
@@ -230,8 +232,8 @@
               <Icon icon={MoreHorizontalIcon} size={15} />
             </button>
           </div>
-        {/snippet}</WorkRowMenu
-      >
+        {/snippet}
+      </WorkRowMenu>
     {/if}
   </li>
 {/snippet}
@@ -285,9 +287,9 @@
             aria-expanded={showArchived || !!needle}
             onclick={() => (showArchived = !showArchived)}
           >
-            <span class="chevron" class:open={showArchived || !!needle} aria-hidden="true"
-              ><Icon icon={ArrowRight01Icon} size={12} strokeWidth={2} /></span
-            >
+            <span class="chevron" class:open={showArchived || !!needle} aria-hidden="true">
+              <Icon icon={ArrowRight01Icon} size={12} strokeWidth={2} />
+            </span>
             {m.work_archived()}
             <span class="count">{archived.length}</span>
           </button>

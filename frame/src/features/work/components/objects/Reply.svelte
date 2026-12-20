@@ -27,9 +27,9 @@
           <div>
             <dt>{figure.label}</dt>
             <dd>
-              <span class="value">{figure.value}</span>{#if figure.note}<span class="note"
-                  >{figure.note}</span
-                >{/if}
+              <span class="value">{figure.value}</span>{#if figure.note}<span class="note">
+                  {figure.note}
+                </span>{/if}
             </dd>
           </div>
         {/each}

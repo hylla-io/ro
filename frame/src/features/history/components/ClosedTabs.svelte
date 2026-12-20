@@ -60,9 +60,9 @@
       {/each}
     </ul>
     {#if closed.length > SHOWN}
-      <button type="button" class="toggle" onclick={() => (expanded = !expanded)}
-        >{expanded ? m.history_closed_fewer() : m.history_more()}</button
-      >
+      <button type="button" class="toggle" onclick={() => (expanded = !expanded)}>
+        {expanded ? m.history_closed_fewer() : m.history_more()}
+      </button>
     {/if}
   </section>
 {/if}

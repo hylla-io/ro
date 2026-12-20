@@ -66,9 +66,9 @@
       </li>{/if}
     {#each groups as group (group.server)}
       {#if headed && group.server}<li class="server">
-          <span class="glyph"
-            ><Icon icon={serviceMark(serviceKey(group.server))} size={13} strokeWidth={1.6} /></span
-          ><span class="text">{nameOf(group.server)}</span>
+          <span class="glyph">
+            <Icon icon={serviceMark(serviceKey(group.server))} size={13} strokeWidth={1.6} />
+          </span><span class="text">{nameOf(group.server)}</span>
         </li>{/if}
       {#each group.calls as call (call.key)}
         <li
@@ -77,24 +77,25 @@
           data-state={call.state}
           title={call.url ?? call.text}
         >
-          <span class="glyph"
-            >{#if call.state === "declined" || call.state === "failed"}<Icon
+          <span class="glyph">
+            {#if call.state === "declined" || call.state === "failed"}<Icon
                 icon={Cancel01Icon}
                 size={11}
                 strokeWidth={2}
-              />{:else}<Icon icon={glyph(call.text)} size={13} strokeWidth={1.6} />{/if}</span
-          >
-          <span class="text"
-            ><span class="what">{call.text}</span>{#if call.detail}<span class="detail"
-                >{#each spans(call.detail) as piece, index (index)}{#if piece.code}<code
-                      >{piece.text}</code
-                    >{:else}{piece.text}{/if}{/each}</span
-              >{/if}</span
-          >
-          {#if call.state === "waiting"}<span class="pill">{m.work_computer_waiting()}</span
-            >{:else if call.state === "declined"}<span class="note"
-              >{m.work_computer_declined()}</span
-            >{/if}
+              />{:else}<Icon icon={glyph(call.text)} size={13} strokeWidth={1.6} />{/if}
+          </span>
+          <span class="text">
+            <span class="what">{call.text}</span>{#if call.detail}<span class="detail">
+                {#each spans(call.detail) as piece, index (index)}{#if piece.code}<code>
+                      {piece.text}
+                    </code>{:else}{piece.text}{/if}{/each}
+              </span>{/if}
+          </span>
+          {#if call.state === "waiting"}<span class="pill">
+              {m.work_computer_waiting()}
+            </span>{:else if call.state === "declined"}<span class="note">
+              {m.work_computer_declined()}
+            </span>{/if}
         </li>
       {/each}
     {/each}

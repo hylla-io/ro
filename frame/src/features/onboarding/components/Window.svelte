@@ -166,8 +166,10 @@
         style:left={`${NEWTAB.name.x}px`}
         style:top={`${NEWTAB.name.y}px`}
         style:width={`${NEWTAB.name.w}px`}
-        style:height={`${NEWTAB.name.h}px`}><path d={WORDMARK.d} transform={letters} /></svg
+        style:height={`${NEWTAB.name.h}px`}
       >
+        <path d={WORDMARK.d} transform={letters} />
+      </svg>
       <p class="when" data-shown={timed} style:top={`${NEWTAB.when}px`}>
         <b>{time}</b><span>{day}</span>
       </p>

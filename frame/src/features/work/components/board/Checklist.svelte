@@ -14,14 +14,16 @@
 <ol class="list">
   {#each block.items as item, index (index)}{@const task = made[index]}
     <li class:done={item.completed || !!task?.completedAt}>
-      <span class="mark" aria-hidden="true"
-        >{#if item.completed || task?.completedAt}<Icon icon={Tick02Icon} size={11} />{/if}</span
-      >
+      <span class="mark" aria-hidden="true">
+        {#if item.completed || task?.completedAt}<Icon icon={Tick02Icon} size={11} />{/if}
+      </span>
       {#if task}<button
           type="button"
           class="text task nodrag nopan"
-          onclick={() => tasks?.open(task.id)}>{item.text}</button
-        >{:else}<span class="text">{item.text}</span>{/if}
+          onclick={() => tasks?.open(task.id)}
+        >
+          {item.text}
+        </button>{:else}<span class="text">{item.text}</span>{/if}
     </li>{/each}
 </ol>
 {#if state !== "none"}<footer><MakeTasks id={block.id} /></footer>{/if}

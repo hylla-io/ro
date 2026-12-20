@@ -133,43 +133,44 @@
 {#if job}
   <div class="job" data-setting="general.import" aria-live="polite">
     <div class="job-head">
-      <span class="job-mark" aria-hidden="true"
-        >{@render mark(jobSource?.browser ?? job.source, 22)}</span
-      >
-      <strong
-        >{job.finished
+      <span class="job-mark" aria-hidden="true">
+        {@render mark(jobSource?.browser ?? job.source, 22)}
+      </span>
+      <strong>
+        {job.finished
           ? job.cancelled
             ? m.import_stopped()
             : m.import_imported({ browser: jobName })
-          : m.import_importing({ browser: jobName })}</strong
-      >
+          : m.import_importing({ browser: jobName })}
+      </strong>
       {#if job.finished}
         {#if job.kinds.some((entry) => entry.problem === "permission")}
           <Button
             size="compact"
             onclick={() => void browserImport.openPermissionSettings(job.source)}
-            >{m.onb_import_allow()}</Button
           >
+            {m.onb_import_allow()}
+          </Button>
         {/if}
         <Button size="compact" onclick={browserImport.dismiss}>{m.import_dismiss()}</Button>
       {:else}
-        <Button size="compact" variant="ghost" onclick={() => void browserImport.cancel()}
-          >{m.onb_import_stop()}</Button
-        >
+        <Button size="compact" variant="ghost" onclick={() => void browserImport.cancel()}>
+          {m.onb_import_stop()}
+        </Button>
       {/if}
     </div>
     <ul>
       {#each job.kinds as entry (entry.kind)}
         <li data-state={entry.state}>
-          <span class="state" aria-hidden="true"
-            >{#if entry.state === "done"}<Icon
+          <span class="state" aria-hidden="true">
+            {#if entry.state === "done"}<Icon
                 icon={Tick02Icon}
                 size={14}
               />{:else if entry.state === "failed" || entry.state === "partial"}<Icon
                 icon={Alert02Icon}
                 size={14}
-              />{:else}<i></i>{/if}</span
-          >
+              />{:else}<i></i>{/if}
+          </span>
           <span class="kind">{kindName(entry.kind)}</span>
           <span class="detail">{progressText(entry)}</span>
         </li>
@@ -179,9 +180,9 @@
 {:else}
   <SettingsRow settingId="general.import" title={m.pref_general_import()} description={status}>
     {#if source?.needsPermission}
-      <Button size="compact" onclick={() => void browserImport.openPermissionSettings(source.id)}
-        >{m.onb_import_allow()}</Button
-      >
+      <Button size="compact" onclick={() => void browserImport.openPermissionSettings(source.id)}>
+        {m.onb_import_allow()}
+      </Button>
     {:else if source}
       <Button
         size="compact"
@@ -189,8 +190,9 @@
         pending={running}
         disabled={offered.length === 0 || profileId === null}
         onclick={() => profileId && void browserImport.start(source.id, profileId, offered)}
-        >{m.onb_import_action()}</Button
       >
+        {m.onb_import_action()}
+      </Button>
     {/if}
   </SettingsRow>
 {/if}

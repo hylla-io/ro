@@ -15,9 +15,9 @@
 <ul class="chart-legend {layout}">
   {#each entries as entry (entry.key)}
     <li>
-      <span class="swatch" style:background={entry.color}></span><span class="name"
-        >{entry.label}</span
-      >{#if entry.share}<span class="share">{entry.share}</span>{/if}
+      <span class="swatch" style:background={entry.color}></span><span class="name">
+        {entry.label}
+      </span>{#if entry.share}<span class="share">{entry.share}</span>{/if}
     </li>
   {/each}
 </ul>

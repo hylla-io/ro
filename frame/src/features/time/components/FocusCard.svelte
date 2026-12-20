@@ -130,9 +130,9 @@
           triggerClass="focus-length"
           onselect={choose}
         >
-          {#snippet trigger()}<span class="length">{minutes}</span><span class="unit"
-              >min<Icon icon={ArrowDown01Icon} size={11} /></span
-            >{/snippet}
+          {#snippet trigger()}<span class="length">{minutes}</span><span class="unit">
+              min<Icon icon={ArrowDown01Icon} size={11} />
+            </span>{/snippet}
         </Menu>
       </div>
       <div class="facts">
@@ -141,16 +141,20 @@
           type="button"
           class="shut"
           aria-expanded={onmanage ? undefined : editing}
-          onclick={manage}>{shutLabel}</button
+          onclick={manage}
         >
+          {shutLabel}
+        </button>
         <div class="actions">
           <Button
             variant="primary"
             shape="capsule"
             size={size === "page" ? "regular" : "compact"}
             pending={focus.busy()}
-            onclick={() => void focus.start(minutes, breaks)}>{m.focus_start()}</Button
+            onclick={() => void focus.start(minutes, breaks)}
           >
+            {m.focus_start()}
+          </Button>
         </div>
       </div>
     {:else}
@@ -167,32 +171,36 @@
       </div>
       <div class="facts">
         <h3>{phaseLabel}</h3>
-        <span class="detail"
-          >{m.focus_round({ round: String(session.rounds + (resting ? 0 : 1)) })} · {m.focus_until({
+        <span class="detail">
+          {m.focus_round({ round: String(session.rounds + (resting ? 0 : 1)) })} · {m.focus_until({
             time: ends,
-          })}</span
-        >
+          })}
+        </span>
         {#if !resting && shut > 0}
           <button
             type="button"
             class="shut"
             aria-expanded={onmanage ? undefined : editing}
-            onclick={manage}>{shutLabel}</button
+            onclick={manage}
           >
+            {shutLabel}
+          </button>
         {/if}
         <div class="actions">
           {#if resting}
-            <Button size="compact" shape="capsule" onclick={() => void focus.skip()}
-              >{m.focus_skip_break()}</Button
-            >
+            <Button size="compact" shape="capsule" onclick={() => void focus.skip()}>
+              {m.focus_skip_break()}
+            </Button>
           {/if}
           <Button
             size="compact"
             shape="capsule"
             variant={confirming ? "danger" : "secondary"}
             onblur={() => (confirming = false)}
-            onclick={end}>{confirming ? m.focus_end_confirm() : m.focus_end()}</Button
+            onclick={end}
           >
+            {confirming ? m.focus_end_confirm() : m.focus_end()}
+          </Button>
         </div>
       </div>
     {/if}

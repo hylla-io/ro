@@ -527,10 +527,11 @@
             type="button"
             aria-expanded={showCompleted}
             onclick={() => (showCompleted = !showCompleted)}
-            ><Icon icon={ArrowRight01Icon} size={12} />{entry.label}</button
-          >{:else}{entry.label}{/if}<span class="task-count"
-          >{entry.clipped ? m.task_section_clipped({ count: entry.count }) : entry.count}</span
-        >
+          >
+            <Icon icon={ArrowRight01Icon} size={12} />{entry.label}
+          </button>{:else}{entry.label}{/if}<span class="task-count">
+          {entry.clipped ? m.task_section_clipped({ count: entry.count }) : entry.count}
+        </span>
       </h3>
     {:else}
       <!-- svelte-ignore a11y_no_static_element_interactions (Option-Command-Arrow is the keyboard's move) -->

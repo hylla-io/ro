@@ -158,15 +158,17 @@
             />
           </label>
           <div class="manage">
-            <button type="button" class="plain" onclick={() => void stopNaming()}
-              >{copy.cancel}</button
-            >
+            <button type="button" class="plain" onclick={() => void stopNaming()}>
+              {copy.cancel}
+            </button>
             <button
               type="button"
               class="plain"
               disabled={!setName.trim() || adding}
-              onclick={() => void addSet()}>{copy.signInsAdd}</button
+              onclick={() => void addSet()}
             >
+              {copy.signInsAdd}
+            </button>
           </div>
         </div>
       {/if}
@@ -178,26 +180,30 @@
           type="button"
           class="plain"
           disabled={index <= 0}
-          onclick={() => void app.moveSpace(space.id, false)}>{copy.moveEarlier}</button
+          onclick={() => void app.moveSpace(space.id, false)}
         >
+          {copy.moveEarlier}
+        </button>
         <button
           type="button"
           class="plain"
           disabled={index >= app.library.spaces.length - 1}
-          onclick={() => void app.moveSpace(space.id, true)}>{copy.moveLater}</button
+          onclick={() => void app.moveSpace(space.id, true)}
         >
-        <button type="button" class="plain danger" onclick={() => void app.deleteSpace(space.id)}
-          >{copy.deleteSpaceAsk}</button
-        >
+          {copy.moveLater}
+        </button>
+        <button type="button" class="plain danger" onclick={() => void app.deleteSpace(space.id)}>
+          {copy.deleteSpaceAsk}
+        </button>
       </div>
     {/if}
   </form>
 
   {#snippet footer()}
     <button type="button" class="action" onclick={() => app.close()}>{copy.cancel}</button>
-    <button type="submit" form={`${uid}-form`} class="action primary" disabled={blank || saving}
-      >{space ? copy.save : copy.create}</button
-    >
+    <button type="submit" form={`${uid}-form`} class="action primary" disabled={blank || saving}>
+      {space ? copy.save : copy.create}
+    </button>
   {/snippet}
 </Sheet>
 

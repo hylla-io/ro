@@ -85,24 +85,30 @@
             type="button"
             class="turn"
             aria-label={m.work_block_previous_month()}
-            onclick={() => (turned -= 1)}><Icon icon={ArrowLeft01Icon} size={14} /></button
+            onclick={() => (turned -= 1)}
           >
-          <button type="button" class="turn today" onclick={showToday}
-            >{m.work_block_today()}</button
-          >
+            <Icon icon={ArrowLeft01Icon} size={14} />
+          </button>
+          <button type="button" class="turn today" onclick={showToday}>
+            {m.work_block_today()}
+          </button>
           <button
             type="button"
             class="turn"
             aria-label={m.work_block_next_month()}
-            onclick={() => (turned += 1)}><Icon icon={ArrowRight01Icon} size={14} /></button
+            onclick={() => (turned += 1)}
           >
+            <Icon icon={ArrowRight01Icon} size={14} />
+          </button>
         </div>{/if}
       {#if onDays}<button
           type="button"
           class="calendar-add nodrag nopan"
           disabled={saving}
-          onclick={addToCalendar}>{m.work_plan_add_to_calendar()}</button
-        >{/if}
+          onclick={addToCalendar}
+        >
+          {m.work_plan_add_to_calendar()}
+        </button>{/if}
     </header>{/if}
   {#if rows}<PlanCalendar {object} {rows} month={keeps} {actions} />{/if}
   {#if !rows || centre}<div class="grid">
@@ -117,10 +123,11 @@
                   aria-pressed={!!step.done}
                   aria-label={step.title}
                   onclick={() => actions.check?.(object.id, index, !step.done)}
-                  ><Icon icon={step.done ? Tick02Icon : GLYPH[step.kind]} size={14} /></button
-                >{:else}<span class="glyph"
-                  ><Icon icon={step.done ? Tick02Icon : GLYPH[step.kind]} size={14} /></span
-                >{/if}
+                >
+                  <Icon icon={step.done ? Tick02Icon : GLYPH[step.kind]} size={14} />
+                </button>{:else}<span class="glyph">
+                  <Icon icon={step.done ? Tick02Icon : GLYPH[step.kind]} size={14} />
+                </span>{/if}
             </span>
             <div class="what">
               <div class="head">
@@ -137,14 +144,17 @@
                       height="30"
                     />{:else if step.pick.logo && hasMark(step.pick.logo)}<span
                       class="logo"
-                      title={step.pick.name}><Mark address={step.pick.logo} size={16} /></span
-                    >{/if}
+                      title={step.pick.name}
+                    >
+                      <Mark address={step.pick.logo} size={16} />
+                    </span>{/if}
                 {/if}
               </div>
               {#if step.detail || step.place}
                 <p class="detail">
-                  {#if step.place}<span class="place">{step.place}{step.detail ? " · " : ""}</span
-                    >{/if}{#if step.detail}{step.detail}{/if}
+                  {#if step.place}<span class="place">
+                      {step.place}{step.detail ? " · " : ""}
+                    </span>{/if}{#if step.detail}{step.detail}{/if}
                 </p>
               {/if}
             </div>
@@ -154,9 +164,9 @@
       </ol>
       {#if object.total?.value.trim()}
         <p class="total" class:loose={!priced}>
-          <span class="label">{object.total.label}</span><span class="value"
-            >{object.total.value}</span
-          >
+          <span class="label">{object.total.label}</span><span class="value">
+            {object.total.value}
+          </span>
         </p>
       {/if}
       {#if object.checkable && !centre && !rows}<footer><MakeTasks id={object.id} /></footer>{/if}

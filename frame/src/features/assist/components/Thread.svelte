@@ -110,8 +110,10 @@
       onclick={() => {
         pinned = true;
         toEnd(true);
-      }}><Icon icon={ArrowDown02Icon} size={15} strokeWidth={2} /></button
+      }}
     >
+      <Icon icon={ArrowDown02Icon} size={15} strokeWidth={2} />
+    </button>
   {/if}
 </div>
 

@@ -129,28 +129,27 @@
 
 {#snippet subject(index: number, size: number)}
   {@const row = object.rows[index]}
-  {#if row?.entity?.picture}<span class="picture"
-      ><img
+  {#if row?.entity?.picture}<span class="picture">
+      <img
         src={row.entity.picture.src}
         alt=""
         decoding="async"
         loading="lazy"
         width={size + 8}
         height={size + 8}
-      /></span
-    >{:else if isZephium(row?.cells[0] ?? "")}<ZephiumMark {size} />{:else if logo(index)}<Mark
-      address={logo(index)!}
+      />
+    </span>{:else if isZephium(row?.cells[0] ?? "")}<ZephiumMark
       {size}
-    />{/if}
+    />{:else if logo(index)}<Mark address={logo(index)!} {size} />{/if}
 {/snippet}
 
 {#snippet value(index: number, at: number)}
   {@const column = object.columns[at]!}
   {@const text = object.rows[index]?.cells[at] ?? ""}
   {@const marked = best[at]?.has(String(index))}
-  {#if !text.trim() && column.kind !== "yes_no"}<span class="none" title={m.work_object_unknown()}
-      >–</span
-    >
+  {#if !text.trim() && column.kind !== "yes_no"}<span class="none" title={m.work_object_unknown()}>
+      –
+    </span>
   {:else if column.kind === "yes_no"}<YesNo value={yesNo(text)} size={16} />
   {:else if column.kind === "rating"}
     {@const score = rating(text)}
@@ -161,12 +160,12 @@
       />{:else}<span class="text" title={text}>{text}</span>{/if}
   {:else if column.kind === "entity"}
     {@const known = vendorHost(undefined, text)}
-    <span class="subject"
-      >{#if isZephium(text)}<ZephiumMark size={16} />{:else if known}<Mark
+    <span class="subject">
+      {#if isZephium(text)}<ZephiumMark size={16} />{:else if known}<Mark
           address={known}
           size={16}
-        />{/if}<span class="name">{text}</span></span
-    >
+        />{/if}<span class="name">{text}</span>
+    </span>
   {:else if column.kind === "tag"}{#if text.trim()}<span class="tag">{text}</span>{/if}
   {:else if column.kind === "link"}
     <a
@@ -176,8 +175,10 @@
         if (!actions.link) return;
         event.preventDefault();
         actions.link(text);
-      }}><Mark address={text} size={14} /><span>{host(text)}</span></a
+      }}
     >
+      <Mark address={text} size={14} /><span>{host(text)}</span>
+    </a>
   {:else if numeric(column)}<span class="figure" class:best={marked}>{figure(column, text)}</span>
   {:else}<span class="text" title={text}>{text}</span>{/if}
 {/snippet}
@@ -200,17 +201,19 @@
       </div>
       {#each said as at (at)}{@const column = object.columns[at]!}
         <div class="line" role="row">
-          <span class="measure" role="rowheader"
-            >{column.unit && column.kind !== "money"
+          <span class="measure" role="rowheader">
+            {column.unit && column.kind !== "money"
               ? `${column.label} (${column.unit})`
-              : column.label}</span
-          >
+              : column.label}
+          </span>
           {#each object.rows as _, index (index)}<span
               class="value"
               class:pick={pick === index}
               class:centred={column.kind === "yes_no" || column.kind === "rating"}
-              role="cell">{@render value(index, at)}</span
-            >{/each}
+              role="cell"
+            >
+              {@render value(index, at)}
+            </span>{/each}
         </div>{/each}
     </div>
     {#if object.note}<footer><p class="note">{object.note}</p></footer>{/if}
@@ -238,9 +241,9 @@
         {limit}
       >
         {#snippet head(row)}
-          <span class="subject"
-            >{@render subject(Number(row.key), 18)}<span class="name">{row.label}</span></span
-          >
+          <span class="subject">
+            {@render subject(Number(row.key), 18)}<span class="name">{row.label}</span>
+          </span>
         {/snippet}
         {#snippet cell(row, column)}{@render value(Number(row.key), Number(column.key))}{/snippet}
       </DataTable>
@@ -254,18 +257,20 @@
               class="all nodrag nopan"
               aria-expanded={wide}
               onclick={() => (wide = !wide)}
-              >{wide
+            >
+              {wide
                 ? m.work_sheet_fewer_columns()
                 : hidden === 1
                   ? m.work_sheet_more_column()
-                  : m.work_sheet_more_columns({ count: hidden })}</button
-            >{/if}
+                  : m.work_sheet_more_columns({ count: hidden })}
+            </button>{/if}
           {#if object.rows.length > limit}<button
               type="button"
               class="all nodrag nopan"
               onclick={() => actions.open?.(object.id)}
-              >{m.work_object_show_all({ count: object.rows.length })}</button
-            >{/if}
+            >
+              {m.work_object_show_all({ count: object.rows.length })}
+            </button>{/if}
         </span>
       </footer>
     {/if}

@@ -99,16 +99,16 @@
     description={anyUsable ? m.ai_roles_note() : m.ai_roles_none()}
   >
     {#each roles as row (row.role)}
-      <SettingsRow title={row.title()} description={row.description()}
-        >{#key session?.fault?.action === `choose:${row.role}` ? session.fault : null}<Select
+      <SettingsRow title={row.title()} description={row.description()}>
+        {#key session?.fault?.action === `choose:${row.role}` ? session.fault : null}<Select
             label={row.title()}
             labelHidden
             options={options(row.role)}
             value={models?.chosen[row.role] ?? AUTO}
             disabled={!anyUsable || !!session?.busy}
             onchange={(value) => void session?.choose(row.role, value === AUTO ? null : value)}
-          />{/key}</SettingsRow
-      >
+          />{/key}
+      </SettingsRow>
       {#if session?.fault?.action === `choose:${row.role}`}<p class="ai-note" role="alert">
           {m.work_model_failed()}
         </p>{/if}
@@ -120,8 +120,10 @@
         onclick={() => {
           expanded = true;
           void session?.listMore(keyedProviders.filter((provider) => usable(models, provider)));
-        }}>{m.ai_more_models()}</Button
+        }}
       >
+        {m.ai_more_models()}
+      </Button>
     </div>
     {#if session?.fault?.action === "more"}<p class="ai-note" role="alert">
         {m.ai_more_failed()}

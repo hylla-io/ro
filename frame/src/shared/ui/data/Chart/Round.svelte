@@ -134,16 +134,20 @@
         y={centre + (detail === "full" ? -2 : 0)}
         text-anchor="middle"
         dominant-baseline="central"
-        class="total">{middle.value}</text
+        class="total"
       >
+        {middle.value}
+      </text>
       {#if detail === "full"}<text
           x={centre}
           y={centre + (spec.compact ? 14 : 18)}
           text-anchor="middle"
           dominant-baseline="central"
           class="caption-text"
-          class:lead={spec.compact}>{middle.label}</text
-        >{/if}
+          class:lead={spec.compact}
+        >
+          {middle.label}
+        </text>{/if}
     {/if}
   </svg>
   {#if tip && anchor}<Tip

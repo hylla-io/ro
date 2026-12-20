@@ -47,8 +47,9 @@
   onOpenChange={(value) => {
     if (!value) cancel();
   }}
-  ><Dialog.Portal
-    ><Dialog.Overlay class="settings-dialog-overlay" /><Dialog.Content
+>
+  <Dialog.Portal>
+    <Dialog.Overlay class="settings-dialog-overlay" /><Dialog.Content
       class="settings-dialog"
       onCloseAutoFocus={(event) => {
         if (opener?.isConnected) {
@@ -56,9 +57,12 @@
           opener.focus();
         }
       }}
-      ><Dialog.Title class="settings-dialog-title">{title}</Dialog.Title><Dialog.Description
-        class="settings-dialog-description">{description}</Dialog.Description
+    >
+      <Dialog.Title class="settings-dialog-title">{title}</Dialog.Title><Dialog.Description
+        class="settings-dialog-description"
       >
+        {description}
+      </Dialog.Description>
       <form
         onsubmit={(event) => {
           event.preventDefault();
@@ -74,10 +78,12 @@
           <Button onclick={cancel}>{m.action_cancel()}</Button><Button
             type="submit"
             variant="primary"
-            disabled={!valid}>{applyLabel}</Button
+            disabled={!valid}
           >
+            {applyLabel}
+          </Button>
         </footer>
-      </form></Dialog.Content
-    ></Dialog.Portal
-  ></Dialog.Root
->
+      </form>
+    </Dialog.Content>
+  </Dialog.Portal>
+</Dialog.Root>

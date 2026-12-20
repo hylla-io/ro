@@ -49,18 +49,22 @@
           onlink={actions.link}
         />{:else}{#each written as part, index (index)}{#if part.kind === "heading"}<h3>
               <Inline text={part.text} plain />
-            </h3>{:else if part.kind === "list"}<svelte:element this={part.ordered ? "ol" : "ul"}
-              >{#each part.items as item, at (at)}<li>
+            </h3>{:else if part.kind === "list"}<svelte:element this={part.ordered ? "ol" : "ul"}>
+              {#each part.items as item, at (at)}<li>
                   <Inline text={item} plain />
-                </li>{/each}</svelte:element
-            >{:else}<p><Inline text={part.lines.join(" ")} plain /></p>{/if}{/each}{/if}
+                </li>{/each}
+            </svelte:element>{:else}<p>
+              <Inline text={part.lines.join(" ")} plain />
+            </p>{/if}{/each}{/if}
     </div>
   </div>
   {#if overflows && !centre}<button
       type="button"
       class="read nodrag nopan"
-      onclick={() => actions.open?.(object.id)}>{m.work_object_read_all()}</button
-    >{/if}
+      onclick={() => actions.open?.(object.id)}
+    >
+      {m.work_object_read_all()}
+    </button>{/if}
 </article>
 
 <style>

@@ -94,9 +94,9 @@
 <section class="card" aria-label={name} data-face={expanded ? "effort" : "model"}>
   <div class="face model" inert={expanded}>
     {#key subject.entry.id}<div class="identity" aria-hidden="true">
-        <span class="tile ui-shine"
-          ><ProviderMark provider={subject.entry.model.provider} size={20} /></span
-        >
+        <span class="tile ui-shine">
+          <ProviderMark provider={subject.entry.model.provider} size={20} />
+        </span>
         <span class="who">
           <span class="name" title={price}>{name}</span>
           {#if character}<span class="character">{character}</span>{/if}
@@ -111,12 +111,13 @@
         aria-label={m.model_effort_choose({ level: effortName(subject.effort) })}
         onclick={ontoggle}
       >
-        <span class="pill-mark"
-          ><ModelEffortMark levels={subject.levels} level={subject.effort} /></span
-        >
+        <span class="pill-mark">
+          <ModelEffortMark levels={subject.levels} level={subject.effort} />
+        </span>
         <span class="pill-label" data-level={subject.effort}>{effortName(subject.effort)}</span>
-        <span class="pill-chevron"><Icon icon={ArrowDown01Icon} size={12} strokeWidth={2.2} /></span
-        >
+        <span class="pill-chevron">
+          <Icon icon={ArrowDown01Icon} size={12} strokeWidth={2.2} />
+        </span>
       </button>{:else}<span class="fixed">{m.model_effort_fixed()}</span>{/if}
   </div>
   <div

@@ -106,10 +106,11 @@
           />
           <span class="identity">
             <strong>{tab.title || m.work_env_untitled_tab()}</strong>
-            <span class="where"
-              >{#if tab.id === currentTabId}<span class="badge">{m.work_env_current_tab()}</span
-                >{/if}{host(tab.url)}</span
-            >
+            <span class="where">
+              {#if tab.id === currentTabId}<span class="badge">
+                  {m.work_env_current_tab()}
+                </span>{/if}{host(tab.url)}
+            </span>
           </span>
         </label>
         {#if attached}<span class="attached-mark">{m.work_env_attached()}</span>{/if}
@@ -117,22 +118,25 @@
           size="compact"
           disabled={pending}
           aria-label={m.work_env_open_tab({ title: tab.title || m.work_env_untitled_tab() })}
-          onclick={() => onopen(tab.id)}>{m.work_env_open_here()}</Button
+          onclick={() => onopen(tab.id)}
         >
+          {m.work_env_open_here()}
+        </Button>
       </li>
     {:else}<li class="empty">{query ? m.work_env_no_matches() : m.work_env_no_tabs()}</li>{/each}
   </ul>
   {#if status}<p role="status">{status}</p>{/if}
   <footer>
-    <Button size="compact" variant="ghost" disabled={pending || browsing} onclick={onnewtab}
-      >{m.work_env_new_tab()}</Button
-    ><Button
+    <Button size="compact" variant="ghost" disabled={pending || browsing} onclick={onnewtab}>
+      {m.work_env_new_tab()}
+    </Button><Button
       size="compact"
       variant="primary"
       disabled={pending || eligible.length === 0}
       onclick={() => onattach([...eligible])}
-      >{pending ? m.work_env_pending() : m.work_env_add_tabs({ count: eligible.length })}</Button
     >
+      {pending ? m.work_env_pending() : m.work_env_add_tabs({ count: eligible.length })}
+    </Button>
   </footer>
 </section>
 

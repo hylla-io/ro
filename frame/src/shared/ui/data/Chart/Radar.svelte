@@ -102,8 +102,10 @@
             text-anchor={Math.abs(sin) < 0.2 ? "middle" : sin > 0 ? "start" : "end"}
             dominant-baseline={cos > 0.5 ? "auto" : cos < -0.5 ? "hanging" : "central"}
             class="name"
-            class:on={active === index}>{axis.label}</text
+            class:on={active === index}
           >
+            {axis.label}
+          </text>
         {/each}
         {#each web.axes as _, index (index)}
           <path

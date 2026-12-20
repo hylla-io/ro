@@ -157,13 +157,14 @@
             </span>
             <span class="copy">
               <span class="title">{label(row)}</span>
-              {#if suggestionHost(row)}<span class="sub"
-                  >{row.kind === "tab" ? `${copy.switchToTab} · ` : ""}{suggestionHost(row)}</span
-                >{/if}
+              {#if suggestionHost(row)}<span class="sub">
+                  {row.kind === "tab" ? `${copy.switchToTab} · ` : ""}{suggestionHost(row)}
+                </span>{/if}
             </span>
             {#if row.kind === "history" || row.kind === "go"}
-              <span class="go" aria-hidden="true"><Icon icon={ArrowUpRight01Icon} size={16} /></span
-              >
+              <span class="go" aria-hidden="true">
+                <Icon icon={ArrowUpRight01Icon} size={16} />
+              </span>
             {/if}
           </button>
         </li>

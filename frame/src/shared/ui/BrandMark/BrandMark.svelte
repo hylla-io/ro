@@ -6,14 +6,14 @@
 
 <!-- First-party artwork shipped with the app, never a site's own favicon. A
      brand whose mark is a dark glyph carries a light one for a dark ground. -->
-<span class="mark" style:--size={`${size}px`} aria-hidden="true"
-  ><img class="light" src={mark.light} alt="" draggable="false" />{#if mark.dark}<img
+<span class="mark" style:--size={`${size}px`} aria-hidden="true">
+  <img class="light" src={mark.light} alt="" draggable="false" />{#if mark.dark}<img
       class="dark"
       src={mark.dark}
       alt=""
       draggable="false"
-    />{/if}</span
->
+    />{/if}
+</span>
 
 <style>
   .mark {

@@ -61,8 +61,10 @@
               value={fact.kind}
               size={14}
             />{/if}{#if !/^(yes|no)$/iu.test(fact.value.trim())}<span
-              class:quiet={fact.kind === "no"}>{fact.value}</span
-            >{/if}
+              class:quiet={fact.kind === "no"}
+            >
+              {fact.value}
+            </span>{/if}
         </li>
       {/each}
     </ul>
@@ -74,16 +76,19 @@
           type="button"
           class="nodrag nopan"
           onclick={() => actions.choose?.(pick.element!, !pick.chosen)}
-          >{#if pick.chosen}<Icon
+        >
+          {#if pick.chosen}<Icon
               icon={Tick02Icon}
               size={13}
-            />{m.work_env_decided()}{:else}{m.work_env_choose()}{/if}</button
-        >{/if}
+            />{m.work_env_decided()}{:else}{m.work_env_choose()}{/if}
+        </button>{/if}
       {#if actions.ask}<button
           type="button"
           class="nodrag nopan"
-          onclick={() => actions.ask?.(pick.name)}>{m.work_env_ask()}</button
-        >{/if}
+          onclick={() => actions.ask?.(pick.name)}
+        >
+          {m.work_env_ask()}
+        </button>{/if}
     </div>
   {/if}
 </article>

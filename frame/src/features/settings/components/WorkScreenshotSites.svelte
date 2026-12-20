@@ -59,9 +59,9 @@
     description={m.settings_work_screenshot_sites_desc()}
   >
     {#if failed}
-      <Button size="compact" disabled={pending} onclick={() => void load()}
-        >{m.surface_retry()}</Button
-      >
+      <Button size="compact" disabled={pending} onclick={() => void load()}>
+        {m.surface_retry()}
+      </Button>
     {/if}
   </SettingsRow>
   {#each sites as site (site.origin)}
@@ -71,9 +71,9 @@
         ? m.settings_work_screenshot_unconfirmed()
         : m.settings_work_screenshot_allowed()}
     >
-      <Button size="compact" disabled={pending} onclick={() => void load(site.origin)}
-        >{m.settings_work_screenshot_forget()}</Button
-      >
+      <Button size="compact" disabled={pending} onclick={() => void load(site.origin)}>
+        {m.settings_work_screenshot_forget()}
+      </Button>
     </SettingsRow>
   {/each}
   {#if failed}

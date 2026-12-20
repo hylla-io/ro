@@ -85,9 +85,9 @@
       data-open={adding}
     >
       <div class="head">
-        <span class="tile" aria-hidden="true"
-          ><Icon icon={Plug01Icon} size={17} strokeWidth={1.5} /></span
-        >
+        <span class="tile" aria-hidden="true">
+          <Icon icon={Plug01Icon} size={17} strokeWidth={1.5} />
+        </span>
         <div class="copy">
           <h3>{m.connections_add_title()}</h3>
           <p>{m.connections_add_desc()}</p>
@@ -95,8 +95,10 @@
         {#if !adding}<Button
             size="compact"
             disabled={!session?.servers}
-            onclick={() => (adding = true)}>{m.connections_add()}</Button
-          >{/if}
+            onclick={() => (adding = true)}
+          >
+            {m.connections_add()}
+          </Button>{/if}
       </div>
       {#if adding}<ServerEditor
           editing={null}

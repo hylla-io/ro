@@ -48,18 +48,23 @@
         type="button"
         class="action nodrag nopan"
         onclick={() => actions?.toggle(block.id)}
-        >{m.work_board_show_all({ count: block.entities.length })}</button
-      >{/if}
+      >
+        {m.work_board_show_all({ count: block.entities.length })}
+      </button>{/if}
     {#if model && !open}<button
         type="button"
         class="action nodrag nopan"
-        onclick={() => actions?.toggle(block.id)}>{m.work_board_compare()}</button
-      >{/if}
+        onclick={() => actions?.toggle(block.id)}
+      >
+        {m.work_board_compare()}
+      </button>{/if}
     {#if open}<button
         type="button"
         class="action nodrag nopan"
-        onclick={() => actions?.toggle(block.id)}>{m.work_board_fewer()}</button
-      >{/if}
+        onclick={() => actions?.toggle(block.id)}
+      >
+        {m.work_board_fewer()}
+      </button>{/if}
   </footer>{/if}
 
 <style>

@@ -31,23 +31,23 @@
   <section class="rail" aria-label={m.work_sources()}>
     <button type="button" class="summary" aria-expanded={open} onclick={() => (open = !open)}>
       <span class="glyphs" aria-hidden="true">
-        {#each glyphs.slice(0, GLYPHS) as reference (reference.key)}<span class="glyph"
-            ><HostGlyph
+        {#each glyphs.slice(0, GLYPHS) as reference (reference.key)}<span class="glyph">
+            <HostGlyph
               host={where(reference)}
               url={reference.url}
               file={!!reference.file}
               size={16}
-            /></span
-          >{/each}
+            />
+          </span>{/each}
       </span>
-      <span class="label"
-        >{references.length === 1
+      <span class="label">
+        {references.length === 1
           ? m.work_lift_based_on_one()
-          : m.work_lift_based_on({ count: references.length })}</span
-      >
-      <span class="chevron" class:open aria-hidden="true"
-        ><Icon icon={ArrowDown01Icon} size={14} /></span
-      >
+          : m.work_lift_based_on({ count: references.length })}
+      </span>
+      <span class="chevron" class:open aria-hidden="true">
+        <Icon icon={ArrowDown01Icon} size={14} />
+      </span>
     </button>
     {#if open}<ul>
         {#each references as reference (reference.key)}<li>
@@ -63,9 +63,9 @@
                 size={16}
               />
               <span class="host">{where(reference)}</span>
-              {#if reference.label && reference.label !== where(reference)}<span class="title"
-                  >{reference.label}</span
-                >{/if}
+              {#if reference.label && reference.label !== where(reference)}<span class="title">
+                  {reference.label}
+                </span>{/if}
             </button>
           </li>{/each}
       </ul>{/if}

@@ -15,13 +15,13 @@
   );
 </script>
 
-<SettingsRow {id} {preference}
-  ><Select
+<SettingsRow {id} {preference}>
+  <Select
     label={field.label()}
     labelHidden
     value={preferences.value(preference)}
     disabled={preferences.saving()}
     {options}
     onchange={(value) => void preferences.set(preference, value)}
-  /></SettingsRow
->
+  />
+</SettingsRow>

@@ -131,17 +131,17 @@
         class="everywhere-mark"
         data-on={status.desired_enabled === true || undefined}
         aria-hidden="true"
-        ><Icon
-          icon={status.desired_enabled === true ? ShieldCheckIcon : ShieldBanIcon}
-          size={16}
-        /></span
       >
+        <Icon icon={status.desired_enabled === true ? ShieldCheckIcon : ShieldBanIcon} size={16} />
+      </span>
       <span class="everywhere-words">
         <span class="everywhere-name">{m.tray_blocking_everywhere()}</span>
         {#if standing !== ""}<span
             class="everywhere-status"
-            class:warning={shield.tone === "warning"}>{standing}</span
-          >{/if}
+            class:warning={shield.tone === "warning"}
+          >
+            {standing}
+          </span>{/if}
       </span>
       <Switch
         label={m.tray_blocking_everywhere()}
@@ -190,9 +190,9 @@
           disabled={busy || site.busy}
           onclick={() => void hide()}
         >
-          <span class="ui-menu-icon" aria-hidden="true"
-            ><Icon icon={CursorPointer01Icon} size={16} /></span
-          >
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={CursorPointer01Icon} size={16} />
+          </span>
           <span class="label">{m.site_info_hide_elements()}</span>
         </button>
       {:else}
@@ -213,13 +213,14 @@
           aria-expanded={managing}
           onclick={() => (managing = !managing)}
         >
-          <span class="ui-menu-icon" aria-hidden="true"><Icon icon={ListViewIcon} size={16} /></span
-          >
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={ListViewIcon} size={16} />
+          </span>
           <span class="label">{m.site_info_hidden()}</span>
           <span class="count">{site.hides.length}</span>
-          <span class="chevron" class:open={managing}
-            ><Icon icon={ArrowRight01Icon} size={14} /></span
-          >
+          <span class="chevron" class:open={managing}>
+            <Icon icon={ArrowRight01Icon} size={14} />
+          </span>
         </button>
         {#if managing}
           <ul class="hides">
@@ -233,8 +234,9 @@
                   aria-label={m.site_info_hidden_show({ name: hide.label })}
                   disabled={busy || site.busy}
                   onclick={() => void showAgain([hide.id])}
-                  ><Icon icon={Cancel01Icon} size={12} /></button
                 >
+                  <Icon icon={Cancel01Icon} size={12} />
+                </button>
               </li>
             {/each}
             {#if site.hides.length > 1}
@@ -244,8 +246,9 @@
                   class="all"
                   disabled={busy || site.busy}
                   onclick={() => void showAgain(site?.hides.map((hide) => hide.id) ?? [])}
-                  >{m.site_info_hidden_show_all()}</button
                 >
+                  {m.site_info_hidden_show_all()}
+                </button>
               </li>
             {/if}
           </ul>

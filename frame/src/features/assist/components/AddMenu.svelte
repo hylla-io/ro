@@ -79,12 +79,14 @@
           disabled={!session.attachable || session.pageAttached}
           onSelect={() => (session.pageOff = false)}
         >
-          <span class="ui-menu-icon" aria-hidden="true"><Icon icon={Globe02Icon} size={15} /></span
-          >{m.assist_attach_page()}
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={Globe02Icon} size={15} />
+          </span>{m.assist_attach_page()}
         </DropdownMenu.Item>
         <DropdownMenu.Item class="ui-menu-item" disabled={!canPick} onSelect={onpick}>
-          <span class="ui-menu-icon" aria-hidden="true"><Icon icon={Target02Icon} size={15} /></span
-          >{m.assist_pick()}
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={Target02Icon} size={15} />
+          </span>{m.assist_pick()}
         </DropdownMenu.Item>
         <DropdownMenu.Separator class="ui-menu-separator" />
         <DropdownMenu.Item
@@ -95,10 +97,11 @@
             step("tabs");
           }}
         >
-          <span class="ui-menu-icon" aria-hidden="true"><Icon icon={BrowserIcon} size={15} /></span
-          >{m.assist_attach_tab()}<span class="more" aria-hidden="true"
-            ><Icon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} /></span
-          >
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={BrowserIcon} size={15} />
+          </span>{m.assist_attach_tab()}<span class="more" aria-hidden="true">
+            <Icon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} />
+          </span>
         </DropdownMenu.Item>
       {:else}
         <DropdownMenu.Item
@@ -108,9 +111,9 @@
             step("root");
           }}
         >
-          <span class="ui-menu-icon" aria-hidden="true"
-            ><Icon icon={ArrowLeft01Icon} size={14} strokeWidth={1.8} /></span
-          >{m.assist_attach_tab()}
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={ArrowLeft01Icon} size={14} strokeWidth={1.8} />
+          </span>{m.assist_attach_tab()}
         </DropdownMenu.Item>
         <DropdownMenu.Separator class="ui-menu-separator" />
         {#each others as tab (tab.id)}
@@ -121,21 +124,21 @@
             textValue={tab.title || tab.url || ""}
             onSelect={() => (attached ? session.detachTab(tab.id) : session.attachTab(tab.id))}
           >
-            <span class="ui-menu-icon" aria-hidden="true"
-              ><FavIcon
+            <span class="ui-menu-icon" aria-hidden="true">
+              <FavIcon
                 image={mark?.image ?? null}
                 tone={mark?.tone}
                 size={15}
                 fallback={Globe02Icon}
-              /></span
-            >
+              />
+            </span>
             <span class="words">
               <span class="title">{tab.title || hostOf(tab.url ?? "")}</span>
               <span class="host">{hostOf(tab.url ?? "")}</span>
             </span>
-            {#if attached}<span class="tick" aria-hidden="true"
-                ><Icon icon={Tick02Icon} size={14} strokeWidth={2} /></span
-              >{/if}
+            {#if attached}<span class="tick" aria-hidden="true">
+                <Icon icon={Tick02Icon} size={14} strokeWidth={2} />
+              </span>{/if}
           </DropdownMenu.Item>
         {/each}
       {/if}

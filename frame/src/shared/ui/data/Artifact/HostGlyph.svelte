@@ -17,8 +17,10 @@
 {#if mark}<FavIcon image={mark.image} tone={mark.tone} {size} />{:else if file}<span
     class="glyph"
     style:--glyph={`${size}px`}
-    aria-hidden="true"><Icon icon={File01Icon} size={Math.round(size * 0.62)} /></span
-  >{/if}
+    aria-hidden="true"
+  >
+    <Icon icon={File01Icon} size={Math.round(size * 0.62)} />
+  </span>{/if}
 
 <style>
   .glyph {

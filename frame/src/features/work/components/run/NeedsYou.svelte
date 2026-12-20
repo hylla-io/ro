@@ -39,10 +39,9 @@
 
 <div class="needs nodrag nopan" class:inline role="group" aria-label={line.text}>
   <p class="what">
-    <span class="mark"
-      >{#if !inline}<HostGlyph {host} {url} size={16} initial={false} />{/if}<i class="dot"
-      ></i></span
-    >
+    <span class="mark">
+      {#if !inline}<HostGlyph {host} {url} size={16} initial={false} />{/if}<i class="dot"></i>
+    </span>
     <span class="title">{line.text}</span>
   </p>
   <div class="row">
@@ -53,8 +52,10 @@
         onclick={(event: MouseEvent) => {
           event.stopPropagation();
           onopen?.();
-        }}>{line.action}</Button
-      >{/if}
+        }}
+      >
+        {line.action}
+      </Button>{/if}
     {#if page?.canExtend && onwait}<Button
         size="compact"
         shape="capsule"
@@ -63,8 +64,10 @@
         onclick={(event: MouseEvent) => {
           event.stopPropagation();
           onwait?.();
-        }}>{m.work_human_extend()}</Button
-      >{/if}
+        }}
+      >
+        {m.work_human_extend()}
+      </Button>{/if}
     {#if left}<span class="left" class:late role="timer" aria-live="off">{left}</span>{/if}
   </div>
   {#if pending > 1}<p class="more">{m.work_need_pending({ count: pending, host })}</p>{/if}

@@ -123,9 +123,9 @@
         props.edit({ filter: id });
       }}
     >
-      {#snippet trigger()}<span
-          >{session.trash ? m.resource_show_trash() : SCOPE_LABEL[scope]()}</span
-        ><Icon icon={ArrowDown01Icon} size={13} />{/snippet}
+      {#snippet trigger()}<span>
+          {session.trash ? m.resource_show_trash() : SCOPE_LABEL[scope]()}
+        </span><Icon icon={ArrowDown01Icon} size={13} />{/snippet}
     </Menu>
   {/snippet}
   <LazyView
@@ -133,7 +133,8 @@
     loadingLabel={m.panel_loading()}
     failureLabel={m.panel_load_failed()}
     retryLabel={m.panel_retry()}
-    >{#snippet children(Tasks)}<Tasks
+  >
+    {#snippet children(Tasks)}<Tasks
         {session}
         {scope}
         page={session.trash ? null : capturable}
@@ -141,8 +142,8 @@
         query={props.state.query}
         composing={props.state.composing}
         oncomposed={() => props.edit({ composing: false })}
-      />{/snippet}</LazyView
-  >
+      />{/snippet}
+  </LazyView>
 </ToolFrame>
 
 <style>

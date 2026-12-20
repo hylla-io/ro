@@ -105,8 +105,9 @@
             onkeydown={keydown}
           >
             <SpaceMark {space} size={18} />
-            {#if signIns}<span class="sr-only" id={`${uid}-${space.id}-signins`}>{signIns}</span
-              >{/if}
+            {#if signIns}<span class="sr-only" id={`${uid}-${space.id}-signins`}>
+                {signIns}
+              </span>{/if}
           </button>
         </li>
       {/each}

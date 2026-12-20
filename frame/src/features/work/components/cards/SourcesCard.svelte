@@ -86,10 +86,11 @@
                 event.stopPropagation();
                 open(row);
               }}
-              ><!-- A small copy of the frame, drawn at the size it shows: the full page isn't kept. --><canvas
-                use:thumbnail={{ url: row.frame!, width: 288 }}
-              ></canvas></button
             >
+              <!-- A small copy of the frame, drawn at the size it shows: the full page isn't kept. --><canvas
+                use:thumbnail={{ url: row.frame!, width: 288 }}
+              ></canvas>
+            </button>
           </li>{/each}
       </ul>{/if}
     {#if site}<p class="site-head">
@@ -117,33 +118,33 @@
             class="quiet nodrag nopan"
             aria-expanded={sheet === "all"}
             onclick={toggle("all")}
-            >{m.work_sources_all({ count: rows.length })}<Icon
-              icon={ArrowDown01Icon}
-              size={11}
-            /></button
-          >{/if}
+          >
+            {m.work_sources_all({ count: rows.length })}<Icon icon={ArrowDown01Icon} size={11} />
+          </button>{/if}
         {#if looked.length}<button
             type="button"
             class="quiet nodrag nopan"
             aria-expanded={sheet === "looked"}
             onclick={toggle("looked")}
-            >{m.work_sources_looked({ count: looked.length })}<Icon
+          >
+            {m.work_sources_looked({ count: looked.length })}<Icon
               icon={ArrowDown01Icon}
               size={11}
-            /></button
-          >{/if}
+            />
+          </button>{/if}
         {#if unread.length}<button
             type="button"
             class="quiet missed nodrag nopan"
             aria-expanded={sheet === "missed"}
             onclick={toggle("missed")}
-            >{unread.length === 1
+          >
+            {unread.length === 1
               ? m.work_sources_unread_one()
               : m.work_sources_unread({ count: unread.length })}<Icon
               icon={ArrowDown01Icon}
               size={11}
-            /></button
-          >{/if}
+            />
+          </button>{/if}
         {#if sheet}<Popover
             label={sheet === "missed"
               ? m.work_env_unread_list()
@@ -160,8 +161,7 @@
               class:unread={sheet === "missed"}
               aria-label={sheet === "missed" ? m.work_env_unread_list() : undefined}
             >
-              {#if sheet !== "missed"}{#each sheet === "looked" ? looked : rows as row (row.key)}<li
-                  >
+              {#if sheet !== "missed"}{#each sheet === "looked" ? looked : rows as row (row.key)}<li>
                     <button
                       type="button"
                       class="row nodrag nopan"
@@ -177,9 +177,9 @@
                       title={page.url}
                       onclick={() => board?.page(page.url)}
                     >
-                      <span class="mark"
-                        ><HostGlyph host={page.host} url={page.url} size={16} /></span
-                      >
+                      <span class="mark">
+                        <HostGlyph host={page.host} url={page.url} size={16} />
+                      </span>
                       <span class="site">{page.host}</span>
                       <span class="title">{page.note}</span>
                     </button>
@@ -196,9 +196,9 @@
       ? ""
       : row.title
     : pageLabel({ url: row.url, where: row.host, title: row.title })}
-  <span class="mark"
-    >{#if !single}<HostGlyph host={row.host} url={row.url} file={!!row.file} size={16} />{/if}</span
-  >
+  <span class="mark">
+    {#if !single}<HostGlyph host={row.host} url={row.url} file={!!row.file} size={16} />{/if}
+  </span>
   {#if !single}<span class="site">{row.host}</span>{/if}
   {#if text && text !== row.host}<span class="title">{text}</span>{/if}
 {/snippet}

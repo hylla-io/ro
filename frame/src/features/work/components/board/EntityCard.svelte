@@ -65,8 +65,8 @@
     aria-label={entity.name}
     onclick={() => (open = !open)}
   >
-    {#if picture && !failed}<span class="picture"
-        ><img
+    {#if picture && !failed}<span class="picture">
+        <img
           src={picture}
           alt=""
           loading="lazy"
@@ -77,19 +77,21 @@
           onerror={(event) => {
             if (event.currentTarget.isConnected) failed = true;
           }}
-        /></span
-      >{:else}<span class="logo"><HostGlyph host={logo} size={28} /></span>{/if}
+        />
+      </span>{:else}<span class="logo"><HostGlyph host={logo} size={28} /></span>{/if}
     <span class="words">
       <strong class="name">{entity.name}</strong>
-      {#if entity.price || entity.time}<span class="money"
-          >{#if entity.price}<span class="price">{entity.price}</span>{/if}{#if entity.time}<span
-              class="time">{entity.time}</span
-            >{/if}</span
-        >{:else if entity.descriptor}<span class="descriptor">{entity.descriptor}</span>{/if}
+      {#if entity.price || entity.time}<span class="money">
+          {#if entity.price}<span class="price">{entity.price}</span>{/if}{#if entity.time}<span
+              class="time"
+            >
+              {entity.time}
+            </span>{/if}
+        </span>{:else if entity.descriptor}<span class="descriptor">{entity.descriptor}</span>{/if}
       {#if typed.length}<span class="facts">
-          {#each typed.slice(0, wide ? 4 : 3) as fact (fact.label)}<span class="fact"
-              ><span class="label">{fact.label}</span><span class="value">{fact.value}</span></span
-            >{/each}
+          {#each typed.slice(0, wide ? 4 : 3) as fact (fact.label)}<span class="fact">
+              <span class="label">{fact.label}</span><span class="value">{fact.value}</span>
+            </span>{/each}
         </span>{/if}
       {#if said[0]}<span class="said">{said[0].value}</span>{/if}
       {#if host}<span class="host"><HostGlyph {host} size={12} initial={false} />{host}</span>{/if}
@@ -103,8 +105,9 @@
       title={entity.chosen ? m.work_env_unchoose() : m.work_env_choose()}
       aria-label={entity.chosen ? m.work_env_unchoose() : m.work_env_choose()}
       onclick={() => entity.element && actions.choose(entity.element, !entity.chosen)}
-      ><Icon icon={Tick02Icon} size={13} /></button
-    >{/if}
+    >
+      <Icon icon={Tick02Icon} size={13} />
+    </button>{/if}
   {#if open}
     <Popover
       label={entity.name}
@@ -139,22 +142,28 @@
             onclick={() => {
               open = false;
               actions.entity(entity.element!);
-            }}>{m.work_board_details()}</button
-          >{/if}
+            }}
+          >
+            {m.work_board_details()}
+          </button>{/if}
         {#if actions}<button
             type="button"
             onclick={() => {
               open = false;
               actions.ask(entity.name);
-            }}>{m.work_board_ask()}</button
-          >{/if}
+            }}
+          >
+            {m.work_board_ask()}
+          </button>{/if}
         {#if actions && entity.homepage}<button
             type="button"
             onclick={() => {
               open = false;
               actions.page(entity.homepage!);
-            }}>{m.work_board_visit({ host })}</button
-          >{/if}
+            }}
+          >
+            {m.work_board_visit({ host })}
+          </button>{/if}
       </div>
     </Popover>
   {/if}

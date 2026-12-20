@@ -225,9 +225,9 @@
         <summary>{exact ? m.chart_exact_values() : m.chart_values()}</summary>
         {#if exact}<p class="caption">{m.chart_precision()}</p>{/if}
         {#if !compact}
-          <button type="button" class="copy" onclick={copy}
-            >{copied ? m.chart_copied() : m.chart_copy_values()}</button
-          >
+          <button type="button" class="copy" onclick={copy}>
+            {copied ? m.chart_copied() : m.chart_copy_values()}
+          </button>
         {/if}
         <div class="values">
           <table>
@@ -245,8 +245,9 @@
               {#each shape.rows as row (row.key)}
                 <tr>
                   <th scope="row">{row.label}</th>
-                  {#each row.points as point, order (order)}<td>{pointText(point, spec.y)}</td
-                    >{/each}
+                  {#each row.points as point, order (order)}<td>
+                      {pointText(point, spec.y)}
+                    </td>{/each}
                   {#if cited}
                     <td class="cites">
                       {#each row.points.flatMap((point) => point?.evidence ?? []) as reference, index (index)}
@@ -255,8 +256,9 @@
                           class="chip"
                           disabled={!onevidence}
                           onclick={() => onevidence?.(reference)}
-                          >{reference.origin || reference.label}</button
                         >
+                          {reference.origin || reference.label}
+                        </button>
                       {/each}
                     </td>
                   {/if}

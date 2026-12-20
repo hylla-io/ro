@@ -65,9 +65,9 @@
       add(draft);
     }}
   >
-    {#if typedMark}<span class="preview"
-        ><FavIcon image={typedMark.image} tone={typedMark.tone} size={14} lit /></span
-      >{/if}
+    {#if typedMark}<span class="preview">
+        <FavIcon image={typedMark.image} tone={typedMark.tone} size={14} lit />
+      </span>{/if}
     <input
       class:previewed={!!typedMark}
       type="text"
@@ -84,9 +84,9 @@
         invalid = false;
       }}
     />
-    <button type="submit" class="submit" disabled={!draft.trim() || preferences.saving()}
-      ><Icon icon={Add01Icon} size={14} />{m.focus_shut_add()}</button
-    >
+    <button type="submit" class="submit" disabled={!draft.trim() || preferences.saving()}>
+      <Icon icon={Add01Icon} size={14} />{m.focus_shut_add()}
+    </button>
   </form>
   {#if invalid}<p class="invalid" role="alert">{m.focus_shut_invalid()}</p>{/if}
 
@@ -101,14 +101,15 @@
             class="chip"
             disabled={preferences.saving()}
             onclick={() => add(entry.site)}
-            ><FavIcon
+          >
+            <FavIcon
               image={mark?.image ?? null}
               tone={mark?.tone}
               size={14}
               lit
               fallback={Globe02Icon}
-            /><span>{entry.site}</span><Icon icon={Add01Icon} size={12} /></button
-          >
+            /><span>{entry.site}</span><Icon icon={Add01Icon} size={12} />
+          </button>
         {/each}
       </div>
     </div>

@@ -74,27 +74,31 @@
     <AnswerView blocks={cover} label={item.title} />
   </div>
 </CardFrame>
-{#snippet footer()}<span class="chips"
-    >{#if cited.length}<EvidenceChips
+{#snippet footer()}<span class="chips">
+    {#if cited.length}<EvidenceChips
         references={cited}
         compact
         onevidence={evidence?.open ? (reference) => evidence.open?.(id, reference) : undefined}
-      />{/if}</span
-  >{#if item.actionLabel}<button
+      />{/if}
+  </span>{#if item.actionLabel}<button
       type="button"
       class="link nodrag nopan"
       onclick={(event) => {
         event.stopPropagation();
         onaction();
-      }}>{item.actionLabel}</button
-    >{:else if more}<button
+      }}
+    >
+      {item.actionLabel}
+    </button>{:else if more}<button
       type="button"
       class="link nodrag nopan"
       onclick={(event) => {
         event.stopPropagation();
         open?.(id);
-      }}>{m.work_answer_read()}</button
-    >{/if}{/snippet}
+      }}
+    >
+      {m.work_answer_read()}
+    </button>{/if}{/snippet}
 
 <style>
   .answer-body {

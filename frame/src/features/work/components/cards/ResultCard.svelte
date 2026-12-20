@@ -112,27 +112,25 @@
     {:else}<p class="summary">{item.detail || item.status}</p>{/if}
   </CardFrame>{/if}
 {#snippet action()}<span class="notes">
-    {#if hidden > 0}<span class="rows"
-        >{hidden === 1
-          ? m.work_table_more_row_one()
-          : m.work_table_more_rows({ count: hidden })}</span
-      >{/if}
-    {#if lines > 0}<span class="rows"
-        >{lines === 1
-          ? m.work_code_more_line_one()
-          : m.work_code_more_lines({ count: lines })}</span
-      >{/if}
-    {#if notes > 0}<span class="rows"
-        >{notes === 1 ? m.work_code_note_one() : m.work_code_note_count({ count: notes })}</span
-      >{/if}
+    {#if hidden > 0}<span class="rows">
+        {hidden === 1 ? m.work_table_more_row_one() : m.work_table_more_rows({ count: hidden })}
+      </span>{/if}
+    {#if lines > 0}<span class="rows">
+        {lines === 1 ? m.work_code_more_line_one() : m.work_code_more_lines({ count: lines })}
+      </span>{/if}
+    {#if notes > 0}<span class="rows">
+        {notes === 1 ? m.work_code_note_one() : m.work_code_note_count({ count: notes })}
+      </span>{/if}
   </span>{#if item.actionLabel}<button
       type="button"
       class="link nodrag nopan"
       onclick={(event) => {
         event.stopPropagation();
         onaction();
-      }}>{item.actionLabel}</button
-    >{/if}{/snippet}
+      }}
+    >
+      {item.actionLabel}
+    </button>{/if}{/snippet}
 
 <style>
   .artifact-body {

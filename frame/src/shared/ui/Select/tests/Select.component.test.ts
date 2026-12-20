@@ -20,8 +20,8 @@ test("the chosen row opens over the trigger, its label on the trigger's", async 
   await page.viewport(640, 480);
   document.body.style.padding = "200px 160px";
   const screen = await render(Select, { label: "Size", options, value: "large" });
-  const trigger = screen.getByRole("button", { name: "Size" }).element() as HTMLElement;
-  await screen.getByRole("button", { name: "Size" }).click();
+  const trigger = screen.getByRole("combobox", { name: "Size" }).element() as HTMLElement;
+  await screen.getByRole("combobox", { name: "Size" }).click();
   const row = page.getByRole("option", { name: "Large", exact: true });
   await expect.element(row).toBeVisible();
   await new Promise((done) => setTimeout(done, 400));
@@ -40,7 +40,7 @@ test("a select opened in a right-to-left layout reads that way", async () => {
   try {
     await page.viewport(640, 480);
     const screen = await render(Select, { label: "Size", options, value: "large" });
-    await screen.getByRole("button", { name: "Size" }).click();
+    await screen.getByRole("combobox", { name: "Size" }).click();
     await expect.element(page.getByRole("option", { name: "Large", exact: true })).toBeVisible();
     const menu = document.querySelector<HTMLElement>(".ui-select-menu");
     expect(menu).not.toBeNull();
@@ -68,7 +68,7 @@ test.each(["ltr", "rtl"])("a wide menu stays on screen at the %s trailing edge",
       top: "120px",
       width: "144px",
     });
-    const trigger = screen.getByRole("button", { name: "Size" });
+    const trigger = screen.getByRole("combobox", { name: "Size" });
     await trigger.click();
     const item = page.getByRole("option", { name: long.label });
     await expect.element(item).toBeVisible();
@@ -97,7 +97,7 @@ test("a tall list keeps the selected item inside a narrow window", async () => {
     bottom: "16px",
     width: "146px",
   });
-  const trigger = screen.getByRole("button", { name: "Size" });
+  const trigger = screen.getByRole("combobox", { name: "Size" });
   await trigger.click();
   const item = page.getByRole("option", { name: "Option 30", exact: true });
   await expect.element(item).toBeVisible();

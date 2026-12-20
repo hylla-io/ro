@@ -78,8 +78,9 @@
           aria-pressed={!!item.done}
           aria-label={item.title}
           onclick={() => toggle(index)}
-          >{#if item.done}<Icon icon={Tick02Icon} size={12} />{/if}</button
         >
+          {#if item.done}<Icon icon={Tick02Icon} size={12} />{/if}
+        </button>
         <input
           class="text nodrag nopan"
           data-item={index}

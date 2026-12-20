@@ -130,12 +130,12 @@
       }}
     >
       {#if step === "delete" && profile}
-        <Dialog.Title class="settings-dialog-title"
-          >{m.profiles_delete_title({ name: profile.name })}</Dialog.Title
-        >
-        <Dialog.Description class="settings-dialog-description"
-          >{m.profiles_delete_body()}</Dialog.Description
-        >
+        <Dialog.Title class="settings-dialog-title">
+          {m.profiles_delete_title({ name: profile.name })}
+        </Dialog.Title>
+        <Dialog.Description class="settings-dialog-description">
+          {m.profiles_delete_body()}
+        </Dialog.Description>
         {#if pendingDeletion}<p role="status">{m.profiles_delete_pending()}</p>{/if}
         {#if failed}<p class="failed" role="alert">{m.profiles_failed()}</p>{/if}
         <footer>
@@ -144,19 +144,21 @@
               if (pendingDeletion) open = false;
               else step = "edit";
             }}
-            disabled={busy}>{pendingDeletion ? m.window_close() : m.action_cancel()}</Button
+            disabled={busy}
           >
-          <Button variant="danger" pending={busy} onclick={() => void remove()}
-            >{pendingDeletion ? m.profiles_delete_check() : m.profiles_delete_confirm()}</Button
-          >
+            {pendingDeletion ? m.window_close() : m.action_cancel()}
+          </Button>
+          <Button variant="danger" pending={busy} onclick={() => void remove()}>
+            {pendingDeletion ? m.profiles_delete_check() : m.profiles_delete_confirm()}
+          </Button>
         </footer>
       {:else}
-        <Dialog.Title class="settings-dialog-title"
-          >{profile ? m.profiles_edit_title() : m.profiles_create_title()}</Dialog.Title
-        >
-        {#if !profile}<Dialog.Description class="settings-dialog-description"
-            >{m.profiles_create_body()}</Dialog.Description
-          >{/if}
+        <Dialog.Title class="settings-dialog-title">
+          {profile ? m.profiles_edit_title() : m.profiles_create_title()}
+        </Dialog.Title>
+        {#if !profile}<Dialog.Description class="settings-dialog-description">
+            {m.profiles_create_body()}
+          </Dialog.Description>{/if}
         <form
           class="sheet-body"
           onsubmit={(event) => {
@@ -183,17 +185,19 @@
                   onclick={() => {
                     failed = false;
                     step = "delete";
-                  }}>{m.profiles_delete_open()}</Button
+                  }}
                 >
+                  {m.profiles_delete_open()}
+                </Button>
               </div>{/if}
             <Button onclick={() => (open = false)} disabled={busy}>{m.action_cancel()}</Button>
-            <Button type="submit" variant="primary" pending={busy} disabled={!valid}
-              >{profile
+            <Button type="submit" variant="primary" pending={busy} disabled={!valid}>
+              {profile
                 ? m.profiles_save()
                 : andSwitch
                   ? m.profiles_create_switch_action()
-                  : m.profiles_create_action()}</Button
-            >
+                  : m.profiles_create_action()}
+            </Button>
           </footer>
         </form>
       {/if}

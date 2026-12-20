@@ -13,9 +13,9 @@
   const references = $derived(keys.flatMap((key) => (sources[key] ? [sources[key]] : [])));
 </script>
 
-{#if references.length}<span class="chips nodrag nopan"
-    ><EvidenceChips {references} compact onevidence={onopen} /></span
-  >{/if}
+{#if references.length}<span class="chips nodrag nopan">
+    <EvidenceChips {references} compact onevidence={onopen} />
+  </span>{/if}
 
 <style>
   .chips {

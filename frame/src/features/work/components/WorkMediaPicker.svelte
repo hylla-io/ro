@@ -131,23 +131,21 @@
               disabled={pending || importing || attachedIds.includes(item.id)}
               onchange={() => toggle(item.id)}
             />
-            <span class="glyph"
-              ><Icon
+            <span class="glyph">
+              <Icon
                 icon={item.title.toLowerCase().endsWith(".pdf")
                   ? Pdf01Icon
                   : IMAGES.test(item.title)
                     ? Image01Icon
                     : File01Icon}
                 size={15}
-              /></span
-            >
+              />
+            </span>
             <span class="identity">
               <strong>{item.title}</strong>
-              <span class="where"
-                >{attachedIds.includes(item.id)
-                  ? m.work_media_added()
-                  : extension(item.title)}</span
-              >
+              <span class="where">
+                {attachedIds.includes(item.id) ? m.work_media_added() : extension(item.title)}
+              </span>
             </span>
           </label>
         </li>
@@ -162,16 +160,18 @@
         variant="ghost"
         disabled={pending || importing}
         onclick={() => void importFile()}
-        ><Icon icon={Upload01Icon} size={13} />{importing
+      >
+        <Icon icon={Upload01Icon} size={13} />{importing
           ? m.work_media_importing()
-          : m.work_media_import()}</Button
-      ><Button
+          : m.work_media_import()}
+      </Button><Button
         size="compact"
         variant="primary"
         disabled={pending || importing || eligible.length === 0}
         onclick={() => onattach([...eligible])}
-        >{m.work_media_add({ count: eligible.length })}</Button
       >
+        {m.work_media_add({ count: eligible.length })}
+      </Button>
     </footer>
   {:else}
     <PickZone icon={kind === "image" ? Image01Icon : File01Icon} text={m.work_media_none()}>
@@ -179,8 +179,9 @@
           size="compact"
           disabled={pending || importing}
           onclick={() => void importFile()}
-          >{importing ? m.work_media_importing() : m.work_media_import()}</Button
-        >{/snippet}
+        >
+          {importing ? m.work_media_importing() : m.work_media_import()}
+        </Button>{/snippet}
     </PickZone>
   {/if}
 </section>

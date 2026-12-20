@@ -225,9 +225,9 @@
       {#each shown as page, index (page.id)}
         {@render window(page, index)}
       {/each}
-      {#if part.pages.length > 1}<span class="count" style:inset-inline-start="{stack.width}px"
-          >{part.pages.length}</span
-        >{/if}
+      {#if part.pages.length > 1}<span class="count" style:inset-inline-start="{stack.width}px">
+          {part.pages.length}
+        </span>{/if}
     </div>
   {:else if shape === "sources" && part.search}
     <div class="slot" style:inset-inline-start="{partLead}px">
@@ -252,9 +252,9 @@
                 onlist();
               }}
             >
-              <span class="site-mark"
-                ><HostGlyph host={row.where} url={row.url} size={14} initial={false} /></span
-              >
+              <span class="site-mark">
+                <HostGlyph host={row.where} url={row.url} size={14} initial={false} />
+              </span>
               <span class="result">{label.text}</span>
               {#if label.site}<span class="where">{label.site}</span>{/if}
             </button>
@@ -280,9 +280,9 @@
                 onlist();
               }}
             >
-              <span class="site-mark"
-                ><HostGlyph host={row.where} url={row.url} size={14} initial={false} /></span
-              >
+              <span class="site-mark">
+                <HostGlyph host={row.where} url={row.url} size={14} initial={false} />
+              </span>
               <span class="site">{row.where}</span>
               {#if row.title}<span class="read">{row.title}</span>{/if}
             </button>

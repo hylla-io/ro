@@ -37,9 +37,9 @@
           onclick={() => onevidence?.(reference)}
         >
           {#if glyph}{@render glyph(reference)}{/if}
-          <span class="host"
-            >{reference.file ? reference.label : reference.origin || reference.label}</span
-          >
+          <span class="host">
+            {reference.file ? reference.label : reference.origin || reference.label}
+          </span>
         </button>
       {/each}
     </span>

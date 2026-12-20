@@ -388,12 +388,12 @@
   style:--inset={`${inset}px`}
 >
   <div class="capsule" data-shortcut={surface.activeShortcut?.id}>
-    <span class="lead" aria-hidden="true"
-      >{#if lead.image}<FavIcon image={lead.image} tone={lead.tone} size={16} lit />{:else}<Icon
+    <span class="lead" aria-hidden="true">
+      {#if lead.image}<FavIcon image={lead.image} tone={lead.tone} size={16} lit />{:else}<Icon
           icon={lead.icon}
           size={20}
-        />{/if}</span
-    ><input
+        />{/if}
+    </span><input
       bind:this={input}
       value={surface.query}
       oninput={(event) => surface.changed(event.currentTarget.value)}
@@ -452,14 +452,17 @@
 
     <footer>
       <div class="start" aria-live="polite">
-        {#if surface.captured}<span class="status"
-            >{m.launcher_captured({ title: surface.captured })}</span
-          >{:else if surface.notice === "opened"}<span class="status">{m.launcher_opened()}</span
-          >{:else if surface.notice === "copied"}<span class="status">{m.launcher_copied()}</span
-          >{:else if surface.notice === "answer"}<span class="status"
-            >{m.launcher_answer_copied()}</span
-          >{:else if surface.running}<span class="status">{m.panel_opening()}</span
-          >{:else if home && !context?.mini}
+        {#if surface.captured}<span class="status">
+            {m.launcher_captured({ title: surface.captured })}
+          </span>{:else if surface.notice === "opened"}<span class="status">
+            {m.launcher_opened()}
+          </span>{:else if surface.notice === "copied"}<span class="status">
+            {m.launcher_copied()}
+          </span>{:else if surface.notice === "answer"}<span class="status">
+            {m.launcher_answer_copied()}
+          </span>{:else if surface.running}<span class="status">
+            {m.panel_opening()}
+          </span>{:else if home && !context?.mini}
           <div class="destinations" role="group" aria-label={m.launcher_destinations()}>
             {#each destinations as destination (destination.kind)}
               <button
@@ -468,10 +471,13 @@
                 aria-keyshortcuts={destination.keys?.join("+")}
                 onpointerdown={(event) => event.preventDefault()}
                 onclick={() => onTool(destination.kind)}
-                ><Icon icon={destination.icon} size={15} /><span>{destination.label}</span
-                >{#if commandHeld && destination.keys}<kbd>{destination.keys.at(-1)}</kbd
-                  >{/if}</button
               >
+                <Icon icon={destination.icon} size={15} /><span>
+                  {destination.label}
+                </span>{#if commandHeld && destination.keys}<kbd>
+                    {destination.keys.at(-1)}
+                  </kbd>{/if}
+              </button>
             {/each}
           </div>
         {/if}
@@ -486,8 +492,9 @@
               aria-haspopup="menu"
               onpointerdown={(event) => event.preventDefault()}
               onclick={() => (menu = !menu)}
-              >{m.launcher_actions()}<kbd>{MOD}</kbd><kbd>K</kbd></button
-            >{/if}
+            >
+              {m.launcher_actions()}<kbd>{MOD}</kbd><kbd>K</kbd>
+            </button>{/if}
         </div>{/if}
     </footer>
 

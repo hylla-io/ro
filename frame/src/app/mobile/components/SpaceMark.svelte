@@ -19,8 +19,10 @@
      only, as the space's name always goes with it. -->
 <span class="space-mark" data-hue={hue} style:--mark-size={`${size}px`} aria-hidden="true">
   {#if "symbol" in mark}<Icon icon={mark.symbol} {size} strokeWidth={1.8} />{:else}<span
-      class="text">{mark.text}</span
-    >{/if}
+      class="text"
+    >
+      {mark.text}
+    </span>{/if}
 </span>
 
 <style>

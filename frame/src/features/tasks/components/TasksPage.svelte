@@ -234,14 +234,15 @@
             loadingLabel={m.task_loading()}
             failureLabel={m.task_read_failed()}
             retryLabel={m.surface_retry()}
-            >{#snippet children(TaskBoard)}<TaskBoard
+          >
+            {#snippet children(TaskBoard)}<TaskBoard
                 rows={session.rows}
                 selectedId={session.selectedId}
                 onmove={(id, status, key) => session.move(id, status, key)}
                 onselect={(id) => void session.load(id)}
                 onopenpage={(url) => void commands.browserOpenUrl(url, false)}
-              />{/snippet}</LazyView
-          >
+              />{/snippet}
+          </LazyView>
         {:else}<Tasks
             {session}
             scope={view.scope}
@@ -262,7 +263,8 @@
           loadingLabel={m.task_loading()}
           failureLabel={m.task_read_failed()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(TaskDetail)}{#key selected.id}
+        >
+          {#snippet children(TaskDetail)}{#key selected.id}
               <TaskDetail
                 task={selected}
                 saving={session.saving(selected.id)}
@@ -288,8 +290,8 @@
                   void session.setTrashed(id, !view.trashed);
                 }}
                 onopenpage={(url) => void commands.browserOpenUrl(url, false)}
-              />{/key}{/snippet}</LazyView
-        >
+              />{/key}{/snippet}
+        </LazyView>
       </div>{/if}
     <TaskNotice
       notice={session.notice}

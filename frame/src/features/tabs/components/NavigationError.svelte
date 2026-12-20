@@ -101,13 +101,13 @@
   >
     <h1>{m.navigation_blocked_title({ host })}</h1>
     <p>{blocked[failure.blocked ?? "filter_lists"]()}</p>
-    <Button variant="primary" pending={acting} onclick={leaveBlocked}
-      >{m.navigation_blocked_go_back()}</Button
-    >
+    <Button variant="primary" pending={acting} onclick={leaveBlocked}>
+      {m.navigation_blocked_go_back()}
+    </Button>
     {#if failure.can_continue}
-      <Button variant="ghost" size="compact" disabled={acting} onclick={continueBlocked}
-        >{m.navigation_blocked_continue()}</Button
-      >
+      <Button variant="ghost" size="compact" disabled={acting} onclick={continueBlocked}>
+        {m.navigation_blocked_continue()}
+      </Button>
     {/if}
     {#if actionFailed}<p class="action-failed">{m.navigation_blocked_action_failed()}</p>{/if}
   </div>
@@ -128,9 +128,9 @@
       <Button pending={restarting} onclick={restart}>{m.navigation_error_restart()}</Button>
       {#if restartFailed}<p>{m.navigation_error_restart_failed()}</p>{/if}
     {:else}
-      <Button onclick={() => tabs.navigate(tab.id, failure.url)}
-        >{failure.reason === "crashed" ? m.navigation_error_reload() : m.surface_retry()}</Button
-      >
+      <Button onclick={() => tabs.navigate(tab.id, failure.url)}>
+        {failure.reason === "crashed" ? m.navigation_error_reload() : m.surface_retry()}
+      </Button>
     {/if}
     {#if failure.certificate && failure.can_continue}
       <Button

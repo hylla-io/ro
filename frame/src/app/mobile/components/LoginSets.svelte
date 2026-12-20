@@ -81,39 +81,45 @@
                   />
                 </label>
                 <div class="buttons">
-                  <Button variant="ghost" onclick={() => void stopRename(set.id)}
-                    >{copy.cancel}</Button
-                  >
+                  <Button variant="ghost" onclick={() => void stopRename(set.id)}>
+                    {copy.cancel}
+                  </Button>
                   <Button
                     type="submit"
                     variant="primary"
                     pending={saving}
-                    disabled={!newName.trim()}>{copy.save}</Button
+                    disabled={!newName.trim()}
                   >
+                    {copy.save}
+                  </Button>
                 </div>
               </form>
             {:else}
               <span class="what">
                 <strong>{set.name}</strong>
-                <span id={`${uid}-${set.id}-use`}
-                  >{using.length ? copy.signInsUsedBy(using) : copy.signInsUnused}</span
-                >
+                <span id={`${uid}-${set.id}-use`}>
+                  {using.length ? copy.signInsUsedBy(using) : copy.signInsUnused}
+                </span>
               </span>
               <div class="buttons">
                 <Button
                   variant="secondary"
                   data-rename={set.id}
                   aria-label={copy.renameNamed(set.name)}
-                  onclick={() => startRename(set.id, set.name)}>{copy.rename}</Button
+                  onclick={() => startRename(set.id, set.name)}
                 >
+                  {copy.rename}
+                </Button>
                 <!-- Off while a space uses the set; the line above says which. -->
                 <Button
                   variant="ghost"
                   disabled={using.length > 0}
                   aria-label={copy.deleteNamed(set.name)}
                   aria-describedby={`${uid}-${set.id}-use`}
-                  onclick={() => app.askDeleteLoginSet(set.id)}>{copy.delete}</Button
+                  onclick={() => app.askDeleteLoginSet(set.id)}
                 >
+                  {copy.delete}
+                </Button>
               </div>
             {/if}
           </li>

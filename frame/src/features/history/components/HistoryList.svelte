@@ -186,15 +186,15 @@
           lit
           fallback={Globe02Icon}
         />
-        <span class="title"
-          >{#if range}{row.visit.title.slice(0, range[0])}<mark
-              >{row.visit.title.slice(range[0], range[1])}</mark
-            >{row.visit.title.slice(range[1])}{:else}{row.visit.title}{/if}</span
-        >
+        <span class="title">
+          {#if range}{row.visit.title.slice(0, range[0])}<mark>
+              {row.visit.title.slice(range[0], range[1])}
+            </mark>{row.visit.title.slice(range[1])}{:else}{row.visit.title}{/if}
+        </span>
         <span class="host">{hostOf(row.visit.url)}</span>
         <time datetime={at.toISOString()}>{timeLabel(at)}</time>
-        <span class="forget"
-          ><IconButton
+        <span class="forget">
+          <IconButton
             icon={Delete02Icon}
             label={m.history_forget()}
             size={14}
@@ -203,8 +203,8 @@
               event.stopPropagation();
               void session.forget([row.visit.url]);
             }}
-          /></span
-        >
+          />
+        </span>
       </div>
     {/if}
   {/each}
@@ -212,9 +212,9 @@
   {#if session.capped}
     <p class="notice">{m.history_capped()}</p>
   {:else if !session.exhausted}
-    <button type="button" class="more" onclick={() => void session.reload(true)}
-      >{m.history_more()}</button
-    >
+    <button type="button" class="more" onclick={() => void session.reload(true)}>
+      {m.history_more()}
+    </button>
   {/if}
 </div>
 

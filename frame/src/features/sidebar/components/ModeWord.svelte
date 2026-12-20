@@ -47,8 +47,10 @@
       title={mode.label()}
       onclick={() => {
         if (inWork !== mode.work) void surface.open(mode.work ? "work" : null);
-      }}><Icon icon={mode.icon} size={15} strokeWidth={1.7} /></button
-    >{/each}
+      }}
+    >
+      <Icon icon={mode.icon} size={15} strokeWidth={1.7} />
+    </button>{/each}
 </div>
 
 <style>

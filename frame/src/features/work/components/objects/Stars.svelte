@@ -18,14 +18,14 @@
 
 <span class="rating" role="img" aria-label={said}>
   <span class="row" aria-hidden="true">
-    <span class="track"
-      >{#each [0, 1, 2, 3, 4] as index (index)}<Star {size} />{/each}</span
-    >
-    <span class="fill" style:inline-size="{share * 100}%"
-      ><span class="track"
-        >{#each [0, 1, 2, 3, 4] as index (index)}<Star {size} />{/each}</span
-      ></span
-    >
+    <span class="track">
+      {#each [0, 1, 2, 3, 4] as index (index)}<Star {size} />{/each}
+    </span>
+    <span class="fill" style:inline-size="{share * 100}%">
+      <span class="track">
+        {#each [0, 1, 2, 3, 4] as index (index)}<Star {size} />{/each}
+      </span>
+    </span>
   </span>
   <span class="value" aria-hidden="true">{value}</span>
   {#if count}<span class="count" aria-hidden="true">({count})</span>{/if}

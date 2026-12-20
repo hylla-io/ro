@@ -40,12 +40,17 @@
   {#if status === "confirm" && !inert}
     {#if failed}<p role="alert">{m.assist_decision_failed()}</p>{/if}
     <div class="assist-actions">
-      <Button variant="primary" size="compact" disabled={answered} onclick={() => decide("approve")}
-        >{m.assist_search_approve()}</Button
+      <Button
+        variant="primary"
+        size="compact"
+        disabled={answered}
+        onclick={() => decide("approve")}
       >
-      <Button variant="ghost" size="compact" disabled={answered} onclick={() => decide("decline")}
-        >{m.assist_decline()}</Button
-      >
+        {m.assist_search_approve()}
+      </Button>
+      <Button variant="ghost" size="compact" disabled={answered} onclick={() => decide("decline")}>
+        {m.assist_decline()}
+      </Button>
     </div>
   {:else if status === "done"}
     <p>{m.assist_search_done()}</p>

@@ -154,15 +154,16 @@
             {disabled}
             onclick={() => pick(flow)}
           >
-            <span class="art"
-              ><Vignette shape={flow.shape} />{#if flow.reads.length}<span class="marks"
-                  >{#each flow.reads as place (place)}{#if HOSTS[place] && siteMark(HOSTS[place]!)}<span
+            <span class="art">
+              <Vignette shape={flow.shape} />{#if flow.reads.length}<span class="marks">
+                  {#each flow.reads as place (place)}{#if HOSTS[place] && siteMark(HOSTS[place]!)}<span
                         class="mark"
                         title={place}
-                        ><HostGlyph host={HOSTS[place]!} size={16} initial={false} /></span
-                      >{/if}{/each}</span
-                >{/if}</span
-            >
+                      >
+                        <HostGlyph host={HOSTS[place]!} size={16} initial={false} />
+                      </span>{/if}{/each}
+                </span>{/if}
+            </span>
             <span class="words">
               <span class="title">{flow.title()}</span>
               <span class="line" id="work-start-{flow.skill}">{flow.line()}</span>
@@ -181,8 +182,9 @@
             pending={folderPending}
             {disabled}
             onclick={() => void chooseFolder(active)}
-            ><Icon icon={FolderAddIcon} size={14} />{m.work_start_choose_folder()}</Button
-          >{/if}{/if}
+          >
+            <Icon icon={FolderAddIcon} size={14} />{m.work_start_choose_folder()}
+          </Button>{/if}{/if}
     </footer>
   </section>
 </div>

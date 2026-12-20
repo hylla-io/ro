@@ -258,26 +258,28 @@
               onclick={() => onopen(note.id)}
               ondblclick={() => onedit?.()}
             >
-              <span class="note-row-title"
-                >{#if note.pinned && !grouped.some((section) => section.key.kind === "pinned")}<Icon
+              <span class="note-row-title">
+                {#if note.pinned && !grouped.some((section) => section.key.kind === "pinned")}<Icon
                     icon={PinIcon}
                     size={12}
-                  />{/if}{#each pieces(note.title || m.note_untitled()) as piece, at (at)}{#if piece.hit}<mark
-                      >{piece.text}</mark
-                    >{:else}{piece.text}{/if}{/each}</span
-              >
-              <span class="note-row-meta"
-                ><time datetime={new Date(Number(note.modified_at)).toISOString()}
-                  >{rowDate(Number(note.modified_at), now)}</time
-                ><span class="note-row-preview"
-                  >{#if session.trashUnconfirmed === note.id && selected !== note.id}<span
-                      role="alert">{m.note_trash_unconfirmed()}</span
+                  />{/if}{#each pieces(note.title || m.note_untitled()) as piece, at (at)}{#if piece.hit}<mark>
+                      {piece.text}
+                    </mark>{:else}{piece.text}{/if}{/each}
+              </span>
+              <span class="note-row-meta">
+                <time datetime={new Date(Number(note.modified_at)).toISOString()}>
+                  {rowDate(Number(note.modified_at), now)}
+                </time><span class="note-row-preview">
+                  {#if session.trashUnconfirmed === note.id && selected !== note.id}<span
+                      role="alert"
                     >
-                  {:else}{#each pieces(note.preview) as piece, at (at)}{#if piece.hit}<mark
-                          >{piece.text}</mark
-                        >{:else}{piece.text}{/if}{/each}{/if}</span
-                ></span
-              >
+                      {m.note_trash_unconfirmed()}
+                    </span>
+                  {:else}{#each pieces(note.preview) as piece, at (at)}{#if piece.hit}<mark>
+                          {piece.text}
+                        </mark>{:else}{piece.text}{/if}{/each}{/if}
+                </span>
+              </span>
             </button>
             <Menu
               label={m.note_more()}

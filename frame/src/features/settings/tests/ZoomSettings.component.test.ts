@@ -50,7 +50,7 @@ test("the default zoom offers Chrome's levels and writes the one chosen", async 
     id: "appearance.zoom",
     preference: "zoom.default",
   });
-  const trigger = screen.getByRole("button", { name: "Default zoom" });
+  const trigger = screen.getByRole("combobox", { name: "Default zoom" });
   await expect.element(trigger).toHaveTextContent("125%");
   await trigger.click();
   await expect.element(page.getByRole("option", { name: "50%", exact: true })).toBeVisible();

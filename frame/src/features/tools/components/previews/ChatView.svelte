@@ -13,5 +13,6 @@
   loadingLabel={m.panel_loading()}
   failureLabel={m.panel_load_failed()}
   retryLabel={m.surface_retry()}
-  >{#snippet children(Panel)}<Panel {...viewProps} Frame={ToolFrame} />{/snippet}</LazyView
 >
+  {#snippet children(Panel)}<Panel {...viewProps} Frame={ToolFrame} />{/snippet}
+</LazyView>

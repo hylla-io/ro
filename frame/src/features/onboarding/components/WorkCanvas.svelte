@@ -64,16 +64,16 @@
   </header>
 
   <div class="context">
-    <span
-      >{m.onb_work_memory()}<small>{m.onb_work_memory_kind()}</small><i
-        ><Icon icon={Clock01Icon} size={9} /></i
-      ></span
-    >
-    <span
-      >{m.onb_work_skill()}<small>{m.onb_work_skill_kind()}</small><i
-        ><Icon icon={BookOpen01Icon} size={9} /></i
-      ></span
-    >
+    <span>
+      {m.onb_work_memory()}<small>{m.onb_work_memory_kind()}</small><i>
+        <Icon icon={Clock01Icon} size={9} />
+      </i>
+    </span>
+    <span>
+      {m.onb_work_skill()}<small>{m.onb_work_skill_kind()}</small><i>
+        <Icon icon={BookOpen01Icon} size={9} />
+      </i>
+    </span>
   </div>
 
   <div class="ask">
@@ -114,13 +114,14 @@
     </ul>
     <div class="table">
       <span></span>
-      {#each sources as source (source.name)}<span class="source"
-          ><Mark mark={source.mark} size={10} />{source.name}</span
-        >{/each}
+      {#each sources as source (source.name)}<span class="source">
+          <Mark mark={source.mark} size={10} />{source.name}
+        </span>{/each}
       {#each table as row, r (r)}
         <span class="key">{row.label()}</span>
-        {#each row.values as value, c (c)}<span class="value" style:--d={r * 3 + c}>{value}</span
-          >{/each}
+        {#each row.values as value, c (c)}<span class="value" style:--d={r * 3 + c}>
+            {value}
+          </span>{/each}
       {/each}
     </div>
   </section>

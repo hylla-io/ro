@@ -51,20 +51,20 @@
   >
     {#snippet mark()}<Icon icon={BrowserIcon} size={16} />{/snippet}
     <p class="address">
-      <span class="faint">{parts.before}</span><strong>{parts.host}</strong><span
-        >{parts.after}</span
-      >
+      <span class="faint">{parts.before}</span><strong>{parts.host}</strong><span>
+        {parts.after}
+      </span>
     </p>
     {#snippet actions()}
-      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.decline)}
-        >{m.work_ask_address_decline()}</Button
-      >
-      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.allowSite)}
-        >{m.work_ask_address_allow_site()}</Button
-      >
-      <Button variant="primary" pending={busy} onclick={() => onanswer(ask.open)}
-        >{m.work_ask_address_open()}</Button
-      >
+      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.decline)}>
+        {m.work_ask_address_decline()}
+      </Button>
+      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.allowSite)}>
+        {m.work_ask_address_allow_site()}
+      </Button>
+      <Button variant="primary" pending={busy} onclick={() => onanswer(ask.open)}>
+        {m.work_ask_address_open()}
+      </Button>
     {/snippet}
   </AskShell>
 {:else if ask.answer}

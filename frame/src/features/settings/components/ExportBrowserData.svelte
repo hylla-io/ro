@@ -27,8 +27,10 @@
       <Button
         pending={running === row.kind}
         disabled={running !== null}
-        onclick={() => void start(row.kind)}>{m.general_export_button()}</Button
+        onclick={() => void start(row.kind)}
       >
+        {m.general_export_button()}
+      </Button>
     </SettingsRow>
   {/each}
   {#if outcome === "saved"}<p class="result" role="status">{m.export_saved()}</p>

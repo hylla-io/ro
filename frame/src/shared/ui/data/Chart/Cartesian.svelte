@@ -442,8 +442,10 @@
                   text-anchor={at.anchor}
                   dominant-baseline={lying ? "central" : "auto"}
                   class="value"
-                  class:enter={!settled}>{valueText(row, order)}</text
-                >{/if}
+                  class:enter={!settled}
+                >
+                  {valueText(row, order)}
+                </text>{/if}
             {/each}
           {/each}
         {/if}
@@ -451,15 +453,17 @@
       {#if valueAxis}
         <g class="axis" aria-hidden="true">
           {#each shape.ticks as tick (tick)}
-            {#if lying}<text class="tick" x={value(tick)} y={bottom + 16} text-anchor="middle"
-                >{tickLabel(tick, spec.y)}</text
-              >{:else}<text
+            {#if lying}<text class="tick" x={value(tick)} y={bottom + 16} text-anchor="middle">
+                {tickLabel(tick, spec.y)}
+              </text>{:else}<text
                 class="tick"
                 x={left - 8}
                 y={value(tick)}
                 text-anchor="end"
-                dominant-baseline="central">{tickLabel(tick, spec.y)}</text
-              >{/if}
+                dominant-baseline="central"
+              >
+                {tickLabel(tick, spec.y)}
+              </text>{/if}
           {/each}
         </g>
       {/if}
@@ -472,8 +476,9 @@
                 y={bands.start(row.index) + bands.width / 2}
                 text-anchor="end"
                 dominant-baseline="central"
-                ><title>{row.label}</title>{fit(row.label, nameRoom - 12)}</text
-              >{:else}<text
+              >
+                <title>{row.label}</title>{fit(row.label, nameRoom - 12)}
+              </text>{:else}<text
                 class="tick"
                 class:on={active?.index === row.index}
                 x={middle(row)}
@@ -482,23 +487,27 @@
                   ? "start"
                   : !banded && row.index === shape.rows.length - 1 && shape.rows.length > 1
                     ? "end"
-                    : "middle"}>{category(row)}</text
-              >{/if}
+                    : "middle"}
+              >
+                {category(row)}
+              </text>{/if}
           {/each}
         </g>
       {:else if !quiet && labels.ends}
         {@const first = shape.rows[0]}
         {@const last = shape.rows.at(-1)}
         <g class="axis" aria-hidden="true">
-          {#if first}<text class="tick" x={middle(first)} y={bottom + 14} text-anchor="start"
-              >{category(first)}</text
-            >{/if}
+          {#if first}<text class="tick" x={middle(first)} y={bottom + 14} text-anchor="start">
+              {category(first)}
+            </text>{/if}
           {#if last && last !== first}<text
               class="tick"
               x={middle(last)}
               y={bottom + 14}
-              text-anchor="end">{category(last)}</text
-            >{/if}
+              text-anchor="end"
+            >
+              {category(last)}
+            </text>{/if}
         </g>
         {#if lastRow}
           {@const end = lines[0]?.dots[lastRow.index]}
@@ -507,8 +516,10 @@
               x={end.x + 6}
               y={end.y}
               dominant-baseline="central"
-              text-anchor="start">{labels.ends.value}</text
-            >{/if}
+              text-anchor="start"
+            >
+              {labels.ends.value}
+            </text>{/if}
         {/if}
       {/if}
     </svg>

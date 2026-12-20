@@ -99,9 +99,12 @@
   >
     {#snippet actions()}{#if onreveal && path}<Button
           size="compact"
-          onclick={() => onreveal?.(path)}>{m.work_env_reveal()}</Button
-        >{/if}{#if onback}<Button size="compact" onclick={onback}>{m.work_env_back()}</Button
-        >{/if}{/snippet}
+          onclick={() => onreveal?.(path)}
+        >
+          {m.work_env_reveal()}
+        </Button>{/if}{#if onback}<Button size="compact" onclick={onback}>
+          {m.work_env_back()}
+        </Button>{/if}{/snippet}
   </LiftHeader>
   {#if change?.kind === "run_command" && step && session}
     {#key loadAttempt}
@@ -151,12 +154,12 @@
   {/if}
   {#if waiting && change?.kind !== "run_command"}
     <footer>
-      <Button variant="primary" disabled={blocked || deciding} onclick={() => void decide(true)}
-        >{m.work_line_approve_change()}</Button
-      >
-      <Button disabled={blocked || deciding} onclick={() => void decide(false)}
-        >{m.work_line_reject_change()}</Button
-      >
+      <Button variant="primary" disabled={blocked || deciding} onclick={() => void decide(true)}>
+        {m.work_line_approve_change()}
+      </Button>
+      <Button disabled={blocked || deciding} onclick={() => void decide(false)}>
+        {m.work_line_reject_change()}
+      </Button>
     </footer>
   {/if}
 </section>

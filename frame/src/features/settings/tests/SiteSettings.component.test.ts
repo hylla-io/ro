@@ -43,7 +43,7 @@ test("saved decisions are grouped by permission and can be changed or removed", 
   await expect.element(page.getByRole("region", { name: "Pop-ups & redirects" })).toBeVisible();
   await expect.element(page.getByRole("region", { name: "Microphone" })).not.toBeInTheDocument();
 
-  await page.getByRole("button", { name: "Location · https://maps.example" }).click();
+  await page.getByRole("combobox", { name: "Location · https://maps.example" }).click();
   await page.getByRole("option", { name: "Allow" }).click();
   expect(native.set).toHaveBeenLastCalledWith("https://maps.example", "geolocation", "allow", null);
 
@@ -70,7 +70,7 @@ test("an app link grant names its scheme, offers no Block and is removed by sche
   await expect.element(page.getByText("msteams links", { exact: true })).toBeVisible();
 
   await page
-    .getByRole("button", { name: "Links to apps · https://meet.example · zoommtg links" })
+    .getByRole("combobox", { name: "Links to apps · https://meet.example · zoommtg links" })
     .click();
   await expect.element(page.getByRole("option", { name: "Allow" })).toBeVisible();
   await expect.element(page.getByRole("option", { name: "Block" })).not.toBeInTheDocument();

@@ -23,9 +23,9 @@
 
 <section class="sheet" aria-label={m.assist_history()}>
   <header>
-    <button type="button" class="back" onclick={onback}
-      ><Icon icon={ArrowLeft01Icon} size={15} strokeWidth={1.9} />{m.assist_history()}</button
-    >
+    <button type="button" class="back" onclick={onback}>
+      <Icon icon={ArrowLeft01Icon} size={15} strokeWidth={1.9} />{m.assist_history()}
+    </button>
   </header>
   {#if past !== null}
     <p class="retention">{m.assist_history_retention()}</p>

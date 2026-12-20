@@ -69,7 +69,8 @@
         loadingLabel={m.surface_loading()}
         failureLabel={m.surface_render_failed()}
         retryLabel={m.surface_retry()}
-        >{#snippet children(Environment)}<Environment
+      >
+        {#snippet children(Environment)}<Environment
             session={owner}
             tabs={tabs.tabs()}
             spaceName={tabs.spaces().find((space) => space.id === owner.space)?.name ?? ""}
@@ -78,8 +79,8 @@
             browsing={opening !== null}
             onopen={(id: string) => void browse(id)}
             onnewtab={() => void browse()}
-          />{/snippet}</LazyView
-      >
+          />{/snippet}
+      </LazyView>
     {/key}{:else}<p>{m.work_regular_profile()}</p>{/if}
   {#if navigationError || surface.navigationFailed()}<p class="navigation-error" role="status">
       {m.work_env_navigation_failed()}

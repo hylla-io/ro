@@ -90,8 +90,10 @@
       onclick={() => {
         onclose();
         item.run();
-      }}>{item.label}</button
+      }}
     >
+      {item.label}
+    </button>
   {/each}
 </div>
 

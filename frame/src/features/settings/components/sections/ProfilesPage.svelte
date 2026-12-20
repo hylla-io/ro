@@ -66,16 +66,16 @@
         <ProfileAvatar view={drawn(profile)} size={40} />
         <div class="copy">
           <strong>{profile.name}</strong>
-          <small
-            >{profile.kind === "default"
+          <small>
+            {profile.kind === "default"
               ? m.profiles_kind_default()
               : m.profiles_kind_named()}{#if failed === profile.id}<span
                 class="failed"
                 role="alert"
               >
-                · {m.profiles_failed()}</span
-              >{/if}</small
-          >
+                · {m.profiles_failed()}
+              </span>{/if}
+          </small>
         </div>
         <div class="actions">
           {#if here}<span class="here">{m.profiles_this_window()}</span>
@@ -84,14 +84,18 @@
               pending={switching === profile.id}
               disabled={!!switching}
               aria-label={m.profiles_switch_label({ name: profile.name })}
-              onclick={() => void switchTo(profile)}>{m.profiles_switch()}</Button
-            >{/if}
+              onclick={() => void switchTo(profile)}
+            >
+              {m.profiles_switch()}
+            </Button>{/if}
           <Button
             size="compact"
             variant="ghost"
             aria-label={m.profiles_edit_label({ name: profile.name })}
-            onclick={() => edit(profile)}>{m.profiles_edit()}</Button
+            onclick={() => edit(profile)}
           >
+            {m.profiles_edit()}
+          </Button>
         </div>
       </li>
     {/each}

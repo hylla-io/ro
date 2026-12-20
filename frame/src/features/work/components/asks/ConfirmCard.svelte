@@ -86,14 +86,15 @@
           aria-label={m.work_ask_open_page()}
           disabled={!onopenpage}
           onclick={() => onopenpage?.()}
-          ><canvas use:thumbnail={{ url: ask.frame, width: 360 }}></canvas></button
         >
+          <canvas use:thumbnail={{ url: ask.frame, width: 360 }}></canvas>
+        </button>
       {/if}
       {#if ask.text}
         <blockquote class:clamped={long && !whole}>{ask.text}</blockquote>
-        {#if long}<button type="button" class="more" onclick={() => (whole = !whole)}
-            >{whole ? m.work_ask_show_less() : m.work_ask_show_all()}</button
-          >{/if}
+        {#if long}<button type="button" class="more" onclick={() => (whole = !whole)}>
+            {whole ? m.work_ask_show_less() : m.work_ask_show_all()}
+          </button>{/if}
       {/if}
       {#if ask.facts.length}
         <dl>
@@ -112,15 +113,15 @@
       {/if}
     {/if}
     {#snippet actions()}
-      <Button variant="ghost" disabled={busy} onclick={() => ondecide("decline")}
-        >{m.work_ask_not_now()}</Button
-      >
-      {#if ask.runOption}<Button disabled={busy} onclick={() => ondecide("allow_run")}
-          >{m.work_ask_allow_run()}</Button
-        >{/if}
-      <Button variant="primary" pending={busy} onclick={() => ondecide("approve")}
-        >{ask.verb}</Button
-      >
+      <Button variant="ghost" disabled={busy} onclick={() => ondecide("decline")}>
+        {m.work_ask_not_now()}
+      </Button>
+      {#if ask.runOption}<Button disabled={busy} onclick={() => ondecide("allow_run")}>
+          {m.work_ask_allow_run()}
+        </Button>{/if}
+      <Button variant="primary" pending={busy} onclick={() => ondecide("approve")}>
+        {ask.verb}
+      </Button>
     {/snippet}
   </AskShell>
 {:else if ask.state === "working"}

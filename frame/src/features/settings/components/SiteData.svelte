@@ -127,10 +127,10 @@
       }}
     >
       <Dialog.Title class="settings-dialog-title">{field.label()}</Dialog.Title>
-      <Dialog.Description class="settings-dialog-description"
-        >{m.privacy_sites_description()}{#if view.state === "ready" && view.partial}
-          {m.privacy_sites_partial()}{/if}</Dialog.Description
-      >
+      <Dialog.Description class="settings-dialog-description">
+        {m.privacy_sites_description()}{#if view.state === "ready" && view.partial}
+          {m.privacy_sites_partial()}{/if}
+      </Dialog.Description>
       <div class="body">
         {#if view.state === "loading"}
           <p class="status" role="status">{m.privacy_sites_loading()}</p>
@@ -162,8 +162,10 @@
                     aria-label={m.privacy_sites_remove({ site: site.site })}
                     pending={removing === site.site}
                     disabled={clearingAll || (removing !== null && removing !== site.site)}
-                    onclick={() => void remove(site.site)}>{m.action_remove()}</Button
+                    onclick={() => void remove(site.site)}
                   >
+                    {m.action_remove()}
+                  </Button>
                 </li>
               {/each}
             </ul>
@@ -180,19 +182,21 @@
       </div>
       <footer>
         {#if confirmingAll}
-          <Button disabled={clearingAll} onclick={() => (confirmingAll = false)}
-            >{m.action_cancel()}</Button
-          >
-          <Button variant="danger" pending={clearingAll} onclick={() => void removeAll()}
-            >{m.privacy_sites_remove_all_apply()}</Button
-          >
+          <Button disabled={clearingAll} onclick={() => (confirmingAll = false)}>
+            {m.action_cancel()}
+          </Button>
+          <Button variant="danger" pending={clearingAll} onclick={() => void removeAll()}>
+            {m.privacy_sites_remove_all_apply()}
+          </Button>
         {:else}
           {#if view.state === "ready" && view.sites.length > 0}
             <Button
               variant="ghost"
               disabled={removing !== null}
-              onclick={() => (confirmingAll = true)}>{m.privacy_sites_remove_all()}</Button
+              onclick={() => (confirmingAll = true)}
             >
+              {m.privacy_sites_remove_all()}
+            </Button>
           {/if}
           <Button onclick={() => (open = false)}>{m.panel_close()}</Button>
         {/if}

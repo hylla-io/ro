@@ -82,9 +82,9 @@
     </p>
     <p class="stat">
       <span class="added">+{added}</span><span class="removed">−{removed}</span>
-      <span class="blocks" aria-hidden="true"
-        >{#each blocks as block, index (index)}<span class={block}></span>{/each}</span
-      >
+      <span class="blocks" aria-hidden="true">
+        {#each blocks as block, index (index)}<span class={block}></span>{/each}
+      </span>
     </p>
   </header>
   {#if object.summary}<p class="summary">{object.summary}</p>{/if}
@@ -99,12 +99,16 @@
               ? m.work_diff_added()
               : row.op === "del"
                 ? m.work_diff_removed()
-                : undefined}>{row.op === "add" ? "+" : row.op === "del" ? "−" : ""}</span
-          ><code
-            >{#each row.tokens as token, at (at)}{#if token.kind === "plain"}{token.text}{:else}<span
-                  class={token.kind}>{token.text}</span
-                >{/if}{/each}</code
+                : undefined}
           >
+            {row.op === "add" ? "+" : row.op === "del" ? "−" : ""}
+          </span><code>
+            {#each row.tokens as token, at (at)}{#if token.kind === "plain"}{token.text}{:else}<span
+                  class={token.kind}
+                >
+                  {token.text}
+                </span>{/if}{/each}
+          </code>
         </div>{/if}
     {/each}
   </div>
@@ -112,8 +116,9 @@
       type="button"
       class="all nodrag nopan"
       onclick={() => actions.open?.(object.id)}
-      >{m.work_object_show_all_lines({ count: lines })}</button
-    >{/if}
+    >
+      {m.work_object_show_all_lines({ count: lines })}
+    </button>{/if}
 </section>
 
 <style>

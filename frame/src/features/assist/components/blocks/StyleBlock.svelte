@@ -61,27 +61,31 @@
         variant="primary"
         size="compact"
         disabled={answered}
-        onclick={() => void decide("approve")}>{m.assist_style_apply()}</Button
+        onclick={() => void decide("approve")}
       >
+        {m.assist_style_apply()}
+      </Button>
       <Button
         variant="ghost"
         size="compact"
         disabled={answered}
-        onclick={() => void decide("decline")}>{m.assist_style_discard()}</Button
+        onclick={() => void decide("decline")}
       >
+        {m.assist_style_discard()}
+      </Button>
     </div>
   </section>
 {:else if style.state === "applied" && stored}
   <div class="badge ui-shine assist-rise" data-on={stored.enabled}>
     <span class="dot" aria-hidden="true"></span>
-    <span class="label"
-      >{stored.enabled
+    <span class="label">
+      {stored.enabled
         ? m.assist_style_on({ site: style.site })
-        : m.assist_style_off({ site: style.site })}</span
-    >
-    <Button variant="ghost" size="compact" onclick={() => ontoggle(!stored.enabled)}
-      >{stored.enabled ? m.assist_style_turn_off() : m.assist_style_turn_on()}</Button
-    >
+        : m.assist_style_off({ site: style.site })}
+    </span>
+    <Button variant="ghost" size="compact" onclick={() => ontoggle(!stored.enabled)}>
+      {stored.enabled ? m.assist_style_turn_off() : m.assist_style_turn_on()}
+    </Button>
     <IconButton
       icon={Delete02Icon}
       size={14}
@@ -104,8 +108,9 @@
       variant="ghost"
       size="compact"
       onclick={() => void commands.runCommand("settings.sites").catch(() => {})}
-      >{m.assist_style_full_open()}</Button
     >
+      {m.assist_style_full_open()}
+    </Button>
   </div>
 {:else}
   <p class="assist-quiet">

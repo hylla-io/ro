@@ -41,9 +41,9 @@
         : m.work_ask_connection_how({ service: ask.service })}
     </p>
     {#snippet actions()}
-      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.web)}
-        >{m.work_ask_use_website()}</Button
-      >
+      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.web)}>
+        {m.work_ask_use_website()}
+      </Button>
       <Button variant="primary" pending={busy} onclick={() => onanswer(ask.use)}>{ask.use}</Button>
     {/snippet}
   </AskShell>

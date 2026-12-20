@@ -75,8 +75,9 @@
       onpointermove={() => (index = i)}
       onpointerdown={(event) => event.preventDefault()}
       onclick={() => onrun(action)}
-      ><span>{action.label}</span><KeyHint keys={action.keys} /></button
     >
+      <span>{action.label}</span><KeyHint keys={action.keys} />
+    </button>
   {/each}
 </div>
 

@@ -90,11 +90,13 @@
       bind:ref={cancelButton}
       variant="secondary"
       disabled={busy}
-      onclick={() => webext.cancel(review.review_id)}>{m.webext_review_cancel()}</Button
+      onclick={() => webext.cancel(review.review_id)}
     >
-    <Button variant="primary" pending={busy} onclick={() => void webext.confirm(review.review_id)}
-      >{review.update ? m.webext_review_update() : m.webext_review_add()}</Button
-    >
+      {m.webext_review_cancel()}
+    </Button>
+    <Button variant="primary" pending={busy} onclick={() => void webext.confirm(review.review_id)}>
+      {review.update ? m.webext_review_update() : m.webext_review_add()}
+    </Button>
   </div>
 </PromptSheet>
 

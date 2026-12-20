@@ -77,7 +77,8 @@
   role={label ? "img" : undefined}
   aria-label={label}
   aria-hidden={label ? undefined : "true"}
-  >{#if photo}<img
+>
+  {#if photo}<img
       src={photo}
       alt=""
       draggable="false"
@@ -86,8 +87,8 @@
       icon={symbol}
       size={Math.round(size * 0.5)}
       strokeWidth={size >= 40 ? 1.6 : 1.8}
-    />{:else}<span class="letters">{view.initials}</span>{/if}</span
->
+    />{:else}<span class="letters">{view.initials}</span>{/if}
+</span>
 
 <style>
   .profile-avatar {

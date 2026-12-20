@@ -25,14 +25,15 @@
     {#each moods as mood (mood)}<span class="head">{mood}</span>{/each}
     {#each looks as look (look)}
       <span class="name">Lead · {look}</span>
-      {#each moods as mood (mood)}<span class="cell"
-          ><Character kind="lead" {look} {mood} size={56} /></span
-        >{/each}
+      {#each moods as mood (mood)}<span class="cell">
+          <Character kind="lead" {look} {mood} size={56} />
+        </span>{/each}
     {/each}
     {#each helpers as kind (kind)}
       <span class="name">{kind}</span>
-      {#each moods as mood (mood)}<span class="cell"><Character {kind} {mood} size={56} /></span
-        >{/each}
+      {#each moods as mood (mood)}<span class="cell">
+          <Character {kind} {mood} size={56} />
+        </span>{/each}
     {/each}
   </div>
   <div class="sizes">

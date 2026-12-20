@@ -32,13 +32,15 @@
         {#if limit === undefined}{#if finding.detail}<p class="detail">{finding.detail}</p>{/if}
           <div class="meta">
             <span class="confidence">{labels.confidence[finding.confidence]}</span>
-            {#if finding.subject !== undefined && subjects[finding.subject]}<span class="subject"
-                >{subjects[finding.subject]!.name}</span
-              >{/if}
+            {#if finding.subject !== undefined && subjects[finding.subject]}<span class="subject">
+                {subjects[finding.subject]!.name}
+              </span>{/if}
             <EvidenceChips references={finding.evidence} compact {onevidence} />
           </div>{:else if finding.subject !== undefined && subjects[finding.subject]}<span
-            class="subject">{subjects[finding.subject]!.name}</span
-          >{/if}
+            class="subject"
+          >
+            {subjects[finding.subject]!.name}
+          </span>{/if}
       </div>
     </li>
   {/each}

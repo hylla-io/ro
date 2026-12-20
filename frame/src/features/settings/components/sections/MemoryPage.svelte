@@ -140,11 +140,11 @@
             onclick={() => void edit(memory)}
           >
             <span class="text">{memory.text}</span>
-            <span class="about"
-              >{KINDS[memory.kind]()} · {source(memory)} · {memory.used_ms
+            <span class="about">
+              {KINDS[memory.kind]()} · {source(memory)} · {memory.used_ms
                 ? m.settings_memory_used({ when: sinceLabel(memory.used_ms) })
-                : sinceLabel(memory.created_ms)}</span
-            >
+                : sinceLabel(memory.created_ms)}
+            </span>
           </button>
           <IconButton
             icon={Cancel01Icon}
@@ -174,9 +174,9 @@
         autocomplete="off"
         bind:value={adding}
       />
-      <Button type="submit" size="compact" disabled={!adding.trim() || session?.busy}
-        >{m.settings_memory_add()}</Button
-      >
+      <Button type="submit" size="compact" disabled={!adding.trim() || session?.busy}>
+        {m.settings_memory_add()}
+      </Button>
     </form>
   </SettingsGroup>
   {#if session?.refused}<p class="memory-note warn" role="alert">
@@ -188,21 +188,23 @@
     <div class="clear">
       {#if clearing}
         <span>{m.settings_memory_clear_confirm({ count: session?.memories.length ?? 0 })}</span>
-        <Button size="compact" variant="ghost" onclick={() => (clearing = false)}
-          >{m.settings_memory_keep()}</Button
-        >
+        <Button size="compact" variant="ghost" onclick={() => (clearing = false)}>
+          {m.settings_memory_keep()}
+        </Button>
         <Button
           size="compact"
           variant="danger"
           disabled={session?.busy}
           onclick={async () => {
             if (await session?.change({ kind: "forget_all" })) clearing = false;
-          }}>{m.settings_memory_clear()}</Button
+          }}
         >
+          {m.settings_memory_clear()}
+        </Button>
       {:else}
-        <Button size="compact" variant="ghost" onclick={() => (clearing = true)}
-          >{m.settings_memory_clear_all()}</Button
-        >
+        <Button size="compact" variant="ghost" onclick={() => (clearing = true)}>
+          {m.settings_memory_clear_all()}
+        </Button>
       {/if}
     </div>
   {/if}

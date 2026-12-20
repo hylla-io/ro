@@ -44,16 +44,18 @@
       onpointerenter={() => (hovered = true)}
       onpointerleave={() => (hovered = false)}
     >
-      <span class="notice-copy"
-        ><strong>{VERB[notice.action]()}</strong><span>{notice.title}</span></span
-      >
+      <span class="notice-copy">
+        <strong>{VERB[notice.action]()}</strong><span>{notice.title}</span>
+      </span>
       <button type="button" class="notice-undo" onclick={onundo}>{m.task_undo()}</button>
       <button
         type="button"
         class="notice-close"
         aria-label={m.task_notice_dismiss()}
-        onclick={ondismiss}><Icon icon={Cancel01Icon} size={13} /></button
+        onclick={ondismiss}
       >
+        <Icon icon={Cancel01Icon} size={13} />
+      </button>
     </div>
   {/key}
 {/if}

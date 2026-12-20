@@ -39,9 +39,9 @@
   {tabindex}
   onclick={() => ontoggle(status === "done" ? "open" : "done")}
 >
-  {#if status === "done"}<span class="mark" aria-hidden="true"
-      ><Icon icon={Tick02Icon} size={size === "small" ? 10 : 12} strokeWidth={2.6} /></span
-    >{:else if status !== "open"}<span class="state" aria-hidden="true"></span>{/if}
+  {#if status === "done"}<span class="mark" aria-hidden="true">
+      <Icon icon={Tick02Icon} size={size === "small" ? 10 : 12} strokeWidth={2.6} />
+    </span>{:else if status !== "open"}<span class="state" aria-hidden="true"></span>{/if}
 </button>
 
 <style>

@@ -42,8 +42,10 @@
   {#if count > LINES && !centre}<button
       type="button"
       class="all nodrag nopan"
-      onclick={() => actions.open?.(object.id)}>{m.work_object_show_all_lines({ count })}</button
-    >{/if}
+      onclick={() => actions.open?.(object.id)}
+    >
+      {m.work_object_show_all_lines({ count })}
+    </button>{/if}
 </section>
 
 <style>

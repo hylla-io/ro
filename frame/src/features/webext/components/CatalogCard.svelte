@@ -22,8 +22,10 @@
       size="compact"
       variant="secondary"
       aria-label={m.webext_get_named({ name: entry.name })}
-      onclick={onget}>{m.webext_get()}</Button
+      onclick={onget}
     >
+      {m.webext_get()}
+    </Button>
   {/if}
 </li>
 

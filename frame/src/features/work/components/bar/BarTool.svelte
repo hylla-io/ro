@@ -66,14 +66,14 @@
     {disabled}
     onclick={content ? (props.onclick as (event: MouseEvent) => void) : onclick}
   >
-    {#key icon}<span class="glyph" class:turned
-        ><Icon {icon} size={small ? 16 : 17} strokeWidth={1.6} /></span
-      >{/key}
-    <span class="hint" aria-hidden="true"
-      >{label}{#if keys.length}<KeyHint {keys} />{/if}{#if also}<span class="also"
-          >{also.label}<KeyHint keys={also.keys} /></span
-        >{/if}</span
-    >
+    {#key icon}<span class="glyph" class:turned>
+        <Icon {icon} size={small ? 16 : 17} strokeWidth={1.6} />
+      </span>{/key}
+    <span class="hint" aria-hidden="true">
+      {label}{#if keys.length}<KeyHint {keys} />{/if}{#if also}<span class="also">
+          {also.label}<KeyHint keys={also.keys} />
+        </span>{/if}
+    </span>
   </button>
 {/snippet}
 

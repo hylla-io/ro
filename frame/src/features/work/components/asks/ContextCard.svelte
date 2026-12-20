@@ -50,12 +50,12 @@
     {#if ask.reason}<p class="reason">{ask.reason}</p>{/if}
     <p class="sees">{SEES[ask.source]()}</p>
     {#snippet actions()}
-      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ASK_WORDS.notNow)}
-        >{m.work_ask_not_now()}</Button
-      >
-      <Button variant="primary" pending={busy} onclick={() => onanswer(ASK_WORDS.allow)}
-        >{m.work_ask_allow()}</Button
-      >
+      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ASK_WORDS.notNow)}>
+        {m.work_ask_not_now()}
+      </Button>
+      <Button variant="primary" pending={busy} onclick={() => onanswer(ASK_WORDS.allow)}>
+        {m.work_ask_allow()}
+      </Button>
     {/snippet}
   </AskShell>
 {:else if ask.answer}

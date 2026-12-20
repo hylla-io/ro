@@ -191,9 +191,9 @@
     <SettingsRow settingId="sync.tailscale" title={copy.tailscale} description={tailscaleText}>
       <div class="tailscale">
         <span class="dot" data-on={connected} aria-hidden="true"></span>
-        <Button size="compact" variant="ghost" pending={checking} onclick={() => void read()}
-          >{copy.checkAgain}</Button
-        >
+        <Button size="compact" variant="ghost" pending={checking} onclick={() => void read()}>
+          {copy.checkAgain}
+        </Button>
       </div>
     </SettingsRow>
     <SettingsRow settingId="sync.enabled" title={copy.syncTitle} description={copy.syncHelp}>
@@ -224,9 +224,9 @@
     <SettingsGroup title={copy.requestsGroup} description={copy.requestsNote}>
       {#each status.requests as request (request.id)}
         <div class="device-row request">
-          <span class="tile" aria-hidden="true"
-            ><Icon icon={SmartPhone01Icon} size={17} strokeWidth={1.5} /></span
-          >
+          <span class="tile" aria-hidden="true">
+            <Icon icon={SmartPhone01Icon} size={17} strokeWidth={1.5} />
+          </span>
           <div class="copy">
             <h3>{request.name}</h3>
             <p>
@@ -241,15 +241,19 @@
             aria-label={copy.rejectLabel(request.name)}
             pending={deciding === request.id}
             disabled={!!deciding}
-            onclick={() => void reject(request)}>{copy.reject}</Button
+            onclick={() => void reject(request)}
           >
+            {copy.reject}
+          </Button>
           <Button
             size="compact"
             variant="primary"
             aria-label={copy.approveLabel(request.name)}
             disabled={!!deciding || request.contested}
-            onclick={() => void approve(request)}>{copy.approve}</Button
+            onclick={() => void approve(request)}
           >
+            {copy.approve}
+          </Button>
         </div>
       {/each}
     </SettingsGroup>
@@ -258,9 +262,9 @@
   <SettingsGroup title={copy.devicesGroup} description={copy.devicesNote}>
     {#each status?.devices ?? [] as device (device.id)}
       <div class="device-row">
-        <span class="tile" aria-hidden="true"
-          ><Icon icon={SmartPhone01Icon} size={17} strokeWidth={1.5} /></span
-        >
+        <span class="tile" aria-hidden="true">
+          <Icon icon={SmartPhone01Icon} size={17} strokeWidth={1.5} />
+        </span>
         <div class="copy">
           <h3>{device.name}</h3>
           <p>
@@ -274,23 +278,25 @@
           onclick={() => {
             removeFailed = false;
             removing = device;
-          }}>{copy.remove}</Button
+          }}
         >
+          {copy.remove}
+        </Button>
       </div>
     {:else}
       {#if status}<p class="device-empty">{copy.noDevices}</p>{/if}
     {/each}
     <div class="device-row device-add" data-setting="sync.link">
-      <span class="tile add" aria-hidden="true"
-        ><Icon icon={Link01Icon} size={17} strokeWidth={1.5} /></span
-      >
+      <span class="tile add" aria-hidden="true">
+        <Icon icon={Link01Icon} size={17} strokeWidth={1.5} />
+      </span>
       <div class="copy">
         <h3>{copy.linkTitle}</h3>
         <p>{linkBlocked ?? copy.linkDescription}</p>
       </div>
-      <Button size="compact" disabled={!status || !!linkBlocked} onclick={() => (linking = true)}
-        >{copy.linkTitle}</Button
-      >
+      <Button size="compact" disabled={!status || !!linkBlocked} onclick={() => (linking = true)}>
+        {copy.linkTitle}
+      </Button>
     </div>
   </SettingsGroup>
 
@@ -299,13 +305,13 @@
       <ul class="removed-list" aria-label={copy.removedGroup}>
         {#each removed as entry (entry.id)}
           <li class="device-row">
-            <span class="tile" aria-hidden="true"
-              ><Icon
+            <span class="tile" aria-hidden="true">
+              <Icon
                 icon={entry.kind === "space" ? Delete02Icon : Link01Icon}
                 size={17}
                 strokeWidth={1.5}
-              /></span
-            >
+              />
+            </span>
             <div class="copy">
               <h3>{entry.name}</h3>
               <p>{copy.removedRow(entry, ago(entry.removed_at ?? 0, now))}</p>
@@ -320,8 +326,10 @@
               aria-label={copy.restoreLabel(entry.name)}
               pending={restoring === entry.id}
               disabled={!!restoring}
-              onclick={() => void restore(entry)}>{copy.restore}</Button
+              onclick={() => void restore(entry)}
             >
+              {copy.restore}
+            </Button>
           </li>
         {/each}
       </ul>

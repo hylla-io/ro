@@ -61,11 +61,12 @@
     /><span class="toolbar-current">{m.source_title()}</span>
     {#if source}<span class="address" title={source.url}>{source.url}</span>{/if}
     <span class="spacer"></span>
-    {#if lines}<span class="count">{m.source_lines({ count: number.format(lines.total) })}</span
-      >{/if}
-    {#if source}<Button size="compact" onclick={() => void copy()}
-        >{copied ? m.source_copied() : m.source_copy()}</Button
-      >{/if}
+    {#if lines}<span class="count">
+        {m.source_lines({ count: number.format(lines.total) })}
+      </span>{/if}
+    {#if source}<Button size="compact" onclick={() => void copy()}>
+        {copied ? m.source_copied() : m.source_copy()}
+      </Button>{/if}
   </header>
 
   {#if source === null}

@@ -46,11 +46,12 @@
     loadingLabel={m.panel_loading()}
     failureLabel={m.panel_load_failed()}
     retryLabel={m.panel_retry()}
-    >{#snippet children(Panel)}<Panel
+  >
+    {#snippet children(Panel)}<Panel
         profile={props.profile}
         span={props.state.filter === "week" ? "week" : "day"}
         privateWindow={tabs.profile()?.kind === "incognito"}
         onopen={expand}
-      />{/snippet}</LazyView
-  >
+      />{/snippet}
+  </LazyView>
 </ToolFrame>

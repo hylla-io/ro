@@ -81,8 +81,10 @@
       class="level"
       aria-label={m.work_fit()}
       title={`${m.work_fit()} (0)`}
-      onclick={fit}>{percent}%</button
+      onclick={fit}
     >
+      {percent}%
+    </button>
   </div>
 {/snippet}
 {#if slot}<div class="docked-host" use:into={slot}>{@render capsule()}</div>

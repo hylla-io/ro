@@ -7,14 +7,13 @@
   let viewProps: ToolHostProps = $props();
 </script>
 
-<ToolFrame {...viewProps} caption={false}
-  ><LazyView
+<ToolFrame {...viewProps} caption={false}>
+  <LazyView
     loader={loadDownloadsList}
     loadingLabel={m.download_loading()}
     failureLabel={m.surface_render_failed()}
     retryLabel={m.surface_retry()}
-    >{#snippet children(DownloadsList)}<DownloadsList
-        profile={viewProps.profile}
-      />{/snippet}</LazyView
-  ></ToolFrame
->
+  >
+    {#snippet children(DownloadsList)}<DownloadsList profile={viewProps.profile} />{/snippet}
+  </LazyView>
+</ToolFrame>

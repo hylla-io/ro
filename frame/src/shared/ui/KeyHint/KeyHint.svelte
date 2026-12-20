@@ -2,9 +2,9 @@
   let { keys, label }: { keys: string[]; label?: string } = $props();
 </script>
 
-<span class="ui-keys" aria-label={label}
-  >{#each keys as key, i (i)}<kbd>{key}</kbd>{/each}</span
->
+<span class="ui-keys" aria-label={label}>
+  {#each keys as key, i (i)}<kbd>{key}</kbd>{/each}
+</span>
 
 <style>
   .ui-keys {

@@ -91,8 +91,10 @@
     type="button"
     class="devices-button"
     title={copy.groupLabel}
-    aria-label={copy.groupLabel}><Icon icon={ComputerPhoneSyncIcon} size={16} /></button
+    aria-label={copy.groupLabel}
   >
+    <Icon icon={ComputerPhoneSyncIcon} size={16} />
+  </button>
 {/snippet}
 
 {#if shared}

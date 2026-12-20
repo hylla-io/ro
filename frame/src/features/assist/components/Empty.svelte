@@ -69,13 +69,13 @@
       {#each starts as suggestion, index (suggestion)}
         <li class="assist-rise" style:animation-delay="{40 + index * 30}ms">
           <button type="button" class="row" data-start onclick={() => onsuggest(suggestion)}>
-            <span class="glyph" aria-hidden="true"
-              ><Icon icon={suggestionGlyph(suggestion)} size={16} strokeWidth={1.6} /></span
-            >
+            <span class="glyph" aria-hidden="true">
+              <Icon icon={suggestionGlyph(suggestion)} size={16} strokeWidth={1.6} />
+            </span>
             <span class="label">{suggestionLabel(suggestion)}</span>
-            <span class="go" aria-hidden="true"
-              ><Icon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} /></span
-            >
+            <span class="go" aria-hidden="true">
+              <Icon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} />
+            </span>
           </button>
         </li>
       {/each}
@@ -83,9 +83,10 @@
   {:else if away}
     {#if away.talks}
       <p class="aside">
-        <Icon icon={InformationCircleIcon} size={14} strokeWidth={1.7} /><span
-          ><span class="why">{away.title}.</span> {m.assist_still_ask()}</span
-        >
+        <Icon icon={InformationCircleIcon} size={14} strokeWidth={1.7} /><span>
+          <span class="why">{away.title}.</span>
+          {m.assist_still_ask()}
+        </span>
       </p>
     {:else}
       <p class="aside help">{away.help}</p>
@@ -94,8 +95,9 @@
           <Button
             size="compact"
             onclick={() => void commands.runCommand(fix.command).catch(() => {})}
-            >{fix.label}</Button
           >
+            {fix.label}
+          </Button>
         </div>{/if}
     {/if}
   {/if}

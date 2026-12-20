@@ -61,20 +61,20 @@
                   markSize={20}
                 />
               </span>
-              <span class="name"
-                >{#if column.picture && column.homepage}<span class="favicon"
-                    ><HostGlyph url={column.homepage} size={12} initial={false} /></span
-                  >{/if}{column.name}</span
-              >
+              <span class="name">
+                {#if column.picture && column.homepage}<span class="favicon">
+                    <HostGlyph url={column.homepage} size={12} initial={false} />
+                  </span>{/if}{column.name}
+              </span>
             </span>
-            {#if column.price}<span class="price"
-                >{#if column.best}<span
+            {#if column.price}<span class="price">
+                {#if column.best}<span
                     class="best"
                     role="img"
                     title={m.work_compare_lowest()}
                     aria-label={m.work_compare_lowest()}
-                  ></span>{/if}<span>{column.price}</span></span
-              >{/if}
+                  ></span>{/if}<span>{column.price}</span>
+              </span>{/if}
             {#if column.descriptor}<span class="descriptor">{column.descriptor}</span>{/if}
           </th>
         {/each}
@@ -114,16 +114,17 @@
                     }}
                     onblur={() => (editing = null)}
                   />
-                {:else if cell.value.kind === "unknown"}<span class="dash" aria-hidden="true"
-                    >—</span
-                  ><span class="sr-only">{m.work_cell_unknown()}</span>
+                {:else if cell.value.kind === "unknown"}<span class="dash" aria-hidden="true">
+                    —
+                  </span><span class="sr-only">{m.work_cell_unknown()}</span>
                 {:else if cell.value.kind === "mark"}<span
                     class="glyph"
                     class:yes={cell.value.yes}
                     role="img"
                     aria-label={cell.value.yes ? m.work_yes() : m.work_no()}
-                    ><Icon icon={cell.value.yes ? Tick02Icon : Cancel01Icon} size={15} /></span
                   >
+                    <Icon icon={cell.value.yes ? Tick02Icon : Cancel01Icon} size={15} />
+                  </span>
                 {:else}{#if cell.best}<span
                       class="best"
                       role="img"
@@ -133,8 +134,9 @@
                 {#if cell.share !== undefined && editing !== at(cell)}<span
                     class="bar"
                     aria-hidden="true"
-                    ><i style:inline-size={`${Math.round(cell.share * 100)}%`}></i></span
-                  >{/if}
+                  >
+                    <i style:inline-size={`${Math.round(cell.share * 100)}%`}></i>
+                  </span>{/if}
                 {#if cell.note}<span class="note">{cell.note}</span>{/if}
                 <span class="aside">
                   {#each cell.evidence as reference (reference.key)}
@@ -156,8 +158,10 @@
                   {#if correctable && editing !== at(cell)}<button
                       type="button"
                       class="correct"
-                      onclick={() => start(cell)}>{m.work_env_correct()}</button
-                    >{/if}
+                      onclick={() => start(cell)}
+                    >
+                      {m.work_env_correct()}
+                    </button>{/if}
                 </span>
               </span>
             </td>
@@ -173,13 +177,13 @@
   {/if}
 </div>
 <footer class="compare-footer">
-  <span class="count"
-    >{rowCount === 1 ? m.work_table_count_one() : m.work_table_count({ count: rowCount })}</span
-  >
+  <span class="count">
+    {rowCount === 1 ? m.work_table_count_one() : m.work_table_count({ count: rowCount })}
+  </span>
   {#if copied === "failed"}<span class="failed" role="alert">{m.work_code_copy_failed()}</span>{/if}
-  <button type="button" class="copy" onclick={copy}
-    >{copied === "copied" ? m.work_code_copied() : m.work_table_copy_csv()}</button
-  >
+  <button type="button" class="copy" onclick={copy}>
+    {copied === "copied" ? m.work_code_copied() : m.work_table_copy_csv()}
+  </button>
 </footer>
 
 <style>

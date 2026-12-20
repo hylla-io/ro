@@ -27,9 +27,8 @@
           loadingLabel={m.download_loading()}
           failureLabel={m.surface_render_failed()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(DownloadsList)}<DownloadsList
-              profile={tabs.profile()!.id}
-            />{/snippet}</LazyView
-        >{/key}{/if}
+        >
+          {#snippet children(DownloadsList)}<DownloadsList profile={tabs.profile()!.id} />{/snippet}
+        </LazyView>{/key}{/if}
   </div>
 </section>

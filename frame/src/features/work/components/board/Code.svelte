@@ -20,26 +20,27 @@
     loadingLabel={m.surface_loading()}
     failureLabel={m.work_artifact_unavailable()}
     retryLabel={m.surface_retry()}
-    >{#snippet children(CodeBlock)}<CodeBlock
+  >
+    {#snippet children(CodeBlock)}<CodeBlock
         language={block.language}
         text={block.text}
         label={block.title ?? ""}
         notes={block.notes}
         variant={open ? "lift" : "card"}
         {...open ? {} : { limit: CODE_LINES }}
-      />{/snippet}</LazyView
-  >
+      />{/snippet}
+  </LazyView>
 </div>
 {#if more || open}<footer>
-    <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}
-      >{open
+    <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}>
+      {open
         ? m.work_board_fewer()
         : count > CODE_LINES
           ? m.work_board_all_lines({ count })
           : block.notes.length === 1
             ? m.work_code_note_one()
-            : m.work_code_note_count({ count: block.notes.length })}</button
-    >
+            : m.work_code_note_count({ count: block.notes.length })}
+    </button>
   </footer>{/if}
 
 <style>

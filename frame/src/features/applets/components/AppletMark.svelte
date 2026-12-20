@@ -39,8 +39,10 @@
     data-space-hue={mark.color}
     data-applet-mark="letter"
     style:--mark-size={`${size}px`}
-    aria-hidden="true">{mark.text}</span
-  >{/if}
+    aria-hidden="true"
+  >
+    {mark.text}
+  </span>{/if}
 
 <style>
   .applet-own {

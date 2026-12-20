@@ -60,9 +60,9 @@
     <span class="label">{input.label}</span>
     <span class="caption">{caption}</span>
   </span>
-  <span class="tile" class:folder={!!input.folder}
-    ><Icon icon={input.folder ? Folder01Icon : GLYPH[input.kind]} size={15} /></span
-  >
+  <span class="tile" class:folder={!!input.folder}>
+    <Icon icon={input.folder ? Folder01Icon : GLYPH[input.kind]} size={15} />
+  </span>
 </div>
 
 <style>

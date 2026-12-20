@@ -63,9 +63,10 @@
   aria-label={label}
   aria-hidden={label ? undefined : "true"}
   focusable="false"
-  >{#each parts as part, index (index)}<svelte:element
+>
+  {#each parts as part, index (index)}<svelte:element
       this={part.tag}
       xmlns="http://www.w3.org/2000/svg"
       {...part.attrs}
-    />{/each}</svg
->
+    />{/each}
+</svg>

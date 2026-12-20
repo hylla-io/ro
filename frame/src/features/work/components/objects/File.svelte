@@ -59,11 +59,16 @@
             label={object.name}
             limit={centre ? undefined : 12}
           />{:else if markdown}{#each noteBlocks(object.lines).slice(0, 8) as part, index (index)}{#if part.kind === "heading"}<strong
-                class="heading">{part.text}</strong
-              >{:else if part.kind === "list"}{#each part.items as item, at (at)}<span class="item"
-                  >{item}</span
-                >{/each}{:else}<span class="para">{part.lines.join(" ")}</span
-              >{/if}{/each}{:else}{object.lines.split("\n").slice(0, 14).join("\n")}{/if}
+                class="heading"
+              >
+                {part.text}
+              </strong>{:else if part.kind === "list"}{#each part.items as item, at (at)}<span
+                  class="item"
+                >
+                  {item}
+                </span>{/each}{:else}<span class="para">
+                {part.lines.join(" ")}
+              </span>{/if}{/each}{:else}{object.lines.split("\n").slice(0, 14).join("\n")}{/if}
       </span>
     {:else}
       <span class="icon">

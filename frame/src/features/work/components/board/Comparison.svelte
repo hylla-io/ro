@@ -43,11 +43,9 @@
     <Compare model={shown} onevidence={actions?.evidence} />
   </div>
   {#if rest > 0}<footer>
-      <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}
-        >{open
-          ? m.work_board_fewer()
-          : m.work_board_all_criteria({ count: model!.rows.length })}</button
-      >
+      <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}>
+        {open ? m.work_board_fewer() : m.work_board_all_criteria({ count: model!.rows.length })}
+      </button>
     </footer>{/if}
 {:else if table}<Table block={table} {actions} {open} />{/if}
 

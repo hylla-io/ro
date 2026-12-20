@@ -118,6 +118,7 @@ mod tests {
                 members: members.iter().map(|id| (*id).to_owned()).collect(),
             }),
             login_sets: Vec::new(),
+            login_sets_available: true,
             store_ask: None,
         }
     }

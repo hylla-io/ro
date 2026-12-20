@@ -465,6 +465,33 @@ pub(crate) fn spaces_move_tab(
     }
 }
 
+/// Moves several tabs to one space, as a selection does: the shell asks
+/// once for every tab that would change sign-ins.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn spaces_move_tabs(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    tabs: Vec<String>,
+    space: String,
+) -> OperationAdmission {
+    if tabs.is_empty() || tabs.len() > zephium_core::session::MAX_SESSION_ITEMS {
+        return super::rejected_operation();
+    }
+    let parsed: Option<Vec<ItemId>> = tabs
+        .iter()
+        .map(|tab| ItemId::parse(tab).filter(|_| tab.len() <= super::MAX_ITEM_ID_BYTES))
+        .collect();
+    match (parsed, space_of(&space)) {
+        (Some(tabs), Some(space)) if admitted(&caller, "spaces_move_tabs") => dispatch(
+            caller.app_handle(),
+            &shell,
+            SpaceCommand::MoveTabs { tabs, space },
+        ),
+        _ => super::rejected_operation(),
+    }
+}
+
 /// The switcher at rail width, where the column has no room for its own.
 #[tauri::command]
 #[specta::specta]

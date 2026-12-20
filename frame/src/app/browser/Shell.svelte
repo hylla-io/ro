@@ -381,8 +381,12 @@
       if (command.id === "split.choose") chooseSplit();
       if (command.id === "tab.copyLink") void tabs.copyMenuTargetLink().then(linkCopied);
       if (command.id === "page.copyLink") void tabs.copyActiveLink().then(linkCopied);
-      if (command.id === "tab.clearSiteData") clearRequest.ask(tabs.takeMenuTargetUrl());
-      if (command.id === "page.clearSiteData") clearRequest.ask(tabs.activeTab()?.url);
+      if (command.id === "tab.clearSiteData") {
+        const target = tabs.takeMenuTargetTab();
+        clearRequest.ask(target?.url, target?.id);
+      }
+      if (command.id === "page.clearSiteData")
+        clearRequest.ask(tabs.activeTab()?.url, tabs.activeId());
       if (command.id === "find.show") findInPage.show(tabs.activeId());
       if (command.id === "find.next") findInPage.step(true, tabs.activeId());
       if (command.id === "find.previous") findInPage.step(false, tabs.activeId());
@@ -391,6 +395,13 @@
         toolHost.open("bookmarks");
       }
       if (command.id === "extensions.manage") void browserPage.open("extensions");
+      // Another device gave a space other sign-ins; the person agreed there,
+      // so this one is told, not asked.
+      if (command.id.startsWith("signins.changed="))
+        notices.show(
+          m.sign_ins_changed_elsewhere({ space: command.id.slice("signins.changed=".length) }),
+          "data",
+        );
       chooseFromButtonMenu(command.id, () => void browserPage.open("extensions"));
       if (command.id === "protection.site") void toggleSiteProtection();
       if (command.id === "protection.hide") void hideElements();

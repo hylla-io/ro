@@ -58,6 +58,10 @@ pub struct SyncSpace {
     pub shown_elsewhere: bool,
 }
 
+/// The command that tells the frame a linked device gave a space other
+/// sign-ins; the space's name follows it.
+pub(super) const SIGN_INS_CHANGED_COMMAND: &str = "signins.changed=";
+
 /// One sign-in set of the shared profile: a name, never its cookies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncLoginSet {
@@ -70,8 +74,9 @@ pub struct SyncLoginSet {
 pub struct SyncLibrarySnapshot {
     pub profile: ProfileId,
     pub spaces: Vec<SyncSpace>,
-    /// The shared profile's sign-in sets, in the order they were made.
-    pub logins: Vec<SyncLoginSet>,
+    /// The shared profile's sign-in sets, in the order they were made; None
+    /// where this platform gives sets no stores, so no device offers them.
+    pub logins: Option<Vec<SyncLoginSet>>,
 }
 
 /// One change to the shared profile. The shell checks each against its
@@ -533,16 +538,17 @@ impl Shell {
                 }
             })
             .collect();
-        let logins = self
-            .logins
-            .of(profile)
-            .into_iter()
-            .filter_map(|id| self.logins.get(id))
-            .map(|set| SyncLoginSet {
-                id: set.id,
-                name: set.name.clone(),
-            })
-            .collect();
+        let logins = self.login_sets_available().then(|| {
+            self.logins
+                .of(profile)
+                .into_iter()
+                .filter_map(|id| self.logins.get(id))
+                .map(|set| SyncLoginSet {
+                    id: set.id,
+                    name: set.name.clone(),
+                })
+                .collect()
+        });
         Some(SyncLibrarySnapshot {
             profile,
             spaces,
@@ -560,8 +566,10 @@ impl Shell {
         // would bring its icon: Essentials first, as they are always on show.
         let mut arrived: Vec<(bool, String)> = Vec::new();
         // Pages whose store changed under them close here, to open again in
-        // their new sign-ins; the person asked for it on another device.
+        // their new sign-ins; the person asked for it on another device, so
+        // this one is told rather than asked.
         let mut effects = Vec::new();
+        let stores_before = self.profile_tab_stores(profile);
         for edit in edits {
             let added = match &edit {
                 SyncLibraryEdit::AddTab { section, url, .. } => {
@@ -579,6 +587,7 @@ impl Shell {
         if done.applied > 0 || !effects.is_empty() {
             let _ = self.commit(effects);
         }
+        self.tell_store_changes(profile, &stores_before);
         if !arrived.is_empty() {
             arrived.sort_by_key(|(later, _)| *later);
             self.want_icons(
@@ -588,6 +597,44 @@ impl Shell {
             );
         }
         done
+    }
+
+    /// The store of every tab in `profile`'s spaces.
+    fn profile_tab_stores(&self, profile: ProfileId) -> Vec<(ItemId, Partition)> {
+        self.spaces
+            .of(profile)
+            .into_iter()
+            .flat_map(|space| self.keyboard_tabs(space))
+            .map(|tab| (tab, self.partition_of(tab)))
+            .collect()
+    }
+
+    /// One notice for each space whose tabs now use other sign-ins, as a
+    /// linked device changed them: "“Work” now uses other sign-ins."
+    fn tell_store_changes(&mut self, profile: ProfileId, before: &[(ItemId, Partition)]) {
+        let mut spaces: Vec<SpaceId> = Vec::new();
+        for (tab, store) in before {
+            if self.items.tab(*tab).is_none() || self.partition_of(*tab) == *store {
+                continue;
+            }
+            let space = match self.items.get(*tab).map(|item| item.placement) {
+                Some(Placement::Space { space, .. } | Placement::Favorites { space }) => space,
+                _ => continue,
+            };
+            if self.owned_space(profile, space) && !spaces.contains(&space) {
+                spaces.push(space);
+            }
+        }
+        for space in self.spaces.of(profile) {
+            if !spaces.contains(&space) {
+                continue;
+            }
+            if let Some(name) = self.spaces.get(space).map(|space| space.name.clone()) {
+                (self.emit)(Projection::UiCommand(format!(
+                    "{SIGN_INS_CHANGED_COMMAND}{name}"
+                )));
+            }
+        }
     }
 
     /// Items the browser holds now, in every profile, folders and mini
@@ -724,10 +771,13 @@ impl Shell {
                     Err(_) => false,
                 }
             }
-            SyncLibraryEdit::CreateLoginSet { id, name } => self
-                .logins
-                .create(id, profile, &name, &self.profiles)
-                .is_ok(),
+            SyncLibraryEdit::CreateLoginSet { id, name } => {
+                self.login_sets_available()
+                    && self
+                        .logins
+                        .create(id, profile, &name, &self.profiles)
+                        .is_ok()
+            }
             SyncLibraryEdit::RenameLoginSet { id, name } => {
                 self.synced_login_set(profile, id) && self.logins.rename(id, &name).is_ok()
             }

@@ -884,6 +884,7 @@ fn setup_with_raises() -> (Shell, Arc<FakeEngine>, Screen, RaiseLog) {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let raises: RaiseLog = Arc::new(Mutex::new(0));

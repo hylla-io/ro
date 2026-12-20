@@ -363,6 +363,7 @@ fn controlled_shell() -> (
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();

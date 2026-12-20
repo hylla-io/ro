@@ -304,6 +304,8 @@ export const copy = {
   signInsUsedBy: (spaces: readonly string[]) =>
     `Used by ${spaces.join(", ")}. Give ${spaces.length === 1 ? "that space" : "those spaces"} other sign-ins to delete these.`,
   signInsUnused: "No space uses these sign-ins.",
+  signInsWaitingTitle: "Sign-ins not available",
+  signInsWaiting: "This space's sign-ins are not available until your Mac is reachable again.",
   rename: "Rename",
   renameNamed: (name: string) => `Rename ${name}`,
   deleteNamed: (name: string) => `Delete ${name}`,

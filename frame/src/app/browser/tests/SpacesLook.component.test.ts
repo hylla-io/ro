@@ -175,6 +175,7 @@ function spaced(active: string, empty = false) {
     active: empty ? null : "github",
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
 }

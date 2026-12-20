@@ -23,20 +23,17 @@ pub(super) struct StoreAsk {
 /// What a yes to a [`StoreAsk`] does.
 #[derive(Clone, Debug)]
 pub(super) enum StoreAskAction {
-    MoveTab {
-        tab: ItemId,
-        space: SpaceId,
-    },
-    ChangeJar {
-        space: SpaceId,
-        name: String,
-        look: SpaceLook,
-        jar: JarChoice,
-    },
-    /// A mini window's page joining a space of other sign-ins.
+    /// Tabs moving to `space`, one question for them all.
+    MoveTabs { tabs: Vec<ItemId>, space: SpaceId },
+    /// Only the sign-ins: a name or look given with them applied at once,
+    /// so a late yes never undoes a later rename.
+    ChangeJar { space: SpaceId, jar: JarChoice },
+    /// A mini window's page joining a space of other sign-ins. `store` is
+    /// the store the question names: a yes agrees to that one only.
     MiniToMain {
         window: WindowId,
         target: Option<SpaceId>,
+        store: Option<Partition>,
     },
 }
 
@@ -44,6 +41,10 @@ pub(super) enum StoreAskAction {
 /// view still closes, before the page shows its failure instead.
 const STORE_REBUILD_ATTEMPTS: u8 = 20;
 const STORE_REBUILD_RETRY: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// The most tabs one move to another space takes: a selection never holds
+/// more than a window's tabs.
+const MAX_MOVED_TABS: usize = zephium_core::session::MAX_SESSION_ITEMS;
 
 /// How many tabs of a space the switcher stacks icons for.
 pub(super) const SPACE_PREVIEWS: usize = 3;
@@ -125,17 +126,23 @@ impl Shell {
         let ask = self.store_ask.as_ref().filter(|ask| {
             ask.profile == profile || matches!(ask.action, StoreAskAction::MiniToMain { .. })
         })?;
-        let (kind, tab, space) = match &ask.action {
-            StoreAskAction::MoveTab { tab, space } => {
-                (zephium_ipc::StoreAskKind::Move, Some(*tab), *space)
-            }
-            StoreAskAction::ChangeJar { space, .. } => {
-                (zephium_ipc::StoreAskKind::Change, None, *space)
-            }
-            StoreAskAction::MiniToMain { window, target } => {
+        let (kind, tab, space, pages) = match &ask.action {
+            StoreAskAction::MoveTabs { tabs, space } => (
+                zephium_ipc::StoreAskKind::Move,
+                tabs.first().copied(),
+                *space,
+                tabs.len(),
+            ),
+            StoreAskAction::ChangeJar { space, .. } => (
+                zephium_ipc::StoreAskKind::Change,
+                None,
+                *space,
+                self.space_views(*space).len(),
+            ),
+            StoreAskAction::MiniToMain { window, target, .. } => {
                 let space = target.or_else(|| self.mini_target(*window))?;
                 let page = self.mini.windows.get(window).map(|mini| mini.page);
-                (zephium_ipc::StoreAskKind::Move, page, space)
+                (zephium_ipc::StoreAskKind::Move, page, space, 1)
             }
         };
         let space = self.spaces.get(space)?;
@@ -143,6 +150,7 @@ impl Shell {
             ask: ask.serial.to_string(),
             kind,
             tab: tab.map(|tab| tab.to_string()),
+            pages: u32::try_from(pages).unwrap_or(u32::MAX),
             space: space.id.to_string(),
             space_name: space.name.clone(),
         })
@@ -250,9 +258,18 @@ impl Shell {
             .collect()
     }
 
+    /// Whether this platform gives sign-in sets stores of their own. Where
+    /// it does not, no set is offered and none may be chosen.
+    pub(super) fn login_sets_available(&self) -> bool {
+        self.engine.has_login_set_stores()
+    }
+
     /// The jar a choice names, without making anything. A new set is
     /// `None`: it does not exist yet, and differs from every jar.
     fn chosen_jar(&self, profile: ProfileId, jar: &JarChoice) -> Result<Option<Jar>, ()> {
+        if *jar != JarChoice::Main && !self.login_sets_available() {
+            return Err(());
+        }
         match jar {
             JarChoice::Main => Ok(Some(Jar::Main)),
             JarChoice::Set(id) => {
@@ -290,6 +307,9 @@ impl Shell {
         profile: ProfileId,
         name: &str,
     ) -> Option<LoginSetId> {
+        if !self.login_sets_available() {
+            return None;
+        }
         for _ in 0..8 {
             let id = LoginSetId::generate();
             match self.logins.create(id, profile, name, &self.profiles) {
@@ -526,11 +546,14 @@ impl Shell {
                 }
             }
             SpaceCommand::MoveTab { tab, space } => {
-                self.move_tab_to_space(profile, tab, space, false)
+                self.move_tabs_to_space(profile, vec![tab], space, false)
+            }
+            SpaceCommand::MoveTabs { tabs, space } => {
+                self.move_tabs_to_space(profile, tabs, space, false)
             }
             SpaceCommand::MoveActive(space) => {
                 match self.windows.focused().and_then(|window| window.active) {
-                    Some(tab) => self.move_tab_to_space(profile, tab, space, false),
+                    Some(tab) => self.move_tabs_to_space(profile, vec![tab], space, false),
                     None => unchanged(),
                 }
             }
@@ -580,18 +603,23 @@ impl Shell {
             unchanged()
         } else {
             match pending.action {
-                StoreAskAction::MoveTab { tab, space } => {
-                    self.move_tab_to_space(profile, tab, space, true)
+                StoreAskAction::MoveTabs { tabs, space } => {
+                    self.move_tabs_to_space(profile, tabs, space, true)
                 }
-                StoreAskAction::ChangeJar {
-                    space,
-                    name,
-                    look,
-                    jar,
-                } => self.update_space(profile, space, name, look, jar, true),
-                StoreAskAction::MiniToMain { window, target } => {
-                    self.open_mini_in_main_answered(window, target)
-                }
+                // The space's name and look as they are now: only the
+                // sign-ins waited on this yes.
+                StoreAskAction::ChangeJar { space, jar } => match self.spaces.get(space) {
+                    Some(now) => {
+                        let (name, look) = (now.name.clone(), now.look.clone());
+                        self.update_space(profile, space, name, look, jar, true)
+                    }
+                    None => unchanged(),
+                },
+                StoreAskAction::MiniToMain {
+                    window,
+                    target,
+                    store,
+                } => self.open_mini_in_main_answered(window, target, store),
             }
         };
         self.project_items();
@@ -626,15 +654,11 @@ impl Shell {
             let to = chosen.map(|jar| self.partition_for(profile, jar));
             let other_store = to.is_none_or(|to| store_move(from, to) != StoreMove::Same);
             if other_store && !views.is_empty() {
-                return self.ask_store(
-                    profile,
-                    StoreAskAction::ChangeJar {
-                        space: id,
-                        name,
-                        look,
-                        jar,
-                    },
-                );
+                // A new name or look applies now; only the sign-ins wait.
+                if self.spaces.update(id, &name, look) {
+                    self.schedule_persist();
+                }
+                return self.ask_store(profile, StoreAskAction::ChangeJar { space: id, jar });
             }
         }
         let jar = if changes_jar {
@@ -870,32 +894,93 @@ impl Shell {
         mutation_result(native)
     }
 
-    /// Moves a tab to another space of the profile. A space with other
-    /// sign-ins asks first, and once the person agrees the page reloads in
-    /// that space's store.
-    fn move_tab_to_space(
+    /// Moves tabs to another space of the profile, in the order given. When
+    /// any of them would change sign-ins, one question covers them all, and
+    /// once the person agrees each such page reloads in that space's store.
+    /// A tab already there is left; a yes skips a tab that went away.
+    fn move_tabs_to_space(
         &mut self,
         profile: ProfileId,
-        tab: ItemId,
+        tabs: Vec<ItemId>,
         target: SpaceId,
         confirmed: bool,
     ) -> OperationDisposition {
-        if !self.owned_space(profile, target) || !self.item_in_focused_scope(tab) {
+        if tabs.is_empty() || tabs.len() > MAX_MOVED_TABS || !self.owned_space(profile, target) {
             return rejected(OperationReason::InvalidScope);
         }
         let Some(to) = self.space_partition(target) else {
             return rejected(OperationReason::InvalidScope);
         };
-        let other_store = match store_move(self.partition_of(tab), to) {
-            StoreMove::Refused => return rejected(OperationReason::InvalidScope),
-            StoreMove::Same => false,
-            StoreMove::Other => true,
-        };
-        let Some(placement) = self.items.get(tab).map(|i| i.placement) else {
-            return rejected(OperationReason::InvalidScope);
-        };
+        let mut moving: Vec<(ItemId, bool)> = Vec::new();
+        for tab in tabs {
+            if moving.iter().any(|(known, _)| *known == tab) {
+                continue;
+            }
+            let placement = self
+                .items
+                .get(tab)
+                .filter(|_| self.item_in_focused_scope(tab))
+                .map(|item| item.placement);
+            let from = match placement {
+                Some(Placement::Space { space, .. } | Placement::Favorites { space }) => space,
+                // A mini window's page moves only through its own window.
+                Some(Placement::Mini { .. }) | None if confirmed => continue,
+                Some(Placement::Mini { .. }) | None => {
+                    return rejected(OperationReason::InvalidScope)
+                }
+            };
+            let other_store = match store_move(self.partition_of(tab), to) {
+                StoreMove::Refused if confirmed => continue,
+                StoreMove::Refused => return rejected(OperationReason::InvalidScope),
+                StoreMove::Same => false,
+                StoreMove::Other => true,
+            };
+            if from != target {
+                moving.push((tab, other_store));
+            }
+        }
+        if moving.is_empty() {
+            return unchanged();
+        }
+        if !confirmed && moving.iter().any(|(_, other_store)| *other_store) {
+            let tabs = moving.into_iter().map(|(tab, _)| tab).collect();
+            return self.ask_store(
+                profile,
+                StoreAskAction::MoveTabs {
+                    tabs,
+                    space: target,
+                },
+            );
+        }
+        // The page in front goes last, so the window hands over to a tab
+        // that stays.
+        let active = self.windows.focused().and_then(|w| w.active);
+        moving.sort_by_key(|(tab, _)| Some(*tab) == active);
+        let mut effects = Vec::new();
+        let mut moved = false;
+        for (tab, other_store) in moving {
+            if let Some(more) = self.move_tab_now(profile, tab, target, other_store) {
+                effects.extend(more);
+                moved = true;
+            }
+        }
+        if !moved {
+            return rejected(OperationReason::InvalidInput);
+        }
+        mutation_result(self.commit(effects))
+    }
+
+    /// Moves one checked tab to `target`, rebuilding its view when its
+    /// store changes. None when the tree refused the move.
+    fn move_tab_now(
+        &mut self,
+        profile: ProfileId,
+        tab: ItemId,
+        target: SpaceId,
+        other_store: bool,
+    ) -> Option<Vec<Effect>> {
         // An Essential stays an Essential, now of the other space.
-        let (space, destination) = match placement {
+        let (space, destination) = match self.items.get(tab)?.placement {
             Placement::Space { space, section } => (
                 space,
                 Placement::Space {
@@ -904,21 +989,14 @@ impl Shell {
                 },
             ),
             Placement::Favorites { space } => (space, Placement::Favorites { space: target }),
-            // A mini window's page moves only through its own window.
-            Placement::Mini { .. } => return rejected(OperationReason::InvalidScope),
+            Placement::Mini { .. } => return None,
         };
-        if space == target {
-            return unchanged();
-        }
-        if other_store && !confirmed {
-            return self.ask_store(profile, StoreAskAction::MoveTab { tab, space: target });
-        }
         let at = self
             .successor_pool(profile, space)
             .iter()
             .position(|id| *id == tab);
         if !self.items.move_tab_to_root(tab, destination, None) {
-            return rejected(OperationReason::InvalidInput);
+            return None;
         }
         let was_active = self.windows.focused().and_then(|w| w.active) == Some(tab);
         if let Some(window) = self.windows.focused_mut() {
@@ -941,6 +1019,6 @@ impl Shell {
         if other_store {
             effects.extend(self.rebuild_in_store(&[tab]));
         }
-        mutation_result(self.commit(effects))
+        Some(effects)
     }
 }

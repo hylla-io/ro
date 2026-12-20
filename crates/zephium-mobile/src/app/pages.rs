@@ -441,20 +441,34 @@ fn create(
     );
 }
 
-/// The data store tab `tab`'s page belongs in; None while the spaces are
-/// still opening, when it is not known yet: the view waits rather than
-/// load a page with the wrong sign-ins. An applet is in no space.
-fn store_of(app: &AppHandle, tab: &crate::contract::Tab) -> Option<Store> {
+/// Where a tab's page may be built, as far as is known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageStore {
+    /// Build it in this store.
+    In(Store),
+    /// The spaces are still opening: the view waits, and nothing is dropped.
+    Unknown,
+    /// Its space's sign-ins are not available here (the Mac stopped sending
+    /// them): no view at all, so the page never opens with other sign-ins.
+    /// The chrome shows a plain message instead.
+    Waiting,
+}
+
+/// The data store tab `tab`'s page belongs in. An applet is in no space.
+fn store_of(app: &AppHandle, tab: &crate::contract::Tab) -> PageStore {
     if tab.private {
-        return Some(Store::Private);
+        return PageStore::In(Store::Private);
     }
     if crate::applet::is_applet_url(&tab.url) {
-        return Some(Store::Default);
+        return PageStore::In(Store::Default);
     }
     let shared = app.state::<Shared>();
-    shared
-        .library()
-        .map(|library| library.store_of(&tab.id, false))
+    match shared.library() {
+        None => PageStore::Unknown,
+        Some(library) => library
+            .store_of(&tab.id, false)
+            .map_or(PageStore::Waiting, PageStore::In),
+    }
 }
 
 /// Drops tab `id`'s page view and what is attached to it.
@@ -479,12 +493,15 @@ fn showing(app: &AppHandle, tab: &crate::contract::Tab) -> Option<Showing> {
     if tab.error.is_some() || blank(&tab.url) {
         return None;
     }
+    let PageStore::In(store) = store_of(app, tab) else {
+        return None;
+    };
     Some(Showing {
         id: tab.id.clone(),
         url: tab.url.clone(),
         private: tab.private,
         restored: !tab.loading,
-        store: store_of(app, tab)?,
+        store,
     })
 }
 
@@ -513,15 +530,17 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         let mut model = shared.model();
         let changed = model.set_window(window);
         // A view whose tab now belongs in another store (moved to a space
-        // with other sign-ins, or its space changed them) is built anew.
+        // with other sign-ins, or its space changed them) is built anew; one
+        // whose sign-ins are not available here goes until they are.
         let stale: Vec<String> = pages
             .views
             .iter()
             .filter(|(id, page)| {
-                model
-                    .tab(id)
-                    .and_then(|tab| store_of(app, tab))
-                    .is_some_and(|store| store != page.store)
+                model.tab(id).is_some_and(|tab| match store_of(app, tab) {
+                    PageStore::In(store) => store != page.store,
+                    PageStore::Waiting => true,
+                    PageStore::Unknown => false,
+                })
             })
             .map(|(id, _)| id.clone())
             .collect();

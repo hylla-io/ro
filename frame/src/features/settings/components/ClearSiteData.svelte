@@ -26,7 +26,7 @@
     const target = request;
     if (!target || pending || !current(target)) return;
     attempt = { target, status: "pending" };
-    const outcome = await clearDataForPage(target.profile, target.origin);
+    const outcome = await clearDataForPage(target.profile, target.origin, target.tab);
     if (!current(target)) return;
     attempt = null;
     if (outcome === "cleared") {

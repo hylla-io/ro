@@ -50,6 +50,16 @@ fn host(name: &str, cookies: bool, storage: bool) -> EngineSite {
     }
 }
 
+/// The page in front, as a command on a page names it.
+fn front(shell: &Shell) -> String {
+    shell
+        .windows
+        .focused()
+        .and_then(|window| window.active)
+        .expect("a page is in front")
+        .to_string()
+}
+
 fn set_reply(engine: &FakeEngine, reply: EngineDataReply) {
     *engine.data_reply.lock().unwrap() = Some(reply);
 }
@@ -223,6 +233,7 @@ fn a_clear_of_nothing_is_refused() {
 fn another_profile_is_never_addressed() {
     let store = Arc::new(FakeStore::default());
     let (mut shell, engine, _screen, _queue) = browsed(store.clone());
+    let tab = front(&shell);
     let other = ProfileId::from(9_001);
     assert_ne!(other, focused_profile(&shell));
 
@@ -234,6 +245,7 @@ fn another_profile_is_never_addressed() {
         },
         BrowsingDataCall::ForgetPage {
             origin: "https://example.com".into(),
+            tab: tab.clone(),
         },
     ] {
         let answer = dispatch(&mut shell, other, call);
@@ -254,6 +266,7 @@ fn another_profile_is_never_addressed() {
 fn a_private_window_has_nothing_to_clear_and_reaches_no_store() {
     let store = Arc::new(FakeStore::default());
     let (mut shell, engine, _screen, _queue) = browsed(store.clone());
+    let tab = front(&shell);
     shell.handle(Command::Run("window.newPrivate".into()));
     let private = focused_profile(&shell);
     assert!(shell.incognito_profile(private));
@@ -266,6 +279,7 @@ fn a_private_window_has_nothing_to_clear_and_reaches_no_store() {
         },
         BrowsingDataCall::ForgetPage {
             origin: "https://example.com".into(),
+            tab: tab.clone(),
         },
     ] {
         let answer = dispatch(&mut shell, private, call);
@@ -408,6 +422,7 @@ fn a_site_removal_the_engine_could_only_partly_do_says_so() {
 fn forgetting_a_page_reaches_its_whole_site_and_keeps_the_origin() {
     let store = Arc::new(FakeStore::default());
     let (mut shell, engine, _screen, _queue) = browsed(store);
+    let tab = front(&shell);
     let profile = focused_profile(&shell);
 
     for (origin, site) in [
@@ -420,6 +435,7 @@ fn forgetting_a_page_reaches_its_whole_site_and_keeps_the_origin() {
             profile,
             BrowsingDataCall::ForgetPage {
                 origin: origin.into(),
+                tab: tab.clone(),
             },
         );
         assert_eq!(answered(&answer), BrowsingDataResponse::Cleared, "{origin}");
@@ -438,6 +454,7 @@ fn forgetting_a_page_reaches_its_whole_site_and_keeps_the_origin() {
 fn a_site_or_page_that_is_not_one_host_is_refused_before_the_engine() {
     let store = Arc::new(FakeStore::default());
     let (mut shell, engine, _screen, _queue) = browsed(store);
+    let tab = front(&shell);
     let profile = focused_profile(&shell);
 
     let refused = [
@@ -453,12 +470,15 @@ fn a_site_or_page_that_is_not_one_host_is_refused_before_the_engine() {
         BrowsingDataCall::ForgetSite { site: "".into() },
         BrowsingDataCall::ForgetPage {
             origin: "https://example.com/path".into(),
+            tab: tab.clone(),
         },
         BrowsingDataCall::ForgetPage {
             origin: "javascript:alert(1)".into(),
+            tab: tab.clone(),
         },
         BrowsingDataCall::ForgetPage {
             origin: "about:blank".into(),
+            tab: tab.clone(),
         },
     ];
     for call in refused {
@@ -563,6 +583,7 @@ fn clearing_history_takes_the_closed_tabs_of_the_range_out_of_recently_closed() 
 fn site_data_erasure_disposes_the_focused_profiles_session_backup() {
     let store = Arc::new(FakeStore::default());
     let (mut shell, _engine, _screen, _queue) = browsed(store.clone());
+    let tab = front(&shell);
     let profile = focused_profile(&shell);
     for call in [
         clear(Range::Hour, [false, true, false, false]),
@@ -571,6 +592,7 @@ fn site_data_erasure_disposes_the_focused_profiles_session_backup() {
         },
         BrowsingDataCall::ForgetPage {
             origin: "https://example.test".into(),
+            tab: tab.clone(),
         },
     ] {
         assert_eq!(
@@ -596,6 +618,7 @@ fn site_data_erasure_disposes_the_focused_profiles_session_backup() {
 fn site_data_clear_reports_backup_write_failure_and_queue_refusal() {
     let store = Arc::new(FakeStore::default());
     let (mut shell, _engine, _screen, _queue) = browsed(store.clone());
+    let tab = front(&shell);
     let profile = focused_profile(&shell);
     for refused in [false, true] {
         *store.backup_clear_result.lock().unwrap() = Some(false);
@@ -609,6 +632,7 @@ fn site_data_clear_reports_backup_write_failure_and_queue_refusal() {
             },
             BrowsingDataCall::ForgetPage {
                 origin: "https://example.test".into(),
+                tab: tab.clone(),
             },
         ] {
             assert_eq!(
@@ -626,11 +650,13 @@ fn site_data_clear_waits_for_backup_disposal_and_preserves_engine_failures() {
     let store = Arc::new(FakeStore::default());
     *store.held_backup_clears.lock().unwrap() = Some(Vec::new());
     let (mut shell, engine, _screen, _queue) = browsed(store.clone());
+    let tab = front(&shell);
     let profile = focused_profile(&shell);
     for call in [
         clear(Range::Everything, [false, true, false, false]),
         BrowsingDataCall::ForgetPage {
             origin: "https://example.test".into(),
+            tab: tab.clone(),
         },
     ] {
         let answer = dispatch(&mut shell, profile, call);

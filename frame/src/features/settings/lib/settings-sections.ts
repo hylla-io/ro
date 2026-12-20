@@ -1,5 +1,6 @@
 import * as m from "$shared/i18n/messages";
 import { preferences } from "$domain/preferences";
+import { tabs } from "$domain/tabs";
 import { IS_MAC } from "$shared/platform";
 import { syncCopy } from "./sync";
 import { appletsCopy } from "./applets";
@@ -198,6 +199,8 @@ const featureSections: Partial<Record<SettingsSection, () => boolean>> = {
   mcp: preferences.aiEnabled,
   sync: () => IS_MAC,
   applets: () => IS_MAC,
+  // Only where this platform keeps sign-in sets at all.
+  signins: tabs.loginSetsAvailable,
 };
 export const shownSections = () =>
   sections.filter((section) => featureSections[section.id]?.() ?? true);

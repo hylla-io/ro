@@ -45,6 +45,7 @@ const select = (active: string, space: string | null = null, only = open) => {
     active,
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   flushSync();

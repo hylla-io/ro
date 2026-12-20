@@ -719,10 +719,10 @@ fn a_devices_sign_in_set_is_kept_used_and_saved_across_a_restart() {
     let snapshot = read(&mut shell);
     assert_eq!(
         snapshot.logins,
-        [SyncLoginSet {
+        Some(vec![SyncLoginSet {
             id: set,
             name: "Work".into()
-        }]
+        }])
     );
     assert!(snapshot
         .spaces
@@ -757,7 +757,7 @@ fn a_devices_sign_in_set_is_kept_used_and_saved_across_a_restart() {
     restored.handle(Command::Bootstrap);
     assert_eq!(restored.logins.get(set).unwrap().name, "Desk");
     assert_eq!(restored.spaces.get(made).unwrap().jar, Jar::Set(set));
-    assert_eq!(read(&mut restored).logins.len(), 1);
+    assert_eq!(read(&mut restored).logins.map(|sets| sets.len()), Some(1));
     // Back on Main, the set may go.
     assert_eq!(
         apply(
@@ -777,7 +777,7 @@ fn a_devices_sign_in_set_is_kept_used_and_saved_across_a_restart() {
     );
     assert!(restored.logins.get(set).is_none());
     assert_eq!(restored.spaces.get(home).unwrap().jar, Jar::Main);
-    assert!(read(&mut restored).logins.is_empty());
+    assert_eq!(read(&mut restored).logins, Some(Vec::new()));
 }
 
 #[test]
@@ -842,7 +842,12 @@ fn a_set_the_shared_profile_lacks_is_refused_and_changes_nothing() {
     let snapshot = read(&mut shell);
     assert_eq!(snapshot.spaces.len(), 1);
     assert_eq!(
-        snapshot.logins.iter().map(|set| set.id).collect::<Vec<_>>(),
+        snapshot
+            .logins
+            .unwrap_or_default()
+            .iter()
+            .map(|set| set.id)
+            .collect::<Vec<_>>(),
         [ours]
     );
 
@@ -858,4 +863,75 @@ fn a_set_the_shared_profile_lacks_is_refused_and_changes_nothing() {
     shell.apply_profile_tombstone(other);
     assert!(shell.logins.get(theirs).is_none());
     assert!(shell.logins.get(ours).is_some());
+}
+
+#[test]
+fn a_space_a_device_gives_other_sign_ins_is_told_here_not_asked() {
+    let (mut shell, _screen, _store) = browsed();
+    let home = current(&shell);
+    let name = shell.spaces.get(home).unwrap().name.clone();
+    let page = shell.windows.focused().unwrap().active.unwrap();
+    navigate_and_commit(&mut shell, page, "one.example");
+    let told: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = told.clone();
+    shell.emit = Box::new(move |projection| {
+        if let Projection::UiCommand(command) = projection {
+            sink.lock().unwrap().push(command);
+        }
+    });
+    let set = LoginSetId::generate();
+    let rejar = |name: &str, jar: Jar| SyncLibraryEdit::UpdateSpace {
+        id: home,
+        name: name.into(),
+        look: SpaceLook::default(),
+        jar,
+    };
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![
+                SyncLibraryEdit::CreateLoginSet {
+                    id: set,
+                    name: "Work".into(),
+                },
+                rejar(&name, Jar::Set(set)),
+            ]
+        ),
+        applied(2, 0)
+    );
+    assert!(shell.store_ask.is_none(), "the other device already asked");
+    assert_eq!(
+        told.lock().unwrap().as_slice(),
+        [format!("signins.changed={name}")]
+    );
+
+    // A rename alone moves no page, so tells nothing.
+    told.lock().unwrap().clear();
+    assert_eq!(
+        apply(&mut shell, vec![rejar("Desk", Jar::Set(set))]),
+        applied(1, 0)
+    );
+    assert!(told.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_set_id_naming_a_profiles_work_store_is_refused() {
+    let (mut shell, _screen, _store) = browsed();
+    let me = shell.windows.focused().unwrap().profile;
+    for id in [
+        LoginSetId::from_bytes(zephium_core::logins::work_store_identifier(me)),
+        LoginSetId::from_bytes(me.bytes()),
+    ] {
+        assert_eq!(
+            apply(
+                &mut shell,
+                vec![SyncLibraryEdit::CreateLoginSet {
+                    id,
+                    name: "Work".into(),
+                }]
+            ),
+            applied(0, 1)
+        );
+        assert!(shell.logins.get(id).is_none());
+    }
 }

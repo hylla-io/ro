@@ -374,6 +374,10 @@ pub(crate) struct FakeEngine {
     site_permission_reply: Mutex<Option<Option<Vec<zephium_core::permissions::SitePermission>>>>,
     data_calls: Mutex<Vec<(Partition, zephium_core::browsing_data::EngineDataCall)>>,
     data_reply: Mutex<Option<zephium_core::browsing_data::EngineDataReply>>,
+    /// Replies for one store only, ahead of `data_reply`.
+    data_replies: Mutex<Vec<(Partition, zephium_core::browsing_data::EngineDataReply)>>,
+    /// The engine of a platform that gives sign-in sets no stores.
+    no_login_set_stores: std::sync::atomic::AtomicBool,
     download_calls: Mutex<Vec<(Partition, zephium_core::downloads::DownloadCall)>>,
     pub(crate) extension_data_answers: Mutex<
         Vec<(
@@ -552,13 +556,26 @@ impl Engine for FakeEngine {
         completion: zephium_core::browsing_data::EngineDataCompletion,
     ) {
         self.data_calls.lock().unwrap().push((partition, call));
-        let reply = self
-            .data_reply
+        let own = self
+            .data_replies
             .lock()
             .unwrap()
-            .clone()
-            .unwrap_or(zephium_core::browsing_data::EngineDataReply::Cleared);
+            .iter()
+            .find(|(store, _)| *store == partition)
+            .map(|(_, reply)| reply.clone());
+        let reply = own.unwrap_or_else(|| {
+            self.data_reply
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(zephium_core::browsing_data::EngineDataReply::Cleared)
+        });
         completion.finish(reply);
+    }
+    fn has_login_set_stores(&self) -> bool {
+        !self
+            .no_login_set_stores
+            .load(std::sync::atomic::Ordering::Acquire)
     }
     fn download_call(
         &self,
@@ -2412,6 +2429,7 @@ fn setup_with(store: Arc<FakeStore>) -> (Shell, Arc<FakeEngine>, Screen) {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();
@@ -2480,6 +2498,7 @@ fn setup_with_icon_log(store: Arc<FakeStore>) -> (Shell, Arc<FakeEngine>, Screen
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let icons: IconLog = Arc::new(Mutex::new(Vec::new()));
@@ -2518,6 +2537,7 @@ fn setup_with_async_chrome() -> (Shell, Arc<FakeEngine>, Arc<AsyncChrome>, Scree
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();
@@ -2557,6 +2577,7 @@ pub(super) fn setup_with_operation_log_and_failure(
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let operations: OperationLog = Arc::new(Mutex::new(Vec::new()));

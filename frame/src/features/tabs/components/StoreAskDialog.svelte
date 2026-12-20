@@ -28,6 +28,15 @@
       shown = next;
       dialog.showModal();
       cancel?.focus();
+    } else if (next && next.ask !== shown?.ask) {
+      // A newer question: native dropped the one showing, as if cancelled.
+      // The dialog closes and opens anew, so its words are read out and
+      // focus starts on Cancel again; a yes never lands on unread text.
+      // The close event comes later, with the dialog open, so focus stays.
+      dialog.close();
+      shown = next;
+      dialog.showModal();
+      cancel?.focus();
     } else if (next) {
       shown = next;
     } else if (dialog.open) {
@@ -70,7 +79,11 @@
         : m.store_ask_change_title({ space: shown.space_name }),
   );
   const body = $derived(
-    shown?.kind === "change" ? m.store_ask_change_body() : m.store_ask_move_body(),
+    shown?.kind === "change"
+      ? m.store_ask_change_body()
+      : (shown?.pages ?? 1) > 1
+        ? m.store_ask_move_many_body({ count: shown?.pages ?? 1 })
+        : m.store_ask_move_body(),
   );
 </script>
 

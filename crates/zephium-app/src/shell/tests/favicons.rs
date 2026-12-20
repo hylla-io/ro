@@ -16,6 +16,7 @@ fn favicon_pipeline_accepts_only_fixed_renderer_rasters_for_current_origin() {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();
@@ -261,6 +262,7 @@ fn private_favicon_is_visible_but_never_written_to_persistent_storage() {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();
@@ -1365,6 +1367,7 @@ fn a_private_pages_own_icon_is_drawn_but_never_written() {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();

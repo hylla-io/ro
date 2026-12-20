@@ -1,9 +1,11 @@
 //! Clearing browsing data and managing the sites that hold it, for the
 //! focused persistent profile only.
 //!
-//! One clear fans out to the store (history, the download list) and to the
-//! engine's store for the same profile (cookies and site data, the cache),
-//! and answers once every part has. Nothing here names another profile, a
+//! One clear fans out to the store (history, the download list) and to each
+//! engine store of the same profile (cookies and site data, the cache): the
+//! profile's own and every sign-in set's, so what is deleted is gone from
+//! all of them. It answers once every part has. A command on one page
+//! reaches only that page's store. Nothing here names another profile, a
 //! private window, Work's own website data or an extension's storage.
 
 use std::sync::{Arc, Mutex};
@@ -123,6 +125,43 @@ fn sites_view(hosts: Vec<EngineSite>) -> Vec<SiteDataView> {
     sites.into_values().collect()
 }
 
+/// One reply for several stores' site lists: each site once, with what any
+/// store holds for it. A store that could not answer makes the list partial;
+/// only when none could does the list fail.
+fn merged_sites(replies: Vec<EngineDataReply>) -> BrowsingDataResponse {
+    let mut hosts = Vec::new();
+    let mut partial = false;
+    let mut first_failure = None;
+    let mut answered = false;
+    for reply in replies {
+        match reply {
+            EngineDataReply::Sites {
+                sites,
+                partial: some,
+            } => {
+                answered = true;
+                partial |= some;
+                hosts.extend(sites);
+            }
+            EngineDataReply::Failed(why) => {
+                partial = true;
+                first_failure.get_or_insert(failure(why));
+            }
+            EngineDataReply::Cleared | EngineDataReply::PartlyCleared => {
+                partial = true;
+                first_failure.get_or_insert(BrowsingDataError::Failed);
+            }
+        }
+    }
+    if !answered {
+        return error(first_failure.unwrap_or(BrowsingDataError::Failed));
+    }
+    BrowsingDataResponse::Sites {
+        sites: sites_view(hosts),
+        partial,
+    }
+}
+
 fn range_start(range: BrowsingDataRange) -> Option<i64> {
     range
         .window_seconds()
@@ -177,26 +216,30 @@ impl Shell {
                 done,
             ),
             BrowsingDataCall::Sites => {
-                self.engine.browsing_data_call(
-                    partition,
-                    EngineDataCall::Sites,
-                    EngineDataCompletion::new(move |reply| {
-                        done.finish(match reply {
-                            EngineDataReply::Sites { sites, partial } => {
-                                BrowsingDataResponse::Sites {
-                                    sites: sites_view(sites),
-                                    partial,
+                let stores = self.data_stores(partition);
+                let gathered = Arc::new(Mutex::new((stores.len(), Vec::new(), Some(done))));
+                for store in stores {
+                    let gathered = gathered.clone();
+                    self.engine.browsing_data_call(
+                        store,
+                        EngineDataCall::Sites,
+                        EngineDataCompletion::new(move |reply| {
+                            let mut state = gathered.lock().unwrap_or_else(|e| e.into_inner());
+                            state.1.push(reply);
+                            state.0 = state.0.saturating_sub(1);
+                            if state.0 == 0 {
+                                if let Some(done) = state.2.take() {
+                                    done.finish(merged_sites(std::mem::take(&mut state.1)));
                                 }
                             }
-                            EngineDataReply::Failed(why) => error(failure(why)),
-                            EngineDataReply::Cleared | EngineDataReply::PartlyCleared => {
-                                error(BrowsingDataError::Failed)
-                            }
-                        })
-                    }),
-                );
+                        }),
+                    );
+                }
             }
-            BrowsingDataCall::ForgetSite { site } => self.forget_site(partition, site, None, done),
+            BrowsingDataCall::ForgetSite { site } => {
+                let stores = self.data_stores(partition);
+                self.forget_site(expected_profile, stores, site, None, done);
+            }
             BrowsingDataCall::ClearSignIns { set } => {
                 // Only a set of this profile, and only its own store: Main
                 // and every other set keep their sign-ins.
@@ -222,25 +265,70 @@ impl Shell {
                     }),
                 );
             }
-            BrowsingDataCall::ForgetPage { origin } => {
+            BrowsingDataCall::ForgetPage { origin, tab } => {
                 let Some(host) = zephium_core::browsing_data::page_origin_host(&origin) else {
                     done.finish(error(BrowsingDataError::Invalid));
                     return;
                 };
-                self.forget_site(partition, site_of_host(&host), Some(origin), done);
+                // Only the store the page itself uses: a page of a sign-in
+                // set leaves the profile's own sign-ins alone, and the
+                // reverse.
+                let page = ItemId::parse(&tab)
+                    .filter(|id| id.to_string() == tab)
+                    .filter(|id| self.page_of_focused_profile(*id, expected_profile));
+                let Some(page) = page else {
+                    done.finish(error(BrowsingDataError::Invalid));
+                    return;
+                };
+                let store = self.partition_of(page);
+                self.forget_site(
+                    expected_profile,
+                    vec![store],
+                    site_of_host(&host),
+                    Some(origin),
+                    done,
+                );
             }
         }
     }
 
+    /// Every engine store of `main`'s profile: its own, then each sign-in
+    /// set's, where this platform gives sets stores.
+    fn data_stores(&self, main: Partition) -> Vec<Partition> {
+        let profile = main.profile();
+        let mut stores = vec![main];
+        if self.login_sets_available() {
+            stores.extend(
+                self.logins
+                    .of(profile)
+                    .into_iter()
+                    .map(|set| Partition::Jar(profile, set)),
+            );
+        }
+        stores
+    }
+
+    /// Whether `id` is a tab of `profile` that the person can see: in a
+    /// space of the window it shows, or a mini window's page.
+    fn page_of_focused_profile(&self, id: ItemId, profile: ProfileId) -> bool {
+        self.items.tab(id).is_some()
+            && self.profile_of_item(id) == Some(profile)
+            && (self.item_in_focused_scope(id)
+                || matches!(
+                    self.items.get(id).map(|item| item.placement),
+                    Some(Placement::Mini { .. })
+                ))
+    }
+
     fn forget_site(
         &mut self,
-        partition: Partition,
+        profile: ProfileId,
+        stores: Vec<Partition>,
         site: String,
         origin: Option<String>,
         done: BrowsingDataCompletion,
     ) {
-        let profile = partition.profile();
-        let join = Join::new(2, done);
+        let join = Join::new(1 + stores.len(), done);
         self.discard_browsing_backup(profile, &join);
         // The page asking, then the profile's open pages on the site; the
         // store adds the ones its history names.
@@ -258,30 +346,33 @@ impl Shell {
         let settled = join.clone();
         let wanted = site.clone();
         // Origins the scan may have left out may still hold data, so the
-        // removal can only be partial then.
+        // removal can only be partial then. Each store forgets the site.
         let forget = move |origins: Vec<String>, complete: bool| {
-            engine.browsing_data_call(
-                partition,
-                EngineDataCall::ForgetSite {
-                    site: wanted,
-                    origins,
-                },
-                EngineDataCompletion::new(move |reply| {
-                    Join::settle_part(
-                        &settled,
-                        match reply {
-                            EngineDataReply::Cleared if complete => Part::Cleared,
-                            EngineDataReply::Cleared | EngineDataReply::PartlyCleared => {
-                                Part::PartlyCleared
-                            }
-                            EngineDataReply::Failed(why) => Part::Failed(failure(why)),
-                            EngineDataReply::Sites { .. } => {
-                                Part::Failed(BrowsingDataError::Failed)
-                            }
-                        },
-                    );
-                }),
-            );
+            for store in stores {
+                let settled = settled.clone();
+                engine.browsing_data_call(
+                    store,
+                    EngineDataCall::ForgetSite {
+                        site: wanted.clone(),
+                        origins: origins.clone(),
+                    },
+                    EngineDataCompletion::new(move |reply| {
+                        Join::settle_part(
+                            &settled,
+                            match reply {
+                                EngineDataReply::Cleared if complete => Part::Cleared,
+                                EngineDataReply::Cleared | EngineDataReply::PartlyCleared => {
+                                    Part::PartlyCleared
+                                }
+                                EngineDataReply::Failed(why) => Part::Failed(failure(why)),
+                                EngineDataReply::Sites { .. } => {
+                                    Part::Failed(BrowsingDataError::Failed)
+                                }
+                            },
+                        );
+                    }),
+                );
+            }
         };
         // The history scan runs on the store's thread; a refused one still
         // removes what the open pages name, and says it may not be all.
@@ -346,19 +437,24 @@ impl Shell {
             site_data: cookies,
             cache,
         };
-        let parts = usize::from(!kinds.is_empty())
-            + usize::from(downloads)
-            + usize::from(history)
-            + usize::from(cookies);
+        // Every store of the profile: a sign-in set keeps cookies and a
+        // cache of its own, and deleting means gone from each.
+        let stores = if kinds.is_empty() {
+            Vec::new()
+        } else {
+            self.data_stores(partition)
+        };
+        let parts =
+            stores.len() + usize::from(downloads) + usize::from(history) + usize::from(cookies);
         let join = Join::new(parts, done);
         if cookies {
             self.discard_browsing_backup(profile, &join);
         }
 
-        if !kinds.is_empty() {
+        for store in stores {
             let settled = join.clone();
             self.engine.browsing_data_call(
-                partition,
+                store,
                 EngineDataCall::Clear { kinds, since },
                 EngineDataCompletion::new(move |reply| {
                     Join::settle(&settled, reply == EngineDataReply::Cleared)

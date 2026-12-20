@@ -40,6 +40,7 @@ function view(
 function pageOf(over: Partial<SitePage> = {}): SitePage {
   return {
     url: MEET,
+    tab: "tab-1",
     security: "secure",
     warning: null,
     capture: null,
@@ -276,6 +277,7 @@ test("Clear data asks the existing confirmation for this site", async () => {
     origin: "https://meet.example",
     host: "meet.example",
     profile: "profile",
+    tab: "tab-1",
   });
 });
 

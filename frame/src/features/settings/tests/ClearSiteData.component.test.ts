@@ -27,6 +27,12 @@ afterEach(() => {
   clearRequest.dismiss();
 });
 
+test("a page with no tab to name asks nothing", async () => {
+  await render(ClearSiteData);
+  expect(clearRequest.ask("https://www.example.com/", null)).toBe(false);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
 test("nothing is shown until a command asks to clear a site's data", async () => {
   await render(ClearSiteData);
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
@@ -36,7 +42,7 @@ test("nothing is shown until a command asks to clear a site's data", async () =>
 test("the dialog names the site and only clears it once confirmed", async () => {
   native.call.mockResolvedValue({ kind: "cleared" });
   await render(ClearSiteData);
-  clearRequest.ask("https://www.example.com/a/b?c=d");
+  clearRequest.ask("https://www.example.com/a/b?c=d", "tab");
 
   const dialog = page.getByRole("dialog");
   await expect.element(dialog).toHaveTextContent("Clear data for www.example.com?");
@@ -47,6 +53,7 @@ test("the dialog names the site and only clears it once confirmed", async () => 
   expect(native.call).toHaveBeenCalledExactlyOnceWith("profile", {
     kind: "forget_page",
     origin: "https://www.example.com",
+    tab: "tab",
   });
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(notices.notice()?.text).toBe("Cleared the data of www.example.com");
@@ -55,7 +62,7 @@ test("the dialog names the site and only clears it once confirmed", async () => 
 test("a clear the engine could only partly do closes and says some data is left", async () => {
   native.call.mockResolvedValue({ kind: "partly_cleared" });
   await render(ClearSiteData);
-  clearRequest.ask("https://example.com/");
+  clearRequest.ask("https://example.com/", "tab");
 
   await page.getByRole("button", { name: "Clear data" }).click();
 
@@ -67,7 +74,7 @@ test("a clear the engine could only partly do closes and says some data is left"
 
 test("cancelling clears nothing and closes the dialog", async () => {
   await render(ClearSiteData);
-  clearRequest.ask("https://example.com/");
+  clearRequest.ask("https://example.com/", "tab");
 
   await page.getByRole("button", { name: "Cancel" }).click();
 
@@ -79,7 +86,7 @@ test("cancelling clears nothing and closes the dialog", async () => {
 test("a clear that fails keeps the dialog open and names the site", async () => {
   native.call.mockResolvedValue({ kind: "error", error: "failed" });
   await render(ClearSiteData);
-  clearRequest.ask("https://example.com/");
+  clearRequest.ask("https://example.com/", "tab");
 
   await page.getByRole("button", { name: "Clear data" }).click();
 
@@ -93,7 +100,7 @@ test("a clear that fails keeps the dialog open and names the site", async () => 
 test("a private window says it has nothing to clear", async () => {
   native.call.mockResolvedValue({ kind: "error", error: "private" });
   await render(ClearSiteData);
-  clearRequest.ask("https://example.com/");
+  clearRequest.ask("https://example.com/", "tab");
 
   await page.getByRole("button", { name: "Clear data" }).click();
 
@@ -105,7 +112,7 @@ test("a private window says it has nothing to clear", async () => {
 
 test("pages leave the screen while the dialog is open, and come back when it closes", async () => {
   await render(ClearSiteData);
-  clearRequest.ask("https://www.example.com/");
+  clearRequest.ask("https://www.example.com/", "tab");
   await expect.element(page.getByRole("dialog")).toBeVisible();
   await expect.poll(() => native.modal.mock.calls.at(-1)).toEqual([true]);
 
@@ -125,11 +132,11 @@ test.each(["cleared", "partly_cleared", "error"] as const)(
         }),
     );
     await render(ClearSiteData);
-    clearRequest.ask("https://first.example/path");
+    clearRequest.ask("https://first.example/path", "tab");
     await page.getByRole("button", { name: "Clear data" }).click();
     expect(native.call).toHaveBeenCalledTimes(1);
 
-    clearRequest.ask("https://second.example/");
+    clearRequest.ask("https://second.example/", "tab");
     await expect
       .element(page.getByRole("dialog"))
       .toHaveTextContent("Clear data for second.example?");
@@ -149,14 +156,14 @@ test.each(["cleared", "partly_cleared", "error"] as const)(
 test("an unavailable response leaves the site named and requires another confirmation", async () => {
   native.call.mockRejectedValueOnce(new Error("unavailable"));
   await render(ClearSiteData);
-  clearRequest.ask("https://example.com/");
+  clearRequest.ask("https://example.com/", "tab");
   await page.getByRole("button", { name: "Clear data" }).click();
   await expect
     .element(page.getByRole("alert"))
     .toHaveTextContent("Couldn't clear the data of example.com");
   expect(native.call).toHaveBeenCalledTimes(1);
   await page.getByRole("button", { name: "Cancel" }).click();
-  clearRequest.ask("https://other.example/");
+  clearRequest.ask("https://other.example/", "tab");
   await expect.element(page.getByRole("dialog")).toHaveTextContent("Clear data for other.example?");
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -165,7 +172,7 @@ test("an unavailable response leaves the site named and requires another confirm
 
 test("the confirmation never submits a clear for a different profile", async () => {
   await render(ClearSiteData);
-  clearRequest.ask("https://example.com/");
+  clearRequest.ask("https://example.com/", "tab");
   const button = page.getByRole("button", { name: "Clear data" });
   await expect.element(button).toBeVisible();
   native.call.mockResolvedValueOnce({ kind: "cleared" });
@@ -177,7 +184,7 @@ test("the confirmation never submits a clear for a different profile", async () 
 
 test("a delayed close from a cancelled prompt leaves its replacement open", async () => {
   await render(ClearSiteData);
-  clearRequest.ask("https://first.example/");
+  clearRequest.ask("https://first.example/", "tab");
   await expect.element(page.getByRole("dialog")).toBeVisible();
   const dialog = page.getByRole("dialog").element() as HTMLDialogElement;
   const closed = new Promise((resolve) =>
@@ -185,7 +192,7 @@ test("a delayed close from a cancelled prompt leaves its replacement open", asyn
   );
   clearRequest.dismiss();
   await tick();
-  clearRequest.ask("https://second.example/");
+  clearRequest.ask("https://second.example/", "tab");
   await tick();
   await closed;
   await tick();
@@ -197,7 +204,7 @@ test("a delayed close from a cancelled prompt leaves its replacement open", asyn
 
 test("a detached dialog cannot dismiss a confirmation in a new view", async () => {
   const view = await render(ClearSiteData);
-  clearRequest.ask("https://first.example/");
+  clearRequest.ask("https://first.example/", "tab");
   await expect.element(page.getByRole("dialog")).toBeVisible();
   const dialog = page.getByRole("dialog").element() as HTMLDialogElement;
   const closed = new Promise((resolve) =>
@@ -207,7 +214,7 @@ test("a detached dialog cannot dismiss a confirmation in a new view", async () =
   await tick();
   await view.unmount();
   expect(dialog.isConnected).toBe(false);
-  clearRequest.ask("https://next.example/");
+  clearRequest.ask("https://next.example/", "tab");
   await closed;
   expect(clearRequest.pending()?.host).toBe("next.example");
   expect(native.call).not.toHaveBeenCalled();

@@ -348,3 +348,54 @@ fn ambiguous_multiwindow_ownership_still_opens_the_page() {
         .iter()
         .any(|call| call.starts_with("create ")));
 }
+
+#[test]
+fn a_sign_in_sets_tabs_are_out_of_extensions_reach() {
+    let (mut shell, engine, _) = setup();
+    let profile = ProfileId::from(1);
+    let own = SpaceId::from(10);
+    let bank = SpaceId::from(11);
+    install_profile(&mut shell, profile, &[own, bank]);
+    let set = zephium_core::ids::LoginSetId::from(0x5e7 << 64 | 1);
+    assert!(shell.logins.insert(zephium_core::logins::LoginSet {
+        id: set,
+        profile,
+        name: "Bank".into(),
+    }));
+    let logins = shell.logins.clone();
+    assert_eq!(
+        shell
+            .spaces
+            .set_jar(bank, zephium_core::logins::Jar::Set(set), &logins),
+        Ok(true)
+    );
+    shell
+        .windows
+        .create(WindowKind::Main, profile, own, Size::new(1200.0, 800.0));
+    activate_profile(&mut shell, profile);
+    let mine = ItemId::from(1);
+    let banking = ItemId::from(2);
+    for (tab, space) in [(mine, own), (banking, bank)] {
+        assert!(shell.items.insert_tab(
+            tab,
+            Placement::Space {
+                space,
+                section: SpaceSection::Today,
+            },
+        ));
+    }
+
+    shell.sync_extension_browser_surfaces();
+
+    // Extensions run only with the profile's own sign-ins: a set's tab is
+    // neither listed to them nor theirs to read, move or close.
+    let surfaces = engine.extension_browser_surfaces();
+    let listed: Vec<ItemId> = surfaces.last().expect("a published surface").windows()[0]
+        .tabs()
+        .iter()
+        .map(|tab| tab.id())
+        .collect();
+    assert_eq!(listed, vec![mine]);
+    assert!(shell.extension_tab_in_scope(mine, profile));
+    assert!(!shell.extension_tab_in_scope(banking, profile));
+}

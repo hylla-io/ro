@@ -31,6 +31,7 @@ test("a new tab opened from Settings over a page shows the new tab", async () =>
     nodes: [],
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   };
   emitNativeEvent("itemsChanged", {

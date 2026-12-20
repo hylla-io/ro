@@ -59,6 +59,7 @@ function project(profile: string) {
     active: tab.id,
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
 }

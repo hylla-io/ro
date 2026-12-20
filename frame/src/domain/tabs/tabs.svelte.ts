@@ -27,6 +27,9 @@ export const activeSpace = () => state.spaces.find((space) => space.id === state
 export const sidebarNodes = () => state.nodes;
 /** The focused profile's sign-in sets, each with the spaces that use it. */
 export const loginSets = () => state.login_sets;
+/** Whether this platform keeps sign-in sets at all; where it does not, none
+ *  is offered. */
+export const loginSetsAvailable = () => state.login_sets_available;
 /** The question native waits on before a page reloads in other sign-ins. */
 export const storeAsk = () => state.store_ask;
 export const activeTab = (): TabView | undefined =>
@@ -234,6 +237,13 @@ export function copyMenuTargetLink(): Promise<boolean> {
   return copyLink(state.tabs.find((tab) => tab.id === id)?.url);
 }
 
+/** The tab the menu was opened on and its address, taken once. */
+export function takeMenuTargetTab(): { id: string; url: string | null } | null {
+  const id = menuTarget;
+  menuTarget = null;
+  return id === null ? null : { id, url: state.tabs.find((tab) => tab.id === id)?.url ?? null };
+}
+
 /** The address of the tab the menu was opened on, taken once. */
 export function takeMenuTargetUrl(): string | null {
   const id = menuTarget;
@@ -300,3 +310,6 @@ export const reorderSpace = (id: string, before: string | null) =>
   settle(commands.spacesReorder(id, before));
 export const moveTabToSpace = (tab: string, space: string) =>
   settle(commands.spacesMoveTab(tab, space));
+/** Moves a selection to one space together: native asks once for them all. */
+export const moveTabsToSpace = (ids: string[], space: string) =>
+  settle(commands.spacesMoveTabs(ids, space));

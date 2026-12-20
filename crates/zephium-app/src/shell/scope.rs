@@ -31,12 +31,15 @@ pub(crate) fn store_move(from: Partition, to: Partition) -> StoreMove {
 
 impl Shell {
     /// Extensions may address Browse tabs throughout their profile, but never
-    /// the tab currently borrowed or owned by the Work pane. Agent contexts
-    /// have separate identities and are never members of `items`.
+    /// the tab currently borrowed or owned by the Work pane, nor a tab of a
+    /// sign-in set: extensions run only with the profile's own sign-ins.
+    /// Agent contexts have separate identities and are never members of
+    /// `items`.
     pub(super) fn extension_tab_in_scope(&self, id: ItemId, profile: ProfileId) -> bool {
         !self.profile_deletion_quarantines(profile)
             && self.profile_of_item(id) == Some(profile)
             && self.items.tab(id).is_some()
+            && self.jar_of_item(id).is_main()
             && self.work_pane.as_ref().is_none_or(|pane| pane.tab != id)
     }
 

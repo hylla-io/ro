@@ -64,7 +64,7 @@
       type="button"
       class="ui-menu-item row"
       data-dismiss
-      onclick={() => clearRequest.ask(page.url)}
+      onclick={() => clearRequest.ask(page.url, page.tab)}
     >
       <span class="ui-menu-icon" aria-hidden="true"><Icon icon={CookieIcon} size={16} /></span>
       <span class="label">{m.site_info_clear_data()}</span>

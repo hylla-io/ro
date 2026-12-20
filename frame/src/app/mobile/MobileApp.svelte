@@ -21,6 +21,7 @@
   import { copy } from "./copy";
   import type { Transport } from "./ipc";
   import { hostOf } from "./model/format";
+  import { waitsForSignIns } from "./model/spaces";
   import { moveFocus } from "./focus";
   import { pageInsets, sheetArea, WIDE_QUERY } from "./model/layout";
 
@@ -35,6 +36,8 @@
   let area = $state({ x: 0, y: 0, width: 0, height: 0 });
   const blank = $derived(app.blank);
   const failure = $derived(app.failure);
+  // A tab whose space's sign-ins this device lacks shows why, never its page.
+  const waiting = $derived(app.activeTab ? waitsForSignIns(app.library, app.activeTab.id) : false);
   const bars = $derived(app.navigationShown);
 
   /** The open sheet's panel, which native cuts out of the page, or null. */
@@ -188,6 +191,11 @@
         <PaneBoxes {app} {transport} {area} />
       {:else if app.ready && blank}
         <StartPage {app} {transport} />
+      {:else if waiting}
+        <div class="failure" role="status">
+          <h2>{copy.signInsWaitingTitle}</h2>
+          <p>{copy.signInsWaiting}</p>
+        </div>
       {:else if failure && app.activeTab}
         <div class="failure" role="alert">
           <h2>{copy.loadFailed}</h2>

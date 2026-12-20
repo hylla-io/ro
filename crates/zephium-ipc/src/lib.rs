@@ -618,8 +618,11 @@ pub struct StoreAskView {
     /// Names the question; the answer carries it back.
     pub ask: String,
     pub kind: StoreAskKind,
-    /// The tab that would move, for focus to return to.
+    /// The tab that would move (the first, when several do), for focus to
+    /// return to.
     pub tab: Option<String>,
+    /// How many pages would reload in other sign-ins.
+    pub pages: u32,
     pub space: String,
     pub space_name: String,
 }
@@ -695,6 +698,9 @@ pub struct ItemsState {
     /// The focused profile's sign-in sets, in the order they were made.
     /// Empty for a private window.
     pub login_sets: Vec<LoginSetView>,
+    /// Whether this platform gives sign-in sets stores of their own. Where
+    /// it does not, the frame offers no sets and the shell refuses them.
+    pub login_sets_available: bool,
     pub store_ask: Option<StoreAskView>,
 }
 
@@ -1057,8 +1063,10 @@ pub enum BrowsingDataCall {
     /// Everything stored for one site, named as `Sites` names it.
     ForgetSite { site: String },
     /// Everything stored for the site of one page, named by its origin
-    /// (`https://host[:port]`), for a command on the page in front.
-    ForgetPage { origin: String },
+    /// (`https://host[:port]`), for a command on that page. `tab` names the
+    /// page, so only the store it uses forgets the site: a page of a
+    /// sign-in set leaves the profile's own sign-ins alone.
+    ForgetPage { origin: String, tab: String },
     /// Signs every site out of one sign-in set: its cookies, site data and
     /// cache. History and the profile's own sign-ins stay.
     ClearSignIns { set: String },
@@ -1076,8 +1084,12 @@ impl BrowsingDataCall {
             } => *history || *cookies || *cache || *downloads,
             Self::Sites => true,
             Self::ForgetSite { site } => zephium_core::browsing_data::is_site_name(site),
-            Self::ForgetPage { origin } => zephium_core::browsing_data::page_origin_host(origin)
-                .is_some_and(|host| zephium_core::browsing_data::is_site_name(&host)),
+            Self::ForgetPage { origin, tab } => {
+                zephium_core::browsing_data::page_origin_host(origin)
+                    .is_some_and(|host| zephium_core::browsing_data::is_site_name(&host))
+                    && zephium_core::ids::ItemId::parse(tab)
+                        .is_some_and(|id| id.to_string() == *tab)
+            }
             Self::ClearSignIns { set } => {
                 zephium_core::ids::LoginSetId::parse(set).is_some_and(|id| id.to_string() == *set)
             }
@@ -1993,6 +2005,7 @@ mod browsing_data_tests {
             },
             BrowsingDataCall::ForgetPage {
                 origin: "https://www.example.com:8443".into(),
+                tab: zephium_core::ids::ItemId::from(7).to_string(),
             },
         ] {
             assert!(call.validate(), "{call:?}");
@@ -2018,10 +2031,22 @@ mod browsing_data_tests {
         ] {
             assert!(
                 !BrowsingDataCall::ForgetPage {
-                    origin: origin.into()
+                    origin: origin.into(),
+                    tab: zephium_core::ids::ItemId::from(7).to_string(),
                 }
                 .validate(),
                 "{origin:?}"
+            );
+        }
+        // A page command names its page by an exact id.
+        for tab in ["", "7", "not-an-id", " 01JG0000000000000000000007"] {
+            assert!(
+                !BrowsingDataCall::ForgetPage {
+                    origin: "https://example.com".into(),
+                    tab: tab.into(),
+                }
+                .validate(),
+                "{tab:?}"
             );
         }
     }

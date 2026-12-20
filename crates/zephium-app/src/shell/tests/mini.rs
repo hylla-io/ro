@@ -65,6 +65,7 @@ fn mini(hosts: bool) -> Mini {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let log: Log = Arc::new(Mutex::new(Vec::new()));
@@ -1039,4 +1040,128 @@ fn open_in_zephium_waits_for_a_browser_page_to_return_first() {
     assert!(!shell.mini.windows.contains_key(&window));
     assert!(engine.calls().contains(&release));
     assert_eq!(active_id(&screen), page);
+}
+
+/// A mini window whose page opened in a space of its own sign-ins, "Work",
+/// while the main window shows that space; and the profile's first space.
+fn mini_in_work(shell: &mut Shell, screen_space: impl Fn(&Shell) -> SpaceId) -> (SpaceId, SpaceId) {
+    let home = screen_space(shell);
+    let created = shell.handle_operation(Command::Space(Box::new(crate::SpaceCommand::Create {
+        name: "Work".into(),
+        look: zephium_core::spaces::SpaceLook::default(),
+        jar: crate::JarChoice::New("Work".into()),
+    })));
+    assert_ne!(created.outcome, OperationOutcome::Rejected);
+    (home, screen_space(shell))
+}
+
+#[test]
+fn a_mini_pages_question_brings_the_main_window_forward_and_one_yes_is_enough() {
+    let (mut shell, engine, chrome, screen) = setup_with_async_chrome();
+    let raised = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (count, sink) = (raised.clone(), screen.clone());
+    shell.emit = Box::new(move |projection| {
+        if matches!(projection, Projection::RaiseWindow) {
+            count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+        apply_projection(&mut sink.lock().unwrap(), projection);
+    });
+    engine
+        .hosts_mini_windows
+        .store(true, std::sync::atomic::Ordering::Release);
+    shell.handle(Command::Bootstrap);
+    shell.handle(Command::SetAppSetting {
+        key: "tabs.external-position".into(),
+        value: "mini".into(),
+    });
+    let (home, _work) = mini_in_work(&mut shell, |shell| shell.windows.focused().unwrap().space);
+    shell.handle(Command::OpenExternal(vec!["https://example.com/".into()]));
+    let (window, page) = shell
+        .mini
+        .windows
+        .iter()
+        .map(|(window, mini)| (*window, mini.page))
+        .next()
+        .expect("a mini window");
+    shell.handle(Command::MiniAttached {
+        window,
+        size: Size::new(720.0, 640.0),
+    });
+    let profile = shell.windows.focused().unwrap().profile;
+
+    // The question shows in the main window, so that window comes forward.
+    let before = raised.load(std::sync::atomic::Ordering::Acquire);
+    shell.handle(Command::Mini {
+        window,
+        action: crate::MiniAction::OpenInSpace(home),
+    });
+    let question = last(&screen).store_ask.expect("the page asks first");
+    assert_eq!(question.space, home.to_string());
+    assert_eq!(
+        raised.load(std::sync::atomic::Ordering::Acquire),
+        before + 1
+    );
+
+    // A yes while a browser page is in front waits for it to step back,
+    // then completes without asking again.
+    shell.handle(Command::ShowBrowserPage(Some(crate::BrowserPage::Settings)));
+    shell.handle_operation(Command::Space(Box::new(crate::SpaceCommand::Answer {
+        ask: question.ask.parse().unwrap(),
+        accept: true,
+    })));
+    assert!(shell.mini.windows.contains_key(&window));
+    let (revision, _) = chrome.complete_browser_return(true);
+    shell.browser_chrome_restored(revision, true);
+
+    assert!(last(&screen).store_ask.is_none(), "asked once only");
+    assert!(!shell.mini.windows.contains_key(&window));
+    assert_eq!(shell.windows.focused().unwrap().space, home);
+    assert_eq!(active_id(&screen), page);
+    assert_eq!(
+        shell.partition_of(page),
+        shell.partition_of_profile(profile)
+    );
+}
+
+#[test]
+fn a_yes_agrees_only_to_the_sign_ins_it_named() {
+    let mut mini = mini(true);
+    let (home, work) = mini_in_work(&mut mini.shell, |shell| {
+        shell.windows.focused().unwrap().space
+    });
+    let profile = mini.shell.windows.focused().unwrap().profile;
+    let set = mini.shell.spaces.get(work).unwrap().jar.set().unwrap();
+    let (window, page) = mini.open_shown("https://example.com/");
+    mini.shell.handle(Command::Mini {
+        window,
+        action: crate::MiniAction::OpenInSpace(home),
+    });
+    let asked = last(&mini.screen).store_ask.expect("the page asks first");
+
+    // Before the answer, Home itself takes other sign-ins (it has no open
+    // page, so nothing asks).
+    let name = mini.shell.spaces.get(home).unwrap().name.clone();
+    let changed =
+        mini.shell
+            .handle_operation(Command::Space(Box::new(crate::SpaceCommand::Update {
+                id: home,
+                name,
+                look: zephium_core::spaces::SpaceLook::default(),
+                jar: crate::JarChoice::New("Bank".into()),
+            })));
+    assert_ne!(changed.outcome, OperationOutcome::Rejected);
+    assert!(mini.shell.spaces.get(home).unwrap().jar.set().is_some());
+
+    // The yes was for the profile's own sign-ins, not Bank's: the page stays
+    // and the person is asked about Bank.
+    mini.shell
+        .handle_operation(Command::Space(Box::new(crate::SpaceCommand::Answer {
+            ask: asked.ask.parse().unwrap(),
+            accept: true,
+        })));
+    assert!(mini.shell.mini.windows.contains_key(&window));
+    assert_eq!(mini.shell.partition_of(page), Partition::Jar(profile, set));
+    let again = last(&mini.screen).store_ask.expect("asked about Bank");
+    assert_ne!(again.ask, asked.ask);
+    assert_eq!(again.space, home.to_string());
 }

@@ -154,9 +154,9 @@ impl LibraryHost for ShellLibrary {
             name: mac_name(),
             spaces: library_of(&snapshot).0,
             tabs: presence_of(&snapshot),
-            // Always a list, empty too: it tells each device that this Mac
-            // takes sign-in edits.
-            logins: Some(logins_of(&snapshot)),
+            // A list, empty too, tells each device that this Mac takes
+            // sign-in edits; none where its browser gives sets no stores.
+            logins: logins_of(&snapshot),
         })
     }
 
@@ -337,16 +337,18 @@ fn space_of(space: &SyncSpace) -> LibSpace {
     }
 }
 
-/// The shared profile's sign-in sets as the library holds them.
-fn logins_of(snapshot: &SyncLibrarySnapshot) -> Vec<LibLoginSet> {
-    snapshot
-        .logins
-        .iter()
-        .map(|set: &SyncLoginSet| LibLoginSet {
-            id: set.id.to_string(),
-            name: set.name.clone(),
-        })
-        .collect()
+/// The shared profile's sign-in sets as the library holds them; None where
+/// the browser offers none.
+fn logins_of(snapshot: &SyncLibrarySnapshot) -> Option<Vec<LibLoginSet>> {
+    snapshot.logins.as_ref().map(|logins| {
+        logins
+            .iter()
+            .map(|set: &SyncLoginSet| LibLoginSet {
+                id: set.id.to_string(),
+                name: set.name.clone(),
+            })
+            .collect()
+    })
 }
 
 /// A space's sign-ins from the library's `login`; none when it names no set
@@ -404,7 +406,7 @@ fn decide(
     let logins = logins_of(snapshot);
     let mut library = Library {
         spaces: spaces.clone(),
-        logins: Some(logins.clone()),
+        logins: logins.clone(),
         ..Library::default()
     };
     let mut after_open = open.clone();
@@ -414,7 +416,7 @@ fn decide(
     }
     // A new set comes before the spaces that use it; a deleted one after the
     // last space that used it is gone or moved off it.
-    let (made, gone) = login_edits(&logins, library.login_sets());
+    let (made, gone) = login_edits(logins.as_deref().unwrap_or_default(), library.login_sets());
     let mut edits = made;
     edits.extend(edits_between(
         (&spaces, &open),

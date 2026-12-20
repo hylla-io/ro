@@ -18,6 +18,8 @@ export function initialItemsState(): ItemsState {
     active: null,
     split_group: null,
     login_sets: [],
+    // Nothing is offered until native says this platform keeps sets.
+    login_sets_available: false,
     store_ask: null,
   };
 }

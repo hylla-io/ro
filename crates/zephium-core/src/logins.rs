@@ -88,6 +88,35 @@ pub enum LoginSetError {
     InUse(Vec<SpaceId>),
 }
 
+/// The 16 bytes that name `profile`'s Work website data store: the store
+/// Work's own pages use, apart from the profile's. Stable, and never the
+/// profile's own bytes. The engine names that store with exactly these bytes.
+pub fn work_store_identifier(profile: ProfileId) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    const DOMAIN: &[u8] = b"zephium.work-website-data.v1\0";
+    let digest = Sha256::new()
+        .chain_update(DOMAIN)
+        .chain_update(profile.bytes())
+        .finalize();
+    let mut id = [0_u8; 16];
+    id.copy_from_slice(&digest[..16]);
+    // WebKit takes the identifier as an RFC 9562 UUID; version 8 is custom.
+    id[6] = (id[6] & 0x0f) | 0x80;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    if id == profile.bytes() {
+        id[15] ^= 1;
+    }
+    id
+}
+
+/// Whether set id `set` names a store that is already `profile`'s: its own
+/// store or its Work store. Such a set would share that store's sign-ins,
+/// and erasing it would erase them.
+pub fn names_profile_store(set: LoginSetId, profile: ProfileId) -> bool {
+    let store = set.bytes();
+    store == profile.bytes() || store == work_store_identifier(profile)
+}
+
 /// A name a person gave a sign-in set, trimmed and bounded, or nothing when
 /// blank.
 pub fn login_set_name(name: &str) -> Option<String> {
@@ -151,8 +180,9 @@ impl LoginSets {
     }
 
     /// Makes a new, signed-out set for `profile`. The id is minted at the
-    /// shell edge; one that equals a profile's id is refused, because that
-    /// profile's own store already carries those bytes.
+    /// shell edge, or comes from a linked device; one that names any known
+    /// profile's own store or Work store is refused, because that store
+    /// already carries those bytes.
     pub fn create(
         &mut self,
         id: LoginSetId,
@@ -168,7 +198,11 @@ impl LoginSets {
             }
             Some(_) => {}
         }
-        if self.map.contains_key(&id) || profiles.get(ProfileId::from_bytes(id.bytes())).is_some() {
+        if self.map.contains_key(&id)
+            || profiles
+                .iter()
+                .any(|known| names_profile_store(id, known.id))
+        {
             return Err(LoginSetError::IdTaken);
         }
         if self.map.len() >= MAX_SESSION_LOGIN_SETS
@@ -335,7 +369,41 @@ mod tests {
             sets.create(clash, ProfileId::from(ME), "Work", &profiles),
             Err(LoginSetError::IdTaken)
         );
+        // Nor may a set take any known profile's Work store, the one asking
+        // or another: that store keeps Work's own sign-ins.
+        for owner in [ME, YOU] {
+            let work = LoginSetId::from_bytes(work_store_identifier(ProfileId::from(owner)));
+            assert_eq!(
+                sets.create(work, ProfileId::from(ME), "Work", &profiles),
+                Err(LoginSetError::IdTaken)
+            );
+        }
         assert!(sets.is_empty());
+    }
+
+    #[test]
+    fn the_work_store_identifier_is_fixed_and_never_the_profiles_own() {
+        // The engine names a profile's Work store with these bytes on disk;
+        // they must never change.
+        assert_eq!(
+            work_store_identifier(ProfileId::from(1)),
+            [29, 32, 228, 32, 109, 193, 130, 37, 179, 46, 210, 151, 245, 46, 45, 247]
+        );
+        let profile = ProfileId::generate();
+        assert_ne!(work_store_identifier(profile), profile.bytes());
+        assert_ne!(
+            work_store_identifier(profile),
+            work_store_identifier(ProfileId::generate())
+        );
+        assert!(names_profile_store(
+            LoginSetId::from_bytes(profile.bytes()),
+            profile
+        ));
+        assert!(names_profile_store(
+            LoginSetId::from_bytes(work_store_identifier(profile)),
+            profile
+        ));
+        assert!(!names_profile_store(LoginSetId::generate(), profile));
     }
 
     #[test]

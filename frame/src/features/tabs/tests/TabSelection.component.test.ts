@@ -19,7 +19,7 @@ const native = vi.hoisted(() => ({
     operation_id: null,
   })),
   mute: vi.fn(async (_id: string, _muted: boolean) => ({ accepted: true, operation_id: null })),
-  move: vi.fn(async (_id: string, _space: string) => ({ accepted: true, operation_id: null })),
+  move: vi.fn(async (_ids: string[], _space: string) => ({ accepted: true, operation_id: null })),
 }));
 
 vi.mock("$shared/platform", () => ({ IS_MAC: false, IS_WINDOWS: true }));
@@ -31,7 +31,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     tabsClose: native.close,
     tabsSetEssential: native.essential,
     tabSetMuted: native.mute,
-    spacesMoveTab: native.move,
+    spacesMoveTabs: native.move,
     tabDragOver: async () => {},
     swipeRegion: async () => false,
   });
@@ -86,6 +86,7 @@ async function list(
     active: "a",
     split_group: options.split ? { members: options.split } : null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   };
   flushSync(() => emitNativeEvent("itemsChanged", snapshot));
@@ -322,12 +323,8 @@ test("Move to space sends every selected ID to the chosen space", async () => {
   expect([...picker.options].map((option) => option.value)).toEqual(["", "work"]);
   picker.value = "work";
   picker.dispatchEvent(new Event("change", { bubbles: true }));
-  await expect
-    .poll(() => native.move.mock.calls)
-    .toEqual([
-      ["a", "work"],
-      ["b", "work"],
-    ]);
+  // One move for the selection, so native asks once for every tab.
+  await expect.poll(() => native.move.mock.calls).toEqual([[["a", "b"], "work"]]);
 });
 
 test.each([true, false])(

@@ -34,8 +34,8 @@ vi.mock("$domain/permissions", async (original) => ({
   sitePermissions: { list: native.list, set: native.set },
 }));
 vi.mock("$domain/webext", async (original) => {
-  const { webext } = await original<typeof import("$domain/webext")>();
-  return { webext: { ...webext, isAvailable: () => native.extensions } };
+  const mod = await original<typeof import("$domain/webext")>();
+  return { ...mod, webext: { ...mod.webext, isAvailable: () => native.extensions } };
 });
 vi.mock("$domain/blocker", async (original) => ({
   ...(await original<typeof import("$domain/blocker")>()),
@@ -103,6 +103,7 @@ async function shell(over: Parameters<typeof tabFixture>[0] = {}) {
     active: tab.id,
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   return render(Shell);

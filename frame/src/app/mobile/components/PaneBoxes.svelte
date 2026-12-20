@@ -5,6 +5,7 @@
   import type { Transport } from "../ipc";
   import { appletNameOf } from "../model/applets";
   import { hostOf, isBlank, titleOf } from "../model/format";
+  import { waitsForSignIns } from "../model/spaces";
   import StartPage from "./StartPage.svelte";
 
   /*
@@ -47,12 +48,15 @@
       if (right - left < 1 || bottom - top < 1) return [];
       const rect = { x: left - area.x, y: top - area.y, width: right - left, height: bottom - top };
       const blank = isBlank(tab.url);
-      const failure = blank ? null : (tab.error ?? null);
-      if (!blank && failure === null) return [];
+      // A pane whose space's sign-ins this device lacks has no page view:
+      // it says why instead.
+      const waiting = !blank && waitsForSignIns(app.library, tab.id);
+      const failure = blank || waiting ? null : (tab.error ?? null);
+      if (!blank && !waiting && failure === null) return [];
       const name = blank
         ? copy.newTabPane
         : (appletNameOf(tab.url) ?? titleOf(tab, hostOf(tab.url)));
-      return [{ rect, tab, blank, failure, name, focused: tab.id === app.state.activeId }];
+      return [{ rect, tab, blank, waiting, failure, name, focused: tab.id === app.state.activeId }];
     });
   });
 
@@ -92,6 +96,11 @@
     >
       {#if box.focused && box.blank}
         <StartPage {app} {transport} />
+      {:else if box.focused && box.waiting}
+        <div class="failure" role="status">
+          <h2>{copy.signInsWaitingTitle}</h2>
+          <p>{copy.signInsWaiting}</p>
+        </div>
       {:else if box.focused}
         <div class="failure" role="alert">
           <h2>{copy.loadFailed}</h2>
@@ -103,8 +112,12 @@
         </div>
       {:else}
         <div class="idle">
-          <h2>{box.blank ? copy.newTabPane : copy.loadFailed}</h2>
-          {#if box.failure}
+          <h2>
+            {box.blank ? copy.newTabPane : box.waiting ? copy.signInsWaitingTitle : copy.loadFailed}
+          </h2>
+          {#if box.waiting}
+            <p>{copy.signInsWaiting}</p>
+          {:else if box.failure}
             <p>{box.failure}</p>
             <p class="failed-host">{hostOf(box.tab.url)}</p>
           {/if}

@@ -218,6 +218,15 @@ impl Shell {
         {
             return rejected(ExtensionBrowserRequestRejection::InvalidScope);
         }
+        // A space of a sign-in set is out of extensions' reach: they may not
+        // open a page there either.
+        if self
+            .spaces
+            .get(window.space)
+            .is_none_or(|space| !space.jar.is_main())
+        {
+            return rejected(ExtensionBrowserRequestRejection::InvalidScope);
+        }
         if !active {
             return rejected(ExtensionBrowserRequestRejection::Unsupported);
         }

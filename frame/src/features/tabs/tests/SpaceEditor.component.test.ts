@@ -12,6 +12,8 @@ const native = vi.hoisted(() => ({
   kind: "default" as "default" | "incognito",
   login: null as string | null,
   sets: [] as { id: string; name: string; spaces: string[] }[],
+  available: true,
+  ask: null as object | null,
 }));
 vi.mock("$domain/tabs", () => ({
   tabs: {
@@ -20,6 +22,8 @@ vi.mock("$domain/tabs", () => ({
     profile: () => ({ id: native.profile, kind: native.kind }),
     spaces: () => [{ id: "studio", login: native.login }],
     loginSets: () => native.sets,
+    loginSetsAvailable: () => native.available,
+    storeAsk: () => native.ask,
   },
 }));
 
@@ -52,6 +56,8 @@ afterEach(() => {
   native.kind = "default";
   native.login = null;
   native.sets = [];
+  native.available = true;
+  native.ask = null;
 });
 
 test("Done waits for the name and keeps it available to retry after a refusal", async () => {
@@ -230,6 +236,27 @@ test("one labelled picker offers Main, each set and New sign-ins…", async () =
   expect(options).toEqual(["Main", "Work", "Client", "New sign-ins…"]);
   // Main keeps the profile's own sign-ins: nothing to explain.
   expect(screen.getByText(HELP).query()).toBeNull();
+});
+
+test("a platform without set stores offers no sign-ins picker", async () => {
+  native.available = false;
+  native.sets = [{ id: "work", name: "Work", spaces: [] }];
+  const { screen } = await edit();
+  await expect.element(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Sign-ins" }).query()).toBeNull();
+});
+
+test("Escape under an open sign-ins question leaves the editor to it", async () => {
+  native.ask = { ask: 1 };
+  const { screen, close, name } = await edit();
+  await name.fill("Renamed");
+  await userEvent.keyboard("{Escape}");
+  // The question takes Escape; the editor neither restores nor closes.
+  await expect.element(name).toHaveValue("Renamed");
+  expect(close).not.toHaveBeenCalled();
+  native.ask = null;
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Studio");
 });
 
 test("choosing a set sends it alone and the picker follows what native holds", async () => {

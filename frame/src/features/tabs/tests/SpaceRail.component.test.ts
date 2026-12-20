@@ -69,6 +69,7 @@ async function rail(
     active: "a",
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   sidebar.setMode("compact");

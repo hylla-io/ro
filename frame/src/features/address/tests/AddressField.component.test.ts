@@ -89,6 +89,7 @@ async function field(
     active: tab.id,
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   const screen = await render(AddressFieldHost, props);
@@ -280,6 +281,7 @@ test("the trailing controls are told about a secure web page, with nothing wrong
   const { screen } = await trailed();
   expect(told(screen)).toEqual({
     url: "https://www.wikipedia.org/wiki/Premium",
+    tab: tabs.activeId(),
     security: "secure",
     warning: null,
     capture: null,

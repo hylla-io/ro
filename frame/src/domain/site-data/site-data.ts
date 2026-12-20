@@ -82,12 +82,16 @@ export function pageSite(url: string | null | undefined): { origin: string; host
   }
 }
 
-/** Removes everything the profile stored for the site of a page: its cookies
- *  and the storage of its origins. Open tabs keep running. A site-info
- *  popover calls this once the person has confirmed. */
-export async function clearDataForPage(profile: string, url: string): Promise<ClearOutcome> {
+/** Removes everything stored for the site of a page, in the sign-ins that
+ *  page uses: its cookies and the storage of its origins. Open tabs keep
+ *  running. A site-info popover calls this once the person has confirmed. */
+export async function clearDataForPage(
+  profile: string,
+  url: string,
+  tab: string,
+): Promise<ClearOutcome> {
   const site = pageSite(url);
   return site === null
     ? "failed"
-    : outcome(await call(profile, { kind: "forget_page", origin: site.origin }));
+    : outcome(await call(profile, { kind: "forget_page", origin: site.origin, tab }));
 }

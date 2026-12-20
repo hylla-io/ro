@@ -74,6 +74,7 @@ async function rail(over: Parameters<typeof tabFixture>[0]) {
     active: tab.id,
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   const screen = await render(SidebarHeader, { compact: true, ontoggle: () => {} });

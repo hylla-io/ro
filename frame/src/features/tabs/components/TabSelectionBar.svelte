@@ -140,11 +140,10 @@
             onchange={(event) => {
               const space = event.currentTarget.value;
               event.currentTarget.value = "";
-              if (space)
-                void run(
-                  selected.map((tab) => tab.id),
-                  (id) => tabs.moveTabToSpace(id, space),
-                );
+              // One move for the whole selection, so native asks once when
+              // the tabs would change sign-ins.
+              const ids = selected.map((tab) => tab.id);
+              if (space) void run([space], (target) => tabs.moveTabsToSpace(ids, target));
             }}
           >
             <option value="" disabled>{m.native_move_to_space()}</option>

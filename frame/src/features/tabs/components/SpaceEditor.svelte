@@ -67,6 +67,8 @@
   const signIns = $derived(tabs.spaces().find((entry) => entry.id === id)?.login ?? null);
   const sets = $derived(tabs.loginSets());
   const privateWindow = $derived(tabs.profile()?.kind === "incognito");
+  // Sign-ins are offered only where this platform keeps sets.
+  const offersSignIns = $derived(!privateWindow && tabs.loginSetsAvailable());
   let picker = $state<HTMLSelectElement>();
   let naming = $state(false);
   let newName = $state("");
@@ -242,6 +244,9 @@
   $effect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+      // The question over the editor takes Escape: it cancels the question
+      // and leaves the editor as it is.
+      if (tabs.storeAsk()) return;
       event.preventDefault();
       event.stopPropagation();
       if (deleting) return;
@@ -340,7 +345,7 @@
         </div>
       </div>
 
-      {#if !privateWindow}
+      {#if offersSignIns}
         <div class="group">
           <label class="group-head" for={`${uid}-sign-ins`}>{m.sign_ins_label()}</label>
           <select

@@ -3933,6 +3933,10 @@ impl Engine for WebviewEngine {
         NativeDispatch::from_scheduled(dispatched)
     }
 
+    fn has_login_set_stores(&self) -> bool {
+        host::PLATFORM_HAS_LOGIN_SET_STORES
+    }
+
     fn erase_login_set_data(
         &self,
         profile: ProfileId,

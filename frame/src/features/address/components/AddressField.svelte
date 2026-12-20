@@ -137,6 +137,7 @@
     activeContent === "web" && security !== "none" && surface.currentPage() === null
       ? {
           url: activeUrl,
+          tab: tabs.activeId(),
           security,
           warning:
             security === "untrusted"

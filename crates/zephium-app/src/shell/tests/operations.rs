@@ -1503,6 +1503,7 @@ fn find_follows_the_page_in_front_and_answers_only_for_it() {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let (sink, view) = (results.clone(), screen.clone());

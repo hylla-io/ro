@@ -42,6 +42,7 @@ test("Cmd-click selects on macOS while Ctrl-click retains ordinary activation", 
       active: "a",
       split_group: null,
       login_sets: [],
+      login_sets_available: true,
       store_ask: null,
     }),
   );

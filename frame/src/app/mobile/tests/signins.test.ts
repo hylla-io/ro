@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { copy } from "../copy";
 import type { LibraryState } from "../ipc";
-import { askWording, loginSetsOf, signInsOf, spacesUsing } from "../model/spaces";
+import { askWording, loginSetsOf, signInsOf, spacesUsing, waitsForSignIns } from "../model/spaces";
 
 // Sign-ins per space as the chrome reads them: offered only by a Mac that
 // takes them, the spaces that hold a set, and the words of each question.
@@ -69,5 +69,17 @@ describe("sign-ins per space", () => {
     expect(remove.title).toBe("Sign out of these sites?");
     expect(remove.lines[0]).toBe("These sign-ins will be removed.");
     expect(remove.danger).toBe(true);
+  });
+});
+
+describe("a Mac that stops sending sign-ins", () => {
+  it("leaves the tabs it names waiting, with words that say why", () => {
+    const state = { ...library(false), waitingTabs: ["t1"] };
+    expect(waitsForSignIns(state, "t1")).toBe(true);
+    expect(waitsForSignIns(state, "t2")).toBe(false);
+    expect(waitsForSignIns(library(true), "t1")).toBe(false);
+    expect(copy.signInsWaiting).toBe(
+      "This space's sign-ins are not available until your Mac is reachable again.",
+    );
   });
 });

@@ -231,6 +231,9 @@ pub struct LibraryModel {
     /// The first exchange with a Mac runs: edits made meanwhile queue, so
     /// they reach the Mac after what this device sent it.
     linking: bool,
+    /// The set each space used when the Mac last took sign-ins, kept while
+    /// it does not (a downgraded or another Mac): those spaces' tabs wait.
+    held_logins: BTreeMap<String, String>,
 }
 
 /// Open tabs without their titles.
@@ -345,6 +348,7 @@ impl LibraryModel {
             devices: saved.devices,
             mac_supported: saved.mac_supported,
             last_exchange_at: saved.last_exchange_at,
+            held_logins: saved.held_logins,
             ..Self::default()
         };
         model.settle();
@@ -360,6 +364,7 @@ impl LibraryModel {
             devices: self.devices.clone(),
             mac_supported: self.mac_supported,
             last_exchange_at: self.last_exchange_at,
+            held_logins: self.held_logins.clone(),
             ..SavedLibrary::default()
         }
     }
@@ -409,8 +414,10 @@ impl LibraryModel {
     }
 
     /// The data store tab `tab_id`'s page uses: its space's, or for a tab
-    /// the list has not shown yet, the space it will be placed in.
-    pub fn store_of(&self, tab_id: &str, private: bool) -> Store {
+    /// the list has not shown yet, the space it will be placed in. None
+    /// while that space's sign-ins are not available: the Mac stopped
+    /// sending sign-ins, and the page waits rather than open with others.
+    pub fn store_of(&self, tab_id: &str, private: bool) -> Option<Store> {
         let view = self.view();
         let space = match self.tabs.iter().find(|tab| tab.id == tab_id) {
             Some(tab) => tab.space.clone(),
@@ -419,11 +426,21 @@ impl LibraryModel {
                 None => self.current_space.clone(),
             },
         };
-        data_store::store_for(&view, resolve(&view, space.as_deref()).as_deref(), private)
+        self.placed_store(&view, resolve(&view, space.as_deref()).as_deref(), private)
     }
 
-    /// Every tab's data store, by tab id.
-    pub fn tab_stores(&self) -> HashMap<String, Store> {
+    /// The store of a page in `space`, or None while it waits for that
+    /// space's sign-ins.
+    fn placed_store(&self, view: &Library, space: Option<&str>, private: bool) -> Option<Store> {
+        let waits = !private
+            && !view.takes_logins()
+            && space.is_some_and(|space| self.held_logins.contains_key(space));
+        (!waits).then(|| data_store::store_for(view, space, private))
+    }
+
+    /// Every tab's data store, by tab id; None for a tab that waits for its
+    /// space's sign-ins.
+    pub fn tab_stores(&self) -> HashMap<String, Option<Store>> {
         let view = self.view();
         self.tabs
             .iter()
@@ -431,10 +448,36 @@ impl LibraryModel {
                 let space = resolve(&view, tab.space.as_deref());
                 (
                     tab.id.clone(),
-                    data_store::store_for(&view, space.as_deref(), tab.private),
+                    self.placed_store(&view, space.as_deref(), tab.private),
                 )
             })
             .collect()
+    }
+
+    /// The tabs that wait for their space's sign-ins, as a Mac that stopped
+    /// sending sign-ins left them, in list order.
+    pub fn waiting_tabs(&self) -> Vec<String> {
+        let stores = self.tab_stores();
+        self.tabs
+            .iter()
+            .filter(|tab| stores.get(&tab.id).is_some_and(Option::is_none))
+            .map(|tab| tab.id.clone())
+            .collect()
+    }
+
+    /// Keeps which set each space used while the Mac took sign-ins, once it
+    /// stops: never a reason to delete a store, only to keep a page from
+    /// opening with other sign-ins. A Mac that takes them again ends it.
+    fn hold_logins(&mut self, before: &Library) {
+        if self.view().takes_logins() {
+            self.held_logins.clear();
+        } else if before.takes_logins() {
+            self.held_logins = before
+                .spaces
+                .iter()
+                .filter_map(|space| Some((space.id.clone(), space.login.clone()?)))
+                .collect();
+        }
     }
 
     /// The stores of every sign-in set; None while the Mac takes no
@@ -1337,6 +1380,7 @@ impl LibraryModel {
     ) -> ExchangeOutcome {
         let stores_before = self.tab_stores();
         let sets_before = self.set_stores();
+        let view_before = self.view();
         let (report, devices, icons) = match result {
             StateSync::Unsupported => {
                 self.end_linking();
@@ -1473,6 +1517,7 @@ impl LibraryModel {
                 plural(refused, "change", "changes")
             ));
         }
+        self.hold_logins(&view_before);
         self.note_store_changes(&stores_before, sets_before, &mut outcome);
         outcome.changed = before != self.state() || !outcome.effects.is_empty();
         outcome.resend = self.published.as_ref() != Some(&self.presence());
@@ -1483,22 +1528,25 @@ impl LibraryModel {
     /// other sign-ins (said in a notice, by space), and sets deleted.
     fn note_store_changes(
         &self,
-        stores_before: &HashMap<String, Store>,
+        stores_before: &HashMap<String, Option<Store>>,
         sets_before: Option<HashSet<[u8; 16]>>,
         outcome: &mut ExchangeOutcome,
     ) {
         let view = self.view();
         let mut spaces: Vec<String> = Vec::new();
         for (tab, store) in self.tab_stores() {
-            if stores_before
-                .get(&tab)
-                .is_some_and(|before| *before != store)
-            {
-                outcome.stores_changed = true;
-                if let Some(space) = self.space_of(&tab) {
-                    if !spaces.contains(&space) {
-                        spaces.push(space);
-                    }
+            let Some(before) = stores_before.get(&tab).filter(|before| **before != store) else {
+                continue;
+            };
+            outcome.stores_changed = true;
+            // A tab that now waits for its sign-ins, or stops waiting, says
+            // so in its own page; only a real switch is a notice.
+            if before.is_none() || store.is_none() {
+                continue;
+            }
+            if let Some(space) = self.space_of(&tab) {
+                if !spaces.contains(&space) {
+                    spaces.push(space);
                 }
             }
         }
@@ -1557,6 +1605,7 @@ impl LibraryModel {
                 })
                 .collect(),
             takes_logins: view.takes_logins(),
+            waiting_tabs: self.waiting_tabs(),
             logins: view
                 .login_sets()
                 .iter()

@@ -8,6 +8,7 @@ import type { SitePage } from "../lib/address-model";
 function pageOf(over: Partial<SitePage> = {}): SitePage {
   return {
     url: "https://meet.example/room",
+    tab: null,
     security: "secure",
     warning: null,
     capture: null,

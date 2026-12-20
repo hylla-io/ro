@@ -35,6 +35,7 @@ test("jumping from settings search keeps the sidebar header visible", async () =
     nodes: [],
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
     projection_revision: revision(10),
     tabs: [tab],

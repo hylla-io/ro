@@ -60,6 +60,10 @@ pub(super) struct MiniWindow {
     /// The page takes the keyboard once its view is laid out, so a window
     /// that opens can be scrolled and typed into at once.
     focus_pending: std::cell::Cell<bool>,
+    /// The store the person agreed this page may reload in as it moves to
+    /// the main window. It outlives a handoff that waits for a browser page
+    /// to step back, so the person is not asked twice.
+    agreed: Option<Partition>,
 }
 
 #[derive(Debug, Default)]
@@ -294,6 +298,7 @@ impl Shell {
                 attached: false,
                 pinned: false,
                 focus_pending: std::cell::Cell::new(true),
+                agreed: None,
             },
         );
         (self.emit)(Projection::MiniOpened(zephium_ipc::MiniOpenedView {
@@ -619,23 +624,26 @@ impl Shell {
         window: WindowId,
         target: Option<SpaceId>,
     ) -> OperationDisposition {
-        self.open_mini_in_main_with(window, target, false)
+        self.open_mini_in_main_with(window, target)
     }
 
-    /// The same, once the person agreed to other sign-ins.
+    /// The same, once the person agreed the page may reload in `store`.
     pub(super) fn open_mini_in_main_answered(
         &mut self,
         window: WindowId,
         target: Option<SpaceId>,
+        store: Option<Partition>,
     ) -> OperationDisposition {
-        self.open_mini_in_main_with(window, target, true)
+        if let Some(mini) = self.mini.windows.get_mut(&window) {
+            mini.agreed = store;
+        }
+        self.open_mini_in_main_with(window, target)
     }
 
     fn open_mini_in_main_with(
         &mut self,
         window: WindowId,
         target: Option<SpaceId>,
-        confirmed: bool,
     ) -> OperationDisposition {
         let Some(mini) = self.mini.windows.get(&window) else {
             return operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope);
@@ -663,29 +671,20 @@ impl Shell {
             })
             .or(Some(origin))
             .filter(|space| self.owned_space(profile, *space));
-        let other_store = match landing.and_then(|space| self.space_partition(space)) {
-            Some(to) => match store_move(self.partition_of(id), to) {
-                StoreMove::Refused => {
-                    return operation_result(
-                        OperationOutcome::Rejected,
-                        OperationReason::InvalidScope,
-                    )
-                }
-                StoreMove::Same => false,
-                StoreMove::Other => true,
-            },
-            None => false,
-        };
-        if other_store && !confirmed {
-            return self.ask_store(
-                profile,
-                StoreAskAction::MiniToMain {
-                    window,
-                    target: landing,
-                },
-            );
+        let from = self.partition_of(id);
+        let to = landing.and_then(|space| self.space_partition(space));
+        match to.map(|to| store_move(from, to)) {
+            Some(StoreMove::Refused) => {
+                return operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope)
+            }
+            Some(StoreMove::Other) if !self.mini_agreed(window, to) => {
+                return self.ask_mini_store(profile, window, landing);
+            }
+            _ => {}
         }
-        let target = if other_store { landing } else { target };
+        // The page lands in the space that was checked, whatever the main
+        // window shows by the time it gets there.
+        let target = landing;
         // A browser page in front returns first; the whole handoff runs
         // again once it has, and the mini window stays until then.
         if self.active_browser_page().is_some() && !self.browser_return_ready {
@@ -744,6 +743,19 @@ impl Shell {
         {
             return operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope);
         }
+        // Checked again where the page really lands: a store nobody agreed
+        // to is asked about first, never taken silently.
+        let to = self.space_partition(space);
+        let other_store = match to.map(|to| store_move(from, to)) {
+            Some(StoreMove::Refused) | None => {
+                return operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope)
+            }
+            Some(StoreMove::Same) => false,
+            Some(StoreMove::Other) if !self.mini_agreed(window, to) => {
+                return self.ask_mini_store(profile, window, Some(space));
+            }
+            Some(StoreMove::Other) => true,
+        };
         let before = self.today_tabs(space).into_iter().next();
         if !self.items.move_tab_to_root(
             id,
@@ -770,6 +782,40 @@ impl Shell {
             reveal_main: true,
         }));
         mutation_result(native)
+    }
+
+    /// Whether the person agreed that the mini window's page reload in `to`.
+    fn mini_agreed(&self, window: WindowId, to: Option<Partition>) -> bool {
+        to.is_some()
+            && self
+                .mini
+                .windows
+                .get(&window)
+                .is_some_and(|mini| mini.agreed == to)
+    }
+
+    /// Asks before a mini window's page joins a space of other sign-ins.
+    /// The question shows in the main window, so that window comes forward.
+    fn ask_mini_store(
+        &mut self,
+        profile: ProfileId,
+        window: WindowId,
+        target: Option<SpaceId>,
+    ) -> OperationDisposition {
+        if let Some(mini) = self.mini.windows.get_mut(&window) {
+            mini.agreed = None;
+        }
+        let store = target.and_then(|space| self.space_partition(space));
+        let asked = self.ask_store(
+            profile,
+            StoreAskAction::MiniToMain {
+                window,
+                target,
+                store,
+            },
+        );
+        (self.emit)(Projection::RaiseWindow);
+        asked
     }
 
     /// Closes mini windows whose page went away underneath them, as a

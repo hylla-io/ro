@@ -77,6 +77,10 @@ pub struct LibraryState {
     pub takes_logins: bool,
     /// The sign-in sets, in order.
     pub logins: Vec<LoginSetView>,
+    /// Tabs whose space's sign-ins are not available here: the Mac stopped
+    /// sending sign-ins. Each shows a plain message, never its page with
+    /// other sign-ins, until the Mac sends them again.
+    pub waiting_tabs: Vec<String>,
 }
 
 /// One named set of sign-ins: a cookie store of its own on each device.

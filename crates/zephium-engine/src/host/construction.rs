@@ -1178,9 +1178,9 @@ impl EngineHost {
                 }
                 // A sign-in set's own store, with no extension runtime: one
                 // runtime serves one store, and tabs of other sign-ins run
-                // without extensions at first. No scriptlet context either,
-                // as it rides on that runtime.
-                Partition::Jar(_, set) => {
+                // without extensions at first. The blocker's scriptlets run
+                // there through the set's own scriptlet-only controller.
+                Partition::Jar(profile, set) => {
                     use wry::WebViewBuilderExtMacos;
                     let configuration =
                         match crate::platform::imp::new_login_set_configuration(set.bytes()) {
@@ -1198,6 +1198,8 @@ impl EngineHost {
                                 return None;
                             }
                         };
+                    self.scriptlets.attach_set(profile, set, &configuration);
+                    self.refresh_profile_scriptlets(profile);
                     (builder.with_webview_configuration(configuration), None)
                 }
                 Partition::Default(profile) | Partition::Persistent(profile) => {

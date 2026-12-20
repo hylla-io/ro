@@ -338,7 +338,13 @@ impl Shell {
             .and_then(|surface| surface.windows().first())
             .map_or(&[][..], ExtensionBrowserWindow::tabs);
         let mut previous_index = 0_usize;
-        for space in self.spaces.iter().filter(|space| space.profile == profile) {
+        // Extensions run only with the profile's own sign-ins: a space of a
+        // sign-in set is never listed to them.
+        for space in self
+            .spaces
+            .iter()
+            .filter(|space| space.profile == profile && space.jar.is_main())
+        {
             for placement in zephium_core::session::space_placements(space.id) {
                 self.append_extension_placement_tabs(
                     placement,

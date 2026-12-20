@@ -1763,6 +1763,58 @@ mod qa_settings_recovery_tests {
     }
 
     #[test]
+    fn restarting_keeps_a_spaces_sign_ins_and_lists_a_lost_set_for_erasure() {
+        use zephium_core::ids::LoginSetId;
+        use zephium_core::logins::Jar;
+        let me = ProfileId::from(9);
+        let registry: HashSet<ProfileId> = [me].into();
+        let work = LoginSetId::from(0x5e7 << 64 | 1);
+        let lost = LoginSetId::from(0x5e7 << 64 | 2);
+        let erased = LoginSetId::from(0x5e7 << 64 | 3);
+        // A set that names the profile's own store is neither kept nor erased.
+        let own = LoginSetId::from_bytes(me.bytes());
+        let space = |id: u128, jar: Option<LoginSetId>| {
+            serde_json::json!({
+                "id": SpaceId::from(id).to_string(),
+                "profile": me.to_string(),
+                "name": "S",
+                "jar": jar.map(|jar| jar.to_string()),
+            })
+        };
+        let preserved = serde_json::json!({
+            "profiles": [{"id": me.to_string(), "name": "Me", "kind": "default"}],
+            "spaces": [space(1, Some(work)), space(2, Some(lost)), space(3, Some(own)), space(4, None)],
+            "logins": [
+                {"id": work.to_string(), "profile": me.to_string(), "name": "Work"},
+                {"id": own.to_string(), "profile": me.to_string(), "name": "Own"},
+                {"id": "not a set"},
+            ],
+            "erasing_logins": [{"id": erased.to_string(), "profile": me.to_string()}],
+            "items": "damaged",
+        });
+        let state = restarted_session(&registry, Some(preserved.to_string().as_bytes()));
+        let jars: Vec<Jar> = state.spaces.iter().map(|space| space.jar).collect();
+        assert_eq!(jars, [Jar::Set(work), Jar::Main, Jar::Main, Jar::Main]);
+        assert_eq!(
+            state
+                .logins
+                .iter()
+                .map(|set| (set.id, set.name.as_str()))
+                .collect::<Vec<_>>(),
+            [(work, "Work")]
+        );
+        let erasing: Vec<LoginSetId> = state.erasing_logins.iter().map(|set| set.id).collect();
+        assert_eq!(erasing, [erased, lost]);
+        assert!(state.erasing_logins.iter().all(|set| set.profile == me));
+        // What the shell restores from it keeps the space on its set.
+        let restored = zephium_core::session::restore(state);
+        assert_eq!(
+            restored.spaces.get(SpaceId::from(1)).map(|space| space.jar),
+            Some(Jar::Set(work))
+        );
+    }
+
+    #[test]
     fn restarting_without_readable_names_still_keeps_one_default_profile() {
         let registry: HashSet<ProfileId> = [ProfileId::from(9), ProfileId::from(4)].into();
         let state = restarted_session(&registry, Some(b"{not json"));
@@ -2823,6 +2875,7 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
             }
         }
     }
+    let (logins, mut erasing_logins) = restarted_logins(registry, value.as_ref());
     let spaces = value
         .as_ref()
         .and_then(|value| value.get("spaces")?.as_array())
@@ -2831,15 +2884,46 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
         .take(MAX_SESSION_SPACES)
         .filter_map(|value| {
             let space: BoundedSpace = serde_json::from_value(value.clone()).ok()?;
-            (registry.contains(&space.profile)
+            if !(registry.contains(&space.profile)
                 && space.name.len() <= MAX_NAME_BYTES
                 && space_look_bounded(&space.look))
-            .then_some(PersistedSpace {
+            {
+                return None;
+            }
+            // A space keeps its sign-ins while its set survives. One whose
+            // set was lost goes to Main, and the lost set's store is listed
+            // for erasure: no space could reach it again.
+            let jar = match space.jar {
+                zephium_core::logins::Jar::Set(id)
+                    if !logins
+                        .iter()
+                        .any(|set| set.id == id && set.profile == space.profile) =>
+                {
+                    let names_profile = registry
+                        .iter()
+                        .any(|known| zephium_core::logins::names_profile_store(id, *known));
+                    if !names_profile
+                        && !logins.iter().any(|set| set.id == id)
+                        && !erasing_logins
+                            .iter()
+                            .any(|set: &zephium_core::session::ErasingLoginSet| set.id == id)
+                        && erasing_logins.len() < zephium_core::logins::MAX_SESSION_LOGIN_SETS
+                    {
+                        erasing_logins.push(zephium_core::session::ErasingLoginSet {
+                            id,
+                            profile: space.profile,
+                        });
+                    }
+                    zephium_core::logins::Jar::Main
+                }
+                jar => jar,
+            };
+            Some(PersistedSpace {
                 id: space.id,
                 profile: space.profile,
                 name: space.name,
                 look: space.look,
-                jar: zephium_core::logins::Jar::Main,
+                jar,
             })
         })
         .collect();
@@ -2851,8 +2935,86 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
         profiles,
         spaces,
         active_space,
+        logins,
+        erasing_logins,
         ..Default::default()
     }
+}
+
+/// The sign-in sets a damaged snapshot still names, each read alone, and the
+/// stores still waiting for erasure. A set of a registered profile is kept,
+/// within the bounds; one past them is listed for erasure, since no space
+/// could reach it again. A set naming a profile's own or Work store is never
+/// kept nor erased.
+fn restarted_logins(
+    registry: &HashSet<ProfileId>,
+    value: Option<&serde_json::Value>,
+) -> (
+    Vec<PersistedLoginSet>,
+    Vec<zephium_core::session::ErasingLoginSet>,
+) {
+    use zephium_core::logins::{
+        login_set_name, names_profile_store, MAX_PROFILE_LOGIN_SETS, MAX_SESSION_LOGIN_SETS,
+    };
+    use zephium_core::session::ErasingLoginSet;
+    let read = |key: &str| -> Vec<serde_json::Value> {
+        value
+            .and_then(|value| value.get(key)?.as_array().cloned())
+            .unwrap_or_default()
+    };
+    let theirs = |id: zephium_core::ids::LoginSetId, profile: ProfileId| {
+        registry.contains(&profile) && !registry.iter().any(|known| names_profile_store(id, *known))
+    };
+    let mut logins: Vec<PersistedLoginSet> = Vec::new();
+    let mut erasing: Vec<ErasingLoginSet> = Vec::new();
+    for entry in read("logins").iter().take(MAX_SESSION_LOGIN_SETS * 2) {
+        let Ok(set) = serde_json::from_value::<BoundedLoginSet>(entry.clone()) else {
+            continue;
+        };
+        if !theirs(set.id, set.profile)
+            || logins.iter().any(|known| known.id == set.id)
+            || erasing.iter().any(|known| known.id == set.id)
+        {
+            continue;
+        }
+        let held = logins
+            .iter()
+            .filter(|known| known.profile == set.profile)
+            .count();
+        if held < MAX_PROFILE_LOGIN_SETS && logins.len() < MAX_SESSION_LOGIN_SETS {
+            logins.push(PersistedLoginSet {
+                id: set.id,
+                profile: set.profile,
+                name: login_set_name(&set.name).unwrap_or_else(|| "Sign-ins".into()),
+            });
+        } else if erasing.len() < MAX_SESSION_LOGIN_SETS {
+            erasing.push(ErasingLoginSet {
+                id: set.id,
+                profile: set.profile,
+            });
+        }
+    }
+    for entry in read("erasing_logins")
+        .iter()
+        .take(MAX_SESSION_LOGIN_SETS * 2)
+    {
+        let Ok(set) = serde_json::from_value::<BoundedErasingLoginSet>(entry.clone()) else {
+            continue;
+        };
+        if erasing.len() < MAX_SESSION_LOGIN_SETS
+            && !registry
+                .iter()
+                .any(|known| names_profile_store(set.id, *known))
+            && !logins.iter().any(|known| known.id == set.id)
+            && !erasing.iter().any(|known| known.id == set.id)
+        {
+            erasing.push(ErasingLoginSet {
+                id: set.id,
+                profile: set.profile,
+            });
+        }
+    }
+    (logins, erasing)
 }
 
 fn kind_to_str(kind: ProfileKind) -> Option<&'static str> {

@@ -1,7 +1,8 @@
 //! Each profile's scriptlet program, run in page main worlds through a
 //! built-in context of the profile's extension controller. Private profiles,
 //! which run no extensions, get a nonpersistent controller holding only this
-//! context.
+//! context, and so does each sign-in set, whose pages run no extensions
+//! either: the set's pages get the same program as the profile's.
 //!
 //! A package carries the profile's paused sites, so it is content-addressed
 //! and shared only among normal profiles. A private profile's packages live
@@ -21,7 +22,7 @@ use objc2_web_kit::{
 };
 use sha2::{Digest, Sha256};
 use zephium_core::blocker::ContentPolicyGeneration;
-use zephium_core::ids::ProfileId;
+use zephium_core::ids::{LoginSetId, ProfileId};
 use zephium_core::ports::engine::{BlockerSiteCompletion, Partition};
 use zephium_webext_macos::PageScript;
 
@@ -37,6 +38,8 @@ pub(super) struct Scriptlets {
     private_root: PathBuf,
     packages: HashMap<ProfileId, PathBuf>,
     private: HashMap<ProfileId, Private>,
+    /// Each sign-in set's own scriptlet-only controller, with its profile.
+    sets: HashMap<LoginSetId, (ProfileId, Private)>,
     waits: HashMap<ProfileId, Wait>,
     loads: u64,
     swept: bool,
@@ -68,6 +71,7 @@ impl Scriptlets {
             private_root,
             packages: HashMap::new(),
             private: HashMap::new(),
+            sets: HashMap::new(),
             waits: HashMap::new(),
             loads: 0,
             swept: false,
@@ -79,22 +83,50 @@ impl Scriptlets {
             return None;
         }
         let mtm = objc2::MainThreadMarker::new()?;
-        Some(self.private.entry(profile).or_insert_with(|| {
-            let settings =
-                unsafe { WKWebExtensionControllerConfiguration::nonPersistentConfiguration(mtm) };
-            let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
-            unsafe { settings.setDefaultWebsiteDataStore(Some(&store)) };
-            let controller = unsafe {
-                WKWebExtensionController::initWithConfiguration(
-                    WKWebExtensionController::alloc(mtm),
-                    &settings,
-                )
-            };
-            Private {
-                script: PageScript::new(&controller, true),
-                controller,
-            }
-        }))
+        Some(
+            self.private
+                .entry(profile)
+                .or_insert_with(|| scriptlet_controller(mtm, true)),
+        )
+    }
+
+    /// A sign-in set's scriptlet-only controller. It keeps nothing of its
+    /// own, and its program is the profile's, refreshed with it.
+    fn prepare_set(&mut self, profile: ProfileId, set: LoginSetId) -> Option<&Private> {
+        if !PageScript::supported() {
+            return None;
+        }
+        let mtm = objc2::MainThreadMarker::new()?;
+        let (_, private) = self
+            .sets
+            .entry(set)
+            .or_insert_with(|| (profile, scriptlet_controller(mtm, false)));
+        Some(private)
+    }
+
+    /// Gives a sign-in set's view configuration the set's controller.
+    pub(super) fn attach_set(
+        &mut self,
+        profile: ProfileId,
+        set: LoginSetId,
+        configuration: &WKWebViewConfiguration,
+    ) {
+        if let Some(own) = self.prepare_set(profile, set) {
+            unsafe { configuration.setWebExtensionController(Some(&own.controller)) };
+        }
+    }
+
+    /// Lets go of a deleted set's controller.
+    pub(super) fn forget_set(&mut self, set: LoginSetId) {
+        self.sets.remove(&set);
+    }
+
+    /// The scriptlet contexts of `profile`'s sign-in sets.
+    fn set_scripts(&self, profile: ProfileId) -> impl Iterator<Item = &PageScript> {
+        self.sets
+            .values()
+            .filter(move |(owner, _)| *owner == profile)
+            .map(|(_, own)| &own.script)
     }
 
     /// Gives a private view's configuration the profile's controller.
@@ -112,6 +144,7 @@ impl Scriptlets {
     /// profile's context and everything it wrote.
     pub(super) fn forget(&mut self, profile: ProfileId) {
         self.waits.remove(&profile);
+        self.sets.retain(|_, (owner, _)| *owner != profile);
         if self.private.remove(&profile).is_some() {
             self.packages.remove(&profile);
         }
@@ -183,6 +216,26 @@ impl Scriptlets {
             prune(&path, &keep);
             let _ = std::fs::remove_dir(&path);
         }
+    }
+}
+
+/// A controller holding only a scriptlet context, with a store in memory for
+/// what an extension would keep. `private_data` lets the program run in
+/// private views, so only private profiles' controllers have it.
+fn scriptlet_controller(mtm: objc2::MainThreadMarker, private_data: bool) -> Private {
+    let settings =
+        unsafe { WKWebExtensionControllerConfiguration::nonPersistentConfiguration(mtm) };
+    let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
+    unsafe { settings.setDefaultWebsiteDataStore(Some(&store)) };
+    let controller = unsafe {
+        WKWebExtensionController::initWithConfiguration(
+            WKWebExtensionController::alloc(mtm),
+            &settings,
+        )
+    };
+    Private {
+        script: PageScript::new(&controller, private_data),
+        controller,
     }
 }
 
@@ -288,6 +341,7 @@ impl EngineHost {
     pub(super) fn refresh_profile_scriptlets(&mut self, profile: ProfileId) -> bool {
         if !self.scriptlets.private.contains_key(&profile)
             && self.webext.page_script(profile).is_none()
+            && self.scriptlets.set_scripts(profile).next().is_none()
         {
             return false;
         }
@@ -306,6 +360,18 @@ impl EngineHost {
                 None
             }
         };
+        // A sign-in set's pages run the profile's program too. Only the
+        // profile's own context is waited on: a set's takes it within the
+        // same turns, and a page there opens only once its view is made.
+        for script in self.scriptlets.set_scripts(profile) {
+            script.set(dir.as_deref(), |result| {
+                if let Err(error) = result {
+                    eprintln!(
+                        "content blocker: a sign-in set's scriptlet program did not load: {error}"
+                    );
+                }
+            });
+        }
         let Some(script) = self
             .scriptlets
             .private
@@ -313,6 +379,7 @@ impl EngineHost {
             .map(|private| &private.script)
             .or_else(|| self.webext.page_script(profile))
         else {
+            self.sweep_scriptlets_if(before != dir);
             return false;
         };
         self.scriptlets.loads += 1;
@@ -340,21 +407,29 @@ impl EngineHost {
                     });
                 });
         }
-        if before != dir || !self.scriptlets.swept {
-            let running: Vec<PathBuf> = self
-                .webext
-                .page_scripts()
-                .chain(
-                    self.scriptlets
-                        .private
-                        .values()
-                        .map(|private| &private.script),
-                )
-                .filter_map(PageScript::root)
-                .collect();
-            self.scriptlets.sweep(running.into_iter());
-        }
+        self.sweep_scriptlets_if(before != dir);
         pending
+    }
+
+    /// Removes packages no context runs once the program changed, or at the
+    /// first refresh.
+    fn sweep_scriptlets_if(&mut self, changed: bool) {
+        if !changed && self.scriptlets.swept {
+            return;
+        }
+        let running: Vec<PathBuf> = self
+            .webext
+            .page_scripts()
+            .chain(
+                self.scriptlets
+                    .private
+                    .values()
+                    .map(|private| &private.script),
+            )
+            .chain(self.scriptlets.sets.values().map(|(_, own)| &own.script))
+            .filter_map(PageScript::root)
+            .collect();
+        self.scriptlets.sweep(running.into_iter());
     }
 }
 

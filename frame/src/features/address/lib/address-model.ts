@@ -51,6 +51,8 @@ export function addressSecurity(
 /** What the site panel is told about the page in front, when it has a site. */
 export type SitePage = {
   url: string;
+  /** The tab that shows the page: a clear reaches only its sign-ins. */
+  tab: string | null;
   security: AddressSecurity;
   /** What is wrong with the connection, in words; null when nothing is. */
   warning: string | null;

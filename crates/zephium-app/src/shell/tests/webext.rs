@@ -150,6 +150,7 @@ fn the_store_button_answers_only_for_the_listing_in_front() {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let (sink, view) = (clicks.clone(), screen.clone());

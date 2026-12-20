@@ -452,3 +452,330 @@ fn deleting_a_profile_erases_its_sets_even_after_a_restart() {
     assert!(restarted.profile_deletion.states.is_empty());
     assert!(restarted.erasing_logins.is_empty());
 }
+
+/// Sends one browsing data call for `profile` and returns its answer.
+fn data_call(
+    shell: &mut Shell,
+    profile: ProfileId,
+    call: BrowsingDataCall,
+) -> BrowsingDataResponse {
+    let answer: Arc<Mutex<Option<BrowsingDataResponse>>> = Arc::new(Mutex::new(None));
+    let sink = answer.clone();
+    shell.handle(Command::BrowsingDataCall {
+        expected_profile: profile,
+        call: Box::new(call),
+        done: crate::api::BrowsingDataCompletion::new(move |response| {
+            *sink.lock().unwrap() = Some(response);
+        }),
+    });
+    let answered = answer.lock().unwrap().take();
+    answered.expect("every browsing data call is answered")
+}
+
+/// The stores the engine was asked about since the last call, in order.
+fn data_stores(engine: &FakeEngine) -> Vec<Partition> {
+    std::mem::take(&mut *engine.data_calls.lock().unwrap())
+        .into_iter()
+        .map(|(partition, _)| partition)
+        .collect()
+}
+
+#[test]
+fn clearing_data_reaches_every_store_and_a_pages_command_only_its_own() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let me = profile(&shell);
+    let home = current(&shell);
+    let work = create(&mut shell, "Work", JarChoice::New("Work".into()));
+    let set = set_of(&shell, work);
+    let mail = active_id(&screen);
+    navigate_and_commit(&mut shell, mail, "mail.example");
+    let main = shell.partition_of_profile(me);
+    let jar = Partition::Jar(me, set);
+    data_stores(&engine);
+
+    // Clearing cookies and the cache leaves nothing in any store of the
+    // profile: deleting means gone.
+    let cleared = data_call(
+        &mut shell,
+        me,
+        BrowsingDataCall::Clear {
+            range: zephium_ipc::BrowsingDataRange::Everything,
+            history: false,
+            cookies: true,
+            cache: true,
+            downloads: false,
+        },
+    );
+    assert_eq!(cleared, BrowsingDataResponse::Cleared);
+    assert_eq!(data_stores(&engine), [main, jar]);
+
+    // Forgetting a listed site forgets it in each store.
+    let forgot = data_call(
+        &mut shell,
+        me,
+        BrowsingDataCall::ForgetSite {
+            site: "mail.example".into(),
+        },
+    );
+    assert_eq!(forgot, BrowsingDataResponse::Cleared);
+    assert_eq!(data_stores(&engine), [main, jar]);
+
+    // A command on a page reaches only the store that page uses: clearing
+    // mail.example on a Work page never signs the profile's own sign-ins
+    // out of it.
+    let page = |tab: ItemId| BrowsingDataCall::ForgetPage {
+        origin: "https://mail.example".into(),
+        tab: tab.to_string(),
+    };
+    assert_eq!(
+        data_call(&mut shell, me, page(mail)),
+        BrowsingDataResponse::Cleared
+    );
+    assert_eq!(data_stores(&engine), [jar]);
+    space_op(&mut shell, SpaceCommand::Switch(home));
+    let own = active_id(&screen);
+    navigate_and_commit(&mut shell, own, "mail.example");
+    assert_eq!(
+        data_call(&mut shell, me, page(own)),
+        BrowsingDataResponse::Cleared
+    );
+    assert_eq!(data_stores(&engine), [main]);
+
+    // A page the person cannot see, or no page at all, is refused.
+    for tab in [mail.to_string(), ItemId::from(0xdead).to_string()] {
+        assert_eq!(
+            data_call(
+                &mut shell,
+                me,
+                BrowsingDataCall::ForgetPage {
+                    origin: "https://mail.example".into(),
+                    tab,
+                },
+            ),
+            BrowsingDataResponse::Error {
+                error: BrowsingDataError::Invalid
+            }
+        );
+    }
+    assert!(data_stores(&engine).is_empty());
+}
+
+#[test]
+fn the_site_list_shows_every_stores_sites_once() {
+    use zephium_core::browsing_data::{EngineDataFailure, EngineDataReply, EngineSite};
+    let (mut shell, engine, _screen, _store) = browsed();
+    let me = profile(&shell);
+    let set = shell.create_login_set(me, "Work").unwrap();
+    let main = shell.partition_of_profile(me);
+    let jar = Partition::Jar(me, set);
+    let host = |name: &str, cookies: bool, storage: bool| EngineSite {
+        name: name.into(),
+        cookies,
+        storage,
+    };
+    let view = |site: &str, cookies: bool, storage: bool| zephium_ipc::SiteDataView {
+        site: site.into(),
+        cookies,
+        storage,
+    };
+    *engine.data_replies.lock().unwrap() = vec![
+        (
+            main,
+            EngineDataReply::Sites {
+                sites: vec![host("www.example.com", true, false)],
+                partial: false,
+            },
+        ),
+        (
+            jar,
+            EngineDataReply::Sites {
+                sites: vec![
+                    host("example.com", false, true),
+                    host("other.org", true, false),
+                ],
+                partial: false,
+            },
+        ),
+    ];
+    assert_eq!(
+        data_call(&mut shell, me, BrowsingDataCall::Sites),
+        BrowsingDataResponse::Sites {
+            sites: vec![
+                view("example.com", true, true),
+                view("other.org", true, false)
+            ],
+            partial: false,
+        }
+    );
+    assert_eq!(data_stores(&engine), [main, jar]);
+
+    // A store that cannot answer leaves the list partial, not empty.
+    engine.data_replies.lock().unwrap()[1].1 = EngineDataReply::Failed(EngineDataFailure::Failed);
+    assert_eq!(
+        data_call(&mut shell, me, BrowsingDataCall::Sites),
+        BrowsingDataResponse::Sites {
+            sites: vec![view("example.com", true, false)],
+            partial: true,
+        }
+    );
+}
+
+#[test]
+fn a_selection_moving_to_other_sign_ins_is_asked_once_and_moves_together() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let me = profile(&shell);
+    let home = current(&shell);
+    let mut tabs = Vec::new();
+    for (at, site) in ["one.example", "two.example", "three.example"]
+        .into_iter()
+        .enumerate()
+    {
+        if at > 0 {
+            shell.handle(Command::Open);
+        }
+        let tab = active_id(&screen);
+        navigate_and_commit(&mut shell, tab, site);
+        tabs.push(tab);
+    }
+    let work = create(&mut shell, "Work", JarChoice::New("Work".into()));
+    let set = set_of(&shell, work);
+    space_op(&mut shell, SpaceCommand::Switch(home));
+
+    let asked = space_op(
+        &mut shell,
+        SpaceCommand::MoveTabs {
+            tabs: tabs.clone(),
+            space: work,
+        },
+    );
+    assert_eq!(asked.outcome, OperationOutcome::NoOp);
+    let question = last(&screen)
+        .store_ask
+        .expect("one question for the selection");
+    assert_eq!(question.kind, StoreAskKind::Move);
+    assert_eq!(question.pages, 3);
+    assert_eq!(question.tab, Some(tabs[0].to_string()));
+    for tab in &tabs {
+        assert!(matches!(
+            shell.items.get(*tab).unwrap().placement,
+            Placement::Space { space, .. } if space == home
+        ));
+    }
+
+    let before = engine.calls().len();
+    let yes = answer(&mut shell, &screen, true);
+    assert_ne!(yes.outcome, OperationOutcome::Rejected);
+    assert!(last(&screen).store_ask.is_none());
+    for tab in &tabs {
+        assert!(
+            matches!(
+                shell.items.get(*tab).unwrap().placement,
+                Placement::Space { space, .. } if space == work
+            ),
+            "every selected tab moves"
+        );
+        assert_eq!(shell.partition_of(*tab), Partition::Jar(me, set));
+    }
+    let calls = engine.calls()[before..].to_vec();
+    let shown = tabs[2];
+    assert!(calls.contains(&format!("close {shown}")), "{calls:?}");
+
+    // Tabs of the same sign-ins move together at once, with no question.
+    let team = create(&mut shell, "Team", JarChoice::Set(set));
+    space_op(&mut shell, SpaceCommand::Switch(work));
+    let moved = space_op(
+        &mut shell,
+        SpaceCommand::MoveTabs {
+            tabs: tabs.clone(),
+            space: team,
+        },
+    );
+    assert_ne!(moved.outcome, OperationOutcome::Rejected);
+    assert!(last(&screen).store_ask.is_none());
+    assert!(tabs.iter().all(|tab| matches!(
+        shell.items.get(*tab).unwrap().placement,
+        Placement::Space { space, .. } if space == team
+    )));
+}
+
+#[test]
+fn a_late_yes_changes_only_the_sign_ins_never_a_later_name() {
+    let (mut shell, _engine, screen, _store) = browsed();
+    let home = current(&shell);
+    let page = active_id(&screen);
+    navigate_and_commit(&mut shell, page, "one.example");
+    let rename = |shell: &mut Shell, name: &str, jar: JarChoice| {
+        space_op(
+            shell,
+            SpaceCommand::Update {
+                id: home,
+                name: name.into(),
+                look: SpaceLook::default(),
+                jar,
+            },
+        )
+    };
+
+    // A new name with new sign-ins: the name applies now, the sign-ins wait.
+    let asked = rename(&mut shell, "Renamed", JarChoice::New("Work".into()));
+    assert_ne!(asked.outcome, OperationOutcome::Rejected);
+    assert!(last(&screen).store_ask.is_some());
+    assert_eq!(shell.spaces.get(home).unwrap().name, "Renamed");
+    assert_eq!(jar_of(&shell, home), Jar::Main);
+
+    // Renamed again while the question waits; the yes keeps that name.
+    rename(&mut shell, "Later", JarChoice::Main);
+    assert_eq!(shell.spaces.get(home).unwrap().name, "Later");
+    let yes = answer(&mut shell, &screen, true);
+    assert_ne!(yes.outcome, OperationOutcome::Rejected);
+    assert_eq!(shell.spaces.get(home).unwrap().name, "Later");
+    assert!(jar_of(&shell, home).set().is_some());
+}
+
+#[test]
+fn without_set_stores_no_set_is_offered_or_taken() {
+    let (mut shell, engine, screen, _store) = browsed();
+    engine
+        .no_login_set_stores
+        .store(true, std::sync::atomic::Ordering::Release);
+    let me = profile(&shell);
+    let home = current(&shell);
+    for refused in [
+        space_op(
+            &mut shell,
+            SpaceCommand::Create {
+                name: "Work".into(),
+                look: SpaceLook::default(),
+                jar: JarChoice::New("Work".into()),
+            },
+        ),
+        space_op(
+            &mut shell,
+            SpaceCommand::CreateLoginSet {
+                name: "Work".into(),
+            },
+        ),
+        update(&mut shell, home, JarChoice::New("Work".into())),
+    ] {
+        assert_eq!(refused.outcome, OperationOutcome::Rejected);
+    }
+    assert!(shell.logins.is_empty());
+    assert!(shell.create_login_set(me, "Work").is_none());
+    assert_eq!(jar_of(&shell, home), Jar::Main);
+    shell.project_items();
+    assert!(!last(&screen).login_sets_available);
+    // A clear reaches the one store there is.
+    let cleared = data_call(
+        &mut shell,
+        me,
+        BrowsingDataCall::Clear {
+            range: zephium_ipc::BrowsingDataRange::Everything,
+            history: false,
+            cookies: true,
+            cache: false,
+            downloads: false,
+        },
+    );
+    assert_eq!(cleared, BrowsingDataResponse::Cleared);
+    assert_eq!(data_stores(&engine), [shell.partition_of_profile(me)]);
+}

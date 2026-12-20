@@ -218,6 +218,7 @@ impl Shell {
                 && offered.active == snapshot.active
                 && offered.split_group == snapshot.split_group
                 && offered.login_sets == snapshot.login_sets
+                && offered.login_sets_available == snapshot.login_sets_available
                 && offered.store_ask == snapshot.store_ask
         });
         if !same {
@@ -344,6 +345,7 @@ impl Shell {
                 .map(|id| id.to_string()),
             split_group,
             login_sets: self.login_set_views(profile.id),
+            login_sets_available: self.login_sets_available(),
             store_ask: self.store_ask_view(profile.id),
         })
     }

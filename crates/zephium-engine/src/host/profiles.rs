@@ -243,17 +243,17 @@ impl EngineHost {
 
 /// Whether this platform gives a sign-in set a store of its own. Where it
 /// does not, a set's view is refused, never put in the profile's store.
-pub(super) const PLATFORM_HAS_LOGIN_SET_STORES: bool = cfg!(target_os = "macos");
+pub(crate) const PLATFORM_HAS_LOGIN_SET_STORES: bool = cfg!(target_os = "macos");
 
 pub(super) const MAX_LOGIN_SET_BINDINGS: usize = zephium_core::logins::MAX_SESSION_LOGIN_SETS;
 
 /// Whether the set's id names a profile's own store or a profile's Work
-/// store, so that its store would be another's.
+/// store, so that its store would be another's. The core derives the Work
+/// store's bytes, so this holds on every platform, whatever Work is built.
 fn names_another_store(set: LoginSetId, profiles: impl IntoIterator<Item = ProfileId>) -> bool {
-    let store = set.bytes();
-    profiles.into_iter().any(|profile| {
-        profile.bytes() == store || crate::work_website_data::identifier(profile) == store
-    })
+    profiles
+        .into_iter()
+        .any(|profile| zephium_core::logins::names_profile_store(set, profile))
 }
 
 /// Binds a sign-in set to the one profile that owns it, for the rest of the
@@ -381,6 +381,7 @@ impl EngineHost {
         }
         #[cfg(target_os = "macos")]
         {
+            self.scriptlets.forget_set(set);
             // WebKit removes a named store only once nothing holds it.
             self.release_closing_views(profile);
             crate::platform::imp::erase_login_set_store(set.bytes(), move |outcome| {

@@ -67,6 +67,7 @@ async function list(
     active: "a",
     split_group: split.length > 0 ? { members: split } : null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   flushSync();

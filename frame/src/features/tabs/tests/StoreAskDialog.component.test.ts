@@ -27,6 +27,7 @@ const MOVE: StoreAskView = {
   ask: "7",
   kind: "move",
   tab: "tab-1",
+  pages: 1,
   space: "work",
   space_name: "Work",
 };
@@ -96,4 +97,40 @@ test("other sign-ins for a whole space name what reloads", async () => {
     .element(dialog)
     .toHaveAccessibleDescription("Its open pages reload and you may be signed out there.");
   await expect.element(screen.getByRole("button", { name: "Change" })).toBeVisible();
+});
+
+test("a selection moving names how many pages reload", async () => {
+  const { screen } = await asked({ ...MOVE, pages: 3 });
+  await expect
+    .element(screen.getByRole("alertdialog", { name: "Move to Work?" }))
+    .toHaveAccessibleDescription(
+      "It uses other sign-ins. The 3 pages reload and you may be signed out there.",
+    );
+});
+
+test("a newer question opens anew, read out with focus on Cancel, and Escape cancels it", async () => {
+  native.answer.mockImplementation(async () => {
+    setAsk(null);
+    return { outcome: "no_op", disposition: null };
+  });
+  const { screen, row } = await asked();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(screen.getByRole("button", { name: "Move" })).toHaveFocus();
+  const dialog = screen.getByRole("alertdialog").element() as HTMLDialogElement;
+  const closes = vi.fn();
+  dialog.addEventListener("close", closes);
+
+  flushSync(() => setAsk({ ...MOVE, ask: "8", kind: "change", tab: null, space_name: "Home" }));
+
+  // The old question closed as cancelled; the new one opened in its place,
+  // never with a yes waiting on words the person did not read.
+  await expect.poll(() => closes.mock.calls.length).toBe(1);
+  await expect
+    .element(screen.getByRole("alertdialog", { name: "Use other sign-ins in Home?" }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  expect(native.answer).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => native.answer.mock.calls).toEqual([["8", false]]);
+  await expect.poll(() => document.activeElement).toBe(row);
 });

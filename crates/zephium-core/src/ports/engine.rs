@@ -1399,6 +1399,12 @@ pub trait Engine {
         login_sets: Vec<LoginSetId>,
         done: Box<dyn FnOnce(ProfileDataErasureOutcome) + Send>,
     );
+    /// Whether this engine gives each sign-in set a store of its own. Where
+    /// it does not, a set's view is refused, so the shell offers no sets
+    /// and refuses a space that would use one.
+    fn has_login_set_stores(&self) -> bool {
+        false
+    }
     /// Closes every view in the sign-in set's store and removes that store,
     /// signing the person out of every site in it. The profile's own store
     /// and its other sets are untouched. `Verified` only once the store is

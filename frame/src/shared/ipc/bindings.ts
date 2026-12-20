@@ -402,6 +402,11 @@ export const commands = {
 	spacesStep: (step: number) => __TAURI_INVOKE<OperationAdmission>("spaces_step", { step }),
 	spacesMoveTab: (tab: string, space: string) => __TAURI_INVOKE<OperationAdmission>("spaces_move_tab", { tab, space }),
 	/**
+	 *  Moves several tabs to one space, as a selection does: the shell asks
+	 *  once for every tab that would change sign-ins.
+	 */
+	spacesMoveTabs: (tabs: string[], space: string) => __TAURI_INVOKE<OperationAdmission>("spaces_move_tabs", { tabs, space }),
+	/**
 	 *  The person's answer to the shell's question before a page reloads in
 	 *  other sign-ins. `ask` is the question's id from the projection.
 	 */
@@ -1262,9 +1267,11 @@ export type BrowsingDataCall =
 { kind: "forget_site"; site: string } |
 /**
  *  Everything stored for the site of one page, named by its origin
- *  (`https://host[:port]`), for a command on the page in front.
+ *  (`https://host[:port]`), for a command on that page. `tab` names the
+ *  page, so only the store it uses forgets the site: a page of a
+ *  sign-in set leaves the profile's own sign-ins alone.
  */
-{ kind: "forget_page"; origin: string } |
+{ kind: "forget_page"; origin: string; tab: string } |
 /**
  *  Signs every site out of one sign-in set: its cookies, site data and
  *  cache. History and the profile's own sign-ins stay.
@@ -1767,6 +1774,11 @@ export type ItemsState = {
 	 *  Empty for a private window.
 	 */
 	login_sets: LoginSetView[],
+	/**
+	 *  Whether this platform gives sign-in sets stores of their own. Where
+	 *  it does not, the frame offers no sets and the shell refuses them.
+	 */
+	login_sets_available: boolean,
 	store_ask: StoreAskView | null,
 };
 
@@ -3305,8 +3317,13 @@ export type StoreAskView = {
 	/**  Names the question; the answer carries it back. */
 	ask: string,
 	kind: StoreAskKind,
-	/**  The tab that would move, for focus to return to. */
+	/**
+	 *  The tab that would move (the first, when several do), for focus to
+	 *  return to.
+	 */
 	tab: string | null,
+	/**  How many pages would reload in other sign-ins. */
+	pages: number,
 	space: string,
 	space_name: string,
 };

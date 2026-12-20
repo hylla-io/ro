@@ -345,9 +345,9 @@ fn canonical_erasing_logins(
             break;
         }
         if logins.get(set.id).is_none()
-            && profiles
-                .get(ProfileId::from_bytes(set.id.bytes()))
-                .is_none()
+            && !profiles
+                .iter()
+                .any(|known| crate::logins::names_profile_store(set.id, known.id))
             && !kept.iter().any(|known| known.id == set.id)
         {
             kept.push(set);
@@ -375,10 +375,12 @@ pub fn restore(state: SessionState) -> Restored {
         .into_iter()
         .take(crate::logins::MAX_SESSION_LOGIN_SETS)
     {
-        // A set's id names its store; one equal to a profile's id would share
-        // that profile's store, so it is dropped.
-        let profile_store = ProfileId::from_bytes(set.id.bytes());
-        if profiles.get(set.profile).is_some() && profiles.get(profile_store).is_none() {
+        // A set's id names its store; one naming a profile's own or Work
+        // store would share that store, so it is dropped.
+        let names_another = profiles
+            .iter()
+            .any(|known| crate::logins::names_profile_store(set.id, known.id));
+        if profiles.get(set.profile).is_some() && !names_another {
             logins.insert(LoginSet {
                 id: set.id,
                 profile: set.profile,

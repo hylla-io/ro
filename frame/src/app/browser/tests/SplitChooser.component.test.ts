@@ -65,6 +65,7 @@ function project(overrides: Partial<ItemsChanged> = {}) {
     active: "a",
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
     ...overrides,
   };

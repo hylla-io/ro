@@ -49,6 +49,7 @@ function state(count: number, active: number, titled = -1, step = 0) {
     active: list[active]!.id,
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   };
 }

@@ -260,6 +260,12 @@ pub enum SpaceCommand {
         tab: ItemId,
         space: zephium_core::ids::SpaceId,
     },
+    /// Moves several tabs at once, as a selection does: one question covers
+    /// every tab that would change sign-ins.
+    MoveTabs {
+        tabs: Vec<ItemId>,
+        space: zephium_core::ids::SpaceId,
+    },
     /// Moves the tab in front, for the menu bar.
     MoveActive(zephium_core::ids::SpaceId),
     /// The person's answer to the question the shell asked before a page

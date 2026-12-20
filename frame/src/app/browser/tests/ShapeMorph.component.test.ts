@@ -55,6 +55,7 @@ async function shell(inWork = false) {
     active: "a",
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   if (inWork) emitNativeEvent("uiCommand", "browser.work");

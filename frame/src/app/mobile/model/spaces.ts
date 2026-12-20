@@ -214,6 +214,12 @@ export function loginSetsOf(library: LibraryState): LoginSetView[] {
   return library.takesLogins ? (library.logins ?? []) : [];
 }
 
+/** Whether a tab waits for its space's sign-ins, which this device does not
+ *  have while the Mac sends none: it shows a message, not its page. */
+export function waitsForSignIns(library: LibraryState, tab: string): boolean {
+  return library.waitingTabs?.includes(tab) ?? false;
+}
+
 /** The names of the spaces that use a set, in order. */
 export function spacesUsing(set: LoginSetView, library: LibraryState): string[] {
   return set.spaceIds

@@ -45,7 +45,7 @@ fn snapshot() -> SyncLibrarySnapshot {
     SyncLibrarySnapshot {
         profile: ProfileId::generate(),
         spaces: vec![work, play],
-        logins: Vec::new(),
+        logins: Some(Vec::new()),
     }
 }
 
@@ -700,10 +700,10 @@ fn devices_changed_reaches_every_window_that_may_read_the_devices() {
 fn signed_in() -> (SyncLibrarySnapshot, LoginSetId) {
     let mut held = snapshot();
     let set = LoginSetId::generate();
-    held.logins.push(SyncLoginSet {
+    held.logins = Some(vec![SyncLoginSet {
         id: set,
         name: "Work".into(),
-    });
+    }]);
     held.spaces[0].jar = Jar::Set(set);
     (held, set)
 }
@@ -713,16 +713,21 @@ fn the_mac_shares_its_sets_and_each_spaces_sign_ins() {
     let (held, set) = signed_in();
     assert_eq!(
         logins_of(&held),
-        [LibLoginSet {
+        Some(vec![LibLoginSet {
             id: set.to_string(),
             name: "Work".into(),
-        }]
+        }])
     );
     let (spaces, _) = library_of(&held);
     assert_eq!(spaces[0].login, Some(set.to_string()));
     assert_eq!(spaces[1].login, None);
     // No sets is still a list: this Mac takes sign-in edits.
-    assert_eq!(logins_of(&snapshot()), Vec::<LibLoginSet>::new());
+    assert_eq!(logins_of(&snapshot()), Some(Vec::<LibLoginSet>::new()));
+    // A browser that gives sets no stores sends none, so no device offers
+    // them.
+    let mut without = snapshot();
+    without.logins = None;
+    assert_eq!(logins_of(&without), None);
 }
 
 #[test]

@@ -39,6 +39,7 @@ async function field() {
     active: tab.id,
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   const screen = await render(AddressField);

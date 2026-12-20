@@ -83,10 +83,14 @@ test("a removal the engine could only partly do is told apart from one that fail
 
 test("a page's site is cleared by its origin, never its address", async () => {
   native.call.mockResolvedValue({ kind: "cleared" });
-  expect(await clearDataForPage(profile, "https://news.example.com:8443/a?b=c#d")).toBe("cleared");
+  expect(await clearDataForPage(profile, "https://news.example.com:8443/a?b=c#d", "tab")).toBe(
+    "cleared",
+  );
+  // The tab names the sign-ins: only the store it uses forgets the site.
   expect(native.call).toHaveBeenCalledExactlyOnceWith(profile, {
     kind: "forget_page",
     origin: "https://news.example.com:8443",
+    tab: "tab",
   });
 });
 
@@ -100,7 +104,7 @@ test("a page's site is its origin and host", () => {
 test("an address that is not a web page has no site data to clear", async () => {
   for (const url of ["about:blank", "file:///tmp/a.html", "zephium://settings", "nonsense", ""]) {
     expect(pageSite(url)).toBeNull();
-    expect(await clearDataForPage(profile, url)).toBe("failed");
+    expect(await clearDataForPage(profile, url, "tab")).toBe("failed");
   }
   expect(pageSite(null)).toBeNull();
   expect(native.call).not.toHaveBeenCalled();

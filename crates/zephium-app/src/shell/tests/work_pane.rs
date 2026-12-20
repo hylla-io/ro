@@ -17,6 +17,7 @@ fn setup_with_layout_sink() -> (Shell, Arc<FakeEngine>, Screen, LayoutSink) {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let (sink, layout_sink) = (screen.clone(), layouts.clone());

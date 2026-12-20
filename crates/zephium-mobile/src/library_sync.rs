@@ -200,8 +200,9 @@ impl LibraryService {
         inner.model.place_tab(tab_id, space, item);
     }
 
-    /// The data store tab `tab_id`'s page uses ([`LibraryModel::store_of`]).
-    pub fn store_of(&self, tab_id: &str, private: bool) -> Store {
+    /// The data store tab `tab_id`'s page uses ([`LibraryModel::store_of`]);
+    /// None while it waits for its space's sign-ins.
+    pub fn store_of(&self, tab_id: &str, private: bool) -> Option<Store> {
         lock(&self.inner).model.store_of(tab_id, private)
     }
 
@@ -678,7 +679,7 @@ mod tests {
             "the page is built again in the set's store"
         );
         let store = crate::data_store::set_store(&set).unwrap();
-        assert_eq!(service.store_of("t1", false), Store::Set(store));
+        assert_eq!(service.store_of("t1", false), Some(Store::Set(store)));
         // Delete is refused while Home uses the set, then names its store.
         assert_eq!(
             service.handle(LibraryCommand::DeleteLoginSet { id: set.clone() }, true),

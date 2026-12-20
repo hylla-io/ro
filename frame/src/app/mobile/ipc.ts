@@ -230,6 +230,10 @@ export type LibraryState = {
   takesLogins?: boolean;
   /** The sign-in sets, in order. */
   logins?: LoginSetView[];
+  /** Tabs whose space's sign-ins are not available here: the Mac stopped
+   *  sending sign-ins. Each shows a plain message, never its page with
+   *  other sign-ins. */
+  waitingTabs?: string[];
 };
 
 type DeleteTarget =

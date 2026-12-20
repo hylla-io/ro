@@ -334,6 +334,7 @@ fn divider_drag_updates_ratio_and_projects_strips() {
         active: None,
         split_group: None,
         login_sets: Vec::new(),
+        login_sets_available: true,
         store_ask: None,
     }));
     let (sink, strip_sink) = (screen.clone(), strips.clone());

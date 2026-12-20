@@ -7,6 +7,7 @@
 //! space and show in the first space, and the first exchange that brings
 //! spaces puts them there for good ([`crate::library_model`]).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,11 @@ pub struct SavedLibrary {
     pub mac_supported: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_exchange_at: Option<i64>,
+    /// The sign-in set each space used when the Mac last took sign-ins,
+    /// kept while it does not: such a space's tabs wait rather than open
+    /// with other sign-ins. Empty, and left out, while the Mac takes them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub held_logins: BTreeMap<String, String>,
 }
 
 /// Where a loaded library came from.
@@ -93,6 +99,11 @@ impl SavedLibrary {
             place.item = place.item.take().filter(|id| short_id(id));
         }
         self.current_space = self.current_space.take().filter(|id| short_id(id));
+        self.held_logins
+            .retain(|space, set| short_id(space) && short_id(set));
+        while self.held_logins.len() > zephium_sync::library::MAX_LIBRARY_SPACES {
+            self.held_logins.pop_last();
+        }
         self.format = FORMAT;
         self
     }

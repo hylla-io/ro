@@ -66,6 +66,7 @@ test("the column's document cannot scroll sideways in a column-wide view", async
     active: "open",
     split_group: null,
     login_sets: [],
+    login_sets_available: true,
     store_ask: null,
   });
   render(Shell);

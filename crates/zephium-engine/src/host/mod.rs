@@ -126,6 +126,7 @@ pub(crate) use profiles::release_linux_erasure_obligations;
 #[cfg(target_os = "macos")]
 pub(crate) use profiles::release_macos_erasure_obligation;
 pub(crate) use profiles::LoginSetErasureDone;
+pub(crate) use profiles::PLATFORM_HAS_LOGIN_SET_STORES;
 #[cfg(all(target_os = "macos", feature = "agentic-browser-qa"))]
 pub(crate) use scripts::protected_script_specs_for_native_probe;
 

@@ -20,6 +20,17 @@ function solid(red: number, green: number, blue: number): string {
   return btoa(binary);
 }
 
+/** A mark that covers a small part of the square, on a clear field. */
+function mark(red: number, green: number, blue: number): string {
+  let binary = "";
+  for (let index = 0; index < BYTE_LENGTH; index += 4) {
+    const pixel = index / 4;
+    const inside = pixel % 32 < 12 && pixel < 32 * 12;
+    binary += inside ? String.fromCharCode(red, green, blue, 255) : String.fromCharCode(0, 0, 0, 0);
+  }
+  return btoa(binary);
+}
+
 function deliver(entries: { origin: string; revision: string; rgba: string }[], profile = "p") {
   emitNativeEvent("favicons", { surface: "chrome", profile_id: profile, entries });
 }
@@ -112,10 +123,10 @@ describe("icon tone", () => {
   it("marks a near-neutral dark mark, and leaves a coloured one alone", async () => {
     await favicons.init();
     deliver([
-      { origin: "https://neutral-dark.example", revision: "a", rgba: solid(20, 21, 22) },
-      { origin: "https://coloured-dark.example", revision: "a", rgba: solid(255, 0, 0) },
-      { origin: "https://neutral-light.example", revision: "a", rgba: solid(238, 238, 238) },
-      { origin: "https://midtone.example", revision: "a", rgba: solid(128, 128, 128) },
+      { origin: "https://neutral-dark.example", revision: "a", rgba: mark(20, 21, 22) },
+      { origin: "https://coloured-dark.example", revision: "a", rgba: mark(255, 0, 0) },
+      { origin: "https://neutral-light.example", revision: "a", rgba: mark(238, 238, 238) },
+      { origin: "https://midtone.example", revision: "a", rgba: mark(128, 128, 128) },
     ]);
 
     expect(favicons.tone({ origin: "https://neutral-dark.example", revision: "a" })).toBe("dark");
@@ -137,6 +148,19 @@ describe("icon tone", () => {
     deliver([{ origin: "https://sparse.example", revision: "a", rgba: btoa(binary) }]);
 
     expect(favicons.tone({ origin: "https://sparse.example", revision: "a" })).toBe("dark");
+  });
+
+  it("never plates a tile, which brings its own ground", async () => {
+    await favicons.init();
+    // An app icon: a filled dark square, such as ro's own. A plate behind it
+    // would show only as a pale rim.
+    deliver([
+      { origin: "https://dark-tile.example", revision: "a", rgba: solid(15, 28, 46) },
+      { origin: "https://light-tile.example", revision: "a", rgba: solid(238, 238, 238) },
+    ]);
+
+    expect(favicons.tone({ origin: "https://dark-tile.example", revision: "a" })).toBe("mid");
+    expect(favicons.tone({ origin: "https://light-tile.example", revision: "a" })).toBe("mid");
   });
 
   it("has no opinion about an origin whose pixels have not arrived", async () => {

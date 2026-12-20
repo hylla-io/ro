@@ -10,10 +10,13 @@ import IconStrip from "./IconStrip.svelte";
 
 const BYTE_LENGTH = 32 * 32 * 4;
 
-function solid(red: number, green: number, blue: number): string {
+/** A mark on a clear field. A filled square would be a tile, never plated. */
+function mark(red: number, green: number, blue: number): string {
   let binary = "";
   for (let index = 0; index < BYTE_LENGTH; index += 4) {
-    binary += String.fromCharCode(red, green, blue, 255);
+    const pixel = index / 4;
+    const inside = pixel % 32 < 12 && pixel < 32 * 12;
+    binary += inside ? String.fromCharCode(red, green, blue, 255) : String.fromCharCode(0, 0, 0, 0);
   }
   return btoa(binary);
 }
@@ -35,9 +38,9 @@ async function strip() {
     surface: "chrome",
     profile_id: "p",
     entries: [
-      { origin: ORIGINS.neutralDark, revision: "a", rgba: solid(20, 21, 22) },
-      { origin: ORIGINS.neutralLight, revision: "a", rgba: solid(238, 238, 238) },
-      { origin: ORIGINS.coloured, revision: "a", rgba: solid(255, 0, 0) },
+      { origin: ORIGINS.neutralDark, revision: "a", rgba: mark(20, 21, 22) },
+      { origin: ORIGINS.neutralLight, revision: "a", rgba: mark(238, 238, 238) },
+      { origin: ORIGINS.coloured, revision: "a", rgba: mark(255, 0, 0) },
     ],
   });
   render(IconStrip, { origins: Object.values(ORIGINS), size: SIZE });

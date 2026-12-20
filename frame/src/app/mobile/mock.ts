@@ -12,6 +12,7 @@ import type {
   LibraryState,
   PageIcon,
   PageLayout,
+  PageLayoutMode,
   Reply,
   SpaceView,
   State,
@@ -48,6 +49,8 @@ export type MockOptions = {
   now?: () => number;
   /** What the device says it is, as native reads it ("iPhone", "iPad"). */
   device?: string;
+  /** The page layout kept from an earlier launch; standard, as native's default, when absent. */
+  pageLayout?: PageLayoutMode;
   /** Where native puts each pane, from the page slot's rect; even columns when absent. */
   paneRects?: (
     page: DOMRect,
@@ -358,7 +361,11 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     sync: options.paired
       ? { paired: true, enabled: true, lastSyncAt: now() - 240, macName: "MacBook Pro" }
       : { paired: false, enabled: false },
-    settings: { searchEngine: "duckduckgo", contentBlocking: true, pageLayout: "whole" },
+    settings: {
+      searchEngine: "duckduckgo",
+      contentBlocking: true,
+      pageLayout: options.pageLayout ?? "standard",
+    },
     navigation: false,
     ...(options.device ? { device: options.device } : {}),
   };

@@ -72,7 +72,7 @@ const initial = (): State => ({
   tabs: [],
   activeId: null,
   sync: { paired: false, enabled: false },
-  settings: { searchEngine: "duckduckgo", contentBlocking: true, pageLayout: "whole" },
+  settings: { searchEngine: "duckduckgo", contentBlocking: true, pageLayout: "standard" },
   navigation: false,
 });
 
@@ -157,16 +157,22 @@ export class MobileController {
   /** The panes show now: each draws in its own part of the page area. */
   panesShown = $derived(this.state.split?.shown ?? false);
   /**
-   * The applet in front, which takes the whole screen: native places it over
-   * the window whatever the page layout says, and its floating button is
-   * the Back button. Null while a web page or the start page is in front,
-   * or the applet did not load (its failure shows with the bars).
+   * The applet in front, alone. In the standard layout it sits inside the
+   * bars, like a page; in the whole-screen layout it fills the screen (see
+   * {@link appletFills}). Null while a web page or the start page is in
+   * front, or the applet did not load (its failure shows with the bars).
    */
   frontApplet = $derived(
     this.ready && this.activeTab && !this.failure && !this.panesShown
       ? appletNameOf(this.activeTab.url)
       : null,
   );
+  /**
+   * The applet in front takes the whole screen, with no bars: the
+   * whole-screen layout only. Native places it over the window, and its
+   * floating button is the Back button.
+   */
+  appletFills = $derived(this.frontApplet !== null && this.whole);
   /** Up to four tabs sharing the page area, shown or not; native keeps them. */
   split = $derived(this.state.split ?? null);
   /** Where one more pane fits beside the tab in front; native decides by the panes' least sizes. */
@@ -176,9 +182,9 @@ export class MobileController {
    * decides as well, and refuses a split on an iPhone.
    */
   canSplit = $derived((this.state.device ?? "").startsWith("iPad"));
-  /** Whether the bars show; see {@link showsNavigation}. Never over an applet. */
+  /** Whether the bars show; see {@link showsNavigation}. Never over an applet that fills the screen. */
   navigationShown = $derived(
-    this.frontApplet === null &&
+    !this.appletFills &&
       showsNavigation(this.state.settings.pageLayout, this.state.navigation, {
         blank: !this.ready || this.blank,
         failed: this.failure !== null,
@@ -354,9 +360,9 @@ export class MobileController {
   }
 
   /**
-   * Brings applet `name` over the whole screen, as it was left: native
-   * reuses its one tab and remembers what was in front, which its Back
-   * button goes back to.
+   * Brings applet `name` to the front, as it was left: native reuses its
+   * one tab and remembers what was in front, which its Back button goes
+   * back to in the whole-screen layout.
    */
   async openApplet(name: string): Promise<void> {
     this.#closeAll();
@@ -473,9 +479,9 @@ export class MobileController {
     await this.#attempt(() => this.#call("chrome_navigation", { shown }));
   }
 
-  /** Option-Command-T: the bars, or over an applet (which never shows them) the switcher. */
+  /** Option-Command-T: the bars, or over an applet that fills the screen (never with bars) the switcher. */
   async toggleNavigation(): Promise<void> {
-    if (this.frontApplet !== null) this.open("tabs");
+    if (this.appletFills) this.open("tabs");
     else if (this.whole) await this.setNavigation(!this.navigationShown);
   }
 

@@ -7,6 +7,7 @@ import { copy } from "../copy";
 import { createMockTransport } from "../mock";
 import MobileApp from "../MobileApp.svelte";
 import AppletMark from "../components/AppletMark.svelte";
+import * as pageIcons from "../icons.svelte";
 
 // Spaces in the chrome, in WebKit: the iPad sidebar and the iPhone tab grid
 // with the space switcher, Essentials, other devices' tabs, the delete
@@ -16,7 +17,15 @@ let dispose: (() => void) | null = null;
 afterEach(() => {
   dispose?.();
   dispose = null;
+  pageIcons.clear();
 });
+
+/** A site's 32x32 icon, one colour, as native sends it. */
+function raster(red: number, green: number, blue: number): string {
+  let binary = "";
+  for (let at = 0; at < 32 * 32; at += 1) binary += String.fromCharCode(red, green, blue, 255);
+  return btoa(binary);
+}
 
 async function chrome(options: { wide: boolean; paired: boolean }) {
   await page.viewport(options.wide ? 1180 : 390, options.wide ? 820 : 844);
@@ -285,7 +294,7 @@ test("the iPhone tab grid: the space switcher, This iPhone or Devices, and Histo
 });
 
 for (const wide of [false, true]) {
-  test(`the switcher's Applets section on ${wide ? "an iPad" : "a phone"}: a heading, named 44-point buttons after the spaces, arrow keys, takeover`, async () => {
+  test(`the switcher's Applets section on ${wide ? "an iPad" : "a phone"}: a heading, named 44-point buttons after the spaces, arrow keys, opened inside the bars`, async () => {
     const { app, transport } = await chrome({ wide, paired: true });
     await transport.invoke("applet_pair", {
       link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
@@ -317,25 +326,30 @@ for (const wide of [false, true]) {
     expect(focused()?.getAttribute("aria-label")).toBe(copy.appletOpen("notes"));
     await userEvent.keyboard("{Home}");
     expect(focused()?.getAttribute("aria-label")).toBe(copy.appletOpen("lara"));
-    // Opening one takes the whole screen: no bars, no sheet, its tab in no space.
+    // Opening one, in the standard layout (the default): like a page, inside
+    // the bars; no sheet, its tab in no space.
     const tabs = app.spaceTabs.length;
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => app.frontApplet).toBe("lara");
     expect(app.sheet).toBeNull();
     expect(app.spaceTabs).toHaveLength(tabs);
+    expect(document.querySelector(".mobile")?.getAttribute("data-bars")).toBe("true");
+    // The applet in front is marked in the switcher: the sidebar's, or the tab grid's.
+    if (!wide) app.open("tabs");
+    const current = () =>
+      (wide ? page.getByRole("complementary", { name: copy.sidebar }) : page.getByRole("dialog"))
+        .getByRole("navigation", { name: copy.applets })
+        .getByRole("button", { name: copy.appletOpen("lara"), exact: true });
+    await expect.element(current()).toHaveAttribute("aria-current", "true");
+    // Whole screen stays a choice: there the applet takes all of it, no bars.
+    app.close();
+    await app.setPageLayout("whole");
+    await expect
+      .poll(() => document.querySelector(".mobile")?.getAttribute("data-bars"))
+      .toBe("false");
     await expect
       .element(page.getByRole("navigation", { name: copy.applets }))
       .not.toBeInTheDocument();
-    expect(document.querySelector(".mobile")?.getAttribute("data-bars")).toBe("false");
-    // Back in the switcher, the applet in front is marked.
-    app.open("tabs");
-    await expect
-      .element(
-        page
-          .getByRole("dialog")
-          .getByRole("button", { name: copy.appletOpen("lara"), exact: true }),
-      )
-      .toHaveAttribute("aria-current", "true");
   });
 }
 
@@ -423,7 +437,11 @@ for (const wide of [false, true]) {
 }
 
 for (const wide of [false, true]) {
-  test(`the applets on ${wide ? "an iPad" : "a phone"} are tiles the size of Essentials: named, their icon as large as a site's, else their letter`, async () => {
+  test(`Essentials and applets on ${wide ? "an iPad" : "a phone"} are their icons alone: no ground, no name under them, two headed sections`, async () => {
+    // One Essential with its site's icon; the others have none yet.
+    pageIcons.take([
+      { origin: "https://mail.proton.me", revision: "r1", rgba: raster(110, 74, 255) },
+    ]);
     const { app, transport } = await chrome({ wide, paired: true });
     await transport.invoke("applet_pair", {
       link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
@@ -432,47 +450,102 @@ for (const wide of [false, true]) {
     const scope = wide
       ? page.getByRole("complementary", { name: copy.sidebar })
       : page.getByRole("dialog");
+    // Two sections, each with its own visible heading.
+    await expect.element(scope.getByRole("heading", { name: copy.applets })).toBeVisible();
+    await expect.element(scope.getByRole("heading", { name: copy.essentials })).toBeVisible();
+    const essentials = scope.getByRole("region", { name: copy.essentials });
+    const mail = essentials.getByRole("button", { name: "Proton Mail", exact: true });
+    const calendar = essentials.getByRole("button", { name: "Calendar", exact: true });
     const group = scope.getByRole("navigation", { name: copy.applets });
     const lara = group.getByRole("button", { name: copy.appletOpen("lara"), exact: true });
     const notes = group.getByRole("button", { name: copy.appletOpen("notes"), exact: true });
     await expect.element(lara).toBeVisible();
-    // An Essential's tile, its square and its site icon's box, to measure against.
-    const essential = scope
-      .element()
-      .querySelector<HTMLElement>(".items[data-layout='tiles'] li button")!;
-    expect(essential).not.toBeNull();
-    const essentialBox = essential.getBoundingClientRect();
-    const essentialSquare = essential.querySelector(".mark")!.getBoundingClientRect();
-    expect(essentialSquare.width).toBeGreaterThanOrEqual(44);
+    await expect.poll(() => lara.element().querySelector("img")).not.toBeNull();
+    await expect.poll(() => mail.element().querySelector("canvas")).not.toBeNull();
 
-    for (const tile of [lara, notes]) {
+    for (const tile of [mail, calendar, lara, notes]) {
       const button = tile.element() as HTMLElement;
       const box = button.getBoundingClientRect();
-      // The same tile: as wide and as tall as an Essential, a 44-point target.
-      expect(box.width).toBeCloseTo(essentialBox.width, 0);
-      expect(box.height).toBeCloseTo(essentialBox.height, 0);
+      // A 44-point target or more, named on the control, with no text shown.
+      expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);
-      // The same square for its mark.
-      const square = button.querySelector(".mark")!.getBoundingClientRect();
-      expect(square.width).toBeCloseTo(essentialSquare.width, 0);
-      expect(square.height).toBeCloseTo(essentialSquare.height, 0);
+      expect(button.querySelector(".title")).toBeNull();
+      // No tile ground at rest.
+      expect(getComputedStyle(button).backgroundColor).toBe("rgba(0, 0, 0, 0)");
     }
-    // Its name under the mark, visible, cut to one line as an Essential's is.
-    await expect.element(lara).toHaveTextContent("lara");
-    const title = lara.element().querySelector<HTMLElement>(".title")!;
-    expect(getComputedStyle(title).textOverflow).toBe("ellipsis");
-    expect(getComputedStyle(title).whiteSpace).toBe("nowrap");
-    // Its own icon fills the square as a site's icon would: 28 of its 44 points.
-    await expect.poll(() => lara.element().querySelector("img")).not.toBeNull();
-    const image = lara.element().querySelector("img")!.getBoundingClientRect();
-    expect(image.width).toBeGreaterThanOrEqual(28);
-    expect(image.height).toBeGreaterThanOrEqual(28);
-    // No icon of its own: its first letter, as large as an Essential's letter.
-    await expect.element(notes).toHaveTextContent("N");
+    // The site's icon is drawn large, about the size the grey square was,
+    // and stands on no square of its own.
+    const icon = mail.element().querySelector<HTMLElement>(".favicon")!.getBoundingClientRect();
+    expect(icon.width).toBeGreaterThanOrEqual(40);
+    const mailMark = mail.element().querySelector<HTMLElement>(".mark")!;
+    expect(getComputedStyle(mailMark).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(mail.element().textContent?.trim()).toBe("");
+    // The applet's own icon, as large, keeps its app-icon corners.
+    const image = lara.element().querySelector("img")!;
+    expect(image.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
+    expect(parseFloat(getComputedStyle(image).borderTopLeftRadius)).toBeGreaterThanOrEqual(10);
+    expect(lara.element().textContent?.trim()).toBe("");
+    // A letter keeps a small ground, or it would not read: a site with no
+    // icon, and an applet with none of its own.
+    for (const [tile, letter] of [
+      [calendar, "C"],
+      [notes, "N"],
+    ] as const) {
+      const mark = tile.element().querySelector<HTMLElement>(".mark")!;
+      expect(mark.textContent?.trim()).toBe(letter);
+      expect(getComputedStyle(mark).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    }
     const letter = notes.element().querySelector<HTMLElement>(".space-mark .text")!;
     expect(parseFloat(getComputedStyle(letter).fontSize)).toBeGreaterThanOrEqual(18);
+    // Pressed and in front: a state layer, never a resting box.
+    await calendar.click();
+    if (!wide) app.open("tabs");
+    await expect
+      .poll(() => getComputedStyle(calendar.element()).backgroundColor)
+      .not.toBe("rgba(0, 0, 0, 0)");
+    expect(calendar.element().getAttribute("aria-current")).toBe("page");
   });
 }
+
+test("New tab stays put at the bottom: above the iPad sidebar's foot, in the iPhone tab grid's foot", async () => {
+  const { app, transport, screen } = await chrome({ wide: true, paired: true });
+  // The app's root fills the window, as `mobile.css` makes it do.
+  screen.container.style.height = "820px";
+  for (let at = 0; at < 30; at += 1)
+    await transport.invoke("tab_open", { url: `https://e${at}.example/`, private: false });
+  const sidebar = page.getByRole("complementary", { name: copy.sidebar });
+  const newTab = sidebar.getByRole("button", { name: copy.newTab, exact: true });
+  await expect.element(newTab).toBeVisible();
+  const button = newTab.element() as HTMLElement;
+  // Not in the scroller: the tab list scrolls above it.
+  const scroller = sidebar.element().querySelector<HTMLElement>(".scroller")!;
+  expect(scroller.contains(button)).toBe(false);
+  await expect
+    .poll(() => scroller.scrollHeight > scroller.clientHeight, {
+      timeout: 3000,
+    })
+    .toBe(true);
+  const top = button.getBoundingClientRect().top;
+  scroller.scrollTop = scroller.scrollHeight;
+  expect(button.getBoundingClientRect().top).toBe(top);
+  // Directly above the foot's buttons.
+  const foot = sidebar.element().querySelector<HTMLElement>(".foot")!.getBoundingClientRect();
+  const box = button.getBoundingClientRect();
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.bottom).toBeLessThanOrEqual(foot.top);
+  expect(foot.top - box.bottom).toBeLessThan(12);
+  await newTab.click();
+  await expect.poll(() => app.sheet).toBe("search");
+
+  // On a phone, New tab is in the tab grid's foot, under whatever scrolls.
+  app.close();
+  await page.viewport(390, 844);
+  app.open("tabs");
+  const grid = page.getByRole("dialog");
+  const phoneNew = grid.getByRole("button", { name: copy.newTab, exact: true });
+  await expect.element(phoneNew).toBeVisible();
+  expect(phoneNew.element().closest("footer")).not.toBeNull();
+});
 
 test("an applet icon that does not decode shows its first letter", async () => {
   const screen = await render(AppletMark, {

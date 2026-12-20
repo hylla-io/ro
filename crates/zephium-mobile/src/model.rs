@@ -391,10 +391,17 @@ impl Model {
         self.active_id().is_some_and(|id| self.is_applet_tab(id))
     }
 
-    /// Whether the applet in front fills the screen: it is not a pane of a
-    /// split that shows. Only then has it the Back button and its keys.
+    /// Whether the applet in front is alone: it is not a pane of a split
+    /// that shows.
     pub fn applet_alone(&self) -> bool {
         self.applet_in_front() && !self.split_shown()
+    }
+
+    /// Whether the applet in front fills the screen: alone, in the
+    /// whole-screen page layout. Only then has it the Back button and its
+    /// keys; in the standard layout it sits inside the bars, like a page.
+    pub fn applet_fills_screen(&self) -> bool {
+        self.applet_alone() && self.settings.page_layout == crate::contract::PageLayout::Whole
     }
 
     /// The panes, shown or not.
@@ -1093,6 +1100,23 @@ mod tests {
     }
 
     const LARA: &str = "applet://lara/";
+
+    #[test]
+    fn an_applet_fills_the_screen_only_in_the_whole_screen_layout() {
+        use crate::contract::PageLayout;
+        let mut model = Model::default();
+        model.open("https://a.test/", false).unwrap();
+        model.open_applet("lara").unwrap();
+        assert!(model.applet_alone());
+        // The default is the standard layout: the applet sits inside the
+        // bars, like a page, with no Back button or its keys.
+        assert_eq!(model.settings.page_layout, PageLayout::Standard);
+        assert!(!model.applet_fills_screen());
+        model.settings.page_layout = PageLayout::Whole;
+        assert!(model.applet_fills_screen());
+        model.leave_applet();
+        assert!(!model.applet_fills_screen(), "a page in front");
+    }
 
     #[test]
     fn an_applet_has_one_tab_reused_on_open() {

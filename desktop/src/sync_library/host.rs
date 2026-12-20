@@ -25,9 +25,26 @@ use zephium_sync::wire::SiteIcon;
 /// is busy; the device tries again at its next sync.
 const SHELL_WAIT: Duration = Duration::from_secs(5);
 
-/// Delivered to the main window when another device's open tabs or the
-/// shared spaces changed; the sidebar reads them again.
+/// Delivered to every window that may read the linked devices when another
+/// device's open tabs or the shared spaces changed; each reads them again.
 const EVENT_SYNC_DEVICES_CHANGED: &str = "zephium:sync-devices-changed";
+
+/// Of the privileged windows `labels` open now, those that may read the
+/// linked devices, and so are told when they change.
+fn devices_readers<'a>(labels: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    labels
+        .into_iter()
+        .filter(|label| caller_allowed(super::DEVICES_READERS, label))
+        .collect()
+}
+
+/// Tells every window that may read the linked devices that they changed.
+fn emit_devices_changed(app: &tauri::AppHandle) {
+    let labels: Vec<String> = app.webview_windows().into_keys().collect();
+    for label in devices_readers(labels.iter().map(String::as_str)) {
+        let _ = try_emit_to_privileged(app, label, EVENT_SYNC_DEVICES_CHANGED, &true);
+    }
+}
 
 /// The host the hub serves, kept so the Settings and sidebar commands can
 /// read the same shell.
@@ -89,12 +106,7 @@ impl ShellLibrary {
             .spawn(move || {
                 for lost in received {
                     if note_losses(lost) {
-                        let _ = try_emit_to_privileged(
-                            &app,
-                            MAIN_LABEL,
-                            EVENT_SYNC_DEVICES_CHANGED,
-                            &true,
-                        );
+                        emit_devices_changed(&app);
                     }
                 }
             });
@@ -166,7 +178,7 @@ impl LibraryHost for ShellLibrary {
     }
 
     fn devices_changed(&self) {
-        let _ = try_emit_to_privileged(&self.app, MAIN_LABEL, EVENT_SYNC_DEVICES_CHANGED, &true);
+        emit_devices_changed(&self.app);
     }
 
     fn icons(&self, origins: &[String]) -> Vec<SiteIcon> {

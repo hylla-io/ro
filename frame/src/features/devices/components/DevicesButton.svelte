@@ -3,12 +3,14 @@
   import { tick } from "svelte";
   import { ComputerPhoneSyncIcon } from "@hugeicons/core-free-icons";
   import {
+    deviceShape,
     devices,
     devicesCopy as copy,
     FIRST_ROWS,
+    groupBySpace,
     hostOf,
+    isLive,
     seenAgo,
-    tabsInSpace,
   } from "$domain/devices";
   import { tabs } from "$domain/tabs";
   import Icon from "$shared/ui/Icon";
@@ -33,9 +35,11 @@
     list: devices.list(),
     copy,
     FIRST_ROWS,
+    groupBySpace,
     hostOf,
+    isLive,
+    deviceShape,
     seenAgo,
-    tabsInSpace,
   });
 
   let open = $state(false);

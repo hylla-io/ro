@@ -22,6 +22,20 @@
   } = $props();
 
   const uid = $props.id();
+
+  // The popover moves focus into the panel as it opens. Its focus scope can
+  // start again while the panel stays open (the content's ref is attached
+  // anew as the panel is laid out again), and each start would pull focus
+  // back to the first row from wherever the keyboard is: only the first
+  // move of each opening goes through.
+  let placed = false;
+  $effect(() => {
+    if (!open) placed = false;
+  });
+  function onOpenAutoFocus(event: Event) {
+    if (placed) event.preventDefault();
+    placed = true;
+  }
 </script>
 
 <!-- The devices panel, loaded on demand: the popover and the device list. -->
@@ -40,6 +54,7 @@
       sideOffset={6}
       collisionPadding={12}
       customAnchor={layoutAnchor(trigger)}
+      {onOpenAutoFocus}
     >
       <!-- The panel itself carries the id and the role, so the glyph can
            name what it controls; the outer layer only positions it. -->

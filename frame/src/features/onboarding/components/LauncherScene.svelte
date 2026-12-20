@@ -52,32 +52,35 @@
 <div class="launcher" data-open={open} data-away={away} aria-hidden="true">
   <div class="capsule">
     <Icon icon={Search01Icon} size={20} />
-    <span class="field"
-      >{#if typed}<span class="typed">{typed}</span>{:else}<span class="placeholder"
-          >{m.panel_search_placeholder()}</span
-        >{/if}<i class="caret"></i></span
-    >
+    <span class="field">
+      {#if typed}<span class="typed">{typed}</span>{:else}<span class="placeholder">
+          {m.panel_search_placeholder()}
+        </span>{/if}<i class="caret"></i>
+    </span>
   </div>
   <div class="sheet">
     <div class="rows">
       <div class="row selected">
-        <Mark mark={figma} size={16} /><span class="title"><mark>Fig</mark>ma · Design system</span
-        ><span class="detail">{m.onb_launcher_switch()}</span><kbd>↵</kbd>
+        <Mark mark={figma} size={16} /><span class="title">
+          <mark>Fig</mark>ma · Design system
+        </span><span class="detail">{m.onb_launcher_switch()}</span><kbd>↵</kbd>
       </div>
       <div class="row">
         <Mark mark={figma} size={16} /><span class="title"><mark>fig</mark>ma.com/files</span><span
-          class="detail">{m.onb_launcher_history()}</span
+          class="detail"
         >
+          {m.onb_launcher_history()}
+        </span>
       </div>
       <div class="row">
-        <Icon icon={Note01Icon} size={16} /><span class="title"
-          ><mark>Fig</mark>ma handoff notes</span
-        ><span class="detail">{m.tool_notes()}</span>
+        <Icon icon={Note01Icon} size={16} /><span class="title">
+          <mark>Fig</mark>ma handoff notes
+        </span><span class="detail">{m.tool_notes()}</span>
       </div>
       <div class="row">
-        <Icon icon={Search01Icon} size={16} /><span class="title"
-          >{m.onb_launcher_web({ query: QUERY })}</span
-        >
+        <Icon icon={Search01Icon} size={16} /><span class="title">
+          {m.onb_launcher_web({ query: QUERY })}
+        </span>
       </div>
     </div>
     <footer>

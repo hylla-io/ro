@@ -7,28 +7,30 @@
   import PreferenceSwitch from "../PreferenceSwitch.svelte";
 </script>
 
-<SettingsGroup title={m.focus_title()}
-  ><PreferenceSelect id="focus.minutes" preference="focus.minutes" /><PreferenceSwitch
+<SettingsGroup title={m.focus_title()}>
+  <PreferenceSelect id="focus.minutes" preference="focus.minutes" /><PreferenceSwitch
     id="focus.breaks"
     preference="focus.breaks"
-  /><PreferenceSelect id="focus.goal" preference="focus.goal" /></SettingsGroup
->
+  /><PreferenceSelect id="focus.goal" preference="focus.goal" />
+</SettingsGroup>
 <SettingsGroup title={m.focus_shut_title()} description={m.focus_shut_help()}>
   <div class="shut">
     <LazyView
       loader={loadShutSites}
       loadingLabel={m.surface_loading()}
       failureLabel={m.surface_render_failed()}
-      retryLabel={m.surface_retry()}>{#snippet children(View)}<View />{/snippet}</LazyView
+      retryLabel={m.surface_retry()}
     >
+      {#snippet children(View)}<View />{/snippet}
+    </LazyView>
   </div>
 </SettingsGroup>
-<SettingsGroup title={m.time_title()}
-  ><PreferenceSwitch id="time.track" preference="time.track" /><PreferenceSelect
+<SettingsGroup title={m.time_title()}>
+  <PreferenceSwitch id="time.track" preference="time.track" /><PreferenceSelect
     id="time.retention"
     preference="time.retention"
-  /></SettingsGroup
->
+  />
+</SettingsGroup>
 
 <style>
   .shut {

@@ -4,6 +4,6 @@
   let { fail }: { fail: boolean } = $props();
 </script>
 
-<RenderBoundary title="Cannot display this view" retryLabel="Retry"
-  ><Throws {fail} /></RenderBoundary
->
+<RenderBoundary title="Cannot display this view" retryLabel="Retry">
+  <Throws {fail} />
+</RenderBoundary>

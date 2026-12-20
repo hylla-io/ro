@@ -111,8 +111,8 @@
 </script>
 
 {#snippet status(state: ComputerCommand["state"] | ComputerFile["state"], calm = false)}
-  <span class="status" data-state={calm ? "quiet" : state} aria-hidden="true" use:stillWhenUnseen
-    >{#if state === "passed" || state === "done"}<Icon
+  <span class="status" data-state={calm ? "quiet" : state} aria-hidden="true" use:stillWhenUnseen>
+    {#if state === "passed" || state === "done"}<Icon
         icon={Tick02Icon}
         size={12}
         strokeWidth={2}
@@ -120,8 +120,8 @@
         icon={Cancel01Icon}
         size={11}
         strokeWidth={2}
-      />{:else}<i></i>{/if}</span
-  >
+      />{:else}<i></i>{/if}
+  </span>
 {/snippet}
 
 <div class="computer" class:working={view.working} aria-label={part.title}>
@@ -129,16 +129,18 @@
     {#each shownFiles as file (file.key)}
       <li class="file" data-state={file.state} title={file.path}>
         <span class="glyph"><Icon icon={fileIcon(file.name)} size={14} /></span>
-        <span class="path"
-          >{#if file.folder}<span class="dir">{file.folder}/</span>{/if}<span class="name"
-            >{file.name}</span
-          ></span
-        >
-        {#if fileNote(file)}<span class="note">{fileNote(file)}</span>{:else}<span class="counts"
-            >{#if file.added}<span class="added">+{file.added}</span>{/if}{#if file.removed}<span
-                class="removed">−{file.removed}</span
-              >{/if}</span
-          >{/if}
+        <span class="path">
+          {#if file.folder}<span class="dir">{file.folder}/</span>{/if}<span class="name">
+            {file.name}
+          </span>
+        </span>
+        {#if fileNote(file)}<span class="note">{fileNote(file)}</span>{:else}<span class="counts">
+            {#if file.added}<span class="added">+{file.added}</span>{/if}{#if file.removed}<span
+                class="removed"
+              >
+                −{file.removed}
+              </span>{/if}
+          </span>{/if}
       </li>
     {/each}
     {#if moreFiles}<li class="quiet">
@@ -154,23 +156,25 @@
           {@render status(command.state, quiet(command))}
           <div class="said">
             <div class="line">
-              {#if command.agent}<span class="agent"
-                  ><Icon icon={serviceMark(command.agent)} size={13} strokeWidth={1.6} /><strong
-                    >{agentName[command.agent]}</strong
-                  ><span class="activity"
-                    >{command.state === "running"
+              {#if command.agent}<span class="agent">
+                  <Icon icon={serviceMark(command.agent)} size={13} strokeWidth={1.6} /><strong>
+                    {agentName[command.agent]}
+                  </strong><span class="activity">
+                    {command.state === "running"
                       ? activity(command.live)
-                      : m.work_computer_agent_worked_short()}</span
-                  ></span
-                >{:else}<code>{command.line}</code>{/if}
-              <span class="note"
-                >{command.state === "running" ? seconds(command.ms) : commandNote(command)}</span
-              >
+                      : m.work_computer_agent_worked_short()}
+                  </span>
+                </span>{:else}<code>{command.line}</code>{/if}
+              <span class="note">
+                {command.state === "running" ? seconds(command.ms) : commandNote(command)}
+              </span>
             </div>
             {#if command.tests}<p class="outcome" class:failing={command.tests.failed > 0}>
                 <span class="count">{testsLine(command)}</span>{#if command.failure}<span
-                    class="first">{m.work_computer_first_failure({ name: command.failure })}</span
-                  >{/if}
+                    class="first"
+                  >
+                    {m.work_computer_first_failure({ name: command.failure })}
+                  </span>{/if}
               </p>{:else if command.said}<p class="outcome words">{command.said}</p>{/if}
             {#if command.state === "running" && command.live && !command.agent}<p class="live-line">
                 {command.live}

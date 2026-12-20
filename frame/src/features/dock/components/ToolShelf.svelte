@@ -90,8 +90,9 @@
       class="avatar"
       style:--size={`${size}px`}
       aria-hidden="true"
-      ><Icon icon={UserIcon} size={Math.round(size * 0.58)} strokeWidth={1.8} /></span
-    >{/if}{/snippet}
+    >
+      <Icon icon={UserIcon} size={Math.round(size * 0.58)} strokeWidth={1.8} />
+    </span>{/if}{/snippet}
 
 <!--
   The foot of the column is you: the profile this window browses as, opening
@@ -145,8 +146,9 @@
               title={profile.name}
               aria-label={m.profiles_menu_label({ name: profile.name })}
               onclick={() => void profiles.switchTo(profile.id)}
-              ><ProfileAvatar view={drawn(profile)} size={20} /></button
             >
+              <ProfileAvatar view={drawn(profile)} size={20} />
+            </button>
           {/each}
           {#if !privately}<button
               type="button"
@@ -157,8 +159,9 @@
               title={named(privateLabel, keysFor("window.newPrivate"))}
               aria-label={privateLabel}
               onclick={() => run("window.newPrivate")}
-              ><Icon icon={IncognitoIcon} size={16} strokeWidth={1.7} /></button
-            >{/if}
+            >
+              <Icon icon={IncognitoIcon} size={16} strokeWidth={1.7} />
+            </button>{/if}
         </div>{/if}
     </div>
     {#each groups as group, at (at)}

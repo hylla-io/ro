@@ -24,14 +24,12 @@
       <span class="kind">{kinds[item.kind]()}</span>
       <span class="title">{item.title || m.work_env_untitled_tab()}</span>
       <span class="meta">
-        <span class="visibility" class:private={item.visibility === "private"}
-          >{item.visibility === "private"
-            ? m.work_context_private()
-            : m.work_context_public()}</span
-        >
-        {formatBytes(item.bytes)}{#if item.truncated}<span class="truncated"
-            >{m.work_context_truncated()}</span
-          >{/if}
+        <span class="visibility" class:private={item.visibility === "private"}>
+          {item.visibility === "private" ? m.work_context_private() : m.work_context_public()}
+        </span>
+        {formatBytes(item.bytes)}{#if item.truncated}<span class="truncated">
+            {m.work_context_truncated()}
+          </span>{/if}
       </span>
     </li>
   {/each}

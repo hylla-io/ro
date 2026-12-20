@@ -105,8 +105,10 @@
       class="space-new-tab"
       title={m.new_tab()}
       aria-label={m.new_tab()}
-      onclick={tabs.open}><Icon icon={Add01Icon} size={16} /></button
+      onclick={tabs.open}
     >
+      <Icon icon={Add01Icon} size={16} />
+    </button>
   </div>
   <div
     bind:this={panel}

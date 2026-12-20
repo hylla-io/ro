@@ -65,8 +65,10 @@
     </div>
     <Button
       onclick={() => edit()}
-      disabled={preview.entries("privacy.site-exceptions").length >= 100}>{m.action_add()}</Button
+      disabled={preview.entries("privacy.site-exceptions").length >= 100}
     >
+      {m.action_add()}
+    </Button>
   </header>
   {#if preview.entries("privacy.site-exceptions").length}<SearchField
       label={m.settings_search()}
@@ -76,13 +78,15 @@
   {#if entries.length === 0}<div class="collection-empty">{m.permission_empty()}</div>{:else}<ul>
       {#each entries as entry (entry.id)}{@const parts = entry.value.split(":")}
         <li>
-          <button type="button" class="collection-entry" onclick={() => edit(entry)}
-            ><strong>{entry.name}</strong><span
-              >{kinds.find((item) => item.value === parts[0])?.label()} · {policies
+          <button type="button" class="collection-entry" onclick={() => edit(entry)}>
+            <strong>{entry.name}</strong><span>
+              {kinds.find((item) => item.value === parts[0])?.label()} · {policies
                 .find((item) => item.value === parts[1])
-                ?.label()}</span
-            ></button
-          ><Button variant="ghost" onclick={() => (remove = entry.id)}>{m.action_remove()}</Button>
+                ?.label()}
+            </span>
+          </button><Button variant="ghost" onclick={() => (remove = entry.id)}>
+            {m.action_remove()}
+          </Button>
         </li>{/each}
     </ul>{/if}
 </section>
@@ -93,7 +97,8 @@
   valid={origin !== null && !duplicate}
   onapply={() =>
     preview.saveEntry("privacy.site-exceptions", { id, name: origin!, value: `${kind}:${policy}` })}
-  ><Field
+>
+  <Field
     label={m.permission_site()}
     bind:value={site}
     type="url"
@@ -113,8 +118,8 @@
     label={m.permission_behavior()}
     bind:value={policy}
     options={policies.map((item) => ({ value: item.value, label: item.label() }))}
-  /></PreviewDialog
->
+  />
+</PreviewDialog>
 <PreviewDialog
   open={remove !== null}
   title={m.preview_delete_title()}
@@ -123,5 +128,7 @@
   onapply={() => {
     if (remove) preview.removeEntry("privacy.site-exceptions", remove);
     remove = null;
-  }}>{m.preview_delete_body()}</PreviewDialog
+  }}
 >
+  {m.preview_delete_body()}
+</PreviewDialog>

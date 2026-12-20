@@ -50,13 +50,14 @@
         {#each shownSubjects as subject, index (index)}
           <th scope="col" class="subject">
             <span class="name">{subject.name}</span>
-            {#if subject.descriptor && !card}<span class="descriptor">{subject.descriptor}</span
-              >{/if}
+            {#if subject.descriptor && !card}<span class="descriptor">
+                {subject.descriptor}
+              </span>{/if}
           </th>
         {/each}
-        {#if card && subjects.length > CARD}<th scope="col" class="stub"
-            >+{subjects.length - CARD}</th
-          >{/if}
+        {#if card && subjects.length > CARD}<th scope="col" class="stub">
+            +{subjects.length - CARD}
+          </th>{/if}
       </tr>
     </thead>
     <tbody>
@@ -64,35 +65,39 @@
         <tr>
           <th scope="row" class="criterion">
             <span class="name">{criterion.name}</span>
-            {#if criterion.kind === "measurement" && criterion.unit}<span class="meta"
-                >{criterion.unit}{criterion.basis ? ` · ${criterion.basis}` : ""}</span
-              >{:else if criterion.kind === "rating" && criterion.rubric}<span class="meta"
-                >{criterion.rubric}</span
-              >{/if}
+            {#if criterion.kind === "measurement" && criterion.unit}<span class="meta">
+                {criterion.unit}{criterion.basis ? ` · ${criterion.basis}` : ""}
+              </span>{:else if criterion.kind === "rating" && criterion.rubric}<span class="meta">
+                {criterion.rubric}
+              </span>{/if}
           </th>
           {#each shownSubjects as _, row (row)}
             {@const cell = cells[row]?.[column]}
             <td class:unknown={!cell || cell.value.kind === "unknown"}>
-              {#if !cell || cell.value.kind === "unknown"}<span class="value muted"
-                  >{labels.unknown}</span
-                >{:else if cell.value.kind === "text"}<span class="value">{cell.value.text}</span>
-              {:else if cell.value.kind === "measurement"}<span class="value number"
-                  >{cell.value.value}{criterion.unit ? ` ${criterion.unit}` : ""}</span
-                >
-              {:else if cell.value.kind === "money"}<span class="value number"
-                  >{money(cell.value.amount, cell.value.currency)}</span
-                >
-              {:else if cell.value.kind === "rating"}<span class="value rating"
-                  ><span class="bar" aria-hidden="true"
-                    ><i
+              {#if !cell || cell.value.kind === "unknown"}<span class="value muted">
+                  {labels.unknown}
+                </span>{:else if cell.value.kind === "text"}<span class="value">
+                  {cell.value.text}
+                </span>
+              {:else if cell.value.kind === "measurement"}<span class="value number">
+                  {cell.value.value}{criterion.unit ? ` ${criterion.unit}` : ""}
+                </span>
+              {:else if cell.value.kind === "money"}<span class="value number">
+                  {money(cell.value.amount, cell.value.currency)}
+                </span>
+              {:else if cell.value.kind === "rating"}<span class="value rating">
+                  <span class="bar" aria-hidden="true">
+                    <i
                       style:inline-size={`${(cell.value.value / (criterion.scaleMax ?? 5)) * 100}%`}
-                    ></i></span
-                  ><span class="number">{cell.value.value}/{criterion.scaleMax ?? 5}</span></span
-                >
+                    ></i>
+                  </span><span class="number">{cell.value.value}/{criterion.scaleMax ?? 5}</span>
+                </span>
               {:else if cell.value.kind === "presence"}<span
                   class="value presence"
-                  class:yes={cell.value.present}>{cell.value.present ? labels.yes : labels.no}</span
-                >{/if}
+                  class:yes={cell.value.present}
+                >
+                  {cell.value.present ? labels.yes : labels.no}
+                </span>{/if}
               {#if cell?.note && !card}<span class="note">{cell.note}</span>{/if}
               {#if cell?.evidence.length && !card}<span class="basis">
                   <EvidenceChips references={cell.evidence} compact {onevidence} />

@@ -139,12 +139,12 @@
       </LiftSection>{/if}
     {#if steps.length}
       <details class="steps">
-        <summary
-          ><span>{m.work_run_steps()}</span><span class="count">{steps.length}</span><Icon
+        <summary>
+          <span>{m.work_run_steps()}</span><span class="count">{steps.length}</span><Icon
             icon={ArrowRight01Icon}
             size={12}
-          /></summary
-        >
+          />
+        </summary>
         <ol aria-label={m.work_lift_run_label()}>
           {#each steps as { run, row } (`${run}:${row.key}`)}<LiftRow
               title={row.where && row.glyph !== "said" ? `${row.what} ${row.where}` : row.what}

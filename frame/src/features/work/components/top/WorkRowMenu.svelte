@@ -54,21 +54,21 @@
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
       <DropdownMenu.Item class="ui-menu-item" onSelect={onrename}>
-        <span class="ui-menu-icon" aria-hidden="true"
-          ><Icon icon={PencilEdit02Icon} size={15} /></span
-        >{m.work_rename()}
+        <span class="ui-menu-icon" aria-hidden="true">
+          <Icon icon={PencilEdit02Icon} size={15} />
+        </span>{m.work_rename()}
       </DropdownMenu.Item>
       {#if archived}
         <DropdownMenu.Item class="ui-menu-item" onSelect={onrestore}>
-          <span class="ui-menu-icon" aria-hidden="true"
-            ><Icon icon={ArrowReloadHorizontalIcon} size={15} /></span
-          >{m.work_restore()}
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={ArrowReloadHorizontalIcon} size={15} />
+          </span>{m.work_restore()}
         </DropdownMenu.Item>
       {:else}
         <DropdownMenu.Item class="ui-menu-item" onSelect={onarchive}>
-          <span class="ui-menu-icon" aria-hidden="true"
-            ><Icon icon={Archive01Icon} size={15} /></span
-          >{m.work_archive()}
+          <span class="ui-menu-icon" aria-hidden="true">
+            <Icon icon={Archive01Icon} size={15} />
+          </span>{m.work_archive()}
         </DropdownMenu.Item>
       {/if}
     </DropdownMenu.Content>

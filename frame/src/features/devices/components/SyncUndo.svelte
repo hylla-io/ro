@@ -120,9 +120,9 @@
       {@attach holding(shown)}
     >
       <p class="text" id={`sync-undo-${shown.key}`}>{text(shown)}</p>
-      <Button size="compact" variant="ghost" {pending} onclick={() => void undo(shown)}
-        >{copy.undo}</Button
-      >
+      <Button size="compact" variant="ghost" {pending} onclick={() => void undo(shown)}>
+        {copy.undo}
+      </Button>
       <IconButton
         icon={Cancel01Icon}
         label={copy.dismiss}

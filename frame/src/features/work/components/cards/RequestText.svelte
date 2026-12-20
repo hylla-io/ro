@@ -86,8 +86,9 @@
 >
   <div class="body" bind:this={body}>
     <p class="meta">
-      <span>{m.work_request_you()}</span>{#if item.when}<span class="dot" aria-hidden="true">·</span
-        ><time>{item.when}</time>{/if}
+      <span>{m.work_request_you()}</span>{#if item.when}<span class="dot" aria-hidden="true">
+          ·
+        </span><time>{item.when}</time>{/if}
     </p>
     <p class="words" class:open={item.expanded} bind:this={words}>{item.title}</p>
     {#if clipped || item.expanded || (item.actionLabel && onaction)}<p class="actions">
@@ -98,16 +99,20 @@
             onclick={(event) => {
               event.stopPropagation();
               ontoggle();
-            }}>{item.expanded ? m.work_request_less() : m.work_request_more()}</button
-          >{/if}
+            }}
+          >
+            {item.expanded ? m.work_request_less() : m.work_request_more()}
+          </button>{/if}
         {#if item.actionLabel && onaction}<button
             type="button"
             class="more nodrag nopan"
             onclick={(event) => {
               event.stopPropagation();
               onaction();
-            }}>{item.actionLabel}</button
-          >{/if}
+            }}
+          >
+            {item.actionLabel}
+          </button>{/if}
       </p>{/if}
     {#if local.length}<ul class="local">
         {#each local as line, index (index)}<li>
@@ -118,9 +123,9 @@
       <ol class="exchange" class:open={item.expanded}>
         {#each exchange as turn, index (index)}
           {#if turn.kind === "ask"}<li class="turn">
-              <span class="speaker" aria-hidden="true"
-                ><Character kind="lead" mood={turn.answer ? "done" : "waiting"} size={20} /></span
-              >
+              <span class="speaker" aria-hidden="true">
+                <Character kind="lead" mood={turn.answer ? "done" : "waiting"} size={20} />
+              </span>
               <p class="asked"><span class="who">{m.work_turn_agent()}</span>{turn.question}</p>
               <p class="said" class:pending={!turn.answer}>
                 <span class="who">{m.work_request_you()}</span>{turn.answer ??

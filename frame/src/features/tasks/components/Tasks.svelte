@@ -214,8 +214,10 @@
             size="compact"
             variant="ghost"
             disabled={session.loading}
-            onclick={() => void session.reload(true)}>{m.task_more_tasks()}</Button
+            onclick={() => void session.reload(true)}
           >
+            {m.task_more_tasks()}
+          </Button>
         </div>{/if}
     {/if}
   </div>
@@ -224,7 +226,8 @@
       loadingLabel={m.task_loading()}
       failureLabel={m.task_read_failed()}
       retryLabel={m.surface_retry()}
-      >{#snippet children(TaskDetail)}<TaskDetail
+    >
+      {#snippet children(TaskDetail)}<TaskDetail
           task={selected}
           saving={session.saving(selected.id)}
           today={today()}
@@ -249,8 +252,8 @@
             void session.setTrashed(id, !session.trash);
           }}
           onopenpage={open}
-        />{/snippet}</LazyView
-    >{/if}
+        />{/snippet}
+    </LazyView>{/if}
   {#if notices}<TaskNotice
       notice={session.notice}
       onundo={() => void session.undo()}

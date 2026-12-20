@@ -147,29 +147,35 @@
           variant="secondary"
           aria-label={copy.syncNowLabel(applet.name)}
           pending={syncing === applet.name || applet.syncing}
-          onclick={() => void syncNow(applet.name)}>{copy.syncNow}</Button
+          onclick={() => void syncNow(applet.name)}
         >
+          {copy.syncNow}
+        </Button>
         {#if confirming === applet.name}
-          <span class="confirm" id={`${uid}-${applet.name}-remove`}
-            >{copy.removeConfirm(applet.name, unsent(applet))}</span
-          >
+          <span class="confirm" id={`${uid}-${applet.name}-remove`}>
+            {copy.removeConfirm(applet.name, unsent(applet))}
+          </span>
           <Button
             id={`${uid}-${applet.name}-confirm`}
             size="compact"
             variant="danger"
             aria-describedby={`${uid}-${applet.name}-remove`}
-            onclick={() => void remove(applet.name)}>{copy.remove(applet.name)}</Button
+            onclick={() => void remove(applet.name)}
           >
-          <Button size="compact" variant="ghost" onclick={() => keep(applet.name)}
-            >{copy.cancel}</Button
-          >
+            {copy.remove(applet.name)}
+          </Button>
+          <Button size="compact" variant="ghost" onclick={() => keep(applet.name)}>
+            {copy.cancel}
+          </Button>
         {:else}
           <Button
             id={`${uid}-${applet.name}-ask`}
             size="compact"
             variant="ghost"
-            onclick={() => ask(applet.name)}>{copy.remove(applet.name)}</Button
+            onclick={() => ask(applet.name)}
           >
+            {copy.remove(applet.name)}
+          </Button>
         {/if}
       </div>
       {#if rowError?.name === applet.name}
@@ -226,8 +232,10 @@
           size="compact"
           variant="primary"
           pending={adding}
-          disabled={!isAppletLink(link)}>{copy.addButton}</Button
+          disabled={!isAppletLink(link)}
         >
+          {copy.addButton}
+        </Button>
       </div>
     </form>
   </div>

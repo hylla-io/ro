@@ -11,8 +11,10 @@
   role="img"
   title={m.work_account_badge({ host })}
   aria-label={m.work_account_badge({ host })}
-  style:--badge-size={`${size}px`}><Icon icon={UserIcon} size={Math.round(size * 0.7)} /></span
+  style:--badge-size={`${size}px`}
 >
+  <Icon icon={UserIcon} size={Math.round(size * 0.7)} />
+</span>
 
 <style>
   .account-badge {

@@ -191,8 +191,10 @@
             type="button"
             role="radio"
             aria-checked={(object.review ?? "comment") === review}
-            onclick={() => actions.review?.(object.id, review)}>{reviewLabel(review)}</button
-          >{/each}
+            onclick={() => actions.review?.(object.id, review)}
+          >
+            {reviewLabel(review)}
+          </button>{/each}
       </div>{/if}
     {#if left !== null}<span class="count" class:over={left < 0}>{left}</span>{/if}
     <button
@@ -200,11 +202,12 @@
       class="send nodrag nopan"
       disabled={send !== "draft" || (left !== null && left < 0)}
       onclick={() => actions.send?.(object.id)}
-      >{#if send === "sent"}<Icon
+    >
+      {#if send === "sent"}<Icon
           icon={Tick02Icon}
           size={13}
-        />{m.work_draft_sent()}{:else if send === "sending"}{m.work_draft_sending()}{:else}{verb}{/if}</button
-    >
+        />{m.work_draft_sent()}{:else if send === "sending"}{m.work_draft_sending()}{:else}{verb}{/if}
+    </button>
   </footer>
 </article>
 

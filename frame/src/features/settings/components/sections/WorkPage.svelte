@@ -20,14 +20,15 @@
       settingId="work.screenshots"
       title={m.settings_work_screenshots()}
       description={m.settings_work_screenshots_desc()}
-      ><Switch
+    >
+      <Switch
         label={m.settings_work_screenshots()}
         labelHidden
         checked={preferences.value("work.screenshots") !== "false"}
         disabled={preferences.saving()}
         onchange={(on) => void preferences.set("work.screenshots", String(on))}
-      /></SettingsRow
-    >
+      />
+    </SettingsRow>
     {#if profile && regular}
       <WorkScreenshotSites profile={profile.id} />
       <WorkWebsiteData profile={profile.id} />
@@ -37,9 +38,9 @@
 {/if}
 {#if preferences.enabled("work") && !preferences.aiEnabled()}<p class="work-note">
     {m.work_ai_off_note()}
-    <button type="button" class="link" onclick={() => settings.select("features")}
-      >{m.work_ai_off_action()}</button
-    >
+    <button type="button" class="link" onclick={() => settings.select("features")}>
+      {m.work_ai_off_action()}
+    </button>
   </p>{/if}
 
 <style>

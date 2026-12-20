@@ -107,8 +107,10 @@
           variant={armed ? "danger" : "secondary"}
           disabled={session.busy || session.empty}
           onblur={() => (armed = false)}
-          onclick={clear}>{armed ? confirmLabel : m.history_clear()}</Button
+          onclick={clear}
         >
+          {armed ? confirmLabel : m.history_clear()}
+        </Button>
       </div>
     </div>
 

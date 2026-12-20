@@ -108,9 +108,9 @@
     {/each}
     {#if !model.done}
       <div class="more">
-        <Button variant="ghost" pending={model.loading} onclick={() => void model.more()}
-          >{copy.loadMore}</Button
-        >
+        <Button variant="ghost" pending={model.loading} onclick={() => void model.more()}>
+          {copy.loadMore}
+        </Button>
       </div>
     {/if}
   {:else if !model.loading}
@@ -123,9 +123,9 @@
   {/if}
 
   {#snippet footer()}
-    <Button variant="danger" disabled={clearing} onclick={() => (clearing = true)}
-      >{copy.clearHistory}</Button
-    >
+    <Button variant="danger" disabled={clearing} onclick={() => (clearing = true)}>
+      {copy.clearHistory}
+    </Button>
   {/snippet}
 </Sheet>
 

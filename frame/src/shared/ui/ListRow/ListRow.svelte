@@ -20,9 +20,9 @@
 </script>
 
 <button type="button" class="ui-list-row" aria-pressed={selected} {disabled} {onclick}>
-  {#if leading}<span class="leading">{@render leading()}</span>{/if}<span class="copy"
-    ><span>{label}</span>{#if description}<small>{description}</small>{/if}</span
-  >{#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
+  {#if leading}<span class="leading">{@render leading()}</span>{/if}<span class="copy">
+    <span>{label}</span>{#if description}<small>{description}</small>{/if}
+  </span>{#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
 </button>
 
 <style>

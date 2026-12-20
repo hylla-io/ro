@@ -114,9 +114,9 @@
           </div>
           <p>{m.assist_paused_help()}</p>
           {#if reply.state === "paused"}<div class="assist-actions">
-              <Button size="compact" onclick={() => session.resume(reply.id)}
-                >{m.assist_continue()}</Button
-              >
+              <Button size="compact" onclick={() => session.resume(reply.id)}>
+                {m.assist_continue()}
+              </Button>
             </div>{/if}
         </section>
       {:else if block.kind === "style"}

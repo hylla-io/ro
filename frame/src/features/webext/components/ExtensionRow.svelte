@@ -88,12 +88,12 @@
       <span class="name">{extension.name}</span>
       {#if extension.state === "failed"}
         <span class="status-line" data-tone="danger">
-          <span class="status"
-            >{m.webext_state_failed()}{#if extension.error}: {extension.error}{/if}</span
-          >
-          <button type="button" class="inline" onclick={() => void webext.retry(extension)}
-            >{m.webext_retry()}</button
-          >
+          <span class="status">
+            {m.webext_state_failed()}{#if extension.error}: {extension.error}{/if}
+          </span>
+          <button type="button" class="inline" onclick={() => void webext.retry(extension)}>
+            {m.webext_retry()}
+          </button>
         </span>
       {:else if extension.held_update}
         <span class="status-line" data-tone="warning">
@@ -101,22 +101,24 @@
           <button
             type="button"
             class="inline"
-            onclick={() => void webext.reviewUpdate(extension.id)}>{m.webext_review()}</button
+            onclick={() => void webext.reviewUpdate(extension.id)}
           >
+            {m.webext_review()}
+          </button>
         </span>
       {:else if extension.state === "starting"}
         <span class="status">{m.webext_state_starting()}</span>
       {:else if !extension.enabled}
         <span class="status">{m.webext_state_off()}</span>
       {:else}
-        <span class="status"
-          >{m.webext_state_version({ version: extension.version })}{#if extension.sideloaded}
+        <span class="status">
+          {m.webext_state_version({ version: extension.version })}{#if extension.sideloaded}
             · {m.webext_state_file()}{/if}{#if extension.limitations.length > 0}
             ·
-            <span class="limits" title={extension.limitations.join("\n")}
-              >{m.webext_limits_short()}</span
-            >{/if}</span
-        >
+            <span class="limits" title={extension.limitations.join("\n")}>
+              {m.webext_limits_short()}
+            </span>{/if}
+        </span>
       {/if}
     </span>
     {#if extension.site_scoped && extension.enabled}
@@ -146,17 +148,19 @@
       aria-label={m.webext_remove_confirm({ name: extension.name })}
     >
       <span>{m.webext_remove_confirm({ name: extension.name })}</span>
-      <Button size="compact" variant="secondary" onclick={() => (removing = false)}
-        >{m.webext_keep()}</Button
-      >
+      <Button size="compact" variant="secondary" onclick={() => (removing = false)}>
+        {m.webext_keep()}
+      </Button>
       <Button
         size="compact"
         variant="danger"
         onclick={() => {
           removing = false;
           void webext.uninstall(extension.id);
-        }}>{m.webext_remove()}</Button
+        }}
       >
+        {m.webext_remove()}
+      </Button>
     </div>
   {/if}
 

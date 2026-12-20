@@ -154,13 +154,17 @@
               variant="secondary"
               size="compact"
               disabled={saving}
-              onclick={() => void bind(entry.id, replace, true)}>{m.keymap_replace()}</Button
-            >{:else if entry.customized && !recording}<Button
+              onclick={() => void bind(entry.id, replace, true)}
+            >
+              {m.keymap_replace()}
+            </Button>{:else if entry.customized && !recording}<Button
               variant="ghost"
               size="compact"
               disabled={saving}
-              onclick={() => void reset(entry.id)}>{m.keymap_reset()}</Button
-            >{/if}
+              onclick={() => void reset(entry.id)}
+            >
+              {m.keymap_reset()}
+            </Button>{/if}
           <ShortcutField
             disabled={saving}
             keys={entry.accelerator ? acceleratorKeys(entry.accelerator, IS_MAC) : []}
@@ -186,13 +190,15 @@
       variant="ghost"
       title={m.keymap_reset_all_help()}
       disabled={saving || !anyCustomized}
-      onclick={() => void reset(null)}>{m.keymap_reset_all()}</Button
+      onclick={() => void reset(null)}
     >
+      {m.keymap_reset_all()}
+    </Button>
   </div>
 {/if}
-<SettingsGroup title={m.settings_accessibility()}
-  ><PreferenceSwitch id="accessibility.contrast" preference="ui.contrast" /></SettingsGroup
->
+<SettingsGroup title={m.settings_accessibility()}>
+  <PreferenceSwitch id="accessibility.contrast" preference="ui.contrast" />
+</SettingsGroup>
 
 <style>
   .restore {

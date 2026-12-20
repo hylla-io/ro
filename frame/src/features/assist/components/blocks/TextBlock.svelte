@@ -68,19 +68,26 @@
 {#snippet inline(
   nodes: readonly Inline[],
 )}{#each nodes as node, index (node.kind === "fresh" ? `f${node.key}` : index)}{#if node.kind === "text"}{node.text}{:else if node.kind === "fresh"}<span
-        class="fresh">{node.text}</span
-      >{:else if node.kind === "strong"}<strong>{@render inline(node.children)}</strong
-      >{:else if node.kind === "em"}<em>{@render inline(node.children)}</em
-      >{:else if node.kind === "del"}<del>{@render inline(node.children)}</del
-      >{:else if node.kind === "code"}<code>{node.text}</code>{:else if node.kind === "link"}<a
+        class="fresh"
+      >
+        {node.text}
+      </span>{:else if node.kind === "strong"}<strong>
+        {@render inline(node.children)}
+      </strong>{:else if node.kind === "em"}<em>
+        {@render inline(node.children)}
+      </em>{:else if node.kind === "del"}<del>
+        {@render inline(node.children)}
+      </del>{:else if node.kind === "code"}<code>{node.text}</code>{:else if node.kind === "link"}<a
         href={node.href}
         title={node.href}
         target="_blank"
         rel="noreferrer noopener"
-        onclick={(event) => open(event, node.href)}>{@render inline(node.children)}</a
-      >{:else if node.kind === "break"}<br />{:else if node.kind === "cite"}{@const cite =
-        byNumber.get(node.n)}{#if cite}<span class="glue"
-          ><button
+        onclick={(event) => open(event, node.href)}
+      >
+        {@render inline(node.children)}
+      </a>{:else if node.kind === "break"}<br />{:else if node.kind === "cite"}{@const cite =
+        byNumber.get(node.n)}{#if cite}<span class="glue">
+          <button
             type="button"
             class="cite"
             data-missed={missed === cite.n || undefined}
@@ -90,9 +97,11 @@
             onpointerleave={() => (peek = null)}
             onfocus={(event) => show(cite, event.currentTarget)}
             onblur={() => (peek = null)}
-            onclick={() => void jump(cite)}>{cite.n}</button
-          >{node.after}</span
-        >{:else}{node.after}{/if}{/if}{/each}{/snippet}
+            onclick={() => void jump(cite)}
+          >
+            {cite.n}
+          </button>{node.after}
+        </span>{:else}{node.after}{/if}{/if}{/each}{/snippet}
 
 {#snippet blocks(nodes: readonly Block[])}
   {#each nodes as node, index (index)}

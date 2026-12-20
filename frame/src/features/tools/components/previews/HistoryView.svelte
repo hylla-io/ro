@@ -27,9 +27,7 @@
     loadingLabel={m.panel_loading()}
     failureLabel={m.panel_load_failed()}
     retryLabel={m.panel_retry()}
-    >{#snippet children(Panel)}<Panel
-        profile={props.profile}
-        query={props.state.query}
-      />{/snippet}</LazyView
   >
+    {#snippet children(Panel)}<Panel profile={props.profile} query={props.state.query} />{/snippet}
+  </LazyView>
 </ToolFrame>

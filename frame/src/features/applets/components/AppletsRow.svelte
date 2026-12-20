@@ -112,8 +112,10 @@
               aria-label={appletCopy.edit(applet.name)}
               aria-expanded={editing === applet.name}
               aria-controls={editing === applet.name ? editorId(applet.name) : undefined}
-              onclick={() => edit(applet.name)}><Icon icon={PencilEdit02Icon} size={13} /></button
+              onclick={() => edit(applet.name)}
             >
+              <Icon icon={PencilEdit02Icon} size={13} />
+            </button>
           </div>
           {#if choosing === applet.name}
             {#await loadChoice() then { default: AppletChoice }}

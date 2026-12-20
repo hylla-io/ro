@@ -147,7 +147,8 @@
       loadingLabel={m.surface_loading()}
       failureLabel={m.work_artifact_unavailable()}
       retryLabel={m.surface_retry()}
-      >{#snippet children(WorkChart)}<WorkChart
+    >
+      {#snippet children(WorkChart)}<WorkChart
           title={artifact.title}
           chart={content}
           compact={compact || card}
@@ -159,8 +160,8 @@
               file={!!reference.file}
               size={12}
             />{/snippet}
-        </WorkChart>{/snippet}</LazyView
-    >
+        </WorkChart>{/snippet}
+    </LazyView>
   {:else if content.kind === "checklist" && card}<p class="count">
       {content.items.length === 1
         ? m.work_card_step_one()
@@ -168,9 +169,9 @@
     </p>
   {:else if content.kind === "checklist"}<ul class="checklist">
       {#each content.items as item, i (i)}<li>
-          <span aria-label={item.completed ? m.work_item_complete() : m.work_item_open()}
-            >{item.completed ? "✓" : "○"}</span
-          ><span>{item.text}</span>
+          <span aria-label={item.completed ? m.work_item_complete() : m.work_item_open()}>
+            {item.completed ? "✓" : "○"}
+          </span><span>{item.text}</span>
         </li>{:else}<li>{m.work_empty_data()}</li>{/each}
     </ul>
   {:else if content.kind === "sources"}<Sources
@@ -204,15 +205,16 @@
       loadingLabel={m.surface_loading()}
       failureLabel={m.work_artifact_unavailable()}
       retryLabel={m.surface_retry()}
-      >{#snippet children(CodeBlock)}<CodeBlock
+    >
+      {#snippet children(CodeBlock)}<CodeBlock
           language={content.language}
           text={content.text}
           notes={content.notes}
           label={artifact.title}
           variant={card ? "card" : "lift"}
           limit={card ? CODE_CARD_LINES : undefined}
-        />{/snippet}</LazyView
-    >
+        />{/snippet}
+    </LazyView>
   {:else if content.kind === "answer"}<AnswerView
       blocks={card ? answerCover(content.blocks) : content.blocks}
       label={artifact.title}

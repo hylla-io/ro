@@ -8,12 +8,12 @@
 </script>
 
 <div data-setting={id}>
-  <SettingsRow title={field.label()} description={field.description()}
-    ><Switch
+  <SettingsRow title={field.label()} description={field.description()}>
+    <Switch
       label={field.label()}
       labelHidden
       checked={Boolean(preview.get(id, field.initial))}
       onchange={(value) => preview.set(id, value)}
-    /></SettingsRow
-  >
+    />
+  </SettingsRow>
 </div>

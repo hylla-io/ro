@@ -81,19 +81,19 @@
 
 {#snippet lead(entry: Extract<MenuEntry, { kind: "item" | "submenu" }>)}
   {#if "image" in entry && entry.image}
-    <span class="ui-menu-icon" aria-hidden="true"
-      ><img src={entry.image} width="16" height="16" alt="" draggable="false" /></span
-    >
+    <span class="ui-menu-icon" aria-hidden="true">
+      <img src={entry.image} width="16" height="16" alt="" draggable="false" />
+    </span>
   {:else if "site" in entry && entry.site}
-    <span class="ui-menu-icon" aria-hidden="true"
-      ><FavIcon
+    <span class="ui-menu-icon" aria-hidden="true">
+      <FavIcon
         image={entry.site.image}
         tone={entry.site.tone}
         size={16}
         lit
         fallback={entry.icon}
-      /></span
-    >
+      />
+    </span>
   {:else if entry.icon}
     <span class="ui-menu-icon" aria-hidden="true"><Icon icon={entry.icon} size={15} /></span>
   {/if}
@@ -111,9 +111,9 @@
         <DropdownMenu.SubTrigger class="ui-menu-item">
           {@render lead(entry)}
           {entry.label}
-          <span class="ui-menu-chevron" aria-hidden="true"
-            ><Icon icon={ArrowRight01Icon} size={12} strokeWidth={2} /></span
-          >
+          <span class="ui-menu-chevron" aria-hidden="true">
+            <Icon icon={ArrowRight01Icon} size={12} strokeWidth={2} />
+          </span>
         </DropdownMenu.SubTrigger>
         <!-- Out of the parent's scroller, which would clip it to a scrollbar. -->
         <DropdownMenu.Portal>

@@ -73,9 +73,9 @@
     title={m.privacy_windows_diagnostics()}
     description={m.privacy_windows_diagnostics_help()}
   >
-    <Button disabled={opening} onclick={() => void openDiagnostics()}
-      >{m.privacy_windows_diagnostics_open()}</Button
-    >
+    <Button disabled={opening} onclick={() => void openDiagnostics()}>
+      {m.privacy_windows_diagnostics_open()}
+    </Button>
   </SettingsRow>
   <SettingsRow
     title={m.privacy_microsoft_statement()}
@@ -86,8 +86,10 @@
       onclick={() =>
         void commands
           .browserOpenUrl("https://privacy.microsoft.com/privacystatement", true)
-          .catch(() => {})}>{m.privacy_microsoft_statement_open()}</Button
+          .catch(() => {})}
     >
+      {m.privacy_microsoft_statement_open()}
+    </Button>
   </SettingsRow>
   {#if failed}<p class="feedback" role="status">{m.privacy_windows_diagnostics_failed()}</p>{/if}
 </SettingsGroup>

@@ -60,8 +60,10 @@
     {#if failed}<p>{m.panel_load_failed()}</p>
       <button type="button" onclick={() => attempt++}>{m.panel_retry()}</button><button
         type="button"
-        onclick={onclose}>{m.tool_close()}</button
-      >{:else}<span>{m.panel_loading()}</span>{/if}
+        onclick={onclose}
+      >
+        {m.tool_close()}
+      </button>{:else}<span>{m.panel_loading()}</span>{/if}
   </div>{/if}
 
 <style>

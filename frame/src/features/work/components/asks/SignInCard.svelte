@@ -74,11 +74,13 @@
           variant="ghost"
           disabled={busy}
           pending={checking}
-          onclick={() => void checkAgain()}>{m.work_human_check_again()}</Button
-        >{/if}
-      {#if onopen}<Button variant="primary" disabled={busy} onclick={() => onopen?.()}
-          >{ask.kind === "check" ? m.work_human_open() : m.work_ask_sign_in()}</Button
-        >{/if}
+          onclick={() => void checkAgain()}
+        >
+          {m.work_human_check_again()}
+        </Button>{/if}
+      {#if onopen}<Button variant="primary" disabled={busy} onclick={() => onopen?.()}>
+          {ask.kind === "check" ? m.work_human_open() : m.work_ask_sign_in()}
+        </Button>{/if}
     {/snippet}
   </AskShell>
 {:else}

@@ -33,12 +33,12 @@
 
   {#if zoomed || stayed}
     <div class="zoom" role="group" aria-label={m.site_info_zoom()}>
-      <span class="ui-menu-icon" aria-hidden="true" title={m.site_info_zoom()}
-        ><Icon icon={ZoomInAreaIcon} size={16} /></span
-      >
-      <output aria-live="polite"
-        >{m.zoom_percent({ percent: page.zoom ?? page.standardZoom })}</output
-      >
+      <span class="ui-menu-icon" aria-hidden="true" title={m.site_info_zoom()}>
+        <Icon icon={ZoomInAreaIcon} size={16} />
+      </span>
+      <output aria-live="polite">
+        {m.zoom_percent({ percent: page.zoom ?? page.standardZoom })}
+      </output>
       <div class="controls">
         <IconButton
           icon={MinusSignIcon}

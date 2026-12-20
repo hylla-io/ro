@@ -161,8 +161,9 @@
   {#if shown}<span
       class="chevron"
       transition:slide={{ axis: "x", duration: reducedMotion() ? 0 : 180 }}
-      ><Icon icon={ArrowDown01Icon} size={12} strokeWidth={2} /></span
-    >{/if}
+    >
+      <Icon icon={ArrowDown01Icon} size={12} strokeWidth={2} />
+    </span>{/if}
 {/snippet}
 
 <span class="host" bind:this={host}>
@@ -185,8 +186,10 @@
       aria-haspopup={loadMenu ? "menu" : undefined}
       onpointerenter={() => load()}
       onfocus={() => load()}
-      onclick={() => load(true)}>{@render mark()}</button
+      onclick={() => load(true)}
     >
+      {@render mark()}
+    </button>
   {/if}
 </span>
 

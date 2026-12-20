@@ -13,13 +13,13 @@
 </script>
 
 <div data-setting={id}>
-  <SettingsRow title={field.label()} description={field.description()}
-    ><Select
+  <SettingsRow title={field.label()} description={field.description()}>
+    <Select
       label={field.label()}
       labelHidden
       value={String(preview.get(id, field.initial))}
       {options}
       onchange={(value) => preview.set(id, value)}
-    /></SettingsRow
-  >
+    />
+  </SettingsRow>
 </div>

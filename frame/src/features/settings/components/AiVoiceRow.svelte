@@ -77,29 +77,30 @@
   {#if settings.unavailable && !status}<p class="voice-note" role="alert">
       {m.voice_unavailable()}
     </p>{:else}
-    <SettingsRow settingId="voice.engine" title={m.voice_engine_title()} description={engineNote}
-      ><Select
+    <SettingsRow settingId="voice.engine" title={m.voice_engine_title()} description={engineNote}>
+      <Select
         label={m.voice_engine_title()}
         labelHidden
         options={engineOptions}
         value={engineValue}
         disabled={!engines.length || settings.busy}
         onchange={(value) => void settings.choose(value === NONE ? null : (value as VoiceEngineV1))}
-      /></SettingsRow
-    >
+      />
+    </SettingsRow>
     {#if status}<SettingsRow
         settingId="voice.language"
         title={m.voice_language_title()}
         description={m.voice_language_desc()}
-        ><Select
+      >
+        <Select
           label={m.voice_language_title()}
           labelHidden
           options={languageOptions}
           value={status.language ?? AUTO}
           disabled={settings.busy}
           onchange={(value) => void settings.chooseLanguage(value === AUTO ? null : value)}
-        /></SettingsRow
-      >{/if}
+        />
+      </SettingsRow>{/if}
   {/if}
 </SettingsGroup>
 

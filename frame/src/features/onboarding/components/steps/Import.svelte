@@ -115,12 +115,12 @@
         style:--i={index}
         onclick={() => (chosen = candidate.id)}
       >
-        <span class="plate"
-          >{#if browserMark(candidate.browser)}<Mark
+        <span class="plate">
+          {#if browserMark(candidate.browser)}<Mark
               mark={browserMark(candidate.browser)!}
               size={30}
-            />{:else}<Icon icon={Globe02Icon} size={22} />{/if}</span
-        >
+            />{:else}<Icon icon={Globe02Icon} size={22} />{/if}
+        </span>
         <span class="name">{candidate.name}</span>
       </button>
     {/each}
@@ -128,40 +128,41 @@
 
   <div class="next" aria-live="polite">
     {#if job?.finished && failure}
-      <span class="reading"
-        >{failure.problem === "busy"
+      <span class="reading">
+        {failure.problem === "busy"
           ? m.onb_import_quit({ browser: jobBrowser })
           : failure.problem === "permission"
             ? m.onb_import_permission({ browser: jobBrowser })
             : failure.problem === "storage"
               ? m.onb_import_storage()
-              : m.onb_import_failed({ browser: jobBrowser })}</span
-      >
+              : m.onb_import_failed({ browser: jobBrowser })}
+      </span>
       {#if failure.problem === "permission"}
         <Button
           variant="primary"
           size="compact"
           shape="capsule"
           onclick={() => void browserImport.openPermissionSettings(job.source)}
-          >{m.onb_import_allow()}</Button
         >
+          {m.onb_import_allow()}
+        </Button>
       {/if}
     {:else if job?.finished && job.kinds.some((entry) => entry.state === "partial")}
       <span class="reading">{m.import_kind_partial()}</span>
     {:else if job?.finished && !job.cancelled && job.kinds.every((entry) => entry.total === 0)}
       <span class="reading">{m.import_kind_none()}</span>
     {:else if job?.finished}
-      <span class="done"
-        ><Icon icon={Tick02Icon} size={14} />{m.onb_import_done({
+      <span class="done">
+        <Icon icon={Tick02Icon} size={14} />{m.onb_import_done({
           count: number.format(total),
-        })}</span
-      >
+        })}
+      </span>
     {:else if job}
       <span class="meter"><i style:transform={`scaleX(${share})`}></i></span>
       <span class="reading">{m.onb_import_reading({ count: number.format(total) })}</span>
-      <button type="button" class="stop" onclick={() => void browserImport.cancel()}
-        >{m.onb_import_stop()}</button
-      >
+      <button type="button" class="stop" onclick={() => void browserImport.cancel()}>
+        {m.onb_import_stop()}
+      </button>
     {:else if source}
       <div class="kinds">
         {#each source.kinds as kind (kind)}
@@ -169,8 +170,10 @@
             type="button"
             class="kind"
             aria-pressed={kinds.includes(kind)}
-            onclick={() => toggle(kind)}>{kindLabel(kind)}</button
+            onclick={() => toggle(kind)}
           >
+            {kindLabel(kind)}
+          </button>
         {/each}
       </div>
       {#if available && source.needsPermission}
@@ -179,8 +182,9 @@
           size="compact"
           shape="capsule"
           onclick={() => void browserImport.openPermissionSettings(source.id)}
-          >{m.onb_import_allow()}</Button
         >
+          {m.onb_import_allow()}
+        </Button>
       {:else}
         <Button
           variant="primary"
@@ -189,8 +193,9 @@
           disabled={!available || offered.length === 0 || source.running}
           pending={browserImport.busy()}
           onclick={() => void browserImport.start(source.id, source.profiles[0]?.id ?? "", offered)}
-          >{m.onb_import_action()}</Button
         >
+          {m.onb_import_action()}
+        </Button>
       {/if}
     {/if}
   </div>
@@ -219,8 +224,9 @@
           aria-checked={engine === id}
           disabled={preferences.saving()}
           onclick={() => void preferences.set("search.engine", id)}
-          ><EngineMark engine={id} size={14} />{label}</button
         >
+          <EngineMark engine={id} size={14} />{label}
+        </button>
       {/each}
     </div>
   </div>

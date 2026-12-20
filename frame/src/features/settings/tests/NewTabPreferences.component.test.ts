@@ -60,7 +60,7 @@ test("opening New Tab recovers the saved widgets and the clock format without wr
     await expect.element(screen.getByRole("switch", { name })).not.toBeChecked();
   }
   await expect
-    .element(screen.getByRole("button", { name: "Clock format" }))
+    .element(screen.getByRole("combobox", { name: "Clock format" }))
     .toHaveTextContent("24-hour");
   expect(native.get.mock.calls.map(([key]) => key).sort()).toEqual(Object.keys(saved).sort());
   expect(native.set).not.toHaveBeenCalled();
@@ -69,7 +69,7 @@ test("opening New Tab recovers the saved widgets and the clock format without wr
 test("the clock format stays disabled until the saved clock setting is known", async () => {
   const missing = await unavailable({ "ui.newtab-clock": "false" });
   const screen = await render(NewTabPage);
-  const format = screen.getByRole("button", { name: "Clock format" });
+  const format = screen.getByRole("combobox", { name: "Clock format" });
   expect(format.element()).toBeDisabled();
   const retry = screen.getByRole("button", { name: "Try again · Show the time" });
   await expect.element(retry).toBeEnabled();
@@ -88,7 +88,7 @@ test("a refused format change keeps the clock on the recovered choice", async ()
   missing.clear();
   native.set.mockResolvedValueOnce({ accepted: false });
   const screen = await render(NewTabPage);
-  const format = screen.getByRole("button", { name: "Clock format" });
+  const format = screen.getByRole("combobox", { name: "Clock format" });
   await expect.element(format).toHaveTextContent("24-hour");
   await format.click();
   await page.getByRole("option", { name: "12-hour" }).click();
@@ -101,11 +101,11 @@ test("choosing a saved image after a failed read does not open the file picker",
   const missing = await unavailable({ "ui.newtab-image": "a".repeat(64) });
   missing.clear();
   const screen = await render(NewTabPage);
-  await screen.getByRole("button", { name: "Background", exact: true }).click();
+  await screen.getByRole("combobox", { name: "Background", exact: true }).click();
   await page.getByRole("option", { name: "Your own image" }).click();
   expect(native.import).not.toHaveBeenCalled();
   await expect
-    .element(screen.getByRole("button", { name: "Background", exact: true }))
+    .element(screen.getByRole("combobox", { name: "Background", exact: true }))
     .toHaveTextContent("Your own image");
   expect(native.set).toHaveBeenCalledExactlyOnceWith("ui.newtab-background", "image");
 });
@@ -117,7 +117,7 @@ test("an unavailable image never prevents returning to the sky", async () => {
   });
   missing.delete("ui.newtab-background");
   const screen = await render(NewTabPage);
-  const background = screen.getByRole("button", { name: "Background", exact: true });
+  const background = screen.getByRole("combobox", { name: "Background", exact: true });
   await expect.element(background).toHaveTextContent("Your own image");
   await background.click();
   await page.getByRole("option", { name: "ro sky" }).click();
@@ -134,7 +134,7 @@ test("an unavailable image never prevents returning to the sky", async () => {
 test("keyboard recovery returns to Background when the sky no longer needs the image row", async () => {
   const missing = await unavailable({ "ui.newtab-image": "a".repeat(64) });
   const screen = await render(NewTabPage);
-  const background = screen.getByRole("button", { name: "Background", exact: true });
+  const background = screen.getByRole("combobox", { name: "Background", exact: true });
   const retry = screen.getByRole("button", { name: "Try again · Your own image" });
   await expect.element(retry).toBeEnabled();
   expect(background.element()).toHaveTextContent("ro sky");

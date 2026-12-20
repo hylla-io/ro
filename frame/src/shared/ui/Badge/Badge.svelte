@@ -8,9 +8,9 @@
   }: { children: Snippet; tone?: Tone; dot?: boolean } = $props();
 </script>
 
-<span class="ui-badge" data-tone={tone}
-  >{#if dot}<span class="dot" aria-hidden="true"></span>{/if}{@render children()}</span
->
+<span class="ui-badge" data-tone={tone}>
+  {#if dot}<span class="dot" aria-hidden="true"></span>{/if}{@render children()}
+</span>
 
 <style>
   /* Status is text. Color appears only as a 5px dot, and only for a reason. */

@@ -44,11 +44,15 @@
     {title}
   >
     {#snippet mark()}
-      {#if ask.hosts.length > 1}<span class="marks"
-          >{#each ask.hosts.slice(0, 3) as host (host)}<span class="mark"
-              ><HostGlyph {host} size={14} initial={false} /></span
-            >{/each}</span
-        >{:else}<HostGlyph host={ask.host ?? ask.hosts[0] ?? ""} size={18} initial={false} />{/if}
+      {#if ask.hosts.length > 1}<span class="marks">
+          {#each ask.hosts.slice(0, 3) as host (host)}<span class="mark">
+              <HostGlyph {host} size={14} initial={false} />
+            </span>{/each}
+        </span>{:else}<HostGlyph
+          host={ask.host ?? ask.hosts[0] ?? ""}
+          size={18}
+          initial={false}
+        />{/if}
     {/snippet}
     {#if ask.plan}
       <p class="plan"><span class="label">{m.work_ask_plan()}</span>{ask.plan}</p>
@@ -58,14 +62,16 @@
         type="button"
         class="decline"
         disabled={busy}
-        onclick={() => onanswer(ASK_WORDS.notNow)}>{m.work_ask_not_now()}</button
+        onclick={() => onanswer(ASK_WORDS.notNow)}
       >
-      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.always)}
-        >{m.work_ask_always_for({ name: site ?? ask.name })}</Button
-      >
-      <Button variant="primary" pending={busy} onclick={() => onanswer(ASK_WORDS.allow)}
-        >{m.work_ask_allow()}</Button
-      >
+        {m.work_ask_not_now()}
+      </button>
+      <Button variant="ghost" disabled={busy} onclick={() => onanswer(ask.always)}>
+        {m.work_ask_always_for({ name: site ?? ask.name })}
+      </Button>
+      <Button variant="primary" pending={busy} onclick={() => onanswer(ASK_WORDS.allow)}>
+        {m.work_ask_allow()}
+      </Button>
     {/snippet}
   </AskShell>
 {:else if ask.answer}

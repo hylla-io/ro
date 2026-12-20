@@ -38,12 +38,18 @@ export function i18nLocales(): Plugin {
       const key = /[\\/]src[\\/]shared[\\/]i18n[\\/]messages[\\/](\w+)\.js$/u.exec(id)?.[1];
       const at = key === undefined ? undefined : indexOf(key);
       if (key === undefined || at === undefined) return null;
-      const call = `return en_${key}(inputs)`;
-      if (!code.includes(call)) return null;
+      // Paraglide inlines the one English body into the exported message:
+      // its first return gives the loaded translation first.
+      const body = /(\(\((\w+)(?: = \{\})?, options = \{\}\) => \{\n(?:\t.*\n)*?\t)return /u;
+      if (!body.test(code))
+        this.error(`i18n-locales: message ${key} has a shape this transform does not know`);
       return {
         code:
           `import { translated } from "$shared/lib/translations";\n` +
-          code.replace(call, `return translated(${at}, inputs) ?? en_${key}(inputs)`),
+          code.replace(
+            body,
+            (_, head: string, inputs: string) => `${head}return translated(${at}, ${inputs}) ?? `,
+          ),
         map: null,
       };
     },

@@ -41,8 +41,10 @@
             type="button"
             class="option"
             disabled={busy}
-            onclick={() => onanswer(option)}>{option}</button
-          >{/each}
+            onclick={() => onanswer(option)}
+          >
+            {option}
+          </button>{/each}
       </div>
     {/if}
     {#snippet actions()}
@@ -67,8 +69,9 @@
           class="send"
           aria-label={m.work_line_send_answer()}
           disabled={busy || !text.trim()}
-          ><Icon icon={ArrowUp02Icon} size={14} strokeWidth={2} /></button
         >
+          <Icon icon={ArrowUp02Icon} size={14} strokeWidth={2} />
+        </button>
       </form>
     {/snippet}
   </AskShell>

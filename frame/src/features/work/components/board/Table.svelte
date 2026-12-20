@@ -78,19 +78,21 @@
               scope="col"
               class:figure={figure(column.type)}
               aria-sort={direction(index)}
-              ><button
+            >
+              <button
                 type="button"
                 class="sort nodrag nopan"
                 title={m.work_table_sort({ column: column.label || m.work_table_row() })}
                 onclick={() => toggle(index)}
-                ><span class="label">{column.label}</span><span
+              >
+                <span class="label">{column.label}</span><span
                   class="arrow"
                   class:on={sort?.column === index}
                   class:down={sort?.column === index && sort.descending}
                   aria-hidden="true"
-                ></span></button
-              ></th
-            >{/each}
+                ></span>
+              </button>
+            </th>{/each}
         </tr>
       </thead>
       <tbody>
@@ -99,14 +101,18 @@
                 block.columns[column]?.type ?? "text"}<td
                 class:figure={figure(type)}
                 class:first={column === 0}
-                >{#if type === "link" && cell}<button
+              >
+                {#if type === "link" && cell}<button
                     type="button"
                     class="link nodrag nopan"
                     title={cell}
-                    onclick={() => actions?.page(cell)}>{host(cell)}</button
-                  >{:else if type === "long"}<span class:clamp={!open}>{cell}</span
-                  >{:else}{cell}{/if}</td
-              >{/each}
+                    onclick={() => actions?.page(cell)}
+                  >
+                    {host(cell)}
+                  </button>{:else if type === "long"}<span class:clamp={!open}>
+                    {cell}
+                  </span>{:else}{cell}{/if}
+              </td>{/each}
           </tr>{/each}
       </tbody>
     </table>
@@ -116,13 +122,12 @@
           type="button"
           class="more nodrag nopan"
           onclick={() => actions?.toggle(block.id)}
-          >{open
-            ? m.work_board_fewer()
-            : m.work_board_all_rows({ count: block.rows.length })}</button
-        >{/if}
-      {#if open}<button type="button" class="more nodrag nopan" onclick={copy}
-          >{copied ? m.work_code_copied() : m.work_table_copy_csv()}</button
-        >{/if}
+        >
+          {open ? m.work_board_fewer() : m.work_board_all_rows({ count: block.rows.length })}
+        </button>{/if}
+      {#if open}<button type="button" class="more nodrag nopan" onclick={copy}>
+          {copied ? m.work_code_copied() : m.work_table_copy_csv()}
+        </button>{/if}
     </footer>{/if}
 </div>
 

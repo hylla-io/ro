@@ -123,13 +123,14 @@
             {#if results.length === 0}<EmptyState
                 title={m.settings_no_results()}
                 description={m.settings_no_results_desc()}
-                >{#snippet icon()}<Icon
+              >
+                {#snippet icon()}<Icon
                     icon={Search01Icon}
                     size={24}
-                  />{/snippet}{#snippet action()}<Button onclick={() => state.setQuery("")}
-                    >{m.settings_clear_search()}</Button
-                  >{/snippet}</EmptyState
-              >
+                  />{/snippet}{#snippet action()}<Button onclick={() => state.setQuery("")}>
+                    {m.settings_clear_search()}
+                  </Button>{/snippet}
+              </EmptyState>
             {:else}<div class="settings-results">
                 {#each results as result (result.id)}<button
                     type="button"
@@ -137,22 +138,25 @@
                       if (result.target === EXTENSIONS_TARGET) void browser.open("extensions");
                       else state.select(result.section as SettingsSection, result.target);
                     }}
-                    ><span
-                      ><span class="settings-result-section"
-                        >{result.section === "browser"
+                  >
+                    <span>
+                      <span class="settings-result-section">
+                        {result.section === "browser"
                           ? m.settings_browser()
-                          : offered.find((section) => section.id === result.section)?.title()}</span
-                      ><strong>{result.label()}</strong><small>{result.description()}</small></span
-                    ><Icon icon={ArrowRight01Icon} size={16} /></button
-                  >{/each}
+                          : offered.find((section) => section.id === result.section)?.title()}
+                      </span><strong>{result.label()}</strong><small>{result.description()}</small>
+                    </span><Icon icon={ArrowRight01Icon} size={16} />
+                  </button>{/each}
               </div>{/if}
           {:else if current.id === "newtab"}<NewTabPage />
           {:else if loader}<LazyView
               {loader}
               loadingLabel={m.surface_loading()}
               failureLabel={m.surface_render_failed()}
-              retryLabel={m.surface_retry()}>{#snippet children(View)}<View />{/snippet}</LazyView
-            >{/if}
+              retryLabel={m.surface_retry()}
+            >
+              {#snippet children(View)}<View />{/snippet}
+            </LazyView>{/if}
         </div>{/key}
       <span class="sr-only" role="status">{preferences.saving() ? m.settings_saving() : ""}</span>
     </div>

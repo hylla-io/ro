@@ -18,11 +18,11 @@
 
 <section class="sheet" aria-label={m.assist_styles_of({ site: site ?? m.assist_this_page() })}>
   <header>
-    <button type="button" class="back" onclick={onback}
-      ><Icon icon={ArrowLeft01Icon} size={15} strokeWidth={1.9} />{m.assist_styles_of({
+    <button type="button" class="back" onclick={onback}>
+      <Icon icon={ArrowLeft01Icon} size={15} strokeWidth={1.9} />{m.assist_styles_of({
         site: site ?? m.assist_this_page(),
-      })}</button
-    >
+      })}
+    </button>
   </header>
   {#if view && !view.site}
     <p class="empty">{m.assist_styles_none_here()}</p>

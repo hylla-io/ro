@@ -63,6 +63,8 @@ export function frameConfig(pages: readonly Page[]): UserConfig {
         outdir: "./src/shared/i18n",
         emitTsDeclarations: true,
         strategy: ["baseLocale"],
+        // One file per message, as the CLI writes: `i18nLocales` rewrites each.
+        outputStructure: "message-modules",
       }),
       i18nLocales(),
       svelte(),

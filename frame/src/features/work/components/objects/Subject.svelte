@@ -83,15 +83,15 @@
   </div>
 
   <p class="meta" data-tone={tone}>
-    {#if object.status}<span class="state">{object.status.label}</span>{:else}<span class="noun"
-        >{object.noun}</span
-      >{/if}
-    {#each object.people as person, index (index)}<span class="item"
-        ><span class="key">{person.role}</span> <span class="value">{person.name}</span></span
-      >{/each}
-    {#each object.facts as fact, index (index)}<span class="item"
-        ><span class="key">{fact.label}</span> <span class="value">{fact.value}</span></span
-      >{/each}
+    {#if object.status}<span class="state">{object.status.label}</span>{:else}<span class="noun">
+        {object.noun}
+      </span>{/if}
+    {#each object.people as person, index (index)}<span class="item">
+        <span class="key">{person.role}</span> <span class="value">{person.name}</span>
+      </span>{/each}
+    {#each object.facts as fact, index (index)}<span class="item">
+        <span class="key">{fact.label}</span> <span class="value">{fact.value}</span>
+      </span>{/each}
   </p>
 
   {#if object.summary}<p class="summary"><Inline text={object.summary} /></p>{/if}

@@ -18,11 +18,11 @@
 {#if session.failure}<div class="task-error" role="alert">
     <p>{message}</p>
     <div class="task-error-actions">
-      <Button size="compact" onclick={() => void session.retry()}
-        >{session.failure === "conflict" ? m.task_save_local() : m.surface_retry()}</Button
-      ><Button size="compact" variant="ghost" onclick={() => void session.discard()}
-        >{m.task_discard()}</Button
-      >
+      <Button size="compact" onclick={() => void session.retry()}>
+        {session.failure === "conflict" ? m.task_save_local() : m.surface_retry()}
+      </Button><Button size="compact" variant="ghost" onclick={() => void session.discard()}>
+        {m.task_discard()}
+      </Button>
     </div>
   </div>{/if}
 

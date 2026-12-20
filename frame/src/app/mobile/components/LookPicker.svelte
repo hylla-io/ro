@@ -49,12 +49,14 @@
       class="glyph"
       aria-pressed={icon === null}
       aria-label={noneLabel}
-      onclick={() => (icon = null)}>–</button
+      onclick={() => (icon = null)}
     >
+      –
+    </button>
     {#if emoji}
-      <button type="button" class="glyph" aria-pressed="true" aria-label={copy.keepsEmoji}
-        >{emoji}</button
-      >
+      <button type="button" class="glyph" aria-pressed="true" aria-label={copy.keepsEmoji}>
+        {emoji}
+      </button>
     {/if}
     {#each SPACE_SYMBOLS as glyph, at (at)}
       <button

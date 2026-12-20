@@ -98,8 +98,10 @@
           class="edge nodrag nopan"
           aria-label={m.work_block_add_column()}
           title={m.work_block_add_column()}
-          onclick={addColumn}><Icon icon={Add01Icon} size={13} /></button
-        >{:else}<span></span>{/if}
+          onclick={addColumn}
+        >
+          <Icon icon={Add01Icon} size={13} />
+        </button>{:else}<span></span>{/if}
     </div>
     {#each object.rows as row, at (at)}<div class="row" role="row">
         {#each object.columns as column, index (index)}<input
@@ -117,13 +119,15 @@
           class="edge remove nodrag nopan"
           aria-label={m.work_block_remove_row()}
           title={m.work_block_remove_row()}
-          onclick={() => removeRow(at)}><Icon icon={Cancel01Icon} size={12} /></button
+          onclick={() => removeRow(at)}
         >
+          <Icon icon={Cancel01Icon} size={12} />
+        </button>
       </div>{/each}
   </div>
-  <button type="button" class="new nodrag nopan" onclick={() => addRow()}
-    ><Icon icon={Add01Icon} size={13} />{m.work_block_add_row()}</button
-  >
+  <button type="button" class="new nodrag nopan" onclick={() => addRow()}>
+    <Icon icon={Add01Icon} size={13} />{m.work_block_add_row()}
+  </button>
 </section>
 
 <style>

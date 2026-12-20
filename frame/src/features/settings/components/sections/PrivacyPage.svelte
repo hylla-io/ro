@@ -23,16 +23,16 @@
 </SettingsGroup>
 {#if showPreviews}
   <PreviewNotice />
-  <SettingsGroup title={m.settings_site_permissions()}
-    ><PreviewSelect id="privacy.camera" /><PreviewSelect id="privacy.microphone" /><PreviewSelect
+  <SettingsGroup title={m.settings_site_permissions()}>
+    <PreviewSelect id="privacy.camera" /><PreviewSelect id="privacy.microphone" /><PreviewSelect
       id="privacy.location"
-    /><PreviewSelect id="privacy.notifications" /></SettingsGroup
-  >
-  <SettingsGroup title={m.privacy_media_group()}
-    ><PreviewSelect id="privacy.popups" /><PreviewSelect id="privacy.clipboard" /><PreviewSelect
+    /><PreviewSelect id="privacy.notifications" />
+  </SettingsGroup>
+  <SettingsGroup title={m.privacy_media_group()}>
+    <PreviewSelect id="privacy.popups" /><PreviewSelect id="privacy.clipboard" /><PreviewSelect
       id="privacy.automatic-downloads"
-    /><PreviewSelect id="privacy.sound" /></SettingsGroup
-  >
+    /><PreviewSelect id="privacy.sound" />
+  </SettingsGroup>
   <SiteExceptions />
 {/if}
 <SettingsGroup title={m.settings_browsing_data()}>

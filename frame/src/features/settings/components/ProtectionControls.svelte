@@ -64,23 +64,27 @@
     <Button
       disabled={busy || !status.can_refresh_sources}
       onclick={() => void change(blocker.refreshSources)}
-      >{status.source_phase === "refreshing"
-        ? m.settings_protection_updating()
-        : m.settings_protection_check_updates()}</Button
     >
+      {status.source_phase === "refreshing"
+        ? m.settings_protection_updating()
+        : m.settings_protection_check_updates()}
+    </Button>
   </SettingsRow>
   {#if status.retryable && status.desired_generation}
     <SettingsRow
       title={m.settings_protection_retry()}
       description={m.settings_protection_retry_help()}
-      ><Button
+    >
+      <Button
         disabled={busy}
         onclick={() => {
           if (status.desired_generation)
             void change(() => blocker.retry(status.desired_generation!));
-        }}>{m.settings_protection_retry_action()}</Button
-      ></SettingsRow
-    >
+        }}
+      >
+        {m.settings_protection_retry_action()}
+      </Button>
+    </SettingsRow>
   {/if}
   {#if message}<p class="feedback" role="status">{message}</p>{/if}
 </SettingsGroup>

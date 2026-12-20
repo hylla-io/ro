@@ -123,9 +123,9 @@
       onpointerdown={(event) => event.preventDefault()}
       onclick={() => onpick(seat.provider)}
     >
-      <span class="mark" aria-hidden="true"
-        ><ProviderMark provider={seat.provider} size={18} /></span
-      >
+      <span class="mark" aria-hidden="true">
+        <ProviderMark provider={seat.provider} size={18} />
+      </span>
       {#if seat.standing === "refused"}<span class="badge" aria-hidden="true"></span>{/if}
     </button>
   {/each}

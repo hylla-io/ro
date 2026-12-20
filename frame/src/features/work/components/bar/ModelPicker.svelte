@@ -553,13 +553,13 @@
       disabled={!models}
     >
       {#if current}
-        <span class="trigger-mark" aria-hidden="true"
-          ><ProviderMark provider={current.model.provider} size={15} /></span
-        >
+        <span class="trigger-mark" aria-hidden="true">
+          <ProviderMark provider={current.model.provider} size={15} />
+        </span>
         <span class="trigger-name">{shortName(current)}</span>
-        {#if effort && levels.length > 1}<span class="trigger-level"
-            ><span class="trigger-dot" aria-hidden="true">·</span>{effortName(effort)}</span
-          >{/if}
+        {#if effort && levels.length > 1}<span class="trigger-level">
+            <span class="trigger-dot" aria-hidden="true">·</span>{effortName(effort)}
+          </span>{/if}
       {:else}
         <span class="trigger-name empty">{m.work_model_none()}</span>
       {/if}
@@ -612,8 +612,9 @@
                 aria-pressed={shown === "favourites"}
                 onpointerdown={(event) => event.preventDefault()}
                 onclick={() => void toggleFavourites()}
-                ><Icon icon={StarIcon} size={15} strokeWidth={1.8} /></button
               >
+                <Icon icon={StarIcon} size={15} strokeWidth={1.8} />
+              </button>
               <button
                 type="button"
                 class="tool fade"
@@ -622,8 +623,9 @@
                 aria-controls="{uid}-find"
                 onpointerdown={(event) => event.preventDefault()}
                 onclick={() => (searchOpen ? closeSearch() : void openSearch())}
-                ><Icon icon={Search01Icon} size={15} strokeWidth={1.9} /></button
               >
+                <Icon icon={Search01Icon} size={15} strokeWidth={1.9} />
+              </button>
               <button
                 type="button"
                 class="tool"
@@ -631,13 +633,14 @@
                 title={m.model_settings()}
                 onpointerdown={(event) => event.preventDefault()}
                 onclick={settings}
-                ><Icon icon={Settings02Icon} size={15} strokeWidth={1.8} /></button
               >
+                <Icon icon={Settings02Icon} size={15} strokeWidth={1.8} />
+              </button>
             </div>
             <div class="find" id="{uid}-find" inert={!searchOpen}>
-              <span class="find-icon" aria-hidden="true"
-                ><Icon icon={Search01Icon} size={14} strokeWidth={2} /></span
-              >
+              <span class="find-icon" aria-hidden="true">
+                <Icon icon={Search01Icon} size={14} strokeWidth={2} />
+              </span>
               <input
                 bind:this={field}
                 bind:value={query}
@@ -664,8 +667,10 @@
                     query = "";
                     active = home;
                     field?.focus();
-                  }}><Icon icon={Cancel01Icon} size={10} strokeWidth={2.6} /></button
-                >{/if}
+                  }}
+                >
+                  <Icon icon={Cancel01Icon} size={10} strokeWidth={2.6} />
+                </button>{/if}
             </div>
           </div>
           {#if card}
@@ -719,9 +724,9 @@
                   aria-labelledby={spanning ? `${uid}-${section.key}` : undefined}
                 >
                   {#if spanning}<div class="label" id="{uid}-{section.key}">
-                      <span class="label-mark" aria-hidden="true"
-                        ><ProviderMark provider={section.provider} size={12} /></span
-                      ><span>{section.label}</span>
+                      <span class="label-mark" aria-hidden="true">
+                        <ProviderMark provider={section.provider} size={12} />
+                      </span><span>{section.label}</span>
                     </div>{/if}
                   {#each section.items as item (item.id)}
                     {@const starry = starred.has(item.id)}
@@ -737,13 +742,13 @@
                     >
                       <span class="option-name">{item.entry.display_name}</span>
                       <span class="slot">
-                        <span class="check" aria-hidden="true"
-                          >{#if item.id === chosen}<Icon
+                        <span class="check" aria-hidden="true">
+                          {#if item.id === chosen}<Icon
                               icon={Tick02Icon}
                               size={14}
                               strokeWidth={2.2}
-                            />{/if}</span
-                        >
+                            />{/if}
+                        </span>
                         <button
                           type="button"
                           class="star"
@@ -753,8 +758,9 @@
                           aria-label={starry
                             ? m.model_unfavourite({ model: item.entry.display_name })
                             : m.model_favourite({ model: item.entry.display_name })}
-                          ><Icon icon={StarIcon} size={14} strokeWidth={1.8} /></button
                         >
+                          <Icon icon={StarIcon} size={14} strokeWidth={1.8} />
+                        </button>
                       </span>
                     </div>
                   {/each}

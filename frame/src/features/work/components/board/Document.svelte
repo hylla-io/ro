@@ -42,16 +42,18 @@
   {/if}
 </div>
 <footer>
-  <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}
-    >{open ? m.work_board_fewer() : m.work_board_read_all()}</button
-  >
+  <button type="button" class="more nodrag nopan" onclick={() => actions?.toggle(block.id)}>
+    {open ? m.work_board_fewer() : m.work_board_read_all()}
+  </button>
   <MakeTasks id={block.id} />
   {#if note}<button
       type="button"
       class="more nodrag nopan"
       disabled={note.disabled}
-      onclick={() => note.onclick?.()}>{note.label}</button
-    >{/if}
+      onclick={() => note.onclick?.()}
+    >
+      {note.label}
+    </button>{/if}
 </footer>
 
 <style>

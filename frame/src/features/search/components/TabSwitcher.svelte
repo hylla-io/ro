@@ -221,16 +221,16 @@
                 src={entry.preview_url}
                 alt=""
                 draggable="false"
-              />{:else}<span class="blank"
-                ><span class="badge"
-                  ><FavIcon
+              />{:else}<span class="blank">
+                <span class="badge">
+                  <FavIcon
                     size={24}
                     image={favicons.image(entry.favicon)}
                     tone={favicons.tone(entry.favicon)}
                     fallback={Globe02Icon}
-                  /></span
-                ><span class="host">{entry.url_host}</span></span
-              >{/if}
+                  />
+                </span><span class="host">{entry.url_host}</span>
+              </span>{/if}
           </span>
           <span class="caption">
             <FavIcon
@@ -248,8 +248,9 @@
           tabindex="-1"
           aria-label={m.close_tab()}
           onclick={() => closeTab(entry.tab_id)}
-          ><Icon icon={Cancel01Icon} size={12} strokeWidth={2} /></button
         >
+          <Icon icon={Cancel01Icon} size={12} strokeWidth={2} />
+        </button>
       </div>
     {/each}
     <div class="slot">

@@ -67,8 +67,9 @@
         onclick={() => void choosePhoto()}
       >
         <Icon icon={Camera01Icon} size={15} />
-        <span>{photoSrc ? m.profiles_avatar_change_photo() : m.profiles_avatar_choose_photo()}</span
-        >
+        <span>
+          {photoSrc ? m.profiles_avatar_change_photo() : m.profiles_avatar_choose_photo()}
+        </span>
       </button>
       {#if refused}<p class="refused" role="alert">{m.profiles_avatar_unsupported()}</p>{/if}
     </div>
@@ -82,8 +83,10 @@
           class="tile tile-photo"
           aria-pressed={value.style === "photo"}
           aria-label={m.profiles_avatar_photo()}
-          onclick={() => choose({ style: "photo" })}><img src={photoSrc} alt="" /></button
-        >{/if}
+          onclick={() => choose({ style: "photo" })}
+        >
+          <img src={photoSrc} alt="" />
+        </button>{/if}
       <button
         type="button"
         class="tile"
@@ -91,8 +94,9 @@
         aria-pressed={value.style === "initials"}
         aria-label={m.profiles_avatar_initials()}
         onclick={() => choose({ style: "initials" })}
-        ><span class="letters">{initials}</span></button
       >
+        <span class="letters">{initials}</span>
+      </button>
       {#each AVATAR_SYMBOLS as icon, index (index)}<button
           type="button"
           class="tile"
@@ -100,8 +104,9 @@
           aria-pressed={value.style === "symbol" && value.symbol === index}
           aria-label={m.profiles_avatar_symbol({ index: index + 1 })}
           onclick={() => choose({ style: "symbol", symbol: index })}
-          ><Icon {icon} size={17} strokeWidth={1.7} /></button
-        >{/each}
+        >
+          <Icon {icon} size={17} strokeWidth={1.7} />
+        </button>{/each}
     </div>
   </fieldset>
 
@@ -115,11 +120,12 @@
           aria-label={m.profiles_avatar_color({ index: index + 1 })}
           onclick={() =>
             choose({ color: index, style: value.style === "photo" ? "initials" : value.style })}
-          ><ProfileAvatar
+        >
+          <ProfileAvatar
             view={{ style: "initials", color: index, symbol: 0, initials: "", src: null }}
             size={22}
-          /></button
-        >{/each}
+          />
+        </button>{/each}
     </div>
   </fieldset>
 </div>

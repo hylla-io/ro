@@ -57,9 +57,9 @@
       <figcaption>
         {#if youtube}<Mark address="youtube.com" size={16} />{/if}
         <span class="words">
-          <span class="title" class:unnamed={!object.title} class:clamped={!!object.title}
-            >{object.title || m.work_media_youtube_video()}</span
-          >
+          <span class="title" class:unnamed={!object.title} class:clamped={!!object.title}>
+            {object.title || m.work_media_youtube_video()}
+          </span>
           {#if object.title && object.channel}<span class="channel">{object.channel}</span>{/if}
         </span>
       </figcaption>
@@ -70,17 +70,19 @@
         type="button"
         class="round nodrag nopan"
         aria-label={m.work_media_play({ title: object.title ?? "" })}
-        onclick={() => actions.link?.(object.url)}><PlayMark size={36} /></button
+        onclick={() => actions.link?.(object.url)}
       >
+        <PlayMark size={36} />
+      </button>
       <div class="words">
         <span class="title">{object.title ?? m.work_media_audio()}</span>
         {#if object.duration}<span class="length-text">{object.duration}</span>{/if}
       </div>
-      <span class="wave" aria-hidden="true"
-        >{#each Array.from({ length: 28 }, (_, index) => index) as index (index)}<span
+      <span class="wave" aria-hidden="true">
+        {#each Array.from({ length: 28 }, (_, index) => index) as index (index)}<span
             style:block-size={`${30 + ((index * 37) % 70)}%`}
-          ></span>{/each}</span
-      >
+          ></span>{/each}
+      </span>
     </div>
   {/if}
 </figure>

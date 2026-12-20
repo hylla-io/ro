@@ -111,8 +111,9 @@
             <Button
               variant={asking.stage === "ended" ? "secondary" : "ghost"}
               onclick={() => void app.cancelPairing()}
-              >{asking.stage === "ended" ? copy.ok : copy.cancelPairing}</Button
             >
+              {asking.stage === "ended" ? copy.ok : copy.cancelPairing}
+            </Button>
           </div>
         </div>
       {/if}
@@ -133,20 +134,24 @@
             variant="secondary"
             disabled={!sync.enabled}
             pending={app.syncing}
-            onclick={() => void app.syncNow()}>{copy.syncNow}</Button
+            onclick={() => void app.syncNow()}
           >
+            {copy.syncNow}
+          </Button>
           {#if confirming}
-            <span class="confirm" id={`${uid}-unpair`}
-              >{app.library.holdsSignIns ? copy.unpairConfirmSignIns : copy.unpairConfirm}</span
-            >
+            <span class="confirm" id={`${uid}-unpair`}>
+              {app.library.holdsSignIns ? copy.unpairConfirmSignIns : copy.unpairConfirm}
+            </span>
             <Button
               variant="danger"
               aria-describedby={`${uid}-unpair`}
               onclick={() => {
                 confirming = false;
                 void app.unpair();
-              }}>{copy.unpair}</Button
+              }}
             >
+              {copy.unpair}
+            </Button>
             <Button variant="ghost" onclick={() => (confirming = false)}>{copy.cancel}</Button>
           {:else}
             <Button variant="ghost" onclick={() => (confirming = true)}>{copy.unpair}</Button>
@@ -193,8 +198,10 @@
                 type="submit"
                 variant="primary"
                 pending={pairing}
-                disabled={!isPairingLink(link)}>{copy.pair}</Button
+                disabled={!isPairingLink(link)}
               >
+                {copy.pair}
+              </Button>
             </form>
           </details>
         </div>
@@ -209,17 +216,17 @@
 
     <SettingsGroup title={copy.pencil} description={copy.pencilHelp}>
       <div class="row">
-        <Button variant="secondary" onclick={() => void app.openPencilTest()}
-          >{copy.pencilTest}</Button
-        >
+        <Button variant="secondary" onclick={() => void app.openPencilTest()}>
+          {copy.pencilTest}
+        </Button>
       </div>
     </SettingsGroup>
 
     <SettingsGroup title={copy.keyboard} description={copy.keyboardHelp}>
       <div class="row">
-        <Button variant="secondary" onclick={() => void app.openKeyboardTest()}
-          >{copy.keyboardTest}</Button
-        >
+        <Button variant="secondary" onclick={() => void app.openKeyboardTest()}>
+          {copy.keyboardTest}
+        </Button>
       </div>
     </SettingsGroup>
   </div>

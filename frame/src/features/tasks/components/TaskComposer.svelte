@@ -258,8 +258,10 @@
     class="capture-refuse"
     aria-label={m.task_capture_keep_words({ text })}
     title={m.task_capture_keep_words({ text })}
-    onclick={() => refuse(kind)}><Icon icon={Cancel01Icon} size={11} /></button
-  >{/snippet}
+    onclick={() => refuse(kind)}
+  >
+    <Icon icon={Cancel01Icon} size={11} />
+  </button>{/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
@@ -274,9 +276,9 @@
   <div class="capture-line">
     <!-- The plus marks an empty place to write; once writing starts it gives
          the words its room. -->
-    {#if !open}<span class="capture-plus" aria-hidden="true"
-        ><Icon icon={Add01Icon} size={16} /></span
-      >{/if}<textarea
+    {#if !open}<span class="capture-plus" aria-hidden="true">
+        <Icon icon={Add01Icon} size={16} />
+      </span>{/if}<textarea
       bind:this={field}
       use:grow={value}
       class="capture-title"
@@ -302,7 +304,8 @@
               date = day;
               time = clock;
             }}
-            >{#snippet trigger({ props })}<button
+          >
+            {#snippet trigger({ props })}<button
                 {...props}
                 id={reading ? uid : undefined}
                 class="capture-property"
@@ -312,14 +315,15 @@
                   ? `${m.task_date()}: ${dueLabel(dueDate, today, DUE_LABELS, dueTime)}`
                   : m.task_date()}
                 title={m.task_date()}
-                ><Icon icon={Calendar03Icon} size={14} />{#if dueDate}{dueLabel(
+              >
+                <Icon icon={Calendar03Icon} size={14} />{#if dueDate}{dueLabel(
                     dueDate,
                     today,
                     DUE_LABELS,
                     dueTime,
-                  )}{:else if !compact}{m.task_date()}{/if}</button
-              >{/snippet}</DueMenu
-          >{#if reading?.matched}{@render refusal("date", reading.matched)}{/if}
+                  )}{:else if !compact}{m.task_date()}{/if}
+              </button>{/snippet}
+          </DueMenu>{#if reading?.matched}{@render refusal("date", reading.matched)}{/if}
         </span>
         <span class="capture-chip" data-parsed={tokens.list !== null}>
           <Menu
@@ -330,13 +334,14 @@
               refuse("list");
               list = id;
             }}
-            >{#snippet trigger()}<span class="capture-value"
-                >{#if !compact}<Icon
+          >
+            {#snippet trigger()}<span class="capture-value">
+                {#if !compact}<Icon
                     icon={chosenList === "inbox" ? InboxIcon : Folder01Icon}
                     size={14}
-                  />{/if}{listLabel}</span
-              >{/snippet}</Menu
-          >{#if tokens.matched.list}{@render refusal("list", tokens.matched.list)}{/if}
+                  />{/if}{listLabel}
+              </span>{/snippet}
+          </Menu>{#if tokens.matched.list}{@render refusal("list", tokens.matched.list)}{/if}
         </span>
         <span class="capture-chip" data-parsed={tokens.priority !== null}>
           <Menu
@@ -347,44 +352,48 @@
               refuse("priority");
               priority = id as TaskPriority;
             }}
-            >{#snippet trigger()}<span class="capture-value" data-empty={chosenPriority === "none"}
-                ><Icon
+          >
+            {#snippet trigger()}<span class="capture-value" data-empty={chosenPriority === "none"}>
+                <Icon
                   icon={PRIORITY_ICON[chosenPriority]}
                   size={14}
                 />{#if !compact}{chosenPriority === "none"
                     ? m.task_priority()
-                    : PRIORITY_LABEL[chosenPriority]()}{/if}</span
-              >{/snippet}</Menu
-          >{#if tokens.matched.priority}{@render refusal("priority", tokens.matched.priority)}{/if}
+                    : PRIORITY_LABEL[chosenPriority]()}{/if}
+              </span>{/snippet}
+          </Menu>{#if tokens.matched.priority}{@render refusal(
+              "priority",
+              tokens.matched.priority,
+            )}{/if}
         </span>
-        {#if tokens.duration !== null}<span class="capture-chip" data-parsed="true"
-            ><span class="capture-property"
-              ><Icon icon={Clock01Icon} size={14} />{durationLabel(
-                tokens.duration,
-                DURATION_LABELS,
-              )}</span
-            >{@render refusal("duration", tokens.matched.duration!)}</span
-          >{/if}
-        {#if context}<span class="capture-chip capture-page" data-parsed="true"
-            ><span class="capture-property" title={context.url}
-              ><SiteMark url={context.url} size={14} /><span>{hostOf(context.url)}</span></span
-            ><button
+        {#if tokens.duration !== null}<span class="capture-chip" data-parsed="true">
+            <span class="capture-property">
+              <Icon icon={Clock01Icon} size={14} />{durationLabel(tokens.duration, DURATION_LABELS)}
+            </span>{@render refusal("duration", tokens.matched.duration!)}
+          </span>{/if}
+        {#if context}<span class="capture-chip capture-page" data-parsed="true">
+            <span class="capture-property" title={context.url}>
+              <SiteMark url={context.url} size={14} /><span>{hostOf(context.url)}</span>
+            </span><button
               type="button"
               class="capture-refuse"
               aria-label={m.task_capture_remove_context()}
               title={m.task_capture_remove_context()}
-              onclick={() => (context = null)}><Icon icon={Cancel01Icon} size={11} /></button
-            ></span
-          >{:else if page}<span class="capture-chip"
-            ><button
+              onclick={() => (context = null)}
+            >
+              <Icon icon={Cancel01Icon} size={11} />
+            </button>
+          </span>{:else if page}<span class="capture-chip">
+            <button
               type="button"
               class="capture-property"
               aria-label={m.task_attach_page()}
               title={m.task_attach_page()}
               onclick={() => (context = page)}
-              ><Icon icon={Link01Icon} size={14} />{#if !compact}{m.task_attach_page()}{/if}</button
-            ></span
-          >{/if}
+            >
+              <Icon icon={Link01Icon} size={14} />{#if !compact}{m.task_attach_page()}{/if}
+            </button>
+          </span>{/if}
       </div>
       <!-- Beside the properties rather than among them: they wrap within their
            own space, and the action keeps its place at the end of the first row. -->
@@ -394,8 +403,10 @@
         aria-label={m.task_add_action()}
         title={m.task_add_action()}
         disabled={!title.trim()}
-        onclick={() => void submit()}><Icon icon={ArrowUp02Icon} size={14} /></button
+        onclick={() => void submit()}
       >
+        <Icon icon={ArrowUp02Icon} size={14} />
+      </button>
     </div>{/if}
 </div>
 

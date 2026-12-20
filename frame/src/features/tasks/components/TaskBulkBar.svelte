@@ -30,18 +30,18 @@
 <div class="bulk" role="toolbar" aria-label={m.task_selection({ count })}>
   <span class="bulk-count">{m.task_selection({ count })}</span>
   {#if !trashed}
-    <button type="button" onclick={oncomplete}
-      ><Icon icon={Tick02Icon} size={13} />{m.task_state_done()}</button
-    >
+    <button type="button" onclick={oncomplete}>
+      <Icon icon={Tick02Icon} size={13} />{m.task_state_done()}
+    </button>
   {/if}
-  <button type="button" onclick={onremove}
-    ><Icon icon={trashed ? ArrowTurnBackwardIcon : Delete02Icon} size={13} />{trashed
+  <button type="button" onclick={onremove}>
+    <Icon icon={trashed ? ArrowTurnBackwardIcon : Delete02Icon} size={13} />{trashed
       ? m.task_restore()
-      : m.task_delete()}</button
-  >
-  <button type="button" class="bulk-clear" aria-label={m.task_selection_clear()} onclick={onclear}
-    ><Icon icon={Cancel01Icon} size={13} /></button
-  >
+      : m.task_delete()}
+  </button>
+  <button type="button" class="bulk-clear" aria-label={m.task_selection_clear()} onclick={onclear}>
+    <Icon icon={Cancel01Icon} size={13} />
+  </button>
 </div>
 
 <style>

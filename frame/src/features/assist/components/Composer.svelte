@@ -144,8 +144,10 @@
     type="button"
     class="drop"
     aria-label={m.assist_detach({ name })}
-    onclick={ondrop}><Icon icon={Cancel01Icon} size={9} strokeWidth={2.6} /></button
-  >{/snippet}
+    onclick={ondrop}
+  >
+    <Icon icon={Cancel01Icon} size={9} strokeWidth={2.6} />
+  </button>{/snippet}
 
 <form
   class="surface composer"
@@ -182,9 +184,9 @@
             title={selection}
             onclick={() => (session.selectionOn = !session.selectionOn)}
           >
-            <Icon icon={QuoteDownIcon} size={12} strokeWidth={1.8} /><span class="name"
-              >{m.assist_selection()}</span
-            >
+            <Icon icon={QuoteDownIcon} size={12} strokeWidth={1.8} /><span class="name">
+              {m.assist_selection()}
+            </span>
           </button>
         </li>
       {/if}
@@ -204,8 +206,9 @@
             class="drop"
             aria-label={m.assist_pick_cancel()}
             onclick={() => session.cancelPick()}
-            ><Icon icon={Cancel01Icon} size={9} strokeWidth={2.6} /></button
           >
+            <Icon icon={Cancel01Icon} size={9} strokeWidth={2.6} />
+          </button>
         </li>
       {/if}
     </ul>
@@ -254,24 +257,29 @@
         disabled={off}
         inert={action !== "mic"}
         onclick={() => (dictating ? voice?.toggle() : (dictating = true))}
-        ><Icon icon={Mic01Icon} size={16} strokeWidth={1.7} /></button
       >
+        <Icon icon={Mic01Icon} size={16} strokeWidth={1.7} />
+      </button>
       <button
         type="submit"
         class="round send"
         aria-label={m.assist_send()}
         title={m.assist_send()}
         disabled={!ready}
-        inert={action !== "send"}><Icon icon={ArrowUp02Icon} size={15} strokeWidth={2.2} /></button
+        inert={action !== "send"}
       >
+        <Icon icon={ArrowUp02Icon} size={15} strokeWidth={2.2} />
+      </button>
       <button
         type="button"
         class="round send stop"
         aria-label={m.assist_stop()}
         title={m.assist_stop()}
         inert={action !== "stop"}
-        onclick={() => session.stop()}><Icon icon={StopIcon} size={11} /></button
+        onclick={() => session.stop()}
       >
+        <Icon icon={StopIcon} size={11} />
+      </button>
     </div>
   </div>
 </form>

@@ -41,27 +41,29 @@
         <span class="left">{m.focus_cover_left()}</span>
       </Ring>
     {/if}
-    <span class="site"
-      ><FavIcon
+    <span class="site">
+      <FavIcon
         image={mark?.image ?? null}
         tone={mark?.tone}
         size={16}
         lit
         fallback={Globe02Icon}
-      />{site}</span
-    >
+      />{site}
+    </span>
     <h1 id="focus-cover-title">{m.focus_cover_title()}</h1>
     <p>{m.focus_cover_body({ site })}</p>
     <div class="actions">
-      <Button shape="capsule" pending={focus.busy()} onclick={() => void focus.allow(site)}
-        >{m.focus_cover_allow()}</Button
-      >
+      <Button shape="capsule" pending={focus.busy()} onclick={() => void focus.allow(site)}>
+        {m.focus_cover_allow()}
+      </Button>
       <Button
         shape="capsule"
         variant={confirming ? "danger" : "ghost"}
         onblur={() => (confirming = false)}
-        onclick={end}>{confirming ? m.focus_end_confirm() : m.focus_cover_end()}</Button
+        onclick={end}
       >
+        {confirming ? m.focus_end_confirm() : m.focus_cover_end()}
+      </Button>
     </div>
     {#if focus.lastFailed()}<p class="failed" role="alert">{m.focus_failed()}</p>{/if}
   </div>

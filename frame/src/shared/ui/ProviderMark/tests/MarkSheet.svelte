@@ -18,9 +18,9 @@
 
 <div class="sheet">
   {#each [16, 20] as size (size)}<div class="row">
-      {#each providers as provider (provider)}<span class="tile" style:--tile={`${size + 12}px`}
-          ><ProviderMark {provider} {size} /></span
-        >{/each}
+      {#each providers as provider (provider)}<span class="tile" style:--tile={`${size + 12}px`}>
+          <ProviderMark {provider} {size} />
+        </span>{/each}
       <ZephiumTile size={size + 12} />
     </div>{/each}
   <div class="row"><ZephiumTile size={32} /><ZephiumTile size={36} /><ZephiumTile size={52} /></div>

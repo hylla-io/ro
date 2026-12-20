@@ -17,15 +17,17 @@
       onpointerleave={() => session.holdNotice(false)}
     >
       <span class="notice-copy">{m.note_moved({ title: notice.title || m.note_untitled() })}</span>
-      <button type="button" class="notice-undo" onclick={() => void session.undo()}
-        >{m.note_undo()}</button
-      >
+      <button type="button" class="notice-undo" onclick={() => void session.undo()}>
+        {m.note_undo()}
+      </button>
       <button
         type="button"
         class="notice-close"
         aria-label={m.note_dismiss()}
-        onclick={() => session.dismissNotice()}><Icon icon={Cancel01Icon} size={13} /></button
+        onclick={() => session.dismissNotice()}
       >
+        <Icon icon={Cancel01Icon} size={13} />
+      </button>
     </div>
   {/key}
 {/if}

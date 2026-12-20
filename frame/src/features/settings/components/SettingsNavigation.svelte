@@ -67,15 +67,16 @@
             data-plate
             aria-current={settings.section() === item.id && !settings.query() ? "page" : undefined}
             onclick={() => settings.select(item.id)}
-            ><Icon icon={item.icon} size={16} /><span>{item.title()}</span></button
-          >{/each}
+          >
+            <Icon icon={item.icon} size={16} /><span>{item.title()}</span>
+          </button>{/each}
         {#if group.id === "browser"}<button
             type="button"
             class="settings-nav-item"
             onclick={() => void browser.open("extensions")}
-            ><Icon icon={extensionLink.icon} size={16} /><span>{extensionLink.title()}</span
-            ></button
-          >{/if}
+          >
+            <Icon icon={extensionLink.icon} size={16} /><span>{extensionLink.title()}</span>
+          </button>{/if}
       </div>{/each}
   </div>
 </nav>

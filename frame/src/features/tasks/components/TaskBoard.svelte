@@ -166,9 +166,9 @@
       data-over={drag.item !== null && marker?.column === column.id}
     >
       <header class="board-heading" data-status={column.id}>
-        <Icon icon={column.icon} size={14} /><span>{column.label()}</span><small
-          >{column.rows.length}</small
-        >
+        <Icon icon={column.icon} size={14} /><span>{column.label()}</span><small>
+          {column.rows.length}
+        </small>
       </header>
       <div class="board-cards">
         {#each column.rows as task (task.id)}
@@ -210,8 +210,10 @@
               {#if !armed.has(task.id)}<button
                   type="button"
                   class="board-card-menu"
-                  aria-label={m.task_more()}><Icon icon={MoreHorizontalIcon} size={14} /></button
-                >{:else}<Menu
+                  aria-label={m.task_more()}
+                >
+                  <Icon icon={MoreHorizontalIcon} size={14} />
+                </button>{:else}<Menu
                   label={m.task_more()}
                   entries={[
                     ...COLUMNS.map((entry) => ({
@@ -248,50 +250,45 @@
             </div>
             {#if task.priority !== "none" || task.pinned || task.dueDate || task.deadline || task.duration || task.stepCount || task.context}
               <div class="board-card-meta">
-                {#if task.priority !== "none"}<span data-priority={task.priority}
-                    ><Icon
-                      icon={PRIORITY_ICON[task.priority]}
-                      size={12}
-                      label={m.task_priority()}
-                    /></span
-                  >{/if}
-                {#if task.pinned}<span
-                    ><Icon icon={PinIcon} size={11} label={m.resource_pinned()} /></span
-                  >{/if}
+                {#if task.priority !== "none"}<span data-priority={task.priority}>
+                    <Icon icon={PRIORITY_ICON[task.priority]} size={12} label={m.task_priority()} />
+                  </span>{/if}
+                {#if task.pinned}<span>
+                    <Icon icon={PinIcon} size={11} label={m.resource_pinned()} />
+                  </span>{/if}
                 {#if task.dueDate}<span
                     data-tone={task.status === "done" ? null : dueTone(task.dueDate, today)}
-                    ><Icon icon={Calendar03Icon} size={11} />{dueLabel(
+                  >
+                    <Icon icon={Calendar03Icon} size={11} />{dueLabel(
                       task.dueDate,
                       today,
                       DUE_LABELS,
                       task.dueTime,
-                    )}</span
-                  >{/if}
+                    )}
+                  </span>{/if}
                 {#if task.deadline}<span
                     class="board-deadline"
                     data-tone={task.status === "done" ? null : dueTone(task.deadline, today)}
                     aria-label={m.task_deadline_label({
                       date: dueLabel(task.deadline, today, DUE_LABELS),
                     })}
-                    ><Icon icon={Flag02Icon} size={11} />{dueLabel(
-                      task.deadline,
-                      today,
-                      DUE_LABELS,
-                    )}</span
-                  >{/if}
-                {#if task.duration}<span
-                    ><Icon icon={Clock01Icon} size={11} />{durationLabel(
+                  >
+                    <Icon icon={Flag02Icon} size={11} />{dueLabel(task.deadline, today, DUE_LABELS)}
+                  </span>{/if}
+                {#if task.duration}<span>
+                    <Icon icon={Clock01Icon} size={11} />{durationLabel(
                       task.duration,
                       DURATION_LABELS,
-                    )}</span
-                  >{/if}
+                    )}
+                  </span>{/if}
                 {#if task.stepCount}<span
                     aria-label={m.task_subtask_progress({
                       done: task.stepDone,
                       total: task.stepCount,
                     })}
-                    ><Icon icon={CheckListIcon} size={11} />{task.stepDone}/{task.stepCount}</span
-                  >{/if}
+                  >
+                    <Icon icon={CheckListIcon} size={11} />{task.stepDone}/{task.stepCount}
+                  </span>{/if}
                 {#if task.context}<button
                     type="button"
                     class="board-site"
@@ -299,8 +296,9 @@
                     onclick={() => {
                       if (!drag.absorbClick()) onopenpage(task.context!.url);
                     }}
-                    ><SiteMark url={task.context.url} size={11} />{hostOf(task.context.url)}</button
-                  >{/if}
+                  >
+                    <SiteMark url={task.context.url} size={11} />{hostOf(task.context.url)}
+                  </button>{/if}
               </div>
             {/if}
           </article>

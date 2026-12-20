@@ -240,10 +240,11 @@
           triggerClass="property-value"
           entries={statusMenu}
           onselect={(id) => ontoggle(row.id, id as TaskStatus)}
-          >{#snippet trigger()}<span class="state-value" data-status={row.status}
-              ><Icon icon={current.icon} size={14} />{current.label()}</span
-            >{/snippet}</Menu
-        >{/snippet}
+        >
+          {#snippet trigger()}<span class="state-value" data-status={row.status}>
+              <Icon icon={current.icon} size={14} />{current.label()}
+            </span>{/snippet}
+        </Menu>{/snippet}
       {@render property(DashboardCircleIcon, m.task_status_label(), statusValue)}
 
       {#snippet dateValue()}<DueMenu
@@ -260,10 +261,11 @@
               data-empty={row.dueDate === null}
               data-tone={row.status === "done" ? null : dueTone(row.dueDate, today)}
               disabled={trashed}
-              >{row.dueDate
+            >
+              {row.dueDate
                 ? dueLabel(row.dueDate, today, DUE_LABELS, row.dueTime)
-                : m.task_due_none()}</button
-            >{/snippet}
+                : m.task_due_none()}
+            </button>{/snippet}
         </DueMenu>{/snippet}
       {@render property(Calendar03Icon, m.task_date(), dateValue)}
 
@@ -283,10 +285,9 @@
               data-tone={row.status === "done" ? null : dueTone(row.deadline, today)}
               data-deadline
               disabled={trashed}
-              >{row.deadline
-                ? dueLabel(row.deadline, today, DUE_LABELS)
-                : m.task_deadline_none()}</button
-            >{/snippet}
+            >
+              {row.deadline ? dueLabel(row.deadline, today, DUE_LABELS) : m.task_deadline_none()}
+            </button>{/snippet}
         </DueMenu>{/snippet}
       {@render property(Flag02Icon, m.task_deadline(), deadlineValue)}
 
@@ -295,12 +296,11 @@
           triggerClass="property-value"
           entries={estimateMenu}
           onselect={(id) => onduration(row.id, id === "none" ? null : Number(id))}
-          >{#snippet trigger()}<span data-empty={row.duration === null}
-              >{row.duration
-                ? durationLabel(row.duration, DURATION_LABELS)
-                : m.task_duration_none()}</span
-            >{/snippet}</Menu
-        >{/snippet}
+        >
+          {#snippet trigger()}<span data-empty={row.duration === null}>
+              {row.duration ? durationLabel(row.duration, DURATION_LABELS) : m.task_duration_none()}
+            </span>{/snippet}
+        </Menu>{/snippet}
       {@render property(Clock01Icon, m.task_duration(), durationValue)}
 
       {#snippet listValue()}<Menu
@@ -309,8 +309,9 @@
           entries={listMenu}
           onselect={(id) =>
             onorganize(row.id, id === "inbox" || id === "none" ? null : id, id === "inbox")}
-          >{#snippet trigger()}<span>{listTitle}</span>{/snippet}</Menu
-        >{/snippet}
+        >
+          {#snippet trigger()}<span>{listTitle}</span>{/snippet}
+        </Menu>{/snippet}
       {@render property(row.inbox ? InboxIcon : Folder01Icon, m.task_organization(), listValue)}
 
       {#snippet priorityValue()}<Menu
@@ -318,10 +319,11 @@
           triggerClass="property-value"
           entries={priorityMenu}
           onselect={(id) => onpriority(row.id, id as TaskPriority)}
-          >{#snippet trigger()}<span data-empty={row.priority === "none"}
-              >{PRIORITIES.find((entry) => entry.id === row.priority)!.label()}</span
-            >{/snippet}</Menu
-        >{/snippet}
+        >
+          {#snippet trigger()}<span data-empty={row.priority === "none"}>
+              {PRIORITIES.find((entry) => entry.id === row.priority)!.label()}
+            </span>{/snippet}
+        </Menu>{/snippet}
       {@render property(PRIORITY_ICON[row.priority], m.task_priority(), priorityValue)}
     </div>
 
@@ -359,13 +361,15 @@
         class="context-link"
         title={row.context.url}
         onclick={() => onopenpage(row.context!.url)}
-        ><span class="context-mark"><SiteMark url={row.context.url} size={16} /></span><span
+      >
+        <span class="context-mark"><SiteMark url={row.context.url} size={16} /></span><span
           class="context-copy"
-          ><strong>{row.context.title || hostOf(row.context.url)}</strong><small
-            >{hostOf(row.context.url)}</small
-          ></span
-        ><Icon icon={ArrowUpRight01Icon} size={14} /></button
-      >{/if}
+        >
+          <strong>{row.context.title || hostOf(row.context.url)}</strong><small>
+            {hostOf(row.context.url)}
+          </small>
+        </span><Icon icon={ArrowUpRight01Icon} size={14} />
+      </button>{/if}
 
     {#if footnote}<p class="detail-footnote">{footnote}</p>{/if}
   </div>

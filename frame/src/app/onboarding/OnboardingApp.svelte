@@ -104,8 +104,7 @@
 </script>
 
 {#if ready && !finished}
-  <Onboarding onfinish={finish}
-    >{#snippet windowControls()}{#if !IS_MAC && !IS_WINDOWS}<WindowControls
-        />{/if}{/snippet}</Onboarding
-  >
+  <Onboarding onfinish={finish}>
+    {#snippet windowControls()}{#if !IS_MAC && !IS_WINDOWS}<WindowControls />{/if}{/snippet}
+  </Onboarding>
 {/if}

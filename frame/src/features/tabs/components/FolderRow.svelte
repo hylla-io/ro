@@ -25,9 +25,12 @@
     style:padding-inline-start={`${8 + Math.min(depth, 8) * 13}px`}
     aria-expanded={expanded}
     onclick={ontoggle}
-    ><Icon icon={Folder01Icon} size={15} /><span>{name}</span><span
-      class="folder-chevron"
-      data-expanded={expanded}><Icon icon={ArrowRight01Icon} size={12} /></span
-    ></button
   >
+    <Icon icon={Folder01Icon} size={15} /><span>{name}</span><span
+      class="folder-chevron"
+      data-expanded={expanded}
+    >
+      <Icon icon={ArrowRight01Icon} size={12} />
+    </span>
+  </button>
 </li>

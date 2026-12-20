@@ -63,8 +63,10 @@
         cleared = false;
         failure = null;
         open = true;
-      }}>{m.privacy_clear_open()}</Button
+      }}
     >
+      {m.privacy_clear_open()}
+    </Button>
   </SettingsRow>
   {#if cleared}<p class="result" role="status">{m.privacy_clear_done()}</p>{/if}
 </div>
@@ -82,9 +84,9 @@
       }}
     >
       <Dialog.Title class="settings-dialog-title">{field.label()}</Dialog.Title>
-      <Dialog.Description class="settings-dialog-description"
-        >{m.privacy_clear_description()}</Dialog.Description
-      >
+      <Dialog.Description class="settings-dialog-description">
+        {m.privacy_clear_description()}
+      </Dialog.Description>
       <form
         onsubmit={(event) => {
           event.preventDefault();
@@ -114,9 +116,9 @@
         </div>
         <footer>
           <Button onclick={() => (open = false)}>{m.action_cancel()}</Button>
-          <Button type="submit" variant="primary" disabled={!chosen} {pending}
-            >{m.privacy_clear_apply()}</Button
-          >
+          <Button type="submit" variant="primary" disabled={!chosen} {pending}>
+            {m.privacy_clear_apply()}
+          </Button>
         </footer>
       </form>
     </Dialog.Content>

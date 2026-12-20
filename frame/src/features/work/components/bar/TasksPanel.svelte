@@ -36,16 +36,20 @@
         role="tab"
         class="view"
         aria-selected={!view.list && view.scope === entry.scope}
-        onclick={() => (view = { scope: entry.scope, list: null })}>{entry.label()}</button
-      >{/each}
+        onclick={() => (view = { scope: entry.scope, list: null })}
+      >
+        {entry.label()}
+      </button>{/each}
     {#if lists.length}<span class="rule" aria-hidden="true"></span>{/if}
     {#each lists as list (list.id)}<button
         type="button"
         role="tab"
         class="view"
         aria-selected={view.list === list.id}
-        onclick={() => (view = { scope: "all", list: list.id })}>{list.title}</button
-      >{/each}
+        onclick={() => (view = { scope: "all", list: list.id })}
+      >
+        {list.title}
+      </button>{/each}
   </div>
   <div class="body">
     <LazyView
@@ -53,13 +57,14 @@
       loadingLabel={m.panel_loading()}
       failureLabel={m.panel_load_failed()}
       retryLabel={m.panel_retry()}
-      >{#snippet children(Tasks)}<Tasks
+    >
+      {#snippet children(Tasks)}<Tasks
           {session}
           scope={view.scope}
           listId={view.list}
           compact
-        />{/snippet}</LazyView
-    >
+        />{/snippet}
+    </LazyView>
   </div>
 </div>
 

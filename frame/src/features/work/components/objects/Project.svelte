@@ -36,16 +36,17 @@
           {#if git}<span class="git">
               <Icon icon={GitBranchIcon} size={13} />
               {#if git.branch}<span class="branch">{git.branch}</span>{/if}
-              <span class="changes"
-                >{git.changed
+              <span class="changes">
+                {git.changed
                   ? m.work_project_changed({ count: git.changed })
-                  : m.work_project_clean()}</span
-              >
-              {#if git.ahead}<span class="sync">{m.work_project_ahead({ count: git.ahead })}</span
-                >{/if}
-              {#if git.behind}<span class="sync"
-                  >{m.work_project_behind({ count: git.behind })}</span
-                >{/if}
+                  : m.work_project_clean()}
+              </span>
+              {#if git.ahead}<span class="sync">
+                  {m.work_project_ahead({ count: git.ahead })}
+                </span>{/if}
+              {#if git.behind}<span class="sync">
+                  {m.work_project_behind({ count: git.behind })}
+                </span>{/if}
             </span>{/if}
         </p>{/if}
     </div>
@@ -59,17 +60,22 @@
         class:folder={"folder" in row && row.folder}
         style:padding-inline-start={`${row.depth * 18}px`}
       >
-        {#if "more" in row}<span class="count rest">{m.work_project_more({ count: row.more })}</span
-          >{:else}<Icon icon={row.folder ? Folder01Icon : File01Icon} size={14} /><span
-            class="entry">{row.name}</span
-          >{#if row.holds}<span class="count">{row.holds}</span>{/if}{/if}
+        {#if "more" in row}<span class="count rest">
+            {m.work_project_more({ count: row.more })}
+          </span>{:else}<Icon icon={row.folder ? Folder01Icon : File01Icon} size={14} /><span
+            class="entry"
+          >
+            {row.name}
+          </span>{#if row.holds}<span class="count">{row.holds}</span>{/if}{/if}
       </li>{/each}
   </ul>
   {#if shown.length < rows.length}<button
       type="button"
       class="all nodrag nopan"
-      onclick={() => actions.open?.(object.id)}>{m.work_project_show_tree()}</button
-    >{/if}
+      onclick={() => actions.open?.(object.id)}
+    >
+      {m.work_project_show_tree()}
+    </button>{/if}
 {/snippet}
 
 {#snippet scripts()}
@@ -77,8 +83,9 @@
   <dl class="scripts">
     {#each object.scripts as script, index (index)}<div>
         <dt>
-          <span>{script.name}</span>{#if script.source}<span class="source">{script.source}</span
-            >{/if}
+          <span>{script.name}</span>{#if script.source}<span class="source">
+              {script.source}
+            </span>{/if}
         </dt>
         {#if script.command && script.command !== script.name}<dd>{script.command}</dd>{/if}
       </div>{/each}
@@ -111,9 +118,9 @@
         <h4>{m.work_project_stack()}</h4>
         <ul class="manifest">
           {#each object.stack as item (item.name)}<li title={item.role}>
-              <span class="mark"
-                >{#if item.host}<Mark address={item.host} size={16} />{/if}</span
-              >
+              <span class="mark">
+                {#if item.host}<Mark address={item.host} size={16} />{/if}
+              </span>
               <span class="name">{item.name}</span>
               {#if item.version}<span class="version">{item.version}</span>{/if}
             </li>{/each}

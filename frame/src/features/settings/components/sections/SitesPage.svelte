@@ -57,21 +57,18 @@
     {#each session?.sites ?? [] as row (row.site)}
       {@const mark = favicons.forPage(`https://${row.site}`)}
       <div class="site">
-        <span class="mark"
-          ><FavIcon
-            image={mark?.image ?? null}
-            tone={mark?.tone}
-            size={20}
-            fallback={Globe02Icon}
-          /></span
-        >
+        <span class="mark">
+          <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={20} fallback={Globe02Icon} />
+        </span>
         <span class="words">
           <strong>{row.name}</strong>
-          <span
-            >{#if row.name !== row.site}{row.site}{/if}{#if row.name !== row.site && row.sensitive}&nbsp;·&nbsp;{/if}{#if row.sensitive}<span
-                class="sensitive">{m.settings_sites_sensitive()}</span
-              >{/if}</span
-          >
+          <span>
+            {#if row.name !== row.site}{row.site}{/if}{#if row.name !== row.site && row.sensitive}&nbsp;·&nbsp;{/if}{#if row.sensitive}<span
+                class="sensitive"
+              >
+                {m.settings_sites_sensitive()}
+              </span>{/if}
+          </span>
         </span>
         <SegmentedControl
           label={m.settings_sites_access({ name: row.name })}
@@ -109,9 +106,9 @@
         bind:value={adding}
         oninput={() => (failed = false)}
       />
-      <Button type="submit" size="compact" disabled={!added || known || !!session?.busy}
-        >{m.settings_sites_add()}</Button
-      >
+      <Button type="submit" size="compact" disabled={!added || known || !!session?.busy}>
+        {m.settings_sites_add()}
+      </Button>
     </form>
   </SettingsGroup>
   {#if session?.unavailable || failed}<p class="sites-note" role="alert">
@@ -125,8 +122,10 @@
     loader={loadPageStyles}
     loadingLabel={m.panel_loading()}
     failureLabel={m.panel_load_failed()}
-    retryLabel={m.surface_retry()}>{#snippet children(View)}<View />{/snippet}</LazyView
+    retryLabel={m.surface_retry()}
   >
+    {#snippet children(View)}<View />{/snippet}
+  </LazyView>
 {/if}
 
 <style>

@@ -176,11 +176,11 @@
       <FileGlyph filename={current.filename} size={30} alert={problem} />
       <span class="copy">
         <strong title={current.filename}>{current.filename}</strong>
-        <span class="line"
-          >{line}{#if active.length > 1}<span class="more"
-              >{m.download_more_active({ count: active.length - 1 })}</span
-            >{/if}</span
-        >
+        <span class="line">
+          {line}{#if active.length > 1}<span class="more">
+              {m.download_more_active({ count: active.length - 1 })}
+            </span>{/if}
+        </span>
       </span>
     </button>
     {#if current.state === "held"}
@@ -190,15 +190,17 @@
           class="keep"
           disabled={session.busy}
           onclick={() => void session.perform({ kind: "keep", id: current.id })}
-          >{m.download_keep()}</button
         >
+          {m.download_keep()}
+        </button>
         <button
           type="button"
           class="discard"
           disabled={session.busy}
           onclick={() => void session.perform({ kind: "discard", id: current.id })}
-          >{m.download_discard()}</button
         >
+          {m.download_discard()}
+        </button>
       </div>
     {:else if current.state === "pending" || current.state === "receiving" || current.state === "paused"}
       {#if current.state === "receiving"}<IconButton

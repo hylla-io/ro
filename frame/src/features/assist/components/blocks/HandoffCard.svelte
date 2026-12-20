@@ -63,8 +63,10 @@
           type="button"
           class="later"
           disabled={pressed}
-          onclick={ondecline}>{m.assist_decline()}</button
-        >{/if}
+          onclick={ondecline}
+        >
+          {m.assist_decline()}
+        </button>{/if}
     </header>
     <h3 class="title">{handoff.title}</h3>
     <p class="summary">{handoff.summary}</p>
@@ -96,9 +98,9 @@
       <p class="foot">{m.assist_handoff_started()}</p>
     {:else if phase.state === "starting"}
       <div class="go" data-busy role="status">
-        <Orb size={14} /><span class="busy-words"
-          ><Shimmer text={m.assist_handoff_starting()} /></span
-        >
+        <Orb size={14} /><span class="busy-words">
+          <Shimmer text={m.assist_handoff_starting()} />
+        </span>
       </div>
       <p class="foot">{m.assist_handoff_foot()}</p>
     {:else if phase.state === "failed"}

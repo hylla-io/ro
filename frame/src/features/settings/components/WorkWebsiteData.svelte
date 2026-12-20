@@ -37,17 +37,19 @@
       : m.settings_work_website_data_desc()}
   >
     <div class="actions">
-      {#if confirming}<Button size="compact" variant="ghost" onclick={() => (confirming = false)}
-          >{m.action_cancel()}</Button
-        ><Button size="compact" variant="danger" {pending} onclick={() => void clear()}
-          >{m.settings_work_website_data_apply()}</Button
-        >{:else}<Button
+      {#if confirming}<Button size="compact" variant="ghost" onclick={() => (confirming = false)}>
+          {m.action_cancel()}
+        </Button><Button size="compact" variant="danger" {pending} onclick={() => void clear()}>
+          {m.settings_work_website_data_apply()}
+        </Button>{:else}<Button
           onclick={() => {
             cleared = false;
             failed = false;
             confirming = true;
-          }}>{m.settings_work_website_data_open()}</Button
-        >{/if}
+          }}
+        >
+          {m.settings_work_website_data_open()}
+        </Button>{/if}
     </div>
   </SettingsRow>
   {#if failed}<p class="result error" role="alert">

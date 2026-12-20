@@ -157,8 +157,9 @@
           variant="ghost"
           size="compact"
           onclick={() => trigger && void apply(trigger.default_shortcut)}
-          >{m.launcher_shortcut_reset()}</Button
-        >{/if}
+        >
+          {m.launcher_shortcut_reset()}
+        </Button>{/if}
       <ShortcutField
         {keys}
         {held}
@@ -181,8 +182,9 @@
             variant="secondary"
             size="compact"
             onclick={() => void commands.launcherOpenAccessibility()}
-            >{m.launcher_open_accessibility()}</Button
-          >{/if}
+          >
+            {m.launcher_open_accessibility()}
+          </Button>{/if}
         <Select
           label={m.launcher_double_tap()}
           labelHidden

@@ -65,9 +65,9 @@
   {#if !app.paired}
     <div class="explain">
       <p>{copy.linkFirst}</p>
-      <button type="button" class="link" onclick={() => app.open("settings")}
-        >{copy.linkInSettings}</button
-      >
+      <button type="button" class="link" onclick={() => app.open("settings")}>
+        {copy.linkInSettings}
+      </button>
     </div>
   {:else if tooOld}
     <p class="explain">{copy.macTooOld}</p>
@@ -135,8 +135,9 @@
                           : copy.showAllIn(group.tabs.length, group.name, device.name)}
                         onclick={() => (all ? whole.delete(key) : whole.add(key))}
                         onkeydown={keydown}
-                        >{all ? copy.showFewer : copy.showAll(group.tabs.length)}</button
                       >
+                        {all ? copy.showFewer : copy.showAll(group.tabs.length)}
+                      </button>
                     </li>
                   {/if}
                 </ul>

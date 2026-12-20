@@ -36,12 +36,9 @@
     {#snippet children({ checked, indeterminate })}{#if checked || indeterminate}<span
           class="mark"
           aria-hidden="true"
-          ><Icon
-            icon={indeterminate ? MinusSignIcon : Tick02Icon}
-            size={13}
-            strokeWidth={2.4}
-          /></span
-        >{/if}{/snippet}
+        >
+          <Icon icon={indeterminate ? MinusSignIcon : Tick02Icon} size={13} strokeWidth={2.4} />
+        </span>{/if}{/snippet}
   </Checkbox.Root>
   <div class="copy" class:sr-only={labelHidden}>
     <label for={uid}>{label}</label>{#if description}<p id={`${uid}-help`} class="help">

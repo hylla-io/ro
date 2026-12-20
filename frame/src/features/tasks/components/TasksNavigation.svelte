@@ -104,10 +104,11 @@
         class="nav-row"
         aria-current={!view.trashed && !view.list && view.scope === entry.id ? "page" : undefined}
         onclick={() => setPageView({ scope: entry.id, list: null, trashed: false })}
-        ><Icon icon={entry.icon} size={17} /><span>{entry.label}</span>{#if entry.total}<small
-            >{entry.total}</small
-          >{/if}</button
-      >{/each}
+      >
+        <Icon icon={entry.icon} size={17} /><span>{entry.label}</span>{#if entry.total}<small>
+            {entry.total}
+          </small>{/if}
+      </button>{/each}
   </div>
   <div class="navigation-lists">
     <div class="navigation-heading">
@@ -124,10 +125,11 @@
             type="button"
             aria-current={!view.trashed && view.list === list.id ? "page" : undefined}
             onclick={() => setPageView({ scope: "all", list: list.id, trashed: false })}
-            ><Icon icon={Folder01Icon} size={16} /><span>{list.title}</span>{#if list.count}<small
-                >{list.count}</small
-              >{/if}</button
           >
+            <Icon icon={Folder01Icon} size={16} /><span>{list.title}</span>{#if list.count}<small>
+                {list.count}
+              </small>{/if}
+          </button>
           <Menu
             label={m.task_list_actions({ title: list.title })}
             triggerClass="list-menu"
@@ -143,8 +145,10 @@
                   if (deleted && !closed && view.list === list.id)
                     setPageView({ scope: "inbox", list: null, trashed: false });
                 });
-            }}>{#snippet trigger()}<Icon icon={MoreHorizontalIcon} size={14} />{/snippet}</Menu
+            }}
           >
+            {#snippet trigger()}<Icon icon={MoreHorizontalIcon} size={14} />{/snippet}
+          </Menu>
         </div>{/each}
       {#if editing}<form
           class="list-editor"
@@ -174,8 +178,9 @@
           type="button"
           class="nav-row create-list"
           onclick={() => void begin()}
-          ><Icon icon={Add01Icon} size={16} /><span>{m.task_new_list()}</span></button
-        >{/if}
+        >
+          <Icon icon={Add01Icon} size={16} /><span>{m.task_new_list()}</span>
+        </button>{/if}
     </div>
   </div>
   <div class="navigation-secondary">
@@ -184,14 +189,16 @@
       class="nav-row"
       aria-current={!view.trashed && !view.list && view.scope === "completed" ? "page" : undefined}
       onclick={() => setPageView({ scope: "completed", list: null, trashed: false })}
-      ><Icon icon={Tick02Icon} size={17} /><span>{m.task_scope_completed()}</span></button
-    ><button
+    >
+      <Icon icon={Tick02Icon} size={17} /><span>{m.task_scope_completed()}</span>
+    </button><button
       type="button"
       class="nav-row"
       aria-current={view.trashed ? "page" : undefined}
       onclick={() => setPageView({ trashed: true, list: null })}
-      ><Icon icon={Delete02Icon} size={16} /><span>{m.resource_show_trash()}</span></button
     >
+      <Icon icon={Delete02Icon} size={16} /><span>{m.resource_show_trash()}</span>
+    </button>
   </div>
 </nav>
 

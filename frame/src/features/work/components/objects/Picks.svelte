@@ -68,8 +68,10 @@
       {#if weighable}<button
           type="button"
           class="compare nodrag nopan"
-          onclick={() => actions.compare?.(object.id)}>{m.work_pick_compare()}</button
-        >{/if}
+          onclick={() => actions.compare?.(object.id)}
+        >
+          {m.work_pick_compare()}
+        </button>{/if}
     </header>
   {/if}
   <div class="set" class:sourced>
@@ -89,8 +91,10 @@
               onclick={(event) => {
                 event.stopPropagation();
                 actions.link?.(from.url);
-              }}><PageFace url={from.url} title={from.title} frame={from.frame} /></button
-            ><span class="stem" aria-hidden="true"></span>{:else}<span
+              }}
+            >
+              <PageFace url={from.url} title={from.title} frame={from.frame} />
+            </button><span class="stem" aria-hidden="true"></span>{:else}<span
               class="from none"
               aria-hidden="true"
             ></span><span class="stem none" aria-hidden="true"></span>{/if}

@@ -88,16 +88,20 @@
               x={left - 8}
               y={down.start(order) + down.width / 2}
               text-anchor="end"
-              dominant-baseline="central">{series.name}</text
+              dominant-baseline="central"
             >
+              {series.name}
+            </text>
           {/each}
           {#each shape.rows as row (row.key)}
             {#if row.index % every === 0}<text
                 class="tick"
                 x={across.start(row.index) + across.width / 2}
                 y={height - 4}
-                text-anchor="middle">{row.label}</text
-              >{/if}
+                text-anchor="middle"
+              >
+                {row.label}
+              </text>{/if}
           {/each}
         </g>
       {/if}

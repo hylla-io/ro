@@ -46,8 +46,10 @@
     variant="ghost"
     pending={preferences.retrying(preference)}
     aria-label={m.surface_retry() + " · " + label}
-    onclick={(event) => void retry(event.currentTarget)}>{m.surface_retry()}</Button
+    onclick={(event) => void retry(event.currentTarget)}
   >
+    {m.surface_retry()}
+  </Button>
 {:else}
   {@render children()}
 {/if}

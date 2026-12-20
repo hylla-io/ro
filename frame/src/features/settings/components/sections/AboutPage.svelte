@@ -154,8 +154,9 @@
           size="compact"
           variant="ghost"
           onclick={() => void commands.browserOpenUrl(releaseNotesUrl(), true).catch(() => {})}
-          >{m.update_release_notes()}</Button
-        >{/if}
+        >
+          {m.update_release_notes()}
+        </Button>{/if}
     </p>
     <p class="platform">{platform}</p>
     <p class="credit">{m.about_credit()}</p>
@@ -169,16 +170,20 @@
         size="compact"
         variant="primary"
         pending={update.state === "installing" || updates.pendingRelaunch()}
-        onclick={() => void updates.relaunch()}>{m.update_relaunch()}</Button
+        onclick={() => void updates.relaunch()}
       >
+        {m.update_relaunch()}
+      </Button>
     {:else if update.state === "manualInstall"}
       <Button
         size="compact"
         onclick={() => {
           if (update.state === "manualInstall")
             void commands.browserOpenUrl(releaseNotesUrl(), true).catch(() => {});
-        }}>{m.update_install_manual()}</Button
+        }}
       >
+        {m.update_install_manual()}
+      </Button>
     {:else if update.state === "failed"}
       <div class="actions">
         <Button size="compact" onclick={() => void updates.check()}>{m.update_check_now()}</Button>
@@ -187,8 +192,10 @@
       <Button
         size="compact"
         pending={update.state === "checking" || update.state === "downloading"}
-        onclick={() => void updates.check()}>{m.update_check_now()}</Button
+        onclick={() => void updates.check()}
       >
+        {m.update_check_now()}
+      </Button>
     {/if}
   </SettingsRow>
   {#if restart}
@@ -203,8 +210,9 @@
         variant="primary"
         pending={runtime.pendingRelaunch()}
         onclick={() => void runtime.relaunch()}
-        >{restart === "profile" ? m.navigation_error_restart() : m.update_restart_finish()}</Button
       >
+        {restart === "profile" ? m.navigation_error_restart() : m.update_restart_finish()}
+      </Button>
     </SettingsRow>
   {/if}
   {#if updatable}<PreferenceSwitch
@@ -226,8 +234,9 @@
       {#if security === "operating_system" && IS_MAC}<Button
           size="compact"
           onclick={() => void commands.openSoftwareUpdate().catch(() => {})}
-          >{m.update_security_open()}</Button
-        >{/if}
+        >
+          {m.update_security_open()}
+        </Button>{/if}
     </SettingsRow>
   {/if}
   <SettingsRow
@@ -248,14 +257,17 @@
         aria-expanded={reviewing}
         aria-controls="about-diagnostics-report"
         onclick={() => void toggleReview()}
-        >{reviewing ? m.about_diagnostics_hide() : m.about_diagnostics_review()}</Button
       >
+        {reviewing ? m.about_diagnostics_hide() : m.about_diagnostics_review()}
+      </Button>
       <Button
         size="compact"
         pending={reading === "copy"}
         disabled={reading === "review"}
-        onclick={() => void copyDiagnostics()}>{m.about_diagnostics_copy()}</Button
+        onclick={() => void copyDiagnostics()}
       >
+        {m.about_diagnostics_copy()}
+      </Button>
     </div>
   </SettingsRow>
   {#if reviewing && report !== null}
@@ -266,9 +278,9 @@
     </div>
   {/if}
   <SettingsRow title={m.about_logs()} description={m.about_logs_help()}>
-    <Button size="compact" onclick={() => void commands.diagnosticsShowLogs().catch(() => false)}
-      >{m.about_logs_show()}</Button
-    >
+    <Button size="compact" onclick={() => void commands.diagnosticsShowLogs().catch(() => false)}>
+      {m.about_logs_show()}
+    </Button>
   </SettingsRow>
 </SettingsGroup>
 <SettingsGroup title={m.settings_advanced()}>
@@ -287,19 +299,23 @@
           size="compact"
           variant="ghost"
           disabled={resetting}
-          onclick={() => (confirming = false)}>{m.action_cancel()}</Button
+          onclick={() => (confirming = false)}
         >
-        <Button size="compact" variant="danger" pending={resetting} onclick={() => void reset()}
-          >{m.about_reset_confirm()}</Button
-        >
+          {m.action_cancel()}
+        </Button>
+        <Button size="compact" variant="danger" pending={resetting} onclick={() => void reset()}>
+          {m.about_reset_confirm()}
+        </Button>
       {:else}
         <Button
           size="compact"
           onclick={() => {
             outcome = null;
             confirming = true;
-          }}>{m.about_reset_action()}</Button
+          }}
         >
+          {m.about_reset_action()}
+        </Button>
       {/if}
     </div>
   </SettingsRow>

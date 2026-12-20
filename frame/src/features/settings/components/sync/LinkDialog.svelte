@@ -237,9 +237,9 @@
       {#if refused}<p class="error" role="alert">{copy.refusal[refused]}</p>{/if}
       <footer>
         <Button onclick={() => (open = false)}>{copy.cancel}</Button>
-        <Button type="submit" variant="primary" pending={starting} disabled={!!problem}
-          >{copy.showCode}</Button
-        >
+        <Button type="submit" variant="primary" pending={starting} disabled={!!problem}>
+          {copy.showCode}
+        </Button>
       </footer>
     </form>
   {:else if step === "code" && code}
@@ -293,14 +293,18 @@
         variant="danger"
         pending={deciding === "reject"}
         disabled={!!deciding && deciding !== "reject"}
-        onclick={() => void reject()}>{copy.reject}</Button
+        onclick={() => void reject()}
       >
+        {copy.reject}
+      </Button>
       <Button
         variant="primary"
         pending={deciding === "approve"}
         disabled={request.contested || gone || (!!deciding && deciding !== "approve")}
-        onclick={() => void approve()}>{copy.approve}</Button
+        onclick={() => void approve()}
       >
+        {copy.approve}
+      </Button>
     </footer>
   {:else if step === "linked" || step === "rejected"}
     <footer>
@@ -309,9 +313,9 @@
   {:else if step === "expired"}
     <footer>
       <Button onclick={() => (open = false)}>{copy.cancel}</Button>
-      <Button variant="primary" pending={starting} onclick={() => void start()}
-        >{copy.newCode}</Button
-      >
+      <Button variant="primary" pending={starting} onclick={() => void start()}>
+        {copy.newCode}
+      </Button>
     </footer>
   {/if}
 </AccountDialog>

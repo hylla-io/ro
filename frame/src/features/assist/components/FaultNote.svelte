@@ -43,11 +43,13 @@
       {#if view.fix}{@const fix = view.fix}<Button
           variant={retries ? "secondary" : "primary"}
           size="compact"
-          onclick={() => void commands.runCommand(fix.command).catch(() => {})}>{fix.label}</Button
-        >{/if}
-      {#if retries}<Button size="compact" disabled={left > 0} onclick={onretry}
-          >{left > 0 ? m.assist_retry_in({ seconds: left }) : m.assist_retry()}</Button
-        >{/if}
+          onclick={() => void commands.runCommand(fix.command).catch(() => {})}
+        >
+          {fix.label}
+        </Button>{/if}
+      {#if retries}<Button size="compact" disabled={left > 0} onclick={onretry}>
+          {left > 0 ? m.assist_retry_in({ seconds: left }) : m.assist_retry()}
+        </Button>{/if}
     </div>
   {/if}
 </section>

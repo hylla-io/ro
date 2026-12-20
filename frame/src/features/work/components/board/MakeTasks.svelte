@@ -13,15 +13,18 @@
 {#if state === "made"}{#if openTasks}<button
       type="button"
       class="open nodrag nopan"
-      onclick={() => openTasks?.()}>{m.work_open_in_tasks()}</button
-    >{/if}{:else if state !== "none"}<button
+      onclick={() => openTasks?.()}
+    >
+      {m.work_open_in_tasks()}
+    </button>{/if}{:else if state !== "none"}<button
     type="button"
     class="make nodrag nopan"
     disabled={state !== "ready"}
     title={m.work_make_tasks_hint()}
     onclick={() => void tasks?.make(id)}
-    >{state === "making" ? m.work_making_tasks() : m.work_make_tasks()}</button
-  >{/if}
+  >
+    {state === "making" ? m.work_making_tasks() : m.work_make_tasks()}
+  </button>{/if}
 
 <style>
   .make {

@@ -232,13 +232,17 @@
     <LiftHeader {kind} title={view.title} {meta} {icon} primary={primary ?? copy}>
       {#snippet actions()}{#if answer && primary && copy}<Button
             size="compact"
-            onclick={copy.onclick}>{copy.label}</Button
-          >{/if}{#if secondary}<Button
+            onclick={copy.onclick}
+          >
+            {copy.label}
+          </Button>{/if}{#if secondary}<Button
             size="compact"
             disabled={secondary.disabled}
             title={secondary.title}
-            onclick={secondary.onclick}>{secondary.label}</Button
-          >{/if}{/snippet}
+            onclick={secondary.onclick}
+          >
+            {secondary.label}
+          </Button>{/if}{/snippet}
     </LiftHeader>
     {#if compare}<Compare
         model={compare}
@@ -268,11 +272,12 @@
           loadingLabel={m.surface_loading()}
           failureLabel={m.work_artifact_unavailable()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(Diagram)}<Diagram
+        >
+          {#snippet children(Diagram)}<Diagram
               block={{ id: view.key, kind: "diagram", emphasis: "hero", state: "ready", diagram }}
               width={room}
-            />{/snippet}</LazyView
-        >
+            />{/snippet}
+        </LazyView>
       </div>
     {:else}<Artifact artifact={view} embedded onevidence={pick} onlink={onopen} />{/if}
     {#if copied === "failed"}<p role="alert">{m.work_code_copy_failed()}</p>{/if}

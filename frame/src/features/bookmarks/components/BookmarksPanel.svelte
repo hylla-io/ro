@@ -363,8 +363,10 @@
           class="crumb"
           data-bookmark-crumb=""
           data-landing={landing?.kind === "into" && landing.folder === null}
-          onclick={() => void session.open(null)}>{m.tool_bookmarks()}</button
+          onclick={() => void session.open(null)}
         >
+          {m.tool_bookmarks()}
+        </button>
         {#each session.path as crumb (crumb.id)}
           <span class="divider" aria-hidden="true">/</span>
           <button
@@ -373,8 +375,10 @@
             data-bookmark-crumb={crumb.id}
             data-landing={landing?.kind === "into" && landing.folder === crumb.id}
             aria-current={crumb.id === session.folder ? "location" : undefined}
-            onclick={() => void session.open(crumb.id)}>{crumb.title}</button
+            onclick={() => void session.open(crumb.id)}
           >
+            {crumb.title}
+          </button>
         {/each}
       </nav>
     </div>
@@ -418,17 +422,19 @@
           {adding.problem === "invalid" ? m.bookmarks_add_invalid() : m.bookmarks_add_failed()}
         </p>{/if}
       <div class="add-actions">
-        <Button size="compact" variant="ghost" onkeydown={leaveAdd} onclick={() => (adding = null)}
-          >{m.action_cancel()}</Button
-        >
+        <Button size="compact" variant="ghost" onkeydown={leaveAdd} onclick={() => (adding = null)}>
+          {m.action_cancel()}
+        </Button>
         <Button
           size="compact"
           variant="primary"
           type="submit"
           onkeydown={leaveAdd}
           pending={adding.pending}
-          disabled={!adding.address.trim()}>{m.action_add()}</Button
+          disabled={!adding.address.trim()}
         >
+          {m.action_add()}
+        </Button>
       </div>
     </form>
   {/if}
@@ -476,15 +482,15 @@
               : undefined}
         >
           {#if renaming === item.id}
-            <span class="glyph"
-              >{#if folder}<Icon icon={Folder01Icon} size={16} />{:else}<FavIcon
+            <span class="glyph">
+              {#if folder}<Icon icon={Folder01Icon} size={16} />{:else}<FavIcon
                   image={favicons.mark(item.icon, item.url)?.image ?? null}
                   tone={favicons.mark(item.icon, item.url)?.tone}
                   size={16}
                   lit
                   fallback={Globe02Icon}
-                />{/if}</span
-            >
+                />{/if}
+            </span>
             <input
               class="rename"
               aria-label={m.bookmarks_rename()}
@@ -516,19 +522,19 @@
               onpointerup={drag.end}
               onpointercancel={drag.cancel}
             >
-              <span class="glyph"
-                >{#if folder}<Icon icon={Folder01Icon} size={16} />{:else}<FavIcon
+              <span class="glyph">
+                {#if folder}<Icon icon={Folder01Icon} size={16} />{:else}<FavIcon
                     image={favicons.mark(item.icon, item.url)?.image ?? null}
                     tone={favicons.mark(item.icon, item.url)?.tone}
                     size={16}
                     lit
                     fallback={Globe02Icon}
-                  />{/if}</span
-              >
+                  />{/if}
+              </span>
               <span class="title">{item.title}</span>
-              {#if folder}<span class="chevron" aria-hidden="true"
-                  ><Icon icon={ArrowRight01Icon} size={13} /></span
-                >{:else}<span class="detail">{hostOf(item.url ?? "")}</span>{/if}
+              {#if folder}<span class="chevron" aria-hidden="true">
+                  <Icon icon={ArrowRight01Icon} size={13} />
+                </span>{:else}<span class="detail">{hostOf(item.url ?? "")}</span>{/if}
             </button>
             {#if confirming === item.id}
               <!-- Escape only backs out of the question. -->
@@ -546,14 +552,14 @@
                   confirming = null;
                 }}
               >
-                <Button size="compact" variant="ghost" onclick={() => (confirming = null)}
-                  >{m.action_cancel()}</Button
-                >
-                <Button size="compact" variant="danger" onclick={() => void erase(item)}
-                  >{item.children === 1
+                <Button size="compact" variant="ghost" onclick={() => (confirming = null)}>
+                  {m.action_cancel()}
+                </Button>
+                <Button size="compact" variant="danger" onclick={() => void erase(item)}>
+                  {item.children === 1
                     ? m.bookmarks_delete_items_one()
-                    : m.bookmarks_delete_items({ count: item.children })}</Button
-                >
+                    : m.bookmarks_delete_items({ count: item.children })}
+                </Button>
               </span>
             {:else}
               <span class="actions">
@@ -595,15 +601,15 @@
     style:translate={`${ghostX}px ${drag.at.y + 8}px`}
     aria-hidden="true"
   >
-    <span class="glyph"
-      >{#if carried.url === null}<Icon icon={Folder01Icon} size={14} />{:else}<FavIcon
+    <span class="glyph">
+      {#if carried.url === null}<Icon icon={Folder01Icon} size={14} />{:else}<FavIcon
           image={favicons.mark(carried.icon, carried.url)?.image ?? null}
           tone={favicons.mark(carried.icon, carried.url)?.tone}
           size={14}
           lit
           fallback={Globe02Icon}
-        />{/if}</span
-    ><span class="ghost-title">{carried.title}</span>
+        />{/if}
+    </span><span class="ghost-title">{carried.title}</span>
   </div>
 {/if}
 

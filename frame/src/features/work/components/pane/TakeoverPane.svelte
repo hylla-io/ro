@@ -192,8 +192,10 @@
           variant="primary"
           size="compact"
           disabled={closing || !page.canContinue}
-          onclick={() => oncontinue("anonymous")}>{m.work_human_continue()}</Button
+          onclick={() => oncontinue("anonymous")}
         >
+          {m.work_human_continue()}
+        </Button>
         <Button size="compact" pending={closing} onclick={close}>{m.work_human_release()}</Button>
         {#if error}<span class="failed" role="alert">{error}</span>
         {:else}<span class="skip">{m.work_human_release_help()}</span>{/if}

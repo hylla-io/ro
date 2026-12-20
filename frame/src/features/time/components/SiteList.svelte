@@ -67,9 +67,9 @@
           <span class="number">{percent.format(share(site.seconds, total))}</span>
         {/if}
         <span class="spent">{duration(site.seconds)}</span>
-        <span class="meter" aria-hidden="true"
-          ><span class="fill" style:transform={`scaleX(${share(site.seconds, lead)})`}></span></span
-        >
+        <span class="meter" aria-hidden="true">
+          <span class="fill" style:transform={`scaleX(${share(site.seconds, lead)})`}></span>
+        </span>
       </button>
     </li>
   {/each}

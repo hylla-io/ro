@@ -78,46 +78,51 @@
         class="sort"
         class:on={sort?.key === key}
         onclick={() => toggle(key)}
-        >{label}<svg viewBox="0 0 8 8" aria-hidden="true" class:down={sort?.descending}
-          ><path d="M1.5 5 4 2.5 6.5 5" /></svg
-        ></button
-      >{:else}{label}{/if}
+      >
+        {label}<svg viewBox="0 0 8 8" aria-hidden="true" class:down={sort?.descending}>
+          <path d="M1.5 5 4 2.5 6.5 5" />
+        </svg>
+      </button>{:else}{label}{/if}
   {/snippet}
   <!-- The scroll region needs keyboard focus for horizontal navigation. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="table-scroll" class:plain role="region" aria-label={caption} tabindex="0">
     <table>
       <caption class:sr-only={!showCaption}>{caption}</caption>
-      <thead
-        ><tr
-          ><th scope="col" aria-sort={order("")}
-            >{@render heading("", labels.rowHeading, headSortable)}</th
-          >{#each columns as column (column.key)}<th
+      <thead>
+        <tr>
+          <th scope="col" aria-sort={order("")}>
+            {@render heading("", labels.rowHeading, headSortable)}
+          </th>{#each columns as column (column.key)}<th
               scope="col"
               class:numeric={column.numeric}
               class:centered={column.centered}
               aria-sort={order(column.key)}
-              >{@render heading(column.key, column.label, !!column.sortable)}</th
-            >{/each}{#if actions}<th scope="col"><span class="sr-only">{labels.actions}</span></th
-            >{/if}</tr
-        ></thead
-      >
+            >
+              {@render heading(column.key, column.label, !!column.sortable)}
+            </th>{/each}{#if actions}<th scope="col">
+              <span class="sr-only">{labels.actions}</span>
+            </th>{/if}
+        </tr>
+      </thead>
       <tbody>
         {#each visible as row (row.key)}
           <tr data-row-key={row.key}>
-            <th scope="row"
-              >{#if head}{@render head(row)}{:else}{row.label}{/if}</th
-            >
+            <th scope="row">
+              {#if head}{@render head(row)}{:else}{row.label}{/if}
+            </th>
             {#each columns as column (column.key)}<td
                 class:numeric={column.numeric}
                 class:centered={column.centered}
-                >{#if cell}{@render cell(row, column)}{:else}{row.cells[column.key] ??
-                    labels.missing}{/if}</td
-              >{/each}
+              >
+                {#if cell}{@render cell(row, column)}{:else}{row.cells[column.key] ??
+                    labels.missing}{/if}
+              </td>{/each}
             {#if actions}<td>{@render actions(row)}</td>{/if}
           </tr>
-        {:else}<tr><td colspan={columns.length + 1 + (actions ? 1 : 0)}>{labels.empty}</td></tr
-          >{/each}
+        {:else}<tr>
+            <td colspan={columns.length + 1 + (actions ? 1 : 0)}>{labels.empty}</td>
+          </tr>{/each}
       </tbody>
     </table>
   </div>
@@ -125,11 +130,15 @@
     <div class="pagination">
       <span role="status">{labels.range(first + 1, first + visible.length, rows.length)}</span>
       <div>
-        <button type="button" disabled={current === 0} onclick={() => (page = current - 1)}
-          >{labels.previous}</button
-        ><button type="button" disabled={current === pages - 1} onclick={() => (page = current + 1)}
-          >{labels.next}</button
+        <button type="button" disabled={current === 0} onclick={() => (page = current - 1)}>
+          {labels.previous}
+        </button><button
+          type="button"
+          disabled={current === pages - 1}
+          onclick={() => (page = current + 1)}
         >
+          {labels.next}
+        </button>
       </div>
     </div>
   {/if}

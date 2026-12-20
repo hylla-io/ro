@@ -67,9 +67,9 @@
     <div class="shortcut">
       <div class="keys" aria-label={keys.join(" ")}>
         {#each keys as key, index (index)}
-          <kbd data-down={down[index] ?? false} data-lit={real} data-wide={key.length > 2}
-            >{key}</kbd
-          >
+          <kbd data-down={down[index] ?? false} data-lit={real} data-wide={key.length > 2}>
+            {key}
+          </kbd>
         {/each}
       </div>
       <p>
@@ -80,9 +80,13 @@
       <div class="shortcut">
         <div class="keys" aria-label={locationKeys.join(" ")}>
           {#each locationKeys as key, index (index)}
-            <kbd data-down={locationDown[index] ?? false} data-lit={real} data-wide={key.length > 2}
-              >{key}</kbd
+            <kbd
+              data-down={locationDown[index] ?? false}
+              data-lit={real}
+              data-wide={key.length > 2}
             >
+              {key}
+            </kbd>
           {/each}
         </div>
         <p>{m.onb_launcher_browser_try()}</p>

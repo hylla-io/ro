@@ -97,16 +97,12 @@
     disabled={preview.kind !== "admitted"}
   >
     <Icon icon={Link04Icon} size={13} />
-    <span class="count"
-      >{failure
-        ? failure
-        : count === 1
-          ? m.work_context_chip_one()
-          : m.work_context_chip({ count })}</span
-    >
-    {#if preview.kind === "admitted"}<span class="chevron" class:open
-        ><Icon icon={ArrowDown01Icon} size={12} /></span
-      >{/if}
+    <span class="count">
+      {failure ? failure : count === 1 ? m.work_context_chip_one() : m.work_context_chip({ count })}
+    </span>
+    {#if preview.kind === "admitted"}<span class="chevron" class:open>
+        <Icon icon={ArrowDown01Icon} size={12} />
+      </span>{/if}
   </button>
   {#if open && preview.kind === "admitted"}
     <div class="details">

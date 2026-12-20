@@ -39,14 +39,20 @@
           <span>{m.note_conflict_body()}</span>
         </div>
         <div class="banner-actions">
-          <button type="button" class="banner-button" onclick={() => void session.resolve("theirs")}
-            >{m.note_use_theirs()}</button
+          <button
+            type="button"
+            class="banner-button"
+            onclick={() => void session.resolve("theirs")}
           >
+            {m.note_use_theirs()}
+          </button>
           <button
             type="button"
             class="banner-button primary"
-            onclick={() => void session.resolve("mine")}>{m.note_keep_mine()}</button
+            onclick={() => void session.resolve("mine")}
           >
+            {m.note_keep_mine()}
+          </button>
         </div>
       </div>
     {:else if note.trashed}
@@ -56,17 +62,19 @@
           <button
             type="button"
             class="banner-button primary"
-            onclick={() => note.id && void session.restore(note.id)}>{m.note_restore()}</button
+            onclick={() => note.id && void session.restore(note.id)}
           >
+            {m.note_restore()}
+          </button>
         </div>
       </div>
     {:else if session.saveState === "failed"}
       <div class="note-banner" role="alert">
         <Icon icon={Alert02Icon} size={16} />
         <div class="banner-text">
-          <strong
-            >{session.saveError === "too_large" ? m.note_too_large() : m.note_read_only()}</strong
-          >
+          <strong>
+            {session.saveError === "too_large" ? m.note_too_large() : m.note_read_only()}
+          </strong>
         </div>
       </div>
     {:else if note.id && session.trashUnconfirmed === note.id}
@@ -77,8 +85,10 @@
           <button
             type="button"
             class="banner-button"
-            onclick={() => (session.trashUnconfirmed = null)}>{m.note_dismiss()}</button
+            onclick={() => (session.trashUnconfirmed = null)}
           >
+            {m.note_dismiss()}
+          </button>
         </div>
       </div>
     {:else if !note.editable && !blocked && session.openError === null}
@@ -100,15 +110,19 @@
         {#if note.id && session.openError === "too_large"}<button
             type="button"
             class="banner-button"
-            onclick={() => void session.reveal(note.id)}>{revealLabel()}</button
-          >{:else if note.id}<button
+            onclick={() => void session.reveal(note.id)}
+          >
+            {revealLabel()}
+          </button>{:else if note.id}<button
             type="button"
             class="banner-button"
             onclick={() => {
               const id = note.id!;
               void session.close().then(() => session.open(id));
-            }}>{m.note_try_again()}</button
-          >{/if}
+            }}
+          >
+            {m.note_try_again()}
+          </button>{/if}
       </div>
     {:else}
       <LazyView
@@ -116,7 +130,8 @@
         loadingLabel=""
         failureLabel={m.surface_render_failed()}
         retryLabel={m.surface_retry()}
-        >{#snippet children(NoteEditor)}{#key note.version}<NoteEditor
+      >
+        {#snippet children(NoteEditor)}{#key note.version}<NoteEditor
               source={note.source}
               editable={note.editable &&
                 !session.trashPending(note.id) &&
@@ -130,8 +145,8 @@
               onopennote={(target) => void openNote(target)}
               resolve={(targets) => session.resolveTargets(targets)}
               find={(query) => session.find(query)}
-            />{/key}{/snippet}</LazyView
-      >
+            />{/key}{/snippet}
+      </LazyView>
       {#if session.backlinks.length}
         <section class="note-backlinks" aria-label={m.note_linked_from()}>
           <h4>{m.note_linked_from()}</h4>

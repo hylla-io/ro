@@ -53,17 +53,19 @@
         class="plain"
         aria-describedby={`${uid}-own`}
         disabled={saving}
-        onclick={() => void save(null)}>{copy.appletOwnIcon}</button
+        onclick={() => void save(null)}
       >
+        {copy.appletOwnIcon}
+      </button>
       <p id={`${uid}-own`}>{copy.appletOwnIconHelp(name)}</p>
     </div>
   </form>
 
   {#snippet footer()}
     <button type="button" class="action" onclick={() => app.close()}>{copy.cancel}</button>
-    <button type="submit" form={`${uid}-form`} class="action primary" disabled={saving}
-      >{copy.save}</button
-    >
+    <button type="submit" form={`${uid}-form`} class="action primary" disabled={saving}>
+      {copy.save}
+    </button>
   {/snippet}
 </Sheet>
 

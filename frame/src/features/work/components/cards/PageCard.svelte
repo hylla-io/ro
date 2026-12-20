@@ -64,9 +64,9 @@
           use:thumbnail={{ url: frame, width: 360, onmissing: () => (failedFrame = frame) }}
         ></canvas>
       {:else}
-        <span class="placeholder" aria-hidden="true"
-          ><HostGlyph {host} {url} size={28} initial={false} /></span
-        >
+        <span class="placeholder" aria-hidden="true">
+          <HostGlyph {host} {url} size={28} initial={false} />
+        </span>
       {/if}
       {#if waiting && human}
         <div class="needs">
@@ -76,14 +76,14 @@
     </div>
     <div class="about">
       <!-- The arc stands in for the mark while the agent reads this page. -->
-      <span class="marks"
-        ><HostGlyph
+      <span class="marks">
+        <HostGlyph
           {host}
           {url}
           loading={!!item.page?.live}
           initial={false}
-        />{#if account}<AccountBadge host={account} />{/if}</span
-      >
+        />{#if account}<AccountBadge host={account} />{/if}
+      </span>
       <span class="titles">
         <strong class="host" title={url}>{host}</strong>
         {#if meta}<span class="meta" title={meta}>{meta}</span>{/if}

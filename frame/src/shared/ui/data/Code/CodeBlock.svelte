@@ -62,9 +62,9 @@
     ></pre>
   {#if variant === "lift" && notes.length}<ol class="rail" aria-label={m.work_code_notes()}>
       {#each notes as note, index (index)}<li>
-          <button type="button" aria-pressed={lit === index} onclick={() => light(index)}
-            ><span class="range">{span(note)}</span><span>{note.text}</span></button
-          >
+          <button type="button" aria-pressed={lit === index} onclick={() => light(index)}>
+            <span class="range">{span(note)}</span><span>{note.text}</span>
+          </button>
         </li>{/each}
     </ol>{/if}
 </div>

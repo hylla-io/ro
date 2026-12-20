@@ -103,8 +103,10 @@
         size="compact"
         variant="ghost"
         aria-label={m.look_reset_to({ name: origin.name })}
-        onclick={() => editor.reset()}>{m.look_reset()}</Button
+        onclick={() => editor.reset()}
       >
+        {m.look_reset()}
+      </Button>
     {/if}
   {/if}
   <span class="spacer"></span>
@@ -115,8 +117,10 @@
     onclick={() => {
       importing = !importing;
       invalid = false;
-    }}>{m.look_import()}</Button
+    }}
   >
+    {m.look_import()}
+  </Button>
 </div>
 {#if importing}
   <form class="import" onsubmit={apply}>
@@ -131,9 +135,9 @@
       error={invalid ? m.look_import_invalid() : undefined}
       oninput={() => (invalid = false)}
     />
-    <Button type="submit" size="compact" variant="primary" disabled={pasted.trim() === ""}
-      >{m.look_import_apply()}</Button
-    >
+    <Button type="submit" size="compact" variant="primary" disabled={pasted.trim() === ""}>
+      {m.look_import_apply()}
+    </Button>
   </form>
 {/if}
 

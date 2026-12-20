@@ -14,14 +14,15 @@
     loadingLabel={m.surface_loading()}
     failureLabel={m.work_artifact_unavailable()}
     retryLabel={m.surface_retry()}
-    >{#snippet children(CodeBlock)}<CodeBlock
+  >
+    {#snippet children(CodeBlock)}<CodeBlock
         language={content.language}
         text={content.text}
         notes={content.notes}
         {label}
         limit={CODE_CARD_LINES}
-      />{/snippet}</LazyView
-  >
+      />{/snippet}
+  </LazyView>
 </div>
 
 <style>

@@ -181,8 +181,9 @@
               aria-label={m.note_all()}
               title={m.note_all()}
               onclick={() => void session?.showTrash(false)}
-              ><Icon icon={ArrowLeft02Icon} size={17} /></button
-            >{/if}
+            >
+              <Icon icon={ArrowLeft02Icon} size={17} />
+            </button>{/if}
           <div class="title-text">
             <h1>{heading}</h1>
             <p>{subtitle}</p>
@@ -193,15 +194,18 @@
               aria-label={m.note_new()}
               title="{m.note_new()}  {shortcutHint('CmdOrCtrl+Alt+N')}"
               onclick={() => void session?.create()}
-              ><Icon icon={PencilEdit02Icon} size={17} /></button
-            >{/if}
+            >
+              <Icon icon={PencilEdit02Icon} size={17} />
+            </button>{/if}
           <button
             type="button"
             class="head-button"
             aria-label={m.note_close()}
             title={m.note_close()}
-            onclick={() => void leave()}><Icon icon={Cancel01Icon} size={17} /></button
+            onclick={() => void leave()}
           >
+            <Icon icon={Cancel01Icon} size={17} />
+          </button>
         </div>
         <SearchField
           label={m.note_search()}
@@ -233,9 +237,9 @@
       {/if}
       {#if !session.trash}
         <footer class="column-foot">
-          <button type="button" class="foot-row" onclick={() => void session?.showTrash(true)}
-            ><Icon icon={Delete02Icon} size={15} /><span>{m.note_trash()}</span></button
-          >
+          <button type="button" class="foot-row" onclick={() => void session?.showTrash(true)}>
+            <Icon icon={Delete02Icon} size={15} /><span>{m.note_trash()}</span>
+          </button>
         </footer>
       {/if}
     </div>
@@ -249,15 +253,16 @@
                 class="head-button"
                 aria-label={m.note_back()}
                 onclick={() => void session?.close()}
-                ><Icon icon={ArrowLeft01Icon} size={16} /></button
-              >{/if}
+              >
+                <Icon icon={ArrowLeft01Icon} size={16} />
+              </button>{/if}
           </div>
           <div class="stage-heading">
             <span class="stage-status" class:away={scrolled}>{status}</span>
             <span class="sr-only" aria-live="polite">{retrying ? m.note_retrying() : ""}</span>
-            <span class="stage-title" class:away={!scrolled} aria-hidden={!scrolled}
-              >{note.summary?.title || m.note_untitled()}</span
-            >
+            <span class="stage-title" class:away={!scrolled} aria-hidden={!scrolled}>
+              {note.summary?.title || m.note_untitled()}
+            </span>
           </div>
           <div class="stage-side end">
             {#if note.id && !note.trashed}<button
@@ -267,8 +272,9 @@
                 title={note.summary?.pinned ? m.note_unpin() : m.note_pin()}
                 aria-pressed={note.summary?.pinned ?? false}
                 onclick={() => note.id && void session?.setPinned(note.id, !note.summary?.pinned)}
-                ><Icon icon={note.summary?.pinned ? PinOffIcon : PinIcon} size={16} /></button
-              >{/if}
+              >
+                <Icon icon={note.summary?.pinned ? PinOffIcon : PinIcon} size={16} />
+              </button>{/if}
             <Menu
               label={m.note_more()}
               entries={noteEntries}
@@ -300,14 +306,16 @@
             <p>{m.note_stage_body()}</p>
           </div>
           <div class="stage-empty-actions">
-            <button type="button" class="stage-new" onclick={() => void session?.create()}
-              ><Icon icon={PencilEdit02Icon} size={15} /><span>{m.note_new()}</span><span
-                class="stage-hint">{shortcutHint("CmdOrCtrl+Alt+N")}</span
-              ></button
-            >
-            <button type="button" class="stage-link" onclick={() => void session?.reveal(null)}
-              >{m.note_reveal_folder()}</button
-            >
+            <button type="button" class="stage-new" onclick={() => void session?.create()}>
+              <Icon icon={PencilEdit02Icon} size={15} /><span>{m.note_new()}</span><span
+                class="stage-hint"
+              >
+                {shortcutHint("CmdOrCtrl+Alt+N")}
+              </span>
+            </button>
+            <button type="button" class="stage-link" onclick={() => void session?.reveal(null)}>
+              {m.note_reveal_folder()}
+            </button>
           </div>
         </div>
       {/if}

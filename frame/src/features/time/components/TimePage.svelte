@@ -170,8 +170,10 @@
         {#snippet action()}<Button
             variant="primary"
             shape="capsule"
-            onclick={() => void preferences.set("time.track", "true")}>{m.time_turn_on()}</Button
-          >{/snippet}
+            onclick={() => void preferences.set("time.track", "true")}
+          >
+            {m.time_turn_on()}
+          </Button>{/snippet}
       </EmptyState>
     {:else}
       <div class="column">
@@ -203,9 +205,9 @@
             />
           </div>
           {#if !session.current}
-            <Button size="compact" shape="capsule" variant="ghost" onclick={() => session.today()}
-              >{m.time_go_today()}</Button
-            >
+            <Button size="compact" shape="capsule" variant="ghost" onclick={() => session.today()}>
+              {m.time_go_today()}
+            </Button>
           {/if}
         </div>
 
@@ -214,9 +216,9 @@
             <section class="card overview">
               {#if site !== null}
                 <div class="site-head">
-                  <button type="button" class="crumb" onclick={() => session.select(null)}
-                    ><Icon icon={ArrowLeft01Icon} size={13} />{m.time_all_sites()}</button
-                  >
+                  <button type="button" class="crumb" onclick={() => session.select(null)}>
+                    <Icon icon={ArrowLeft01Icon} size={13} />{m.time_all_sites()}
+                  </button>
                   <div class="site-title">
                     <FavIcon
                       image={siteMark?.image ?? null}
@@ -237,8 +239,10 @@
                         site,
                       })}{:else}{m.time_on_web()}{#if sum.work >= 60}<span
                           class="dot"
-                          aria-hidden="true">·</span
-                        >{m.time_in_work({ duration: duration(sum.work) })}{/if}{/if}
+                          aria-hidden="true"
+                        >
+                          ·
+                        </span>{m.time_in_work({ duration: duration(sum.work) })}{/if}{/if}
                   </p>
                 </div>
                 {#if changeLabel !== null}
@@ -272,16 +276,19 @@
                     size="compact"
                     shape="capsule"
                     onclick={() => void commands.browserOpenUrl(`https://${site}/`, true)}
-                    ><Icon icon={LinkSquare02Icon} size={14} />{m.time_open_site()}</Button
                   >
+                    <Icon icon={LinkSquare02Icon} size={14} />{m.time_open_site()}
+                  </Button>
                   <Button
                     size="compact"
                     shape="capsule"
                     variant={shut ? "secondary" : "ghost"}
                     aria-pressed={shut}
                     disabled={preferences.saving()}
-                    onclick={toggleShut}>{m.focus_shut_site()}</Button
+                    onclick={toggleShut}
                   >
+                    {m.focus_shut_site()}
+                  </Button>
                 </div>
               {/if}
             </section>

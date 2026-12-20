@@ -213,13 +213,14 @@
     data-tone={dueToneValue}
     tabindex={tabbable ? 0 : -1}
     aria-label={m.task_due_schedule()}
-    ><Icon icon={Calendar03Icon} size={empty ? 15 : 12} />{#if !empty && task.dueDate}{dueLabel(
+  >
+    <Icon icon={Calendar03Icon} size={empty ? 15 : 12} />{#if !empty && task.dueDate}{dueLabel(
         task.dueDate,
         today,
         DUE_LABELS,
         task.dueTime,
-      )}{/if}</button
-  >
+      )}{/if}
+  </button>
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -271,22 +272,24 @@
             icon={SparklesIcon}
             size={12}
             label={m.task_from_agent()}
-          />{/if}<span class="task-label"
-          >{#if range}{task.title.slice(0, range[0])}<mark
-              >{task.title.slice(range[0], range[1])}</mark
-            >{task.title.slice(range[1])}{:else}{task.title}{/if}</span
-        >
+          />{/if}<span class="task-label">
+          {#if range}{task.title.slice(0, range[0])}<mark>
+              {task.title.slice(range[0], range[1])}
+            </mark>{task.title.slice(range[1])}{:else}{task.title}{/if}
+        </span>
       </button>
     {/if}
     {#if meta}
       <div class="task-meta">
-        {#if task.pinned}<span class="task-meta-item" aria-label={m.resource_pinned()}
-            ><Icon icon={PinIcon} size={12} /></span
-          >{/if}
+        {#if task.pinned}<span class="task-meta-item" aria-label={m.resource_pinned()}>
+            <Icon icon={PinIcon} size={12} />
+          </span>{/if}
         {#if task.status === "blocked" || task.status === "active"}<span
             class="task-meta-item task-state"
-            data-status={task.status}>{STATE_LABEL[task.status]()}</span
-          >{/if}
+            data-status={task.status}
+          >
+            {STATE_LABEL[task.status]()}
+          </span>{/if}
         {#if dated && !trashed && !armed}{@render dueTrigger({}, false)}{:else if dated && !trashed}
           <DueMenu
             due={task.dueDate}
@@ -297,43 +300,43 @@
           >
             {#snippet trigger({ props })}{@render dueTrigger(props, false)}{/snippet}
           </DueMenu>
-        {:else if dated && task.dueDate}<span class="task-meta-item" data-tone={dueToneValue}
-            ><Icon icon={Calendar03Icon} size={12} />{dueLabel(
+        {:else if dated && task.dueDate}<span class="task-meta-item" data-tone={dueToneValue}>
+            <Icon icon={Calendar03Icon} size={12} />{dueLabel(
               task.dueDate,
               today,
               DUE_LABELS,
               task.dueTime,
-            )}</span
-          >{/if}
+            )}
+          </span>{/if}
         {#if task.deadline}<span
             class="task-meta-item task-deadline"
             data-tone={open ? deadlineTone : null}
             title={m.task_deadline()}
             aria-label={m.task_deadline_label({ date: dueLabel(task.deadline, today, DUE_LABELS) })}
-            ><Icon icon={Flag02Icon} size={12} />{dueLabel(task.deadline, today, DUE_LABELS)}</span
-          >{/if}
-        {#if task.duration}<span class="task-meta-item" title={m.task_duration()}
-            ><Icon icon={Clock01Icon} size={12} />{durationLabel(
-              task.duration,
-              DURATION_LABELS,
-            )}</span
-          >{/if}
+          >
+            <Icon icon={Flag02Icon} size={12} />{dueLabel(task.deadline, today, DUE_LABELS)}
+          </span>{/if}
+        {#if task.duration}<span class="task-meta-item" title={m.task_duration()}>
+            <Icon icon={Clock01Icon} size={12} />{durationLabel(task.duration, DURATION_LABELS)}
+          </span>{/if}
         {#if task.stepCount}<span
             class="task-meta-item"
             aria-label={m.task_subtask_progress({ done: task.stepDone, total: task.stepCount })}
-            ><Icon icon={CheckListIcon} size={12} />{task.stepDone}/{task.stepCount}</span
-          >{/if}
-        {#if listName}<span class="task-meta-item task-list-name"
-            ><Icon icon={Folder01Icon} size={12} /><span>{listName}</span></span
-          >{/if}
+          >
+            <Icon icon={CheckListIcon} size={12} />{task.stepDone}/{task.stepCount}
+          </span>{/if}
+        {#if listName}<span class="task-meta-item task-list-name">
+            <Icon icon={Folder01Icon} size={12} /><span>{listName}</span>
+          </span>{/if}
         {#if task.context}<button
             type="button"
             class="task-meta-item task-site"
             tabindex={tabbable ? 0 : -1}
             title={task.context.url}
             onclick={() => onopenpage(task.context!.url)}
-            ><SiteMark url={task.context.url} /><span>{hostOf(task.context.url)}</span></button
-          >{/if}
+          >
+            <SiteMark url={task.context.url} /><span>{hostOf(task.context.url)}</span>
+          </button>{/if}
       </div>
     {/if}
   </div>
@@ -343,16 +346,19 @@
       role="img"
       aria-label={`${m.task_priority()}: ${PRIORITY_LABEL[task.priority]()}`}
       title={PRIORITY_LABEL[task.priority]()}
-      ><Icon icon={PRIORITY_ICON[task.priority]} size={14} /></span
-    >{/if}
+    >
+      <Icon icon={PRIORITY_ICON[task.priority]} size={14} />
+    </span>{/if}
   <div class="task-trailing">
     {#if !armed}
       {#if !trashed && !dated && open}{@render dueTrigger({}, true)}{/if}<button
         type="button"
         class="task-action task-menu"
         aria-label={m.task_more()}
-        tabindex={tabbable ? 0 : -1}><Icon icon={MoreHorizontalIcon} size={15} /></button
+        tabindex={tabbable ? 0 : -1}
       >
+        <Icon icon={MoreHorizontalIcon} size={15} />
+      </button>
     {:else if !trashed && !dated && open}
       <DueMenu
         due={task.dueDate}

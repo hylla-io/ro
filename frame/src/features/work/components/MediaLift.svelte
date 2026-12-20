@@ -48,9 +48,9 @@
   >
     {#snippet actions()}
       {#if asset && asset.kind !== "image" && resource}
-        <Button size="compact" disabled={opening} onclick={openFile}
-          >{m.work_media_open_file()}</Button
-        >
+        <Button size="compact" disabled={opening} onclick={openFile}>
+          {m.work_media_open_file()}
+        </Button>
       {/if}
     {/snippet}
   </LiftHeader>

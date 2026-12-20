@@ -32,7 +32,7 @@ test("the system proxy is the default and asks for no address", async () => {
 
 test("choosing a kind of proxy saves it and asks for the address", async () => {
   const screen = await render(ProxyRows);
-  await screen.getByRole("button", { name: "Proxy" }).click();
+  await screen.getByRole("combobox", { name: "Proxy" }).click();
   await screen.getByRole("option", { name: "SOCKS5 proxy" }).click();
   expect(preferences.set).toHaveBeenCalledWith("network.proxy", "socks5");
 });

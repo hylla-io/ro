@@ -32,8 +32,10 @@
 </script>
 
 {#snippet label(text: string)}{#each labelParts(text) as part, index (index)}{#if part.named}<span
-        class="named">“{part.text}”</span
-      >{:else}{part.text}{/if}{/each}{/snippet}
+        class="named"
+      >
+        “{part.text}”
+      </span>{:else}{part.text}{/if}{/each}{/snippet}
 
 <ol class="steps assist-list" aria-label={m.assist_steps_label()}>
   {#each steps as step (step.index)}
@@ -51,14 +53,18 @@
             size="compact"
             class="control"
             disabled={answered}
-            onclick={() => decide("approve")}>{controlOf(step.label)}</Button
+            onclick={() => decide("approve")}
           >
+            {controlOf(step.label)}
+          </Button>
           <Button
             variant="ghost"
             size="compact"
             disabled={answered}
-            onclick={() => decide("decline")}>{m.assist_decline()}</Button
+            onclick={() => decide("decline")}
           >
+            {m.assist_decline()}
+          </Button>
         </div>
       </li>
     {:else}
@@ -75,10 +81,13 @@
         </span>
         <span class="words">
           <span class="label">{@render label(step.label)}</span>
-          {#if step.state === "failed"}<span class="why">{stepReason(step.reason)}</span
-            >{:else if step.state === "declined"}<span class="why">{m.assist_step_declined()}</span
-            >{:else if step.state === "skipped"}<span class="why">{m.assist_step_skipped()}</span
-            >{/if}
+          {#if step.state === "failed"}<span class="why">
+              {stepReason(step.reason)}
+            </span>{:else if step.state === "declined"}<span class="why">
+              {m.assist_step_declined()}
+            </span>{:else if step.state === "skipped"}<span class="why">
+              {m.assist_step_skipped()}
+            </span>{/if}
         </span>
       </li>
     {/if}

@@ -200,14 +200,14 @@
               />
               <span data-zephium-tab-label class="sr-only">{tab.title}</span>
             </button>
-            {#if tab.capture}<span class="rail-capture"
-                ><CaptureControl
+            {#if tab.capture}<span class="rail-capture">
+                <CaptureControl
                   badge
                   site={tab.url ?? tab.title}
                   capture={tab.capture}
                   onOpen={(x, y) => tabs.openMediaMenu(tab.id, x, y)}
-                /></span
-              >{/if}
+                />
+              </span>{/if}
             {#if tab.audio}<AudioControl
                 audio={tab.audio}
                 size={16}
@@ -221,8 +221,9 @@
                 title={m.close_tab()}
                 aria-label={m.close_named_tab({ title: tab.title || m.untitled_tab() })}
                 onclick={() => tabs.close(tab.id)}
-                ><Icon icon={Cancel01Icon} size={8} strokeWidth={2.4} /></button
-              >{/if}
+              >
+                <Icon icon={Cancel01Icon} size={8} strokeWidth={2.4} />
+              </button>{/if}
           </li>
         {/each}
         <li data-cascade style:--cascade={entries.length + 1}>

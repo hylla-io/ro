@@ -109,15 +109,16 @@
           onmissing: () => (broken = pick.picture?.src ?? null),
         }}
       ></canvas>
-      {#if video}<span class="play" aria-hidden="true"
-          ><PlayMark size={tube ? 52 : 44} youtube={tube} /></span
-        >{#if pick.duration}<span class="length">{pick.duration}</span>{/if}{/if}
+      {#if video}<span class="play" aria-hidden="true">
+          <PlayMark size={tube ? 52 : 44} youtube={tube} />
+        </span>{#if pick.duration}<span class="length">{pick.duration}</span>{/if}{/if}
       {#if pick.recommended}<span class="badge"><Star size={11} />{m.work_pick_top()}</span>{/if}
     </div>
   {/if}
   <div class="body">
-    {#if !picture && pick.recommended}<span class="flag"><Star size={11} />{m.work_pick_top()}</span
-      >{/if}
+    {#if !picture && pick.recommended}<span class="flag">
+        <Star size={11} />{m.work_pick_top()}
+      </span>{/if}
     <header>
       {#if logo}<Mark address={logo} size={20} />{/if}
       <div class="names" bind:clientWidth={room}>
@@ -129,8 +130,10 @@
                 if (!actions.link) return;
                 event.preventDefault();
                 actions.link(pick.url!);
-              }}>{pick.name}</a
-            >{:else}{pick.name}{/if}
+              }}
+            >
+              {pick.name}
+            </a>{:else}{pick.name}{/if}
         </h4>
         {#if pick.subtitle}<p class="subtitle">
             {pick.subtitle}
@@ -155,8 +158,10 @@
                 />{/if}{#if !/^(yes|no)$/iu.test(fact.value.trim())}<span
                   class="value"
                   class:quiet={fact.kind === "no"}
-                  title={fact.value}>{fact.value}</span
-                >{/if}
+                  title={fact.value}
+                >
+                  {fact.value}
+                </span>{/if}
             </dd>
           </div>
         {/each}
@@ -170,11 +175,14 @@
     {/if}
     {#if pick.price}
       <p class="price">
-        <span class="figure">{price.figure}</span>{#if price.period}<span class="period"
-            >{price.period}</span
-          >{/if}{#if earlier}<s class="was" aria-label={m.work_pick_was({ price: earlier.value })}
-            >{earlier.value}</s
-          >{/if}
+        <span class="figure">{price.figure}</span>{#if price.period}<span class="period">
+            {price.period}
+          </span>{/if}{#if earlier}<s
+            class="was"
+            aria-label={m.work_pick_was({ price: earlier.value })}
+          >
+            {earlier.value}
+          </s>{/if}
       </p>
     {/if}
   </div>
@@ -185,19 +193,22 @@
           class="nodrag nopan"
           class:on={pick.chosen}
           onclick={() => actions.choose?.(pick.element!, !pick.chosen)}
-          >{#if pick.chosen}<Icon
+        >
+          {#if pick.chosen}<Icon
               icon={Tick02Icon}
               size={13}
-            />{m.work_env_decided()}{:else}{m.work_env_choose()}{/if}</button
-        >{/if}
+            />{m.work_env_decided()}{:else}{m.work_env_choose()}{/if}
+        </button>{/if}
       {#if actions.ask}<button
           type="button"
           class="nodrag nopan"
-          onclick={() => actions.ask?.(pick.name)}>{m.work_env_ask()}</button
-        >{/if}
-      {#if onopen}<button type="button" class="nodrag nopan" onclick={onopen}
-          >{m.work_env_open()}</button
-        >{/if}
+          onclick={() => actions.ask?.(pick.name)}
+        >
+          {m.work_env_ask()}
+        </button>{/if}
+      {#if onopen}<button type="button" class="nodrag nopan" onclick={onopen}>
+          {m.work_env_open()}
+        </button>{/if}
     </div>
   {/if}
 </article>

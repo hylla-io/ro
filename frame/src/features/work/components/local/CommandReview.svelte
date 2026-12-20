@@ -52,12 +52,12 @@
     {/if}
     {#if failed}<p role="alert">{m.work_local_approval_failed()}</p>{/if}
     <div class="actions">
-      <Button variant="primary" disabled={disabled || busy} onclick={() => void decide(true)}
-        >{m.work_line_approve_change()}</Button
-      >
-      <Button disabled={disabled || busy} onclick={() => void decide(false)}
-        >{m.work_line_reject_change()}</Button
-      >
+      <Button variant="primary" disabled={disabled || busy} onclick={() => void decide(true)}>
+        {m.work_line_approve_change()}
+      </Button>
+      <Button disabled={disabled || busy} onclick={() => void decide(false)}>
+        {m.work_line_reject_change()}
+      </Button>
     </div>
   </section>
 {/if}

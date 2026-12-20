@@ -216,7 +216,7 @@ test("the range the reader picks narrows the list and scopes the clear", async (
   render(HistoryPage);
   await expect.element(page.getByText("Last week")).toBeVisible();
 
-  await page.getByRole("button", { name: "Show" }).click();
+  await page.getByRole("combobox", { name: "Show" }).click();
   await page.getByRole("option", { name: "Last hour" }).click();
 
   await vi.waitFor(() => {

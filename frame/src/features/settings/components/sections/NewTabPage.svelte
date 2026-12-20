@@ -126,9 +126,9 @@
         label={m.ntp_own_image()}
         focusFallback="ntp.background"
       >
-        <Button size="compact" disabled={busy} onclick={() => void importImage()}
-          >{m.ntp_choose_image()}</Button
-        >
+        <Button size="compact" disabled={busy} onclick={() => void importImage()}>
+          {m.ntp_choose_image()}
+        </Button>
       </PreferenceControl>
     </SettingsRow>
   {/if}

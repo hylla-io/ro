@@ -200,18 +200,18 @@
             <h2><LiveText text={copy.signInsWaitingTitle} /></h2>
             <p><LiveText text={copy.signInsWaiting} /></p>
           </div>
-          <button type="button" class="retry" onclick={() => void app.useMainSignIns(tab)}
-            >{copy.useMainSignIns}</button
-          >
+          <button type="button" class="retry" onclick={() => void app.useMainSignIns(tab)}>
+            {copy.useMainSignIns}
+          </button>
         </div>
       {:else if failure && app.activeTab}
         <div class="failure" role="alert">
           <h2>{copy.loadFailed}</h2>
           <p>{failure}</p>
           <p class="failed-host">{hostOf(app.activeTab.url)}</p>
-          <button type="button" class="retry" onclick={() => void app.reloadOrStop()}
-            >{copy.retry}</button
-          >
+          <button type="button" class="retry" onclick={() => void app.reloadOrStop()}>
+            {copy.retry}
+          </button>
         </div>
       {/if}
     </main>

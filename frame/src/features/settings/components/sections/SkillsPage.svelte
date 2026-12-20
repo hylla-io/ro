@@ -137,9 +137,9 @@
           aria-expanded={open?.previous === skill.name}
           onclick={() => void show(skill)}
         >
-          <span class="head"
-            ><strong>{skillTitle(skill.name)}</strong><span class="tag">{tag(skill)}</span></span
-          >
+          <span class="head">
+            <strong>{skillTitle(skill.name)}</strong><span class="tag">{tag(skill)}</span>
+          </span>
           <span class="description">{skill.description}</span>
         </button>
         <Switch
@@ -182,9 +182,9 @@
           <pre>{open.fields.body}</pre>
         </div>
         <footer>
-          <Button onclick={() => open && void create(open.fields)}
-            >{m.settings_skills_duplicate()}</Button
-          >
+          <Button onclick={() => open && void create(open.fields)}>
+            {m.settings_skills_duplicate()}
+          </Button>
           <Button variant="primary" onclick={customize}>{m.settings_skills_customize()}</Button>
         </footer>
       {:else}
@@ -239,17 +239,21 @@
               variant="danger"
               disabled={session?.busy}
               onclick={remove}
-              >{mine.customized ? m.settings_skills_restore() : m.settings_skills_delete()}</Button
-            >{/if}
+            >
+              {mine.customized ? m.settings_skills_restore() : m.settings_skills_delete()}
+            </Button>{/if}
           <span class="spacer"></span>
-          <Button variant="ghost" onclick={() => (open = null)}>{m.settings_skills_cancel()}</Button
-          >
+          <Button variant="ghost" onclick={() => (open = null)}>
+            {m.settings_skills_cancel()}
+          </Button>
           <Button
             variant="primary"
             pending={session?.busy}
             disabled={!name || !open.fields.description.trim() || !open.fields.body.trim()}
-            onclick={save}>{m.settings_skills_save()}</Button
+            onclick={save}
           >
+            {m.settings_skills_save()}
+          </Button>
         </footer>
       {/if}
     </section>

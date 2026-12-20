@@ -63,8 +63,9 @@
               label={m.essentials()}
               splitting={false}
               onSelect={noop}
-              >{#snippet essentialTile(props)}<EssentialTile {...props} />{/snippet}</TabList
             >
+              {#snippet essentialTile(props)}<EssentialTile {...props} />{/snippet}
+            </TabList>
           {/snippet}
         </Dock>
       {/if}

@@ -177,20 +177,23 @@
     {#if image}<FavIcon {image} tone={site?.tone} size={16} lit fallback={Globe02Icon} />
     {:else}<Icon icon={glyph} size={launcher ? 18 : 16} />{/if}
   </span>
-  {#if calculation}<span class="text sum"
-      ><span class="expression">{calculation.expression}</span><span
+  {#if calculation}<span class="text sum">
+      <span class="expression">{calculation.expression}</span><span
         class="equals"
-        aria-hidden="true">=</span
-      ><span class="answer">{calculation.text}</span></span
-    >{:else}<span class="text"
-      ><span class="title"
-        >{#if range}{title.slice(0, range[0])}<mark>{title.slice(range[0], range[1])}</mark
-          >{title.slice(range[1])}{:else}{title}{/if}</span
-      >{#if detail}<span class="detail">{detail}</span>{/if}</span
-    >{/if}
-  {#if shortcut.length}<span class="keys" aria-hidden="true"
-      >{#each shortcut as key, i (i)}<kbd>{key}</kbd>{/each}</span
-    >{:else if launcher && kind}<span class="kind">{kind}</span>{/if}
+        aria-hidden="true"
+      >
+        =
+      </span><span class="answer">{calculation.text}</span>
+    </span>{:else}<span class="text">
+      <span class="title">
+        {#if range}{title.slice(0, range[0])}<mark>
+            {title.slice(range[0], range[1])}
+          </mark>{title.slice(range[1])}{:else}{title}{/if}
+      </span>{#if detail}<span class="detail">{detail}</span>{/if}
+    </span>{/if}
+  {#if shortcut.length}<span class="keys" aria-hidden="true">
+      {#each shortcut as key, i (i)}<kbd>{key}</kbd>{/each}
+    </span>{:else if launcher && kind}<span class="kind">{kind}</span>{/if}
 </button>
 
 <style>

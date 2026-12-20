@@ -46,8 +46,10 @@
 )}{#each nodes as node, index (index)}{#if node.type === "hardBreak"}<br
       />{:else if marked(node, "code")}<code>{node.text}</code>{:else}<span
         class:bold={marked(node, "bold")}
-        class:italic={marked(node, "italic")}>{node.text}</span
-      >{/if}{/each}{/snippet}
+        class:italic={marked(node, "italic")}
+      >
+        {node.text}
+      </span>{/if}{/each}{/snippet}
 
 {#snippet flow(nodes: readonly Block[])}
   {#each nodes as node, index (index)}
@@ -72,15 +74,16 @@
           loadingLabel={m.surface_loading()}
           failureLabel={m.work_artifact_unavailable()}
           retryLabel={m.surface_retry()}
-          >{#snippet children(CodeBlock)}<CodeBlock
+        >
+          {#snippet children(CodeBlock)}<CodeBlock
               language={node.attrs?.language ?? "text"}
               text={code(node)}
               {label}
-            />{/snippet}</LazyView
-        >
-        {#if page}<button type="button" class="copy" onclick={() => copy(node)}
-            >{copied === fences.indexOf(node) ? m.work_code_copied() : m.work_code_copy()}</button
-          >{/if}
+            />{/snippet}
+        </LazyView>
+        {#if page}<button type="button" class="copy" onclick={() => copy(node)}>
+            {copied === fences.indexOf(node) ? m.work_code_copied() : m.work_code_copy()}
+          </button>{/if}
       </div>
     {:else if node.type === "horizontalRule"}<hr />
     {/if}

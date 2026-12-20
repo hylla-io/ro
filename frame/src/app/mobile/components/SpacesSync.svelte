@@ -64,19 +64,21 @@
           <li class="row entry">
             <span class="what">
               <strong>{entry.name}</strong>
-              <span
-                >{entry.kind === "space"
+              <span>
+                {entry.kind === "space"
                   ? copy.spaceCount(entry.count)
-                  : copy.inSpace(entry.spaceName)}</span
-              >
+                  : copy.inSpace(entry.spaceName)}
+              </span>
               <span>{copy.removedOn(entry.by, relativeTime(entry.removedAt, now()))}</span>
             </span>
             <Button
               variant="secondary"
               pending={restoring === entry.id}
               aria-label={copy.restoreNamed(entry.name)}
-              onclick={() => void restore(entry.id, at)}>{copy.restore}</Button
+              onclick={() => void restore(entry.id, at)}
             >
+              {copy.restore}
+            </Button>
           </li>
         {/each}
       </ul>

@@ -16,8 +16,10 @@
       onclick={() => {
         const state = tab.availability;
         if (state?.state === "blocked_by_capacity") tabs.navigate(tab.id, state.url);
-      }}>{m.surface_retry()}</Button
+      }}
     >
+      {m.surface_retry()}
+    </Button>
   {/if}
 </div>
 

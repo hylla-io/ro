@@ -27,8 +27,10 @@
 )}{#each nodes as node, index (index)}{#if node.type === "hardBreak"}<br
       />{:else if marked(node, "code")}<code>{node.text}</code>{:else}<span
         class:bold={marked(node, "bold")}
-        class:italic={marked(node, "italic")}>{node.text}</span
-      >{/if}{/each}{/snippet}
+        class:italic={marked(node, "italic")}
+      >
+        {node.text}
+      </span>{/if}{/each}{/snippet}
 
 {#snippet cite(at: string)}{#if cites(at).length}<Chips
       keys={cites(at)}
@@ -53,10 +55,11 @@
 {#snippet list(node: Node, at: string)}<svelte:element
     this={node.type === "orderedList" ? "ol" : "ul"}
     start={node.type === "orderedList" ? (node.attrs?.start ?? 1) : undefined}
-    >{#each node.content ?? [] as child, row (row)}<li>
+  >
+    {#each node.content ?? [] as child, row (row)}<li>
         {@render item(child, `${at}.${row}`)}
-      </li>{/each}</svelte:element
-  >{/snippet}
+      </li>{/each}
+  </svelte:element>{/snippet}
 
 {#if block.state === "pending"}
   <div class="pending" role="status" use:stillWhenUnseen>
@@ -89,12 +92,13 @@
             loadingLabel={m.surface_loading()}
             failureLabel={m.work_artifact_unavailable()}
             retryLabel={m.surface_retry()}
-            >{#snippet children(CodeBlock)}<CodeBlock
+          >
+            {#snippet children(CodeBlock)}<CodeBlock
                 language={node.attrs?.language ?? "text"}
                 text={code(node)}
                 label={block.title ?? ""}
-              />{/snippet}</LazyView
-          >
+              />{/snippet}
+          </LazyView>
         </div>
       {:else if node.type === "horizontalRule"}<hr />
       {/if}

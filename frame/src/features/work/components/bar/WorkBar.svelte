@@ -238,8 +238,9 @@
           onkeydown={keydown}></textarea>
         <div class="trail">
           {#if trailing && engaged}{@render trailing()}
-          {:else if model && engaged}<span class="model" title={m.work_bar_model()}>{model}</span
-            >{/if}
+          {:else if model && engaged}<span class="model" title={m.work_bar_model()}>
+              {model}
+            </span>{/if}
           <!-- The attachment picker has forms of its own. Only the textarea and Send share this one. -->
           <form
             id={`${id}-request`}

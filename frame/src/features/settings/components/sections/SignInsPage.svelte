@@ -128,22 +128,22 @@
                   void stopRename(set);
                 }}
               />
-              <Button size="compact" variant="ghost" onclick={() => void stopRename(set)}
-                >{m.sign_ins_cancel()}</Button
-              >
-              <Button size="compact" type="submit" pending={busy === set.id}
-                >{m.sign_ins_save()}</Button
-              >
+              <Button size="compact" variant="ghost" onclick={() => void stopRename(set)}>
+                {m.sign_ins_cancel()}
+              </Button>
+              <Button size="compact" type="submit" pending={busy === set.id}>
+                {m.sign_ins_save()}
+              </Button>
             </form>
           {:else}
             <div class="copy">
               <strong>{set.name}</strong>
-              <small id={`${rowId(set)}-use`}
-                >{used ? m.sign_ins_used_by({ spaces }) : m.sign_ins_unused()}</small
-              >
-              {#if used}<small id={`${rowId(set)}-blocked`} class="blocked"
-                  >{m.sign_ins_delete_blocked({ spaces })}</small
-                >{/if}
+              <small id={`${rowId(set)}-use`}>
+                {used ? m.sign_ins_used_by({ spaces }) : m.sign_ins_unused()}
+              </small>
+              {#if used}<small id={`${rowId(set)}-blocked`} class="blocked">
+                  {m.sign_ins_delete_blocked({ spaces })}
+                </small>{/if}
             </div>
             <div class="actions">
               <Button
@@ -152,8 +152,10 @@
                 variant="ghost"
                 aria-label={m.sign_ins_rename_label({ name: set.name })}
                 disabled={busy !== null}
-                onclick={() => void startRename(set)}>{m.sign_ins_rename()}</Button
+                onclick={() => void startRename(set)}
               >
+                {m.sign_ins_rename()}
+              </Button>
               <Button
                 size="compact"
                 variant="ghost"
@@ -162,8 +164,10 @@
                 onclick={() => {
                   failed = null;
                   clearing = set;
-                }}>{m.sign_ins_clear()}</Button
+                }}
               >
+                {m.sign_ins_clear()}
+              </Button>
               <Button
                 size="compact"
                 variant="danger"
@@ -173,8 +177,10 @@
                 onclick={() => {
                   failed = null;
                   deleting = set;
-                }}>{m.sign_ins_delete()}</Button
+                }}
               >
+                {m.sign_ins_delete()}
+              </Button>
             </div>
           {/if}
           {#if failed === set.id && clearing === null && deleting === null}<p
@@ -205,11 +211,12 @@
       {m.sign_ins_failed()}
     </p>{/if}
   <footer>
-    <Button disabled={busy !== null} onclick={() => (clearing = null)}>{m.sign_ins_cancel()}</Button
-    >
-    <Button variant="danger" pending={busy !== null} onclick={() => void clear()}
-      >{m.sign_ins_clear_confirm()}</Button
-    >
+    <Button disabled={busy !== null} onclick={() => (clearing = null)}>
+      {m.sign_ins_cancel()}
+    </Button>
+    <Button variant="danger" pending={busy !== null} onclick={() => void clear()}>
+      {m.sign_ins_clear_confirm()}
+    </Button>
   </footer>
 </AccountDialog>
 
@@ -227,11 +234,12 @@
       {m.sign_ins_failed()}
     </p>{/if}
   <footer>
-    <Button disabled={busy !== null} onclick={() => (deleting = null)}>{m.sign_ins_cancel()}</Button
-    >
-    <Button variant="danger" pending={busy !== null} onclick={() => void remove()}
-      >{m.sign_ins_delete_confirm()}</Button
-    >
+    <Button disabled={busy !== null} onclick={() => (deleting = null)}>
+      {m.sign_ins_cancel()}
+    </Button>
+    <Button variant="danger" pending={busy !== null} onclick={() => void remove()}>
+      {m.sign_ins_delete_confirm()}
+    </Button>
   </footer>
 </AccountDialog>
 

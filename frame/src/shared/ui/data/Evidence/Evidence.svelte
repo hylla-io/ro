@@ -34,8 +34,10 @@
       {#if onopen && /^https?:\/\//iu.test(evidence.citation.url)}<Button
           onclick={() => {
             if (evidence.state === "ready" && evidence.citation) onopen?.(evidence.citation.url);
-          }}>{m.work_open_source_browse()}</Button
-        >{/if}
+          }}
+        >
+          {m.work_open_source_browse()}
+        </Button>{/if}
     {:else}<p class="historical">{m.work_historical_source()}</p>{/if}
     <blockquote>{evidence.text}</blockquote>
     <p class="extent">

@@ -26,16 +26,16 @@
     </div>
     {#snippet footer()}
       {#if wording.confirm}
-        <button type="button" class="action" data-autofocus onclick={() => app.close()}
-          >{copy.cancel}</button
-        >
-        <button type="button" class="action danger" onclick={() => void app.confirmDelete()}
-          >{wording.confirm}</button
-        >
+        <button type="button" class="action" data-autofocus onclick={() => app.close()}>
+          {copy.cancel}
+        </button>
+        <button type="button" class="action danger" onclick={() => void app.confirmDelete()}>
+          {wording.confirm}
+        </button>
       {:else}
-        <button type="button" class="action" data-autofocus onclick={() => app.close()}
-          >{copy.ok}</button
-        >
+        <button type="button" class="action" data-autofocus onclick={() => app.close()}>
+          {copy.ok}
+        </button>
       {/if}
     {/snippet}
   </Sheet>

@@ -31,22 +31,22 @@
         <span></span>
         {#each columns as column (column.key)}
           <div class="subject">
-            <span class="picture"
-              ><SubjectPicture
+            <span class="picture">
+              <SubjectPicture
                 picture={column.picture}
                 name={column.name}
                 homepage={column.homepage ?? ""}
-              /></span
-            >
+              />
+            </span>
             <span class="name" title={column.name}>{column.name}</span>
-            <span class="price"
-              >{#if column.best}<span
+            <span class="price">
+              {#if column.best}<span
                   class="best"
                   role="img"
                   title={m.work_compare_lowest()}
                   aria-label={m.work_compare_lowest()}
-                ></span>{/if}<span>{column.price ?? ""}</span></span
-            >
+                ></span>{/if}<span>{column.price ?? ""}</span>
+            </span>
           </div>
         {/each}
         {#if rest}<span class="more" title={m.work_card_more({ count: rest })}>+{rest}</span>{/if}
@@ -63,8 +63,9 @@
                     class:yes={cell.value.yes}
                     role="img"
                     aria-label={cell.value.yes ? m.work_yes() : m.work_no()}
-                    ><Icon icon={cell.value.yes ? Tick02Icon : Cancel01Icon} size={13} /></span
                   >
+                    <Icon icon={cell.value.yes ? Tick02Icon : Cancel01Icon} size={13} />
+                  </span>
                 {:else}{#if cell.best}<span
                       class="best"
                       role="img"

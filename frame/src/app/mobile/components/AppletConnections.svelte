@@ -158,9 +158,9 @@
 </script>
 
 <details class="connections">
-  <summary bind:this={summary} aria-label={copy.connectionsSummary(applet, connections.length)}
-    >{copy.connections} ({connections.length})</summary
-  >
+  <summary bind:this={summary} aria-label={copy.connectionsSummary(applet, connections.length)}>
+    {copy.connections} ({connections.length})
+  </summary>
   <p class="help">{copy.connectionsHelp(applet)}</p>
   <ul aria-label={copy.connectionsOf(applet, connections.length)}>
     {#each connections as connection (connection.name)}
@@ -169,14 +169,14 @@
           <strong>{connection.name}</strong>
           <span>{connection.base}</span>
           {#if connection.usage}
-            <span
-              >{copy.connectionToday(
+            <span>
+              {copy.connectionToday(
                 formatCount(connection.usage.tokensToday),
                 capText(connection.usage.tokenCap),
                 formatCount(connection.usage.requestsToday),
                 capText(connection.usage.requestCap),
-              )}</span
-            >
+              )}
+            </span>
             {#if capReached(connection.usage)}
               <span class="warning">{copy.connectionCapReached}</span>
             {/if}
@@ -193,27 +193,32 @@
             id={editId(connection.name)}
             variant="secondary"
             aria-label={copy.connectionEdit(connection.name)}
-            onclick={() => start(connection)}>{copy.edit}</Button
+            onclick={() => start(connection)}
           >
+            {copy.edit}
+          </Button>
           {#if confirming === connection.name}
-            <span class="confirm" id={`${uid}-${connection.name}-remove`}
-              >{copy.connectionRemoveConfirm(connection.name, applet)}</span
-            >
+            <span class="confirm" id={`${uid}-${connection.name}-remove`}>
+              {copy.connectionRemoveConfirm(connection.name, applet)}
+            </span>
             <Button
               id={confirmId(connection.name)}
               variant="danger"
               aria-describedby={`${uid}-${connection.name}-remove`}
               onclick={() => void remove(connection.name)}
-              >{copy.connectionRemove(connection.name)}</Button
             >
+              {copy.connectionRemove(connection.name)}
+            </Button>
             <Button variant="ghost" onclick={() => keep(connection.name)}>{copy.cancel}</Button>
           {:else}
             <Button
               id={askId(connection.name)}
               variant="ghost"
               aria-label={copy.connectionRemove(connection.name)}
-              onclick={() => ask(connection.name)}>{copy.remove}</Button
+              onclick={() => ask(connection.name)}
             >
+              {copy.remove}
+            </Button>
           {/if}
         </div>
       </li>
@@ -222,9 +227,9 @@
     {/each}
   </ul>
   {#if editing === null}
-    <Button bind:ref={addButton} variant="secondary" onclick={() => start(null)}
-      >{copy.addConnection}</Button
-    >
+    <Button bind:ref={addButton} variant="secondary" onclick={() => start(null)}>
+      {copy.addConnection}
+    </Button>
   {:else}
     <form
       aria-label={adding ? copy.addConnection : copy.connectionEdit(editing)}
@@ -321,9 +326,9 @@
         <p class="error" role="alert">{error}</p>
       {/if}
       <div class="buttons">
-        <Button type="submit" variant="primary" pending={saving} disabled={!ready}
-          >{adding ? copy.connectionAdd : copy.connectionSave}</Button
-        >
+        <Button type="submit" variant="primary" pending={saving} disabled={!ready}>
+          {adding ? copy.connectionAdd : copy.connectionSave}
+        </Button>
         <Button variant="ghost" onclick={stop}>{copy.cancel}</Button>
       </div>
     </form>

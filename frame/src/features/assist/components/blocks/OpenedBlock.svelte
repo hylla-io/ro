@@ -43,14 +43,14 @@
           title={row.url}
           onclick={() => row.tab && tabs.activate(row.tab)}
         >
-          <span class="mark"
-            ><FavIcon
+          <span class="mark">
+            <FavIcon
               image={mark?.image ?? null}
               tone={mark?.tone}
               size={16}
               fallback={Globe02Icon}
-            /></span
-          >
+            />
+          </span>
           <span class="host">{row.host}</span>
           <span class="state" aria-hidden={row.state !== "failed" || undefined}>
             {#if row.state === "opening"}<Orb size={13} />

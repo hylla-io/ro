@@ -138,10 +138,11 @@
           type="button"
           class="notes-back"
           onclick={() => void (note ? session?.close() : session?.showTrash(false))}
-          ><Icon icon={ArrowLeft01Icon} size={15} /><span
-            >{note && session?.trash ? m.note_trash() : note ? m.note_back() : m.note_trash()}</span
-          ></button
         >
+          <Icon icon={ArrowLeft01Icon} size={15} /><span>
+            {note && session?.trash ? m.note_trash() : note ? m.note_back() : m.note_trash()}
+          </span>
+        </button>
       {:else}
         <h2 class="notes-title">{m.tool_notes()}</h2>
       {/if}
@@ -155,8 +156,9 @@
           title={note.summary?.pinned ? m.note_unpin() : m.note_pin()}
           aria-pressed={note.summary?.pinned ?? false}
           onclick={() => note.id && void session?.setPinned(note.id, !note.summary?.pinned)}
-          ><Icon icon={note.summary?.pinned ? PinOffIcon : PinIcon} size={15} /></button
         >
+          <Icon icon={note.summary?.pinned ? PinOffIcon : PinIcon} size={15} />
+        </button>
       {/if}
     {/snippet}
     <LazyView
@@ -164,8 +166,9 @@
       loadingLabel={m.panel_loading()}
       failureLabel={m.panel_load_failed()}
       retryLabel={m.panel_retry()}
-      >{#snippet children(Notes)}<Notes session={session!} />{/snippet}</LazyView
     >
+      {#snippet children(Notes)}<Notes session={session!} />{/snippet}
+    </LazyView>
   </ToolFrame>
 {:else}<p role="alert">{m.note_unavailable()}</p>{/if}
 

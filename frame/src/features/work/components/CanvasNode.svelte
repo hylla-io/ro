@@ -124,14 +124,16 @@
       >
         <Icon icon={Target01Icon} size={14} />{m.work_env_focus_result()}
       </button>{/if}
-    {#if !inert}<button type="button" onclick={() => action(id, "ask")}>{m.work_env_ask()}</button
-      >{/if}
+    {#if !inert}<button type="button" onclick={() => action(id, "ask")}>
+        {m.work_env_ask()}
+      </button>{/if}
     {#if !inert && !data.actionLabel}<button
         type="button"
         class:on={!!data.decision}
         onclick={() => action(id, data.decision ? "unchoose" : "choose")}
-        >{data.decision ? m.work_env_unchoose() : m.work_env_choose()}</button
-      >{#if areas?.list.length}<select
+      >
+        {data.decision ? m.work_env_unchoose() : m.work_env_choose()}
+      </button>{#if areas?.list.length}<select
           class="area nodrag nopan"
           aria-label={m.work_env_area_select()}
           value={data.area ?? ""}
@@ -151,9 +153,9 @@
 </NodeToolbar>
 <div class="node-root" bind:this={root}>
   {#if !near}<span class="unseen" aria-hidden="true"></span>{:else}
-    {#if data.decision}<span class="decision" title={data.decision}
-        ><Icon icon={Tick02Icon} size={12} />{m.work_env_decided()}</span
-      >{/if}
+    {#if data.decision}<span class="decision" title={data.decision}>
+        <Icon icon={Tick02Icon} size={12} />{m.work_env_decided()}
+      </span>{/if}
     {#if type === "block" && data.block}<BlockHost {id} item={data} {selected} />
     {:else if type === "head"}<BoardHead {id} item={data} />
     {:else if type === "trail"}<Trail item={data} {selected} />

@@ -38,18 +38,20 @@
 <ol class="trail work-drag-handle" class:selected class:active={item.active} aria-label={item.kind}>
   {#each item.trail ?? [] as line (line.key)}
     <li class:live={line.live}>
-      <span class="glyph" aria-hidden="true"
-        >{#if line.icon === "live"}<FavIcon image={null} loading size={14} />{:else}<Icon
+      <span class="glyph" aria-hidden="true">
+        {#if line.icon === "live"}<FavIcon image={null} loading size={14} />{:else}<Icon
             icon={ICONS[line.icon]}
             size={14}
-          />{/if}</span
-      >
+          />{/if}
+      </span>
       <span class="words">
         {#if line.command}<button
             type="button"
             class="text code nodrag nopan"
-            onclick={() => actions?.command(line.command!)}>{line.text}</button
-          >{:else}<span class="text" class:code={line.code}>{line.text}</span>{/if}
+            onclick={() => actions?.command(line.command!)}
+          >
+            {line.text}
+          </button>{:else}<span class="text" class:code={line.code}>{line.text}</span>{/if}
         {#if line.detail}<span class="detail">{line.detail}</span>{/if}
       </span>
     </li>

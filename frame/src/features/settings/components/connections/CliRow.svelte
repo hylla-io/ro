@@ -60,17 +60,17 @@
 </script>
 
 <div class="cli-row" data-missing={missing}>
-  <span class="tile" aria-hidden="true"
-    ><Icon icon={serviceMark(serviceKey(id))} size={17} strokeWidth={1.5} /></span
-  >
+  <span class="tile" aria-hidden="true">
+    <Icon icon={serviceMark(serviceKey(id))} size={17} strokeWidth={1.5} />
+  </span>
   <div class="copy">
     <h3>{NAME[id]()}</h3>
     <p>
-      {#if status}<span class="status" data-tone={status.tone}
-          ><span class="dot" aria-hidden="true"></span>{status.text}{#if status.command}&ensp;<code
-              >{status.command}</code
-            >{/if}</span
-        >{:else}{DOES[id]()}{/if}
+      {#if status}<span class="status" data-tone={status.tone}>
+          <span class="dot" aria-hidden="true"></span>{status.text}{#if status.command}&ensp;<code>
+              {status.command}
+            </code>{/if}
+        </span>{:else}{DOES[id]()}{/if}
     </p>
     {#if cli?.path}<p class="path" title={cli.path}>{cli.path}</p>{/if}
     {#if linkFailed}<p role="alert">{m.ai_link_failed()}</p>{/if}
@@ -80,8 +80,10 @@
       onclick={() =>
         void commands.browserOpenUrl(install[id], true).catch(() => {
           linkFailed = true;
-        })}>{m.connections_install()}</Button
-    >{:else if cli?.version}<span class="aside version">{cli.version}</span>{/if}
+        })}
+    >
+      {m.connections_install()}
+    </Button>{:else if cli?.version}<span class="aside version">{cli.version}</span>{/if}
 </div>
 
 <style>

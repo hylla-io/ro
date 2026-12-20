@@ -15,8 +15,12 @@ for (const opaque of [true, false]) {
       root.style.setProperty("--color-menu", "rgba(61, 61, 68, 0.66)");
       const screen = await render(Host, { opaque });
       try {
-        for (const label of ["Actions", "Choice", "Utilities"]) {
-          await page.getByRole("button", { name: label, exact: true }).click();
+        for (const [role, label] of [
+          ["button", "Actions"],
+          ["combobox", "Choice"],
+          ["button", "Utilities"],
+        ] as const) {
+          await page.getByRole(role, { name: label, exact: true }).click();
           const surface = () =>
             document.querySelector<HTMLElement>(
               '.ui-menu[data-state="open"], .ui-menu[data-open="true"]',

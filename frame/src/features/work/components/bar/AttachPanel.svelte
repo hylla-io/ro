@@ -76,8 +76,10 @@
           {#snippet action()}<Button
               size="compact"
               disabled={busy || folderPending}
-              onclick={onchoosefolder}>{m.work_env_folder_choose()}</Button
-            >{/snippet}
+              onclick={onchoosefolder}
+            >
+              {m.work_env_folder_choose()}
+            </Button>{/snippet}
         </PickZone>
         <form
           class="create"
@@ -93,9 +95,9 @@
             bind:value={folder}
             maxlength={1024}
             disabled={busy || folderPending}
-          /><Button type="submit" size="compact" disabled={busy || folderPending || !folder.trim()}
-            >{m.work_env_folder_add()}</Button
-          >
+          /><Button type="submit" size="compact" disabled={busy || folderPending || !folder.trim()}>
+            {m.work_env_folder_add()}
+          </Button>
         </form>
       </div>
     {:else if kind === "link"}
@@ -121,9 +123,9 @@
             bind:value={link}
             maxlength={WORK_LINK_URL_LIMIT + 1}
             disabled={busy || linkPending}
-          /><Button type="submit" size="compact" disabled={busy || linkPending || !link.trim()}
-            >{m.work_env_link_add()}</Button
-          >
+          /><Button type="submit" size="compact" disabled={busy || linkPending || !link.trim()}>
+            {m.work_env_link_add()}
+          </Button>
         </form>
         {#if linkFailed}<p class="note" role="alert">{m.work_env_link_failed()}</p>{/if}
       </div>
@@ -141,9 +143,9 @@
         aria-pressed={kind === segment.key}
         onclick={() => (kind = segment.key)}
       >
-        <Icon icon={segment.icon} size={15} strokeWidth={1.7} /><span class="name"
-          ><span>{segment.label()}</span></span
-        >
+        <Icon icon={segment.icon} size={15} strokeWidth={1.7} /><span class="name">
+          <span>{segment.label()}</span>
+        </span>
       </button>
     {/each}
   </div>

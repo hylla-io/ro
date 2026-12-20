@@ -8,8 +8,10 @@
 <Menu
   label="Actions"
   entries={[{ kind: "item", id: "choose", label: "Choose action" }]}
-  onselect={() => clicks++}>{#snippet trigger()}Actions{/snippet}</Menu
+  onselect={() => clicks++}
 >
+  {#snippet trigger()}Actions{/snippet}
+</Menu>
 <Select
   label="Choice"
   bind:value={choice}

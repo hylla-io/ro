@@ -126,9 +126,9 @@
       {appletCopy.lookFailed(failure)}
     </p>{/if}
   <div class="applet-look-actions">
-    <button type="button" class="applet-look-done" onclick={() => onclose(true)}
-      >{appletCopy.done}</button
-    >
+    <button type="button" class="applet-look-done" onclick={() => onclose(true)}>
+      {appletCopy.done}
+    </button>
   </div>
 </div>
 

@@ -115,17 +115,19 @@
             size="compact"
             disabled={save.disabled}
             title={save.title}
-            onclick={save.onclick}>{save.label}</Button
-          >{/if}{#if onask}<Button size="compact" onclick={() => onask?.(subject!.name)}
-            >{m.work_lift_ask()}</Button
-          >{/if}{/snippet}
+            onclick={save.onclick}
+          >
+            {save.label}
+          </Button>{/if}{#if onask}<Button size="compact" onclick={() => onask?.(subject!.name)}>
+            {m.work_lift_ask()}
+          </Button>{/if}{/snippet}
     </LiftHeader>
     <div class="body">
       <div class="main">
         <figure class="hero {hero.kind}">
-          {#if hero.kind === "site"}<span class="site" aria-hidden="true"
-              ><HostGlyph url={homepage ?? ""} {host} size={64} initial={false} /></span
-            >{:else}<img
+          {#if hero.kind === "site"}<span class="site" aria-hidden="true">
+              <HostGlyph url={homepage ?? ""} {host} size={64} initial={false} />
+            </span>{:else}<img
               src={hero.src}
               alt={hero.kind === "picture" ? subject.name : ""}
               decoding="async"
@@ -174,8 +176,9 @@
                       class:yes={fact.value.yes}
                       role="img"
                       aria-label={fact.value.yes ? m.work_yes() : m.work_no()}
-                      ><Icon icon={fact.value.yes ? Tick02Icon : Cancel01Icon} size={15} /></span
-                    >{:else}{text}{/if}
+                    >
+                      <Icon icon={fact.value.yes ? Tick02Icon : Cancel01Icon} size={15} />
+                    </span>{:else}{text}{/if}
                 </dd>
               </div>
             {/each}
@@ -194,15 +197,15 @@
                   class:quiet={pointed && !pointed.includes(source.key)}
                   onclick={() => open(source)}
                 >
-                  <span class="mark" aria-hidden="true"
-                    ><HostGlyph
+                  <span class="mark" aria-hidden="true">
+                    <HostGlyph
                       host={source.origin ?? ""}
                       url={source.url}
                       file={!!source.file}
                       size={16}
                       initial={false}
-                    /></span
-                  >
+                    />
+                  </span>
                   <span class="words">
                     <span class="title">{source.label}</span>
                     {#if source.origin}<span class="where">{source.origin}</span>{/if}

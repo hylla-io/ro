@@ -148,9 +148,9 @@
               }}
             >
               {#snippet children({ selected })}
-                {#if lead}<span class="ui-menu-icon" aria-hidden="true"
-                    >{@render lead(option.value)}</span
-                  >{/if}
+                {#if lead}<span class="ui-menu-icon" aria-hidden="true">
+                    {@render lead(option.value)}
+                  </span>{/if}
                 {option.label}
                 <Mark on={selected} />
               {/snippet}

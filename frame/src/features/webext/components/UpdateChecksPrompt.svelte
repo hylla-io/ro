@@ -34,9 +34,9 @@
   <h1 id="web-extension-updates-title">{m.webext_updates_ask_title()}</h1>
   <p id="web-extension-updates-body">{m.webext_updates_ask_body()}</p>
   <div class="actions">
-    <Button bind:ref={notNow} variant="secondary" onclick={() => answer(false)}
-      >{m.webext_updates_not_now()}</Button
-    >
+    <Button bind:ref={notNow} variant="secondary" onclick={() => answer(false)}>
+      {m.webext_updates_not_now()}
+    </Button>
     <Button variant="primary" onclick={() => answer(true)}>{m.webext_updates_allow()}</Button>
   </div>
 </PromptSheet>

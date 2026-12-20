@@ -127,15 +127,16 @@
     description={fallback
       ? m.settings_material_fallback({ material: materials[material]?.() ?? "" })
       : m.settings_material_desc()}
-    ><Select
+  >
+    <Select
       label={m.settings_material()}
       labelHidden
       value={preferences.value("ui.material")}
       disabled={preferences.saving()}
       options={materialOptions}
       onchange={(v) => void preferences.set("ui.material", v)}
-    /></SettingsRow
-  >
+    />
+  </SettingsRow>
   {#if !IS_WINDOWS && material !== "none" && material !== ""}
     <SettingsRow settingId="appearance.tint" title={m.look_tint()} description={m.look_tint_desc()}>
       <div class="slider">
@@ -221,14 +222,15 @@
     settingId="appearance.motion"
     title={m.settings_reduce_motion()}
     description={m.settings_reduce_motion_desc()}
-    ><Switch
+  >
+    <Switch
       label={m.settings_reduce_motion()}
       labelHidden
       checked={preferences.value("ui.reduce-motion") === "true"}
       disabled={preferences.saving()}
       onchange={(v) => void preferences.set("ui.reduce-motion", String(v))}
-    /></SettingsRow
-  >
+    />
+  </SettingsRow>
 </SettingsGroup>
 
 <style>

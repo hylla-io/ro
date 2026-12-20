@@ -40,16 +40,17 @@
           type="button"
           class="new-note"
           onclick={() => void session.create()}
-          ><Icon icon={PencilEdit02Icon} size={16} /><span>{m.note_new()}</span></button
-        >{/if}
+        >
+          <Icon icon={PencilEdit02Icon} size={16} /><span>{m.note_new()}</span>
+        </button>{/if}
       {#if session.error && !session.items.length}
         <div class="notes-empty">
           <span class="empty-icon"><Icon icon={Note01Icon} size={22} /></span>
           <h3>{m.note_unavailable()}</h3>
           <p>{m.note_unavailable_body()}</p>
-          <button type="button" class="empty-action" onclick={() => void session.reload()}
-            >{m.note_try_again()}</button
-          >
+          <button type="button" class="empty-action" onclick={() => void session.reload()}>
+            {m.note_try_again()}
+          </button>
         </div>
       {:else if session.loaded && !session.items.length}
         <div class="notes-empty">

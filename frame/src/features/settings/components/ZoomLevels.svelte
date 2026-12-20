@@ -33,8 +33,10 @@
   <Button
     size="compact"
     disabled={!session?.levels.length || session.busy}
-    onclick={() => void session?.forgetAll()}>{m.zoom_levels_forget_all()}</Button
+    onclick={() => void session?.forgetAll()}
   >
+    {m.zoom_levels_forget_all()}
+  </Button>
 </SettingsRow>
 {#if session?.unavailable}
   <p class="note" role="alert">{m.zoom_levels_unavailable()}</p>
@@ -44,14 +46,9 @@
 {#each session?.levels ?? [] as level (level.site)}
   {@const mark = favicons.forPage(`https://${level.site}`)}
   <div class="level">
-    <span class="mark"
-      ><FavIcon
-        image={mark?.image ?? null}
-        tone={mark?.tone}
-        size={20}
-        fallback={Globe02Icon}
-      /></span
-    >
+    <span class="mark">
+      <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={20} fallback={Globe02Icon} />
+    </span>
     <span class="site">{level.site}</span>
     <span class="percent">{m.zoom_percent({ percent: level.percent })}</span>
     <IconButton

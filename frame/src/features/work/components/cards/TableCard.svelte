@@ -15,16 +15,16 @@
 <table class="mini">
   <thead>
     <tr>
-      {#each columns as column, index (index)}<th scope="col" class:figure={shape.numeric[index]}
-          ><span>{column}</span></th
-        >{/each}
+      {#each columns as column, index (index)}<th scope="col" class:figure={shape.numeric[index]}>
+          <span>{column}</span>
+        </th>{/each}
     </tr>
   </thead>
   <tbody>
     {#each rows as row, index (index)}<tr>
-        {#each row as cell, column (column)}<td class:figure={shape.numeric[column]}
-            ><span>{cell}</span></td
-          >{/each}
+        {#each row as cell, column (column)}<td class:figure={shape.numeric[column]}>
+            <span>{cell}</span>
+          </td>{/each}
       </tr>{/each}
   </tbody>
 </table>

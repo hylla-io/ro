@@ -50,8 +50,9 @@
   {#if steps.length}<header>
       <span>{m.task_subtasks()}</span><small
         aria-label={m.task_subtask_progress({ done, total: steps.length })}
-        >{done}/{steps.length}</small
       >
+        {done}/{steps.length}
+      </small>
     </header>{/if}
   {#each steps as step (step.id)}<div class="subtask" data-completed={step.completed}>
       <TaskCheck
@@ -86,8 +87,9 @@
           aria-label={m.task_remove_subtask()}
           title={m.task_remove_subtask()}
           onclick={() => void onchange(steps.filter((entry) => entry.id !== step.id))}
-          ><Icon icon={Cancel01Icon} size={13} /></button
-        >{/if}
+        >
+          <Icon icon={Cancel01Icon} size={13} />
+        </button>{/if}
     </div>{/each}
   {#if !disabled && steps.length < 100}<form
       class="subtask subtask-add"

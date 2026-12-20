@@ -59,8 +59,9 @@
           />
           <span class="text">
             <span class="title">{row.title}</span>
-            <span class="origin">{[row.evidence.origin, row.role].filter(Boolean).join(" · ")}</span
-            >
+            <span class="origin">
+              {[row.evidence.origin, row.role].filter(Boolean).join(" · ")}
+            </span>
           </span>
         </button>
       </li>

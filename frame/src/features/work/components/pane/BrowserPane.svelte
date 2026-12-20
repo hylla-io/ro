@@ -359,14 +359,12 @@
       />
     </form>
     <span class="actions">
-      <Button size="compact" disabled={!tab || added} onclick={onadd}
-        ><Icon icon={PlusSignIcon} size={13} />{added
-          ? m.work_pane_added()
-          : m.work_pane_add()}</Button
-      >
-      <Button size="compact" disabled={!tab || browsing} onclick={onopenbrowse}
-        ><Icon icon={ArrowUpRight01Icon} size={13} />{m.work_env_open_browse()}</Button
-      >
+      <Button size="compact" disabled={!tab || added} onclick={onadd}>
+        <Icon icon={PlusSignIcon} size={13} />{added ? m.work_pane_added() : m.work_pane_add()}
+      </Button>
+      <Button size="compact" disabled={!tab || browsing} onclick={onopenbrowse}>
+        <Icon icon={ArrowUpRight01Icon} size={13} />{m.work_env_open_browse()}
+      </Button>
       <IconButton icon={Cancel01Icon} label={m.work_pane_close()} onclick={close} />
     </span>
   </header>

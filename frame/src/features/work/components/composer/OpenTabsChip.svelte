@@ -9,9 +9,14 @@
 <span class="open-tabs" title={m.work_env_all_tabs_note()}>
   <Icon icon={BrowserIcon} size={13} />
   <span>{m.work_context_open_tabs()}</span>
-  <button type="button" aria-label={m.work_context_open_tabs_remove()} {disabled} onclick={onremove}
-    ><Icon icon={Cancel01Icon} size={12} /></button
+  <button
+    type="button"
+    aria-label={m.work_context_open_tabs_remove()}
+    {disabled}
+    onclick={onremove}
   >
+    <Icon icon={Cancel01Icon} size={12} />
+  </button>
 </span>
 
 <style>

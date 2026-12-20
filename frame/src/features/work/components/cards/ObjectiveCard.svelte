@@ -10,9 +10,9 @@
 <!-- The person's words, whole, beside a quiet mark that says whose they are. -->
 <CardFrame id={item.id} {selected} plain>
   <div class="request">
-    <span class="mark" role="img" aria-label={item.kind} title={item.kind}
-      ><Icon icon={UserIcon} size={12} /></span
-    >
+    <span class="mark" role="img" aria-label={item.kind} title={item.kind}>
+      <Icon icon={UserIcon} size={12} />
+    </span>
     <p class="sentence">{item.title}</p>
     <!-- Only a plan objective carries an action; a request says its words and nothing else. -->
     {#if item.actionLabel}<button
@@ -21,8 +21,10 @@
         onclick={(event) => {
           event.stopPropagation();
           onaction();
-        }}>{item.actionLabel}</button
-      >{/if}
+        }}
+      >
+        {item.actionLabel}
+      </button>{/if}
   </div>
 </CardFrame>
 

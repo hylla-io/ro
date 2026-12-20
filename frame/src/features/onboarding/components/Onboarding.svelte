@@ -269,9 +269,9 @@
 
     <div class="welcome" style:top={`${hero.y + hero.h + 30}px`} data-glass-text>
       <p>{m.onb_tagline()}</p>
-      <Button variant="primary" size="large" shape="capsule" onclick={begin}
-        >{m.onb_begin()}<KeyHint keys={["↵"]} /></Button
-      >
+      <Button variant="primary" size="large" shape="capsule" onclick={begin}>
+        {m.onb_begin()}<KeyHint keys={["↵"]} />
+      </Button>
     </div>
 
     {#key step}
@@ -313,8 +313,10 @@
             variant="ghost"
             size="large"
             shape="capsule"
-            onclick={() => go(neighbour(step, -1, ai))}>{m.onb_back()}</Button
-          >{/if}
+            onclick={() => go(neighbour(step, -1, ai))}
+          >
+            {m.onb_back()}
+          </Button>{/if}
       </span>
       <span class="middle">
         {#if notice}<span class="notice" role="status">{notice}</span>{:else}
@@ -335,8 +337,10 @@
           onclick={advance}
           pending={leaving}
           aria-describedby={waitingForLocal ? "local-discovery-status" : undefined}
-          disabled={waitingForLocal}>{primary}<KeyHint keys={["↵"]} /></Button
+          disabled={waitingForLocal}
         >
+          {primary}<KeyHint keys={["↵"]} />
+        </Button>
       </span>
     </nav>
   </div>
@@ -348,8 +352,10 @@
         class="skip"
         disabled={waitingForLocal}
         aria-describedby={waitingForLocal ? "local-discovery-status" : undefined}
-        onclick={() => void finish()}>{m.onb_skip()}</button
+        onclick={() => void finish()}
       >
+        {m.onb_skip()}
+      </button>
     {/if}
     {#if !IS_MAC && windowControls}{@render windowControls()}{/if}
   </div>

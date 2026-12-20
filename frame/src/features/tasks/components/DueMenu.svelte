@@ -192,9 +192,9 @@
       <div class="due-quick">
         {#each quick as option (option.label)}
           <button type="button" class="due-option" onclick={() => choose(option.id)}>
-            <Icon icon={option.icon} size={15} /><span>{option.label}</span><small
-              >{option.hint}</small
-            >
+            <Icon icon={option.icon} size={15} /><span>{option.label}</span><small>
+              {option.hint}
+            </small>
           </button>
         {/each}
       </div>
@@ -225,9 +225,9 @@
         onkeydown={keydown}
       >
         <div class="due-headings" role="row">
-          {#each headings as heading, index (index)}<span role="columnheader" title={heading}
-              >{heading.slice(0, 2)}</span
-            >{/each}
+          {#each headings as heading, index (index)}<span role="columnheader" title={heading}>
+              {heading.slice(0, 2)}
+            </span>{/each}
         </div>
         {#each grid as week, row (week[0])}
           <div class="due-week" role="row">
@@ -243,8 +243,10 @@
                   aria-label={fullDayName(day)}
                   aria-pressed={day === due}
                   tabindex={day === focused ? 0 : -1}
-                  onclick={() => choose(day)}>{dayNumber(day)}</button
+                  onclick={() => choose(day)}
                 >
+                  {dayNumber(day)}
+                </button>
               </span>
             {/each}
           </div>
@@ -264,8 +266,9 @@
               open = false;
               setTime(clock);
             }}
-          />{#if reading}<span class="due-time-reading" aria-live="polite">{reading}</span
-            >{/if}{#if time !== null}<button
+          />{#if reading}<span class="due-time-reading" aria-live="polite">
+              {reading}
+            </span>{/if}{#if time !== null}<button
               type="button"
               class="due-step"
               aria-label={m.task_due_clear_time()}
@@ -273,8 +276,10 @@
                 clock = "";
                 open = false;
                 onselect(due ?? today, null);
-              }}><Icon icon={Cancel01Icon} size={13} /></button
-            >{/if}
+              }}
+            >
+              <Icon icon={Cancel01Icon} size={13} />
+            </button>{/if}
         </div>{/if}
       {#if due}
         <button type="button" class="due-option due-clear" onclick={() => choose(null)}>

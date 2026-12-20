@@ -72,17 +72,19 @@
                   aria-pressed={!!item.done}
                   aria-label={item.title}
                   onclick={() => actions.check?.(object.id, index, !item.done)}
-                  >{#if item.done}<Icon icon={Tick02Icon} size={12} />{/if}</button
-                >{:else}<span class="box" aria-hidden="true"
-                  >{#if item.done}<Icon icon={Tick02Icon} size={12} />{/if}</span
-                >{/if}
+                >
+                  {#if item.done}<Icon icon={Tick02Icon} size={12} />{/if}
+                </button>{:else}<span class="box" aria-hidden="true">
+                  {#if item.done}<Icon icon={Tick02Icon} size={12} />{/if}
+                </span>{/if}
             {:else}<span class="lead" aria-hidden="true"></span>{/if}
             <div class="body">
               <div class="line">
                 <h4>{item.title}</h4>
                 {#if item.priority === "high" || item.due}<span class="when">
-                    {#if item.priority === "high"}<span class="priority">{m.work_list_high()}</span
-                      >{/if}{#if item.due}<span class="due">{item.due}</span>{/if}
+                    {#if item.priority === "high"}<span class="priority">
+                        {m.work_list_high()}
+                      </span>{/if}{#if item.due}<span class="due">{item.due}</span>{/if}
                   </span>{/if}
               </div>
               {#if item.detail}<p class="detail">{item.detail}</p>{/if}
@@ -90,16 +92,17 @@
                 {@const from = item.from}
                 <div class="from">
                   {#if from.host}<Mark address={from.host} size={14} />{/if}
-                  <span class="who"
-                    >{[from.who, from.app, from.when].filter(Boolean).join(" · ")}</span
-                  >
+                  <span class="who">
+                    {[from.who, from.app, from.when].filter(Boolean).join(" · ")}
+                  </span>
                   {#if from.url}<a
                       class="back nodrag"
                       href={from.url}
                       onclick={open(from.url)}
                       title={from.app ? m.work_list_open_in({ app: from.app }) : m.work_env_open()}
-                      ><Icon icon={ArrowUpRight01Icon} size={13} /></a
-                    >{/if}
+                    >
+                      <Icon icon={ArrowUpRight01Icon} size={13} />
+                    </a>{/if}
                 </div>
                 {#if from.quote}<blockquote>{from.quote}</blockquote>{/if}
               {/if}

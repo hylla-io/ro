@@ -422,6 +422,58 @@ for (const wide of [false, true]) {
   });
 }
 
+for (const wide of [false, true]) {
+  test(`the applets on ${wide ? "an iPad" : "a phone"} are tiles the size of Essentials: named, their icon as large as a site's, else their letter`, async () => {
+    const { app, transport } = await chrome({ wide, paired: true });
+    await transport.invoke("applet_pair", {
+      link: "ro-applet://pair?name=notes&base=https%3A%2F%2Fm.ts.net&secret=s",
+    });
+    if (!wide) app.open("tabs");
+    const scope = wide
+      ? page.getByRole("complementary", { name: copy.sidebar })
+      : page.getByRole("dialog");
+    const group = scope.getByRole("navigation", { name: copy.applets });
+    const lara = group.getByRole("button", { name: copy.appletOpen("lara"), exact: true });
+    const notes = group.getByRole("button", { name: copy.appletOpen("notes"), exact: true });
+    await expect.element(lara).toBeVisible();
+    // An Essential's tile, its square and its site icon's box, to measure against.
+    const essential = scope
+      .element()
+      .querySelector<HTMLElement>(".items[data-layout='tiles'] li button")!;
+    expect(essential).not.toBeNull();
+    const essentialBox = essential.getBoundingClientRect();
+    const essentialSquare = essential.querySelector(".mark")!.getBoundingClientRect();
+    expect(essentialSquare.width).toBeGreaterThanOrEqual(44);
+
+    for (const tile of [lara, notes]) {
+      const button = tile.element() as HTMLElement;
+      const box = button.getBoundingClientRect();
+      // The same tile: as wide and as tall as an Essential, a 44-point target.
+      expect(box.width).toBeCloseTo(essentialBox.width, 0);
+      expect(box.height).toBeCloseTo(essentialBox.height, 0);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      // The same square for its mark.
+      const square = button.querySelector(".mark")!.getBoundingClientRect();
+      expect(square.width).toBeCloseTo(essentialSquare.width, 0);
+      expect(square.height).toBeCloseTo(essentialSquare.height, 0);
+    }
+    // Its name under the mark, visible, cut to one line as an Essential's is.
+    await expect.element(lara).toHaveTextContent("lara");
+    const title = lara.element().querySelector<HTMLElement>(".title")!;
+    expect(getComputedStyle(title).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(title).whiteSpace).toBe("nowrap");
+    // Its own icon fills the square as a site's icon would: 28 of its 44 points.
+    await expect.poll(() => lara.element().querySelector("img")).not.toBeNull();
+    const image = lara.element().querySelector("img")!.getBoundingClientRect();
+    expect(image.width).toBeGreaterThanOrEqual(28);
+    expect(image.height).toBeGreaterThanOrEqual(28);
+    // No icon of its own: its first letter, as large as an Essential's letter.
+    await expect.element(notes).toHaveTextContent("N");
+    const letter = notes.element().querySelector<HTMLElement>(".space-mark .text")!;
+    expect(parseFloat(getComputedStyle(letter).fontSize)).toBeGreaterThanOrEqual(18);
+  });
+}
+
 test("an applet icon that does not decode shows its first letter", async () => {
   const screen = await render(AppletMark, {
     applet: { name: "lara", iconChoice: null },

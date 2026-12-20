@@ -7,7 +7,9 @@
   import { arrowMove, opensContextMenu } from "../model/keyboard";
   import AppletMark from "./AppletMark.svelte";
   import SpaceMark from "./SpaceMark.svelte";
+  import MarkSquare from "./MarkSquare.svelte";
   import TabMenu, { type MenuItem } from "./TabMenu.svelte";
+  import Tile from "./Tile.svelte";
 
   let { app }: { app: MobileController } = $props();
 
@@ -37,7 +39,15 @@
     return list;
   }
 
-  /** Left and Right, Home and End move between the buttons of one strip: the spaces, or the applets. */
+  /** How many tiles a row of the grid holds: those level with the first. */
+  function columnsOf(buttons: HTMLElement[]): number {
+    const top = buttons[0]?.getBoundingClientRect().top;
+    const level = buttons.filter((button) => button.getBoundingClientRect().top === top);
+    return Math.max(1, level.length);
+  }
+
+  /** The arrow keys, Home and End move between the buttons of one strip: the
+   *  spaces, a row; or the applets, a grid. */
   function keydown(event: KeyboardEvent) {
     const name = (event.currentTarget as HTMLElement).dataset.applet;
     if (name && opensContextMenu(event)) {
@@ -50,7 +60,8 @@
     const buttons = [...(strip?.querySelectorAll<HTMLElement>("button") ?? [])];
     const index = buttons.indexOf(event.target as HTMLElement);
     if (index < 0) return;
-    const to = arrowMove(event.key, index, buttons.length, buttons.length);
+    const columns = strip?.classList.contains("tile-grid") ? columnsOf(buttons) : buttons.length;
+    const to = arrowMove(event.key, index, buttons.length, columns);
     if (to === null) return;
     event.preventDefault();
     buttons[to]?.focus();
@@ -108,21 +119,20 @@
       </li>
     </ul>
   </nav>
-  <!-- The applets are a section of their own beside the spaces, in the same
-       strip of buttons: each takes the whole screen. -->
+  <!-- The applets are a section of their own after the spaces, drawn as
+       tiles the size of Essentials: each takes the whole screen. -->
   {#if applets.length > 0}
     <h2 class="heading" id={`${uid}-applets`}>{copy.applets}</h2>
     <nav aria-labelledby={`${uid}-applets`}>
-      <ul class="strip">
+      <ul class="tile-grid">
         {#each applets as applet (applet.name)}
+          {@const front = applet.name === app.frontApplet}
           <li>
-            <button
-              type="button"
-              class="space"
-              data-current={applet.name === app.frontApplet}
-              aria-label={copy.appletOpen(applet.name)}
-              aria-current={applet.name === app.frontApplet ? "true" : undefined}
+            <Tile
               title={applet.name}
+              active={front}
+              aria-label={copy.appletOpen(applet.name)}
+              aria-current={front ? "true" : undefined}
               data-applet={applet.name}
               aria-haspopup="menu"
               aria-keyshortcuts="Shift+F10"
@@ -136,8 +146,17 @@
               oncontextmenu={(event) => event.preventDefault()}
               {@attach longPress((at) => openMenu(applet.name, at))}
             >
-              <AppletMark {applet} image={app.appletIcon(applet.name)} size={18} />
-            </button>
+              {#snippet mark()}
+                <MarkSquare size="large">
+                  <AppletMark
+                    {applet}
+                    image={app.appletIcon(applet.name)}
+                    size={28}
+                    letterSize={22}
+                  />
+                </MarkSquare>
+              {/snippet}
+            </Tile>
           </li>
         {/each}
       </ul>

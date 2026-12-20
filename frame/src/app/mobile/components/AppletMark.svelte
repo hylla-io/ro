@@ -7,11 +7,15 @@
     applet,
     image,
     size = 18,
+    letterSize = size,
   }: {
     applet: Pick<AppletInfo, "name" | "iconChoice">;
     /** The applet's own icon, a data: URL native gave, or null. */
     image: string | null;
+    /** The image's width and height. */
     size?: number;
+    /** The picked symbol's or the letter's box, when it should differ from the image's. */
+    letterSize?: number;
   } = $props();
 
   /** The image that did not decode: its letter shows instead. */
@@ -32,10 +36,11 @@
     draggable="false"
     width={size}
     height={size}
+    style:border-radius={`${Math.max(4, Math.round(size * 0.28))}px`}
     onerror={() => (failed = image)}
   />
 {:else}
-  <SpaceMark space={{ name: applet.name, look: mark.look }} {size} />
+  <SpaceMark space={{ name: applet.name, look: mark.look }} size={letterSize} />
 {/if}
 
 <style>
@@ -43,6 +48,5 @@
     display: block;
     flex: none;
     object-fit: contain;
-    border-radius: 4px;
   }
 </style>

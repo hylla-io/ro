@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { flushSync } from "svelte";
 import type { StoreAskView } from "$shared/ipc/bindings";
+import { pressTab } from "$shared/testing/keyboard";
 
 const native = vi.hoisted(() => ({
   ask: null as StoreAskView | null,
@@ -84,7 +85,7 @@ test("Move answers yes once", async () => {
     return { outcome: "applied", disposition: null };
   });
   const { screen } = await asked();
-  await userEvent.keyboard("{Tab}");
+  await pressTab();
   await expect.element(screen.getByRole("button", { name: "Move" })).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => native.answer.mock.calls).toEqual([["7", true]]);
@@ -114,7 +115,7 @@ test("a newer question opens anew, read out with focus on Cancel, and Escape can
     return { outcome: "no_op", disposition: null };
   });
   const { screen, row } = await asked();
-  await userEvent.keyboard("{Tab}");
+  await pressTab();
   await expect.element(screen.getByRole("button", { name: "Move" })).toHaveFocus();
   const dialog = screen.getByRole("alertdialog").element() as HTMLDialogElement;
   const closes = vi.fn();

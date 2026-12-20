@@ -17,6 +17,7 @@ import AppletBand from "../components/AppletBand.svelte";
 import AppletsRow from "../components/AppletsRow.svelte";
 import AppletsSection from "../components/AppletsSection.svelte";
 import * as stage from "../lib/stage.svelte";
+import { pressTab } from "$shared/testing/keyboard";
 
 const native = vi.hoisted(() => ({
   list: vi.fn(async (): Promise<AppletSummary[]> => []),
@@ -93,9 +94,9 @@ test("each applet is a named button in its own section under the spaces, reached
   await expect.element(page.getByRole("heading", { name: "Applets" })).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Open notes", exact: true })).toBeVisible();
   (lara.element() as HTMLElement).focus();
-  await userEvent.tab();
+  await pressTab();
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Change the icon of lara");
-  await userEvent.tab();
+  await pressTab();
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Open notes");
 });
 
@@ -467,8 +468,8 @@ test("another applet asks where to open: beside the page too, or the whole windo
   expect(bars).toEqual(["lara", "notes"]);
   // Tab goes from lara's bar to notes's in the layout's order.
   (page.getByRole("button", { name: "Close lara" }).element() as HTMLElement).focus();
-  await userEvent.tab();
-  await userEvent.tab();
+  await pressTab();
+  await pressTab();
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Show notes in the whole window");
 
   // Closing one keeps the other and gives its bar the keyboard.

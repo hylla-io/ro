@@ -3,6 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { userEvent } from "vitest/browser";
 import { IS_MAC } from "$shared/platform";
 import Slider from "../Slider.svelte";
+import { pressTab } from "$shared/testing/keyboard";
 
 const selectAll = IS_MAC ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}";
 
@@ -20,7 +21,7 @@ test("slider exposes its value and steps from the keyboard", async () => {
   const track = screen.getByRole("slider", { name: "Zoom" });
   await expect.element(track).toHaveAttribute("aria-valuenow", "2");
   await expect.element(track).toHaveAttribute("aria-valuetext", "2x");
-  await userEvent.keyboard(IS_MAC ? "{Alt>}{Tab}{/Alt}" : "{Tab}");
+  await pressTab();
   await expect.element(track).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}");
   expect(onchange).toHaveBeenCalledWith(2.5);

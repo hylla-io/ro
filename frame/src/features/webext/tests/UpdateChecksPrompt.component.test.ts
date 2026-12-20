@@ -3,6 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import "$styles/global.css";
 import UpdateChecksPrompt from "../components/UpdateChecksPrompt.svelte";
+import { pressTab } from "$shared/testing/keyboard";
 
 const actions = vi.hoisted(() => ({
   settleUpdateAsk: vi.fn(),
@@ -43,7 +44,7 @@ test("asks by name, says what would be sent, and rests on the quiet answer", asy
 test("Allow is reached and chosen with the keyboard alone", async () => {
   render(UpdateChecksPrompt);
   await expect.element(notNow()).toHaveFocus();
-  await userEvent.keyboard("{Tab}");
+  await pressTab();
   await expect.element(allow()).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   expect(actions.set).toHaveBeenCalledExactlyOnceWith("extensions.update-checks", "allowed");

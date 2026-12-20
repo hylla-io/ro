@@ -1,6 +1,8 @@
 import { globSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
+import { webkit } from "playwright";
 import tailwindcss from "@tailwindcss/vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { alias } from "./aliases.ts";
@@ -20,6 +22,33 @@ const icons = [
     ),
   ),
 ].sort();
+
+const componentBrowser =
+  process.env.ZEPHIUM_COMPONENT_BROWSER === "chromium" ||
+  process.env.ZEPHIUM_COMPONENT_BROWSER === "webkit"
+    ? process.env.ZEPHIUM_COMPONENT_BROWSER
+    : process.platform === "darwin"
+      ? "webkit"
+      : "chromium";
+
+// WebKit on a Mac lets Tab reach buttons, checkboxes and links only when the
+// Mac's "Keyboard navigation" setting is on. It is off on the CI runner and on
+// a new Mac, so the suite pins it off for its own browser: a keyboard test then
+// passes or fails the same on every Mac. Tests walk controls with pressTab() from
+// src/shared/testing/keyboard.ts, which presses Option-Tab as a person would.
+const keyboardNavigationOff =
+  componentBrowser === "webkit" && process.platform === "darwin"
+    ? {
+        executablePath: fileURLToPath(
+          new URL("./scripts/webkit-keyboard-navigation-off.sh", import.meta.url),
+        ),
+        env: Object.fromEntries(
+          Object.entries({ ...process.env, RO_WEBKIT: webkit.executablePath() }).filter(
+            (entry): entry is [string, string] => entry[1] !== undefined,
+          ),
+        ),
+      }
+    : {};
 
 export default defineConfig({
   test: {
@@ -154,18 +183,11 @@ export default defineConfig({
             // where a radius or a hairline can actually be judged. Dates and
             // amounts follow the browser's locale, which is the machine's own
             // (en-GB writes "13 Oct"), so the suites read one fixed locale.
-            provider: playwright({ contextOptions: { deviceScaleFactor: 2, locale: "en-US" } }),
-            instances: [
-              {
-                browser:
-                  process.env.ZEPHIUM_COMPONENT_BROWSER === "chromium" ||
-                  process.env.ZEPHIUM_COMPONENT_BROWSER === "webkit"
-                    ? process.env.ZEPHIUM_COMPONENT_BROWSER
-                    : process.platform === "darwin"
-                      ? "webkit"
-                      : "chromium",
-              },
-            ],
+            provider: playwright({
+              launchOptions: keyboardNavigationOff,
+              contextOptions: { deviceScaleFactor: 2, locale: "en-US" },
+            }),
+            instances: [{ browser: componentBrowser }],
           },
         },
       },

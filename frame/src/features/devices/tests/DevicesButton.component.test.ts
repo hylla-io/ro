@@ -5,6 +5,7 @@ import "$styles/global.css";
 import type { SyncDevicesView, SyncDeviceTab } from "$shared/ipc/bindings";
 import { devices } from "$domain/devices";
 import DevicesButton from "../components/DevicesButton.svelte";
+import { pressShiftTab, pressTab } from "$shared/testing/keyboard";
 
 const native = vi.hoisted(() => ({
   devices: vi.fn(),
@@ -308,7 +309,7 @@ test("the keyboard walks a device, its spaces' tabs and their Show all in order"
   await expect.element(head).toHaveFocus();
   const names: (string | null)[] = [];
   for (let step = 0; step < 7; step++) {
-    await userEvent.keyboard("{Tab}");
+    await pressTab();
     names.push(document.activeElement?.getAttribute("aria-label") ?? null);
   }
   expect(names).toEqual([
@@ -321,10 +322,10 @@ test("the keyboard walks a device, its spaces' tabs and their Show all in order"
     "Open Page 7 from iPhone",
   ]);
   // Showing all keeps the focus on the control, now after the whole list.
-  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await pressShiftTab();
   await userEvent.keyboard("{Enter}");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Show fewer in Work");
-  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await pressShiftTab();
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Open Page 6 from iPhone");
 });
 
@@ -356,7 +357,7 @@ test("the keyboard opens the panel, folds a device and opens a tab", async () =>
   expect(panel().getByRole("list").elements()).toHaveLength(0);
   await userEvent.keyboard("{Enter}");
   await expect.element(head).toHaveAttribute("aria-expanded", "true");
-  await userEvent.keyboard("{Tab}");
+  await pressTab();
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Open Page 1 from iPhone");
   await userEvent.keyboard("{Enter}");
   expect(native.open).toHaveBeenCalledWith("https://site1.example/page", true);

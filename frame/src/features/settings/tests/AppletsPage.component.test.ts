@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import type {
   AppletConnection,
   AppletConnections,
@@ -10,6 +10,7 @@ import type {
   AppletSynced,
 } from "$shared/ipc/bindings";
 import AppletsPage from "../components/sections/AppletsPage.svelte";
+import { pressTab } from "$shared/testing/keyboard";
 
 const LINK =
   "zephium-applet://pair?v=1&name=notes&base=https%3A%2F%2Fnotes.tail.ts.net&device=d&secret=s3cr3t";
@@ -79,7 +80,7 @@ test("each applet's controls carry its name and are reached by keyboard", async 
   await expect.element(page.getByRole("button", { name: "Remove lara" })).toBeVisible();
   await expect.element(page.getByText("AI connections (0)")).toBeVisible();
   (sync.element() as HTMLElement).focus();
-  await userEvent.tab();
+  await pressTab();
   expect(document.activeElement?.textContent).toContain("Remove lara");
 });
 

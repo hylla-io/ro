@@ -4,6 +4,7 @@ import { page, userEvent } from "vitest/browser";
 import type { SyncDevicesView, SyncUndo as Offer } from "$shared/ipc/bindings";
 import * as notices from "$session/notice.svelte";
 import SyncUndo from "../components/SyncUndo.svelte";
+import { pressTab } from "$shared/testing/keyboard";
 
 const native = vi.hoisted(() => ({
   devices: vi.fn(),
@@ -75,7 +76,7 @@ test("the keyboard reaches Undo, and Escape dismisses without undoing", async ()
     .element(page.getByRole("group", { name: "Page no longer kept on your linked devices" }))
     .toBeVisible();
   (undoButton().element() as HTMLElement).focus();
-  await userEvent.keyboard("{Tab}");
+  await pressTab();
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Dismiss");
   await userEvent.keyboard("{Escape}");
   await expect.element(undoButton()).not.toBeInTheDocument();

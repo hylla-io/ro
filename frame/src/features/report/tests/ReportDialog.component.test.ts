@@ -3,6 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import * as request from "../lib/request.svelte";
 import ReportDialog from "../components/ReportDialog.svelte";
+import { pressTab } from "$shared/testing/keyboard";
 
 const native = vi.hoisted(() => ({
   device: vi.fn(async () => ({ version: "1.2.3", system: "macOS 26.1.0", model: "Mac15,3" })),
@@ -224,7 +225,7 @@ test("Tab walks the form in reading order, ending on its buttons", async () => {
   await expect.element(order[4]!).toBeVisible();
   await expect.poll(() => document.activeElement).toBe(order[0]!.element());
   for (const next of order.slice(1)) {
-    await userEvent.keyboard("{Tab}");
+    await pressTab();
     expect(document.activeElement).toBe(next.element());
   }
 });

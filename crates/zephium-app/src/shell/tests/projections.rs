@@ -71,18 +71,21 @@ fn items_projection_is_one_ordered_authoritative_focused_sidebar_snapshot() {
                     profile,
                     name: "Main".into(),
                     look: Default::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 },
                 PersistedSpace {
                     id: sibling_space,
                     profile,
                     name: "Research".into(),
                     look: Default::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 },
                 PersistedSpace {
                     id: foreign_space,
                     profile: foreign_profile,
                     name: "Foreign".into(),
                     look: Default::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 },
             ],
             items: vec![
@@ -136,6 +139,7 @@ fn items_projection_is_one_ordered_authoritative_focused_sidebar_snapshot() {
                 b: Box::new(Pane::Leaf(today_root)),
             }),
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         })),
         ..Default::default()
     });

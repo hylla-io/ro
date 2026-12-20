@@ -284,6 +284,7 @@ fn private_favicon_is_visible_but_never_written_to_persistent_storage() {
         profile,
         name: "Private".into(),
         look: Default::default(),
+        jar: zephium_core::logins::Jar::Main,
     }));
     shell
         .windows
@@ -1384,6 +1385,7 @@ fn a_private_pages_own_icon_is_drawn_but_never_written() {
         profile,
         name: "Private".into(),
         look: Default::default(),
+        jar: zephium_core::logins::Jar::Main,
     }));
     shell
         .windows
@@ -1773,6 +1775,7 @@ fn private_tab(shell: &mut Shell, screen: &Screen) -> (ProfileId, ItemId) {
         profile,
         name: "Private".into(),
         look: Default::default(),
+        jar: zephium_core::logins::Jar::Main,
     }));
     shell
         .windows

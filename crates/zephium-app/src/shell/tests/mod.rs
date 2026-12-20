@@ -2573,6 +2573,7 @@ fn add_inactive_named_profile(shell: &mut Shell, seed: u128) -> ProfileId {
         profile,
         name: "Deletable".into(),
         look: Default::default(),
+        jar: zephium_core::logins::Jar::Main,
     }));
     profile
 }

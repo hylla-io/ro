@@ -471,12 +471,14 @@ fn coordinator_with_storage(
                 profile,
                 name: "Fixture".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             }],
             items: vec![],
             active_space: Some(space),
             active_item: None,
             splits: None,
             recently_closed: vec![],
+            logins: Vec::new(),
         });
         assert!(store.store.flush());
     }

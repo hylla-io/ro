@@ -915,12 +915,14 @@ mod tests {
                 profile,
                 name: "Space".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             }],
             items: Vec::new(),
             active_space: Some(space),
             active_item: None,
             splits: None,
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         })
         .unwrap();
         (hub, profile)

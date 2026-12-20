@@ -412,6 +412,7 @@ impl Shell {
                 profile,
                 name: "Space".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             }) {
                 return Some(id);
             }

@@ -120,6 +120,7 @@ pub(crate) fn store_with_profile() -> (SharedStore, ProfileId) {
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         active_space: Some(space),
         ..SessionState::default()

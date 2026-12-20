@@ -1,6 +1,7 @@
 //! Authoritative session snapshots, bounded decoding, and recovery quarantine.
 
 use super::*;
+use zephium_core::session::PersistedLoginSet;
 
 const MAX_SESSION_URL_BYTES: usize = zephium_core::navigation::MAX_URL_BYTES;
 
@@ -28,6 +29,17 @@ struct BoundedSessionState {
     splits: Option<bounded_json::BoundedPane>,
     #[serde(default, deserialize_with = "deserialize_bounded_recently_closed")]
     recently_closed: Vec<BoundedClosedTab>,
+    /// Absent on snapshots from before sign-in sets.
+    #[serde(default, deserialize_with = "deserialize_bounded_logins")]
+    logins: Vec<BoundedLoginSet>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoundedLoginSet {
+    id: zephium_core::ids::LoginSetId,
+    profile: ProfileId,
+    name: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -46,6 +58,9 @@ struct BoundedSpace {
     name: String,
     #[serde(default)]
     look: zephium_core::spaces::SpaceLook,
+    /// Absent or null on snapshots from before sign-in sets: Main.
+    #[serde(default)]
+    jar: zephium_core::logins::Jar,
 }
 
 fn space_look_bounded(look: &zephium_core::spaces::SpaceLook) -> bool {
@@ -137,6 +152,17 @@ where
     })
 }
 
+fn deserialize_bounded_logins<'de, D>(deserializer: D) -> Result<Vec<BoundedLoginSet>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    bounded_json::deserialize_bounded_vec(
+        deserializer,
+        zephium_core::logins::MAX_SESSION_LOGIN_SETS,
+        |set| set.name.len() <= MAX_NAME_BYTES,
+    )
+}
+
 fn deserialize_bounded_items<'de, D>(deserializer: D) -> Result<Vec<BoundedItem>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -187,6 +213,7 @@ impl BoundedSessionState {
                 profile: space.profile,
                 name: space.name,
                 look: space.look,
+                jar: space.jar,
             })
             .collect();
         let mut homes = HashMap::new();
@@ -273,6 +300,15 @@ impl BoundedSessionState {
                     position: None,
                 })
                 .collect(),
+            logins: self
+                .logins
+                .into_iter()
+                .map(|set| PersistedLoginSet {
+                    id: set.id,
+                    profile: set.profile,
+                    name: set.name,
+                })
+                .collect(),
         })
     }
 }
@@ -318,6 +354,7 @@ fn snapshot_names_profile(state: &SessionState, profile: ProfileId) -> bool {
             .recently_closed
             .iter()
             .any(|entry| entry.profile == profile)
+        || state.logins.iter().any(|set| set.profile == profile)
 }
 
 /// Unreadable recovery bytes cannot justify retaining a possible copy of
@@ -521,6 +558,7 @@ mod qa_settings_recovery_tests {
                 profile,
                 name: "Browse".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             }],
             items: vec![
                 PersistedItem {
@@ -553,6 +591,7 @@ mod qa_settings_recovery_tests {
             active_item: Some(ItemId::from(704)),
             splits: None,
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         }
     }
 
@@ -1819,12 +1858,14 @@ mod space_look_wire_tests {
                     profile,
                     name: "Home".into(),
                     look: SpaceLook::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 },
                 PersistedSpace {
                     id: SpaceId::from(3),
                     profile,
                     name: "Studio".into(),
                     look,
+                    jar: zephium_core::logins::Jar::Main,
                 },
             ],
             active_space: Some(SpaceId::from(3)),
@@ -1868,6 +1909,128 @@ mod space_look_wire_tests {
         value["spaces"][1]["look"]["glow"] = serde_json::json!(true);
         assert!(decode_authoritative_snapshot(&value.to_string()).is_none());
         value["spaces"][1]["look"] = serde_json::json!({ "icon": { "emoji": "🎨".repeat(20) } });
+        assert!(decode_authoritative_snapshot(&value.to_string()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod login_set_wire_tests {
+    use super::*;
+    use zephium_core::ids::LoginSetId;
+    use zephium_core::logins::{Jar, MAX_SESSION_LOGIN_SETS};
+
+    const WORK: u128 = 7 << 100;
+
+    fn session(jar: Jar, logins: Vec<PersistedLoginSet>) -> SessionState {
+        let profile = ProfileId::from(1);
+        SessionState {
+            profiles: vec![PersistedProfile {
+                id: profile,
+                name: "Personal".into(),
+                kind: ProfileKind::Default,
+            }],
+            spaces: vec![
+                PersistedSpace {
+                    id: SpaceId::from(2),
+                    profile,
+                    name: "Home".into(),
+                    look: Default::default(),
+                    jar: Jar::Main,
+                },
+                PersistedSpace {
+                    id: SpaceId::from(3),
+                    profile,
+                    name: "Job".into(),
+                    look: Default::default(),
+                    jar,
+                },
+            ],
+            active_space: Some(SpaceId::from(2)),
+            logins,
+            ..SessionState::default()
+        }
+    }
+
+    fn work() -> Vec<PersistedLoginSet> {
+        vec![PersistedLoginSet {
+            id: LoginSetId::from(WORK),
+            profile: ProfileId::from(1),
+            name: "Work".into(),
+        }]
+    }
+
+    fn reload(state: &SessionState) -> SessionState {
+        let dir = tempfile::tempdir().unwrap();
+        Hub::open(dir.path().to_path_buf())
+            .unwrap()
+            .save(state)
+            .unwrap();
+        Hub::open(dir.path().to_path_buf())
+            .unwrap()
+            .load()
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn sign_in_sets_and_a_spaces_jar_survive_a_restart() {
+        let state = session(Jar::Set(LoginSetId::from(WORK)), work());
+        let loaded = reload(&state);
+        assert_eq!(loaded, state);
+        assert_eq!(loaded.spaces[1].jar, Jar::Set(LoginSetId::from(WORK)));
+        assert_eq!(loaded.logins[0].name, "Work");
+        assert!(snapshot_names_profile(&loaded, ProfileId::from(1)));
+    }
+
+    #[test]
+    fn a_snapshot_from_before_sign_in_sets_reads_as_main() {
+        let state = session(Jar::Main, Vec::new());
+        let value = serde_json::to_value(&state).unwrap();
+        assert!(value.get("logins").is_none());
+        assert!(value["spaces"][1].get("jar").is_none());
+        let old = decode_authoritative_snapshot(&value.to_string()).unwrap();
+        assert!(old.spaces.iter().all(|space| space.jar == Jar::Main));
+        assert!(old.logins.is_empty());
+        assert_eq!(reload(&state), state);
+
+        let mut null = value.clone();
+        null["spaces"][1]["jar"] = serde_json::Value::Null;
+        let decoded = decode_authoritative_snapshot(&null.to_string()).unwrap();
+        assert_eq!(decoded.spaces[1].jar, Jar::Main);
+    }
+
+    #[test]
+    fn a_jar_whose_set_is_not_saved_is_refused_as_noncanonical() {
+        let state = session(Jar::Set(LoginSetId::from(WORK)), Vec::new());
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Hub::open(dir.path().to_path_buf())
+            .unwrap()
+            .save(&state)
+            .is_err());
+        let canonical = core_session::canonicalize(state);
+        assert_eq!(canonical.spaces[1].jar, Jar::Main);
+    }
+
+    #[test]
+    fn damaged_or_oversized_sign_in_sets_are_refused() {
+        let mut value =
+            serde_json::to_value(session(Jar::Set(LoginSetId::from(WORK)), work())).unwrap();
+        assert!(decode_authoritative_snapshot(&value.to_string()).is_some());
+
+        let mut extra = value.clone();
+        extra["logins"][0]["cookies"] = serde_json::json!(true);
+        assert!(decode_authoritative_snapshot(&extra.to_string()).is_none());
+
+        let mut bad_id = value.clone();
+        bad_id["spaces"][1]["jar"] = serde_json::json!("not-an-id");
+        assert!(decode_authoritative_snapshot(&bad_id.to_string()).is_none());
+
+        let mut long = value.clone();
+        long["logins"][0]["name"] = serde_json::json!("x".repeat(MAX_NAME_BYTES + 1));
+        assert!(decode_authoritative_snapshot(&long.to_string()).is_none());
+
+        let set = value["logins"][0].clone();
+        value["logins"] = serde_json::Value::Array(vec![set; MAX_SESSION_LOGIN_SETS + 1]);
         assert!(decode_authoritative_snapshot(&value.to_string()).is_none());
     }
 }
@@ -2631,6 +2794,7 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
                 profile: space.profile,
                 name: space.name,
                 look: space.look,
+                jar: zephium_core::logins::Jar::Main,
             })
         })
         .collect();
@@ -2743,6 +2907,7 @@ mod essentials_per_space_tests {
             profile: ProfileId::from(profile),
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         };
         let profile = |id, name: &str, kind| PersistedProfile {
             id: ProfileId::from(id),
@@ -2776,6 +2941,7 @@ mod essentials_per_space_tests {
             active_item: Some(ItemId::from(22)),
             splits: None,
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         }
     }
 

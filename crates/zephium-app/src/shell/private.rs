@@ -186,6 +186,7 @@ impl Shell {
                 profile,
                 name: "Private".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             })
         }) else {
             self.blocker.retire_profile(profile);

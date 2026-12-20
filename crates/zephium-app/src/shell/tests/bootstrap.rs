@@ -360,6 +360,7 @@ fn qa_settings_tab_is_dropped_and_first_bootstrap_opens_a_usable_new_tab() {
                 profile,
                 name: "Today".into(),
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             }],
             items: vec![PersistedItem {
                 id: settings,
@@ -376,6 +377,7 @@ fn qa_settings_tab_is_dropped_and_first_bootstrap_opens_a_usable_new_tab() {
             active_item: Some(settings),
             splits: None,
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         })),
         ..Default::default()
     });
@@ -435,18 +437,21 @@ fn bootstrap_never_creates_views_for_foreign_focus_or_split_references() {
                     profile: local_profile,
                     name: "Local".into(),
                     look: Default::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 },
                 PersistedSpace {
                     id: sibling_space,
                     profile: local_profile,
                     name: "Sibling".into(),
                     look: Default::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 },
                 PersistedSpace {
                     id: foreign_space,
                     profile: foreign_profile,
                     name: "Foreign".into(),
                     look: Default::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 },
             ],
             items: vec![
@@ -463,6 +468,7 @@ fn bootstrap_never_creates_views_for_foreign_focus_or_split_references() {
                 b: Box::new(Pane::Leaf(sibling)),
             }),
             recently_closed: Vec::new(),
+            logins: Vec::new(),
         })),
         ..Default::default()
     });
@@ -613,6 +619,7 @@ fn exhausted_space_aggregate_refuses_first_run_without_panicking() {
             profile,
             name: "Full".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }));
     }
 
@@ -707,6 +714,7 @@ fn degraded_ancillary_profiles_are_recorded_without_blocking_exact_session_boots
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         active_space: Some(space),
         ..SessionState::default()
@@ -740,6 +748,7 @@ fn forged_degraded_profile_report_cannot_bootstrap_an_unrelated_session() {
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         active_space: Some(space),
         ..SessionState::default()

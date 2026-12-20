@@ -172,6 +172,7 @@ impl Hub {
                     profile,
                     name,
                     look: Default::default(),
+                    jar: zephium_core::logins::Jar::Main,
                 });
             }
             if spaces.len() != space_count as usize {

@@ -273,6 +273,7 @@ fn decode_v2(stored: StoredSession) -> Option<SessionState> {
                 profile,
                 name: s.name,
                 look: Default::default(),
+                jar: zephium_core::logins::Jar::Main,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -308,6 +309,7 @@ fn decode_v2(stored: StoredSession) -> Option<SessionState> {
         active_item,
         splits,
         recently_closed: Vec::new(),
+        logins: Vec::new(),
     })
 }
 
@@ -398,12 +400,14 @@ fn decode_v1(v1: V1Session) -> Option<SessionState> {
             profile,
             name: "Space".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         items,
         active_space: Some(space),
         active_item,
         splits: None,
         recently_closed: Vec::new(),
+        logins: Vec::new(),
     })
 }
 

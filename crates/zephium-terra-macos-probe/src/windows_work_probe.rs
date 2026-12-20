@@ -40,6 +40,7 @@ pub(super) fn run_loopback_site() -> Result<(), ProbeFailure> {
             profile,
             name: "Loopback replicas".into(),
             look: Default::default(),
+            jar: zephium_core::logins::Jar::Main,
         }],
         active_space: Some(space),
         ..SessionState::default()

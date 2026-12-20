@@ -388,7 +388,7 @@ pub(crate) fn open_applet_in_split(app: &AppHandle, name: &str, place: Place) ->
     Ok(id)
 }
 
-/// Ends the split, as "Close split" does: the focused pane stays, alone.
+/// Ends the split, as "Exit split view" does: the focused pane stays, alone.
 pub(crate) fn close_split(app: &AppHandle) -> Reply<()> {
     if !app.state::<Shared>().model().close_split() {
         return Err("no pages are side by side".into());

@@ -198,6 +198,36 @@
     onSelect(id);
   }
 
+  /** The tab whose row takes the focus once the split that held it is gone. */
+  let refocusId = $state<string | null>(null);
+
+  // Exit split view takes its own button away with the split. When that
+  // button held the focus, the focus goes to the row of the tab in front
+  // (or the split's first tab), so the keyboard keeps its place.
+  function exitSplit(ids: readonly string[], event: MouseEvent) {
+    const held =
+      event.currentTarget instanceof HTMLElement && event.currentTarget === document.activeElement;
+    const active = tabs.activeId();
+    refocusId = held ? (ids.find((id) => id === active) ?? ids[0] ?? null) : null;
+    tabs.unsplit();
+  }
+
+  $effect(() => {
+    const id = refocusId;
+    if (id === null) return;
+    const stillSplit = displayUnits.some(
+      (unit) => unit.kind === "split" && unit.tabs.some((entry) => entry.tab.id === id),
+    );
+    if (stillSplit) return;
+    refocusId = null;
+    // Focus the user has since moved elsewhere is left where it is.
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body) return;
+    list
+      ?.querySelector<HTMLElement>(`[data-zephium-tab-id="${CSS.escape(id)}"] button.tab-open`)
+      ?.focus();
+  });
+
   // A folded folder still shows as open while one of its own rows is shown;
   // only its subtree is looked at, which ends at the next row as shallow.
   function showsChild(position: number, depth: number): boolean {
@@ -261,6 +291,11 @@
           ].join(" ")}
           onSelect={select}
           onClose={tabs.close}
+          onExit={(event) =>
+            exitSplit(
+              unit.tabs.map((entry) => entry.tab.id),
+              event,
+            )}
           onContextMenu={handleContextMenu}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}

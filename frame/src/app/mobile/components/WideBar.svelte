@@ -10,6 +10,7 @@
     SidebarLeftIcon,
   } from "@hugeicons/core-free-icons";
   import IconButton from "$shared/ui/IconButton";
+  import SplitExit from "./SplitExit.svelte";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import { hostOf, isBlank } from "../model/format";
@@ -18,6 +19,7 @@
 
   const tab = $derived(app.activeTab);
   const host = $derived(tab && !isBlank(tab.url) ? hostOf(tab.url) : "");
+  let address: HTMLButtonElement | undefined = $state();
 </script>
 
 <!-- The iPad's bar while the sidebar is hidden: the page gets the width. -->
@@ -54,6 +56,7 @@
     onclick={() => void app.reloadOrStop()}
   />
   <button
+    bind:this={address}
     type="button"
     class="address"
     aria-label={copy.addressButton(host)}
@@ -61,6 +64,7 @@
   >
     <span class:placeholder={!host}>{host || copy.addressPlaceholder}</span>
   </button>
+  <SplitExit {app} refocus={() => address} />
   <IconButton
     icon={LayoutGridIcon}
     label={copy.showTabs(app.browsingTabs.length)}

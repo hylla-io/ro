@@ -870,3 +870,51 @@ fn shortcuts_drive_typed_navigation_and_search_answers_after_settings_reload() {
     shell.operation_set_app_setting("search.shortcuts".into(), "{bad}".into());
     assert_eq!(shell.search.shortcuts.entries(), before);
 }
+
+#[test]
+fn the_launcher_offers_exit_split_view_only_while_the_focused_window_has_a_split() {
+    let (seen, emit) = search_sink();
+    let mut shell = Shell::new(
+        Arc::new(FakeEngine::default()),
+        Arc::new(FakeStore::default()),
+        Arc::new(FakeChrome),
+        emit,
+    );
+    shell.handle(Command::SetWindowSize(Size::new(1200.0, 800.0)));
+    shell.handle(Command::Bootstrap);
+    let first = shell.windows.focused().and_then(|w| w.active).unwrap();
+    shell.handle(Command::Navigate {
+        id: first,
+        input: "first.example".into(),
+    });
+    shell.handle(Command::Open);
+    let second = shell.windows.focused().and_then(|w| w.active).unwrap();
+    shell.handle(Command::Navigate {
+        id: second,
+        input: "second.example".into(),
+    });
+    let offers_exit = |shell: &mut Shell| {
+        shell.handle(Command::Search("exit split".into()));
+        let last = seen.lock().unwrap().last().unwrap().clone();
+        last.results.iter().any(|r| {
+            r.kind == "command"
+                && matches!(&r.action, SearchAction::RunCommand { id } if id == "split.exit")
+        })
+    };
+
+    assert!(!offers_exit(&mut shell), "no split, so no exit");
+    shell.handle(Command::SplitWith {
+        other: first,
+        axis: Axis::Row,
+    });
+    assert!(shell.windows.focused().is_some_and(|w| w.splits.is_some()));
+    assert!(
+        offers_exit(&mut shell),
+        "a split shows, so its exit is offered"
+    );
+    shell.handle(Command::Unsplit);
+    assert!(
+        !offers_exit(&mut shell),
+        "the split ended, so the exit goes"
+    );
+}

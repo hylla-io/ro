@@ -15,6 +15,7 @@ import Shell from "../Shell.svelte";
 
 const native = vi.hoisted(() => ({
   split: vi.fn(async (_id: string) => ({ accepted: true, operation_id: null })),
+  unsplit: vi.fn(async () => ({ accepted: true, operation_id: null })),
   run: vi.fn(async (_id: string) => ({ accepted: true, operation_id: null })),
   settings: vi.fn(async () => ({ accepted: true, operation_id: null })),
   width: vi.fn(async (_width: number | null, _travel: boolean, _revision: number | null) => {}),
@@ -34,6 +35,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     pagePermissionCardHost: async () => {},
     tabsBootstrap: async () => {},
     tabsSplit: native.split,
+    tabsUnsplit: native.unsplit,
     runCommand: native.run,
     settingGet: async () => null,
     settingSet: native.settings,
@@ -307,3 +309,34 @@ for (const context of ["tab", "space", "profile", "page", "tool", "unmount"] as 
     expect(screen.container.querySelector('[data-split-candidate="true"]')).toBeNull();
   });
 }
+
+test("the sidebar's split group offers Exit split view, which unsplits without closing a tab", async () => {
+  const screen = await render(Shell);
+  const exit = () => screen.getByRole("button", { name: "Exit split view", exact: true });
+  expect(exit().elements()).toHaveLength(0);
+  project({ split_group: { members: ["a", "b"] } });
+  await expect.element(exit()).toBeVisible();
+  await exit().click();
+  expect(native.unsplit).toHaveBeenCalledOnce();
+  expect(native.split).not.toHaveBeenCalled();
+  project({ split_group: null });
+  await expect.poll(() => exit().elements().length).toBe(0);
+  expect(screen.container.querySelector('[data-zephium-tab-id="a"]')).not.toBeNull();
+  expect(screen.container.querySelector('[data-zephium-tab-id="b"]')).not.toBeNull();
+});
+
+test("Exit split view by keyboard puts the focus on the tab in front's row, not the page body", async () => {
+  const screen = await render(Shell);
+  project({ split_group: { members: ["a", "b"] } });
+  const exit = screen.getByRole("button", { name: "Exit split view", exact: true });
+  await expect.element(exit).toBeVisible();
+  (exit.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(native.unsplit).toHaveBeenCalledOnce();
+  project({ split_group: null });
+  await expect.poll(() => exit.elements().length).toBe(0);
+  const row = screen.container.querySelector<HTMLElement>(
+    '[data-zephium-tab-id="a"] button.tab-open',
+  );
+  await expect.poll(() => document.activeElement).toBe(row);
+});

@@ -1070,6 +1070,7 @@ impl Shell {
                 |id| self.operation_activate(id),
             ),
             "tab.reopen" => self.operation_reopen_closed_tab(None),
+            "split.exit" => self.operation_unsplit(),
             _ if id.starts_with("tab.reopen=") => {
                 match zephium_core::ids::ClosedSessionId::parse(&id["tab.reopen=".len()..]) {
                     Some(named) => self.operation_reopen_closed_tab(Some(named)),

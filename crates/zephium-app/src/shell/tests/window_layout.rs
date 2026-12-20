@@ -174,6 +174,32 @@ fn projected_split_group_clears_after_unsplit_or_single_leaf_collapse() {
 }
 
 #[test]
+fn exit_split_view_command_clears_the_split_and_is_a_no_op_without_one() {
+    let (mut shell, _engine, screen) = setup();
+    shell.handle(Command::Bootstrap);
+    let first = active_id(&screen);
+    navigate_and_commit(&mut shell, first, "first.example");
+    shell.handle(Command::Open);
+    let second = active_id(&screen);
+    navigate_and_commit(&mut shell, second, "second.example");
+
+    shell.handle(Command::SplitWith {
+        other: first,
+        axis: Axis::Row,
+    });
+    assert!(last(&screen).split_group.is_some());
+    let exited = shell.handle_operation(Command::Run("split.exit".into()));
+    assert!(matches!(
+        exited.outcome,
+        OperationOutcome::Applied | OperationOutcome::Deferred
+    ));
+    assert!(last(&screen).split_group.is_none());
+
+    let again = shell.handle_operation(Command::Run("split.exit".into()));
+    assert_eq!(again.outcome, OperationOutcome::NoOp);
+}
+
+#[test]
 fn split_projection_includes_pinned_members_and_their_authoritative_rows() {
     let (mut shell, _engine, screen) = setup();
     shell.handle(Command::Bootstrap);

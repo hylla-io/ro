@@ -194,6 +194,7 @@ pub const REGISTRY: &[CommandSpec] = &[
         Group::File,
     ),
     command("split.choose", "Split View…", Keys::NONE, Group::File),
+    command("split.exit", "Exit Split View", Keys::NONE, Group::File),
     command(
         "page.save",
         "Save Page As…",
@@ -1083,6 +1084,15 @@ mod tests {
         assert_eq!(command.title, "Split View…");
         assert_eq!(command.keys, Keys::NONE);
         assert_eq!(command.group, Group::File);
+    }
+
+    #[test]
+    fn exiting_split_view_is_a_registered_command_without_an_accelerator() {
+        let command = get("split.exit").expect("exit split view command");
+        assert_eq!(command.title, "Exit Split View");
+        assert_eq!(command.keys, Keys::NONE);
+        assert_eq!(command.group, Group::File);
+        assert_eq!(feature_of("split.exit"), None);
     }
 
     #[test]

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sync between your devices — ro</title>
+<meta name="description" content="How to share history, spaces and tabs between ro on your Mac and on your iPhone or iPad, over your own Tailscale network.">
+<link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<div class="wrap">
+<header class="site-header">
+<a class="brand" href="index.html"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect width="512" height="512" rx="112" fill="#0F1C2E"/>
+<circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
+<path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+<circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
+<path d="M405.92 230.91 A152 152 0 1 1 342.09 130.73" fill="none" stroke="#DCE6F0" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
+<circle cx="384.20" cy="174.33" r="6.5" fill="#DCE6F0"/>
+</svg><span>ro</span></a>
+<nav class="site-nav" aria-label="Site">
+<ul>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="support.html">Support</a></li>
+<li><a href="https://github.com/hylla-io/ro">Source</a></li>
+</ul>
+</nav>
+</header>
+<main>
+<h1>Sync between your devices</h1>
+<p class="updated">Last updated: 20 December 2026</p>
+
+<h2>The idea</h2>
+<p>ro does not sync for you.</p>
+<p>Your devices talk straight to each other, over a private network that is yours.</p>
+<p>An app called Tailscale makes that network.</p>
+<p>We are never in between, and we never see anything.</p>
+<p>For example: you read a page on your Mac. Then you open ro on your iPhone, and the page is in its history. It went from your Mac to your iPhone, and nowhere else.</p>
+
+<h2>What you need</h2>
+<ul>
+<li>A Mac with ro.</li>
+<li>An iPhone or iPad with ro.</li>
+<li>A Tailscale account.</li>
+</ul>
+<p>Tailscale is a separate company. It has its own <a href="https://tailscale.com">website</a>, its own terms and its own <a href="https://tailscale.com/privacy-policy">privacy policy</a>. You make the account with them, not with us.</p>
+<p>At the time of writing, Tailscale's free Personal plan is enough for this.</p>
+<p>Tailscale knows which devices are in your network. Tailscale says it cannot read the traffic between them. Read their own words on their <a href="https://tailscale.com/security">security page</a>.</p>
+
+<h2>Set up Tailscale</h2>
+<p>You do this once. It takes a few minutes.</p>
+<h3>On your Mac</h3>
+<ol>
+<li>Get Tailscale from the Mac App Store, or from <a href="https://tailscale.com/download">tailscale.com/download</a>.</li>
+<li>Open Tailscale and follow its steps.</li>
+<li>When it asks, allow it to add a VPN configuration. This is how Tailscale makes your private network.</li>
+<li>Sign in. Tailscale lets you sign in with an account you already have, such as one from Google, Apple or Microsoft. Remember which one you used.</li>
+<li>Make sure Tailscale is on.</li>
+</ol>
+<h3>On your iPhone or iPad</h3>
+<ol>
+<li>Get Tailscale from the App Store.</li>
+<li>Open Tailscale and follow its steps.</li>
+<li>When your iPhone asks to add a VPN configuration, choose Allow.</li>
+<li>Sign in with the <strong>same</strong> account you used on your Mac. This matters: only devices on the same account share a network.</li>
+<li>Switch Tailscale on.</li>
+</ol>
+<h3>Check that both are there</h3>
+<ol>
+<li>Open Tailscale on either device.</li>
+<li>Look at its list of devices. Your Mac and your iPhone or iPad should both be in it.</li>
+</ol>
+<p>You can also see the list on the web: sign in at Tailscale and open the Machines page.</p>
+
+<h2>Pair ro</h2>
+<p>Have your Mac and your iPhone or iPad next to you. Tailscale must be on, on both.</p>
+<h3>On your Mac</h3>
+<ol>
+<li>Open ro and go to Settings › Sync.</li>
+<li>Look at the row called Tailscale. It should say &ldquo;Connected as&rdquo; and your Mac's name. If it says something else, do what it says, then click Check again.</li>
+<li>Make sure Sync history is on.</li>
+<li>Under Linked devices, click Link a device.</li>
+<li>Give the device a name, such as &ldquo;My iPhone&rdquo;. Click Show code.</li>
+<li>ro shows a square code. It works for 10 minutes. A clock under it shows the time left.</li>
+</ol>
+<h3>On your iPhone or iPad</h3>
+<ol>
+<li>Open the Camera app and point it at the code on your Mac.</li>
+<li>Tap the ro banner that appears.</li>
+<li>ro asks &ldquo;Pair with your Mac?&rdquo;. Tap Pair.</li>
+<li>Your iPhone may ask to let ro find devices on your local network. Choose Allow. ro uses this only to reach your Mac over Tailscale.</li>
+<li>ro shows a six-digit code, such as 472 915. It says: &ldquo;Check that your Mac shows 472 915, then click Approve on the Mac.&rdquo;</li>
+</ol>
+<p>No banner? Open ro instead. Go to Settings (on iPhone, tap More, then Settings). Under Sync with your Mac, tap Scan code, and point it at the code on your Mac.</p>
+<p>No camera? On the Mac, choose Show link instead, and copy the link. Send it to your own device in a private way. In ro on the device, open Settings, choose Paste a link instead, paste it and tap Pair. The link holds a secret, so never send it to anyone else.</p>
+<h3>Back on your Mac</h3>
+<ol>
+<li>ro says the device asks to link, and shows a six-digit code.</li>
+<li>Check that it is the same code as on your iPhone or iPad.</li>
+<li>If it is the same, click Approve. If not, click Reject.</li>
+</ol>
+<p>That is all. Your iPhone or iPad says it is paired, and starts to sync.</p>
+
+<h2>What syncs, and when</h2>
+<h3>What syncs</h3>
+<ul>
+<li>Your history.</li>
+<li>Your library: spaces, Essentials and kept tabs.</li>
+<li>The tabs open on each device. You can see them on your other devices.</li>
+<li>Site icons. Your Mac can hand them to your iPhone or iPad.</li>
+<li>The names of your sign-in sets. Not the sign-ins themselves.</li>
+</ul>
+<h3>What does not sync</h3>
+<ul>
+<li>Cookies and sign-ins. You sign in to a site once on each device.</li>
+<li>Downloads.</li>
+<li>Private tabs and private windows. They are never shared.</li>
+</ul>
+<h3>When it syncs</h3>
+<p>Your iPhone or iPad asks your Mac. Your Mac never calls it.</p>
+<ul>
+<li>It syncs when you open ro, and when ro comes back to the front.</li>
+<li>It syncs about once a minute while ro is in front.</li>
+<li>It syncs a few seconds after you change a space, a kept tab or an open tab.</li>
+<li>It syncs once more when you leave ro.</li>
+<li>You can tap Sync now in Settings at any time.</li>
+</ul>
+<p>For any of this to work, your Mac must be awake, with ro open and Tailscale on. When ro is not in front on your iPhone or iPad, nothing syncs.</p>
+
+<h2>If it does not work</h2>
+<ul>
+<li><strong>On your Mac, the Tailscale row says Tailscale is not installed, not signed in, or not connected.</strong> Do what the row says in Tailscale. Then click Check again.</li>
+<li><strong>Link a device cannot be clicked.</strong> The words under it say why. Turn on Sync history, or connect Tailscale on your Mac.</li>
+<li><strong>Your iPhone or iPad says &ldquo;Mac not reachable – is Tailscale on?&rdquo;.</strong> Check these, in order:
+<ul>
+<li>Tailscale is on, on your iPhone or iPad.</li>
+<li>Tailscale is on, on your Mac.</li>
+<li>Both are signed in to the same Tailscale account. Look for both in Tailscale's list of devices.</li>
+<li>Your Mac is awake, and ro is open on it.</li>
+<li>Sync history is on, on your Mac.</li>
+</ul>
+</li>
+<li><strong>The code on your Mac says it expired.</strong> A code works for 10 minutes. Click Make a new code, and scan again.</li>
+<li><strong>Your iPhone or iPad waits, and asks you to click Approve on the Mac.</strong> Look in ro on your Mac, in Settings › Sync, under Waiting for your approval. Check the code and click Approve.</li>
+<li><strong>Your iPhone or iPad says nobody approved within ten minutes.</strong> Show a new code on your Mac, and scan it again.</li>
+<li><strong>Your Mac says two devices used the code.</strong> Someone else may have seen it. Click Reject, and make a new code.</li>
+<li><strong>Your iPhone or iPad says the Mac no longer accepts this device.</strong> The device was removed on your Mac. Pair it again.</li>
+</ul>
+
+<h2>Stop syncing</h2>
+<h3>Remove one device</h3>
+<ol>
+<li>On your Mac, open ro and go to Settings › Sync.</li>
+<li>Under Linked devices, click Remove next to the device.</li>
+<li>Click Remove again to confirm.</li>
+</ol>
+<p>That device stops syncing with your Mac. History it already has stays on both.</p>
+<p>On the iPhone or iPad, you can also tap Unpair in Settings. This forgets the Mac on that device only. Remove it on the Mac too.</p>
+<h3>Pause sync</h3>
+<p>Turn off Sync history. On your Mac, it stops sync for every device. On your iPhone or iPad, it stops sync for that device. Turn it on again to go on.</p>
+<h3>Leave Tailscale</h3>
+<p>You can turn Tailscale off, or remove it, at any time. Then your devices cannot reach each other, and nothing syncs.</p>
+
+<h2>Who can see what</h2>
+<ul>
+<li><strong>You.</strong> Your history, spaces and tabs are on your own devices, and only there.</li>
+<li><strong>Tailscale.</strong> Tailscale knows which devices are in your network, and which of them connect to each other. Tailscale says it cannot read what they send. See Tailscale's <a href="https://tailscale.com/security">security page</a> and <a href="https://tailscale.com/privacy-policy">privacy policy</a>.</li>
+<li><strong>Hylla, the maker of ro.</strong> Nothing. We run no server for sync. ro contains no code that contacts a server of ours, and all of its code is <a href="https://github.com/hylla-io/ro">open source</a>.</li>
+</ul>
+<p>More on what ro keeps and sends is in the <a href="privacy.html">privacy policy</a>.</p>
+</main>
+<footer class="site-footer">
+<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>
+<p><a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a></p>
+</footer>
+</div>
+</body>
+</html>

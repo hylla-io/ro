@@ -15,7 +15,7 @@
 
    Two accents, each with one job:
      blue = what you can act on: ordinary links, the current page in the nav,
-            the focus ring, the chosen theme.
+            the focus ring.
      gold = very important: an "important notice" callout, and the one primary
             button on a page. Also the moon in the mark (it is the logo).
 
@@ -41,7 +41,7 @@
   --edge:  light-dark(#6A7686, #7F8C9D);  /* a strong neutral rule (the promises):
                                              4.2:1 bg, 4.6:1 panel / 5.5:1 bg, 5.0:1 panel */
 
-  /* Blue: links, current nav item, focus ring, chosen theme. Hue 215 like #0F1C2E. */
+  /* Blue: links, current nav item, focus ring. Hue 215 like #0F1C2E. */
   --blue:  light-dark(#2A4F84, #94B6E6);  /* 7.5:1 bg, 8.2:1 panel, 7.6:1 notice (light);
                                              9.1:1 bg, 8.2:1 panel, 7.4:1 notice (dark) */
 
@@ -76,7 +76,7 @@
     --gold-line: #9C7314; --gold-text: #7D5B0B; --notice: #FBF5E4;
     --mark-edge: transparent;
   }
-  .theme-choice { display: none !important; }
+  .theme-toggle { display: none !important; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -134,26 +134,36 @@ a:hover { text-decoration-thickness: 2px; }
 .site-nav a:hover { color: var(--blue); }
 .site-nav a[aria-current="page"] { color: var(--text); text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: 0.45em; }
 
-/* Theme choice: Auto, Light, Dark. Hidden until theme.js has run, so a page
-   without JavaScript shows no control that cannot work; it follows the system. */
-.theme-choice { display: none; }
-.has-theme-js .theme-choice {
-  display: flex; gap: 0.125rem; margin: 0; padding: 0.1875rem;
-  border: 1px solid var(--rule); border-radius: 999px; background: var(--panel);
+/* Theme toggle: one quiet icon button, far right of the header. Each press
+   cycles Auto -> Light -> Dark -> Auto. All three glyphs are in the markup;
+   the attribute theme.js sets on <html> picks the one shown, so nothing
+   flashes or moves. Hidden until theme.js has run, so a page without
+   JavaScript shows no control that cannot work; it follows the system.
+   Hit area 32px (44px on touch); the drawn part stays a 32px circle. */
+.theme-toggle { display: none; }
+.has-theme-js .theme-toggle {
+  --hit: 2rem;                                          /* the glyph in --muted: 6.9:1 / 8.1:1 */
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  flex: none; width: var(--hit); height: var(--hit);
+  margin: 0 calc((1rem - var(--hit)) / 2) 0 -0.5rem;   /* the glyph lines up with the text edge */
+  padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.theme-choice button {
-  min-height: 2.25rem; min-width: 2.75rem; padding: 0 0.75rem;
-  border: 1px solid transparent; border-radius: 999px; background: transparent;
-  color: var(--muted); font: inherit; font-size: 0.8125rem; line-height: 1; cursor: pointer;
+.theme-toggle::before {
+  content: ""; position: absolute; top: 50%; left: 50%;
+  width: 2rem; height: 2rem; margin: -1rem 0 0 -1rem; border-radius: 50%;
 }
-.theme-choice button:hover { color: var(--text); }
-.theme-choice button[aria-pressed="true"] {
-  color: var(--text); font-weight: 600;
-  border-color: var(--blue);             /* blue edge: the current choice, 7.5:1 / 8.2:1 on --panel */
-}
-.theme-choice button:focus-visible { outline-offset: 2px; }
+.theme-toggle:hover { color: var(--text); }
+.theme-toggle:hover::before { background: var(--rule); }   /* --text on it: 13.4:1 / 10.8:1 */
+.theme-toggle:focus-visible { outline: none; }
+.theme-toggle:focus-visible::before { outline: 3px solid var(--blue); outline-offset: 1px; }
+.theme-icon { position: relative; display: block; width: 1rem; height: 1rem; }
+.theme-icon g { display: none; }
+:root:not([data-theme]) .theme-icon .i-auto,
+:root[data-theme="light"] .theme-icon .i-light,
+:root[data-theme="dark"] .theme-icon .i-dark { display: inline; }
 @media (pointer: coarse) {
-  .theme-choice button { min-height: 44px; min-width: 44px; }
+  .has-theme-js .theme-toggle { --hit: 44px; }
 }
 
 /* Type. */
@@ -256,6 +266,7 @@ code {
   .wrap { padding: 0 1.25rem; }
   .site-header { padding: 1rem 0 0.5rem; }
   .site-nav { order: 3; width: 100%; margin-left: -0.625rem; }
+  .has-theme-js .theme-toggle { order: 2; margin-left: auto; }
   .site-nav li:last-child a { padding-right: 0.625rem; }
   .hero { padding-top: 2.5rem; }
   .hero h1 { font-size: 3.25rem; }
@@ -277,6 +288,5 @@ code {
 @media (forced-colors: active) {
   .promises, .notice { border-left-color: CanvasText; }
   .button-primary { border-color: ButtonText; }
-  .theme-choice button[aria-pressed="true"] { border-color: Highlight; }
   .site-nav a[aria-current="page"] { text-decoration-color: LinkText; }
 }

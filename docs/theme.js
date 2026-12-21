@@ -37,12 +37,17 @@
     });
   }
 
+  var NEXT = { auto: 'light', light: 'dark', dark: 'auto' };
+  var NAME = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+
   function apply(choice) {
     if (choice === 'auto') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', choice);
     tint(choice);
-    document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-choice') === choice));
+    var label = 'Colour theme: ' + NAME[choice] + '. Switch to ' + NAME[NEXT[choice]];
+    document.querySelectorAll('[data-theme-toggle]').forEach(function (b) {
+      b.setAttribute('aria-label', label);
+      b.setAttribute('title', label);
     });
   }
 
@@ -51,9 +56,9 @@
 
   function wire() {
     apply(stored());
-    document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
+    document.querySelectorAll('[data-theme-toggle]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var choice = b.getAttribute('data-theme-choice');
+        var choice = NEXT[stored()];
         store(choice);
         apply(choice);
       });

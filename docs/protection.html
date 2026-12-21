@@ -46,7 +46,7 @@
 <p class="lead">Ad companies try to follow you from one site to the next. They use cookies, hidden trackers and the small details of your browser. This page shows what an outside test found in ro, why, and what ro cannot do.</p>
 
 <div class="notice" role="note">
-<p><strong class="notice-label">Measured on one Mac on 21 December 2026.</strong> iPhone and iPad are not measured yet.</p>
+<p><strong class="notice-label">Measured on one Mac and in iPhone and iPad simulators on 21 December 2026.</strong> Fingerprint numbers are from the Mac only.</p>
 </div>
 
 <h2 id="results">What the test found</h2>
@@ -97,8 +97,29 @@
 <ul>
 <li><strong>Randomized</strong> means each site gets a slightly different answer. A tracker on one site and the same tracker on another see two different drawings, so they cannot match you up.</li>
 <li><strong>Safari's own name</strong> means sites see ordinary Safari. ro does not stand out.</li>
-<li><strong>Screen size</strong> is the most telling single fact here. Few browsers in EFF's sample reported exactly this size. The number moves as EFF's sample changes: the private window, tested right after, gave 16.68 bits.</li>
+<li><strong>Screen size</strong> is the most telling single fact here. EFF reads the size of the browser window, so the number changes when you resize it. It also moves as EFF's sample changes: the private window, tested right after, gave 16.68 bits.</li>
 </ul>
+
+<h2 id="phones">iPhone and iPad</h2>
+<p>We measured these on 21 December 2026 in Apple's simulators. The iPhone was an iPhone 18 Pro on iOS 27.2. The iPad was an iPad Pro 13-inch on iPadOS 27.3. We used ro 0.0.1 with default settings.</p>
+<p>A simulator runs the real iPhone system and the real ro. So the blocking, the browser name and the signals are true. But a simulator borrows the Mac's chip and screen. Its fingerprint numbers would describe no real device, so we do not print them.</p>
+<div class="table-box" role="region" aria-labelledby="phones-caption" tabindex="0">
+<table>
+<caption id="phones-caption"><span>What we found for ro in Apple's simulators, 21 December 2026.</span></caption>
+<thead>
+<tr><th scope="col">Check</th><th scope="col">iPhone</th><th scope="col">iPad</th></tr>
+</thead>
+<tbody>
+<tr><th scope="row">EFF overall verdict</th><td>Strong protection against Web tracking</td><td>Strong protection against Web tracking</td></tr>
+<tr><th scope="row">Blocking tracking ads?</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Blocking invisible trackers?</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Name sites see</th><td>Safari on iPhone, ending <code>Version/27.2 Mobile/15E148 Safari/604.1</code></td><td>Safari's desktop-class name, as Safari on iPad sends by default</td></tr>
+<tr><th scope="row">&ldquo;Do not sell or share&rdquo; signal sent</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Known trackers we tried ourselves: Google Analytics, DoubleClick, the Facebook pixel</th><td>Blocked</td><td>Blocked</td></tr>
+</tbody>
+</table>
+</div>
+<p>We also found one fault. On the very first launch after installing, the blocker needs a few seconds to get ready. Pages opened in those seconds were not blocked on the iPad run. From the second launch on, everything was blocked. We are building a fix so that pages wait for the blocker.</p>
 
 <h2 id="why">Why ro scores this way</h2>
 <p>Some of this comes from Apple, and some from ro.</p>
@@ -120,7 +141,7 @@
 <li><strong>What a site does on its own servers.</strong> A blocker cannot block that. For example, a shop can set a price from your account or your IP address. That is &ldquo;surveillance pricing&rdquo;, and no browser can stop it on the server. ro limits the tracking across sites that feeds it.</li>
 <li><strong>Some facts still tell.</strong> Screen size, time zone and fonts still tell sites something. See the table above.</li>
 <li><strong>The fingerprint result comes from Apple.</strong> The randomizing is done by Apple's engine, not by ro's own code. It depends on your system version.</li>
-<li><strong>One Mac, one day.</strong> EFF's result describes one Mac on 21 December 2026. iPhone and iPad are not measured yet. There is no way yet to run the test there without a person. We will add their results when we have measured them by hand.</li>
+<li><strong>One Mac, one day.</strong> The fingerprint numbers describe one Mac on one day. We measured iPhone and iPad in simulators, and a simulator cannot give fingerprint numbers. We will add a measurement on real devices.</li>
 </ul>
 
 <h2 id="no-faking">Why we do not fake more values</h2>

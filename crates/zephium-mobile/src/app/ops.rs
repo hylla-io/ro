@@ -360,7 +360,7 @@ pub(crate) fn open_in_split(app: &AppHandle, id: &str, place: Place) -> Reply<()
     if let (Some(service), Some(focused)) = (shared.library(), focused) {
         let (here, there) = (service.space_of(&focused), service.space_of(id));
         if split::spaces_differ(here.as_deref(), there.as_deref()) {
-            return Err("that tab is in another space".into());
+            return Err("that tab is in another room".into());
         }
     }
     app.state::<Shared>()

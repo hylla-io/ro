@@ -411,7 +411,7 @@ pub struct HostView {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("the browser could not read or change its spaces now")]
+#[error("the browser could not read or change its rooms now")]
 pub struct HostError;
 
 /// The Mac's live library, behind the browser's own state. The hub calls it

@@ -104,10 +104,21 @@ pub(crate) fn key(english: &str) -> String {
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
     {
+        let word = word.to_ascii_lowercase();
         key.push('_');
-        key.push_str(&word.to_ascii_lowercase());
+        key.push_str(stable_word(&word));
     }
     key
+}
+
+/// The message keys were named when a room was still called a space. The
+/// keys stay as they are; only the words a person reads changed.
+fn stable_word(word: &str) -> &str {
+    match word {
+        "room" => "space",
+        "rooms" => "spaces",
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -150,6 +161,8 @@ mod tests {
         assert_eq!(translated("nl"), None);
         assert_eq!(key("Split View…"), "native_split_view_more");
         assert_eq!(key("Appearance: System"), "native_appearance_system");
+        assert_eq!(key("Move Tab to Room"), "native_move_tab_to_space");
+        assert_eq!(key("Rooms"), "native_spaces");
     }
 
     #[test]

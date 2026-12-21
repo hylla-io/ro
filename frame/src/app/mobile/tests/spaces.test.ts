@@ -202,7 +202,7 @@ describe("spaces in the controller", () => {
   it("shows native's refusal in its own words", async () => {
     const { app } = await started({ paired: true });
     await app.selectSpace("gone");
-    expect(app.notice).toBe("That space no longer exists.");
+    expect(app.notice).toBe("That room no longer exists.");
   });
 
   it("the Devices sheet asks native to watch the devices while any view of them shows", async () => {

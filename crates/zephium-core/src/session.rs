@@ -408,7 +408,7 @@ pub fn restore(state: SessionState) -> Restored {
             spaces.insert(Space {
                 id: s.id,
                 profile: s.profile,
-                name: bounded_name(&s.name, "Space"),
+                name: bounded_name(&s.name, "Room"),
                 look: s.look.sanitized(),
                 jar,
             });

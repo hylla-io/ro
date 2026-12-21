@@ -22,7 +22,7 @@ use crate::shortcuts;
 
 type Reply<T> = Result<T, String>;
 
-const NOT_OPEN: &str = "spaces are still opening";
+const NOT_OPEN: &str = "rooms are still opening";
 
 /// What the app keeps beside the library.
 #[derive(Default)]
@@ -287,7 +287,7 @@ pub(crate) fn show_space(app: &AppHandle, number: u8) -> Reply<()> {
     let space = usize::from(number)
         .checked_sub(1)
         .and_then(|index| state.spaces.get(index))
-        .ok_or("no such space")?;
+        .ok_or("no such room")?;
     run(
         app,
         LibraryCommand::SelectSpace {
@@ -304,7 +304,7 @@ pub(crate) fn step_space(app: &AppHandle, forward: bool) -> Reply<()> {
         .current_space_id
         .as_deref()
         .and_then(|id| state.spaces.iter().position(|space| space.id == id));
-    let index = shortcuts::step_tab(state.spaces.len(), current, forward).ok_or("no space")?;
+    let index = shortcuts::step_tab(state.spaces.len(), current, forward).ok_or("no room")?;
     run(
         app,
         LibraryCommand::SelectSpace {

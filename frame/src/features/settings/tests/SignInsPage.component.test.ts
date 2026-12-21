@@ -33,7 +33,7 @@ afterEach(() => {
 test("with no sets it says how to make one", async () => {
   const screen = await render(SignInsPage);
   await expect
-    .element(screen.getByText(/To make one, edit a space and choose New sign-ins/))
+    .element(screen.getByText(/To make one, edit a room and choose New sign-ins/))
     .toBeVisible();
 });
 

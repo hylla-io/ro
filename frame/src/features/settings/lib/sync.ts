@@ -23,14 +23,14 @@ export const syncCopy = {
   syncHelp: "Linked devices send and receive history while ro runs.",
   carefulTitle: "Keep what other devices remove",
   carefulHelp:
-    "Off: removing an Essential, a kept tab or a space on any device removes it on all of them, and any device can bring it back for 30 days from Recently removed. On: what another device removes stays here as an open tab, and a space goes only when it is empty. Every device uses this setting.",
+    "Off: removing an Essential, a kept tab or a room on any device removes it on all of them, and any device can bring it back for 30 days from Recently removed. On: what another device removes stays here as an open tab, and a room goes only when it is empty. Every device uses this setting.",
   removedGroup: "Recently removed by sync",
   removedNote:
-    "Essentials, kept tabs and spaces a delete removed on all your devices, made on this Mac or a linked device. Each stays here for 30 days. Restore puts it back on every device.",
+    "Essentials, kept tabs and rooms a delete removed on all your devices, made on this Mac or a linked device. Each stays here for 30 days. Restore puts it back on every device.",
   removedEmpty: "Nothing was removed in the last 30 days.",
   removedRow: (entry: SyncRemoved, when: string) =>
     entry.kind === "space"
-      ? `Space with ${entry.pages === 1 ? "1 page" : `${entry.pages} pages`}, removed on ${entry.by} ${when}`
+      ? `Room with ${entry.pages === 1 ? "1 page" : `${entry.pages} pages`}, removed on ${entry.by} ${when}`
       : entry.space_name
         ? `From ${entry.space_name}, removed on ${entry.by} ${when}`
         : `Removed on ${entry.by} ${when}`,

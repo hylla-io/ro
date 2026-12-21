@@ -52,7 +52,7 @@ describe("keymap model", () => {
       "tab.below",
     ]);
     expect(sections[2]!.entries.map((e) => e.id)).toEqual(["space.next"]);
-    expect(commandTitle(sections[2]!.entries[0]!)).toBe("Next space");
+    expect(commandTitle(sections[2]!.entries[0]!)).toBe("Next room");
     expect(sections[3]!.entries.map((e) => e.id)).toEqual(["profile.next", "profile.previous"]);
     expect(commandTitle(sections[3]!.entries[0]!)).toBe("Next profile");
     expect(commandTitle(sections[3]!.entries[1]!)).toBe("Previous profile");

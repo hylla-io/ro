@@ -751,8 +751,8 @@ impl Shell {
         if count >= zephium_core::spaces::MAX_PROFILE_SPACES {
             return rejected(OperationReason::ItemLimitReached);
         }
-        let name = zephium_core::spaces::space_name(name)
-            .unwrap_or_else(|| format!("Space {}", count + 1));
+        let name =
+            zephium_core::spaces::space_name(name).unwrap_or_else(|| format!("Room {}", count + 1));
         let Some(jar) = self.make_jar(profile, choice) else {
             return rejected(OperationReason::InvalidInput);
         };

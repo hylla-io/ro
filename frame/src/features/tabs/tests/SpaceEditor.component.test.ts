@@ -180,7 +180,7 @@ test("a failed deletion keeps confirmation open and releases its button", async 
   native.remove.mockReturnValueOnce(first.promise).mockResolvedValueOnce(applied);
   const { screen, close } = await edit();
   await screen.getByRole("button", { name: "Delete…" }).click();
-  const confirm = screen.getByRole("button", { name: "Delete Space" });
+  const confirm = screen.getByRole("button", { name: "Delete Room" });
   await confirm.click();
   await userEvent.keyboard("{Escape}");
   await expect.element(confirm).toBeDisabled();
@@ -199,7 +199,7 @@ test("confirmation waits for the queued name before deleting", async () => {
   const { screen, close, name } = await edit();
   await name.fill("New name");
   await screen.getByRole("button", { name: "Delete…" }).click();
-  const confirm = screen.getByRole("button", { name: "Delete Space" });
+  const confirm = screen.getByRole("button", { name: "Delete Room" });
   await expect.element(confirm).toBeDisabled();
   expect(native.remove).not.toHaveBeenCalled();
   nameReply.reply(applied);
@@ -213,7 +213,7 @@ test("canceling a refused removal does not repeat the last save", async () => {
   native.remove.mockRejectedValueOnce(new Error("disconnected"));
   const { screen, close, done } = await edit();
   await screen.getByRole("button", { name: "Delete…" }).click();
-  await screen.getByRole("button", { name: "Delete Space" }).click();
+  await screen.getByRole("button", { name: "Delete Room" }).click();
   await expect.element(screen.getByRole("alert")).toBeVisible();
   await screen.getByRole("button", { name: "Cancel" }).click();
   await done.click();
@@ -221,8 +221,7 @@ test("canceling a refused removal does not repeat the last save", async () => {
   expect(native.update).not.toHaveBeenCalled();
 });
 
-const HELP =
-  "Sites in this space keep their own sign-ins. Extensions do not run in these tabs yet.";
+const HELP = "Sites in this room keep their own sign-ins. Extensions do not run in these tabs yet.";
 
 test("one labelled picker offers Main, each set and New sign-ins…", async () => {
   native.sets = [

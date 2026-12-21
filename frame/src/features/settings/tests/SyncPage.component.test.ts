@@ -369,7 +369,7 @@ test("Recently removed lists what synced deletes removed, by name, when and wher
   expect(list.getByRole("listitem").elements()).toHaveLength(2);
   await expect.element(list.getByRole("heading", { name: "Wiki" })).toBeVisible();
   await expect.element(list.getByText("From Work, removed on iPhone 2 h ago")).toBeVisible();
-  await expect.element(list.getByText(/^Space with 3 pages, removed on Studio/u)).toBeVisible();
+  await expect.element(list.getByText(/^Room with 3 pages, removed on Studio/u)).toBeVisible();
 });
 
 test("Restore puts a record back from the keyboard and focus moves to the next row", async () => {

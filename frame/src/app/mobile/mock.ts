@@ -521,7 +521,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     const careful = library.carefulDeletes;
     if (command.kind === "checkDeleteSpace") {
       const space = library.spaces.find((each) => each.id === command.id);
-      if (!space) throw new Error("that space no longer exists");
+      if (!space) throw new Error("that room no longer exists");
       const items = space.essentials.length + space.pinned.length;
       const tabsHere = state.tabs.filter((tab) => spaceOf(tab.id) === space.id).length;
       const refusal =
@@ -581,7 +581,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     return library.spaces.find((space) => space.id === spaceId)?.login ?? "main";
   };
   const findSet = (id: string) => {
-    if (!library.takesLogins) throw new Error("your Mac does not offer sign-ins per space yet");
+    if (!library.takesLogins) throw new Error("your Mac does not offer sign-ins per room yet");
     const set = library.logins?.find((each) => each.id === id);
     if (!set) throw new Error("those sign-ins no longer exist");
     return set;
@@ -597,7 +597,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         return { kind: "state", state: copyOf(library) };
       case "selectSpace": {
         if (!library.spaces.some((space) => space.id === command.id))
-          throw new Error("that space no longer exists");
+          throw new Error("that room no longer exists");
         library.currentSpaceId = command.id;
         const mates = state.tabs.filter((each) => spaceOf(each.id) === command.id);
         if (!mates.some((each) => each.id === state.activeId))
@@ -605,7 +605,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         return done();
       }
       case "createSpace": {
-        if (!command.name.trim()) throw new Error("a space needs a name");
+        if (!command.name.trim()) throw new Error("a room needs a name");
         if (command.login) findSet(command.login);
         const id = `space-${nextItem++}`;
         library.spaces.push({
@@ -623,16 +623,16 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       case "renameSpace":
       case "setSpaceLook": {
         const space = library.spaces.find((each) => each.id === command.id);
-        if (!space) throw new Error("that space no longer exists");
+        if (!space) throw new Error("that room no longer exists");
         if (command.kind === "renameSpace") {
-          if (!command.name.trim()) throw new Error("a space needs a name");
+          if (!command.name.trim()) throw new Error("a room needs a name");
           space.name = command.name.trim();
         } else space.look = command.look;
         return done();
       }
       case "reorderSpace": {
         const at = library.spaces.findIndex((each) => each.id === command.id);
-        if (at < 0) throw new Error("that space no longer exists");
+        if (at < 0) throw new Error("that room no longer exists");
         const [space] = library.spaces.splice(at, 1);
         const before = command.before
           ? library.spaces.findIndex((each) => each.id === command.before)
@@ -645,8 +645,8 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         return { kind: "warning", warning: warning(command) };
       case "deleteSpace": {
         const check = warning({ kind: "checkDeleteSpace", id: command.id });
-        if (check.refusal === "lastSpace") throw new Error("every device keeps at least one space");
-        if (check.refusal) throw new Error("in careful mode only an empty space can be deleted");
+        if (check.refusal === "lastSpace") throw new Error("every device keeps at least one room");
+        if (check.refusal) throw new Error("in careful mode only an empty room can be deleted");
         const at = library.spaces.findIndex((each) => each.id === command.id);
         const [space] = library.spaces.splice(at, 1);
         const id = record({
@@ -663,7 +663,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       case "addItem": {
         const spaceId = command.spaceId ?? library.currentSpaceId;
         const space = library.spaces.find((each) => each.id === spaceId);
-        if (!space) throw new Error("that space no longer exists");
+        if (!space) throw new Error("that room no longer exists");
         if (!/^https?:/u.test(command.url)) throw new Error("only web pages can be kept");
         let kept = space[command.shelf].find((each) => each.url === command.url);
         if (!kept) {
@@ -725,7 +725,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         if (!state.tabs.some((each) => each.id === command.tabId))
           throw new Error("that tab is closed");
         const to = library.spaces.find((each) => each.id === command.spaceId);
-        if (!to) throw new Error("that space no longer exists");
+        if (!to) throw new Error("that room no longer exists");
         const before = storeOf(command.tabId, spaceOf(command.tabId));
         if (before !== storeOf(command.tabId, to.id) && !command.confirmed)
           return { kind: "asksReload", ask: { spaceId: to.id, spaceName: to.name, tabs: 1 } };
@@ -736,7 +736,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         if (!library.waitingTabs?.includes(command.tabId))
           throw new Error("that tab does not wait for sign-ins");
         const space = library.spaces.find((each) => each.id === spaceOf(command.tabId));
-        if (!space) throw new Error("that space no longer exists");
+        if (!space) throw new Error("that room no longer exists");
         const tabs = library.waitingTabs.filter((tab) => spaceOf(tab) === space.id);
         if (!command.confirmed)
           return {
@@ -748,10 +748,10 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       }
       case "setSpaceLogin": {
         const space = library.spaces.find((each) => each.id === command.id);
-        if (!space) throw new Error("that space no longer exists");
+        if (!space) throw new Error("that room no longer exists");
         if (command.login) findSet(command.login);
         else if (!library.takesLogins)
-          throw new Error("your Mac does not offer sign-ins per space yet");
+          throw new Error("your Mac does not offer sign-ins per room yet");
         if ((space.login ?? null) === command.login) return { kind: "unchanged" };
         const tabs = state.tabs.filter((tab) => !tab.private && spaceOf(tab.id) === space.id);
         if (tabs.length && !command.confirmed)
@@ -764,22 +764,22 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         return done();
       }
       case "createLoginSet": {
-        if (!library.takesLogins) throw new Error("your Mac does not offer sign-ins per space yet");
-        if (!command.name.trim()) throw new Error("a space needs a name");
+        if (!library.takesLogins) throw new Error("your Mac does not offer sign-ins per room yet");
+        if (!command.name.trim()) throw new Error("a room needs a name");
         const id = `logins-${nextItem++}`;
         (library.logins ??= []).push({ id, name: command.name.trim(), spaceIds: [] });
         emit();
         return { kind: "created", id };
       }
       case "renameLoginSet": {
-        if (!command.name.trim()) throw new Error("a space needs a name");
+        if (!command.name.trim()) throw new Error("a room needs a name");
         findSet(command.id).name = command.name.trim();
         return done();
       }
       case "deleteLoginSet": {
         findSet(command.id);
         if (library.spaces.some((space) => space.login === command.id))
-          throw new Error("spaces still use these sign-ins; give them other sign-ins first");
+          throw new Error("rooms still use these sign-ins; give them other sign-ins first");
         library.logins = (library.logins ?? []).filter((each) => each.id !== command.id);
         return done();
       }

@@ -145,7 +145,7 @@ test("a lone new tab has no rail close, by badge or by middle click", async () =
 test("the spaces button opens a stack beside the rail and switching happens there", async () => {
   const screen = await rail();
   expect(screen.container.querySelector(".rail-spaces .space-glyph")).toBeNull();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   expect(sidebar.isCompact()).toBe(true);
   expect(requests.pending()).toBeNull();
   await screen.getByRole("menuitem", { name: "Studio" }).click();
@@ -155,8 +155,8 @@ test("the spaces button opens a stack beside the rail and switching happens ther
 
 test("New Space and Edit from the stack open the column in place", async () => {
   const screen = await rail();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
-  await screen.getByRole("menuitem", { name: "New Space" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
+  await screen.getByRole("menuitem", { name: "New Room" }).click();
   expect(requests.pending()?.kind).toBe("new");
   expect(sidebar.isCompact()).toBe(false);
 });

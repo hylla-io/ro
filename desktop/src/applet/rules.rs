@@ -601,14 +601,14 @@ impl AppletLook {
 /// of the avatar hues.
 pub(super) fn check_look(look: &AppletLook) -> Result<(), String> {
     if look.color >= SPACE_COLORS {
-        return Err("this colour is not one a space can wear".into());
+        return Err("this colour is not one a room can wear".into());
     }
     let icon = look.icon.clone().map(|icon| match icon {
         SpaceIconView::Symbol { index } => SpaceIcon::Symbol(index),
         SpaceIconView::Emoji { text } => SpaceIcon::Emoji(text),
     });
     if icon.as_ref().is_some_and(|icon| !icon.valid()) {
-        return Err("this icon is not one a space can wear".into());
+        return Err("this icon is not one a room can wear".into());
     }
     Ok(())
 }

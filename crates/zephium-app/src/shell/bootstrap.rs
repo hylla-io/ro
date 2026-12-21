@@ -429,7 +429,7 @@ impl Shell {
             if self.spaces.insert(Space {
                 id,
                 profile,
-                name: "Space".into(),
+                name: "Room".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
             }) {

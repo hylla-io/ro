@@ -115,7 +115,7 @@ afterEach(() => {
 
 test("the row names the space and its plus opens a tab, with no pager beside them", async () => {
   const screen = await mount();
-  await expect.element(screen.getByRole("button", { name: "Spaces — Home" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Rooms — Home" })).toBeVisible();
   await screen.getByRole("button", { name: "New tab", exact: true }).click();
   expect(native.open).toHaveBeenCalledOnce();
   expect(screen.container.querySelector(".space-dots, .space-dot")).toBeNull();
@@ -175,7 +175,7 @@ test("middle-clicking the padding beneath the last tab opens a tab", async () =>
 
 test("a space press released outside its row cannot become a drag", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   const first = screen.getByRole("menuitemradio").first();
   await expect.element(first).toBeVisible();
   const row = first.element() as HTMLButtonElement;
@@ -204,7 +204,7 @@ test("a space press released outside its row cannot become a drag", async () => 
 
 test("Enter switches spaces after a drag loses pointer capture", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   const studio = screen.getByRole("menuitemradio", { name: "Studio" });
   await expect.element(studio).toBeVisible();
   const row = studio.element() as HTMLButtonElement;
@@ -223,7 +223,7 @@ test("Enter switches spaces after a drag loses pointer capture", async () => {
 
 test("the switcher lists every space, checks the one shown and moves to another", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   const rows = screen.getByRole("menuitemradio");
   await expect.element(rows.first()).toHaveAttribute("aria-checked", "true");
   await expect.element(rows.nth(1)).toMatchTextContent("Studio");
@@ -243,7 +243,7 @@ test("a row is a name, with the icons of its first tabs and a count of the rest,
       spaceFixture("blank", "Blank"),
     ],
   });
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await expect.element(screen.getByRole("menuitemradio", { name: "Busy" })).toBeVisible();
   const rows = [...screen.container.querySelectorAll<HTMLElement>("[data-space-row]")];
   expect(rows).toHaveLength(3);
@@ -257,7 +257,7 @@ test("a row is a name, with the icons of its first tabs and a count of the rest,
 
 test("holding Control names the keys on every row", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   const list = screen.container.querySelector<HTMLElement>(".switcher")!;
   expect(list.dataset.keys).toBeUndefined();
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Control", ctrlKey: true }));
@@ -268,7 +268,7 @@ test("holding Control names the keys on every row", async () => {
 
 test("a right-click on a row opens its name to be typed over", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await userEvent.click(screen.getByRole("menuitemradio", { name: "Studio" }), {
     button: "right",
   });
@@ -279,7 +279,7 @@ test("a right-click on a row opens its name to be typed over", async () => {
 
 test("a space changes as it is edited, and Done keeps it", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await editStudio(screen);
   const look = {
     icon: { kind: "emoji", text: "🎨" },
@@ -308,13 +308,13 @@ test("a space changes as it is edited, and Done keeps it", async () => {
     .toEqual(["studio", "Atelier", { icon: null, color: 6, theme: null }, MAIN]);
   await screen.getByRole("button", { name: "Done" }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Spaces — Home" }))
+    .element(screen.getByRole("button", { name: "Rooms — Home" }))
     .toHaveAttribute("aria-expanded", "false");
 });
 
 test("Escape puts the space back as it was", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await editStudio(screen);
   await screen.getByRole("radio", { name: "Color 7" }).click();
   await screen.getByRole("radio", { name: "No icon" }).click();
@@ -333,7 +333,7 @@ test("Escape puts the space back as it was", async () => {
 
 test("stepping back from the editor returns focus to its row", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await userEvent.click(screen.getByRole("menuitemradio", { name: "Studio" }), {
     button: "right",
   });
@@ -345,7 +345,7 @@ test("stepping back from the editor returns focus to its row", async () => {
 
 test("an IME Escape leaves the space editor open", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await userEvent.click(screen.getByRole("menuitemradio", { name: "Studio" }), {
     button: "right",
   });
@@ -369,32 +369,32 @@ test("an IME Escape leaves the space editor open", async () => {
 
 test("a space deleted under its editor closes the flow and gives focus back", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await editStudio(screen);
   await expect.element(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Studio");
   // Another surface deleted the space being edited: the editor has no space
   // left to save to, so the flow leaves and the chip takes the focus back.
   project({ spaces: [HOME], active_space_id: "home" });
-  const chip = screen.getByRole("button", { name: "Spaces — Home" });
+  const chip = screen.getByRole("button", { name: "Rooms — Home" });
   await expect.element(chip).toHaveFocus();
   await expect.element(chip).toHaveAttribute("aria-expanded", "false");
 });
 
 test("deleting asks first and says how many tabs will close", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await editStudio(screen);
   await screen.getByRole("button", { name: "Delete…" }).click();
   await expect.element(screen.getByText("Its 3 tabs will close.")).toBeVisible();
   expect(native.remove).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Delete Space" }).click();
+  await screen.getByRole("button", { name: "Delete Room" }).click();
   expect(native.remove).toHaveBeenCalledWith("studio");
 });
 
 test("New Space makes one at once, with no icon, and opens it to be named", async () => {
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
-  await screen.getByRole("menuitem", { name: "New Space" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
+  await screen.getByRole("menuitem", { name: "New Room" }).click();
   expect(native.create).toHaveBeenCalledWith("", { icon: null, color: 0, theme: null }, MAIN);
   project({
     spaces: [HOME, STUDIO, spaceFixture("made", "Space 3", { tabs: 1 })],
@@ -414,21 +414,21 @@ test("a make that fails after the switcher was put away leaves no error behind",
   let answer!: (value: { accepted: boolean; operation_id: string | null }) => void;
   native.create.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
   const screen = await mount();
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
-  await screen.getByRole("menuitem", { name: "New Space" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
+  await screen.getByRole("menuitem", { name: "New Room" }).click();
   // Put the switcher away while native is still making the space.
   await userEvent.keyboard("{Escape}");
   answer({ accepted: false, operation_id: null });
   // Let the refused answer settle into the flow before opening it again.
   await new Promise((resolve) => setTimeout(resolve, 0));
-  await screen.getByRole("button", { name: "Spaces — Home" }).click();
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
   await expect.element(screen.getByRole("menuitemradio", { name: "Home" })).toBeVisible();
   expect(screen.container.querySelector(".switch-error")).toBeNull();
 });
 
 test("a space with nothing listed draws no empty state; the row's plus still opens a tab", async () => {
   const screen = await mount(true);
-  await expect.element(screen.getByRole("button", { name: "Spaces — Home" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Rooms — Home" })).toBeVisible();
   expect(screen.container.textContent).not.toContain("Nothing open");
   await screen.getByRole("button", { name: "New tab", exact: true }).click();
   expect(native.open).toHaveBeenCalledOnce();

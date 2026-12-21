@@ -109,7 +109,7 @@ Settings › Page layout: **Whole screen** (the default) or **Standard**.
   in front it fills the window whatever the page layout is, the bars never
   show, and the button is the Back button (`chevron.backward`, "Back to
   ro"): a press goes back to what was in front before the applet. A
-  long press, VoiceOver's "Show spaces and applets" action and
+  long press, VoiceOver's "Show rooms and applets" action and
   Option-Command-T open the tab grid with the switcher; Option-Command-B
   leaves the applet (the Mac's Back to Browser takes the same keys). A hidden applet's view is never dropped, so it is as
   it was left.

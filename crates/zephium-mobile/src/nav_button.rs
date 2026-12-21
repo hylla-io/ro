@@ -248,7 +248,7 @@ pub const BACK_GLYPH: &str = "chevron.backward";
 pub const BACK_LABEL: &str = "Back to ro";
 /// The VoiceOver action that opens the switcher from the Back button, as a
 /// long press does.
-pub const SWITCHER_ACTION: &str = "Show spaces and applets";
+pub const SWITCHER_ACTION: &str = "Show rooms and applets";
 
 /// The SF Symbol the button shows: the Back button's when an applet is in
 /// front.

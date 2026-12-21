@@ -135,7 +135,7 @@ export const copy = {
     `Remove ${name}? ${applet} can no longer use it, and its key is deleted from this device.`,
   sync: "Sync with your Mac",
   syncHelp:
-    "History, spaces and open tabs sync with ro on your Mac over Tailscale. Nothing goes through a cloud.",
+    "History, rooms and open tabs sync with ro on your Mac over Tailscale. Nothing goes through a cloud.",
   pairTitle: "Pair with your Mac",
   pairScan:
     "On your Mac: ro → Settings → Sync → Link a device. Then scan the code it shows, here or with the Camera app.",
@@ -164,13 +164,13 @@ export const copy = {
   neverSynced: "Not synced yet",
   syncOff: "Sync is off",
   macUnreachable: "Mac not reachable. Is Tailscale on?",
-  spaces: "Spaces",
-  space: "Space",
-  newSpace: "New space",
-  newSpaceTitle: "New space",
-  editSpaceTitle: "Edit space",
-  editSpace: (name: string) => `Edit space ${name}`,
-  showSpace: (name: string) => `Show space ${name}`,
+  spaces: "Rooms",
+  space: "Room",
+  newSpace: "New room",
+  newSpaceTitle: "New room",
+  editSpaceTitle: "Edit room",
+  editSpace: (name: string) => `Edit room ${name}`,
+  showSpace: (name: string) => `Show room ${name}`,
   spaceName: "Name",
   spaceColor: "Colour",
   spaceIcon: "Icon",
@@ -183,8 +183,8 @@ export const copy = {
   save: "Save",
   moveEarlier: "Move earlier",
   moveLater: "Move later",
-  deleteSpace: "Delete space",
-  deleteSpaceAsk: "Delete space…",
+  deleteSpace: "Delete room",
+  deleteSpaceAsk: "Delete room…",
   essentials: "Essentials",
   kept: "Kept",
   openTabs: "Open tabs",
@@ -205,15 +205,15 @@ export const copy = {
   showFewerIn: (space: string, device: string) => `Show fewer, ${space} on ${device}`,
   noDevicesYet: "Your other devices show here after the first sync with your Mac.",
   linkFirst:
-    "Link this device with your Mac to see the tabs open on your Mac and your other devices, and to share spaces. Until then, everything stays on this device.",
+    "Link this device with your Mac to see the tabs open on your Mac and your other devices, and to share rooms. Until then, everything stays on this device.",
   linkInSettings: "Link with your Mac",
   openOnDevice: (title: string, device: string) => `${title}, open on ${device}`,
   addToEssentials: "Add to Essentials",
-  keep: "Keep in space",
+  keep: "Keep in room",
   keptIn: (shelf: "essentials" | "pinned", space: string) =>
     shelf === "essentials" ? `Added to Essentials of ${space}` : `Kept in ${space}`,
-  moveToSpace: "Move to space…",
-  moveTitle: "Move to space",
+  moveToSpace: "Move to room…",
+  moveTitle: "Move to room",
   open: "Open",
   remove: "Remove",
   itemActions: (title: string) => `Actions for ${title}`,
@@ -223,9 +223,9 @@ export const copy = {
       ? `Remove “${name}” from Essentials?`
       : `Remove “${name}” from kept pages?`,
   cannotDelete: (name: string) => `“${name}” cannot be deleted`,
-  lastSpace: "It is your only space. Every device keeps at least one.",
+  lastSpace: "It is your only room. Every device keeps at least one.",
   notEmpty: (items: number, tabs: number) =>
-    `Careful deletes is on, so only an empty space can be deleted. This one still has ${count(items, "kept page", "kept pages")} and ${count(tabs, "tab", "tabs")} here. Remove them first, or turn careful deletes off in Settings › Sync.`,
+    `Careful deletes is on, so only an empty room can be deleted. This one still has ${count(items, "kept page", "kept pages")} and ${count(tabs, "tab", "tabs")} here. Remove them first, or turn careful deletes off in Settings › Sync.`,
   spreadsTo: (devices: readonly string[]) =>
     devices.length
       ? `It is removed on all your linked devices: ${devices.join(", ")}.`
@@ -243,7 +243,7 @@ export const copy = {
     `You can restore it for ${days} days from Settings › Sync › Recently removed.`,
   careful: "Careful deletes",
   carefulHelp:
-    "On: a page or space removed on another device stays here as an open tab, and only an empty space can be deleted. Off: a delete on any device removes it everywhere, after a warning. Every linked device shares this setting.",
+    "On: a page or room removed on another device stays here as an open tab, and only an empty room can be deleted. Off: a delete on any device removes it everywhere, after a warning. Every linked device shares this setting.",
   recentlyRemoved: "Recently removed by sync",
   recentlyRemovedHelp: (days: number) =>
     `What a delete on any device removed. Your Mac keeps it for ${days} days.`,
@@ -253,10 +253,10 @@ export const copy = {
   removedOn: (device: string, when: string) => `Removed on ${device}, ${when}`,
   inSpace: (space: string) => `in ${space}`,
   spaceCount: (pages: number) => count(pages, "page", "pages"),
-  spacesSynced: (when: string) => `Spaces last synced ${when}`,
-  spacesNotSynced: "Spaces have not synced yet.",
+  spacesSynced: (when: string) => `Rooms last synced ${when}`,
+  spacesNotSynced: "Rooms have not synced yet.",
   macTooOld:
-    "ro on your Mac is from before shared spaces. Update it there to share spaces and tabs; history still syncs.",
+    "ro on your Mac is from before shared rooms. Update it there to share rooms and tabs; history still syncs.",
   editsWaiting: (n: number) =>
     n === 1 ? "1 change waits to reach your Mac." : `${n} changes wait to reach your Mac.`,
   copyLink: "Copy link",
@@ -310,7 +310,7 @@ export const copy = {
   pencilTest: "Open Pencil test",
   keyboard: "Keyboard and trackpad",
   keyboardHelp:
-    "Hold Command to see every shortcut. Command-T opens a tab, Command-W closes it, Command-L the address, Control-Tab the next tab, Shift-Command-L the sidebar. In an applet, Option-Command-B goes back to ro and Option-Command-T shows the spaces and applets. With panes on iPad, Option-Command-[ and ] focus the previous and next pane, Control-Command and an arrow focus the pane that way, and Shift-Option-Command and an arrow move the nearest divider. Tab moves between controls and Escape closes a panel. Secondary-click a tab for more.",
+    "Hold Command to see every shortcut. Command-T opens a tab, Command-W closes it, Command-L the address, Control-Tab the next tab, Shift-Command-L the sidebar. In an applet, Option-Command-B goes back to ro and Option-Command-T shows the rooms and applets. With panes on iPad, Option-Command-[ and ] focus the previous and next pane, Control-Command and an arrow focus the pane that way, and Shift-Option-Command and an arrow move the nearest divider. Tab moves between controls and Escape closes a panel. Secondary-click a tab for more.",
   keyboardTest: "Open keyboard and trackpad test",
   tabActions: (title: string) => `Actions for ${title}`,
   duplicateTab: "Duplicate tab",
@@ -331,19 +331,19 @@ export const copy = {
   signIns: "Sign-ins",
   signInsMain: "Main",
   signInsNew: "New sign-ins…",
-  signInsHelp: "Sites in this space keep their own sign-ins.",
+  signInsHelp: "Sites in this room keep their own sign-ins.",
   signInsName: "Name for the new sign-ins",
   signInsAdd: "Add",
   signInsSettingsHelp:
     "Each set keeps its own sign-ins, apart from Main. Only the names sync; sign in once on each device.",
-  noSignIns: "No sign-ins of their own yet. Pick “New sign-ins…” when you edit a space.",
+  noSignIns: "No sign-ins of their own yet. Pick “New sign-ins…” when you edit a room.",
   signInsOf: (name: string) => `${name} sign-ins`,
   signInsUsedBy: (spaces: readonly string[]) =>
-    `Used by ${spaces.join(", ")}. Give ${spaces.length === 1 ? "that space" : "those spaces"} other sign-ins to delete these.`,
-  signInsUnused: "No space uses these sign-ins.",
+    `Used by ${spaces.join(", ")}. Give ${spaces.length === 1 ? "that room" : "those rooms"} other sign-ins to delete these.`,
+  signInsUnused: "No room uses these sign-ins.",
   signInsWaitingTitle: "Sign-ins not available",
   signInsWaiting:
-    "This space's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
+    "This room's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
   useMainSignIns: "Use Main sign-ins here",
   useMainAskTitle: (space: string) => `Use Main sign-ins in ${space}?`,
   useMainAskBody: (tabs: number) =>

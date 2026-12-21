@@ -28,7 +28,7 @@ who gets it, and when.
 - **Sync over your own Tailscale.** ro does not sync for you. Your devices
   talk to each other over your own Tailscale network. We are never in
   between, and we never see anything. The connection is built in, in
-  Settings › Sync. History, your library (spaces, Essentials and kept tabs),
+  Settings › Sync. History, your library (rooms, Essentials and kept tabs),
   each device's open tabs and site icons sync. Private windows, cookies,
   sign-ins and downloads do not.
 - **Applets.** Small web apps, each with its own entry, that open

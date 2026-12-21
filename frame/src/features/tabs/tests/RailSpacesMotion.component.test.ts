@@ -26,7 +26,7 @@ afterEach(() => {
 
 test("the in-app reduce-motion switch stills the space stack's entrance", async () => {
   const screen = await render(RailSpaces, { active });
-  await screen.getByRole("button", { name: "Spaces — Main" }).click();
+  await screen.getByRole("button", { name: "Rooms — Main" }).click();
   const row = screen.container.querySelector<HTMLElement>(".rail-space");
   if (!(row instanceof HTMLElement)) throw new Error("the space stack draws its rows");
   expect(getComputedStyle(row).animationName).toContain("rail-space-in");

@@ -92,7 +92,7 @@ describe("a Mac that stops sending sign-ins", () => {
     expect(waitsForSignIns(library(true), "t1")).toBe(false);
     // Right whether the Mac is away or reachable but older.
     expect(copy.signInsWaiting).toBe(
-      "This space's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
+      "This room's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
     );
   });
 });

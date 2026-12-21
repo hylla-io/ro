@@ -68,7 +68,7 @@
 <li>Every request is signed with a secret made at pairing. The pairing link or code carries that secret, so show it only to your own devices.</li>
 <li>A pairing code lasts 10 minutes, and you approve each new device on your Mac.</li>
 <li>Tailscale encrypts the traffic between your devices. When a direct path is not possible, Tailscale may relay the traffic, still encrypted. ro adds signing on top; it does not add a second layer of encryption.</li>
-<li>What syncs: history, your library (spaces, Essentials and kept tabs), each device's open tabs, and site icons. Your Mac can hand site icons to your phone.</li>
+<li>What syncs: history, your library (rooms, Essentials and kept tabs), each device's open tabs, and site icons. Your Mac can hand site icons to your phone.</li>
 <li>Private windows are never shared. Cookies, sign-ins and downloads do not sync.</li>
 <li>The pairing secret is stored in a private file on each device, not in the Keychain.</li>
 </ul>
@@ -76,14 +76,14 @@
 <h2>What stays on your device</h2>
 <p>All of this stays on your device. We cannot see it.</p>
 <ul>
-<li>On a Mac, ro keeps your history, Essentials and kept tabs, download records, settings, profiles, spaces, tabs and site icons in local database files in its app data folder. The same folder holds your Work documents and runs, AI chats, notes, per-site permissions and zoom levels, user scripts, installed extensions and their data, applets, sync data (paired devices and their secrets), and a backup copy of the main database.</li>
+<li>On a Mac, ro keeps your history, Essentials and kept tabs, download records, settings, profiles, rooms, tabs and site icons in local database files in its app data folder. The same folder holds your Work documents and runs, AI chats, notes, per-site permissions and zoom levels, user scripts, installed extensions and their data, applets, sync data (paired devices and their secrets), and a backup copy of the main database.</li>
 <li>ro adds no encryption of its own to these files. They rely on your device's own protection.</li>
 <li>History is capped at about 50,000 entries and 64 MB per profile. The cap is applied every few hundred visits, so history can briefly run a little over it.</li>
 <li>Cookies and site data are kept by the system web engine (WebKit), one store per profile. Sites that Work visits get a store of their own, kept apart from your browsing.</li>
 <li>Private windows keep nothing on disk after they close.</li>
 <li>Downloaded files go to the folder you choose. Only a small record of each download is kept in ro's database.</li>
 <li>On a Mac, ro writes a private log, and a crash note if it crashes, under <code>~/Library/Logs</code>. Old log files are removed after about a week. ro never sends them anywhere.</li>
-<li>On iPhone and iPad, ro keeps your history in a local database, and your tabs, settings, synced spaces and pairing in small private files in the app's folder. Applets you pair keep their files and notes there too.</li>
+<li>On iPhone and iPad, ro keeps your history in a local database, and your tabs, settings, synced rooms and pairing in small private files in the app's folder. Applets you pair keep their files and notes there too.</li>
 <li>Keys you add for AI connections, and secrets for MCP servers you add, go into the system Keychain, never into a file. On iPhone and iPad they stay on that device and are not in iCloud.</li>
 </ul>
 

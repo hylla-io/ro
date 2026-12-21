@@ -100,35 +100,35 @@ pub struct TabsChange {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LibraryModelError {
-    #[error("that space no longer exists")]
+    #[error("that room no longer exists")]
     UnknownSpace,
     #[error("that page is no longer kept")]
     UnknownItem,
     #[error("that tab is closed")]
     UnknownTab,
-    #[error("a space needs a name")]
+    #[error("a room needs a name")]
     EmptyName,
     #[error("only web pages can be kept")]
     NotWebPage,
-    #[error("there is no space yet: link your Mac, or make a space")]
+    #[error("there is no room yet: link your Mac, or make a room")]
     NoSpace,
     #[error("too many changes wait to reach your Mac; sync first")]
     QueueFull,
-    #[error("the change breaks a limit of spaces and kept pages")]
+    #[error("the change breaks a limit of rooms and kept pages")]
     Invalid,
     #[error("the change is not possible now")]
     Refused,
     #[error("it was changed on another device first")]
     Conflict,
-    #[error("every device keeps at least one space")]
+    #[error("every device keeps at least one room")]
     LastSpace,
-    #[error("in careful mode only an empty space can be deleted")]
+    #[error("in careful mode only an empty room can be deleted")]
     NotEmpty,
-    #[error("your Mac does not offer sign-ins per space yet; update ro there")]
+    #[error("your Mac does not offer sign-ins per room yet; update ro there")]
     LoginsUnsupported,
     #[error("those sign-ins no longer exist")]
     UnknownLoginSet,
-    #[error("spaces still use these sign-ins; give them other sign-ins first")]
+    #[error("rooms still use these sign-ins; give them other sign-ins first")]
     LoginSetInUse,
     #[error("you have the most sets of sign-ins there can be; delete one first")]
     TooManyLoginSets,
@@ -1545,7 +1545,7 @@ impl LibraryModel {
 
         for space in &report.removed_spaces {
             outcome.notices.push(format!(
-                "The space “{}” was deleted on another device.",
+                "The room “{}” was deleted on another device.",
                 space.name
             ));
         }

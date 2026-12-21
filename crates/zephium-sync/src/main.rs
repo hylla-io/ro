@@ -379,7 +379,7 @@ fn first_session() -> zephium_core::session::SessionState {
         spaces: vec![PersistedSpace {
             id: space,
             profile,
-            name: "Space".into(),
+            name: "Room".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
         }],

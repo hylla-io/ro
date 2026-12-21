@@ -143,7 +143,7 @@ impl LibraryService {
         };
         inner.save_error = library_store::save(dir, &inner.model.to_saved())
             .err()
-            .map(|error| format!("spaces could not be saved on this device: {error}"));
+            .map(|error| format!("rooms could not be saved on this device: {error}"));
     }
 
     pub fn state(&self) -> LibraryState {

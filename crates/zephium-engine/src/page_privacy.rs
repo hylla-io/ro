@@ -21,6 +21,9 @@ pub(crate) fn set(privacy: PagePrivacy) {
     REMOVE_TRACKING_CODES.store(privacy.remove_tracking_codes, Ordering::Relaxed);
 }
 
+/// Read where a page view is built or a navigation is judged, which today is
+/// the Mac engine only.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn current() -> PagePrivacy {
     PagePrivacy {
         global_privacy_control: GLOBAL_PRIVACY_CONTROL.load(Ordering::Relaxed),

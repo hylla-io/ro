@@ -19,7 +19,9 @@ stays out of the way. ro is made by Hylla, Inc.
 ro contains no code that contacts a server of ours. All of its code is in this
 repository, so anyone can check these claims. The
 [privacy page](https://ro.hylla.io/privacy.html) lists everything ro sends,
-who gets it, and when.
+who gets it, and when. The
+[protection page](https://ro.hylla.io/protection.html) shows an outside test
+of ro's tracking protection, and what ro does not stop.
 
 ## What it is
 

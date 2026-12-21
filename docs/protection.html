@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C1118" media="(prefers-color-scheme: dark)">
+<title>Protection from tracking — ro</title>
+<meta name="description" content="How ro protects you from tracking: an outside test, what ro does, and what it cannot do.">
+<link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
+<link rel="stylesheet" href="site.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+<header class="site-header">
+<a class="brand" href="index.html"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect class="tile" width="512" height="512" rx="112" fill="#0F1C2E"/>
+<circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
+<path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+<circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
+<path d="M405.92 230.91 A152 152 0 1 1 342.09 130.73" fill="none" stroke="#DCE6F0" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
+<circle cx="384.20" cy="174.33" r="6.5" fill="#DCE6F0"/>
+</svg><span>ro</span></a>
+<nav class="site-nav" aria-label="Site">
+<ul>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="protection.html" aria-current="page">Protection</a></li>
+<li><a href="sync.html">Sync</a></li>
+<li><a href="support.html">Support</a></li>
+<li><a href="https://github.com/hylla-io/ro">Source</a></li>
+</ul>
+</nav>
+<button type="button" class="theme-toggle" data-theme-toggle aria-label="Colour theme: Auto. Switch to Light" title="Colour theme: Auto. Switch to Light"><svg class="theme-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<g class="i-auto"><circle cx="8" cy="8" r="5.75"/><path d="M8 2.25a5.75 5.75 0 0 0 0 11.5z" fill="currentColor" stroke="none"/></g>
+<g class="i-light"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.23 3.23l1.06 1.06M11.71 11.71l1.06 1.06M3.23 12.77l1.06-1.06M11.71 4.29l1.06-1.06"/></g>
+<g class="i-dark"><path d="M13.4 9.7A5.75 5.75 0 1 1 6.3 2.6a4.6 4.6 0 0 0 7.1 7.1z"/></g>
+</svg></button>
+</header>
+<main id="main">
+<h1>How ro protects you from tracking</h1>
+<p class="updated">Last updated: 21 December 2026</p>
+<p class="lead">Ad companies try to follow you from one site to the next. They use cookies, hidden trackers and the small details of your browser. This page shows what an outside test found in ro, why, and what ro cannot do.</p>
+
+<div class="notice" role="note">
+<p><strong class="notice-label">Measured on one Mac on 21 December 2026.</strong> iPhone and iPad are not measured yet.</p>
+</div>
+
+<h2 id="results">What the test found</h2>
+<p>We used Cover Your Tracks, a free test by the Electronic Frontier Foundation (EFF). It acts like a tracker and reports what it could see. We ran it in an ordinary ro window and in a private window, with default settings.</p>
+<div class="table-box" role="region" aria-labelledby="verdicts-caption" tabindex="0">
+<table>
+<caption id="verdicts-caption"><span>EFF's verdicts for ro on a Mac, 21 December 2026.</span></caption>
+<thead>
+<tr><th scope="col">EFF asks</th><th scope="col">ro</th><th scope="col">ro, private window</th></tr>
+</thead>
+<tbody>
+<tr><th scope="row">Overall</th><td>Strong protection against Web tracking</td><td>Strong protection against Web tracking</td></tr>
+<tr><th scope="row">Blocking tracking ads?</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Blocking invisible trackers?</th><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Protecting you from fingerprinting?</th><td>Your browser has a randomized fingerprint</td><td>Your browser has a randomized fingerprint</td></tr>
+</tbody>
+</table>
+</div>
+<p>EFF compares you with the browsers it tested in the past 45 days: about 315,000. A second run later the same day gave the same verdicts.</p>
+
+<h3 id="detail">In detail</h3>
+<p>A fingerprint is a set of small facts about your browser. One fact alone tells a site little. Together they can pick you out of a crowd, with no cookie at all.</p>
+<p>EFF counts each fact in bits. Each bit halves the crowd you hide in. For example, the language <code>en-US</code> is 0.94 bits: about one browser in 2 shares it. Lower is better.</p>
+<div class="table-box table-wide" role="region" aria-labelledby="detail-caption" tabindex="0">
+<table>
+<caption id="detail-caption"><span>What Cover Your Tracks (coveryourtracks.eff.org) read from an ordinary ro window on 21 December 2026. Mac with macOS 27.2.1 and Safari 27.2 installed; ro 0.0.1 built from that day's source; protection on, default settings. The private window gave the same bits on every row except screen size: 16.68 bits, one in 105,148.</span></caption>
+<thead>
+<tr><th scope="col">What a site reads</th><th scope="col">What it got from ro</th><th scope="col" class="num">Bits</th><th scope="col" class="num">One browser in</th></tr>
+</thead>
+<tbody>
+<tr><th scope="row">Browser name (user agent)</th><td>Safari's own: <code>Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15</code></td><td class="num">5.86</td><td class="num">57.96</td></tr>
+<tr><th scope="row">Canvas drawing</th><td>Randomized by first party domain</td><td class="num">0.92</td><td class="num">1.9</td></tr>
+<tr><th scope="row">WebGL drawing</th><td>Randomized by first party domain</td><td class="num">1.0</td><td class="num">2.0</td></tr>
+<tr><th scope="row">Audio</th><td>Randomized by first party domain</td><td class="num">1.41</td><td class="num">2.65</td></tr>
+<tr><th scope="row">Processor count</th><td>Randomized</td><td class="num">1.88</td><td class="num">3.68</td></tr>
+<tr><th scope="row">Screen size and colour depth</th><td>1464×1068, 24-bit</td><td class="num">17.27</td><td class="num">157,721</td></tr>
+<tr><th scope="row">Time zone</th><td>The Mac's own</td><td class="num">4.47</td><td class="num">22.09</td></tr>
+<tr><th scope="row">System fonts</th><td>27 common fonts, such as Arial, Helvetica and Times</td><td class="num">3.57</td><td class="num">11.85</td></tr>
+<tr><th scope="row">WebGL vendor and renderer</th><td><code>Apple Inc.~Apple GPU</code></td><td class="num">3.02</td><td class="num">8.13</td></tr>
+<tr><th scope="row">Platform</th><td><code>MacIntel</code></td><td class="num">2.94</td><td class="num">7.65</td></tr>
+<tr><th scope="row">Language</th><td><code>en-US</code></td><td class="num">0.94</td><td class="num">1.92</td></tr>
+<tr><th scope="row">Do Not Track header</th><td>Not sent</td><td class="num">0.39</td><td class="num">1.31</td></tr>
+<tr><th scope="row">Cookies enabled</th><td>Yes</td><td class="num">0.08</td><td class="num">1.06</td></tr>
+</tbody>
+</table>
+</div>
+<p>How to read it:</p>
+<ul>
+<li><strong>Randomized</strong> means each site gets a slightly different answer. A tracker on one site and the same tracker on another see two different drawings, so they cannot match you up.</li>
+<li><strong>Safari's own name</strong> means sites see ordinary Safari. ro does not stand out.</li>
+<li><strong>Screen size</strong> is the most telling single fact here. Few browsers in EFF's sample reported exactly this size. The number moves as EFF's sample changes: the private window, tested right after, gave 16.68 bits.</li>
+</ul>
+
+<h2 id="why">Why ro scores this way</h2>
+<p>Some of this comes from Apple, and some from ro.</p>
+<h3>From Apple's WebKit</h3>
+<p>ro shows pages with the system's own WebKit, the engine Safari uses. WebKit's tracking prevention limits cookies across sites. On macOS 27, WebKit also randomizes canvas, WebGL, audio and processor-count readings for each site. ro gets all of this from the system. ro's own code does not do it.</p>
+<h3>What ro adds</h3>
+<ul>
+<li><strong>A blocker, on from the start.</strong> It uses nine lists: EasyList, EasyPrivacy and seven uBlock Origin lists. Trackers on those lists never load. EFF's test found both its tracking ads and its invisible trackers blocked. On a Mac, the lists update about once a day. On iPhone and iPad, the lists come with the app.</li>
+<li><strong>Safari's own name.</strong> On a Mac, and now on iPhone and iPad, pages see the browser name Safari sends on the same device. So you look like many other people.</li>
+<li><strong>&ldquo;Do not sell or share my data.&rdquo;</strong> ro sends sites the Global Privacy Control signal. It is on from the start. It needs macOS 27, iOS 27 or iPadOS 27, or later. Turn it off in Settings › Privacy &amp; security › Tracking on a Mac, or Settings › Privacy on iPhone and iPad. We checked it in a real window: an ordinary tab, a private window and a popup all sent <code>Sec-GPC: 1</code>, and pages read <code>navigator.globalPrivacyControl</code> as true.</li>
+<li><strong>Tracking codes taken out of links.</strong> Off until you turn it on, next to the signal above. When it is on, a link to another site loses the codes that only say who clicked. For example, <code>…/b?utm_source=x&amp;id=7&amp;fbclid=y</code> arrives as <code>…/b?id=7</code>: one request, one history entry. Links within one site keep their codes. If a site keeps putting codes back, ro lets it through after three tries, so the page cannot loop. ro removes every name that starts with <code>utm_</code>, and these 17: <code>gclid</code>, <code>dclid</code>, <code>gbraid</code>, <code>wbraid</code>, <code>srsltid</code>, <code>fbclid</code>, <code>igshid</code>, <code>msclkid</code>, <code>twclid</code>, <code>ref_src</code>, <code>ttclid</code>, <code>li_fat_id</code>, <code>yclid</code>, <code>mc_cid</code>, <code>mc_eid</code>, <code>_hsenc</code>, <code>_hsmi</code>.</li>
+<li><strong>Private windows forget.</strong> They keep site data in memory only. Nothing is left on disk after they close.</li>
+<li><strong>Quiet site icons.</strong> ro fetches a site's icon from that site, with no cookies and no referrer. On a Mac the request names Safari, like the page itself. See <a href="privacy.html">Privacy</a> for the details.</li>
+</ul>
+
+<h2 id="limits">What ro does not stop</h2>
+<ul>
+<li><strong>Your IP address.</strong> Every site you visit sees it. ro does not hide it. Use a VPN or Tor for that. ro is not built for anonymity.</li>
+<li><strong>What a site does on its own servers.</strong> A blocker cannot block that. For example, a shop can set a price from your account or your IP address. That is &ldquo;surveillance pricing&rdquo;, and no browser can stop it on the server. ro limits the tracking across sites that feeds it.</li>
+<li><strong>Some facts still tell.</strong> Screen size, time zone and fonts still tell sites something. See the table above.</li>
+<li><strong>The fingerprint result comes from Apple.</strong> The randomizing is done by Apple's engine, not by ro's own code. It depends on your system version.</li>
+<li><strong>One Mac, one day.</strong> EFF's result describes one Mac on 21 December 2026. iPhone and iPad are not measured yet. There is no way yet to run the test there without a person. We will add their results when we have measured them by hand.</li>
+</ul>
+
+<h2 id="no-faking">Why we do not fake more values</h2>
+<p>We could make ro lie about more things, such as its screen size or fonts, to push the numbers down. We do not. A rare browser that lies about itself stands out more, not less. ro aims to look like ordinary Safari, and to block trackers.</p>
+
+<h2 id="check">Check it yourself</h2>
+<ol>
+<li>Open coveryourtracks.eff.org in ro.</li>
+<li>Press &ldquo;Test your browser&rdquo;.</li>
+<li>Compare your results with the tables above.</li>
+</ol>
+<p>Your numbers will differ. They depend on your machine, your window size and EFF's sample on the day.</p>
+<p class="actions"><a class="button-primary" href="https://coveryourtracks.eff.org/">Test your own browser at EFF</a></p>
+</main>
+<footer class="site-footer">
+<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>
+<p><a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a></p>
+</footer>
+</div>
+</body>
+</html>

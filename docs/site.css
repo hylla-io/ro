@@ -253,6 +253,27 @@ code {
 .platforms dt { font-weight: 600; }
 .platforms dd { color: var(--muted); }
 
+/* Tables: each in its own box that scrolls sideways when the screen is
+   narrow, so the page itself never does. The box takes focus, so it can be
+   scrolled with the keyboard. The caption stays put while the table scrolls. */
+.table-box {
+  margin: 1.5rem 0 1.25rem; overflow-x: auto;
+  background: var(--panel); border: 1px solid var(--rule); border-radius: 8px;
+}
+.table-box table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.5; }
+.table-wide table { min-width: 40rem; }
+.table-wide tbody th { width: 11rem; }
+.table-box caption { caption-side: top; text-align: left; }
+.table-box caption span {
+  display: block; position: sticky; left: 0; max-width: min(100%, calc(100vw - 2.5rem - 2px));
+  padding: 0.875rem 1rem 0.625rem; font-size: 0.875rem; color: var(--muted);  /* 7.6:1 / 7.3:1 on --panel */
+}
+.table-box th, .table-box td { padding: 0.625rem 1rem; text-align: left; vertical-align: top; border-top: 1px solid var(--rule); }
+.table-box thead th { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.table-box tbody th { font-weight: 600; }
+.table-box .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table-box code { white-space: normal; overflow-wrap: anywhere; }
+
 /* Footer. */
 .site-footer {
   border-top: 1px solid var(--rule); margin-top: 4rem; padding: 1.75rem 0 3rem;
@@ -265,9 +286,13 @@ code {
 @media (max-width: 40rem) {
   .wrap { padding: 0 1.25rem; }
   .site-header { padding: 1rem 0 0.5rem; }
-  .site-nav { order: 3; width: 100%; margin-left: -0.625rem; }
+  .site-nav { order: 3; width: calc(100% + 1rem); margin: 0 -0.5rem; }
+  .site-nav ul { gap: 0; }
+  .site-nav a { padding: 0 0.5rem; }
   .has-theme-js .theme-toggle { order: 2; margin-left: auto; }
-  .site-nav li:last-child a { padding-right: 0.625rem; }
+  .site-nav li:last-child a { padding-right: 0.5rem; }
+  .table-box th, .table-box td { padding: 0.5rem 0.75rem; }
+  .table-box caption span { padding: 0.75rem 0.75rem 0.5rem; }
   .hero { padding-top: 2.5rem; }
   .hero h1 { font-size: 3.25rem; }
   .hero .tagline { font-size: 1.25rem; }

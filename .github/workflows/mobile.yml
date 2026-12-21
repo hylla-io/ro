@@ -137,6 +137,14 @@ jobs:
           PNPM_HOME="${PNPM_HOME}" PATH="$(dirname "${node_bin}"):$(dirname "${pnpm_bin}"):\$PATH" exec "${pnpm_bin}" "\$@"
           EOF
           sudo chmod 755 /usr/local/bin/pnpm
+          # The same clean PATH does not find this runner's cargo. rustup's
+          # tools answer to the name they are called by, so links do.
+          for tool in cargo rustc rustup; do
+            echo "${tool}: $(command -v "${tool}")"
+            sudo ln -sf "$(command -v "${tool}")" "/usr/local/bin/${tool}"
+          done
+          echo "CARGO_HOME=${CARGO_HOME:-unset} RUSTUP_HOME=${RUSTUP_HOME:-unset}"
+          env -i HOME="${HOME}" PATH=/usr/local/bin:/usr/bin:/bin cargo --version
           env -i PATH=/usr/local/bin:/usr/bin:/bin pnpm --version
           env -i HOME="${HOME}" PATH=/usr/local/bin:/usr/bin:/bin pnpm --dir frame exec node --version
       - name: Show the Xcode and SDKs

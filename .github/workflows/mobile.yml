@@ -2,8 +2,9 @@ name: Mobile
 
 # The iPhone and iPad app (crates/zephium-mobile). CI proves the Rust side
 # compiles for iOS and, in a second job, that the unsigned simulator app
-# builds. Signing and TestFlight upload run on the owner's Mac
-# (crates/zephium-mobile/scripts/testflight.sh), never here.
+# builds and opens a web page in a simulator. Signing and TestFlight upload
+# run on the owner's Mac (crates/zephium-mobile/scripts/testflight.sh), never
+# here.
 
 on:
   push:
@@ -155,4 +156,23 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath "${RUNNER_TEMP}/derived"
           CODE_SIGNING_ALLOWED=NO
+          RO_BUNDLE_ID="$(../../scripts/bundle-id.sh)"
           build
+      # The app opens a page this script serves on 127.0.0.1 and stays up:
+      # a fault at the first page view fails here. The owner's upload runs
+      # the same check on the release build.
+      - name: Open a page in the simulator app
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available | sed -n 's/^ *iPhone[^(]*(\([0-9A-F-]\{36\}\)) .*/\1/p' | tail -n 1)
+          if [ -z "${udid}" ]; then
+            echo "error: no iPhone simulator on this runner" >&2
+            exit 1
+          fi
+          xcrun simctl boot "${udid}"
+          xcrun simctl bootstatus "${udid}" -b
+          app=$(find "${RUNNER_TEMP}/derived/Build/Products/debug-iphonesimulator" -maxdepth 1 -name '*.app' -type d -print | head -n 1)
+          status=0
+          crates/zephium-mobile/scripts/release-smoke.sh --app "${app}" "${udid}" || status=$?
+          xcrun simctl shutdown "${udid}" || true
+          exit "${status}"

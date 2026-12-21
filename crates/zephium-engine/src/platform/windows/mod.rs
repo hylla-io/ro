@@ -151,8 +151,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2Controller,
     ICoreWebView2Environment, ICoreWebView2Environment10, ICoreWebView2Environment5,
     ICoreWebView2Environment7, ICoreWebView2Environment8, ICoreWebView2Profile2,
-    ICoreWebView2Settings4, ICoreWebView2Settings7, ICoreWebView2_10, ICoreWebView2_13,
-    ICoreWebView2_14, ICoreWebView2_18, ICoreWebView2_5,
+    ICoreWebView2Settings2, ICoreWebView2Settings4, ICoreWebView2Settings7, ICoreWebView2_10,
+    ICoreWebView2_13, ICoreWebView2_14, ICoreWebView2_18, ICoreWebView2_5,
     COREWEBVIEW2_BROWSER_PROCESS_EXIT_KIND_FAILED, COREWEBVIEW2_BROWSER_PROCESS_EXIT_KIND_NORMAL,
     COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
     COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT, COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE,
@@ -405,6 +405,16 @@ fn configure_with_credential_denied(
     // the raw-content download-deny boundary.
     let settings4 = settings.cast::<ICoreWebView2Settings4>()?;
     let settings7 = settings.cast::<ICoreWebView2Settings7>()?;
+    // What this view sends as its user agent, so a request made for one of
+    // its pages (its icon) names itself the same way. Best effort.
+    if let Ok(settings2) = settings.cast::<ICoreWebView2Settings2>() {
+        let mut agent = PWSTR::null();
+        if unsafe { settings2.UserAgent(&mut agent) }.is_ok() {
+            if let Some(agent) = take_pwstr_bounded(agent, 512, 512) {
+                crate::page_privacy::record_user_agent(&agent);
+            }
+        }
+    }
     unsafe {
         settings.SetAreHostObjectsAllowed(false)?;
         settings.SetIsWebMessageEnabled(false)?;

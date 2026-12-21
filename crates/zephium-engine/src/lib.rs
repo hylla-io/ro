@@ -33,6 +33,8 @@ mod layout_queue;
 mod motion_curve;
 mod navigation_epoch;
 mod network;
+mod page_privacy;
+pub use page_privacy::page_user_agent;
 #[cfg(any(target_os = "windows", test))]
 mod replay_witness;
 #[cfg(any(target_os = "windows", test))]
@@ -1224,6 +1226,7 @@ impl RetirementGate {
             | event @ EngineEvent::InsecureAutofillRequested { id }
             | event @ EngineEvent::FocusBlocked { id, .. }
             | event @ EngineEvent::NavigationBlocked { id, .. }
+            | event @ EngineEvent::TrackingCodesRemoved { id, .. }
             | event @ EngineEvent::NativeTabOpened { id, .. }
             | event @ EngineEvent::LinkedDownloadStarted { id }
             | event @ EngineEvent::NewWindowRequested { id, .. }
@@ -3110,6 +3113,18 @@ impl Engine for WebviewEngine {
         self.run_for_active_item(item, move |host| host.allow_blocked_navigation(item, &url))
     }
 
+    fn allow_tracking_codes_once(&self, item: ItemId, url: String) -> NativeDispatch {
+        #[cfg(target_os = "macos")]
+        {
+            self.run_for_active_item(item, move |host| host.allow_tracking_codes_once(item, &url))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (item, url);
+            NativeDispatch::Unsupported
+        }
+    }
+
     fn allow_certificate_exception(&self, item: ItemId, url: String) -> NativeDispatch {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
@@ -3871,6 +3886,10 @@ impl Engine for WebviewEngine {
 
     fn set_proxy(&self, proxy: Option<zephium_core::proxy::ProxyServer>) {
         network::set(proxy);
+    }
+
+    fn set_page_privacy(&self, privacy: zephium_core::link_privacy::PagePrivacy) {
+        page_privacy::set(privacy);
     }
 
     fn set_shortcuts(&self, shortcuts: Vec<Shortcut>) {

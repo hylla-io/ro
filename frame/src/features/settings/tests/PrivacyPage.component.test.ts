@@ -52,6 +52,17 @@ test("the release page offers browsing data that works and none of the previews"
   await expect.element(page.getByRole("button", { name: "Clear…" })).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Manage…" })).toBeVisible();
 
+  await expect
+    .element(page.getByRole("switch", { name: "Remove tracking codes from links" }))
+    .toBeVisible();
+  await expect
+    .element(
+      page.getByRole("switch", {
+        name: "Tell sites not to sell or share my data (Global Privacy Control)",
+      }),
+    )
+    .toBeVisible();
+
   const text = screen.container.textContent;
   expect(text).not.toContain("Microsoft Defender SmartScreen");
   expect(text).not.toContain("Windows diagnostic settings");

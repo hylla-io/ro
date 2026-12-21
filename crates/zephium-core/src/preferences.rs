@@ -70,6 +70,8 @@ pub const KEYS: &[&str] = &[
     "work.favourite-models",
     "zoom.default",
     "privacy.smartscreen",
+    crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY,
+    crate::link_privacy::REMOVE_TRACKING_CODES_KEY,
     EXTENSION_UPDATE_CHECKS,
 ];
 
@@ -359,6 +361,8 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
         | "performance.sleep"
         | "updates.auto-check"
         | "privacy.smartscreen"
+        | crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY
+        | crate::link_privacy::REMOVE_TRACKING_CODES_KEY
         | "focus.breaks" => {
             matches!(value, "true" | "false")
         }
@@ -414,6 +418,20 @@ mod tests {
         assert!(value_allowed("privacy.smartscreen", "true"));
         assert!(value_allowed("privacy.smartscreen", "false"));
         assert!(!value_allowed("privacy.smartscreen", "off"));
+    }
+
+    #[test]
+    fn page_privacy_choices_are_known_keys_with_boolean_values() {
+        for key in [
+            crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY,
+            crate::link_privacy::REMOVE_TRACKING_CODES_KEY,
+        ] {
+            assert!(KEYS.contains(&key));
+            assert!(value_allowed(key, "true"));
+            assert!(value_allowed(key, "false"));
+            assert!(!value_allowed(key, "off"));
+            assert!(!value_allowed(key, ""));
+        }
     }
 
     #[test]

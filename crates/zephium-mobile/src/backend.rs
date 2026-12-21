@@ -518,6 +518,8 @@ mod tests {
                 search_engine: crate::contract::SearchEngine::Google,
                 content_blocking: false,
                 page_layout: crate::contract::PageLayout::Standard,
+                global_privacy_control: false,
+                remove_tracking_codes: false,
             },
             sync_enabled: false,
             button: ButtonPlaces {
@@ -586,6 +588,7 @@ mod tests {
             prefs.settings.page_layout,
             crate::contract::PageLayout::Whole
         );
+        assert!(prefs.settings.global_privacy_control && !prefs.settings.remove_tracking_codes);
         assert_eq!(prefs.button, ButtonPlaces::default());
     }
 

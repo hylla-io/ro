@@ -391,11 +391,27 @@ impl Shell {
         origin: String,
         rgba: Option<Vec<u8>>,
     ) {
+        self.settle_favicon_probe(profile, origin, rgba, true);
+    }
+
+    /// The prober did not ask: the route was not direct. Nothing is
+    /// remembered, so the origin is asked again once someone wants it.
+    pub(super) fn favicon_not_probed(&mut self, profile: ProfileId, origin: String) {
+        self.settle_favicon_probe(profile, origin, None, false);
+    }
+
+    fn settle_favicon_probe(
+        &mut self,
+        profile: ProfileId,
+        origin: String,
+        rgba: Option<Vec<u8>>,
+        asked: bool,
+    ) {
         let key = (profile, origin);
         if !self.favicons.probe.in_flight.remove(&key) {
             return;
         }
-        let cancelled = self.favicons.probe.cancelled.remove(&key);
+        let cancelled = self.favicons.probe.cancelled.remove(&key) || !asked;
         let admitted = self.profiles.get(profile).is_some()
             && rgba
                 .as_deref()

@@ -360,7 +360,13 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     sync: options.paired
       ? { paired: true, enabled: true, lastSyncAt: now() - 240, macName: "MacBook Pro" }
       : { paired: false, enabled: false },
-    settings: { searchEngine: "duckduckgo", contentBlocking: true, pageLayout: "whole" },
+    settings: {
+      searchEngine: "duckduckgo",
+      contentBlocking: true,
+      pageLayout: "whole",
+      globalPrivacyControl: true,
+      removeTrackingCodes: false,
+    },
     navigation: false,
     ...(options.device ? { device: options.device } : {}),
   };

@@ -253,6 +253,134 @@ fn an_app_link_from_another_site_is_heard_only_after_a_click() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn webkits_navigation_facts_decide_which_navigations_lose_their_tracking_codes() {
+    use wry::AppleNavigationType::*;
+    use zephium_core::link_privacy::TrackingCodeState;
+    let target = "https://shop.example/p?utm_source=news&k=v";
+    let clean = Some("https://shop.example/p?k=v");
+    let action = |navigation_type, is_get, target_is_main_frame, source_host: Option<&str>| {
+        wry::AppleNavigationAction {
+            navigation_type,
+            is_get,
+            user_initiated: true,
+            target_is_main_frame,
+            source: source_host.map(|host| wry::AppleNavigationSource {
+                is_main_frame: true,
+                scheme: "https".into(),
+                host: host.into(),
+                port: 0,
+            }),
+        }
+    };
+    // (WebKit's cause, GET, main frame, source host, paused, expected)
+    let cases = [
+        (
+            LinkActivated,
+            true,
+            Some(true),
+            Some("news.example"),
+            false,
+            clean,
+        ),
+        (Other, true, Some(true), Some("news.example"), false, clean),
+        (Other, true, Some(true), None, false, clean),
+        (
+            LinkActivated,
+            true,
+            Some(true),
+            Some("www.shop.example"),
+            false,
+            None,
+        ),
+        (
+            LinkActivated,
+            true,
+            Some(true),
+            Some("news.example"),
+            true,
+            None,
+        ),
+        (
+            LinkActivated,
+            false,
+            Some(true),
+            Some("news.example"),
+            false,
+            None,
+        ),
+        (
+            LinkActivated,
+            true,
+            Some(false),
+            Some("news.example"),
+            false,
+            None,
+        ),
+        (LinkActivated, true, None, Some("news.example"), false, None),
+        (
+            FormSubmitted,
+            true,
+            Some(true),
+            Some("news.example"),
+            false,
+            None,
+        ),
+        (
+            FormResubmitted,
+            true,
+            Some(true),
+            Some("news.example"),
+            false,
+            None,
+        ),
+        (
+            BackForward,
+            true,
+            Some(true),
+            Some("news.example"),
+            false,
+            None,
+        ),
+        (Reload, true, Some(true), Some("news.example"), false, None),
+    ];
+    for (kind, is_get, main_frame, source, paused, expected) in cases {
+        let action = action(kind, is_get, main_frame, source);
+        let facts = apple_navigation_facts(target, &action);
+        let mut state = TrackingCodeState::default();
+        assert_eq!(
+            state
+                .replacement(&facts, true, || paused, std::time::Instant::now())
+                .as_deref(),
+            expected,
+            "{kind:?} get={is_get} main={main_frame:?} source={source:?} paused={paused}"
+        );
+    }
+}
+
+#[test]
+fn only_page_views_built_here_replace_a_navigation_and_a_popup_keeps_its_first_request() {
+    let construction = include_str!("../construction.rs");
+    assert!(construction.contains("TrackingCodeState::for_popup()"));
+    assert!(construction.contains("if native_popup {"));
+    // Work's own views, extension views and the probes never stop a
+    // navigation for tracking codes: the shell would not reopen it there.
+    for (name, source) in [
+        (
+            "agent_context",
+            include_str!("../../platform/macos/agent_context.rs"),
+        ),
+        (
+            "page_reader_probe",
+            include_str!("../../platform/macos/page_reader_probe.rs"),
+        ),
+    ] {
+        assert!(!source.contains("TrackingCodesRemoved"), "{name}");
+        assert!(!source.contains("link_privacy"), "{name}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn a_frame_whose_site_cannot_be_named_never_speaks_for_the_tab() {
     use zephium_core::navigation::AppLinkSource;
     let source = |is_main_frame, scheme: &str, host: &str| wry::AppleNavigationSource {

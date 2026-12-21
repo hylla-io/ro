@@ -95,7 +95,7 @@ impl ViewSiteScope {
         let paused = self.paused_at(&self.target.borrow());
         self.pause.set(paused);
     }
-    fn explicitly_paused_at(&self, url: &str) -> bool {
+    pub(super) fn explicitly_paused_at(&self, url: &str) -> bool {
         self.preferences
             .borrow()
             .as_ref()

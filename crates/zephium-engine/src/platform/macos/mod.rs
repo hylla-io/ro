@@ -383,6 +383,37 @@ pub(crate) fn safari_user_agent() -> &'static str {
     })
 }
 
+/// Turns the Global Privacy Control signal on for every page the
+/// configuration's views show, when the person has not turned it off. Public
+/// WebKit API from macOS 27 (`WKWebpagePreferences.globalPrivacyControlEnabled`,
+/// not yet in objc2-web-kit); an older WebKit lacks the selector and is
+/// skipped. Every page configuration calls it: tabs, private windows,
+/// sign-in sets and Work's views (`agent_context`), whose pages act for the
+/// person. Extensions' own views do not: they show extension pages, not
+/// websites.
+pub(super) fn apply_global_privacy_control(configuration: &WKWebViewConfiguration) {
+    if !crate::page_privacy::current().global_privacy_control {
+        return;
+    }
+    // SAFETY: main thread (the caller holds a MainThreadMarker); the
+    // preferences object is owned by the configuration, and the selector is
+    // sent only after WebKit says it responds to it.
+    unsafe {
+        let preferences: Option<Retained<objc2_foundation::NSObject>> =
+            objc2::msg_send![configuration, defaultWebpagePreferences];
+        let Some(preferences) = preferences else {
+            return;
+        };
+        let responds: bool = objc2::msg_send![
+            &*preferences,
+            respondsToSelector: objc2::sel!(setGlobalPrivacyControlEnabled:)
+        ];
+        if responds {
+            let () = objc2::msg_send![&*preferences, setGlobalPrivacyControlEnabled: true];
+        }
+    }
+}
+
 fn installed_safari_version() -> Option<String> {
     use objc2_foundation::{ns_string, NSBundle, NSString};
     let bundle = NSBundle::bundleWithPath(ns_string!("/Applications/Safari.app"))?;
@@ -431,6 +462,7 @@ pub(crate) fn new_configuration_with_data_store(
         return Err("WKWebViewConfiguration did not retain the requested website data store");
     }
     proxy::apply(&configuration, crate::network::current().as_ref())?;
+    apply_global_privacy_control(&configuration);
     Ok(configuration)
 }
 
@@ -469,6 +501,7 @@ pub(crate) fn new_login_set_configuration(
         return Err("WKWebViewConfiguration did not retain the sign-in set's store");
     }
     proxy::apply(&configuration, crate::network::current().as_ref())?;
+    apply_global_privacy_control(&configuration);
     Ok(configuration)
 }
 
@@ -801,6 +834,53 @@ mod tests {
             profile_store_plan(profile, &[first, second, first, profile.bytes()]),
             vec![profile.bytes(), work, first, second]
         );
+    }
+
+    /// Every page configuration a function hands out, each `Ok(configuration)`
+    /// in it, has the Global Privacy Control choice applied first.
+    fn every_configuration_carries_the_signal(source: &str, function: &str) -> bool {
+        let Some(body) = source
+            .split(&format!("fn {function}("))
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+        else {
+            return false;
+        };
+        let body: String = body.split_whitespace().collect();
+        let handed_out = body.matches("Ok(configuration)").count();
+        handed_out > 0
+            && body
+                .matches("apply_global_privacy_control(&configuration);Ok(configuration)")
+                .count()
+                == handed_out
+    }
+
+    #[test]
+    fn global_privacy_control_is_applied_to_tabs_private_windows_sign_in_sets_and_work() {
+        let platform = include_str!("mod.rs");
+        let work = include_str!("agent_context.rs");
+        let cases = [
+            (platform, "new_configuration_with_data_store"),
+            (platform, "new_login_set_configuration"),
+            (work, "new_owned_agent_configuration"),
+        ];
+        for (source, function) in cases {
+            assert!(
+                every_configuration_carries_the_signal(source, function),
+                "{function}"
+            );
+            // The check fails when a branch forgets it.
+            let start = source.find(&format!("fn {function}(")).unwrap();
+            let forgot = format!(
+                "{}{}",
+                &source[..start],
+                source[start..].replacen("apply_global_privacy_control(&configuration);", "", 1)
+            );
+            assert!(
+                !every_configuration_carries_the_signal(&forgot, function),
+                "{function}"
+            );
+        }
     }
 
     #[test]

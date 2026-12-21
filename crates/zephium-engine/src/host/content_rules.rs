@@ -1467,6 +1467,17 @@ impl EngineHost {
         }
     }
 
+    /// The shell will open `url`, a navigation this view stopped for its
+    /// tracking codes, as it was: the view lets it through once.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn allow_tracking_codes_once(&mut self, item: zephium_core::ids::ItemId, url: &str) {
+        if let Some(view) = self.views.get(&item) {
+            if let Ok(mut state) = view.tracking_codes.try_borrow_mut() {
+                state.let_through_once(url);
+            }
+        }
+    }
+
     pub(super) fn retire_content_policy(&mut self, profile: ProfileId) {
         self.content_policies.remove(&profile);
         self.blocker_sites.remove(&profile);

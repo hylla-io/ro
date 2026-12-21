@@ -79,7 +79,13 @@ const initial = (): State => ({
   tabs: [],
   activeId: null,
   sync: { paired: false, enabled: false },
-  settings: { searchEngine: "duckduckgo", contentBlocking: true, pageLayout: "whole" },
+  settings: {
+    searchEngine: "duckduckgo",
+    contentBlocking: true,
+    pageLayout: "whole",
+    globalPrivacyControl: true,
+    removeTrackingCodes: false,
+  },
   navigation: false,
 });
 
@@ -699,6 +705,14 @@ export class MobileController {
 
   async setPageLayout(pageLayout: PageLayoutMode): Promise<void> {
     await this.#saveSettings({ ...this.state.settings, pageLayout });
+  }
+
+  async setGlobalPrivacyControl(globalPrivacyControl: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, globalPrivacyControl });
+  }
+
+  async setRemoveTrackingCodes(removeTrackingCodes: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, removeTrackingCodes });
   }
 
   /** False, with nothing sent, when the text is not a pairing link. */

@@ -11,6 +11,18 @@
 //! fixed 32x32 RGBA raster the renderer path produces. An icon that needs the
 //! page's cookies, or a vector, is the page's to decode. Diagnostics carry
 //! bytes and outcome class, never an address.
+//!
+//! A request names itself with the user agent the person's page views send,
+//! never as ro. It sends no `Accept-Language`: what a WKWebView page sends
+//! there is decided by the system's network layer, not by WebKit's source,
+//! so the fetch does not guess. It goes out only while the route is direct,
+//! with no proxy chosen in ro (the shell stops the prober then) and none set
+//! in the system: the client resolves names itself so it can refuse private
+//! addresses, which a proxy would bypass, so behind a proxy it sends nothing
+//! rather than go around it and show the person's own address. An open
+//! tab's page then draws its icon itself, through the proxy. An origin with
+//! no open page (a bookmark, a tab not yet loaded) gets no icon from the
+//! network until the route is direct again; it is not remembered as failed.
 
 use std::io::Cursor;
 use std::time::Duration;
@@ -36,9 +48,8 @@ const ENGINE_SOURCE: &str = "engine";
 const MAX_LINKS: usize = 64;
 const MAX_DECODED_SIDE: u32 = 1024;
 const MAX_DECODE_ALLOC: u64 = 16 * 1024 * 1024;
-/// The agent browser's product user agent.
-const WORK_USER_AGENT: &str = "ro-Agent-Browser/0.1";
 const REPLY_ATTEMPTS: usize = 20;
+use zephium_agentic::public_asset::ROUTE_SETTLE_WAIT;
 const REPLY_RETRY: Duration = Duration::from_millis(250);
 
 /// Why a probe produced no icon. Never carries response content.
@@ -69,7 +80,24 @@ impl ProbePolicy {
     }
 }
 
-fn client(policy: ProbePolicy) -> Option<Client> {
+/// How a request for a page's icon names itself: as the page views do.
+#[derive(Clone)]
+struct PageIdentity {
+    user_agent: String,
+}
+
+impl PageIdentity {
+    /// What the person's page views send, once the engine knows it.
+    fn current() -> Option<Self> {
+        Some(Self {
+            user_agent: zephium_engine::page_user_agent()?,
+        })
+    }
+}
+
+fn client(policy: ProbePolicy, identity: &PageIdentity) -> Option<Client> {
+    // Ignores the environment's proxy: the vetting resolver must see every
+    // destination. A proxy in force stops the fetch instead (see `install`).
     let builder = Client::builder().no_proxy();
     let builder = match policy {
         ProbePolicy::Product => builder
@@ -91,50 +119,105 @@ fn client(policy: ProbePolicy) -> Option<Client> {
         .timeout(PROBE_TIMEOUT)
         .connect_timeout(PROBE_TIMEOUT)
         .pool_max_idle_per_host(0)
-        .user_agent(WORK_USER_AGENT)
+        .user_agent(identity.user_agent.as_str())
         .build()
         .ok()
 }
 
+/// The client for one request, or `None` when the page views' identity is
+/// not known yet or the client does not build: the request then fails and
+/// the page draws its icon itself.
+fn product_client() -> Option<Client> {
+    let identity = PageIdentity::current()?;
+    let built = client(ProbePolicy::Product, &identity);
+    if built.is_none() {
+        crate::write_diagnostic(format_args!("favicon: probe client did not build"));
+    }
+    built
+}
+
+/// Runs one fetch only while the shared route is direct: no proxy chosen in
+/// ro and none set in the system. Waits at most `bound` for a route not yet
+/// known; otherwise, or once the route changes, the fetch never starts or
+/// stops, and the answer is `None`.
+async fn while_direct<T>(
+    routes: &zephium_agentic::public_asset::RouteSource,
+    bound: Duration,
+    fetch: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    let _ = tokio::time::timeout(bound, routes.settled()).await;
+    routes.while_direct(fetch).await.ok()
+}
+
 /// Attaches the prober to the shell. Each request answers exactly once.
-/// `_routes` is the route every anonymous reader shares; the prober does not
-/// consult it yet.
+/// `routes` is the route every anonymous reader shares.
 pub(crate) fn install(
     shell: &zephium_app::Handle,
-    _routes: zephium_agentic::public_asset::RouteSource,
+    routes: zephium_agentic::public_asset::RouteSource,
 ) {
-    let Some(client) = client(ProbePolicy::Product) else {
-        crate::write_diagnostic(format_args!("favicon: probe client did not build"));
-        return;
-    };
     let reply = shell.callback_handle();
     let cancel_network = tokio::sync::watch::Sender::new(());
     let cancellations = cancel_network.clone();
     let prober: zephium_app::FaviconProber = std::sync::Arc::new(move |request| {
-        let client = client.clone();
+        let routes = routes.clone();
         let reply = reply.clone();
         let mut cancelled = cancellations.subscribe();
         tauri::async_runtime::spawn(async move {
             match request {
                 FaviconProbe::Origin { profile, origin } => {
-                    let (rgba, bytes, outcome) = tokio::select! {
-                        biased;
-                        _ = cancelled.changed() => (None, 0, ProbeOutcome::Refused),
-                        result = probe(&client, ProbePolicy::Product, &origin) => result,
+                    // `None`: not asked, because the route is not direct or
+                    // the page views' identity is not known yet.
+                    let fetch = async {
+                        let client = product_client()?;
+                        while_direct(
+                            &routes,
+                            ROUTE_SETTLE_WAIT,
+                            probe(&client, ProbePolicy::Product, &origin),
+                        )
+                        .await
                     };
-                    crate::work_provider::record_diagnostic(format_args!(
-                        "favicon: phase=probe bytes={bytes} outcome={outcome:?}"
-                    ));
-                    answer(&reply, profile, origin, rgba).await;
+                    let probed = tokio::select! {
+                        biased;
+                        _ = cancelled.changed() => Some((None, 0, ProbeOutcome::Refused)),
+                        result = fetch => result,
+                    };
+                    match probed {
+                        Some((rgba, bytes, outcome)) => {
+                            crate::work_provider::record_diagnostic(format_args!(
+                                "favicon: phase=probe bytes={bytes} outcome={outcome:?}"
+                            ));
+                            answer(&reply, profile, origin, rgba).await;
+                        }
+                        None => {
+                            crate::work_provider::record_diagnostic(format_args!(
+                                "favicon: phase=probe outcome=not-asked"
+                            ));
+                            answer_not_probed(&reply, profile, origin).await;
+                        }
+                    }
                 }
                 FaviconProbe::Page { ticket, source, .. } => {
-                    let fetched = if matches!(source, FaviconPageSource::Encoded(_)) {
-                        fetch_page_icon(&client, ProbePolicy::Product, source).await
-                    } else {
-                        tokio::select! {
-                            biased;
-                            _ = cancelled.changed() => PageFetch::default(),
-                            result = fetch_page_icon(&client, ProbePolicy::Product, source) => result,
+                    let fetched = match source {
+                        FaviconPageSource::Encoded(png) => decode_engine_icon(png),
+                        FaviconPageSource::Addresses(addresses) => {
+                            let fetch = async {
+                                let Some(client) = product_client() else {
+                                    return refused_page(addresses.clone());
+                                };
+                                let source = FaviconPageSource::Addresses(addresses.clone());
+                                while_direct(
+                                    &routes,
+                                    ROUTE_SETTLE_WAIT,
+                                    fetch_page_icon(&client, ProbePolicy::Product, source),
+                                )
+                                .await
+                                .unwrap_or_else(|| refused_page(addresses.clone()))
+                            };
+                            tokio::select! {
+                                biased;
+                                _ = cancelled.changed() => PageFetch::default(),
+                                result = fetch => result,
+                            }
                         }
                     };
                     crate::work_provider::record_diagnostic(format_args!(
@@ -173,6 +256,20 @@ async fn answer(reply: &CallbackHandle, profile: ProfileId, origin: String, rgba
     }
 }
 
+/// The prober did not ask for the origin; the shell does not remember it as
+/// failed.
+async fn answer_not_probed(reply: &CallbackHandle, profile: ProfileId, origin: String) {
+    for _ in 0..REPLY_ATTEMPTS {
+        if reply.dispatch(Command::FaviconNotProbed {
+            profile,
+            origin: origin.clone(),
+        }) {
+            return;
+        }
+        tokio::time::sleep(REPLY_RETRY).await;
+    }
+}
+
 /// What one page request produced.
 #[derive(Default)]
 struct PageFetch {
@@ -198,6 +295,27 @@ async fn answer_page(reply: &CallbackHandle, ticket: u64, fetched: PageFetch) {
     }
 }
 
+/// The engine's own PNG of a page's icon, decoded; no network.
+fn decode_engine_icon(png: Vec<u8>) -> PageFetch {
+    let rgba = (png.len() <= MAX_ENGINE_ICON_BYTES)
+        .then(|| rasterize(&png))
+        .flatten();
+    PageFetch {
+        source: rgba.is_some().then(|| ENGINE_SOURCE.to_owned()),
+        rgba,
+        failed: Vec::new(),
+        bytes: png.len(),
+    }
+}
+
+/// Addresses the prober did not ask for: the page decodes what it can.
+fn refused_page(addresses: Vec<String>) -> PageFetch {
+    PageFetch {
+        failed: addresses.into_iter().take(MAX_CANDIDATES_TRIED).collect(),
+        ..PageFetch::default()
+    }
+}
+
 /// The best-first addresses a page declared, one request each until one
 /// decodes, or the engine's own PNG. An address is only ever asked for here,
 /// never sent anything of the page's.
@@ -207,17 +325,7 @@ async fn fetch_page_icon(
     source: FaviconPageSource,
 ) -> PageFetch {
     let addresses = match source {
-        FaviconPageSource::Encoded(png) => {
-            let rgba = (png.len() <= MAX_ENGINE_ICON_BYTES)
-                .then(|| rasterize(&png))
-                .flatten();
-            return PageFetch {
-                source: rgba.is_some().then(|| ENGINE_SOURCE.to_owned()),
-                rgba,
-                failed: Vec::new(),
-                bytes: png.len(),
-            };
-        }
+        FaviconPageSource::Encoded(png) => return decode_engine_icon(png),
         FaviconPageSource::Addresses(addresses) => addresses,
     };
     let mut fetched = PageFetch::default();
@@ -684,6 +792,77 @@ mod tests {
             .into_bytes()
     }
 
+    fn identity() -> PageIdentity {
+        PageIdentity {
+            user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Safari/605.1.15".into(),
+        }
+    }
+
+    #[test]
+    fn the_product_identity_is_the_page_views_own() {
+        #[cfg(target_os = "macos")]
+        {
+            let identity = PageIdentity::current().unwrap();
+            assert!(identity.user_agent.starts_with("Mozilla/5.0 (Macintosh;"));
+            assert!(identity.user_agent.contains(" Safari/"));
+            assert!(!identity.user_agent.contains("ro-"));
+        }
+        if let Some(identity) = PageIdentity::current() {
+            assert_eq!(Some(identity.user_agent), zephium_engine::page_user_agent());
+        }
+    }
+
+    /// Whether `while_direct` ran the fetch, on a route source whose app
+    /// setting is `app` (`None`: never reported, so the route stays
+    /// unknown), waiting at most `bound` for it to settle.
+    fn fetched_on(app: Option<Option<&str>>, bound: Duration) -> Option<bool> {
+        let routes =
+            zephium_agentic::public_asset::RouteSource::new(tauri::async_runtime::handle().inner());
+        if let Some(app) = app {
+            routes.set_app_proxy(
+                app.and_then(|address| zephium_core::proxy::from_settings("http", address)),
+            );
+        }
+        let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let fetch = {
+            let ran = ran.clone();
+            async move { ran.store(true, std::sync::atomic::Ordering::SeqCst) }
+        };
+        let answered = run(async {
+            tokio::time::timeout(Duration::from_secs(10), while_direct(&routes, bound, fetch)).await
+        });
+        answered
+            .ok()
+            .map(|_| ran.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[test]
+    fn behind_a_proxy_the_prober_sends_nothing() {
+        assert_eq!(
+            fetched_on(Some(Some("proxy.example:3128")), ROUTE_SETTLE_WAIT),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn a_route_that_never_settles_is_waited_for_only_so_long_and_then_refused() {
+        assert_eq!(
+            fetched_on(None, Duration::from_millis(50)),
+            Some(false),
+            "the wait for the route is bounded"
+        );
+    }
+
+    #[test]
+    fn a_refused_page_names_the_addresses_it_did_not_ask_for() {
+        let addresses: Vec<String> = (0..5)
+            .map(|n| format!("https://a.example/{n}.png"))
+            .collect();
+        let fetched = refused_page(addresses.clone());
+        assert!(fetched.rgba.is_none() && fetched.bytes == 0);
+        assert_eq!(fetched.failed, addresses[..MAX_CANDIDATES_TRIED]);
+    }
+
     fn run<T>(future: impl std::future::Future<Output = T>) -> T {
         tauri::async_runtime::block_on(future)
     }
@@ -694,7 +873,7 @@ mod tests {
         if std::env::var_os(CHILD).is_some() {
             use std::error::Error;
 
-            let client = client(ProbePolicy::Product).unwrap();
+            let client = client(ProbePolicy::Product, &identity()).unwrap();
             // Exercise the connector directly with a hostname that resolves locally.
             let error = run(async { client.get("https://localhost/").send().await }).unwrap_err();
             let mut sources = std::iter::successors(error.source(), |&source| source.source());
@@ -737,7 +916,7 @@ mod tests {
             ),
             ok("image/png", &icon),
         ]);
-        let client = client(ProbePolicy::Local).unwrap();
+        let client = client(ProbePolicy::Local, &identity()).unwrap();
         let (rgba, bytes, outcome) = run(probe(&client, ProbePolicy::Local, &origin));
         assert_eq!(outcome, ProbeOutcome::Found);
         assert_eq!(rgba.map(|rgba| rgba.len()), Some(RGBA32_BYTES));
@@ -752,7 +931,7 @@ mod tests {
             ok("image/png", &vec![0; MAX_ICON_BYTES + 1]),
             ok("text/html", &vec![b' '; MAX_HEAD_BYTES * 2]),
         ]);
-        let client = client(ProbePolicy::Local).unwrap();
+        let client = client(ProbePolicy::Local, &identity()).unwrap();
         let base = Url::parse(&origin).unwrap();
         assert_eq!(
             run(fetch(
@@ -775,7 +954,7 @@ mod tests {
             redirect("/two"),
             ok("image/png", &icon),
         ]);
-        let client = client(ProbePolicy::Local).unwrap();
+        let client = client(ProbePolicy::Local, &identity()).unwrap();
         let url = Url::parse(&origin).unwrap().join("/favicon.ico").unwrap();
         let (bytes, landed) = run(fetch(&client, url, MAX_ICON_BYTES, false)).unwrap();
         assert_eq!(bytes, icon);
@@ -798,7 +977,7 @@ mod tests {
     fn a_redirect_off_https_is_not_followed_by_the_product_client() {
         let policy = ProbePolicy::Product;
         assert!(!policy.admits(&Url::parse("http://example.com/favicon.ico").unwrap()));
-        assert!(client(policy).is_some());
+        assert!(client(policy, &identity()).is_some());
     }
 
     #[test]
@@ -810,7 +989,7 @@ mod tests {
             ok("image/png", &icon),
             ok("image/png", &icon),
         ]);
-        let client = client(ProbePolicy::Local).unwrap();
+        let client = client(ProbePolicy::Local, &identity()).unwrap();
         let addresses: Vec<String> = ["/a.png", "/login.png", "/c.png", "/never.png"]
             .iter()
             .map(|path| format!("{origin}{path}"))
@@ -835,7 +1014,7 @@ mod tests {
             ok("text/html", b"x"),
             ok("text/html", b"x"),
         ]);
-        let client = client(ProbePolicy::Local).unwrap();
+        let client = client(ProbePolicy::Local, &identity()).unwrap();
         let addresses: Vec<String> = (0..5).map(|n| format!("{origin}/{n}.png")).collect();
         let fetched = run(fetch_page_icon(
             &client,
@@ -849,7 +1028,7 @@ mod tests {
 
     #[test]
     fn the_product_client_never_asks_for_a_plain_or_inward_address() {
-        let client = client(ProbePolicy::Product).unwrap();
+        let client = client(ProbePolicy::Product, &identity()).unwrap();
         let fetched = run(fetch_page_icon(
             &client,
             ProbePolicy::Product,
@@ -883,7 +1062,7 @@ mod tests {
             let _ = head.send(String::from_utf8_lossy(&request[..read]).to_ascii_lowercase());
             let _ = stream.write_all(&ok("image/png", &png(16, 16)));
         });
-        let client = client(ProbePolicy::Local).unwrap();
+        let client = client(ProbePolicy::Local, &identity()).unwrap();
         let fetched = run(fetch_page_icon(
             &client,
             ProbePolicy::Local,
@@ -894,12 +1073,20 @@ mod tests {
         for header in ["cookie:", "authorization:", "referer:", "origin:"] {
             assert!(!head.contains(header), "{header} was sent:\n{head}");
         }
-        assert!(head.contains("user-agent: ro-agent-browser"));
+        // It names itself as the page views do, and never as ro.
+        assert!(head.contains(&format!(
+            "user-agent: {}",
+            identity().user_agent.to_ascii_lowercase()
+        )));
+        // No language list: what a WKWebView page sends is decided by the
+        // system's network layer, not WebKit, so the fetch does not guess.
+        assert!(!head.contains("accept-language:"), "{head}");
+        assert!(!head.contains("ro-agent"));
     }
 
     #[test]
     fn the_engines_png_is_decoded_and_a_malformed_or_oversized_one_is_refused() {
-        let client = client(ProbePolicy::Local).unwrap();
+        let client = client(ProbePolicy::Local, &identity()).unwrap();
         let fetched = run(fetch_page_icon(
             &client,
             ProbePolicy::Local,

@@ -210,6 +210,19 @@ pub struct Settings {
     /// Absent from settings kept before it existed: the default applies.
     #[serde(default)]
     pub page_layout: PageLayout,
+    /// Pages are sent the Global Privacy Control signal. On unless turned
+    /// off; absent from settings kept before it existed.
+    #[serde(default = "on")]
+    pub global_privacy_control: bool,
+    /// Tracking codes are removed from addresses opened from another site.
+    /// Off unless turned on: only a saved `true` turns it on, and settings
+    /// kept before it existed lack it.
+    #[serde(default)]
+    pub remove_tracking_codes: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -218,6 +231,8 @@ impl Default for Settings {
             search_engine: SearchEngine::default(),
             content_blocking: true,
             page_layout: PageLayout::default(),
+            global_privacy_control: true,
+            remove_tracking_codes: false,
         }
     }
 }
@@ -289,6 +304,8 @@ mod tests {
         assert_eq!(value["settings"]["searchEngine"], "duckduckgo");
         assert_eq!(value["settings"]["contentBlocking"], true);
         assert_eq!(value["settings"]["pageLayout"], "whole");
+        assert_eq!(value["settings"]["globalPrivacyControl"], true);
+        assert_eq!(value["settings"]["removeTrackingCodes"], false);
         assert_eq!(value["navigation"], false);
         assert_eq!(value["sync"]["paired"], false);
     }
@@ -346,6 +363,46 @@ mod tests {
         for (name, json, expected) in cases {
             let parsed: Option<Settings> = serde_json::from_str(json).ok();
             assert_eq!(parsed.map(|s| s.page_layout), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_signal_defaults_on_and_code_removal_off_and_each_keeps_an_explicit_choice() {
+        // (name, stored settings, expected GPC, expected tracking-code removal)
+        let cases = [
+            (
+                "kept before the choices existed",
+                r#"{"searchEngine":"google","contentBlocking":false}"#,
+                Some((true, false)),
+            ),
+            (
+                "code removal turned on",
+                r#"{"searchEngine":"google","contentBlocking":true,"removeTrackingCodes":true}"#,
+                Some((true, true)),
+            ),
+            (
+                "both off",
+                r#"{"searchEngine":"google","contentBlocking":true,"globalPrivacyControl":false,"removeTrackingCodes":false}"#,
+                Some((false, false)),
+            ),
+            (
+                "one off",
+                r#"{"searchEngine":"google","contentBlocking":true,"removeTrackingCodes":false}"#,
+                Some((true, false)),
+            ),
+            (
+                "not a yes or no",
+                r#"{"searchEngine":"google","contentBlocking":true,"globalPrivacyControl":"off"}"#,
+                None,
+            ),
+        ];
+        for (name, json, expected) in cases {
+            let parsed: Option<Settings> = serde_json::from_str(json).ok();
+            assert_eq!(
+                parsed.map(|s| (s.global_privacy_control, s.remove_tracking_codes)),
+                expected,
+                "{name}"
+            );
         }
     }
 

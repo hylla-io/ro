@@ -73,6 +73,10 @@ const defaults = {
   "work.favourite-models": "",
   "zoom.default": "100",
   "privacy.smartscreen": "true",
+  // Global Privacy Control: on unless set to "false". Tracking-code removal:
+  // off unless set to "true".
+  "privacy.global-privacy-control": "true",
+  "privacy.remove-tracking-codes": "false",
   // "allowed" or "refused"; empty until the person was asked.
   "extensions.update-checks": "",
 } as const;

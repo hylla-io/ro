@@ -1161,6 +1161,9 @@ pub trait Engine {
     /// The proxy views created from now on go through, or none for the
     /// system's. Views already open keep what they were made with.
     fn set_proxy(&self, _proxy: Option<crate::proxy::ProxyServer>) {}
+    /// The person's page privacy choices. Global Privacy Control applies to
+    /// views created from now on; removing tracking codes applies at once.
+    fn set_page_privacy(&self, _privacy: crate::link_privacy::PagePrivacy) {}
     /// Prebuild a hidden webview for `partition` so the next open adopts it
     /// instead of paying the renderer spawn. Safe moment: after a page load.
     fn warm_spare(&self, _partition: Partition) {}
@@ -1293,6 +1296,11 @@ pub trait Engine {
     /// refused at `url`. The engine accepts only an https address on a local
     /// host, with the exact leaf it refused there; anything else is ignored.
     fn allow_certificate_exception(&self, _item: ItemId, _url: String) -> NativeDispatch {
+        NativeDispatch::Unsupported
+    }
+    /// The next navigation of `item`'s view to exactly `url`, one it stopped
+    /// for its tracking codes, goes through as it is, once.
+    fn allow_tracking_codes_once(&self, _item: ItemId, _url: String) -> NativeDispatch {
         NativeDispatch::Unsupported
     }
     /// The person chose to open the page the lists refused at `url` anyway.
@@ -2049,6 +2057,16 @@ pub enum EngineEvent {
         /// False where the engine itself refuses the page (WebKit's content
         /// rules), which allowing the host cannot lift.
         can_continue: bool,
+    },
+    /// A top-level navigation to another site carried tracking codes; the
+    /// engine stopped it before anything was requested. The shell opens
+    /// `url`, the same address without them, in the same tab; when it will
+    /// not, it opens `original` as it was
+    /// ([`Engine::allow_tracking_codes_once`]), so a click is never lost.
+    TrackingCodesRemoved {
+        id: ItemId,
+        url: String,
+        original: String,
     },
     LinkedDownloadStarted {
         id: ItemId,

@@ -5,11 +5,6 @@ use url::{form_urlencoded, Position, Url};
 pub const MAX_URL_BYTES: usize = 2048;
 pub const MAX_LOCATOR_BYTES: usize = 256;
 
-const TRACKING_NAMES: &[&str] = &[
-    "srsltid", "gclid", "dclid", "fbclid", "msclkid", "ref_src", "mc_cid", "mc_eid",
-];
-const TRACKING_PREFIXES: &[&str] = &["utm_"];
-
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum KeyError {
     #[error("URL exceeds byte limit")]
@@ -70,8 +65,9 @@ fn keep_pair(pair: &str) -> bool {
     let Some((key, _)) = form_urlencoded::parse(pair.as_bytes()).next() else {
         return true;
     };
-    let key = key.to_ascii_lowercase();
-    !TRACKING_NAMES.contains(&key.as_str()) && !TRACKING_PREFIXES.iter().any(|p| key.starts_with(p))
+    // The one list of tracking codes, shared with the browser's link
+    // cleaning; a key compares in lower case here.
+    !zephium_core::link_privacy::is_tracking_parameter(&key.to_ascii_lowercase())
 }
 
 pub(crate) fn route(s: &str) -> bool {

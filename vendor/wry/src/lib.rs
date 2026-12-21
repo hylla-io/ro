@@ -1972,6 +1972,10 @@ pub(crate) struct PlatformSpecificWebViewAttributes {
   input_accessory_view_builder: Option<Box<InputAccessoryViewBuilder>>,
   #[cfg(target_os = "ios")]
   limit_navigations_to_app_bound_domains: bool,
+  #[cfg(target_os = "ios")]
+  application_name_for_user_agent: Option<String>,
+  #[cfg(target_os = "ios")]
+  global_privacy_control: bool,
   #[cfg(target_os = "macos")]
   webview_configuration: Option<Retained<objc2_web_kit::WKWebViewConfiguration>>,
   #[cfg(target_os = "macos")]
@@ -2017,6 +2021,10 @@ impl Default for PlatformSpecificWebViewAttributes {
       input_accessory_view_builder: None,
       #[cfg(target_os = "ios")]
       limit_navigations_to_app_bound_domains: false,
+      #[cfg(target_os = "ios")]
+      application_name_for_user_agent: None,
+      #[cfg(target_os = "ios")]
+      global_privacy_control: false,
       #[cfg(target_os = "macos")]
       webview_configuration: None,
       #[cfg(target_os = "macos")]
@@ -2305,6 +2313,15 @@ pub trait WebViewBuilderExtIos {
   /// See https://webkit.org/blog/10882/app-bound-domains/ and
   /// https://developer.apple.com/documentation/webkit/wkwebviewconfiguration/limitsnavigationstoappbounddomains
   fn with_limit_navigations_to_app_bound_domains(self, limit_navigations: bool) -> Self;
+  /// The application name WebKit appends to the user agent it builds
+  /// (`WKWebViewConfiguration.applicationNameForUserAgent`), in place of
+  /// WebKit's default. A custom user agent, if set, still wins.
+  fn with_application_name_for_user_agent(self, name: &str) -> Self;
+  /// Sends the Global Privacy Control signal (`Sec-GPC: 1` and
+  /// `navigator.globalPrivacyControl`) from every page of the view, where
+  /// WebKit has the public `WKWebpagePreferences.globalPrivacyControlEnabled`
+  /// (iOS 27); older systems skip it. Default is false.
+  fn with_global_privacy_control(self, enabled: bool) -> Self;
 }
 
 #[cfg(target_os = "ios")]
@@ -2325,6 +2342,14 @@ impl WebViewBuilderExtIos for WebViewBuilder<'_> {
     self
       .platform_specific
       .limit_navigations_to_app_bound_domains = limit_navigations;
+    self
+  }
+  fn with_application_name_for_user_agent(mut self, name: &str) -> Self {
+    self.platform_specific.application_name_for_user_agent = Some(name.to_owned());
+    self
+  }
+  fn with_global_privacy_control(mut self, enabled: bool) -> Self {
+    self.platform_specific.global_privacy_control = enabled;
     self
   }
 }

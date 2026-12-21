@@ -6,8 +6,10 @@
 //! main thread, so every function here posts its work there and keeps the
 //! views in a main-thread-local map.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -19,8 +21,9 @@ use objc2_web_kit::WKContentRuleList;
 use tauri::{AppHandle, Manager};
 use wry::{
     AppleNavigationAction, AppleNavigationType, NavigationFailure, PageLoadEvent, WebViewBuilder,
-    WebViewBuilderExtDarwin, WebViewExtDarwin, WebViewExtIOS, WryWebView,
+    WebViewBuilderExtDarwin, WebViewBuilderExtIos, WebViewExtDarwin, WebViewExtIOS, WryWebView,
 };
+use zephium_core::link_privacy::{NavigationFacts, NavigationKind, TrackingCodeState};
 
 use super::observer::PageObserver;
 use super::page_host;
@@ -42,7 +45,9 @@ struct Page {
     observer: Retained<PageObserver>,
     /// The view holds its UI delegate weakly; this keeps it alive.
     _ui: Retained<PageUiDelegate>,
-    view: wry::WebView,
+    /// Shared only for a moment, so a load can run with no borrow of
+    /// [`PAGES`] held ([`remove_tracking_codes`]).
+    view: Rc<wry::WebView>,
     /// The parts of the view its mask shows now; `None`: no mask.
     mask: Option<Vec<PageRect>>,
     /// Page zoom set by the zoom shortcuts; 1 is actual size.
@@ -62,8 +67,24 @@ struct Pages {
     blocking: bool,
 }
 
+/// The person's page privacy choices (`Settings`) until the saved settings
+/// are read: the signal on, tracking-code removal off.
+static GLOBAL_PRIVACY_CONTROL: AtomicBool = AtomicBool::new(true);
+static REMOVE_TRACKING_CODES: AtomicBool = AtomicBool::new(false);
+
+/// Global Privacy Control applies to page views made from now on; tracking
+/// codes are checked at each navigation.
+pub(crate) fn set_page_privacy(global_privacy_control: bool, remove_tracking_codes: bool) {
+    GLOBAL_PRIVACY_CONTROL.store(global_privacy_control, Ordering::Relaxed);
+    REMOVE_TRACKING_CODES.store(remove_tracking_codes, Ordering::Relaxed);
+}
+
 thread_local! {
     static PAGES: RefCell<Pages> = RefCell::new(Pages::default());
+    /// Per tab: the replacements its view made lately for tracking codes, so
+    /// a site that puts them back cannot make a loop.
+    static TRACKING_CODES: RefCell<HashMap<String, TrackingCodeState>> =
+        RefCell::new(HashMap::new());
     /// Tabs that already asked a pairing question: until the person types
     /// an address or closes the tab, so a reload cannot ask again.
     static ASKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
@@ -165,6 +186,9 @@ fn navigation_policy(
     }
     if web_scheme(&scheme) {
         let web = matches!(scheme.as_str(), "http" | "https");
+        if web && remove_tracking_codes(id, &url, &action) {
+            return false;
+        }
         if action.target_is_main_frame.is_none() && web {
             on_main(app, move |app| {
                 if let Err(error) = ops::open_tab(app, Some(&url), private) {
@@ -183,6 +207,81 @@ fn navigation_policy(
         open_external(&url);
     }
     false
+}
+
+/// A link, redirect or typed address to another site that carries tracking
+/// codes: the navigation stops before anything is requested and the tab
+/// loads the clean address instead, so its history holds only the clean
+/// page. Which navigations: `crate::tracking_codes::replacement`. Returns
+/// whether the navigation was replaced.
+///
+/// The clean address loads on a later turn of the main queue, after WebKit
+/// has the cancel, and with no borrow of [`PAGES`] held while WebKit runs.
+fn remove_tracking_codes(id: &str, url: &str, action: &AppleNavigationAction) -> bool {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let facts = NavigationFacts {
+        target: url,
+        source: action
+            .source
+            .as_ref()
+            .map(|source| (source.scheme.as_str(), source.host.as_str())),
+        main_frame: action.target_is_main_frame,
+        is_get: action.is_get,
+        kind: match action.navigation_type {
+            AppleNavigationType::LinkActivated => NavigationKind::Link,
+            AppleNavigationType::FormSubmitted => NavigationKind::FormSubmitted,
+            AppleNavigationType::BackForward => NavigationKind::BackForward,
+            AppleNavigationType::Reload => NavigationKind::Reload,
+            AppleNavigationType::FormResubmitted => NavigationKind::FormResubmitted,
+            AppleNavigationType::Other => NavigationKind::Other,
+        },
+    };
+    let enabled = REMOVE_TRACKING_CODES.load(Ordering::Relaxed);
+    let clean = TRACKING_CODES.with_borrow_mut(|states| {
+        crate::tracking_codes::replacement(
+            states.entry(id.to_owned()).or_default(),
+            &facts,
+            enabled,
+            std::time::Instant::now(),
+        )
+    });
+    let Some(clean) = clean else {
+        return false;
+    };
+    let id = id.to_owned();
+    on_next_main_turn(mtm, move || {
+        let view =
+            PAGES.with_borrow(|pages| pages.views.get(&id).map(|page| Rc::clone(&page.view)));
+        if let Some(view) = view {
+            load(&view, &id, &clean);
+        }
+    });
+    true
+}
+
+/// Runs `work` on a later turn of the main queue, never inside the caller,
+/// so a WebKit callback hands its answer back first. Public Foundation API:
+/// `NSOperationQueue.mainQueue` `addOperationWithBlock:`.
+fn on_next_main_turn(_mtm: MainThreadMarker, work: impl FnOnce() + 'static) {
+    let Some(class) = objc2::runtime::AnyClass::get(c"NSOperationQueue") else {
+        return;
+    };
+    let work: Cell<Option<Box<dyn FnOnce()>>> = Cell::new(Some(Box::new(work)));
+    let block = block2::RcBlock::new(move || {
+        if let Some(work) = work.take() {
+            work();
+        }
+    });
+    // SAFETY: NSOperationQueue `mainQueue` (never nil) and
+    // `addOperationWithBlock:` with a block taking and returning nothing;
+    // the queue copies the block. The main queue runs it on the main thread,
+    // where `_mtm` shows this call is too.
+    unsafe {
+        let queue: Retained<AnyObject> = msg_send![class, mainQueue];
+        let () = msg_send![&*queue, addOperationWithBlock: &*block];
+    }
 }
 
 /// A main-frame navigation to a built-in test page's address. The app's own
@@ -333,7 +432,13 @@ fn create(
     let support = support_script(pencil::capabilities());
     // No address yet: the view first takes its place and gets its delegates,
     // so the first load already shows in the right rect and can open dialogs.
-    let mut builder = WebViewBuilder::new().with_incognito(private || store == Store::Private);
+    let mut builder = WebViewBuilder::new()
+        .with_incognito(private || store == Store::Private)
+        .with_global_privacy_control(GLOBAL_PRIVACY_CONTROL.load(Ordering::Relaxed));
+    // Pages see the user agent Safari sends on this device.
+    if let Some(name) = super::application_name() {
+        builder = builder.with_application_name_for_user_agent(&name);
+    }
     if let Store::Set(identifier) = store {
         builder = builder.with_data_store_identifier(identifier);
     }
@@ -441,7 +546,7 @@ fn create(
         Page {
             observer,
             _ui: ui,
-            view,
+            view: Rc::new(view),
             mask: None,
             zoom: 1.0,
             store,
@@ -750,6 +855,7 @@ pub(crate) fn close(app: &AppHandle, id: String) {
     on_main(app, move |app| {
         PAGES.with_borrow_mut(|pages| {
             ASKED.with_borrow_mut(|asked| asked.remove(&id));
+            TRACKING_CODES.with_borrow_mut(|states| states.remove(&id));
             drop_view(app, pages, &id);
             place(app, pages);
         });

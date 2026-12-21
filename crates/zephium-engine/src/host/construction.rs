@@ -1411,6 +1411,20 @@ impl EngineHost {
             });
         }
 
+        // Removing tracking codes (off unless the person turns it on). Only
+        // page views built here can replace a navigation, and the shell then
+        // opens the clean address in the same Web tab. Views whose navigation
+        // the shell would not reopen never get this: Work's own views
+        // (`platform::macos::agent_context`), extension-owned views (built by
+        // the extension broker), browser-owned pages (no web view) and
+        // applets (iPhone and iPad only). A popup's first request is its
+        // opener's own and is kept (`TrackingCodeState::for_popup`).
+        #[cfg(target_os = "macos")]
+        let tracking_codes = Rc::new(std::cell::RefCell::new(if native_popup {
+            zephium_core::link_privacy::TrackingCodeState::for_popup()
+        } else {
+            zephium_core::link_privacy::TrackingCodeState::default()
+        }));
         // WebKit consults this in place of the plain handler above and says
         // which frame is loading, so focus shuts only top-level documents.
         #[cfg(target_os = "macos")]
@@ -1423,6 +1437,10 @@ impl EngineHost {
             let pairing_sink = self.sink.clone();
             let action_app_link = app_link.clone();
             let action_refused = navigation_refused.clone();
+            let strip_scope = site_scope.clone();
+            let strip_sink = self.sink.clone();
+            let strip_tab = id.clone();
+            let strip_state = tracking_codes.clone();
             builder = builder.with_apple_navigation_action_handler(move |target, action| {
                 // Wry calls only this handler when it is set, for every frame.
                 zephium_core::blocker::PageActivity::shared().note_navigation();
@@ -1498,6 +1516,34 @@ impl EngineHost {
                         &action_reader,
                         action.navigation_type == wry::AppleNavigationType::BackForward,
                     );
+                }
+                // A link or redirect to another site loses its tracking codes:
+                // this navigation stops before anything is requested and the
+                // shell opens the clean address in its place, so history holds
+                // only the clean page. The shell opens the original instead
+                // when it will not open the clean one. Which navigations
+                // qualify: `TrackingCodeState::replacement`.
+                if admitted {
+                    let facts = apple_navigation_facts(&target, &action);
+                    let replacement = strip_state.try_borrow_mut().ok().and_then(|mut state| {
+                        state.replacement(
+                            &facts,
+                            crate::page_privacy::current().remove_tracking_codes,
+                            || strip_scope.explicitly_paused_at(&target),
+                            std::time::Instant::now(),
+                        )
+                    });
+                    if let Some(clean) = replacement {
+                        frame_permit.emit(
+                            &strip_sink,
+                            EngineEvent::TrackingCodesRemoved {
+                                id: strip_tab.get(),
+                                url: clean,
+                                original: target.to_string(),
+                            },
+                        );
+                        return false;
+                    }
                 }
                 if admitted {
                     replay.observe(&target, action.clone());
@@ -3039,6 +3085,8 @@ impl EngineHost {
             suspend_attempt: None,
             site_scope,
             #[cfg(target_os = "macos")]
+            tracking_codes,
+            #[cfg(target_os = "macos")]
             popup_policy,
             content_styles: Arc::new(super::content_styles::DocumentStyleState::default()),
             #[cfg(target_os = "macos")]
@@ -3564,6 +3612,33 @@ fn apple_app_link_source(
         Ok(origin) => Some(AppLinkSource::Frame(origin)),
         Err(_) if source.is_main_frame => Some(AppLinkSource::Page),
         Err(_) => None,
+    }
+}
+
+/// What WebKit says about a navigation, as the tracking-code decision reads
+/// it.
+#[cfg(target_os = "macos")]
+fn apple_navigation_facts<'a>(
+    target: &'a str,
+    action: &'a wry::AppleNavigationAction,
+) -> zephium_core::link_privacy::NavigationFacts<'a> {
+    use zephium_core::link_privacy::NavigationKind;
+    zephium_core::link_privacy::NavigationFacts {
+        target,
+        source: action
+            .source
+            .as_ref()
+            .map(|source| (source.scheme.as_str(), source.host.as_str())),
+        main_frame: action.target_is_main_frame,
+        is_get: action.is_get,
+        kind: match action.navigation_type {
+            wry::AppleNavigationType::LinkActivated => NavigationKind::Link,
+            wry::AppleNavigationType::FormSubmitted => NavigationKind::FormSubmitted,
+            wry::AppleNavigationType::BackForward => NavigationKind::BackForward,
+            wry::AppleNavigationType::Reload => NavigationKind::Reload,
+            wry::AppleNavigationType::FormResubmitted => NavigationKind::FormResubmitted,
+            wry::AppleNavigationType::Other => NavigationKind::Other,
+        },
     }
 }
 

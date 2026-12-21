@@ -93,6 +93,22 @@
           onchange={(on) => void app.setContentBlocking(on)}
         />
       </div>
+      <div class="row">
+        <Switch
+          label={copy.globalPrivacyControl}
+          description={copy.globalPrivacyControlHelp}
+          checked={app.state.settings.globalPrivacyControl}
+          onchange={(on) => void app.setGlobalPrivacyControl(on)}
+        />
+      </div>
+      <div class="row">
+        <Switch
+          label={copy.removeTrackingCodes}
+          description={copy.removeTrackingCodesHelp}
+          checked={app.state.settings.removeTrackingCodes}
+          onchange={(on) => void app.setRemoveTrackingCodes(on)}
+        />
+      </div>
     </SettingsGroup>
 
     <SettingsGroup title={copy.sync} description={copy.syncHelp}>

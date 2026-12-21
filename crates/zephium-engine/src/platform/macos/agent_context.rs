@@ -106,6 +106,7 @@ fn new_owned_agent_configuration(
             }
             super::proxy::apply(&configuration, crate::network::current().as_ref())
                 .map_err(|_| AgentOwnedViewConstructionError::Native)?;
+            super::apply_global_privacy_control(&configuration);
             Ok(configuration)
         }
         // A durable class with its own store is Work's persistent store.
@@ -127,6 +128,7 @@ fn new_owned_agent_configuration(
             }
             super::proxy::apply(&configuration, crate::network::current().as_ref())
                 .map_err(|_| AgentOwnedViewConstructionError::Native)?;
+            super::apply_global_privacy_control(&configuration);
             Ok(configuration)
         }
         (ContextProfileStorageClass::Ephemeral, None) => {

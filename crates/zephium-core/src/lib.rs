@@ -20,6 +20,7 @@ pub mod injection;
 pub mod item;
 pub mod items;
 pub mod layout;
+pub mod link_privacy;
 /// Named sign-in sets: the cookie jars a profile's spaces may use.
 pub mod logins;
 pub mod macos;

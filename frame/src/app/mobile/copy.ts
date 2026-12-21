@@ -70,6 +70,12 @@ export const copy = {
   privacy: "Privacy",
   contentBlocking: "Block ads and trackers",
   contentBlockingHelp: "Uses ro's built-in lists.",
+  globalPrivacyControl: "Tell sites not to sell or share my data (Global Privacy Control)",
+  globalPrivacyControlHelp:
+    "Sends the Global Privacy Control signal with every page. In some places sites must honour it. Needs iOS or iPadOS 27 or later; applies to tabs opened after a change.",
+  removeTrackingCodes: "Remove tracking codes from links",
+  removeTrackingCodesHelp:
+    "Off until you turn it on. When a link takes you to another site, codes that only identify the click, such as utm_source and fbclid, are removed.",
   applets: "Applets",
   appletsHelp:
     "Web apps you add from their own server. Each runs from a copy on this device and syncs its notes over Tailscale.",

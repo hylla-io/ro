@@ -1,4 +1,4 @@
-import { IS_WINDOWS } from "$shared/platform";
+import { IS_MAC, IS_WINDOWS } from "$shared/platform";
 import { fields } from "./catalog";
 import { extensionLink, showPreviews, shownSections } from "./settings-sections";
 
@@ -17,6 +17,7 @@ export function searchSettings(query: string) {
         shown.has(field.section) &&
         (showPreviews || !("preview" in field)) &&
         (!("windowsOnly" in field) || IS_WINDOWS) &&
+        (!("macOnly" in field) || IS_MAC) &&
         matches(field.label() + " " + field.description()),
     )
     .map(([id, field]) => ({
@@ -63,7 +64,8 @@ export function searchSections(query: string) {
             (f) =>
               f.section === section.id &&
               (showPreviews || !("preview" in f)) &&
-              (!("windowsOnly" in f) || IS_WINDOWS),
+              (!("windowsOnly" in f) || IS_WINDOWS) &&
+              (!("macOnly" in f) || IS_MAC),
           )
           .flatMap((f) => [f.label(), f.description()]),
       ]

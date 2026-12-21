@@ -386,6 +386,20 @@ export const fields = {
     description: m.privacy_smartscreen_help,
     initial: true,
   },
+  "privacy.global-privacy-control": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_gpc,
+    description: m.privacy_gpc_help,
+    initial: true,
+  },
+  "privacy.remove-tracking-codes": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_tracking_codes,
+    description: m.privacy_tracking_codes_help,
+    initial: false,
+  },
   "privacy.blocking": {
     section: "privacy",
     label: m.pref_privacy_blocking,

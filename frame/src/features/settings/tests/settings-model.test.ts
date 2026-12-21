@@ -135,6 +135,20 @@ it("offers SmartScreen search results only on Windows", async () => {
   vi.doUnmock("$shared/platform");
 });
 
+it("offers the tracking choices in search only on a Mac, where they work", async () => {
+  for (const mac of [false, true]) {
+    vi.resetModules();
+    vi.doMock("$shared/platform", () => ({ IS_WINDOWS: !mac, IS_MAC: mac }));
+    const model = await import("../lib/settings-model");
+    const targets = model.searchSettings("tracking").map((field) => field.target);
+    expect(targets.includes("privacy.remove-tracking-codes")).toBe(mac);
+    expect(model.searchSettings("Global Privacy Control").map((field) => field.target)).toEqual(
+      mac ? ["privacy.global-privacy-control"] : [],
+    );
+  }
+  vi.doUnmock("$shared/platform");
+});
+
 it.each([true, false])(
   "About localizes update reasons and install timing (mac=%s)",
   async (mac) => {

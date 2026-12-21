@@ -1,0 +1,88 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { pressTab } from "$shared/testing/keyboard";
+import PagePrivacy from "../components/PagePrivacy.svelte";
+
+const GPC_NAME = "Tell sites not to sell or share my data (Global Privacy Control)";
+const CODES_NAME = "Remove tracking codes from links";
+
+const native = vi.hoisted(() => ({
+  values: new Map<string, string>(),
+  saving: false,
+  set: vi.fn(),
+}));
+// The stored defaults: the signal on, code removal off.
+const DEFAULTS: Record<string, string> = {
+  "privacy.global-privacy-control": "true",
+  "privacy.remove-tracking-codes": "false",
+};
+vi.mock("$domain/preferences", () => ({
+  preferences: {
+    value: (key: string) => native.values.get(key) ?? DEFAULTS[key] ?? "",
+    saving: () => native.saving,
+    set: native.set,
+  },
+}));
+beforeEach(() => {
+  native.values.clear();
+  native.saving = false;
+});
+afterEach(() => vi.clearAllMocks());
+
+test("both choices are named switches under a named group: the signal on, code removal off", async () => {
+  const screen = await render(PagePrivacy);
+  await expect.element(page.getByRole("heading", { name: "Tracking", exact: true })).toBeVisible();
+  const gpc = page.getByRole("switch", { name: GPC_NAME });
+  const codes = page.getByRole("switch", { name: CODES_NAME });
+  await expect.element(gpc).toBeChecked();
+  await expect.element(codes).not.toBeChecked();
+  expect(screen.container.textContent).toContain("Needs macOS 27 or later");
+  expect(screen.container.textContent).toContain("Off until you turn it on.");
+  expect(screen.container.textContent).toContain("Sites where you paused protection keep them");
+});
+
+test("a switch writes only its own choice", async () => {
+  await render(PagePrivacy);
+  await page.getByRole("switch", { name: CODES_NAME }).click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith("privacy.remove-tracking-codes", "true");
+});
+
+test("code removal is on only when saved as on", async () => {
+  native.values.set("privacy.remove-tracking-codes", "true");
+  await render(PagePrivacy);
+  const codes = page.getByRole("switch", { name: CODES_NAME });
+  await expect.element(codes).toBeChecked();
+  await codes.click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith("privacy.remove-tracking-codes", "false");
+});
+
+test("a choice turned off shows off and can be turned back on", async () => {
+  native.values.set("privacy.global-privacy-control", "false");
+  await render(PagePrivacy);
+  const gpc = page.getByRole("switch", { name: GPC_NAME });
+  await expect.element(gpc).not.toBeChecked();
+  await expect.element(page.getByRole("switch", { name: CODES_NAME })).not.toBeChecked();
+  await gpc.click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith("privacy.global-privacy-control", "true");
+});
+
+test("the keyboard reaches both switches in order and Space toggles one", async () => {
+  await render(PagePrivacy);
+  const gpc = page.getByRole("switch", { name: GPC_NAME });
+  const codes = page.getByRole("switch", { name: CODES_NAME });
+  await pressTab();
+  await expect.element(gpc).toHaveFocus();
+  await pressTab();
+  await expect.element(codes).toHaveFocus();
+  const { userEvent } = await import("vitest/browser");
+  await userEvent.keyboard(" ");
+  expect(native.set).toHaveBeenCalledWith("privacy.remove-tracking-codes", "true");
+});
+
+test("the switches wait while a choice is being saved", async () => {
+  native.saving = true;
+  await render(PagePrivacy);
+  await expect.element(page.getByRole("switch", { name: GPC_NAME })).toBeDisabled();
+  await expect.element(page.getByRole("switch", { name: CODES_NAME })).toBeDisabled();
+});

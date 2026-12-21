@@ -32,6 +32,8 @@ pub mod schedule;
 pub mod shortcuts;
 pub mod split;
 pub mod test_pages;
+pub mod tracking_codes;
+pub mod user_agent;
 pub mod web_link;
 
 /// The applet bridge lives in the fork crate `zephium-applet`; these keep the

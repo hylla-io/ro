@@ -33,6 +33,55 @@ impl Shell {
         }
     }
 
+    /// The engine stopped a navigation to another site that carried
+    /// tracking codes; the same tab opens the address without them. When the
+    /// shell will not open the clean address (the person turned the choice
+    /// off meanwhile, or it is not a web address the tab can open), it opens
+    /// `original` as it was, let through once, so the click is never lost.
+    /// The engine stops navigations only in Web tabs' page views; a tab of
+    /// another kind opens nothing.
+    pub(super) fn on_tracking_codes_removed(&mut self, id: ItemId, url: String, original: String) {
+        let web = |address: &str| {
+            url::Url::parse(address)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "http" | "https"))
+        };
+        let clean = self
+            .page_privacy
+            .remove_tracking_codes
+            .then(|| web(&url))
+            .flatten();
+        let mut effects = clean
+            .map(|clean| self.items.navigate(id, clean.as_str()))
+            .unwrap_or_default();
+        if effects.is_empty() {
+            let Some(original) = web(&original) else {
+                return;
+            };
+            if !self
+                .items
+                .tab(id)
+                .is_some_and(|tab| tab.content == zephium_core::item::TabContent::Web)
+            {
+                return;
+            }
+            if self
+                .engine
+                .allow_tracking_codes_once(id, original.to_string())
+                == NativeDispatch::Rejected
+            {
+                return;
+            }
+            effects = self.items.navigate(id, original.as_str());
+        }
+        if effects.is_empty() {
+            return;
+        }
+        self.apply(effects);
+        let _ = self.relayout();
+        self.project_tab(id);
+    }
+
     fn blocked_url(&self, id: ItemId) -> Option<url::Url> {
         self.items
             .tab(id)

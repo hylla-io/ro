@@ -926,6 +926,13 @@ pub enum Command {
         origin: String,
         rgba: Option<Vec<u8>>,
     },
+    /// The prober's single answer for one origin it did not ask, because the
+    /// route was not direct (a proxy, or a system route not yet known). It is
+    /// not remembered as failed: asked again later, the prober tries again.
+    FaviconNotProbed {
+        profile: ProfileId,
+        origin: String,
+    },
     /// The prober's single answer for one page's icon: the raster, the
     /// address it came from, and the addresses that gave nothing.
     FaviconFetched {

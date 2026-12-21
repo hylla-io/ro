@@ -968,6 +968,9 @@ impl Shell {
             self.search.include_history = value == "true";
         }
         self.tab_preferences.apply(&key, &value);
+        if self.page_privacy.apply(&key, &value) {
+            self.engine.set_page_privacy(self.page_privacy);
+        }
         if self.proxy.apply(&key, &value) {
             let server = self.proxy.server();
             let enabled = server.is_some();

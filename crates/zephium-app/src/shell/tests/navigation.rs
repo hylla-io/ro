@@ -724,6 +724,126 @@ fn only_a_local_hosts_refused_certificate_has_a_way_past() {
     );
 }
 
+fn removed_codes(id: ItemId, url: &str, original: &str) -> Command {
+    Command::Engine(EngineEvent::TrackingCodesRemoved {
+        id,
+        url: url.into(),
+        original: original.into(),
+    })
+}
+
+fn turn_tracking_code_removal(shell: &mut Shell, on: bool) {
+    shell.operation_set_app_setting(
+        zephium_core::link_privacy::REMOVE_TRACKING_CODES_KEY.into(),
+        on.to_string(),
+    );
+}
+
+/// The engine calls after `from`, for one tab, that open something or let
+/// something through.
+fn openings(engine: &FakeEngine, from: usize, id: ItemId) -> Vec<String> {
+    engine.calls()[from..]
+        .iter()
+        .filter(|call| {
+            call.starts_with(&format!("navigate {id} "))
+                || call.starts_with(&format!("allow-tracking-codes {id} "))
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn an_address_cleaned_of_tracking_codes_opens_in_the_same_tab() {
+    let (mut shell, engine, screen) = setup();
+    shell.handle(Command::Bootstrap);
+    turn_tracking_code_removal(&mut shell, true);
+    shell.handle(Command::OpenUrl {
+        input: "https://news.example/".into(),
+        new_tab: true,
+    });
+    let id = active_id(&screen);
+    let from = engine.calls().len();
+    shell.handle(removed_codes(
+        id,
+        "https://shop.example/p?k=v#top",
+        "https://shop.example/p?k=v&utm_source=news#top",
+    ));
+    assert_eq!(
+        openings(&engine, from, id),
+        [format!("navigate {id} https://shop.example/p?k=v#top")]
+    );
+}
+
+#[test]
+fn a_stopped_navigation_opens_as_it_was_when_the_clean_address_will_not_open() {
+    let original = "https://shop.example/p?utm_source=news";
+    let (mut shell, engine, screen) = setup();
+    shell.handle(Command::Bootstrap);
+    turn_tracking_code_removal(&mut shell, true);
+    shell.handle(Command::OpenUrl {
+        input: "https://news.example/".into(),
+        new_tab: true,
+    });
+    let id = active_id(&screen);
+    let as_it_was = [
+        format!("allow-tracking-codes {id} {original}"),
+        format!("navigate {id} {original}"),
+    ];
+
+    // The clean address is not one the shell opens: the original opens,
+    // let through once, never the clean one.
+    for clean in ["javascript:alert(1)", "file:///etc/hosts", "not an address"] {
+        let from = engine.calls().len();
+        shell.handle(removed_codes(id, clean, original));
+        assert_eq!(openings(&engine, from, id), as_it_was, "{clean}");
+    }
+
+    // Turned off meanwhile: the late report opens the original.
+    turn_tracking_code_removal(&mut shell, false);
+    let from = engine.calls().len();
+    shell.handle(removed_codes(id, "https://shop.example/p", original));
+    assert_eq!(openings(&engine, from, id), as_it_was);
+
+    // An original that is no web address is never opened, either way.
+    turn_tracking_code_removal(&mut shell, true);
+    let from = engine.calls().len();
+    shell.handle(removed_codes(
+        id,
+        "javascript:alert(1)",
+        "javascript:alert(2)",
+    ));
+    assert!(openings(&engine, from, id).is_empty());
+}
+
+#[test]
+fn a_tab_that_is_not_a_web_page_opens_nothing_for_a_stopped_navigation() {
+    use zephium_core::item::{BrowserOwnedTab, TabContent};
+    let (mut shell, engine, screen) = setup();
+    shell.handle(Command::Bootstrap);
+    turn_tracking_code_removal(&mut shell, true);
+    shell.handle_operation(Command::ShowBrowserPage(Some(
+        crate::BrowserPage::Extensions,
+    )));
+    let id = active_id(&screen);
+    assert_eq!(
+        shell.items.tab(id).unwrap().content,
+        TabContent::BrowserOwned(BrowserOwnedTab::Extensions)
+    );
+    // The engine never stops a navigation there (it has no page view), and
+    // a report that names it anyway turns it into nothing.
+    let from = engine.calls().len();
+    shell.handle(removed_codes(
+        id,
+        "https://shop.example/p",
+        "https://shop.example/p?utm_source=x",
+    ));
+    assert!(openings(&engine, from, id).is_empty());
+    assert_eq!(
+        shell.items.tab(id).unwrap().content,
+        TabContent::BrowserOwned(BrowserOwnedTab::Extensions)
+    );
+}
+
 #[test]
 fn a_tab_opened_at_a_refused_address_shows_why_over_its_blank_page() {
     use zephium_core::ports::engine::NavigationBlockReason;

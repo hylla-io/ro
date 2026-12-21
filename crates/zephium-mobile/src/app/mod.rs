@@ -268,6 +268,35 @@ fn read_system() -> Option<String> {
     crate::report::system_line(&name.to_string(), &version.to_string())
 }
 
+/// Safari's application name for this device's user agent
+/// (`crate::user_agent`), read once on the main thread during setup.
+static APPLICATION_NAME: OnceLock<Option<String>> = OnceLock::new();
+
+pub(crate) fn application_name() -> Option<String> {
+    APPLICATION_NAME.get().cloned().flatten()
+}
+
+fn read_application_name() -> Option<String> {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+    /// `UIUserInterfaceIdiomPad` (UIDevice.h).
+    const IDIOM_PAD: isize = 1;
+    let class = AnyClass::get(c"UIDevice")?;
+    // SAFETY: UIDevice `currentDevice`, `systemVersion` (a non-null
+    // NSString) and `userInterfaceIdiom` (an NSInteger), public API, on the
+    // main thread during setup.
+    let (version, idiom): (Retained<NSString>, isize) = unsafe {
+        let device: Retained<AnyObject> = msg_send![class, currentDevice];
+        (
+            msg_send![&*device, systemVersion],
+            msg_send![&*device, userInterfaceIdiom],
+        )
+    };
+    crate::user_agent::safari_application_name(&version.to_string(), idiom == IDIOM_PAD)
+}
+
 /// The model identifier ("iPhone17,1"): the kernel's `hw.machine`, or in the
 /// simulator the device it stands for.
 pub(crate) fn hardware_model() -> Option<String> {
@@ -307,6 +336,7 @@ pub(crate) fn hardware_model() -> Option<String> {
 fn setup(app: &AppHandle) -> Result<(), String> {
     let _ = DEVICE_MODEL.set(read_device_model());
     let _ = SYSTEM.set(read_system());
+    let _ = APPLICATION_NAME.set(read_application_name());
     let dir: PathBuf = app
         .path()
         .app_data_dir()
@@ -369,6 +399,10 @@ fn setup(app: &AppHandle) -> Result<(), String> {
         .map_err(|error| format!("history thread: {error}"))?;
 
     pages::set_blocking(app, prefs.settings.content_blocking);
+    pages::set_page_privacy(
+        prefs.settings.global_privacy_control,
+        prefs.settings.remove_tracking_codes,
+    );
     // The shortcuts go in the menu bar, and the window host takes the
     // chrome, before any page exists; the keyboard focus starts inside it.
     pages::on_main(app, |app| {

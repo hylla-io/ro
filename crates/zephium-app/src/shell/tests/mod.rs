@@ -1098,6 +1098,10 @@ impl Engine for FakeEngine {
         self.log(format!("allow-blocked {item} {url}"));
         self.native_admission()
     }
+    fn allow_tracking_codes_once(&self, item: ItemId, url: String) -> NativeDispatch {
+        self.log(format!("allow-tracking-codes {item} {url}"));
+        self.native_admission()
+    }
     fn allow_certificate_exception(&self, item: ItemId, url: String) -> NativeDispatch {
         self.log(format!("allow-certificate {item} {url}"));
         self.native_admission()

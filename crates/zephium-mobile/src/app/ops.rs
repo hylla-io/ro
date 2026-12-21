@@ -306,6 +306,10 @@ pub(crate) fn set_settings(app: &AppHandle, settings: Settings) {
     if blocking_changed {
         pages::set_blocking(app, settings.content_blocking);
     }
+    pages::set_page_privacy(
+        settings.global_privacy_control,
+        settings.remove_tracking_codes,
+    );
     save_prefs(app);
     emit_state(app);
 }

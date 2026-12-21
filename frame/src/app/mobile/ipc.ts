@@ -57,6 +57,10 @@ export type Settings = {
   contentBlocking: boolean;
   /** Whole screen: the bars go away and a floating button brings them back. */
   pageLayout: PageLayoutMode;
+  /** Pages are sent the Global Privacy Control signal (iOS and iPadOS 27). */
+  globalPrivacyControl: boolean;
+  /** Tracking codes are removed from addresses opened from another site; off unless turned on. */
+  removeTrackingCodes: boolean;
 };
 
 export type State = {

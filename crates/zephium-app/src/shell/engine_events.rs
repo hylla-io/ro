@@ -462,6 +462,9 @@ impl Shell {
                 request,
                 can_continue,
             } => self.on_navigation_blocked(id, url, reason, request, can_continue),
+            EngineEvent::TrackingCodesRemoved { id, url, original } => {
+                self.on_tracking_codes_removed(id, url, original)
+            }
             EngineEvent::LinkedDownloadStarted { id } => {
                 if self.items.tab(id).is_some_and(|tab| {
                     tab.url
@@ -909,6 +912,7 @@ impl Shell {
             | EngineEvent::InsecureAutofillRequested { id }
             | EngineEvent::FocusBlocked { id, .. }
             | EngineEvent::NavigationBlocked { id, .. }
+            | EngineEvent::TrackingCodesRemoved { id, .. }
             | EngineEvent::NativeTabOpened { id, .. }
             | EngineEvent::LinkedDownloadStarted { id }
             | EngineEvent::NewWindowRequested { id, .. }

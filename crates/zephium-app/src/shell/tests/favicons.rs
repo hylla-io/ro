@@ -652,6 +652,37 @@ fn a_probe_cancelled_by_a_proxy_is_not_remembered_as_failed_after_the_proxy_goes
 }
 
 #[test]
+fn an_origin_the_prober_did_not_ask_behind_a_system_proxy_is_asked_again_later() {
+    let (mut shell, _engine, _screen) = setup();
+    shell.handle(Command::Bootstrap);
+    let (origins, _pages) = attach_probers(&mut shell);
+    let profile = shell.windows.focused().unwrap().profile;
+    let origin = "https://origin.example".to_owned();
+    let request = Command::ProbeFavicons {
+        profile,
+        origins: vec![origin.clone()],
+    };
+    shell.handle(request.clone());
+    shell.handle(Command::FaviconNotProbed {
+        profile,
+        origin: origin.clone(),
+    });
+    shell.handle(request.clone());
+    assert_eq!(
+        origins.lock().unwrap().as_slice(),
+        [origin.clone(), origin.clone()]
+    );
+    // An origin the prober asked and that gave nothing waits an hour.
+    shell.handle(Command::FaviconProbed {
+        profile,
+        origin: origin.clone(),
+        rgba: None,
+    });
+    shell.handle(request);
+    assert_eq!(origins.lock().unwrap().len(), 2);
+}
+
+#[test]
 fn enabling_a_proxy_cancels_active_probes_and_refuses_queued_network_work() {
     let store = Arc::new(FakeStore::default());
     store

@@ -240,6 +240,9 @@ struct ObservedView {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     paint_cover: Option<crate::platform::imp::PaintCover>,
     site_scope: Rc<content_styles::ViewSiteScope>,
+    /// What this view did lately about tracking codes in its navigations.
+    #[cfg(target_os = "macos")]
+    tracking_codes: Rc<std::cell::RefCell<zephium_core::link_privacy::TrackingCodeState>>,
     #[cfg(target_os = "macos")]
     popup_policy: Rc<popup_sites::ViewPopupPolicy>,
     content_styles: Arc<content_styles::DocumentStyleState>,

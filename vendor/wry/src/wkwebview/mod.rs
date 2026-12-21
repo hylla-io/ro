@@ -586,6 +586,19 @@ impl InnerWebView {
         if pl_attrs.limit_navigations_to_app_bound_domains && operating_system_version().0 >= 14 {
           config.setLimitsNavigationsToAppBoundDomains(true);
         }
+        // <https://developer.apple.com/documentation/webkit/wkwebviewconfiguration/applicationnameforuseragent>
+        // Available: iOS 9+
+        if let Some(name) = &pl_attrs.application_name_for_user_agent {
+          config.setApplicationNameForUserAgent(Some(&NSString::from_str(name)));
+        }
+        // Public WebKit API from iOS 27 (WKWebpagePreferences.h), not yet in
+        // objc2-web-kit; sent only where the preferences respond to it.
+        if pl_attrs.global_privacy_control {
+          let preferences = config.defaultWebpagePreferences();
+          if preferences.respondsToSelector(objc2::sel!(setGlobalPrivacyControlEnabled:)) {
+            let () = objc2::msg_send![&*preferences, setGlobalPrivacyControlEnabled: true];
+          }
+        }
       }
       #[cfg(feature = "mac-proxy")]
       if let Some(proxy_config) = attributes.proxy_config {

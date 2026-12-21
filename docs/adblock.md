@@ -23,7 +23,10 @@ policy throughout.
 Already issued requests cannot be blocked retroactively.
 
 Procedural cosmetics, resource replacement, response-CSP mutation and
-URL-parameter rewriting are out of scope. On macOS 15.4+ and Windows,
+URL-parameter rewriting by the lists are out of scope. Apart from the lists,
+when the person turns it on (it is off by default), ro removes a fixed,
+short list of tracking codes from top-level links to another site
+(`crates/zephium-core/src/link_privacy.rs`). On macOS 15.4+ and Windows,
 `##+js(...)` rules run scriptlets from a library built into the app, never
 fetched; lists only choose the scriptlet and its arguments, and only uBlock
 Origin's own lists may call `trusted-*` ones. The two that replace response

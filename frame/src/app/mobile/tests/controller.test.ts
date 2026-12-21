@@ -306,13 +306,46 @@ describe("MobileController", () => {
     await app.setSearchEngine("google");
     expect(transport.calls.at(-1)).toEqual({
       command: "settings_set",
-      args: { settings: { searchEngine: "google", contentBlocking: true, pageLayout: "whole" } },
+      args: {
+        settings: {
+          searchEngine: "google",
+          contentBlocking: true,
+          pageLayout: "whole",
+          globalPrivacyControl: true,
+          removeTrackingCodes: false,
+        },
+      },
     });
     await app.setContentBlocking(false);
     expect(app.state.settings).toEqual({
       searchEngine: "google",
       contentBlocking: false,
       pageLayout: "whole",
+      globalPrivacyControl: true,
+      removeTrackingCodes: false,
+    });
+  });
+
+  it("saves each page privacy choice on its own, and can turn it back", async () => {
+    const { app, transport } = await started();
+    expect(app.state.settings.removeTrackingCodes).toBe(false);
+    await app.setRemoveTrackingCodes(true);
+    expect(app.state.settings.removeTrackingCodes).toBe(true);
+    expect(app.state.settings.globalPrivacyControl).toBe(true);
+    await app.setGlobalPrivacyControl(false);
+    await app.setRemoveTrackingCodes(false);
+    await app.setRemoveTrackingCodes(true);
+    expect(transport.calls.at(-1)).toEqual({
+      command: "settings_set",
+      args: {
+        settings: {
+          searchEngine: "duckduckgo",
+          contentBlocking: true,
+          pageLayout: "whole",
+          globalPrivacyControl: false,
+          removeTrackingCodes: true,
+        },
+      },
     });
   });
 

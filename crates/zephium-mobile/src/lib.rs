@@ -9,6 +9,7 @@
 
 pub mod approval;
 pub mod backend;
+pub mod blocker_gate;
 pub mod camera;
 pub mod contract;
 pub mod data_store;

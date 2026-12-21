@@ -24,6 +24,8 @@ pub(crate) fn mobile_bootstrap(app: AppHandle) -> State {
     // A chrome that starts again shows no Devices view yet, whatever the
     // one before it left open.
     shared.sync.watch(false);
+    // Its listeners are up: a notice lost before them is said again.
+    pages::repeat_blocker_notice(&app);
     let snapshot = shared.model().snapshot();
     snapshot
 }
@@ -229,6 +231,13 @@ pub(crate) fn pencil_test_open(app: AppHandle) -> Reply<String> {
 #[tauri::command]
 pub(crate) fn keyboard_test_open(app: AppHandle) -> Reply<String> {
     ops::open_keyboard_test(&app)
+}
+
+/// The person asks to make the blocker's rule list again after it failed,
+/// or while it is late.
+#[tauri::command]
+pub(crate) fn blocker_retry(app: AppHandle) {
+    pages::retry_blocker(&app);
 }
 
 #[tauri::command]

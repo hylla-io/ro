@@ -405,6 +405,35 @@ describe("MobileController", () => {
     expect(app.navigationShown).toBe(true);
   });
 
+  it("says the page waits for the blocker while native holds it, with the bars", async () => {
+    const { app } = await started({ blocker: "preparing" });
+    expect(app.blank).toBe(false);
+    expect(app.whole).toBe(true);
+    expect(app.blockerWait).toBe(true);
+    // The page cannot stand alone: the bars show, as for a failed load.
+    expect(app.navigationShown).toBe(true);
+    // Nothing waits with blocking off.
+    await app.setContentBlocking(false);
+    expect(app.blockerWait).toBe(false);
+  });
+
+  it("does not wait on a ready, late or failed blocker, or on the start page", async () => {
+    for (const blocker of ["ready", "late", "failed", "off"] as const) {
+      const { app } = await started({ blocker });
+      expect(app.blockerWait, blocker).toBe(false);
+    }
+    const { app } = await started({ blocker: "preparing", empty: true });
+    expect(app.blank).toBe(true);
+    expect(app.blockerWait).toBe(false);
+  });
+
+  it("asks native to make the blocker's list again", async () => {
+    const { app, transport } = await started({ blocker: "failed" });
+    await app.retryBlocker();
+    expect(commands(transport).at(-1)).toBe("blocker_retry");
+    expect(app.state.blocker).toBe("ready");
+  });
+
   it("standard keeps the bars and ignores the toggle", async () => {
     const { app, transport } = await started();
     await app.setPageLayout("standard");

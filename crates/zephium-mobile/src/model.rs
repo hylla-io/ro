@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::contract::{PaneRect, Settings, SplitRoom, SplitView, State, SyncStatus, Tab};
+use crate::contract::{
+    BlockerStatus, PaneRect, Settings, SplitRoom, SplitView, State, SyncStatus, Tab,
+};
 use crate::nav_button::ButtonPlaces;
 use crate::split::{self, PaneSplit, Place, Removed, SavedPane};
 
@@ -52,6 +54,8 @@ pub struct Model {
     /// native sets it, and the chrome draws a start page or a failed load
     /// in its own pane.
     pane_rects: Vec<PaneRect>,
+    /// Where ad and tracker blocking stands; native sets it.
+    pub blocker: BlockerStatus,
 }
 
 /// What was in front before an applet took the screen.
@@ -198,6 +202,7 @@ impl Model {
                 }
             }),
             split_room: self.split_room(),
+            blocker: self.blocker,
         }
     }
 

@@ -720,7 +720,10 @@ fn link_configuration(app: &AppHandle, private: bool, url: String) -> Option<Ret
     });
     // SAFETY: UIContextMenuConfiguration
     // `configurationWithIdentifier:previewProvider:actionProvider:` (iOS 13)
-    // with no identifier, WebKit's own preview and this action provider.
+    // with no identifier, no preview provider and this action provider. With
+    // no provider, UIKit lifts the link itself (WebKit's targeted preview of
+    // the element): no other view loads the link, so nothing loads without
+    // the content rules. WebKit hands this configuration to UIKit unchanged.
     unsafe {
         msg_send![
             config_class,

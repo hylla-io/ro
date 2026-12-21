@@ -537,3 +537,96 @@ fn dropping_last_handle_does_not_cancel_an_accepted_shutdown_barrier() {
         ShutdownOutcome::Clean
     );
 }
+
+/// The toolbar's buttons, its room menu and its keys all reach the shell
+/// through the operation ledger. Each must cross that admission boundary
+/// and settle, or the button is dead in the real app.
+#[test]
+fn a_mini_windows_actions_cross_the_operation_admission_boundary_and_settle() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let engine = Arc::new(FakeEngine::default());
+    engine
+        .hosts_mini_windows
+        .store(true, std::sync::atomic::Ordering::Release);
+    let handle = spawn(
+        engine,
+        Arc::new(FakeStore::default()),
+        Arc::new(ImmediateAllowAllCompiler),
+        Box::new(|_| {}),
+        Arc::new(FakeChrome),
+        Box::new(move |projection| {
+            let _ = tx.send(projection);
+        }),
+    )
+    .expect("spawn test shell");
+    assert!(handle.dispatch(Command::SetWindowSize(Size::new(1200.0, 800.0))));
+    assert!(handle.dispatch(Command::Bootstrap));
+    assert!(handle.dispatch(Command::SetAppSetting {
+        key: "tabs.external-position".into(),
+        value: "mini".into(),
+    }));
+    assert!(handle.dispatch(Command::OpenExternal(vec!["https://example.com/".into()])));
+    let next = || rx.recv_timeout(std::time::Duration::from_secs(2)).ok();
+    let window = std::iter::from_fn(next)
+        .find_map(|projection| match projection {
+            Projection::MiniOpened(opened) => Some(opened.window),
+            _ => None,
+        })
+        .expect("a link from another app opens a mini window");
+    assert!(handle.dispatch(Command::MiniAttached {
+        window,
+        size: Size::new(720.0, 640.0),
+    }));
+
+    // Keep on top, then "Open in ro", as the toolbar sends them.
+    assert!(
+        handle.dispatch_operation(
+            "0000000000000001".into(),
+            Command::Mini {
+                window,
+                action: crate::MiniAction::KeepOnTop(None),
+            },
+        ),
+        "the pin button's request was refused at admission"
+    );
+    assert!(
+        handle.dispatch_operation(
+            "0000000000000002".into(),
+            Command::Mini {
+                window,
+                action: crate::MiniAction::OpenInMain,
+            },
+        ),
+        "the Open in ro request was refused at admission"
+    );
+    let mut settled = Vec::new();
+    let mut closed = None;
+    for projection in std::iter::from_fn(next) {
+        match projection {
+            Projection::OperationProcessed(completion) => {
+                settled.push((completion.operation_id, completion.outcome));
+            }
+            Projection::MiniClosed(view) => closed = Some(view),
+            _ => {}
+        }
+        if settled.len() == 2 && closed.is_some() {
+            break;
+        }
+    }
+    // The handoff waits for its native work: the page leaves the mini
+    // window's stage and the main window lays it out.
+    assert_eq!(
+        settled,
+        vec![
+            ("0000000000000001".to_owned(), OperationOutcome::Applied),
+            ("0000000000000002".to_owned(), OperationOutcome::Deferred),
+        ]
+    );
+    assert_eq!(
+        closed,
+        Some(zephium_ipc::MiniClosedView {
+            window,
+            reveal_main: true,
+        })
+    );
+}

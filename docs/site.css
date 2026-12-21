@@ -134,10 +134,11 @@ a:hover { text-decoration-thickness: 2px; }
 .site-nav a:hover { color: var(--blue); }
 .site-nav a[aria-current="page"] { color: var(--text); text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: 0.45em; }
 
-/* Theme toggle: one quiet icon button, far right of the header. Each press
-   cycles Auto -> Light -> Dark -> Auto. All three glyphs are in the markup;
-   the attribute theme.js sets on <html> picks the one shown, so nothing
-   flashes or moves. Hidden until theme.js has run, so a page without
+/* Theme toggle: one quiet icon button, far right of the header. It shows the
+   mode the page is in now: a sun when light, a moon when dark. A press
+   switches to the other one. Both glyphs are in the markup. With a stored
+   choice, the data-theme attribute theme.js sets on <html> picks the glyph;
+   with none, prefers-color-scheme does. So nothing flashes or moves. Hidden until theme.js has run, so a page without
    JavaScript shows no control that cannot work; it follows the system.
    Hit area 32px (44px on touch); the drawn part stays a 32px circle. */
 .theme-toggle { display: none; }
@@ -159,9 +160,13 @@ a:hover { text-decoration-thickness: 2px; }
 .theme-toggle:focus-visible::before { outline: 3px solid var(--blue); outline-offset: 1px; }
 .theme-icon { position: relative; display: block; width: 1rem; height: 1rem; }
 .theme-icon g { display: none; }
-:root:not([data-theme]) .theme-icon .i-auto,
+:root:not([data-theme]) .theme-icon .i-light,
 :root[data-theme="light"] .theme-icon .i-light,
 :root[data-theme="dark"] .theme-icon .i-dark { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .theme-icon .i-light { display: none; }
+  :root:not([data-theme]) .theme-icon .i-dark { display: inline; }
+}
 @media (pointer: coarse) {
   .has-theme-js .theme-toggle { --hit: 44px; }
 }

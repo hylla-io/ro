@@ -37,9 +37,11 @@ pub(crate) struct ObserverIvars {
     app: AppHandle,
     id: String,
     private: bool,
-    /// The sign-ins the page's view was built with; a view whose store
-    /// changes is built again, with a new observer.
-    jar: zephium_core::logins::Jar,
+    /// The store the page's view was built with, whose sign-ins its visits
+    /// are kept with; a view whose store changes is built again, with a new
+    /// observer. Kept as the store, not as its `Jar`: a jar holds a 16-byte
+    /// aligned id, and objc2 refuses ivars aligned past 8 (see below).
+    store: crate::data_store::Store,
     web: Retained<WryWebView>,
     refresh: RefCell<Option<Retained<UIRefreshControl>>>,
     /// The address last recorded in history, whose title may still change.
@@ -47,6 +49,14 @@ pub(crate) struct ObserverIvars {
     /// A tab restored at launch reloads its page; that is not a new visit.
     skip_next_record: Cell<bool>,
 }
+
+// objc2 registers a class's ivars only when they are aligned to at most 8
+// bytes; past that it panics as the class is first used, as the first page
+// view is made, and the release build aborts. Checked here, when it builds.
+const _: () = assert!(
+    std::mem::align_of::<ObserverIvars>() <= 8,
+    "objc2 refuses ivars aligned past 8 bytes"
+);
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -97,7 +107,7 @@ impl PageObserver {
             app,
             id,
             private,
-            jar: crate::data_store::jar(store),
+            store,
             web,
             refresh: RefCell::new(None),
             recorded: RefCell::new(None),
@@ -180,7 +190,7 @@ impl PageObserver {
             emit_state(&ivars.app);
             if let Some((url, title)) = amend {
                 if let Some(backend) = ivars.app.state::<Shared>().backend() {
-                    let jar = ivars.jar;
+                    let jar = crate::data_store::jar(ivars.store);
                     tauri::async_runtime::spawn_blocking(move || {
                         backend.amend_title(&url, &title, jar)
                     });
@@ -200,7 +210,7 @@ impl PageObserver {
             return;
         };
         let title = self.page_state().title;
-        backend.record_visit(url, &title, ivars.jar);
+        backend.record_visit(url, &title, crate::data_store::jar(ivars.store));
         *ivars.recorded.borrow_mut() = Some(url.to_owned());
     }
 }

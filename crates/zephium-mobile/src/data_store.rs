@@ -125,6 +125,16 @@ mod tests {
         assert_eq!(set_store(""), None);
     }
 
+    /// A page's observer keeps its store in an Objective-C instance
+    /// variable, which objc2 takes only up to 8-byte alignment; a jar holds
+    /// a set id of 16-byte alignment, so the observer keeps the store and
+    /// derives the jar from it.
+    #[test]
+    fn a_store_fits_an_objective_c_ivar_and_a_jar_does_not() {
+        assert!(std::mem::align_of::<Store>() <= 8);
+        assert!(std::mem::align_of::<zephium_core::logins::Jar>() > 8);
+    }
+
     #[test]
     fn a_page_in_a_sets_store_is_kept_in_history_with_that_set() {
         use zephium_core::logins::Jar;

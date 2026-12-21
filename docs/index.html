@@ -2,18 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>ro — a calm browser for Mac, iPhone and iPad</title>
-<meta name="description" content="ro is a calm, minimal web browser for Mac, iPhone and iPad. It never sees your data, never tracks you, and its source is open.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F7F7F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
+<title>ro — a calm web browser for Mac, iPhone and iPad</title>
+<meta name="description" content="ro is a calm, minimal web browser for Mac, iPhone and iPad. It never sees your data, never tracks you, sells nothing, and its source is open.">
 <link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
 <header class="site-header">
-<a class="brand" href="index.html"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-<rect width="512" height="512" rx="112" fill="#0F1C2E"/>
+<a class="brand" href="index.html" aria-current="page"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect class="tile" width="512" height="512" rx="112" fill="#0F1C2E"/>
 <circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
 <path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
 <circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
@@ -23,62 +28,69 @@
 <nav class="site-nav" aria-label="Site">
 <ul>
 <li><a href="privacy.html">Privacy</a></li>
+<li><a href="sync.html">Sync</a></li>
 <li><a href="support.html">Support</a></li>
 <li><a href="https://github.com/hylla-io/ro">Source</a></li>
 </ul>
 </nav>
 </header>
-<main>
-<section class="hero">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="logo" role="img" aria-label="ro logo">
-<rect width="512" height="512" rx="112" fill="#0F1C2E"/>
+<main id="main">
+<section class="hero" aria-labelledby="title">
+<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect class="tile" width="512" height="512" rx="112" fill="#0F1C2E"/>
 <circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
 <path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
 <circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
 <path d="M405.92 230.91 A152 152 0 1 1 342.09 130.73" fill="none" stroke="#DCE6F0" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
 <circle cx="384.20" cy="174.33" r="6.5" fill="#DCE6F0"/>
 </svg>
-<h1>ro</h1>
-<p class="tagline">A calm, minimal web browser for Mac, iPhone and iPad.</p>
-<p class="meaning">ro (Swedish): calm, peace, tranquility.</p>
-<span class="pill">Version 0.0.1 · early days</span>
+<h1 id="title">ro</h1>
+<p class="tagline">A calm web browser for Mac, iPhone and iPad.</p>
+<p class="meaning"><span lang="sv">ro</span> is Swedish for inner peace, tranquility.</p>
+<p class="status">Version 0.0.1 · early days</p>
 </section>
 
-<h2>What ro will never do</h2>
-<ol class="promises">
-<li><strong>See your data.</strong> We have no server that could.</li>
+<div class="intro">
+<p>ro shows pages with the system's own WebKit, the engine Safari uses. It keeps your data on your devices, and it stays out of your way. ro is made by Hylla, Inc.</p>
+</div>
+
+<section class="promises" aria-labelledby="never">
+<h2 id="never">What ro will never do</h2>
+<ol>
+<li><strong>See your data.</strong> <span>We have no server that could.</span></li>
 <li><strong>Track you, or send telemetry.</strong></li>
-<li><strong>Make money.</strong> ro is not for sale and sells nothing.</li>
-<li><strong>Sell you AI.</strong> You bring your own key.</li>
+<li><strong>Make money.</strong> <span>ro is not for sale and sells nothing.</span></li>
+<li><strong>Sell you AI.</strong> <span>You bring your own key.</span></li>
 <li><strong>Close its source.</strong></li>
 </ol>
-<p class="note">ro does not sync for you. Your devices talk to each other over your own Tailscale network. We are never in between, and we never see anything. <a href="sync.html">How to set up sync</a>.</p>
+</section>
+<p class="after-promises">We run no server for ro. Your devices sync straight to each other, over your own Tailscale network. <a href="privacy.html">What ro sends, and when</a>.</p>
 
-<h2>Get ro</h2>
-<div class="cards">
-<div class="card">
-<h3>Mac</h3>
-<p>Download the app from the releases page, once a release is published.</p>
-<a class="btn" href="https://github.com/hylla-io/ro/releases">Releases</a>
-</div>
-<div class="card">
-<h3>iPhone and iPad</h3>
-<p>In TestFlight by invitation. Not yet available to the public.</p>
-<a class="btn secondary" href="support.html">Ask about access</a>
-</div>
-</div>
-
-<h2>Good to know</h2>
+<h2>What you get</h2>
 <ul class="facts">
-<li><strong>Made by Hylla, Inc.</strong><span>ro is based on Zephium, an open-source browser. Thanks to the Zephium authors.</span></li>
-<li><strong>No account, no purchase, no telemetry</strong><span>ro contains no code that contacts a server of ours. It sends no analytics or crash reports.</span></li>
-<li><strong>Sync on your own network</strong><span>To share tabs and history between your devices, you use your own Tailscale network. The connection is built in, in Settings › Sync. <a href="sync.html">How to set up sync</a>.</span></li>
-<li><strong>Your own AI key</strong><span>Hylla offers no AI service in ro. AI features do nothing until you add your own key, and you can change the prompts.</span></li>
-<li><strong>Less tracking</strong><span>ro aims to protect you from ad tracking and from personalized (&ldquo;surveillance&rdquo;) pricing. Today, that means a built-in ad and tracker blocker.</span></li>
-<li><strong>Open source</strong><span>All of ro's code is open, under the Mozilla Public License 2.0, so anyone can check these claims.</span></li>
-<li><strong>Passwords stay with the system</strong><span>The system Passwords panel fills your logins. ro never reads or stores them.</span></li>
-<li><strong>Early days</strong><span>ro is at version 0.0.1. Expect rough edges.</span></li>
+<li><strong>Rooms</strong><p>Keep parts of your life apart, such as work and home. Each room has its own tabs, Essentials and kept tabs. A room can also have its own sign-ins: one email account in your work room, another at home. Choose them when you edit a room. <span class="nowrap">Settings › Sign-ins</span> lists them.</p></li>
+<li><strong>An ad and tracker blocker, built in</strong><p>On from the start. It uses the EasyList, EasyPrivacy and uBlock Origin lists. ro aims to protect you from ad tracking and from personalized (&ldquo;surveillance&rdquo;) pricing. Today, that means this blocker.</p></li>
+<li><strong>Sync on your own network</strong><p>History, rooms and tabs go straight from one of your devices to another, over your own Tailscale network. Nothing goes through a server of ours. <a href="sync.html">How to set up sync</a>.</p></li>
+<li><strong>Your own AI key</strong><p>Hylla sells no AI. AI features do nothing until you add a key from a provider you choose. You can change the prompts.</p></li>
+<li><strong>Passwords stay with the system</strong><p>The system Passwords panel fills your logins, as in Safari. ro never reads or stores them.</p></li>
+<li><strong>No account, no purchases</strong><p>There is nothing to sign up for. There are no in-app purchases, and there never will be. There are no analytics and no crash uploads.</p></li>
+<li><strong>Open source</strong><p>All of ro's code is open, under the Mozilla Public License 2.0, so anyone can check these claims. ro is based on Zephium, an open-source browser. Thanks to the Zephium authors.</p></li>
 </ul>
+
+<h2>Where ro runs</h2>
+<dl class="platforms">
+<dt>Mac</dt>
+<dd>ro runs on the Mac today, but there is no public download yet. The first release will be on the <a href="https://github.com/hylla-io/ro/releases">releases page</a> on GitHub. Until then, you can build it from <a href="https://github.com/hylla-io/ro">the source</a>.</dd>
+<dt>iPhone and iPad</dt>
+<dd>In testing on TestFlight, by invitation. Not in the App Store yet.</dd>
+<dt>Windows and Linux</dt>
+<dd>Planned.</dd>
+<dt>Android</dt>
+<dd>Later.</dd>
+</dl>
+
+<h2>Help</h2>
+<p>Found a fault, or have an idea? See <a href="support.html">Support</a>. Everything goes through GitHub, in the open.</p>
 </main>
 <footer class="site-footer">
 <p>ro is based on Zephium and shares its MPL-2.0 licence.</p>

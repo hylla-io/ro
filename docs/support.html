@@ -2,18 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F7F7F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
 <title>Support — ro</title>
-<meta name="description" content="How to get help with ro.">
+<meta name="description" content="How to get help with ro, report a fault or suggest a feature.">
 <link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
 <header class="site-header">
-<a class="brand" href="index.html"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-<rect width="512" height="512" rx="112" fill="#0F1C2E"/>
+<a class="brand" href="index.html"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect class="tile" width="512" height="512" rx="112" fill="#0F1C2E"/>
 <circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
 <path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
 <circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
@@ -23,18 +28,34 @@
 <nav class="site-nav" aria-label="Site">
 <ul>
 <li><a href="privacy.html">Privacy</a></li>
+<li><a href="sync.html">Sync</a></li>
 <li><a href="support.html" aria-current="page">Support</a></li>
 <li><a href="https://github.com/hylla-io/ro">Source</a></li>
 </ul>
 </nav>
 </header>
-<main>
+<main id="main">
 <h1>Support</h1>
-<p>Need help with ro? Found a fault? Have an idea for a feature?</p>
-<p>Open an issue on GitHub: <a href="https://github.com/hylla-io/ro/issues">github.com/hylla-io/ro/issues</a>. You need a GitHub account.</p>
-<p>Or start in ro. On a Mac, choose Help › Report a fault… or Help › Suggest a feature…. On iPhone and iPad, open Settings › Faults and ideas. ro shows you the exact text first, then opens GitHub with it filled in.</p>
-<p>Say which device you use, which version of ro, and what happened.</p>
-<p>Issues there are public, so do not post anything private. ro never sends a report by itself.</p>
+<p class="lead">Need help with ro? Found a fault? Have an idea for a feature? Tell us on GitHub.</p>
+
+<h2>Start in ro</h2>
+<ul>
+<li>On a Mac, open the Help menu and choose Report a fault… or Suggest a feature…</li>
+<li>On iPhone and iPad, open <span class="nowrap">Settings › Faults and ideas</span></li>
+</ul>
+<p>ro shows you the exact text first. Device details and a crash note go in only if you tick them. Then ro opens GitHub with the text filled in, and you send it from there. ro never sends a report by itself.</p>
+
+<h2>Or go straight to GitHub</h2>
+<p>Open an issue at <a href="https://github.com/hylla-io/ro/issues">github.com/hylla-io/ro/issues</a>. You need a GitHub account.</p>
+<p>Say which device you use, which version of ro, and what happened. For example: &ldquo;Mac, ro 0.0.1. I closed a tab, and the window went blank.&rdquo;</p>
+<p>Issues there are public, so do not post anything private.</p>
+
+<h2>Getting ro</h2>
+<ul>
+<li><strong>Mac</strong>: no public download yet. The first release will be on the <a href="https://github.com/hylla-io/ro/releases">releases page</a>. Until then, you can build ro from <a href="https://github.com/hylla-io/ro">its source</a>.</li>
+<li><strong>iPhone and iPad</strong>: in testing on TestFlight, by invitation. Not in the App Store yet.</li>
+<li><strong>Windows and Linux</strong>: planned. <strong>Android</strong>: later.</li>
+</ul>
 
 <h2>An early version</h2>
 <p>ro is at version 0.0.1. Some things will break.</p>
@@ -43,7 +64,7 @@
 <h2>More</h2>
 <ul>
 <li><a href="index.html">About ro</a></li>
-<li><a href="privacy.html">Privacy policy</a></li>
+<li><a href="privacy.html">Privacy</a></li>
 <li><a href="sync.html">Sync between your devices</a></li>
 </ul>
 </main>

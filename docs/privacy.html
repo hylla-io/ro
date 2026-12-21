@@ -2,18 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F7F7F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
 <title>Privacy — ro</title>
 <meta name="description" content="What ro will never do, what leaves your device and when, and what stays on it.">
 <link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
 <header class="site-header">
-<a class="brand" href="index.html"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
-<rect width="512" height="512" rx="112" fill="#0F1C2E"/>
+<a class="brand" href="index.html"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect class="tile" width="512" height="512" rx="112" fill="#0F1C2E"/>
 <circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
 <path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
 <circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
@@ -23,43 +28,52 @@
 <nav class="site-nav" aria-label="Site">
 <ul>
 <li><a href="privacy.html" aria-current="page">Privacy</a></li>
+<li><a href="sync.html">Sync</a></li>
 <li><a href="support.html">Support</a></li>
 <li><a href="https://github.com/hylla-io/ro">Source</a></li>
 </ul>
 </nav>
 </header>
-<main>
+<main id="main">
 <h1>Privacy</h1>
-<p class="updated">Last updated: 20 December 2026</p>
+<p class="updated">Last updated: 21 December 2026</p>
+<p class="lead">This page lists what ro sends, who gets it, and when. It also lists what stays on your device. It comes from reading ro's code.</p>
 
-<h2>What ro will never do</h2>
-<ol class="promises">
-<li><strong>See your data.</strong> We have no server that could.</li>
+<section class="promises" aria-labelledby="never">
+<h2 id="never">What ro will never do</h2>
+<ol>
+<li><strong>See your data.</strong> <span>We have no server that could.</span></li>
 <li><strong>Track you, or send telemetry.</strong></li>
-<li><strong>Make money.</strong> ro is not for sale and sells nothing.</li>
-<li><strong>Sell you AI.</strong> You bring your own key.</li>
+<li><strong>Make money.</strong> <span>ro is not for sale and sells nothing.</span></li>
+<li><strong>Sell you AI.</strong> <span>You bring your own key.</span></li>
 <li><strong>Close its source.</strong></li>
 </ol>
+</section>
 
-<h2>ro does not sync for you</h2>
-<p>Your devices talk to each other over your own Tailscale network. We are never in between, and we never see anything.</p>
-<p>If you want your devices to share tabs and history, you use your own Tailscale network. ro has the connection built in, in Settings › Sync. <a href="sync.html">Sync between your devices</a> shows how, step by step.</p>
-<p>ro contains no code that contacts a server of ours. All of ro's code is open source, so anyone can check this.</p>
+<h2>No server of ours</h2>
+<p>ro contains no code that contacts a server of ours. We have no server that could see your data.</p>
+<p>ro does not sync for you. Your devices talk to each other over your own Tailscale network. We are never in between, and we never see anything. <a href="sync.html">Sync between your devices</a> shows how to set it up, step by step.</p>
 
 <h2>What leaves your device, and when</h2>
-<p>Pages you open talk to their own sites. Beyond that, this is everything ro sends, who gets it, and whether it is on from the start.</p>
+<p>Pages you open talk to their own sites, as in any browser. Beyond that, this is everything ro sends, who gets it, and whether it is on from the start.</p>
 <ul>
-<li><strong>Search suggestions</strong>: off from the start. Only if you turn them on does what you type in the address bar go to your search engine before you press Enter. Suggestions from your own history and tabs never leave your device.</li>
-<li><strong>Blocker filter lists</strong> (Mac): always on. Blocking ads and trackers is part of what ro is, so there is no switch. About once a day, ro downloads its filter lists from easylist.to and ublockorigin.github.io. Those sites see your IP address and the name of the app asking, nothing else. On iPhone and iPad, the rules come with the app.</li>
-<li><strong>Extension updates</strong> (Mac): off until you allow them. ro asks once, when you install your first extension from the Chrome Web Store. If you allow it, ro sends the ids and versions of your store extensions, and a Chrome version number, to Google every 5 hours, and downloads newer versions from Google. &ldquo;Check now&rdquo; does one check when you ask.</li>
+<li><strong>Search suggestions</strong>: off from the start. You can turn them on in Settings › Search. Then what you type in the address bar goes to your search engine before you press Enter. Private windows never send it. Matches from your own history and tabs never leave your device.</li>
+<li><strong>Blocker filter lists</strong> (Mac): on from the start. About once a day, ro downloads nine lists from two sites:
+<ul>
+<li><code>easylist.to</code>: EasyList and EasyPrivacy.</li>
+<li><code>ublockorigin.github.io</code>: seven uBlock Origin lists (filters, quick fixes, link shorteners, privacy, resource abuse, unbreak, and badware).</li>
+</ul>
+It checks sooner when a list is about to expire, and tries again later when a download fails. The requests carry no cookies, no referrer and no id. Those sites see your IP address, the name <code>ro-Filter-Updates</code>, and a tag for the copy ro already has. You can turn blocking off for a profile in Settings › Privacy &amp; security, or for one site from the page's protection menu. On iPhone and iPad, the rules come with the app, and nothing is downloaded.</li>
+<li><strong>Extensions</strong> (Mac): when you install an extension from the Chrome Web Store, ro downloads it from Google. Update checks are off until you allow them. ro asks once, when you install your first extension from the store. If you allow it, ro sends the ids and versions of your store extensions, and a Chrome version number, to Google every 5 hours, and downloads newer versions from Google. &ldquo;Check now&rdquo; does one check when you ask. You can turn the checks off again in Settings › Extensions.</li>
 <li><strong>Site icons</strong>: ro fetches a site's icon from that site itself, over https, with no cookies and no referrer. It never uses an icon service, and never fetches icons in private windows.</li>
 <li><strong>Sync</strong>: off until you pair a device. It goes only to your own devices, over your own Tailscale network. See &ldquo;Sync, in detail&rdquo; below.</li>
 <li><strong>Applets</strong>: only applets you pair. An applet keeps a copy on your device and talks only to its own server, over your Tailscale network. It reaches an AI service only if you add a connection with your own key. That key is kept in the Keychain.</li>
-<li><strong>AI and Work</strong>: these do nothing until you add your own key. Then your prompts and page content go to the provider you chose. Hylla runs no AI service, and you can change the prompts. When you use Work, it also reads public web pages, fetches a YouTube link's title and picture from YouTube, and reaches GitHub or MCP servers you connect.</li>
+<li><strong>AI and Work</strong>: these do nothing until you add your own key. Then your prompts and page content go to the provider you chose. Hylla runs no AI service, and you can change the prompts. When you use Work, it also searches with your own search engine, reads public web pages, fetches a YouTube link's title and picture from YouTube, and reaches GitHub or MCP servers you connect.</li>
 <li><strong>Dictation in Work</strong> (Mac): runs on the Mac when the Mac can recognize your language. Audio goes to OpenAI or Groq only if you choose one of them, or if the Mac cannot recognize your language and you have added a key for one of them.</li>
+<li><strong>Fault reports</strong>: ro never sends one. It fills in a GitHub page for you, and you choose whether to send it. See &ldquo;Contact&rdquo; below.</li>
 <li><strong>Safe browsing</strong>: ro has no list of its own. ro leaves the system web engine's fraudulent-website setting at Apple's default. We have not yet checked what that default contacts for ro.</li>
 </ul>
-<p>This version makes no update checks. There is no telemetry, no analytics and no crash upload. There is no account, no purchase and no subscription.</p>
+<p>ro does not check for updates to itself yet. There is no telemetry, no analytics and no crash upload. There is no account, no purchase and no subscription.</p>
 
 <h3>Sync, in detail</h3>
 <ul>
@@ -68,8 +82,8 @@
 <li>Every request is signed with a secret made at pairing. The pairing link or code carries that secret, so show it only to your own devices.</li>
 <li>A pairing code lasts 10 minutes, and you approve each new device on your Mac.</li>
 <li>Tailscale encrypts the traffic between your devices. When a direct path is not possible, Tailscale may relay the traffic, still encrypted. ro adds signing on top; it does not add a second layer of encryption.</li>
-<li>What syncs: history, your library (rooms, Essentials and kept tabs), each device's open tabs, and site icons. Your Mac can hand site icons to your phone.</li>
-<li>Private windows are never shared. Cookies, sign-ins and downloads do not sync.</li>
+<li>What syncs: history, your library (rooms, Essentials and kept tabs), each device's open tabs, site icons, and the names of your sign-in sets. Your Mac can hand site icons to your phone.</li>
+<li>Private windows are never shared. Cookies, sign-ins and downloads do not sync. A sign-in set's name syncs, but its sign-ins never do.</li>
 <li>The pairing secret is stored in a private file on each device, not in the Keychain.</li>
 </ul>
 
@@ -79,7 +93,7 @@
 <li>On a Mac, ro keeps your history, Essentials and kept tabs, download records, settings, profiles, rooms, tabs and site icons in local database files in its app data folder. The same folder holds your Work documents and runs, AI chats, notes, per-site permissions and zoom levels, user scripts, installed extensions and their data, applets, sync data (paired devices and their secrets), and a backup copy of the main database.</li>
 <li>ro adds no encryption of its own to these files. They rely on your device's own protection.</li>
 <li>History is capped at about 50,000 entries and 64 MB per profile. The cap is applied every few hundred visits, so history can briefly run a little over it.</li>
-<li>Cookies and site data are kept by the system web engine (WebKit), one store per profile. Sites that Work visits get a store of their own, kept apart from your browsing.</li>
+<li>Cookies and site data are kept by the system web engine (WebKit): one store for each profile, and one more for each sign-in set your rooms use. Sites that Work visits get a store of their own, kept apart from your browsing.</li>
 <li>Private windows keep nothing on disk after they close.</li>
 <li>Downloaded files go to the folder you choose. Only a small record of each download is kept in ro's database.</li>
 <li>On a Mac, ro writes a private log, and a crash note if it crashes, under <code>~/Library/Logs</code>. Old log files are removed after about a week. ro never sends them anywhere.</li>
@@ -112,7 +126,7 @@
 <h2>Contact</h2>
 <p>ro is made by Hylla, Inc.</p>
 <p>Ask a question or report a fault on GitHub: <a href="https://github.com/hylla-io/ro/issues">github.com/hylla-io/ro/issues</a>. You need a GitHub account. Issues there are public, so do not post anything private.</p>
-<p>ro can prepare a report for you (Help › Report a fault…). It shows you every character first. Device details and a crash note are added only if you tick them. Then it opens GitHub with the text filled in. ro itself sends nothing, and keeps nothing if you cancel.</p>
+<p>ro can prepare a report for you. On a Mac, choose Help › Report a fault… or Help › Suggest a feature…. On iPhone and iPad, open Settings › Faults and ideas. ro shows you every character first. Device details and a crash note are added only if you tick them. Then it opens GitHub with the text filled in. ro itself sends nothing, and keeps nothing if you cancel.</p>
 </main>
 <footer class="site-footer">
 <p>ro is based on Zephium and shares its MPL-2.0 licence.</p>

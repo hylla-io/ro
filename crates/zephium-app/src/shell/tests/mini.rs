@@ -1261,3 +1261,33 @@ fn a_yes_agrees_only_to_the_sign_ins_it_named() {
     assert_ne!(again.ask, asked.ask);
     assert_eq!(again.space, home.to_string());
 }
+
+#[test]
+fn open_in_ro_puts_a_page_from_another_app_in_the_front_room_of_its_own_sign_ins_without_asking() {
+    let mut mini = mini(true);
+    let profile = mini.shell.windows.focused().unwrap().profile;
+    let created =
+        mini.shell
+            .handle_operation(Command::Space(Box::new(crate::SpaceCommand::Create {
+                name: "Work".into(),
+                look: zephium_core::spaces::SpaceLook::default(),
+                jar: crate::JarChoice::New("Work".into()),
+            })));
+    assert_ne!(created.outcome, OperationOutcome::Rejected);
+    let work = mini.shell.windows.focused().unwrap().space;
+    let set = mini.shell.spaces.get(work).unwrap().jar.set().unwrap();
+    let (window, page) = mini.open_shown("https://example.com/");
+
+    let done = mini.shell.handle_operation(Command::Mini {
+        window,
+        action: crate::MiniAction::OpenInMain,
+    });
+
+    assert_ne!(done.outcome, OperationOutcome::Rejected);
+    assert!(last(&mini.screen).store_ask.is_none(), "nothing to ask");
+    assert!(!mini.shell.mini.windows.contains_key(&window));
+    assert_eq!(mini.shell.windows.focused().unwrap().space, work);
+    assert_eq!(active_id(&mini.screen), page);
+    assert_eq!(mini.shell.partition_of(page), Partition::Jar(profile, set));
+    assert!(!mini.engine.calls().contains(&format!("close {page}")));
+}

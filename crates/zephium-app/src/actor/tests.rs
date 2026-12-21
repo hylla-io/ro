@@ -718,3 +718,36 @@ fn visit_title_wakes_do_not_get_postponed_by_later_titles() {
     queue.schedule_visit_titles(now);
     assert!(matches!(queue.wait_for_timer(now), TimerWake::Stopped));
 }
+
+#[test]
+fn every_mini_toolbar_action_crosses_the_tracked_operation_admission_boundary() {
+    let queue = CommandQueue::new();
+    let handle = Handle::new(queue.clone());
+    let space = zephium_core::ids::SpaceId::generate();
+    for (index, action) in [
+        crate::MiniAction::Back,
+        crate::MiniAction::Forward,
+        crate::MiniAction::Reload,
+        crate::MiniAction::OpenInMain,
+        crate::MiniAction::OpenInSpace(space),
+        crate::MiniAction::Close,
+        crate::MiniAction::KeepOnTop(None),
+        crate::MiniAction::KeepOnTop(Some(true)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let operation_id = format!("{index:016x}");
+        assert!(
+            handle.dispatch_operation(operation_id, Command::Mini { window: 2, action }),
+            "{action:?} was refused at admission"
+        );
+        let Command::Operation { command, .. } = queue.try_recv().expect("admitted mini action")
+        else {
+            panic!("expected tracked operation");
+        };
+        assert!(
+            matches!(*command, Command::Mini { window: 2, action: actual } if actual == action)
+        );
+    }
+}

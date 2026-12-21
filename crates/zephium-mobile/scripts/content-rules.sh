@@ -19,6 +19,11 @@ if [ "${1:-}" != "--force" ] && [ -s "$rules" ] && [ -s "$out/seed-webkit.sha256
   exit 0
 fi
 
+# An Xcode build phase runs this with a short PATH that leaves out rustup's
+# folder; a shell that already finds cargo is not changed by this.
+PATH="$PATH:$HOME/.cargo/bin"
+export PATH
+
 mkdir -p "$out"
 (cd "$root_dir" && cargo xtask materialize-blocker-seed-webkit --output "$rules.tmp")
 test -s "$rules.tmp"

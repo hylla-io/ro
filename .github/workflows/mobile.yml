@@ -145,8 +145,14 @@ jobs:
           xcodebuild -showsdks
       # Xcode's content rules phase does not find cargo on this runner; made
       # here first, the phase sees fresh rules and does nothing.
+      # The seed tool reads the blocker fork's crate graph offline, so its
+      # crates are downloaded first.
       - name: Make the content rules
-        run: crates/zephium-mobile/scripts/content-rules.sh --force
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path vendor/adblock/Cargo.toml
+          crates/zephium-mobile/scripts/content-rules.sh --force
       # The project's Rust build phase builds the chrome, the content rules
       # and the static library.
       - name: Build the unsigned simulator app

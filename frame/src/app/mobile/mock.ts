@@ -1,4 +1,5 @@
 import type {
+  BlockerStatus,
   AppletInfo,
   Args,
   ConnectionInfo,
@@ -48,6 +49,8 @@ export type MockOptions = {
   now?: () => number;
   /** What the device says it is, as native reads it ("iPhone", "iPad"). */
   device?: string;
+  /** Where ad and tracker blocking stands at launch; ready when absent. */
+  blocker?: BlockerStatus;
   /** Where native puts each pane, from the page slot's rect; even columns when absent. */
   paneRects?: (
     page: DOMRect,
@@ -369,6 +372,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     },
     navigation: false,
     ...(options.device ? { device: options.device } : {}),
+    ...(options.blocker ? { blocker: options.blocker } : {}),
   };
   state.activeId = state.tabs[0]?.id ?? null;
   const library: LibraryState = options.paired ? linkedLibrary(now()) : localLibrary();
@@ -984,6 +988,12 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       if (settings.pageLayout !== state.settings.pageLayout) state.navigation = false;
       state.settings = { ...settings };
       emit();
+    },
+    blocker_retry: () => {
+      if (state.blocker === "failed" || state.blocker === "late") {
+        state.blocker = "ready";
+        emit();
+      }
     },
     library: ({ command }) => runLibrary(command),
     applets_list: () => applets.map((applet) => ({ ...applet })),

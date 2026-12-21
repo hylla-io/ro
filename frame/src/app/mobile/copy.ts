@@ -70,6 +70,12 @@ export const copy = {
   privacy: "Privacy",
   contentBlocking: "Block ads and trackers",
   contentBlockingHelp: "Uses ro's built-in lists.",
+  blockerPreparing: "Getting ad and tracker blocking ready…",
+  blockerStatus: {
+    preparing: "Getting ad and tracker blocking ready. Pages wait for it.",
+    late: "Ad and tracker blocking is not on yet. Pages open without it until it is ready.",
+    failed: "Ad and tracker blocking could not start. Pages open without it.",
+  },
   globalPrivacyControl: "Tell sites not to sell or share my data (Global Privacy Control)",
   globalPrivacyControlHelp:
     "Sends the Global Privacy Control signal with every page. In some places sites must honour it. Needs iOS or iPadOS 27 or later; applies to tabs opened after a change.",

@@ -4,6 +4,7 @@
   import Icon from "$shared/ui/Icon";
   import SegmentedControl from "$shared/ui/SegmentedControl";
   import SettingsGroup from "$shared/ui/SettingsGroup";
+  import LiveText from "$shared/ui/LiveText";
   import Switch from "$shared/ui/Switch";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
@@ -24,6 +25,14 @@
   let confirming = $state(false);
   const sync = $derived(app.state.sync);
   const asking = $derived(sync.pairing ?? null);
+  const blocker = $derived(app.state.blocker ?? "ready");
+  /** Where blocking stands, while it is switched on and not ready. */
+  const blockerNote = $derived(
+    app.state.settings.contentBlocking &&
+      (blocker === "preparing" || blocker === "late" || blocker === "failed")
+      ? copy.blockerStatus[blocker]
+      : null,
+  );
   const engines = (Object.keys(copy.engines) as SearchEngine[]).map((value) => ({
     value,
     label: copy.engines[value],
@@ -93,6 +102,20 @@
           onchange={(on) => void app.setContentBlocking(on)}
         />
       </div>
+      {#if blockerNote}
+        <div class="row status">
+          <span class:error={blocker === "failed"} role="status">
+            <LiveText text={blockerNote} />
+          </span>
+          {#if blocker === "failed" || blocker === "late"}
+            <div class="buttons">
+              <Button variant="secondary" onclick={() => void app.retryBlocker()}>
+                {copy.retry}
+              </Button>
+            </div>
+          {/if}
+        </div>
+      {/if}
       <div class="row">
         <Switch
           label={copy.globalPrivacyControl}

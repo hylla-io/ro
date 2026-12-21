@@ -186,6 +186,7 @@ pub fn run() {
             commands::sync_scan,
             commands::sync_unpair,
             commands::sync_now,
+            commands::blocker_retry,
             commands::sync_devices_watch,
             commands::sync_set_enabled,
             commands::settings_set,
@@ -410,7 +411,8 @@ fn setup(app: &AppHandle) -> Result<(), String> {
         let _ = page_host::prepare(app);
         keys::ensure_focus(app);
     });
-    blocking::start(app);
+    // Page loads wait for the rule list while blocking is on, up to a limit.
+    pages::start_blocker(app);
     #[cfg(debug_assertions)]
     debug::start(app);
     Ok(())

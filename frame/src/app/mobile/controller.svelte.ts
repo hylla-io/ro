@@ -171,6 +171,16 @@ export class MobileController {
   blank = $derived(!this.activeTab || isBlank(this.activeTab.url));
   /** Why the current page did not load, shown in its place. */
   failure = $derived(this.blank ? null : (this.activeTab?.error ?? null));
+  /**
+   * The page in front waits for the blocker's rule list: native holds its
+   * load, and its view, until the list is attached.
+   */
+  blockerWait = $derived(
+    this.state.blocker === "preparing" &&
+      this.state.settings.contentBlocking &&
+      !this.blank &&
+      this.failure === null,
+  );
   whole = $derived(this.state.settings.pageLayout === "whole");
   /** The panes show now: each draws in its own part of the page area. */
   panesShown = $derived(this.state.split?.shown ?? false);
@@ -199,7 +209,7 @@ export class MobileController {
     this.frontApplet === null &&
       showsNavigation(this.state.settings.pageLayout, this.state.navigation, {
         blank: !this.ready || this.blank,
-        failed: this.failure !== null,
+        failed: this.failure !== null || this.blockerWait,
         sheet: this.sheet !== null,
         notice: this.notice !== null,
       }),
@@ -701,6 +711,11 @@ export class MobileController {
 
   async setContentBlocking(contentBlocking: boolean): Promise<void> {
     await this.#saveSettings({ ...this.state.settings, contentBlocking });
+  }
+
+  /** Makes the blocker's rule list again after it failed or while it is late. */
+  async retryBlocker(): Promise<void> {
+    await this.#attempt(() => this.#call("blocker_retry", {}));
   }
 
   async setPageLayout(pageLayout: PageLayoutMode): Promise<void> {

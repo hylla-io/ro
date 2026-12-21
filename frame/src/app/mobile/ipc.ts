@@ -80,7 +80,18 @@ export type State = {
   split?: SplitView | null;
   /** Where one more pane could go beside the tab in front (iPad). */
   splitRoom?: SplitRoom;
+  /** Where ad and tracker blocking stands; absent means ready. */
+  blocker?: BlockerStatus;
 };
+
+/**
+ * Ad and tracker blocking: on with its rule list attached ("ready"), turned
+ * off, its list being made ("preparing": native holds page loads until it is
+ * attached), past that wait ("late": the list is still being made, pages
+ * open without it until it is ready; it can be tried again), or failed
+ * (pages open without it; it can be tried again).
+ */
+export type BlockerStatus = "ready" | "off" | "preparing" | "late" | "failed";
 
 /**
  * The panes: their tabs in reading order (left before right, top before
@@ -430,6 +441,8 @@ type Commands = {
   sync_devices_watch: [{ watching: boolean }, void];
   sync_set_enabled: [{ enabled: boolean }, void];
   settings_set: [{ settings: Settings }, void];
+  /** Makes the blocker's rule list again after it failed or while it is late. */
+  blocker_retry: [Record<string, never>, void];
   /** Opens the built-in Apple Pencil test page in a new tab; returns its id. */
   pencil_test_open: [Record<string, never>, string];
   /** Opens the built-in keyboard and trackpad test page in a new tab; returns its id. */

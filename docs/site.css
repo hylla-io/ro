@@ -1,48 +1,82 @@
 /* ro.hylla.io: one stylesheet for every page.
-   Ground and text are neutral and follow the system's light or dark mode.
-   The logo's two colours are accents, each with one job:
-     blue = what you can act on: links, the current page in the nav, the focus ring.
-     gold = the one thing to notice: the promises, and the moon in the mark.
-   Each accent has a light-mode and a dark-mode value of the logo's own hue,
-   tuned to pass WCAG AA on its ground (ratios in the comments). */
+
+   Ground and text are cool neutrals, tinted toward the logo's navy (hue ~215),
+   so the palette is felt rather than seen. The logo is assets/brand/ro-logo.svg:
+   navy tile #0F1C2E, pale blue-grey #DCE6F0, gold #F2C14E.
+
+   Light or dark: one set of custom properties. Each colour is written once as
+   light-dark(<light>, <dark>), and color-scheme picks the half:
+     no data-theme on <html>    -> color-scheme: light dark (follows the system;
+                                   this is also what a visitor without
+                                   JavaScript gets)
+     [data-theme="light"]       -> color-scheme: light
+     [data-theme="dark"]        -> color-scheme: dark
+   theme.js sets data-theme from the visitor's stored choice before first paint.
+
+   Two accents, each with one job:
+     blue = what you can act on: ordinary links, the current page in the nav,
+            the focus ring, the chosen theme.
+     gold = very important: an "important notice" callout, and the one primary
+            button on a page. Also the moon in the mark (it is the logo).
+
+   Contrast ratios (WCAG 2) are given beside each value as light / dark.
+   Text needs 4.5:1, UI parts and edges 3:1. */
 
 :root {
   color-scheme: light dark;
 
-  /* Neutral ground and ink, light mode. */
-  --bg: #F7F7F5;          /* calm near-white */
-  --panel: #FFFFFF;
-  --text: #1B1C1E;        /* 15.9:1 on --bg */
-  --muted: #55595F;       /*  6.6:1 on --bg, 7.1:1 on --panel */
-  --rule: #E2E2DE;
+  /* Ground, light / dark. */
+  --bg:    light-dark(#F3F5F8, #0C1118);  /* hsl 216 26% 96% / 215 33% 7%; the logo's
+                                             #0F1C2E tile is 15.7:1 on light; on dark
+                                             it is 1.1:1, so it gets --mark-edge */
+  --panel: light-dark(#FFFFFF, #151C26);  /* one step off the ground */
+  --rule:  light-dark(#DCE2E9, #263142);  /* hairlines, same hue; decoration only */
 
-  /* Blue, hue 215 like the logo's #0F1C2E. */
-  --blue: #2A4F84;        /*  7.7:1 on --bg, 8.2:1 on --panel */
+  /* Ink, light / dark. */
+  --text:  light-dark(#111A26, #E4EAF1);  /* deep navy-black / pale blue-grey:
+                                             16.0:1 on --bg, 17.5:1 on --panel (light);
+                                             15.6:1 on --bg, 14.1:1 on --panel (dark) */
+  --muted: light-dark(#4A5565, #9EABBB);  /* slate: 6.9:1 bg, 7.6:1 panel (light);
+                                             8.1:1 bg, 7.3:1 panel (dark) */
+  --edge:  light-dark(#6A7686, #7F8C9D);  /* a strong neutral rule (the promises):
+                                             4.2:1 bg, 4.6:1 panel / 5.5:1 bg, 5.0:1 panel */
 
-  /* Gold, hue 42 like the logo's #F2C14E, which is 1.6:1 here and so too
-     light for text or rules on white. */
-  --gold-text: #8A650F;   /*  5.0:1 on --bg, 5.3:1 on --panel */
-  --gold-line: #A17717;   /*  3.8:1 on --bg, 4.1:1 on --panel (non-text) */
+  /* Blue: links, current nav item, focus ring, chosen theme. Hue 215 like #0F1C2E. */
+  --blue:  light-dark(#2A4F84, #94B6E6);  /* 7.5:1 bg, 8.2:1 panel, 7.6:1 notice (light);
+                                             9.1:1 bg, 8.2:1 panel, 7.4:1 notice (dark) */
 
-  /* The mark's own tile, from the logo. */
-  --mark-edge: transparent;
+  /* Gold: very important only. Hue 42 like #F2C14E. */
+  --gold:        #F2C14E;                 /* the logo's gold, both modes: the primary
+                                             button's face. Navy #0F1C2E text on it: 10.2:1.
+                                             The face against --bg: 1.5:1 (light), so
+                                             light mode adds --gold-line round it;
+                                             11.3:1 (dark) */
+  --gold-ink:    #0F1C2E;                 /* the logo's navy, text on --gold: 10.2:1 */
+  --gold-hover:  #E8B43C;                 /* button hover; --gold-ink on it: 9.0:1 */
+  --gold-line:   light-dark(#9C7314, #F2C14E);  /* notice edge, button edge: 3.9:1 on --bg,
+                                                   4.0:1 on --notice (light);
+                                                   11.3:1 bg, 9.2:1 notice (dark) */
+  --gold-text:   light-dark(#7D5B0B, #F2C14E);  /* the notice's label: 5.7:1 on --notice (light);
+                                                   9.2:1 on --notice (dark) */
+  --notice:      light-dark(#FBF5E4, #22252A);  /* notice ground; --text on it 16.1:1 / 12.7:1 */
+
+  /* The mark's own tile, from the logo: a hairline so it reads as a tile on dark. */
+  --mark-edge:   light-dark(transparent, rgb(220 230 240 / 0.22));
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
 
-@media (prefers-color-scheme: dark) {
+/* A browser without light-dark() (before Safari 17.5) gets the light palette,
+   and no theme control, since it could not act on a choice. */
+@supports not (color: light-dark(#000, #fff)) {
   :root {
-    --bg: #141516;        /* calm near-black */
-    --panel: #1C1D1F;
-    --text: #E9E9E7;      /* 15.0:1 on --bg */
-    --muted: #A6AAB0;     /*  7.8:1 on --bg, 7.2:1 on --panel */
-    --rule: #2C2E31;
-
-    --blue: #94B6E6;      /*  8.8:1 on --bg, 8.1:1 on --panel; the raw
-                             #0F1C2E is 1.1:1 here, so it stays in the mark */
-    --gold-text: #F2C14E; /* the logo's gold as it is: 10.9:1 on --bg, 10.1:1 on --panel */
-    --gold-line: #F2C14E;
-
-    --mark-edge: rgb(255 255 255 / 0.14);
+    color-scheme: light;
+    --bg: #F3F5F8; --panel: #FFFFFF; --rule: #DCE2E9;
+    --text: #111A26; --muted: #4A5565; --edge: #6A7686; --blue: #2A4F84;
+    --gold-line: #9C7314; --gold-text: #7D5B0B; --notice: #FBF5E4;
+    --mark-edge: transparent;
   }
+  .theme-choice { display: none !important; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -88,6 +122,7 @@ a:hover { text-decoration-thickness: 2px; }
 .mark .tile { stroke: var(--mark-edge); stroke-width: 8; }
 .brand .mark { width: 2.125rem; height: 2.125rem; }
 
+.site-nav { margin-left: auto; }
 .site-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 0.25rem; }
 .site-nav a {
   display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.625rem;
@@ -98,6 +133,28 @@ a:hover { text-decoration-thickness: 2px; }
 .site-nav a:focus-visible, .brand:focus-visible { outline-offset: 0; }
 .site-nav a:hover { color: var(--blue); }
 .site-nav a[aria-current="page"] { color: var(--text); text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: 0.45em; }
+
+/* Theme choice: Auto, Light, Dark. Hidden until theme.js has run, so a page
+   without JavaScript shows no control that cannot work; it follows the system. */
+.theme-choice { display: none; }
+.has-theme-js .theme-choice {
+  display: flex; gap: 0.125rem; margin: 0; padding: 0.1875rem;
+  border: 1px solid var(--rule); border-radius: 999px; background: var(--panel);
+}
+.theme-choice button {
+  min-height: 2.25rem; min-width: 2.75rem; padding: 0 0.75rem;
+  border: 1px solid transparent; border-radius: 999px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 0.8125rem; line-height: 1; cursor: pointer;
+}
+.theme-choice button:hover { color: var(--text); }
+.theme-choice button[aria-pressed="true"] {
+  color: var(--text); font-weight: 600;
+  border-color: var(--blue);             /* blue edge: the current choice, 7.5:1 / 8.2:1 on --panel */
+}
+.theme-choice button:focus-visible { outline-offset: 2px; }
+@media (pointer: coarse) {
+  .theme-choice button { min-height: 44px; min-width: 44px; }
+}
 
 /* Type. */
 main { padding-bottom: 2rem; }
@@ -129,17 +186,19 @@ code {
 .hero h1 { font-size: 4rem; font-weight: 300; letter-spacing: 0.04em; line-height: 1; margin: 1.75rem 0 0; }
 .hero .tagline { font-size: 1.375rem; line-height: 1.4; max-width: 30rem; margin: 1.25rem auto 0; }
 .hero .meaning { font-size: 0.9375rem; color: var(--muted); margin: 0.75rem auto 0; }
-.hero .status { font-size: 0.875rem; color: var(--muted); margin: 1.75rem auto 0; letter-spacing: 0.01em; }
+.hero .actions { margin: 2rem auto 0; }
+.hero + .notice { margin-top: 3rem; }
 .intro { text-align: center; margin: 3.5rem auto 0; max-width: 34rem; color: var(--muted); }
 .intro p { margin-left: auto; margin-right: auto; }
 
-/* The promises: gold, the one thing to notice. */
+/* The promises: a statement, not a warning. Strong by weight, the panel
+   and a neutral edge; no gold. */
 .promises {
   margin: 3.5rem 0 0; padding: 2rem 2rem 1.5rem;
-  background: var(--panel); border: 1px solid var(--rule); border-left: 3px solid var(--gold-line);
+  background: var(--panel); border: 1px solid var(--rule); border-left: 3px solid var(--edge);
   border-radius: 4px 12px 12px 4px;
 }
-.promises h2 { margin: 0 0 1.25rem; font-size: 1.125rem; letter-spacing: 0.01em; }
+.promises h2 { margin: 0 0 1.25rem; font-size: 1.125rem; font-weight: 700; letter-spacing: 0.01em; }
 .promises ol { list-style: none; counter-reset: promise; margin: 0; padding: 0; }
 .promises li {
   counter-increment: promise; position: relative;
@@ -147,11 +206,31 @@ code {
 }
 .promises li::before {
   content: counter(promise); position: absolute; left: 0; top: 0.05em;
-  color: var(--gold-text); font-weight: 600; font-size: 1rem; font-variant-numeric: tabular-nums;
+  color: var(--muted); font-weight: 700; font-size: 1rem; font-variant-numeric: tabular-nums;
 }
 .promises strong { font-weight: 600; }
 .promises li span { color: var(--muted); }
 .after-promises { margin-top: 1.5rem; color: var(--muted); }
+
+/* Gold, job one: an important notice. At most one on a page. */
+.notice {
+  margin: 2.5rem 0; padding: 1.125rem 1.375rem;
+  background: var(--notice); border: 1px solid var(--gold-line); border-left-width: 4px;
+  border-radius: 4px 10px 10px 4px;
+}
+.notice p { margin: 0; max-width: none; }
+.notice p + p { margin-top: 0.5rem; }
+.notice-label { display: block; color: var(--gold-text); font-weight: 700; letter-spacing: 0.01em; }
+
+/* Gold, job two: the primary button. At most one on a page. */
+.button-primary {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  padding: 0 1.375rem; border-radius: 8px;
+  background: var(--gold); color: var(--gold-ink); border: 1px solid var(--gold-line);
+  font-weight: 600; text-decoration: none;
+}
+.button-primary:hover { background: var(--gold-hover); text-decoration: none; }
+.actions { margin: 1.5rem 0 0; }
 
 /* Lists of facts. */
 .facts { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
@@ -176,7 +255,7 @@ code {
 @media (max-width: 40rem) {
   .wrap { padding: 0 1.25rem; }
   .site-header { padding: 1rem 0 0.5rem; }
-  .site-nav { width: 100%; margin-left: -0.625rem; }
+  .site-nav { order: 3; width: 100%; margin-left: -0.625rem; }
   .site-nav li:last-child a { padding-right: 0.625rem; }
   .hero { padding-top: 2.5rem; }
   .hero h1 { font-size: 3.25rem; }
@@ -184,6 +263,7 @@ code {
   main > h1, .page-title { font-size: 2.125rem; margin-top: 2.5rem; }
   h2 { margin-top: 3rem; }
   .promises { padding: 1.5rem 1.25rem 1rem; }
+  .notice { padding: 1rem 1.125rem; }
   .promises li { font-size: 1.0625rem; padding-left: 1.75rem; }
   .platforms { grid-template-columns: 1fr; }
   .platforms dt { padding-bottom: 0; border-bottom: 0; }
@@ -195,6 +275,8 @@ code {
 }
 
 @media (forced-colors: active) {
-  .promises { border-left-color: CanvasText; }
+  .promises, .notice { border-left-color: CanvasText; }
+  .button-primary { border-color: ButtonText; }
+  .theme-choice button[aria-pressed="true"] { border-color: Highlight; }
   .site-nav a[aria-current="page"] { text-decoration-color: LinkText; }
 }

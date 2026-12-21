@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#F7F7F5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C1118" media="(prefers-color-scheme: dark)">
 <title>Privacy — ro</title>
 <meta name="description" content="What ro will never do, what leaves your device and when, and what stays on it.">
 <link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -33,6 +34,11 @@
 <li><a href="https://github.com/hylla-io/ro">Source</a></li>
 </ul>
 </nav>
+<div class="theme-choice" role="group" aria-label="Colour theme">
+<button type="button" data-theme-choice="auto" aria-pressed="true">Auto</button>
+<button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+<button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+</div>
 </header>
 <main id="main">
 <h1>Privacy</h1>
@@ -122,6 +128,9 @@ It checks sooner when a list is about to expire, and tries again later when a do
 <h2>How to check us</h2>
 <p>All of ro's code is open source, under the Mozilla Public License 2.0, at <a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a>. Anyone can read it and check what this page says.</p>
 <p>This page comes from reading the code, not from watching network traffic. ro is early (version 0.0.1), and this page will change with it.</p>
+
+<h2>This website</h2>
+<p>This website has one small script of our own. It remembers your light or dark choice on your device. Nothing is sent. It sets no cookies, and it loads nothing from any other site.</p>
 
 <h2>Contact</h2>
 <p>ro is made by Hylla, Inc.</p>

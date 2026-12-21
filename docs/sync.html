@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#F7F7F5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C1118" media="(prefers-color-scheme: dark)">
 <title>Sync between your devices — ro</title>
 <meta name="description" content="How to share history, rooms and tabs between ro on your Mac and on your iPhone or iPad, over your own Tailscale network.">
 <link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -33,6 +34,11 @@
 <li><a href="https://github.com/hylla-io/ro">Source</a></li>
 </ul>
 </nav>
+<div class="theme-choice" role="group" aria-label="Colour theme">
+<button type="button" data-theme-choice="auto" aria-pressed="true">Auto</button>
+<button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+<button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+</div>
 </header>
 <main id="main">
 <h1>Sync between your devices</h1>
@@ -82,6 +88,9 @@
 
 <h2>Pair ro</h2>
 <p>Have your Mac and your iPhone or iPad next to you. Tailscale must be on, on both.</p>
+<div class="notice" role="note">
+<p><strong class="notice-label">The pairing code and link hold a secret.</strong> Show the code, or send the link, only to your own devices. On your Mac, approve a device only when its six-digit code matches.</p>
+</div>
 <h3>On your Mac</h3>
 <ol>
 <li>Open ro and go to Settings › Sync.</li>

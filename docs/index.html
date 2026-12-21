@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#F7F7F5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C1118" media="(prefers-color-scheme: dark)">
 <title>ro — a calm web browser for Mac, iPhone and iPad</title>
 <meta name="description" content="ro is a calm, minimal web browser for Mac, iPhone and iPad. It never sees your data, never tracks you, sells nothing, and its source is open.">
 <link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
 <link rel="stylesheet" href="site.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -33,6 +34,11 @@
 <li><a href="https://github.com/hylla-io/ro">Source</a></li>
 </ul>
 </nav>
+<div class="theme-choice" role="group" aria-label="Colour theme">
+<button type="button" data-theme-choice="auto" aria-pressed="true">Auto</button>
+<button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+<button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+</div>
 </header>
 <main id="main">
 <section class="hero" aria-labelledby="title">
@@ -47,8 +53,12 @@
 <h1 id="title">ro</h1>
 <p class="tagline">A calm web browser for Mac, iPhone and iPad.</p>
 <p class="meaning"><span lang="sv">ro</span> is Swedish for inner peace, tranquility.</p>
-<p class="status">Version 0.0.1 · early days</p>
+<p class="actions"><a class="button-primary" href="https://github.com/hylla-io/ro">See the source</a></p>
 </section>
+
+<div class="notice" role="note">
+<p><strong class="notice-label">Early days: there is no public download yet.</strong> ro is at version 0.0.1. On the Mac, you can build it from the source. On iPhone and iPad, it is in testing on TestFlight, by invitation.</p>
+</div>
 
 <div class="intro">
 <p>ro shows pages with the system's own WebKit, the engine Safari uses. It keeps your data on your devices, and it stays out of your way. ro is made by Hylla, Inc.</p>

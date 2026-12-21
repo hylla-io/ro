@@ -40,6 +40,9 @@ pub(crate) fn start(profile: ProfileId, urls: Vec<String>) -> usize {
                 zephium_webext_macos::application_name(),
             )));
             configuration.setWebsiteDataStore(&store);
+            if super::prepare_web_page_configuration(&configuration).is_err() {
+                continue;
+            }
             let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1280.0, 900.0));
             let view = WKWebView::initWithFrame_configuration(
                 WKWebView::alloc(mtm),

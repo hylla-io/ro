@@ -1203,21 +1203,15 @@ impl EngineHost {
                 }
                 Partition::Default(profile) | Partition::Persistent(profile) => {
                     use wry::WebViewBuilderExtMacos;
-                    let configuration = self.webext.configuration(profile, &self.sink);
-                    self.refresh_profile_scriptlets(profile);
-                    if crate::platform::imp::proxy::apply(
-                        &configuration,
-                        crate::network::current().as_ref(),
-                    )
-                    .is_err()
-                    {
+                    let Ok(configuration) = self.webext.configuration(profile, &self.sink) else {
                         eprintln!("network: the proxy could not be applied; no view was made");
                         if report_failure {
                             event_permit
                                 .emit(&self.sink, EngineEvent::ViewCreationFailed { id: id.get() });
                         }
                         return None;
-                    }
+                    };
+                    self.refresh_profile_scriptlets(profile);
                     (builder.with_webview_configuration(configuration), None)
                 }
             }
@@ -1228,7 +1222,16 @@ impl EngineHost {
         #[cfg(target_os = "macos")]
         let builder = if let Some(opener) = popup_opener.as_ref() {
             use wry::WebViewBuilderExtMacos;
+            // WebKit's copy of the opener's configuration: it carries the
+            // opener's choices, which are set again as they stand now.
             let config = opener.target_configuration.clone();
+            if crate::platform::imp::prepare_web_page_configuration(&config).is_err() {
+                eprintln!("network: the proxy could not be applied; no popup was made");
+                if report_failure {
+                    event_permit.emit(&self.sink, EngineEvent::ViewCreationFailed { id: id.get() });
+                }
+                return None;
+            }
             let mtm = objc2_foundation::MainThreadMarker::new()?;
             unsafe {
                 config.setUserContentController(&objc2_web_kit::WKUserContentController::new(mtm));

@@ -383,21 +383,38 @@ pub(crate) fn safari_user_agent() -> &'static str {
     })
 }
 
-/// Turns the Global Privacy Control signal on for every page the
-/// configuration's views show, when the person has not turned it off. Public
-/// WebKit API from macOS 27 (`WKWebpagePreferences.globalPrivacyControlEnabled`,
-/// not yet in objc2-web-kit); an older WebKit lacks the selector and is
-/// skipped. Every page configuration calls it: tabs, private windows,
-/// sign-in sets and Work's views (`agent_context`), whose pages act for the
-/// person. Extensions' own views do not: they show extension pages, not
-/// websites.
-pub(super) fn apply_global_privacy_control(configuration: &WKWebViewConfiguration) {
-    if !crate::page_privacy::current().global_privacy_control {
-        return;
-    }
-    // SAFETY: main thread (the caller holds a MainThreadMarker); the
-    // preferences object is owned by the configuration, and the selector is
-    // sent only after WebKit says it responds to it.
+/// The one step every configuration that shows websites passes before its
+/// view exists: tabs of the default and named profiles
+/// (`WebextHost::configuration`), private tabs, sign-in sets, Work's views
+/// (`agent_context`), and a popup's copy of its opener's configuration. It
+/// routes the view's store through the person's proxy and sets the Global
+/// Privacy Control choice as it stands now, so a change applies to tabs
+/// opened after it. Extensions' own views (their pages, popups, background
+/// and offscreen documents) use the configuration WebKit gives their context
+/// and never come here: they show the extension, not a website.
+pub(crate) fn prepare_web_page_configuration(
+    configuration: &WKWebViewConfiguration,
+) -> Result<(), &'static str> {
+    proxy::apply(configuration, crate::network::current().as_ref())?;
+    apply_global_privacy_control(
+        configuration,
+        crate::page_privacy::current().global_privacy_control,
+    );
+    Ok(())
+}
+
+/// Sets the Global Privacy Control signal for every page the configuration's
+/// views load. Public WebKit API from macOS 27
+/// (`WKWebpagePreferences.globalPrivacyControlEnabled`, not yet in
+/// objc2-web-kit); an older WebKit lacks the selector and is skipped. No
+/// navigation delegate here implements
+/// `decidePolicyForNavigationAction:preferences:`, so WebKit loads each
+/// navigation with these default preferences.
+fn apply_global_privacy_control(configuration: &WKWebViewConfiguration, enabled: bool) {
+    // SAFETY: main thread (every caller builds a view there); the
+    // preferences object is retained for the calls, the selector is sent
+    // only after WebKit says it responds to it, and the preferences are
+    // handed back to the configuration, whose property copies them.
     unsafe {
         let preferences: Option<Retained<objc2_foundation::NSObject>> =
             objc2::msg_send![configuration, defaultWebpagePreferences];
@@ -409,7 +426,8 @@ pub(super) fn apply_global_privacy_control(configuration: &WKWebViewConfiguratio
             respondsToSelector: objc2::sel!(setGlobalPrivacyControlEnabled:)
         ];
         if responds {
-            let () = objc2::msg_send![&*preferences, setGlobalPrivacyControlEnabled: true];
+            let () = objc2::msg_send![&*preferences, setGlobalPrivacyControlEnabled: enabled];
+            let () = objc2::msg_send![configuration, setDefaultWebpagePreferences: &*preferences];
         }
     }
 }
@@ -461,8 +479,7 @@ pub(crate) fn new_configuration_with_data_store(
     if Retained::as_ptr(&configured_store) != Retained::as_ptr(store) {
         return Err("WKWebViewConfiguration did not retain the requested website data store");
     }
-    proxy::apply(&configuration, crate::network::current().as_ref())?;
-    apply_global_privacy_control(&configuration);
+    prepare_web_page_configuration(&configuration)?;
     Ok(configuration)
 }
 
@@ -500,8 +517,7 @@ pub(crate) fn new_login_set_configuration(
     if Retained::as_ptr(&configured_store) != Retained::as_ptr(&store) {
         return Err("WKWebViewConfiguration did not retain the sign-in set's store");
     }
-    proxy::apply(&configuration, crate::network::current().as_ref())?;
-    apply_global_privacy_control(&configuration);
+    prepare_web_page_configuration(&configuration)?;
     Ok(configuration)
 }
 
@@ -836,51 +852,175 @@ mod tests {
         );
     }
 
-    /// Every page configuration a function hands out, each `Ok(configuration)`
-    /// in it, has the Global Privacy Control choice applied first.
-    fn every_configuration_carries_the_signal(source: &str, function: &str) -> bool {
-        let Some(body) = source
-            .split(&format!("fn {function}("))
-            .nth(1)
-            .and_then(|rest| rest.split("\n}\n").next())
-        else {
-            return false;
-        };
-        let body: String = body.split_whitespace().collect();
-        let handed_out = body.matches("Ok(configuration)").count();
-        handed_out > 0
-            && body
-                .matches("apply_global_privacy_control(&configuration);Ok(configuration)")
-                .count()
-                == handed_out
+    /// The one call every configuration for web pages passes before its view
+    /// exists.
+    const CHOKE_POINT: &str = "prepare_web_page_configuration(";
+
+    /// Configurations this crate makes that never show a website.
+    const NOT_FOR_WEB_PAGES: [(&str, &str); 1] = [
+        // Starts WebKit's run loop for cold erasure; no view is made.
+        ("platform/macos/mod.rs", "initialize_data_store_enumeration"),
+    ];
+
+    /// Where the crate gets a configuration for a view: a new one, or
+    /// WebKit's copy of an opener's for its popup.
+    const BIRTHS: [&str; 2] = [
+        concat!("WKWebViewConfiguration", "::new("),
+        concat!(".target", "_configuration"),
+    ];
+
+    /// The crate's own non-test source, by path under `src/`.
+    fn crate_sources() -> Vec<(String, String)> {
+        fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path.file_name().is_some_and(|name| name != "tests") {
+                        walk(&path, root, out);
+                    }
+                } else if path.extension().is_some_and(|ext| ext == "rs")
+                    && path.file_name().is_some_and(|name| name != "tests.rs")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let text = match text.find("\n#[cfg(test)]\nmod tests") {
+                        Some(end) => text[..end].to_owned(),
+                        None => text,
+                    };
+                    let relative = path.strip_prefix(root).unwrap();
+                    out.push((relative.to_string_lossy().replace('\\', "/"), text));
+                }
+            }
+        }
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out
+    }
+
+    /// Each function in `source`: its name and its text, up to the next one.
+    fn functions(source: &str) -> Vec<(&str, std::ops::Range<usize>)> {
+        let starts: Vec<(usize, &str)> = source
+            .match_indices("fn ")
+            .filter(|(at, _)| {
+                *at == 0 || source[..*at].ends_with(|c: char| c.is_whitespace() || c == '(')
+            })
+            .filter_map(|(at, _)| {
+                let rest = &source[at + 3..];
+                let length = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'))?;
+                (length > 0 && rest[length..].starts_with(['(', '<']))
+                    .then(|| (at, &rest[..length]))
+            })
+            .collect();
+        starts
+            .iter()
+            .enumerate()
+            .map(|(index, (at, name))| {
+                let end = starts.get(index + 1).map_or(source.len(), |next| next.0);
+                (*name, *at..end)
+            })
+            .collect()
+    }
+
+    /// Every place a configuration for a view is born that does not pass the
+    /// choke point after it in its own function, as `file::function`; and the
+    /// births it saw.
+    fn configurations_missing_the_choke_point(
+        sources: &[(String, String)],
+    ) -> (Vec<String>, Vec<String>) {
+        let mut missing = Vec::new();
+        let mut seen = Vec::new();
+        for (path, source) in sources {
+            for (name, range) in functions(source) {
+                let body = &source[range];
+                for birth in BIRTHS {
+                    for (at, _) in body.match_indices(birth) {
+                        let place = format!("{path}::{name}");
+                        seen.push(place.clone());
+                        if NOT_FOR_WEB_PAGES.contains(&(path.as_str(), name)) {
+                            continue;
+                        }
+                        if !body[at..].contains(CHOKE_POINT) {
+                            missing.push(place);
+                        }
+                    }
+                }
+            }
+        }
+        (missing, seen)
     }
 
     #[test]
-    fn global_privacy_control_is_applied_to_tabs_private_windows_sign_in_sets_and_work() {
-        let platform = include_str!("mod.rs");
-        let work = include_str!("agent_context.rs");
-        let cases = [
-            (platform, "new_configuration_with_data_store"),
-            (platform, "new_login_set_configuration"),
-            (work, "new_owned_agent_configuration"),
-        ];
-        for (source, function) in cases {
-            assert!(
-                every_configuration_carries_the_signal(source, function),
-                "{function}"
-            );
-            // The check fails when a branch forgets it.
-            let start = source.find(&format!("fn {function}(")).unwrap();
-            let forgot = format!(
-                "{}{}",
-                &source[..start],
-                source[start..].replacen("apply_global_privacy_control(&configuration);", "", 1)
-            );
-            assert!(
-                !every_configuration_carries_the_signal(&forgot, function),
-                "{function}"
-            );
+    fn every_configuration_for_web_pages_passes_the_choke_point() {
+        let sources = crate_sources();
+        let (missing, seen) = configurations_missing_the_choke_point(&sources);
+        assert!(
+            missing.is_empty(),
+            "configurations for web pages that miss {CHOKE_POINT}): {missing:?}"
+        );
+        // The scan finds the paths known today: ordinary tabs of the default
+        // and named profiles, private tabs, sign-in sets, popups and Work.
+        for known in [
+            "host/webext.rs::configuration",
+            "host/construction.rs::build_view_inner",
+            "platform/macos/mod.rs::new_configuration_with_data_store",
+            "platform/macos/mod.rs::new_login_set_configuration",
+            "platform/macos/agent_context.rs::new_owned_agent_configuration",
+        ] {
+            assert!(seen.iter().any(|place| place == known), "{known} not seen");
         }
+        for (path, name) in NOT_FOR_WEB_PAGES {
+            let place = format!("{path}::{name}");
+            assert!(seen.contains(&place), "stale exception {place}");
+        }
+        // The check fails when a birth forgets the choke point.
+        let forgot: Vec<(String, String)> = sources
+            .iter()
+            .map(|(path, source)| {
+                let source = if path == "host/webext.rs" {
+                    source.replace(CHOKE_POINT, "forgotten(")
+                } else {
+                    source.clone()
+                };
+                (path.clone(), source)
+            })
+            .collect();
+        assert!(configurations_missing_the_choke_point(&forgot)
+            .0
+            .contains(&"host/webext.rs::configuration".to_owned()));
+    }
+
+    /// The choke point routes the view through the proxy and sets the Global
+    /// Privacy Control choice as it stands at the view's making.
+    #[test]
+    fn the_choke_point_applies_the_proxy_and_the_current_privacy_signal() {
+        let source = include_str!("mod.rs");
+        let (_, range) = functions(source)
+            .into_iter()
+            .find(|(name, _)| *name == "prepare_web_page_configuration")
+            .unwrap();
+        let body: String = source[range].split_whitespace().collect();
+        assert!(body.contains("proxy::apply(configuration,crate::network::current().as_ref())?;"));
+        assert!(body.contains(
+            "apply_global_privacy_control(configuration,crate::page_privacy::current().global_privacy_control,);"
+        ));
+    }
+
+    /// An extension's own pages (its tabs, popups, background and offscreen
+    /// documents) use the configuration WebKit gives its context, and never
+    /// pass the choke point: they show the extension, not a website.
+    #[test]
+    fn extension_owned_views_do_not_pass_the_choke_point() {
+        let mut extension_views = 0;
+        for (path, source) in crate_sources() {
+            for (name, range) in functions(&source) {
+                let body = &source[range];
+                if body.contains("webViewConfiguration()") {
+                    extension_views += 1;
+                    assert!(!body.contains(CHOKE_POINT), "{path}::{name}");
+                }
+            }
+        }
+        assert!(extension_views > 0);
     }
 
     #[test]

@@ -133,11 +133,13 @@ impl WebextHost {
     /// A fresh configuration for one of the profile's tabs, attached to its
     /// runtime when supported. The runtime is created with the profile's
     /// first view, so every tab can run content scripts on macOS 15.4 or later.
+    /// A tab shows websites, so its configuration passes the web-page choke
+    /// point; an extension's own pages use their context's configuration.
     pub(crate) fn configuration(
         &mut self,
         profile: ProfileId,
         sink: &Sink,
-    ) -> Retained<WKWebViewConfiguration> {
+    ) -> Result<Retained<WKWebViewConfiguration>, &'static str> {
         let mtm = MainThreadMarker::new().expect("engine host runs on the main thread");
         let entry = self.profile(profile, sink);
         let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
@@ -152,7 +154,8 @@ impl WebextHost {
                 )));
             }
         }
-        configuration
+        crate::platform::imp::prepare_web_page_configuration(&configuration)?;
+        Ok(configuration)
     }
 
     /// The scriptlet context of a profile whose runtime exists; `None` too

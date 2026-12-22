@@ -66,6 +66,7 @@ for fork in adblock tauri tauri-runtime-wry wry; do
 done
 cargo xtask check-security-fork-locks
 cargo xtask check-agentic-probe-boundary
+cargo xtask check-names
 cargo deny --locked check
 ```
 

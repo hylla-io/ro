@@ -1613,8 +1613,8 @@ fn validate_license(license: &LicenseSpec, bytes: &[u8]) -> Result<(), String> {
 
 fn build_notice(sources: &[SourceInput]) -> String {
     let mut notice = String::from(
-        "Zephium bundled blocker seed v1\n\n\
-         This directory contains unmodified filter list subscription text. Zephium\n\
+        "ro bundled blocker seed v1\n\n\
+         This directory contains unmodified filter list subscription text. ro\n\
          changes only the storage representation by applying deterministic gzip\n\
          compression; the decompressed source bytes are unchanged.\n\n",
     );
@@ -1644,7 +1644,7 @@ fn build_notice(sources: &[SourceInput]) -> String {
         notice.push_str(&format!("Raw SHA-256: {}\n\n", hex_sha256(&source.raw)));
     }
     notice.push_str(
-        "The upstream authors do not endorse Zephium. Release engineering must regenerate\n\
+        "The upstream authors do not endorse ro. Release engineering must regenerate\n\
          and verify this record with `cargo xtask update-blocker-seed` whenever a\n\
          subscription changes.\n",
     );

@@ -272,7 +272,7 @@ pub enum PermissionResponse {
   ///
   /// ## Platform-specific
   ///
-  /// - **Windows / macOS / Linux**: Zephium's Wry fork treats this as
+  /// - **Windows / macOS / Linux**: ro's Wry fork treats this as
   ///   [`Self::Deny`] so raw pages cannot fall back to unbrokered native UI.
   /// - **Android**: The default behavior continues the platform permission flow.
   #[default]

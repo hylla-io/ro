@@ -82,7 +82,7 @@ compile_error!("QA window capture is forbidden in optimized builds");
 
 #[cfg(all(
     feature = "blocker-bench",
-    not(any(debug_assertions, zephium_protection_qa_profile))
+    not(any(debug_assertions, ro_protection_qa_profile))
 ))]
 compile_error!(
     "the blocker benchmark driver is forbidden in optimized builds outside protection-qa"

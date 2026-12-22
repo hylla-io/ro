@@ -1,0 +1,181 @@
+# The old project name may stay only on the lines below: licence notices,
+# credit, and guard strings that keep the upstream project's hosts out.
+# `cargo xtask check-names` (xtask/src/name_guard.rs) fails on the word
+# anywhere else in a tracked file or path, and on an entry here that no longer
+# matches its line word for word. Add a line only for one of those reasons.
+word = "zephium"
+
+[[keep]]
+path = "NOTICE"
+line = "ro is a fork of Zephium, (c) its authors, licensed under the Mozilla Public"
+reason = "licence and credit: NOTICE names the upstream project, its licence and its source, as MPL-2.0 asks"
+
+[[keep]]
+path = "NOTICE"
+line = "License 2.0 (MPL-2.0). The Zephium source is at"
+reason = "licence and credit: NOTICE names the upstream project, its licence and its source, as MPL-2.0 asks"
+
+[[keep]]
+path = "NOTICE"
+line = "https://github.com/zephium-browser/Zephium."
+reason = "licence and credit: NOTICE names the upstream project, its licence and its source, as MPL-2.0 asks"
+
+[[keep]]
+path = "NOTICE"
+line = "came from Zephium keep their MPL-2.0 terms and any licence headers they carry."
+reason = "licence and credit: NOTICE names the upstream project, its licence and its source, as MPL-2.0 asks"
+
+[[keep]]
+path = "NOTICE"
+line = "ro is not affiliated with or endorsed by the Zephium project or its authors."
+reason = "licence and credit: NOTICE names the upstream project, its licence and its source, as MPL-2.0 asks"
+
+[[keep]]
+path = "README.md"
+line = "ro is a fork of Zephium, MPL-2.0. The upstream project is"
+reason = "credit: the one Origin line of the README"
+
+[[keep]]
+path = "README.md"
+line = "[Zephium](https://github.com/zephium-browser/Zephium), (c) its authors, under"
+reason = "credit: the one Origin line of the README"
+
+[[keep]]
+path = "desktop/src/updates.rs"
+line = "            assert!(!config.contains(\"zephium.app\"));"
+reason = "guard string: the updater configuration must never point at the upstream project's hosts again"
+
+[[keep]]
+path = "desktop/src/updates.rs"
+line = "            assert!(!config.contains(\"zephium-browser\"));"
+reason = "guard string: the updater configuration must never point at the upstream project's hosts again"
+
+[[keep]]
+path = "docs/index.html"
+line = "<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>"
+reason = "credit: the site footer names the upstream project and its licence"
+
+[[keep]]
+path = "docs/privacy.html"
+line = "<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>"
+reason = "credit: the site footer names the upstream project and its licence"
+
+[[keep]]
+path = "docs/protection.html"
+line = "<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>"
+reason = "credit: the site footer names the upstream project and its licence"
+
+[[keep]]
+path = "docs/support.html"
+line = "<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>"
+reason = "credit: the site footer names the upstream project and its licence"
+
+[[keep]]
+path = "docs/sync.html"
+line = "<p>ro is based on Zephium and shares its MPL-2.0 licence.</p>"
+reason = "credit: the site footer names the upstream project and its licence"
+
+[[keep]]
+path = "frame/messages/de.json"
+line = "  \"about_credit\": \"ro basiert auf Zephium, © seine Autoren, unter der Mozilla Public License 2.0. Quellcode: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/en.json"
+line = "  \"about_credit\": \"ro is based on Zephium, © its authors, under the Mozilla Public License 2.0. Source code: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/es.json"
+line = "  \"about_credit\": \"ro se basa en Zephium, © sus autores, con la Mozilla Public License 2.0. Código fuente: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/fr.json"
+line = "  \"about_credit\": \"ro est basé sur Zephium, © ses auteurs, sous la Mozilla Public License 2.0. Code source : https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/it.json"
+line = "  \"about_credit\": \"ro è basato su Zephium, © i suoi autori, con la Mozilla Public License 2.0. Codice sorgente: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/ja.json"
+line = "  \"about_credit\": \"ro は Zephium をもとにしています。© Zephium の作者。Mozilla Public License 2.0。ソースコード: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/ko.json"
+line = "  \"about_credit\": \"ro는 Zephium을 바탕으로 만들었어요. © Zephium 저작자, Mozilla Public License 2.0. 소스 코드: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/pt-BR.json"
+line = "  \"about_credit\": \"ro é baseado no Zephium, © seus autores, sob a Mozilla Public License 2.0. Código-fonte: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/ru.json"
+line = "  \"about_credit\": \"ro основан на Zephium, © его авторы, по лицензии Mozilla Public License 2.0. Исходный код: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/tr.json"
+line = "  \"about_credit\": \"ro, Zephium'a dayanır; © Zephium'un yazarları, Mozilla Public License 2.0 ile. Kaynak kodu: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/uk.json"
+line = "  \"about_credit\": \"ro створено на основі Zephium, © його автори, за ліцензією Mozilla Public License 2.0. Вихідний код: https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/zh-CN.json"
+line = "  \"about_credit\": \"ro 基于 Zephium，© 其作者，采用 Mozilla Public License 2.0 许可。源代码：https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/messages/zh-TW.json"
+line = "  \"about_credit\": \"ro 以 Zephium 為基礎，© 其作者，採用 Mozilla Public License 2.0 授權。原始碼：https://github.com/hylla-io/ro\","
+reason = "credit: the About page credit (about_credit) in this language"
+
+[[keep]]
+path = "frame/src/features/settings/tests/AboutPage.component.test.ts"
+line = "        \"ro is based on Zephium, © its authors, under the Mozilla Public License 2.0. Source code: https://github.com/hylla-io/ro\","
+reason = "credit: the About page test asserts the English credit word for word"
+
+[[keep]]
+path = "vendor/tauri-plugin-updater/src/macos_bundle.rs"
+line = "// Copyright 2026 Zephium contributors"
+reason = "licence notice: the MPL-2.0 header of a file we took from the upstream project; MPL-2.0 section 3.4 forbids removing or altering it"
+
+[[keep]]
+path = "vendor/tauri-plugin-updater/src/macos_install.rs"
+line = "// Copyright 2026 Zephium contributors"
+reason = "licence notice: the MPL-2.0 header of a file we took from the upstream project; MPL-2.0 section 3.4 forbids removing or altering it"
+
+[[keep]]
+path = "vendor/wry/src/file_upload.rs"
+line = "// Copyright 2026 Zephium contributors"
+reason = "licence notice: the MPL-2.0 header of a file we took from the upstream project; MPL-2.0 section 3.4 forbids removing or altering it"
+
+[[keep]]
+path = "vendor/wry/src/http_auth.rs"
+line = "// Copyright 2026 Zephium contributors"
+reason = "licence notice: the MPL-2.0 header of a file we took from the upstream project; MPL-2.0 section 3.4 forbids removing or altering it"
+
+[[keep]]
+path = "vendor/wry/src/native_controller_init.rs"
+line = "// Copyright 2026 Zephium contributors"
+reason = "licence notice: the MPL-2.0 header of a file we took from the upstream project; MPL-2.0 section 3.4 forbids removing or altering it"
+
+[[keep]]
+path = "vendor/wry/src/wkwebview/http_auth.rs"
+line = "// Copyright 2026 Zephium contributors"
+reason = "licence notice: the MPL-2.0 header of a file we took from the upstream project; MPL-2.0 section 3.4 forbids removing or altering it"
+
+[[keep]]
+path = "vendor/wry/src/wkwebview/server_trust.rs"
+line = "// Copyright 2026 Zephium contributors"
+reason = "licence notice: the MPL-2.0 header of a file we took from the upstream project; MPL-2.0 section 3.4 forbids removing or altering it"

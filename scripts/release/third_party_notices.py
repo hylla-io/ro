@@ -166,8 +166,8 @@ def main() -> int:
 
     header = (
         "ro third-party notices\n\n"
-        "ro is licensed under the Mozilla Public License 2.0 and is based on\n"
-        "Zephium, (c) its authors, MPL-2.0. It includes the\n"
+        "ro is licensed under the Mozilla Public License 2.0. NOTICE in its source\n"
+        "names the project it began from. It includes the\n"
         "following third-party software, each under its own license. The bundled\n"
         "EasyList, EasyPrivacy and uBlock Origin filter lists are covered by\n"
         "licenses/blocker/.\n"

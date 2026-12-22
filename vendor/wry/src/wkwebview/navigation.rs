@@ -38,7 +38,7 @@ const WEB_EXTENSION_URL_PREFIXES: [&str; 2] = ["webkit-extension://", "chrome-ex
 #[cfg(target_os = "macos")]
 fn extension_tab_trace_enabled() -> bool {
   static ENABLED: OnceLock<bool> = OnceLock::new();
-  *ENABLED.get_or_init(|| std::env::var("ZEPHIUM_EXTENSION_TAB_TRACE").as_deref() == Ok("1"))
+  *ENABLED.get_or_init(|| std::env::var("RO_EXTENSION_TAB_TRACE").as_deref() == Ok("1"))
 }
 
 #[cfg(target_os = "macos")]

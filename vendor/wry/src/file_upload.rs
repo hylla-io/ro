@@ -65,7 +65,7 @@ mod tests {
       observed.set(observed.get() + 1);
     });
     let url = NSURL::fileURLWithPath(&objc2_foundation::NSString::from_str(
-      "/tmp/zephium-generated-fixture.txt",
+      "/tmp/ro-generated-fixture.txt",
     ));
     let urls = NSArray::from_retained_slice(&[url]);
     responder.respond(Some(&urls));

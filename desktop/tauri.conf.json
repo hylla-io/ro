@@ -70,7 +70,7 @@
     "targets": "all",
     "createUpdaterArtifacts": false,
     "publisher": "Hylla",
-    "copyright": "Copyright © 2026 the ro authors. Based on Zephium, © its authors. MPL-2.0.",
+    "copyright": "Copyright © 2026 the ro authors. MPL-2.0.",
     "category": "Productivity",
     "shortDescription": "A fast, private browser with a built-in place to get work done.",
     "license": "MPL-2.0 AND CC-BY-SA-3.0 AND GPL-3.0-only",

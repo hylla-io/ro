@@ -130,12 +130,12 @@ fn validate_privileged_window_ownership() -> Result<(), Box<dyn Error>> {
         return Err("protection QA must be optimized: set CARGO_PROFILE_DEV_OPT_LEVEL=2".into());
     }
     let protection_qa_profile = cargo_profile_name().as_deref() == Some(PROTECTION_QA_PROFILE);
-    println!("cargo:rustc-check-cfg=cfg(zephium_protection_qa_profile)");
+    println!("cargo:rustc-check-cfg=cfg(ro_protection_qa_profile)");
     if protection_qa_profile {
         if !adblock_qa {
             return Err("the protection-qa profile builds only the protection QA app".into());
         }
-        println!("cargo:rustc-cfg=zephium_protection_qa_profile");
+        println!("cargo:rustc-cfg=ro_protection_qa_profile");
     }
     let resource_ui_qa = env::var_os("CARGO_FEATURE_RESOURCE_UI_QA").is_some();
     let work_integration_qa = env::var_os("CARGO_FEATURE_WORK_INTEGRATION_QA").is_some();

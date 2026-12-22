@@ -2,8 +2,9 @@
 
 ro is a calm web browser for Mac, iPhone and iPad: a Rust core, a Tauri and
 Svelte interface, and each page in the system WebKit view. It began as a fork
-of Zephium and is now its own product. One owner decides; there are no upstream
-pull requests. This is the only agent instruction file.
+of another browser and is now its own product (see NOTICE). One owner
+decides; there are no upstream pull requests. This is the only agent
+instruction file.
 
 ## Where code lives
 
@@ -12,8 +13,7 @@ pull requests. This is the only agent instruction file.
   owns domain types and reducers; `ro-app` coordinates application state;
   `ro-engine` owns browser views; `ro-store` owns durable records;
   `ro-mobile` is the iPhone and iPad app; `ro-sync` is Tailscale sync;
-  `ro-applet` is applets. The `ro-*` names are internal and will be
-  renamed in one pass; do not rename them piecemeal.
+  `ro-applet` is applets.
 - `frame/` is the interface: composition in `src/app`, feature UI in
   `features`, projections in `domain`, transient state in `session`, shared
   primitives in `shared`. See [docs/frontend.md](docs/frontend.md).
@@ -78,8 +78,10 @@ and say what you did not run.
 
 ## Licence
 
-ro is MPL-2.0 and based on Zephium. Keep the LICENSE, the NOTICE, every licence
-header and every third-party notice.
+ro is MPL-2.0 and a fork; NOTICE names its origin. Keep the LICENSE, the
+NOTICE, every licence header and every third-party notice. `cargo xtask
+check-names` keeps the old project name out of the tree except for the credit
+and licence lines in `xtask/name-guard.toml`.
 
 ## Git
 

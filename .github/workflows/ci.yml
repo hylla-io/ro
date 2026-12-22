@@ -168,6 +168,8 @@ jobs:
           done
       - run: cargo xtask check-security-fork-locks
       - run: cargo xtask check-agentic-probe-boundary
+      # The old project name stays out, except the lines name-guard.toml keeps.
+      - run: cargo xtask check-names
       - run: cargo deny --locked check
 
   macos:

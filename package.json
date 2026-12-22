@@ -12,7 +12,7 @@
     "tutorials": "node tutorials/run.ts",
     "tutorials:test": "node --test tutorials/kit/*.test.ts tutorials/tutorials.test.ts",
     "tutorials:check": "node --test tutorials/play.test.ts",
-    "tutorials:types": "frame/node_modules/.bin/tsc6 -p tutorials && frame/node_modules/.bin/tsc6 -p tutorials/stage"
+    "tutorials:types": "pnpm --dir frame run i18n && frame/node_modules/.bin/tsc6 -p tutorials && frame/node_modules/.bin/tsc6 -p tutorials/stage"
   },
   "packageManager": "pnpm@11.17.0"
 }

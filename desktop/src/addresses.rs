@@ -33,6 +33,7 @@ pub(crate) struct ContactChoiceView {
 /// The identifiers a check reads at most.
 const MAX_CHECKED: usize = ro_core::addresses::MAX_IDENTITIES;
 /// The word for the person's own card in a check.
+#[cfg(target_os = "macos")]
 const ME: &str = "me";
 
 #[cfg(target_os = "macos")]

@@ -87,7 +87,7 @@ export const copy = {
     "Off until you turn it on. The page shows at a common size, so its exact size tells sites less. On iPhone only the height changes. Rooms that use the app setting get this.",
   strictRooms: "Strict rooms",
   strictRoomsHelp:
-    "Off until you turn it on. In a strict room, links to other sites send no referrer. It also removes tracking codes, blocks cookie banners and asks sites not to sell or share your data. Some sign-ins, payments and embedded videos may not work. Rooms that use the app setting get this.",
+    "Off until you turn it on. In a strict room on iOS and iPadOS 27 or later, links to other sites do not say where you came from, and sites are asked not to sell or share your data. A form you send to another site still tells it. Tracking codes are removed, and listed cookie consent scripts are stopped while ad and tracker blocking is on. Some sign-ins, payments and embedded videos may not work. Rooms that use the app setting get this.",
   blockCookieBanners: "Block cookie banners",
   blockCookieBannersHelp:
     "Off until you turn it on. Stops many cookie consent scripts, so their pop-ups do not appear. A pop-up a site draws itself can still show. Some sites wait for an answer to their pop-up and may not work. Rooms that use the app setting get this.",
@@ -389,7 +389,7 @@ export const copy = {
   // The page menu in a strict room.
   strictRoom: "Strict room",
   strictRoomHelp:
-    "Links to other sites send no referrer. Tracking codes and cookie banners are blocked. Sites are asked not to sell or share your data.",
+    "On iOS and iPadOS 27 or later, links to other sites do not say where you came from, and sites are asked not to sell or share your data. A form you send to another site still tells it. Tracking codes are removed, and listed cookie consent scripts are stopped while ad and tracker blocking is on.",
   strictTurnOff: "Turn off strict for this room",
   strictTurnedOff: "Strict is off for this room. It applies as pages load.",
   // Sign-ins per space.

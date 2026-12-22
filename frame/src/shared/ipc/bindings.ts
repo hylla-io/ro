@@ -3827,6 +3827,11 @@ export type TabView = {
 	 *  size; absent when it shows at its whole pane.
 	 */
 	rounded_size?: PageSizeView | null,
+	/**
+	 *  The room whose privacy choices the page follows; absent for a page
+	 *  in no room (a mini window's), which follows the app's settings.
+	 */
+	room?: string | null,
 	/**  Present while the page plays sound, and for as long as it is muted. */
 	audio?: TabAudioView | null,
 };

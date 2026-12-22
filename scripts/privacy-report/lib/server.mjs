@@ -98,13 +98,34 @@ export async function startServer({ log = () => {} } = {}) {
           `<p><a id="same" href="${ip}codes/s?utm_source=x&amp;id=1">same site, with codes</a></p>` +
           `<p><a id="semi" href="${name}codes/semi?utm_source=x;id=2">another site, semicolon query</a></p>` +
           `<p><a id="loop" href="${name}codes/land?id=7&amp;utm_source=x">another site that adds its codes back</a></p>`));
-      case 'ref/src':
-        // The strict-room referrer cases: a link to the other site, whose
-        // page loads one picture of its own.
-        return html(page('Referrer source', `<p><a id="go" href="${name}ref/dst?tag=${tag ?? 'untagged'}">another site</a></p>`));
+      case 'ref/src': {
+        // The strict-room referrer cases, each a way to reach the other
+        // site: a link, the same link in a new tab (target=_blank, or opened
+        // by a modifier click on "go"), a link within this site that the
+        // server sends on to the other site, and a download from it.
+        const at = `tag=${tag ?? 'untagged'}`;
+        return html(page('Referrer source',
+          `<p><a id="go" href="${name}ref/dst?${at}">another site</a></p>` +
+          `<p><a id="blank" target="_blank" href="${name}ref/dst?${at}">another site, in a new tab</a></p>` +
+          `<p><a id="hop" href="${ip}ref/hop?${at}">this site, sent on to another</a></p>` +
+          `<p><a id="file" download href="${name}ref/file?${at}">a download from another site</a></p>` +
+          `<p><a id="filehop" download href="${ip}ref/filehop?${at}">a download from this site, sent on to another</a></p>`));
+      }
       case 'ref/dst':
-        return html(page('Referrer target', `<img alt="" src="${name}ref/picture.png?tag=${tag ?? 'untagged'}">`));
+        // The page reports what it reads as document.referrer.
+        return html(page('Referrer target', `<img alt="" src="${name}ref/picture.png?tag=${tag ?? 'untagged'}">` +
+          `<script>new Image().src = 'seen.gif?tag=${tag ?? 'untagged'}&r=' + encodeURIComponent(document.referrer);</script>`));
+      case 'ref/hop':
+        res.writeHead(302, { location: `${name}ref/dst?tag=${tag ?? 'untagged'}`, 'cache-control': 'no-store' });
+        return res.end();
+      case 'ref/filehop':
+        res.writeHead(302, { location: `${name}ref/file?tag=${tag ?? 'untagged'}`, 'cache-control': 'no-store' });
+        return res.end();
+      case 'ref/file':
+        res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="ro-referrer-check.txt"', 'cache-control': 'no-store' });
+        return res.end('ro referrer check\n');
       case 'ref/picture.png':
+      case 'ref/seen.gif':
         res.writeHead(200, { 'content-type': 'image/gif', 'cache-control': 'no-store' });
         return res.end(GIF);
       case 'codes/b':

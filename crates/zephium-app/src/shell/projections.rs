@@ -522,6 +522,7 @@ impl Shell {
         let mut view = tab_view(id, tab, icon, self.next_projection_revision());
         view.zoom = self.zoom_view(id, tab);
         view.rounded_size = self.rounded_size_view(id);
+        view.room = self.room_view(id);
         view.audio = (tab.audio.muted || tab.audio.shown()).then(|| zephium_ipc::TabAudioView {
             muted: tab.audio.muted,
             can_mute: self.engine.can_mute(),
@@ -887,6 +888,7 @@ fn tab_view(
         ),
         zoom: None,
         rounded_size: None,
+        room: None,
         audio: None,
     }
 }

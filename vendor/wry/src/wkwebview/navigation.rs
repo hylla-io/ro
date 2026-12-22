@@ -7,7 +7,7 @@ use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::{msg_send, rc::Retained, DeclaredClass, Message};
 use objc2_foundation::{
   MainThreadMarker, NSError, NSHTTPURLResponse, NSObjectProtocol, NSString,
-  NSURLErrorFailingURLErrorKey, NSURLResponse, NSURL,
+  NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLResponse, NSURL,
 };
 use objc2_web_kit::{
   WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationResponse,
@@ -1027,6 +1027,10 @@ pub(crate) fn navigation_policy(
         let flags = action.modifierFlags();
         if flags.contains(Flags::Command) || action.buttonNumber() == 2 {
           if let Some(open) = &this.ivars().new_window_req_handler {
+            let clicked = apple_navigation_action(
+              action,
+              action.targetFrame().map(|frame| frame.isMainFrame()),
+            );
             let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
               open(
                 url.clone(),
@@ -1035,10 +1039,7 @@ pub(crate) fn navigation_policy(
                   foreground: flags.contains(Flags::Shift),
                   size: None,
                   position: None,
-                  navigation_action: Some(apple_navigation_action(
-                    action,
-                    action.targetFrame().map(|frame| frame.isMainFrame()),
-                  )),
+                  navigation_action: Some(clicked.clone()),
                   opener: crate::NewWindowOpener {
                     webview: objc2::rc::Retained::retain(webview as *const _ as *mut _)
                       .expect("borrowed live webview"),
@@ -1050,8 +1051,16 @@ pub(crate) fn navigation_policy(
             .unwrap_or(crate::NewWindowResponse::Deny);
             match response {
               crate::NewWindowResponse::Create { webview: created } => {
-                // Preserve method, body, referrer and native cookie context.
-                created.loadRequest(&request);
+                // Preserve method, body and native cookie context. The new
+                // view loads it as its own, app-started load: WebKit names no
+                // asking frame there, so the referrer is judged here, as the
+                // opener's own navigation to the link would be.
+                let opener = navigation_preferences(this, &url, &clicked);
+                if opened_copy_cuts_referrer(opener.as_ref()) {
+                  created.loadRequest(&request_without_referrer(&request));
+                } else {
+                  created.loadRequest(&request);
+                }
                 decide(WKNavigationActionPolicy::Cancel, None);
                 return;
               }
@@ -1125,6 +1134,34 @@ fn navigation_preferences(
   std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| choose(url, action))).ok()
 }
 
+/// Whether a link the person opened in a new view (Command-click or middle
+/// click) loads there without the opener's `Referer`: where the embedder's
+/// preferences for the opener's own navigation to it would cut the referrer
+/// (no `Referer` at all, or an empty one). Both mean the other site learns
+/// nothing of the page before; in the new view the request is a copy, so the
+/// header can go whatever the method.
+#[cfg(target_os = "macos")]
+fn opened_copy_cuts_referrer(opener: Option<&AppleNavigationPreferences>) -> bool {
+  opener.is_some_and(|preferences| {
+    preferences.load_without_referrer || preferences.override_referrer.as_deref() == Some("")
+  })
+}
+
+/// A copy of `request` with no `Referer` header; everything else, the body
+/// too, kept.
+fn request_without_referrer(request: &NSURLRequest) -> Retained<NSURLRequest> {
+  // SAFETY: `-mutableCopy` of an NSURLRequest is an NSMutableURLRequest, a
+  // subclass, returned +1 and owned by the Retained; `setValue:nil` removes
+  // the header. Main thread, inside WebKit's policy callback.
+  unsafe {
+    let copy: Retained<NSURLRequest> = msg_send![request, mutableCopy];
+    let name = NSString::from_str("Referer");
+    let none: Option<&NSString> = None;
+    let () = msg_send![&*copy, setValue: none, forHTTPHeaderField: &*name];
+    copy
+  }
+}
+
 /// Writes `choices` into the preferences WebKit hands the navigation policy
 /// call for `action`. All are public WebKit API from macOS and iOS 27
 /// (`WKWebpagePreferences` `overrideReferrer`, `alternateRequest` and
@@ -1160,12 +1197,7 @@ pub(crate) fn apply_navigation_preferences(
         .and_then(|method| bounded_nsstring(&method, CUSTOM_PROTOCOL_METHOD_LIMIT))
         .is_some_and(|method| method == "GET");
       if get {
-        // `-mutableCopy` of an NSURLRequest is an NSMutableURLRequest (+1,
-        // owned by the Retained); `setValue:nil` removes the header.
-        let copy: Retained<objc2::runtime::AnyObject> = msg_send![&*request, mutableCopy];
-        let name = NSString::from_str("Referer");
-        let none: Option<&NSString> = None;
-        let () = msg_send![&*copy, setValue: none, forHTTPHeaderField: &*name];
+        let copy = request_without_referrer(&request);
         let () = msg_send![preferences, setAlternateRequest: &*copy];
       }
     }
@@ -1243,6 +1275,40 @@ pub(crate) fn web_content_process_did_terminate(
     &this.ivars().on_web_content_process_terminate_handler
   {
     on_web_content_process_terminate();
+  }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod opened_link_referrer_tests {
+  use super::*;
+
+  #[test]
+  fn a_link_opened_in_a_new_view_drops_its_referrer_only_where_the_opener_would() {
+    let cut = |override_referrer: Option<&str>, load_without_referrer| AppleNavigationPreferences {
+      override_referrer: override_referrer.map(str::to_owned),
+      global_privacy_control: Some(true),
+      load_without_referrer,
+    };
+    // (the opener's preferences for its own navigation to the link, cut)
+    for (opener, want) in [
+      // A strict room, to another site: a GET loads without a Referer.
+      (Some(cut(None, true)), true),
+      // A strict room, a method other than GET: an empty Referer.
+      (Some(cut(Some(""), false)), true),
+      // The same site, or an ordinary room: WebKit's own.
+      (Some(cut(None, false)), false),
+      (Some(AppleNavigationPreferences::default()), false),
+      // No embedder choice (none given, or it panicked): WebKit's own.
+      (None, false),
+      // A referrer set to something, not cut: kept for WebKit to send.
+      (Some(cut(Some("https://news.example/"), false)), false),
+    ] {
+      assert_eq!(
+        opened_copy_cuts_referrer(opener.as_ref()),
+        want,
+        "{opener:?}"
+      );
+    }
   }
 }
 

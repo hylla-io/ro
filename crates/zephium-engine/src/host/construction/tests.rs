@@ -716,3 +716,91 @@ fn notification_grant_source_exists_only_for_windows_human_views() {
         .page()
         .is_none());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_link_opened_in_a_new_tab_is_judged_by_its_opener_and_a_new_views_own_load_is_not() {
+    use wry::AppleNavigationType::{FormSubmitted, LinkActivated, Other};
+    use zephium_core::protection::{resolve, ProtectionDefaults, RoomProtection};
+    let room = |strict| {
+        resolve(
+            &RoomProtection {
+                strict: if strict {
+                    zephium_core::protection::Choice::On
+                } else {
+                    zephium_core::protection::Choice::Inherit
+                },
+                ..RoomProtection::default()
+            },
+            &ProtectionDefaults::default(),
+            None,
+        )
+    };
+    let action = |navigation_type, is_get, source: Option<&str>| wry::AppleNavigationAction {
+        navigation_type,
+        is_get,
+        user_initiated: true,
+        target_is_main_frame: Some(true),
+        source: source.map(|host| wry::AppleNavigationSource {
+            is_main_frame: true,
+            scheme: "https".into(),
+            host: host.into(),
+            port: 0,
+        }),
+    };
+    let shop = "https://shop.example/b";
+    // (protection, the action, load without referrer, override referrer)
+    let cases = [
+        // A Command-click or middle click: wry asks with the opener's click,
+        // whose frame is the opener's page. A strict room to another site
+        // cuts the request (Request) ...
+        (
+            Some(room(true)),
+            action(LinkActivated, true, Some("news.example")),
+            true,
+            None,
+        ),
+        // ... a form's post keeps its body and gets an empty Referer (Header) ...
+        (
+            Some(room(true)),
+            action(FormSubmitted, false, Some("news.example")),
+            false,
+            Some(""),
+        ),
+        // ... and the same site, or an ordinary room, keeps WebKit's own (Keep).
+        (
+            Some(room(true)),
+            action(LinkActivated, true, Some("www.shop.example")),
+            false,
+            None,
+        ),
+        (
+            Some(room(false)),
+            action(LinkActivated, true, Some("news.example")),
+            false,
+            None,
+        ),
+        (
+            None,
+            action(LinkActivated, true, Some("news.example")),
+            false,
+            None,
+        ),
+        // The new view's own, app-started load names no asking frame: Keep.
+        // That is why the opener's click decides the copy (wry
+        // `opened_copy_cuts_referrer`).
+        (Some(room(true)), action(Other, true, None), false, None),
+    ];
+    for (protection, action, without, header) in cases {
+        let preferences = navigation_preferences(protection, shop, &action);
+        assert_eq!(
+            (
+                preferences.load_without_referrer,
+                preferences.override_referrer.as_deref()
+            ),
+            (without, header),
+            "{action:?} strict {:?}",
+            protection.map(|p| p.strict)
+        );
+    }
+}

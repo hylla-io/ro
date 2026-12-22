@@ -9,9 +9,20 @@
    * In a strict room the site panel says so, with one way out: turning
    * strict off for this room. It sends the room's own choice (Off), never
    * the app setting, and nothing reloads: the page's next navigation follows.
+   *
+   * The room is the page's own (`tab`), not the sidebar's: a page shown in
+   * a split may be another room's. A private window cannot change its room's
+   * choices (its room follows the app's settings), so there the line shows
+   * without the button: `changeable` false.
    */
+  let { tab, changeable = true }: { tab: string | null; changeable?: boolean } = $props();
   const uid = $props.id();
-  const space = $derived(tabs.protectionAvailable() ? tabs.activeSpace() : undefined);
+  const roomId = $derived(tabs.tabs().find((shown) => shown.id === tab)?.room ?? null);
+  const space = $derived(
+    tabs.protectionAvailable() && roomId !== null
+      ? tabs.spaces().find((room) => room.id === roomId)
+      : undefined,
+  );
   const strict = $derived(space?.protection.find((row) => row.option === "strict")?.on === true);
 
   // The room the person just turned strict off in: the row stays, saying so,
@@ -52,17 +63,19 @@
     </div>
     {#if strict}
       <p id={`${uid}-help`} class="help">{m.site_info_strict_room_help()}</p>
-      <div class="action">
-        <Button
-          size="compact"
-          variant="secondary"
-          aria-busy={busy || undefined}
-          aria-describedby={`${uid}-help`}
-          onclick={turnOff}
-        >
-          {m.site_info_strict_turn_off()}
-        </Button>
-      </div>
+      {#if changeable}
+        <div class="action">
+          <Button
+            size="compact"
+            variant="secondary"
+            aria-busy={busy || undefined}
+            aria-describedby={`${uid}-help`}
+            onclick={turnOff}
+          >
+            {m.site_info_strict_turn_off()}
+          </Button>
+        </div>
+      {/if}
     {:else}
       <p class="help" tabindex="-1" bind:this={done}>{m.site_info_strict_turned_off()}</p>
     {/if}

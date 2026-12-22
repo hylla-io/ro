@@ -1,8 +1,8 @@
 //! Copy Link without tracking codes. Chrome asks here before it copies an
 //! address from ro's own menus, the launcher, a bookmark or the address
 //! field, so the frame holds no copy of the rule. Only
-//! [`zephium_core::link_privacy::strip_tracking_parameters`] decides, on any
-//! site: copying is not navigation. The person turns it off with
+//! [`zephium_core::link_privacy::clean_copied_link`] decides, on any site:
+//! copying is not navigation. The person turns it off with
 //! [`zephium_core::preferences::COPY_CLEAN_LINKS_KEY`]; it is on unless saved
 //! as "false".
 
@@ -20,7 +20,7 @@ pub(crate) struct LinkClean {
 /// has none, `url` unchanged.
 pub(crate) fn clean(url: &str, enabled: bool) -> LinkClean {
     let stripped = enabled
-        .then(|| zephium_core::link_privacy::strip_tracking_parameters(url))
+        .then(|| zephium_core::link_privacy::clean_copied_link(url))
         .flatten();
     match stripped {
         Some(clean) => LinkClean {
@@ -100,6 +100,15 @@ mod tests {
             ),
             ("", true, "", false),
         ];
+        // A link longer than a navigation's cleaner reads is cleaned too.
+        let long = format!("https://shop.example/b?q={}&fbclid=y", "a".repeat(9 * 1024));
+        assert_eq!(
+            clean(&long, true),
+            LinkClean {
+                clean: format!("https://shop.example/b?q={}", "a".repeat(9 * 1024)),
+                changed: true,
+            }
+        );
         for &(url, enabled, copied, changed) in cases {
             assert_eq!(
                 clean(url, enabled),
@@ -128,6 +137,6 @@ mod tests {
             .nth(1)
             .and_then(|rest| rest.split("\n}\n").next())
             .expect("clean");
-        assert!(rule.contains("link_privacy::strip_tracking_parameters(url)"));
+        assert!(rule.contains("link_privacy::clean_copied_link(url)"));
     }
 }

@@ -65,6 +65,11 @@ pub struct TabView {
     #[serde(default)]
     #[specta(optional)]
     pub rounded_size: Option<PageSizeView>,
+    /// The room whose privacy choices the page follows; absent for a page
+    /// in no room (a mini window's), which follows the app's settings.
+    #[serde(default)]
+    #[specta(optional)]
+    pub room: Option<String>,
     /// Present while the page plays sound, and for as long as it is muted.
     #[serde(default)]
     #[specta(optional)]

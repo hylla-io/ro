@@ -165,7 +165,11 @@ impl DocumentStyleProvider for LayeredStyles {
 
     fn document_plan(&self, document_url: &str) -> Result<DocumentStylePlan, DocumentStyleFailure> {
         let base = self.base.document_plan(document_url)?;
-        let extra = self.extra.document_plan(document_url)?;
+        // The list is extra: a failure in it leaves the base lists' rules
+        // whole, as a page without the list has them.
+        let Ok(extra) = self.extra.document_plan(document_url) else {
+            return Ok(base);
+        };
         let css: Arc<str> = match (base.css.is_empty(), extra.css.is_empty()) {
             (_, true) => base.css,
             (true, false) => extra.css,
@@ -188,7 +192,12 @@ impl DocumentStyleProvider for LayeredStyles {
         tokens: &[String],
     ) -> Result<Vec<String>, DocumentStyleFailure> {
         let mut selectors = self.base.generic_selectors(document_url, tokens)?;
-        for selector in self.extra.generic_selectors(document_url, tokens)? {
+        // As in `document_plan`: the list's failure leaves the base whole.
+        let extra = self
+            .extra
+            .generic_selectors(document_url, tokens)
+            .unwrap_or_default();
+        for selector in extra {
             if !selectors.contains(&selector) {
                 selectors.push(selector);
             }
@@ -550,6 +559,64 @@ mod tests {
         assert_ne!(
             layered.fingerprint(),
             LayeredStyles::new(cookies, base).fingerprint()
+        );
+    }
+
+    #[derive(Debug)]
+    struct Broken;
+
+    impl DocumentStyleProvider for Broken {
+        fn fingerprint(&self) -> ContentRuleDigest {
+            ContentRuleDigest::from_bytes([7; 32])
+        }
+        fn document_plan(&self, _: &str) -> Result<DocumentStylePlan, DocumentStyleFailure> {
+            Err(DocumentStyleFailure::ResourceLimit)
+        }
+        fn generic_selectors(
+            &self,
+            _: &str,
+            _: &[String],
+        ) -> Result<Vec<String>, DocumentStyleFailure> {
+            Err(DocumentStyleFailure::Unavailable)
+        }
+        fn scriptlet_program(&self) -> Option<Arc<str>> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_cookie_list_that_fails_leaves_the_base_hiding_rules_whole() {
+        let base: Arc<dyn DocumentStyleProvider> = Arc::new(Fixed(
+            ".ad{display:none!important}",
+            "[\"ad\"]",
+            vec![".ad"],
+            Some("base()"),
+        ));
+        let layered = LayeredStyles::new(base.clone(), Arc::new(Broken));
+        let alone = base.document_plan("https://shop.example/").unwrap();
+        let plan = layered.document_plan("https://shop.example/").unwrap();
+        assert_eq!(plan.css, alone.css);
+        assert_eq!(plan.generic_index, alone.generic_index);
+        assert_eq!(plan.generic_index_digest, alone.generic_index_digest);
+        assert_eq!(plan.exceptions, alone.exceptions);
+        assert_eq!(
+            layered
+                .generic_selectors("https://shop.example/", &[])
+                .unwrap(),
+            [".ad"]
+        );
+        assert_eq!(layered.scriptlet_program().as_deref(), Some("base()"));
+        // The base lists' own failure is still the page's.
+        let failing = LayeredStyles::new(Arc::new(Broken), base);
+        assert_eq!(
+            failing.document_plan("https://shop.example/").unwrap_err(),
+            DocumentStyleFailure::ResourceLimit
+        );
+        assert_eq!(
+            failing
+                .generic_selectors("https://shop.example/", &[])
+                .unwrap_err(),
+            DocumentStyleFailure::Unavailable
         );
     }
 }

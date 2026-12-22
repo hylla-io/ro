@@ -34,9 +34,7 @@
 </script>
 
 <div class="details">
-  {#if !page.privateWindow}
-    <StrictRoom />
-  {/if}
+  <StrictRoom tab={page.tab} changeable={!page.privateWindow} />
 
   {#if site && !page.privateWindow}
     <SitePermissions origin={site.origin} {open} capture={page.capture} />

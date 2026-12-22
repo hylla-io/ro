@@ -83,6 +83,14 @@ function check(id, label, expected, observed, pass) {
 export function macChecks(mac) {
   const out = [];
   if (!mac) return out;
+  // A setting a step left on makes every later row, and the "default
+  // settings" captions, untrue; a step that threw measured nothing.
+  if (mac.restoreFailed) {
+    out.push(check('mac-settings-restored', 'Every setting a step turned on was confirmed off again', 'confirmed off', mac.restoreFailed.error, false));
+  }
+  for (const failed of mac.failedSteps ?? []) {
+    out.push(check(`mac-step-${failed.step}`, `The ${failed.step} step ran to its end`, 'ran', failed.error, false));
+  }
   for (const mode of ['normal', 'private']) {
     const cyt = mac.cyt?.[mode];
     const where = mode === 'normal' ? 'ordinary window' : 'private window';

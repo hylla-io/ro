@@ -175,7 +175,34 @@ export async function readSafariUserAgent({ simctl, sim, server, log = () => {} 
   return request?.userAgent ?? null;
 }
 
-/** One simulator: two probe launches (first after install, then a second), Safari's own name, then Cover Your Tracks. */
+/** The app's saved settings with "Round page size" on, as its Settings switch keeps them; the rest are the defaults. */
+export const ROUNDED_SETTINGS = { searchEngine: 'duckduckgo', contentBlocking: true, roundPageSize: true };
+
+/**
+ * The size a light probe page reads, launched with "Round page size" off
+ * (the app's defaults) and then on (saved in its settings before the
+ * launch). Contacts nothing but the local server. Gives back
+ * `{ off, on }`, each the page's size report or null.
+ */
+export async function measureSizes({ simctl, sim, bundleId, support, server, shot = () => null, log = () => {} }) {
+  const sizes = { off: null, on: null };
+  for (const round of ['off', 'on']) {
+    const tag = `${sim.kind}-size-${round}`;
+    seedTabs(support, `${server.bases.ip}probe?tag=${tag}&light=1`, 'ro privacy report');
+    if (round === 'on') writeFileSync(path.join(support, 'settings.json'), `${JSON.stringify(ROUNDED_SETTINGS)}\n`);
+    must(simctl(['launch', sim.udid, bundleId], { timeoutMs: 60_000 }), 'the app did not start');
+    const report = await server.waitReport(tag, FIRST_PAGE_LIMIT_MS);
+    shot(`${tag}.png`);
+    simctl(['terminate', sim.udid, bundleId], { timeoutMs: 30_000 });
+    sizes[round] = report?.size ?? null;
+    const inner = sizes[round]?.inner;
+    log(`${sim.kind}, rounding ${round}: ${inner ? `page ${inner[0]} × ${inner[1]}` : 'no report from the probe page'}`);
+    await sleep(1500);
+  }
+  return sizes;
+}
+
+/** One simulator: two probe launches (first after install, then a second), the page size with rounding off and on, Safari's own name, then Cover Your Tracks. */
 export async function measureDevice({ simctl, sim, plan, app, bundleId, server, outDir, ro, today, log }) {
   const device = {
     date: today,
@@ -231,6 +258,7 @@ export async function measureDevice({ simctl, sim, plan, app, bundleId, server, 
       log(`${sim.kind}, ${launch} launch: ${report ? `trackers ${outcome}` : 'no report from the probe page'}${firstPageMs === null ? '' : `; first page ${(firstPageMs / 1000).toFixed(1)} s after launch`}`);
       await sleep(1500);
     }
+    device.sizes = await measureSizes({ simctl, sim, bundleId, support, server, shot, log });
     device.safari.userAgent = await readSafariUserAgent({ simctl, sim, server, log });
     device.safari.read = device.safari.userAgent !== null;
     log(`${sim.kind}, Safari: ${device.safari.read ? 'its browser name was read' : 'could not read Safari'}`);

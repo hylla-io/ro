@@ -130,6 +130,57 @@ export function secondsText(ms) {
   return Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : null;
 }
 
+/**
+ * Whether a page's CSS size is one that "Round page size" gives
+ * (zephium_core::letterbox): a width in steps of 200 from 1000, of 100 from
+ * 500, else of 50, or `keptWidth` (an iPhone page across the whole window
+ * keeps its width); a height in steps of 100 from 300, else of 50.
+ */
+export function isCommonSize(size, { keptWidth = null } = {}) {
+  if (!Array.isArray(size) || !size.every((n) => Number.isInteger(n) && n > 0)) return false;
+  const [width, height] = size;
+  const step = width >= 1000 ? 200 : width >= 500 ? 100 : 50;
+  const widthOk = width % step === 0 || width === keptWidth;
+  return widthOk && height % (height >= 300 ? 100 : 50) === 0;
+}
+
+/** "402 × 600", or "not read". */
+export function sizeText(size) {
+  return Array.isArray(size) ? `${size[0]} × ${size[1]}` : 'not read';
+}
+
+function sizeLine(size) {
+  if (!size) return 'not measured';
+  return `page ${sizeText(size.inner)}; screen ${sizeText(size.screen)}; outer ${sizeText(size.outer)}`;
+}
+
+/**
+ * The page size rows of one simulator: `sizes` is what a light probe page
+ * read with "Round page size" off and then on, each `{inner, screen, avail,
+ * outer, visual, devicePixelRatio}` or null.
+ */
+export function sizeChecks(kind, sizes) {
+  if (!sizes) return [];
+  const name = kind === 'iphone' ? 'iPhone' : 'iPad';
+  const { off, on } = sizes;
+  const keptWidth = kind === 'iphone' && off?.inner ? off.inner[0] : null;
+  const out = [
+    check(`${kind}-size-off`, `${name}: rounding off: page size recorded`, 'recorded', sizeLine(off), off?.inner ? true : null),
+    check(
+      `${kind}-size-on`,
+      `${name}: rounding on: the page is a common size`,
+      kind === 'iphone' ? 'the window\'s width, a height in steps of 100' : 'a width in steps of 200 (100, 50 when narrow), a height in steps of 100',
+      sizeLine(on),
+      on?.inner ? isCommonSize(on.inner, { keptWidth }) : null,
+    ),
+  ];
+  if (on?.inner && on?.outer) {
+    const same = on.outer[0] === on.inner[0] && on.outer[1] === on.inner[1];
+    out.push(check(`${kind}-size-outer`, `${name}: rounding on: outerWidth × outerHeight`, 'the page size, or noted as a leak', same ? `${sizeText(on.outer)}, the page size` : `${sizeText(on.outer)}: not the page size (a leak no public API closes)`, same ? true : null));
+  }
+  return out;
+}
+
 /** The pass or fail lines for one simulator. */
 export function deviceChecks(kind, device) {
   const out = [];
@@ -166,6 +217,7 @@ export function deviceChecks(kind, device) {
     const pass = cyt.verdicts ? cyt.verdicts.ads === 'Yes' && cyt.verdicts.trackers === 'Yes' : null;
     out.push(check(`${kind}-cyt`, `${name}: EFF verdicts (${cyt.source})`, 'Yes, Yes', observed, pass));
   }
+  out.push(...sizeChecks(kind, device.sizes));
   return out;
 }
 
@@ -222,6 +274,7 @@ function validateDevice(device, at, errors) {
   }
   if (!['machine', 'read-by-hand', 'screenshot-only', 'not-run'].includes(device.cyt?.source)) errors.push(`${at}.cyt.source: unknown`);
   if (device.safari !== undefined && (typeof device.safari !== 'object' || !isNullableString(device.safari?.userAgent))) errors.push(`${at}.safari.userAgent: not text or null`);
+  if (device.sizes !== undefined && (typeof device.sizes !== 'object' || device.sizes === null || !('off' in device.sizes) || !('on' in device.sizes))) errors.push(`${at}.sizes: needs off and on (each may be null)`);
 }
 
 /** Problems with a results.json or a published data file; empty when it is fine. */

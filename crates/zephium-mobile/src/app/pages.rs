@@ -36,7 +36,7 @@ use super::{emit_state, ops, Shared, MAIN_WINDOW};
 use super::{pencil, pencil_page};
 use crate::contract::{PaneRect, Settings};
 use crate::data_store::Store;
-use crate::layout::{Layout, PageRect, Placement};
+use crate::layout::{Fit, Layout, PageRect, Placement};
 use crate::model::NEW_TAB_URL;
 use crate::page_link::{self, PageLink};
 use crate::pencil_event::support_script;
@@ -61,8 +61,8 @@ struct Page {
     /// a new view ([`place`]).
     store: Store,
     /// What its room's protection gives the page, kept up to date
-    /// ([`set_protection`]). Nothing acts on it yet, and a change never
-    /// reloads the page.
+    /// ([`set_protection`]). Its `round_page_size` sizes the view
+    /// ([`sized`]); a change never reloads the page.
     protection: EffectiveProtection,
 }
 
@@ -376,6 +376,41 @@ fn cg_rect(rect: PageRect) -> CGRect {
     }
 }
 
+/// What rounding a page's size reads of the window in `root`: its safe
+/// area (never the keyboard, which leaves it as it is), its device pixels
+/// per point, and whether this is an iPhone.
+fn fit_of(root: &objc2_ui_kit::UIView) -> Fit {
+    let size = root.bounds().size;
+    let inset = root.safeAreaInsets();
+    // SAFETY: UIView `traitCollection` and UITraitCollection
+    // `displayScale` (iOS 8), on the main thread.
+    let scale: f64 = unsafe {
+        let traits: Retained<AnyObject> = msg_send![root, traitCollection];
+        msg_send![&*traits, displayScale]
+    };
+    Fit {
+        safe: PageRect {
+            x: inset.left,
+            y: inset.top,
+            width: (size.width - inset.left - inset.right).max(0.0),
+            height: (size.height - inset.top - inset.bottom).max(0.0),
+        },
+        // Unknown (0): whole points, which a 2x or 3x screen also lands on.
+        scale: if scale > 0.0 { scale } else { 1.0 },
+        phone: !super::split_host::is_pad(),
+    }
+}
+
+/// Where `page` goes in `placed`: at a common size when its room rounds
+/// the page size (`Placement::rounded`). An applet never is: it is a
+/// whole-screen app the person chose, in no room.
+fn sized(page: &Page, placed: &Placement, applet: bool, fit: Option<Fit>) -> Placement {
+    match fit {
+        Some(fit) if page.protection.round_page_size && !applet => placed.rounded(fit, page.zoom),
+        _ => placed.clone(),
+    }
+}
+
 /// Puts page `page` where `placed` says and cuts it to its visible parts.
 fn show(page: &mut Page, placed: &Placement) {
     let web = page.view.webview();
@@ -674,17 +709,26 @@ fn protection_of(
 }
 
 /// Gives tab `id`'s page view, when it has one, what its room's protection
-/// now gives it. Nothing acts on it yet, and it never reloads the page.
+/// now gives it. It never reloads the page; a change of "Round page size"
+/// resizes it at once.
 pub(crate) fn set_protection(app: &AppHandle, id: String, protection: EffectiveProtection) {
-    on_main(app, move |_| {
+    on_main(app, move |app| {
         let _ = PAGES.try_with(|pages| {
             let Ok(mut pages) = pages.try_borrow_mut() else {
                 return;
             };
-            if let Some(page) = pages.views.get_mut(&id) {
-                if page.protection != protection {
-                    page.protection = protection;
-                }
+            let Some(page) = pages.views.get_mut(&id) else {
+                return;
+            };
+            if page.protection == protection {
+                return;
+            }
+            let resize = page.protection.round_page_size != protection.round_page_size;
+            page.protection = protection;
+            // The page takes its new size now; nothing else changes until
+            // it loads again.
+            if resize {
+                place(app, &mut pages);
             }
         });
     });
@@ -816,6 +860,7 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         pages.layout
     };
     let shown_id = active.map(|shown| shown.id);
+    let fit = root.as_deref().map(fit_of);
     let placed = root.and_then(|root| {
         if applet {
             let bounds = root.bounds();
@@ -836,8 +881,9 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         // says why in its place.
         match gate.shown_at(id, at) {
             Some(placed) => {
-                show(page, placed);
-                showing = Some(placed.clone());
+                let placed = sized(page, placed, applet, fit);
+                show(page, &placed);
+                showing = Some(placed);
             }
             // Hidden, never dropped: a page, an applet above all, keeps its
             // state while another is in front. Only closing its tab drops it.
@@ -872,12 +918,16 @@ fn place_split(
         return false;
     };
     let mut placed: HashMap<String, Placement> = HashMap::new();
+    let mut applets = HashSet::new();
     let mut names = Vec::with_capacity(now.panes.len());
     for (id, shown, name) in now.panes {
         names.push((id.clone(), name));
         let Some(shown) = shown else {
             continue;
         };
+        if crate::applet::is_applet_url(&shown.url) {
+            applets.insert(id.clone());
+        }
         if !pages.views.contains_key(&id) {
             create(app, pages, &shown);
         }
@@ -886,13 +936,14 @@ fn place_split(
         }
     }
     let mut views = Vec::with_capacity(placed.len());
+    let fit = Some(fit_of(root));
     let gate = &pages.gate;
     for (id, page) in &mut pages.views {
         // A pane whose load waits for the rule list stays hidden, as in
-        // `place`.
+        // `place`. A rounded page sits centred in its pane.
         match gate.shown_at(id, placed.get(id)) {
             Some(pane) => {
-                show(page, pane);
+                show(page, &sized(page, pane, applets.contains(id), fit));
                 views.push((id.clone(), page.view.webview().into_super().into_super()));
             }
             _ => hide(app, id, page),
@@ -1122,16 +1173,24 @@ fn shown_view(app: &AppHandle) -> Option<Retained<WryWebView>> {
 
 /// Zooms tab `id`'s page in, out or back to actual size.
 pub(crate) fn zoom(app: &AppHandle, id: String, shortcut: Shortcut) {
-    on_main(app, move |_| {
+    on_main(app, move |app| {
         let changed = PAGES.with_borrow_mut(|pages| {
             let page = pages.views.get_mut(&id)?;
             page.zoom = shortcuts::zoom_after(shortcut, page.zoom);
-            Some((page.view.webview(), page.zoom))
+            Some((
+                page.view.webview(),
+                page.zoom,
+                page.protection.round_page_size,
+            ))
         });
-        if let Some((web, zoom)) = changed {
+        if let Some((web, zoom, rounded)) = changed {
             // SAFETY: WKWebView `setPageZoom:` (iOS 14), on the main thread.
             unsafe {
                 let () = msg_send![&*web, setPageZoom: zoom];
+            }
+            // A rounded page keeps its common size in CSS px at the new zoom.
+            if rounded {
+                refresh(app);
             }
             ui::announce(&format!("Zoom {:.0} percent", zoom * 100.0));
         }
@@ -1229,8 +1288,10 @@ pub(crate) fn page_state(
                 // SAFETY: WKWebView `pageZoom` (iOS 14), on the main thread.
                 let zoom: f64 = unsafe { msg_send![&*web, pageZoom] };
                 let (find_visible, find_index, find_count) = ui::find_visible(&web);
+                let frame = web.frame();
                 serde_json::json!({
                     "protection": page.protection,
+                    "frame": [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
                     "zoom": page.zoom,
                     "pageZoom": zoom,
                     "findVisible": find_visible,

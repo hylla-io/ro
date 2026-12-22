@@ -1548,4 +1548,61 @@ mod tests {
         let only_a = |tab: &str| (tab == "a").then_some(0);
         assert_eq!(split.to_saved(&only_a), None, "one pane is no split");
     }
+
+    #[test]
+    fn each_rounded_pane_sits_centred_in_its_own_rect() {
+        use crate::layout::{Fit, Layout};
+        let fit = Fit {
+            safe: PageRect {
+                x: 0.0,
+                y: 24.0,
+                width: 1210.0,
+                height: 810.0,
+            },
+            scale: 2.0,
+            phone: false,
+        };
+        let bars = Layout {
+            top: 60.0,
+            ..Layout::default()
+        };
+        // (name, ratio, each page's size, in reading order)
+        let cases = [
+            ("even", 0.5, [(600.0, 700.0), (600.0, 700.0)]),
+            ("uneven", 0.3, [(350.0, 700.0), (800.0, 700.0)]),
+            (
+                "a pane too narrow to round keeps its rect",
+                0.2,
+                [(280.0, 774.0), (900.0, 700.0)],
+            ),
+        ];
+        for (name, ratio, sizes) in cases {
+            let base = bars.placement(1210.0, 834.0).unwrap();
+            let split = PaneSplit::two("a", "b", ratio).unwrap();
+            let layout = split.layout((1210.0, 834.0), base.frame).expect(name);
+            let frames: Vec<PageRect> = layout
+                .panes
+                .iter()
+                .map(|(_, rect)| base.pane(*rect).unwrap().rounded(fit, 1.0).frame)
+                .collect();
+            for (((_, rect), frame), (width, height)) in layout.panes.iter().zip(&frames).zip(sizes)
+            {
+                assert_eq!((frame.width, frame.height), (width, height), "{name}");
+                assert_eq!(
+                    frame.x - rect.x,
+                    ((rect.width - width) / 2.0).floor(),
+                    "{name}: centred across"
+                );
+                assert_eq!(
+                    frame.y - rect.y,
+                    ((rect.height - height) / 2.0).floor(),
+                    "{name}: centred down"
+                );
+            }
+            assert!(
+                frames[1].x - frames[0].right() >= GAP,
+                "{name}: the gap stays"
+            );
+        }
+    }
 }

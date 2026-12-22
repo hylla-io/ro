@@ -20,6 +20,9 @@ export function probeHosts() {
   return [...new Set(PROBES.filter((p) => p.url.startsWith('https://')).map((p) => new URL(p.url).host))];
 }
 
+/** How long a light page waits before it reports, so the app has placed it. */
+export const LIGHT_SETTLE_MS = 2_000;
+
 /** How long one probe may take before it counts as "timeout". */
 export const PROBE_TIMEOUT_MS = 12_000;
 
@@ -27,7 +30,8 @@ export const PROBE_TIMEOUT_MS = 12_000;
  * The probe page. It loads every probe, then reports what the page saw to
  * the local server's report address with fetch, as data. Relative addresses
  * keep it under the run's random path. A light page loads no probe: it only
- * reports the browser's name and its privacy signal.
+ * reports the browser's name, its privacy signal and its size, after a short
+ * wait, so the size is the one the app settled on.
  */
 export function probePage(tag, { light = false } = {}) {
   const list = light ? [] : PROBES;
@@ -54,12 +58,22 @@ const runs = probes.map((probe) => new Promise((resolve) => {
   element.src = probe.url;
   document.body.appendChild(element);
 }));
-Promise.all(runs).then(() => {
+const settle = ${light ? LIGHT_SETTLE_MS : 0};
+Promise.all(runs).then(() => new Promise((resolve) => setTimeout(resolve, settle))).then(() => {
+  const pair = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null);
   const report = {
     tag: ${JSON.stringify(tag)},
     userAgent: navigator.userAgent,
     platform: navigator.platform,
     globalPrivacyControl: 'globalPrivacyControl' in navigator ? navigator.globalPrivacyControl : null,
+    size: {
+      inner: pair(innerWidth, innerHeight),
+      screen: pair(screen.width, screen.height),
+      avail: pair(screen.availWidth, screen.availHeight),
+      outer: pair(outerWidth, outerHeight),
+      visual: window.visualViewport ? pair(visualViewport.width, visualViewport.height) : null,
+      devicePixelRatio,
+    },
     probes: results,
   };
   document.getElementById('out').textContent = JSON.stringify(report, null, 1);

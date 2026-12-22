@@ -13,7 +13,7 @@ import { CYT_HOSTS } from './lib/cyt.mjs';
 import { localDay } from './lib/format.mjs';
 import { existingFolders, measureMac, planDataCleanup, removePlanned } from './lib/mac.mjs';
 import { applyRegions, renderRegions, skeleton } from './lib/page.mjs';
-import { PROBES, probeHosts } from './lib/probes.mjs';
+import { COOKIE_PROBE, PROBES, probeHosts } from './lib/probes.mjs';
 import { SCHEMA, allChecks, diffPublished, mergePublished, summarize, validate } from './lib/report.mjs';
 import { startServer } from './lib/server.mjs';
 import { PREFIX, cleanupSimulators, leftovers, measureDevice, pickDevice, realSimctl, withTemporarySimulators } from './lib/simulators.mjs';
@@ -232,6 +232,7 @@ function printPlan(options, outDir) {
   say(`  Network checks that must load: ${controls.join(', ')}`);
   say(`  Known trackers the test page asks for, which ro must block: ${trackers.join(', ')}`);
   say('  If ro fails to block a tracker, that tracker is really contacted. That is the fault the test looks for.');
+  say(`  One cookie consent script, loaded once while the cookie list is off: ${new URL(COOKIE_PROBE.url).host}`);
   say('  Nothing else leaves this Mac: the test pages come from a server on 127.0.0.1 that only this run knows the address of.');
   say();
   say(`Results go to ${outDir}`);

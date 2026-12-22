@@ -1,7 +1,8 @@
 //! Rounding a page area down to a common size ("letterboxing").
 //!
-//! A page can read its own size (`innerWidth`, and on WebKit `screen.width`
-//! too, which reports the page area). An odd window size such as 1464×1068
+//! A page can read its own size (`innerWidth`; a known fingerprinting script
+//! on WebKit is also given the page area as `screen.width`, while an ordinary
+//! script reads the display there). An odd window size such as 1464×1068
 //! is close to unique, so a room with rounding on shows its pages at a
 //! common size instead, centred in the area, and the margin around them
 //! looks like the gaps between split panes.

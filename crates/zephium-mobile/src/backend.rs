@@ -525,6 +525,8 @@ mod tests {
             button: ButtonPlaces {
                 phone: crate::nav_button::Anchor::Bottom,
                 pad: crate::nav_button::Anchor::Left,
+                pad_back: Some(crate::nav_button::Anchor::Top),
+                ..ButtonPlaces::default()
             },
         };
         backend.save_prefs(&prefs).unwrap();

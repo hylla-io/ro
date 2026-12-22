@@ -16,9 +16,12 @@
 //! It fades while Apple Pencil draws or hovers near it.
 //!
 //! While an applet fills the screen the button is the Back button: it shows
-//! a back chevron, says "Back to ro", and a press goes back to what was
-//! in front before the applet. A long press, VoiceOver's action and
-//! Option-Command-T open the switcher with the spaces and the applets.
+//! the ro mark on the logo's navy tile (`crate::ro_mark`), so it reads as
+//! ro's and not as the applet's, starts at the bottom left
+//! (`nav_button::BACK_START`) and keeps a place of its own, says "Back to
+//! ro", and a press goes back to what was in front before the applet. A long
+//! press, VoiceOver's action and Option-Command-T open the switcher with the
+//! spaces and the applets.
 
 use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
@@ -41,8 +44,11 @@ use tauri::{AppHandle, Manager};
 
 use super::{ops, Shared, MAIN_WINDOW};
 use crate::layout::{Layout, PageRect, Placement};
-use crate::nav_button::{self, Anchor, DeviceClass, Insets, Room, FADED_ALPHA, TARGET, VISIBLE};
+use crate::nav_button::{
+    self, Anchor, ButtonPlaces, DeviceClass, Insets, Role, Room, FADED_ALPHA, TARGET, VISIBLE,
+};
 use crate::pencil_event::is_pencil_pose;
+use crate::ro_mark::{self, Rgb, Shape};
 
 /// `UITouchTypeDirect`, `UITouchTypePencil`, `UITouchTypeIndirectPointer`
 /// (UITouch.h).
@@ -87,6 +93,18 @@ struct CgColor(*const std::ffi::c_void);
 // declares `CGColorRef`.
 unsafe impl Encode for CgColor {
     const ENCODING: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[]));
+}
+
+/// A `CGPathRef`, as UIBezierPath `CGPath` returns it and CAShapeLayer
+/// `setPath:` takes it. The path belongs to its UIBezierPath.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct CgPath(*const std::ffi::c_void);
+
+// SAFETY: a pointer to the opaque `CGPath` struct, as CoreGraphics
+// declares `CGPathRef`.
+unsafe impl Encode for CgPath {
+    const ENCODING: Encoding = Encoding::Pointer(&Encoding::Struct("CGPath", &[]));
 }
 
 define_class!(
@@ -403,8 +421,9 @@ struct Host {
     button_drag: Retained<UIGestureRecognizer>,
     /// A long press on the Back button; on only while it is one.
     button_hold: Retained<UIGestureRecognizer>,
-    /// The button's symbol, swapped when an applet comes or goes.
-    glyph: Option<Retained<UIView>>,
+    /// What the button shows: the browsing symbol on the system material,
+    /// or the ro mark while it is the Back button.
+    face: Face,
     /// VoiceOver's switcher action, set on the button while it is Back.
     switcher_action: Option<Retained<AnyObject>>,
     /// An applet fills the screen: the button is the Back button.
@@ -414,7 +433,8 @@ struct Host {
     hover_watch: Retained<UIGestureRecognizer>,
     pencil_watch: Retained<PencilWatch>,
     class: DeviceClass,
-    anchor: Anchor,
+    /// Where the button rests, as kept in the settings.
+    places: ButtonPlaces,
     layout: Option<Layout>,
     placement: Option<Placement>,
     /// Where a drag holds the button's centre, while one goes on.
@@ -622,10 +642,16 @@ fn controller(root: &UIView) -> Option<Retained<AnyObject>> {
     unsafe { msg_send![root, nextResponder] }
 }
 
-fn make_button(
-    mtm: MainThreadMarker,
-    app: &AppHandle,
-) -> (Retained<NavButton>, Option<Retained<UIView>>) {
+/// The button's two faces, one shown at a time.
+struct Face {
+    /// The system material with the browsing symbol: light or dark as the
+    /// system is, and opaque under Reduce Transparency.
+    material: Option<Retained<UIView>>,
+    /// The ro mark on the logo's own opaque tile, the Back button's face.
+    mark: Option<Retained<UIView>>,
+}
+
+fn make_button(mtm: MainThreadMarker, app: &AppHandle) -> (Retained<NavButton>, Face) {
     let frame = CGRect {
         origin: CGPoint::new(0.0, 0.0),
         size: CGSize::new(TARGET, TARGET),
@@ -638,7 +664,10 @@ fn make_button(
         origin: CGPoint::new(inset, inset),
         size: CGSize::new(VISIBLE, VISIBLE),
     };
-    let mut shown_glyph = None;
+    let mut face = Face {
+        material: None,
+        mark: None,
+    };
     // SAFETY: documented UIKit calls with their documented argument types,
     // on the main thread; every class is guarded.
     unsafe {
@@ -675,8 +704,13 @@ fn make_button(
                     size: disc.size,
                 });
                 content.addSubview(&glyph);
-                shown_glyph = Some(glyph);
             }
+            face.material = Some(material);
+        }
+        if let Some(mark) = mark_view(mtm, disc) {
+            mark.setHidden(true);
+            button.addSubview(&mark);
+            face.mark = Some(mark);
         }
         let () = msg_send![&*button, setIsAccessibilityElement: true];
         let traits = objc2_ui_kit::UIAccessibilityTraitButton;
@@ -703,7 +737,85 @@ fn make_button(
     }
     button.setHidden(true);
     button.set_label(false, false);
-    (button, shown_glyph)
+    (button, face)
+}
+
+/// A UIColor of the logo, at `alpha`.
+fn logo_color(rgb: Rgb, alpha: f64) -> Option<Retained<AnyObject>> {
+    let class = class_named(c"UIColor")?;
+    let (red, green, blue) = rgb.unit();
+    // SAFETY: UIColor `colorWithRed:green:blue:alpha:` (CGFloat
+    // components), on the main thread.
+    unsafe { msg_send![class, colorWithRed: red, green: green, blue: blue, alpha: alpha] }
+}
+
+/// The Back button's face: the ro mark (`crate::ro_mark`) drawn as vector
+/// shapes on the logo's navy tile, cut round, with a pale rim. The tile is
+/// opaque and the same in light and dark, as the app icon is, so the button
+/// reads the same over any applet.
+fn mark_view(mtm: MainThreadMarker, disc: CGRect) -> Option<Retained<UIView>> {
+    let (shape_class, path_class) = (class_named(c"CAShapeLayer")?, class_named(c"UIBezierPath")?);
+    let view = plain_view(mtm, disc);
+    view.setUserInteractionEnabled(false);
+    view.setClipsToBounds(true);
+    set_background(&view, logo_color(ro_mark::TILE, 1.0).as_deref());
+    let round = NSString::from_str("round");
+    // SAFETY: CALayer, CAShapeLayer and UIBezierPath calls with their
+    // documented argument types, on the main thread. Each UIColor and
+    // UIBezierPath outlives the call that reads its CGColor or CGPath.
+    unsafe {
+        let layer: Retained<AnyObject> = msg_send![&*view, layer];
+        let () = msg_send![&*layer, setCornerRadius: VISIBLE / 2.0];
+        if let Some(rim) = logo_color(ro_mark::PALE, ro_mark::RIM_ALPHA) {
+            let cg: CgColor = msg_send![&*rim, CGColor];
+            let () = msg_send![&*layer, setBorderWidth: ro_mark::RIM_WIDTH];
+            let () = msg_send![&*layer, setBorderColor: cg];
+        }
+        let scale: f64 = msg_send![&*layer, contentsScale];
+        for part in ro_mark::parts(VISIBLE) {
+            let Some(color) = logo_color(part.color, 1.0) else {
+                continue;
+            };
+            let color: CgColor = msg_send![&*color, CGColor];
+            let shape: Retained<AnyObject> = msg_send![shape_class, layer];
+            let (x, y) = part.center;
+            let path: Retained<AnyObject> = match part.shape {
+                Shape::Dot { radius } => {
+                    let oval = CGRect {
+                        origin: CGPoint::new(x - radius, y - radius),
+                        size: CGSize::new(radius * 2.0, radius * 2.0),
+                    };
+                    let () = msg_send![&*shape, setFillColor: color];
+                    msg_send![path_class, bezierPathWithOvalInRect: oval]
+                }
+                Shape::Arc {
+                    radius,
+                    start,
+                    end,
+                    width,
+                } => {
+                    let () = msg_send![&*shape, setFillColor: CgColor(std::ptr::null())];
+                    let () = msg_send![&*shape, setStrokeColor: color];
+                    let () = msg_send![&*shape, setLineWidth: width];
+                    let () = msg_send![&*shape, setLineCap: &*round];
+                    msg_send![
+                        path_class,
+                        bezierPathWithArcCenter: CGPoint::new(x, y),
+                        radius: radius,
+                        startAngle: start,
+                        endAngle: end,
+                        clockwise: true
+                    ]
+                }
+            };
+            let cg_path: CgPath = msg_send![&*path, CGPath];
+            let () = msg_send![&*shape, setPath: cg_path];
+            let () = msg_send![&*shape, setOpacity: part.alpha as f32];
+            let () = msg_send![&*shape, setContentsScale: scale];
+            let () = msg_send![&*layer, addSublayer: &*shape];
+        }
+    }
+    Some(view)
 }
 
 /// The symbol named `name` at the button's size, or `None` when the system
@@ -728,7 +840,7 @@ fn symbol(name: &str) -> Option<Retained<AnyObject>> {
 /// colour so it reads on the material in light and dark.
 fn glyph(frame: CGRect) -> Option<Retained<UIView>> {
     let image_view = class_named(c"UIImageView")?;
-    let image = symbol(nav_button::glyph(false));
+    let image = symbol(nav_button::BROWSING_GLYPH);
     // SAFETY: UIImageView calls with their documented argument types, on
     // the main thread.
     unsafe {
@@ -740,16 +852,6 @@ fn glyph(frame: CGRect) -> Option<Retained<UIView>> {
             let () = msg_send![&*view, setTintColor: &*tint];
         }
         Some(view)
-    }
-}
-
-/// Shows the browsing symbol, or the Back button's while an applet fills
-/// the screen.
-fn set_glyph(view: &UIView, back: bool) {
-    let image = symbol(nav_button::glyph(back));
-    // SAFETY: UIImageView `setImage:` (nullable), on the main thread.
-    unsafe {
-        let () = msg_send![view, setImage: image.as_deref()];
     }
 }
 
@@ -783,8 +885,11 @@ impl Host {
             return;
         }
         self.applet = applet;
-        if let Some(glyph) = &self.glyph {
-            set_glyph(glyph, applet);
+        if let Some(material) = &self.face.material {
+            material.setHidden(applet);
+        }
+        if let Some(mark) = &self.face.mark {
+            mark.setHidden(!applet);
         }
         let actions = if applet {
             self.switcher_action.iter().cloned().collect()
@@ -845,9 +950,23 @@ impl Host {
         })
     }
 
+    /// What the button is now.
+    fn role(&self) -> Role {
+        if self.applet {
+            Role::Back
+        } else {
+            Role::Browse
+        }
+    }
+
+    /// Where the button rests now.
+    fn anchor(&self) -> Anchor {
+        self.places.get(self.class, self.role())
+    }
+
     fn center(&self) -> Option<(f64, f64)> {
         self.dragging
-            .or_else(|| self.room().map(|room| room.center(self.anchor)))
+            .or_else(|| self.room().map(|room| room.center(self.anchor())))
     }
 
     /// Puts the button at its place, or where a drag holds it.
@@ -1086,14 +1205,15 @@ fn drag(app: &AppHandle, phase: isize, point: CGPoint) {
         _ => {
             let held = host.dragging.take()?;
             let anchor = host.room()?.nearest(held);
-            host.anchor = anchor;
+            let role = host.role();
+            host.places.set(host.class, role, anchor);
             host.place_button(true);
-            Some((host.class, anchor))
+            Some((host.class, role, anchor))
         }
     })
     .flatten();
-    if let Some((class, anchor)) = settled {
-        ops::set_button_anchor(app, class, anchor);
+    if let Some((class, role, anchor)) = settled {
+        ops::set_button_anchor(app, class, role, anchor);
     }
 }
 
@@ -1178,7 +1298,7 @@ fn ensure(mtm: MainThreadMarker, app: &AppHandle, root: &UIView) {
     set_background(&dim, dim_color().as_deref());
     container.addSubview(&dim);
 
-    let (button, glyph) = make_button(mtm, app);
+    let (button, face) = make_button(mtm, app);
     window.addSubview(&button);
 
     let control = NavControl::alloc(mtm).set_ivars(ControlIvars { app: app.clone() });
@@ -1238,7 +1358,7 @@ fn ensure(mtm: MainThreadMarker, app: &AppHandle, root: &UIView) {
     let switcher_action = switcher_action(&control);
 
     let class = device_class();
-    let anchor = app.state::<Shared>().model().button.get(class);
+    let places = app.state::<Shared>().model().button;
     HOST.with_borrow_mut(|host| {
         *host = Some(Host {
             root: Weak::from(root),
@@ -1249,7 +1369,7 @@ fn ensure(mtm: MainThreadMarker, app: &AppHandle, root: &UIView) {
             button_tap,
             button_drag,
             button_hold,
-            glyph,
+            face,
             switcher_action,
             applet: false,
             page_tap,
@@ -1257,7 +1377,7 @@ fn ensure(mtm: MainThreadMarker, app: &AppHandle, root: &UIView) {
             hover_watch,
             pencil_watch,
             class,
-            anchor,
+            places,
             layout: None,
             placement: None,
             dragging: None,
@@ -1463,7 +1583,7 @@ pub(crate) fn describe() -> serde_json::Value {
                 "label": label,
                 "isButtonTrait": is_button,
                 "focusable": focusable,
-                "anchor": host.anchor,
+                "anchor": host.anchor(),
                 "class": format!("{:?}", host.class),
                 "tapTouchTypes": types(&host.button_tap),
                 "dragTouchTypes": types(&host.button_drag),

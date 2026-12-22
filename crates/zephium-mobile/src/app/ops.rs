@@ -12,7 +12,7 @@ use crate::backend;
 use crate::contract::{ChromeCommand, HistoryEntry, Settings, SyncStatus, COMMAND_EVENT};
 use crate::input;
 use crate::model::{Leave, NEW_TAB_URL};
-use crate::nav_button::{Anchor, DeviceClass};
+use crate::nav_button::{Anchor, DeviceClass, Role};
 use crate::pencil_event::PENCIL_TEST_URL;
 use crate::schedule::{Scope, Trigger};
 use crate::shortcuts::{self, Shortcut};
@@ -514,9 +514,13 @@ pub(crate) fn show_address(app: &AppHandle) {
     chrome_command(app, ChromeCommand::Address);
 }
 
-/// Keeps where the floating navigation button rests on this kind of device.
-pub(crate) fn set_button_anchor(app: &AppHandle, class: DeviceClass, anchor: Anchor) {
-    app.state::<Shared>().model().button.set(class, anchor);
+/// Keeps where the floating navigation button rests on this kind of device,
+/// in the role it has now.
+pub(crate) fn set_button_anchor(app: &AppHandle, class: DeviceClass, role: Role, anchor: Anchor) {
+    app.state::<Shared>()
+        .model()
+        .button
+        .set(class, role, anchor);
     save_prefs(app);
 }
 

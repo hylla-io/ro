@@ -107,6 +107,8 @@ mod mini;
 mod notes;
 #[cfg(target_os = "windows")]
 mod onboarding_host;
+#[cfg(target_os = "macos")]
+mod optional_lists;
 mod overlay;
 mod page_assist;
 mod page_source;
@@ -7945,6 +7947,10 @@ fn finish_browser_setup(
         })
     };
     engine.retain_content_rule_cache_digests(blocker_service::cached_webkit_digests(&data_dir));
+    // The cookie-banner list is made only once a page whose room turns it
+    // on is open, so launch never waits for it.
+    #[cfg(target_os = "macos")]
+    optional_lists::start(&engine, &data_dir);
     let blocker =
         blocker_service::start_with_updates(&data_dir, native_validation).map_err(|error| {
             std::io::Error::other(format!(

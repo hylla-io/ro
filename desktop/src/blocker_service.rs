@@ -93,22 +93,22 @@ fn release_seed_from_embedded(
 
 /// The optional lists' own bundled seed: the cookie-banner list, under its
 /// own license. It is a catalog of its own, so it never changes the nine
-/// lists' seed identity. The app does not start it yet; turning it on per
-/// view is the next piece of work, and until then only tests read it.
-#[cfg(test)]
+/// lists' seed identity. The Mac compiles it once a page asks for it
+/// (`optional_lists`).
+#[cfg(any(test, target_os = "macos"))]
 const OPTIONAL_SEED_LICENSES: [&str; 1] = ["CC-BY-3.0"];
-#[cfg(test)]
+#[cfg(any(test, target_os = "macos"))]
 const OPTIONAL_SEED_CATALOG: &[u8] =
     include_bytes!("../../assets/blocker-seed/v1/optional-catalog.json");
-#[cfg(test)]
+#[cfg(any(test, target_os = "macos"))]
 const OPTIONAL_SEED_ENVELOPE: &[u8] =
     include_bytes!("../../assets/blocker-seed/v1/optional-release-seed.json");
-#[cfg(test)]
+#[cfg(any(test, target_os = "macos"))]
 const OPTIONAL_SEED_EASYLIST_COOKIE: &[u8] =
     include_bytes!("../../assets/blocker-seed/v1/easylist-cookie.txt.gz");
 
-#[cfg(test)]
-fn bundled_optional_release_seed() -> std::io::Result<ReleaseCatalogSeed> {
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn bundled_optional_release_seed() -> std::io::Result<ReleaseCatalogSeed> {
     let limits = UpdateLimits {
         max_manifest_bytes: RELEASE_SEED_MAX_MANIFEST_BYTES,
         max_sources: 1,

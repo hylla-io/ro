@@ -263,10 +263,14 @@ impl EngineHost {
             any(target_os = "macos", target_os = "windows")
         ))]
         crate::platform::imp::page_glow::forget(id);
+        #[cfg(target_os = "macos")]
+        self.forget_optional_lists(id);
         let removed = self.views.remove(&id);
         self.navigation_snapshots.remove(&id);
         self.partitions.remove(&id);
         self.view_protections.remove(&id);
+        #[cfg(target_os = "macos")]
+        self.update_optional_list_demand();
         #[cfg(target_os = "windows")]
         {
             self.hidden.remove(&id);

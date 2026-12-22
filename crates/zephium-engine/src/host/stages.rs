@@ -51,6 +51,9 @@ impl EngineHost {
     /// it cannot remain absent from the exact layout until an unrelated future
     /// resize. On WebKitGTK this handoff also owns the first offscreen map.
     pub(super) fn finish_new_view_insertion(&mut self, id: ItemId, event_token: &Arc<AtomicBool>) {
+        // A page whose room turns an optional list on gets it now.
+        #[cfg(target_os = "macos")]
+        self.optional_lists_changed(id);
         // A hidden page gets a throttled grace before `set_dormant` suspends it.
         #[cfg(target_os = "macos")]
         if let Some(view) = self.views.get(&id) {

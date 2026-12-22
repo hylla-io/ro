@@ -117,7 +117,24 @@ export function macChecks(mac) {
   for (const [name, item] of Object.entries(mac.probes?.trackingCodes ?? {})) {
     out.push(check(`codes-${name}`, `Tracking codes: ${item.label}`, item.expected, item.observed, item.pass));
   }
+  if (mac.probes?.cookieList !== undefined) {
+    const seen = mac.probes.cookieList;
+    out.push(check('cookie-list', 'Cookie list on: a listed consent script is blocked; off: it loads', 'off: load, on: error', cookieListObserved(seen), cookieListPass(seen)));
+  }
   return out;
+}
+
+/** What the cookie-list check saw, as one line. */
+export function cookieListObserved(seen) {
+  if (!seen) return 'not measured';
+  const after = Number.isFinite(seen.settledAfterMs) ? ` after ${secondsText(seen.settledAfterMs)}` : '';
+  return `off: ${seen.off ?? 'no report'}, on: ${seen.on ?? 'no report'}${after}`;
+}
+
+/** The consent script loads with the list off and is blocked with it on; null when not measured. */
+export function cookieListPass(seen) {
+  if (!seen) return null;
+  return seen.off === 'load' && seen.on === 'error';
 }
 
 function describeGpc(seen) {

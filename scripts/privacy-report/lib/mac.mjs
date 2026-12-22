@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { CYT_URL, READ_JS, parseCytRead } from './cyt.mjs';
+import { COOKIE_PROBE } from './probes.mjs';
 import { expectedMacUserAgent, probeSet } from './report.mjs';
 
 const QA_IDENTIFIER = 'app.zephium.protection-qa';
@@ -216,8 +217,8 @@ function search(href) {
 }
 
 /** Opens a probe page and waits for its report. */
-async function probe(app, server, tag, { privateWindow = false, light = false } = {}) {
-  const url = `${server.bases.ip}probe?tag=${tag}${light ? '&light=1' : ''}`;
+async function probe(app, server, tag, { privateWindow = false, light = false, cookie = false } = {}) {
+  const url = `${server.bases.ip}probe?tag=${tag}${light ? '&light=1' : ''}${cookie ? '&cookie=1' : ''}`;
   const opened = await app.send({ op: 'open', url, private: privateWindow, timeoutMs: 20_000 }, 25_000);
   const report = await server.waitReport(tag, light ? 10_000 : 20_000);
   const request = server.pageRequest(tag);
@@ -249,6 +250,36 @@ async function settleGpc(app, server, value, prefix, log) {
   }
   log(`the Global Privacy Control setting did not take effect (${value})`);
   return { ...(last ?? { header: null, navigator: null }), settledAfterMs: null, accepted: reply.ok === true };
+}
+
+/**
+ * The cookie-banner list: with the app setting off, the listed consent
+ * script loads; turned on, it is blocked once the list is made and attached
+ * (no reload: each try is a new page). The setting is turned off again.
+ */
+export async function cookieList(app, server, log) {
+  const key = 'privacy.block-cookie-banners';
+  const once = async (tag) => {
+    const seen = await probe(app, server, tag, { cookie: true });
+    if (seen.tab) await app.send({ op: 'close', tab: seen.tab }, 10_000);
+    return seen.report?.probes?.[COOKIE_PROBE.name]?.result ?? null;
+  };
+  const off = await once('mac-cookie-off');
+  const started = Date.now();
+  const reply = await app.send({ op: 'setting', key, value: 'true', timeoutMs: 10_000 }, 15_000);
+  let on = null;
+  let settledAfterMs = null;
+  for (let attempt = 1; attempt <= 15; attempt += 1) {
+    await sleep(1000);
+    on = await once(`mac-cookie-on-${attempt}`);
+    if (on === 'error') {
+      settledAfterMs = Date.now() - started;
+      break;
+    }
+  }
+  if (on !== 'error') log('the cookie-banner list did not block the consent script');
+  await app.send({ op: 'setting', key, value: 'false', timeoutMs: 10_000 }, 15_000);
+  return { off, on, settledAfterMs, accepted: reply.ok === true };
 }
 
 async function click(app, tab, id) {
@@ -438,6 +469,9 @@ export async function measureMac({ binary, root, server, outDir, label, host, ro
 
     section.probes.trackingCodes = await trackingCodes(app, server, log);
     log('checked tracking-code removal');
+
+    section.probes.cookieList = await cookieList(app, server, log);
+    log('checked the cookie-banner list off and on');
 
     section.cyt.normal = await coverYourTracks(app, 'normal', outDir, log);
     section.cyt.private = await coverYourTracks(app, 'private', outDir, log);

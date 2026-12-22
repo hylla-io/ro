@@ -15,6 +15,13 @@ export const PROBES = [
   { name: 'wikipedia-control-icon', kind: 'control', tag: 'img', url: 'https://www.wikipedia.org/static/favicon/wikipedia.ico' },
 ];
 
+/**
+ * A consent script the cookie-banner list names (`||cookiebot.com^$third-party`
+ * in easylist-cookie) and no base list blocks from a local page. It is
+ * contacted only while the list is off.
+ */
+export const COOKIE_PROBE = { name: 'cookiebot-consent-script', kind: 'consent', tag: 'script', url: 'https://consent.cookiebot.com/uc.js' };
+
 /** Every outside host the probe page names. */
 export function probeHosts() {
   return [...new Set(PROBES.filter((p) => p.url.startsWith('https://')).map((p) => new URL(p.url).host))];
@@ -27,10 +34,11 @@ export const PROBE_TIMEOUT_MS = 12_000;
  * The probe page. It loads every probe, then reports what the page saw to
  * the local server's report address with fetch, as data. Relative addresses
  * keep it under the run's random path. A light page loads no probe: it only
- * reports the browser's name and its privacy signal.
+ * reports the browser's name and its privacy signal. A cookie page loads
+ * only the consent script.
  */
-export function probePage(tag, { light = false } = {}) {
-  const list = light ? [] : PROBES;
+export function probePage(tag, { light = false, cookie = false } = {}) {
+  const list = cookie ? [COOKIE_PROBE] : light ? [] : PROBES;
   const probes = JSON.stringify(list.map(({ name, kind, tag: element, url }) => ({ name, kind, element, url })));
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ro privacy report probe</title></head>

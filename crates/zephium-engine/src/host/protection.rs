@@ -22,6 +22,8 @@ impl EngineHost {
     pub(crate) fn set_view_protection(&mut self, id: ItemId, protection: EffectiveProtection) {
         if self.views.contains_key(&id) {
             self.view_protections.insert(id, protection);
+            #[cfg(target_os = "macos")]
+            self.optional_lists_changed(id);
         }
     }
 }

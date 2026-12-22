@@ -45,6 +45,8 @@ mod http_auth;
 mod lifecycle;
 mod media;
 mod navigation;
+#[cfg(target_os = "macos")]
+mod optional_lists;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod page_open;
 mod page_ops;
@@ -602,6 +604,10 @@ pub(crate) struct EngineHost {
     /// What each page's room gives it, as the shell last sent it. A page
     /// opened by another starts with its opener's.
     view_protections: HashMap<ItemId, zephium_core::protection::EffectiveProtection>,
+    /// Optional lists, such as the cookie-banner list, and the pages that
+    /// have them.
+    #[cfg(target_os = "macos")]
+    optional_lists: optional_lists::OptionalLists,
     // A ProfileId can never change between disk-backed and ephemeral native
     // storage in one process. Closing, crashing, or erasing a profile does not
     // relax this binding and therefore cannot resurrect a UDF in private mode.

@@ -456,6 +456,8 @@ pub(crate) fn install(
             navigation_snapshots: HashMap::new(),
             partitions: HashMap::new(),
             view_protections: HashMap::new(),
+            #[cfg(target_os = "macos")]
+            optional_lists: Default::default(),
             profile_persistence_classes: HashMap::new(),
             login_set_owners: HashMap::new(),
             content_policies: HashMap::new(),

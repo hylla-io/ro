@@ -23,6 +23,7 @@ pub mod library_store;
 pub mod library_sync;
 pub mod model;
 pub mod nav_button;
+pub mod optional_lists;
 pub mod page_icons;
 pub mod page_link;
 pub mod pairing;

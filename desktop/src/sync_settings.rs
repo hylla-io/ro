@@ -72,6 +72,7 @@ pub(crate) fn system_name() -> String {
 
 /// The name this computer shows its devices: the one its person chose, or
 /// its system name.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn this_computer_name(sidecar: &Sidecar) -> String {
     identity::shown_name(sidecar.own_name().ok().flatten().as_deref(), &system_name())
 }

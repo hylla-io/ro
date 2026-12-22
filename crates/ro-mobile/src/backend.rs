@@ -540,6 +540,7 @@ mod tests {
                 strict_rooms: true,
                 block_cookie_banners: true,
                 copy_clean_links: false,
+                report_after_screenshot: false,
             },
             sync_enabled: false,
             button: ButtonPlaces {

@@ -48,6 +48,16 @@ import {
 import { isPairingLink } from "./model/pairing";
 import { changedChoices } from "./model/protection";
 import { keptPreviews, withPreview } from "./model/previews";
+import {
+  HIDDEN,
+  nextOffer,
+  offerShown,
+  systemClock,
+  wakeAt,
+  type Clock,
+  type Offer,
+  type OfferEvent,
+} from "./model/screenshot-offer";
 
 /**
  * A full-screen sheet on the phone, a panel on the iPad. "space" edits or
@@ -150,6 +160,10 @@ export class MobileController {
   /** What the report sheet writes: a fault or a feature. Its words live in
    *  the sheet and go with it. */
   reporting = $state<ReportKind | null>(null);
+  /** The report sheet came from the screenshot bar: it asks for the picture first. */
+  reportPictureFirst = $state(false);
+  /** The bar a screenshot brings; see {@link nextOffer}. */
+  offer = $state<Offer>(HIDDEN);
   /**
    * Each tab's page as it last looked, by tab id: a small JPEG native made as
    * the page left the screen. Never a private tab's.
@@ -216,7 +230,7 @@ export class MobileController {
         blank: !this.ready || this.blank,
         failed: this.failure !== null || this.blockerWait,
         sheet: this.sheet !== null,
-        notice: this.notice !== null,
+        notice: this.notice !== null || offerShown(this.offer),
       }),
   );
 
@@ -232,8 +246,12 @@ export class MobileController {
   /** The views showing the other devices' tabs now. */
   #watching = 0;
 
-  constructor(transport: Transport) {
+  readonly #clock: Clock;
+  #offerTimer: unknown;
+
+  constructor(transport: Transport, clock: Clock = systemClock) {
     this.#transport = transport;
+    this.#clock = clock;
     this.#layout = new LayoutReporter(
       (layout) => this.#transport.invoke("chrome_set_layout", { layout }),
       () => undefined,
@@ -483,6 +501,7 @@ export class MobileController {
     for (const stop of this.#unlisten) stop();
     this.#unlisten = [];
     clearTimeout(this.#noticeTimer);
+    this.#clock.clearTimeout(this.#offerTimer);
     pageIcons.clear();
   }
 
@@ -690,7 +709,45 @@ export class MobileController {
   /** Opens the report sheet over Settings, which Cancel goes back to. */
   openReport(kind: ReportKind): void {
     this.reporting = kind;
+    this.reportPictureFirst = false;
     this.#over("report");
+  }
+
+  /** The screenshot bar's button: a fault report that asks for the picture first. */
+  reportScreenshot(): void {
+    this.#offerEvent({ type: "close" });
+    this.reporting = "fault";
+    this.reportPictureFirst = true;
+    this.open("report");
+  }
+
+  /** The screenshot bar's close control. */
+  closeOffer(): void {
+    this.#offerEvent({ type: "close" });
+  }
+
+  /** Focus or a finger is on the bar (true), or left it (false): its time
+   *  stands still while the person is on it. */
+  holdOffer(held: boolean): void {
+    this.#offerEvent({ type: held ? "hold" : "release", at: this.#clock.now() });
+  }
+
+  async setReportAfterScreenshot(reportAfterScreenshot: boolean): Promise<void> {
+    if (!reportAfterScreenshot) this.#offerEvent({ type: "close" });
+    await this.#saveSettings({ ...this.state.settings, reportAfterScreenshot });
+  }
+
+  /** Moves the bar on, and wakes again when its time runs out. */
+  #offerEvent(event: OfferEvent): void {
+    if (this.#disposed) return;
+    this.offer = nextOffer(this.offer, event);
+    this.#clock.clearTimeout(this.#offerTimer);
+    const wake = wakeAt(this.offer);
+    if (wake === null) return;
+    this.#offerTimer = this.#clock.setTimeout(
+      () => this.#offerEvent({ type: "tick", at: this.#clock.now() }),
+      Math.max(0, wake - this.#clock.now()),
+    );
   }
 
   /**
@@ -709,8 +766,10 @@ export class MobileController {
    * Opens GitHub's new-issue page at the address the person has read, as a
    * page of its own: the one moment anything of the report leaves.
    */
-  async sendReport(url: string): Promise<void> {
-    this.#closeAll();
+  async sendReport(url: string, stay = false): Promise<void> {
+    // The sheet stays over the page when it has something to say about
+    // pasting there; Done then closes it.
+    if (!stay) this.#closeAll();
     await this.#attempt(() => this.#call("tab_open", { url, private: false }));
   }
 
@@ -1152,6 +1211,14 @@ export class MobileController {
         break;
       case "closeSheet":
         this.close();
+        break;
+      case "screenshot":
+        this.#offerEvent({
+          type: "screenshot",
+          at: this.#clock.now(),
+          // Not over a sheet, which would hide it, nor while a report is written.
+          allowed: this.state.settings.reportAfterScreenshot !== false && this.sheet === null,
+        });
         break;
     }
   }

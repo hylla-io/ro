@@ -1,4 +1,4 @@
-//! "Report a fault" and "Suggest a feature". ro sends nothing for them: the
+//! "Report a fault" and "Ask for a feature". ro sends nothing for them: the
 //! sheet in the frame shows the person every character, and only their press
 //! of "Open GitHub" opens a tab at GitHub's new-issue page with the text in
 //! its address. These commands only read, on this device, what the person may

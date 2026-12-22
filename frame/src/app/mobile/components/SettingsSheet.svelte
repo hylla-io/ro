@@ -297,6 +297,14 @@
           {copy.suggestFeature}
         </Button>
       </div>
+      <div class="row">
+        <Switch
+          label={copy.reportAfterScreenshot}
+          description={copy.reportAfterScreenshotHelp}
+          checked={app.state.settings.reportAfterScreenshot !== false}
+          onchange={(on) => void app.setReportAfterScreenshot(on)}
+        />
+      </div>
     </SettingsGroup>
 
     <SettingsGroup title={copy.pencil} description={copy.pencilHelp}>

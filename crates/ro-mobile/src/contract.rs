@@ -38,6 +38,9 @@ pub enum ChromeCommand {
     Settings,
     /// Close the open sheet (Escape).
     CloseSheet,
+    /// The person took a screenshot while ro was in front: the chrome may
+    /// offer a fault report. Native is not given the picture.
+    Screenshot,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -261,6 +264,10 @@ pub struct Settings {
     /// unless turned off; absent from settings kept before it existed.
     #[serde(default = "on")]
     pub copy_clean_links: bool,
+    /// After a screenshot, a bar offers a fault report. On unless turned
+    /// off; absent from settings kept before it existed.
+    #[serde(default = "on")]
+    pub report_after_screenshot: bool,
 }
 
 impl Settings {
@@ -292,6 +299,7 @@ impl Default for Settings {
             strict_rooms: false,
             block_cookie_banners: false,
             copy_clean_links: true,
+            report_after_screenshot: true,
         }
     }
 }
@@ -353,6 +361,45 @@ mod tests {
             })
             .unwrap(),
             serde_json::json!({"clean": "https://shop.example/b?id=7", "changed": true})
+        );
+    }
+
+    #[test]
+    fn the_screenshot_offer_is_on_unless_saved_off() {
+        let cases = [
+            (
+                "kept before it existed",
+                r#"{"searchEngine":"google","contentBlocking":true}"#,
+                Some(true),
+            ),
+            (
+                "turned off",
+                r#"{"searchEngine":"google","contentBlocking":true,"reportAfterScreenshot":false}"#,
+                Some(false),
+            ),
+            (
+                "on",
+                r#"{"searchEngine":"google","contentBlocking":true,"reportAfterScreenshot":true}"#,
+                Some(true),
+            ),
+            (
+                "not a yes or no",
+                r#"{"searchEngine":"google","contentBlocking":true,"reportAfterScreenshot":"off"}"#,
+                None,
+            ),
+        ];
+        for (name, json, expected) in cases {
+            let parsed: Option<Settings> = serde_json::from_str(json).ok();
+            assert_eq!(
+                parsed.map(|s| s.report_after_screenshot),
+                expected,
+                "{name}"
+            );
+        }
+        assert!(Settings::default().report_after_screenshot);
+        assert_eq!(
+            serde_json::to_value(Settings::default()).unwrap()["reportAfterScreenshot"],
+            true
         );
     }
 
@@ -579,6 +626,7 @@ mod tests {
             (ChromeCommand::History, "history"),
             (ChromeCommand::Settings, "settings"),
             (ChromeCommand::CloseSheet, "closeSheet"),
+            (ChromeCommand::Screenshot, "screenshot"),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(command).unwrap(), wire);

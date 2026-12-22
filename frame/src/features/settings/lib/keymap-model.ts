@@ -73,6 +73,8 @@ const TITLES: Record<string, () => string> = {
   "theme.system": m.command_theme_system,
   "theme.light": m.command_theme_light,
   "theme.dark": m.command_theme_dark,
+  "report.fault": m.command_report_fault,
+  "report.feature": m.command_report_feature,
 };
 
 export function commandTitle(entry: Pick<KeymapEntry, "id" | "title">): string {

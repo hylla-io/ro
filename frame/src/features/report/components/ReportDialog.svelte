@@ -1,5 +1,5 @@
 <!--
-  The Mac's report sheet, opened from Help. It reads, on this device, what
+  The Mac's report sheet, opened from Help, its key or the launcher. It reads, on this device, what
   may be added (the device facts, the crash note) each time it opens, and
   keeps nothing when it closes. ro sends nothing: "Open GitHub" opens a tab
   at the address the person has just read.
@@ -8,7 +8,7 @@
   import { holdChromeModal } from "$domain/surface";
   import { commands } from "$shared/ipc/bindings";
   import * as m from "$shared/i18n/messages";
-  import { deviceText } from "../lib/report";
+  import type { DeviceFacts } from "../lib/report";
   import type { ReportWords } from "../lib/words";
   import * as request from "../lib/request.svelte";
   import ReportForm from "./ReportForm.svelte";
@@ -16,7 +16,7 @@
   let kind = $derived(request.pending());
   let dialog = $state<HTMLDialogElement>();
   let opener: HTMLElement | null = null;
-  let device = $state<string | null | undefined>(undefined);
+  let device = $state<DeviceFacts | null | undefined>(undefined);
   let crash = $state<string | null>(null);
   const uid = $props.id();
 
@@ -36,7 +36,16 @@
     deviceUnavailable: m.report_device_unavailable(),
     addCrash: m.report_add_crash(),
     crashText: m.report_crash_text(),
-    pictures: m.report_pictures(),
+    picture: m.report_picture(),
+    pictureAdd: m.report_picture_add(),
+    pictureHint: m.report_picture_hint(),
+    pictureAlt: m.report_picture_alt(),
+    pictureRemove: m.report_picture_remove(),
+    pictureAdded: m.report_picture_added(),
+    pictureRemoved: m.report_picture_removed(),
+    pictureNote: m.report_picture_note(),
+    pictureUnreadable: m.report_picture_unreadable(),
+    pictureTooBig: m.report_picture_too_big(),
     preview: m.report_preview(),
     previewTitle: m.report_preview_title(),
     previewBody: m.report_preview_body(),
@@ -45,6 +54,15 @@
     githubNote: m.report_github_note(),
     cancel: m.action_cancel(),
     open: m.report_open(),
+    pasteTitle: m.report_paste_title(),
+    pastePicture: m.report_paste_picture(),
+    pasteWords: m.report_paste_words(),
+    pasteBoth: m.report_paste_both(),
+    copyFailed: m.report_copy_failed(),
+    copyPicture: m.report_copy_picture(),
+    copyWords: m.report_copy_words(),
+    copied: m.report_copied(),
+    done: m.report_done(),
   };
 
   // Pages leave the screen while it is open, or they would cover it.
@@ -58,7 +76,7 @@
     let live = true;
     void commands.reportDevice().then(
       (facts) => {
-        if (live) device = facts ? deviceText(facts) : null;
+        if (live) device = facts ?? null;
       },
       () => {
         if (live) device = null;
@@ -97,8 +115,9 @@
     opener = null;
   }
 
-  function open(url: string) {
-    request.close();
+  /** Opens GitHub; the sheet stays when it has something to say about pasting there. */
+  function open(url: string, stay: boolean) {
+    if (!stay) request.close();
     void commands.browserOpenUrl(url, true).catch(() => null);
   }
 </script>

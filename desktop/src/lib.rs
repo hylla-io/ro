@@ -4287,8 +4287,19 @@ fn execute_command_or(
     }
     if id == help::MENU {
         let resolved = ro_core::commands::resolve(&keymap_overrides(app));
-        let menu = build_command_menu_item(app, &resolved, "settings.shortcuts")
-            .and_then(|shortcuts| help::build_popup(app, &shortcuts));
+        let item = |id: &str| build_command_menu_item(app, &resolved, id);
+        let menu = item("settings.shortcuts").and_then(|shortcuts| {
+            let fault = item(help::REPORT_FAULT)?;
+            let feature = item(help::ASK_FEATURE)?;
+            help::build_popup(
+                app,
+                &help::Commands {
+                    shortcuts: &shortcuts,
+                    fault: &fault,
+                    feature: &feature,
+                },
+            )
+        });
         return match (app.get_webview_window(MAIN_LABEL), menu) {
             (Some(window), Ok(menu)) if window.popup_menu(&menu).is_ok() => accepted_ui_operation(),
             _ => rejected_operation(),
@@ -6620,7 +6631,14 @@ fn build_menu(
         .item(&item("browser.notes")?)
         .item(&item("browser.tasks")?)
         .build()?;
-    let help = help::build_menu(handle, &item("settings.shortcuts")?)?;
+    let help = help::build_menu(
+        handle,
+        &help::Commands {
+            shortcuts: &item("settings.shortcuts")?,
+            fault: &item(help::REPORT_FAULT)?,
+            feature: &item(help::ASK_FEATURE)?,
+        },
+    )?;
 
     Menu::with_items(
         handle,

@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use hushall::run::{RunEvent, RunRequest, RunState, Stop};
 use hushall::{
-    choose, takeover_after, Ask, Chosen, Clock, DeviceField, DeviceId, ExchangeError, Household,
-    Key, Live, Member, NoRunner, Thing, Transport, TransportError, Unavailable, EXCHANGE_PATH,
+    choose, takeover_after, Ask, Chosen, Clock, Corrected, DeviceField, DeviceId, ExchangeError,
+    Household, Key, Live, Member, NoRunner, Thing, Transport, TransportError, Unavailable,
+    EXCHANGE_PATH,
 };
 use hushall_http::{Handler, HttpTransport, Limits, Listener, PeerRule, Refusal, Secrets, Wire};
 use serde::Deserialize;
@@ -124,6 +125,9 @@ struct Asked {
 
 #[derive(Debug, Default)]
 struct Stats {
+    /// The peers a call of this node went through to: what its transport
+    /// holds for each is what their signed clocks said, 0 when they agree.
+    heard: BTreeSet<DeviceId>,
     held_back: usize,
     refused: usize,
     unreadable: usize,
@@ -358,6 +362,20 @@ struct AskCommand {
     to: Option<DeviceId>,
 }
 
+/// The clock a node stamps its household records by, and takes in others'
+/// by: its own, with the wall clock moved by the correction over the
+/// offsets, in seconds, that signed clock answers taught it, one for each
+/// peer it has heard from. Leases keep reading its own clock.
+pub fn household_clock<C: Clock>(
+    clock: C,
+    learned_secs: impl IntoIterator<Item = i64>,
+) -> Corrected<C> {
+    let offsets_ms = learned_secs
+        .into_iter()
+        .map(|secs| secs.saturating_mul(1_000));
+    Corrected::new(clock, hushall::correction(offsets_ms))
+}
+
 /// A short, stable digest of a household: equal households give equal
 /// digests on every device.
 pub fn digest(household: &Household) -> String {
@@ -374,6 +392,16 @@ pub fn digest(household: &Household) -> String {
 impl Inner {
     fn me(&self) -> &DeviceId {
         &self.config.id
+    }
+
+    /// The clock its household records are stamped and taken in by:
+    /// corrected by what the peers it heard from said.
+    fn household_clock(&self) -> Corrected<&NodeClock> {
+        let heard: Vec<DeviceId> = lock(&self.stats).heard.iter().cloned().collect();
+        household_clock(
+            &*self.clock,
+            heard.iter().map(|peer| self.transport.clock_offset(peer)),
+        )
     }
 
     fn household(&self) -> Household {
@@ -399,7 +427,9 @@ impl Inner {
         if self.offline.load(Ordering::Acquire) {
             return Err(TransportError::Unreachable);
         }
-        self.transport.call(to, path, body, timeout)
+        let answer = self.transport.call(to, path, body, timeout)?;
+        lock(&self.stats).heard.insert(to.clone());
+        Ok(answer)
     }
 
     /// The household paths.
@@ -409,8 +439,9 @@ impl Inner {
         }
         match path {
             EXCHANGE_PATH => {
+                let clock = self.household_clock();
                 let mut member = lock(&self.member);
-                let answered = member.answer(&*self.clock, from, body);
+                let answered = member.answer(&clock, from, body);
                 match answered {
                     Ok((answer, done)) => {
                         if !done.kept.is_empty() {
@@ -749,9 +780,10 @@ impl Inner {
             let answer = self
                 .call(peer, EXCHANGE_PATH, &offer.body, self.config.call_timeout)
                 .map_err(|error| transport_error(&error))?;
+            let clock = self.household_clock();
             let mut member = lock(&self.member);
             let done = member
-                .take_answer(&*self.clock, peer, &offer, &answer)
+                .take_answer(&clock, peer, &offer, &answer)
                 .map_err(|e| e.to_string())?;
             if !done.kept.is_empty() {
                 self.save(&member);
@@ -809,9 +841,10 @@ impl Inner {
                 }
                 let edit: Edit = parse(body)?;
                 let key = Key::parse(&edit.key).ok_or_else(|| bad("no such key"))?;
+                let clock = self.household_clock();
                 let mut member = lock(&self.member);
                 let record = member
-                    .edit(&*self.clock, key, edit.value)
+                    .edit(&clock, key, edit.value)
                     .map_err(|e| fail(e.to_string()))?;
                 self.save(&member);
                 ok(&json!({ "at": record.at }))
@@ -937,6 +970,7 @@ impl Inner {
                 })
             })
             .collect();
+        let correction_ms = self.household_clock().offset_ms();
         let stats = lock(&self.stats);
         json!({
             "id": self.me(),
@@ -945,6 +979,7 @@ impl Inner {
             "devices": devices,
             "removed": removed,
             "runners": runners,
+            "clock_correction_ms": correction_ms,
             "held_back": stats.held_back,
             "refused": stats.refused,
             "unreadable": stats.unreadable,
@@ -953,5 +988,54 @@ impl Inner {
             "runs": runs,
             "asks": asks,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hushall::{Member, MAX_AHEAD_MS};
+
+    use super::*;
+
+    fn id(text: &str) -> DeviceId {
+        DeviceId::new(text).unwrap()
+    }
+
+    #[test]
+    fn a_fast_node_that_learned_its_offset_stamps_edits_a_right_clock_takes_at_once() {
+        let (fast_id, studio_id) = (id("fast"), id("studio"));
+        let fast_clock = NodeClock::new(600_000);
+        let right_clock = NodeClock::new(0);
+        let mut fast = Member::new(fast_id.clone(), Household::new());
+        let mut studio = Member::new(studio_id.clone(), Household::new());
+        // Three peers' signed clocks said they read ten minutes behind it
+        // (one a second off); a fourth, far off, is outvoted.
+        let clock = household_clock(&fast_clock, [-600, -601, -600, -1_200]);
+        let record = fast
+            .edit(
+                &clock,
+                Key::Device(fast_id.clone(), DeviceField::Name),
+                json!("Fast"),
+            )
+            .unwrap();
+        let ahead = record.at.wall_ms.saturating_sub(right_clock.wall_ms());
+        assert!(ahead < MAX_AHEAD_MS, "stamped {ahead} ms ahead");
+        fast_clock.close_lid();
+        assert_eq!(clock.mono(), fast_clock.mono(), "leases read its own clock");
+
+        let offer = fast.offer(&studio_id).unwrap();
+        let (_, done) = studio.answer(&right_clock, &fast_id, &offer.body).unwrap();
+        assert_eq!(done.held_back, 0);
+        assert_eq!(done.kept, vec![record]);
+        assert_eq!(studio.household().records().count(), 1);
+    }
+
+    #[test]
+    fn a_node_that_learned_nothing_keeps_its_own_clock() {
+        let fast_clock = NodeClock::new(600_000);
+        let clock = household_clock(&fast_clock, []);
+        assert_eq!(clock.offset_ms(), 0);
+        let slow = household_clock(&fast_clock, [600, 0, 600]);
+        assert_eq!(slow.offset_ms(), 600_000, "seconds become milliseconds");
     }
 }

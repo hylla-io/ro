@@ -39,8 +39,15 @@
     if (app.paired) return app.watchDevices();
   });
 
+  const COMPUTERS = new Set(["mac", "windows", "linux"]);
   const kindIcon = (kind: string) =>
-    kind === "Mac" ? LaptopIcon : kind === "iPad" ? TabletIcon : SmartPhone01Icon;
+    COMPUTERS.has(kind.toLowerCase())
+      ? LaptopIcon
+      : kind === "iPad"
+        ? TabletIcon
+        : SmartPhone01Icon;
+  /** The Mac this device is linked to keeps the rooms. */
+  const keeper = $derived(app.state.sync.macName);
 
   /** "Seen 2 min ago", or "Last synced 1 hr ago" once a device is out of date. */
   function seen(at: number | null, stale: boolean): string {
@@ -74,13 +81,14 @@
   {:else if devices.length === 0}
     <p class="explain">{copy.noDevicesYet}</p>
   {:else}
+    {#if keeper}<p class="explain">{copy.keepsRooms(keeper)}</p>{/if}
     <ul class="list">
       {#each devices as device, index (device.id)}
         {@const groups = remoteTabsBySpace(device, app.library, app.library.currentSpaceId)}
         {@const open = !app.folded[device.id]}
         {@const at = seenAt(device, app.library)}
         {@const stale = isStale(at, now)}
-        {@const when = seen(at, stale)}
+        {@const when = copy.deviceLine(device.kind, seen(at, stale) || copy.notSynced)}
         <li data-stale={stale}>
           <h3>
             <button
@@ -93,7 +101,7 @@
             >
               <Icon icon={kindIcon(device.kind)} size={18} />
               <span class="name">{device.name}</span>
-              {#if when}<span class="seen">{when}</span>{/if}
+              <span class="seen">{when}</span>
               <Icon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={14} />
             </button>
           </h3>

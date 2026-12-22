@@ -46,16 +46,21 @@ pub enum DeviceField {
     Listen,
     /// It left the household for good. Value: `true`.
     Removed,
+    /// What another device calls it until it says itself: written by the
+    /// device that paired it, for a device that does not take part in the
+    /// household yet. Value: a [`Label`].
+    Label,
 }
 
 impl DeviceField {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Joined,
         Self::Name,
         Self::Kind,
         Self::Abilities,
         Self::Listen,
         Self::Removed,
+        Self::Label,
     ];
 
     fn as_str(self) -> &'static str {
@@ -66,6 +71,7 @@ impl DeviceField {
             Self::Abilities => "abilities",
             Self::Listen => "listen",
             Self::Removed => "removed",
+            Self::Label => "label",
         }
     }
 
@@ -149,6 +155,7 @@ impl Key {
             Self::Device(_, DeviceField::Abilities | DeviceField::Listen) => {
                 strings(value).is_some()
             }
+            Self::Device(_, DeviceField::Label) => label(value).is_some(),
             Self::Runner(_) => device_id(value).is_some(),
             Self::Fallback(_) => serde_json::from_value::<Fallback>(value.clone()).is_ok(),
             Self::Usual => device_ids(value).is_some(),
@@ -192,6 +199,11 @@ fn strings(value: &Value) -> Option<Vec<String>> {
         .collect()
 }
 
+fn label(value: &Value) -> Option<Label> {
+    let label: Label = serde_json::from_value(value.clone()).ok()?;
+    (label.name.is_some() || label.kind.is_some()).then_some(label)
+}
+
 fn device_id(value: &Value) -> Option<DeviceId> {
     DeviceId::new(value.as_str()?).ok()
 }
@@ -211,6 +223,18 @@ pub enum Fallback {
     None,
     /// These computers, in this order.
     Order(Vec<DeviceId>),
+}
+
+/// What a device that paired another calls it ([`DeviceField::Label`]),
+/// until that device names itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Label {
+    /// The name it was paired under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The application's word for what it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 /// The computer that runs a thing, and where the thing goes when it is away.
@@ -305,6 +329,24 @@ pub struct Device {
     pub abilities: BTreeSet<String>,
     /// Where it says it listens.
     pub listen: Vec<String>,
+    /// What the device that paired it calls it, when one did.
+    pub label: Option<Label>,
+}
+
+impl Device {
+    /// The name to show: its own, else the one it was paired under.
+    pub fn shown_name(&self) -> Option<&str> {
+        self.name
+            .as_deref()
+            .or_else(|| self.label.as_ref()?.name.as_deref())
+    }
+
+    /// What it is: its own word, else the one it was paired as.
+    pub fn shown_kind(&self) -> Option<&str> {
+        self.kind
+            .as_deref()
+            .or_else(|| self.label.as_ref()?.kind.as_deref())
+    }
 }
 
 /// The household record. See the module's notes for its rules.
@@ -519,6 +561,7 @@ impl Household {
                     listen: field(DeviceField::Listen)
                         .and_then(strings)
                         .unwrap_or_default(),
+                    label: field(DeviceField::Label).and_then(label),
                 }
             })
             .collect()

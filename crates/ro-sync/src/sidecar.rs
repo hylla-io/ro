@@ -36,6 +36,8 @@ pub const LINK_TTL_SECS: i64 = 10 * 60;
 pub const MAX_TOMBSTONES: i64 = 10_000;
 /// The meta key of the name this computer's person chose for it.
 const OWN_NAME_KEY: &str = "name";
+/// The meta key of this computer's id in the household.
+const MEMBER_ID_KEY: &str = "household_id";
 /// The meta key, before a device id, of the name that device's person chose.
 const DEVICE_NAME_PREFIX: &str = "device_name:";
 /// The origin of a phone's own tombstones.
@@ -115,6 +117,41 @@ const LIBRARY_SCHEMA: &str = "
 ";
 /// The tables [`LIBRARY_SCHEMA`] makes.
 const LIBRARY_TABLES: [&str; 3] = ["presence", "applied_ops", "sync_trash"];
+/// The household tables (`crate::household`): added to version 4 files as
+/// they are, with no version change, as the library tables were.
+///
+/// - `household`: this computer's copy of the household record, one record
+///   per key and writer, as JSON.
+/// - `household_members`: which household member each linked computer is,
+///   by the device id it was linked under; set by its first exchange.
+/// - `household_links`: the computers this one joined, by the id their
+///   link names, with their member id once known, the link it signs with
+///   (it carries the key), when it last exchanged, the clock offset it
+///   learned (seconds) and how the last try went.
+const HOUSEHOLD_SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS household (
+        key TEXT NOT NULL,
+        writer TEXT NOT NULL,
+        record TEXT NOT NULL,
+        PRIMARY KEY (key, writer)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS household_members (
+        device_id TEXT PRIMARY KEY,
+        member TEXT NOT NULL UNIQUE
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS household_links (
+        mac_id TEXT PRIMARY KEY,
+        member TEXT,
+        link TEXT NOT NULL,
+        joined_at INTEGER NOT NULL,
+        last_ok INTEGER,
+        offset_secs INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'ok'
+    ) STRICT;
+";
+/// The tables [`HOUSEHOLD_SCHEMA`] makes.
+const HOUSEHOLD_TABLES: [&str; 3] = ["household", "household_members", "household_links"];
+
 /// Answered edits remembered, so a resent edit is answered, not applied
 /// again; past this the oldest go.
 pub const MAX_APPLIED_OPS: i64 = 4096;
@@ -401,6 +438,16 @@ impl Sidecar {
         if usize::try_from(present).ok() != Some(LIBRARY_TABLES.len()) {
             let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
             transaction.execute_batch(LIBRARY_SCHEMA)?;
+            transaction.commit()?;
+        }
+        let present: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (?1, ?2, ?3)",
+            HOUSEHOLD_TABLES,
+            |row| row.get(0),
+        )?;
+        if usize::try_from(present).ok() != Some(HOUSEHOLD_TABLES.len()) {
+            let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            transaction.execute_batch(HOUSEHOLD_SCHEMA)?;
             transaction.commit()?;
         }
         Ok(Self { conn })
@@ -836,13 +883,23 @@ impl Sidecar {
             .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
             .collect::<rusqlite::Result<_>>()?;
         let mut chosen = self.chosen_names()?;
+        // A computer that joined this one says its own name and kind in the
+        // household: "Mac", not the phone kind a device without one gets.
+        let mut computers = crate::household::linked_computers(self)?;
         let mut views = Vec::new();
         for device in self.devices()? {
             if !device.linked() || device.id == except {
                 continue;
             }
             let (kind, tabs) = held.remove(&device.id).unwrap_or_default();
-            let name = chosen.remove(&device.id).unwrap_or(device.name);
+            let (computer_name, computer_kind) = computers.remove(&device.id).unwrap_or_default();
+            let kind = kind.or_else(|| {
+                computer_kind.map(|kind| crate::household::model_word(&kind).to_owned())
+            });
+            let name = computer_name
+                .filter(|name| crate::identity::readable_name(name))
+                .or_else(|| chosen.remove(&device.id))
+                .unwrap_or(device.name);
             // A row that no longer reads as tabs shows none.
             let tabs: Vec<PresenceTab> = serde_json::from_str(&tabs).unwrap_or_default();
             views.push(DeviceView {
@@ -1187,12 +1244,217 @@ impl Sidecar {
     }
 }
 
+/// A computer this one joined, as kept in `household_links`.
+#[derive(Clone)]
+pub struct KeptLink {
+    /// Its member id in the household, once an exchange told it.
+    pub member: Option<String>,
+    /// The link this computer signs with; it carries the key.
+    pub link: crate::client::PairingLink,
+    pub joined_at: i64,
+    /// When the last exchange with it went through, in Unix seconds.
+    pub last_ok: Option<i64>,
+    /// Seconds to add to this clock when signing for it, from its signed
+    /// clock answer.
+    pub offset_secs: i64,
+    /// How the last try went, as [`crate::household::LinkState::as_str`] says.
+    pub state: String,
+}
+
+impl std::fmt::Debug for KeptLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeptLink")
+            .field("mac_id", &self.link.mac_id)
+            .field("member", &self.member)
+            .field("last_ok", &self.last_ok)
+            .field("offset_secs", &self.offset_secs)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Sidecar {
+    /// Which household member each linked computer is, by the device id it
+    /// was linked under.
+    pub fn household_members(&self) -> Result<HashMap<String, String>, SidecarError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT device_id, member FROM household_members")?;
+        let members = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(members)
+    }
+
+    /// Notes that linked device `device_id` is household member `member`.
+    /// True when it is so now; false when the device is not linked here, it
+    /// already said it is another member, or another device is that member.
+    pub fn bind_member(&self, device_id: &str, member: &str) -> Result<bool, SidecarError> {
+        let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let held: Option<String> = transaction
+            .query_row(
+                "SELECT member FROM household_members WHERE device_id = ?1",
+                [device_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(held) = held {
+            return Ok(held == member);
+        }
+        let added = transaction.execute(
+            "INSERT OR IGNORE INTO household_members(device_id, member)
+             SELECT ?1, ?2 WHERE EXISTS(SELECT 1 FROM devices WHERE id = ?1)",
+            params![device_id, member],
+        )?;
+        transaction.commit()?;
+        Ok(added > 0)
+    }
+
+    /// The computers this one joined.
+    pub fn kept_links(&self) -> Result<Vec<KeptLink>, SidecarError> {
+        let mut statement = self.conn.prepare(
+            "SELECT member, link, joined_at, last_ok, offset_secs, state
+             FROM household_links ORDER BY joined_at, mac_id",
+        )?;
+        type LinkRow = (Option<String>, String, i64, Option<i64>, i64, String);
+        let rows: Vec<LinkRow> = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(member, link, joined_at, last_ok, offset_secs, state)| {
+                let link = Zeroizing::new(link);
+                Some(KeptLink {
+                    member,
+                    link: crate::client::PairingLink::parse(&link).ok()?,
+                    joined_at,
+                    last_ok,
+                    offset_secs,
+                    state,
+                })
+            })
+            .collect())
+    }
+
+    /// Keeps the link this computer joined another with, in place of any it
+    /// held for that computer.
+    pub fn keep_link(
+        &self,
+        link: &crate::client::PairingLink,
+        now: i64,
+    ) -> Result<(), SidecarError> {
+        let text = link.to_link_string();
+        self.conn.execute(
+            "INSERT INTO household_links(mac_id, link, joined_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(mac_id) DO UPDATE SET link = excluded.link, member = NULL,
+                 joined_at = excluded.joined_at, last_ok = NULL, offset_secs = 0,
+                 state = 'ok'",
+            params![link.mac_id, text.as_str(), now],
+        )?;
+        Ok(())
+    }
+
+    /// Notes how the last try with the computer `mac_id` went.
+    pub fn note_link(
+        &self,
+        mac_id: &str,
+        member: Option<&str>,
+        state: &str,
+        last_ok: Option<i64>,
+        offset_secs: i64,
+    ) -> Result<(), SidecarError> {
+        self.conn.execute(
+            "UPDATE household_links SET member = COALESCE(?2, member), state = ?3,
+                 last_ok = COALESCE(?4, last_ok), offset_secs = ?5
+             WHERE mac_id = ?1",
+            params![mac_id, member, state, last_ok, offset_secs],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets the link to the computer `mac_id`; true when one went.
+    pub fn forget_link(&self, mac_id: &str) -> Result<bool, SidecarError> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM household_links WHERE mac_id = ?1", [mac_id])?
+            > 0)
+    }
+
+    /// This computer's id in the household, made once.
+    pub fn member_id(&self) -> Result<String, SidecarError> {
+        if let Some(id) = self.meta(MEMBER_ID_KEY)? {
+            return Ok(id);
+        }
+        self.conn.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES (?1, ?2)",
+            [MEMBER_ID_KEY, auth::new_id()?.as_str()],
+        )?;
+        self.meta(MEMBER_ID_KEY)?
+            .ok_or(SidecarError::Invalid("the household id was not kept"))
+    }
+
+    /// Gives this computer a new household id and forgets its copy of the
+    /// household, as before it joins again after it was removed: a removal
+    /// is for good, so it joins as a new member.
+    pub fn renew_member_id(&self) -> Result<String, SidecarError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        transaction.execute("DELETE FROM meta WHERE key = ?1", [MEMBER_ID_KEY])?;
+        transaction.execute_batch("DELETE FROM household; DELETE FROM household_links;")?;
+        transaction.commit()?;
+        self.member_id()
+    }
+}
+
+/// The household record kept in the sidecar, one record per key and writer.
+/// A row that no longer reads as a record is skipped.
+impl hushall::Store for Sidecar {
+    type Error = SidecarError;
+
+    fn load(&self) -> Result<Vec<hushall::Record>, SidecarError> {
+        let mut statement = self.conn.prepare("SELECT record FROM household")?;
+        let rows: Vec<String> = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows
+            .iter()
+            .filter_map(|text| serde_json::from_str(text).ok())
+            .collect())
+    }
+
+    fn keep(&self, records: &[hushall::Record]) -> Result<(), SidecarError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        {
+            let mut statement = transaction.prepare_cached(
+                "INSERT INTO household(key, writer, record) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(key, writer) DO UPDATE SET record = excluded.record",
+            )?;
+            for record in records {
+                let text = serde_json::to_string(record)
+                    .map_err(|_| SidecarError::Invalid("a household record could not be kept"))?;
+                statement.execute(params![record.key.to_string(), record.at.by.as_str(), text])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+}
+
 /// Drops the open tabs, the answered edits and the chosen names of devices
 /// that are gone.
 fn forget_removed_devices(conn: &Connection) -> Result<(), SidecarError> {
     conn.execute_batch(
         "DELETE FROM presence WHERE device_id NOT IN (SELECT id FROM devices);
          DELETE FROM applied_ops WHERE device_id NOT IN (SELECT id FROM devices);
+         DELETE FROM household_members WHERE device_id NOT IN (SELECT id FROM devices);
          DELETE FROM meta WHERE substr(key, 1, 12) = 'device_name:'
              AND substr(key, 13) NOT IN (SELECT id FROM devices);",
     )?;
@@ -1887,5 +2149,84 @@ mod tests {
         peer.local_cursor = 4;
         sidecar.save_peer(&peer).unwrap();
         assert_eq!(sidecar.peer("mac").unwrap(), peer);
+    }
+
+    #[test]
+    fn a_version_4_file_gains_the_household_tables_and_stays_version_4() {
+        use hushall::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let member = {
+            let sidecar = Sidecar::open(dir.path()).unwrap();
+            sidecar.add_device("iPhone", 1).unwrap();
+            let member = sidecar.member_id().unwrap();
+            // As a build from before the household left it.
+            sidecar
+                .conn
+                .execute_batch(
+                    "DROP TABLE household; DROP TABLE household_members;
+                     DROP TABLE household_links;",
+                )
+                .unwrap();
+            member
+        };
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let version: i64 = sidecar
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION, "an older build still opens it");
+        for table in HOUSEHOLD_TABLES {
+            assert_eq!(sidecar.rows(table), 0, "{table}");
+        }
+        assert_eq!(sidecar.member_id().unwrap(), member, "the id stays");
+        assert_eq!(sidecar.devices().unwrap().len(), 1);
+
+        // Records are kept one per key and writer, and read back.
+        let mut household = hushall::Household::new();
+        let mut hlc = hushall::Hlc::default();
+        let me = hushall::DeviceId::new(member.as_str()).unwrap();
+        for name in ["Studio", "Kitchen"] {
+            let record = household
+                .write(
+                    &me,
+                    &mut hlc,
+                    5,
+                    hushall::Key::Device(me.clone(), hushall::DeviceField::Name),
+                    serde_json::json!(name),
+                )
+                .unwrap();
+            sidecar.keep(&[record]).unwrap();
+        }
+        assert_eq!(sidecar.rows("household"), 1);
+        assert_eq!(hushall::Household::load(&sidecar).unwrap(), household);
+        // A row a later build wrote that this one cannot read is skipped.
+        sidecar
+            .conn
+            .execute(
+                "INSERT INTO household(key, writer, record) VALUES ('x', 'y', 'not json')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(sidecar.load().unwrap().len(), 1);
+
+        // Joining again after a removal starts afresh.
+        let renewed = sidecar.renew_member_id().unwrap();
+        assert_ne!(renewed, member);
+        assert_eq!(sidecar.rows("household"), 0);
+    }
+
+    #[test]
+    fn a_device_is_bound_to_one_member_and_the_binding_goes_with_it() {
+        let sidecar = Sidecar::in_memory().unwrap();
+        let air = sidecar.add_device("Air", 1).unwrap().id;
+        let mini = sidecar.add_device("Mini", 1).unwrap().id;
+        assert!(sidecar.bind_member(&air, "air").unwrap());
+        assert!(sidecar.bind_member(&air, "air").unwrap(), "again, the same");
+        assert!(!sidecar.bind_member(&air, "other").unwrap());
+        assert!(!sidecar.bind_member(&mini, "air").unwrap(), "taken");
+        assert!(!sidecar.bind_member("nobody", "x").unwrap(), "not linked");
+        sidecar.revoke(&air).unwrap();
+        assert!(sidecar.household_members().unwrap().is_empty());
+        assert!(sidecar.bind_member(&mini, "air").unwrap(), "free again");
     }
 }

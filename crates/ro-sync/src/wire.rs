@@ -224,6 +224,87 @@ pub const STATE_PATH: &str = "/v1/state";
 /// Features one hello names at most.
 const MAX_FEATURES: usize = 16;
 
+/// The feature a computer that answers [`HOUSEHOLD_PATH`] names in its
+/// [`Hello`]. A computer without it runs an older ro and cannot be joined.
+pub const FEATURE_HOUSEHOLD: &str = "household";
+/// `POST` here: a household exchange ([`HouseholdRequest`]), sent by a
+/// computer that joined this one.
+pub const HOUSEHOLD_PATH: &str = hushall::EXCHANGE_PATH;
+/// Household records one exchange carries at most.
+pub const MAX_HOUSEHOLD_RECORDS: usize = 4096;
+/// The `error` of a signed refusal (HTTP 401) to a request that was signed
+/// right but stamped outside the clock window: it carries this computer's
+/// time ([`ClockRefusal`]), so the sender can stamp by it and send again.
+/// A device from before reads it as any 401.
+pub const CLOCK_REFUSAL: &str = "clock";
+/// Bodies a request stamped outside the clock window may carry and still
+/// get a clock answer; a longer one is refused unread.
+pub const MAX_CLOCK_ANSWERED_BYTES: usize = 64 * 1024;
+
+/// `POST /v1/household` body: one side of a household exchange. Its
+/// `seen` and `records` are hushåll's exchange message, so the body reads
+/// as one as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HouseholdRequest {
+    pub wire: u32,
+    /// The device id the sender was linked under.
+    pub device_id: String,
+    /// The sender's own lasting id: its member id in the household.
+    pub member: String,
+    pub seen: serde_json::Value,
+    pub records: Vec<serde_json::Value>,
+}
+
+/// `POST /v1/household` reply: the other side of the exchange.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HouseholdResponse {
+    pub wire: u32,
+    /// The answering computer's member id in the household.
+    pub member: String,
+    pub seen: serde_json::Value,
+    pub records: Vec<serde_json::Value>,
+}
+
+impl HouseholdRequest {
+    pub fn validate(&self) -> Result<(), WireError> {
+        if self.wire != WIRE_VERSION {
+            return Err(WireError::Version);
+        }
+        if !valid_id(&self.device_id)
+            || hushall::DeviceId::new(self.member.as_str()).is_err()
+            || !self.seen.is_object()
+            || self.records.len() > MAX_HOUSEHOLD_RECORDS
+        {
+            return Err(WireError::Invalid);
+        }
+        Ok(())
+    }
+}
+
+impl HouseholdResponse {
+    pub fn validate(&self) -> Result<(), WireError> {
+        if self.wire != WIRE_VERSION {
+            return Err(WireError::Version);
+        }
+        if hushall::DeviceId::new(self.member.as_str()).is_err()
+            || !self.seen.is_object()
+            || self.records.len() > MAX_HOUSEHOLD_RECORDS
+        {
+            return Err(WireError::Invalid);
+        }
+        Ok(())
+    }
+}
+
+/// The signed body of a [`CLOCK_REFUSAL`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClockRefusal {
+    /// Always [`CLOCK_REFUSAL`].
+    pub error: String,
+    /// The answering computer's time, in Unix seconds.
+    pub now: i64,
+}
+
 /// `POST /v1/state` body: this device's queued library edits, in order,
 /// and its open tabs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1132,5 +1213,70 @@ mod tests {
         let range: Tombstone =
             serde_json::from_str(r#"{"kind":"clear_range","start":1,"end":2}"#).unwrap();
         assert_eq!(range, Tombstone::ClearRange { start: 1, end: 2 });
+    }
+
+    /// A household exchange as it travels, fixed: a change to these bytes
+    /// is a change to the wire.
+    const HOUSEHOLD_REQUEST: &[u8] = br#"{"wire":1,"device_id":"device_1","member":"air","seen":{"air":{"wall_ms":5,"n":0,"by":"air"}},"records":[{"key":"device/air/name","value":"Air","at":{"wall_ms":5,"n":0,"by":"air"}}]}"#;
+    const HOUSEHOLD_RESPONSE: &[u8] = br#"{"wire":1,"member":"studio","seen":{},"records":[]}"#;
+    const CLOCK_ANSWER: &[u8] = br#"{"error":"clock","now":1800000000}"#;
+
+    #[test]
+    fn household_messages_keep_their_bytes_and_their_bounds() {
+        let request: HouseholdRequest = decode(HOUSEHOLD_REQUEST).unwrap();
+        request.validate().unwrap();
+        let as_value = |bytes: &[u8]| serde_json::from_slice::<serde_json::Value>(bytes).unwrap();
+        assert_eq!(
+            as_value(&encode(&request).unwrap()),
+            as_value(HOUSEHOLD_REQUEST),
+            "nothing is lost on the way through"
+        );
+        assert_eq!((request.member.as_str(), request.records.len()), ("air", 1));
+        let response: HouseholdResponse = decode(HOUSEHOLD_RESPONSE).unwrap();
+        response.validate().unwrap();
+        assert_eq!(encode(&response).unwrap(), HOUSEHOLD_RESPONSE);
+        let refusal: ClockRefusal = decode(CLOCK_ANSWER).unwrap();
+        assert_eq!(
+            (refusal.error.as_str(), refusal.now),
+            (CLOCK_REFUSAL, 1_800_000_000)
+        );
+        assert_eq!(encode(&refusal).unwrap(), CLOCK_ANSWER);
+        assert_eq!(HOUSEHOLD_PATH, "/v1/household");
+
+        type Breaks = fn(&mut HouseholdRequest);
+        let broken: [(&str, Breaks); 5] = [
+            ("wire", |r| r.wire = 2),
+            ("device id", |r| r.device_id = "a b".into()),
+            ("member", |r| r.member = String::new()),
+            ("seen", |r| r.seen = serde_json::json!([])),
+            ("records", |r| {
+                r.records = vec![serde_json::Value::Null; MAX_HOUSEHOLD_RECORDS + 1];
+            }),
+        ];
+        for (name, breaks) in broken {
+            let mut request = request.clone();
+            breaks(&mut request);
+            assert!(request.validate().is_err(), "{name}");
+        }
+        let mut response = response;
+        response.member = "a/b".into();
+        assert_eq!(response.validate(), Err(WireError::Invalid));
+    }
+
+    #[test]
+    fn a_hello_naming_the_household_reads_in_todays_struct_and_an_older_one() {
+        const NEW_HELLO: &[u8] = br#"{"wire":1,"mac_id":"mac_1","profile":null,"features":["state","household"],"name":"Studio","kind":"mac","role":"main"}"#;
+        // The struct phones paired today read with: it is unchanged.
+        let today: Hello = decode(NEW_HELLO).unwrap();
+        today.validate().unwrap();
+        assert!(today.features.iter().any(|f| f == FEATURE_STATE));
+        assert!(today.features.iter().any(|f| f == FEATURE_HOUSEHOLD));
+        #[derive(Deserialize)]
+        struct Older {
+            wire: u32,
+            mac_id: String,
+        }
+        let older: Older = decode(NEW_HELLO).unwrap();
+        assert_eq!((older.wire, older.mac_id.as_str()), (1, "mac_1"));
     }
 }

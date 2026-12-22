@@ -295,6 +295,10 @@ pub enum SyncError {
     },
     #[error("another device already used this code; show a new code on your Mac")]
     CodeUsed,
+    /// The other computer refused the request for its time: its clock reads
+    /// `now` (Unix seconds), signed. Only a household exchange reads this.
+    #[error("the two clocks are more than two minutes apart")]
+    Clock { now: i64 },
     #[error("the Mac has sync turned off")]
     MacSyncOff,
     #[error("the Mac could not sync now (HTTP {0})")]
@@ -670,16 +674,44 @@ impl Transport for HttpTransport<'_> {
 }
 
 /// Signed exchanges with one Mac, remembering the address that answered.
-struct Connection<'a> {
+pub(crate) struct Connection<'a> {
     link: &'a PairingLink,
     last_good: Option<SocketAddr>,
+    /// Seconds added to this clock when stamping a request.
+    offset_secs: i64,
+    /// A signed clock refusal ([`wire::CLOCK_REFUSAL`]) reads as
+    /// [`SyncError::Clock`] rather than as any 401. Only the household
+    /// exchange asks for it, so every other call reads a 401 as before.
+    clock_answers: bool,
 }
 
 impl<'a> Connection<'a> {
-    fn new(link: &'a PairingLink) -> Self {
+    pub(crate) fn new(link: &'a PairingLink) -> Self {
         Self {
             link,
             last_good: None,
+            offset_secs: 0,
+            clock_answers: false,
+        }
+    }
+
+    /// A connection that stamps `offset_secs` off and reads a 401 as any.
+    /// Only the loopback tests, which need the macOS listener, use it.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn stamped_off(link: &'a PairingLink, offset_secs: i64) -> Self {
+        Self {
+            offset_secs,
+            ..Self::new(link)
+        }
+    }
+
+    /// A connection that stamps by the other computer's clock, `offset_secs`
+    /// from this one, and reads its signed clock refusals.
+    pub(crate) fn by_their_clock(link: &'a PairingLink, offset_secs: i64) -> Self {
+        Self {
+            offset_secs,
+            clock_answers: true,
+            ..Self::new(link)
         }
     }
 
@@ -727,7 +759,12 @@ impl<'a> Connection<'a> {
     }
 
     /// One signed request; returns the verified body of a 200 reply.
-    fn exchange(&mut self, method: &str, path: &str, body: &[u8]) -> Result<Vec<u8>, SyncError> {
+    pub(crate) fn exchange(
+        &mut self,
+        method: &str,
+        path: &str,
+        body: &[u8],
+    ) -> Result<Vec<u8>, SyncError> {
         let stream = self.connect()?;
         let host = stream
             .peer_addr()
@@ -738,7 +775,7 @@ impl<'a> Connection<'a> {
             .set_read_timeout(Some(IO_TIMEOUT))
             .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
             .map_err(|_| SyncError::Unreachable)?;
-        let ts = auth::now_unix();
+        let ts = auth::now_unix().saturating_add(self.offset_secs);
         let nonce = auth::b64(&auth::random_bytes::<NONCE_BYTES>()?);
         let signature = auth::sign(self.link.secret(), method, path, ts, &nonce, body);
         let ts_text = ts.to_string();
@@ -757,6 +794,8 @@ impl<'a> Connection<'a> {
             // A refusal for a device not approved yet is signed like a reply:
             // it is checked before it is believed.
             200 | 403 | 409 => {}
+            // A signed 401 may be a clock refusal; it is checked below.
+            401 if self.clock_answers && reply_head.header(auth::HEADER_SIG).is_some() => {}
             401 => return Err(SyncError::Unauthorized),
             503 if reply.as_slice() == crate::hub::SYNC_OFF_BODY => {
                 return Err(SyncError::MacSyncOff)
@@ -791,6 +830,12 @@ impl<'a> Connection<'a> {
                     expires_at: refusal.expires_at,
                 })
             }
+            401 => match wire::decode::<wire::ClockRefusal>(&reply) {
+                Ok(refusal) if refusal.error == wire::CLOCK_REFUSAL => {
+                    Err(SyncError::Clock { now: refusal.now })
+                }
+                _ => Err(SyncError::Unauthorized),
+            },
             409 if reply.as_slice() == crate::hub::CODE_USED_BODY => Err(SyncError::CodeUsed),
             409 => Err(SyncError::MacFailed(409)),
             _ => Ok(reply),

@@ -24,7 +24,7 @@ use hushall::{DeviceId, Transport};
 use hushall_http::{HttpTransport, PeerRule};
 use serde_json::{json, Value};
 
-use crate::clock::NodeClock;
+use crate::clock::{real_ms, NodeClock};
 use crate::node::{bench_id, wire, PairSecrets, CONTROL_KEY_FILE};
 
 /// One device of the bench.
@@ -131,11 +131,26 @@ type Scenario = fn(&mut dyn Machines) -> Result<(), String>;
 /// The scenarios, in order: each starts from where the one before left.
 pub const SCENARIOS: [(&str, Scenario); 6] = [
     ("join and converge", join),
-    ("the runner sleeps and the asker starts the run on the next computer", runner_sleeps),
-    ("the woken runner stops as slept before another step", woken_runner_stops),
-    ("a partition heals to one winner everywhere", partition_heals),
-    ("a clock ten minutes off is heard; a slow one catches up when set right, a fast one's edits wait", clock_off),
-    ("a removal spreads and the removed computer is refused", removal_spreads),
+    (
+        "the runner sleeps and the asker starts the run on the next computer",
+        runner_sleeps,
+    ),
+    (
+        "the woken runner stops as slept before another step",
+        woken_runner_stops,
+    ),
+    (
+        "a partition heals to one winner everywhere",
+        partition_heals,
+    ),
+    (
+        "a clock ten minutes off is heard, learns how far, and its edits are taken in at once",
+        clock_off,
+    ),
+    (
+        "a removal spreads and the removed computer is refused",
+        removal_spreads,
+    ),
 ];
 
 /// Starts every device, introduces them, and runs every scenario.
@@ -300,7 +315,9 @@ fn join(m: &mut dyn Machines) -> Result<(), String> {
             edit(m, by, &format!("grant/{by}/{to}"), json!(true))?;
         }
     }
-    for spec in &NODES {
+    // Fast names itself once it has learned how far off its clock is
+    // (`clock_off`).
+    for spec in NODES.iter().filter(|spec| spec.id != "fast") {
         edit(
             m,
             spec.id,
@@ -433,56 +450,92 @@ fn named(state: &Value, id: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn clock_off(m: &mut dyn Machines) -> Result<(), String> {
-    // Both are heard: their signed calls go through.
-    for id in ["late", "fast"] {
+/// How far a learned correction may stray: offsets are learned in seconds.
+const NEAR_MS: u64 = 2_000;
+/// How far a stamp may stray from the time the bench reads, a container's
+/// clock among them: far less than the ten minutes a clock is set off.
+const STAMP_NEAR_MS: u64 = 30_000;
+
+fn correction_ms(state: &Value) -> i64 {
+    state["clock_correction_ms"].as_i64().unwrap_or(0)
+}
+
+/// Each device whose clock is off learns from the others' signed clocks how
+/// far, and stamps by the time they keep.
+fn learned(m: &mut dyn Machines, offsets: &[(&str, i64)]) -> Result<(), String> {
+    for &(id, offset) in offsets {
         until(
-            "a computer whose clock is off is heard",
+            &format!("{id} learns its clock is {offset} ms off"),
             Duration::from_secs(10),
             || {
                 let state = state(m, id)?;
-                Ok((state["exchanges"]["studio"] == "ok").then_some(()))
+                let heard = state["exchanges"]["studio"] == "ok";
+                let near = correction_ms(&state).abs_diff(offset) <= NEAR_MS;
+                Ok((heard && near).then_some(()))
             },
         )?;
+    }
+    Ok(())
+}
+
+/// An edit on `id` whose stamp must be the others' time, give or take.
+fn edit_now(m: &mut dyn Machines, id: &str, key: &str, value: Value) -> Result<(), String> {
+    let answer = m.control(id, "/control/edit", &json!({ "key": key, "value": value }))?;
+    let at = answer["at"]["wall_ms"].as_u64().unwrap_or(0);
+    let real = real_ms();
+    check(at.abs_diff(real) <= STAMP_NEAR_MS, || {
+        format!("{id} stamped {key} at {at}, the time is {real}")
+    })
+}
+
+fn clock_off(m: &mut dyn Machines) -> Result<(), String> {
+    // Both are heard: their signed calls get the other's time and go
+    // through. Each learns how far off it is; the others, whose clocks
+    // agree, are moved by nothing.
+    learned(m, &[("late", TEN_MINUTES_MS), ("fast", -TEN_MINUTES_MS)])?;
+    for id in IN_STEP {
+        let correction = correction_ms(&state(m, id)?);
+        check(correction == 0, || {
+            format!("{id}, whose clock is right, is moved by {correction} ms")
+        })?;
     }
     let studio = state(m, "studio")?;
     check(named(&studio, "late").as_deref() == Some("Late"), || {
         "a slow computer's edit did not arrive".into()
     })?;
-    check(named(&studio, "fast").is_none(), || {
-        "a fast computer's edit was taken at once".into()
-    })?;
-    check(studio["held_back"].as_u64() > Some(0), || {
-        "Studio held nothing back".into()
-    })?;
-    let late = state(m, "late")?;
-    check(late["held_back"].as_u64() > Some(0), || {
-        "the slow computer held nothing back".into()
-    })?;
-    // Set right, the slow one catches up at once. What the fast one wrote
-    // while ahead keeps its stamp, so it still waits until the others'
-    // clocks come within two minutes of it.
+    // The fast computer names itself now. Stamped by the others' time, its
+    // edit reaches every device at once, the slow one too; before, it
+    // waited eight minutes.
+    edit_now(m, "fast", "device/fast/name", json!("Fast"))?;
+    let all: Vec<&str> = NODES.iter().map(|spec| spec.id).collect();
+    until(
+        "the fast computer's edit is taken in at once",
+        Duration::from_secs(10),
+        || converged(m, &all),
+    )?;
+    for id in &all {
+        let state = state(m, id)?;
+        check(named(&state, "fast").as_deref() == Some("Fast"), || {
+            format!("{id} has not the fast computer's name")
+        })?;
+        check(state["runners"][WORK] == "studio", || {
+            format!("{id}: {}", state["runners"])
+        })?;
+    }
+    // Set right, each learns again that it is off by nothing, and what
+    // either writes is taken in at once.
     for id in ["late", "fast"] {
         m.control(id, "/control/clock", &json!({ "offset_ms": 0 }))?;
     }
-    let all_but_fast: Vec<&str> = NODES
-        .iter()
-        .map(|spec| spec.id)
-        .filter(|id| *id != "fast")
-        .collect();
+    learned(m, &[("late", 0), ("fast", 0)])?;
+    edit_now(m, "fast", "device/fast/name", json!("Fast"))?;
+    edit_now(m, "late", "device/late/name", json!("Late"))?;
     until(
-        "the slow computer catches up once its clock is set right",
-        Duration::from_secs(20),
-        || converged(m, &all_but_fast),
-    )?;
-    let late = state(m, "late")?;
-    check(late["runners"][WORK] == "studio", || {
-        format!("Late: {}", late["runners"])
-    })?;
-    let studio = state(m, "studio")?;
-    check(named(&studio, "fast").is_none(), || {
-        "the fast computer's early edit stopped waiting".into()
-    })
+        "both edits are taken in at once once the clocks are set right",
+        Duration::from_secs(10),
+        || converged(m, &all),
+    )
+    .map(|_| ())
 }
 
 fn removal_spreads(m: &mut dyn Machines) -> Result<(), String> {

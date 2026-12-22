@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 ro-core.workspace = true
 ro-store.workspace = true
+hushall = { workspace = true, features = ["system-clock"] }
 hushall-auth.workspace = true
 qrcodegen = "=1.8.0"
 ring.workspace = true

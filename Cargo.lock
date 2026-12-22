@@ -5094,6 +5094,7 @@ dependencies = [
 name = "ro-sync"
 version = "0.1.0"
 dependencies = [
+ "hushall",
  "hushall-auth",
  "libc",
  "qrcodegen",

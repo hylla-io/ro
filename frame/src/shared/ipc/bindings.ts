@@ -680,7 +680,10 @@ export const commands = {
 	 *  to link; a device that is linked stays.
 	 */
 	syncLinkCancel: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_link_cancel", { deviceId }),
-	/**  Unlinks a device: it can no longer sync until linked again. */
+	/**
+	 *  Removes a device: one linked here can no longer sync until linked
+	 *  again, and every computer in the household stops answering it.
+	 */
 	syncDeviceRemove: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_device_remove", { deviceId }),
 	/**
 	 *  Turns the careful mode for deletes on or off for every linked device,
@@ -692,6 +695,12 @@ export const commands = {
 	 *  their next sync. Two devices may share a name.
 	 */
 	syncSetName: (name: string) => __TAURI_INVOKE<SyncRename>("sync_set_name", { name }),
+	/**  Asks the computer a link names to let this computer join it. */
+	syncJoinStart: (link: string) => __TAURI_INVOKE<SyncJoinStart>("sync_join_start", { link }),
+	/**  Where a join stands; the dialog asks while it shows. */
+	syncJoinState: (joinId: string) => __TAURI_INVOKE<SyncJoinState>("sync_join_state", { joinId }),
+	/**  Stops asking to join, so the other computer cannot allow it any more. */
+	syncJoinCancel: (joinId: string) => __TAURI_INVOKE<boolean>("sync_join_cancel", { joinId }),
 	/**  The other linked devices and the tabs each has open. */
 	syncDevices: () => __TAURI_INVOKE<SyncDevicesView>("sync_devices"),
 	/**
@@ -3549,6 +3558,47 @@ export type SyncDevicesView = {
 	undo: SyncUndo | null,
 };
 
+/**  Why this computer did not ask to join. */
+export type SyncJoinRefusal =
+/**  The text is not a link from ro. */
+"not_a_link" |
+/**  The link is from another version of ro. */
+"version" |
+/**  The link was made on this computer. */
+"this_computer" |
+/**  The other computer did not answer. */
+"unreachable" |
+/**  Another device already used the link. */
+"used" |
+/**  The link is gone: past its ten minutes, or withdrawn. */
+"expired" |
+/**  The other computer has sync turned off. */
+"sync_off" |
+/**  Sync is off here. */
+"sync_off_here" |
+/**  This build keeps no sync state. */
+"unavailable" | "failed";
+
+export type SyncJoinStart =
+/**  Asked: both screens show `code` until the other computer allows it. */
+{ kind: "asked"; join_id: string;
+/**  The six digits, spaced: "472 915". */
+code: string;
+/**  When the request stops waiting, in Unix seconds. */
+expires_at: number | null } | { kind: "refused"; reason: SyncJoinRefusal };
+
+export type SyncJoinState =
+/**  The other computer has not allowed it yet. */
+{ state: "waiting" } |
+/**  Allowed: the computers exchange from now on. */
+{ state: "joined"; name: string | null } |
+/**  Allowed, but the other computer runs an older ro; nothing was kept. */
+{ state: "old_version"; name: string | null } |
+/**  Not allowed, or past its time. */
+{ state: "refused" } |
+/**  No such join: cancelled or ended. */
+{ state: "gone" };
+
 /**  A code made for one device, shown until it links or the dialog closes. */
 export type SyncLinkCode = {
 	device_id: string,
@@ -3619,6 +3669,37 @@ export type SyncNameRefusal =
 /**  This build serves no sync. */
 "unavailable" | "failed";
 
+/**  Another device as the household lists it, not linked here. */
+export type SyncOther = {
+	/**  Its id in the household; removing it takes this id. */
+	id: string,
+	/**  The name it shows; None for a computer not heard from yet. */
+	name: string | null,
+	/**  What it is ("mac", "iphone"), when it said. */
+	kind: string | null,
+	state: SyncOtherState,
+	/**  When this computer last heard from it, in Unix seconds. */
+	last_seen: number | null,
+	/**
+	 *  The computer it is linked to, for a device this one knows through
+	 *  another.
+	 */
+	via: string | null,
+};
+
+/**  How another device stands, in words the list says. */
+export type SyncOtherState =
+/**  A computer this one joined answered in the last few minutes. */
+"awake" |
+/**  A computer this one joined has not answered lately. */
+"away" |
+/**  A computer this one joined no longer accepts it. */
+"refused" |
+/**  A computer this one joined has sync turned off. */
+"sync_off" |
+/**  Known through another computer. */
+"through";
+
 /**  One record of a synced delete, for Settings › Sync. */
 export type SyncRemoved = {
 	/**  The record's number, as text; restore names it. */
@@ -3672,6 +3753,25 @@ export type SyncStatus = {
 	 *  only when it is empty. Off by default: deletes sync.
 	 */
 	careful_deletes: boolean,
+	/**
+	 *  Devices can link to this computer: it listens (a Mac). Elsewhere it
+	 *  can only join a Mac.
+	 */
+	hosts: boolean,
+	/**
+	 *  The computer that keeps your rooms, by name; None while no computer
+	 *  does for another device.
+	 */
+	keeper: string | null,
+	/**
+	 *  This computer joined another and keeps its own rooms: rooms are not
+	 *  shared between computers yet.
+	 */
+	own_rooms: boolean,
+	/**  Devices the household lists that are not linked here. */
+	others: SyncOther[],
+	/**  Whole minutes this computer's clock is off by, when more than two. */
+	clock_off_minutes: number | null,
 };
 
 export type SyncTailscale =

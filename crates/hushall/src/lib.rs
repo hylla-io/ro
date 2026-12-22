@@ -26,21 +26,23 @@ mod member;
 mod rng;
 pub mod run;
 mod stamp;
+mod store;
 mod transport;
 
 #[cfg(feature = "sim")]
 pub mod sim;
 
 pub use choose::{choose, Ask, Chosen, Live, Liveness, NoRunner, Unavailable};
-pub use clock::Clock;
 #[cfg(feature = "system-clock")]
 pub use clock::SystemClock;
+pub use clock::{correction, minutes_off, Clock, Corrected, OFF_AFTER_MS};
 pub use household::{
-    Assignment, Device, DeviceField, Fallback, Household, Key, Merged, Record, Refused, Seen,
-    MAX_KEY_BYTES, MAX_VALUE_BYTES,
+    Assignment, Device, DeviceField, Fallback, Household, Key, Label, Merged, Record, Refused,
+    Seen, MAX_KEY_BYTES, MAX_VALUE_BYTES,
 };
 pub use id::{DeviceId, IdError, Thing, MAX_ID_CHARS, MAX_THING_CHARS};
 pub use lease::{takeover_after, Ended, Lease, LeaseState};
 pub use member::{ExchangeError, Exchanged, Member, Offer, EXCHANGE_PATH, MAX_AHEAD_MS};
 pub use stamp::{Hlc, Stamp};
+pub use store::Store;
 pub use transport::{Transport, TransportError};

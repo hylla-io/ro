@@ -67,12 +67,7 @@ pub fn hello(
     sidecar: &Sidecar,
     library: Option<&dyn LibraryHost>,
 ) -> Result<Hello, HubError> {
-    let name = match sidecar.own_name()? {
-        Some(name) => Some(name),
-        None => library
-            .and_then(LibraryHost::system_name)
-            .filter(|name| crate::identity::readable_name(name)),
-    };
+    let name = own_name(sidecar, library);
     Ok(Hello {
         wire: WIRE_VERSION,
         mac_id: sidecar.mac_id()?,
@@ -88,6 +83,17 @@ pub fn hello(
         kind: DeviceKind::this_computer().map(|kind| kind.as_str().to_owned()),
         role: Some(DeviceRole::Main.as_str().to_owned()),
     })
+}
+
+/// What this computer is called: the name its person chose, or else its
+/// system name as the library host reads it.
+pub fn own_name(sidecar: &Sidecar, library: Option<&dyn LibraryHost>) -> Option<String> {
+    match sidecar.own_name().ok().flatten() {
+        Some(name) => Some(name),
+        None => library
+            .and_then(LibraryHost::system_name)
+            .filter(|name| crate::identity::readable_name(name)),
+    }
 }
 
 /// What one state exchange answered, and whether it changed anything the

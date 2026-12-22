@@ -19,6 +19,12 @@
 //! cancels before that withdraws its request ([`wire::WITHDRAW_PATH`]), so
 //! the owner cannot approve a device that went away.
 //!
+//! A computer that joined this Mac exchanges the household record at
+//! [`wire::HOUSEHOLD_PATH`] ([`crate::household`]). A request signed right
+//! but stamped more than two minutes off gets this Mac's time back, signed
+//! ([`wire::CLOCK_REFUSAL`]), so the sender can stamp by it; any other
+//! device reads that answer as the plain refusal it always got.
+//!
 //! Each connection carries one signed request and one signed reply. Nothing
 //! is read past the head until the device and its clock check out, and a
 //! panic would end the browser, so no path here unwraps.
@@ -34,6 +40,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::auth::{self, ReplayGuard};
+use crate::household;
 use crate::http::{self, Head, HttpError};
 use crate::hub::{self, HubError};
 use crate::library::LibraryHost;
@@ -100,7 +107,10 @@ pub fn start_with_library(
     data_dir: &Path,
     library: Option<Arc<dyn LibraryHost>>,
 ) {
-    let shared = Arc::new(Shared::new(store, data_dir.to_path_buf(), library));
+    let shared = Arc::new(Shared {
+        household: true,
+        ..Shared::new(store, data_dir.to_path_buf(), library)
+    });
     let spawned = std::thread::Builder::new()
         .name("ro-sync".into())
         .spawn(move || supervise(&shared));
@@ -147,6 +157,27 @@ pub fn serve_fixed_with_library(
     addr: SocketAddr,
     library: Option<Arc<dyn LibraryHost>>,
 ) -> std::io::Result<FixedServer> {
+    serve_fixed_as(store, data_dir, addr, library, false)
+}
+
+/// [`serve_fixed_with_library`] that also answers household exchanges
+/// ([`wire::HOUSEHOLD_PATH`]), as the app's listener does.
+pub fn serve_fixed_household(
+    store: SharedStore,
+    data_dir: &Path,
+    addr: SocketAddr,
+    library: Option<Arc<dyn LibraryHost>>,
+) -> std::io::Result<FixedServer> {
+    serve_fixed_as(store, data_dir, addr, library, true)
+}
+
+fn serve_fixed_as(
+    store: SharedStore,
+    data_dir: &Path,
+    addr: SocketAddr,
+    library: Option<Arc<dyn LibraryHost>>,
+    household: bool,
+) -> std::io::Result<FixedServer> {
     if !addr.ip().is_loopback() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -155,6 +186,7 @@ pub fn serve_fixed_with_library(
     }
     let shared = Arc::new(Shared {
         loopback: true,
+        household,
         ..Shared::new(store, data_dir.to_path_buf(), library)
     });
     let listener = Listener::bind(addr, shared)?;
@@ -178,6 +210,8 @@ struct Shared {
     /// Peers on loopback are served too: only the fixed test listener,
     /// which binds loopback alone, sets this.
     loopback: bool,
+    /// Household exchanges are answered, and the hello names them.
+    household: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -198,6 +232,7 @@ impl Shared {
             connections: AtomicUsize::new(0),
             per_peer: Mutex::new(HashMap::new()),
             loopback: false,
+            household: false,
         }
     }
 
@@ -496,7 +531,15 @@ fn respond<R: Read>(
     let Some(claim) = claim(&head) else {
         return Some(unauthorized());
     };
-    if !auth::timestamp_fresh(claim.ts, now) {
+    // A request stamped outside the window is read only to answer it with
+    // this computer's time, signed, and only when it is short.
+    let fresh = auth::timestamp_fresh(claim.ts, now);
+    if !fresh
+        && !matches!(
+            head.content_length(MAX_BODY_BYTES),
+            Ok(length) if length <= wire::MAX_CLOCK_ANSWERED_BYTES
+        )
+    {
         return Some(unauthorized());
     }
     let Some(sidecar) = shared.sidecar() else {
@@ -552,6 +595,21 @@ fn respond<R: Read>(
         _ if proves(&secret) => (secret, false),
         _ => return Some(unauthorized()),
     };
+    if !fresh {
+        let refusal = wire::ClockRefusal {
+            error: wire::CLOCK_REFUSAL.to_owned(),
+            now,
+        };
+        return Some(Reply {
+            status: 401,
+            body: wire::encode(&refusal).unwrap_or_default(),
+            signer: Some(Signer {
+                secret: key,
+                path: path.clone(),
+                nonce: claim.nonce.to_owned(),
+            }),
+        });
+    }
     if !lock(&shared.replay).admit(claim.signature, claim.ts, now) {
         return Some(unauthorized());
     }
@@ -625,6 +683,12 @@ fn respond<R: Read>(
             .record_contact(claim.device, now, None)
             .map_err(HubError::from)
             .and_then(|()| hub::hello(shared.store.as_ref(), &sidecar, shared.library.as_deref()))
+            .map(|mut hello| {
+                if shared.household {
+                    hello.features.push(wire::FEATURE_HOUSEHOLD.to_owned());
+                }
+                hello
+            })
             .and_then(|hello| encode(&hello)),
         ("POST", "/v1/sync") => wire::decode::<SyncRequest>(&body)
             .map_err(HubError::from)
@@ -645,6 +709,36 @@ fn respond<R: Read>(
                 .and_then(|exchange| encode(&exchange.response)),
             None => return Some(signed(404, br#"{"error":"not_found"}"#.to_vec())),
         },
+        ("POST", wire::HOUSEHOLD_PATH) if shared.household => {
+            let me = household::Me {
+                name: hub::own_name(&sidecar, shared.library.as_deref())
+                    .unwrap_or_else(|| household::model_word(&own_kind()).to_owned()),
+                kind: own_kind(),
+            };
+            let answered = {
+                let _one_at_a_time = lock(&shared.sync_lock);
+                household::answer(
+                    &sidecar,
+                    &me,
+                    claim.device,
+                    &body,
+                    &hushall::SystemClock::new(),
+                )
+            };
+            return Some(match answered {
+                Ok(body) => signed(200, body),
+                Err(household::HouseholdError::Removed) => {
+                    signed(410, br#"{"error":"removed"}"#.to_vec())
+                }
+                Err(household::HouseholdError::NotThatMember) => {
+                    signed(409, br#"{"error":"member"}"#.to_vec())
+                }
+                Err(household::HouseholdError::Unreadable) => {
+                    signed(400, br#"{"error":"refused"}"#.to_vec())
+                }
+                Err(household::HouseholdError::Sidecar(_)) => plain(500, "state"),
+            });
+        }
         (_, "/v1/hello" | "/v1/sync" | "/v1/session" | wire::STATE_PATH) => {
             return Some(signed(405, br#"{"error":"method"}"#.to_vec()))
         }
@@ -654,6 +748,14 @@ fn respond<R: Read>(
         Ok(body) => signed(200, body),
         Err(error) => signed(error.status(), br#"{"error":"refused"}"#.to_vec()),
     })
+}
+
+/// This computer's kind, as the household records it.
+fn own_kind() -> String {
+    crate::identity::DeviceKind::this_computer()
+        .unwrap_or(crate::identity::DeviceKind::Mac)
+        .as_str()
+        .to_owned()
 }
 
 /// Drops the request (or the unused code) of a device that withdrew it. One

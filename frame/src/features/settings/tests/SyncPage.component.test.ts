@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import type {
+  SyncJoinStart,
+  SyncJoinState,
   SyncLinkRequest,
   SyncLinkStart,
   SyncLinkState,
@@ -9,6 +11,7 @@ import type {
   SyncStatus,
 } from "$shared/ipc/bindings";
 import { devices } from "$domain/devices";
+import * as notices from "$session/notice.svelte";
 import { pressTab } from "$shared/testing/keyboard";
 import SyncPage from "../components/sections/SyncPage.svelte";
 
@@ -27,6 +30,9 @@ const native = vi.hoisted(() => ({
   removed: vi.fn(async (): Promise<SyncRemoved[]> => []),
   restore: vi.fn(async (_id: string) => true),
   rename: vi.fn(),
+  joinStart: vi.fn(),
+  joinState: vi.fn(),
+  joinCancel: vi.fn(async (_id: string) => true),
 }));
 
 vi.mock("$shared/ipc/bindings", async () => {
@@ -43,6 +49,9 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncRemoved: native.removed,
     syncRestore: native.restore,
     syncSetName: native.rename,
+    syncJoinStart: native.joinStart,
+    syncJoinState: native.joinState,
+    syncJoinCancel: native.joinCancel,
   });
 });
 
@@ -65,6 +74,11 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     suggested_name: "iPad",
     full: false,
     careful_deletes: false,
+    hosts: true,
+    keeper: null,
+    own_rooms: false,
+    others: [],
+    clock_off_minutes: null,
     ...overrides,
   };
 }
@@ -104,10 +118,17 @@ beforeEach(() => {
   native.start.mockResolvedValue(code);
   native.state.mockResolvedValue(waiting);
   native.approve.mockResolvedValue("approved");
+  native.joinStart.mockResolvedValue({
+    kind: "asked",
+    join_id: "join-1",
+    code: "472 915",
+    expires_at: Math.floor(Date.now() / 1000) + 600,
+  } satisfies SyncJoinStart);
+  native.joinState.mockResolvedValue({ state: "waiting" } satisfies SyncJoinState);
 });
 afterEach(() => vi.clearAllMocks());
 
-const linkButton = () => page.getByRole("button", { name: "Link a device" });
+const linkButton = () => page.getByRole("button", { name: "Add a device" });
 
 test("the page says how Tailscale stands and lists linked devices", async () => {
   await render(SyncPage);
@@ -479,4 +500,302 @@ test("linked devices show the names their people chose, with their kind", async 
   // Two devices may share a name; the kind tells them apart.
   await expect.element(page.getByText("iPad · Last synced 5 min ago")).toBeVisible();
   await expect.element(page.getByText("iPhone · Approved, waiting for the device")).toBeVisible();
+});
+
+const minutesAgo = (minutes: number) => Math.floor(Date.now() / 1000) - minutes * 60;
+
+test("a computer gets the link as text with Copy, and a name for a computer", async () => {
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await render(SyncPage);
+  await linkButton().click();
+  const dialog = page.getByRole("dialog", { name: "Add a device" });
+  const kinds = dialog.getByRole("radiogroup", { name: "What do you want to add?" });
+  const phone = kinds.getByRole("radio", { name: "A phone or tablet" });
+  const computer = kinds.getByRole("radio", { name: "A computer" });
+  await expect.element(phone).toBeChecked();
+  const name = dialog.getByRole("textbox", { name: "Device name" });
+  await expect.element(name).toHaveValue("iPad");
+  // One tab stop for the choice; the arrows choose.
+  (phone.element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(computer).toBeChecked();
+  await expect.element(computer).toHaveFocus();
+  await expect.element(name).toHaveValue("Mac");
+  await dialog.getByRole("button", { name: "Show code" }).click();
+  expect(native.start).toHaveBeenCalledWith("Mac");
+  const field = dialog.getByRole("textbox", { name: "Link for your other computer" });
+  await expect.element(field).toHaveValue(LINK);
+  await expect
+    .element(dialog.getByText("On your other computer, open ro. In Your devices, choose Join"))
+    .toBeVisible();
+  // No camera on a computer: no QR code and no disclosure.
+  await expect.element(dialog.getByRole("img")).not.toBeInTheDocument();
+  await expect.element(dialog.getByText("Show link instead")).not.toBeInTheDocument();
+  await expect
+    .element(dialog.getByRole("status").filter({ hasText: "Waiting for the other computer…" }))
+    .toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Copy link" }).click();
+  expect(writeText).toHaveBeenCalledWith(LINK);
+  await expect.element(dialog.getByText("Link copied")).toBeVisible();
+  writeText.mockRestore();
+});
+
+test("a name someone changed stays when the kind changes", async () => {
+  await render(SyncPage);
+  await linkButton().click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByRole("textbox", { name: "Device name" });
+  await name.fill("Sofa");
+  await dialog.getByRole("radio", { name: "A computer" }).click();
+  await expect.element(name).toHaveValue("Sofa");
+});
+
+test("a computer that asks reads asks to join, with Allow and Don't allow", async () => {
+  native.state.mockResolvedValue(asks({ id: "dev-air", name: "Air", model: "Mac" }));
+  await render(SyncPage);
+  await linkButton().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "A computer" }).click();
+  await dialog.getByRole("textbox", { name: "Device name" }).fill("Air");
+  if (code.kind === "code")
+    native.start.mockResolvedValue({ ...code, code: { ...code.code, name: "Air" } });
+  await dialog.getByRole("button", { name: "Show code" }).click();
+  expect(native.start).toHaveBeenCalledWith("Air");
+  await expect
+    .element(dialog.getByRole("status"), { timeout: 3000 })
+    .toHaveTextContent("Air (Mac) asks to join.");
+  await expect.element(dialog.getByText("Air (Mac) asks to join.").first()).toBeVisible();
+  await expect.element(dialog.getByLabelText("Code 4 7 2 9 1 5")).toHaveTextContent("472 915");
+  await expect.element(dialog.getByRole("button", { name: "Don’t allow" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+  expect(native.approve).toHaveBeenCalledWith("dev-air");
+  await expect.element(dialog.getByRole("status")).toHaveTextContent("Allowed Air.");
+});
+
+test("the page lists a computer that asks with its words and buttons", async () => {
+  native.status.mockResolvedValue(
+    status({ requests: [asking({ id: "dev-air", name: "Air", model: "Windows" })] }),
+  );
+  await render(SyncPage);
+  await expect
+    .element(page.getByText("Air (Windows) asks to join. Check that it shows 472 915."))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Allow Air", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Don’t allow Air" }).click();
+  expect(native.cancel).toHaveBeenCalledWith("dev-air");
+  await expect.poll(() => notices.notice()?.text).toBe("Did not allow Air. It cannot join.");
+});
+
+const joinButton = () => page.getByRole("button", { name: "Join with a link" });
+
+test("Join with a link: paste, see the code, and a join announces itself and closes", async () => {
+  await render(SyncPage);
+  const opener = joinButton();
+  // From the keyboard, so the opener holds focus as it would in the app.
+  (opener.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog", { name: "Join with a link" });
+  const field = dialog.getByRole("textbox", { name: "Link from your other computer" });
+  await expect.element(field).toHaveFocus();
+  await expect.element(dialog.getByRole("button", { name: "Join", exact: true })).toBeDisabled();
+  await userEvent.keyboard(LINK);
+  await userEvent.keyboard("{Enter}");
+  expect(native.joinStart).toHaveBeenCalledWith(LINK);
+  const intro = dialog.getByText(
+    "Check that your other computer shows the same code. Then allow this computer there.",
+  );
+  await expect.element(intro).toHaveFocus();
+  await expect.element(dialog.getByLabelText("Code 4 7 2 9 1 5")).toHaveTextContent("472 915");
+  await expect
+    .element(dialog.getByRole("status"))
+    .toHaveTextContent("Waiting for the other computer…");
+
+  native.joinState.mockResolvedValue({ state: "joined", name: "Studio" });
+  await expect.element(page.getByRole("dialog"), { timeout: 4000 }).not.toBeInTheDocument();
+  expect(native.joinState).toHaveBeenCalledWith("join-1");
+  expect(notices.notice()?.text).toBe("This computer joined Studio.");
+  await expect.element(opener).toHaveFocus();
+  // The page reads again: once on open, once after the join.
+  await expect.poll(() => native.status.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(native.joinCancel).not.toHaveBeenCalled();
+});
+
+test("a join without a name says so plainly", async () => {
+  native.joinState.mockResolvedValue({ state: "joined", name: null });
+  await render(SyncPage);
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  await expect.element(page.getByRole("dialog"), { timeout: 4000 }).not.toBeInTheDocument();
+  expect(notices.notice()?.text).toBe("This computer joined your other computer.");
+});
+
+test("an older ro on the other computer, or a no, says so", async () => {
+  native.joinState.mockResolvedValue({ state: "old_version", name: "Studio" });
+  await render(SyncPage);
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  const said = page.getByRole("alert");
+  await expect
+    .element(said, { timeout: 4000 })
+    .toHaveTextContent("Studio runs an older ro. Update it to join.");
+  await expect.element(said).toHaveFocus();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.joinCancel).not.toHaveBeenCalled();
+
+  native.joinState.mockResolvedValue({ state: "refused" });
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  await expect
+    .element(page.getByRole("alert"), { timeout: 4000 })
+    .toHaveTextContent("The other computer did not let this computer join.");
+});
+
+test("a link that cannot be used says why in one sentence", async () => {
+  native.joinStart.mockResolvedValue({ kind: "refused", reason: "this_computer" });
+  await render(SyncPage);
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("This link was made on this computer. Paste it on your other computer.");
+});
+
+test("Cancel while the code shows withdraws the request", async () => {
+  await render(SyncPage);
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  await expect.element(page.getByLabelText("Code 4 7 2 9 1 5")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.joinCancel).toHaveBeenCalledWith("join-1");
+});
+
+test("the clock notice, and who keeps the rooms, show in words", async () => {
+  native.status.mockResolvedValue(status({ clock_off_minutes: 7, keeper: "Studio" }));
+  await render(SyncPage);
+  await expect
+    .element(
+      page.getByText(
+        "This computer’s clock is off by about 7 minutes. Set the date and time to automatic.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText("Studio keeps your rooms.")).toBeVisible();
+});
+
+test("a computer that keeps its own rooms says rooms are not shared yet", async () => {
+  native.status.mockResolvedValue(status({ own_rooms: true }));
+  await render(SyncPage);
+  await expect
+    .element(
+      page.getByText(
+        "This computer keeps its own rooms. Rooms are not shared between computers yet.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText(/clock is off/u)).not.toBeInTheDocument();
+});
+
+test("linked devices: a computer, and a device heard from just now reads Awake", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [
+        { id: "dev-air", name: "Air", kind: "windows", last_seen: minutesAgo(1) },
+        { id: "dev-iphone", name: "iPhone", kind: "iphone", last_seen: minutesAgo(5) },
+      ],
+    }),
+  );
+  await render(SyncPage);
+  await expect.element(page.getByText("Windows · Awake")).toBeVisible();
+  await expect.element(page.getByText("iPhone · Last synced 5 min ago")).toBeVisible();
+});
+
+test("devices linked elsewhere say how they stand, and Remove takes them off everywhere", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [],
+      others: [
+        {
+          id: "o-1",
+          name: "Studio",
+          kind: "mac",
+          state: "awake",
+          last_seen: minutesAgo(1),
+          via: null,
+        },
+        { id: "o-2", name: "Air", kind: "mac", state: "away", last_seen: minutesAgo(5), via: null },
+        { id: "o-3", name: null, kind: "linux", state: "away", last_seen: null, via: null },
+        { id: "o-4", name: "Den", kind: "windows", state: "refused", last_seen: null, via: null },
+        { id: "o-5", name: "Loft", kind: "mac", state: "sync_off", last_seen: null, via: null },
+        { id: "o-6", name: "Sofa", kind: "ipad", state: "through", last_seen: null, via: "Studio" },
+      ],
+    }),
+  );
+  await render(SyncPage);
+  await expect.element(page.getByText("Mac · Awake")).toBeVisible();
+  await expect.element(page.getByText("Mac · Last seen 5 minutes ago")).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Another computer" })).toBeVisible();
+  await expect.element(page.getByText("Linux · Not heard from yet")).toBeVisible();
+  await expect
+    .element(
+      page.getByText("Windows · Den no longer lets this computer in. Join again with a new link."),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText("Mac · Sync is off on Loft.")).toBeVisible();
+  await expect.element(page.getByText("iPad · Linked to Studio.")).toBeVisible();
+  await expect.element(page.getByText("No device is linked yet.")).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: "Remove Den" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove Den?" });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(/^It comes off every computer and stops syncing\./u);
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  expect(native.remove).toHaveBeenCalledWith("o-4");
+  await expect.poll(() => notices.notice()?.text).toBe("Removed Den");
+});
+
+test("a computer that joined another shows only what it can do", async () => {
+  native.status.mockResolvedValue(
+    status({
+      hosts: false,
+      computer: { name: "Air", chosen: true, kind: "windows" },
+      devices: [],
+      requests: [asking()],
+      keeper: "Studio",
+      others: [
+        {
+          id: "o-1",
+          name: "Studio",
+          kind: "mac",
+          state: "awake",
+          last_seen: minutesAgo(1),
+          via: null,
+        },
+      ],
+    }),
+  );
+  await render(SyncPage);
+  await expect.element(page.getByRole("heading", { name: "This computer" })).toBeVisible();
+  await expect.element(page.getByRole("switch", { name: "Sync history" })).toBeVisible();
+  await expect.element(page.getByText("Studio keeps your rooms.")).toBeVisible();
+  await expect.element(page.getByText("Mac · Awake")).toBeVisible();
+  await expect.element(joinButton()).toBeEnabled();
+  await expect.element(linkButton()).not.toBeInTheDocument();
+  await expect.element(page.getByText("Waiting for your approval")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("switch", { name: "Keep what other devices remove" }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByText("Recently removed by sync")).not.toBeInTheDocument();
+  // The keyboard walks: Rename, Check again, the sync switch, Remove Studio, then Join.
+  for (let stop = 0; stop < 5; stop += 1) await pressTab();
+  await expect.element(joinButton()).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog", { name: "Join with a link" })).toBeVisible();
 });

@@ -9,6 +9,7 @@ The workspace check `cargo xtask check-hushall-boundary` refuses any other manif
 `hushall-node` is one device: its household on disk (a JSON file, written then renamed), a household listener (hushall-http), and two threads.
 One thread exchanges with each peer it knows, every tick.
 The other follows the runs this device asked for, and starts the next attempt on the next computer when a runner stops or goes silent past the takeover time.
+It stamps its household edits by its wall clock corrected by what its peers' signed clocks said (`hushall::Corrected`), and holds back records by the same clock; its leases read its own clocks.
 Its runner is a counting runner: it counts to a number, one step at a time, and checks its lease before each step.
 Before it starts anyone's work, it reads the device list: a removed device, a device that never joined, or one with no grant gets no work.
 
@@ -39,7 +40,7 @@ The devices: Studio, Air and Cloud (computers), an iPhone (calls only), Late (cl
 2. The runner sleeps: Studio's lid closes and its process stops (SIGSTOP to the bench's own child, or `docker pause`). The iPhone starts the run again on Air, the next computer in the order, and says Studio was down.
 3. The woken runner stops as slept before another step: no step of Studio's attempt comes after its lease ended, or after Air's first step.
 4. A partition heals to one winner: Cloud goes offline (its listener closes, or `docker network disconnect`), two devices set the same runner apart, and after the cut heals every device keeps the later edit.
-5. A clock ten minutes off is heard: its signed calls get the other's time and go through. A slow clock holds back what it cannot place, and catches up once set right. What a fast clock wrote waits until the other clocks come within two minutes of it.
+5. A clock ten minutes off is heard: its signed calls get the other's time and go through. Each off computer learns how far off it is (the middle of what its peers' signed clocks said) and stamps its edits by the others' time; the computers whose clocks agree are moved by nothing. Fast names itself only now, and every device takes the edit in at once; the slow one takes in new records too. Once both clocks are set right, each learns it is off by nothing, and what they write is taken in at once.
 6. A removal spreads: the iPhone removes Cloud; every other device learns it; Cloud's exchange is refused, and Studio will not start work for it.
 
 Every wait is a bound on polling a node's own report, never a sleep that hopes.

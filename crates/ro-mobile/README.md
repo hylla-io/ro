@@ -1,6 +1,6 @@
 # ro-mobile
 
-The ro app for iPhone and iPad. ro is based on Zephium, (c) its authors,
+The ro app for iPhone and iPad. ro is based on ro, (c) its authors,
 MPL-2.0. It is a Tauri app: the chrome (tabs,
 address bar, history, settings) is Svelte code from `frame/`, and each page
 is a raw WKWebView that wry adds over the chrome. Pages never get the Tauri
@@ -226,7 +226,7 @@ does hover, touch samples, haptics and the ink surface.
 
 - At document start, in the main frame of every page (private tabs too),
   `window.appletHost` is frozen, not writable, not configurable:
-  `{name: "zephium", version: 1, pencil, pencilStream, pencilFeedback, inkSurface}`.
+  `{name: "ro", version: 1, pencil, pencilStream, pencilFeedback, inkSurface}`.
 - `pencil` is a frozen object (truthy, as before)
   `{model, hover, squeeze, roll, haptics}`. UIKit names no Pencil model, so
   `model` is `"pro"` once a squeeze or a non-zero roll has been seen, else
@@ -270,7 +270,7 @@ does hover, touch samples, haptics and the ink surface.
   added from the app's own content world). Off, or a new document, puts all
   of it back.
 - The calls post a short JSON string to this page view's own script message
-  handler, `zephiumApplet`. It takes only main-frame messages, at most 256
+  handler, `roApplet`. It takes only main-frame messages, at most 256
   bytes, that parse as exactly one of the three calls, at most 20 at once
   and 60 a second. It reaches nothing else: page views have no Tauri or wry
   IPC.
@@ -283,7 +283,7 @@ does hover, touch samples, haptics and the ink surface.
   never leave the possible state.
 
 Settings > Apple Pencil > Open Pencil test opens a page built into the app
-(`test-pages/pencil.html`, at `https://pencil-test.zephium.invalid/`,
+(`test-pages/pencil.html`, at `https://pencil-test.ro.invalid/`,
 never fetched and never kept in history): a drawing pad, every pointer and
 host value live, both streams (on at load), ink surface, snap, a Scribble
 text field, and a check per signal that turns green when the signal arrives

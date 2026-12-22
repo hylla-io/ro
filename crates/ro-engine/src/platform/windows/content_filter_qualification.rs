@@ -95,7 +95,7 @@ impl Host {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 hInstance: module.into(),
-                lpszClassName: windows_core::w!("ZephiumProtectionQualification"),
+                lpszClassName: windows_core::w!("RoProtectionQualification"),
                 ..Default::default()
             };
             RegisterClassW(&class);
@@ -103,7 +103,7 @@ impl Host {
                 CreateWindowExW(
                     WS_EX_TOOLWINDOW,
                     class.lpszClassName,
-                    windows_core::w!("Zephium Protection Qualification"),
+                    windows_core::w!("ro Protection Qualification"),
                     WS_OVERLAPPEDWINDOW,
                     0,
                     0,
@@ -342,14 +342,14 @@ fn percentiles_use_nearest_rank_and_empty_samples_stay_empty() {
 #[test]
 #[ignore = "physical WebView2 qualifier; run alone with --ignored --nocapture --test-threads=1"]
 fn native_protection_qualification() {
-    let mode = std::env::var("ZEPHIUM_PROTECTION_MODE").unwrap_or_else(|_| "on".into());
+    let mode = std::env::var("RO_PROTECTION_MODE").unwrap_or_else(|_| "on".into());
     assert!(["on", "off", "paused"].contains(&mode.as_str()));
-    let tabs: usize = std::env::var("ZEPHIUM_PROTECTION_TABS")
+    let tabs: usize = std::env::var("RO_PROTECTION_TABS")
         .unwrap_or_else(|_| "1".into())
         .parse()
         .unwrap();
     assert!([1, 10, 30].contains(&tabs));
-    let site = std::env::var("ZEPHIUM_PROTECTION_SITE").unwrap_or_else(|_| "fixture".into());
+    let site = std::env::var("RO_PROTECTION_SITE").unwrap_or_else(|_| "fixture".into());
     let fixture = Fixture::start();
     let url = match site.as_str() {
         "fixture" => format!("{}/heavy", fixture.origin),
@@ -369,7 +369,7 @@ fn native_protection_qualification() {
     let policy = prepare(&rules).unwrap();
     let pause = crate::platform::content_pause::ContentPause::default();
     let counter: ro_core::blocker::BlockedLoadCounter = Arc::default();
-    let counting = std::env::var("ZEPHIUM_PROTECTION_COUNTING").unwrap_or_else(|_| "on".into());
+    let counting = std::env::var("RO_PROTECTION_COUNTING").unwrap_or_else(|_| "on".into());
     assert!(["on", "off"].contains(&counting.as_str()));
     if counting == "on" {
         pause.set_statistics(counter.clone());
@@ -532,7 +532,7 @@ fn native_protection_qualification() {
                 evaluate(
                     &view,
                     r#"(() => {
-                const report = () => globalThis.__zephium_discard_safety_v1__() & ~(512 | 2048);
+                const report = () => globalThis.__ro_discard_safety_v1__() & ~(512 | 2048);
                 if (report() !== 1) return 'clean document rejected';
                 const listener = () => {};
                 addEventListener('beforeunload', listener);
@@ -560,7 +560,7 @@ fn native_protection_qualification() {
                 evaluate(
                     &view,
                     r#"(() => {
-                const report = () => globalThis.__zephium_discard_safety_v1__() & ~(512 | 2048);
+                const report = () => globalThis.__ro_discard_safety_v1__() & ~(512 | 2048);
                 const host = globalThis.qaDiscardHost, input = globalThis.qaDiscardInput;
                 if (!(report() & 4)) return 'closed shadow form missed';
                 const listener = () => {};
@@ -585,7 +585,7 @@ fn native_protection_qualification() {
                 evaluate(
                     &view,
                     r#"(() => {
-                const a = globalThis.__zephium_content_style_v1__;
+                const a = globalThis.__ro_content_style_v1__;
                 const {token, url} = a.inspect();
                 if (globalThis.pageScriptRan) return 'page CSP failed';
                 const first = document.getElementById('first');
@@ -692,7 +692,7 @@ fn native_protection_qualification() {
         "diagnostics":diagnostics, "coverage":*coverage.borrow(), "pages":pages})
     );
     drop(fixture);
-    let idle: u64 = std::env::var("ZEPHIUM_PROTECTION_IDLE_SECONDS")
+    let idle: u64 = std::env::var("RO_PROTECTION_IDLE_SECONDS")
         .unwrap_or_else(|_| "0".into())
         .parse()
         .unwrap();

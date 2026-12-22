@@ -44,11 +44,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// The script message handler name of the applet door.
-pub const DOOR_HANDLER: &str = "zephiumAppletDoor";
+pub const DOOR_HANDLER: &str = "roAppletDoor";
 /// The page-world function a reply calls.
-pub const SETTLE: &str = "__zephiumAppletSettle";
+pub const SETTLE: &str = "__roAppletSettle";
 /// Where the door script leaves its members for the support script.
-pub const DOOR_SLOT: &str = "__zephiumAppletDoor";
+pub const DOOR_SLOT: &str = "__roAppletDoor";
 /// The DOM event fired on `window` when a sync round ends.
 pub const SYNC_EVENT: &str = "applet-sync";
 /// The DOM event that carries the parts of a streamed answer.
@@ -890,7 +890,7 @@ mod tests {
         let ok = settle_script(&call(7), &Ok(json!({"a": "</script>"})));
         assert!(ok.contains("location.protocol === 'applet:'"));
         assert!(ok.contains(&format!(
-            "__zephiumAppletSettle(\"{DOC}\", 7, true, {{\"a\":\"</script>\"}})"
+            "__roAppletSettle(\"{DOC}\", 7, true, {{\"a\":\"</script>\"}})"
         )));
         let err = settle_script(&call(8), &Err("no \"way\"".into()));
         assert!(err.contains("8, false, \"no \\\"way\\\"\")"));

@@ -547,7 +547,7 @@ fn run() -> Result<(), &'static str> {
     }
     let _dpi = FixtureDpi(previous_dpi);
     let directory = tempfile::Builder::new()
-        .prefix("zephium-native-blur-")
+        .prefix("ro-native-blur-")
         .tempdir()
         .map_err(|_| "udf")?;
     let mut udf = OwnedUdf(Some(directory));

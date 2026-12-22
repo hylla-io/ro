@@ -117,6 +117,6 @@ fn keep(app: &AppHandle, id: &str, url: &str, jpeg: Vec<u8>) {
 /// Tells the chrome of one tab's preview, or that it has none now.
 pub(crate) fn emit(app: &AppHandle, preview: TabPreview) {
     if let Err(error) = app.emit(PREVIEW_EVENT, preview) {
-        eprintln!("zephium-mobile: preview event not sent: {error}");
+        eprintln!("ro-mobile: preview event not sent: {error}");
     }
 }

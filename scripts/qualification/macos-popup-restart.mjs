@@ -106,7 +106,7 @@ for (const kind of ["classic", "module"]) {
     writeFileSync(scenario, JSON.stringify([...steps, ...shutdown], null, 2));
     const result = spawnSync(binary, [scenario], {
       cwd: root,
-      env: { ...process.env, LAB_PROFILE: profile, ZEPHIUM_WEBEXT_TRACE: "1" },
+      env: { ...process.env, LAB_PROFILE: profile, RO_WEBEXT_TRACE: "1" },
       encoding: "utf8",
       timeout: 45_000,
       maxBuffer: 2 * 1024 * 1024,
@@ -179,7 +179,7 @@ for (const kind of ["classic", "module"]) {
         env: {
           ...process.env,
           LAB_PROFILE: waiterProfile,
-          ZEPHIUM_WEBEXT_TRACE: "1",
+          RO_WEBEXT_TRACE: "1",
         },
         encoding: "utf8",
         timeout: 45_000,

@@ -1453,7 +1453,7 @@ fn write_atomic(file: &Path, bytes: &[u8], expected: Option<&str>) -> Result<(),
     use std::io::Write;
     let parent = file.parent().ok_or(WorkFileError::Denied)?;
     let _directories = pin_mutation_directory(parent)?;
-    let temp = parent.join(format!(".zephium-{}", WorkArtifactId::generate()));
+    let temp = parent.join(format!(".ro-{}", WorkArtifactId::generate()));
     let result = (|| {
         let mut output = std::fs::OpenOptions::new()
             .write(true)
@@ -2149,7 +2149,7 @@ mod tests {
             ".config/gcloud/accounts",
             "AppData/Roaming/app.zephium",
             ".zephium-native-v1",
-            ".ZEPHIUM-NATIVE-V1/app.zephium.webext-qa/session",
+            ".ZEPHIUM-NATIVE-V1/io.hylla.ro.webext-qa/session",
         ] {
             let folder = home.path().join(protected);
             std::fs::create_dir_all(&folder).unwrap();

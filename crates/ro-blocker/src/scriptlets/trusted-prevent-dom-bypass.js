@@ -1,5 +1,5 @@
 // Implements trusted-prevent-dom-bypass from uBlock Origin's wiki, Resources Library: "trusted-prevent-dom-bypass.js".
-function zephiumTrustedPreventDomBypass(methodPath = '', targetProp = '') {
+function roTrustedPreventDomBypass(methodPath = '', targetProp = '') {
     const path = typeof methodPath === 'string' ? methodPath.split('.') : [];
     const name = path.pop();
     let owner = window;

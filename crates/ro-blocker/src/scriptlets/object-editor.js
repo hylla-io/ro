@@ -1,5 +1,5 @@
 // Shared by the edit scriptlets: a query from uBlock Origin's wiki, "uBO flavored JSONPath", as an edit of one object, or undefined when the query is not one this library reads. Two forms are read: the wiki's v2 grammar, without call() so a list never names a function to run, and the older form today's YouTube rules are written in, read from those rules alone: dotted names and filters on the current node, ended by an assignment. The compiler admits only queries scriptlets.rs's object_query module accepts; the two readers must agree.
-function zephiumObjectEditor(query) {
+function roObjectEditor(query) {
     const text = typeof query === 'string' ? query : '';
     const MAX_NODES = 10000;
     const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);

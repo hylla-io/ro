@@ -611,7 +611,7 @@ impl SemanticRetainedReadEvidence {
             current.url_sources,
         );
         let mut hasher = Sha256::new();
-        hasher.update(b"ZEPHIUM-RETAINED-READ-1\0");
+        hasher.update(b"RO-RETAINED-READ-1\0");
         hasher.update(current.guard);
         for acknowledgement in &current.historical {
             hasher.update(acknowledgement.guard());

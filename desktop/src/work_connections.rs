@@ -634,7 +634,7 @@ impl Drop for SignInLease {
         emit_to_privileged(
             &self.app,
             MAIN_LABEL,
-            "zephium:connection-sign-in",
+            "ro:connection-sign-in",
             &serde_json::json!({
                 "version": 1, "phase": "finished", "profile": self.key.0, "id": self.key.1, "request_id": self.request_id,
             }),
@@ -672,7 +672,7 @@ async fn sign_in_flow(
     emit_to_privileged(
         app,
         MAIN_LABEL,
-        "zephium:connection-sign-in",
+        "ro:connection-sign-in",
         &serde_json::json!({
             "version": 1, "phase": "started", "profile": owner, "id": id, "request_id": request_id,
         }),
@@ -698,7 +698,7 @@ async fn sign_in_flow(
                 emit_to_privileged(
                     &opener,
                     MAIN_LABEL,
-                    "zephium:connection-sign-in",
+                    "ro:connection-sign-in",
                     &serde_json::json!({
                         "version": 1, "phase": "open_requested", "profile": flow_profile, "id": flow_server,
                         "request_id": flow, "operation_id": admission.operation_id,

@@ -233,7 +233,7 @@ impl StaticPolicyCatalog {
     ///
     /// Catalog admission happens before the worker can clone source strings,
     /// so an updater cannot queue oversized deep copies for every profile.
-    /// Zephium's own rules compile with every catalog, so admission keeps a
+    /// ro's own rules compile with every catalog, so admission keeps a
     /// source slot, their bytes, lines and rules free for them and refuses
     /// their ID.
     pub fn new(sources: Vec<PolicySource>) -> Result<Self, CatalogError> {
@@ -322,7 +322,7 @@ pub enum CatalogError {
     /// The sources' candidate rules exceeded the compiler ceiling.
     #[error("blocker catalog has too many rules")]
     TooManyRules,
-    /// A source used the identifier reserved for Zephium's own rules.
+    /// A source used the identifier reserved for ro's own rules.
     #[error("blocker catalog source uses a reserved identifier")]
     ReservedSource,
     /// One source exceeded the immutable per-source byte ceiling.
@@ -503,7 +503,7 @@ impl WorkerBlocker {
         });
         let worker_admission = admission.clone();
         let worker = thread::Builder::new()
-            .name("zephium-blocker".into())
+            .name("ro-blocker".into())
             .spawn(move || {
                 run_worker(receiver, worker_admission, catalog, cache);
                 let _ = done_tx.send(());
@@ -1453,7 +1453,7 @@ fn compile_navigation(
         .collect();
     #[cfg(feature = "qa-test-hosts")]
     sources.push(FilterSource::new(
-        crate::SourceId::new("zephium-qa-badware").expect("a valid source ID"),
+        crate::SourceId::new("ro-qa-badware").expect("a valid source ID"),
         crate::SourceFormat::Standard,
         crate::builtin::QA_BADWARE_RULES.to_owned(),
     ));
@@ -3076,7 +3076,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script"),
+            Arc::from("||ads.ro.invalid^$script"),
         )])
         .unwrap();
         let (replaced_tx, replaced_rx) = mpsc::sync_channel(1);
@@ -3394,14 +3394,14 @@ mod tests {
                 PolicySource::new(
                     SourceId::new(format!("list{n}")).unwrap(),
                     SourceFormat::Standard,
-                    Arc::from(format!("||ads{n}.zephium.invalid^")),
+                    Arc::from(format!("||ads{n}.ro.invalid^")),
                 )
             })
             .collect()
     }
 
     #[test]
-    fn catalog_keeps_a_source_slot_for_zephium_s_own_rules() {
+    fn catalog_keeps_a_source_slot_for_ro_s_own_rules() {
         let limit = crate::CompileLimits::default().max_sources();
         assert!(matches!(
             StaticPolicyCatalog::new(numbered_sources(limit)),
@@ -3415,7 +3415,7 @@ mod tests {
         all(not(target_os = "windows"), feature = "webkit")
     ))]
     #[test]
-    fn a_catalog_one_below_the_source_limit_compiles_with_zephium_s_own_rules() {
+    fn a_catalog_one_below_the_source_limit_compiles_with_ro_s_own_rules() {
         let limit = crate::CompileLimits::default().max_sources();
         let catalog = StaticPolicyCatalog::new(numbered_sources(limit - 1)).unwrap();
         let mut cache = ArtifactCache::new(PolicyCatalog::eager(catalog));
@@ -3427,7 +3427,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_keeps_room_for_zephium_s_own_rule_bytes() {
+    fn catalog_keeps_room_for_ro_s_own_rule_bytes() {
         let limits = crate::CompileLimits::default();
         let source = |id: &str, len: usize| {
             PolicySource::new(
@@ -3451,7 +3451,7 @@ mod tests {
 
     #[cfg(feature = "runtime-exact")]
     #[test]
-    fn the_exact_runtime_target_applies_zephium_s_own_site_exceptions_per_page() {
+    fn the_exact_runtime_target_applies_ro_s_own_site_exceptions_per_page() {
         let rules = Compiler::default()
             .compile(
                 CompileTarget::Runtime,
@@ -3485,7 +3485,7 @@ mod tests {
 
     #[cfg(all(feature = "runtime", not(feature = "runtime-exact")))]
     #[test]
-    fn the_runtime_target_leaves_out_zephium_s_own_site_exceptions() {
+    fn the_runtime_target_leaves_out_ro_s_own_site_exceptions() {
         let compile = |sources| {
             Compiler::default()
                 .compile(CompileTarget::Runtime, sources)
@@ -3513,7 +3513,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_keeps_room_for_zephium_s_own_lines_and_rules() {
+    fn catalog_keeps_room_for_ro_s_own_lines_and_rules() {
         let limits = crate::CompileLimits::default();
         let (own_lines, own_rules) = crate::builtin::line_counts();
         let source = |lines: Vec<&str>| {
@@ -3529,7 +3529,7 @@ mod tests {
             Err(CatalogError::TooManyLines)
         ));
         StaticPolicyCatalog::new(comments(limits.max_physical_lines() - own_lines)).unwrap();
-        let rules = |count: usize| source(vec!["||ads.zephium.invalid^"; count]);
+        let rules = |count: usize| source(vec!["||ads.ro.invalid^"; count]);
         assert!(matches!(
             StaticPolicyCatalog::new(rules(limits.max_rules() - own_rules + 1)),
             Err(CatalogError::TooManyRules)
@@ -3538,11 +3538,11 @@ mod tests {
     }
 
     #[test]
-    fn catalog_refuses_the_id_of_zephium_s_own_rules() {
+    fn catalog_refuses_the_id_of_ro_s_own_rules() {
         let source = PolicySource::new(
             SourceId::new(crate::builtin::ID).unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^"),
+            Arc::from("||ads.ro.invalid^"),
         );
         assert!(matches!(
             StaticPolicyCatalog::new(vec![source]),
@@ -4048,7 +4048,7 @@ mod tests {
             loader_count.fetch_add(1, Ordering::Relaxed);
             let contents = std::fs::read_to_string(&loader_path)
                 .map_err(|_| BlockerCompileFailure::SourceUnavailable)?;
-            if contents != "||ads.zephium.invalid^$script" {
+            if contents != "||ads.ro.invalid^$script" {
                 return Err(BlockerCompileFailure::InvalidSource);
             }
             StaticPolicyCatalog::new(vec![PolicySource::new(
@@ -4070,7 +4070,7 @@ mod tests {
             cache.resolve(Compiler::default(), &mut persistent),
             BlockerCompileOutcome::Failed(BlockerCompileFailure::InvalidSource)
         ));
-        std::fs::write(&source_path, "||ads.zephium.invalid^$script").unwrap();
+        std::fs::write(&source_path, "||ads.ro.invalid^$script").unwrap();
         assert!(matches!(
             cache.resolve(Compiler::default(), &mut persistent),
             BlockerCompileOutcome::Compiled(_)
@@ -4097,7 +4097,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^"),
+            Arc::from("||ads.ro.invalid^"),
         )])
         .unwrap();
 
@@ -4153,7 +4153,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^\n##.released-banner"),
+            Arc::from("||ads.ro.invalid^\n##.released-banner"),
         )])
         .unwrap();
         let released = || {
@@ -4196,10 +4196,10 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^\nnews.zephium.invalid##.healed-banner"),
+            Arc::from("||ads.ro.invalid^\nnews.ro.invalid##.healed-banner"),
         )])
         .unwrap();
-        let page = "https://news.zephium.invalid/";
+        let page = "https://news.ro.invalid/";
         let hides = |rules: &ContentRules| {
             rules
                 .cosmetics()
@@ -4261,7 +4261,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^\nnews.zephium.invalid##.kept-banner"),
+            Arc::from("||ads.ro.invalid^\nnews.ro.invalid##.kept-banner"),
         )])
         .unwrap();
         let mut cold = ArtifactCache::new(PolicyCatalog::eager(catalog.clone()));
@@ -4302,7 +4302,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script"),
+            Arc::from("||ads.ro.invalid^$script"),
         )])
         .unwrap();
 
@@ -4333,7 +4333,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script"),
+            Arc::from("||ads.ro.invalid^$script"),
         )])
         .unwrap();
         let mut cache = ArtifactCache::new(PolicyCatalog::eager(catalog));
@@ -4387,7 +4387,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script"),
+            Arc::from("||ads.ro.invalid^$script"),
         )])
         .unwrap();
         let mut cache = ArtifactCache::new(PolicyCatalog::eager(catalog));
@@ -4425,7 +4425,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script"),
+            Arc::from("||ads.ro.invalid^$script"),
         )])
         .unwrap();
         let mut cache = ArtifactCache::new(PolicyCatalog::eager(catalog));
@@ -4465,7 +4465,7 @@ mod tests {
         let catalog = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("maintained").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script"),
+            Arc::from("||ads.ro.invalid^$script"),
         )])
         .unwrap();
         let mut cache = ArtifactCache::new(PolicyCatalog::eager(catalog));
@@ -4516,7 +4516,7 @@ mod tests {
         let source = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("candidate").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script\n##.candidate-ad"),
+            Arc::from("||ads.ro.invalid^$script\n##.candidate-ad"),
         )])
         .unwrap();
         let loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -4613,7 +4613,7 @@ mod tests {
         let source = StaticPolicyCatalog::new(vec![PolicySource::new(
             SourceId::new("candidate").unwrap(),
             SourceFormat::Standard,
-            Arc::from("||ads.zephium.invalid^$script"),
+            Arc::from("||ads.ro.invalid^$script"),
         )])
         .unwrap();
         let source_available = Arc::new(AtomicBool::new(true));

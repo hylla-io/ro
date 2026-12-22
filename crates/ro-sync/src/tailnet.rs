@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_command_that_does_not_exist_reads_as_missing() {
-        let error = run_bounded("/nonexistent/zephium-tailscale", &[]).unwrap_err();
+        let error = run_bounded("/nonexistent/ro-tailscale", &[]).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
 

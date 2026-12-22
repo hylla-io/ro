@@ -174,7 +174,7 @@ pub(crate) fn zoom_active(app: &AppHandle, shortcut: Shortcut) -> Reply<()> {
 /// show or hide the sidebar.
 pub(crate) fn chrome_command(app: &AppHandle, command: ChromeCommand) {
     if let Err(error) = app.emit(COMMAND_EVENT, command) {
-        eprintln!("zephium-mobile: chrome command not sent: {error}");
+        eprintln!("ro-mobile: chrome command not sent: {error}");
     }
 }
 
@@ -305,7 +305,7 @@ fn save_prefs(app: &AppHandle) {
     let prefs = shared.prefs();
     if let Some(files) = shared.files() {
         if let Err(error) = files.save_prefs(&prefs) {
-            eprintln!("zephium-mobile: settings not saved: {error}");
+            eprintln!("ro-mobile: settings not saved: {error}");
         }
     }
 }

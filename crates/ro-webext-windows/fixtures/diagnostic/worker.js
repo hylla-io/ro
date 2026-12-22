@@ -4,7 +4,7 @@ const attempt = async fn => { try { return await fn(); } catch (error) { return 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   (async () => {
     if (message.op === 'ping') return {started, senderTab: sender.tab, id: chrome.runtime.id};
-    if (message.op === 'actionReports') return globalThis.zephiumLabActionReports;
+    if (message.op === 'actionReports') return globalThis.roLabActionReports;
     if (message.op === 'snapshot') return {
       started,
       tabs: await attempt(() => chrome.tabs.query({})),

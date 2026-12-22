@@ -70,7 +70,7 @@ const WATCH: &str = r##"(() => {
   const initial = shape();
   let active = false, been = false, opened = 0, attempts = 0, samples = 0, marked = false;
   const leaks = new Set();
-  const names = ["__zephiumSemanticRuntimeV1", "__zephiumPageAssistV1", "__zephiumHumanSurveyV1", "__zephiumRecordMediaV1", "__zephiumPixelPrivacyV1"];
+  const names = ["__roSemanticRuntimeV1", "__roPageAssistV1", "__roHumanSurveyV1", "__roRecordMediaV1", "__roPixelPrivacyV1"];
   let running = true;
   const channel = new MessageChannel();
   channel.port1.onmessage = () => {
@@ -85,7 +85,7 @@ const WATCH: &str = r##"(() => {
       for (const name of names) if (name in globalThis) leaks.add(name);
       try {
         const h = window.webkit && window.webkit.messageHandlers;
-        if (h && (h.zephiumPageAssistBootV1 || h.zephiumPageAssistV1 || h.zephiumSemanticRuntimeV1)) leaks.add("handler");
+        if (h && (h.roPageAssistBootV1 || h.roPageAssistV1 || h.roSemanticRuntimeV1)) leaks.add("handler");
       } catch (_) {}
     }
     try { if (globalThis.CSS && CSS.highlights && CSS.highlights.size > 0) marked = true; } catch (_) {}
@@ -376,14 +376,14 @@ impl Fixture {
         let thread_stop = stop.clone();
         let heavy = Arc::new(heavy());
         let worker = std::thread::Builder::new()
-            .name("zephium-page-reader-probe-http".into())
+            .name("ro-page-reader-probe-http".into())
             .spawn(move || {
                 while !thread_stop.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((stream, _)) => {
                             let heavy = heavy.clone();
                             let _ = std::thread::Builder::new()
-                                .name("zephium-page-reader-probe-connection".into())
+                                .name("ro-page-reader-probe-connection".into())
                                 .spawn(move || serve(stream, &heavy));
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -1218,7 +1218,7 @@ fn fixtures(mtm: MainThreadMarker, fixture: &Fixture) -> Result<(), String> {
         "the mark was on the page while it watched",
     )?;
     check(
-        !title.contains("zephium"),
+        !names_ro(&title),
         "nothing the page can see names the panel",
     )?;
     check(
@@ -2072,7 +2072,7 @@ fn assist(mtm: MainThreadMarker, fixture: &Fixture) -> Result<(), String> {
         ),
     )?;
     check(
-        !rows.to_ascii_lowercase().contains("zephium") && !rows.contains("assist-"),
+        !names_ro(&rows) && !rows.contains("assist-"),
         "nothing the page can see names the panel",
     )?;
 
@@ -3006,4 +3006,19 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
     });
     drop(fixture);
     outcome
+}
+
+/// Whether the text holds one of ro's own names: "ro" in any case, not
+/// after a letter and not before a lower-case one ("ro-page", "roPageAssist",
+/// "__ro_x" count; "route", "Prova" do not).
+fn names_ro(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    (0..bytes.len().saturating_sub(1)).any(|at| {
+        bytes[at].eq_ignore_ascii_case(&b'r')
+            && bytes[at + 1].eq_ignore_ascii_case(&b'o')
+            && (at == 0 || !bytes[at - 1].is_ascii_alphabetic())
+            && bytes
+                .get(at + 2)
+                .is_none_or(|next| !next.is_ascii_lowercase())
+    })
 }

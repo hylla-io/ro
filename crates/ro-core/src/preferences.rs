@@ -363,7 +363,7 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
         "zoom.default" => value.parse::<u16>().is_ok_and(|percent| {
             value == percent.to_string() && crate::zoom::DEFAULTS.contains(&percent)
         }),
-        // The Zephium version a notice was last acknowledged at.
+        // The ro version a notice was last acknowledged at.
         "notice.seen-version" | "notice.security-dismissed" => {
             !value.is_empty()
                 && value.len() <= 64

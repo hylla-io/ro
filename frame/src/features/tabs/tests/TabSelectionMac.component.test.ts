@@ -54,7 +54,7 @@ test("Cmd-click selects on macOS while Ctrl-click retains ordinary activation", 
     onSelect: tabs.activate,
   });
   const button = (id: string) =>
-    screen.container.querySelector<HTMLButtonElement>(`[data-zephium-tab-id="${id}"] .tab-open`)!;
+    screen.container.querySelector<HTMLButtonElement>(`[data-ro-tab-id="${id}"] .tab-open`)!;
   const click = (modifiers: MouseEventInit) => {
     button("b").dispatchEvent(new MouseEvent("click", { bubbles: true, ...modifiers }));
     flushSync();

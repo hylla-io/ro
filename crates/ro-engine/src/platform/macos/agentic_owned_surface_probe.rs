@@ -8,7 +8,7 @@ use objc2_foundation::{NSRange, NSString};
 
 use super::*;
 
-pub(super) const ENV: &str = "ZEPHIUM_LOCAL_OWNED_SURFACE_PROBE";
+pub(super) const ENV: &str = "RO_LOCAL_OWNED_SURFACE_PROBE";
 
 pub(super) fn case_from_env() -> Result<Option<&'static str>, &'static str> {
     match std::env::var(ENV) {
@@ -246,7 +246,7 @@ pub(super) fn run(
         // fixed code and no arbitrary page/model arguments. WebKit copies block.
         unsafe {
             let world = objc2_web_kit::WKContentWorld::worldWithName(
-                &NSString::from_str("zephium-fixed-owned-display-command-probe"),
+                &NSString::from_str("ro-fixed-owned-display-command-probe"),
                 MainThreadMarker::new().ok_or("main_thread")?,
             );
             page.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(

@@ -16,7 +16,7 @@
 /// answer, and a newer watch of the same document cancels this one.
 pub const FAVICON_WATCH_JS: &str = r#"(function(last){
   'use strict';
-  var STOP = '__zephium_favicon_stop__';
+  var STOP = '__ro_favicon_stop__';
   var SELECTOR = 'link[rel~="icon"],link[rel~="apple-touch-icon"],' +
       'link[rel~="apple-touch-icon-precomposed"],link[rel~="mask-icon"]';
   var WINDOW_MS = 1500, HARD_MS = 30000;

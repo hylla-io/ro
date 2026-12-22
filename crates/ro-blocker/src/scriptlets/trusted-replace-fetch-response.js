@@ -1,10 +1,10 @@
 // Implements trusted-replace-fetch-response from uBlock Origin's wiki, Resources Library: "trusted-replace-fetch-response.js".
-function zephiumTrustedReplaceFetchResponse(pattern = '', replacement = '', propsToMatch = '', ...options) {
-    const replace = zephiumTextReplacer(pattern, replacement, options);
+function roTrustedReplaceFetchResponse(pattern = '', replacement = '', propsToMatch = '', ...options) {
+    const replace = roTextReplacer(pattern, replacement, options);
     if (replace === null || typeof fetch !== 'function') {
         return;
     }
-    const matches = zephiumRequestMatcher(['propsToMatch', propsToMatch]);
+    const matches = roRequestMatcher(['propsToMatch', propsToMatch]);
     const toString = Object.prototype.toString;
     // fetch() sends the six methods Fetch normalizes in upper case, others as given.
     const method = (text) => {

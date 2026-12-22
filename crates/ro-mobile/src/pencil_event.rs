@@ -30,7 +30,7 @@ pub const CONTRACT_VERSION: u32 = 1;
 
 /// The address of the built-in Pencil test page. `.invalid` never resolves,
 /// so only the app's own loader shows a page there.
-pub const PENCIL_TEST_URL: &str = "https://pencil-test.zephium.invalid/";
+pub const PENCIL_TEST_URL: &str = "https://pencil-test.ro.invalid/";
 
 /// The test page, loaded from the app itself.
 pub const PENCIL_TEST_HTML: &str = include_str!("../test-pages/pencil.html");
@@ -447,7 +447,7 @@ impl Capabilities {
 }
 
 /// Name of the page's script message handler; see `crate::pencil_host`.
-pub const MESSAGE_HANDLER: &str = "zephiumApplet";
+pub const MESSAGE_HANDLER: &str = "roApplet";
 
 /// Runs at document start in the main frame of every page view: a page can
 /// test `window.appletHost` before the first event. `seed` is what the app
@@ -477,8 +477,8 @@ const pencilFeedback = Object.freeze((kind, at) => {{ if (kind !== 'snap' || !at
 const v = window.visualViewport; const ox = v ? v.pageLeft - v.offsetLeft : window.scrollX; const oy = v ? v.pageTop - v.offsetTop : window.scrollY; \
 post({{ op: 'feedback', kind: 'snap', x: at.x + ox, y: at.y + oy }}); }}); \
 const inkSurface = Object.freeze((on) => {{ post({{ op: 'ink', on: !!on }}); }}); \
-const door = (() => {{ try {{ const d = window.__zephiumAppletDoor; delete window.__zephiumAppletDoor; return d && typeof d === 'object' ? d : {{}}; }} catch (_) {{ return {{}}; }} }})(); \
-Object.defineProperty(window, 'appletHost', {{ value: Object.freeze(Object.assign({{}}, door, {{ name: 'zephium', version: 1, pencil, pencilStream, pencilFeedback, inkSurface }})), \
+const door = (() => {{ try {{ const d = window.__roAppletDoor; delete window.__roAppletDoor; return d && typeof d === 'object' ? d : {{}}; }} catch (_) {{ return {{}}; }} }})(); \
+Object.defineProperty(window, 'appletHost', {{ value: Object.freeze(Object.assign({{}}, door, {{ name: 'ro', version: 1, pencil, pencilStream, pencilFeedback, inkSurface }})), \
 writable: false, enumerable: false, configurable: false }}); \
 }} catch (_) {{}} }})();"
     )
@@ -877,13 +877,12 @@ mod tests {
     fn support_script_defines_a_frozen_host_and_reaches_only_its_handler() {
         let script = support_script(Capabilities::default());
         assert!(script.contains("'appletHost'"));
-        assert!(script.contains(
-            "name: 'zephium', version: 1, pencil, pencilStream, pencilFeedback, inkSurface"
-        ));
+        assert!(script
+            .contains("name: 'ro', version: 1, pencil, pencilStream, pencilFeedback, inkSurface"));
         assert!(script.contains("writable: false"));
         assert!(script.contains("configurable: false"));
         assert!(script.contains("Object.freeze({ get model()"));
-        assert!(script.contains("window.webkit.messageHandlers[\"zephiumApplet\"]"));
+        assert!(script.contains("window.webkit.messageHandlers[\"roApplet\"]"));
         assert_eq!(script.matches("postMessage").count(), 1);
         assert!(!script.contains("__TAURI"));
         assert!(!script.contains("ipc"));

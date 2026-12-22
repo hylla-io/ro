@@ -97,7 +97,7 @@ impl PendingWrite {
         if original.as_ref().map(|file| file.digest.as_str()) != expected {
             return Err(WorkFileError::Changed);
         }
-        let temporary = CString::new(format!(".zephium-{}", WorkArtifactId::generate()))
+        let temporary = CString::new(format!(".ro-{}", WorkArtifactId::generate()))
             .map_err(|_| WorkFileError::Denied)?;
         let fd = unsafe {
             libc::openat(

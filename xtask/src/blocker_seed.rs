@@ -1558,7 +1558,7 @@ fn deterministic_gzip(raw: &[u8]) -> Result<Vec<u8>, String> {
         .finish()
         .map_err(|error| format!("cannot finish blocker seed compression: {error}"))?;
     if compressed.get(..GZIP_HEADER.len()) != Some(GZIP_HEADER.as_slice()) {
-        return Err("gzip encoder did not produce Zephium's canonical header".into());
+        return Err("gzip encoder did not produce ro's canonical header".into());
     }
     Ok(compressed)
 }

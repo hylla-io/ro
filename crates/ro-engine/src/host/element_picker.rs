@@ -90,7 +90,7 @@ impl EngineHost {
                 ) {
                     let args = serde_json::json!([token, old.url]);
                     let _ = view.evaluate_script(&format!(
-                        "((p)=>globalThis.__zephium_content_style_v1__?.stopPicker(...p))({args})"
+                        "((p)=>globalThis.__ro_content_style_v1__?.stopPicker(...p))({args})"
                     ));
                 }
             }
@@ -134,7 +134,7 @@ impl EngineHost {
         let hex = format!("{:016x}", session.session);
         let script = if matches!(request, ElementPickerRequest::Start) {
             format!(
-                "globalThis.__zephium_content_style_v1__?.beginEncoded({})",
+                "globalThis.__ro_content_style_v1__?.beginEncoded({})",
                 serde_json::json!(hex)
             )
         } else {
@@ -149,13 +149,13 @@ impl EngineHost {
             let args = serde_json::json!([token, session.url, hex]);
             match request {
                 ElementPickerRequest::Read { .. } => format!(
-                    "((p)=>globalThis.__zephium_content_style_v1__?.pickerEncoded(...p))({args})"
+                    "((p)=>globalThis.__ro_content_style_v1__?.pickerEncoded(...p))({args})"
                 ),
                 ElementPickerRequest::Preview { enabled, .. } => format!(
-                    "((p)=>{{const a=globalThis.__zephium_content_style_v1__;return a?.preview(...p,{enabled})?a.pickerEncoded(...p):null;}})({args})"
+                    "((p)=>{{const a=globalThis.__ro_content_style_v1__;return a?.preview(...p,{enabled})?a.pickerEncoded(...p):null;}})({args})"
                 ),
                 ElementPickerRequest::Stop { .. } => format!(
-                    "((p)=>{{const a=globalThis.__zephium_content_style_v1__;return a?.stopPicker(p[0],p[1])?a.pickerEncoded(...p):null;}})({args})"
+                    "((p)=>{{const a=globalThis.__ro_content_style_v1__;return a?.stopPicker(p[0],p[1])?a.pickerEncoded(...p):null;}})({args})"
                 ),
                 ElementPickerRequest::Start => unreachable!(),
             }

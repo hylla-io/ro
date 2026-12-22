@@ -1741,7 +1741,7 @@ pub(crate) fn shutdown(done: Box<dyn FnOnce(bool) + Send>) {
             // child process and UDF resource has been released. Keep the app
             // shutdown barrier open for one globally bounded proof wait.
             let spawned = std::thread::Builder::new()
-                .name("zephium-webview2-shutdown".into())
+                .name("ro-webview2-shutdown".into())
                 .spawn(move || {
                     let finish = |clean: bool| {
                         if !clean {

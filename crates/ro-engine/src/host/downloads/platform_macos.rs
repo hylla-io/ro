@@ -869,9 +869,7 @@ impl Downloads {
         panel.setCanChooseDirectories(true);
         panel.setCanChooseFiles(false);
         panel.setAllowsMultipleSelection(false);
-        panel.setMessage(Some(&NSString::from_str(
-            "Choose where Zephium saves downloads",
-        )));
+        panel.setMessage(Some(&NSString::from_str("Choose where ro saves downloads")));
         if self.stopping.get()
             || self.retired.borrow().contains(&partition.profile())
             || !window.isVisible()
@@ -914,7 +912,7 @@ impl Downloads {
                 let sender = manager.sender.clone();
                 let preferences = preferences.clone();
                 if std::thread::Builder::new()
-                    .name("zephium-download-directory".into())
+                    .name("ro-download-directory".into())
                     .spawn(move || {
                         let result =
                             super::super::download_files::select_directory(PathBuf::from(path));

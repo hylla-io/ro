@@ -348,7 +348,7 @@ impl Downloads {
                 self.work.set(self.work.get() + 1);
                 let sender = self.sender.clone();
                 if std::thread::Builder::new()
-                    .name("zephium-download-file-check".into())
+                    .name("ro-download-file-check".into())
                     .spawn(move || {
                         #[cfg(target_os = "macos")]
                         let result = verify_file(&path, &identity);

@@ -1,6 +1,6 @@
 //! A pairing link a page shows: `ro-sync://pair?...` for the Mac's
 //! history sync, `ro-applet://pair?...` for an applet's server (or either
-//! in its old `zephium-` scheme). A
+//! in its old `ro-` scheme). A
 //! person who taps one in a page goes to the same pairing question as a link
 //! iOS opens or one pasted in Settings; nothing pairs until they confirm.
 //! A page cannot ask on its own: only a link activation in the main frame,

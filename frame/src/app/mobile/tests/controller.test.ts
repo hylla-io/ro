@@ -607,7 +607,7 @@ describe("MobileController", () => {
     await app.openKeyboardTest();
     expect(app.sheet).toBeNull();
     expect(transport.calls.at(-1)?.command).toBe("keyboard_test_open");
-    expect(app.activeTab?.url).toBe("https://keyboard-test.zephium.invalid/");
+    expect(app.activeTab?.url).toBe("https://keyboard-test.ro.invalid/");
   });
 
   it("opens the address field when native asks, as for Command-L on a page", async () => {

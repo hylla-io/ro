@@ -13,7 +13,7 @@ test('observer reports per-tab icons only after a native per-tab setIcon succeed
   vm.runInNewContext(source, {chrome});
   const snapshot = (tabId, sender = 'own') => {
     let result;
-    listener({__zephiumActionSnapshot: true, tabId}, {id: sender}, value => { result = value; });
+    listener({__roActionSnapshot: true, tabId}, {id: sender}, value => { result = value; });
     return result;
   };
   assert.equal(snapshot(1).perTabIcons, false);
@@ -47,5 +47,5 @@ test('observer never throws into the extension after the worker replaces its chr
   await chrome.action.setTitle({title: 'x'});
   await Promise.resolve();
   assert.equal(sent.length, 2);
-  assert.equal(sent.every(message => message.__zephiumActionChanged === true), true);
+  assert.equal(sent.every(message => message.__roActionChanged === true), true);
 });

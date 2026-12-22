@@ -246,7 +246,7 @@ test("pages and workers get every API fix", async () => {
     assert.equal(typeof chrome.webNavigation.onHistoryStateUpdated.addListener, "function", kind);
     assert.equal(typeof chrome.notifications.create, "function", kind);
     assert.equal(await chrome.notifications.create("n1", { title: "t", message: "m" }), "n1", kind);
-    assert.match(await chrome.notifications.create({ title: "t", message: "m" }), /^zephium-/, kind);
+    assert.match(await chrome.notifications.create({ title: "t", message: "m" }), /^ro-/, kind);
     assert.equal(await chrome.notifications.update("n1", { progress: 50 }), true, kind);
     assert.equal(await chrome.notifications.update("gone", { progress: 50 }), false, kind);
     assert.match(chrome.identity.getRedirectURL("cb"), /^https:\/\/abcdefghijklmnopabcdefghijklmnop\.chromiumapp\.org\/cb$/);

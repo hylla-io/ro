@@ -170,7 +170,7 @@ pub struct Ivars {
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumSidebarResizeControl"]
+    #[name = "RoSidebarResizeControl"]
     #[ivars = Ivars]
     pub(super) struct Control;
     impl Control {
@@ -277,7 +277,7 @@ define_class!(
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumSidebarResizeGuide"]
+    #[name = "RoSidebarResizeGuide"]
     struct Guide;
     impl Guide {
         #[unsafe(method(hitTest:))]
@@ -494,7 +494,7 @@ impl Control {
                 CATransaction::setCompletionBlock(Some(&completed));
             }
             layer.setOpacity(0.0);
-            layer.addAnimation_forKey(&animation, Some(ns_string!("zephium.sidebar-guide.fade")));
+            layer.addAnimation_forKey(&animation, Some(ns_string!("ro.sidebar-guide.fade")));
             CATransaction::commit();
         }
     }

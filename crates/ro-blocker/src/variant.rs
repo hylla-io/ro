@@ -64,7 +64,7 @@ impl CosmeticVariant {
     }
 }
 
-/// One cosmetic policy of every source of `catalogs` and Zephium's own rules
+/// One cosmetic policy of every source of `catalogs` and ro's own rules
 /// where the native target compiles them, as a compile of them all would make.
 fn build(catalogs: &[PolicyCatalog]) -> Result<Arc<CosmeticPolicy>, BlockerCompileFailure> {
     let limits = CompileLimits::default();
@@ -264,7 +264,7 @@ mod tests {
             .map(|rule| rule["action"]["type"].as_str().unwrap())
             .collect();
         // Its two network rules block; its hiding rules are not in it, and
-        // nothing a WebKit list of Zephium's may not hold is.
+        // nothing a WebKit list of ro's may not hold is.
         assert!(!actions.is_empty());
         assert!(
             actions.iter().all(|action| *action == "block"),

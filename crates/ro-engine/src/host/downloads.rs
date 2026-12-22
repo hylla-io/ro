@@ -382,7 +382,7 @@ impl Downloads {
         self.work.set(self.work.get() + 1);
         let sender = self.sender.clone();
         if std::thread::Builder::new()
-            .name("zephium-download-destination".into())
+            .name("ro-download-destination".into())
             .spawn(move || {
                 let result = Destination::prepare(id, path, expected_directory);
                 let _ = sender.send(Message::Prepared(id, result));
@@ -538,7 +538,7 @@ impl Downloads {
         self.work.set(self.work.get() + 1);
         let sender = self.sender.clone();
         if std::thread::Builder::new()
-            .name("zephium-download-publish".into())
+            .name("ro-download-publish".into())
             .spawn(move || {
                 let _ = sender.send(Message::Finalized(
                     id,
@@ -891,7 +891,7 @@ impl Downloads {
         self.work.set(self.work.get() + 1);
         let sender = self.sender.clone();
         if std::thread::Builder::new()
-            .name("zephium-download-cleanup".into())
+            .name("ro-download-cleanup".into())
             .spawn(move || {
                 drop(destination);
                 let _ = sender.send(Message::Cleaned);

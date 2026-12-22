@@ -381,7 +381,7 @@ mod macos {
             let worker_stop = Arc::clone(&stop);
             let worker_failed = Arc::clone(&failed);
             let worker = std::thread::Builder::new()
-                .name("zephium-agentic-probe-control".to_owned())
+                .name("ro-agentic-probe-control".to_owned())
                 .spawn(move || read_stdin(sender, &worker_stop, &worker_failed, stop_reader))
                 .map_err(|_| ())?;
             Ok(Self {

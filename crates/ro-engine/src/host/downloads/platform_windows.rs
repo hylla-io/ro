@@ -961,7 +961,7 @@ impl Downloads {
         };
         let dialog = match dialog(
             true,
-            "Choose where Zephium saves downloads",
+            "Choose where ro saves downloads",
             preferences.directory.as_deref().map(Path::new),
             None,
         ) {
@@ -1002,7 +1002,7 @@ impl Downloads {
         self.work.set(self.work.get() + 1);
         let sender = self.sender.clone();
         if std::thread::Builder::new()
-            .name("zephium-download-directory".into())
+            .name("ro-download-directory".into())
             .spawn(move || {
                 let result = super::super::download_files::select_directory(path);
                 let _ = sender.send(Message::DirectorySelected(request, preferences, result));

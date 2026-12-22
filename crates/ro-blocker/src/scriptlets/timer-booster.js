@@ -1,6 +1,6 @@
 // Shared by the timer boosters: the needle, delay and boost ratio uBlock Origin's Resources Library documents for "nano-setTimeout-booster.js".
-function zephiumBoostTimer(name, needle, delay, ratio) {
-    const callback = zephiumPattern(needle === undefined ? '' : String(needle));
+function roBoostTimer(name, needle, delay, ratio) {
+    const callback = roPattern(needle === undefined ? '' : String(needle));
     const wanted = delay === undefined || delay === '' ? 1000 : delay === '*' ? '*' : Number(delay);
     if (wanted !== '*' && !Number.isInteger(wanted)) {
         return;

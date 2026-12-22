@@ -2,7 +2,7 @@
 //!
 //! AppKit hides the traffic lights when a window enters fullscreen and shows
 //! them again only while the pointer is in the top-left region. The controls
-//! Zephium draws in their place must follow that pointer, not a one-shot
+//! ro draws in their place must follow that pointer, not a one-shot
 //! entrance animation: they appear as soon as the pointer enters the corner
 //! and stay there however long it lingers. They go only when the pointer
 //! leaves. This is the state behind those decisions, independent of AppKit so

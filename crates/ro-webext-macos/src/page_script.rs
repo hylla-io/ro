@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(classify_unload_error(&error), Ok(()));
         let foreign = unsafe {
             NSError::errorWithDomain_code_userInfo(
-                &NSString::from_str("app.zephium.tests.not-webkit"),
+                &NSString::from_str("io.hylla.ro.tests.not-webkit"),
                 WKWebExtensionContextError::NotLoaded.0,
                 None,
             )

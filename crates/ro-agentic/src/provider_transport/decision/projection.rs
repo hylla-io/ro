@@ -353,7 +353,7 @@ impl DecisionObservation {
     #[cfg(feature = "probe-harness")]
     pub fn record_anonymous_eval_request(&self) {
         static RECORDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let Some(directory) = std::env::var_os("ZEPHIUM_PROBE_DECISION_RECORD") else {
+        let Some(directory) = std::env::var_os("RO_PROBE_DECISION_RECORD") else {
             return;
         };
         if self.account.account() != AgentAccountScope::Anonymous {

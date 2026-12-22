@@ -619,7 +619,7 @@ impl SqliteStore {
             Arc::new(Mutex::new(PagePermissionMutationAdmission::default()));
         let (actor_exited, actor_exit) = mpsc::sync_channel(1);
         let join = thread::Builder::new()
-            .name("zephium-store".into())
+            .name("ro-store".into())
             .spawn(move || {
                 // Send the exit proof only after `actor` has returned and its
                 // Hub/SQLite connections have been dropped. Preserve panic

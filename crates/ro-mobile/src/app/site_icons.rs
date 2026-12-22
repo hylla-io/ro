@@ -113,19 +113,19 @@ fn keep(app: &AppHandle, take: impl FnOnce(&mut SiteIcons) -> Vec<PageIcon>) {
     };
     if let (Some(saved), Some(files)) = (saved, shared.files().cloned()) {
         let spawned = std::thread::Builder::new()
-            .name("zephium-icons-save".into())
+            .name("ro-icons-save".into())
             .spawn(move || {
                 if let Err(error) = files.save_icons(&saved) {
-                    eprintln!("zephium-mobile: icons not saved: {error}");
+                    eprintln!("ro-mobile: icons not saved: {error}");
                 }
             });
         if let Err(error) = spawned {
-            eprintln!("zephium-mobile: icons not saved: {error}");
+            eprintln!("ro-mobile: icons not saved: {error}");
         }
     }
     if !fresh.is_empty() {
         if let Err(error) = app.emit(ICONS_EVENT, fresh) {
-            eprintln!("zephium-mobile: icons event not sent: {error}");
+            eprintln!("ro-mobile: icons event not sent: {error}");
         }
     }
 }
@@ -139,7 +139,7 @@ pub(crate) fn save(shared: &Shared) {
     };
     if let (Some(saved), Some(files)) = (saved, shared.files()) {
         if let Err(error) = files.save_icons(&saved) {
-            eprintln!("zephium-mobile: icons not saved: {error}");
+            eprintln!("ro-mobile: icons not saved: {error}");
         }
     }
 }

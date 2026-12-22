@@ -279,11 +279,11 @@
   <div
     class="sentinel"
     aria-hidden="true"
-    data-zephium-tab-id={tab.id}
-    data-zephium-tab-url={tab.url ?? ""}
-    data-zephium-projection-revision={tab.projection_revision}
+    data-ro-tab-id={tab.id}
+    data-ro-tab-url={tab.url ?? ""}
+    data-ro-projection-revision={tab.projection_revision}
   >
-    <span data-zephium-tab-label>{tab.title}</span>
+    <span data-ro-tab-label>{tab.title}</span>
   </div>
 {/if}
 <section
@@ -343,7 +343,7 @@
       </span>
       <input
         bind:this={address}
-        data-zephium-address
+        data-ro-address
         type="text"
         aria-label={m.work_pane_address()}
         autocomplete="off"

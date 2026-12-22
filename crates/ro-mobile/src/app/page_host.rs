@@ -110,7 +110,7 @@ unsafe impl Encode for CgPath {
 define_class!(
     #[unsafe(super(UIView, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPageHost"]
+    #[name = "RoPageHost"]
     /// Holds the page views; see the module docs.
     pub(crate) struct PageHost;
 
@@ -171,7 +171,7 @@ pub(crate) struct ButtonIvars {
 define_class!(
     #[unsafe(super(UIView, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumNavigationButton"]
+    #[name = "RoNavigationButton"]
     #[ivars = ButtonIvars]
     /// The floating button; see the module docs.
     pub(crate) struct NavButton;
@@ -232,7 +232,7 @@ pub(crate) struct ControlIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumNavigationControl"]
+    #[name = "RoNavigationControl"]
     #[ivars = ControlIvars]
     /// Target and delegate of the button's and the page's recognizers, and
     /// the keyboard's observer.
@@ -334,7 +334,7 @@ pub(crate) struct WatchIvars {
 define_class!(
     #[unsafe(super(UIGestureRecognizer, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPencilWatch"]
+    #[name = "RoPencilWatch"]
     #[ivars = WatchIvars]
     /// Counts Apple Pencil touches anywhere in the window and recognizes
     /// nothing: it never takes a touch from the page.
@@ -715,7 +715,7 @@ fn make_button(mtm: MainThreadMarker, app: &AppHandle) -> (Retained<NavButton>, 
         let () = msg_send![&*button, setIsAccessibilityElement: true];
         let traits = objc2_ui_kit::UIAccessibilityTraitButton;
         let () = msg_send![&*button, setAccessibilityTraits: traits];
-        let id = NSString::from_str("zephium-navigation-button");
+        let id = NSString::from_str("ro-navigation-button");
         let () = msg_send![&*button, setAccessibilityIdentifier: &*id];
         // A trackpad or mouse pointer takes the system's effect over it
         // (iOS 13.4).
@@ -1172,7 +1172,7 @@ pub(crate) fn toggle(app: &AppHandle) {
 fn press(app: &AppHandle) {
     if with_host(|host| host.applet).unwrap_or(false) {
         if let Err(error) = ops::leave_applet(app) {
-            eprintln!("zephium-mobile: the applet was not left: {error}");
+            eprintln!("ro-mobile: the applet was not left: {error}");
         }
     } else {
         toggle(app);

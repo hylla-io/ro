@@ -21,7 +21,7 @@ function Run-Case([string]$Name, [object[]]$Steps) {
 $grammar = Run-Case 'grammarly' @(
     @{human_visible=$true;adopt_new_windows=$true;navigate='$ORIGIN/form'},
     @{load=(Package 'kbfnbcaeplbcioakkpcpgfkobkghlhen');prepare_windows=$true},
-    @{view='manager'}, @{in='manager';navigate='chrome-extension://$ID/zephium-windows-host/host.html'},
+    @{view='manager'}, @{in='manager';navigate='chrome-extension://$ID/ro-windows-host/host.html'},
     @{sleep=2000}, @{in='manager';capture_human=$true},
     @{view='popup';window=$true;target_human=$true}, @{in='popup';popup=$true}, @{sleep=5000},
     # Diagnostic DOM click, not evidence of physical user activation. No login is submitted.
@@ -34,7 +34,7 @@ $menu = Run-Case 'context-menu' @(
     @{human_visible=$true;navigate='$ORIGIN/form'},
     @{load=(Package 'nngceckbapebfimnlniiiahkandclblb')},
     @{view='observer'}, @{in='observer';popup=$true}, @{sleep=3000},
-    @{in='observer';eval="return chrome.contextMenus.create({id:'zephium-lab',title:'Zephium lab command',contexts:['editable']})"},
+    @{in='observer';eval="return chrome.contextMenus.create({id:'ro-lab',title:'ro lab command',contexts:['editable']})"},
     @{focus_human=$true},
     @{cdp='Input.dispatchMouseEvent';params=@{type='mousePressed';x=70;y=90;button='right';clickCount=1}},
     @{cdp='Input.dispatchMouseEvent';params=@{type='mouseReleased';x=70;y=90;button='right';clickCount=1}},
@@ -44,7 +44,7 @@ if (-not ($menu | Where-Object { $_.kind -eq 'context_menu' -and $_.value.names 
 $password = Run-Case '1password' @(
     @{human_visible=$true;navigate='$ORIGIN/form'},
     @{load=(Package 'aeblfdkhhhdcdjpifhhbdiojplfjncoa');prepare_windows=$true},
-    @{view='manager'}, @{in='manager';navigate='chrome-extension://$ID/zephium-windows-host/host.html'},
+    @{view='manager'}, @{in='manager';navigate='chrome-extension://$ID/ro-windows-host/host.html'},
     @{sleep=4000}, @{in='manager';capture_human=$true},
     @{in='manager';eval='const tabs=await chrome.tabs.query({windowId:$HUMAN_WINDOW});return {popup:await chrome.action.getPopup({tabId:tabs[0].id}),manifest:chrome.runtime.getManifest().action}';label='native-action-state'},
     @{native_action=$true;label='native-action-command'},

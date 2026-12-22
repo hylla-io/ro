@@ -7,7 +7,7 @@
   if (!action || !runtime) return;
   const icons = new Map();
   const notify = () => {
-    try { runtime.sendMessage({__zephiumActionChanged: true}).catch(() => {}); } catch { /* Never reach the extension's own call. */ }
+    try { runtime.sendMessage({__roActionChanged: true}).catch(() => {}); } catch { /* Never reach the extension's own call. */ }
   };
   for (const method of ['setTitle', 'setBadgeText', 'setIcon', 'setPopup', 'enable', 'disable']) {
     const original = action[method];
@@ -37,7 +37,7 @@
     };
   }
   runtime.onMessage.addListener((message, sender, reply) => {
-    if (sender.id === runtime.id && message?.__zephiumActionSnapshot === true) {
+    if (sender.id === runtime.id && message?.__roActionSnapshot === true) {
       reply({icon: icons.get(message.tabId) || icons.get(-1) || null,
         perTabIcons: icons.size > (icons.has(-1) ? 1 : 0)});
     }

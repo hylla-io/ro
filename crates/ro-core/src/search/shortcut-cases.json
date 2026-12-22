@@ -176,9 +176,9 @@
     "trigger": "none"
   },
   {
-    "input": "gh zephium",
+    "input": "gh ro",
     "shortcut": "github",
-    "query": "zephium",
+    "query": "ro",
     "trigger": "keyword"
   },
   {

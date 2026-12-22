@@ -1,6 +1,6 @@
 {
-  "productName": "Zephium Protection QA",
-  "identifier": "app.zephium.protection-qa",
+  "productName": "ro test",
+  "identifier": "io.hylla.ro.protection-qa",
   "build": {
     "devUrl": null
   },
@@ -9,7 +9,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Zephium Protection QA",
+        "title": "ro test",
         "width": 1200,
         "height": 800,
         "minWidth": 680,

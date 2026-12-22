@@ -12,14 +12,14 @@ From PowerShell in the reviewed checkout:
 
 ```powershell
 $env:CARGO_INCREMENTAL = "0"
-$env:CARGO_TARGET_DIR = Join-Path $env:TEMP "zephium-handoff-target"
+$env:CARGO_TARGET_DIR = Join-Path $env:TEMP "ro-handoff-target"
 cargo test -p ro-agentic --lib work_browser_human
 cargo test -p ro-engine --features agentic-browser wall_proof_tests
 cargo test -p ro-app --features work-runtime,work-execution --lib work_
 cargo test -p ro-work-composition --features durable-runtime --lib
 cargo build -p ro-terra-macos-probe --features durable-runtime --bin windows-work-probe
 
-$handoffEvidence = Join-Path $env:TEMP "zephium-handoff-evidence"
+$handoffEvidence = Join-Path $env:TEMP "ro-handoff-evidence"
 New-Item -ItemType Directory -Force $handoffEvidence | Out-Null
 $handoffProbe = Join-Path $handoffEvidence "windows-work-probe.exe"
 Copy-Item (Join-Path $env:CARGO_TARGET_DIR "debug/windows-work-probe.exe") $handoffProbe

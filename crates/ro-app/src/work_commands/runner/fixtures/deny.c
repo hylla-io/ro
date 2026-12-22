@@ -92,7 +92,7 @@ int main(int argc, char **argv) {
         if (write(fd, state, strlen(state)) < 0) { close(fd); return 4; }
         close(fd); sleep(3);
     } else if (!strcmp(argv[1], "environment")) {
-        puts(getenv("SSH_AUTH_SOCK") || getenv("GITHUB_TOKEN") || getenv("ZEPHIUM_RUNNER_PARENT_SENTINEL") ? "present" : "absent");
+        puts(getenv("SSH_AUTH_SOCK") || getenv("GITHUB_TOKEN") || getenv("RO_RUNNER_PARENT_SENTINEL") ? "present" : "absent");
     } else if (!strcmp(argv[1], "hold") && argc == 3) {
         int fd = open(argv[2], O_WRONLY | O_CREAT | O_EXCL, 0600);
         if (fd < 0) return 3;

@@ -2,12 +2,12 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $results = Join-Path $repo ('target\webext-worker-compat\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $fixture = Join-Path $results 'fixture'
-$hostDir = Join-Path $fixture 'zephium-windows-host'
+$hostDir = Join-Path $fixture 'ro-windows-host'
 New-Item -ItemType Directory -Path $hostDir -Force | Out-Null
 $utf8 = [Text.UTF8Encoding]::new($false)
 # Reuse the public lab key, never an installed extension's storage or identity.
 $manifest = Get-Content (Join-Path $PSScriptRoot 'fixtures\storage\manifest.json') -Raw | ConvertFrom-Json
-$manifest.name = 'Zephium browser API qualifier'
+$manifest.name = 'ro browser API qualifier'
 $manifest.PSObject.Properties.Remove('content_scripts')
 $manifest.action = @{default_title='Action qualifier'}
 [IO.File]::WriteAllText((Join-Path $fixture 'manifest.json'), ($manifest | ConvertTo-Json -Depth 10), $utf8)
@@ -18,12 +18,12 @@ Copy-Item (Join-Path $repo 'crates\ro-webext\src\windows\worker-compat.js') (Joi
 $steps = @(
     @{human_visible=$true;adopt_new_windows=$true;navigate='$ORIGIN/form'},
     @{load=$fixture}, @{view='host';window=$true},
-    @{in='host';navigate='chrome-extension://$ID/zephium-windows-host/host.html'}, @{sleep=1000},
+    @{in='host';navigate='chrome-extension://$ID/ro-windows-host/host.html'}, @{sleep=1000},
     @{in='host';eval='globalThis.results=[]; for (const callback of [false,true]) chrome.runtime.sendMessage({op:"create",url:"$ORIGIN/same",callback}).then(result=>results.push(result)); return "started";'},
     @{sleep=2000},
     @{in='host';label='creates';eval='return {results,worker:await chrome.runtime.sendMessage({op:"results"})};'},
     @{in='host';capture_human=$true},
-    @{in='host';label='click';eval='const [tab]=await chrome.tabs.query({windowId:$HUMAN_WINDOW}); return await chrome.runtime.sendMessage({__zephiumActionClick:true,tabId:tab.id});'},
+    @{in='host';label='click';eval='const [tab]=await chrome.tabs.query({windowId:$HUMAN_WINDOW}); return await chrome.runtime.sendMessage({__roActionClick:true,tabId:tab.id});'},
     @{sleep=500}, @{in='host';label='clicked';eval='return await chrome.runtime.sendMessage({op:"results"});'}
 )
 $scenario = Join-Path $results 'scenario.json'

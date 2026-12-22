@@ -27,7 +27,7 @@ struct DelegateIvars {
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "ZephiumFindDelegate"]
+    #[name = "RoFindDelegate"]
     #[ivars = DelegateIvars]
     struct FindDelegate;
 

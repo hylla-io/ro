@@ -191,7 +191,7 @@ pub struct NavigationFailure {
     /// commits in it.
     pub covers_page: bool,
     /// A refused page the person may open anyway: only where the refusal is
-    /// Zephium's own check, which an allowance lifts.
+    /// ro's own check, which an allowance lifts.
     pub can_continue: bool,
 }
 

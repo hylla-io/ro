@@ -44,7 +44,7 @@ async function field() {
     store_ask: null,
   });
   const screen = await render(AddressField);
-  const address = screen.container.querySelector<HTMLInputElement>("[data-zephium-address]")!;
+  const address = screen.container.querySelector<HTMLInputElement>("[data-ro-address]")!;
   return { screen, address, tab };
 }
 

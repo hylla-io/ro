@@ -179,13 +179,13 @@ describe("theme startup lifecycle", () => {
     expect(harness.media.addEventListener).not.toHaveBeenCalled();
   });
 
-  it("derives a chosen custom theme even when its seeds are Zephium's", async () => {
+  it("derives a chosen custom theme even when its seeds are ro's", async () => {
     const theme = await import("../theme");
     const { preset, serializeTheme } = await import("../palette");
-    const zephium = preset("zephium")!;
+    const ro = preset("zephium")!;
     theme.applyCustomization({
       theme: "custom",
-      custom: serializeTheme({ light: zephium.light, dark: zephium.dark }),
+      custom: serializeTheme({ light: ro.light, dark: ro.dark }),
       level: "50",
       contrast: false,
       font: "system",
@@ -193,7 +193,7 @@ describe("theme startup lifecycle", () => {
       codeFont: "system",
     });
     expect(harness.attributes.has("data-palette")).toBe(true);
-    expect(harness.style.get("--seed-dark-bg")).toBe(zephium.dark.bg);
+    expect(harness.style.get("--seed-dark-bg")).toBe(ro.dark.bg);
   });
 
   it("keeps graphite when the stored custom theme does not resolve", async () => {

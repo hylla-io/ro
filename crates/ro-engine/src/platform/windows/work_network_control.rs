@@ -169,7 +169,7 @@ fn native_filter_union_preserves_fetch_post_and_refuses_unapproved_document_post
 fn run() -> Result<(), &'static str> {
     let mut server = Server::start()?;
     let directory = tempfile::Builder::new()
-        .prefix("zephium-native-network-")
+        .prefix("ro-native-network-")
         .tempdir()
         .map_err(|_| "directory")?;
     let path = directory.path().to_owned();
@@ -367,7 +367,7 @@ fn run_frame_retirement(
     }
 
     let directory = tempfile::Builder::new()
-        .prefix("zephium-native-frame-")
+        .prefix("ro-native-frame-")
         .tempdir()
         .map_err(|_| "directory")?;
     let path = directory.path().to_owned();

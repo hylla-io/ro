@@ -3,7 +3,7 @@
   "use strict";
   const expected = __FORM_URL__;
   const owner = document;
-  const key = "__zephiumPublicFormSubmitReceiptV1";
+  const key = "__roPublicFormSubmitReceiptV1";
   if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
   let count = 0;
   let uncertain = location.href !== expected || document.readyState !== "loading";

@@ -57,7 +57,7 @@ const DEFAULT_FPS: f64 = 60.0;
 /// `WKUserScriptInjectionTimeAtDocumentStart` (WKUserScript.h).
 const INJECT_AT_DOCUMENT_START: isize = 0;
 /// The content world the ink style sheet is added from.
-const APP_WORLD: &str = "zephium";
+const APP_WORLD: &str = "ro";
 
 pub(crate) struct ControlIvars {
     id: String,
@@ -70,7 +70,7 @@ pub(crate) struct ControlIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPencilPageControl"]
+    #[name = "RoPencilPageControl"]
     #[ivars = ControlIvars]
     /// One page view's script message handler, hover target, and the
     /// delegate of its recognizers and Scribble interactions.
@@ -118,7 +118,7 @@ pub(crate) struct SampleIvars {
 define_class!(
     #[unsafe(super(UIGestureRecognizer, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPencilSampleRecognizer"]
+    #[name = "RoPencilSampleRecognizer"]
     #[ivars = SampleIvars]
     /// Reads Apple Pencil touches on a page view and recognizes nothing.
     pub(crate) struct SampleRecognizer;

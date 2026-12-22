@@ -212,7 +212,7 @@ mod tests {
             "{\"text\":\" Book a table for two. \"}",
         )]);
         let target = at(&base);
-        let wav = zephium_wav();
+        let wav = ro_wav();
         let transcript = transcribe(&target, &credential(), &wav, Some("en-US"))
             .await
             .unwrap();
@@ -235,7 +235,7 @@ mod tests {
             "content-type: application/json\r\n",
             "{\"text\":\"\"}",
         )]);
-        let transcript = transcribe(&at(&base), &credential(), &zephium_wav(), None)
+        let transcript = transcribe(&at(&base), &credential(), &ro_wav(), None)
             .await
             .unwrap();
         assert_eq!(transcript.text, "", "an empty take is valid");
@@ -259,7 +259,7 @@ mod tests {
             http_reply("429 Too Many Requests", "retry-after: 7\r\n", "{}"),
         ]);
         let target = at(&base);
-        let wav = zephium_wav();
+        let wav = ro_wav();
         assert_eq!(
             transcribe(&target, &credential(), &wav, None).await,
             Err(WorkModelError::OverBudget)
@@ -293,7 +293,7 @@ mod tests {
         );
     }
 
-    fn zephium_wav() -> Vec<u8> {
+    fn ro_wav() -> Vec<u8> {
         let mut wav = b"RIFF".to_vec();
         wav.extend_from_slice(&[0; 40]);
         wav

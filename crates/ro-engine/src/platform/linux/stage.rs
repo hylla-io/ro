@@ -770,7 +770,7 @@ mod tests {
     fn stage_parks_pending_views_and_hidden_children_survive_ancestor_show_all() {
         gtk::init().expect("GTK display");
         let application = gtk::Application::new(
-            Some("dev.zephium.native-stage-test"),
+            Some("dev.ro.native-stage-test"),
             gtk::gio::ApplicationFlags::NON_UNIQUE,
         );
         application

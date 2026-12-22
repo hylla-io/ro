@@ -1,4 +1,4 @@
-//! Restarting Zephium when the person asks: the orderly close saves every
+//! Restarting ro when the person asks: the orderly close saves every
 //! profile and retires the engine as a quit does, and the final exit starts
 //! the app again only when that close was clean.
 
@@ -6,7 +6,7 @@ use super::*;
 
 static AFTER_EXIT: AtomicBool = AtomicBool::new(false);
 
-/// Closes Zephium as a quit does, then starts it again.
+/// Closes ro as a quit does, then starts it again.
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn app_relaunch(caller: WebviewWindow, app: tauri::AppHandle) -> bool {

@@ -58,7 +58,7 @@ impl Fixture {
                     let body = if request[..size].starts_with(b"GET /performance") {
                         include_str!("../fixtures/performance.html")
                     } else {
-                        "<!doctype html><title>Zephium lab fixture</title><body><h1>Extension probe</h1><textarea aria-label='Editor'>This are a sentence.</textarea><a href='/second'>Second page</a></body>"
+                        "<!doctype html><title>ro lab fixture</title><body><h1>Extension probe</h1><textarea aria-label='Editor'>This are a sentence.</textarea><a href='/second'>Second page</a></body>"
                     };
                     let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                     let _ = stream.write_all(response.as_bytes());
@@ -101,14 +101,14 @@ impl Host {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 hInstance: module.into(),
-                lpszClassName: w!("ZephiumWebextLab"),
+                lpszClassName: w!("RoWebextLab"),
                 ..Default::default()
             };
             RegisterClassW(&class);
             Ok(Self(CreateWindowExW(
                 WS_EX_TOOLWINDOW,
                 class.lpszClassName,
-                w!("Zephium extension lab"),
+                w!("ro extension lab"),
                 WS_OVERLAPPEDWINDOW,
                 0,
                 0,
@@ -644,7 +644,7 @@ pub fn run() -> Result<()> {
                         .ok_or("no authenticated human binding")?;
                     Some(
                         ro_webext::windows::POPUP_TARGET_SCRIPT
-                            .replace("__ZEPHIUM_BINDING__", &binding.to_string()),
+                            .replace("__RO_BINDING__", &binding.to_string()),
                     )
                 } else {
                     None

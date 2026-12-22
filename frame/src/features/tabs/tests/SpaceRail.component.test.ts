@@ -114,7 +114,7 @@ test("the rail offers a close only where the expanded list does", async () => {
   // What the expanded list shows a close button for: Today tabs, never pinned ones.
   const screen = await rail({ open, nodes, closable: new Set(["a"]) });
   const row = (id: string) =>
-    screen.container.querySelector<HTMLElement>(`[data-zephium-tab-id="${id}"]`)!;
+    screen.container.querySelector<HTMLElement>(`[data-ro-tab-id="${id}"]`)!;
   const pick = (id: string) => row(id).querySelector<HTMLElement>(".rail-item")!;
 
   // A pinned tab has no close in the list, so the rail draws none either,
@@ -137,7 +137,7 @@ test("a lone new tab has no rail close, by badge or by middle click", async () =
   // Native keeps the window's one untouched New Tab, so the list offers no
   // close for it; the rail must not close it either.
   const screen = await rail({ open, nodes, closable: new Set(["new"]) });
-  const row = screen.container.querySelector<HTMLElement>('[data-zephium-tab-id="new"]')!;
+  const row = screen.container.querySelector<HTMLElement>('[data-ro-tab-id="new"]')!;
   expect(row.querySelector(".rail-close")).toBeNull();
   await userEvent.click(row.querySelector<HTMLElement>(".rail-item")!, { button: "middle" });
   expect(closeTab).not.toHaveBeenCalled();

@@ -289,19 +289,19 @@ pub fn valid_shortcut_template(value: &str) -> bool {
     if value.len() > 2048 || value.matches("{query}").count() != 1 || value.contains(['\r', '\n']) {
         return false;
     }
-    let Ok(url) = Url::parse(&value.replace("{query}", "zephium-query")) else {
+    let Ok(url) = Url::parse(&value.replace("{query}", "ro-query-sentinel")) else {
         return false;
     };
     url.scheme() == "https"
         && navigation::is_allowed(&url)
         && !url
             .host_str()
-            .is_some_and(|host| host.contains("zephium-query"))
+            .is_some_and(|host| host.contains("ro-query-sentinel"))
         && url.fragment().is_none()
-        && (url.path().contains("zephium-query")
+        && (url.path().contains("ro-query-sentinel")
             || url
                 .query()
-                .is_some_and(|query| query.contains("zephium-query")))
+                .is_some_and(|query| query.contains("ro-query-sentinel")))
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! The Chrome Web Store's in-page "Add to Zephium" button on WebKit.
+//! The Chrome Web Store's in-page "Add to ro" button on WebKit.
 //!
 //! Its script runs in a content world of its own: the page can neither reach
 //! the button nor post to the handler, which exists only in that world.
@@ -17,8 +17,8 @@ use objc2_web_kit::{
 };
 use ro_webext::{store, ExtensionId};
 
-const WORLD: &str = "zephium-store";
-const HANDLER: &str = "zephiumStore";
+const WORLD: &str = "ro-store";
+const HANDLER: &str = "roStore";
 const STORE_HOST: &str = "chromewebstore.google.com";
 const MAX_BODY_UTF16: usize = 64;
 
@@ -39,7 +39,7 @@ struct HandlerIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumStoreButtonHandler"]
+    #[name = "RoStoreButtonHandler"]
     #[ivars = HandlerIvars]
     struct Handler;
 
@@ -158,7 +158,7 @@ impl StoreButton {
         let Some(page) = self.page.load() else {
             return;
         };
-        let script = format!("window.__zephium_store_v1__?.show({state})");
+        let script = format!("window.__ro_store_v1__?.show({state})");
         // SAFETY: main-thread WebKit call on a live view and world.
         unsafe {
             page.evaluateJavaScript_inFrame_inContentWorld_completionHandler(

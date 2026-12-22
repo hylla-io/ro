@@ -1,6 +1,6 @@
 (async (action, sequence) => {
   // This program runs only in a browser-owned isolated world.
-  const key = '__zephiumAutomaticVideoPip';
+  const key = '__roAutomaticVideoPip';
   const state = globalThis[key] ??= { sequence: 0, owned: null, dismissed: false, pending: false, action: 'return' };
   if (sequence <= state.sequence) return false;
   state.sequence = sequence;

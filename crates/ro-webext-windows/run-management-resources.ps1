@@ -33,7 +33,7 @@ foreach ($count in $Counts) {
                 $steps.Add(@{view=$manager})
                 if ($LowMemory) { $steps.Add(@{in=$manager; low_memory=$true}) }
             }
-            $steps.Add(@{in=$manager; navigate='chrome-extension://$ID/zephium-windows-host/host.html'})
+            $steps.Add(@{in=$manager; navigate='chrome-extension://$ID/ro-windows-host/host.html'})
             $steps.Add(@{sleep=2000})
             if ($mode -eq 'shared') { $steps.Add(@{in=$manager; navigate='about:blank'}) }
         }

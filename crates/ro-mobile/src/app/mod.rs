@@ -118,7 +118,7 @@ impl Shared {
         };
         match files.save_tabs(&tabs) {
             Ok(()) => *saved = Some(tabs),
-            Err(error) => eprintln!("zephium-mobile: tabs not saved: {error}"),
+            Err(error) => eprintln!("ro-mobile: tabs not saved: {error}"),
         }
     }
 }
@@ -144,14 +144,14 @@ pub(crate) fn emit_state(app: &AppHandle) {
     }
     library::after_tabs(app, &state);
     if let Err(error) = app.emit(STATE_EVENT, state) {
-        eprintln!("zephium-mobile: state event not sent: {error}");
+        eprintln!("ro-mobile: state event not sent: {error}");
     }
 }
 
 /// Shows `message` in the chrome as a short notice.
 pub(crate) fn emit_notice(app: &AppHandle, message: &str) {
     if let Err(error) = app.emit(NOTICE_EVENT, message) {
-        eprintln!("zephium-mobile: notice not sent: {error}");
+        eprintln!("ro-mobile: notice not sent: {error}");
     }
 }
 
@@ -216,7 +216,7 @@ pub fn run() {
         .build(tauri::generate_context!());
     match built {
         Ok(app) => app.run(on_event),
-        Err(error) => eprintln!("zephium-mobile: the app did not start: {error}"),
+        Err(error) => eprintln!("ro-mobile: the app did not start: {error}"),
     }
 }
 
@@ -407,7 +407,7 @@ fn setup(app: &AppHandle) -> Result<(), String> {
 
     let opening = app.clone();
     std::thread::Builder::new()
-        .name("zephium-history-open".into())
+        .name("ro-history-open".into())
         .spawn(move || open_history(&opening, &dir))
         .map_err(|error| format!("history thread: {error}"))?;
 
@@ -442,7 +442,7 @@ fn open_history(app: &AppHandle, dir: &std::path::Path) {
             emit_state(app);
             shared.sync.trigger(Trigger::Launch);
         }
-        Err(error) => eprintln!("zephium-mobile: history is not available: {error}"),
+        Err(error) => eprintln!("ro-mobile: history is not available: {error}"),
     }
 }
 
@@ -482,7 +482,7 @@ fn on_event(app: &AppHandle, event: RunEvent) {
             let task = scene::begin_background_task();
             let leaving = app.clone();
             let spawned = std::thread::Builder::new()
-                .name("zephium-leaving".into())
+                .name("ro-leaving".into())
                 .spawn(move || {
                     site_icons::save(&leaving.state::<Shared>());
                     backend.flush(Instant::now() + FLUSH_LIMIT);

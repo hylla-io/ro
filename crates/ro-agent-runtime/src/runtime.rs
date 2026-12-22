@@ -131,7 +131,7 @@ pub enum RuntimeSpawnError {
     /// A scoped group does not match the work or its fixed capacity.
     #[error("agent runtime group does not admit this worker")]
     Group,
-    /// Another Zephium agent runtime worker has not yet exited.
+    /// Another ro agent runtime worker has not yet exited.
     #[error("an agent runtime worker is already running")]
     AlreadyRunning,
     /// The worker thread or current-thread Tokio runtime could not start.
@@ -1485,7 +1485,7 @@ impl PendingAgentRuntime {
         let worker_gate = Arc::clone(&gate);
         let worker_permit = Arc::clone(&permit);
         let worker = thread::Builder::new()
-            .name("zephium-agent-runtime".to_owned())
+            .name("ro-agent-runtime".to_owned())
             .stack_size(WORKER_STACK_BYTES)
             .spawn(move || {
                 worker_main(
@@ -1684,7 +1684,7 @@ fn spawn_reaper(handoff: Arc<Mutex<Option<RuntimeWorkerOwnership>>>) -> Result<(
         return Err(());
     }
     thread::Builder::new()
-        .name("zephium-agent-runtime-reaper".to_owned())
+        .name("ro-agent-runtime-reaper".to_owned())
         .spawn(move || {
             if let Some(worker) = take_worker_ownership(&handoff) {
                 worker.join();
@@ -3275,7 +3275,7 @@ mod tests {
         let report = receiver
             .recv_timeout(Duration::from_secs(1))
             .expect("controller starts after bind");
-        assert_eq!(report.worker_name.as_deref(), Some("zephium-agent-runtime"));
+        assert_eq!(report.worker_name.as_deref(), Some("ro-agent-runtime"));
         assert_eq!(report.current_ticket, Some(ticket.get()));
         assert!(report.admitted);
         assert_eq!(report.events, ["RunStarted"]);
@@ -3848,7 +3848,7 @@ mod tests {
         let observed = reported.recv_timeout(Duration::from_secs(5));
         wait_stopped(&completion);
         drop(lifecycle.shutdown_until(Instant::now() + Duration::from_secs(1)));
-        assert_eq!(observed, Ok((Some("zephium-agent-runtime".to_owned()), 0)));
+        assert_eq!(observed, Ok((Some("ro-agent-runtime".to_owned()), 0)));
     }
 
     #[test]

@@ -1029,7 +1029,7 @@ mod tests {
     }
 
     fn read_exact_ci_artifact() -> Arc<str> {
-        let path = std::env::var_os("ZEPHIUM_BLOCKER_WEBKIT_ARTIFACT")
+        let path = std::env::var_os("RO_BLOCKER_WEBKIT_ARTIFACT")
             .map(std::path::PathBuf::from)
             .expect("CI must provide the verified WebKit blocker artifact");
         let path_metadata =

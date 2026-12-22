@@ -3,7 +3,7 @@
 // to Rust is untrusted document data and requires native document attribution.
 (() => {
   "use strict";
-  const key = "__zephium_content_style_v1__";
+  const key = "__ro_content_style_v1__";
   if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
   const apply = Reflect.apply;
   const create = Object.create;

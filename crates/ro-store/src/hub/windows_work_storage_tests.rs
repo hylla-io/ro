@@ -5,24 +5,24 @@ fn application_selection_is_closed_and_sessions_do_not_alias_product() {
     for identifier in [
         "app.zephium",
         "app.zephium.dev",
-        "app.zephium.review-qa",
-        "app.zephium.webext-qa",
-        "app.zephium.files-integration-qa",
-        "app.zephium.performance",
-        "app.zephium.protection-qa",
-        "app.zephium.work-integration",
-        "app.zephium.work-navigation-probe",
-        "app.zephium.work-rendering-probe",
+        "io.hylla.ro.review-qa",
+        "io.hylla.ro.webext-qa",
+        "io.hylla.ro.files-integration-qa",
+        "io.hylla.ro.performance",
+        "io.hylla.ro.protection-qa",
+        "io.hylla.ro.work-integration",
+        "io.hylla.ro.work-navigation-probe",
+        "io.hylla.ro.work-rendering-probe",
     ] {
         assert!(WindowsWorkStorage::for_application(identifier, None).is_ok());
         assert_eq!(
             WindowsWorkStorage::for_application(identifier, Some("fixture-1")).is_ok(),
-            identifier == "app.zephium.webext-qa"
+            identifier == "io.hylla.ro.webext-qa"
         );
     }
-    assert!(WindowsWorkStorage::for_application("app.zephium.other", None).is_err());
+    assert!(WindowsWorkStorage::for_application("io.hylla.ro.other", None).is_err());
     assert!(
-        WindowsWorkStorage::for_application("app.zephium.webext-qa", Some("../product")).is_err()
+        WindowsWorkStorage::for_application("io.hylla.ro.webext-qa", Some("../product")).is_err()
     );
 }
 
@@ -43,7 +43,7 @@ fn fixture() -> (tempfile::TempDir, tempfile::TempDir, Hub) {
     let ordinary = tempfile::tempdir().unwrap();
     let selector = WindowsWorkStorage::for_validation_fixture(
         profile.path(),
-        "app.zephium.work-integration",
+        "io.hylla.ro.work-integration",
         None,
     )
     .unwrap();

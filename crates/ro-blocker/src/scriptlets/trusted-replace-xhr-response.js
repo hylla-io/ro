@@ -1,10 +1,10 @@
 // Implements trusted-replace-xhr-response from uBlock Origin's wiki, Resources Library: "trusted-replace-xhr-response.js".
-function zephiumTrustedReplaceXhrResponse(pattern = '', replacement = '', propsToMatch = '', ...options) {
-    const replace = zephiumTextReplacer(pattern, replacement, options);
+function roTrustedReplaceXhrResponse(pattern = '', replacement = '', propsToMatch = '', ...options) {
+    const replace = roTextReplacer(pattern, replacement, options);
     if (replace === null || typeof XMLHttpRequest !== 'function') {
         return;
     }
-    const matches = zephiumRequestMatcher(['propsToMatch', propsToMatch]);
+    const matches = roRequestMatcher(['propsToMatch', propsToMatch]);
     const { parse, stringify } = JSON;
     // open() sends the six methods Fetch normalizes in upper case, others as given.
     const method = (value) => {

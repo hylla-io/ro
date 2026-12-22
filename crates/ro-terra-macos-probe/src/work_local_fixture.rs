@@ -40,7 +40,7 @@ fn cleanup_locator(root: &Path, home: &Path) -> Result<Value, &'static str> {
         .and_then(|name| name.to_str())
         .ok_or("local_cleanup_identity")?;
     if root.parent() != Some(parent.as_path())
-        || !basename.starts_with("zephium-work-fixture-")
+        || !basename.starts_with("ro-work-fixture-")
         || !basename
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
@@ -137,7 +137,7 @@ impl Fixture {
         use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::Builder::new()
             .permissions(std::fs::Permissions::from_mode(0o700))
-            .prefix("zephium-work-fixture-")
+            .prefix("ro-work-fixture-")
             .tempdir_in(base)
             .map_err(|_| "local_directory")?;
         let root = directory
@@ -598,7 +598,7 @@ pub(super) fn configure(id: &str, export: &Path) -> Result<String, &'static str>
         || !export.is_absolute()
         || export.exists()
         || export.with_extension("freeze.json").exists()
-        || std::env::vars_os().any(|(key, _)| key.to_string_lossy().starts_with("ZEPHIUM_"))
+        || super::work_account::ro_environment_set()
     {
         return Err("local_scope");
     }
@@ -670,7 +670,7 @@ mod tests {
         let (base, f) = fixture("local-rust-review");
         let elsewhere = tempfile::tempdir().unwrap();
         assert!(cleanup_locator(&f.root, elsewhere.path()).is_err());
-        let alias = f.root.parent().unwrap().join("zephium-work-fixture-alias");
+        let alias = f.root.parent().unwrap().join("ro-work-fixture-alias");
         std::os::unix::fs::symlink(&f.root, &alias).unwrap();
         assert!(cleanup_locator(&alias, base.path()).is_err());
         let unrelated = base.path().join("unrelated");

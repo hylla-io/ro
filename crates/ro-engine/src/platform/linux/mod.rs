@@ -51,9 +51,9 @@ const PRINCIPAL_MESSAGE_UTF16_LIMIT: usize = 64 * 1_024;
 #[cfg(any(test, feature = "native-isolation-probes"))]
 #[allow(dead_code)]
 const PRINCIPAL_MESSAGE_UTF8_LIMIT: usize = 64 * 1_024;
-const PRINCIPAL_WORLD_PREFIX: &str = "zephium-principal-";
+const PRINCIPAL_WORLD_PREFIX: &str = "ro-principal-";
 #[cfg(any(test, feature = "native-isolation-probes"))]
-const PRINCIPAL_HANDLER_PREFIX: &str = "zephiumPrincipal_";
+const PRINCIPAL_HANDLER_PREFIX: &str = "roPrincipal_";
 const PRINCIPAL_TOKEN_MAX_BYTES: usize = "userscript-".len() + 32;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -133,7 +133,7 @@ impl PrincipalContentMessage {
 }
 
 // javascriptcore-rs is a private implementation dependency of Wry, not a
-// Zephium API dependency. Use the stable JSC C ABI to perform the two bounded
+// ro API dependency. Use the stable JSC C ABI to perform the two bounded
 // string operations needed at this native trust boundary.
 #[cfg(any(test, feature = "native-isolation-probes"))]
 #[allow(dead_code)]
@@ -353,7 +353,7 @@ fn enforce_runtime_preconditions(
 ) -> Result<(), String> {
     if let Some(name) = security_override() {
         return Err(format!(
-            "security-relevant WebKitGTK/JavaScriptCore environment override {name} is present; unset it before starting Zephium"
+            "security-relevant WebKitGTK/JavaScriptCore environment override {name} is present; unset it before starting ro"
         ));
     }
     if unix_seconds < ro_core::webkitgtk::SECURITY_FLOOR_PUBLISHED_UNIX_SECONDS {
@@ -377,7 +377,7 @@ fn enforce_runtime_version(
     )
     .map_err(|error| {
         format!(
-            "{error}; latest stable {} was reviewed on {} (security floor source: {}; latest release source: {}). Install a supported stable WebKitGTK runtime before starting Zephium",
+            "{error}; latest stable {} was reviewed on {} (security floor source: {}; latest release source: {}). Install a supported stable WebKitGTK runtime before starting ro",
             ro_core::webkitgtk::LATEST_REVIEWED_TEXT,
             ro_core::webkitgtk::LATEST_REVIEWED_PUBLISHED_ON,
             ro_core::webkitgtk::SECURITY_FLOOR_SOURCE_URL,
@@ -425,7 +425,7 @@ pub fn configure(
     // share a context, so registering Wry's per-builder callback on every tab
     // would retain one more closure for the lifetime of the profile. Mark the
     // GLib object and install one fail-closed handler before the first load.
-    const DOWNLOAD_DENY_MARKER: &str = "zephium-download-deny-installed";
+    const DOWNLOAD_DENY_MARKER: &str = "ro-download-deny-installed";
     // SAFETY: this private key is written and read only as `bool` here, and
     // the marker lives exactly as long as the context GLib object.
     let installed = unsafe { context.data::<bool>(DOWNLOAD_DENY_MARKER).is_some() };
@@ -995,7 +995,7 @@ fn remove_linux_profile_directories_async(
         }
     };
     if let Err(error) = std::thread::Builder::new()
-        .name("zephium-linux-profile-delete".into())
+        .name("ro-linux-profile-delete".into())
         .spawn(task)
     {
         eprintln!("privacy: cannot start Linux profile-directory deletion: {error}");
@@ -1105,7 +1105,7 @@ mod tests {
         let baseline = EngineUserScript {
             id: ScriptId::from(1),
             owner: ScriptOwner::Principal(principal),
-            source: "globalThis.__zephiumProbe = true;".into(),
+            source: "globalThis.__roProbe = true;".into(),
             world: World::Isolated(principal),
             matches: MatchSet::all_urls(),
             run_at: RunAt::DocumentStart,
@@ -1576,8 +1576,8 @@ mod tests {
                     const visible = names.filter(
                         name => !!globalThis.webkit?.messageHandlers?.[name]
                     );
-                    const inherited = typeof globalThis.__zephiumPrincipalProbe;
-                    globalThis.__zephiumPrincipalProbe = {world:?};
+                    const inherited = typeof globalThis.__roPrincipalProbe;
+                    globalThis.__roPrincipalProbe = {world:?};
                     globalThis.webkit.messageHandlers[{handler:?}].postMessage(
                         JSON.stringify({{ visible, inherited, claimed: "another-principal" }})
                     );
@@ -1609,7 +1609,7 @@ mod tests {
         window.show_all();
         view.load_url(&format!(
             "data:text/html,<title>loading</title><script>\
-             globalThis.__zephiumPrincipalProbe='page';\
+             globalThis.__roPrincipalProbe='page';\
              document.title=({page_handler_checks})?'page-isolated':'page-handler-leak';\
              </script>"
         ))

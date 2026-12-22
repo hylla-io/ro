@@ -7,7 +7,7 @@ use super::*;
 use ro_import::{Browser, ImportError, Locations};
 use std::sync::Mutex;
 
-const EVENT_IMPORT_PROGRESS: &str = "zephium:import-progress";
+const EVENT_IMPORT_PROGRESS: &str = "ro:import-progress";
 const MAX_PROFILE_ID_BYTES: usize = 512;
 /// An import writes up to tens of thousands of rows in one transaction.
 const WRITE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(120);
@@ -64,7 +64,7 @@ pub(crate) enum ImportProblemView {
     Permission,
     Unreadable,
     Missing,
-    /// Zephium could not keep what was read.
+    /// ro could not keep what was read.
     Storage,
 }
 
@@ -98,7 +98,7 @@ impl ImportKindProgressView {
 
 /// The running import, whole, each time it moves.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "zephium:import-progress")]
+#[tauri_specta(event_name = "ro:import-progress")]
 pub(crate) struct ImportJobView {
     source: String,
     profile: String,

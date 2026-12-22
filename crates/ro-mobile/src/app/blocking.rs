@@ -54,13 +54,13 @@ fn rules_dir() -> Option<PathBuf> {
 /// with no rules tells the pages inside this call.
 pub(crate) fn start(app: &AppHandle) {
     let Some(mtm) = MainThreadMarker::new() else {
-        eprintln!("zephium-mobile: content rules not started off the main thread");
+        eprintln!("ro-mobile: content rules not started off the main thread");
         set_status("not started");
         pages::on_main(app, pages::rules_failed);
         return;
     };
     let Some(dir) = rules_dir() else {
-        eprintln!("zephium-mobile: no resource folder; blocking is off");
+        eprintln!("ro-mobile: no resource folder; blocking is off");
         set_status("no rules in this build");
         pages::rules_failed(app);
         return;
@@ -70,7 +70,7 @@ pub(crate) fn start(app: &AppHandle) {
         .map(|text| text.trim().chars().take(16).collect::<String>())
         .filter(|digest| digest.len() == 16 && digest.chars().all(|c| c.is_ascii_hexdigit()));
     let Some(digest) = digest else {
-        eprintln!("zephium-mobile: no content rules in this build; blocking is off");
+        eprintln!("ro-mobile: no content rules in this build; blocking is off");
         set_status("no rules in this build");
         pages::rules_failed(app);
         return;
@@ -78,7 +78,7 @@ pub(crate) fn start(app: &AppHandle) {
     let identifier = format!("{IDENTIFIER_PREFIX}{digest}");
     // SAFETY: WebKit's shared rule list store, on the main thread.
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
-        eprintln!("zephium-mobile: no content rule store; blocking is off");
+        eprintln!("ro-mobile: no content rule store; blocking is off");
         set_status("no store");
         pages::rules_failed(app);
         return;
@@ -112,12 +112,12 @@ fn compile(app: &AppHandle, identifier: String, path: PathBuf) {
     let handle = app;
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-content-rules".into())
+        .name("ro-content-rules".into())
         .spawn(move || {
             let Some(json) = crate::files::read_bounded(&path, MAX_RULES_BYTES)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
             else {
-                eprintln!("zephium-mobile: content rules unreadable; blocking is off");
+                eprintln!("ro-mobile: content rules unreadable; blocking is off");
                 set_status("unreadable");
                 on_main(&app, pages::rules_failed);
                 return;
@@ -145,14 +145,14 @@ fn compile(app: &AppHandle, identifier: String, path: PathBuf) {
                         (None, Some(error)) => {
                             set_status("compile failed");
                             eprintln!(
-                                "zephium-mobile: content rules not compiled: {}",
+                                "ro-mobile: content rules not compiled: {}",
                                 error.localizedDescription()
                             );
                             pages::rules_failed(&done_app);
                         }
                         (None, None) => {
                             set_status("compile failed");
-                            eprintln!("zephium-mobile: content rules not compiled");
+                            eprintln!("ro-mobile: content rules not compiled");
                             pages::rules_failed(&done_app);
                         }
                     }
@@ -168,7 +168,7 @@ fn compile(app: &AppHandle, identifier: String, path: PathBuf) {
             });
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: content rules thread not started: {error}");
+        eprintln!("ro-mobile: content rules thread not started: {error}");
         set_status("not started");
         pages::rules_failed(handle);
     }
@@ -230,7 +230,7 @@ pub(crate) fn start_cookie_list(app: &AppHandle) {
         let identifier = cookie_identifier(&dir)?;
         Some((dir, identifier))
     }) else {
-        eprintln!("zephium-mobile: no cookie-banner list in this build");
+        eprintln!("ro-mobile: no cookie-banner list in this build");
         pages::cookie_rules_failed(app);
         return;
     };
@@ -263,12 +263,12 @@ fn compile_cookie_list(app: &AppHandle, identifier: String, path: PathBuf) {
     let handle = app;
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-cookie-rules".into())
+        .name("ro-cookie-rules".into())
         .spawn(move || {
             let Some(json) = crate::files::read_bounded(&path, MAX_RULES_BYTES)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
             else {
-                eprintln!("zephium-mobile: cookie-banner list unreadable");
+                eprintln!("ro-mobile: cookie-banner list unreadable");
                 on_main(&app, pages::cookie_rules_failed);
                 return;
             };
@@ -290,7 +290,7 @@ fn compile_cookie_list(app: &AppHandle, identifier: String, path: PathBuf) {
                         (Some(list), _) => pages::cookie_rules_ready(&done_app, list),
                         (None, error) => {
                             eprintln!(
-                                "zephium-mobile: cookie-banner list not compiled: {}",
+                                "ro-mobile: cookie-banner list not compiled: {}",
                                 error
                                     .map(|error| error.localizedDescription().to_string())
                                     .unwrap_or_default()
@@ -310,7 +310,7 @@ fn compile_cookie_list(app: &AppHandle, identifier: String, path: PathBuf) {
             });
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: cookie-banner list thread not started: {error}");
+        eprintln!("ro-mobile: cookie-banner list thread not started: {error}");
         pages::cookie_rules_failed(handle);
     }
 }

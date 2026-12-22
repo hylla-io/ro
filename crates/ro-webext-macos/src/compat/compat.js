@@ -1,10 +1,10 @@
-// Zephium's compatibility layer for Chrome extensions on WebKit. It runs first
+// ro's compatibility layer for Chrome extensions on WebKit. It runs first
 // in every extension context and defines only what WebKit lacks or gets wrong,
 // so anything WebKit later implements properly takes precedence.
 (() => {
   "use strict";
   const g = globalThis;
-  const KEY = Symbol.for("zephium.compat");
+  const KEY = Symbol.for("ro.compat");
   if (g[KEY]) return;
   const chromeApi = g.chrome;
   const runtime = chromeApi && chromeApi.runtime;
@@ -19,7 +19,7 @@
     typeof location !== "undefined" &&
     (location.protocol === "chrome-extension:" || location.protocol === "webkit-extension:");
   const isContent = !isWorker && !isPage;
-  const config = typeof __zephiumConfig === "object" && __zephiumConfig ? __zephiumConfig : {};
+  const config = typeof __roConfig === "object" && __roConfig ? __roConfig : {};
   const Z = { isWorker, isPage, isContent, config };
   Object.defineProperty(g, KEY, { value: Z });
 
@@ -571,9 +571,9 @@
     const add = event.addListener;
     const remove = event.removeListener;
     const has = event.hasListener;
-    pin(event, "__zephiumAdd", (...args) => add.apply(event, args));
-    pin(event, "__zephiumRemove", (listener) => remove.call(event, listener));
-    pin(event, "__zephiumHas", (listener) => has.call(event, listener));
+    pin(event, "__roAdd", (...args) => add.apply(event, args));
+    pin(event, "__roRemove", (listener) => remove.call(event, listener));
+    pin(event, "__roHas", (listener) => has.call(event, listener));
     pin(event, "addListener", function (listener, ...rest) {
       if (alongside) add.call(this, listener, ...rest);
       ours.addListener(listener, ...rest);
@@ -768,14 +768,14 @@
     adopt(authEvent, {
       addListener(listener, filter, spec) {
         const blocking = Array.isArray(spec) && (spec.includes("blocking") || spec.includes("asyncBlocking"));
-        if (!blocking) return authEvent.__zephiumAdd(listener, filter, spec);
+        if (!blocking) return authEvent.__roAdd(listener, filter, spec);
         answering.set([listener, spec.includes("asyncBlocking")], filter || {});
       },
       removeListener(listener) {
         for (const key of answering.keys()) if (key[0] === listener) answering.delete(key);
-        authEvent.__zephiumRemove(listener);
+        authEvent.__roRemove(listener);
       },
-      hasListener: (listener) => [...answering.keys()].some((key) => key[0] === listener) || authEvent.__zephiumHas(listener),
+      hasListener: (listener) => [...answering.keys()].some((key) => key[0] === listener) || authEvent.__roHas(listener),
       hasListeners: () => answering.size > 0,
     });
   }
@@ -1133,7 +1133,7 @@
     };
     const show = (id, options, callback) => {
       if (typeof id === "object" && id !== null) [id, options, callback] = [undefined, id, options];
-      const name = typeof id === "string" && id ? id : `zephium-${Date.now()}-${++created}`;
+      const name = typeof id === "string" && id ? id : `ro-${Date.now()}-${++created}`;
       return withCallback(native("notifications.create", { id: name, options: options || {} }), callback);
     };
     pin(target, "TemplateType", Object.freeze({ BASIC: "basic", IMAGE: "image", LIST: "list", PROGRESS: "progress" }));
@@ -1438,9 +1438,9 @@
     }
   }
 
-  // Every enabled extension's action is shown in Zephium's toolbar.
+  // Every enabled extension's action is shown in ro's toolbar.
   const action = !isContent && namespace("action");
-  // Zephium draws badges in its own toolbar colors; the text color an
+  // ro draws badges in its own toolbar colors; the text color an
   // extension picks is kept and answered back.
   if (action && typeof action.setBadgeTextColor !== "function") {
     const colors = new Map();
@@ -1607,7 +1607,7 @@
   }
 
   // ---- Tracing ---------------------------------------------------------------
-  // Development builds started with ZEPHIUM_WEBEXT_TRACE=1 record the names of
+  // Development builds started with RO_WEBEXT_TRACE=1 record the names of
   // messages and ports the worker handles, never their content. Listeners
   // are wrapped at startup, when extensions register them.
   if (isWorker && Z.report) {
@@ -1902,7 +1902,7 @@
       for (const name of Object.getOwnPropertyNames(level)) names.add(name);
     }
     for (const name of names) {
-      if (name === "constructor" || name === "lastError" || name.startsWith("__zephium")) continue;
+      if (name === "constructor" || name === "lastError" || /^__ro[A-Z]/.test(name)) continue;
       let value;
       try {
         value = target[name];

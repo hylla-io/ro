@@ -2,12 +2,12 @@
 //! `applet-qa`, debug builds only, never shipped). Two parts, each off
 //! unless its variable is set:
 //!
-//! - `ZEPHIUM_APPLET_QA_SERVER=<name>.ts.net=127.0.0.1:<port>`: requests to
+//! - `RO_APPLET_QA_SERVER=<name>.ts.net=127.0.0.1:<port>`: requests to
 //!   that applet server go over plain HTTP to that loopback port, so a
 //!   local test server (such as lara-server on loopback) stands in for a
 //!   Tailscale name. Any other server is reached by HTTPS as always.
-//! - `ZEPHIUM_APPLET_QA_DRIVE=<file holding a pairing link>` (with
-//!   `ZEPHIUM_APPLET_QA_OUT=<folder>`): once the window is up, walks Settings ›
+//! - `RO_APPLET_QA_DRIVE=<file holding a pairing link>` (with
+//!   `RO_APPLET_QA_OUT=<folder>`): once the window is up, walks Settings ›
 //!   Applets as a person does (paste, Add), waits for the native question
 //!   and answers it, then opens the applet over the whole window and goes
 //!   back, logging each step to stderr and keeping pictures in the folder.
@@ -37,11 +37,11 @@ use tauri::{AppHandle, Manager};
 
 use super::{hub, view};
 
-const SERVER_ENV: &str = "ZEPHIUM_APPLET_QA_SERVER";
-const DRIVE_ENV: &str = "ZEPHIUM_APPLET_QA_DRIVE";
-const OUT_ENV: &str = "ZEPHIUM_APPLET_QA_OUT";
+const SERVER_ENV: &str = "RO_APPLET_QA_SERVER";
+const DRIVE_ENV: &str = "RO_APPLET_QA_DRIVE";
+const OUT_ENV: &str = "RO_APPLET_QA_OUT";
 /// `launched`: the link is opened from outside before the window is up.
-const ROUTE_ENV: &str = "ZEPHIUM_APPLET_QA_ROUTE";
+const ROUTE_ENV: &str = "RO_APPLET_QA_ROUTE";
 
 /// One applet server reached on loopback.
 struct Loopback {
@@ -109,7 +109,7 @@ pub(super) fn start(app: &AppHandle) {
         ro_app::finish_onboarding(store.as_ref());
     }
     if route() == Route::Launched {
-        // As a link that launched Zephium: it comes before the window.
+        // As a link that launched ro: it comes before the window.
         match read_link(&link_file) {
             Ok(link) => {
                 let rest = super::opened::take(app, [link]);
@@ -123,7 +123,7 @@ pub(super) fn start(app: &AppHandle) {
     }
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-qa".into())
+        .name("ro-applet-qa".into())
         .spawn(move || {
             let outcome = drive(&app, &link_file, &out);
             match outcome {
@@ -444,7 +444,7 @@ enum Route {
     /// Pasted in Settings › Applets.
     Pasted,
     /// Opened from outside before the window is up, as a link that launched
-    /// Zephium.
+    /// ro.
     Launched,
 }
 
@@ -540,7 +540,7 @@ fn check_media(app: &AppHandle, name: &str, out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// While Zephium runs, a link opened from outside asks again (this run says
+/// While ro runs, a link opened from outside asks again (this run says
 /// Cancel and nothing changes), and a broken one says why.
 fn check_opened_while_running(
     app: &AppHandle,
@@ -548,7 +548,7 @@ fn check_opened_while_running(
     name: &str,
     out: &Path,
 ) -> Result<(), String> {
-    step("a pairing link opened while Zephium runs");
+    step("a pairing link opened while ro runs");
     let before = hub::list(app);
     let rest = super::opened::take(app, [link.to_owned(), "https://example.com/".to_owned()]);
     step(format!("links left to open as pages: {rest:?}"));
@@ -568,7 +568,7 @@ fn check_opened_while_running(
         "after Cancel the applets are unchanged: {}",
         before.len() == after.len() && after.iter().any(|applet| applet.name == name)
     ));
-    step("a broken pairing link opened while Zephium runs");
+    step("a broken pairing link opened while ro runs");
     let _ = super::opened::take(app, ["zephium-applet://pair?v=1&name=lara".to_owned()]);
     let words = answer_question(app, "OK", &out.join("9-refused.png"))
         .map_err(|last| format!("no word for the broken link: {last}"))?;
@@ -604,7 +604,7 @@ fn drive(app: &AppHandle, link_file: &Path, out: &Path) -> Result<(), String> {
         step(format!("the chrome says: {}", chrome_title(app)));
         picture_chrome(app, out, "2-after-add");
     } else {
-        step("the link that launched Zephium waits for the window");
+        step("the link that launched ro waits for the window");
     }
     let words = answer_question(app, CONFIRM_BUTTON, &out.join("3-question-window.png"))
         .map_err(|last| format!("the pairing question never showed: {last}"))?;

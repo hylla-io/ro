@@ -64,7 +64,7 @@
     const tab = shown?.tab;
     shown = null;
     const row = tab
-      ? document.querySelector<HTMLElement>(`[data-zephium-tab-id="${CSS.escape(tab)}"]`)
+      ? document.querySelector<HTMLElement>(`[data-ro-tab-id="${CSS.escape(tab)}"]`)
       : null;
     const target = row?.isConnected ? row : opener?.isConnected ? opener : null;
     opener = null;

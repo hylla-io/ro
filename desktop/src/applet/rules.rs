@@ -264,7 +264,7 @@ pub(super) enum MediaAnswer {
 
 /// Only the microphone, and only for applet `name`'s own page at
 /// `scheme://host`: the person is asked once a run, and the answer stands
-/// until Zephium quits (`kept`). A request while the question is out
+/// until ro quits (`kept`). A request while the question is out
 /// (`asking`) is denied. The camera, both together and anything else stay
 /// denied.
 pub(super) fn media_answer(
@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn opened_links_cannot_keep_pulling_zephium_forward() {
+    fn opened_links_cannot_keep_pulling_ro_forward() {
         let start = Instant::now();
         let at = |secs: u64| start + Duration::from_secs(secs);
         let (a, b) = (

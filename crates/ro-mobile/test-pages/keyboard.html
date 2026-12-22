@@ -322,7 +322,7 @@
 
   // What the browser took: the app sends this page alone the shortcut it
   // ran, with the keys it was bound to.
-  window.addEventListener("zephium-shortcut", (e) => {
+  window.addEventListener("ro-shortcut", (e) => {
     const detail = e.detail || {};
     const took = { title: String(detail.title || detail.id), input: detail.input, modifiers: detail.modifiers, at: performance.now() };
     taken.push(took);
@@ -418,7 +418,7 @@
   });
 
   // For the app's own checks: what this page has seen so far.
-  Object.defineProperty(window, "zephiumKeyboardTest", {
+  Object.defineProperty(window, "roKeyboardTest", {
     value: Object.freeze({ checks: () => Object.fromEntries(state), log: () => lines.slice() }),
   });
 })();

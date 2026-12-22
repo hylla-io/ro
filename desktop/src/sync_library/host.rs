@@ -28,7 +28,7 @@ const SHELL_WAIT: Duration = Duration::from_secs(5);
 
 /// Delivered to every window that may read the linked devices when another
 /// device's open tabs or the shared spaces changed; each reads them again.
-const EVENT_SYNC_DEVICES_CHANGED: &str = "zephium:sync-devices-changed";
+const EVENT_SYNC_DEVICES_CHANGED: &str = "ro:sync-devices-changed";
 
 /// Of the privileged windows `labels` open now, those that may read the
 /// linked devices, and so are told when they change.

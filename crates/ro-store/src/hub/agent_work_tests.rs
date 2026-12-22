@@ -47,7 +47,7 @@ pub(crate) fn work_test_storage(directory: &std::path::Path) -> super::super::Wi
     );
     // The parent alone creates and retires the scope. Child processes derive
     // the same selector and retain their original lease until actual OS exit.
-    if std::env::var_os("ZEPHIUM_TEST_WORK_DIRECTORY").is_none() {
+    if std::env::var_os("RO_TEST_WORK_DIRECTORY").is_none() {
         let mut sessions = WINDOWS_SESSIONS
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -59,7 +59,7 @@ pub(crate) fn work_test_storage(directory: &std::path::Path) -> super::super::Wi
             ));
         }
     }
-    super::super::WindowsWorkStorage::for_application("app.zephium.webext-qa", Some(&label))
+    super::super::WindowsWorkStorage::for_application("io.hylla.ro.webext-qa", Some(&label))
         .unwrap()
 }
 
@@ -675,8 +675,8 @@ fn process_fence_outlives_store_and_is_released_by_real_child_process_exit() {
                 "hub::agent_work::tests::process_fence_child",
                 "--ignored",
             ])
-            .env("ZEPHIUM_TEST_WORK_DIRECTORY", directory.path())
-            .env("ZEPHIUM_TEST_WORK_EXPECTED", expected)
+            .env("RO_TEST_WORK_DIRECTORY", directory.path())
+            .env("RO_TEST_WORK_EXPECTED", expected)
             .output()
             .unwrap();
         assert!(
@@ -696,14 +696,10 @@ fn process_fence_outlives_store_and_is_released_by_real_child_process_exit() {
 #[test]
 #[ignore = "executed only by the process-fence parent fixture"]
 fn process_fence_child() {
-    let directory =
-        std::path::PathBuf::from(std::env::var_os("ZEPHIUM_TEST_WORK_DIRECTORY").unwrap());
+    let directory = std::path::PathBuf::from(std::env::var_os("RO_TEST_WORK_DIRECTORY").unwrap());
     let mut hub = open_hub(&directory).unwrap();
     let result = hub.agent_work(Request::Claim);
-    match std::env::var("ZEPHIUM_TEST_WORK_EXPECTED")
-        .unwrap()
-        .as_str()
-    {
+    match std::env::var("RO_TEST_WORK_EXPECTED").unwrap().as_str() {
         "unavailable" => assert!(matches!(result, Err(Error::Unavailable))),
         "claimed" => assert!(matches!(result, Ok(Reply::Claimed { .. }))),
         _ => panic!("invalid process fixture expectation"),

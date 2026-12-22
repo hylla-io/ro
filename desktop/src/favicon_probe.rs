@@ -864,7 +864,7 @@ mod tests {
 
     #[test]
     fn product_client_ignores_inherited_https_proxy() {
-        const CHILD: &str = "ZEPHIUM_TEST_FAVICON_PROXY_CHILD";
+        const CHILD: &str = "RO_TEST_FAVICON_PROXY_CHILD";
         if std::env::var_os(CHILD).is_some() {
             use std::error::Error;
 

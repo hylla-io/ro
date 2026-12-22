@@ -4,7 +4,7 @@ use crate::work_resources::application::{ActorRequest, StagedActor, UNCONFIRMED_
 use crate::{Command, PreparedRetainedWork, RetainedWorkPhase};
 
 fn child(name: &str) -> bool {
-    const CHILD: &str = "ZEPHIUM_RETAINED_PRODUCT_CHILD";
+    const CHILD: &str = "RO_RETAINED_PRODUCT_CHILD";
     if std::env::var_os(CHILD).is_some() {
         return false;
     }

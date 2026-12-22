@@ -29,7 +29,7 @@ export const LEFT = "applet.left";
 /** The UI command native sends when an applet is added or removed. */
 export const CHANGED = "applet.changed";
 /** The event native sends when the applets beside the pages move. */
-export const SIDE_EVENT = "zephium:applet-side";
+export const SIDE_EVENT = "ro:applet-side";
 /** Applets beside the pages at once, at most (native's `MAX_PANES`). */
 const MAX_PANES = 3;
 /** The edges in the order an applet moves through them. */

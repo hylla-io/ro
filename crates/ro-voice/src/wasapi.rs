@@ -143,7 +143,7 @@ impl Capture {
         let worker_core = core.clone();
         let worker_stop = stop.clone();
         let worker = std::thread::Builder::new()
-            .name("zephium-voice".into())
+            .name("ro-voice".into())
             .spawn(move || {
                 let com = match Com::enter() {
                     Ok(com) => com,

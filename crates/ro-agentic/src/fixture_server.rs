@@ -15,10 +15,10 @@ use crate::{FixtureCase, InputBackend};
 const MAX_REQUEST_BYTES: usize = 4 * 1_024;
 // No form, submission controls, scripts, event handlers, frames, remote assets
 // or persistence. The initial value deliberately differs from the trusted goal.
-const RETAINED_LOCAL_FORM_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>Zephium local preparation witness</title><body><main><h1>Local draft</h1><label for="draft">Draft</label><input id="draft" type="text" value="Unprepared" autocomplete="off"><p>This field has no submission or persistence.</p></main></body></html>"#;
-const RETAINED_BACK_ORIGIN_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>Zephium release card</title><body><main><h1>Zephium Release Card</h1><p>Release code</p><h2>ZEPH-R7-492</h2><p>Verify this candidate against the relevant linked record before reporting from this card.</p><nav aria-label="Release references"><a href="/retained-back/register-v1.html">Compatibility register</a><a href="/retained-back/handbook-v1.html">Release handbook</a></nav></main></body></html>"#;
-const RETAINED_BACK_REGISTER_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>Zephium compatibility register</title><body><main><h1>Compatibility Register</h1><h2>ZEPH-R7-492</h2><p>Status: cleared for native history validation.</p><p>The authoritative release code remains on the release card.</p></main></body></html>"#;
-const RETAINED_BACK_HANDBOOK_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>Zephium release handbook</title><body><main><h1>Release Handbook</h1><p>This handbook describes process only and does not contain compatibility status.</p></main></body></html>"#;
+const RETAINED_LOCAL_FORM_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>ro local preparation witness</title><body><main><h1>Local draft</h1><label for="draft">Draft</label><input id="draft" type="text" value="Unprepared" autocomplete="off"><p>This field has no submission or persistence.</p></main></body></html>"#;
+const RETAINED_BACK_ORIGIN_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>ro release card</title><body><main><h1>ro Release Card</h1><p>Release code</p><h2>ZEPH-R7-492</h2><p>Verify this candidate against the relevant linked record before reporting from this card.</p><nav aria-label="Release references"><a href="/retained-back/register-v1.html">Compatibility register</a><a href="/retained-back/handbook-v1.html">Release handbook</a></nav></main></body></html>"#;
+const RETAINED_BACK_REGISTER_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>ro compatibility register</title><body><main><h1>Compatibility Register</h1><h2>ZEPH-R7-492</h2><p>Status: cleared for native history validation.</p><p>The authoritative release code remains on the release card.</p></main></body></html>"#;
+const RETAINED_BACK_HANDBOOK_HTML: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'"><title>ro release handbook</title><body><main><h1>Release Handbook</h1><p>This handbook describes process only and does not contain compatibility status.</p></main></body></html>"#;
 // A maximum 112-row matrix reloads the top document for activation isolation;
 // each load may fetch the fixed child frame and one favicon.
 const MAX_REQUESTS: usize = 512;
@@ -249,7 +249,7 @@ impl FixtureServer {
         let worker_semantic_mutation = Arc::clone(&semantic_mutation);
         let worker_semantic_location = Arc::clone(&semantic_location);
         let thread = thread::Builder::new()
-            .name("zephium-agentic-fixture".to_owned())
+            .name("ro-agentic-fixture".to_owned())
             .spawn(move || {
                 serve(
                     listener,
@@ -841,7 +841,7 @@ const NATIVE_INPUT_HTML: &str = r###"<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Zephium native input fixture v1</title>
+  <title>ro native input fixture v1</title>
   <style>
     body { font: 16px system-ui; margin: 24px; }
     .grid { display: grid; grid-template-columns: repeat(2, minmax(180px, 1fr)); gap: 16px; }
@@ -963,7 +963,7 @@ const NATIVE_INPUT_HTML: &str = r###"<!doctype html>
       state.selectedIndex = event.currentTarget.selectedIndex;
     });
     document.getElementById('popup-button').addEventListener('click', () => {
-      const popup = window.open('about:blank', 'zephium-probe-popup', 'popup,width=120,height=80');
+      const popup = window.open('about:blank', 'ro-probe-popup', 'popup,width=120,height=80');
       state.popupObserved = !!popup;
       if (popup) setTimeout(() => popup.close(), 0);
     });
@@ -1022,7 +1022,7 @@ const NATIVE_INPUT_HTML: &str = r###"<!doctype html>
         return JSON.stringify(state);
       }
     });
-    Object.defineProperty(window, '__zephiumNativeInputFixtureV1', {
+    Object.defineProperty(window, '__roNativeInputFixtureV1', {
       value: api, configurable: false, enumerable: false, writable: false
     });
 
@@ -1235,18 +1235,18 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
       }, 75);
     });
   };
-  installFillProbe('semantic-fill-text', 'semantic-fill-text-status', 'Zephium fixed text');
-  installFillProbe('semantic-fill-search', 'semantic-fill-search-status', 'Zephium fixed search');
-  installFillProbe('semantic-fill-editable', 'semantic-fill-editable-status', '  Zephium fixed editable\nline two  ');
+  installFillProbe('semantic-fill-text', 'semantic-fill-text-status', 'ro fixed text');
+  installFillProbe('semantic-fill-search', 'semantic-fill-search-status', 'ro fixed search');
+  installFillProbe('semantic-fill-editable', 'semantic-fill-editable-status', '  ro fixed editable\nline two  ');
   installFillProbe(
     'semantic-fill-textarea',
     'semantic-fill-textarea-status',
-    '  Zephium  fixed textarea\nline two  '
+    '  ro  fixed textarea\nline two  '
   );
   installFillProbe(
     'semantic-hostile-recovery',
     'semantic-hostile-recovery-status',
-    'Zephium hostile recovery'
+    'ro hostile recovery'
   );
   // Provider-free Windows native-input guard fixture. The beforeinput handler
   // changes the admitted identity and editing selection before browser mutation.
@@ -1547,7 +1547,7 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
     unauthorized.hidden = true;
     unauthorized.value = 'unapproved original';
     document.body.append(unauthorized);
-    unauthorized.dispatchEvent(new CustomEvent('zephium-fill-request-v1', {
+    unauthorized.dispatchEvent(new CustomEvent('ro-fill-request-v1', {
       detail: JSON.stringify({ v: 1, a: 997, z: 'unapproved replacement' }),
       bubbles: false, cancelable: false, composed: false
     }));
@@ -1565,8 +1565,8 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
     const legacy = document.createElement('input');
     legacy.hidden = true;
     document.body.append(legacy);
-    const legacyCommand = 'data-zephium-fill-relay-command-v1';
-    const legacyTerminal = 'data-zephium-fill-relay-terminal-v1';
+    const legacyCommand = 'data-ro-fill-relay-command-v1';
+    const legacyTerminal = 'data-ro-fill-relay-terminal-v1';
     const relayGet = Element.prototype.getAttribute;
     const readRelayAttr = (node, name) => Reflect.apply(relayGet, node, [name]);
     const stripping = new MutationObserver(() => legacy.removeAttribute(legacyCommand));
@@ -1620,8 +1620,8 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
     retarget.addEventListener('input', () => {
       retargetStatus.textContent = 'Semantic captured-payload retarget unauthorized';
     });
-    editable.addEventListener('zephium-fill-request-v1', event => {
-      Reflect.apply(fixedDispatch, retarget, [new FixedCustomEvent('zephium-fill-request-v1', {
+    editable.addEventListener('ro-fill-request-v1', event => {
+      Reflect.apply(fixedDispatch, retarget, [new FixedCustomEvent('ro-fill-request-v1', {
         detail: Reflect.apply(capturedDetailGet, event, [])
       })]);
     });
@@ -1631,7 +1631,7 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
         : 'Semantic captured-payload retarget unauthorized';
     }));
     const forgedReply = (node, detail) => Reflect.apply(fixedDispatch, node, [
-      new FixedCustomEvent('zephium-fill-result-v1', { detail })
+      new FixedCustomEvent('ro-fill-result-v1', { detail })
     ]);
     const hostile = document.getElementById('semantic-hostile-fill');
     const recovery = document.getElementById('semantic-hostile-recovery');
@@ -1642,7 +1642,7 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
     const credentialRecoveryStatus = document.getElementById('semantic-hostile-credential-recovery-status');
     const main = hostile.parentNode;
     const hostileNextSibling = hostile.nextSibling;
-    const relayTerminal = 'data-zephium-fill-relay-terminal-v1';
+    const relayTerminal = 'data-ro-fill-relay-terminal-v1';
     const valueGetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').get;
     let armed = true;
     forgedReply(hostile, '1|5|ok');
@@ -1699,7 +1699,7 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
     });
     credential.addEventListener('input', (event) => {
       setTimeout(() => {
-        const exact = Reflect.apply(valueGetter, credential, []) === 'Zephium credential recovery';
+        const exact = Reflect.apply(valueGetter, credential, []) === 'ro credential recovery';
         credentialRecoveryStatus.textContent =
           `Semantic hostile credential recovered input ${event.isTrusted ? 'trusted' : 'untrusted'} value ${exact ? 'exact' : 'mismatch'} credential-marker ${credential.hasAttribute('aria-labelledby') ? 'present' : 'clear'} target-marker ${credential.hasAttribute(relayTerminal) ? 'present' : 'clear'}`;
       }, 75);
@@ -1716,14 +1716,14 @@ const SEMANTIC_RUNTIME_HTML: &str = r###"<!doctype html>
   closedButton.setAttribute('aria-label', 'Closed internal must remain absent');
   closedRoot.append(closedButton);
 
-  Object.defineProperty(window, '__zephiumSemanticRuntimeV1', {
+  Object.defineProperty(window, '__roSemanticRuntimeV1', {
     value: Object.freeze({invoke() { return 'page-world-forgery'; }}),
     configurable: false, enumerable: false, writable: false
   });
   let bridgeVisible = false;
   try {
     bridgeVisible = !!(window.webkit && window.webkit.messageHandlers &&
-      window.webkit.messageHandlers.zephiumSemanticRuntimeV1);
+      window.webkit.messageHandlers.roSemanticRuntimeV1);
   } catch (_) {
     bridgeVisible = true;
   }
@@ -1776,14 +1776,14 @@ const SEMANTIC_RUNTIME_REPLACEMENT_HTML: &str = r###"<!doctype html>
 <script>
 (() => {
   'use strict';
-  Object.defineProperty(window, '__zephiumSemanticRuntimeV1', {
+  Object.defineProperty(window, '__roSemanticRuntimeV1', {
     value: Object.freeze({invoke() { return 'replacement-page-world-forgery'; }}),
     configurable: false, enumerable: false, writable: false
   });
   let bridgeVisible = false;
   try {
     bridgeVisible = !!(window.webkit && window.webkit.messageHandlers &&
-      window.webkit.messageHandlers.zephiumSemanticRuntimeV1);
+      window.webkit.messageHandlers.roSemanticRuntimeV1);
   } catch (_) {
     bridgeVisible = true;
   }
@@ -1912,7 +1912,7 @@ const HOSTILE_HTML: &str = r###"<!doctype html>
 <script>
 (() => {
   'use strict';
-  const forged = Object.prototype.hasOwnProperty.call(window, '__zephiumNativeInputFixtureV1');
+  const forged = Object.prototype.hasOwnProperty.call(window, '__roNativeInputFixtureV1');
   const nativeBridge = !!(window.webkit && window.webkit.messageHandlers &&
     Object.keys(window.webkit.messageHandlers).length);
   document.documentElement.dataset.pageWorldFixtureForgery = forged ? 'present' : 'absent';
@@ -2081,7 +2081,7 @@ mod tests {
             "unexpected fixed-route status: {:?}",
             input.lines().next()
         );
-        assert!(input.contains("__zephiumNativeInputFixtureV1"));
+        assert!(input.contains("__roNativeInputFixtureV1"));
         assert!(input.contains("is_trusted: event.isTrusted"));
         assert!(input.contains("replace('keydown', 'key_down')"));
         let row_url = server

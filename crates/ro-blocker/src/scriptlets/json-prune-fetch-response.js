@@ -1,10 +1,10 @@
 // Implements json-prune-fetch-response from uBlock Origin's wiki, Resources Library: "json-prune-fetch-response.js".
-function zephiumJsonPruneFetchResponse(removeList = '', requireList = '', ...options) {
+function roJsonPruneFetchResponse(removeList = '', requireList = '', ...options) {
     if (removeList === '' || typeof fetch !== 'function') {
         return;
     }
-    const prune = zephiumJsonPruner(removeList, requireList);
-    const matches = zephiumRequestMatcher(options);
+    const prune = roJsonPruner(removeList, requireList);
+    const matches = roRequestMatcher(options);
     const { parse, stringify } = JSON;
     const details = (resource, init) => {
         const request = typeof Request === 'function' && resource instanceof Request ? resource : null;

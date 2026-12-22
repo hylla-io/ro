@@ -200,7 +200,7 @@ fn run(
     };
     // SAFETY: retained owner handles release after child teardown.
     unsafe { window.setReleasedWhenClosed(false) };
-    window.setTitle(&NSString::from_str("Zephium Liveness Probe"));
+    window.setTitle(&NSString::from_str("ro Liveness Probe"));
     window.setAccessibilityIdentifier(Some(&NSString::from_str(challenge_ax::WINDOW_ID)));
     let host = Host(window.contentView().ok_or("content_view")?);
     let owned_stage = matches!(
@@ -425,8 +425,7 @@ fn run(
     // SAFETY: a fixed read-only script, isolated world and retained main-thread page;
     // the callback owns its result state and WebKit copies the block.
     unsafe {
-        let world =
-            WKContentWorld::worldWithName(&NSString::from_str("zephium-liveness-probe"), mtm);
+        let world = WKContentWorld::worldWithName(&NSString::from_str("ro-liveness-probe"), mtm);
         page.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(SAMPLE),
             None,

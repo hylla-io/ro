@@ -15,7 +15,7 @@ import {
 const nord = resolveTheme("nord", "").spec;
 
 describe("theme storage", () => {
-  it("names every preset once, Zephium first", () => {
+  it("names every preset once, ro first", () => {
     expect(presets[0]!.id).toBe("zephium");
     expect(new Set(presets.map((entry) => entry.id)).size).toBe(presets.length);
   });
@@ -48,14 +48,14 @@ describe("theme storage", () => {
     }
   });
 
-  it("resolves a broken or unknown choice to Zephium", () => {
+  it("resolves a broken or unknown choice to ro", () => {
     expect(resolveTheme("custom", "{").id).toBe("zephium");
     expect(resolveTheme("monokai", "").id).toBe("zephium");
     expect(resolveTheme("custom", serializeTheme(nord))).toMatchObject({ custom: true });
   });
 
   it("decides the graphite default as core resolves it", () => {
-    const zephium = serializeTheme({
+    const ro = serializeTheme({
       light: preset("zephium")!.light,
       dark: preset("zephium")!.dark,
     });
@@ -64,7 +64,7 @@ describe("theme storage", () => {
     expect(isDefaultTheme("zephium", "", 50, true)).toBe(false);
     expect(isDefaultTheme("nord", "", 50, false)).toBe(false);
     expect(isDefaultTheme("monokai", "", 70, false)).toBe(true);
-    expect(isDefaultTheme("custom", zephium, 50, false)).toBe(false);
+    expect(isDefaultTheme("custom", ro, 50, false)).toBe(false);
     expect(isDefaultTheme("custom", "{", 70, false)).toBe(true);
   });
 
@@ -78,7 +78,7 @@ describe("theme storage", () => {
       expect(
         decodeShare(share(serializeTheme(nord).replace(/}$/, `,"contrast":${contrast}}`))),
       ).toBeNull();
-    for (const invalid of ["", "zephium-theme:v1:", "zephium-theme:v2:abc", shared + "!"])
+    for (const invalid of ["", "zephium-theme:v1:", "ro-theme:v2:abc", shared + "!"])
       expect(decodeShare(invalid)).toBeNull();
     expect(decodeShare(`zephium-theme:v1:${btoa('{"light":1}')}`)).toBeNull();
   });

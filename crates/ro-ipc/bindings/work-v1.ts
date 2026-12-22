@@ -148,13 +148,13 @@ export type WorkAccountEffectV1_Serialize = ({ kind: "read" }) & { update?: neve
 
 /**
  *  One origin read with the profile's signed-in session for one request.
- *  The person's approval attests the account; Zephium never infers it.
+ *  The person's approval attests the account; ro never infers it.
  */
 export type WorkAccountGrantV1 = WorkAccountGrantV1_Serialize | WorkAccountGrantV1_Deserialize;
 
 /**
  *  One origin read with the profile's signed-in session for one request.
- *  The person's approval attests the account; Zephium never infers it.
+ *  The person's approval attests the account; ro never infers it.
  */
 export type WorkAccountGrantV1_Deserialize = {
 	/**  Exact HTTPS origin. */
@@ -169,7 +169,7 @@ export type WorkAccountGrantV1_Deserialize = {
 
 /**
  *  One origin read with the profile's signed-in session for one request.
- *  The person's approval attests the account; Zephium never infers it.
+ *  The person's approval attests the account; ro never infers it.
  */
 export type WorkAccountGrantV1_Serialize = {
 	/**  Exact HTTPS origin. */
@@ -701,7 +701,7 @@ export type WorkCapability_Deserialize =
 ({ kind: "synthesize" }) & { grant?: never; max_hops?: never; model?: never; provider?: never; scope?: never; update?: never } |
 /**
  *  Read one exact page with the profile's own signed-in session. The
- *  approving user attests the account; Zephium cannot verify it.
+ *  approving user attests the account; ro cannot verify it.
  */
 ({ kind: "account_read"; scope: WorkAccountScope }) & { grant?: never; max_hops?: never; model?: never; provider?: never; update?: never } |
 /**
@@ -738,7 +738,7 @@ export type WorkCapability_Serialize =
 ({ kind: "synthesize" }) & { grant?: never; max_hops?: never; model?: never; provider?: never; scope?: never; update?: never } |
 /**
  *  Read one exact page with the profile's own signed-in session. The
- *  approving user attests the account; Zephium cannot verify it.
+ *  approving user attests the account; ro cannot verify it.
  */
 ({ kind: "account_read"; scope: WorkAccountScope }) & { grant?: never; max_hops?: never; model?: never; provider?: never; update?: never } |
 /**
@@ -1838,7 +1838,7 @@ export type WorkInterventionKindV1 =
 "challenge" |
 /**  A permission or operating-system boundary needs a person. */
 "permission" |
-/**  The page needs an interaction Zephium cannot automate safely. */
+/**  The page needs an interaction ro cannot automate safely. */
 "unsupported_interaction" |
 /**  The effect or its verification needs the user's review. */
 "review" |

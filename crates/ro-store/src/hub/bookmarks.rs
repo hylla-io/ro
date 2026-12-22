@@ -57,7 +57,7 @@ struct Refused(BookmarkFailure);
 
 type Outcome<T> = Result<Result<T, Refused>, rusqlite::Error>;
 
-/// An address a bookmark can keep: one Zephium opens, within the table's
+/// An address a bookmark can keep: one ro opens, within the table's
 /// bound. Navigation admits longer addresses than a bookmark row holds.
 fn storable_url(url: &str) -> bool {
     url.len() <= MAX_URL_BYTES && ro_core::navigation::is_allowed_str(url)

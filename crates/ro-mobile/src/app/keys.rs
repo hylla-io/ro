@@ -5,7 +5,7 @@
 //! chrome's web view, the page host with every page view, and the floating
 //! button. Whichever of them has the keyboard focus, its responder chain
 //! reaches the host, and the host performs every shortcut
-//! (`zephiumShortcut:`). On iPadOS 26 and later the shortcuts are the app's
+//! (`roShortcut:`). On iPadOS 26 and later the shortcuts are the app's
 //! main menu, which the menu bar and the Command overlay show. Before that
 //! the host lists them as its key commands, which the Command overlay shows.
 //! A shortcut that cannot act now is greyed out, and its keys go on to the
@@ -59,7 +59,7 @@ pub(crate) struct WindowIvars {
 define_class!(
     #[unsafe(super(UIView, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumWindowHost"]
+    #[name = "RoWindowHost"]
     #[ivars = WindowIvars]
     /// Holds the chrome, the pages and the button; see the module docs.
     pub(crate) struct WindowHost;
@@ -93,7 +93,7 @@ define_class!(
 
         #[unsafe(method(canPerformAction:withSender:))]
         fn can_perform(&self, action: Sel, sender: Option<&AnyObject>) -> Bool {
-            if action == sel!(zephiumShortcut:) {
+            if action == sel!(roShortcut:) {
                 let shortcut = sender.and_then(read_command).map(|(shortcut, _)| shortcut);
                 return Bool::new(shortcut.is_some_and(|s| can_act(&self.ivars().app, s)));
             }
@@ -102,7 +102,7 @@ define_class!(
             unsafe { msg_send![super(self), canPerformAction: action, withSender: sender] }
         }
 
-        #[unsafe(method(zephiumShortcut:))]
+        #[unsafe(method(roShortcut:))]
         fn shortcut(&self, sender: Option<&AnyObject>) {
             if let Some((shortcut, keys)) = sender.and_then(read_command) {
                 perform(&self.ivars().app, shortcut, keys);
@@ -133,7 +133,7 @@ define_class!(
         }
 
         /// Reached only when the focus is inside the host; see [`ensure_focus`].
-        #[unsafe(method(zephiumProbe:))]
+        #[unsafe(method(roProbe:))]
         fn probe(&self, _sender: Option<&AnyObject>) {
             PROBED.set(true);
         }
@@ -250,7 +250,7 @@ fn focus_inside() -> bool {
     let _: bool = unsafe {
         msg_send![
             &*application,
-            sendAction: sel!(zephiumProbe:),
+            sendAction: sel!(roProbe:),
             to: null_mut::<AnyObject>(),
             from: null_mut::<AnyObject>(),
             forEvent: null_mut::<AnyObject>()
@@ -400,10 +400,7 @@ pub(crate) fn perform(app: &AppHandle, shortcut: Shortcut, keys: Option<(String,
         }
     };
     if let Err(error) = result {
-        eprintln!(
-            "zephium-mobile: shortcut {} not done: {error}",
-            shortcut.id()
-        );
+        eprintln!("ro-mobile: shortcut {} not done: {error}", shortcut.id());
     }
 }
 
@@ -430,7 +427,7 @@ fn key_command(binding: &Binding) -> Option<Retained<AnyObject>> {
             class,
             commandWithTitle: &*title,
             image: null_mut::<AnyObject>(),
-            action: sel!(zephiumShortcut:),
+            action: sel!(roShortcut:),
             input: &*input,
             modifierFlags: binding.modifiers,
             propertyList: &*key
@@ -622,7 +619,7 @@ fn walk_menu(menu: &AnyObject, top: &str, lines: &mut Vec<String>) {
                 continue;
             }
             let action: Option<Sel> = msg_send![&*child, action];
-            if action != Some(sel!(zephiumShortcut:)) {
+            if action != Some(sel!(roShortcut:)) {
                 continue;
             }
             let title: Retained<NSString> = msg_send![&*child, title];

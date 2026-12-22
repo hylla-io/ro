@@ -19,8 +19,8 @@ use ro_core::ports::engine::{Partition, ScriptPrincipal};
 const PRINCIPAL_MESSAGE_UTF16_LIMIT: usize = 64 * 1_024;
 #[allow(dead_code)]
 const PRINCIPAL_MESSAGE_UTF8_LIMIT: usize = 64 * 1_024;
-const PRINCIPAL_WORLD_PREFIX: &str = "zephium-principal-";
-const PRINCIPAL_HANDLER_PREFIX: &str = "zephiumPrincipal_";
+const PRINCIPAL_WORLD_PREFIX: &str = "ro-principal-";
+const PRINCIPAL_HANDLER_PREFIX: &str = "roPrincipal_";
 const PRINCIPAL_TOKEN_MAX_BYTES: usize = "userscript-".len() + 32;
 
 /// A platform-local security principal for isolated content.
@@ -109,7 +109,7 @@ struct PrincipalMessageHandlerIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPrincipalMessageHandler"]
+    #[name = "RoPrincipalMessageHandler"]
     #[ivars = PrincipalMessageHandlerIvars]
     struct PrincipalMessageHandler;
 
@@ -806,30 +806,30 @@ mod page_permission_probe {
     use super::*;
 
     const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-    const DENIED_TITLE: &str = "zephium-media-denied:NotAllowedError";
+    const DENIED_TITLE: &str = "ro-media-denied:NotAllowedError";
     const FIXTURE: &str = r#"<!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
-<title>zephium-media-loading</title>
+<title>ro-media-loading</title>
 <script>
 (() => {
   'use strict';
   const finish = value => { document.title = value; };
   if (!globalThis.isSecureContext) {
-    finish('zephium-media-insecure-context');
+    finish('ro-media-insecure-context');
     return;
   }
   if (typeof navigator.mediaDevices?.getUserMedia !== 'function') {
-    finish('zephium-media-api-unavailable');
+    finish('ro-media-api-unavailable');
     return;
   }
-  document.title = 'zephium-media-requesting';
+  document.title = 'ro-media-requesting';
   navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then(
     stream => {
       for (const track of stream.getTracks()) track.stop();
-      finish('zephium-media-unexpectedly-allowed');
+      finish('ro-media-unexpectedly-allowed');
     },
-    error => finish(`zephium-media-denied:${String(error?.name || 'UnknownError')}`),
+    error => finish(`ro-media-denied:${String(error?.name || 'UnknownError')}`),
   );
 })();
 </script>"#;
@@ -867,7 +867,7 @@ mod page_permission_probe {
             let stop = Arc::new(AtomicBool::new(false));
             let thread_stop = stop.clone();
             let worker = std::thread::Builder::new()
-                .name("zephium-page-permission-probe-http".into())
+                .name("ro-page-permission-probe-http".into())
                 .spawn(move || serve(listener, thread_stop))
                 .map_err(|error| format!("cannot start page-permission fixture: {error}"))?;
             Ok(Self {
@@ -956,9 +956,9 @@ mod page_permission_probe {
                 }
                 if matches!(
                     state.title.as_str(),
-                    "zephium-media-insecure-context"
-                        | "zephium-media-api-unavailable"
-                        | "zephium-media-unexpectedly-allowed"
+                    "ro-media-insecure-context"
+                        | "ro-media-api-unavailable"
+                        | "ro-media-unexpectedly-allowed"
                 ) {
                     return Err(format!(
                         "page-permission fixture entered terminal state {:?} while {description}",
@@ -1128,7 +1128,7 @@ mod principal_isolation_probe {
     use super::*;
 
     const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-    const PAGE_ISOLATED_TITLE: &str = "zephium-page-isolated";
+    const PAGE_ISOLATED_TITLE: &str = "ro-page-isolated";
     const RUNTIME_EVIDENCE_BYTES_LIMIT: usize = 128;
 
     struct ProbeHostView {
@@ -1264,7 +1264,7 @@ mod principal_isolation_probe {
         loop {
             {
                 let state = state.borrow();
-                if state.title == "zephium-page-isolation-failed" {
+                if state.title == "ro-page-isolation-failed" {
                     return Err("page world reached a principal handler or isolated global".into());
                 }
                 if state.messages.len() == expected_messages && state.title == PAGE_ISOLATED_TITLE {
@@ -1402,8 +1402,8 @@ mod principal_isolation_probe {
                     const visible = names.filter(
                         name => !!globalThis.webkit?.messageHandlers?.[name]
                     );
-                    const inherited = typeof globalThis.__zephiumPrincipalProbe;
-                    globalThis.__zephiumPrincipalProbe = {world};
+                    const inherited = typeof globalThis.__roPrincipalProbe;
+                    globalThis.__roPrincipalProbe = {world};
                     globalThis.webkit.messageHandlers[{handler}].postMessage(
                         JSON.stringify({{
                             visible,
@@ -1434,11 +1434,11 @@ mod principal_isolation_probe {
                 const handlersAbsent = names.every(
                     name => !globalThis.webkit?.messageHandlers?.[name]
                 );
-                const worldsAbsent = typeof globalThis.__zephiumPrincipalProbe === "undefined";
-                globalThis.__zephiumPrincipalProbe = "page";
+                const worldsAbsent = typeof globalThis.__roPrincipalProbe === "undefined";
+                globalThis.__roPrincipalProbe = "page";
                 document.title = handlersAbsent && worldsAbsent
                     ? "{PAGE_ISOLATED_TITLE}"
-                    : "zephium-page-isolation-failed";
+                    : "ro-page-isolation-failed";
             </script>"#,
         );
         view.load_html(&page)
@@ -1455,7 +1455,7 @@ mod principal_isolation_probe {
                     handlersAbsent: {handler_names_json}.every(
                         name => !globalThis.webkit?.messageHandlers?.[name]
                     ),
-                    marker: globalThis.__zephiumPrincipalProbe
+                    marker: globalThis.__roPrincipalProbe
                 }})"#,
             ),
             move |result| {
@@ -1661,7 +1661,7 @@ mod tests {
         let baseline = UserScript {
             id: ScriptId::from(1),
             owner: ScriptOwner::Principal(principal),
-            source: "globalThis.__zephiumProbe = true;".into(),
+            source: "globalThis.__roProbe = true;".into(),
             world: World::Isolated(principal),
             matches: MatchSet::all_urls(),
             run_at: RunAt::DocumentStart,

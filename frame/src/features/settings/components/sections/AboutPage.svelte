@@ -11,7 +11,7 @@
   import SettingsGroup from "$shared/ui/SettingsGroup";
   import SettingsRow from "$shared/ui/SettingsRow";
   import Button from "$shared/ui/Button";
-  import ZephiumTile from "$shared/ui/ZephiumTile";
+  import RoTile from "$shared/ui/RoTile";
   import AboutLinks from "../about/AboutLinks.svelte";
   import { fields } from "../../lib/catalog";
   import PreferenceSwitch from "../PreferenceSwitch.svelte";
@@ -145,9 +145,9 @@
 </script>
 
 <header class="settings-about hero">
-  <ZephiumTile size={88} />
+  <RoTile size={88} />
   <div class="identity">
-    <span class="zephium-wordmark" role="img" aria-label="ro"></span>
+    <span class="ro-wordmark" role="img" aria-label="ro"></span>
     <p class="meta">
       <span class="version">{about ? m.about_version({ version: about.version }) : ""}</span>
       {#if updatable && about}<Button
@@ -334,7 +334,7 @@
     gap: 6px;
   }
 
-  .zephium-wordmark {
+  .ro-wordmark {
     inline-size: 150px;
     block-size: 22px;
   }

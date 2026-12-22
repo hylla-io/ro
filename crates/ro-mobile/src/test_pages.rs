@@ -5,14 +5,14 @@
 use crate::pencil_event::{PENCIL_TEST_HTML, PENCIL_TEST_URL};
 
 /// The keyboard and trackpad test page's address.
-pub const KEYBOARD_TEST_URL: &str = "https://keyboard-test.zephium.invalid/";
+pub const KEYBOARD_TEST_URL: &str = "https://keyboard-test.ro.invalid/";
 
 /// The keyboard and trackpad test page, loaded from the app itself.
 pub const KEYBOARD_TEST_HTML: &str = include_str!("../test-pages/keyboard.html");
 
 /// The event the keyboard test page hears when the browser took a
 /// shortcut; no other page gets it.
-pub const SHORTCUT_EVENT: &str = "zephium-shortcut";
+pub const SHORTCUT_EVENT: &str = "ro-shortcut";
 
 /// The built-in page at `url`, if it is one.
 pub fn builtin_html(url: &str) -> Option<&'static str> {
@@ -50,8 +50,8 @@ mod tests {
         let cases = [
             (PENCIL_TEST_URL, true),
             (KEYBOARD_TEST_URL, true),
-            ("https://keyboard-test.zephium.invalid/other", false),
-            ("https://keyboard-test.zephium.invalid", false),
+            ("https://keyboard-test.ro.invalid/other", false),
+            ("https://keyboard-test.ro.invalid", false),
             ("https://example.com/", false),
             ("", false),
         ];
@@ -104,7 +104,7 @@ mod tests {
             Some("t"),
             crate::shortcuts::COMMAND,
         );
-        assert!(script.starts_with("window.dispatchEvent(new CustomEvent(\"zephium-shortcut\""));
+        assert!(script.starts_with("window.dispatchEvent(new CustomEvent(\"ro-shortcut\""));
         assert!(script.contains(r#""id":"new-tab""#));
         assert!(script.contains(r#"New \"Tab\""#));
         assert!(script.contains(r#""input":"t""#));

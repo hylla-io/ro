@@ -30,7 +30,7 @@ pub(super) struct DoorIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumDesktopAppletDoor"]
+    #[name = "RoDesktopAppletDoor"]
     #[ivars = DoorIvars]
     /// One applet view's door handler.
     pub(super) struct DoorHandler;

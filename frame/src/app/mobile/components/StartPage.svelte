@@ -2,7 +2,7 @@
   import { Search01Icon } from "@hugeicons/core-free-icons";
   import { onMount } from "svelte";
   import Icon from "$shared/ui/Icon";
-  import ZephiumTile from "$shared/ui/ZephiumTile";
+  import RoTile from "$shared/ui/RoTile";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import type { HistoryEntry, Transport } from "../ipc";
@@ -27,7 +27,7 @@
 
 <div class="start scrolls">
   <div class="hero">
-    <ZephiumTile size={56} />
+    <RoTile size={56} />
     <h1>{copy.startTitle}</h1>
     <button
       type="button"

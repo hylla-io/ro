@@ -708,7 +708,7 @@ unsafe fn emit_caption(p: *mut State, shown: bool, duration: u32) {
         return;
     };
     let _ = window.eval(format!(
-        "window.dispatchEvent(new CustomEvent('zephium:caption',{{detail:{{shown:{shown},height:{},duration:{duration}}}}}))",
+        "window.dispatchEvent(new CustomEvent('ro:caption',{{detail:{{shown:{shown},height:{},duration:{duration}}}}}))",
         paint::HEIGHT
     ));
 }
@@ -880,7 +880,7 @@ unsafe fn in_front(owner: HWND) -> bool {
     GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == owner
 }
 /// Whether the pointer is over a web page, in front, within reach of the
-/// window's top. The sidebar and Zephium's own pages are left alone: their
+/// window's top. The sidebar and ro's own pages are left alone: their
 /// controls are there to be used, not reached past.
 unsafe fn near_top(p: *mut State) -> bool {
     let owner = (*p).owner;

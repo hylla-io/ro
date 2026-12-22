@@ -1482,7 +1482,7 @@ fn dispatch_erasure_done(
     outcome: ProfileDataErasureOutcome,
 ) {
     let _ = std::thread::Builder::new()
-        .name("zephium-erasure-caller".into())
+        .name("ro-erasure-caller".into())
         .spawn(move || done(outcome));
 }
 

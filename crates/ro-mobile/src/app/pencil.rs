@@ -44,7 +44,7 @@ pub(crate) struct PencilIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPencilDelegate"]
+    #[name = "RoPencilDelegate"]
     #[ivars = PencilIvars]
     pub(crate) struct PencilDelegate;
 

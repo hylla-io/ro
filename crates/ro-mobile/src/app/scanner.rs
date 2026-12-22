@@ -183,7 +183,7 @@ pub(crate) struct ViewIvars {
 define_class!(
     #[unsafe(super(UIView, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumScanView"]
+    #[name = "RoScanView"]
     #[ivars = ViewIvars]
     /// The scanner's whole screen; it runs the camera while in a window.
     pub(crate) struct ScanView;
@@ -226,7 +226,7 @@ pub(crate) struct DelegateIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumScanDelegate"]
+    #[name = "RoScanDelegate"]
     #[ivars = DelegateIvars]
     /// Hears the codes the camera reads, on the main queue, and Cancel.
     pub(crate) struct ScanDelegate;

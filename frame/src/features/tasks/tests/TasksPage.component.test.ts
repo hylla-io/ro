@@ -28,7 +28,7 @@ vi.mock("$domain/tabs", async () => {
   return {
     tabs: {
       profile: () => ({ id: active.get("id") }),
-      activeTab: () => ({ url: "https://github.com/zephium/browser", title: "ro on GitHub" }),
+      activeTab: () => ({ url: "https://github.com/ro/browser", title: "ro on GitHub" }),
     },
   };
 });
@@ -55,7 +55,7 @@ async function setup(scope: "today" | "all" = "today") {
   await session.create({
     title: "Review the browser task experience",
     dueDate: dayKey(new Date()),
-    context: { url: "https://github.com/zephium/browser", title: "Browser design review" },
+    context: { url: "https://github.com/ro/browser", title: "Browser design review" },
   });
   await session.create({ title: "Write the launch notes", dueDate: dayKey(new Date()) });
   const screen = await render(PageHost);
@@ -122,7 +122,7 @@ test("page capture opens an editable composer and keeps the source separate", as
     )
     .toContainEqual({
       title: "Review the pull request",
-      context: "https://github.com/zephium/browser",
+      context: "https://github.com/ro/browser",
     });
 });
 
@@ -362,7 +362,7 @@ test("lists, priorities and subtasks form a persistent task workflow", async () 
     list: list.id,
     dueDate: dayKey(new Date()),
     priority: "high",
-    context: { url: "https://github.com/zephium/browser", title: "ro · task experience" },
+    context: { url: "https://github.com/ro/browser", title: "ro · task experience" },
   }))!;
   await session.create({
     title: "Refine the new tab experience",

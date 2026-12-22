@@ -713,11 +713,11 @@ fn validate_manifests(repository: &Path, fork_root: &Path) -> Result<(), String>
         .ok_or_else(|| "root manifest does not patch crates.io adblock".to_owned())?;
     require_key_set(patch, &["path"], "root adblock patch")?;
     require_string(patch, "path", "vendor/adblock")?;
-    validate_zephium_feature_manifests(repository, &root)?;
+    validate_ro_feature_manifests(repository, &root)?;
     Ok(())
 }
 
-fn validate_zephium_feature_manifests(repository: &Path, root: &toml::Table) -> Result<(), String> {
+fn validate_ro_feature_manifests(repository: &Path, root: &toml::Table) -> Result<(), String> {
     let workspace_dependencies = require_table(root, "workspace")?
         .get("dependencies")
         .and_then(toml::Value::as_table)
@@ -1566,7 +1566,7 @@ fn validate_blocker_fuzz_layout(root: &Path) -> Result<(), String> {
             .map_err(|_| format!("blocker corpus {} is not UTF-8", path.display()))?;
         if !text.contains(".invalid") || sha256_file(&path)? != expected_digest {
             return Err(format!(
-                "blocker corpus {} is not the reviewed Zephium-authored seed",
+                "blocker corpus {} is not the reviewed ro-authored seed",
                 path.display()
             ));
         }

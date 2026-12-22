@@ -51,8 +51,8 @@ use ro_agentic::{
     SEMANTIC_RUNTIME_CHANNEL_RESULT_PREFIX, SEMANTIC_RUNTIME_CHANNEL_STOP,
 };
 
-const SEMANTIC_RUNTIME_WORLD_NAME_PREFIX: &str = "zephium-semantic-runtime-v1-";
-const SEMANTIC_RUNTIME_FIXED_ERROR: &str = "zephium semantic channel refused";
+const SEMANTIC_RUNTIME_WORLD_NAME_PREFIX: &str = "ro-semantic-runtime-v1-";
+const SEMANTIC_RUNTIME_FIXED_ERROR: &str = "ro semantic channel refused";
 static NEXT_SEMANTIC_RUNTIME_WORLD: AtomicU64 = AtomicU64::new(1);
 
 use crate::platform::record_media::{MediaCompletion, MediaInvocation, NativeMediaResult};
@@ -1635,7 +1635,7 @@ struct SemanticMessageHandlerIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumSemanticRuntimeMessageHandler"]
+    #[name = "RoSemanticRuntimeMessageHandler"]
     #[ivars = SemanticMessageHandlerIvars]
     struct SemanticMessageHandler;
 

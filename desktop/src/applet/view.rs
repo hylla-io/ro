@@ -65,7 +65,7 @@ const MAIN_WAIT: Duration = Duration::from_secs(10);
 const LEFT: &str = "applet.left";
 /// The event the chrome hears when applets beside the pages move, with
 /// their `AppletStageView`, or null when none stands there.
-const SIDE_EVENT: &str = "zephium:applet-side";
+const SIDE_EVENT: &str = "ro:applet-side";
 /// How long a divider must rest before its place is kept.
 const KEEP_AFTER_MOVE: Duration = Duration::from_millis(400);
 /// What a new pane hears when the window has no room for it.
@@ -685,7 +685,7 @@ fn media(app: &AppHandle, name: &str, request: &PermissionRequest) -> Permission
 
 /// Asks the person, in a native dialog on the main window that names the
 /// applet, whether it may use the microphone. The answer stands until
-/// Zephium quits; macOS then asks once for Zephium itself.
+/// ro quits; macOS then asks once for ro itself.
 fn ask_microphone(app: &AppHandle, name: &str, id: PermissionRequestId) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let Some(main) = app.get_webview_window(crate::MAIN_LABEL) else {

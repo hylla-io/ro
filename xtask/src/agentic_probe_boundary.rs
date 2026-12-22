@@ -2795,7 +2795,7 @@ fn validate_engine_semantic_runtime_boundary(source: &str) -> Result<(), String>
         "PAGE_WORLD_COMPATIBILITY_FILL_PROGRAM",
         "WKContentWorld::pageWorld",
         "page_relay",
-        "ZEPHIUM_PAGE_WORLD_FILL_RELAY_PROBE",
+        "RO_PAGE_WORLD_FILL_RELAY_PROBE",
         "native-agentic-input-probe",
         "unreachable!",
     ] {
@@ -6767,7 +6767,7 @@ fn validate_semantic_diff_policy_contract(
         "letbaseline_guard=acknowledgement.guard()",
         "letguard=semantic_diff_guard(baseline_guard,current_fingerprint.digest())",
         "fnsemantic_diff_guard(baseline_guard:[u8;32],current_guard:[u8;32])->[u8;32]",
-        "hasher.update(b\"ZEPHIUM-SEMANTIC-DIFF-1\\0\")",
+        "hasher.update(b\"RO-SEMANTIC-DIFF-1\\0\")",
     ] {
         if !diff.contains(required) {
             return Err(format!(
@@ -9442,7 +9442,7 @@ fn validate_shipping_sources(repository: &Path) -> Result<(), String> {
         "windows-agentic-semantic-probe",
         "windows-cookie-persistence-control",
         "windows_cookie_persistence_control",
-        "__zephiumNativeInputFixtureV1",
+        "__roNativeInputFixtureV1",
     ];
     let mut files = Vec::new();
     for root in SHIPPING_ROOTS {
@@ -10783,7 +10783,7 @@ mod tests {
                 baseline_guard: [u8; 32],
                 current_guard: [u8; 32]
             ) -> [u8; 32] {
-                hasher.update(b"ZEPHIUM-SEMANTIC-DIFF-1\0");
+                hasher.update(b"RO-SEMANTIC-DIFF-1\0");
             }
         "#;
         let model = r#"

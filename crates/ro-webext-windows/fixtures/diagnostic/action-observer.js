@@ -1,5 +1,5 @@
 // Lab-only feasibility check. Records calls, without replacing action behavior.
-globalThis.zephiumLabActionReports = [];
+globalThis.roLabActionReports = [];
 for (const method of ['setTitle', 'setBadgeText', 'setIcon', 'setPopup']) {
   const original = chrome.action[method];
   chrome.action[method] = function (...args) {
@@ -15,8 +15,8 @@ for (const method of ['setTitle', 'setBadgeText', 'setIcon', 'setPopup']) {
       path: details.path,
       image: image && {width: image.width, height: image.height, bytes: image.data?.length}
     };
-    globalThis.zephiumLabActionReports.push(report);
-    if (globalThis.zephiumLabActionReports.length > 32) globalThis.zephiumLabActionReports.shift();
+    globalThis.roLabActionReports.push(report);
+    if (globalThis.roLabActionReports.length > 32) globalThis.roLabActionReports.shift();
     return result;
   };
 }

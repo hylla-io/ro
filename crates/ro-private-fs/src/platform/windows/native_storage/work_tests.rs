@@ -225,7 +225,7 @@ fn fixed_database_refuses_real_reparse_without_touching_target() {
     assert_eq!(std::fs::read(&target).unwrap(), b"unchanged");
 }
 
-const CHILD_SESSION: &str = "ZEPHIUM_FIXED_WORK_CHILD_SESSION";
+const CHILD_SESSION: &str = "RO_FIXED_WORK_CHILD_SESSION";
 
 #[cfg(feature = "windows-work-test-fixtures")]
 #[test]

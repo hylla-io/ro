@@ -10,7 +10,7 @@ import { CYT_URL, READ_JS, parseCytRead } from './cyt.mjs';
 import { COOKIE_PROBE } from './probes.mjs';
 import { expectedMacUserAgent, isCommonSize, probeSet } from './report.mjs';
 
-const QA_IDENTIFIER = 'app.zephium.protection-qa';
+const QA_IDENTIFIER = 'io.hylla.ro.protection-qa';
 const EXECUTABLE = 'ro-desktop';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

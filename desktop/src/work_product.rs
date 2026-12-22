@@ -81,7 +81,7 @@ pub(crate) fn install(
         providers
             .activity
             .set_page_observer(std::sync::Arc::new(move |change| {
-                super::emit_to_privileged(&app, super::MAIN_LABEL, "zephium:work-changed", &change);
+                super::emit_to_privileged(&app, super::MAIN_LABEL, "ro:work-changed", &change);
             }));
     }
     {
@@ -90,7 +90,7 @@ pub(crate) fn install(
             super::emit_to_privileged(
                 &app,
                 super::MAIN_LABEL,
-                "zephium:work-decision-preference-changed",
+                "ro:work-decision-preference-changed",
                 &change,
             );
         }));
@@ -105,7 +105,7 @@ pub(crate) fn install(
                 super::emit_to_privileged(
                     &app,
                     super::MAIN_LABEL,
-                    "zephium:work-human-changed",
+                    "ro:work-human-changed",
                     &change,
                 );
                 alerts.refresh(&app);

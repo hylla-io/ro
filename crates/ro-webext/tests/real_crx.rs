@@ -5,12 +5,12 @@ use ro_webext::crx;
 use ro_webext::manifest::Manifest;
 use ro_webext::prepare::{prepare, CompatLayer};
 
-/// Verifies, extracts and prepares every package in `ZEPHIUM_WEBEXT_CORPUS`,
+/// Verifies, extracts and prepares every package in `RO_WEBEXT_CORPUS`,
 /// or else in the packages `cargo xtask webext-suite` downloaded.
 #[test]
 #[ignore = "needs Chrome Web Store downloads on disk"]
 fn prepares_a_corpus_of_real_packages() {
-    let dir = std::env::var_os("ZEPHIUM_WEBEXT_CORPUS")
+    let dir = std::env::var_os("RO_WEBEXT_CORPUS")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/webext-suite"));
     if !dir.is_dir() {

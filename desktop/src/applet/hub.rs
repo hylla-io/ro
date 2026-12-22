@@ -288,7 +288,7 @@ pub(super) fn start(app: &AppHandle, data_dir: &Path) {
     // Keys left by a removal that failed halfway go, off the main thread,
     // once a launch. Only this identity's keys are looked at.
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-keys".into())
+        .name("ro-applet-keys".into())
         .spawn(move || {
             // Not when the list of applets does not read: every key would
             // look left behind.
@@ -303,14 +303,14 @@ pub(super) fn start(app: &AppHandle, data_dir: &Path) {
     }
     let sync_app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-sync".into())
+        .name("ro-applet-sync".into())
         .spawn(move || sync_worker(&sync_app, &job_rx));
     if let Err(error) = spawned {
         eprintln!("applets: sync thread not started: {error}");
     }
     let door_app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-door".into())
+        .name("ro-applet-door".into())
         .spawn(move || {
             while let Ok(job) = call_rx.recv() {
                 run_call(&door_app, job);
@@ -614,7 +614,7 @@ fn start_stream(app: &AppHandle, hub: &Arc<Hub>, job: DoorJob, id: CallId, outsi
     let (generation, name) = (job.generation, job.name.clone());
     let thread_id = id.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-stream".into())
+        .name("ro-applet-stream".into())
         .spawn(move || {
             let send = |script: String| {
                 door::reply(&thread_app, name.clone(), generation, script);
@@ -700,7 +700,7 @@ fn side_call(
     };
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-call".into())
+        .name("ro-applet-call".into())
         .spawn(move || {
             let _slot = slot;
             let result = work(&applet);
@@ -744,7 +744,7 @@ fn refresh_copy(hub: &Arc<Hub>, name: &str) {
     let hub = hub.clone();
     let name = name.to_owned();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-files".into())
+        .name("ro-applet-files".into())
         .spawn(move || {
             if let Ok(applet) = hub.applet(&name) {
                 let link = lock(&applet.link).clone();
@@ -798,7 +798,7 @@ pub(super) fn scheme_handler(
         }
         let method = request.method().as_str().to_owned();
         let spawned = std::thread::Builder::new()
-            .name("zephium-applet-file".into())
+            .name("ro-applet-file".into())
             .spawn(move || responder.respond(serve(&app, &uri, &path, &method)));
         if let Err(error) = spawned {
             eprintln!("applets: file thread not started: {error}");

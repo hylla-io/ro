@@ -48,7 +48,7 @@ test("completed and keyboard resizes survive a new sidebar session", async () =>
 });
 
 function resizeEvent(name: string, detail: unknown) {
-  window.dispatchEvent(new CustomEvent(`zephium:sidebar-${name}`, { detail }));
+  window.dispatchEvent(new CustomEvent(`ro:sidebar-${name}`, { detail }));
 }
 
 test("a native followed drag saves its width only once it settles", async () => {
@@ -221,7 +221,7 @@ test("native hidden capture ignores stale or malformed progress and saves its fi
   await sidebar.init();
   const revision = sidebar.sidebarResizeRevision();
   const progress = (detail: unknown) =>
-    window.dispatchEvent(new CustomEvent("zephium:sidebar-resize-progress", { detail }));
+    window.dispatchEvent(new CustomEvent("ro:sidebar-resize-progress", { detail }));
   progress({ width: 330, revision: revision - 1, active: true });
   progress({ width: Number.NaN, revision, active: true });
   progress({ width: "330", revision, active: true });
@@ -231,7 +231,7 @@ test("native hidden capture ignores stale or malformed progress and saves its fi
   expect(sidebar.sidebarResizeActive()).toBe(true);
   expect(host.set).not.toHaveBeenCalled();
   window.dispatchEvent(
-    new CustomEvent("zephium:sidebar-width-selected", { detail: { width: 330, revision } }),
+    new CustomEvent("ro:sidebar-width-selected", { detail: { width: 330, revision } }),
   );
   expect(sidebar.sidebarResizeActive()).toBe(false);
   expect(sidebar.sidebarMode()).toBe("hidden");

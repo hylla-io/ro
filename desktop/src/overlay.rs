@@ -23,7 +23,7 @@ pub const PANEL_LABEL: &str = "panel";
 pub const PANEL_SIZE: (f64, f64) = (geometry::WIDTH, geometry::INITIAL_HEIGHT);
 #[cfg(target_os = "macos")]
 pub const PANEL_RADIUS: u16 = model::RADIUS;
-pub const EVENT_STATE: &str = "zephium:panel-state";
+pub const EVENT_STATE: &str = "ro:panel-state";
 #[derive(Default)]
 pub struct ContextCache(Mutex<Option<Owner>>);
 impl ContextCache {

@@ -934,7 +934,7 @@ impl super::EngineHost {
                 let _ = install
                     .bridge
                     .view
-                    .evaluate_script(&format!("window.__zephiumRefresh?.({window})"));
+                    .evaluate_script(&format!("window.__roRefresh?.({window})"));
             }
             ExtensionActionSnapshot::new(profile, tab, generation, states)
                 .map_err(|_| ExtensionActionRejection::InvalidRequest)
@@ -1011,10 +1011,7 @@ impl super::EngineHost {
         }
         if popup.window.show() {
             let _ = popup.view.view.focus();
-            let _ = popup
-                .view
-                .view
-                .evaluate_script("window.__zephiumPopupShown?.()");
+            let _ = popup.view.view.evaluate_script("window.__roPopupShown?.()");
         }
     }
 
@@ -1239,7 +1236,7 @@ impl super::EngineHost {
             install
                 .bridge
                 .view
-                .evaluate_script(&format!("window.__zephiumClick?.({native_tab})"))
+                .evaluate_script(&format!("window.__roClick?.({native_tab})"))
                 .map_err(|_| ExtensionActionRejection::NativeAdmissionFailed)?;
             return Ok(ExtensionActionSettlement::Dispatched);
         };
@@ -1305,7 +1302,7 @@ impl super::EngineHost {
             .cloned()
             .ok_or(ExtensionActionRejection::RuntimeUnavailable)?;
         let initialization = ro_webext::windows::POPUP_TARGET_SCRIPT.replace(
-            "__ZEPHIUM_BINDING__",
+            "__RO_BINDING__",
             &json!({"extensionId":extension_id,"tabId":native_tab,"windowId":window_id})
                 .to_string(),
         );

@@ -247,24 +247,24 @@ const APPEARANCE_SYSTEM: u8 = 0;
 const APPEARANCE_LIGHT: u8 = 1;
 const APPEARANCE_DARK: u8 = 2;
 
-const EVENT_ITEMS: &str = "zephium:items";
-const EVENT_TAB: &str = "zephium:tab";
-const EVENT_FAVICONS: &str = "zephium:favicons";
-const EVENT_EXTENSION_ACTIONS: &str = "zephium:extension-actions";
-const EVENT_EXTENSION_ACTION_FAILED: &str = "zephium:extension-action-failed";
-const EVENT_WEB_EXTENSION_ACCESS: &str = "zephium:web-extension-access";
-const EVENT_WEB_EXTENSION_DROPPED: &str = "zephium:web-extension-dropped";
-const EVENT_EXTENSION_ACTION_SHORTCUT: &str = "zephium:extension-action-shortcut";
-const EVENT_WEB_EXTENSION_STORE_CLICK: &str = "zephium:web-extension-store-click";
-const EVENT_PAGE_PERMISSION_PROMPT: &str = "zephium:page-permission-prompt";
-const EVENT_PRESENTATION_TAB: &str = "zephium:presentation-tab";
-const EVENT_UI: &str = "zephium:ui-command";
-const EVENT_SEARCH: &str = "zephium:search";
-const EVENT_LAYOUT: &str = "zephium:layout";
-const EVENT_RUNTIME_STATUS: &str = "zephium:runtime-status";
-const EVENT_BLOCKER_STATUS: &str = "zephium:blocker-status";
-const EVENT_FOCUS: &str = "zephium:focus";
-const EVENT_OPERATION_PROCESSED: &str = "zephium:operation-processed";
+const EVENT_ITEMS: &str = "ro:items";
+const EVENT_TAB: &str = "ro:tab";
+const EVENT_FAVICONS: &str = "ro:favicons";
+const EVENT_EXTENSION_ACTIONS: &str = "ro:extension-actions";
+const EVENT_EXTENSION_ACTION_FAILED: &str = "ro:extension-action-failed";
+const EVENT_WEB_EXTENSION_ACCESS: &str = "ro:web-extension-access";
+const EVENT_WEB_EXTENSION_DROPPED: &str = "ro:web-extension-dropped";
+const EVENT_EXTENSION_ACTION_SHORTCUT: &str = "ro:extension-action-shortcut";
+const EVENT_WEB_EXTENSION_STORE_CLICK: &str = "ro:web-extension-store-click";
+const EVENT_PAGE_PERMISSION_PROMPT: &str = "ro:page-permission-prompt";
+const EVENT_PRESENTATION_TAB: &str = "ro:presentation-tab";
+const EVENT_UI: &str = "ro:ui-command";
+const EVENT_SEARCH: &str = "ro:search";
+const EVENT_LAYOUT: &str = "ro:layout";
+const EVENT_RUNTIME_STATUS: &str = "ro:runtime-status";
+const EVENT_BLOCKER_STATUS: &str = "ro:blocker-status";
+const EVENT_FOCUS: &str = "ro:focus";
+const EVENT_OPERATION_PROCESSED: &str = "ro:operation-processed";
 // Accepted operations are never evicted before privileged chrome explicitly
 // acknowledges the actor's disposition. Refuse new admission at the bound
 // rather than lose the public record of how accepted work was processed.
@@ -735,7 +735,7 @@ impl UiStartupGate {
         let gate = self.clone();
         let app = window.app_handle().clone();
         let spawned = std::thread::Builder::new()
-            .name("zephium-handover-watchdog".into())
+            .name("ro-handover-watchdog".into())
             .spawn(move || {
                 std::thread::sleep(UI_INITIALIZATION_TIMEOUT);
                 if gate.browser_revealed.load(Ordering::Acquire) {
@@ -1012,7 +1012,7 @@ impl HardExitWatchdog {
 
         let watchdog = self.clone();
         let spawned = std::thread::Builder::new()
-            .name("zephium-hard-exit".into())
+            .name("ro-hard-exit".into())
             .spawn(move || {
                 let mut deadline = watchdog
                     .deadline
@@ -1728,11 +1728,11 @@ fn request_unrecoverable_native_failure(app: &tauri::AppHandle, reason: &str) {
 struct WorkChanged(ro_ipc::work::WorkChangedV1);
 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, Event)]
-#[tauri_specta(event_name = "zephium:work-human-changed")]
+#[tauri_specta(event_name = "ro:work-human-changed")]
 struct WorkHumanChanged(ro_ipc::work::WorkHumanChangedV1);
 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, Event)]
-#[tauri_specta(event_name = "zephium:work-decision-preference-changed")]
+#[tauri_specta(event_name = "ro:work-decision-preference-changed")]
 struct WorkDecisionPreferenceChanged(ro_ipc::work::WorkDecisionPreferenceChangedV1);
 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, Event)]
@@ -1808,9 +1808,9 @@ struct FindChanged(ro_ipc::FindResultView);
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, Event)]
 struct MediaPlayerChanged(Option<ro_ipc::MediaPlayerView>);
 
-const EVENT_MEDIA_PLAYER: &str = "zephium:media-player";
+const EVENT_MEDIA_PLAYER: &str = "ro:media-player";
 
-const EVENT_FIND: &str = "zephium:find";
+const EVENT_FIND: &str = "ro:find";
 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, Event)]
 struct LayoutChanged(ro_ipc::LayoutState);
@@ -2466,7 +2466,7 @@ pub(crate) fn emit_media_changed(app: &tauri::AppHandle, profile: &str, id: &str
         id: id.to_owned(),
         revision: revision.to_owned(),
     };
-    emit_to_privileged(app, MAIN_LABEL, "zephium:resource-changed", &event);
+    emit_to_privileged(app, MAIN_LABEL, "ro:resource-changed", &event);
 }
 
 fn emit_to_privileged<T: Serialize>(app: &tauri::AppHandle, label: &str, event: &str, payload: &T) {
@@ -2498,7 +2498,7 @@ pub(crate) fn apply_chrome_presentation(
         return ChromePresentationDispatch::Rejected;
     };
     let nonce = format!(
-        "zephium-presentation-v1:{}:{:032x}",
+        "ro-presentation-v1:{}:{:032x}",
         presentation.id,
         presentation.navigation.into_raw()
     );
@@ -2509,34 +2509,34 @@ pub(crate) fn apply_chrome_presentation(
     let script = format!(
         r#"(() => {{
   "use strict";
-  const rejected = "zephium-presentation-rejected";
+  const rejected = "ro-presentation-rejected";
   try {{
     const tab = {payload};
     const active = {active};
     window.dispatchEvent(new CustomEvent({event}, {{ detail: {{ tab, active }} }}));
     if ({settings_visible}) {{
-      const shell = document.querySelector("[data-zephium-active-tab]");
-      if (shell?.dataset.zephiumSurface !== "settings" || shell.dataset.zephiumActiveTab !== (active ?? "")) return rejected;
+      const shell = document.querySelector("[data-ro-active-tab]");
+      if (shell?.dataset.roSurface !== "settings" || shell.dataset.roActiveTab !== (active ?? "")) return rejected;
       return {serialized_nonce};
     }}
     let row = null;
-    for (const candidate of document.querySelectorAll("[data-zephium-tab-id]")) {{
-      if (candidate.dataset.zephiumTabId === tab.id) {{ row = candidate; break; }}
+    for (const candidate of document.querySelectorAll("[data-ro-tab-id]")) {{
+      if (candidate.dataset.roTabId === tab.id) {{ row = candidate; break; }}
     }}
     // A background tab may have no row on screen (a closed folder, another
     // space); its content is not shown, so only a row that exists must agree.
     if (!row && active === tab.id) return rejected;
     if (row) {{
-      if (row.dataset.zephiumTabUrl !== (tab.url ?? "") ||
-          row.dataset.zephiumProjectionRevision !== tab.projection_revision) return rejected;
-      const label = row.querySelector("[data-zephium-tab-label]");
+      if (row.dataset.roTabUrl !== (tab.url ?? "") ||
+          row.dataset.roProjectionRevision !== tab.projection_revision) return rejected;
+      const label = row.querySelector("[data-ro-tab-label]");
       if (!label || label.textContent !== tab.title) return rejected;
     }}
-    const shell = document.querySelector("[data-zephium-active-tab]");
+    const shell = document.querySelector("[data-ro-active-tab]");
     if (!shell) return rejected;
-    if (shell.dataset.zephiumActiveTab !== (active ?? "")) return rejected;
+    if (shell.dataset.roActiveTab !== (active ?? "")) return rejected;
     if (active === tab.id) {{
-      const address = document.querySelector("[data-zephium-address]");
+      const address = document.querySelector("[data-ro-address]");
       if (!(address instanceof HTMLInputElement)) return rejected;
       let expected = "";
       try {{ expected = new URL(tab.url).host; }} catch (_) {{ return rejected; }}
@@ -2546,7 +2546,7 @@ pub(crate) fn apply_chrome_presentation(
       }}
       if (address.value !== expected) return rejected;
     }}
-    if (active === tab.id && document.querySelector("[data-zephium-new-tab]")) return rejected;
+    if (active === tab.id && document.querySelector("[data-ro-new-tab]")) return rejected;
     void document.documentElement.getBoundingClientRect();
     return {serialized_nonce};
   }} catch (_) {{
@@ -2586,23 +2586,23 @@ pub(crate) fn restore_browser_chrome(
     let Ok(payload) = serde_json::to_string(&items) else {
         return ChromePresentationDispatch::Rejected;
     };
-    let nonce = format!("zephium-browser-return:{revision}");
+    let nonce = format!("ro-browser-return:{revision}");
     let Ok(expected) = serde_json::to_string(&nonce) else {
         return ChromePresentationDispatch::Rejected;
     };
     let script = format!(
         r#"(() => {{
       const items = {payload};
-      window.dispatchEvent(new CustomEvent('zephium:browser-return', {{ detail: items }}));
-      const shell = document.querySelector('[data-zephium-active-tab]');
-      if (!shell || shell.dataset.zephiumSurface !== 'browse' || shell.dataset.zephiumActiveTab !== (items.active ?? '')) return '';
+      window.dispatchEvent(new CustomEvent('ro:browser-return', {{ detail: items }}));
+      const shell = document.querySelector('[data-ro-active-tab]');
+      if (!shell || shell.dataset.roSurface !== 'browse' || shell.dataset.roActiveTab !== (items.active ?? '')) return '';
       const active = items.tabs.find(tab => tab.id === items.active);
       if (active) {{
-        const rows = [...document.querySelectorAll('[data-zephium-tab-id]')].filter(row => row.dataset.zephiumTabId === active.id);
+        const rows = [...document.querySelectorAll('[data-ro-tab-id]')].filter(row => row.dataset.roTabId === active.id);
         if (rows.length !== 1) return '';
         const row = rows[0];
-        if (row.dataset.zephiumTabUrl !== (active.url ?? '') || row.dataset.zephiumProjectionRevision !== active.projection_revision || row.querySelector('[data-zephium-tab-label]')?.textContent !== active.title) return '';
-        const address = document.querySelector('[data-zephium-address]');
+        if (row.dataset.roTabUrl !== (active.url ?? '') || row.dataset.roProjectionRevision !== active.projection_revision || row.querySelector('[data-ro-tab-label]')?.textContent !== active.title) return '';
+        const address = document.querySelector('[data-ro-address]');
         if (!(address instanceof HTMLInputElement)) return '';
         // A failure filling the pane names its own address, on failedPane's terms.
         const failure = active.failure;
@@ -2612,7 +2612,7 @@ pub(crate) fn restore_browser_chrome(
         try {{ host = shown ? new URL(shown).host : ''; }} catch {{ return ''; }}
         if (address.value !== host) {{ address.value = host; address.dispatchEvent(new Event('input', {{ bubbles: true }})); }}
         if (address.value !== host) return '';
-        if (!!document.querySelector('[data-zephium-new-tab]') !== ((active.content ?? 'web') === 'web' && !active.url && !active.loading && !failed)) return '';
+        if (!!document.querySelector('[data-ro-new-tab]') !== ((active.content ?? 'web') === 'web' && !active.url && !active.loading && !failed)) return '';
       }}
       void document.documentElement.getBoundingClientRect();
       return {expected};
@@ -3321,7 +3321,7 @@ fn tabs_navigate(
     })
 }
 
-/// Shows the folder with Zephium's local log and crash report.
+/// Shows the folder with ro's local log and crash report.
 #[tauri::command]
 #[specta::specta]
 fn diagnostics_show_logs(caller: WebviewWindow) -> bool {
@@ -5099,7 +5099,7 @@ async fn resource_call(
                 };
                 // The launcher never hosts a resource view, so waking it for
                 // every write would only cost a hidden WebView work.
-                emit_to_privileged(&app, MAIN_LABEL, "zephium:resource-changed", &event);
+                emit_to_privileged(&app, MAIN_LABEL, "ro:resource-changed", &event);
             }
             let _ = send.send(reply);
         }),
@@ -5327,7 +5327,7 @@ async fn browsing_data_call(
 }
 
 /// Finds `query` in the page in front, stepping forward or back when it
-/// repeats; no query ends the search. Results arrive as `zephium:find`.
+/// repeats; no query ends the search. Results arrive as `ro:find`.
 #[tauri::command]
 #[specta::specta]
 fn page_find(
@@ -6083,7 +6083,7 @@ fn onboarding_url(app: &tauri::AppHandle) -> tauri::Result<tauri::Url> {
     privileged_app_url(app, &tauri::WebviewUrl::App(ONBOARDING_PAGE.into()))
 }
 
-/// Whether this launch opens onboarding. `ZEPHIUM_ONBOARDING=1 pnpm dev`
+/// Whether this launch opens onboarding. `RO_ONBOARDING=1 pnpm dev`
 /// opens it on an existing profile without recording anything until it is
 /// finished.
 fn onboarding_first(store: &SqliteStore) -> bool {
@@ -6093,7 +6093,7 @@ fn onboarding_first(store: &SqliteStore) -> bool {
         return false;
     }
     #[cfg(debug_assertions)]
-    if std::env::var("ZEPHIUM_ONBOARDING").as_deref() == Ok("1") {
+    if std::env::var("RO_ONBOARDING").as_deref() == Ok("1") {
         return true;
     }
     ro_app::onboarding_due(store)
@@ -7445,7 +7445,7 @@ fn finish_browser_setup(
     let startup_watchdog_gate = ui_startup_gate.clone();
     let startup_watchdog_app = app.clone();
     std::thread::Builder::new()
-                .name("zephium-ui-startup-watchdog".into())
+                .name("ro-ui-startup-watchdog".into())
                 .spawn(move || {
                     std::thread::sleep(UI_INITIALIZATION_TIMEOUT);
                     if startup_watchdog_gate.is_visible() {
@@ -7598,12 +7598,7 @@ fn finish_browser_setup(
         let event = DownloadsChanged {
             profile: profile.to_string(),
         };
-        emit_to_privileged(
-            &downloads_app,
-            MAIN_LABEL,
-            "zephium:downloads-changed",
-            &event,
-        );
+        emit_to_privileged(&downloads_app, MAIN_LABEL, "ro:downloads-changed", &event);
     }) {
         return Err(
             std::io::Error::other("download service initialization was not admitted").into(),
@@ -7713,11 +7708,11 @@ fn finish_browser_setup(
         Projection::WorkEnvironmentChanged(change) => emit_to_privileged(
             &emit_handle,
             MAIN_LABEL,
-            "zephium:work-environment-changed",
+            "ro:work-environment-changed",
             &change,
         ),
         Projection::WorkChanged(change) => {
-            emit_to_privileged(&emit_handle, MAIN_LABEL, "zephium:work-changed", &change)
+            emit_to_privileged(&emit_handle, MAIN_LABEL, "ro:work-changed", &change)
         }
         Projection::TabSwitcher { session, state } => {
             tab_switcher::project(&emit_handle, session, state)
@@ -7824,7 +7819,7 @@ fn finish_browser_setup(
         Projection::OpenNote { profile, id } => emit_to_privileged(
             &emit_handle,
             MAIN_LABEL,
-            "zephium:note-open-requested",
+            "ro:note-open-requested",
             &NoteOpenRequested { profile, id },
         ),
         Projection::Search(results) => emit_to_privileged(
@@ -7900,7 +7895,7 @@ fn finish_browser_setup(
             #[cfg(feature = "adblock-qa")]
             blocker_bench::profiles(&view);
             private_window::follow(&emit_handle, &view);
-            emit_to_privileged(&emit_handle, MAIN_LABEL, "zephium:profiles", &view)
+            emit_to_privileged(&emit_handle, MAIN_LABEL, "ro:profiles", &view)
         }
         Projection::RecentlyClosed(tabs) => recently_closed::follow(&emit_handle, &tabs),
         Projection::MediaPlayer(player) => {
@@ -8294,7 +8289,7 @@ fn finish_browser_setup(
                             "y": logical.y,
                         })) {
                             let _ = resize_window.eval(format!(
-                                "window.dispatchEvent(new CustomEvent('zephium:work-paths-dropped',{{detail:{detail}}}))"
+                                "window.dispatchEvent(new CustomEvent('ro:work-paths-dropped',{{detail:{detail}}}))"
                             ));
                         }
                     }
@@ -8562,7 +8557,7 @@ fn finish_browser_setup(
     }
     window.navigate(app_url)?;
     #[cfg(all(unix, not(target_os = "macos")))]
-    if std::env::var("ZEPHIUM_NATIVE_STARTUP_PROBE").as_deref() == Ok("1") {
+    if std::env::var("RO_NATIVE_STARTUP_PROBE").as_deref() == Ok("1") {
         // CI accepts this marker only after both privileged WebViews
         // exist, their deny-by-default GTK policy/composition has
         // completed, and both trusted navigations were admitted.
@@ -10000,14 +9995,14 @@ mod tests {
         // it presentationally; unmounting it would conceal page content for as
         // long as the sidebar stays compact.
         assert!(address.contains("class:sr-only={compact}"));
-        assert_eq!(address.matches("data-zephium-address").count(), 1);
+        assert_eq!(address.matches("data-ro-address").count(), 1);
 
         for (name, source) in [("tab rail", rail), ("essentials rail", essentials)] {
             for sentinel in [
-                "data-zephium-tab-id",
-                "data-zephium-tab-url",
-                "data-zephium-projection-revision",
-                "data-zephium-tab-label",
+                "data-ro-tab-id",
+                "data-ro-tab-url",
+                "data-ro-projection-revision",
+                "data-ro-tab-label",
             ] {
                 assert_eq!(
                     source.matches(sentinel).count(),
@@ -10016,7 +10011,7 @@ mod tests {
                 );
             }
             let label = source
-                .split("<span data-zephium-tab-label")
+                .split("<span data-ro-tab-label")
                 .nth(1)
                 .and_then(|rest| rest.split("</span>").next())
                 .expect("bounded exact title sentinel");
@@ -10384,16 +10379,16 @@ mod tests {
             .find("window.dispatchEvent(new CustomEvent")
             .expect("exact projection dispatch");
         let row = barrier
-            .find("[data-zephium-tab-id]")
+            .find("[data-ro-tab-id]")
             .expect("exact tab row verification");
         let title = barrier
-            .find("[data-zephium-tab-label]")
+            .find("[data-ro-tab-label]")
             .expect("visible title verification");
         let address = barrier
-            .find("[data-zephium-address]")
+            .find("[data-ro-address]")
             .expect("active address verification");
         let new_tab = barrier
-            .find("[data-zephium-new-tab]")
+            .find("[data-ro-new-tab]")
             .expect("real New Tab removal verification");
         let layout = barrier
             .find("getBoundingClientRect")
@@ -10401,7 +10396,7 @@ mod tests {
         assert!(dispatch < row && row < title && title < address && address < new_tab);
         assert!(new_tab < layout);
         assert!(barrier.contains("tab.projection_revision"));
-        assert!(barrier.contains("zephium-presentation-v1:"));
+        assert!(barrier.contains("ro-presentation-v1:"));
         assert!(barrier.contains("eval_with_callback"));
     }
 
@@ -10421,23 +10416,23 @@ mod tests {
             .expect("synchronous initial mount flush");
         assert!(mount < initial_flush);
 
-        assert_eq!(shell.matches("data-zephium-active-tab").count(), 1);
-        assert!(shell.contains(r#"data-zephium-active-tab={tabs.activeId() ?? ""}"#));
-        assert_eq!(shell.matches("data-zephium-new-tab").count(), 1);
+        assert_eq!(shell.matches("data-ro-active-tab").count(), 1);
+        assert!(shell.contains(r#"data-ro-active-tab={tabs.activeId() ?? ""}"#));
+        assert_eq!(shell.matches("data-ro-new-tab").count(), 1);
         // The focus cover, when there is one, stands in the same chain ahead
         // of New Tab, so the two never render together.
         assert!(shell.contains("{:else if newTabShown}"));
         assert!(shell
             .contains(r#"if (!tab || tab.url || (tab.content ?? "web") !== "web") return false;"#));
-        assert!(shell.contains("data-zephium-surface="));
+        assert!(shell.contains("data-ro-surface="));
         assert!(!shell.contains("transition:"));
         assert!(!shell.contains("out:"));
 
         for sentinel in [
-            "data-zephium-tab-id",
-            "data-zephium-tab-url",
-            "data-zephium-projection-revision",
-            "data-zephium-tab-label",
+            "data-ro-tab-id",
+            "data-ro-tab-url",
+            "data-ro-projection-revision",
+            "data-ro-tab-label",
         ] {
             assert_eq!(
                 row.matches(sentinel).count(),
@@ -10445,17 +10440,17 @@ mod tests {
                 "tab row must own exactly one {sentinel} binding"
             );
         }
-        assert!(row.contains("data-zephium-tab-id={tab.id}"));
-        assert!(row.contains(r#"data-zephium-tab-url={tab.url ?? ""}"#));
-        assert!(row.contains("data-zephium-projection-revision={tab.projection_revision}"));
+        assert!(row.contains("data-ro-tab-id={tab.id}"));
+        assert!(row.contains(r#"data-ro-tab-url={tab.url ?? ""}"#));
+        assert!(row.contains("data-ro-projection-revision={tab.projection_revision}"));
         assert!(list.contains("{#each displayUnits as unit, index (unit.key)}"));
         assert!(list.contains("<SplitGroupRow"));
         assert!(split_group.contains("<TabRow"));
         for sentinel in [
-            "data-zephium-tab-id",
-            "data-zephium-tab-url",
-            "data-zephium-projection-revision",
-            "data-zephium-tab-label",
+            "data-ro-tab-id",
+            "data-ro-tab-url",
+            "data-ro-projection-revision",
+            "data-ro-tab-label",
         ] {
             assert!(
                 !split_group.contains(sentinel),
@@ -10463,7 +10458,7 @@ mod tests {
             );
         }
         let label = row
-            .split("<span data-zephium-tab-label")
+            .split("<span data-ro-tab-label")
             .nth(1)
             .and_then(|source| source.split("</span>").next())
             .expect("bounded exact title sentinel");
@@ -10478,7 +10473,7 @@ mod tests {
             .nth(1)
             .and_then(|source| source.split("/>").next())
             .expect("bounded address input");
-        assert!(address_input.contains("data-zephium-address"));
+        assert!(address_input.contains("data-ro-address"));
         assert!(address_input.contains("{value}"));
         assert!(address_input.contains("oninput={handleInput}"));
         assert!(!address_input.contains("bind:value"));
@@ -10575,7 +10570,7 @@ mod tests {
             .expect("browser in a new content process");
         assert!(hidden < restarted && restarted < navigated);
         assert!(hand_over.contains("self.serves_onboarding(window)"));
-        assert!(hand_over.contains("zephium-handover-watchdog"));
+        assert!(hand_over.contains("ro-handover-watchdog"));
 
         // Shown again only through the gate, once the browser has loaded and
         // acknowledged initialization.
@@ -10695,7 +10690,7 @@ mod tests {
             .nth(1)
             .and_then(|body| body.split("pub(crate) fn shutdown").next())
             .expect("bounded post-map Wayland startup");
-        assert!(portal_start.contains("zephium-wayland-shortcut"));
+        assert!(portal_start.contains("ro-wayland-shortcut"));
     }
 
     #[test]
@@ -10715,12 +10710,12 @@ mod tests {
         ] {
             assert_eq!(
                 config.pointer(pointer).and_then(serde_json::Value::as_str),
-                Some("linux/zephium.desktop.hbs")
+                Some("linux/ro.desktop.hbs")
             );
         }
-        let template = include_str!("../linux/zephium.desktop.hbs");
+        let template = include_str!("../linux/ro.desktop.hbs");
         for exact in [
-            "Name=Zephium",
+            "Name=ro",
             "StartupWMClass=app.zephium",
             "Exec={{exec}} %U",
             "Icon={{icon}}",

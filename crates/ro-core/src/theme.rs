@@ -427,7 +427,7 @@ mod tests {
         assert!(!is_default("zephium", None, D, true));
         assert!(!is_default("zephium", None, 70, false));
         assert!(!is_default("custom", Some(NORD), D, false));
-        // Derived from Zephium's own seeds it lands where graphite is.
+        // Derived from ro's own seeds it lands where graphite is.
         let derived = chrome("zephium", None, D, true, false);
         assert!(derived[0].abs_diff(31) <= 5, "{derived:?}");
     }

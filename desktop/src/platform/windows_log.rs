@@ -458,7 +458,7 @@ pub fn redirect_stderr(dir: &Path) {
     let (queue, receiver) = std::sync::mpsc::sync_channel(STDERR_BUFFER_CHUNKS);
     let (flushed, done) = std::sync::mpsc::sync_channel(1);
     let Ok(_writer) = std::thread::Builder::new()
-        .name("zephium-stderr-writer".to_owned())
+        .name("ro-stderr-writer".to_owned())
         .spawn(move || {
             let _ = flushed.send(write_stderr(receiver, sink));
         })
@@ -466,7 +466,7 @@ pub fn redirect_stderr(dir: &Path) {
         return;
     };
     let Ok(_reader) = std::thread::Builder::new()
-        .name("zephium-stderr-reader".to_owned())
+        .name("ro-stderr-reader".to_owned())
         .spawn(move || drain_stderr(read_pipe, queue))
     else {
         return;
@@ -493,10 +493,8 @@ mod log_tests {
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .expect("test clock follows Unix epoch")
                 .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "zephium-log-test-{}-{id}-{nonce}",
-                std::process::id()
-            ));
+            let path = std::env::temp_dir()
+                .join(format!("ro-log-test-{}-{id}-{nonce}", std::process::id()));
             std::fs::create_dir(&path).expect("create isolated log test directory");
             Self(path)
         }

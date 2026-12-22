@@ -2,7 +2,7 @@ import { commands, type SyncDevicesView } from "$shared/ipc/bindings";
 
 /** Rust delivers this into the main window when another device's open tabs
  *  or the shared spaces changed (desktop/src/sync_library.rs). */
-export const DEVICES_CHANGED = "zephium:sync-devices-changed";
+export const DEVICES_CHANGED = "ro:sync-devices-changed";
 
 let view = $state.raw<SyncDevicesView>({
   devices: [],

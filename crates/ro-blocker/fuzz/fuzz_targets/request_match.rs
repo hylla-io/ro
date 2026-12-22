@@ -19,7 +19,7 @@ fn rules() -> &'static CompiledRules {
             .compile(
                 CompileTarget::Runtime,
                 vec![FilterSource::new(
-                    SourceId::new("zephium-fuzz-requests").expect("fixed source id is valid"),
+                    SourceId::new("ro-fuzz-requests").expect("fixed source id is valid"),
                     SourceFormat::Standard,
                     "||blocked.fuzz.invalid^\n\
                      @@||allowed.fuzz.invalid^$domain=source.invalid\n\

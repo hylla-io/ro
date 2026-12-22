@@ -163,7 +163,7 @@ mod tests {
             assert_eq!(VoiceEngine::from_id(engine.id()), Some(engine));
         }
         assert_eq!(VoiceEngine::from_id("whisper"), None);
-        assert_eq!(VoiceEngine::from_id("zephium"), None);
+        assert_eq!(VoiceEngine::from_id("ro"), None);
         assert!(!OnDevice.cloud() && OpenAi.cloud() && Groq.cloud());
     }
 

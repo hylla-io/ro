@@ -32,14 +32,14 @@ impl WindowsWorkStorage {
         let application = match identifier {
             "app.zephium" => NativeApplication::Product,
             "app.zephium.dev" => NativeApplication::Development,
-            "app.zephium.review-qa" => NativeApplication::ReviewQa,
-            "app.zephium.webext-qa" => NativeApplication::ExtensionQa,
-            "app.zephium.files-integration-qa" => NativeApplication::FilesIntegrationQa,
-            "app.zephium.performance" => NativeApplication::Performance,
-            "app.zephium.protection-qa" => NativeApplication::ProtectionQa,
-            "app.zephium.work-integration" => NativeApplication::WorkIntegration,
-            "app.zephium.work-navigation-probe" => NativeApplication::WorkNavigationProbe,
-            "app.zephium.work-rendering-probe" => NativeApplication::WorkRenderingProbe,
+            "io.hylla.ro.review-qa" => NativeApplication::ReviewQa,
+            "io.hylla.ro.webext-qa" => NativeApplication::ExtensionQa,
+            "io.hylla.ro.files-integration-qa" => NativeApplication::FilesIntegrationQa,
+            "io.hylla.ro.performance" => NativeApplication::Performance,
+            "io.hylla.ro.protection-qa" => NativeApplication::ProtectionQa,
+            "io.hylla.ro.work-integration" => NativeApplication::WorkIntegration,
+            "io.hylla.ro.work-navigation-probe" => NativeApplication::WorkNavigationProbe,
+            "io.hylla.ro.work-rendering-probe" => NativeApplication::WorkRenderingProbe,
             _ => return Err(PrivateFsError::Unsafe),
         };
         if qa_session.is_some() && application != NativeApplication::ExtensionQa {

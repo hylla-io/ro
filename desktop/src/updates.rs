@@ -422,7 +422,7 @@ pub(crate) fn update_relaunch(caller: WebviewWindow, app: tauri::AppHandle) -> b
             };
             let worker_app = install_app.clone();
             let spawned = std::thread::Builder::new()
-                .name("zephium-update-install".into())
+                .name("ro-update-install".into())
                 .spawn(move || {
                     let next_version = parked.update.version.clone();
                     if let Err(error) = stage(parked, &worker_app) {
@@ -496,7 +496,7 @@ pub(crate) fn restore(app: &tauri::AppHandle, directory: &std::path::Path) {
     if !path.exists() {
         return;
     }
-    // The installer replaced this build and exited before Zephium could clean
+    // The installer replaced this build and exited before ro could clean
     // up; running the retained version means the update finished.
     if recovery::retained_version(&path)
         .is_some_and(|version| version == app.package_info().version.to_string())
@@ -538,7 +538,7 @@ fn stage(mut parked: Parked, _app: &tauri::AppHandle) -> Result<(), InstallError
 }
 
 /// The Windows installer replaces the running executable, so it starts only
-/// after Zephium has shut down completely.
+/// after ro has shut down completely.
 #[cfg(target_os = "windows")]
 fn stage(mut parked: Parked, app: &tauri::AppHandle) -> Result<(), InstallError> {
     let path = lock(&app.state::<Updates>().recovery_path)
@@ -614,7 +614,7 @@ fn install_on_quit(app: &tauri::AppHandle) {
 
 /// Called after the WebView2 runtime has been released. On success the
 /// installer takes over; the caller then flushes logs and terminates this
-/// process. The installer relaunches Zephium itself.
+/// process. The installer relaunches ro itself.
 #[cfg(target_os = "windows")]
 pub(crate) fn finish_after_exit(clean: bool) {
     let Some((mut parked, _path)) = lock(&INSTALL_AFTER_EXIT).take() else {
@@ -679,7 +679,7 @@ mod highlight_tests {
     #[test]
     fn release_notes_become_a_short_plain_list() {
         let notes = "## What's Changed\n\
-* feat(browse): ask before a page opens another app by @crynta in https://github.com/zephium-browser/Zephium/pull/60\n\
+* feat(browse): ask before a page opens another app by @crynta in https://github.com/ro-browser/ro/pull/60\n\
 - **Page dialogs** now show as a sheet ([#61](https://github.com/x/y/pull/61)).\n\
 - Fix `confirm()` returning false\n\
 - one\n- two\n- three\n\
@@ -711,9 +711,9 @@ mod tests {
             "io.hylla.ro.dev",
             "app.zephium",
             "app.zephium.dev",
-            "app.zephium.protection-qa",
-            "app.zephium.files-qa",
-            "app.zephium.webext-qa",
+            "io.hylla.ro.protection-qa",
+            "io.hylla.ro.files-qa",
+            "io.hylla.ro.webext-qa",
             "",
             "io.hylla.ro.evil",
         ] {

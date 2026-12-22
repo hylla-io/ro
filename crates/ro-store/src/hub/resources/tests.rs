@@ -625,9 +625,7 @@ fn task_lists_preserve_tasks_and_replay_creation_exactly() {
     let mut conn = connection(&dir.path().join("lists.sqlite"));
     let create = command(
         "list-create",
-        ResourceIntent::CreateTaskList {
-            title: "Zephium".into(),
-        },
+        ResourceIntent::CreateTaskList { title: "ro".into() },
     );
     let ResourceResponse::TaskListApplied { list, .. } =
         mutate(&mut conn, ProfileId::from(1), create.clone()).unwrap()

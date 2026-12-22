@@ -79,7 +79,7 @@ revealing page content. Preserve these contracts when moving or restyling UI:
   `TabProjectionModel` and publish presentation inside `flushSync`.
 - Flush synchronously after mounting the browser entry. Do not defer barrier
   fields through effects, ticks, promises or animation frames.
-- Keep one shell with a direct `data-zephium-active-tab` binding and ID-keyed
+- Keep one shell with a direct `data-ro-active-tab` binding and ID-keyed
   authoritative rows binding tab ID, URL and projection revision sentinels.
 - The title sentinel contains only the exact title text. The address remains a
   real input with one-way value and an explicit input handler that accepts native

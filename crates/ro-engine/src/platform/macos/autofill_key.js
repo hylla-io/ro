@@ -6,7 +6,7 @@ addEventListener(
   "focusin",
   (event) => {
     const input = target(event);
-    if (globalThis.__zephiumFillingOff) return;
+    if (globalThis.__roFillingOff) return;
     if (input instanceof HTMLInputElement && signIn(input)) {
       input.autofillButtonType = "credentials";
     }

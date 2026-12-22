@@ -337,7 +337,7 @@ fn stamp_name(site_name: &str, origin: &str) -> Result<String, ()> {
         return Err(());
     }
     let mut digest = Sha256::new();
-    digest.update(b"ZephiumWorkSeedV1\0");
+    digest.update(b"RoWorkSeedV1\0");
     digest.update(site_name.as_bytes());
     digest.update([0]);
     digest.update(origin.as_bytes());

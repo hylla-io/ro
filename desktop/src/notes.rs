@@ -34,7 +34,7 @@ struct DesktopHost {
 impl Host for DesktopHost {
     fn changed(&self, event: ro_core::notes::NoteChanges) {
         let event = NotesChanged(event);
-        emit_to_privileged(&self.app, MAIN_LABEL, "zephium:notes-changed", &event);
+        emit_to_privileged(&self.app, MAIN_LABEL, "ro:notes-changed", &event);
     }
 
     fn reveal(&self, path: &Path) {

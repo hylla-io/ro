@@ -9,7 +9,7 @@ use objc2_foundation::{NSRange, NSString};
 
 use super::*;
 
-pub(super) const ENV: &str = "ZEPHIUM_LOCAL_TRUSTED_EDIT_PROBE";
+pub(super) const ENV: &str = "RO_LOCAL_TRUSTED_EDIT_PROBE";
 
 pub(super) fn case_from_env() -> Result<Option<&'static str>, &'static str> {
     match std::env::var(ENV) {

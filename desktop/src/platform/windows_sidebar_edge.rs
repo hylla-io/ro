@@ -108,7 +108,7 @@ fn moved(_: HWND) {
         crate::emit_to_privileged(
             window.app_handle(),
             window.label(),
-            "zephium:sidebar-edge",
+            "ro:sidebar-edge",
             &serde_json::json!({ "near": near, "over": over }),
         );
     }

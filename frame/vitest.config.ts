@@ -24,9 +24,8 @@ const icons = [
 ].sort();
 
 const componentBrowser =
-  process.env.ZEPHIUM_COMPONENT_BROWSER === "chromium" ||
-  process.env.ZEPHIUM_COMPONENT_BROWSER === "webkit"
-    ? process.env.ZEPHIUM_COMPONENT_BROWSER
+  process.env.RO_COMPONENT_BROWSER === "chromium" || process.env.RO_COMPONENT_BROWSER === "webkit"
+    ? process.env.RO_COMPONENT_BROWSER
     : process.platform === "darwin"
       ? "webkit"
       : "chromium";

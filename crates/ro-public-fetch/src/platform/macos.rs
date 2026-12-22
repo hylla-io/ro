@@ -66,7 +66,7 @@ fn scoped(proxies: &CFDictionary<CFString, CFType>) -> Scoped {
 }
 
 fn read() -> Option<MacProxies> {
-    let store = SCDynamicStoreBuilder::new("zephium-public-fetch").build()?;
+    let store = SCDynamicStoreBuilder::new("ro-public-fetch").build()?;
     let proxies = store.get_proxies()?;
     let enabled = |key| number(&proxies, key) == Some(1);
     Some(MacProxies {

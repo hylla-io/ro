@@ -185,7 +185,7 @@ fn redactor(app: &tauri::AppHandle) -> Redactor {
         .find_map(|name| std::env::var(name).ok())
         .filter(|user| !user.is_empty());
     let mut redactor = Redactor::new(homes, user);
-    if let Some(revision) = option_env!("ZEPHIUM_BUILD_REVISION") {
+    if let Some(revision) = option_env!("RO_BUILD_REVISION") {
         redactor.keep(revision);
         redactor.keep(revision.split('+').next().unwrap_or(revision));
     }
@@ -194,7 +194,7 @@ fn redactor(app: &tauri::AppHandle) -> Redactor {
 
 fn app_line(app: &tauri::AppHandle) -> String {
     let version = app.package_info().version.to_string();
-    let revision = option_env!("ZEPHIUM_BUILD_REVISION").unwrap_or("unknown");
+    let revision = option_env!("RO_BUILD_REVISION").unwrap_or("unknown");
     format!("ro {version}, {}", build_label(revision))
 }
 

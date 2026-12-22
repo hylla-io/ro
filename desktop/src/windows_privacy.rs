@@ -23,7 +23,7 @@ fn startup_choice(
 ) -> Option<bool> {
     let (send, receive) = std::sync::mpsc::sync_channel(1);
     if std::thread::Builder::new()
-        .name("zephium-reputation-preference".into())
+        .name("ro-reputation-preference".into())
         .spawn(move || {
             let _ = send.send(required(read()));
         })
@@ -42,12 +42,7 @@ pub(crate) fn initialize(
 ) {
     let app = app.clone();
     ro_engine::on_windows_reputation_managed(move || {
-        emit_to_privileged(
-            &app,
-            MAIN_LABEL,
-            "zephium:windows-reputation-managed",
-            &true,
-        );
+        emit_to_privileged(&app, MAIN_LABEL, "ro:windows-reputation-managed", &true);
     });
     let choice = *STARTUP_CHOICE.get_or_init(|| {
         startup_choice(

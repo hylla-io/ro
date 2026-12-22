@@ -1050,7 +1050,7 @@ pub(crate) struct Preview {
 impl Preview {
     fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"ZEPHIUM-SITE-PREVIEW-1\0");
+        hasher.update(b"RO-SITE-PREVIEW-1\0");
         for part in [&self.headline, &self.action]
             .into_iter()
             .chain(self.text.as_ref())
@@ -1458,7 +1458,7 @@ fn structure(
     snapshot: &SemanticSnapshot,
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-SITE-STEP-1\0");
+    hasher.update(b"RO-SITE-STEP-1\0");
     let mut part = |bytes: &[u8]| {
         hasher.update((bytes.len() as u64).to_be_bytes());
         hasher.update(bytes);
@@ -2925,7 +2925,7 @@ mod tests {
             json!({"k":2,"p":0,"r":"button","n":"Share","o":1,"ak":1}),
             json!({"k":3,"p":0,"r":"group","n":"Quick add"}),
             json!({"k":4,"p":2,"r":"textbox","n":"Task name","o":11,"fs":1,"es":[1,2,false],
-                "v":{"k":"text","value":"Zephium test"}}),
+                "v":{"k":"text","value":"ro test"}}),
             json!({"k":5,"p":2,"r":"button","n":"Add task","o":1,"ak":1}),
         ]);
         assert_eq!(
@@ -2947,7 +2947,7 @@ mod tests {
             json!({"k":1,"r":"document","o":16}),
             json!({"k":2,"p":0,"r":"dialog","n":"Quick Add"}),
             json!({"k":3,"p":1,"r":"combobox","n":"Task name","o":11,"fs":1,
-                "v":{"k":"text","value":"Zephium test tomorrow"}}),
+                "v":{"k":"text","value":"ro test tomorrow"}}),
             json!({"k":4,"p":1,"r":"button","n":"Cancel","o":1,"ak":1}),
             json!({"k":5,"p":1,"r":"button","n":"Add task","o":1,"ak":1}),
         ]);
@@ -2968,7 +2968,7 @@ mod tests {
             json!({"k":2,"p":0,"r":"button","n":"Comment","o":1,"ak":1}),
             json!({"k":3,"p":0,"r":"group","n":"Quick add"}),
             json!({"k":4,"p":2,"r":"textbox","n":"Task name","o":11,"fs":1,"es":[1,2,false],
-                "v":{"k":"text","value":"Zephium test"}}),
+                "v":{"k":"text","value":"ro test"}}),
         ]);
         assert_eq!(
             effect_key(
@@ -3324,7 +3324,7 @@ mod tests {
             gate: gate.clone(),
             asks: true,
         };
-        let drafted = row("Zephium test");
+        let drafted = row("ro test");
         let add = click(&drafted, 4, SemanticEffectClass::ExternalWrite);
         assert!(
             policy.assess(&add, &drafted).is_ok(),

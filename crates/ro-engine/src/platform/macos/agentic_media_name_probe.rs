@@ -583,8 +583,8 @@ pub(super) fn instrument(source: &str) -> Option<String> {
             r###"  let mediaDiagnostic=[0,0,0,0],mediaNameDiagnostic=[];"###,
         ),
         (
-            r###"mediaDiagnostic=globalThis.__zephiumRecordMediaV1.diagnostic();return result;"###,
-            r###"mediaDiagnostic=globalThis.__zephiumRecordMediaV1.diagnostic();mediaNameDiagnostic=globalThis.__zephiumRecordMediaV1.nameDiagnostic();return result;"###,
+            r###"mediaDiagnostic=globalThis.__roRecordMediaV1.diagnostic();return result;"###,
+            r###"mediaDiagnostic=globalThis.__roRecordMediaV1.diagnostic();mediaNameDiagnostic=globalThis.__roRecordMediaV1.nameDiagnostic();return result;"###,
         ),
         (
             r###"return 'MD1:'+mediaDiagnostic.join(',')+'\n'+encoded.value;"###,

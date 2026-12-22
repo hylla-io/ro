@@ -513,7 +513,7 @@ fn screenshot_request_guard(
     public_page: bool,
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"zephium.semantic-screenshot-request.v1\0");
+    hasher.update(b"ro.semantic-screenshot-request.v1\0");
     hasher.update(id.get().to_be_bytes());
     hasher.update([match scope {
         SemanticScreenshotScope::Viewport => 0,
@@ -1359,7 +1359,7 @@ impl fmt::Debug for SemanticScreenshotDeliveryReceipt {
 
 fn screenshot_delivery_guard(screenshot: &SemanticScreenshot) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"zephium.semantic-screenshot-delivery.v1\0");
+    hasher.update(b"ro.semantic-screenshot-delivery.v1\0");
     hasher.update(screenshot.id.get().to_be_bytes());
     hasher.update([match screenshot.scope {
         SemanticScreenshotScope::Viewport => 0,

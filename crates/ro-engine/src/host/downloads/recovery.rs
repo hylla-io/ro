@@ -323,7 +323,7 @@ impl Downloads {
         self.work.set(self.work.get() + 1);
         let sender = self.sender.clone();
         if std::thread::Builder::new()
-            .name("zephium-download-recovery".into())
+            .name("ro-download-recovery".into())
             .spawn(move || {
                 let mut cleaned = Vec::new();
                 let mut failure = None;

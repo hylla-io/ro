@@ -665,7 +665,7 @@ mod tests {
         .expect("json");
         assert_eq!(
             parameters["functionDeclaration"],
-            "function(encoded){return globalThis.__zephiumPageAssistV1.recipe(encoded);}"
+            "function(encoded){return globalThis.__roPageAssistV1.recipe(encoded);}"
         );
         assert_eq!(parameters["arguments"][0]["value"], "Q1:mark:\"q\"");
         let selection = PageRecipe::selection();

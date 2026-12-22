@@ -243,7 +243,7 @@ fn native_trash_acknowledges_exact_file_and_saved_copy_restores_exclusively() {
     let fixture = Fixture::new();
     let source = fixture
         .files
-        .join(format!("zephium-inert-{}.txt", WorkArtifactId::generate()));
+        .join(format!("ro-inert-{}.txt", WorkArtifactId::generate()));
     fs::write(&source, "inert recovery fixture\n").unwrap();
     let before = fs::metadata(&source).unwrap();
     let prepared = PreparedTrash::prepare_checked(

@@ -1,9 +1,9 @@
 // Implements set-constant (alias set) from uBlock Origin's wiki, Resources Library: "set-constant.js".
-function zephiumSetConstant(chain, raw) {
+function roSetConstant(chain, raw) {
     if (typeof chain !== 'string' || chain === '') {
         return;
     }
-    const constant = zephiumConstant(raw);
+    const constant = roConstant(raw);
     if (constant === null) {
         return;
     }

@@ -34,7 +34,7 @@ pub fn redirect_stderr(dir: &Path) {
     drop(file);
     let dir = dir.to_owned();
     let _ = std::thread::Builder::new()
-        .name("zephium-log-rotation".to_owned())
+        .name("ro-log-rotation".to_owned())
         .spawn(move || loop {
             std::thread::sleep(CHECK_EVERY);
             if stderr_bytes().is_some_and(|bytes| bytes >= SEGMENT_BYTES) {

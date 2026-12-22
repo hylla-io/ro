@@ -100,7 +100,7 @@ private func readExactRegularArtifact(at path: String) throws -> Data {
 
 private func isolatedCacheDirectory() throws -> URL {
     let parent = FileManager.default.temporaryDirectory.path
-    var template = Array("\(parent)/zephium-wk-rule-probe.XXXXXX".utf8CString)
+    var template = Array("\(parent)/ro-wk-rule-probe.XXXXXX".utf8CString)
     let path = template.withUnsafeMutableBufferPointer { buffer -> String? in
         guard let baseAddress = buffer.baseAddress, mkdtemp(baseAddress) != nil else {
             return nil

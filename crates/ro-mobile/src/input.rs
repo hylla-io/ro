@@ -128,12 +128,7 @@ mod tests {
                 ddg,
                 "https://duckduckgo.com/?q=file%3A%2F%2F%2Fetc%2Fpasswd",
             ),
-            (
-                "single word",
-                "zephium",
-                ddg,
-                "https://duckduckgo.com/?q=zephium",
-            ),
+            ("single word", "ro", ddg, "https://duckduckgo.com/?q=ro"),
             ("empty", "   ", ddg, "https://duckduckgo.com/?q="),
         ];
         for (name, input, engine, expected) in cases {

@@ -19,7 +19,7 @@ use ro_ipc::{
 use super::*;
 
 /// Windows saves every prompt answer in its WebView2 profile; macOS keeps
-/// Zephium's own catalog.
+/// ro's own catalog.
 const ENGINE_KEEPS_DECISIONS: bool = cfg!(target_os = "windows");
 
 fn kinds() -> Vec<SitePermissionKind> {

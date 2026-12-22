@@ -611,7 +611,7 @@ fn another_providers_reasoning_is_never_replayed() {
     request.messages.push(WorkModelMessage::Assistant(vec![
         from(Some("deepseek")),
         from(Some("groq")),
-        from(Some("deepseek@zephium")),
+        from(Some("deepseek@ro")),
         from(None),
         WorkModelPart::Text("answer".into()),
     ]));

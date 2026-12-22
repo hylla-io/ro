@@ -1,10 +1,10 @@
 // Implements json-prune-xhr-response from uBlock Origin's wiki, Resources Library: "json-prune-xhr-response.js".
-function zephiumJsonPruneXhrResponse(removeList = '', requireList = '', ...options) {
+function roJsonPruneXhrResponse(removeList = '', requireList = '', ...options) {
     if (removeList === '' || typeof XMLHttpRequest !== 'function') {
         return;
     }
-    const prune = zephiumJsonPruner(removeList, requireList);
-    const matches = zephiumRequestMatcher(options);
+    const prune = roJsonPruner(removeList, requireList);
+    const matches = roRequestMatcher(options);
     const { parse, stringify } = JSON;
     const proto = XMLHttpRequest.prototype;
     const requests = new WeakMap();

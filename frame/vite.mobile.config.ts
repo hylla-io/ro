@@ -45,7 +45,7 @@ const I18N = /(?:^\$shared\/i18n|\/src\/shared\/i18n)(?:\/|$)/u;
  */
 function mobileBoundaries(preview: boolean): Plugin {
   return {
-    name: "zephium-mobile-boundaries",
+    name: "ro-mobile-boundaries",
     apply: "build",
     enforce: "pre",
     resolveId(source, importer) {

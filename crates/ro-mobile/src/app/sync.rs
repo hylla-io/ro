@@ -65,7 +65,7 @@ pub(crate) fn start(app: &AppHandle) {
     *lock(&app.state::<Shared>().sync.triggers) = Some(tx);
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-sync".into())
+        .name("ro-sync".into())
         .spawn(move || {
             let mut schedule = Schedule::default();
             loop {
@@ -102,7 +102,7 @@ pub(crate) fn start(app: &AppHandle) {
             }
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: sync thread not started: {error}");
+        eprintln!("ro-mobile: sync thread not started: {error}");
     }
 }
 

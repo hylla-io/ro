@@ -558,7 +558,7 @@ fn extraction_kind_label(kind: SemanticExtractionValueKind) -> &'static str {
 
 pub(crate) fn extraction_schema_guard(schema: &SemanticExtractionSchema) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"zephium.semantic-extraction-schema.v2\0");
+    hasher.update(b"ro.semantic-extraction-schema.v2\0");
     hasher.update(schema.id().get().to_be_bytes());
     hasher.update(schema.source_roles().bits().to_be_bytes());
     hasher.update((schema.fields().len() as u64).to_be_bytes());
@@ -619,7 +619,7 @@ fn extraction_request_guard(
     observation_guard: [u8; 32],
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"zephium.semantic-extraction-request.v1\0");
+    hasher.update(b"ro.semantic-extraction-request.v1\0");
     hasher.update(schema_guard);
     hasher.update(read_guard);
     hasher.update(observation_guard);

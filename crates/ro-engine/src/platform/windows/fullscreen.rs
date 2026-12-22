@@ -16,7 +16,7 @@ const EXIT_SCRIPT: &str = "(async () => { if (document.fullscreenElement) { \
      await document.exitFullscreen(); } \
      else if (document.webkitFullscreenElement) { document.webkitExitFullscreen(); } \
      return !document.fullscreenElement && !document.webkitFullscreenElement; })()";
-const EXIT_WORLD: &str = "zephium-fullscreen";
+const EXIT_WORLD: &str = "ro-fullscreen";
 
 pub struct FullscreenObserver {
     core: ICoreWebView2,

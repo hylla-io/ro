@@ -176,7 +176,7 @@ artifact whose installed entry is exactly `app.zephium.desktop`; raw `cargo`
 or `tauri dev` execution does not prove portal application identity.
 
 A teardown-only GLib-GIO warning from a sandbox child saying that release of an
-`app.zephium.Sandboxed.WebProcess-*` bus name failed because its connection was
+`app.ro.Sandboxed.WebProcess-*` bus name failed because its connection was
 already closed is a WebKit child-process cleanup diagnostic. Do not hide it
 with a GLib log handler or by weakening the WebKit sandbox. It is acceptable
 only when ro exits cleanly and it is not accompanied by an

@@ -1,7 +1,7 @@
 //! The browser's side of the spaces linked devices share: the sync hub's
 //! host on macOS (`host`), and what the sidebar and the space editor read of
 //! the other devices. Rust tells the main window when another device's open
-//! tabs or the shared spaces changed, by `zephium:sync-devices-changed`.
+//! tabs or the shared spaces changed, by `ro:sync-devices-changed`.
 
 use super::*;
 

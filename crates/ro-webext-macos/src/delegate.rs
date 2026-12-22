@@ -23,7 +23,7 @@ pub(crate) struct Ivars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumWebExtControllerDelegate"]
+    #[name = "RoWebExtControllerDelegate"]
     #[ivars = Ivars]
     pub(crate) struct Delegate;
 

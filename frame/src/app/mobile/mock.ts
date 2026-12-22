@@ -1199,7 +1199,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       return connectionList(applet);
     },
     pencil_test_open: () => {
-      const opened = tab("https://pencil-test.zephium.invalid/", "Pencil test");
+      const opened = tab("https://pencil-test.ro.invalid/", "Pencil test");
       state.tabs.push(opened);
       state.activeId = opened.id;
       emit();
@@ -1207,7 +1207,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     },
     report_device: () => ({ version: "0.1.0", system: "iOS 26.1", model: "iPhone17,1" }),
     keyboard_test_open: () => {
-      const opened = tab("https://keyboard-test.zephium.invalid/", "Keyboard and trackpad test");
+      const opened = tab("https://keyboard-test.ro.invalid/", "Keyboard and trackpad test");
       state.tabs.push(opened);
       state.activeId = opened.id;
       emit();

@@ -73,7 +73,7 @@ fn a_catalog_with_scriptlets_and_no_hiding_rules_keeps_its_program() {
     assert!(cosmetics
         .scriptlet_program()
         .unwrap()
-        .contains("zephiumSetConstant("));
+        .contains("roSetConstant("));
 }
 
 #[cfg(feature = "runtime-exact")]
@@ -1563,17 +1563,15 @@ fn the_built_in_marker_runs_beside_the_quick_fixes_edits() {
         };
         let marked = program(true, &edits).unwrap();
         assert!(
-            marked.contains(r#"zephiumPlayerMarker("lactmilli channel yahi inline", "#),
+            marked.contains(r#"roPlayerMarker("lactmilli channel yahi inline", "#),
             "{target:?}"
         );
         assert!(marked.contains(r#"baseUrl*=reloadxhr", "onSnackbarMessage")"#));
-        assert!(marked.contains("zephiumTrustedEditInboundObject(\"JSON.stringify\""));
-        assert!(
-            program(false, &edits).is_none_or(|script| !script.contains("zephiumPlayerMarker(\""))
-        );
+        assert!(marked.contains("roTrustedEditInboundObject(\"JSON.stringify\""));
+        assert!(program(false, &edits).is_none_or(|script| !script.contains("roPlayerMarker(\"")));
         let marked = program(true, &edits_now).unwrap();
         assert!(
-            marked.contains(r#"zephiumPlayerMarker("oaeb channel yahi inline", "#),
+            marked.contains(r#"roPlayerMarker("oaeb channel yahi inline", "#),
             "{target:?}"
         );
     }
@@ -1581,13 +1579,13 @@ fn the_built_in_marker_runs_beside_the_quick_fixes_edits() {
 
 #[test]
 fn the_built_in_rules_add_no_block() {
-    let rules = include_str!("zephium_rules.txt")
+    let rules = include_str!("ro_rules.txt")
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('!'));
     for rule in rules {
         assert!(
-            rule.starts_with("@@") || rule.contains("##+js(zephium-"),
+            rule.starts_with("@@") || rule.contains("##+js(ro-"),
             "{rule}"
         );
     }

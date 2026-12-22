@@ -21,10 +21,10 @@ impl CameraSwitch {
     pub fn new(camera: impl Camera) -> Self {
         let (asks, heard) = mpsc::channel();
         let spawned = std::thread::Builder::new()
-            .name("zephium-scan".into())
+            .name("ro-scan".into())
             .spawn(move || serve(&camera, &heard));
         if let Err(error) = &spawned {
-            eprintln!("zephium-mobile: camera thread not started: {error}");
+            eprintln!("ro-mobile: camera thread not started: {error}");
         }
         Self {
             asks: spawned.is_ok().then_some(asks),

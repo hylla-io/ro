@@ -102,7 +102,7 @@ pub(crate) struct WorkMoreModelsV1 {
 
 /// Something in the picker or Settings → AI changed; read it again.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "zephium:work-models-changed")]
+#[tauri_specta(event_name = "ro:work-models-changed")]
 pub(crate) struct WorkModelsChanged {
     pub(crate) version: u32,
 }
@@ -135,7 +135,7 @@ mod product {
             emit_to_privileged(
                 &app,
                 MAIN_LABEL,
-                "zephium:work-models-changed",
+                "ro:work-models-changed",
                 &WorkModelsChanged { version: 1 },
             );
         }));

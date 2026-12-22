@@ -193,7 +193,8 @@ pub fn snapshot_with_recently_closed(
             name: space.name.clone(),
             look: space.look.clone(),
             jar: space.jar,
-            protection: space.protection,
+            // Forget on quit lives in the shell's own record, not here.
+            protection: space.protection.for_snapshot(),
         });
         for placement in space_placements(space.id) {
             collect(items, placement, &mut state.items);
@@ -1563,6 +1564,30 @@ mod tests {
         assert_eq!(
             restored.spaces.get(space).unwrap().protection,
             spaces.get(space).unwrap().protection
+        );
+    }
+
+    #[test]
+    fn a_snapshot_never_carries_forget_on_quit() {
+        use crate::protection::{Choice, ProtectionOption};
+        let (profiles, mut spaces, items, _, space) = seed();
+        assert_eq!(
+            spaces.set_protection(space, ProtectionOption::ForgetOnQuit, Choice::On),
+            Ok(true)
+        );
+        let value =
+            serde_json::to_value(snapshot(&profiles, &spaces, &items, None, None, None)).unwrap();
+        // The store's strict reader knows no such field: it stays out.
+        assert!(value["spaces"][0].get("protection").is_none());
+        assert_eq!(
+            spaces.set_protection(space, ProtectionOption::Strict, Choice::On),
+            Ok(true)
+        );
+        let value =
+            serde_json::to_value(snapshot(&profiles, &spaces, &items, None, None, None)).unwrap();
+        assert_eq!(
+            value["spaces"][0]["protection"],
+            serde_json::json!({"strict": "on"})
         );
     }
 

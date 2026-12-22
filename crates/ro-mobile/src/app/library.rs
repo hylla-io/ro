@@ -48,10 +48,23 @@ pub(crate) fn run(app: &AppHandle, command: LibraryCommand) -> Reply<LibraryRepl
     let service = shared.library().ok_or(NOT_OPEN)?;
     let paired = shared.model().sync.paired;
     let selects = matches!(command, LibraryCommand::SelectSpace { .. });
+    // Turning forget on quit off keeps what the room's store holds now.
+    let forget_off = match &command {
+        LibraryCommand::SetSpaceProtection { id, option, choice }
+            if *option == ro_core::protection::ProtectionOption::ForgetOnQuit
+                && *choice != ro_core::protection::Choice::On =>
+        {
+            service.space_store(id)
+        }
+        _ => None,
+    };
     let before = service.current_space();
     let handled = service
         .handle(command, paired)
         .map_err(|error| error.to_string())?;
+    if let Some(store) = forget_off {
+        super::forget::turned_off(app, store);
+    }
     let front = apply(app, service, handled.effects);
     if split_in_one_space(app, service) || handled.stores_changed {
         // A split that ended, or a page that now belongs in another store

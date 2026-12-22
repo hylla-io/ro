@@ -460,6 +460,27 @@ impl LibraryModel {
         (!waits).then(|| data_store::store_for(view, space, private))
     }
 
+    /// The stores this device's rooms forget on quit
+    /// ([`ro_core::forget::forgetting`]): each room's store while its
+    /// choice, as the Mac sent it or as this device keeps it, is on. A room
+    /// whose sign-ins wait has no store here, and a private tab's store
+    /// keeps nothing, so neither is ever named.
+    pub fn forgetting_stores(&self) -> Vec<Store> {
+        let view = self.view();
+        ro_core::forget::forgetting(view.spaces.iter().filter_map(|space| {
+            let store = self.placed_store(&view, Some(&space.id), false)?;
+            let (room, _) = self.room_protection(&view, Some(&space.id));
+            Some((store, room.forgets()))
+        }))
+    }
+
+    /// The store the pages of space `id` use here, when they have one.
+    pub fn space_store(&self, id: &str) -> Option<Store> {
+        let view = self.view();
+        let space = resolve(&view, Some(id))?;
+        self.placed_store(&view, Some(&space), false)
+    }
+
     /// Every tab's data store, by tab id; None for a tab that waits for its
     /// space's sign-ins.
     pub fn tab_stores(&self) -> HashMap<String, Option<Store>> {

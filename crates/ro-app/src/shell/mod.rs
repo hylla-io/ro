@@ -19,6 +19,7 @@ mod extension_data;
 mod extension_store;
 mod favicon_probe;
 mod favicons;
+mod forget;
 mod fullscreen;
 mod history;
 mod history_list;
@@ -273,6 +274,8 @@ pub struct Shell {
     /// Shown pages being rebuilt in another store, with how often their new
     /// view was refused while the old one still closed.
     store_rebuilds: std::collections::HashMap<ItemId, u8>,
+    /// Forget on quit: the rooms' record, the marks and the launch wipes.
+    forget: forget::ForgetState,
     items: Items,
     recently_closed: Vec<ro_core::session::PersistedClosedTab>,
     windows: Windows,
@@ -563,6 +566,7 @@ impl Shell {
             store_ask_serial: 0,
             sync_store_change: sync_library::SyncStoreChange::default(),
             store_rebuilds: std::collections::HashMap::new(),
+            forget: forget::ForgetState::default(),
             items: Items::default(),
             recently_closed: Vec::new(),
             windows: Windows::default(),
@@ -1588,6 +1592,7 @@ impl Shell {
                 self.on_blocker_catalog_poll(operation, attempt)
             }
             Command::BlockerCatalogChanged => self.maintain_blocker_catalog(),
+            Command::ForgetSettled => self.drain_forget_inbox(),
             Command::ProfileDeletionRetry {
                 profile,
                 generation,
@@ -1617,6 +1622,7 @@ impl Shell {
                 self.drain_blocker_inbox();
                 self.drive_blocker_preference_reconciliations();
                 self.drain_profile_deletion_inbox();
+                self.expire_forget_wait();
                 self.reconcile_runtime_restart_requirement();
                 let extension_surfaces = self.retry_extension_browser_surfaces();
                 if extension_surfaces.native.rejected {
@@ -2009,6 +2015,15 @@ impl Shell {
             work.begin_shutdown();
         }
         self.cancel_pending_page_permission_for_shutdown();
+        // Forget on quit, while the engine still takes calls. Its marks stay
+        // on disk, so whatever this does not finish, the next launch does.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.forget_at_quit(storage_deadline)
+        }))
+        .is_err()
+        {
+            crate::diagnostic!("shutdown: forget on quit panicked");
+        }
 
         if let Some(reads) = &self.store_reads {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

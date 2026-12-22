@@ -190,6 +190,7 @@
 <tr><th scope="row"><a href="#round-page-size">Round page size</a></th><td>Off</td><td>Shows pages at a common size.</td></tr>
 <tr><th scope="row"><a href="#strict">Strict</a></th><td>Off</td><td>Sends no referrer to other sites. Turns on Remove tracking codes, Block cookie banners, Warn before pages without https and the &ldquo;do not sell or share&rdquo; signal.</td></tr>
 <tr><th scope="row"><a href="#https-warning">Warn before pages without https</a></th><td>Off</td><td>Tries https first, and warns before a page that has none.</td></tr>
+<tr><th scope="row"><a href="#forget-on-quit">Forget on quit</a></th><td>Off</td><td>Wipes the room's cookies and site data when ro quits. It has no app setting: each room turns it on for itself.</td></tr>
 <tr><th scope="row"><a href="#copy-links">Copy links without tracking codes</a></th><td>On</td><td>Leaves tracking codes out of links you copy. One setting for all rooms.</td></tr>
 </tbody>
 </table>
@@ -265,6 +266,20 @@
 <li><strong>Applets</strong> on iPhone and iPad load from ro's own copy, so they are never warned about.</li>
 <li><strong>To undo:</strong> set the room's Warn before pages without https to Off, or turn the app setting off.</li>
 </ul>
+
+<h3 id="forget-on-quit">Forget on quit</h3>
+<p>Off until you turn it on, for one room. When ro quits, that room forgets its sign-ins and site data. You are signed out of its sites each time. ro asks before it turns this on.</p>
+<ul>
+<li><strong>What is wiped:</strong> the cookies and site data WebKit keeps for each site the room visited: cookies, local storage, IndexedDB, caches and service workers. After the wipe, ro asks WebKit again. If any site is still listed, the room stays marked, and ro wipes it again at the next start.</li>
+<li><strong>What stays:</strong> history, bookmarks, the list of downloads, the site icons ro keeps, and your passwords and passkeys. ro keeps no passwords or passkeys in a room's site data. Two small WebKit records also stay, because WebKit offers no way to remove them: which sites asked to be visited over https only, and Safari's own tracking prevention notes.</li>
+<li><strong>Tabs stay.</strong> They load again signed out.</li>
+<li><strong>Rooms that share sign-ins forget together.</strong> Rooms with the same sign-in set, or rooms that all use the profile's own sign-ins, share one store. If one of them forgets, they all do. ro names those rooms before it turns this on.</li>
+<li><strong>Never wiped:</strong> the store Work uses, the stores of applets, and the stores of rooms that do not forget. Private windows have no such choice: they keep nothing anyway.</li>
+<li><strong>On a Mac:</strong> ro marks the room on disk before any page of it loads. ro wipes as it quits. If ro was stopped before the wipe ended, the next start wipes first, and the room's pages wait for that, for at most 10 seconds.</li>
+<li><strong>On iPhone and iPad:</strong> the system can end ro without notice, so the wipe that counts happens when ro starts again, before any page of the room opens. ro also tries when it closes. The room's sheet shows this choice when ro on your paired Mac offers it.</li>
+<li><strong>It syncs.</strong> The choice goes to your linked devices that have this version of ro. Older versions do not know it and keep the room's data.</li>
+</ul>
+<p><strong>To undo:</strong> turn the room's Forget on quit off. Nothing is wiped from then on. What was wiped does not come back.</p>
 
 <h2 id="limits">What ro does not stop</h2>
 <ul>

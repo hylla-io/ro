@@ -8,6 +8,7 @@ mod blocking;
 mod commands;
 #[cfg(debug_assertions)]
 mod debug;
+mod forget;
 mod keys;
 mod library;
 mod observer;
@@ -393,6 +394,8 @@ fn setup(app: &AppHandle) -> Result<(), String> {
         shared.model().sync.mac_name = Some(name);
     }
     let _ = shared.library.set(library);
+    // Forget on quit: a room's store is wiped before its first page here.
+    forget::at_launch(app, &files);
     // A page waits for its space to be known, so it opens with the right
     // sign-ins: now it is.
     pages::refresh(app);
@@ -459,6 +462,11 @@ fn on_event(app: &AppHandle, event: RunEvent) {
             pair_link::opened(app, &urls);
             applet_host::opened(app, &urls);
             web_link::opened(app, &urls);
+            return;
+        }
+        // iOS is ending the app (it rarely says so): start the wipes.
+        RunEvent::Exit => {
+            forget::at_exit();
             return;
         }
         _ => return,

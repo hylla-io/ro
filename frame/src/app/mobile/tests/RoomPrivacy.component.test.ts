@@ -178,3 +178,68 @@ test("Settings holds the app settings; a room that uses them names the new one",
     .element(sheet.getByRole("combobox", { name: copy.protectionOption.cookie_banners }))
     .toBeDisabled();
 });
+
+test("forget when ro closes asks first, names the rooms it shares, and is sent on save", async () => {
+  const { app, transport } = await chrome();
+  app.editSpace("space-work");
+  const sheet = page.getByRole("dialog", { name: copy.editSpaceTitle });
+  const forget = sheet.getByRole("switch", { name: copy.protectionOption.forget_on_quit });
+  await expect.element(forget).not.toBeChecked();
+  await expect.element(forget).toHaveAccessibleDescription(copy.forgetHelp);
+  // Its row, label and switch together, is a full-size target.
+  atLeast44(forget.element().closest(".toggle")!);
+  // Not a picker: there is no app setting to name.
+  expect(
+    sheet.getByRole("combobox", { name: copy.protectionOption.forget_on_quit }).query(),
+  ).toBeNull();
+
+  await forget.click();
+  const ask = sheet.getByRole("alertdialog", { name: copy.forgetAskTitle });
+  await expect.element(ask.getByText(copy.forgetAskBody)).toBeVisible();
+  // Home uses the same sign-ins (the device's own), so it forgets too.
+  await expect.element(ask.getByText(copy.forgetAskShared(["Home"]))).toBeVisible();
+  await expect.element(ask.getByText(copy.forgetAskTabs)).toBeVisible();
+  const cancel = ask.getByRole("button", { name: copy.cancel });
+  await expect.element(cancel).toHaveFocus();
+  atLeast44(cancel.element());
+  atLeast44(ask.getByRole("button", { name: copy.forgetAskConfirm }).element());
+  // Escape answers the question, not the sheet.
+  await userEvent.keyboard("{Escape}");
+  await expect.element(ask).not.toBeInTheDocument();
+  await expect.element(sheet).toBeVisible();
+  await expect.element(forget).toHaveFocus();
+  await expect.element(forget).not.toBeChecked();
+
+  await forget.click();
+  await sheet.getByRole("button", { name: copy.forgetAskConfirm }).click();
+  await expect.element(forget).toBeChecked();
+  await expect
+    .element(sheet.getByRole("status").filter({ hasText: copy.forgetChosen }))
+    .toBeInTheDocument();
+  // Nothing is sent until the room is saved.
+  expect(transport.library().spaces[0]!.protection).toBeUndefined();
+  await sheet.getByRole("button", { name: copy.save }).click();
+  await expect.element(sheet).not.toBeInTheDocument();
+  expect(transport.library().spaces[0]!.protection).toEqual({ forget_on_quit: "on" });
+
+  // Off again needs no question.
+  app.editSpace("space-work");
+  const again = page.getByRole("dialog", { name: copy.editSpaceTitle });
+  await again.getByRole("switch", { name: copy.protectionOption.forget_on_quit }).click();
+  expect(page.getByRole("alertdialog").query()).toBeNull();
+  await again.getByRole("button", { name: copy.save }).click();
+  await expect.element(again).not.toBeInTheDocument();
+  expect(transport.library().spaces[0]!.protection).toBeUndefined();
+});
+
+test("a room whose sign-ins another forgetting room shares says so", async () => {
+  const { app, transport } = await chrome();
+  transport.remote((library) => {
+    library.spaces[1]!.protection = { forget_on_quit: "on" };
+  });
+  app.editSpace("space-work");
+  const sheet = page.getByRole("dialog", { name: copy.editSpaceTitle });
+  const forget = sheet.getByRole("switch", { name: copy.protectionOption.forget_on_quit });
+  await expect.element(forget).not.toBeChecked();
+  await expect.element(forget).toHaveAccessibleDescription(copy.forgetShared);
+});

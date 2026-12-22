@@ -626,6 +626,10 @@ pub enum ProtectionOptionView {
     TrackingCodes,
     CookieBanners,
     HttpsWarning,
+    /// The room's sign-ins and site data are wiped as ro quits. Its row's
+    /// `on` says whether the room's store forgets, which another room on
+    /// the same sign-ins can make so.
+    ForgetOnQuit,
 }
 
 /// What a room chose for one option.
@@ -647,6 +651,7 @@ impl From<ro_core::protection::ProtectionOption> for ProtectionOptionView {
             Option::TrackingCodes => Self::TrackingCodes,
             Option::CookieBanners => Self::CookieBanners,
             Option::HttpsWarning => Self::HttpsWarning,
+            Option::ForgetOnQuit => Self::ForgetOnQuit,
         }
     }
 }
@@ -659,6 +664,7 @@ impl From<ProtectionOptionView> for ro_core::protection::ProtectionOption {
             ProtectionOptionView::TrackingCodes => Self::TrackingCodes,
             ProtectionOptionView::CookieBanners => Self::CookieBanners,
             ProtectionOptionView::HttpsWarning => Self::HttpsWarning,
+            ProtectionOptionView::ForgetOnQuit => Self::ForgetOnQuit,
         }
     }
 }

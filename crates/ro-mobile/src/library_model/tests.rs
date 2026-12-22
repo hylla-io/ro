@@ -1418,6 +1418,41 @@ fn space_view(model: &LibraryModel, id: &str) -> SpaceView {
 }
 
 #[test]
+fn the_stores_rooms_forget_are_their_sign_ins_stores_and_only_those() {
+    let mut mac = mac_with_protection();
+    mac.library.logins = Some(Vec::new());
+    let mut model = synced(&mut mac);
+    assert!(model.forgetting_stores().is_empty(), "off at first");
+    let set = model.create_login_set("Bank").unwrap();
+    let bank = model
+        .create_space_with("Bank", SpaceLook::default(), Some(&set))
+        .unwrap();
+    exchange(&mut model, &mut mac);
+    assert_eq!(model.space_store(&bank), Some(Store::Set(set_bytes(&set))));
+    assert_eq!(model.space_store(&home()), Some(Store::Default));
+    // (room that turns it on, the stores forgotten then)
+    let cases = [
+        (bank.clone(), vec![Store::Set(set_bytes(&set))]),
+        // Home on Main: Main forgets too, and the work room on Main with it.
+        (home(), vec![Store::Set(set_bytes(&set)), Store::Default]),
+    ];
+    for (room, expected) in cases {
+        model
+            .set_space_protection(&room, ProtectionOption::ForgetOnQuit, Choice::On)
+            .unwrap();
+        // A choice made here counts before the Mac answers it.
+        let mut got = model.forgetting_stores();
+        got.sort_by_key(|store| matches!(store, Store::Default));
+        assert_eq!(got, expected, "{room}");
+    }
+    assert!(!model.forgetting_stores().contains(&Store::Private));
+    model
+        .set_space_protection(&bank, ProtectionOption::ForgetOnQuit, Choice::Inherit)
+        .unwrap();
+    assert_eq!(model.forgetting_stores(), [Store::Default]);
+}
+
+#[test]
 fn protection_is_edited_only_where_the_mac_takes_the_option() {
     use Choice::{Inherit, Off, On};
     use ProtectionOption::{CookieBanners, RoundPageSize, Strict};

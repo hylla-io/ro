@@ -82,6 +82,7 @@ describe("privacy per room", () => {
       tracking_codes: false,
       cookie_banners: false,
       https_warning: false,
+      forget_on_quit: false,
     });
     expect(copy.protectionAppSetting(true)).toBe("Use app setting (On)");
     expect(copy.protectionAppSetting(false)).toBe("Use app setting (Off)");

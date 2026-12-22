@@ -111,6 +111,7 @@ It checks sooner when a list is about to expire, and tries again later when a do
 <li>ro adds no encryption of its own to these files. They rely on your device's own protection.</li>
 <li>History is capped at about 50,000 entries and 64 MB per profile. The cap is applied every few hundred visits, so history can briefly run a little over it.</li>
 <li>Cookies and site data are kept by the system web engine (WebKit): one store for each profile, and one more for each sign-in set your rooms use. Sites that Work visits get a store of their own, kept apart from your browsing.</li>
+<li>A room can forget on quit. Then ro wipes the cookies and site data of that room's store each time ro quits, or at the next start if it could not. History, bookmarks, passwords and passkeys stay. See <a href="protection.html#forget-on-quit">Forget on quit</a>.</li>
 <li>Private windows keep nothing on disk after they close.</li>
 <li>Downloaded files go to the folder you choose. Only a small record of each download is kept in ro's database.</li>
 <li>On a Mac, ro writes a private log, and a crash note if it crashes, under <code>~/Library/Logs</code>. Old log files are removed after about a week. ro never sends them anywhere.</li>

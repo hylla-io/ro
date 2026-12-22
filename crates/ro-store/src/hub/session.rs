@@ -120,6 +120,8 @@ impl From<BoundedProtection> for ro_core::protection::RoomProtection {
             tracking_codes: bounded.tracking_codes,
             cookie_banners: bounded.cookie_banners,
             https_warning: bounded.https_warning,
+            // A snapshot never carries it: the shell keeps its own record.
+            forget_on_quit: ro_core::protection::Choice::Inherit,
         }
     }
 }

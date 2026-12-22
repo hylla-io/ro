@@ -146,3 +146,140 @@ test("a choice made with the keyboard alone is sent", async () => {
   await userEvent.selectOptions(size, "Off");
   await expect.poll(() => native.protect.mock.lastCall).toEqual(["bank", "round_page_size", "off"]);
 });
+
+/** The rows with forget on quit last, as native sends them. */
+function withForget(forget: Partial<RoomProtectionRowView> = {}): RoomProtectionRowView[] {
+  return [
+    ...rows(),
+    {
+      option: "forget_on_quit",
+      choice: "inherit",
+      app_default: false,
+      on: false,
+      forced_by_strict: false,
+      ...forget,
+    },
+  ];
+}
+
+const FORGET = "Forget on quit";
+const ASK =
+  "When ro quits, this room forgets its sign-ins and site data. You will be signed out of the sites in this room each time.";
+
+test("forget on quit is a switch, off at first, that says what it keeps", async () => {
+  await render(RoomPrivacy, { space: "bank", rows: withForget(), pages: 1 });
+  const forget = page.getByRole("switch", { name: FORGET });
+  await expect.element(forget).not.toBeChecked();
+  await expect
+    .element(forget)
+    .toHaveAccessibleDescription(
+      "Off at first. When ro quits, this room's cookies and site data are wiped. History, bookmarks, passwords and passkeys stay.",
+    );
+  // Not one of the pickers, and no app setting to name.
+  expect(page.getByRole("combobox", { name: FORGET }).query()).toBeNull();
+});
+
+test("turning it on asks first, names the rooms that share it, and sends only on yes", async () => {
+  native.protect.mockResolvedValue(applied);
+  await render(RoomPrivacy, {
+    space: "bank",
+    rows: withForget(),
+    pages: 2,
+    sharing: ["Home", "Shopping"],
+    linked: true,
+  });
+  await page.getByRole("switch", { name: FORGET }).click();
+  const ask = page.getByRole("alertdialog", { name: "Forget this room on quit?" });
+  await expect.element(ask).toBeVisible();
+  await expect.element(ask.getByText(ASK)).toBeVisible();
+  await expect
+    .element(ask.getByText("These rooms use the same sign-ins and forget too: Home, Shopping."))
+    .toBeVisible();
+  await expect
+    .element(
+      ask.getByText(
+        "Tabs stay open and load again signed out. History, bookmarks, passwords and passkeys stay.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(ask.getByText("Your linked devices with this version of ro forget this room too."))
+    .toBeVisible();
+  // The safe answer has the focus, and nothing was sent yet.
+  await expect.element(page.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  expect(native.protect).not.toHaveBeenCalled();
+  await expect.element(page.getByRole("switch", { name: FORGET })).not.toBeChecked();
+
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect.poll(() => native.protect.mock.calls).toEqual([["bank", "forget_on_quit", "on"]]);
+  await expect
+    .element(
+      page
+        .getByRole("status")
+        .getByText("This room forgets its sign-ins and site data when ro quits."),
+    )
+    .toBeInTheDocument();
+  await expect.element(ask).not.toBeInTheDocument();
+  // It applies at quit: no offer to reload.
+  expect(page.getByRole("button", { name: "Reload this room's pages" }).query()).toBeNull();
+});
+
+test("cancel sends nothing and puts the focus back on the switch", async () => {
+  await render(RoomPrivacy, { space: "bank", rows: withForget(), pages: 1 });
+  await page.getByRole("switch", { name: FORGET }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("switch", { name: FORGET })).toHaveFocus();
+  expect(native.protect).not.toHaveBeenCalled();
+});
+
+test("the question is answered with the keyboard alone", async () => {
+  native.protect.mockResolvedValue(applied);
+  await render(RoomPrivacy, { space: "bank", rows: withForget(), pages: 1 });
+  // Past the five pickers.
+  for (let step = 0; step < 6; step++) await pressTab();
+  const forget = page.getByRole("switch", { name: FORGET });
+  await expect.element(forget).toHaveFocus();
+  await userEvent.keyboard(" ");
+  await expect.element(page.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await pressTab();
+  await expect.element(page.getByRole("button", { name: "Turn on" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => native.protect.mock.lastCall).toEqual(["bank", "forget_on_quit", "on"]);
+});
+
+test("turning it off does not ask, and keeps what is there", async () => {
+  native.protect.mockResolvedValue(applied);
+  await render(RoomPrivacy, {
+    space: "bank",
+    rows: withForget({ choice: "on", on: true }),
+    pages: 1,
+  });
+  const forget = page.getByRole("switch", { name: FORGET });
+  await expect.element(forget).toBeChecked();
+  await forget.click();
+  expect(page.getByRole("alertdialog").query()).toBeNull();
+  await expect
+    .poll(() => native.protect.mock.calls)
+    .toEqual([["bank", "forget_on_quit", "inherit"]]);
+  await expect
+    .element(
+      page.getByRole("status").getByText("This room keeps its sign-ins and site data again."),
+    )
+    .toBeInTheDocument();
+});
+
+test("a room that forgets because another room on its sign-ins does says so", async () => {
+  await render(RoomPrivacy, {
+    space: "bank",
+    rows: withForget({ choice: "inherit", on: true }),
+    pages: 1,
+  });
+  const forget = page.getByRole("switch", { name: FORGET });
+  await expect.element(forget).not.toBeChecked();
+  await expect
+    .element(forget)
+    .toHaveAccessibleDescription(
+      "Another room with the same sign-ins forgets on quit, so this one does too.",
+    );
+});

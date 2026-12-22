@@ -12,6 +12,8 @@ pub mod downloads;
 pub mod export;
 pub mod extension_data;
 pub mod extensions;
+/// Forget on quit: which website data stores a room's choice wipes, and when.
+pub mod forget;
 /// What each field of a web form is for, and which field comes next.
 pub mod form;
 pub mod geometry;

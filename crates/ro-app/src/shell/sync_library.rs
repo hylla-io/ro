@@ -824,9 +824,16 @@ impl Shell {
                 }
             }
             SyncLibraryEdit::SetProtection { id, option, choice } => {
-                self.protection_available()
+                let set = self.protection_available()
                     && self.synced_space(profile, id)
-                    && self.spaces.set_protection(id, option, choice).is_ok()
+                    && self.spaces.set_protection(id, option, choice).is_ok();
+                if set
+                    && option == ro_core::protection::ProtectionOption::ForgetOnQuit
+                    && choice != ro_core::protection::Choice::On
+                {
+                    self.forget_turned_off(id);
+                }
+                set
             }
             SyncLibraryEdit::CreateLoginSet { id, name } => {
                 let made = self.login_sets_available()

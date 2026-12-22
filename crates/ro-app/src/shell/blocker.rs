@@ -2862,7 +2862,7 @@ impl Shell {
             )
     }
 
-    fn release_held_blocker_effects(&mut self, profile: ProfileId) {
+    pub(super) fn release_held_blocker_effects(&mut self, profile: ProfileId) {
         let effects = self.blocker.take_held_effects(profile);
         if !effects.is_empty() {
             let _ = self.apply(effects);
@@ -2913,6 +2913,7 @@ impl Shell {
             if self.blocker.native_policy_available(profile)
                 && self.blocker.startup_hold(profile).is_none()
                 && !self.waits_for_login_set(id)
+                && !self.waits_for_forget(id)
             {
                 if matches!(effect, Effect::CreateView { .. })
                     && self.blocker.profiles[&profile].startup_unprotected

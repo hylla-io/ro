@@ -271,6 +271,7 @@ function linkedLibrary(now: number): LibraryState {
       "tracking_codes",
       "cookie_banners",
       "https_warning",
+      "forget_on_quit",
     ],
   };
 }

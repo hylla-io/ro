@@ -67,15 +67,19 @@ pub enum ProtectionOption {
     CookieBanners,
     /// A page without https shows a warning first ([`crate::https_warning`]).
     HttpsWarning,
+    /// The room's store forgets its sign-ins and site data each time ro
+    /// quits ([`crate::forget`]). No app setting: Inherit is off.
+    ForgetOnQuit,
 }
 
 impl ProtectionOption {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::RoundPageSize,
         Self::Strict,
         Self::TrackingCodes,
         Self::CookieBanners,
         Self::HttpsWarning,
+        Self::ForgetOnQuit,
     ];
 
     /// The option's name in the sync document and its edits.
@@ -86,6 +90,7 @@ impl ProtectionOption {
             Self::TrackingCodes => "tracking_codes",
             Self::CookieBanners => "cookie_banners",
             Self::HttpsWarning => "https_warning",
+            Self::ForgetOnQuit => "forget_on_quit",
         }
     }
 
@@ -108,6 +113,11 @@ pub struct RoomProtection {
     pub cookie_banners: Choice,
     #[serde(default, skip_serializing_if = "Choice::is_inherit")]
     pub https_warning: Choice,
+    /// On: the room's store forgets as ro quits. Inherit and Off are off.
+    /// The Mac's session snapshot never carries it ([`Self::for_snapshot`]):
+    /// it keeps the choice in its own record instead.
+    #[serde(default, skip_serializing_if = "Choice::is_inherit")]
+    pub forget_on_quit: Choice,
 }
 
 impl RoomProtection {
@@ -123,6 +133,22 @@ impl RoomProtection {
             ProtectionOption::TrackingCodes => self.tracking_codes,
             ProtectionOption::CookieBanners => self.cookie_banners,
             ProtectionOption::HttpsWarning => self.https_warning,
+            ProtectionOption::ForgetOnQuit => self.forget_on_quit,
+        }
+    }
+
+    /// Whether the room's store forgets as ro quits.
+    pub fn forgets(&self) -> bool {
+        self.forget_on_quit == Choice::On
+    }
+
+    /// The choices a session snapshot keeps: all but forget on quit, which
+    /// a snapshot's strict reader does not know, so an older build can
+    /// still read the snapshot.
+    pub fn for_snapshot(self) -> Self {
+        Self {
+            forget_on_quit: Choice::Inherit,
+            ..self
         }
     }
 
@@ -133,6 +159,7 @@ impl RoomProtection {
             ProtectionOption::TrackingCodes => &mut self.tracking_codes,
             ProtectionOption::CookieBanners => &mut self.cookie_banners,
             ProtectionOption::HttpsWarning => &mut self.https_warning,
+            ProtectionOption::ForgetOnQuit => &mut self.forget_on_quit,
         };
         *field = choice;
     }
@@ -194,6 +221,8 @@ impl EffectiveProtection {
             ProtectionOption::TrackingCodes => self.tracking_codes,
             ProtectionOption::CookieBanners => self.cookie_banners,
             ProtectionOption::HttpsWarning => self.https_warning,
+            // Not a page's: the store's, as the shell keeps it.
+            ProtectionOption::ForgetOnQuit => false,
         }
     }
 }
@@ -373,7 +402,11 @@ mod tests {
             (Off, false, false),
             (Off, true, false),
         ] {
-            for option in ProtectionOption::ALL {
+            // Forget on quit is no page's option and has no app setting.
+            for option in ProtectionOption::ALL
+                .into_iter()
+                .filter(|option| *option != ProtectionOption::ForgetOnQuit)
+            {
                 let mut room = RoomProtection::default();
                 room.set(option, choice);
                 let defaults = if default { ALL_ON } else { ALL_OFF };
@@ -603,7 +636,8 @@ mod tests {
                 "strict",
                 "tracking_codes",
                 "cookie_banners",
-                "https_warning"
+                "https_warning",
+                "forget_on_quit"
             ]
         );
         for option in ProtectionOption::ALL {
@@ -625,6 +659,36 @@ mod tests {
         assert!(RoomProtection::default().is_default());
         assert_eq!(ProtectionOption::parse("fingerprinting"), None);
         assert_eq!(ProtectionOption::parse("Strict"), None);
+    }
+
+    #[test]
+    fn forget_on_quit_is_the_rooms_own_and_never_reaches_a_page_or_a_snapshot() {
+        for (choice, forgets) in [(Inherit, false), (On, true), (Off, false)] {
+            let mut room = RoomProtection::default();
+            room.set(ProtectionOption::ForgetOnQuit, choice);
+            assert_eq!(room.forgets(), forgets, "{choice:?}");
+            // A page gets nothing from it, whatever the app settings.
+            for defaults in [ALL_OFF, ALL_ON] {
+                let page = resolve(&room, &defaults, Some(&room));
+                assert!(!page.get(ProtectionOption::ForgetOnQuit));
+                assert_eq!(page, resolve(&room.for_snapshot(), &defaults, None));
+            }
+            // The snapshot keeps every other choice, and not this one.
+            let bank = RoomProtection {
+                strict: On,
+                forget_on_quit: choice,
+                ..RoomProtection::default()
+            };
+            assert_eq!(
+                serde_json::to_value(bank.for_snapshot()).unwrap(),
+                serde_json::json!({"strict": "on"})
+            );
+        }
+        // The sync document carries it, and an older reader ignores it.
+        let sent = serde_json::json!({"forget_on_quit": "on"});
+        assert!(serde_json::from_value::<RoomProtection>(sent)
+            .unwrap()
+            .forgets());
     }
 
     #[test]

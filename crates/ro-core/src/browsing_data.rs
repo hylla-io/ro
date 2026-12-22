@@ -39,6 +39,12 @@ pub enum EngineDataCall {
     /// the request came from, open tabs, history), for engines that can only
     /// reach storage origin by origin.
     ForgetSite { site: String, origins: Vec<String> },
+    /// Everything the store holds for web sites, of every data type the
+    /// engine names, then a read-back of the store: `Cleared` only when no
+    /// site's data is left, `PartlyCleared` when some is. What an origin
+    /// that is no web site keeps (an extension's, an applet's) stays, as for
+    /// a clear. Forget on quit ([`crate::forget`]).
+    Forget,
 }
 
 /// A host the engine holds data for.

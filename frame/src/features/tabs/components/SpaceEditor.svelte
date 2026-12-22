@@ -17,6 +17,7 @@
   import "./space-hue.css";
   import SpaceLookFields from "./SpaceLookFields.svelte";
   import RoomPrivacy from "./RoomPrivacy.svelte";
+  import AgentWorkFields from "./AgentWorkFields.svelte";
 
   let {
     space,
@@ -417,6 +418,8 @@
           bind:asking={forgetAsking}
         />
       {/if}
+
+      {#if !privateWindow}<AgentWorkFields space={id} {fresh} />{/if}
 
       {#if failed}<p class="editor-error" role="alert">{m.space_save_failed()}</p>{/if}
     </div>

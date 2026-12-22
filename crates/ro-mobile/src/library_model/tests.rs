@@ -901,6 +901,34 @@ fn the_state_lists_devices_and_restorable_deletes_newest_first() {
     assert_eq!(state.devices[1].tabs.len(), 2);
 }
 
+#[test]
+fn a_room_shows_which_computer_runs_its_agent_work_as_the_mac_says() {
+    let mut mac = FakeMac::sample();
+    let mut model = synced(&mut mac);
+    assert!(
+        space_view(&model, &work()).runs_on.is_none(),
+        "one computer: nothing"
+    );
+    let runs = ro_sync::wire::RoomRunsOn {
+        space: work(),
+        on: "my-air".into(),
+        kind: Some("mac".into()),
+        fallback: "usual".into(),
+        order: Vec::new(),
+    };
+    mac.runs_on = vec![runs.clone()];
+    assert!(exchange(&mut model, &mut mac).changed, "the room changed");
+    assert_eq!(space_view(&model, &work()).runs_on, Some(runs));
+    assert!(space_view(&model, &home()).runs_on.is_none());
+    // Kept in memory only: a restart shows it again after the next exchange.
+    let restarted = LibraryModel::from_saved(model.to_saved());
+    assert!(space_view(&restarted, &work()).runs_on.is_none());
+    // The Mac names no computer any more: it goes.
+    mac.runs_on.clear();
+    exchange(&mut model, &mut mac);
+    assert!(space_view(&model, &work()).runs_on.is_none());
+}
+
 /// A Mac that takes sign-in sets, with the sample's spaces.
 fn mac_with_logins() -> FakeMac {
     let mut mac = FakeMac::sample();

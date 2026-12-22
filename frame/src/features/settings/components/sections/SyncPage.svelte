@@ -25,6 +25,7 @@
   import * as m from "$shared/i18n/messages";
   import ComputerName from "../sync/ComputerName.svelte";
   import JoinDialog from "../sync/JoinDialog.svelte";
+  import AgentWorkGroup from "../sync/AgentWorkGroup.svelte";
   import LinkDialog from "../sync/LinkDialog.svelte";
   import {
     AWAKE_SECONDS,
@@ -453,6 +454,8 @@
       {/if}
     </SettingsGroup>
   {/if}
+
+  <AgentWorkGroup />
 {/if}
 
 {#if status}

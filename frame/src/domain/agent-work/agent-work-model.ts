@@ -1,0 +1,110 @@
+import * as m from "$shared/i18n/messages";
+import type {
+  AgentComputer,
+  AgentComputerState,
+  AgentPassed,
+  RoomAgentWork,
+} from "$shared/ipc/bindings";
+
+/** A computer's name, or a plain word while it has not said one. */
+export function computerName(computer: AgentComputer | undefined): string {
+  return computer?.name ?? m.agent_work_unnamed();
+}
+
+const KINDS: Record<string, string> = { mac: "Mac", windows: "Windows", linux: "Linux" };
+
+/** "Mac", "Windows", "Linux": product names, the same in every language. */
+export function kindWord(kind: string | null): string | null {
+  return kind ? (KINDS[kind] ?? null) : null;
+}
+
+const STATES: Record<AgentComputerState, () => string> = {
+  this_computer: m.agent_work_state_this,
+  awake: m.agent_work_state_awake,
+  off: m.agent_work_state_off,
+  not_heard: m.agent_work_state_not_heard,
+};
+
+/** How a computer stands, in words. */
+export function stateWord(state: AgentComputerState): string {
+  return STATES[state]();
+}
+
+/** A computer's row in words, as a radio or list row reads: "my-mac, Mac, awake". */
+export function rowText(computer: AgentComputer): string {
+  return [computerName(computer), kindWord(computer.kind), stateWord(computer.state)]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Agent work is shown only where there is more than one computer. */
+export function shows(computers: readonly AgentComputer[] | undefined): boolean {
+  return (computers?.length ?? 0) > 1;
+}
+
+/** This computer, as the list names it. */
+function thisComputer(computers: readonly AgentComputer[]): AgentComputer | undefined {
+  return computers.find((computer) => computer.state === "this_computer");
+}
+
+/** The computer the room's choice shows: the one named, else this one, where a
+ *  room named for no computer runs its work when started here. */
+export function shownRunner(room: RoomAgentWork): string | undefined {
+  return room.runner ?? thisComputer(room.computers)?.id;
+}
+
+const named = (room: RoomAgentWork, id: string) =>
+  computerName(room.computers.find((computer) => computer.id === id));
+
+function reason(room: RoomAgentWork, passed: AgentPassed): string {
+  const name = named(room, passed.device);
+  switch (passed.why) {
+    case "off":
+      return m.agent_work_why_off({ name });
+    case "not_heard":
+      return m.agent_work_why_not_heard({ name });
+    case "not_allowed":
+      return m.agent_work_why_not_allowed({ name });
+    case "gone":
+      return m.agent_work_why_gone({ name });
+    case "missing":
+      return m.agent_work_why_missing({ name });
+  }
+}
+
+const reasons = (room: RoomAgentWork, passed: AgentPassed[]) =>
+  passed.map((each) => reason(room, each)).join("; ");
+
+/** One line on who runs the room's agent work now, and why not the others:
+ *  "Now: my-mac.", "my-mac is off. Next: my-air.", "No computer can run this
+ *  now: my-mac is off; my-air does not allow it." */
+export function nowLine(room: RoomAgentWork): string {
+  const now = room.now;
+  switch (now.kind) {
+    case "here":
+      return m.agent_work_now({ name: computerName(thisComputer(room.computers)) });
+    case "on":
+      return now.passed.length === 0
+        ? m.agent_work_now({ name: named(room, now.device) })
+        : m.agent_work_next({ reasons: reasons(room, now.passed), name: named(room, now.device) });
+    case "nobody":
+      return m.agent_work_nobody({ reasons: reasons(room, now.tried) });
+  }
+}
+
+/** Nothing runs on another computer yet: where the room names another
+ *  computer, say plainly where its agent work runs today. */
+export function laterLine(room: RoomAgentWork): string | null {
+  const here = thisComputer(room.computers);
+  if (!room.runner || room.runner === here?.id) return null;
+  return m.agent_work_later({ name: named(room, room.runner) });
+}
+
+/** `list` with the entry at `index` moved one place up (-1) or down (1). */
+export function moved<T>(list: readonly T[], index: number, by: -1 | 1): T[] {
+  const next = [...list];
+  const to = index + by;
+  if (index < 0 || index >= next.length || to < 0 || to >= next.length) return next;
+  [next[index], next[to]] = [next[to]!, next[index]!];
+  return next;
+}

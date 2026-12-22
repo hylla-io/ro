@@ -460,6 +460,7 @@ mod tests {
             protection: Default::default(),
             effective: Default::default(),
             held: Vec::new(),
+            runs_on: None,
         };
         let state = LibraryState {
             spaces: vec![

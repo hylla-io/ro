@@ -50,6 +50,8 @@ pub mod phone;
 /// The household core, for the app's glue.
 pub use hushall;
 
+pub mod agent_work;
+
 /// How often a computer that joined another exchanges with it.
 pub const EXCHANGE_EVERY: Duration = Duration::from_secs(60);
 /// The kind and id of the thing whose runner keeps the rooms.

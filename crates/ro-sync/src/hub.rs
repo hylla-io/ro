@@ -151,6 +151,7 @@ pub fn handle_state(
     sidecar.record_contact(device_id, now, None)?;
 
     let view = host.read().map_err(|_| HubError::Library)?;
+    let space_ids: Vec<String> = view.spaces.iter().map(|space| space.id.clone()).collect();
     let library = Library {
         spaces: view.spaces,
         logins: view.logins,
@@ -183,6 +184,14 @@ pub fn handle_state(
         host.devices_changed();
     }
     let icons = wanted_icons(host, &request.icons_wanted);
+    let runs_on = crate::household::agent_work::runs_on_of(
+        sidecar,
+        &crate::household::Me {
+            name: devices[0].name.clone(),
+            kind: MAC_KIND.to_ascii_lowercase(),
+        },
+        &space_ids,
+    );
     Ok(StateExchange {
         response: StateResponse {
             wire: WIRE_VERSION,
@@ -191,6 +200,7 @@ pub fn handle_state(
             results,
             devices,
             icons,
+            runs_on,
         },
         changed,
     })

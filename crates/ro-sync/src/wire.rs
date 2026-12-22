@@ -373,6 +373,45 @@ pub struct StateResponse {
     /// ignores them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub icons: Vec<SiteIcon>,
+    /// Which computer runs each room's agent work, in names, for rooms one
+    /// is named for; empty while there is one computer. An older phone
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs_on: Vec<RoomRunsOn>,
+}
+
+/// Which computer runs one room's agent work, as a phone shows it: names
+/// only, read from the household on the Mac.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomRunsOn {
+    /// The room's id.
+    pub space: String,
+    /// The computer's name.
+    pub on: String,
+    /// Its kind word ("mac", "windows", "linux"), when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Where the work goes when that computer is off: "usual" (the usual
+    /// order), "none" (it waits) or "order" (the computers in `order`). A
+    /// word this build does not know is shown as nothing.
+    pub fallback: String,
+    /// The computers to try, in order, by name, for "order".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
+}
+
+impl RoomRunsOn {
+    pub fn is_valid(&self) -> bool {
+        valid_id(&self.space)
+            && crate::identity::readable_name(&self.on)
+            && self.kind.as_deref().is_none_or(crate::identity::valid_word)
+            && crate::identity::valid_word(&self.fallback)
+            && self.order.len() <= crate::sidecar::MAX_DEVICES
+            && self
+                .order
+                .iter()
+                .all(|name| crate::identity::readable_name(name))
+    }
 }
 
 impl StateRequest {
@@ -419,6 +458,8 @@ impl StateResponse {
             || !self.devices.iter().all(DeviceView::is_valid)
             || self.icons.len() > MAX_ICONS_PER_MESSAGE
             || !self.icons.iter().all(SiteIcon::is_valid)
+            || self.runs_on.len() > crate::library::MAX_LIBRARY_SPACES
+            || !self.runs_on.iter().all(RoomRunsOn::is_valid)
         {
             return Err(WireError::Invalid);
         }
@@ -1342,5 +1383,95 @@ mod tests {
         }
         let older: Older = decode(NEW_HELLO).unwrap();
         assert_eq!((older.wire, older.mac_id.as_str()), (1, "mac_1"));
+    }
+
+    /// A state reply of today, fixed: no room names a computer.
+    const TODAYS_STATE_RESPONSE: &[u8] = br#"{"wire":1,"version":"v1","results":[],"devices":[]}"#;
+
+    /// A phone of today reads a state reply as this copy of its struct does.
+    #[derive(Deserialize)]
+    struct TodaysStateResponse {
+        wire: u32,
+        version: String,
+        results: Vec<OpResult>,
+        devices: Vec<crate::presence::DeviceView>,
+    }
+
+    #[test]
+    fn a_state_reply_says_where_rooms_run_and_older_phones_read_it_both_ways() {
+        let today: StateResponse = decode(TODAYS_STATE_RESPONSE).unwrap();
+        assert!(today.runs_on.is_empty());
+        assert!(today.validate().is_ok());
+        assert_eq!(encode(&today).unwrap(), TODAYS_STATE_RESPONSE);
+        let runs = RoomRunsOn {
+            space: "01JG0000000000000000000041".into(),
+            on: "my-mac".into(),
+            kind: Some("mac".into()),
+            fallback: "order".into(),
+            order: vec!["my-air".into()],
+        };
+        let with = StateResponse {
+            runs_on: vec![runs.clone()],
+            ..today.clone()
+        };
+        assert!(with.validate().is_ok());
+        let bytes = encode(&with).unwrap();
+        let older: TodaysStateResponse = decode(&bytes).unwrap();
+        assert_eq!(
+            (
+                older.wire,
+                older.version.as_str(),
+                older.results.len(),
+                older.devices.len()
+            ),
+            (1, "v1", 0, 0)
+        );
+        assert_eq!(decode::<StateResponse>(&bytes).unwrap(), with);
+        let bad = [
+            RoomRunsOn {
+                space: "no spaces".into(),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                on: String::new(),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                on: "my\nmac".into(),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                kind: Some("Mac".into()),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                fallback: String::new(),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                order: vec![" my-air".into()],
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                order: vec!["my-air".into(); crate::sidecar::MAX_DEVICES + 1],
+                ..runs.clone()
+            },
+        ];
+        for each in bad {
+            let reply = StateResponse {
+                runs_on: vec![each.clone()],
+                ..today.clone()
+            };
+            assert_eq!(reply.validate(), Err(WireError::Invalid), "{each:?}");
+        }
+        // A fallback word this build does not know still reads.
+        let newer = StateResponse {
+            runs_on: vec![RoomRunsOn {
+                fallback: "nearest".into(),
+                ..runs
+            }],
+            ..today
+        };
+        assert!(newer.validate().is_ok());
     }
 }

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use ro_core::protection::{Choice, EffectiveProtection, ProtectionOption, RoomProtection};
 use ro_core::spaces::SpaceLook;
 use ro_sync::library::Section;
+use ro_sync::wire::RoomRunsOn;
 use serde::{Deserialize, Serialize};
 
 /// Event that carries the whole [`LibraryState`] after every change.
@@ -146,6 +147,11 @@ pub struct SpaceView {
     /// can let them go ([`LibraryCommand::UseAppProtection`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<ProtectionOption>,
+    /// Which computer runs the room's agent work, as the Mac said last;
+    /// None while no computer is named for it, or there is one computer.
+    /// Shown only: it is changed on a computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_on: Option<RoomRunsOn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -599,6 +605,45 @@ mod tests {
     }
 
     #[test]
+    fn where_a_rooms_agent_work_runs_reaches_the_chrome_only_when_named() {
+        let space = SpaceView {
+            id: "s1".into(),
+            name: "Work".into(),
+            look: SpaceLook::default(),
+            essentials: Vec::new(),
+            pinned: Vec::new(),
+            tab_count: 0,
+            login: None,
+            protection: RoomProtection::default(),
+            effective: Default::default(),
+            held: Vec::new(),
+            runs_on: None,
+        };
+        let value = serde_json::to_value(&space).unwrap();
+        assert!(value.get("runsOn").is_none());
+        let named = SpaceView {
+            runs_on: Some(RoomRunsOn {
+                space: "s1".into(),
+                on: "my-mac".into(),
+                kind: Some("mac".into()),
+                fallback: "order".into(),
+                order: vec!["my-air".into()],
+            }),
+            ..space
+        };
+        assert_eq!(
+            serde_json::to_value(&named).unwrap()["runsOn"],
+            serde_json::json!({
+                "space": "s1",
+                "on": "my-mac",
+                "kind": "mac",
+                "fallback": "order",
+                "order": ["my-air"],
+            })
+        );
+    }
+
+    #[test]
     fn a_rooms_protection_reaches_the_chrome_by_option_name() {
         let mut protection = RoomProtection::default();
         protection.set(ProtectionOption::Strict, Choice::On);
@@ -613,6 +658,7 @@ mod tests {
             protection,
             effective: ro_core::protection::resolve(&protection, &Default::default(), None),
             held: vec![ProtectionOption::Strict],
+            runs_on: None,
         };
         let value = serde_json::to_value(&space).unwrap();
         assert_eq!(value["protection"], serde_json::json!({"strict": "on"}));

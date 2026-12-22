@@ -19,12 +19,12 @@ const CRATES: &[(&str, &[&str])] = &[
 
 const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
-/// Words a hushåll source may not hold: an ro crate path, ro's name or its
-/// old one, and the platform and storage it must not know.
-const FORBIDDEN: [(&str, &str); 4] = [
+/// Words a hushåll source may not hold: an ro crate path, ro's name, and the
+/// platform and storage it must not know. The name check guards the old
+/// project name for the whole tree.
+const FORBIDDEN: [(&str, &str); 3] = [
     (r"\bro_[a-z0-9_]+", "an ro crate path"),
     (r"(?i)\bro\b", "the word ro"),
-    (r"(?i)zephium", "the old project name"),
     (
         r"(?i)\b(tauri|wry|rusqlite|sqlite|webkit|keychain|appkit|uikit)\b",
         "a platform or storage it must not know",
@@ -245,7 +245,6 @@ mod tests {
             "let x: ro_core::Id;",
             "// what ro calls a room",
             "// Ro keeps rooms",
-            "// credit: Zephium",
             "// stored in SQLite",
             "use tauri::State;",
             "// the Keychain",

@@ -66,8 +66,9 @@ fn keep_pair(pair: &str) -> bool {
         return true;
     };
     // The one list of tracking codes, shared with the browser's link
-    // cleaning; a key compares in lower case here.
-    !ro_core::link_privacy::is_tracking_parameter(&key.to_ascii_lowercase())
+    // cleaning; a key compares with case folded here. A code the browser
+    // removes only on some addresses (`mkt_tok`) stays in the key.
+    !ro_core::link_privacy::is_tracking_parameter_in_any_case(&key)
 }
 
 pub(crate) fn route(s: &str) -> bool {

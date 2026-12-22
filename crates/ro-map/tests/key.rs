@@ -25,6 +25,10 @@ fn page_identities() {
             "https://example.com/p?flag&mc_cid=abc&keep=%20",
             "https://example.com/p?flag&keep=%20",
         ),
+        (
+            "https://example.com/p?__hstc=1&hsCtaTracking=2&HSCTATRACKING=3&s_cid=4&k=v",
+            "https://example.com/p?k=v",
+        ),
     ] {
         assert!(key(left) == key(right));
     }
@@ -36,6 +40,7 @@ fn page_identities() {
         ("https://www.a.com", "https://a.com"),
         ("https://a.com/?a=1&b=2", "https://a.com/?b=2&a=1"),
         ("https://a.com/?id=1", "https://a.com/?id=2"),
+        ("https://a.com/?mkt_tok=1", "https://a.com/"),
     ] {
         assert!(key(left) != key(right));
     }

@@ -6,7 +6,9 @@
 //! changes nothing the page needs. The list is kept short on purpose: a
 //! parameter is here only when its one known purpose is tracking, and a name
 //! that sites also use for their own work (`ref`, `id`, `source`, `si`) is
-//! never on it.
+//! never on it. This file is the one list: copying, sharing, navigation on
+//! Mac, iPhone and iPad, and the map's page keys all ask it, and the frame
+//! holds no copy.
 
 use std::time::{Duration, Instant};
 
@@ -40,10 +42,35 @@ use std::time::{Duration, Instant};
 /// - `_hsenc`, `_hsmi`: HubSpot email click tracking (HubSpot Knowledge
 ///   Base, "Track email links"). HubSpot's preference pages carry their own
 ///   `d` and `v` parameters.
+/// - `__hstc`, `__hssc`, `__hsfp`: HubSpot's visitor, session and browser
+///   cookies copied into links for cross-domain analytics (Brave issue
+///   9019). `hsCtaTracking`: HubSpot call-to-action click tracking, written
+///   in that case by HubSpot.
+/// - `__s`: Drip subscriber identifier on email links.
+/// - `_openstat`: Yandex Openstat campaign marking.
+/// - `oly_anon_id`, `oly_enc_id`: Omeda anonymous and known customer
+///   identifiers on email links.
+/// - `vero_id`, `vero_conv`: Vero email subscriber and conversion tracking.
+/// - `wickedid`: Wicked Reports e-commerce click attribution.
+/// - `rb_clickid`: a click identifier of unknown owner, read by no page.
+/// - `s_cid`: Adobe Analytics (SiteCatalyst) campaign tracking code, read
+///   only by Adobe's own measuring script.
+/// - `ml_subscriber`, `ml_subscriber_hash`: MailerLite subscriber
+///   identifiers on email links.
 ///
-/// Not on the list, because a page needs it: `mkt_tok` (Marketo's token also
-/// fills in its unsubscribe page), and any name sites use for their own work
-/// (`ref`, `id`, `source`, `si`).
+/// The names after `_hsmi` are the PrivacyTests.org tracking query
+/// parameters (live/results.js), each with a Brave issue. Brave strips every
+/// one of them on every site (brave/adblock-lists,
+/// brave-lists/query-filter.json). Firefox's own list (remote settings
+/// collection `query-stripping`) has all of them but `vero_conv`,
+/// `rb_clickid`, `s_cid` and the two MailerLite names.
+///
+/// Not on the list, because a page needs it: any name sites use for their
+/// own work (`ref`, `id`, `source`, `si`). `mkt_tok` is in
+/// [`CONDITIONAL_TRACKING_PARAMETERS`] instead: it is removed only from an
+/// address that is not an unsubscribe page.
+///
+/// Names compare exactly, case and all, as each owner writes them.
 pub const TRACKING_PARAMETERS: &[(&str, &str)] = &[
     ("gclid", "Google Ads click identifier"),
     (
@@ -71,7 +98,37 @@ pub const TRACKING_PARAMETERS: &[(&str, &str)] = &[
     ("mc_eid", "Mailchimp subscriber identifier"),
     ("_hsenc", "HubSpot email tracking"),
     ("_hsmi", "HubSpot email tracking"),
+    ("__hstc", "HubSpot cross-domain visitor tracking"),
+    ("__hssc", "HubSpot cross-domain session tracking"),
+    ("__hsfp", "HubSpot cross-domain browser fingerprint"),
+    ("hsCtaTracking", "HubSpot call-to-action click tracking"),
+    ("__s", "Drip email subscriber identifier"),
+    ("_openstat", "Yandex Openstat campaign tracking"),
+    ("oly_anon_id", "Omeda anonymous customer identifier"),
+    ("oly_enc_id", "Omeda known customer identifier"),
+    ("vero_id", "Vero email subscriber identifier"),
+    ("vero_conv", "Vero email conversion tracking"),
+    ("wickedid", "Wicked Reports click attribution"),
+    ("rb_clickid", "Click identifier of unknown owner"),
+    ("s_cid", "Adobe Analytics campaign tracking code"),
+    ("ml_subscriber", "MailerLite subscriber identifier"),
+    ("ml_subscriber_hash", "MailerLite subscriber identifier"),
 ];
+
+/// Names removed only when the whole address holds none of the words that
+/// mark a page that needs them. Scoped as Brave scopes them
+/// (brave-core, components/query_filter/browser/utils.cc,
+/// `kConditionalQueryStringTrackers`): the words compare exactly, case and
+/// all, anywhere in the address.
+///
+/// - `mkt_tok`: Adobe Marketo email click token. Marketo's unsubscribe page
+///   and its email web view read it to know who you are, so an address with
+///   `unsubscribe`, `Unsubscribe` or `emailWebview` keeps it.
+pub const CONDITIONAL_TRACKING_PARAMETERS: &[(&str, &str, &[&str])] = &[(
+    "mkt_tok",
+    "Adobe Marketo email click token",
+    &["unsubscribe", "Unsubscribe", "emailWebview"],
+)];
 
 /// Name prefixes removed: Google Analytics campaign parameters
 /// (`utm_source`, `utm_medium`, `utm_campaign`, `utm_term`,
@@ -92,13 +149,40 @@ pub const MAX_CLEANED_URL_BYTES: usize = 8 * 1024;
 /// show and is copied as it is.
 pub const MAX_COPIED_URL_BYTES: usize = crate::navigation::MAX_URL_BYTES;
 
-/// Whether `name`, already decoded, is a tracking code. Exact and
-/// case-sensitive: every name on the list is written in lower case.
+/// Whether `name`, already decoded, is a tracking code on any address.
+/// Exact and case-sensitive. A name of [`CONDITIONAL_TRACKING_PARAMETERS`]
+/// is not: whether it goes depends on the address.
 pub fn is_tracking_parameter(name: &str) -> bool {
     TRACKING_PARAMETERS.iter().any(|(known, _)| *known == name)
         || TRACKING_PREFIXES
             .iter()
             .any(|prefix| name.len() > prefix.len() && name.starts_with(prefix))
+}
+
+/// [`is_tracking_parameter`] with the case of letters ignored, for a caller
+/// that folds case itself, such as a page's identity in the map.
+pub fn is_tracking_parameter_in_any_case(name: &str) -> bool {
+    TRACKING_PARAMETERS
+        .iter()
+        .any(|(known, _)| known.eq_ignore_ascii_case(name))
+        || TRACKING_PREFIXES.iter().any(|prefix| {
+            name.len() > prefix.len()
+                && name
+                    .get(..prefix.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+        })
+}
+
+/// Whether `name`, already decoded, is a tracking code on the address
+/// `url`: one of [`is_tracking_parameter`], or a name of
+/// [`CONDITIONAL_TRACKING_PARAMETERS`] while `url` has none of its words.
+fn is_tracking_parameter_on(name: &str, url: &str) -> bool {
+    is_tracking_parameter(name)
+        || CONDITIONAL_TRACKING_PARAMETERS
+            .iter()
+            .any(|(known, _, keep_when)| {
+                *known == name && !keep_when.iter().any(|word| url.contains(word))
+            })
 }
 
 /// The person's two page privacy choices. The signal is on unless turned
@@ -182,7 +266,7 @@ fn strip_within(url: &str, limit: usize) -> Option<String> {
     let kept: Vec<&str> = query
         .split('&')
         .filter(|pair| {
-            let tracking = tracking_pair(pair);
+            let tracking = tracking_pair(pair, url);
             removed |= tracking;
             !tracking
         })
@@ -208,14 +292,14 @@ fn web_scheme(url: &str) -> bool {
     lower("http://") || lower("https://")
 }
 
-fn tracking_pair(pair: &str) -> bool {
+fn tracking_pair(pair: &str, url: &str) -> bool {
     let name = pair.split_once('=').map_or(pair, |(name, _)| name);
     if name.is_empty() {
         return false;
     }
     url::form_urlencoded::parse(name.as_bytes())
         .next()
-        .is_some_and(|(decoded, _)| is_tracking_parameter(&decoded))
+        .is_some_and(|(decoded, _)| is_tracking_parameter_on(&decoded, url))
 }
 
 /// A host's site: its registrable domain by the public suffix list (whose
@@ -401,15 +485,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_is_lower_case_documented_and_has_no_generic_names() {
-        for (name, source) in TRACKING_PARAMETERS {
-            assert_eq!(*name, name.to_ascii_lowercase());
+    fn the_list_is_exact_documented_and_has_no_generic_names() {
+        let mut seen = std::collections::BTreeSet::new();
+        let conditional = CONDITIONAL_TRACKING_PARAMETERS
+            .iter()
+            .map(|(name, source, _)| (name, source));
+        for (name, source) in TRACKING_PARAMETERS
+            .iter()
+            .map(|(n, s)| (n, s))
+            .chain(conditional)
+        {
+            assert!(
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+                "{name}"
+            );
             assert!(!source.is_empty(), "{name}");
+            assert!(seen.insert(name.to_ascii_lowercase()), "{name} twice");
+        }
+        for (name, _, keep_when) in CONDITIONAL_TRACKING_PARAMETERS {
+            assert!(!keep_when.is_empty(), "{name}");
+            assert!(!is_tracking_parameter(name), "{name}");
         }
         for generic in [
-            "ref", "id", "source", "si", "s", "q", "page", "utm", "utm_", "gclid_", "mkt_tok",
+            "ref",
+            "id",
+            "source",
+            "si",
+            "s",
+            "q",
+            "page",
+            "utm",
+            "utm_",
+            "gclid_",
+            "mkt_tok",
+            "_s",
+            "__",
+            "cid",
+            "hs",
+            "subscriber",
+            "ml",
+            "vero",
+            "oly_id",
         ] {
             assert!(!is_tracking_parameter(generic), "{generic}");
+            assert!(!is_tracking_parameter_in_any_case(generic), "{generic}");
         }
         assert!(is_tracking_parameter("utm_source"));
         assert!(is_tracking_parameter("utm_anything"));
@@ -492,9 +611,61 @@ mod tests {
             "https://shop.example/p?utm_source=x#a;b",
             Some("https://shop.example/p#a;b"),
         ),
-        // Marketo's token also opens its unsubscribe page; it is kept.
+        // Marketo's token also opens its unsubscribe page and its email web
+        // view; there it is kept, as Brave keeps it. Elsewhere it goes.
         (
             "https://shop.example/UnsubscribePage.html?mkt_unsubscribe=1&mkt_tok=abc",
+            None,
+        ),
+        (
+            "https://go.shop.example/unsubscribe?mkt_tok=abc&utm_source=x",
+            Some("https://go.shop.example/unsubscribe?mkt_tok=abc"),
+        ),
+        ("https://go.shop.example/emailWebview?mkt_tok=abc", None),
+        (
+            "https://shop.example/p?mkt_tok=abc&id=7",
+            Some("https://shop.example/p?id=7"),
+        ),
+        ("https://shop.example/p?id=7&mkt_tok=abc#unsubscribe", None),
+        // The words compare exactly, as Brave compares them.
+        (
+            "https://shop.example/UNSUBSCRIBE?mkt_tok=abc",
+            Some("https://shop.example/UNSUBSCRIBE"),
+        ),
+        // The PrivacyTests.org names, each beside a parameter that stays.
+        (
+            "https://shop.example/p?__hstc=1&k=v&__hssc=2&__hsfp=3&hsCtaTracking=4",
+            Some("https://shop.example/p?k=v"),
+        ),
+        (
+            "https://shop.example/p?__s=1&_openstat=2&s=keep",
+            Some("https://shop.example/p?s=keep"),
+        ),
+        (
+            "https://shop.example/p?oly_anon_id=1&oly_enc_id=2&vero_id=3&vero_conv=4#top",
+            Some("https://shop.example/p#top"),
+        ),
+        (
+            "https://shop.example/p?wickedid=1&rb_clickid=2&s_cid=3&cid=keep",
+            Some("https://shop.example/p?cid=keep"),
+        ),
+        (
+            "https://shop.example/p?ml_subscriber=1&ml_subscriber_hash=2&ml=keep",
+            Some("https://shop.example/p?ml=keep"),
+        ),
+        // A name with no value goes too, and an encoded name is read decoded.
+        (
+            "https://shop.example/p?__hstc&k=v&hs%43taTracking=1",
+            Some("https://shop.example/p?k=v"),
+        ),
+        // Names compare in their owner's case; another case stays.
+        (
+            "https://shop.example/p?hsctatracking=1&HSCTATRACKING=2&S_CID=3&_S=4",
+            None,
+        ),
+        // Names that only look alike stay.
+        (
+            "https://shop.example/p?__s2=1&_s=2&___s=3&__hstc_x=4&s_cid2=5&ml_subscriber_id=6",
             None,
         ),
         (
@@ -530,6 +701,78 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    /// The 23 names PrivacyTests.org puts on one cross-site link
+    /// (live/results.js, `TRACKING_QUERY_PARAMETERS`). Each must go, and
+    /// its control parameter must stay.
+    const PRIVACY_TESTS_NAMES: [&str; 23] = [
+        "fbclid",
+        "gclid",
+        "msclkid",
+        "mc_eid",
+        "dclid",
+        "oly_anon_id",
+        "oly_enc_id",
+        "_openstat",
+        "vero_conv",
+        "vero_id",
+        "wickedid",
+        "yclid",
+        "__s",
+        "rb_clickid",
+        "s_cid",
+        "ml_subscriber",
+        "ml_subscriber_hash",
+        "_hsenc",
+        "__hssc",
+        "__hstc",
+        "__hsfp",
+        "hsCtaTracking",
+        "mkt_tok",
+    ];
+
+    #[test]
+    fn every_privacytests_org_tracking_name_is_removed_and_its_control_stays() {
+        let base = "https://test-pages.privacytests.org/query.html";
+        let mut url = format!("{base}?controlParam=controlValue");
+        for name in PRIVACY_TESTS_NAMES {
+            url.push_str(&format!("&{name}=8167342"));
+            let one = format!("{base}?controlParam=controlValue&{name}=8167342");
+            assert_eq!(
+                strip_tracking_parameters(&one).as_deref(),
+                Some(format!("{base}?controlParam=controlValue").as_str()),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            strip_tracking_parameters(&url),
+            Some(format!("{base}?controlParam=controlValue"))
+        );
+        assert_eq!(
+            cleaned_navigation(&url, Some(("https", "test-pages.privacytests2.org"))),
+            Some(format!("{base}?controlParam=controlValue"))
+        );
+    }
+
+    #[test]
+    fn the_map_reads_the_same_list_with_case_folded() {
+        for (name, _) in TRACKING_PARAMETERS {
+            assert!(is_tracking_parameter(name), "{name}");
+            assert!(is_tracking_parameter_in_any_case(name), "{name}");
+            assert!(
+                is_tracking_parameter_in_any_case(&name.to_ascii_uppercase()),
+                "{name}"
+            );
+            assert!(
+                is_tracking_parameter_in_any_case(&name.to_ascii_lowercase()),
+                "{name}"
+            );
+        }
+        assert!(is_tracking_parameter_in_any_case("UTM_Source"));
+        assert!(!is_tracking_parameter("UTM_Source"));
+        assert!(!is_tracking_parameter("hsctatracking"));
+        assert!(!is_tracking_parameter_in_any_case("UTM_"));
     }
 
     #[test]

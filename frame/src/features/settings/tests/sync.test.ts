@@ -3,17 +3,17 @@ import { ago, agoIn, countdown, freeName, isComputer, nameProblem } from "../lib
 
 test("a device name is refused when empty, too long, a control character or taken", () => {
   const taken = ["iPhone", " Work iPad "];
-  const cases: [string, string | null][] = [
+  const cases: [string, "invalid" | "taken" | null][] = [
     ["iPad", null],
     ["  iPad  ", null],
-    ["", "Use 1 to 64 characters."],
-    ["   ", "Use 1 to 64 characters."],
-    ["x".repeat(65), "Use 1 to 64 characters."],
+    ["", "invalid"],
+    ["   ", "invalid"],
+    ["x".repeat(65), "invalid"],
     ["é".repeat(64), null],
-    ["a\tb", "Use 1 to 64 characters."],
-    [`a${String.fromCodePoint(0x85)}b`, "Use 1 to 64 characters."],
-    ["IPHONE", "A linked device already has this name."],
-    ["work ipad", "A linked device already has this name."],
+    ["a\tb", "invalid"],
+    [`a${String.fromCodePoint(0x85)}b`, "invalid"],
+    ["IPHONE", "taken"],
+    ["work ipad", "taken"],
   ];
   for (const [name, expected] of cases) expect(nameProblem(name, taken), name).toBe(expected);
 });

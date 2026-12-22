@@ -319,9 +319,9 @@ state and `{"op": "zoom", "scale": 2}` zooms it.
    message where there is no camera (the simulator) or the camera is off
    for ro in Settings.
 4. The device asks the Mac to link and shows a six-digit code: "Check that
-   your Mac shows 472 915, then click Approve on the Mac." The Mac's dialog
+   your Mac shows 472 915, then click Allow on the Mac." The Mac's dialog
    changes from "Waiting for the device to scan…" to "<name> asks to link.
-   Check that it shows this code: 472 915" with Approve and Reject. If the
+   Check that it shows this code: 472 915" with Allow and Don’t allow. If the
    dialog was closed, Settings > Your devices lists the device under
    "Waiting for your approval" with the same code and buttons.
 5. Approve: the device says "Paired with …" and syncs; the Mac lists it

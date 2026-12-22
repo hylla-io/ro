@@ -83,6 +83,9 @@ pub const NODES: [Spec; 6] = [
 ];
 /// The devices whose clocks agree.
 const IN_STEP: [&str; 4] = ["studio", "air", "cloud", "iphone"];
+/// Two devices given no secret for each other at the start: Studio
+/// introduces them in the last scenario.
+const STRANGERS: (&str, &str) = ("iphone", "late");
 /// A runner's lease.
 pub const LEASE_MS: u64 = 2_000;
 /// Time between two steps of a run.
@@ -129,7 +132,7 @@ pub trait Machines {
 type Scenario = fn(&mut dyn Machines) -> Result<(), String>;
 
 /// The scenarios, in order: each starts from where the one before left.
-pub const SCENARIOS: [(&str, Scenario); 6] = [
+pub const SCENARIOS: [(&str, Scenario); 7] = [
     ("join and converge", join),
     (
         "the runner sleeps and the asker starts the run on the next computer",
@@ -150,6 +153,10 @@ pub const SCENARIOS: [(&str, Scenario); 6] = [
     (
         "a removal spreads and the removed computer is refused",
         removal_spreads,
+    ),
+    (
+        "an introduction reaches both sides, a sleeping one when it wakes, and a removal ends it",
+        introduction,
     ),
 ];
 
@@ -191,11 +198,14 @@ fn dump(machines: &mut dyn Machines) -> String {
         .join("\n")
 }
 
-/// Each pair of devices gets a secret of its own; each device learns where
-/// the others listen.
+/// Each pair of devices gets a secret of its own, but the two
+/// [`STRANGERS`]; each device learns where the others listen.
 fn introduce(m: &mut dyn Machines) -> Result<(), String> {
     for (i, a) in NODES.iter().enumerate() {
         for b in &NODES[i + 1..] {
+            if (a.id, b.id) == STRANGERS || (b.id, a.id) == STRANGERS {
+                continue;
+            }
             let key = hushall_auth::random_bytes::<32>().map_err(|e| e.to_string())?;
             let key = hushall_auth::b64(&key);
             m.control(
@@ -568,6 +578,63 @@ fn removal_spreads(m: &mut dyn Machines) -> Result<(), String> {
     let studio = state(m, "studio")?;
     check(run_of(&studio, "r2", 1).is_none(), || {
         "Studio started work for a removed device".into()
+    })
+}
+
+fn introduction(m: &mut dyn Machines) -> Result<(), String> {
+    let (phone, late) = STRANGERS;
+    // Strangers: Late does not know the iPhone's signature.
+    let before = m.control(phone, "/control/exchange", &json!({ "peer": late }));
+    check(before.is_err(), || {
+        format!("strangers exchanged: {before:?}")
+    })?;
+    // Late's lid is closed while Studio introduces the two.
+    m.control(late, "/control/lid", &json!({ "closed": true }))?;
+    m.sleep(late)?;
+    m.control(
+        "studio",
+        "/control/introduce",
+        &json!({ "a": phone, "b": late }),
+    )?;
+    let taken = m.control(phone, "/control/collect", &json!({ "from": "studio" }))?;
+    check(taken["taken"] == 1, || format!("the iPhone took {taken}"))?;
+    // Late wakes and takes its half; asked again, nothing comes twice.
+    m.wake(late)?;
+    m.control(late, "/control/lid", &json!({ "closed": false }))?;
+    let taken = until("Late takes its half", Duration::from_secs(10), || {
+        Ok(
+            m.control(late, "/control/collect", &json!({ "from": "studio" }))
+                .ok()
+                .filter(|taken| taken["taken"] == 1),
+        )
+    })?;
+    check(taken["taken"] == 1, || format!("Late took {taken}"))?;
+    let again = m.control(late, "/control/collect", &json!({ "from": "studio" }))?;
+    check(again["taken"] == 0, || format!("Late took again: {again}"))?;
+    for (id, other) in [(phone, late), (late, phone)] {
+        let state = state(m, id)?;
+        check(state["introduced"][other] == "studio", || {
+            format!("{id} lists {}", state["introduced"])
+        })?;
+    }
+    // Both hold one secret: the iPhone now speaks to Late directly.
+    m.control(phone, "/control/exchange", &json!({ "peer": late }))?;
+    // Removed on Studio: Late learns it, forgets the secret, and refuses.
+    edit(m, "studio", &format!("device/{phone}/removed"), json!(true))?;
+    until(
+        "Late learns of the removal",
+        Duration::from_secs(15),
+        || {
+            let state = state(m, late)?;
+            let removed = state["removed"]
+                .as_array()
+                .is_some_and(|removed| removed.iter().any(|id| id == phone));
+            Ok((removed && state["introduced"].get(phone).is_none()).then_some(()))
+        },
+    )?;
+    let after = m.control(phone, "/control/exchange", &json!({ "peer": late }));
+    check(after.is_err(), || {
+        format!("a removed device still exchanged: {after:?}")
     })
 }
 

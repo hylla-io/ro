@@ -622,6 +622,9 @@ pub(crate) fn unpair(app: &AppHandle) -> Reply<()> {
     if let Some(files) = shared.files() {
         files.unpair().map_err(|error| error.to_string())?;
     }
+    if let Some(household) = shared.household() {
+        household.forget();
+    }
     // Sign-ins kept for spaces that wait on the Mac go: no Mac will send
     // them again. The person agreed to it in the confirm.
     if let Some(service) = shared.library() {

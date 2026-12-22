@@ -278,6 +278,8 @@ describe("MobileController", () => {
     expect(app.state.sync.paired).toBe(true);
     await app.syncNow();
     expect(app.state.sync.lastSyncAt).toBe(1_700_000_000);
+    // A sync brings the rooms too, so they no longer read as not synced.
+    expect(app.library.sync.lastExchangeAt).toBe(1_700_000_000);
     await app.unpair();
     expect(app.state.sync.paired).toBe(false);
   });

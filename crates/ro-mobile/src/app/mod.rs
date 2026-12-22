@@ -32,10 +32,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use ro_sync::client::PairingLink;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
 use crate::backend::{self, AppFiles, Backend, Prefs};
-use crate::contract::{NOTICE_EVENT, STATE_EVENT};
+use crate::contract::{HouseholdDevice, NOTICE_EVENT, STATE_EVENT};
+use crate::household_sync::HouseholdService;
 use crate::library_model::TabRef;
 use crate::library_sync::LibraryService;
 use crate::model::{Model, SavedTabs, NEW_TAB_URL};
@@ -65,6 +67,8 @@ pub(crate) struct Shared {
     icons: Mutex<SiteIcons>,
     /// Each open tab's page as it last looked; never a private tab's.
     previews: Mutex<Previews>,
+    /// This device's copy of the household, once `household.json` is read.
+    household: OnceLock<HouseholdService>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -99,6 +103,11 @@ impl Shared {
         self.library.get()
     }
 
+    /// The household as this device knows it, once read at launch.
+    pub(crate) fn household(&self) -> Option<&HouseholdService> {
+        self.household.get()
+    }
+
     pub(crate) fn prefs(&self) -> Prefs {
         let model = self.model();
         Prefs {
@@ -122,6 +131,24 @@ impl Shared {
             Err(error) => eprintln!("ro-mobile: tabs not saved: {error}"),
         }
     }
+}
+
+/// Every device of the household while paired by `link`, with when the
+/// Mac last heard from each, for Settings › Your devices.
+pub(crate) fn household_devices(shared: &Shared, link: &PairingLink) -> Vec<HouseholdDevice> {
+    let Some(service) = shared.household() else {
+        return Vec::new();
+    };
+    let heard = shared
+        .library()
+        .map(|library| library.state().devices)
+        .unwrap_or_default();
+    service.devices(&link.mac_id, &link.device_id, |id| {
+        heard
+            .iter()
+            .find(|device| device.id == id)
+            .and_then(|device| device.last_seen)
+    })
 }
 
 /// Sends the whole state to the chrome and keeps the tab list on disk.
@@ -394,6 +421,11 @@ fn setup(app: &AppHandle) -> Result<(), String> {
         shared.model().sync.mac_name = Some(name);
     }
     let _ = shared.library.set(library);
+    let _ = shared.household.set(HouseholdService::open(&dir));
+    if let Some(link) = link.as_ref() {
+        let household = household_devices(&shared, link);
+        shared.model().sync.household = household;
+    }
     // Forget on quit: a room's store is wiped before its first page here.
     forget::at_launch(app, &files);
     // A page waits for its space to be known, so it opens with the right

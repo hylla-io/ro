@@ -130,12 +130,32 @@ afterEach(() => vi.clearAllMocks());
 
 const linkButton = () => page.getByRole("button", { name: "Add a device" });
 
-test("the page says how Tailscale stands and lists linked devices", async () => {
+test("the page says how Tailscale stands and lists your devices", async () => {
   await render(SyncPage);
   await expect.element(page.getByText("Connected as mac.tail.ts.net")).toBeVisible();
   await expect.element(page.getByRole("switch", { name: "Sync history" })).toBeChecked();
+  // What the switch really carries, and what it does not.
+  await expect
+    .element(
+      page.getByText(
+        "While ro is open, the phones and tablets linked here sync history, rooms, Essentials and tabs with this computer. Your computers share only the list of devices, not history or rooms. Off: nothing syncs, and devices stay linked.",
+      ),
+    )
+    .toBeVisible();
+  // One name for the list, as the section is called.
+  await expect.element(page.getByRole("heading", { name: "Your devices", level: 2 })).toBeVisible();
+  await expect.element(page.getByText("A device syncs until you remove it.")).toBeVisible();
+  await expect.element(page.getByText(/Linked devices/u)).not.toBeInTheDocument();
   await expect.element(page.getByRole("heading", { name: "iPhone" })).toBeVisible();
-  await expect.element(page.getByText("Last synced 5 min ago")).toBeVisible();
+  await expect.element(page.getByText("Last synced 5 minutes ago")).toBeVisible();
+  // The note names the true button for each way in.
+  await expect
+    .element(
+      page.getByText(
+        "A phone or tablet scans a code and taps Pair. Another computer uses Join with a link. Then you choose Allow here.",
+      ),
+    )
+    .toBeVisible();
   await expect.element(linkButton()).toBeEnabled();
 });
 
@@ -169,13 +189,13 @@ test("a code shows and waits for the device to scan; nothing reads as linked", a
   expect(native.start).toHaveBeenCalledWith("iPad");
   await expect.element(dialog.getByRole("img", { name: "QR code to link iPad" })).toBeVisible();
   await expect
-    .element(dialog.getByText("Open the Camera on your iPhone or iPad and point it at this code"))
+    .element(dialog.getByText("Open the Camera on your phone or tablet and point it at this code."))
     .toBeVisible();
   // Apple's own words: the Camera shows a link at the bottom of the screen.
   await expect
     .element(
       dialog.getByText(
-        "Then tap the link at the bottom of the Camera screen, and tap Pair. You approve the device here next.",
+        "Then tap the link at the bottom of the Camera screen, and tap Pair. Next, choose Allow here.",
       ),
     )
     .toBeVisible();
@@ -184,14 +204,14 @@ test("a code shows and waits for the device to scan; nothing reads as linked", a
     .toHaveTextContent("Waiting for the device to scan…");
   await expect.element(dialog.getByText(/The code works for (10:00|9:5\d)\./u)).toBeVisible();
   await new Promise((done) => setTimeout(done, 1500));
-  await expect.element(dialog.getByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("button", { name: "Allow" })).not.toBeInTheDocument();
   await expect.element(page.getByRole("heading", { name: "iPad" })).not.toBeInTheDocument();
   expect(native.approve).not.toHaveBeenCalled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(native.cancel).toHaveBeenCalledWith("dev-ipad");
 });
 
-test("a device that asks shows its code in the dialog, and Approve links it", async () => {
+test("a device that asks shows its code in the dialog, and Allow links it", async () => {
   await render(SyncPage);
   await linkButton().click();
   const dialog = page.getByRole("dialog");
@@ -201,8 +221,8 @@ test("a device that asks shows its code in the dialog, and Approve links it", as
   native.state.mockResolvedValue(asks());
   await expect
     .element(dialog.getByRole("status"), { timeout: 3000 })
-    .toHaveTextContent("iPad asks to link – approve or reject.");
-  await expect.element(dialog.getByText("iPad asks to link.")).toBeVisible();
+    .toHaveTextContent("iPad asks to link. Choose Allow or Don’t allow.");
+  await expect.element(dialog.getByText("iPad asks to link.", { exact: true })).toBeVisible();
   await expect.element(dialog.getByText("Check that it shows this code:")).toBeVisible();
   await expect.element(dialog.getByLabelText("Code 4 7 2 9 1 5")).toHaveTextContent("472 915");
   await expect
@@ -215,34 +235,36 @@ test("a device that asks shows its code in the dialog, and Approve links it", as
       devices: [...status().devices, { id: "dev-ipad", name: "iPad", kind: null, last_seen: null }],
     }),
   );
-  await dialog.getByRole("button", { name: "Approve" }).click();
+  await dialog.getByRole("button", { name: "Allow", exact: true }).click();
   expect(native.approve).toHaveBeenCalledWith("dev-ipad");
-  // Approved is not linked: the device has not reached the Mac since.
+  // Allowed is not linked: the device has not reached the Mac since.
   await expect
     .element(dialog.getByRole("status"))
-    .toHaveTextContent("Approved: iPad. Waiting for the device…");
+    .toHaveTextContent("Allowed iPad. Waiting for the device…");
   await expect.element(page.getByRole("heading", { name: "iPad" })).toBeVisible();
-  await expect.element(page.getByText("Approved, waiting for the device")).toBeVisible();
+  await expect.element(page.getByText("Waiting for the device", { exact: true })).toBeVisible();
   await expect.element(page.getByRole("dialog"), { timeout: 4000 }).not.toBeInTheDocument();
   expect(native.cancel).not.toHaveBeenCalled();
 });
 
-test("Reject in the dialog refuses the device at once", async () => {
+test("Don't allow in the dialog refuses the device at once", async () => {
   await render(SyncPage);
   await linkButton().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Show code" }).click();
   native.state.mockResolvedValue(asks());
   await expect
-    .element(dialog.getByRole("button", { name: "Reject" }), { timeout: 3000 })
+    .element(dialog.getByRole("button", { name: "Don’t allow" }), { timeout: 3000 })
     .toBeVisible();
-  await dialog.getByRole("button", { name: "Reject" }).click();
+  await dialog.getByRole("button", { name: "Don’t allow" }).click();
   expect(native.cancel).toHaveBeenCalledWith("dev-ipad");
   expect(native.approve).not.toHaveBeenCalled();
-  await expect.element(dialog.getByRole("status")).toHaveTextContent("Rejected iPad.");
+  await expect
+    .element(dialog.getByRole("status"))
+    .toHaveTextContent("Did not allow iPad. It cannot join.");
 });
 
-test("Reject that comes too late does not say the device was rejected", async () => {
+test("Don't allow that comes too late does not say the device was refused", async () => {
   native.cancel.mockResolvedValueOnce(false);
   await render(SyncPage);
   await linkButton().click();
@@ -250,15 +272,15 @@ test("Reject that comes too late does not say the device was rejected", async ()
   await dialog.getByRole("button", { name: "Show code" }).click();
   native.state.mockResolvedValue(asks());
   await expect
-    .element(dialog.getByRole("button", { name: "Reject" }), { timeout: 3000 })
+    .element(dialog.getByRole("button", { name: "Don’t allow" }), { timeout: 3000 })
     .toBeVisible();
-  await dialog.getByRole("button", { name: "Reject" }).click();
+  await dialog.getByRole("button", { name: "Don’t allow" }).click();
   expect(native.cancel).toHaveBeenCalledWith("dev-ipad");
   await expect
     .element(dialog.getByRole("alert"))
     .toMatchTextContent("This request is no longer waiting.");
-  await expect.element(dialog.getByRole("status")).not.toMatchTextContent("Rejected iPad.");
-  await expect.element(dialog.getByRole("button", { name: "Approve" })).toBeDisabled();
+  await expect.element(dialog.getByRole("status")).not.toMatchTextContent("Did not allow iPad.");
+  await expect.element(dialog.getByRole("button", { name: "Allow", exact: true })).toBeDisabled();
 });
 
 test("a code two devices used cannot be approved", async () => {
@@ -269,11 +291,11 @@ test("a code two devices used cannot be approved", async () => {
   await dialog.getByRole("button", { name: "Show code" }).click();
   native.state.mockResolvedValue(asks());
   await expect
-    .element(dialog.getByRole("button", { name: "Approve" }), { timeout: 3000 })
+    .element(dialog.getByRole("button", { name: "Allow", exact: true }), { timeout: 3000 })
     .toBeEnabled();
-  await dialog.getByRole("button", { name: "Approve" }).click();
+  await dialog.getByRole("button", { name: "Allow", exact: true }).click();
   await expect.element(dialog.getByRole("alert")).toMatchTextContent("Two devices used this code");
-  await expect.element(dialog.getByRole("button", { name: "Approve" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Allow", exact: true })).toBeDisabled();
 });
 
 test("closing the dialog while a device asks keeps it waiting for approval on the page", async () => {
@@ -284,17 +306,17 @@ test("closing the dialog while a device asks keeps it waiting for approval on th
   native.status.mockResolvedValue(status({ requests: [asking()] }));
   native.state.mockResolvedValue(asks());
   await expect
-    .element(dialog.getByRole("button", { name: "Approve" }), { timeout: 3000 })
+    .element(dialog.getByRole("button", { name: "Allow", exact: true }), { timeout: 3000 })
     .toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(native.cancel).not.toHaveBeenCalled();
   await expect.element(page.getByText("Waiting for your approval")).toBeVisible();
   await expect.element(page.getByText("Asks to link. Check that it shows 472 915.")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Approve iPad" })).toBeEnabled();
+  await expect.element(page.getByRole("button", { name: "Allow iPad", exact: true })).toBeEnabled();
 });
 
-test("the page lists each device that asks, with Approve and Reject", async () => {
+test("the page lists each device that asks, with Allow and Don't allow", async () => {
   native.status.mockResolvedValue(
     status({
       requests: [
@@ -305,8 +327,13 @@ test("the page lists each device that asks, with Approve and Reject", async () =
   );
   await render(SyncPage);
   await expect.element(page.getByText("Waiting for your approval")).toBeVisible();
+  await expect
+    .element(page.getByText("Allow a device only when its screen shows the same code."))
+    .toBeVisible();
   await expect.element(page.getByText("Asks to link. Check that it shows 118 204.")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Approve Work iPad" })).toBeDisabled();
+  await expect
+    .element(page.getByRole("button", { name: "Allow Work iPad", exact: true }))
+    .toBeDisabled();
   await expect.element(page.getByRole("alert")).toMatchTextContent("Two devices used this code");
   // Waiting devices are never listed as linked.
   await expect.element(page.getByRole("button", { name: "Remove iPad" })).not.toBeInTheDocument();
@@ -317,7 +344,7 @@ test("the page lists each device that asks, with Approve and Reject", async () =
       requests: [asking({ id: "dev-other", name: "Work iPad", code: "118 204", contested: true })],
     }),
   );
-  await page.getByRole("button", { name: "Approve iPad" }).click();
+  await page.getByRole("button", { name: "Allow iPad", exact: true }).click();
   expect(native.approve).toHaveBeenCalledWith("dev-ipad");
   await expect.element(page.getByRole("button", { name: "Remove iPad" })).toBeVisible();
 
@@ -326,7 +353,7 @@ test("the page lists each device that asks, with Approve and Reject", async () =
       devices: [...status().devices, { id: "dev-ipad", name: "iPad", kind: null, last_seen: null }],
     }),
   );
-  await page.getByRole("button", { name: "Reject Work iPad" }).click();
+  await page.getByRole("button", { name: "Don’t allow Work iPad" }).click();
   expect(native.cancel).toHaveBeenCalledWith("dev-other");
   await expect.element(page.getByText("Waiting for your approval")).not.toBeInTheDocument();
 });
@@ -377,6 +404,16 @@ test("a name already in use is refused before a code is made", async () => {
   await expect.element(page.getByText("A linked device already has this name.")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Show code" })).toBeDisabled();
   expect(native.start).not.toHaveBeenCalled();
+});
+
+test("a code the Mac refuses to make says why in words", async () => {
+  native.start.mockResolvedValue({ kind: "refused", reason: "offline" } satisfies SyncLinkStart);
+  await render(SyncPage);
+  await linkButton().click();
+  await page.getByRole("button", { name: "Show code" }).click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("This Mac is not on Tailscale. Open Tailscale and sign in, then try again.");
 });
 
 test("Remove asks first, then unlinks the device", async () => {
@@ -506,8 +543,8 @@ test("linked devices show the names their people chose, with their kind", async 
   );
   await render(SyncPage);
   // Two devices may share a name; the kind tells them apart.
-  await expect.element(page.getByText("iPad · Last synced 5 min ago")).toBeVisible();
-  await expect.element(page.getByText("iPhone · Approved, waiting for the device")).toBeVisible();
+  await expect.element(page.getByText("iPad · Last synced 5 minutes ago")).toBeVisible();
+  await expect.element(page.getByText("iPhone · Waiting for the device")).toBeVisible();
 });
 
 const minutesAgo = (minutes: number) => Math.floor(Date.now() / 1000) - minutes * 60;
@@ -694,7 +731,13 @@ test("the clock notice, and who keeps the rooms, show in words", async () => {
       ),
     )
     .toBeVisible();
-  await expect.element(page.getByText("Studio keeps your rooms.")).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "Studio keeps your rooms. Your phones and tablets get rooms and tabs from it.",
+      ),
+    )
+    .toBeVisible();
 });
 
 test("a computer that keeps its own rooms says rooms are not shared yet", async () => {
@@ -721,7 +764,7 @@ test("linked devices: a computer, and a device heard from just now reads Awake",
   );
   await render(SyncPage);
   await expect.element(page.getByText("Windows · Awake")).toBeVisible();
-  await expect.element(page.getByText("iPhone · Last synced 5 min ago")).toBeVisible();
+  await expect.element(page.getByText("iPhone · Last synced 5 minutes ago")).toBeVisible();
 });
 
 test("devices linked elsewhere say how they stand, and Remove takes them off everywhere", async () => {
@@ -792,7 +835,13 @@ test("a computer that joined another shows only what it can do", async () => {
   await render(SyncPage);
   await expect.element(page.getByRole("heading", { name: "This computer" })).toBeVisible();
   await expect.element(page.getByRole("switch", { name: "Sync history" })).toBeVisible();
-  await expect.element(page.getByText("Studio keeps your rooms.")).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "Studio keeps your rooms. Your phones and tablets get rooms and tabs from it.",
+      ),
+    )
+    .toBeVisible();
   await expect.element(page.getByText("Mac · Awake")).toBeVisible();
   await expect.element(joinButton()).toBeEnabled();
   await expect.element(linkButton()).not.toBeInTheDocument();

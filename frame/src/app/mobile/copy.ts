@@ -5,6 +5,15 @@ function count(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
 }
 
+const JUST_NOW = "Just now";
+const YESTERDAY = "Yesterday";
+
+/** A time word as it reads inside a sentence: "Last synced just now". Alone,
+ *  as a heading or a label, it keeps its capital ("Just now"). */
+function inSentence(when: string): string {
+  return when === JUST_NOW || when === YESTERDAY ? when.toLowerCase() : when;
+}
+
 /*
  * The mobile chrome's words, in one place. English only for now: the frame's
  * catalogs (messages/*.json) carry the desktop's copy, and these move there
@@ -54,8 +63,8 @@ export const copy = {
   clearAll: "All time",
   loadMore: "Show more",
   today: "Today",
-  yesterday: "Yesterday",
-  justNow: "Just now",
+  yesterday: YESTERDAY,
+  justNow: JUST_NOW,
   minutesAgo: (n: number) => `${n} min ago`,
   hoursAgo: (n: number) => `${n} h ago`,
   daysAgo: (n: number) => `${n} days ago`,
@@ -199,7 +208,7 @@ export const copy = {
     failed: "The name was not saved. Try again.",
   },
   pairedMac: "Paired with your Mac",
-  lastSynced: (when: string) => `Last synced ${when}`,
+  lastSynced: (when: string) => `Last synced ${inSentence(when)}`,
   neverSynced: "Not synced yet",
   syncOff: "Sync is off",
   macUnreachable: "Mac not reachable. Is Tailscale on?",
@@ -232,7 +241,7 @@ export const copy = {
   thisDevice: (kind: string | null | undefined) => (kind ? `This ${kind}` : "This device"),
   devices: "Devices",
   showDevice: (name: string) => `${name}`,
-  seen: (when: string) => `Seen ${when}`,
+  seen: (when: string) => `Seen ${inSentence(when)}`,
   /** A device's kind and how it stands, in words: "Mac · Seen 5 min ago". */
   deviceLine: (kind: string, state: string) => (kind ? `${kind} · ${state}` : state),
   keepsRooms: (mac: string) => `${mac} keeps your rooms.`,
@@ -292,10 +301,10 @@ export const copy = {
   nothingRemoved: "Nothing was removed recently.",
   restore: "Restore",
   restoreNamed: (name: string) => `Restore ${name}`,
-  removedOn: (device: string, when: string) => `Removed on ${device}, ${when}`,
+  removedOn: (device: string, when: string) => `Removed on ${device}, ${inSentence(when)}`,
   inSpace: (space: string) => `in ${space}`,
   spaceCount: (pages: number) => count(pages, "page", "pages"),
-  spacesSynced: (when: string) => `Rooms last synced ${when}`,
+  spacesSynced: (when: string) => `Rooms last synced ${inSentence(when)}`,
   spacesNotSynced: "Rooms have not synced yet.",
   macTooOld:
     "ro on your Mac is from before shared rooms. Update it there to share rooms and tabs; history still syncs.",
@@ -492,4 +501,27 @@ export const copy = {
   deleteSignInsBody: "These sign-ins will be removed.",
   deleteSignInsSpread: (name: string) =>
     `“${name}” is deleted on your Mac and all your linked devices.`,
+  householdList: "Every device",
+  householdThis: "This device",
+  householdKeepsRooms: "Keeps your rooms",
+  householdNotHeard: "Not heard from yet",
+  /** Under a computer this device was introduced to: it needed no new code. */
+  knownThrough: (computer: string) => `Known through ${computer}`,
+  /** A device's kind in words, from the word it says. */
+  kindName: (kind: string | null | undefined) => {
+    switch ((kind ?? "").toLowerCase()) {
+      case "mac":
+        return "Mac";
+      case "windows":
+        return "Windows PC";
+      case "linux":
+        return "Linux computer";
+      case "iphone":
+        return "iPhone";
+      case "ipad":
+        return "iPad";
+      default:
+        return "Device";
+    }
+  },
 } as const;

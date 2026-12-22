@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
+use hushall::introduce::{self, Introduction};
 use hushall::run::{RunEvent, RunRequest, RunState, Stop};
 use hushall::{
     choose, takeover_after, Ask, Chosen, Clock, Corrected, DeviceField, DeviceId, ExchangeError,
@@ -23,7 +24,7 @@ use zeroize::Zeroizing;
 use crate::clock::{real_ms, NodeClock};
 use crate::runner::{may_start, Attempt};
 use crate::store::FileStore;
-use crate::{BENCH_ID, PING_PATH, RUN_EVENTS_PATH, RUN_START_PATH, SCHEME};
+use crate::{BENCH_ID, INTRODUCTIONS_PATH, PING_PATH, RUN_EVENTS_PATH, RUN_START_PATH, SCHEME};
 
 /// How a node runs.
 #[derive(Clone, Debug)]
@@ -65,6 +66,11 @@ impl PairSecrets {
     /// Shares `secret` with `device`.
     pub fn set(&self, device: DeviceId, secret: Vec<u8>) {
         lock(&self.0).insert(device, Zeroizing::new(secret));
+    }
+
+    /// Forgets the secret shared with `device`.
+    pub fn remove(&self, device: &DeviceId) {
+        lock(&self.0).remove(device);
     }
 }
 
@@ -149,6 +155,10 @@ struct Inner {
     runs: Runs,
     asks: Mutex<BTreeMap<String, Asked>>,
     stats: Mutex<Stats>,
+    /// The introductions this device made, waiting for each side to call.
+    outbox: Mutex<BTreeMap<DeviceId, Vec<Introduction>>>,
+    /// The devices it was introduced to: the introduction and who made it.
+    introduced: Mutex<BTreeMap<DeviceId, (String, DeviceId)>>,
 }
 
 /// A running node.
@@ -198,6 +208,8 @@ impl Node {
                 runs: Arc::new(Mutex::new(BTreeMap::new())),
                 asks: Mutex::new(BTreeMap::new()),
                 stats: Mutex::new(Stats::default()),
+                outbox: Mutex::new(BTreeMap::new()),
+                introduced: Mutex::new(BTreeMap::new()),
             }
         });
         if config.listen.is_some() && inner.bound.is_none() {
@@ -414,6 +426,93 @@ impl Inner {
                 .exchanges
                 .insert(self.me().clone(), format!("cannot save: {error}"));
         }
+        // An introduction ends with either side, or with its introducer.
+        let household = member.household();
+        lock(&self.introduced).retain(|with, (_, by)| {
+            let gone = household.is_removed(with) || household.is_removed(by);
+            if gone {
+                self.secrets.remove(with);
+            }
+            !gone
+        });
+        lock(&self.outbox).retain(|to, waiting| {
+            waiting.retain(|introduction| !household.is_removed(&introduction.with));
+            !household.is_removed(to)
+        });
+    }
+
+    /// Introduces `a` and `b`, which both share a secret with this device:
+    /// a new secret for the two, sealed for each, waits for each to collect.
+    fn introduce(&self, a: &DeviceId, b: &DeviceId) -> Result<String, String> {
+        if a == b || a == self.me() || b == self.me() {
+            return Err("an introduction is of two other devices".into());
+        }
+        let id = hushall_auth::new_id().map_err(|e| e.to_string())?;
+        let secret = Zeroizing::new(hushall_auth::random_bytes::<32>().map_err(|e| e.to_string())?);
+        let mut made = Vec::new();
+        for (to, with) in [(a, b), (b, a)] {
+            let key = self
+                .secrets
+                .secret(to)
+                .ok_or_else(|| format!("no secret shared with {to}"))?;
+            let label = introduce::seal_label(&id, to, with);
+            let sealed =
+                hushall_auth::seal(&key, &label, secret.as_slice()).map_err(|e| e.to_string())?;
+            made.push((
+                to.clone(),
+                Introduction {
+                    id: id.clone(),
+                    with: with.clone(),
+                    by: self.me().clone(),
+                    sealed: hushall_auth::b64(&sealed),
+                },
+            ));
+        }
+        let mut outbox = lock(&self.outbox);
+        for (to, introduction) in made {
+            outbox.entry(to).or_default().push(introduction);
+        }
+        Ok(id)
+    }
+
+    /// Asks `from` for the introductions waiting for this device, and takes
+    /// those [`introduce::check`] allows and that open. Returns how many.
+    fn collect(&self, from: &DeviceId) -> Result<usize, String> {
+        let have: Vec<String> = lock(&self.introduced)
+            .values()
+            .filter(|(_, by)| by == from)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let body = serde_json::to_vec(&json!({ "have": have })).map_err(|e| e.to_string())?;
+        let answer = self
+            .call(from, INTRODUCTIONS_PATH, &body, self.config.call_timeout)
+            .map_err(|error| transport_error(&error))?;
+        let waiting: Vec<Introduction> =
+            serde_json::from_slice(&answer).map_err(|e| e.to_string())?;
+        let key = self
+            .secrets
+            .secret(from)
+            .ok_or_else(|| format!("no secret shared with {from}"))?;
+        let household = self.household();
+        let mut taken = 0;
+        for introduction in waiting.iter().take(introduce::MAX_INTRODUCTIONS) {
+            if introduce::check(&household, self.me(), from, introduction).is_err() {
+                continue;
+            }
+            let label = introduce::seal_label(&introduction.id, self.me(), &introduction.with);
+            let Some(secret) = hushall_auth::unb64(&introduction.sealed)
+                .and_then(|sealed| hushall_auth::open(&key, &label, &sealed))
+            else {
+                continue;
+            };
+            self.secrets.set(introduction.with.clone(), secret.to_vec());
+            lock(&self.introduced).insert(
+                introduction.with.clone(),
+                (introduction.id.clone(), from.clone()),
+            );
+            taken += 1;
+        }
+        Ok(taken)
     }
 
     /// A call to another device, unless this one is offline.
@@ -460,6 +559,24 @@ impl Inner {
                 }
             }
             PING_PATH => ok(&json!({ "abilities": self.config.abilities })),
+            INTRODUCTIONS_PATH => {
+                #[derive(Deserialize)]
+                struct Have {
+                    have: Vec<String>,
+                }
+                let have: Have = parse(body)?;
+                let waiting: Vec<Introduction> = lock(&self.outbox)
+                    .get(from)
+                    .map(|waiting| {
+                        waiting
+                            .iter()
+                            .filter(|introduction| !have.have.contains(&introduction.id))
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                ok(&json!(waiting))
+            }
             RUN_START_PATH => {
                 let request: RunRequest = parse(body)?;
                 self.start_run(from, request)
@@ -905,6 +1022,25 @@ impl Inner {
                 let command: AskCommand = parse(body)?;
                 self.ask(command).map_err(fail).and_then(|value| ok(&value))
             }
+            "/control/introduce" => {
+                #[derive(Deserialize)]
+                struct Pair {
+                    a: DeviceId,
+                    b: DeviceId,
+                }
+                let pair: Pair = parse(body)?;
+                let id = self.introduce(&pair.a, &pair.b).map_err(fail)?;
+                ok(&json!({ "id": id }))
+            }
+            "/control/collect" => {
+                #[derive(Deserialize)]
+                struct From {
+                    from: DeviceId,
+                }
+                let from: From = parse(body)?;
+                let taken = self.collect(&from.from).map_err(fail)?;
+                ok(&json!({ "taken": taken }))
+            }
             "/control/exchange" => {
                 #[derive(Deserialize)]
                 struct With {
@@ -971,6 +1107,10 @@ impl Inner {
             })
             .collect();
         let correction_ms = self.household_clock().offset_ms();
+        let introduced: BTreeMap<DeviceId, DeviceId> = lock(&self.introduced)
+            .iter()
+            .map(|(with, (_, by))| (with.clone(), by.clone()))
+            .collect();
         let stats = lock(&self.stats);
         json!({
             "id": self.me(),
@@ -987,6 +1127,7 @@ impl Inner {
             "lid_closed_real_ms": self.clock.closed_real_ms(),
             "runs": runs,
             "asks": asks,
+            "introduced": introduced,
         })
     }
 }

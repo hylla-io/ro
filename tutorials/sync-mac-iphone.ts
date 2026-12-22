@@ -95,7 +95,7 @@ export default tutorial({
       beats: [
         { say: "Now open ro on your Mac, and go to Settings, then Your devices.", do: async (page, kit) => {
           await showMac(page);
-          await kit.see(mac(page).getByRole("heading", { name: "Your devices", exact: true }));
+          await kit.see(mac(page).getByRole("heading", { name: "Your devices", exact: true, level: 1 }));
         } },
         { say: "The Tailscale row should say Connected as, then your Mac's name.", do: async (page, kit) => kit.see(mac(page).getByText("Connected as my-mac.example.ts.net")) },
         { say: "Sync history must be on.", do: async (page, kit) => kit.see(mac(page).getByRole("switch", { name: "Sync history" })) },
@@ -103,7 +103,7 @@ export default tutorial({
     },
     {
       beats: [
-        { say: "Under Linked devices, click Add a device.", do: async (page, kit) => kit.tap(mac(page).getByRole("button", { name: "Add a device", exact: true })) },
+        { say: "Under Your devices, click Add a device.", do: async (page, kit) => kit.tap(mac(page).getByRole("button", { name: "Add a device", exact: true })) },
         {
           say: "Choose A phone or tablet, name it, such as my-iphone, and click Show code.",
           do: async (page, kit) => {
@@ -149,14 +149,14 @@ export default tutorial({
           say: "On your Mac, ro says that my-iphone asks to link, and shows a code.",
           do: async (page, kit) => {
             await showMac(page);
-            await kit.see(mac(page).getByRole("dialog").getByText("my-iphone asks to link."));
+            await kit.see(mac(page).getByRole("dialog").getByText("my-iphone asks to link.", { exact: true }));
           },
         },
         {
-          say: "Check that both codes are the same, then click Approve.",
-          do: async (page, kit) => kit.tap(mac(page).getByRole("dialog").getByRole("button", { name: "Approve", exact: true })),
+          say: "Check that both codes are the same, then click Allow.",
+          do: async (page, kit) => kit.tap(mac(page).getByRole("dialog").getByRole("button", { name: "Allow", exact: true })),
         },
-        { say: "If the codes are not the same, click Reject instead.", do: async (page, kit) => kit.see(mac(page).getByRole("heading", { name: "my-iphone" })) },
+        { say: "If the codes are not the same, click Don’t allow instead.", do: async (page, kit) => kit.see(mac(page).getByRole("heading", { name: "my-iphone" })) },
       ],
     },
     {
@@ -172,7 +172,9 @@ export default tutorial({
           say: "Tap Sync now to sync for the first time.",
           do: async (page, kit) => {
             await kit.tap(phone(page).getByRole("button", { name: "Sync now" }));
-            await kit.see(phone(page).getByText(/Last synced/));
+            await kit.see(phone(page).getByText("Last synced just now", { exact: true }));
+            // The sync brought the rooms too: they no longer read as not synced.
+            await kit.see(phone(page).getByText("Rooms last synced just now", { exact: true }));
           },
         },
         { say: "From now on, ro syncs while it is open on both, with Tailscale on." },

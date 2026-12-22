@@ -90,7 +90,9 @@ test("an undo that comes too late says where to find it", async () => {
   render(SyncUndo);
   await undoButton().click();
   await vi.waitFor(() =>
-    expect(notices.notice()?.text).toBe("It could not be put back. Find it in Settings › Sync."),
+    expect(notices.notice()?.text).toBe(
+      "It could not be put back. Find it in Settings › Your devices.",
+    ),
   );
 });
 

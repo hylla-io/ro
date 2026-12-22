@@ -57,6 +57,28 @@ type SyncStatus = {
   lastError?: string | null;
   macName?: string | null;
   pairing?: PairingStatus | null;
+  /**
+   * Every device of the household, as its record lists them, once the Mac
+   * shares it; absent before, and with a Mac from before.
+   */
+  household?: HouseholdDevice[];
+};
+
+/** One device as Settings › Your devices lists it. */
+export type HouseholdDevice = {
+  id: string;
+  /** The name it says, or the one it was linked under. */
+  name?: string | null;
+  /** What it says it is: "mac", "windows", "linux", "iPhone", "iPad". */
+  kind?: string | null;
+  /** It is this device. */
+  thisDevice: boolean;
+  /** It keeps the rooms: this device gets rooms and tabs from it. */
+  keepsRooms: boolean;
+  /** When the Mac last heard from it, in Unix seconds, where the Mac said. */
+  lastSeen?: number | null;
+  /** The name of the computer that introduced this device to it. */
+  knownThrough?: string | null;
 };
 
 /** How a page shares the screen with the navigation. */

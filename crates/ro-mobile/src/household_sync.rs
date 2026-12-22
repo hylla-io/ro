@@ -1,0 +1,231 @@
+//! The household's part in a sync run: [`HouseholdService`] holds this
+//! device's copy of the record (`household.json`) and exchanges it with the
+//! Mac it is paired with, but only when that Mac's hello names the feature.
+//! A Mac from before never sees the call.
+//!
+//! Nothing here changes which Mac the rooms and tabs come from: that stays
+//! the Mac this device is paired with. The record only lets it list every
+//! device, and keeps the introductions the Mac makes, for later.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use ro_sync::client::{self, PairingLink, SyncError};
+use ro_sync::household::hushall::SystemClock;
+use ro_sync::household::phone::{self, PhoneExchanged, PhoneHousehold, PhoneMe};
+use ro_sync::wire::FEATURE_HOUSEHOLD;
+use serde::{Deserialize, Serialize};
+
+use crate::backend::HOUSEHOLD_FILE;
+use crate::contract::HouseholdDevice;
+use crate::files;
+
+/// How long a Mac's answer that it has no household holds before its hello
+/// is read again: it may have been updated since.
+pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
+/// The largest household file read.
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// The household calls to one Mac.
+pub trait HouseholdMac {
+    /// The Mac these calls go to.
+    fn mac_id(&self) -> &str;
+    /// Whether its hello names the household.
+    fn offers_household(&mut self) -> Result<bool, SyncError>;
+    /// One household exchange ([`phone::exchange`]).
+    fn exchange(
+        &mut self,
+        kept: &mut PhoneHousehold,
+        me: PhoneMe<'_>,
+    ) -> Result<PhoneExchanged, SyncError>;
+}
+
+/// The real calls, over the pairing's tailnet path.
+pub struct LinkHousehold<'a> {
+    pub link: &'a PairingLink,
+}
+
+impl HouseholdMac for LinkHousehold<'_> {
+    fn mac_id(&self) -> &str {
+        &self.link.mac_id
+    }
+
+    fn offers_household(&mut self) -> Result<bool, SyncError> {
+        Ok(client::hello(self.link)?
+            .features
+            .iter()
+            .any(|feature| feature == FEATURE_HOUSEHOLD))
+    }
+
+    fn exchange(
+        &mut self,
+        kept: &mut PhoneHousehold,
+        me: PhoneMe<'_>,
+    ) -> Result<PhoneExchanged, SyncError> {
+        phone::exchange(self.link, kept, me, &SystemClock::new())
+    }
+}
+
+/// The file: the copy, and the Mac it came through.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(default)]
+    mac: Option<String>,
+    #[serde(default)]
+    household: PhoneHousehold,
+}
+
+struct Inner {
+    saved: Saved,
+    /// What the Mac's hello said, and when it was read.
+    offered: Option<(String, bool, Instant)>,
+}
+
+/// This device's copy of the household behind a lock.
+pub struct HouseholdService {
+    dir: Option<PathBuf>,
+    inner: Mutex<Inner>,
+    /// One exchange at a time.
+    exchanging: Mutex<()>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+impl HouseholdService {
+    /// Reads `household.json` from `dir`; missing or unreadable reads as
+    /// empty, and the next exchange brings the record again.
+    pub fn open(dir: &Path) -> Self {
+        let saved = files::read_json(&dir.join(HOUSEHOLD_FILE), MAX_FILE_BYTES).unwrap_or_default();
+        Self::with(saved, Some(dir.to_owned()))
+    }
+
+    /// A service that writes nothing (tests).
+    pub fn in_memory() -> Self {
+        Self::with(Saved::default(), None)
+    }
+
+    fn with(saved: Saved, dir: Option<PathBuf>) -> Self {
+        Self {
+            dir,
+            inner: Mutex::new(Inner {
+                saved,
+                offered: None,
+            }),
+            exchanging: Mutex::new(()),
+        }
+    }
+
+    fn save(&self, saved: &Saved) {
+        let Some(dir) = &self.dir else {
+            return;
+        };
+        let written = serde_json::to_vec(saved)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| files::write_private(&dir.join(HOUSEHOLD_FILE), &bytes));
+        if let Err(error) = written {
+            eprintln!("ro-mobile: the household was not saved: {error}");
+        }
+    }
+
+    /// One household exchange with `mac`, when its hello names the
+    /// household. Its hello is read once, and again after
+    /// [`RECHECK_AFTER`] while it said no. Ok(None): the Mac has none.
+    pub fn sync(
+        &self,
+        mac: &mut dyn HouseholdMac,
+        me: PhoneMe<'_>,
+        now: Instant,
+    ) -> Result<Option<PhoneExchanged>, SyncError> {
+        let _one = lock(&self.exchanging);
+        let mac_id = mac.mac_id().to_owned();
+        let known = lock(&self.inner)
+            .offered
+            .as_ref()
+            .filter(|(id, offers, at)| {
+                *id == mac_id && (*offers || now.saturating_duration_since(*at) < RECHECK_AFTER)
+            })
+            .map(|(_, offers, _)| *offers);
+        let offers = match known {
+            Some(offers) => offers,
+            None => {
+                let offers = mac.offers_household()?;
+                lock(&self.inner).offered = Some((mac_id.clone(), offers, now));
+                offers
+            }
+        };
+        if !offers {
+            return Ok(None);
+        }
+        let mut household = {
+            let inner = lock(&self.inner);
+            match inner.saved.mac.as_deref() {
+                Some(mac) if mac == mac_id => inner.saved.household.clone(),
+                // A copy that came through another Mac is not this one's.
+                _ => PhoneHousehold::default(),
+            }
+        };
+        let result = mac.exchange(&mut household, me);
+        if let Err(SyncError::MacFailed(404)) = result {
+            // An older build again: read its hello next time.
+            lock(&self.inner).offered = None;
+        }
+        let changed = match &result {
+            Ok(_) => true,
+            // Turned away: what it introduced is gone.
+            Err(SyncError::Unauthorized | SyncError::MacFailed(410)) => true,
+            Err(_) => false,
+        };
+        if changed {
+            let mut inner = lock(&self.inner);
+            inner.saved = Saved {
+                mac: Some(mac_id),
+                household,
+            };
+            self.save(&inner.saved);
+        }
+        result.map(Some)
+    }
+
+    /// Every device of the household while this device is paired with Mac
+    /// `mac_id` as device `me`, for Settings; `last_seen` says when the
+    /// Mac last heard from a device, where it said.
+    pub fn devices(
+        &self,
+        mac_id: &str,
+        me: &str,
+        last_seen: impl Fn(&str) -> Option<i64>,
+    ) -> Vec<HouseholdDevice> {
+        let inner = lock(&self.inner);
+        if inner.saved.mac.as_deref() != Some(mac_id) {
+            return Vec::new();
+        }
+        inner
+            .saved
+            .household
+            .devices(me)
+            .into_iter()
+            .map(|device| HouseholdDevice {
+                last_seen: last_seen(&device.id),
+                id: device.id,
+                name: device.name,
+                kind: device.kind,
+                this_device: device.this_device,
+                keeps_rooms: device.keeps_rooms,
+                known_through: device.known_through,
+            })
+            .collect()
+    }
+
+    /// Forgets the copy, as the person unpairs this device.
+    pub fn forget(&self) {
+        let mut inner = lock(&self.inner);
+        inner.saved = Saved::default();
+        inner.offered = None;
+    }
+}
+
+#[cfg(test)]
+mod tests;

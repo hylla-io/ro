@@ -13,7 +13,7 @@
   import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
   import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
   import AccountDialog from "../account/AccountDialog.svelte";
-  import { countdown, freeName, isComputer, nameProblem, syncCopy as copy } from "../../lib/sync";
+  import { countdown, freeName, isComputer, nameProblem } from "../../lib/sync";
   import QrCode from "./QrCode.svelte";
 
   let {
@@ -53,6 +53,20 @@
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   const problem = $derived(nameProblem(name, taken));
+  // The words live here, not in lib/sync: that module ships with the
+  // browser's startup code, and a message read there loads at launch.
+  const problemWords = $derived(
+    problem === "taken" ? m.sync_name_taken() : problem ? m.sync_name_invalid() : undefined,
+  );
+  const refusalWords: Record<SyncLinkRefusal, () => string> = {
+    name: m.sync_name_invalid,
+    taken: m.sync_name_taken,
+    full: m.sync_link_full,
+    offline: m.sync_link_refusal_offline,
+    sync_off: m.sync_link_needs_sync,
+    unavailable: m.sync_join_refusal_unavailable,
+    failed: m.sync_link_refusal_failed,
+  };
   const kinds = $derived([
     { value: "phone", label: m.sync_add_phone(), icon: SmartPhone01Icon },
     { value: "computer", label: m.sync_add_computer(), icon: ComputerIcon },
@@ -63,15 +77,17 @@
   const model = $derived(request?.model ?? "Mac");
   const left = $derived(code ? (code.expires_at ?? 0) - now : 0);
   const status = $derived.by(() => {
-    if (step === "code") return computer ? m.sync_waiting_computer() : copy.waiting;
+    if (step === "code") return computer ? m.sync_waiting_computer() : m.sync_waiting_scan();
     if (step === "asking" && request)
       return computer
         ? m.sync_request_computer({ name: request.name, model })
-        : copy.asksStatus(request.name);
+        : m.sync_asks_status({ name: request.name });
+    // A phone that was allowed has not reached the Mac yet: it is not linked.
     if (step === "linked" && code)
-      return computer ? m.sync_allowed({ name: code.name }) : copy.approvedStatus(code.name);
-    if (step === "rejected" && code)
-      return computer ? m.sync_not_allowed({ name: code.name }) : copy.rejectedStatus(code.name);
+      return computer
+        ? m.sync_allowed({ name: code.name })
+        : m.sync_allowed_waiting({ name: code.name });
+    if (step === "rejected" && code) return m.sync_not_allowed({ name: code.name });
     return "";
   });
 
@@ -245,7 +261,7 @@
 <AccountDialog
   bind:open
   title={m.sync_add_title()}
-  description={step === "name" ? copy.nameDescription : undefined}
+  description={step === "name" ? m.sync_name_description() : undefined}
   width={440}
 >
   {#if step === "name"}
@@ -265,18 +281,18 @@
         />
       </div>
       <Field
-        label={copy.nameLabel}
+        label={m.sync_name_field()}
         bind:value={name}
         maxlength={64}
         autocomplete="off"
         spellcheck="false"
-        error={(touched || name !== suggested) && problem ? problem : undefined}
+        error={touched || name !== suggested ? problemWords : undefined}
       />
-      {#if refused}<p class="error" role="alert">{copy.refusal[refused]}</p>{/if}
+      {#if refused}<p class="error" role="alert">{refusalWords[refused]()}</p>{/if}
       <footer>
-        <Button onclick={() => (open = false)}>{copy.cancel}</Button>
+        <Button onclick={() => (open = false)}>{m.sync_computer_cancel()}</Button>
         <Button type="submit" variant="primary" pending={starting} disabled={!!problem}>
-          {copy.showCode}
+          {m.sync_show_code()}
         </Button>
       </footer>
     </form>
@@ -300,52 +316,63 @@
     </div>
   {:else if step === "code" && code}
     <div class="code">
-      <p class="scan">{copy.scan}</p>
-      <QrCode size={code.qr_size} path={code.qr_path} label={copy.qrLabel(code.name)} />
-      <p class="quiet">{copy.scanThen}</p>
+      <p class="scan">{m.sync_scan()}</p>
+      <QrCode
+        size={code.qr_size}
+        path={code.qr_path}
+        label={m.sync_qr_label({ name: code.name })}
+      />
+      <p class="quiet">{m.sync_scan_then()}</p>
     </div>
   {:else if step === "asking" && request}
     <div class="ask">
       {#if computer}
         <p class="scan">{m.sync_request_computer({ name: request.name, model })}</p>
       {:else}
-        <p class="scan">{copy.asks(request.name)}</p>
-        {#if request.model}<p class="quiet">{copy.model(request.model)}</p>{/if}
+        <p class="scan">{m.sync_request_asks({ name: request.name })}</p>
+        {#if request.model}<p class="quiet">
+            {m.sync_request_model({ model: request.model })}
+          </p>{/if}
       {/if}
-      <p>{copy.checkCode}</p>
-      <p class="digits" aria-label={copy.codeLabel(request.code)}>{request.code}</p>
-      {#if request.contested}<p class="error" role="alert">{copy.contested}</p>{/if}
-      {#if gone}<p class="error" role="alert">{copy.requestGone}</p>{/if}
+      <p>{m.sync_check_code()}</p>
+      <p
+        class="digits"
+        aria-label={m.sync_code_label({ digits: [...request.code.replace(/\s/gu, "")].join(" ") })}
+      >
+        {request.code}
+      </p>
+      {#if request.contested}<p class="error" role="alert">{m.sync_contested()}</p>{/if}
+      {#if gone}<p class="error" role="alert">{m.sync_request_gone()}</p>{/if}
     </div>
   {:else if step === "expired"}
-    <p class="error" role="alert">{copy.expired}</p>
+    <p class="error" role="alert">{m.sync_code_expired()}</p>
   {/if}
   <!-- One live region for the whole wait, so the change to linked is read. -->
   <p class="state" class:linked={step === "linked"} role="status">{status}</p>
   {#if step === "code" && code}
-    <p class="quiet expiry">{copy.expiresIn(countdown(left))}</p>
+    <p class="quiet expiry">{m.sync_expires_in({ time: countdown(left) })}</p>
     {#if kind === "phone"}<details class="instead" bind:open={showLink}>
-        <summary>{copy.showLink}</summary>
+        <summary>{m.sync_show_link()}</summary>
         {#if showLink}
-          <p class="quiet help">{copy.linkHelp}</p>
+          <p class="quiet help">{m.sync_link_help()}</p>
           <div class="link">
             <Field
-              label={copy.linkField}
+              label={m.sync_link_field()}
               labelHidden
               readonly
               value={code.link}
               spellcheck="false"
               class="link-text"
             />
-            <Button size="compact" onclick={() => void copyLink()}>{copy.copyLink}</Button>
+            <Button size="compact" onclick={() => void copyLink()}>{m.sync_copy_link()}</Button>
           </div>
           {#if copied}<p class="quiet help" role="status">
-              {copied === "copied" ? copy.copied : copy.copyFailed}
+              {copied === "copied" ? m.sync_link_copied() : m.sync_copy_failed()}
             </p>{/if}
         {/if}
       </details>{/if}
     <footer>
-      <Button onclick={() => (open = false)}>{copy.cancel}</Button>
+      <Button onclick={() => (open = false)}>{m.sync_computer_cancel()}</Button>
     </footer>
   {:else if step === "asking" && request}
     <footer>
@@ -355,7 +382,7 @@
         disabled={!!deciding && deciding !== "reject"}
         onclick={() => void reject()}
       >
-        {computer ? m.sync_dont_allow() : copy.reject}
+        {m.sync_dont_allow()}
       </Button>
       <Button
         variant="primary"
@@ -363,18 +390,18 @@
         disabled={request.contested || gone || (!!deciding && deciding !== "approve")}
         onclick={() => void approve()}
       >
-        {computer ? m.sync_allow() : copy.approve}
+        {m.sync_allow()}
       </Button>
     </footer>
   {:else if step === "linked" || step === "rejected"}
     <footer>
-      <Button variant="primary" onclick={() => (open = false)}>{copy.done}</Button>
+      <Button variant="primary" onclick={() => (open = false)}>{m.sync_done()}</Button>
     </footer>
   {:else if step === "expired"}
     <footer>
-      <Button onclick={() => (open = false)}>{copy.cancel}</Button>
+      <Button onclick={() => (open = false)}>{m.sync_computer_cancel()}</Button>
       <Button variant="primary" pending={starting} onclick={() => void start()}>
-        {copy.newCode}
+        {m.sync_new_code()}
       </Button>
     </footer>
   {/if}

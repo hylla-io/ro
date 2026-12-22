@@ -23,6 +23,7 @@ import {
 import { arrowMove, nextInOrder, opensContextMenu } from "../model/keyboard";
 import { isPairingLink } from "../model/pairing";
 import { buildSuggestions, suggestionKey } from "../model/suggestions";
+import { copy } from "../copy";
 
 const tab = (id: string, url: string, title = "", extra: Partial<Tab> = {}): Tab => ({
   id,
@@ -104,6 +105,20 @@ describe("format", () => {
       [now - 3 * 86_400, "3 days ago"],
     ];
     for (const [time, text] of cases) expect(relativeTime(time, now), String(time)).toBe(text);
+  });
+
+  it("puts a time word in lower case inside a sentence, and keeps its capital alone", () => {
+    const now = 1_700_000_000;
+    expect(relativeTime(now, now)).toBe("Just now");
+    expect(copy.lastSynced(relativeTime(now, now))).toBe("Last synced just now");
+    expect(copy.spacesSynced(relativeTime(now - 86_400 - 10, now))).toBe(
+      "Rooms last synced yesterday",
+    );
+    expect(copy.seen(relativeTime(now, now))).toBe("Seen just now");
+    expect(copy.removedOn("MacBook Pro", relativeTime(now, now))).toBe(
+      "Removed on MacBook Pro, just now",
+    );
+    expect(copy.lastSynced(relativeTime(now - 120, now))).toBe("Last synced 2 min ago");
   });
 
   it("groups history by local day, newest first, keeping order", () => {

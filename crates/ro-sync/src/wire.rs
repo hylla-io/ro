@@ -232,6 +232,9 @@ pub const FEATURE_HOUSEHOLD: &str = "household";
 pub const HOUSEHOLD_PATH: &str = hushall::EXCHANGE_PATH;
 /// Household records one exchange carries at most.
 pub const MAX_HOUSEHOLD_RECORDS: usize = 4096;
+/// Characters one sealed secret in an introduction takes at most, as
+/// base64: far above a sealed 32-byte secret.
+pub const MAX_SEALED_CHARS: usize = 256;
 /// The `error` of a signed refusal (HTTP 401) to a request that was signed
 /// right but stamped outside the clock window: it carries this computer's
 /// time ([`ClockRefusal`]), so the sender can stamp by it and send again.
@@ -253,6 +256,11 @@ pub struct HouseholdRequest {
     pub member: String,
     pub seen: serde_json::Value,
     pub records: Vec<serde_json::Value>,
+    /// The ids of the introductions the sender already holds from the
+    /// computer it calls, so that one sends only the others. Absent from
+    /// builds before introductions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub introduced: Vec<String>,
 }
 
 /// `POST /v1/household` reply: the other side of the exchange.
@@ -263,6 +271,12 @@ pub struct HouseholdResponse {
     pub member: String,
     pub seen: serde_json::Value,
     pub records: Vec<serde_json::Value>,
+    /// The introductions waiting for the caller: for each device the
+    /// answering computer introduces it to, their shared secret, sealed for
+    /// the caller. Absent from builds before introductions; such a caller
+    /// reads past it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub introductions: Vec<hushall::introduce::Introduction>,
 }
 
 impl HouseholdRequest {
@@ -274,6 +288,8 @@ impl HouseholdRequest {
             || hushall::DeviceId::new(self.member.as_str()).is_err()
             || !self.seen.is_object()
             || self.records.len() > MAX_HOUSEHOLD_RECORDS
+            || self.introduced.len() > hushall::introduce::MAX_INTRODUCTIONS
+            || !self.introduced.iter().all(|id| valid_id(id))
         {
             return Err(WireError::Invalid);
         }
@@ -289,6 +305,11 @@ impl HouseholdResponse {
         if hushall::DeviceId::new(self.member.as_str()).is_err()
             || !self.seen.is_object()
             || self.records.len() > MAX_HOUSEHOLD_RECORDS
+            || self.introductions.len() > hushall::introduce::MAX_INTRODUCTIONS
+            || self
+                .introductions
+                .iter()
+                .any(|introduction| introduction.sealed.len() > MAX_SEALED_CHARS)
         {
             return Err(WireError::Invalid);
         }
@@ -1261,6 +1282,49 @@ mod tests {
         let mut response = response;
         response.member = "a/b".into();
         assert_eq!(response.validate(), Err(WireError::Invalid));
+    }
+
+    #[test]
+    fn introductions_ride_household_messages_that_builds_from_before_read_past() {
+        const INTRODUCED_REQUEST: &[u8] = br#"{"wire":1,"device_id":"dev_1","member":"dev_1","seen":{},"records":[],"introduced":["i_1"]}"#;
+        const INTRODUCING_RESPONSE: &[u8] = br#"{"wire":1,"member":"studio","seen":{},"records":[],"introductions":[{"id":"i_1","with":"air","by":"studio","sealed":"AAAA"}]}"#;
+        let request: HouseholdRequest = decode(INTRODUCED_REQUEST).unwrap();
+        request.validate().unwrap();
+        assert_eq!(request.introduced, ["i_1"]);
+        assert_eq!(encode(&request).unwrap(), INTRODUCED_REQUEST);
+        let response: HouseholdResponse = decode(INTRODUCING_RESPONSE).unwrap();
+        response.validate().unwrap();
+        assert_eq!(response.introductions[0].with.as_str(), "air");
+        assert_eq!(encode(&response).unwrap(), INTRODUCING_RESPONSE);
+        // A computer that joined with a build from before introductions reads
+        // the answer with this struct, field for field, and reads past them.
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct Before {
+            wire: u32,
+            member: String,
+            seen: serde_json::Value,
+            records: Vec<serde_json::Value>,
+        }
+        let before: Before = decode(INTRODUCING_RESPONSE).unwrap();
+        assert_eq!((before.wire, before.member.as_str()), (1, "studio"));
+        // Its requests, with no list of what it holds, read as holding none.
+        let from_before: HouseholdRequest = decode(HOUSEHOLD_REQUEST).unwrap();
+        assert!(from_before.introduced.is_empty());
+
+        let mut many = request.clone();
+        many.introduced = vec!["i".into(); hushall::introduce::MAX_INTRODUCTIONS + 1];
+        assert_eq!(many.validate(), Err(WireError::Invalid));
+        let mut odd = request;
+        odd.introduced = vec!["a/b".into()];
+        assert_eq!(odd.validate(), Err(WireError::Invalid));
+        let mut long = response.clone();
+        long.introductions[0].sealed = "A".repeat(MAX_SEALED_CHARS + 1);
+        assert_eq!(long.validate(), Err(WireError::Invalid));
+        let mut flood = response.clone();
+        flood.introductions =
+            vec![response.introductions[0].clone(); hushall::introduce::MAX_INTRODUCTIONS + 1];
+        assert_eq!(flood.validate(), Err(WireError::Invalid));
     }
 
     #[test]

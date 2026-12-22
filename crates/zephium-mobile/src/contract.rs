@@ -60,6 +60,27 @@ pub struct State {
     /// Where one more pane could go beside the tab in front (iPad).
     #[serde(default)]
     pub split_room: SplitRoom,
+    /// Where ad and tracker blocking stands (`crate::blocker_gate`).
+    #[serde(default)]
+    pub blocker: BlockerStatus,
+}
+
+/// Where ad and tracker blocking stands, for the chrome.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockerStatus {
+    /// On, and its rule list is attached to every page.
+    #[default]
+    Ready,
+    /// Turned off in Settings.
+    Off,
+    /// The rule list is being made; pages wait for it.
+    Preparing,
+    /// The list took longer than the limit: pages open without it until it
+    /// is ready.
+    Late,
+    /// The list could not be made: pages open without blocking.
+    Failed,
 }
 
 /// The panes as the chrome sees them: their tabs in reading order, and
@@ -272,6 +293,7 @@ mod tests {
             device: Some("iPad".into()),
             split: None,
             split_room: SplitRoom::default(),
+            blocker: BlockerStatus::Preparing,
         };
         let value = serde_json::to_value(&state).unwrap();
         assert!(value.get("split").is_none());
@@ -307,6 +329,7 @@ mod tests {
         assert_eq!(value["settings"]["globalPrivacyControl"], true);
         assert_eq!(value["settings"]["removeTrackingCodes"], false);
         assert_eq!(value["navigation"], false);
+        assert_eq!(value["blocker"], "preparing");
         assert_eq!(value["sync"]["paired"], false);
     }
 

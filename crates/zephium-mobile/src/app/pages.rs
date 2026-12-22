@@ -25,6 +25,9 @@ use wry::{
 };
 use zephium_core::link_privacy::{NavigationFacts, NavigationKind, TrackingCodeState};
 
+use crate::blocker_gate::{self, Gate, Notice, Plan, RULES_WAIT};
+use crate::contract::BlockerStatus;
+
 use super::observer::PageObserver;
 use super::page_host;
 use super::ui::{self, PageUiDelegate};
@@ -64,7 +67,10 @@ struct Pages {
     /// `None` until the chrome reports its first layout; pages stay hidden.
     layout: Option<Layout>,
     rules: Option<Retained<WKContentRuleList>>,
-    blocking: bool,
+    /// The blocking switch and the rule list, and the loads waiting for them:
+    /// with blocking on, no page load starts before the list is attached to
+    /// its view. A view whose load waits stays hidden.
+    gate: Gate,
 }
 
 /// The person's page privacy choices (`Settings`) until the saved settings
@@ -186,7 +192,7 @@ fn navigation_policy(
     }
     if web_scheme(&scheme) {
         let web = matches!(scheme.as_str(), "http" | "https");
-        if web && remove_tracking_codes(id, &url, &action) {
+        if web && remove_tracking_codes(app, id, &url, &action) {
             return false;
         }
         if action.target_is_main_frame.is_none() && web {
@@ -217,7 +223,12 @@ fn navigation_policy(
 ///
 /// The clean address loads on a later turn of the main queue, after WebKit
 /// has the cancel, and with no borrow of [`PAGES`] held while WebKit runs.
-fn remove_tracking_codes(id: &str, url: &str, action: &AppleNavigationAction) -> bool {
+fn remove_tracking_codes(
+    app: &AppHandle,
+    id: &str,
+    url: &str,
+    action: &AppleNavigationAction,
+) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
@@ -251,11 +262,19 @@ fn remove_tracking_codes(id: &str, url: &str, action: &AppleNavigationAction) ->
         return false;
     };
     let id = id.to_owned();
+    let app = app.clone();
     on_next_main_turn(mtm, move || {
-        let view =
-            PAGES.with_borrow(|pages| pages.views.get(&id).map(|page| Rc::clone(&page.view)));
-        if let Some(view) = view {
-            load(&view, &id, &clean);
+        // The app loads the clean address: it waits for the rule list as a
+        // typed address does.
+        let asked = PAGES.with_borrow_mut(|pages| {
+            let view = Rc::clone(&pages.views.get(&id)?.view);
+            Some((view, pages.gate.request(&id, &clean)))
+        });
+        match asked {
+            Some((view, true)) => load(&view, &id, &clean),
+            // Held: its view hides until the rules are attached.
+            Some((_, false)) => refresh(&app),
+            None => {}
         }
     });
     true
@@ -514,7 +533,7 @@ fn create(
         return;
     };
     page_host::adopt(app, &root, &web);
-    if pages.blocking {
+    if pages.gate.active() {
         if let Some(rules) = &pages.rules {
             // SAFETY: a compiled rule list added to this view's controller,
             // on the main thread.
@@ -540,7 +559,12 @@ fn create(
         store,
         web,
     );
-    load(&view, id, url);
+    // With blocking on and the rule list not attached yet, the load waits
+    // (`blocker_gate`); the rules attached above are in place before it.
+    if pages.gate.request(id, url) {
+        load(&view, id, url);
+    }
+    publish_blocker(app, pages.gate.status());
     pages.views.insert(
         id.to_owned(),
         Page {
@@ -589,6 +613,7 @@ fn drop_view(app: &AppHandle, pages: &mut Pages, id: &str) {
     pencil_page::detach(id);
     super::applet_door::detach(app, id);
     super::page_touch::detach(id);
+    pages.gate.forget(id);
     pages.views.remove(id);
 }
 
@@ -693,7 +718,7 @@ fn place(app: &AppHandle, pages: &mut Pages) {
     }
     if fits_changed {
         // The chrome hears whether the panes show and where one more could
-        // go; later, as the map is in use now.
+        // go. `emit_state` never touches the page map, so it may run here.
         on_main(app, emit_state);
     }
     if let (Some(split), Some(root)) = (split, root.as_ref()) {
@@ -737,9 +762,15 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         }
     });
     let mut showing = None;
+    let gate = &pages.gate;
     for (id, page) in &mut pages.views {
-        match &placed {
-            Some(placed) if shown_id.as_deref() == Some(id.as_str()) => {
+        let at = placed
+            .as_ref()
+            .filter(|_| shown_id.as_deref() == Some(id.as_str()));
+        // A view whose load waits for the rule list stays hidden: the chrome
+        // says why in its place.
+        match gate.shown_at(id, at) {
+            Some(placed) => {
                 show(page, placed);
                 showing = Some(placed.clone());
             }
@@ -752,7 +783,8 @@ fn place(app: &AppHandle, pages: &mut Pages) {
 }
 
 /// Tells the chrome where each pane shows, so it draws a start page or a
-/// failed load inside its own pane; later, as the map is in use now.
+/// failed load inside its own pane. `emit_state` never touches the page
+/// map, so this may run inside a borrow of it.
 fn set_pane_rects(app: &AppHandle, rects: Vec<PaneRect>) {
     if app.state::<Shared>().model().set_pane_rects(rects) {
         on_main(app, emit_state);
@@ -797,8 +829,11 @@ fn place_split(
         }
     }
     let mut views = Vec::with_capacity(placed.len());
+    let gate = &pages.gate;
     for (id, page) in &mut pages.views {
-        match placed.get(id) {
+        // A pane whose load waits for the rule list stays hidden, as in
+        // `place`.
+        match gate.shown_at(id, placed.get(id)) {
             Some(pane) => {
                 show(page, pane);
                 views.push((id.clone(), page.view.webview().into_super().into_super()));
@@ -952,7 +987,10 @@ pub(crate) fn navigate(app: &AppHandle, id: String, url: String) {
         ASKED.with_borrow_mut(|asked| asked.remove(&id));
         PAGES.with_borrow_mut(|pages| {
             if let Some(page) = pages.views.get(&id) {
-                load(&page.view, &id, &url);
+                if pages.gate.request(&id, &url) {
+                    load(&page.view, &id, &url);
+                }
+                publish_blocker(app, pages.gate.status());
             }
             place(app, pages);
         });
@@ -960,7 +998,15 @@ pub(crate) fn navigate(app: &AppHandle, id: String, url: String) {
 }
 
 pub(crate) fn act(app: &AppHandle, id: String, action: PageAction) {
-    on_main(app, move |_| {
+    on_main(app, move |app| {
+        // Stop on a page whose load waits for the rule list drops that load,
+        // so it does not start later; the view shows again. Back, forward
+        // and reload leave it waiting (`blocker_gate`).
+        if matches!(action, PageAction::Stop)
+            && PAGES.with_borrow_mut(|pages| pages.gate.forget(&id))
+        {
+            refresh(app);
+        }
         // Clone the view out first: these calls report through key-value
         // observing at once, and that handler must find the map free.
         let web = PAGES.with_borrow(|pages| pages.views.get(&id).map(|p| p.view.webview()));
@@ -1230,35 +1276,152 @@ pub(crate) fn run_in_active(app: &AppHandle, make: impl FnOnce(&WryWebView) -> S
     });
 }
 
-/// Turns content blocking on or off for every page.
+/// Turns content blocking on or off for every page. The first call gives
+/// the saved setting; until it comes, page loads wait.
 pub(crate) fn set_blocking(app: &AppHandle, enabled: bool) {
-    on_main(app, move |_| {
-        PAGES.with_borrow_mut(|pages| {
-            pages.blocking = enabled;
-            apply_rules(pages);
-        });
+    on_main(app, move |app| run_gate(app, |gate| gate.setting(enabled)));
+}
+
+/// Starts making the rule list ready, with its time limit; at launch, on
+/// the main thread, with the page map free.
+pub(crate) fn start_blocker(app: &AppHandle) {
+    run_gate(app, Gate::begin);
+    super::blocking::start(app);
+}
+
+/// The chrome started: it hears again that blocking is not on, if it is not.
+/// A notice sent before it listened (a list that fails at launch) is lost.
+pub(crate) fn repeat_blocker_notice(app: &AppHandle) {
+    on_main(app, |app| {
+        if let Some(notice) = PAGES.with_borrow(|pages| pages.gate.standing_notice()) {
+            super::emit_notice(app, notice.text());
+        }
     });
 }
 
-/// The compiled blocker rules are ready; called on the main thread.
-pub(crate) fn rules_ready(rules: Retained<WKContentRuleList>) {
-    PAGES.with_borrow_mut(|pages| {
-        pages.rules = Some(rules);
-        apply_rules(pages);
-    });
+/// The person asks to try the rule list again after a failure, or while it
+/// is late.
+pub(crate) fn retry_blocker(app: &AppHandle) {
+    on_main(app, |app| run_gate(app, Gate::retry));
+}
+
+/// The compiled blocker rules are ready; called on the main thread with the
+/// page map free, perhaps inside [`blocking::start`](super::blocking::start).
+/// They are attached to every view before any waiting load starts.
+pub(crate) fn rules_ready(app: &AppHandle, rules: Retained<WKContentRuleList>) {
+    PAGES.with_borrow_mut(|pages| pages.rules = Some(rules));
+    run_gate(app, Gate::ready);
+}
+
+/// The rule list cannot be made; called on the main thread with the page
+/// map free, perhaps inside [`blocking::start`](super::blocking::start).
+/// Waiting pages load without it, and the person is told.
+pub(crate) fn rules_failed(app: &AppHandle) {
+    run_gate(app, Gate::failed);
+}
+
+/// The app's views, for [`blocker_gate::run`]. Every entry above calls it
+/// on the main thread with the page map free: `on_main` runs its work at
+/// once when called there, so none may be called inside a borrow of
+/// [`PAGES`].
+struct GateViews<'a>(&'a AppHandle);
+
+impl blocker_gate::Views for GateViews<'_> {
+    fn change(&self, change: impl FnOnce(&mut Gate) -> Plan) -> Plan {
+        let (plan, status) = PAGES.with_borrow_mut(|pages| {
+            let plan = change(&mut pages.gate);
+            if plan.apply_rules {
+                apply_rules(pages);
+            }
+            (plan, pages.gate.status())
+        });
+        publish_blocker(self.0, status);
+        plan
+    }
+
+    fn load(&self, id: &str, url: &str) {
+        let view = PAGES.with_borrow(|pages| pages.views.get(id).map(|page| Rc::clone(&page.view)));
+        // A load reports at once through key-value observing: the map is
+        // free here.
+        if let Some(view) = view {
+            load(&view, id, url);
+        }
+    }
+
+    fn start_rules(&self) {
+        super::blocking::start(self.0);
+    }
+
+    fn arm_deadline(&self, attempt: u32) {
+        arm_deadline(self.0, attempt);
+    }
+
+    fn tell(&self, notice: Notice) {
+        super::emit_notice(self.0, notice.text());
+    }
+
+    fn released(&self) {
+        // The views that waited are hidden; they show now.
+        refresh(self.0);
+    }
+}
+
+/// Changes the blocker gate with `change` and runs what it asks: the list
+/// inside the borrow of the page map, every other step after it ends
+/// ([`blocker_gate::Plan`]). On the main thread, with the map free.
+fn run_gate(app: &AppHandle, change: impl FnOnce(&mut Gate) -> Plan) {
+    blocker_gate::run(&GateViews(app), change);
+}
+
+/// After [`RULES_WAIT`], pages stop waiting for a rule list still being made.
+/// Called with the page map free: when no thread can keep the limit, it
+/// counts as passed at once.
+fn arm_deadline(app: &AppHandle, attempt: u32) {
+    let timer = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("zephium-rules-limit".into())
+        .spawn(move || {
+            std::thread::sleep(RULES_WAIT);
+            on_main(&timer, move |app| {
+                run_gate(app, |gate| gate.deadline(attempt))
+            });
+        });
+    if let Err(error) = spawned {
+        // Pages must not wait for ever.
+        eprintln!("zephium-mobile: content rules limit not started: {error}");
+        run_gate(app, |gate| gate.deadline(attempt));
+    }
+}
+
+/// Tells the chrome where blocking stands, when that changed. `emit_state`
+/// touches only the shared model, never the page map, so this may run
+/// inside a borrow of [`PAGES`] (`on_main` runs it at once on the main
+/// thread).
+fn publish_blocker(app: &AppHandle, status: BlockerStatus) {
+    let changed = {
+        let shared = app.state::<Shared>();
+        let mut model = shared.model();
+        let changed = model.blocker != status;
+        model.blocker = status;
+        changed
+    };
+    if changed {
+        on_main(app, emit_state);
+    }
 }
 
 fn apply_rules(pages: &Pages) {
     let Some(rules) = &pages.rules else {
         return;
     };
+    let active = pages.gate.active();
     for page in pages.views.values() {
         let controller = page.view.manager();
         // SAFETY: adding or removing a compiled rule list on a view's own
         // controller, on the main thread. Removing one never added is a no-op.
         unsafe {
             controller.removeContentRuleList(rules);
-            if pages.blocking {
+            if active {
                 controller.addContentRuleList(rules);
             }
         }

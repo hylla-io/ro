@@ -34,6 +34,11 @@
   /** The pane its button focused, which takes the keyboard once it is focused. */
   let entering = $state<string | null>(null);
 
+  /** Native holds page loads until blocking's rule list is attached. */
+  const blockerPreparing = $derived(
+    app.state.blocker === "preparing" && app.state.settings.contentBlocking,
+  );
+
   const boxes = $derived.by(() => {
     const split = app.split;
     if (!split?.shown) return [];
@@ -53,11 +58,16 @@
       // it says why instead.
       const waiting = !blank && waitsForSignIns(app.library, tab.id);
       const failure = blank || waiting ? null : (tab.error ?? null);
-      if (!blank && !waiting && failure === null) return [];
+      // A page that waits for ad and tracker blocking has its view hidden
+      // by native: the pane says why instead.
+      const held = !blank && !waiting && failure === null && blockerPreparing;
+      if (!blank && !waiting && failure === null && !held) return [];
       const name = blank
         ? copy.newTabPane
         : (appletNameOf(tab.url) ?? titleOf(tab, hostOf(tab.url)));
-      return [{ rect, tab, blank, waiting, failure, name, focused: tab.id === app.state.activeId }];
+      return [
+        { rect, tab, blank, waiting, held, failure, name, focused: tab.id === app.state.activeId },
+      ];
     });
   });
 
@@ -108,6 +118,12 @@
             {copy.useMainSignIns}
           </button>
         </div>
+      {:else if box.focused && box.held}
+        <div class="failure">
+          <div class="said" role="status">
+            <p><LiveText text={copy.blockerPreparing} /></p>
+          </div>
+        </div>
       {:else if box.focused}
         <div class="failure" role="alert">
           <h2>{copy.loadFailed}</h2>
@@ -120,10 +136,18 @@
       {:else}
         <div class="idle">
           <h2>
-            {box.blank ? copy.newTabPane : box.waiting ? copy.signInsWaitingTitle : copy.loadFailed}
+            {box.blank
+              ? copy.newTabPane
+              : box.waiting
+                ? copy.signInsWaitingTitle
+                : box.held
+                  ? box.name
+                  : copy.loadFailed}
           </h2>
           {#if box.waiting}
             <p>{copy.signInsWaiting}</p>
+          {:else if box.held}
+            <p>{copy.blockerPreparing}</p>
           {:else if box.failure}
             <p>{box.failure}</p>
             <p class="failed-host">{hostOf(box.tab.url)}</p>

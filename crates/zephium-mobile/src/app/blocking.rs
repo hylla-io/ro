@@ -42,12 +42,21 @@ fn rules_dir() -> Option<PathBuf> {
 }
 
 /// Looks the compiled rules up, or compiles them, then hands them to the
-/// pages. Missing resources leave blocking off; the reason is logged.
+/// pages, on the main thread. Pages wait for them (`pages::start_blocker`),
+/// so every way this ends tells the pages: the rules, or that there are
+/// none, with the reason logged. Call it with the page map free: a build
+/// with no rules tells the pages inside this call.
 pub(crate) fn start(app: &AppHandle) {
     let Some(mtm) = MainThreadMarker::new() else {
+        eprintln!("zephium-mobile: content rules not started off the main thread");
+        set_status("not started");
+        pages::on_main(app, pages::rules_failed);
         return;
     };
     let Some(dir) = rules_dir() else {
+        eprintln!("zephium-mobile: no resource folder; blocking is off");
+        set_status("no rules in this build");
+        pages::rules_failed(app);
         return;
     };
     let digest = crate::files::read_bounded(&dir.join(DIGEST_FILE), 128)
@@ -57,11 +66,15 @@ pub(crate) fn start(app: &AppHandle) {
     let Some(digest) = digest else {
         eprintln!("zephium-mobile: no content rules in this build; blocking is off");
         set_status("no rules in this build");
+        pages::rules_failed(app);
         return;
     };
     let identifier = format!("{IDENTIFIER_PREFIX}{digest}");
     // SAFETY: WebKit's shared rule list store, on the main thread.
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
+        eprintln!("zephium-mobile: no content rule store; blocking is off");
+        set_status("no store");
+        pages::rules_failed(app);
         return;
     };
     remove_stale(&store, &identifier);
@@ -73,7 +86,7 @@ pub(crate) fn start(app: &AppHandle) {
         match unsafe { Retained::retain(list) } {
             Some(list) => {
                 set_status("ready (cached)");
-                pages::rules_ready(list);
+                pages::rules_ready(&app, list);
             }
             None => compile(&app, wanted.clone(), dir.join(RULES_FILE)),
         }
@@ -90,6 +103,7 @@ pub(crate) fn start(app: &AppHandle) {
 /// Reads the rule file off the main thread, then has WebKit compile it.
 fn compile(app: &AppHandle, identifier: String, path: PathBuf) {
     set_status("reading");
+    let handle = app;
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("zephium-content-rules".into())
@@ -99,24 +113,28 @@ fn compile(app: &AppHandle, identifier: String, path: PathBuf) {
             else {
                 eprintln!("zephium-mobile: content rules unreadable; blocking is off");
                 set_status("unreadable");
+                on_main(&app, pages::rules_failed);
                 return;
             };
             set_status("compiling");
-            on_main(&app, move |_| {
+            on_main(&app, move |app| {
                 let Some(mtm) = MainThreadMarker::new() else {
+                    pages::rules_failed(app);
                     return;
                 };
                 // SAFETY: WebKit's shared rule list store, on the main thread.
                 let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
+                    pages::rules_failed(app);
                     return;
                 };
-                let done = RcBlock::new(|list: *mut WKContentRuleList, error: *mut NSError| {
+                let done_app = app.clone();
+                let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
                     // SAFETY: WebKit passes a valid rule list or null, and a
                     // valid error or null.
                     match unsafe { (Retained::retain(list), Retained::retain(error)) } {
                         (Some(list), _) => {
                             set_status("ready (compiled)");
-                            pages::rules_ready(list);
+                            pages::rules_ready(&done_app, list);
                         }
                         (None, Some(error)) => {
                             set_status("compile failed");
@@ -124,10 +142,12 @@ fn compile(app: &AppHandle, identifier: String, path: PathBuf) {
                                 "zephium-mobile: content rules not compiled: {}",
                                 error.localizedDescription()
                             );
+                            pages::rules_failed(&done_app);
                         }
                         (None, None) => {
                             set_status("compile failed");
                             eprintln!("zephium-mobile: content rules not compiled");
+                            pages::rules_failed(&done_app);
                         }
                     }
                 });
@@ -143,6 +163,8 @@ fn compile(app: &AppHandle, identifier: String, path: PathBuf) {
         });
     if let Err(error) = spawned {
         eprintln!("zephium-mobile: content rules thread not started: {error}");
+        set_status("not started");
+        pages::rules_failed(handle);
     }
 }
 

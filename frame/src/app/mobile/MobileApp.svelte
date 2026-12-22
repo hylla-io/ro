@@ -205,6 +205,13 @@
             {copy.useMainSignIns}
           </button>
         </div>
+      {:else if app.blockerWait}
+        <!-- Native holds the page until the blocker's list is attached. -->
+        <div class="failure">
+          <div class="said" role="status">
+            <p><LiveText text={copy.blockerPreparing} /></p>
+          </div>
+        </div>
       {:else if failure && app.activeTab}
         <div class="failure" role="alert">
           <h2>{copy.loadFailed}</h2>

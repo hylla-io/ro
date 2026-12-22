@@ -139,6 +139,7 @@ mod swipe;
 mod sync_agent_work;
 mod sync_household;
 mod sync_library;
+mod sync_rooms;
 mod sync_settings;
 mod system_time;
 mod tab_previews;
@@ -2289,6 +2290,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_library::sync_undo,
             sync_library::sync_removed,
             sync_library::sync_restore,
+            sync_rooms::sync_rooms,
+            sync_rooms::sync_rooms_use,
+            sync_rooms::sync_rooms_share,
             applet::applets_list,
             applet::applet_pair,
             applet::applet_sync_now,
@@ -9013,6 +9017,7 @@ pub fn run() {
                 sync_settings::start(app.handle().clone(), store.clone(), &data_dir);
                 #[cfg(not(target_os = "macos"))]
                 sync_settings::start_joiner(&data_dir);
+                sync_rooms::start(app.handle().clone());
                 #[cfg(target_os = "macos")]
                 applet::start(app.handle(), &data_dir);
                 let startup = startup_recovery::begin(&data_dir);

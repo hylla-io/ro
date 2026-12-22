@@ -27,6 +27,7 @@
   import JoinDialog from "../sync/JoinDialog.svelte";
   import AgentWorkGroup from "../sync/AgentWorkGroup.svelte";
   import LinkDialog from "../sync/LinkDialog.svelte";
+  import RoomsGroup from "../sync/RoomsGroup.svelte";
   import {
     AWAKE_SECONDS,
     ago,
@@ -456,6 +457,7 @@
   {/if}
 
   <AgentWorkGroup />
+  <RoomsGroup />
 {/if}
 
 {#if status}

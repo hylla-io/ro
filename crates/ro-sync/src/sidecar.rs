@@ -40,6 +40,9 @@ const OWN_NAME_KEY: &str = "name";
 const MEMBER_ID_KEY: &str = "household_id";
 /// The meta key, before a device id, of the name that device's person chose.
 const DEVICE_NAME_PREFIX: &str = "device_name:";
+/// The meta key of the rooms this computer follows on another computer
+/// (`crate::library::follow`), as JSON.
+const FOLLOWED_KEY: &str = "followed_rooms";
 /// The origin of a phone's own tombstones.
 pub(crate) const LOCAL_ORIGIN: &str = "local";
 /// The origin of tombstones a phone received from its Mac.
@@ -1640,6 +1643,18 @@ fn from_columns(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Tombstone>> 
         }),
         _ => None,
     })
+}
+
+impl Sidecar {
+    /// What this computer keeps of the rooms it follows on another
+    /// computer, as JSON; None before it ever followed one.
+    pub fn followed(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(FOLLOWED_KEY)
+    }
+
+    pub fn set_followed(&self, json: &str) -> Result<(), SidecarError> {
+        self.set_meta(FOLLOWED_KEY, json)
+    }
 }
 
 /// Creates the file owner-only before SQLite opens it, and narrows an

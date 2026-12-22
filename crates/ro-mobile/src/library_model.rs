@@ -1591,12 +1591,7 @@ impl LibraryModel {
             library,
             presence,
             published,
-            queued: self
-                .library
-                .queue
-                .iter()
-                .map(|queued| queued.id.clone())
-                .collect(),
+            queued: self.library.queued_ids(),
         }
     }
 
@@ -1690,21 +1685,10 @@ impl LibraryModel {
         };
         self.linking = false;
         let before = self.state();
-        let mut library = ticket.library;
         // Edits made while the exchange ran, linking included, go with the
         // next one; an item the Mac reloaded is named by its new id.
-        let made_meanwhile = self
-            .library
-            .queue
-            .iter()
-            .filter(|queued| !ticket.queued.contains(&queued.id))
-            .cloned()
-            .map(|mut queued| {
-                queued.op.rebind(&report.rebound);
-                queued
-            });
-        library.queue.extend(made_meanwhile);
-        self.library = library;
+        self.library
+            .take_answer(ticket.library, &ticket.queued, &report.rebound);
         self.devices = devices;
         self.runs_on = runs_on;
         self.mac_supported = Some(true);

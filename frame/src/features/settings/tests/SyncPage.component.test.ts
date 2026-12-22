@@ -53,6 +53,15 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncJoinState: native.joinState,
     syncJoinCancel: native.joinCancel,
     agentWorkStatus: async () => ({ computers: [], failed: false }),
+    syncRooms: async () => ({
+      offered: false,
+      keeper: null,
+      on: false,
+      pending: 0,
+      reach: null,
+      last_ok: null,
+      own: [],
+    }),
   });
 });
 
@@ -139,7 +148,7 @@ test("the page says how Tailscale stands and lists your devices", async () => {
   await expect
     .element(
       page.getByText(
-        "While ro is open, the phones and tablets linked here sync history, rooms, Essentials and tabs with this computer. Your computers share only the list of devices, not history or rooms. Off: nothing syncs, and devices stay linked.",
+        "While ro is open, the phones and tablets linked here sync history, rooms, Essentials and tabs with this computer. Your computers share the list of devices, and rooms only where you choose it. Off: nothing syncs, and devices stay linked.",
       ),
     )
     .toBeVisible();
@@ -741,15 +750,11 @@ test("the clock notice, and who keeps the rooms, show in words", async () => {
     .toBeVisible();
 });
 
-test("a computer that keeps its own rooms says rooms are not shared yet", async () => {
+test("a computer that keeps its own rooms says so", async () => {
   native.status.mockResolvedValue(status({ own_rooms: true }));
   await render(SyncPage);
   await expect
-    .element(
-      page.getByText(
-        "This computer keeps its own rooms. Rooms are not shared between computers yet.",
-      ),
-    )
+    .element(page.getByText("This computer keeps its own rooms.", { exact: true }))
     .toBeVisible();
   await expect.element(page.getByText(/clock is off/u)).not.toBeInTheDocument();
 });

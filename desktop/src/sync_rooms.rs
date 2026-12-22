@@ -1,0 +1,523 @@
+//! Settings › Your devices: a computer that joined another uses the rooms
+//! that computer keeps, by its person's choice. From then on its browser
+//! shows the keeper's rooms next to its own, sends what its person changes
+//! in them as ordinary edits, and keeps them queued while the keeper sleeps.
+//! Its own rooms stay as they are until its person shares one. The rules
+//! live in `ro_sync::library::follow`; this is the glue to the shell and to
+//! Settings.
+//!
+//! Every target runs it: it needs no listener, only the link this computer
+//! keeps to the computer it joined.
+
+use super::*;
+use ro_app::sync_library::{
+    SyncLibraryApplied, SyncLibraryDecider, SyncLibraryEdit, SyncLibraryRequest,
+    SyncLibrarySnapshot,
+};
+use ro_sync::client::PairingLink;
+use ro_sync::household::{self, hushall};
+use ro_sync::identity::DeviceKind;
+use ro_sync::library::follow::{
+    self, FollowHost, Following, Reach, Settle, ShareError, ShareState,
+};
+use ro_sync::library::{HostError, Library, OpenTab};
+use ro_sync::sidecar::Sidecar;
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use sync_library::shape;
+
+/// The app, for the shell.
+static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+/// What this computer keeps of the keeper's rooms, read once.
+static STATE: OnceLock<Arc<Mutex<Following>>> = OnceLock::new();
+/// Wakes the round before its time.
+static NUDGE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+/// How long a call waits on the shell before it gives up for this round.
+const SHELL_WAIT: Duration = Duration::from_secs(5);
+/// How often what the person changed here is looked for.
+const SETTLE_EVERY: Duration = Duration::from_secs(5);
+/// How often the keeper is asked when nothing waits for it.
+const EXCHANGE_EVERY: Duration = Duration::from_secs(30);
+/// How often a keeper that did not answer is asked again.
+const RETRY_EVERY: Duration = Duration::from_secs(60);
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn state() -> &'static Arc<Mutex<Following>> {
+    STATE.get_or_init(|| {
+        let saved = sync_settings::sidecar().and_then(|sidecar| sidecar.followed().ok().flatten());
+        Arc::new(Mutex::new(Following::from_json(saved.as_deref())))
+    })
+}
+
+fn save() {
+    let Some(sidecar) = sync_settings::sidecar() else {
+        return;
+    };
+    let json = lock(state()).to_json();
+    if let Ok(json) = json {
+        if sidecar.set_followed(&json).is_err() {
+            eprintln!("sync: the rooms of the computer this one follows could not be saved");
+        }
+    }
+}
+
+/// Starts the round that follows the keeper's rooms, when its person chose
+/// to. Returns at once; the thread runs until exit.
+pub(crate) fn start(app: tauri::AppHandle) {
+    let _ = APP.set(app);
+    let spawned = std::thread::Builder::new()
+        .name("ro-rooms".into())
+        .spawn(|| {
+            let mut asked: Option<Instant> = None;
+            loop {
+                tick(&mut asked);
+                wait(SETTLE_EVERY);
+            }
+        });
+    if spawned.is_err() {
+        eprintln!("sync: the rooms thread could not start");
+    }
+}
+
+fn nudge() {
+    *lock(&NUDGE.0) = true;
+    NUDGE.1.notify_all();
+}
+
+fn wait(timeout: Duration) {
+    let mut woken = lock(&NUDGE.0);
+    let deadline = Instant::now() + timeout;
+    while !*woken {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        woken = NUDGE
+            .1
+            .wait_timeout(woken, left)
+            .map_or_else(|poisoned| poisoned.into_inner().0, |(guard, _)| guard);
+    }
+    *woken = false;
+}
+
+/// This computer's kind, as it says it to the keeper.
+fn own_model() -> &'static str {
+    household::model_word(
+        DeviceKind::this_computer()
+            .unwrap_or(DeviceKind::Mac)
+            .as_str(),
+    )
+}
+
+/// One turn: what the person changed goes in the queue, and the keeper is
+/// asked when it is due, or at once when an edit waits.
+fn tick(asked: &mut Option<Instant>) {
+    let state = state();
+    let (on, keeper, pending, reach) = {
+        let following = lock(state);
+        (
+            following.on,
+            following.keeper.clone(),
+            following.pending(),
+            following.reach,
+        )
+    };
+    let Some(sidecar) = sync_settings::sidecar() else {
+        return;
+    };
+    if !on || !sidecar.enabled().unwrap_or(false) {
+        return;
+    }
+    let host = ShellRooms;
+    let _ = follow::settle(state, &host);
+    let since = asked.map(|at| at.elapsed());
+    let every = if reach == Reach::Unreachable {
+        RETRY_EVERY
+    } else {
+        EXCHANGE_EVERY
+    };
+    let edits_wait = lock(state).pending() > 0 || pending > 0;
+    let due =
+        since.is_none_or(|since| since >= every) || (edits_wait && reach != Reach::Unreachable);
+    if due {
+        if let Some(link) = keeper.and_then(|keeper| link_to(&sidecar, &keeper)) {
+            *asked = Some(Instant::now());
+            let _ = follow::exchange(state, &link, Some(own_model()), ro_sync::auth::now_unix());
+            let _ = follow::settle(state, &host);
+        }
+    }
+    save();
+}
+
+/// The link this computer keeps to computer `keeper` (its link's id).
+fn link_to(sidecar: &Sidecar, keeper: &str) -> Option<PairingLink> {
+    sidecar
+        .kept_links()
+        .ok()?
+        .into_iter()
+        .find(|kept| kept.link.mac_id == keeper)
+        .map(|kept| kept.link)
+}
+
+/// The computer that keeps the rooms, when this one joined it: its link and
+/// its name. None when this computer keeps them, or joined none.
+fn keeper(sidecar: &Sidecar) -> Option<(PairingLink, Option<String>)> {
+    let household = household::read(sidecar).ok()?;
+    let own = sidecar.member_id().ok()?;
+    let runner = household::library()
+        .and_then(|library| household.assignment(&library))
+        .map(|assignment| assignment.runner.to_string());
+    if runner.as_deref() == Some(own.as_str()) {
+        return None;
+    }
+    let mut links = sidecar.kept_links().ok()?;
+    let kept = match runner {
+        Some(runner) => links
+            .into_iter()
+            .find(|kept| kept.member.as_deref() == Some(runner.as_str()))?,
+        None if links.len() == 1 => links.remove(0),
+        None => return None,
+    };
+    let name = kept
+        .member
+        .as_deref()
+        .and_then(|member| hushall::DeviceId::new(member).ok())
+        .and_then(|member| household.device(&member))
+        .and_then(|device| device.shown_name().map(str::to_owned));
+    Some((kept.link, name))
+}
+
+/// The shell, as a computer that follows another's rooms reads and changes
+/// it: the profile linked devices share, as the hub's host does.
+struct ShellRooms;
+
+impl ShellRooms {
+    fn ask<T>(
+        request: impl FnOnce(SyncSender<Option<T>>) -> SyncLibraryRequest,
+    ) -> Result<T, HostError> {
+        let shell = APP
+            .get()
+            .and_then(|app| app.try_state::<Handle>())
+            .ok_or(HostError)?;
+        let (reply, answer) = sync_channel(1);
+        if !shell.dispatch(Command::SyncLibrary(Box::new(request(reply)))) {
+            return Err(HostError);
+        }
+        // A shell that answers later still settles: settling again changes
+        // nothing.
+        answer
+            .recv_timeout(SHELL_WAIT)
+            .ok()
+            .flatten()
+            .ok_or(HostError)
+    }
+}
+
+/// The rooms and open tabs the shell shows, as the library holds them.
+fn rooms_of(snapshot: &SyncLibrarySnapshot) -> (Library, Vec<OpenTab>) {
+    let (spaces, open) = shape::library_of(snapshot);
+    (
+        Library {
+            spaces,
+            logins: shape::logins_of(snapshot),
+            protection_options: shape::protection_options_of(snapshot),
+            ..Library::default()
+        },
+        open,
+    )
+}
+
+/// The shell edits that make the snapshot show what `settle` gives for it.
+fn edits_for(snapshot: &SyncLibrarySnapshot, settle: &Settle) -> Vec<SyncLibraryEdit> {
+    let (rooms, open) = rooms_of(snapshot);
+    let (next, next_open) = settle(&rooms, &open);
+    // A new set comes before the rooms that use it; one that goes, after.
+    let (made, gone) = shape::login_edits(rooms.login_sets(), next.login_sets());
+    let mut edits = made;
+    edits.extend(shape::edits_between(
+        (&rooms.spaces, &open),
+        (&next.spaces, &next_open),
+    ));
+    edits.extend(gone);
+    edits
+}
+
+impl FollowHost for ShellRooms {
+    fn read(&self) -> Result<(Library, Vec<OpenTab>), HostError> {
+        let snapshot: SyncLibrarySnapshot = Self::ask(|reply| SyncLibraryRequest::Read { reply })?;
+        Ok(rooms_of(&snapshot))
+    }
+
+    fn show(&self, settle: Settle) -> Result<bool, HostError> {
+        let decide: Arc<SyncLibraryDecider> =
+            Arc::new(move |snapshot: &SyncLibrarySnapshot| edits_for(snapshot, &settle));
+        let done: SyncLibraryApplied =
+            Self::ask(|reply| SyncLibraryRequest::Apply { decide, reply })?;
+        Ok(done.failed == 0)
+    }
+}
+
+/// How the computer that keeps the rooms answered last, in words Settings
+/// says.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncRoomsReach {
+    /// Not asked yet.
+    Unknown,
+    Ok,
+    /// Asleep, off, or off the tailnet: changes wait.
+    Unreachable,
+    /// It no longer lets this computer in.
+    Refused,
+    /// Sync is off there.
+    SyncOff,
+    /// It runs an ro from before shared rooms.
+    TooOld,
+    Failed,
+}
+
+impl From<Reach> for SyncRoomsReach {
+    fn from(reach: Reach) -> Self {
+        match reach {
+            Reach::Unknown => Self::Unknown,
+            Reach::Ok => Self::Ok,
+            Reach::Unreachable => Self::Unreachable,
+            Reach::Refused => Self::Refused,
+            Reach::SyncOff => Self::SyncOff,
+            Reach::TooOld => Self::TooOld,
+            Reach::Failed => Self::Failed,
+        }
+    }
+}
+
+/// Where sharing one of this computer's rooms stands.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncShareState {
+    /// Sent; the room stays here until the keeper has the copy.
+    Waiting,
+    /// The keeper has the copy; some pages stayed only here.
+    Shared,
+    /// The keeper did not take it; the room stays here.
+    Declined,
+}
+
+/// One room of this computer's own.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncOwnRoom {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    /// Its Essentials and kept tabs.
+    pub(crate) pages: u32,
+    /// Its last share, when there is one.
+    pub(crate) share: Option<SyncShareState>,
+}
+
+/// What Settings shows of the keeper's rooms on a computer that joined
+/// another.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncRooms {
+    /// This computer joined a computer that keeps the rooms. False: nothing
+    /// shows.
+    pub(crate) offered: bool,
+    /// That computer's name, when it said.
+    pub(crate) keeper: Option<String>,
+    /// This computer shows the keeper's rooms.
+    pub(crate) on: bool,
+    /// Changes made here that wait for the keeper.
+    pub(crate) pending: u32,
+    pub(crate) reach: Option<SyncRoomsReach>,
+    /// When the keeper last answered, in Unix seconds.
+    #[specta(type = Option<f64>)]
+    pub(crate) last_ok: Option<i64>,
+    /// This computer's own rooms: every room it shows while off.
+    pub(crate) own: Vec<SyncOwnRoom>,
+}
+
+fn pages(space: &ro_sync::library::LibSpace) -> u32 {
+    u32::try_from(space.essentials.len() + space.pinned.len()).unwrap_or(u32::MAX)
+}
+
+/// The view of `following` over the rooms the browser shows.
+fn view_of(following: &Following, keeper: Option<String>, rooms: Option<&Library>) -> SyncRooms {
+    let own: Vec<SyncOwnRoom> = rooms
+        .map(|rooms| {
+            rooms
+                .spaces
+                .iter()
+                .filter(|space| !following.on || following.own_rooms.contains(&space.id))
+                .map(|space| SyncOwnRoom {
+                    id: space.id.clone(),
+                    name: space.name.clone(),
+                    pages: pages(space),
+                    share: following
+                        .shares
+                        .iter()
+                        .rev()
+                        .find(|share| share.room == space.id)
+                        .filter(|_| following.on)
+                        .map(|share| match share.state {
+                            ShareState::Waiting => SyncShareState::Waiting,
+                            ShareState::Shared => SyncShareState::Shared,
+                            ShareState::Declined => SyncShareState::Declined,
+                        }),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    SyncRooms {
+        offered: true,
+        keeper,
+        on: following.on,
+        pending: u32::try_from(following.pending()).unwrap_or(u32::MAX),
+        reach: following
+            .on
+            .then_some(following.reach)
+            .map(SyncRoomsReach::from),
+        last_ok: following.last_ok,
+        own,
+    }
+}
+
+fn rooms_now() -> SyncRooms {
+    let Some(sidecar) = sync_settings::sidecar() else {
+        return SyncRooms::default();
+    };
+    let rooms = ShellRooms.read().ok().map(|(rooms, _)| rooms);
+    let following = lock(state()).clone();
+    let Some((link, name)) = keeper(&sidecar) else {
+        // The computer that kept the rooms is gone (it removed this one, or
+        // the rooms moved): a computer still showing them can stop.
+        if following.on {
+            return SyncRooms {
+                reach: Some(SyncRoomsReach::Refused),
+                ..view_of(&following, None, rooms.as_ref())
+            };
+        }
+        // Joined none, or keeps the rooms itself.
+        return SyncRooms::default();
+    };
+    // Rooms followed on a computer this one no longer joins are not shown
+    // as on.
+    let following = if following.keeper.as_deref() == Some(link.mac_id.as_str()) {
+        following
+    } else {
+        Following::default()
+    };
+    view_of(&following, name, rooms.as_ref())
+}
+
+fn set_on(on: bool) -> SyncRooms {
+    if let Some(sidecar) = sync_settings::sidecar() {
+        let host = ShellRooms;
+        if on {
+            if let Some((link, _)) = keeper(&sidecar) {
+                let _ = follow::start(state(), &host, &link.mac_id);
+            }
+        } else {
+            let _ = follow::stop(state(), &host);
+        }
+        save();
+        nudge();
+    }
+    rooms_now()
+}
+
+/// Why a room was not shared.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncShareRefusal {
+    /// This computer does not use the keeper's rooms.
+    NotOn,
+    /// The room is not one of this computer's own, or is gone.
+    NotOwn,
+    /// It is already on its way.
+    Waiting,
+    /// The keeper's rooms cannot take it: too many rooms, or too many
+    /// changes wait.
+    Full,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncShare {
+    /// Sent: the room stays here until the keeper has the copy.
+    Sent {
+        rooms: SyncRooms,
+    },
+    Refused {
+        reason: SyncShareRefusal,
+    },
+}
+
+fn share_room(room: &str) -> SyncShare {
+    let shared = follow::share(state(), &ShellRooms, room);
+    match shared {
+        Ok(_) => {
+            save();
+            nudge();
+            SyncShare::Sent { rooms: rooms_now() }
+        }
+        Err(error) => SyncShare::Refused {
+            reason: match error {
+                ShareError::NotFollowing => SyncShareRefusal::NotOn,
+                ShareError::NotOwn => SyncShareRefusal::NotOwn,
+                ShareError::Waiting => SyncShareRefusal::Waiting,
+                ShareError::Refused | ShareError::QueueFull => SyncShareRefusal::Full,
+                ShareError::Unavailable => SyncShareRefusal::Failed,
+            },
+        },
+    }
+}
+
+/// The keeper's rooms on this computer, and this computer's own.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_rooms(caller: WebviewWindow) -> SyncRooms {
+    if !authorize(&caller, CallerPolicy::Main, "sync_rooms") {
+        return SyncRooms::default();
+    }
+    tauri::async_runtime::spawn_blocking(rooms_now)
+        .await
+        .unwrap_or_default()
+}
+
+/// Shows the rooms the computer this one joined keeps, or stops showing
+/// them; this computer's own rooms stay either way.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_rooms_use(caller: WebviewWindow, on: bool) -> SyncRooms {
+    if !authorize(&caller, CallerPolicy::Main, "sync_rooms_use") {
+        return SyncRooms::default();
+    }
+    tauri::async_runtime::spawn_blocking(move || set_on(on))
+        .await
+        .unwrap_or_default()
+}
+
+/// Shares room `room` of this computer into the keeper's rooms.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_rooms_share(caller: WebviewWindow, room: String) -> SyncShare {
+    if !authorize(&caller, CallerPolicy::Main, "sync_rooms_share") || room.len() > 64 {
+        return SyncShare::Refused {
+            reason: SyncShareRefusal::Failed,
+        };
+    }
+    tauri::async_runtime::spawn_blocking(move || share_room(&room))
+        .await
+        .unwrap_or(SyncShare::Refused {
+            reason: SyncShareRefusal::Failed,
+        })
+}
+
+#[cfg(test)]
+mod tests;

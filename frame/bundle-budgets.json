@@ -215,7 +215,7 @@
       "css": 3807
     },
     "lazy:features/settings/components/sections/SyncPage.svelte": {
-      "js": 38561,
+      "js": 60120,
       "css": 4116
     },
     "lazy:features/settings/components/sections/TabsPage.svelte": {

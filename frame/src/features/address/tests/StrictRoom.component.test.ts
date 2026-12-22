@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import "$styles/global.css";
 import "$shared/ui/Menu/surface.css";
-import type { RoomProtectionRowView, SpaceView } from "$shared/ipc/bindings";
+import type { RoomProtectionRowView, SpaceView, TabView } from "$shared/ipc/bindings";
 import { pressShiftTab, pressTab } from "$shared/testing/keyboard";
 import StrictRoom from "../components/StrictRoom.svelte";
 
@@ -14,7 +14,10 @@ vi.mock("$domain/tabs", async () => {
   return {
     tabs: {
       protectionAvailable: () => front.available,
-      activeSpace: () => front.space,
+      spaces: () => front.spaces,
+      tabs: () => front.tabs,
+      // The sidebar's room: never the one the panel reads.
+      activeSpace: () => front.spaces.at(-1),
       setSpaceProtection: native.set,
     },
   };
@@ -48,10 +51,10 @@ function rows(strictOn: boolean, choice: "inherit" | "on" | "off" = "on"): RoomP
   ];
 }
 
-function room(strictOn: boolean, choice: "inherit" | "on" | "off" = "on"): SpaceView {
+function room(strictOn: boolean, choice: "inherit" | "on" | "off" = "on", id = "bank"): SpaceView {
   return {
-    id: "bank",
-    name: "Bank",
+    id,
+    name: id === "bank" ? "Bank" : "Home",
     icon: null,
     color: 0,
     theme: null,
@@ -62,44 +65,60 @@ function room(strictOn: boolean, choice: "inherit" | "on" | "off" = "on"): Space
   } as SpaceView;
 }
 
+function page(id: string, roomId: string | null): TabView {
+  return { id, room: roomId } as TabView;
+}
+
+/** Sets the bank room (strict by `strictOn`) with its page, `bank-page`. */
+function bank(strictOn: boolean, choice: "inherit" | "on" | "off" = "on") {
+  front.spaces = [room(strictOn, choice)];
+  front.tabs = [page("bank-page", "bank")];
+}
+
+const ofBank = { tab: "bank-page" };
+
 beforeEach(() => {
   front.available = true;
-  front.space = room(true);
+  bank(true);
   native.set.mockImplementation(async () => ({ outcome: "applied" }));
 });
 afterEach(() => vi.clearAllMocks());
 
 test("a strict room is named, says what strict does, and offers one way to turn it off", async () => {
-  const screen = await render(StrictRoom);
+  const screen = await render(StrictRoom, ofBank);
   const group = screen.getByRole("group", { name: "Strict room" });
   await expect.element(group).toBeVisible();
-  await expect.element(group.getByText(/Links to other sites send no referrer/u)).toBeVisible();
+  await expect
+    .element(group.getByText(/links to other sites do not say where you came from/u))
+    .toBeVisible();
   const off = group.getByRole("button", { name: "Turn off strict for this room" });
   await expect.element(off).toBeVisible();
-  await expect.element(off).toHaveAccessibleDescription(/Links to other sites send no referrer/u);
+  await expect
+    .element(off)
+    .toHaveAccessibleDescription(/links to other sites do not say where you came from/u);
   const box = off.element().getBoundingClientRect();
   expect(box.height).toBeGreaterThanOrEqual(24);
 });
 
 test("strict from the app setting is a strict room too", async () => {
-  front.space = room(true, "inherit");
-  const screen = await render(StrictRoom);
+  bank(true, "inherit");
+  const screen = await render(StrictRoom, ofBank);
   await expect.element(screen.getByRole("group", { name: "Strict room" })).toBeVisible();
 });
 
 test("an ordinary room, or a platform without room protection, shows nothing", async () => {
-  front.space = room(false, "inherit");
-  const ordinary = await render(StrictRoom);
+  bank(false, "inherit");
+  const ordinary = await render(StrictRoom, ofBank);
   expect(ordinary.container.textContent?.trim()).toBe("");
   ordinary.unmount();
-  front.space = room(true);
+  bank(true);
   front.available = false;
-  const none = await render(StrictRoom);
+  const none = await render(StrictRoom, ofBank);
   expect(none.container.textContent?.trim()).toBe("");
 });
 
 test("the keyboard reaches the button, and pressing it turns strict off for this room only, with focus on what changed", async () => {
-  const screen = await render(StrictRoom);
+  const screen = await render(StrictRoom, ofBank);
   const before = document.createElement("button");
   before.textContent = "before";
   document.body.prepend(before);
@@ -109,7 +128,7 @@ test("the keyboard reaches the button, and pressing it turns strict off for this
   await expect.element(off).toHaveFocus();
 
   native.set.mockImplementation(async () => {
-    front.space = room(false, "off");
+    front.spaces = [room(false, "off")];
     return { outcome: "applied" };
   });
   await off.click();
@@ -127,7 +146,7 @@ test("the keyboard reaches the button, and pressing it turns strict off for this
 
 test("a refused change says so and keeps the button", async () => {
   native.set.mockImplementation(async () => ({ outcome: "rejected" }));
-  const screen = await render(StrictRoom);
+  const screen = await render(StrictRoom, ofBank);
   await screen.getByRole("button", { name: "Turn off strict for this room" }).click();
   await expect
     .element(screen.getByRole("alert"))
@@ -135,4 +154,50 @@ test("a refused change says so and keeps the button", async () => {
   await expect
     .element(screen.getByRole("button", { name: "Turn off strict for this room" }))
     .toBeVisible();
+});
+
+test("the panel reads the page's own room, not the sidebar's", async () => {
+  // The sidebar shows Home (ordinary); the page shown is Bank's (strict).
+  front.spaces = [room(true, "on", "bank"), room(false, "inherit", "home")];
+  front.tabs = [page("bank-page", "bank"), page("home-page", "home")];
+  const strict = await render(StrictRoom, ofBank);
+  await strict.getByRole("button", { name: "Turn off strict for this room" }).click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith("bank", "strict", "off");
+  strict.unmount();
+  // A page of the ordinary room shows nothing, though another room is strict.
+  front.spaces = [room(false, "inherit", "home"), room(true, "on", "bank")];
+  const ordinary = await render(StrictRoom, { tab: "home-page" });
+  expect(ordinary.container.textContent?.trim()).toBe("");
+  ordinary.unmount();
+  // A page in no room (a mini window's), or one not shown here, has none.
+  front.tabs = [page("mini-page", null)];
+  const none = await render(StrictRoom, { tab: "mini-page" });
+  expect(none.container.textContent?.trim()).toBe("");
+  none.unmount();
+  const unknown = await render(StrictRoom, { tab: null });
+  expect(unknown.container.textContent?.trim()).toBe("");
+});
+
+test("where the room cannot be changed (a private window), it says so without the button", async () => {
+  const screen = await render(StrictRoom, { ...ofBank, changeable: false });
+  const group = screen.getByRole("group", { name: "Strict room" });
+  await expect.element(group).toBeVisible();
+  await expect
+    .element(group.getByText(/links to other sites do not say where you came from/u))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Turn off strict for this room" }))
+    .not.toBeInTheDocument();
+  // Nothing in it takes the keyboard.
+  const before = document.createElement("button");
+  before.textContent = "before";
+  const after = document.createElement("button");
+  after.textContent = "after";
+  document.body.prepend(before);
+  document.body.append(after);
+  before.focus();
+  await pressTab();
+  expect(document.activeElement).toBe(after);
+  before.remove();
+  after.remove();
 });

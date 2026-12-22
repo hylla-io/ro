@@ -1,6 +1,6 @@
 //! Copy Link and Share on iPhone and iPad hand on the address without its
 //! tracking codes (`Settings::copy_clean_links`, on unless turned off). Only
-//! [`zephium_core::link_privacy::strip_tracking_parameters`] decides, on any
+//! [`zephium_core::link_privacy::clean_copied_link`] decides, on any
 //! site: copying is not navigation. The chrome asks through the
 //! `link_clean` command; Share and a link's long-press menu use the same
 //! answer natively.
@@ -12,7 +12,7 @@ use crate::model::NEW_TAB_URL;
 /// has none, `url` unchanged.
 pub fn link_clean(url: &str, enabled: bool) -> LinkClean {
     let stripped = enabled
-        .then(|| zephium_core::link_privacy::strip_tracking_parameters(url))
+        .then(|| zephium_core::link_privacy::clean_copied_link(url))
         .flatten();
     match stripped {
         Some(clean) => LinkClean {
@@ -129,6 +129,15 @@ mod tests {
                 "{url} with the setting {enabled}"
             );
         }
+        // A link longer than a navigation's cleaner reads is cleaned too.
+        let long = format!("https://shop.example/b?q={}&fbclid=y", "a".repeat(9 * 1024));
+        assert_eq!(
+            link_clean(&long, true),
+            LinkClean {
+                clean: format!("https://shop.example/b?q={}", "a".repeat(9 * 1024)),
+                changed: true,
+            }
+        );
     }
 
     #[test]

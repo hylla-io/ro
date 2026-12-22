@@ -80,8 +80,17 @@ pub const TRACKING_PARAMETERS: &[(&str, &str)] = &[
 /// reads them; a page works the same without them.
 pub const TRACKING_PREFIXES: &[&str] = &["utm_"];
 
-/// Longest address the cleaner reads; a longer one is left as it is.
+/// Longest address a navigation's cleaner reads; a longer one is left as it
+/// is. It runs inside each navigation's policy decision, so its work there
+/// stays small.
 pub const MAX_CLEANED_URL_BYTES: usize = 8 * 1024;
+
+/// Longest address a copied or shared link is cleaned up to: the longest
+/// address ro opens at all (`crate::navigation::MAX_URL_BYTES`). Copying is
+/// one command of the person's, not part of a navigation, and the cleaner's
+/// work is one pass over the address. A longer address is no page ro can
+/// show and is copied as it is.
+pub const MAX_COPIED_URL_BYTES: usize = crate::navigation::MAX_URL_BYTES;
 
 /// Whether `name`, already decoded, is a tracking code. Exact and
 /// case-sensitive: every name on the list is written in lower case.
@@ -148,7 +157,17 @@ impl PagePrivacy {
 /// fragment. A parameter's name is decoded before it is compared, as the
 /// server reading it would.
 pub fn strip_tracking_parameters(url: &str) -> Option<String> {
-    if url.len() > MAX_CLEANED_URL_BYTES || !web_scheme(url) {
+    strip_within(url, MAX_CLEANED_URL_BYTES)
+}
+
+/// [`strip_tracking_parameters`] for a link the person copies or shares:
+/// the same rule, read up to [`MAX_COPIED_URL_BYTES`].
+pub fn clean_copied_link(url: &str) -> Option<String> {
+    strip_within(url, MAX_COPIED_URL_BYTES)
+}
+
+fn strip_within(url: &str, limit: usize) -> Option<String> {
+    if url.len() > limit || !web_scheme(url) {
         return None;
     }
     let (before_fragment, fragment) = match url.find('#') {
@@ -520,6 +539,27 @@ mod tests {
             "a".repeat(MAX_CLEANED_URL_BYTES)
         );
         assert_eq!(strip_tracking_parameters(&url), None);
+    }
+
+    #[test]
+    fn a_long_copied_link_is_cleaned_up_to_the_longest_address_ro_opens() {
+        let long =
+            |filler: usize| format!("https://a.example/?x={}&utm_source=1", "a".repeat(filler));
+        let clean = |filler: usize| format!("https://a.example/?x={}", "a".repeat(filler));
+        // Past the navigation's limit, a copied link still loses its codes.
+        let url = long(MAX_CLEANED_URL_BYTES);
+        assert_eq!(strip_tracking_parameters(&url), None);
+        assert_eq!(clean_copied_link(&url), Some(clean(MAX_CLEANED_URL_BYTES)));
+        // Up to the last byte ro opens ...
+        let filler = MAX_COPIED_URL_BYTES - long(0).len();
+        assert_eq!(long(filler).len(), MAX_COPIED_URL_BYTES);
+        assert_eq!(clean_copied_link(&long(filler)), Some(clean(filler)));
+        // ... and past it, as it is: no page ro shows has such an address.
+        assert_eq!(clean_copied_link(&long(filler + 1)), None);
+        // The same rule otherwise.
+        for (url, expected) in CASES {
+            assert_eq!(clean_copied_link(url).as_deref(), *expected, "{url}");
+        }
     }
 
     #[test]

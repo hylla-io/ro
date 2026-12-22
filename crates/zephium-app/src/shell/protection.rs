@@ -97,6 +97,17 @@ impl Shell {
         }
     }
 
+    /// The room whose choices the page of item `id` follows, for the
+    /// frame; None for a page in no room.
+    pub(super) fn room_view(&self, id: ItemId) -> Option<String> {
+        match self.items.get(id).map(|item| item.placement) {
+            Some(Placement::Favorites { space } | Placement::Space { space, .. }) => {
+                Some(space.to_string())
+            }
+            _ => None,
+        }
+    }
+
     /// What a page of item `id` gets now.
     pub(super) fn protection_of(&self, id: ItemId) -> EffectiveProtection {
         resolve(

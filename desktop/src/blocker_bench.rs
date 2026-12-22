@@ -544,6 +544,7 @@ fn handle(
         "setting" => setting(app, bench, &command),
         "capture" => capture(app, &command),
         "input" => input(app),
+        "click" => click(app, &command),
         "quit" => Ok(json!({})),
         _ => Err(format!("unknown op {op:?}")),
     };
@@ -1249,6 +1250,87 @@ fn input(app: &tauri::AppHandle) -> Result<Value, String> {
 #[cfg(not(target_os = "macos"))]
 fn input(_: &tauri::AppHandle) -> Result<Value, String> {
     Err("input is macOS only".into())
+}
+
+/// Measurement only: one left click, with the modifier keys asked for
+/// (`command`, `shift`), at the point `x`, `y` (CSS pixels from the page's
+/// top left at zoom 1) of the page view showing exactly `url`. A mouse down
+/// and up are posted to the app's own event queue, as the window server
+/// delivers a person's click, so WebKit handles it as one: its navigation
+/// action carries the modifier keys and the person's gesture, as a
+/// Command-click does. It does not exercise the window server, the pointer
+/// or a middle button (in wry that takes the same branch as Command).
+#[cfg(target_os = "macos")]
+fn click(app: &tauri::AppHandle, command: &Value) -> Result<Value, String> {
+    use objc2::Message;
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSView};
+    use objc2_foundation::{MainThreadMarker, NSPoint, NSProcessInfo};
+    use objc2_web_kit::WKWebView;
+    fn page_view(view: &NSView, url: &str) -> Option<objc2::rc::Retained<WKWebView>> {
+        if let Some(web) = view.downcast_ref::<WKWebView>() {
+            // SAFETY: a live WKWebView's URL, read on the main thread.
+            let shown = unsafe { web.URL() }.and_then(|address| address.absoluteString());
+            if !view.isHidden() && shown.is_some_and(|shown| shown.to_string() == url) {
+                return Some(web.retain());
+            }
+        }
+        view.subviews()
+            .iter()
+            .find_map(|child| page_view(&child, url))
+    }
+    let url = text(command, "url")?.to_owned();
+    let number = |key: &str| {
+        command
+            .get(key)
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .ok_or_else(|| format!("{key} must be a number of CSS pixels"))
+    };
+    let (x, y) = (number("x")?, number("y")?);
+    let flag = |key: &str| command.get(key).and_then(Value::as_bool) == Some(true);
+    let mut flags = NSEventModifierFlags::empty();
+    if flag("command") {
+        flags |= NSEventModifierFlags::Command;
+    }
+    if flag("shift") {
+        flags |= NSEventModifierFlags::Shift;
+    }
+    on_main_window(app, "click", move |window| -> Result<(), String> {
+        let mtm = MainThreadMarker::new().ok_or_else(|| "not on the main thread".to_owned())?;
+        let content = window
+            .contentView()
+            .ok_or_else(|| "the window has no content".to_owned())?;
+        let view = page_view(&content, &url)
+            .ok_or_else(|| "no shown page view has that address".to_owned())?;
+        // A person's click lands in a view that takes the keyboard; a view
+        // that does not have it yet may take a first click only for that.
+        window.makeFirstResponder(Some(&view));
+        // WebKit's view is flipped: its own point is from the top left.
+        let point = view.convertPoint_toView(NSPoint::new(x, y), None);
+        let now = NSProcessInfo::processInfo().systemUptime();
+        for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+            let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                kind,
+                point,
+                flags,
+                now,
+                window.windowNumber(),
+                None,
+                0,
+                1,
+                if kind == NSEventType::LeftMouseDown { 1.0 } else { 0.0 },
+            )
+            .ok_or_else(|| "AppKit made no mouse event".to_owned())?;
+            NSApplication::sharedApplication(mtm).postEvent_atStart(&event, false);
+        }
+        Ok(())
+    })??;
+    Ok(json!({}))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn click(_: &tauri::AppHandle, _: &Value) -> Result<Value, String> {
+    Err("click is macOS only".into())
 }
 
 /// The main window as a PNG at `path`, for page screenshots.

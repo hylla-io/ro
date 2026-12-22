@@ -393,3 +393,25 @@ fn a_strict_room_opens_the_address_without_tracking_codes_with_the_app_setting_o
         assert_eq!(opened.first(), Some(&want), "{opened:?}");
     }
 }
+
+#[test]
+fn each_page_names_the_room_whose_choices_it_follows() {
+    let (mut shell, _engine, screen, _store) = browsed();
+    let room_of = |screen: &Screen, id: ItemId| {
+        last(screen)
+            .tabs
+            .into_iter()
+            .find(|tab| tab.id == id.to_string())
+            .and_then(|tab| tab.room)
+    };
+    let first = current(&shell);
+    let home = active_id(&screen);
+    navigate_and_commit(&mut shell, home, "news.example");
+    assert_eq!(room_of(&screen, home), Some(first.to_string()));
+    let (bank, tab) = room(&mut shell, &screen, "Bank", "bank.example");
+    assert_ne!(bank, first);
+    assert_eq!(room_of(&screen, tab), Some(bank.to_string()));
+    assert_eq!(shell.room_view(home), Some(first.to_string()));
+    // A page the shell does not know is in no room.
+    assert_eq!(shell.room_view(ItemId::from(987_654_321)), None);
+}

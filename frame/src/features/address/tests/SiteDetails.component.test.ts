@@ -14,11 +14,27 @@ const native = vi.hoisted(() => ({
   set: vi.fn(async (..._args: unknown[]) => true),
   commands: [] as string[],
 }));
+const rooms = vi.hoisted(() => ({ strict: false }));
 vi.mock("$domain/tabs", () => ({
   tabs: {
     profile: () => ({ id: "profile" }),
-    protectionAvailable: () => false,
+    protectionAvailable: () => rooms.strict,
     activeSpace: () => undefined,
+    tabs: () => [{ id: "tab-1", room: "private-room" }],
+    spaces: () => [
+      {
+        id: "private-room",
+        protection: [
+          {
+            option: "strict",
+            choice: "inherit",
+            app_default: true,
+            on: true,
+            forced_by_strict: false,
+          },
+        ],
+      },
+    ],
   },
 }));
 vi.mock("$domain/permissions", () => ({
@@ -60,6 +76,7 @@ function pageOf(over: Partial<SitePage> = {}): SitePage {
 }
 
 beforeEach(() => {
+  rooms.strict = false;
   native.commands = [];
   native.list.mockResolvedValue(view());
 });
@@ -397,4 +414,15 @@ test("zoom takes its level as its name, so its controls and Reset share the row"
   const controls = row.querySelector(".controls")!.getBoundingClientRect();
   expect(level.right).toBeLessThanOrEqual(controls.left);
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+});
+
+test("a private window shows its strict room without a way to change it", async () => {
+  // A private window's room follows the app's settings and takes no change.
+  rooms.strict = true;
+  const screen = await details({ page: pageOf({ privateWindow: true }) });
+  const group = screen.getByRole("group", { name: "Strict room" });
+  await expect.element(group).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Turn off strict for this room" }))
+    .not.toBeInTheDocument();
 });

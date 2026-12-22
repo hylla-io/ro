@@ -392,6 +392,8 @@ pub(crate) struct FakeEngine {
     pub(super) set_protection: Mutex<Vec<(ItemId, ro_core::protection::EffectiveProtection)>>,
     /// Each window told whether its pages keep their whole pane, in order.
     pub(super) held_rounding: Mutex<Vec<(WindowId, bool)>>,
+    /// Each room a view was told it is in, in order.
+    pub(super) set_room: Mutex<Vec<(ItemId, Option<SpaceId>)>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1058,6 +1060,14 @@ impl Engine for FakeEngine {
     fn autofill_insecure_password(&self, id: ItemId) -> NativeDispatch {
         self.log(format!("autofill-insecure {id}"));
         self.native_admission()
+    }
+    fn fill_address(&self, id: ItemId) -> NativeDispatch {
+        self.log(format!("fill-address {id}"));
+        self.native_admission()
+    }
+    fn set_view_room(&self, id: ItemId, room: Option<SpaceId>) -> NativeDispatch {
+        self.set_room.lock().unwrap().push((id, room));
+        NativeDispatch::Scheduled
     }
     fn discover_favicon(&self, id: ItemId) -> NativeDispatch {
         self.log(format!("discover {id}"));

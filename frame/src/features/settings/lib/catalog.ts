@@ -414,6 +414,13 @@ export const fields = {
     description: m.passwords_next_field_help,
     initial: true,
   },
+  "addresses.offer": {
+    section: "privacy",
+    macOnly: true,
+    label: m.addresses_offer,
+    description: m.addresses_offer_help,
+    initial: true,
+  },
   "privacy.block-cookie-banners": {
     section: "privacy",
     macOnly: true,

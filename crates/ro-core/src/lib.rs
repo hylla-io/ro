@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod accelerator;
+/// Names, addresses, email addresses and phone numbers a person fills forms with.
+pub mod addresses;
 /// Whether a tab is making sound, and whether the person muted it.
 pub mod audio;
 pub mod blocker;

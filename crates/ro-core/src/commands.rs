@@ -238,6 +238,7 @@ pub const REGISTRY: &[CommandSpec] = &[
         Keys::NONE,
         Group::Edit,
     ),
+    command("page.fillAddress", "Fill Address…", Keys::NONE, Group::Edit),
     command(
         "sidebar.toggleCompact",
         "Toggle Sidebar",
@@ -682,7 +683,7 @@ pub const REGISTRY: &[CommandSpec] = &[
 
 /// Commands only macOS carries out. WebView2 offers saved passwords itself
 /// as a field takes focus, so Windows has nothing to open.
-const MAC_ONLY: &[&str] = &["page.autofillPassword"];
+const MAC_ONLY: &[&str] = &["page.autofillPassword", "page.fillAddress"];
 
 /// Overrides one person may hold. Bounded so a stored keymap can never grow
 /// past the registry it describes.
@@ -855,6 +856,17 @@ mod tests {
             resolve_on(&HashMap::new(), platform)
                 .iter()
                 .any(|c| c.id == "page.autofillPassword")
+        };
+        assert!(offered(Platform::Mac));
+        assert!(!offered(Platform::Other));
+    }
+
+    #[test]
+    fn fill_address_is_offered_only_on_macos() {
+        let offered = |platform| {
+            resolve_on(&HashMap::new(), platform)
+                .iter()
+                .any(|c| c.id == "page.fillAddress")
         };
         assert!(offered(Platform::Mac));
         assert!(!offered(Platform::Other));

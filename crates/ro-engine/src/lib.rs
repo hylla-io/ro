@@ -211,6 +211,14 @@ pub use platform::macos::{
     request_passkey_authorization as request_macos_passkey_authorization,
     MacosPasskeyAuthorizationRequestFailure, MacosPasskeyAuthorizationState,
 };
+/// The person's Contacts, for the address fill (Mac only): whether ro may
+/// read them, the one request for that, and finding a contact by name.
+#[cfg(target_os = "macos")]
+pub mod contacts {
+    pub use crate::platform::macos::contacts::{
+        access, exists, find, has_me, request, Access, Found, MAX_FOUND,
+    };
+}
 
 #[cfg(all(target_os = "macos", feature = "native-agentic-work-resource-probe"))]
 macro_rules! diagnostic {
@@ -646,6 +654,87 @@ pub fn set_autofill_next_field(on: bool) {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn autofill_next_field() -> bool {
     AUTOFILL_NEXT_FIELD.load(Ordering::Relaxed)
+}
+
+/// The words the address fill shows, in the interface language. The app sets
+/// them; until then they are English.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddressText {
+    /// The chip beside a field.
+    pub chip: String,
+    /// The chip's tooltip.
+    pub help: String,
+    /// The menu's first, inactive row.
+    pub menu_title: String,
+    /// Put after the room's first address, in brackets.
+    pub first: String,
+    /// Read aloud after a fill.
+    pub filled: String,
+}
+
+impl Default for AddressText {
+    fn default() -> Self {
+        Self {
+            chip: "Fill Address…".into(),
+            help: "Fills this form with an address you keep in ro. The page gets nothing until \
+                   you pick one."
+                .into(),
+            menu_title: "Fill this form with".into(),
+            first: "this room".into(),
+            filled: "Form filled.".into(),
+        }
+    }
+}
+
+/// The person's addresses, their app default and each room's choice
+/// (`ro_core::addresses::BOOK_KEY`).
+static ADDRESS_BOOK: std::sync::RwLock<Option<Arc<ro_core::addresses::AddressBook>>> =
+    std::sync::RwLock::new(None);
+/// Whether ro offers to fill addresses (`ro_core::addresses::OFFER_KEY`).
+static ADDRESS_OFFER: AtomicBool = AtomicBool::new(true);
+static ADDRESS_TEXT: std::sync::RwLock<Option<Arc<AddressText>>> = std::sync::RwLock::new(None);
+
+/// The addresses the address fill offers, as stored. Only the Mac fills
+/// addresses; elsewhere this is kept and read by nothing.
+pub fn set_address_book(book: ro_core::addresses::AddressBook) {
+    *ADDRESS_BOOK
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(book));
+}
+
+/// Turns the address fill's chip and menu on or off.
+pub fn set_address_offer(on: bool) {
+    ADDRESS_OFFER.store(on, Ordering::Relaxed);
+}
+
+/// The address fill's words in the interface language.
+pub fn set_address_text(text: AddressText) {
+    *ADDRESS_TEXT
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(text));
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn address_book() -> Arc<ro_core::addresses::AddressBook> {
+    ADDRESS_BOOK
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+        .unwrap_or_default()
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn address_offer() -> bool {
+    ADDRESS_OFFER.load(Ordering::Relaxed)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn address_text() -> Arc<AddressText> {
+    ADDRESS_TEXT
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+        .unwrap_or_default()
 }
 
 /// Runs a closure on the main thread (where the webviews live). Provided by the
@@ -3713,6 +3802,11 @@ impl Engine for WebviewEngine {
         self.run_for_active_item(id, move |h| h.autofill_insecure_password(id))
     }
 
+    #[cfg(target_os = "macos")]
+    fn fill_address(&self, id: ItemId) -> NativeDispatch {
+        self.run_for_active_item(id, move |h| h.fill_address(id))
+    }
+
     fn discover_favicon(&self, id: ItemId) -> NativeDispatch {
         self.run_for_active_item(id, move |h| h.discover_favicon(id))
     }
@@ -4038,6 +4132,10 @@ impl Engine for WebviewEngine {
 
     fn has_room_protection(&self) -> bool {
         host::PLATFORM_HAS_ROOM_PROTECTION
+    }
+
+    fn set_view_room(&self, id: ItemId, room: Option<ro_core::ids::SpaceId>) -> NativeDispatch {
+        self.run_for_active_item(id, move |h| h.set_view_room(id, room))
     }
 
     fn erase_login_set_data(

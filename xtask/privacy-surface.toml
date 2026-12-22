@@ -15,6 +15,7 @@
 [mac]
 usage_descriptions = [
   "NSCameraUsageDescription",
+  "NSContactsUsageDescription",
   "NSDesktopFolderUsageDescription",
   "NSDocumentsFolderUsageDescription",
   "NSDownloadsFolderUsageDescription",
@@ -29,6 +30,9 @@ usage_descriptions = [
 "com.apple.security.device.audio-input" = true
 "com.apple.security.device.camera" = true
 "com.apple.security.personal-information.location" = true
+# The address fill reads a contact the person picked, only when they fill a
+# form with it (Settings > Privacy & security > Addresses).
+"com.apple.security.personal-information.addressbook" = true
 
 [ios]
 usage_descriptions = [

@@ -12,6 +12,33 @@ use ro_core::protection::EffectiveProtection;
 pub(crate) const PLATFORM_HAS_ROOM_PROTECTION: bool = cfg!(target_os = "macos");
 
 impl EngineHost {
+    /// The room the page of view `id` is in now. It is kept even before
+    /// the view is built, which then starts with it.
+    pub(crate) fn set_view_room(&mut self, id: ItemId, room: Option<ro_core::ids::SpaceId>) {
+        self.view_rooms.insert(id, room);
+        self.give_view_room(id);
+    }
+
+    /// Hands the view's address fill its room, and whether the room is
+    /// strict: which address the page is offered first follows them.
+    fn give_view_room(&self, id: ItemId) {
+        #[cfg(target_os = "macos")]
+        if let Some(fill) = self
+            .views
+            .get(&id)
+            .and_then(|view| view.address_fill.as_ref())
+        {
+            let room = self.view_rooms.get(&id).copied().flatten();
+            let strict = self
+                .view_protections
+                .get(&id)
+                .is_some_and(|protection| protection.strict);
+            fill.set_room(room.map(|room| room.to_string()), strict);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = id;
+    }
+
     /// Keeps `protection` for a view this host just made or adopted.
     pub(super) fn keep_view_protection(&mut self, id: ItemId, protection: EffectiveProtection) {
         self.view_protections.insert(id, protection);
@@ -39,6 +66,7 @@ impl EngineHost {
         {
             view.protection.set(Some(*protection));
         }
+        self.give_view_room(id);
         #[cfg(not(target_os = "macos"))]
         let _ = id;
     }

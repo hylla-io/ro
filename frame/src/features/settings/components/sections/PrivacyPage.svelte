@@ -14,6 +14,7 @@
   import SiteExceptions from "../SiteExceptions.svelte";
   import PasskeysGroup from "../PasskeysGroup.svelte";
   import PasswordsGroup from "../PasswordsGroup.svelte";
+  import AddressesGroup from "../AddressesGroup.svelte";
   import SiteSettings from "../SiteSettings.svelte";
 </script>
 
@@ -21,6 +22,7 @@
 {#if IS_MAC}<PagePrivacy />{/if}
 {#if IS_WINDOWS}<WindowsPrivacy />{/if}
 {#if IS_MAC}<PasswordsGroup />{/if}
+{#if IS_MAC}<AddressesGroup />{/if}
 <PasskeysGroup />
 <SettingsGroup title={m.site_settings_title()} description={m.site_settings_help()}>
   <SiteSettings />

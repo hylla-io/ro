@@ -86,6 +86,10 @@ const defaults = {
   // On the Mac, moving to the password after a login is picked for the user
   // name: on unless set to "false".
   "passwords.next-field": "true",
+  // Addresses (Mac): the chip and Edit > Fill Address… are on unless set to
+  // "false"; the book is empty until the person adds one.
+  "addresses.offer": "true",
+  "addresses.book": "",
   // "allowed" or "refused"; empty until the person was asked.
   "extensions.update-checks": "",
 } as const;

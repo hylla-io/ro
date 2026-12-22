@@ -180,6 +180,7 @@
   "sync_other_sync_off": "La sincronizzazione è disattivata su {name}.",
   "sync_other_through": "Collegato a {via}.",
   "sync_remove_everywhere": "Viene tolto da ogni computer e smette di sincronizzarsi. La cronologia già sincronizzata resta. Per sincronizzarlo di nuovo, collegalo di nuovo.",
+  "sync_remove_everywhere_later": "Viene tolto da ogni computer e smette di sincronizzarsi. {name} smette di accettarlo appena {name} lo viene a sapere. Per questo, entrambi i computer devono essere svegli. La cronologia già sincronizzata resta.",
   "sync_add_title": "Aggiungi un dispositivo",
   "sync_add_description": "Un telefono o un tablet scansiona un codice e tocca «Pair». Un altro computer usa «Unisciti con un link». Poi scegli «Consenti» qui.",
   "sync_add_kind": "Cosa vuoi aggiungere?",

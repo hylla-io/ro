@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use ring::rand::{SecureRandom, SystemRandom};
-use ring::{aead, digest, hkdf, hmac};
+use ring::{aead, digest, hkdf, hmac, signature};
 use zeroize::Zeroizing;
 
 /// The header names one application signs its requests with.
@@ -45,6 +45,10 @@ pub struct Scheme {
     pub code_label: &'static str,
     /// The label of the secret an approved device signs with.
     pub key_label: &'static str,
+    /// The label every record a device signs with its [`RecordKey`]
+    /// starts with, so a signature made for this application means nothing
+    /// to another.
+    pub record_label: &'static str,
     /// The header names.
     pub headers: Headers,
 }
@@ -297,6 +301,81 @@ pub fn open(key: &[u8], label: &str, sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>
         .len();
     body.truncate(plain_len);
     Some(body)
+}
+
+/// Bytes of the public half of a [`RecordKey`] (Ed25519).
+pub const PUBLIC_KEY_BYTES: usize = 32;
+/// Bytes of a signature a [`RecordKey`] makes (Ed25519).
+pub const SIGNATURE_BYTES: usize = 64;
+/// Bytes of the seed a [`RecordKey`] is kept as.
+pub const SEED_BYTES: usize = 32;
+
+/// A device's own key for what it writes (Ed25519). The device makes it
+/// once and keeps its seed where it keeps its other secrets; only the
+/// public half ever leaves the device. The seed is wiped from memory when
+/// the key is dropped. The key pair ring derives for each signature lives
+/// only for that call; ring does not wipe it.
+#[derive(Clone)]
+pub struct RecordKey {
+    seed: Zeroizing<[u8; SEED_BYTES]>,
+    public: [u8; PUBLIC_KEY_BYTES],
+}
+
+impl RecordKey {
+    /// A new key from the system's random source.
+    pub fn generate() -> Result<Self, RandomError> {
+        let seed = Zeroizing::new(random_bytes::<SEED_BYTES>()?);
+        Self::from_seed(seed.as_slice()).ok_or(RandomError)
+    }
+
+    /// The key a kept seed makes; None when it is not [`SEED_BYTES`] long.
+    pub fn from_seed(seed: &[u8]) -> Option<Self> {
+        let seed: [u8; SEED_BYTES] = seed.try_into().ok()?;
+        let seed = Zeroizing::new(seed);
+        let pair = signature::Ed25519KeyPair::from_seed_unchecked(seed.as_slice()).ok()?;
+        let public = signature::KeyPair::public_key(&pair)
+            .as_ref()
+            .try_into()
+            .ok()?;
+        Some(Self { seed, public })
+    }
+
+    /// The seed, to keep. Never send or log it.
+    pub fn seed(&self) -> &[u8] {
+        self.seed.as_slice()
+    }
+
+    /// The public half, which others check signatures with.
+    pub fn public(&self) -> [u8; PUBLIC_KEY_BYTES] {
+        self.public
+    }
+
+    /// The signature of `message`.
+    pub fn sign(&self, message: &[u8]) -> [u8; SIGNATURE_BYTES] {
+        let mut out = [0u8; SIGNATURE_BYTES];
+        if let Ok(pair) = signature::Ed25519KeyPair::from_seed_unchecked(self.seed.as_slice()) {
+            out.copy_from_slice(pair.sign(message).as_ref());
+        }
+        out
+    }
+}
+
+impl std::fmt::Debug for RecordKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecordKey")
+            .field("public", &b64(&self.public))
+            .finish_non_exhaustive()
+    }
+}
+
+/// Whether `signature` is the signature of `message` by the key whose
+/// public half is `public`.
+pub fn verify_record(public: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    public.len() == PUBLIC_KEY_BYTES
+        && signature.len() == SIGNATURE_BYTES
+        && signature::UnparsedPublicKey::new(&signature::ED25519, public)
+            .verify(message, signature)
+            .is_ok()
 }
 
 #[cfg(test)]

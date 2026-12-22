@@ -473,37 +473,53 @@ pub(crate) fn remove(sidecar: &Sidecar, id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hushall::{DeviceField, DeviceId, Hlc, Household, Key};
+    use hushall::{DeviceField, DeviceId, Hlc, Household, Key, RecordKey, Root, Signer, Trust};
     use serde_json::json;
 
-    fn put(household: &mut Household, hlc: &mut Hlc, by: &str, key: Key, value: serde_json::Value) {
-        household
-            .write(&DeviceId::new(by).unwrap(), hlc, 5, key, value)
-            .unwrap();
+    /// The signer of `name`, its key made from its name (tests only).
+    fn signer(name: &str) -> Signer {
+        let mut seed = [7u8; 32];
+        for (n, byte) in name.bytes().enumerate() {
+            seed[n % 32] ^= byte;
+        }
+        Signer::new(
+            DeviceId::new(name).unwrap(),
+            RecordKey::from_seed(&seed).unwrap(),
+        )
     }
 
+    /// An empty household whose first device is Studio.
+    fn trusted() -> Household {
+        Household::trusting(Trust {
+            label: ro_sync::auth::SCHEME.record_label,
+            root: Some(Root {
+                id: DeviceId::new("studio").unwrap(),
+                key: signer("studio").public(),
+            }),
+            signer: None,
+        })
+    }
+
+    fn put(household: &mut Household, hlc: &mut Hlc, by: &str, key: Key, value: serde_json::Value) {
+        household.write_as(&signer(by), hlc, 5, key, value).unwrap();
+    }
+
+    /// A computer Studio admitted (or Studio itself), that named itself.
     fn named(household: &mut Household, hlc: &mut Hlc, id: &str, name: &str, kind: &str) {
         let device = DeviceId::new(id).unwrap();
         put(
             household,
             hlc,
-            id,
+            "studio",
             Key::Device(device.clone(), DeviceField::Joined),
-            json!(true),
+            json!({"key": signer(id).public(), "kind": kind, "admits": true}),
         );
         put(
             household,
             hlc,
             id,
-            Key::Device(device.clone(), DeviceField::Name),
+            Key::Device(device, DeviceField::Name),
             json!(name),
-        );
-        put(
-            household,
-            hlc,
-            id,
-            Key::Device(device, DeviceField::Kind),
-            json!(kind),
         );
     }
 
@@ -528,7 +544,7 @@ mod tests {
 
     /// Studio keeps the rooms; Air joined it; Studio linked a phone.
     fn household() -> Household {
-        let mut household = Household::new();
+        let mut household = trusted();
         let mut hlc = Hlc::default();
         named(&mut household, &mut hlc, "studio", "Studio", "mac");
         named(&mut household, &mut hlc, "air", "Air", "mac");
@@ -538,7 +554,7 @@ mod tests {
             &mut hlc,
             "studio",
             Key::Device(phone.clone(), DeviceField::Joined),
-            json!(true),
+            json!({"kind": "iPhone", "admits": false}),
         );
         put(
             &mut household,

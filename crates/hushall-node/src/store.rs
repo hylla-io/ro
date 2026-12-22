@@ -3,8 +3,17 @@
 
 use std::path::{Path, PathBuf};
 
-use hushall::{Household, Record};
+use hushall::{Household, Record, RecordKey, Root, Trust};
 use serde_json::Value;
+
+/// The file a node keeps its record key in.
+pub const RECORD_KEY_FILE: &str = "record.key";
+/// The file a node keeps the household's first device in.
+pub const ROOT_FILE: &str = "root.json";
+
+fn invalid(error: impl std::fmt::Display) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string())
+}
 
 /// The file a node keeps its household in.
 #[derive(Clone, Debug)]
@@ -21,25 +30,60 @@ impl FileStore {
         })
     }
 
-    /// The household as kept; empty when there is none yet. A record this
-    /// build cannot read is skipped, and the others kept.
-    pub fn load(&self) -> std::io::Result<Household> {
+    /// The household as kept, trusting `trust`; empty when there is none
+    /// yet. A record this build cannot read, or that is not signed as
+    /// `trust` wants, is skipped, and the others kept.
+    pub fn load(&self, trust: Trust) -> std::io::Result<Household> {
+        let mut household = Household::trusting(trust);
         let text = match std::fs::read(&self.path) {
             Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Household::new())
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(household),
             Err(error) => return Err(error),
         };
         let values: Vec<Value> = serde_json::from_slice(&text)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let mut household = Household::new();
         household.merge(
             values
                 .into_iter()
                 .filter_map(|value| serde_json::from_value::<Record>(value).ok()),
         );
         Ok(household)
+    }
+
+    /// This node's record key: made once, then kept in the folder, readable
+    /// by its owner alone. Never sent.
+    pub fn record_key(&self) -> std::io::Result<RecordKey> {
+        let path = self.folder().join(RECORD_KEY_FILE);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => hushall_auth::unb64(text.trim())
+                .and_then(|seed| RecordKey::from_seed(&seed))
+                .ok_or_else(|| invalid("an unreadable record key")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let key = RecordKey::generate().map_err(|_| invalid("no random numbers"))?;
+                crate::node::write_private(&path, hushall_auth::b64(key.seed()).as_bytes())?;
+                Ok(key)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The household's first device, as the bench told it; None before.
+    pub fn root(&self) -> std::io::Result<Option<Root>> {
+        match std::fs::read(self.folder().join(ROOT_FILE)) {
+            Ok(text) => serde_json::from_slice(&text).map(Some).map_err(invalid),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Keeps the household's first device.
+    pub fn set_root(&self, root: &Root) -> std::io::Result<()> {
+        let text = serde_json::to_vec(root).map_err(invalid)?;
+        std::fs::write(self.folder().join(ROOT_FILE), text)
+    }
+
+    fn folder(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
     }
 
     /// Keeps `household` whole.
@@ -55,6 +99,7 @@ impl FileStore {
 
 #[cfg(test)]
 mod tests {
+    use hushall::testkit::{self, Kit};
     use hushall::{DeviceField, DeviceId, Hlc, Key};
     use serde_json::json;
 
@@ -71,14 +116,19 @@ mod tests {
     fn a_household_comes_back_as_saved_and_an_unreadable_record_is_skipped() {
         let dir = dir("round");
         let store = FileStore::open(&dir).unwrap();
-        assert_eq!(store.load().unwrap(), Household::new(), "nothing yet");
+        let kit = Kit::new("studio");
+        assert_eq!(
+            store.load(kit.trust("studio")).unwrap(),
+            Household::new(),
+            "nothing yet"
+        );
         let studio = DeviceId::new("studio").unwrap();
-        let mut household = Household::new();
+        let mut household = kit.household("studio");
         let mut hlc = Hlc::default();
         for (key, value) in [
             (
                 Key::Device(studio.clone(), DeviceField::Joined),
-                json!(true),
+                json!({"key": testkit::public("studio"), "kind": "mac", "admits": true}),
             ),
             (
                 Key::Device(studio.clone(), DeviceField::Name),
@@ -91,13 +141,43 @@ mod tests {
                 .unwrap();
         }
         store.save(&household).unwrap();
-        assert_eq!(store.load().unwrap(), household);
+        assert_eq!(store.load(kit.trust("studio")).unwrap(), household);
 
         let mut values: Value =
             serde_json::from_slice(&std::fs::read(dir.join("household.json")).unwrap()).unwrap();
         values.as_array_mut().unwrap().push(json!({"key": "usual"}));
+        // A record with no signature, as a build before signing kept it.
+        values.as_array_mut().unwrap().push(
+            json!({"key": "device/studio/name", "value": "Old", "at": {"wall_ms": 2_000, "n": 0, "by": "studio"}}),
+        );
         std::fs::write(dir.join("household.json"), values.to_string()).unwrap();
-        assert_eq!(store.load().unwrap(), household);
+        assert_eq!(store.load(kit.trust("studio")).unwrap(), household);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_record_key_is_made_once_and_the_root_kept() {
+        let dir = dir("key");
+        let store = FileStore::open(&dir).unwrap();
+        let key = store.record_key().unwrap();
+        assert_eq!(
+            store.record_key().unwrap().public(),
+            key.public(),
+            "made once"
+        );
+        assert_eq!(store.root().unwrap(), None);
+        let root = Kit::new("studio").root();
+        store.set_root(&root).unwrap();
+        assert_eq!(store.root().unwrap(), Some(root));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join(RECORD_KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0, "the owner's alone");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

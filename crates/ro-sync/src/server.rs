@@ -63,6 +63,14 @@ const MAX_CONNECTIONS_PER_PEER: usize = 2;
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long one whole exchange may take.
 const EXCHANGE_DEADLINE: Duration = Duration::from_secs(60);
+/// How long a connection may take to send its request head, before it has
+/// shown it is a device this computer knows. A stranger on the tailnet holds
+/// a slot no longer than this.
+const HEAD_WAIT: Duration = Duration::from_secs(5);
+/// The longest body read for a request that carries little: a request to
+/// link, a withdrawal, a GET. Read before the signature can be checked, so
+/// kept small.
+const SMALL_BODY_BYTES: usize = 16 * 1024;
 /// The saved session is read from the store at most this often.
 const SESSION_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -430,7 +438,10 @@ fn serve_connection(stream: &TcpStream, shared: &Shared) {
         .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)));
     if configured.is_ok() {
         let deadline = Instant::now() + EXCHANGE_DEADLINE;
-        let mut reader = BufReader::new(http::DeadlineStream::new(stream, deadline, IO_TIMEOUT));
+        // Short waits until the request names a device known here.
+        let head_deadline = Instant::now() + HEAD_WAIT;
+        let mut reader =
+            BufReader::new(http::DeadlineStream::new(stream, head_deadline, HEAD_WAIT));
         if let Some(reply) = respond(shared, &mut reader, deadline, auth::now_unix()) {
             let mut writer = stream;
             let reply_ts = auth::now_unix();
@@ -513,8 +524,10 @@ fn claim(head: &Head) -> Option<Claim<'_>> {
     })
 }
 
-/// Reads and answers one request; None when the peer went away.
-fn respond<R: Read>(
+/// Reads and answers one request; None when the peer went away. The
+/// reader's waits are short until the request names a device known here
+/// ([`http::Lengthen`]); then they last until `deadline`.
+fn respond<R: Read + http::Lengthen>(
     shared: &Shared,
     reader: &mut BufReader<R>,
     deadline: Instant,
@@ -570,7 +583,22 @@ fn respond<R: Read>(
         },
         Stage::Linked | Stage::Waiting => None,
     };
-    let length = match head.content_length(MAX_BODY_BYTES) {
+    // A device known here: its request may take the usual time. The body is
+    // read before its signature can be checked, so only the routes that
+    // carry much may send much.
+    reader.get_mut().lengthen(deadline, IO_TIMEOUT);
+    let carries_much = matches!(stage, Stage::Linked)
+        && method.as_str() == "POST"
+        && matches!(
+            path.as_str(),
+            "/v1/sync" | wire::STATE_PATH | wire::HOUSEHOLD_PATH
+        );
+    let cap = if carries_much {
+        MAX_BODY_BYTES
+    } else {
+        SMALL_BODY_BYTES
+    };
+    let length = match head.content_length(cap) {
         Ok(length) => length,
         Err(error) => return http_failure(&error),
     };
@@ -686,6 +714,9 @@ fn respond<R: Read>(
             .map(|mut hello| {
                 if shared.household {
                     hello.features.push(wire::FEATURE_HOUSEHOLD.to_owned());
+                    hello
+                        .features
+                        .push(wire::FEATURE_HOUSEHOLD_SIGNED.to_owned());
                 }
                 hello
             })
@@ -741,6 +772,12 @@ fn respond<R: Read>(
                 Err(household::HouseholdError::Unreadable) => {
                     signed(400, br#"{"error":"refused"}"#.to_vec())
                 }
+                // A build before signed records: it is told to update, and
+                // nothing it sent is kept.
+                Err(household::HouseholdError::Outdated) => signed(
+                    426,
+                    format!(r#"{{"error":"{}"}}"#, wire::UPDATE_REFUSAL).into_bytes(),
+                ),
                 Err(household::HouseholdError::Sidecar(_)) => plain(500, "state"),
             });
         }
@@ -1120,6 +1157,72 @@ mod tests {
         let replayed = signed_request(&fx.link, &secret, sync, now, "n8", body, None);
         assert_eq!(raw(addr, &replayed), 400);
         assert_eq!(raw(addr, &replayed), 401, "replay");
+    }
+
+    /// The verifier's eighth finding: a body is read before its signature
+    /// can be checked, so only a known device on a route that carries much
+    /// may send much, and a connection that names no device is not waited
+    /// for long.
+    #[test]
+    fn a_large_body_is_read_only_where_a_known_device_may_send_one() {
+        let fx = fixture();
+        let addr = fx.server.local_addr();
+        let secret = fx.link.secret().to_vec();
+        let now = auth::now_unix();
+        let large = Some(SMALL_BODY_BYTES + 1);
+        // Unread and refused at once: the body never comes.
+        assert_eq!(
+            raw(
+                addr,
+                &signed_request(&fx.link, &secret, "/v1/other", now, "b1", b"", large)
+            ),
+            413,
+            "a route that carries little"
+        );
+        let sidecar = Sidecar::open(&fx.dir).unwrap();
+        let waiting = sidecar.add_pending_device("iPad", now).unwrap();
+        let waiting_link = PairingLink::new(
+            sidecar.mac_id().unwrap(),
+            waiting.id,
+            None,
+            vec![addr.ip()],
+            addr.port(),
+            &waiting.secret,
+        )
+        .unwrap();
+        assert_eq!(
+            raw(
+                addr,
+                &signed_request(
+                    &waiting_link,
+                    &waiting.secret,
+                    "/v1/link",
+                    now,
+                    "b2",
+                    b"",
+                    large
+                )
+            ),
+            413,
+            "a device not allowed yet"
+        );
+        // A known device's sync may be as large as ever: it is read (and
+        // then found unsigned for what came).
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let head = signed_request(&fx.link, &secret, "/v1/sync", now, "b3", b"", large);
+        stream.write_all(&head).unwrap();
+        stream.write_all(&vec![b' '; SMALL_BODY_BYTES + 1]).unwrap();
+        let mut reader = BufReader::new(&stream);
+        let reply = http::read_head(&mut reader, Instant::now() + Duration::from_secs(10)).unwrap();
+        assert_eq!(reply.start[1], "401");
+        // A connection that sends nothing is let go after the short wait,
+        // not the fifteen seconds a known device gets per read.
+        let started = Instant::now();
+        let silent = TcpStream::connect(addr).unwrap();
+        let mut reader = BufReader::new(&silent);
+        let reply = http::read_head(&mut reader, Instant::now() + Duration::from_secs(30));
+        assert!(started.elapsed() < IO_TIMEOUT, "{:?}", started.elapsed());
+        assert!(reply.is_err() || reply.unwrap().start[1] == "408");
     }
 
     #[test]

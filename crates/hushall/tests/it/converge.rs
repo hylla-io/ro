@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use hushall::sim::{Rng, SimClock, SimLink, SimNet};
+use hushall::testkit::{public, Kit};
 use hushall::{DeviceField, DeviceId, Household, Key, Member, Thing, EXCHANGE_PATH};
 use serde_json::{json, Value};
 
@@ -122,7 +123,10 @@ fn run(seed: u64) -> String {
         .map(|(name, computer)| {
             // Each clock is off by up to a minute either way.
             let clock = Rc::new(SimClock::at(START_MS - 60_000 + rng.below(120_000)));
-            let member = Rc::new(RefCell::new(Member::new(id(name), Household::new())));
+            let member = Rc::new(RefCell::new(Member::new(
+                id(name),
+                Kit::new("studio").household(name),
+            )));
             (id(name), member, clock, *computer)
         })
         .collect();
@@ -151,7 +155,11 @@ fn run(seed: u64) -> String {
             .edit(
                 &*studio.clock,
                 Key::Device(device.clone(), DeviceField::Joined),
-                json!(true),
+                json!({
+                    "key": public(device.as_str()),
+                    "kind": if device.as_str() == "iphone" { "iphone" } else { "mac" },
+                    "admits": device.as_str() != "iphone",
+                }),
             )
             .unwrap();
     }

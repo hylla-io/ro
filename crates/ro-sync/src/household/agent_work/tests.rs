@@ -1,6 +1,11 @@
 use std::collections::BTreeSet;
 
-use hushall::{DeviceField, DeviceId, Fallback, Hlc, Household, Key, Live, Unavailable};
+use std::collections::BTreeMap;
+
+use hushall::{
+    DeviceField, DeviceId, Fallback, Hlc, Household, Key, Live, RecordKey, Root, Signer, Trust,
+    Unavailable,
+};
 use serde_json::{json, Value};
 
 use super::*;
@@ -16,35 +21,69 @@ fn me() -> Me {
     }
 }
 
-/// Writes records as `by`, at a time that only grows.
+/// Writes records as `by`, each signed with its own key, at a time that
+/// only grows. "mac" is the household's first device.
 struct Book {
     household: Household,
     hlc: Hlc,
     at: u64,
+    root: String,
+    signers: BTreeMap<String, Signer>,
 }
 
 impl Book {
     fn new() -> Self {
+        Self::rooted("mac", RecordKey::generate().unwrap())
+    }
+
+    /// A book whose first device is `root`, signing with `key`.
+    fn rooted(root: &str, key: RecordKey) -> Self {
+        let first = Signer::new(id(root), key);
+        let household = Household::trusting(Trust {
+            label: crate::auth::SCHEME.record_label,
+            root: Some(Root {
+                id: id(root),
+                key: first.public(),
+            }),
+            signer: None,
+        });
         Self {
-            household: Household::new(),
+            household,
             hlc: Hlc::default(),
             at: 1_000,
+            root: root.to_owned(),
+            signers: BTreeMap::from([(root.to_owned(), first)]),
         }
+    }
+
+    fn signer(&mut self, by: &str) -> Signer {
+        self.signers
+            .entry(by.to_owned())
+            .or_insert_with(|| Signer::new(id(by), RecordKey::generate().unwrap()))
+            .clone()
     }
 
     fn put(&mut self, by: &str, key: Key, value: Value) -> &mut Self {
         self.at += 1;
+        let signer = self.signer(by);
         self.household
-            .write(&id(by), &mut self.hlc, self.at, key, value)
+            .write_as(&signer, &mut self.hlc, self.at, key, value)
             .unwrap();
         self
     }
 
-    /// A device that joined and named itself.
+    /// A device the first device admitted (or the first device itself),
+    /// that named itself.
     fn device(&mut self, who: &str, name: &str, kind: &str) -> &mut Self {
-        self.put(who, Key::Device(id(who), DeviceField::Joined), json!(true))
-            .put(who, Key::Device(id(who), DeviceField::Name), json!(name))
-            .put(who, Key::Device(id(who), DeviceField::Kind), json!(kind))
+        let key = self.signer(who).public();
+        let admits = !matches!(kind, "iphone" | "ipad");
+        let root = self.root.clone();
+        self.put(
+            &root,
+            Key::Device(id(who), DeviceField::Joined),
+            json!({"key": key, "kind": kind, "admits": admits}),
+        )
+        .put(who, Key::Device(id(who), DeviceField::Name), json!(name))
     }
 
     fn grant(&mut self, by: &str, to: &str) -> &mut Self {
@@ -353,9 +392,9 @@ mod edits {
     fn two() -> (Sidecar, DeviceId) {
         let sidecar = Sidecar::in_memory().unwrap();
         let own = id(&sidecar.member_id().unwrap());
-        let mut book = Book::new();
-        book.device("air", "my-air", "mac")
-            .device(own.as_str(), "my-mac", "mac");
+        let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
+        book.device(own.as_str(), "my-mac", "mac")
+            .device("air", "my-air", "mac");
         hushall::Store::keep(
             &sidecar,
             &book.household.records().cloned().collect::<Vec<_>>(),

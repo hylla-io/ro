@@ -22,6 +22,7 @@ use hushall_auth::{Headers, Scheme};
 pub const SCHEME: Scheme = Scheme {
     code_label: "ro-sync pairing code v1",
     key_label: "ro-sync device key v1",
+    record_label: "ro-sync household record v1",
     headers: Headers {
         device: "x-zs-device",
         ts: "x-zs-ts",

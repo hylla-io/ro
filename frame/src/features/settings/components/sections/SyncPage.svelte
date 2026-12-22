@@ -203,6 +203,15 @@
   // Only the computer that keeps the rooms takes devices and holds what
   // synced deletes removed; one that joined it shows neither.
   const hosts = $derived(status?.hosts ?? true);
+  // On a computer that joined another, a removal from every computer takes
+  // hold on the computer that keeps the rooms only once it hears of it.
+  const removeDescription = $derived(
+    !removing?.everywhere
+      ? m.sync_remove_body()
+      : !hosts && status?.keeper
+        ? m.sync_remove_everywhere_later({ name: status.keeper })
+        : m.sync_remove_everywhere(),
+  );
 
   const deviceIcon = (kind: string | null) => (isComputer(kind) ? ComputerIcon : SmartPhone01Icon);
 
@@ -476,7 +485,7 @@
     }
   }
   title={removing ? m.sync_remove_title({ name: removing.name }) : ""}
-  description={removing?.everywhere ? m.sync_remove_everywhere() : m.sync_remove_body()}
+  description={removeDescription}
 >
   <form
     onsubmit={(event) => {

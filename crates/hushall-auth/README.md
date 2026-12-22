@@ -9,6 +9,7 @@ In prose the name is hushåll ("household" in Swedish); the crate id is plain AS
   A reply signs with the method `REPLY`, so it answers one request and no other.
 - `ReplayGuard` and `timestamp_fresh`: a captured request does not run twice, and a request more than 120 seconds off is refused.
 - `pairing_code` and `linked_secret`: the six digits both screens show while a person approves a device, and the secret that device signs with afterwards.
+- `RecordKey` and `verify_record`: Ed25519 (ring) for household records; the seed stays in `Zeroizing` and `Debug` shows only the public half. Known answer: RFC 8032 test 1.
 - `seal` and `open`: ChaCha20-Poly1305 under a key derived (HKDF-SHA256) from a shared secret and a label.
 - `new_id`, `random_bytes`, `b64`, `unb64`: random ids and URL-safe base64.
 

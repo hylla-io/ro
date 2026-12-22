@@ -132,7 +132,7 @@ pub trait Machines {
 type Scenario = fn(&mut dyn Machines) -> Result<(), String>;
 
 /// The scenarios, in order: each starts from where the one before left.
-pub const SCENARIOS: [(&str, Scenario); 7] = [
+pub const SCENARIOS: [(&str, Scenario); 8] = [
     ("join and converge", join),
     (
         "the runner sleeps and the asker starts the run on the next computer",
@@ -158,6 +158,10 @@ pub const SCENARIOS: [(&str, Scenario); 7] = [
         "an introduction reaches both sides, a sleeping one when it wakes, and a removal ends it",
         introduction,
     ),
+    (
+        "a member that lies is ignored and can be removed",
+        liar_is_ignored,
+    ),
 ];
 
 /// Starts every device, introduces them, and runs every scenario.
@@ -166,6 +170,7 @@ pub fn run(machines: &mut dyn Machines, say: &mut dyn FnMut(&str)) -> Result<(),
     for spec in &NODES {
         machines.start(spec)?;
     }
+    trust(machines)?;
     introduce(machines)?;
     say(&format!(
         "ok   {} devices started and introduced ({} ms)",
@@ -196,6 +201,23 @@ fn dump(machines: &mut dyn Machines) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Every device learns the first device, Studio, and its key: as a
+/// computer that joins learns it from the computer it joins.
+fn trust(m: &mut dyn Machines) -> Result<(), String> {
+    let root = json!({ "id": "studio", "key": key_of(m, "studio")? });
+    for spec in &NODES {
+        m.control(spec.id, "/control/trust", &json!({ "root": root }))?;
+    }
+    Ok(())
+}
+
+/// The public key `id` signs its records with.
+fn key_of(m: &mut dyn Machines, id: &str) -> Result<Value, String> {
+    let key = state(m, id)?["key"].clone();
+    check(key.is_string(), || format!("{id} names no key"))?;
+    Ok(key)
 }
 
 /// Each pair of devices gets a secret of its own, but the two
@@ -310,14 +332,29 @@ const WORK: &str = "room.agent/work";
 const NOTES: &str = "room.agent/notes";
 
 fn join(m: &mut dyn Machines) -> Result<(), String> {
-    // The first computer adds every device; each computer lets the phone
-    // (and Cloud) start work on it; each device names itself.
+    // The first computer admits every device with its key, a computer as
+    // one that may admit others; each computer lets the phone (and Cloud)
+    // start work on it; each device names itself once it holds its own
+    // admission, so its records are stamped after it.
     for spec in &NODES {
+        let (kind, admits) = if spec.listens {
+            ("mac", true)
+        } else {
+            ("iphone", false)
+        };
+        let key = key_of(m, spec.id)?;
         edit(
             m,
             "studio",
             &format!("device/{}/joined", spec.id),
-            json!(true),
+            json!({ "key": key, "kind": kind, "admits": admits }),
+        )?;
+    }
+    for spec in &NODES {
+        until(
+            &format!("{} holds its admission", spec.id),
+            Duration::from_secs(20),
+            || Ok((state(m, spec.id)?["admitted"] == true).then_some(())),
         )?;
     }
     for by in ["studio", "air", "cloud"] {
@@ -636,6 +673,87 @@ fn introduction(m: &mut dyn Machines) -> Result<(), String> {
     check(after.is_err(), || {
         format!("a removed device still exchanged: {after:?}")
     })
+}
+
+fn liar_is_ignored(m: &mut dyn Machines) -> Result<(), String> {
+    // Air signs, with its own key, a grant and a name in Studio's name, an
+    // admission of a device no one admitted in Studio's name, and a removal
+    // of Studio stamped ten minutes ago, and sends them to Studio.
+    let refused_before = state(m, "studio")?["refused"].as_u64().unwrap_or(0);
+    let ghost_key = key_of(m, "air")?;
+    let lies = json!([
+        { "key": "grant/studio/air", "value": true, "by": "studio" },
+        { "key": "device/studio/name", "value": "Taken", "by": "studio" },
+        {
+            "key": "device/ghost/joined",
+            "value": { "key": ghost_key, "kind": "mac", "admits": true },
+            "by": "studio"
+        },
+        {
+            "key": "device/studio/removed",
+            "value": true,
+            "by": "air",
+            "shift_ms": -TEN_MINUTES_MS
+        },
+    ]);
+    let sent = m.control(
+        "air",
+        "/control/lie",
+        &json!({ "peer": "studio", "records": lies }),
+    )?;
+    check(sent["sent"] == 4, || format!("Air sent {sent}"))?;
+    let stayed = ["studio", "late", "fast"];
+    // Each honest device's copy stays as it was: Studio named Studio, no
+    // ghost, no grant to Air, Studio not removed.
+    std::thread::sleep(Duration::from_millis(3 * TICK_MS));
+    for id in stayed {
+        let state = state(m, id)?;
+        check(named(&state, "studio").as_deref() == Some("Studio"), || {
+            format!("{id}: Studio is named {:?}", named(&state, "studio"))
+        })?;
+        check(named(&state, "ghost").is_none(), || {
+            format!("{id} lists the ghost")
+        })?;
+        let granted = state["grants"]
+            .as_array()
+            .is_some_and(|grants| grants.contains(&json!(["studio", "air"])));
+        check(!granted, || format!("{id} holds a forged grant"))?;
+        let removed = state["removed"]
+            .as_array()
+            .is_some_and(|removed| removed.contains(&json!("studio")));
+        check(!removed, || format!("{id} took the backdated removal"))?;
+    }
+    let refused = state(m, "studio")?["refused"].as_u64().unwrap_or(0);
+    check(refused > refused_before, || {
+        format!("Studio refused {refused}, as before")
+    })?;
+    // Studio removes Air; the removal reaches the others, and Air is
+    // refused.
+    edit(m, "studio", "device/air/removed", json!(true))?;
+    for id in ["late", "fast"] {
+        until(
+            "the liar's removal reaches the others",
+            Duration::from_secs(15),
+            || {
+                let state = state(m, id)?;
+                Ok(state["removed"]
+                    .as_array()
+                    .is_some_and(|removed| removed.contains(&json!("air")))
+                    .then_some(()))
+            },
+        )?;
+    }
+    let exchange = m.control("air", "/control/exchange", &json!({ "peer": "studio" }));
+    check(
+        exchange
+            .as_ref()
+            .is_err_and(|e| e.contains("that device was removed")),
+        || format!("Air's exchange: {exchange:?}"),
+    )?;
+    until("the others agree", Duration::from_secs(15), || {
+        converged(m, &stayed)
+    })
+    .map(|_| ())
 }
 
 /// Devices as processes of this computer.

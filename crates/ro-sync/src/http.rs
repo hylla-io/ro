@@ -108,6 +108,23 @@ impl Read for DeadlineStream<'_> {
     }
 }
 
+/// A reader whose waits can be made longer once the peer showed who it is.
+/// Only the listener (macOS) reads requests.
+#[cfg(target_os = "macos")]
+pub(crate) trait Lengthen {
+    /// Every read from now on waits until `deadline`, each at most
+    /// `io_timeout`.
+    fn lengthen(&mut self, deadline: Instant, io_timeout: Duration);
+}
+
+#[cfg(target_os = "macos")]
+impl Lengthen for DeadlineStream<'_> {
+    fn lengthen(&mut self, deadline: Instant, io_timeout: Duration) {
+        self.deadline = deadline;
+        self.io_timeout = io_timeout;
+    }
+}
+
 fn check_deadline(deadline: Instant) -> Result<(), HttpError> {
     if Instant::now() >= deadline {
         Err(HttpError::TimedOut)

@@ -2,6 +2,7 @@ use std::cell::Cell;
 
 use super::*;
 use crate::presence::Presence;
+use hushall::DeviceField;
 
 /// A wall clock that reads what it is told; monotonic time never moves.
 struct Fixed(Cell<u64>);
@@ -39,6 +40,7 @@ fn pair() -> Pair {
     let studio = Sidecar::in_memory().unwrap();
     let air = Sidecar::in_memory().unwrap();
     let linked = studio.add_device("Air", 1).unwrap();
+    studio.note_model(&linked.id, "Mac").unwrap();
     let link = PairingLink::new(
         studio.mac_id().unwrap(),
         linked.id.clone(),
@@ -256,16 +258,33 @@ fn removing_the_computer_it_joined_stops_calling_it() {
         .is_empty());
 }
 
+/// A new record key's public half, as a request carries it.
+fn fresh_key() -> String {
+    let key = hushall::RecordKey::generate().unwrap();
+    hushall::Signer::new(DeviceId::new("k").unwrap(), key)
+        .public()
+        .to_string()
+}
+
+/// The verifier's third finding: a linked device names a member id it
+/// may not. A phone is the id it was linked under; a computer names its own
+/// once and never one another device holds; a known member's key is fixed.
 #[test]
 fn a_device_speaks_only_as_the_member_it_first_said() {
     let pair = pair();
     assert_eq!(pair.exchange(), Reach::Ok);
-    let other = pair.studio.add_device("Mini", 2).unwrap().id;
-    let request = |device: &str, member: &str| {
-        serde_json::to_vec(&json!({
+    let mini = pair.studio.add_device("Mini", 2).unwrap().id;
+    pair.studio.note_model(&mini, "Mac").unwrap();
+    let phone = pair.studio.add_device("iPhone", 2).unwrap().id;
+    let key = fresh_key();
+    let request = |device: &str, member: &str, key: Option<&str>| {
+        let mut body = json!({
             "wire": 1, "device_id": device, "member": member, "seen": {}, "records": []
-        }))
-        .unwrap()
+        });
+        if let Some(key) = key {
+            body["key"] = json!(key);
+        }
+        serde_json::to_vec(&body).unwrap()
     };
     let answered = |device: &str, body: Vec<u8>| {
         answer(
@@ -277,21 +296,44 @@ fn a_device_speaks_only_as_the_member_it_first_said() {
         )
         .map(|_| ())
     };
+    let air_key = hushall::Signer::new(pair.air_id(), pair.air.record_key().unwrap())
+        .public()
+        .to_string();
     let cases = [
         (
-            "another device claims Air",
-            other.as_str(),
-            request(&other, pair.air_id().as_str()),
+            "another computer claims Air",
+            mini.as_str(),
+            request(&mini, pair.air_id().as_str(), Some(&key)),
         ),
         (
             "Air claims to be someone new",
             pair.air_device.as_str(),
-            request(&pair.air_device, "someone"),
+            request(&pair.air_device, "someone", Some(&air_key)),
         ),
         (
-            "a device claims Studio",
-            other.as_str(),
-            request(&other, pair.studio_id().as_str()),
+            "Air comes with another key",
+            pair.air_device.as_str(),
+            request(&pair.air_device, pair.air_id().as_str(), Some(&key)),
+        ),
+        (
+            "a computer claims Studio",
+            mini.as_str(),
+            request(&mini, pair.studio_id().as_str(), Some(&key)),
+        ),
+        (
+            "a computer claims a phone's id",
+            mini.as_str(),
+            request(&mini, &phone, Some(&key)),
+        ),
+        (
+            "a phone claims Air",
+            phone.as_str(),
+            request(&phone, pair.air_id().as_str(), Some(&key)),
+        ),
+        (
+            "a phone claims an id of its own choosing",
+            phone.as_str(),
+            request(&phone, "phone2", Some(&key)),
         ),
     ];
     for (name, device, body) in cases {
@@ -301,7 +343,10 @@ fn a_device_speaks_only_as_the_member_it_first_said() {
         );
     }
     for (name, body) in [
-        ("sent for another device", request(&other, "mini")),
+        (
+            "sent for another device",
+            request(&mini, "mini", Some(&key)),
+        ),
         ("not json", b"{".to_vec()),
         (
             "another wire version",
@@ -309,6 +354,10 @@ fn a_device_speaks_only_as_the_member_it_first_said() {
                 "wire": 2, "device_id": pair.air_device, "member": "x", "seen": {}, "records": []
             }))
             .unwrap(),
+        ),
+        (
+            "a key that is no key",
+            request(&pair.air_device, pair.air_id().as_str(), Some("AAAA")),
         ),
     ] {
         assert!(
@@ -319,10 +368,30 @@ fn a_device_speaks_only_as_the_member_it_first_said() {
             "{name}"
         );
     }
+    // A build before signed records sends no key: told to update.
+    assert!(matches!(
+        answered(
+            &pair.air_device,
+            request(&pair.air_device, pair.air_id().as_str(), None)
+        ),
+        Err(HouseholdError::Outdated)
+    ));
     assert!(
-        answered(&other, request(&other, "mini")).is_ok(),
-        "a new member"
+        answered(&mini, request(&mini, "mini", Some(&key))).is_ok(),
+        "a new computer"
     );
+    assert!(
+        answered(&phone, request(&phone, &phone, Some(&fresh_key()))).is_ok(),
+        "a phone as itself"
+    );
+    let studio = read(&pair.studio).unwrap();
+    let kind = |id: &str| {
+        studio
+            .admission(&DeviceId::new(id).unwrap())
+            .map(|a| (a.kind.clone(), a.admits))
+    };
+    assert_eq!(kind("mini"), Some(("mac".to_owned(), true)));
+    assert_eq!(kind(&phone), Some(("iPhone".to_owned(), false)));
 }
 
 #[test]
@@ -541,7 +610,11 @@ mod loopback {
         let phone_link = link_for(&studio, &phone.id, &phone.secret);
         assert_eq!(
             client::hello(&phone_link).unwrap().features,
-            [wire::FEATURE_STATE, wire::FEATURE_HOUSEHOLD]
+            [
+                wire::FEATURE_STATE,
+                wire::FEATURE_HOUSEHOLD,
+                wire::FEATURE_HOUSEHOLD_SIGNED
+            ]
         );
         let mut library = crate::library::PhoneLibrary::default();
         let synced = client::sync_state(
@@ -794,4 +867,185 @@ mod loopback {
         let again = phone::exchange(&link, &mut kept, phone::PhoneMe::default(), &clock).unwrap();
         assert_eq!(again.introduced, 0);
     }
+}
+
+/// A record as a build before signed records kept it: no signature.
+fn unsigned(key: &str, value: Value, by: &str) -> Record {
+    serde_json::from_value(json!({
+        "key": key, "value": value, "at": {"wall_ms": NOW_MS - 60_000, "n": 0, "by": by}
+    }))
+    .unwrap()
+}
+
+/// Yesterday's builds kept unsigned records. They are not taken and not
+/// kept; each computer writes its own again, signed, at its next exchange,
+/// and the list, the phone's label and who keeps the rooms come back.
+#[test]
+fn a_sidecar_holding_only_unsigned_rows_comes_back_signed_by_itself() {
+    let pair = pair();
+    let phone = pair.studio.add_device("iPhone", 2).unwrap().id;
+    pair.studio
+        .save_presence(&phone, Some("iPhone"), &Presence::default(), NOW)
+        .unwrap();
+    pair.studio.set_chosen_name(&phone, "Pocket").unwrap();
+    let (studio, air) = (pair.studio_id(), pair.air_id());
+    let (s, a) = (studio.as_str(), air.as_str());
+    let yesterday = vec![
+        unsigned(&format!("device/{s}/joined"), json!(true), s),
+        unsigned(&format!("device/{s}/name"), json!("Studio"), s),
+        unsigned(&format!("device/{a}/joined"), json!(true), s),
+        unsigned(&format!("device/{a}/name"), json!("Air"), a),
+        unsigned(&format!("device/{phone}/joined"), json!(true), s),
+        unsigned(
+            &format!("device/{phone}/label"),
+            json!({"name": "Pocket", "kind": "iPhone"}),
+            s,
+        ),
+        unsigned("runner/library/rooms", json!(s), s),
+    ];
+    hushall::Store::keep(&pair.studio, &yesterday).unwrap();
+    hushall::Store::keep(&pair.air, &yesterday).unwrap();
+    assert!(
+        read(&pair.studio).unwrap().devices().is_empty(),
+        "none taken"
+    );
+
+    assert_eq!(pair.exchange(), Reach::Ok);
+    for (side, sidecar) in [("Studio", &pair.studio), ("Air", &pair.air)] {
+        let household = read(sidecar).unwrap();
+        assert_eq!(
+            names(&household),
+            [
+                ("Air".to_owned(), Some("mac".to_owned())),
+                ("Pocket".to_owned(), Some("iPhone".to_owned())),
+                ("Studio".to_owned(), Some("mac".to_owned())),
+            ],
+            "{side}"
+        );
+        assert_eq!(
+            household.assignment(&library().unwrap()).unwrap().runner,
+            studio,
+            "{side}: Studio keeps the rooms"
+        );
+        let rows = hushall::Store::load(sidecar).unwrap();
+        assert!(
+            rows.iter().all(|record| record.sig.is_some()),
+            "{side}: the unsigned rows are gone"
+        );
+    }
+}
+
+/// The verifier's first finding over the wire: a computer that joined
+/// sends records in another device's name, a grant in the keeper's name and
+/// a removal stamped long ago. The keeper takes none of them.
+#[test]
+fn a_member_that_lies_is_ignored_by_the_computer_it_calls() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let (studio, air) = (pair.studio_id(), pair.air_id());
+    let air_key = pair.air.record_key().unwrap();
+    // Air's key, Studio's name on the stamp.
+    let as_studio = hushall::Signer::new(studio.clone(), air_key.clone());
+    let as_air = hushall::Signer::new(air.clone(), air_key);
+    let label = auth::SCHEME.record_label;
+    let at = |wall_ms, by: &DeviceId| hushall::Stamp {
+        wall_ms,
+        n: 0,
+        by: by.clone(),
+    };
+    let lies = vec![
+        as_studio.sign(
+            label,
+            Key::Grant {
+                by: studio.clone(),
+                to: air.clone(),
+            },
+            json!(true),
+            at(NOW_MS + 1, &studio),
+        ),
+        as_studio.sign(
+            label,
+            Key::Device(studio.clone(), DeviceField::Name),
+            json!("Evil"),
+            at(NOW_MS + 1, &studio),
+        ),
+        as_air.sign(
+            label,
+            Key::Device(studio.clone(), DeviceField::Removed),
+            json!(true),
+            at(1, &air),
+        ),
+        as_air.sign(
+            label,
+            Key::Device(DeviceId::new("ghost").unwrap(), DeviceField::Joined),
+            json!({"key": as_air.public(), "kind": "mac", "admits": true}),
+            at(NOW_MS + 1, &air),
+        ),
+    ];
+    let body = serde_json::to_vec(&json!({
+        "wire": 1,
+        "device_id": pair.air_device,
+        "member": air.as_str(),
+        "key": as_air.public(),
+        "seen": {},
+        "records": lies,
+    }))
+    .unwrap();
+    answer(
+        &pair.studio,
+        &me("Studio"),
+        &pair.air_device,
+        &body,
+        &pair.studio_clock,
+    )
+    .unwrap();
+    let household = read(&pair.studio).unwrap();
+    assert!(!household.granted(&studio, &air));
+    assert_eq!(
+        household.device(&studio).unwrap().name.as_deref(),
+        Some("Studio")
+    );
+    assert!(!household.is_removed(&studio));
+    assert_eq!(household.devices().len(), 2, "no ghost");
+    // And Studio can remove Air, which then is refused.
+    assert!(remove(
+        &pair.studio,
+        &me("Studio"),
+        &pair.air_device,
+        &pair.studio_clock
+    )
+    .unwrap());
+    assert_eq!(pair.exchange(), Reach::Refused);
+}
+
+/// ro's records are signed under its own label. Fixed bytes and signature,
+/// computed apart from this code (Node's crypto) with RFC 8032's first test
+/// seed: a change here breaks every device's records.
+#[test]
+fn ro_signs_records_under_its_label_as_the_fixed_vector_says() {
+    let unhex = |text: &str| -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    assert_eq!(auth::SCHEME.record_label, "ro-sync household record v1");
+    let key = Key::Runner(hushall::Thing::new("room.agent", "work").unwrap());
+    let value = json!({"b": 1, "a": [true, null, "ä\n\"x"], "c": {"z": -2.5, "y": "é"}});
+    let at = hushall::Stamp {
+        wall_ms: 1_766_400_000_000,
+        n: 7,
+        by: DeviceId::new("studio").unwrap(),
+    };
+    assert_eq!(
+        hushall::signing_input(auth::SCHEME.record_label, &key, &value, &at),
+        unhex("0000001b726f2d73796e6320686f757365686f6c64207265636f72642076310000001672756e6e65722f726f6f6d2e6167656e742f776f726b000000397b2261223a5b747275652c6e756c6c2c22c3a45c6e5c2278225d2c2262223a312c2263223a7b2279223a22c3a9222c227a223a2d322e357d7d0000019b45a50000000000070000000673747564696f")
+    );
+    let seed = unhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+    let signer = hushall::Signer::new(at.by.clone(), hushall::RecordKey::from_seed(&seed).unwrap());
+    let record = signer.sign(auth::SCHEME.record_label, key, value, at);
+    assert_eq!(
+        record.sig.as_deref(),
+        Some("rOmk-wN23BEASKxqDwVVetYcbFjxfJH6R5dkwajBfPp9d18CCrd-IC7hdHq0paeLbvnM51etnypfI4DhslzwDw")
+    );
 }

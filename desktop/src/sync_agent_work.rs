@@ -341,7 +341,9 @@ fn hushall_clock() -> ro_sync::household::hushall::SystemClock {
 mod tests {
     use super::*;
     use ro_sync::household::agent_work::{room_work, Heard};
-    use ro_sync::household::hushall::{DeviceField, Hlc, Household, Key};
+    use ro_sync::household::hushall::{
+        DeviceField, Hlc, Household, Key, RecordKey, Root, Signer, Trust,
+    };
     use ro_sync::household::Me;
     use serde_json::{json, Value};
 
@@ -349,21 +351,38 @@ mod tests {
         DeviceId::new(text).unwrap()
     }
 
+    /// The signer of `name`, its key made from its name (tests only).
+    fn signer(name: &str) -> Signer {
+        let mut seed = [9u8; 32];
+        for (n, byte) in name.bytes().enumerate() {
+            seed[n % 32] ^= byte;
+        }
+        Signer::new(id(name), RecordKey::from_seed(&seed).unwrap())
+    }
+
     fn put(household: &mut Household, hlc: &mut Hlc, by: &str, key: Key, value: Value) {
-        household.write(&id(by), hlc, 5, key, value).unwrap();
+        household.write_as(&signer(by), hlc, 5, key, value).unwrap();
     }
 
     /// my-mac (this one), my-air and my-mini; my-air lets this one start work.
     fn household(room: Option<(&str, Value)>) -> Household {
-        let mut household = Household::new();
+        // my-mac is the household's first device and admits the others.
+        let mut household = Household::trusting(Trust {
+            label: ro_sync::auth::SCHEME.record_label,
+            root: Some(Root {
+                id: id("mac"),
+                key: signer("mac").public(),
+            }),
+            signer: None,
+        });
         let mut hlc = Hlc::default();
         for (who, name) in [("mac", "my-mac"), ("air", "my-air"), ("mini", "my-mini")] {
             put(
                 &mut household,
                 &mut hlc,
-                who,
+                "mac",
                 Key::Device(id(who), DeviceField::Joined),
-                json!(true),
+                json!({"key": signer(who).public(), "kind": "mac", "admits": true}),
             );
             put(
                 &mut household,
@@ -371,13 +390,6 @@ mod tests {
                 who,
                 Key::Device(id(who), DeviceField::Name),
                 json!(name),
-            );
-            put(
-                &mut household,
-                &mut hlc,
-                who,
-                Key::Device(id(who), DeviceField::Kind),
-                json!("mac"),
             );
         }
         put(

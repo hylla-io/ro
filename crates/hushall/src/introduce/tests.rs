@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::json;
 
 use super::*;
+use crate::testkit::{public, signer, Kit};
 use crate::{DeviceField, Hlc, Key};
 
 fn id(text: &str) -> DeviceId {
@@ -14,11 +15,13 @@ fn id(text: &str) -> DeviceId {
 fn household() -> Household {
     let studio = id("studio");
     let mut hlc = Hlc::default();
-    let mut household = Household::new();
+    let mut household = Kit::new("studio").household("studio");
     let mut now = 1_000;
     let mut put = |household: &mut Household, key: Key, value| {
         now += 1;
-        household.write(&studio, &mut hlc, now, key, value).unwrap();
+        household
+            .write_as(&signer(studio.as_str()), &mut hlc, now, key, value)
+            .unwrap();
     };
     for (device, kind) in [
         ("studio", "mac"),
@@ -31,7 +34,7 @@ fn household() -> Household {
         put(
             &mut household,
             Key::Device(id(device), DeviceField::Joined),
-            json!(true),
+            json!({"key": public(device), "kind": kind, "admits": kind == "mac"}),
         );
         put(
             &mut household,

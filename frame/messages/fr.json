@@ -180,6 +180,7 @@
   "sync_other_sync_off": "La synchronisation est désactivée sur {name}.",
   "sync_other_through": "Associé à {via}.",
   "sync_remove_everywhere": "Il est retiré de chaque ordinateur et ne se synchronise plus. L’historique déjà synchronisé reste. Pour le resynchroniser, associez-le à nouveau.",
+  "sync_remove_everywhere_later": "Il est retiré de chaque ordinateur et ne se synchronise plus. {name} cesse de l’accepter dès que {name} l’apprend. Pour cela, les deux ordinateurs doivent être réveillés. L’historique déjà synchronisé reste.",
   "sync_add_title": "Ajouter un appareil",
   "sync_add_description": "Un téléphone ou une tablette scanne un code et touche « Pair ». Un autre ordinateur utilise « Rejoindre avec un lien ». Ensuite, vous choisissez « Autoriser » ici.",
   "sync_add_kind": "Que voulez-vous ajouter ?",

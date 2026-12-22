@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use hushall::{
-    Clock, DeviceField, DeviceId, Household, Key, Member, SystemClock, Transport, TransportError,
+    Clock, DeviceField, DeviceId, Key, Member, SystemClock, Transport, TransportError,
     EXCHANGE_PATH,
 };
 use hushall_auth::{Headers, Scheme};
@@ -23,6 +23,7 @@ use crate::{
 const SCHEME: Scheme = Scheme {
     code_label: "test code v1",
     key_label: "test key v1",
+    record_label: "test record v1",
     headers: Headers {
         device: "X-Device",
         ts: "X-Ts",
@@ -505,7 +506,11 @@ fn stopping_frees_the_address() {
 fn two_members_keep_one_household_over_http() {
     let system: SharedClock = Arc::new(SystemClock::new());
     let (studio_id, air_id) = (id("studio"), id("air"));
-    let air_member = Arc::new(Mutex::new(Member::new(air_id.clone(), Household::new())));
+    let kit = hushall::testkit::Kit::new("studio");
+    let air_member = Arc::new(Mutex::new(Member::new(
+        air_id.clone(),
+        kit.household("air"),
+    )));
     let served = Arc::clone(&air_member);
     let answer_clock = Arc::clone(&system);
     let handler: Handler = Arc::new(move |from, path, body| {
@@ -534,13 +539,13 @@ fn two_members_keep_one_household_over_http() {
     );
     transport.set_addresses(air_id.clone(), vec![listener.local_addr().to_string()]);
 
-    let mut studio_member = Member::new(studio_id.clone(), Household::new());
+    let mut studio_member = Member::new(studio_id.clone(), kit.household("studio"));
     for device in [&studio_id, &air_id] {
         studio_member
             .edit(
                 &*system,
                 Key::Device(device.clone(), DeviceField::Joined),
-                json!(true),
+                json!({"key": hushall::testkit::public(device.as_str()), "kind": "mac", "admits": true}),
             )
             .unwrap();
     }

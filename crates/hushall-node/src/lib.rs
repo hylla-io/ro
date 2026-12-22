@@ -30,6 +30,7 @@ pub mod store;
 pub const SCHEME: Scheme = Scheme {
     code_label: "hushall-node code v1",
     key_label: "hushall-node key v1",
+    record_label: "hushall-node record v1",
     headers: Headers {
         device: "x-hushall-device",
         ts: "x-hushall-ts",

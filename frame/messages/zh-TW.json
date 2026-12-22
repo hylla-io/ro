@@ -180,6 +180,7 @@
   "sync_other_sync_off": "{name} 上的同步已關閉。",
   "sync_other_through": "已連結到 {via}。",
   "sync_remove_everywhere": "它會從每台電腦上移除並停止同步。已同步的瀏覽記錄會保留。要再次同步，請重新連結。",
+  "sync_remove_everywhere_later": "它會從每台電腦上移除並停止同步。{name} 一得知此事，就不再允許它加入。這需要兩台電腦都處於喚醒狀態。已同步的瀏覽記錄會保留。",
   "sync_add_title": "新增裝置",
   "sync_add_description": "手機或平板電腦掃描代碼，然後點一下「Pair」。另一台電腦使用「用連結加入」。接著你在這裡選擇「允許」。",
   "sync_add_kind": "你想新增什麼？",

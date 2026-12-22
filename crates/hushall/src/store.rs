@@ -1,6 +1,6 @@
 //! Where a device keeps its copy of the household between runs.
 
-use crate::{Household, Record};
+use crate::{DeviceId, Household, Key, Record, Refused, Trust};
 
 /// A device's kept copy of the household, as an application stores it: in
 /// its own database, a file, or memory. The core never touches storage
@@ -18,13 +18,38 @@ pub trait Store {
     /// Keeps records that are new here, each in place of the one kept for
     /// its key and writer.
     fn keep(&self, records: &[Record]) -> Result<(), Self::Error>;
+    /// Forgets the records kept for these keys and writers
+    /// ([`Merged::dropped`](crate::Merged)).
+    fn forget(&self, slots: &[(Key, DeviceId)]) -> Result<(), Self::Error> {
+        let _ = slots;
+        Ok(())
+    }
+    /// What this device trusts and signs with: the application's label,
+    /// the household's first device, and this device's own key.
+    fn trust(&self) -> Result<Trust, Self::Error>;
 }
 
 impl Household {
-    /// The household as `store` keeps it.
+    /// The household as `store` keeps it, trusting what it says. A kept
+    /// record that can never count (unsigned, from a build before
+    /// signatures, or breaking a rule) is forgotten.
     pub fn load<S: Store + ?Sized>(store: &S) -> Result<Self, S::Error> {
-        let mut household = Self::new();
-        household.merge(store.load()?);
+        let mut household = Self::trusting(store.trust()?);
+        let merged = household.merge(store.load()?);
+        let gone: Vec<(Key, DeviceId)> = merged
+            .refused
+            .iter()
+            .filter(|(_, why)| {
+                matches!(
+                    why,
+                    Refused::Unsigned | Refused::NotYours | Refused::TooLong
+                )
+            })
+            .map(|(record, _)| (record.key.clone(), record.at.by.clone()))
+            .collect();
+        if !gone.is_empty() {
+            store.forget(&gone)?;
+        }
         Ok(household)
     }
 }
@@ -48,10 +73,21 @@ mod tests {
         fn load(&self) -> Result<Vec<Record>, ()> {
             Ok(self.0.borrow().values().cloned().collect())
         }
+        fn trust(&self) -> Result<Trust, ()> {
+            Ok(crate::testkit::Kit::new("studio").trust("studio"))
+        }
         fn keep(&self, records: &[Record]) -> Result<(), ()> {
             for record in records {
                 let slot = (record.key.to_string(), record.at.by.to_string());
                 self.0.borrow_mut().insert(slot, record.clone());
+            }
+            Ok(())
+        }
+        fn forget(&self, slots: &[(Key, DeviceId)]) -> Result<(), ()> {
+            for (key, writer) in slots {
+                self.0
+                    .borrow_mut()
+                    .remove(&(key.to_string(), writer.to_string()));
             }
             Ok(())
         }
@@ -61,8 +97,18 @@ mod tests {
     fn what_a_merge_keeps_loads_back_as_the_same_household() {
         let studio = DeviceId::new("studio").unwrap();
         let mut hlc = Hlc::default();
-        let mut household = Household::new();
         let store = Memory::default();
+        let mut household = Household::trusting(store.trust().unwrap());
+        let founding = household
+            .write(
+                &studio,
+                &mut hlc,
+                999,
+                Key::Device(studio.clone(), DeviceField::Joined),
+                json!({"key": crate::testkit::public("studio"), "kind": "mac", "admits": true}),
+            )
+            .unwrap();
+        store.keep(&[founding]).unwrap();
         for (n, name) in ["Studio", "Kitchen"].into_iter().enumerate() {
             let record = household
                 .write(
@@ -75,17 +121,19 @@ mod tests {
                 .unwrap();
             store.keep(&[record]).unwrap();
         }
-        let joined = household
-            .write(
-                &studio,
-                &mut hlc,
-                1_002,
-                Key::Device(studio.clone(), DeviceField::Joined),
-                json!(true),
-            )
-            .unwrap();
-        store.keep(&[joined]).unwrap();
-        assert_eq!(store.0.borrow().len(), 2, "one record per key and writer");
+        // A row from a build before signatures is not taken, and goes.
+        let old: Record = serde_json::from_value(json!({
+            "key": "usual", "value": ["studio"], "at": {"wall_ms": 5, "n": 0, "by": "studio"}
+        }))
+        .unwrap();
+        store.keep(&[old]).unwrap();
+        assert_eq!(store.0.borrow().len(), 3);
+        assert_eq!(Household::load(&store).unwrap(), household);
+        assert_eq!(
+            store.0.borrow().len(),
+            2,
+            "one record per key and writer, the old row gone"
+        );
         assert_eq!(Household::load(&store).unwrap(), household);
         assert_eq!(
             Household::load(&store)

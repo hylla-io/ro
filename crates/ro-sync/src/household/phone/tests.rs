@@ -64,6 +64,7 @@ fn home() -> Home {
     let studio = Sidecar::in_memory().unwrap();
     let air = Sidecar::in_memory().unwrap();
     let joined = studio.add_device("Air", 1).unwrap();
+    studio.note_model(&joined.id, "Mac").unwrap();
     air.keep_link(&link_to(&studio, &joined.id, &joined.secret), NOW)
         .unwrap();
     let paired = studio.add_device("iPhone", 2).unwrap();
@@ -430,4 +431,40 @@ fn a_phone_paired_before_the_computer_was_updated_joins_with_no_new_pairing() {
     assert!(listed[0].keeps_rooms && listed[1].this_device);
     assert_eq!(listed[1].name.as_deref(), Some("Pocket"));
     assert_eq!(household::linked_computers(&studio).unwrap().len(), 0);
+}
+
+/// The verifier's third finding, second half: a phone that says it is a
+/// Mac stays the phone it was linked as. It is never taken for a computer,
+/// so it is not introduced to other phones.
+#[test]
+fn a_phone_that_calls_itself_a_mac_stays_a_phone() {
+    let mut home = home();
+    assert_eq!(home.air_exchange(), Reach::Ok);
+    home.phone_exchange(None).unwrap();
+    let phone = DeviceId::new(home.phone.device_id.as_str()).unwrap();
+    // It signs a kind of its own, with its own key.
+    let mut own = home.kept.household_as(phone.as_str());
+    let mut hlc = hushall::Hlc::after(own.records().map(|r| &r.at));
+    let said = own
+        .write(
+            &phone,
+            &mut hlc,
+            NOW_MS + 1,
+            Key::Device(phone.clone(), DeviceField::Kind),
+            json!("mac"),
+        )
+        .unwrap();
+    home.kept.records.push(serde_json::to_value(&said).unwrap());
+    home.phone_exchange(None).unwrap();
+    let studio = read(&home.studio).unwrap();
+    assert!(
+        studio.records().any(|record| *record == said),
+        "kept, signed"
+    );
+    let device = studio.device(&phone).unwrap();
+    assert_eq!(device.shown_kind(), Some("iPhone"));
+    assert!(!household::is_computer(&device));
+    assert!(!household::linked_computers(&home.studio)
+        .unwrap()
+        .contains_key(&home.phone.device_id));
 }

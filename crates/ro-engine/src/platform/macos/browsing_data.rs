@@ -140,7 +140,17 @@ fn remove_records(
     keep: impl Fn(&str) -> bool + 'static,
     proceed: Rc<dyn Fn()>,
 ) {
-    let set = data_types(types);
+    remove_records_of(store, data_types(types), keep, proceed);
+}
+
+/// Removes the types in `set` from the records of `store` whose name
+/// `keep` admits.
+fn remove_records_of(
+    store: &Retained<WKWebsiteDataStore>,
+    set: Retained<NSSet<NSString>>,
+    keep: impl Fn(&str) -> bool + 'static,
+    proceed: Rc<dyn Fn()>,
+) {
     let removal_store = store.clone();
     let removal_set = set.clone();
     let fetched = RcBlock::new(move |records: NonNull<NSArray<WKWebsiteDataRecord>>| {
@@ -200,6 +210,57 @@ pub(crate) fn sites(store: [u8; 16], done: EngineDataCompletion) {
     };
 }
 
+/// Whether a record names a web site. WebKit names a record by its site
+/// only for http and https origins; an extension's or an applet's own
+/// origin has no name, and keeps what it holds.
+fn is_web_record(name: &str) -> bool {
+    !name.is_empty()
+}
+
+/// Forget on quit: removes every data type WebKit names
+/// (`allWebsiteDataTypes`, so a type a newer WebKit adds is covered too)
+/// from every web site's record, then reads the store back. `Cleared` only
+/// when no web site's record of any type is left; `PartlyCleared` when one
+/// is (a page still open in the store wrote again). WebKit's own HSTS list
+/// and tracking-prevention records have no public type and are not reached.
+pub(crate) fn forget(store: [u8; 16], done: EngineDataCompletion) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        done.finish(EngineDataReply::Failed(EngineDataFailure::Unavailable));
+        return;
+    };
+    let Some(store) = durable_store(store) else {
+        done.finish(EngineDataReply::Failed(EngineDataFailure::Unavailable));
+        return;
+    };
+    // SAFETY: main thread (`mtm`); a class method with no other conditions.
+    let all = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) };
+    let done = Rc::new(RefCell::new(Some(done)));
+    let check_store = store.clone();
+    let check_types = all.clone();
+    let verify: Rc<dyn Fn()> = Rc::new(move || {
+        let done = done.clone();
+        let fetched = RcBlock::new(move |records: NonNull<NSArray<WKWebsiteDataRecord>>| {
+            // SAFETY: WebKit owns the array for the callback's duration.
+            let records = unsafe { records.as_ref() };
+            let left = records
+                .iter()
+                // SAFETY: the record is alive for the callback.
+                .any(|record| is_web_record(&unsafe { record.displayName() }.to_string()));
+            finish_once(&done, || {
+                if left {
+                    EngineDataReply::PartlyCleared
+                } else {
+                    EngineDataReply::Cleared
+                }
+            });
+        });
+        // SAFETY: main thread (WebKit calls back on it); the set and block
+        // are alive for the call.
+        unsafe { check_store.fetchDataRecordsOfTypes_completionHandler(&check_types, &fetched) };
+    });
+    remove_records_of(&store, all, is_web_record, verify);
+}
+
 /// Removes cookies, storage and cache for every record on `site`.
 pub(crate) fn forget_site(store: [u8; 16], site: String, done: EngineDataCompletion) {
     let Some(store) = durable_store(store) else {
@@ -229,6 +290,13 @@ mod tests {
         let chosen = matching_records(records, |name| host_is_on_site(name, "wanted.example"));
         assert_eq!(chosen.len(), 16_385);
         assert!(chosen.iter().all(|name| *name == "wanted.example"));
+    }
+
+    #[test]
+    fn forget_reaches_every_web_sites_record_and_no_other_origin() {
+        let records = ["news.example", "", "bank.example", ""];
+        let chosen = matching_records(records.into_iter(), |name| is_web_record(name));
+        assert_eq!(chosen, ["news.example", "bank.example"]);
     }
 
     #[test]

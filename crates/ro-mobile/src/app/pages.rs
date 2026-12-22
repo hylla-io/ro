@@ -840,6 +840,8 @@ pub(crate) fn update_protection(app: &AppHandle) {
     for (id, protection) in fresh {
         set_protection(app, id, protection);
     }
+    // A room's forget on quit may have changed with it.
+    super::forget::chosen(app);
 }
 
 /// The panes that show, with what each shows, in reading order: its tab,
@@ -933,7 +935,8 @@ fn place(app: &AppHandle, pages: &mut Pages) {
     super::split_host::update(app, None);
     set_pane_rects(app, Vec::new());
     if let Some(shown) = &active {
-        if !pages.views.contains_key(&shown.id) {
+        // A store being wiped for forget on quit makes its page wait.
+        if !pages.views.contains_key(&shown.id) && super::forget::may_build(app, shown.store) {
             create(app, pages, shown);
         }
     }
@@ -1016,7 +1019,7 @@ fn place_split(
         if crate::applet::is_applet_url(&shown.url) {
             applets.insert(id.clone());
         }
-        if !pages.views.contains_key(&id) {
+        if !pages.views.contains_key(&id) && super::forget::may_build(app, shown.store) {
             create(app, pages, &shown);
         }
         if let Some(pane) = layout.rect_of(&id).and_then(|rect| base.pane(rect)) {

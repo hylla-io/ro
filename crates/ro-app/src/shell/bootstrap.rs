@@ -250,6 +250,9 @@ impl Shell {
         for (profile, set) in unerased {
             self.erase_login_set(profile, set);
         }
+        // Before any view: rooms that forget on quit get their choice back,
+        // and their stores are wiped before a page of theirs loads.
+        self.forget_at_launch();
         if splits
             .as_ref()
             .is_some_and(|tree| tree.tabs().len() > MAX_VISIBLE_PANES)

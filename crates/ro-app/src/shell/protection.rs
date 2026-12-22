@@ -62,6 +62,8 @@ pub(super) fn protection_rows(
                 ProtectionOption::Strict => defaults.strict,
                 ProtectionOption::TrackingCodes => defaults.tracking_codes,
                 ProtectionOption::CookieBanners => defaults.cookie_banners,
+                // No app setting: a room that has not chosen it is off.
+                ProtectionOption::ForgetOnQuit => false,
             };
             RoomProtectionRowView {
                 option: option.into(),
@@ -123,7 +125,20 @@ impl Shell {
         if !self.protection_available() {
             return Vec::new();
         }
-        protection_rows(&space.protection, &self.protection.defaults)
+        let mut rows = protection_rows(&space.protection, &self.protection.defaults);
+        // Forget on quit is the store's: on when any room on the same
+        // sign-ins chose it, and never offered where nothing is kept.
+        if self.room_can_forget(space) {
+            let forgets = self.room_forgets(space);
+            for row in &mut rows {
+                if row.option == ro_ipc::ProtectionOptionView::ForgetOnQuit {
+                    row.on = forgets;
+                }
+            }
+        } else {
+            rows.retain(|row| row.option != ro_ipc::ProtectionOptionView::ForgetOnQuit);
+        }
+        rows
     }
 
     /// A view was asked for with `protection`.
@@ -188,8 +203,19 @@ impl Shell {
         if !self.owned_space(profile, id) {
             return operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope);
         }
+        // A private window's room keeps nothing, so it has nothing to forget.
+        let keeps_nothing = self
+            .spaces
+            .get(id)
+            .is_some_and(|space| !self.room_can_forget(space));
+        if option == ProtectionOption::ForgetOnQuit && keeps_nothing {
+            return operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope);
+        }
         match self.spaces.set_protection(id, option, choice) {
             Ok(true) => {
+                if option == ProtectionOption::ForgetOnQuit && choice != Choice::On {
+                    self.forget_turned_off(id);
+                }
                 self.schedule_persist();
                 self.project_items();
                 operation_result(OperationOutcome::Applied, OperationReason::MutationApplied)
@@ -335,6 +361,8 @@ mod tests {
                 row(O::Strict, C::Inherit, false, false, false),
                 row(O::TrackingCodes, C::Inherit, false, false, false),
                 row(O::CookieBanners, C::Inherit, true, true, false),
+                // No app setting, and strict never forces it.
+                row(O::ForgetOnQuit, C::Inherit, false, false, false),
             ]
         );
         let bank = RoomProtection {
@@ -350,6 +378,7 @@ mod tests {
                 row(O::Strict, C::On, false, true, false),
                 row(O::TrackingCodes, C::Inherit, false, true, true),
                 row(O::CookieBanners, C::Off, true, true, true),
+                row(O::ForgetOnQuit, C::Inherit, false, false, false),
             ]
         );
     }

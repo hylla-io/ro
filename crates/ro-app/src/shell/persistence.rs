@@ -26,6 +26,7 @@ impl Shell {
             return;
         }
         self.persistence.session_revision = self.persistence.session_revision.wrapping_add(1);
+        self.sync_forget_record();
         self.schedule_current_session_persist();
     }
 

@@ -908,7 +908,8 @@ fn the_mac_sends_each_rooms_protection_and_the_options_it_takes() {
                 "round_page_size",
                 "strict",
                 "tracking_codes",
-                "cookie_banners"
+                "cookie_banners",
+                "forget_on_quit"
             ]
             .map(String::from)
             .to_vec()

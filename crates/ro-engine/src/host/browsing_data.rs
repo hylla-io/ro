@@ -75,6 +75,7 @@ impl EngineHost {
                 EngineDataCall::Clear { kinds, since } => native::clear(store, kinds, since, done),
                 EngineDataCall::Sites => native::sites(store, done),
                 EngineDataCall::ForgetSite { site, .. } => native::forget_site(store, site, done),
+                EngineDataCall::Forget => native::forget(store, done),
             }
         }
         #[cfg(target_os = "windows")]
@@ -114,6 +115,10 @@ impl EngineHost {
             EngineDataCall::Sites => native::sites(&target, done),
             EngineDataCall::ForgetSite { site, origins } => {
                 native::forget_site(&target, site, origins, done)
+            }
+            // Rooms keep no protection here, so no room forgets on quit.
+            EngineDataCall::Forget => {
+                done.finish(EngineDataReply::Failed(EngineDataFailure::Unsupported))
             }
         }
     }

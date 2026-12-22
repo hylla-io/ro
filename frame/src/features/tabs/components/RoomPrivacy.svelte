@@ -7,11 +7,15 @@
   } from "$shared/ipc/bindings";
   import { tabs } from "$domain/tabs";
   import Button from "$shared/ui/Button";
+  import Switch from "$shared/ui/Switch";
 
   let {
     space,
     rows,
     pages,
+    sharing = [],
+    linked = false,
+    asking = $bindable(false),
   }: {
     /** The room's id. */
     space: string;
@@ -19,6 +23,13 @@
     rows: RoomProtectionRowView[];
     /** Tabs in the room: with none, there is nothing to reload. */
     pages: number;
+    /** The names of the other rooms on the same sign-ins: they forget with it. */
+    sharing?: string[];
+    /** The profile syncs with linked devices, which take the choice too. */
+    linked?: boolean;
+    /** The question before forget on quit turns on is open. The editor
+     *  around it closes it on Escape. */
+    asking?: boolean;
   } = $props();
 
   const uid = $props.id();
@@ -31,13 +42,59 @@
     strict: m.room_privacy_strict,
     tracking_codes: m.room_privacy_tracking_codes,
     cookie_banners: m.room_privacy_cookie_banners,
+    forget_on_quit: m.room_privacy_forget_on_quit,
   };
+
+  // Forget on quit is a switch of its own: it asks first, and applies as ro
+  // quits, not as pages load. The rest are pickers.
+  const FORGET: ProtectionOptionView = "forget_on_quit";
+  const pickers = $derived(rows.filter((row) => row.option !== FORGET));
+  const forget = $derived(rows.find((row) => row.option === FORGET));
+  // On by another room on the same sign-ins, not by this one's choice.
+  const forgetShared = $derived(!!forget && forget.on && forget.choice !== "on");
+  let forgetNote = $state("");
+  let forgetBox = $state<HTMLElement>();
+  let cancelButton = $state<HTMLButtonElement>();
+  let wasAsking = false;
+
+  $effect(() => {
+    if (asking) {
+      wasAsking = true;
+      queueMicrotask(() => cancelButton?.focus());
+    } else if (wasAsking) {
+      // Closed here or by the editor's Escape: back to the switch.
+      wasAsking = false;
+      queueMicrotask(() => forgetBox?.querySelector<HTMLElement>('[role="switch"]')?.focus());
+    }
+  });
+
+  async function setForget(on: boolean) {
+    failed = false;
+    try {
+      const { outcome } = await tabs.setSpaceProtection(space, FORGET, on ? "on" : "inherit");
+      if (outcome === "applied") {
+        forgetNote = on ? m.room_privacy_forget_turned_on() : m.room_privacy_forget_turned_off();
+      } else if (outcome !== "no_op") failed = true;
+    } catch {
+      failed = true;
+    }
+  }
+
+  function flipForget(on: boolean) {
+    if (on) asking = true;
+    else void setForget(false);
+  }
+
+  function confirmForget() {
+    asking = false;
+    void setForget(true);
+  }
 
   let changed = $state(false);
   let failed = $state(false);
   let reloading = $state(false);
 
-  const anyForced = $derived(rows.some((row) => row.forced_by_strict));
+  const anyForced = $derived(pickers.some((row) => row.forced_by_strict));
   const shown = (row: RoomProtectionRowView) => (row.forced_by_strict ? FORCED : row.choice);
   const current = (option: ProtectionOptionView) => {
     const row = rows.find((entry) => entry.option === option);
@@ -76,7 +133,7 @@
 
 <div class="group" role="group" aria-labelledby={`${uid}-privacy`}>
   <span id={`${uid}-privacy`} class="group-head">{m.room_privacy_label()}</span>
-  {#each rows as row (row.option)}
+  {#each pickers as row (row.option)}
     <div class="row">
       <label class="row-name" for={`${uid}-${row.option}`}>{names[row.option]()}</label>
       <select
@@ -100,6 +157,51 @@
     </div>
   {/each}
   {#if anyForced}<p id={reasonId} class="group-help">{m.room_privacy_strict_reason()}</p>{/if}
+  {#if forget}
+    <div class="forget" bind:this={forgetBox}>
+      <Switch
+        label={m.room_privacy_forget_on_quit()}
+        description={forgetShared ? m.room_privacy_forget_shared() : m.room_privacy_forget_help()}
+        checked={forget.choice === "on"}
+        disabled={asking}
+        onchange={flipForget}
+      />
+    </div>
+    {#if asking}
+      <div
+        class="confirm"
+        role="alertdialog"
+        aria-labelledby={`${uid}-forget-title`}
+        aria-describedby={`${uid}-forget-body`}
+      >
+        <p id={`${uid}-forget-title`} class="confirm-title">{m.room_privacy_forget_ask_title()}</p>
+        <div id={`${uid}-forget-body`}>
+          <p class="group-help">{m.room_privacy_forget_ask_body()}</p>
+          {#if sharing.length}
+            <p class="group-help">
+              {m.room_privacy_forget_ask_shared({ rooms: sharing.join(", ") })}
+            </p>
+          {/if}
+          <p class="group-help">{m.room_privacy_forget_ask_tabs()}</p>
+          {#if linked}<p class="group-help">{m.room_privacy_forget_ask_devices()}</p>{/if}
+        </div>
+        <div class="confirm-actions">
+          <Button
+            size="compact"
+            variant="secondary"
+            bind:ref={cancelButton}
+            onclick={() => (asking = false)}
+          >
+            {m.space_cancel()}
+          </Button>
+          <Button size="compact" variant="primary" onclick={confirmForget}>
+            {m.room_privacy_forget_confirm()}
+          </Button>
+        </div>
+      </div>
+    {/if}
+    <p class="announce" role="status">{forgetNote}</p>
+  {/if}
   <div class="applies" role="status">
     {#if changed}
       <p class="group-help">{m.room_privacy_applies()}</p>
@@ -185,6 +287,43 @@
     color: var(--color-muted);
     font-size: var(--text-caption);
     line-height: 1.45;
+  }
+
+  .forget {
+    padding-inline: 2px;
+  }
+
+  .confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border-radius: var(--radius-inset);
+    background: var(--row-hover);
+    box-shadow: var(--row-rim);
+  }
+
+  .confirm-title {
+    color: var(--color-text);
+    font-size: var(--text-label);
+    font-weight: 600;
+  }
+
+  .confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  /* Read out, not shown: the switch itself shows the new state. */
+  .announce {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .row-error {

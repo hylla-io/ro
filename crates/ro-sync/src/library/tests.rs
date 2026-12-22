@@ -1484,7 +1484,8 @@ fn protection_and_its_edit_round_trip_as_tagged_json() {
             "round_page_size",
             "strict",
             "tracking_codes",
-            "cookie_banners"
+            "cookie_banners",
+            "forget_on_quit"
         ])
     );
     assert_eq!(

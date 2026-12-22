@@ -27,6 +27,25 @@ pub fn set_store(id: &str) -> Option<[u8; 16]> {
     LoginSetId::parse(id).map(|id| id.bytes())
 }
 
+/// How the forget-on-quit file names `store`: "main", or the set's id.
+/// None for a private store, which keeps nothing to forget.
+pub fn store_name(store: Store) -> Option<String> {
+    match store {
+        Store::Default => Some("main".to_owned()),
+        Store::Set(bytes) => Some(LoginSetId::from_bytes(bytes).to_string()),
+        Store::Private => None,
+    }
+}
+
+/// The store a name from that file names; None for one this build cannot
+/// read.
+pub fn store_named(name: &str) -> Option<Store> {
+    match name {
+        "main" => Some(Store::Default),
+        id => set_store(id).map(Store::Set),
+    }
+}
+
 /// The sign-ins a page in `store` uses, as history keeps them with its
 /// visits: a set's store names the set, so the Mac learns which set a visit
 /// was made in and keeps it from its extensions. Private pages are never
@@ -114,6 +133,20 @@ mod tests {
                 expected,
                 "{space:?} private={private}"
             );
+        }
+    }
+
+    #[test]
+    fn a_store_is_named_in_the_forget_file_and_read_back() {
+        let set = Store::Set(set_store(SET).unwrap());
+        for store in [Store::Default, set] {
+            let name = store_name(store).unwrap();
+            assert_eq!(store_named(&name), Some(store), "{name}");
+        }
+        assert_eq!(store_name(Store::Private), None);
+        assert_eq!(store_named(SET), Some(set));
+        for broken in ["", "Main", "private", "not-a-ulid"] {
+            assert_eq!(store_named(broken), None, "{broken}");
         }
     }
 

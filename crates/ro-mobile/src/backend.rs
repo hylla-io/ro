@@ -32,6 +32,17 @@ const PENDING_FILE: &str = "pairing-pending";
 const MAX_PENDING_FILE_BYTES: u64 = 8 * 1024;
 const MAX_TABS_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PREFS_FILE_BYTES: u64 = 64 * 1024;
+/// The stores marked to forget on quit ([`ro_core::forget`]).
+const FORGET_FILE: &str = "forget-on-quit.json";
+const MAX_FORGET_FILE_BYTES: u64 = 64 * 1024;
+
+/// The forget-on-quit marks as the file keeps them, by store name
+/// ([`crate::data_store::store_name`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct SavedForget {
+    #[serde(default)]
+    marked: Vec<String>,
+}
 /// Most history rows one read returns.
 const MAX_HISTORY_LIMIT: u32 = 200;
 /// Longest wait for the history database to open at startup.
@@ -333,6 +344,30 @@ impl AppFiles {
         files::write_private(&self.dir.join(PREFS_FILE), &bytes)
     }
 
+    /// The stores marked to forget on quit; none when the file is missing
+    /// or unreadable. A name this build cannot read is left out.
+    pub fn load_forget(&self) -> Vec<crate::data_store::Store> {
+        files::read_json::<SavedForget>(&self.dir.join(FORGET_FILE), MAX_FORGET_FILE_BYTES)
+            .unwrap_or_default()
+            .marked
+            .iter()
+            .filter_map(|name| crate::data_store::store_named(name))
+            .take(ro_core::forget::MAX_MARKED)
+            .collect()
+    }
+
+    /// Keeps the marks, written whole and synced to disk before it returns.
+    pub fn save_forget(&self, marked: &[crate::data_store::Store]) -> std::io::Result<()> {
+        let saved = SavedForget {
+            marked: marked
+                .iter()
+                .filter_map(|store| crate::data_store::store_name(*store))
+                .collect(),
+        };
+        let bytes = serde_json::to_vec(&saved).map_err(std::io::Error::other)?;
+        files::write_private(&self.dir.join(FORGET_FILE), &bytes)
+    }
+
     /// The saved pairing, if any.
     pub fn link(&self) -> Option<PairingLink> {
         let bytes = files::read_bounded(&self.dir.join(LINK_FILE), client::MAX_LINK_CHARS as u64)?;
@@ -444,6 +479,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let files = AppFiles::new(dir.path());
         (dir, files)
+    }
+
+    #[test]
+    fn the_forget_marks_survive_a_restart_and_a_broken_file_reads_as_none() {
+        use crate::data_store::Store;
+        let (dir, files) = files();
+        assert!(files.load_forget().is_empty());
+        let marked = [Store::Default, Store::Set([7; 16])];
+        files.save_forget(&marked).unwrap();
+        assert_eq!(AppFiles::new(dir.path()).load_forget(), marked);
+        std::fs::write(dir.path().join(FORGET_FILE), b"{").unwrap();
+        assert!(files.load_forget().is_empty());
     }
 
     #[test]

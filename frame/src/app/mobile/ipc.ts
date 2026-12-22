@@ -177,7 +177,8 @@ export type ItemView = {
 };
 
 /** A protection option a room may set, by its name in the sync document. */
-export type ProtectionOption = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners";
+export type ProtectionOption =
+  "round_page_size" | "strict" | "tracking_codes" | "cookie_banners" | "forget_on_quit";
 
 /** A room's choice for one option: the app setting, or its own. */
 export type ProtectionChoice = "inherit" | "on" | "off";
@@ -186,7 +187,10 @@ export type ProtectionChoice = "inherit" | "on" | "off";
 export type RoomProtection = Partial<Record<ProtectionOption, ProtectionChoice>>;
 
 /** What a page in a room gets: each option, plus the two strict adds, on or off. */
-type EffectiveProtection = Record<ProtectionOption | "referrer_cut" | "gpc_forced", boolean>;
+type EffectiveProtection = Record<
+  Exclude<ProtectionOption, "forget_on_quit"> | "referrer_cut" | "gpc_forced",
+  boolean
+>;
 
 export type SpaceView = {
   id: string;

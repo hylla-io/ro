@@ -17,7 +17,7 @@ import type {
  */
 
 /** The options strict turns on, besides what the person can see in a row. */
-export const STRICT_COVERS: readonly ProtectionOption[] = ["tracking_codes", "cookie_banners"];
+export const STRICT_COVERS = ["tracking_codes", "cookie_banners"] as const;
 
 /** Each option's app setting: what a room that uses the app setting gets. */
 export function appDefaults(settings: Settings): Record<ProtectionOption, boolean> {
@@ -26,6 +26,8 @@ export function appDefaults(settings: Settings): Record<ProtectionOption, boolea
     strict: settings.strictRooms ?? false,
     tracking_codes: settings.removeTrackingCodes,
     cookie_banners: settings.blockCookieBanners ?? false,
+    // No app setting: a room that has not chosen it does not forget.
+    forget_on_quit: false,
   };
 }
 
@@ -62,7 +64,7 @@ export function privacyRows(
     label: copy.protectionOption[option],
     choice: choices[option] ?? "inherit",
     appDefault: defaults[option],
-    forced: strict && STRICT_COVERS.includes(option),
+    forced: strict && STRICT_COVERS.some((covered) => covered === option),
   }));
 }
 

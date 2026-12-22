@@ -265,7 +265,13 @@ function linkedLibrary(now: number): LibraryState {
     sync: { pendingEdits: 0, macSupported: true, lastExchangeAt: now - 30 },
     takesLogins: true,
     logins: [{ id: "logins-bank", name: "Bank", spaceIds: [] }],
-    protectionOptions: ["round_page_size", "strict", "tracking_codes", "cookie_banners"],
+    protectionOptions: [
+      "round_page_size",
+      "strict",
+      "tracking_codes",
+      "cookie_banners",
+      "forget_on_quit",
+    ],
   };
 }
 

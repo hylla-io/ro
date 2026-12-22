@@ -222,6 +222,16 @@ impl LibraryService {
         lock(&self.inner).model.store_of(tab_id, private)
     }
 
+    /// The stores the rooms forget on quit ([`LibraryModel::forgetting_stores`]).
+    pub fn forgetting_stores(&self) -> Vec<Store> {
+        lock(&self.inner).model.forgetting_stores()
+    }
+
+    /// The store space `id`'s pages use here ([`LibraryModel::space_store`]).
+    pub fn space_store(&self, id: &str) -> Option<Store> {
+        lock(&self.inner).model.space_store(id)
+    }
+
     /// The app settings the rooms' rows resolve against: call at launch and
     /// after each change of Settings. Returns whether the rows changed.
     pub fn set_settings(&self, settings: &Settings) -> bool {

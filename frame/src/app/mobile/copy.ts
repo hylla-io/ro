@@ -401,6 +401,7 @@ export const copy = {
     strict: "Strict",
     tracking_codes: "Remove tracking codes",
     cookie_banners: "Block cookie banners",
+    forget_on_quit: "Forget when ro closes",
   },
   protectionAppSetting: (on: boolean) => (on ? "Use app setting (On)" : "Use app setting (Off)"),
   protectionOn: "On",
@@ -416,6 +417,19 @@ export const copy = {
   useAppProtectionAskBody:
     "This room's pages lose the privacy settings this device kept. Open pages do not reload.",
   useAppProtectionConfirm: "Use app settings",
+  // Forget on quit, per room: asked before it turns on.
+  forgetHelp:
+    "Off at first. When ro starts again after it closed, this room's cookies and site data are wiped before its pages open. History, bookmarks, passwords and passkeys stay.",
+  forgetShared: "Another room with the same sign-ins forgets, so this one does too.",
+  forgetAskTitle: "Forget this room when ro closes?",
+  forgetAskBody:
+    "When ro closes, this room forgets its sign-ins and site data. You will be signed out of the sites in this room each time.",
+  forgetAskShared: (rooms: readonly string[]) =>
+    `These rooms use the same sign-ins and forget too: ${rooms.join(", ")}.`,
+  forgetAskTabs:
+    "Tabs stay open and load again signed out. History, bookmarks, passwords and passkeys stay. Your Mac forgets this room when it quits, too.",
+  forgetAskConfirm: "Turn on",
+  forgetChosen: "Forget when ro closes is on once you save.",
   // The page menu in a strict room.
   strictRoom: "Strict room",
   strictRoomHelp:

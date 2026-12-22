@@ -374,6 +374,9 @@ pub(crate) struct FakeEngine {
     data_reply: Mutex<Option<ro_core::browsing_data::EngineDataReply>>,
     /// Replies for one store only, ahead of `data_reply`.
     data_replies: Mutex<Vec<(Partition, ro_core::browsing_data::EngineDataReply)>>,
+    /// Data calls wait for the test to answer them, as WebKit answers later.
+    pub(super) hold_data: std::sync::atomic::AtomicBool,
+    pub(super) held_data: Mutex<Vec<ro_core::browsing_data::EngineDataCompletion>>,
     /// The engine of a platform that gives sign-in sets no stores.
     no_login_set_stores: std::sync::atomic::AtomicBool,
     /// Whether a new set's preparation is reported later, as on macOS.
@@ -559,6 +562,10 @@ impl Engine for FakeEngine {
         completion: ro_core::browsing_data::EngineDataCompletion,
     ) {
         self.data_calls.lock().unwrap().push((partition, call));
+        if self.hold_data.load(std::sync::atomic::Ordering::Acquire) {
+            self.held_data.lock().unwrap().push(completion);
+            return;
+        }
         let own = self
             .data_replies
             .lock()
@@ -2806,6 +2813,7 @@ mod extension_browser_requests;
 mod extension_browser_surface;
 mod extension_data;
 mod favicons;
+mod forget;
 mod fullscreen;
 mod history;
 mod history_list;

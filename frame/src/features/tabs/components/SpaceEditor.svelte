@@ -49,6 +49,8 @@
   let chosen = $state<SpaceThemeView | null>(original.theme);
   let failed = $state(false);
   let confirming = $state(false);
+  // The question before forget on quit turns on, in the privacy rows.
+  let forgetAsking = $state(false);
   let deleting = $state(false);
   let deleteFailed = $state(false);
   let field = $state<HTMLInputElement>();
@@ -70,6 +72,13 @@
   // Protection is offered only where this platform keeps it.
   const protection = $derived(tabs.protectionAvailable() ? (live?.protection ?? []) : []);
   const sets = $derived(tabs.loginSets());
+  // The other rooms on the same sign-ins: a store forgets for all of them.
+  const sharing = $derived(
+    tabs
+      .spaces()
+      .filter((entry) => entry.id !== id && (entry.login ?? null) === signIns)
+      .map((entry) => entry.name),
+  );
   const privateWindow = $derived(tabs.profile()?.kind === "incognito");
   // Sign-ins are offered only where this platform keeps sets.
   const offersSignIns = $derived(!privateWindow && tabs.loginSetsAvailable());
@@ -254,7 +263,8 @@
       event.preventDefault();
       event.stopPropagation();
       if (deleting) return;
-      if (confirming) confirming = false;
+      if (forgetAsking) forgetAsking = false;
+      else if (confirming) confirming = false;
       else if (naming) stopNaming();
       else restore();
     };
@@ -398,7 +408,14 @@
       {/if}
 
       {#if protection.length > 0}
-        <RoomPrivacy space={id} rows={protection} pages={live?.tabs ?? 0} />
+        <RoomPrivacy
+          space={id}
+          rows={protection}
+          pages={live?.tabs ?? 0}
+          {sharing}
+          linked={devices.shares(owner)}
+          bind:asking={forgetAsking}
+        />
       {/if}
 
       {#if failed}<p class="editor-error" role="alert">{m.space_save_failed()}</p>{/if}

@@ -185,6 +185,7 @@ impl Shell {
                     self.clear_capacity_status(id);
                     let url = self.https_first(id, &url).unwrap_or(url);
                     let protection = self.protection_of(id);
+                    self.forget_before_use(id);
                     if !self
                         .engine
                         .create_view(id, self.partition_of(id), &url, bounds, protection)

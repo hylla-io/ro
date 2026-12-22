@@ -2848,7 +2848,13 @@ export type ProtectionChoiceView =
 "inherit" | "on" | "off";
 
 /**  A protection option a room may set. */
-export type ProtectionOptionView = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners";
+export type ProtectionOptionView = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners" |
+/**
+ *  The room's sign-ins and site data are wiped as ro quits. Its row's
+ *  `on` says whether the room's store forgets, which another room on
+ *  the same sign-ins can make so.
+ */
+"forget_on_quit";
 
 /**  Why a recorded shortcut was not taken. */
 export type Rejection = "invalid" |

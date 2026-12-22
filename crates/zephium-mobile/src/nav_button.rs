@@ -1,12 +1,13 @@
 //! The floating navigation button of the whole-screen page layout: where it
 //! may sit, which of its places a drag ends nearest, when it fades, and what
 //! it shows and says. While an applet fills the screen it is the Back
-//! button, which goes back to ro.
+//! button, which shows the ro mark (`crate::ro_mark`) and goes back to ro.
 //!
 //! The button rests at one of eight places: the corners and the middles of
 //! the edges of the area it floats over. The place, not a point, is kept,
 //! so the button lands at the same place after a rotation or on a window of
-//! another size. Each kind of device keeps its own place.
+//! another size. Each kind of device keeps its own place, and the Back
+//! button keeps its own place apart from the browsing button's.
 
 use serde::{Deserialize, Serialize};
 
@@ -71,7 +72,20 @@ impl Anchor {
     }
 }
 
-/// The places kept, one per kind of device.
+/// What the button is now: it keeps one place for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Over a web page: it shows or hides the bars.
+    Browse,
+    /// Over an applet that fills the screen: it goes back to ro.
+    Back,
+}
+
+/// The places kept, one per kind of device and role.
+///
+/// The Back button's places came later, as optional fields: a file kept
+/// before them reads as it did, and one written without a Back place keeps
+/// the shape it had.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ButtonPlaces {
@@ -79,20 +93,35 @@ pub struct ButtonPlaces {
     pub phone: Anchor,
     #[serde(default = "default_anchor")]
     pub pad: Anchor,
+    /// Where the person put the Back button on a phone, once they have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone_back: Option<Anchor>,
+    /// Where the person put the Back button on an iPad, once they have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pad_back: Option<Anchor>,
 }
 
-/// The middle of the right edge: clear of the top corners, where many pages
-/// keep a menu or account button a finger tap there would miss, and of the
-/// bottom corners' toolbars and the home indicator.
+/// Where the browsing button starts: the middle of the right edge, clear of
+/// the top corners, where many pages keep a menu or account button a finger
+/// tap there would miss, and of the bottom corners' toolbars and the home
+/// indicator.
 fn default_anchor() -> Anchor {
     Anchor::Right
 }
+
+/// Where the Back button starts: the bottom left corner, in every language,
+/// so it reads as ro's way out and not as a control of the applet. Inside
+/// the safe area: above the home indicator and the keyboard, clear of the
+/// screen's rounded corner and an iPad window's corner controls.
+pub const BACK_START: Anchor = Anchor::BottomLeft;
 
 impl Default for ButtonPlaces {
     fn default() -> Self {
         Self {
             phone: default_anchor(),
             pad: default_anchor(),
+            phone_back: None,
+            pad_back: None,
         }
     }
 }
@@ -105,17 +134,46 @@ pub enum DeviceClass {
 }
 
 impl ButtonPlaces {
-    pub fn get(self, class: DeviceClass) -> Anchor {
-        match class {
-            DeviceClass::Phone => self.phone,
-            DeviceClass::Pad => self.pad,
+    /// Where the button in `role` rests on this kind of device.
+    ///
+    /// The Back button rests where the person last put it. Before it had a
+    /// place of its own it shared the browsing button's: a browsing place
+    /// other than where that button starts was put there by a drag, and
+    /// stays the Back button's too. Otherwise it starts at [`BACK_START`].
+    pub fn get(self, class: DeviceClass, role: Role) -> Anchor {
+        let (browse, back) = match class {
+            DeviceClass::Phone => (self.phone, self.phone_back),
+            DeviceClass::Pad => (self.pad, self.pad_back),
+        };
+        match role {
+            Role::Browse => browse,
+            Role::Back => back.unwrap_or(if browse == default_anchor() {
+                BACK_START
+            } else {
+                browse
+            }),
         }
     }
 
-    pub fn set(&mut self, class: DeviceClass, anchor: Anchor) {
-        match class {
-            DeviceClass::Phone => self.phone = anchor,
-            DeviceClass::Pad => self.pad = anchor,
+    /// Keeps where a drag left the button in `role`. The other role's
+    /// place stays where it was.
+    pub fn set(&mut self, class: DeviceClass, role: Role, anchor: Anchor) {
+        let back_now = self.get(class, Role::Back);
+        let (browse, back) = match class {
+            DeviceClass::Phone => (&mut self.phone, &mut self.phone_back),
+            DeviceClass::Pad => (&mut self.pad, &mut self.pad_back),
+        };
+        match role {
+            Role::Browse => *browse = anchor,
+            Role::Back => *back = Some(anchor),
+        }
+        // A Back place read from the browsing one is kept as it was, so a
+        // drag of the browsing button never moves the Back button.
+        if role == Role::Browse && self.get(class, Role::Back) != back_now {
+            match class {
+                DeviceClass::Phone => self.phone_back = Some(back_now),
+                DeviceClass::Pad => self.pad_back = Some(back_now),
+            }
         }
     }
 }
@@ -240,25 +298,14 @@ pub fn faded(pencil_down: bool, hover: Option<(f64, f64)>, center: (f64, f64)) -
 }
 
 /// The SF Symbol the button shows while a web page is in front: it shows
-/// or hides the bars. The one place its name is kept.
+/// or hides the bars. The one place its name is kept. The Back button
+/// shows the ro mark instead (`crate::ro_mark`).
 pub const BROWSING_GLYPH: &str = "arrow.down.right.and.arrow.up.left";
-/// The SF Symbol of the Back button, while an applet fills the screen.
-pub const BACK_GLYPH: &str = "chevron.backward";
 /// What VoiceOver says the Back button is.
 pub const BACK_LABEL: &str = "Back to ro";
 /// The VoiceOver action that opens the switcher from the Back button, as a
 /// long press does.
 pub const SWITCHER_ACTION: &str = "Show rooms and applets";
-
-/// The SF Symbol the button shows: the Back button's when an applet is in
-/// front.
-pub fn glyph(back: bool) -> &'static str {
-    if back {
-        BACK_GLYPH
-    } else {
-        BROWSING_GLYPH
-    }
-}
 
 /// What VoiceOver says the button is.
 pub fn label(navigation_shown: bool, back: bool) -> &'static str {
@@ -459,11 +506,14 @@ mod tests {
     #[test]
     fn places_round_trip_and_default() {
         let mut places = ButtonPlaces::default();
-        assert_eq!(places.get(DeviceClass::Phone), Anchor::Right);
-        assert_eq!(places.get(DeviceClass::Pad), Anchor::Right);
-        places.set(DeviceClass::Pad, Anchor::BottomLeft);
-        assert_eq!(places.get(DeviceClass::Pad), Anchor::BottomLeft);
-        assert_eq!(places.get(DeviceClass::Phone), Anchor::Right);
+        assert_eq!(places.get(DeviceClass::Phone, Role::Browse), Anchor::Right);
+        assert_eq!(places.get(DeviceClass::Pad, Role::Browse), Anchor::Right);
+        places.set(DeviceClass::Pad, Role::Browse, Anchor::BottomLeft);
+        assert_eq!(
+            places.get(DeviceClass::Pad, Role::Browse),
+            Anchor::BottomLeft
+        );
+        assert_eq!(places.get(DeviceClass::Phone, Role::Browse), Anchor::Right);
         let json = serde_json::to_string(&places).unwrap();
         assert_eq!(json, r#"{"phone":"right","pad":"bottomLeft"}"#);
         assert_eq!(serde_json::from_str::<ButtonPlaces>(&json).unwrap(), places);
@@ -473,28 +523,199 @@ mod tests {
         assert!(serde_json::from_str::<ButtonPlaces>(r#"{"pad":"middle"}"#).is_err());
     }
 
+    fn file(json: &str) -> ButtonPlaces {
+        serde_json::from_str(json).unwrap()
+    }
+
     #[test]
-    fn labels() {
-        // (navigation shown, an applet in front, spoken label, SF Symbol)
+    fn where_the_back_button_rests() {
+        use DeviceClass::{Pad, Phone};
+        // (case, places kept, device, expected Back place)
         let cases = [
             (
-                false,
-                false,
-                "Show navigation",
-                "arrow.down.right.and.arrow.up.left",
+                "nothing kept, phone",
+                ButtonPlaces::default(),
+                Phone,
+                Anchor::BottomLeft,
             ),
             (
-                true,
-                false,
-                "Hide navigation",
-                "arrow.down.right.and.arrow.up.left",
+                "nothing kept, iPad",
+                ButtonPlaces::default(),
+                Pad,
+                Anchor::BottomLeft,
             ),
-            (false, true, "Back to ro", "chevron.backward"),
-            (true, true, "Back to ro", "chevron.backward"),
+            (
+                "a file from before, browsing place at its old default",
+                file(r#"{"phone":"right","pad":"right"}"#),
+                Phone,
+                Anchor::BottomLeft,
+            ),
+            (
+                "a file with no button at all",
+                file(r#"{}"#),
+                Pad,
+                Anchor::BottomLeft,
+            ),
+            (
+                "dragged before the Back button had its own place: that wins",
+                file(r#"{"phone":"top","pad":"right"}"#),
+                Phone,
+                Anchor::Top,
+            ),
+            (
+                "dragged on the other device only",
+                file(r#"{"phone":"top","pad":"right"}"#),
+                Pad,
+                Anchor::BottomLeft,
+            ),
+            (
+                "the Back button's own place wins",
+                file(r#"{"phone":"top","pad":"right","phoneBack":"topRight"}"#),
+                Phone,
+                Anchor::TopRight,
+            ),
+            (
+                "the Back button dragged back to where it starts",
+                file(r#"{"phone":"left","pad":"right","padBack":"right"}"#),
+                Pad,
+                Anchor::Right,
+            ),
         ];
-        for (shown, back, spoken, symbol) in cases {
+        for (name, places, class, expected) in cases {
+            assert_eq!(places.get(class, Role::Back), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn each_role_keeps_its_own_place() {
+        let mut places = ButtonPlaces::default();
+        // A drag of the browsing button leaves the Back button where it was.
+        places.set(DeviceClass::Phone, Role::Browse, Anchor::Top);
+        assert_eq!(places.get(DeviceClass::Phone, Role::Browse), Anchor::Top);
+        assert_eq!(
+            places.get(DeviceClass::Phone, Role::Back),
+            Anchor::BottomLeft
+        );
+        // And a drag of the Back button leaves the browsing button.
+        places.set(DeviceClass::Phone, Role::Back, Anchor::BottomRight);
+        assert_eq!(
+            places.get(DeviceClass::Phone, Role::Back),
+            Anchor::BottomRight
+        );
+        assert_eq!(places.get(DeviceClass::Phone, Role::Browse), Anchor::Top);
+        assert_eq!(places.get(DeviceClass::Pad, Role::Back), Anchor::BottomLeft);
+        // A place dragged before stays the Back button's when the browsing
+        // button moves on.
+        let mut old = file(r#"{"phone":"left","pad":"right"}"#);
+        old.set(DeviceClass::Phone, Role::Browse, Anchor::TopRight);
+        assert_eq!(old.get(DeviceClass::Phone, Role::Back), Anchor::Left);
+    }
+
+    #[test]
+    fn the_kept_places_keep_their_shape() {
+        // Nothing of the Back button kept: written as before it existed.
+        let json = serde_json::to_string(&ButtonPlaces::default()).unwrap();
+        assert_eq!(json, r#"{"phone":"right","pad":"right"}"#);
+        let mut places = ButtonPlaces::default();
+        places.set(DeviceClass::Pad, Role::Back, Anchor::Top);
+        let json = serde_json::to_string(&places).unwrap();
+        assert_eq!(json, r#"{"phone":"right","pad":"right","padBack":"top"}"#);
+        assert_eq!(file(&json), places);
+    }
+
+    #[test]
+    fn the_back_button_starts_at_the_bottom_left_inside_the_safe_area() {
+        let inset = MARGIN + VISIBLE / 2.0;
+        let rect = |width: f64, height: f64| PageRect {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        };
+        let insets = |top: f64, right: f64, bottom: f64, left: f64| Insets {
+            top,
+            right,
+            bottom,
+            left,
+        };
+        let room = |w: f64, h: f64, safe: Insets, corners: Insets, keyboard: f64| Room {
+            window_width: w,
+            window_height: h,
+            area: rect(w, h),
+            safe,
+            corners,
+            keyboard,
+        };
+        let phone = insets(62.0, 0.0, 34.0, 0.0);
+        let phone_wide = insets(0.0, 62.0, 21.0, 62.0);
+        let pad = insets(24.0, 0.0, 20.0, 0.0);
+        let none = Insets::default();
+        // (case, room, expected centre of the Back button)
+        let cases = [
+            (
+                "iPhone portrait",
+                room(402.0, 874.0, phone, phone, 0.0),
+                (inset, 874.0 - 34.0 - inset),
+            ),
+            (
+                "iPhone portrait, clear of the screen's rounded corner",
+                room(402.0, 874.0, phone, insets(62.0, 18.0, 34.0, 18.0), 0.0),
+                (18.0 + inset, 874.0 - 34.0 - inset),
+            ),
+            (
+                "iPhone landscape: clear of the Dynamic Island side",
+                room(874.0, 402.0, phone_wide, phone_wide, 0.0),
+                (62.0 + inset, 402.0 - 21.0 - inset),
+            ),
+            (
+                "iPhone with no safe area",
+                room(375.0, 667.0, none, none, 0.0),
+                (inset, 667.0 - inset),
+            ),
+            (
+                "iPad full screen",
+                room(1032.0, 1376.0, pad, pad, 0.0),
+                (inset, 1376.0 - 20.0 - inset),
+            ),
+            (
+                "iPad window: clear of its corner",
+                room(700.0, 600.0, pad, insets(24.0, 0.0, 20.0, 90.0), 0.0),
+                (90.0 + inset, 600.0 - 20.0 - inset),
+            ),
+            (
+                "iPhone with the keyboard up: above it",
+                room(402.0, 874.0, phone, phone, 336.0),
+                (inset, 874.0 - 336.0 - inset),
+            ),
+        ];
+        let start = ButtonPlaces::default();
+        for (name, room, expected) in cases {
+            for class in [DeviceClass::Phone, DeviceClass::Pad] {
+                let anchor = start.get(class, Role::Back);
+                let (x, y) = room.center(anchor);
+                assert_eq!((x, y), expected, "{name} {class:?}");
+                // The whole 44 pt target stays inside the safe area and
+                // above the keyboard.
+                assert!(x - TARGET / 2.0 >= room.safe.left, "{name}");
+                assert!(
+                    y + TARGET / 2.0 <= room.window_height - room.safe.bottom.max(room.keyboard),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn labels() {
+        // (navigation shown, an applet in front, spoken label)
+        let cases = [
+            (false, false, "Show navigation"),
+            (true, false, "Hide navigation"),
+            (false, true, "Back to ro"),
+            (true, true, "Back to ro"),
+        ];
+        for (shown, back, spoken) in cases {
             assert_eq!(label(shown, back), spoken, "{shown} {back}");
-            assert_eq!(glyph(back), symbol, "{shown} {back}");
         }
         assert_eq!(BROWSING_GLYPH, "arrow.down.right.and.arrow.up.left");
     }

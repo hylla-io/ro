@@ -61,8 +61,13 @@ What is planned and not built yet. No dates.
 - **The same protection on every desktop.** The "do not sell or share"
   signal and the removal of tracking codes from links work on Mac, iPhone
   and iPad today. Windows and Linux will get both.
-- **Sync on Windows and Linux,** and between two computers. Today one Mac is
-  the hub for your phones and tablets.
+- **Several computers.** Today one Mac is the hub for your phones and
+  tablets. Next: more than one computer, with one of them as the main one,
+  and a room that names the computer its agent work runs on, with a
+  fallback order you set.
+- **Sync with no main computer.** Later, any two of your devices sync
+  directly: phone and tablet, laptop and desktop.
+- **Sync on Windows and Linux.**
 - **Report a fault by email, without an account.** An email becomes a GitHub
   issue, with nothing in it but what you wrote.
 

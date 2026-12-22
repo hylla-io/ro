@@ -95,11 +95,13 @@ fn build(catalogs: &[PolicyCatalog]) -> Result<Arc<CosmeticPolicy>, BlockerCompi
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "webkit"), allow(dead_code))]
 mod tests {
     use super::*;
+    #[cfg(feature = "webkit")]
+    use crate::CompileTarget;
     use crate::{
-        CompileTarget, Compiler, FilterSource, PolicySource, SourceFormat, SourceId,
-        StaticPolicyCatalog,
+        Compiler, FilterSource, PolicySource, SourceFormat, SourceId, StaticPolicyCatalog,
     };
     use ro_core::blocker::DocumentStyleProvider;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -161,6 +163,7 @@ mod tests {
         )
     }
 
+    #[cfg(feature = "webkit")]
     #[test]
     fn the_variant_of_two_lists_is_the_policy_a_compile_of_both_makes() {
         let variant = CosmeticVariant::new(

@@ -11,7 +11,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{
   WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationResponse,
-  WKNavigationResponsePolicy, WKNavigationType,
+  WKNavigationResponsePolicy, WKNavigationType, WKWebpagePreferences,
 };
 
 #[cfg(target_os = "ios")]
@@ -23,8 +23,8 @@ use crate::{
   native_bounds::{
     bounded_nsstring, CUSTOM_PROTOCOL_METHOD_LIMIT, ORIGIN_PART_LIMIT, PAGE_URL_LIMIT,
   },
-  AppleNavigationAction, AppleNavigationType, NavigationEvent, NavigationEventPhase,
-  NavigationFailure, NavigationId, PageLoadEvent,
+  AppleNavigationAction, AppleNavigationPreferences, AppleNavigationType, NavigationEvent,
+  NavigationEventPhase, NavigationFailure, NavigationId, PageLoadEvent,
 };
 
 use super::class::wry_navigation_delegate::WryNavigationDelegate;
@@ -985,7 +985,7 @@ pub(crate) fn navigation_policy(
   this: &WryNavigationDelegate,
   webview: &WKWebView,
   action: &WKNavigationAction,
-  handler: &block2::Block<dyn Fn(WKNavigationActionPolicy)>,
+  decide: &dyn Fn(WKNavigationActionPolicy, Option<AppleNavigationPreferences>),
 ) {
   unsafe {
     // <https://developer.apple.com/documentation/webkit/wknavigationaction/shouldperformdownload>
@@ -999,9 +999,9 @@ pub(crate) fn navigation_policy(
     if should_download {
       let has_download_handler = this.ivars().has_download_handler;
       if has_download_handler {
-        (*handler).call((WKNavigationActionPolicy::Download,));
+        decide(WKNavigationActionPolicy::Download, None);
       } else {
-        (*handler).call((WKNavigationActionPolicy::Cancel,));
+        decide(WKNavigationActionPolicy::Cancel, None);
       }
     } else {
       let request = action.request();
@@ -1016,7 +1016,7 @@ pub(crate) fn navigation_policy(
           None => crate::NativeUrlTarget::NewWindow,
         };
         crate::report_native_url_refused(this.ivars().native_url_refused_handler.as_ref(), target);
-        (*handler).call((WKNavigationActionPolicy::Cancel,));
+        decide(WKNavigationActionPolicy::Cancel, None);
         return;
       };
       #[cfg(target_os = "macos")]
@@ -1052,11 +1052,11 @@ pub(crate) fn navigation_policy(
               crate::NewWindowResponse::Create { webview: created } => {
                 // Preserve method, body, referrer and native cookie context.
                 created.loadRequest(&request);
-                (*handler).call((WKNavigationActionPolicy::Cancel,));
+                decide(WKNavigationActionPolicy::Cancel, None);
                 return;
               }
               crate::NewWindowResponse::Deny => {
-                (*handler).call((WKNavigationActionPolicy::Cancel,));
+                decide(WKNavigationActionPolicy::Cancel, None);
                 return;
               }
               crate::NewWindowResponse::Allow => {}
@@ -1073,14 +1073,12 @@ pub(crate) fn navigation_policy(
       if native_web_extension_subframe_owns_policy(&url, target_is_main_frame, || {
         has_web_extension_controller(webview)
       }) {
-        (*handler).call((WKNavigationActionPolicy::Allow,));
+        decide(WKNavigationActionPolicy::Allow, None);
         return;
       }
       let function = &this.ivars().navigation_policy_function;
-      let policy_allows = function(
-        url.clone(),
-        apple_navigation_action(action, target_is_main_frame),
-      );
+      let native_action = apple_navigation_action(action, target_is_main_frame);
+      let policy_allows = function(url.clone(), native_action.clone());
       #[cfg(target_os = "macos")]
       if extension_tab_trace_enabled() {
         let frame = match target_is_main_frame {
@@ -1105,9 +1103,71 @@ pub(crate) fn navigation_policy(
         });
       }
       match policy_allows {
-        true => (*handler).call((WKNavigationActionPolicy::Allow,)),
-        false => (*handler).call((WKNavigationActionPolicy::Cancel,)),
+        true => decide(
+          WKNavigationActionPolicy::Allow,
+          navigation_preferences(this, &url, &native_action),
+        ),
+        false => decide(WKNavigationActionPolicy::Cancel, None),
       };
+    }
+  }
+}
+
+/// What the embedder chooses for an admitted navigation's own preferences
+/// (`WebViewBuilder::with_apple_navigation_preferences_handler`). A panicking
+/// embedder chooses nothing, so WebKit's defaults stand.
+fn navigation_preferences(
+  this: &WryNavigationDelegate,
+  url: &str,
+  action: &AppleNavigationAction,
+) -> Option<AppleNavigationPreferences> {
+  let choose = this.ivars().navigation_preferences_function.as_ref()?;
+  std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| choose(url, action))).ok()
+}
+
+/// Writes `choices` into the preferences WebKit hands the navigation policy
+/// call for `action`. All are public WebKit API from macOS and iOS 27
+/// (`WKWebpagePreferences` `overrideReferrer`, `alternateRequest` and
+/// `globalPrivacyControlEnabled`, not yet in objc2-web-kit); each is sent only
+/// where the preferences respond to it, so an older WebKit keeps its defaults.
+pub(crate) fn apply_navigation_preferences(
+  preferences: &WKWebpagePreferences,
+  action: &WKNavigationAction,
+  choices: &AppleNavigationPreferences,
+) {
+  // SAFETY: the preferences and the action are alive for the call (WebKit's
+  // arguments, main thread), each setter is sent only after WebKit says it
+  // responds to it, and the argument types are the header's (`NSString *`
+  // and `NSURLRequest *`, both copied; `BOOL`).
+  unsafe {
+    if let Some(referrer) = &choices.override_referrer {
+      if preferences.respondsToSelector(objc2::sel!(setOverrideReferrer:)) {
+        let referrer = NSString::from_str(referrer);
+        let () = msg_send![preferences, setOverrideReferrer: &*referrer];
+      }
+    }
+    if let Some(enabled) = choices.global_privacy_control {
+      if preferences.respondsToSelector(objc2::sel!(setGlobalPrivacyControlEnabled:)) {
+        let () = msg_send![preferences, setGlobalPrivacyControlEnabled: enabled];
+      }
+    }
+    if choices.load_without_referrer
+      && preferences.respondsToSelector(objc2::sel!(setAlternateRequest:))
+    {
+      let request = action.request();
+      let get = request
+        .HTTPMethod()
+        .and_then(|method| bounded_nsstring(&method, CUSTOM_PROTOCOL_METHOD_LIMIT))
+        .is_some_and(|method| method == "GET");
+      if get {
+        // `-mutableCopy` of an NSURLRequest is an NSMutableURLRequest (+1,
+        // owned by the Retained); `setValue:nil` removes the header.
+        let copy: Retained<objc2::runtime::AnyObject> = msg_send![&*request, mutableCopy];
+        let name = NSString::from_str("Referer");
+        let none: Option<&NSString> = None;
+        let () = msg_send![&*copy, setValue: none, forHTTPHeaderField: &*name];
+        let () = msg_send![preferences, setAlternateRequest: &*copy];
+      }
     }
   }
 }

@@ -247,6 +247,10 @@ struct ObservedView {
     /// What this view did lately about tracking codes in its navigations.
     #[cfg(target_os = "macos")]
     tracking_codes: Rc<std::cell::RefCell<zephium_core::link_privacy::TrackingCodeState>>,
+    /// What this view's room gives its navigations, once the shell gave it
+    /// ([`EngineHost::give_view_protection`]).
+    #[cfg(target_os = "macos")]
+    protection: Rc<Cell<Option<zephium_core::protection::EffectiveProtection>>>,
     #[cfg(target_os = "macos")]
     popup_policy: Rc<popup_sites::ViewPopupPolicy>,
     content_styles: Arc<content_styles::DocumentStyleState>,

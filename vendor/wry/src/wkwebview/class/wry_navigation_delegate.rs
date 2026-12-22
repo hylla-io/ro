@@ -16,7 +16,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{
   WKDownload, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-  WKNavigationResponse, WKNavigationResponsePolicy,
+  WKNavigationResponse, WKNavigationResponsePolicy, WKWebpagePreferences,
 };
 
 #[cfg(target_os = "ios")]
@@ -29,11 +29,11 @@ use crate::{
   wkwebview::{
     download::{navigation_download_action, navigation_download_response},
     navigation::{
-      begin_programmatic_navigation, cancel_programmatic_navigation, did_commit_navigation,
-      did_fail_navigation, did_finish_navigation, did_receive_server_redirect,
-      did_start_provisional_navigation, navigation_policy, navigation_policy_response,
-      register_programmatic_navigation, web_content_process_did_terminate,
-      AppleNavigationEventState,
+      apply_navigation_preferences, begin_programmatic_navigation, cancel_programmatic_navigation,
+      did_commit_navigation, did_fail_navigation, did_finish_navigation,
+      did_receive_server_redirect, did_start_provisional_navigation, navigation_policy,
+      navigation_policy_response, register_programmatic_navigation,
+      web_content_process_did_terminate, AppleNavigationEventState,
     },
   },
   AppleNavigationAction, FailedDocument, NavigationEvent, NavigationFailure, NavigationId,
@@ -80,6 +80,8 @@ pub struct WryNavigationDelegateIvars {
   pub new_window_req_handler:
     Option<std::rc::Rc<dyn Fn(String, crate::NewWindowFeatures) -> crate::NewWindowResponse>>,
   pub navigation_policy_function: Box<dyn Fn(String, AppleNavigationAction) -> bool>,
+  /// The embedder's preferences for each navigation it admits.
+  pub navigation_preferences_function: Option<crate::AppleNavigationPreferencesHandler>,
   #[cfg(target_os = "macos")]
   pub main_frame_navigation_attempt_handler: Option<Box<dyn Fn(String)>>,
   #[cfg(target_os = "macos")]
@@ -182,14 +184,27 @@ define_class!(
   }
 
   unsafe impl WKNavigationDelegate for WryNavigationDelegate {
-    #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+    // The variant with preferences (macOS 10.15, iOS 13), so an admitted
+    // navigation can carry its own WKWebpagePreferences. WebKit then never
+    // calls the plain `webView:decidePolicyForNavigationAction:decisionHandler:`;
+    // its logic is `navigation_policy`, unchanged. Every answer hands back
+    // the preferences WebKit gave, changed only where the embedder chose.
+    #[unsafe(method(webView:decidePolicyForNavigationAction:preferences:decisionHandler:))]
     fn navigation_policy(
       &self,
       webview: &WKWebView,
       action: &WKNavigationAction,
-      handler: &block2::Block<dyn Fn(WKNavigationActionPolicy)>,
+      preferences: &WKWebpagePreferences,
+      handler: &block2::Block<
+        dyn Fn(WKNavigationActionPolicy, std::ptr::NonNull<WKWebpagePreferences>),
+      >,
     ) {
-      navigation_policy(self, webview, action, handler);
+      navigation_policy(self, webview, action, &|policy, choices| {
+        if let Some(choices) = choices {
+          apply_navigation_preferences(preferences, action, &choices);
+        }
+        handler.call((policy, std::ptr::NonNull::from(preferences)));
+      });
     }
 
     #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
@@ -362,6 +377,7 @@ impl WryNavigationDelegate {
     >,
     navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
     apple_navigation_action_handler: Option<Box<dyn Fn(String, AppleNavigationAction) -> bool>>,
+    navigation_preferences_function: Option<crate::AppleNavigationPreferencesHandler>,
     #[cfg(target_os = "macos")] main_frame_navigation_attempt_handler: Option<Box<dyn Fn(String)>>,
     #[cfg(target_os = "macos")] credential_challenge_denied_handler: Option<std::rc::Rc<dyn Fn()>>,
     #[cfg(target_os = "macos")] http_auth_handler: Option<Box<crate::http_auth::HttpAuthHandler>>,
@@ -421,6 +437,7 @@ impl WryNavigationDelegate {
         blocked_loads: Default::default(),
         pending_scripts,
         navigation_policy_function,
+        navigation_preferences_function,
         #[cfg(target_os = "macos")]
         main_frame_navigation_attempt_handler,
         #[cfg(target_os = "macos")]

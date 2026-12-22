@@ -910,6 +910,7 @@ impl InnerWebView {
         new_window_req_handler.clone(),
         attributes.navigation_handler,
         attributes.apple_navigation_action_handler,
+        attributes.apple_navigation_preferences_handler,
         #[cfg(target_os = "macos")]
         attributes.main_frame_navigation_attempt_handler,
         #[cfg(target_os = "macos")]

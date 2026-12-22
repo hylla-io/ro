@@ -14,7 +14,13 @@ const native = vi.hoisted(() => ({
   set: vi.fn(async (..._args: unknown[]) => true),
   commands: [] as string[],
 }));
-vi.mock("$domain/tabs", () => ({ tabs: { profile: () => ({ id: "profile" }) } }));
+vi.mock("$domain/tabs", () => ({
+  tabs: {
+    profile: () => ({ id: "profile" }),
+    protectionAvailable: () => false,
+    activeSpace: () => undefined,
+  },
+}));
 vi.mock("$domain/permissions", () => ({
   sitePermissions: { list: native.list, set: native.set },
 }));

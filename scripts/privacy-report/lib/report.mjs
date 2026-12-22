@@ -122,6 +122,9 @@ export function macChecks(mac) {
     const seen = mac.probes.cookieList;
     out.push(check('cookie-list', 'Cookie list on: a listed consent script is blocked; off: it loads', 'off: load, on: error', cookieListObserved(seen), cookieListPass(seen)));
   }
+  for (const [name, item] of Object.entries(mac.probes?.referrer ?? {})) {
+    out.push(check(`referrer-${name}`, `Referrer: ${item.label}`, item.expected, item.observed, item.pass));
+  }
   return out;
 }
 

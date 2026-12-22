@@ -895,6 +895,18 @@ export class MobileController {
   }
 
   /**
+   * Turns strict off for one room, from the page menu: the room's own
+   * choice becomes Off. Nothing reloads; its pages' next loads follow.
+   * Gives whether the Mac took it (a refusal shows native's words).
+   */
+  async turnOffStrict(id: string): Promise<boolean> {
+    return (
+      (await this.#library({ kind: "setSpaceProtection", id, option: "strict", choice: "off" })) !==
+      null
+    );
+  }
+
+  /**
    * Asks before a room lets go of the privacy settings this device kept
    * after the Mac stopped sending them: its pages then get the app settings.
    */

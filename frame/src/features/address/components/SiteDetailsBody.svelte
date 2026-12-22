@@ -14,6 +14,7 @@
   import IconButton from "$shared/ui/IconButton";
   import type { SitePage } from "../lib/address-model";
   import SitePermissions from "./SitePermissions.svelte";
+  import StrictRoom from "./StrictRoom.svelte";
 
   /** The decisions the site has, how far the page is zoomed, and its data:
    *  one section of the panel, whatever of them there is. */
@@ -33,6 +34,10 @@
 </script>
 
 <div class="details">
+  {#if !page.privateWindow}
+    <StrictRoom />
+  {/if}
+
   {#if site && !page.privateWindow}
     <SitePermissions origin={site.origin} {open} capture={page.capture} />
   {/if}

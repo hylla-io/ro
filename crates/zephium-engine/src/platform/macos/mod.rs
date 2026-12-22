@@ -406,10 +406,10 @@ pub(crate) fn prepare_web_page_configuration(
 /// Sets the Global Privacy Control signal for every page the configuration's
 /// views load. Public WebKit API from macOS 27
 /// (`WKWebpagePreferences.globalPrivacyControlEnabled`, not yet in
-/// objc2-web-kit); an older WebKit lacks the selector and is skipped. No
-/// navigation delegate here implements
-/// `decidePolicyForNavigationAction:preferences:`, so WebKit loads each
-/// navigation with these default preferences.
+/// objc2-web-kit); an older WebKit lacks the selector and is skipped. Each
+/// navigation loads with these default preferences, except where a page's
+/// room turns the signal on for it (strict; wry's
+/// `with_apple_navigation_preferences_handler`).
 fn apply_global_privacy_control(configuration: &WKWebViewConfiguration, enabled: bool) {
     // SAFETY: main thread (every caller builds a view there); the
     // preferences object is retained for the calls, the selector is sent

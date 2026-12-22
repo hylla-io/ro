@@ -224,6 +224,81 @@ pub fn referrer_override(source: &str, target: &str, eff: &EffectiveProtection) 
     (from != to).then(String::new)
 }
 
+/// The address of the origin a navigation came from, `scheme://host/` with
+/// `:port` when it is not the scheme's default (`port` 0), from the parts
+/// WebKit's security origin names. None when the scheme or the host is empty
+/// (an opaque origin, such as a sandboxed frame's).
+pub fn origin_address(scheme: &str, host: &str, port: u16) -> Option<String> {
+    if scheme.is_empty() || host.is_empty() {
+        return None;
+    }
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    Some(match port {
+        0 => format!("{scheme}://{host}/"),
+        port => format!("{scheme}://{host}:{port}/"),
+    })
+}
+
+/// How one navigation's referrer reaches the site it goes to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReferrerCut {
+    /// WebKit's own rule: another site gets the site only.
+    #[default]
+    Keep,
+    /// The page loads with no `Referer` at all and its `document.referrer`
+    /// is empty: a GET, loaded from a copy of its request without the header.
+    Request,
+    /// Not a GET (a form's post): its request keeps its body, and the new
+    /// page's loads send an empty `Referer`. Its `document.referrer` still
+    /// names the site before (no public API clears it for a post).
+    Header,
+}
+
+/// What one navigation of a page carries beyond the view's own defaults.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NavigationChoices {
+    pub referrer: ReferrerCut,
+    /// The Global Privacy Control signal is sent for this navigation even
+    /// when the app's choice is off. False leaves the view's own choice.
+    pub force_gpc: bool,
+}
+
+/// What a navigation of `kind` from `source` (the asking frame's origin
+/// address, when it has one) to `target` carries for a page that gets
+/// `eff`. A strict room cuts the referrer to another site
+/// ([`referrer_override`]), except where history replays a load (back,
+/// forward, reload, a form sent again): those keep what WebKit holds.
+pub fn navigation_choices(
+    source: Option<&str>,
+    target: &str,
+    kind: crate::link_privacy::NavigationKind,
+    is_get: bool,
+    eff: &EffectiveProtection,
+) -> NavigationChoices {
+    use crate::link_privacy::NavigationKind::{BackForward, FormResubmitted, Reload};
+    let cut = !matches!(kind, BackForward | Reload | FormResubmitted)
+        && source.is_some_and(|source| referrer_override(source, target, eff).is_some());
+    NavigationChoices {
+        referrer: match (cut, is_get) {
+            (false, _) => ReferrerCut::Keep,
+            (true, true) => ReferrerCut::Request,
+            (true, false) => ReferrerCut::Header,
+        },
+        force_gpc: eff.gpc_forced,
+    }
+}
+
+/// Whether a page's navigations to another site lose their tracking codes:
+/// what its room gives it when it was given one (`eff`), else the app's
+/// own setting, as a page outside any room has.
+pub fn removes_tracking_codes(eff: Option<&EffectiveProtection>, app_setting: bool) -> bool {
+    eff.map_or(app_setting, |eff| eff.tracking_codes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,6 +600,143 @@ mod tests {
                 want,
                 "{source} -> {target} strict {}",
                 eff.strict
+            );
+        }
+    }
+
+    #[test]
+    fn a_frames_origin_reads_as_an_address() {
+        for (scheme, host, port, want) in [
+            ("https", "news.example", 0, Some("https://news.example/")),
+            ("http", "127.0.0.1", 8123, Some("http://127.0.0.1:8123/")),
+            ("http", "localhost", 80, Some("http://localhost:80/")),
+            ("http", "::1", 8123, Some("http://[::1]:8123/")),
+            // An opaque origin names no scheme or host.
+            ("", "", 0, None),
+            ("https", "", 0, None),
+            ("", "news.example", 0, None),
+        ] {
+            assert_eq!(
+                origin_address(scheme, host, port).as_deref(),
+                want,
+                "{scheme} {host} {port}"
+            );
+        }
+    }
+
+    #[test]
+    fn strict_cuts_the_referrer_across_sites_and_forces_the_signal_on_every_navigation() {
+        use crate::link_privacy::NavigationKind::{
+            BackForward, FormResubmitted, FormSubmitted, Link, Other, Reload,
+        };
+        let strict = resolve(
+            &RoomProtection {
+                strict: On,
+                ..RoomProtection::default()
+            },
+            &ProtectionDefaults::default(),
+            None,
+        );
+        let ordinary = resolve(
+            &RoomProtection::default(),
+            &ProtectionDefaults::default(),
+            None,
+        );
+        let news = Some("https://news.example/");
+        let shop = "https://shop.example/b";
+        let choices = |referrer, force_gpc| NavigationChoices {
+            referrer,
+            force_gpc,
+        };
+        use ReferrerCut::{Header, Keep, Request};
+        for (source, target, kind, get, eff, want) in [
+            (news, shop, Link, true, strict, choices(Request, true)),
+            (news, shop, Other, true, strict, choices(Request, true)),
+            // A form's post keeps its body: only the header is cut.
+            (
+                news,
+                shop,
+                FormSubmitted,
+                false,
+                strict,
+                choices(Header, true),
+            ),
+            (
+                news,
+                shop,
+                FormSubmitted,
+                true,
+                strict,
+                choices(Request, true),
+            ),
+            // History replays keep what WebKit holds.
+            (news, shop, BackForward, true, strict, choices(Keep, true)),
+            (news, shop, Reload, true, strict, choices(Keep, true)),
+            (
+                news,
+                shop,
+                FormResubmitted,
+                false,
+                strict,
+                choices(Keep, true),
+            ),
+            // Same site.
+            (
+                news,
+                "https://news.example/b",
+                Link,
+                true,
+                strict,
+                choices(Keep, true),
+            ),
+            // A typed address or a bookmark has no asking frame.
+            (None, shop, Other, true, strict, choices(Keep, true)),
+            (news, shop, Link, true, ordinary, choices(Keep, false)),
+            (
+                news,
+                shop,
+                FormSubmitted,
+                false,
+                ordinary,
+                choices(Keep, false),
+            ),
+        ] {
+            assert_eq!(
+                navigation_choices(source, target, kind, get, &eff),
+                want,
+                "{source:?} -> {target} {kind:?} get {get} strict {}",
+                eff.strict
+            );
+        }
+    }
+
+    #[test]
+    fn tracking_codes_follow_the_room_and_strict_forces_them_with_the_app_setting_off() {
+        let room = |strict, codes| {
+            resolve(
+                &RoomProtection {
+                    strict,
+                    tracking_codes: codes,
+                    ..RoomProtection::default()
+                },
+                &ProtectionDefaults::default(),
+                None,
+            )
+        };
+        for (eff, app_setting, want) in [
+            (Some(room(On, Inherit)), false, true),
+            (Some(room(On, Off)), false, true),
+            (Some(room(Inherit, On)), false, true),
+            (Some(room(Inherit, Off)), true, false),
+            (Some(room(Inherit, Inherit)), false, false),
+            // A page the shell gave nothing follows the app setting.
+            (None, true, true),
+            (None, false, false),
+        ] {
+            assert_eq!(
+                removes_tracking_codes(eff.as_ref(), app_setting),
+                want,
+                "{eff:?} app {app_setting}"
             );
         }
     }

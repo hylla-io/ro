@@ -7,6 +7,13 @@ import { join } from "node:path";
 import { sayOf, type Tutorial } from "./kit/format.ts";
 import { contentHash } from "./kit/timing.ts";
 import rooms from "./rooms.ts";
+import fillYourAddress from "./fill-your-address.ts";
+import forgetOnQuit from "./forget-on-quit.ts";
+import httpsWarning from "./https-warning.ts";
+import linksWithoutTrackingCodes from "./links-without-tracking-codes.ts";
+import reportAFault from "./report-a-fault.ts";
+import signInsPerRoom from "./sign-ins-per-room.ts";
+import strictRooms from "./strict-rooms.ts";
 import syncMacIphone from "./sync-mac-iphone.ts";
 
 export interface Listed {
@@ -19,6 +26,13 @@ export interface Listed {
 const FILES: readonly (readonly [string, Tutorial])[] = [
   ["sync-mac-iphone.ts", syncMacIphone],
   ["rooms.ts", rooms],
+  ["strict-rooms.ts", strictRooms],
+  ["sign-ins-per-room.ts", signInsPerRoom],
+  ["links-without-tracking-codes.ts", linksWithoutTrackingCodes],
+  ["forget-on-quit.ts", forgetOnQuit],
+  ["https-warning.ts", httpsWarning],
+  ["report-a-fault.ts", reportAFault],
+  ["fill-your-address.ts", fillYourAddress],
 ];
 
 export const TUTORIALS: readonly Listed[] = FILES.map(([file, tutorial], i) => ({ number: i + 1, file, tutorial }));

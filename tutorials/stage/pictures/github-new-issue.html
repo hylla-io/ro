@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GitHub: a new issue from ro's report (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+    <style>
+      .form { max-width: 820px; padding: 22px 28px 28px; }
+      .form h1 { font-size: 22px; margin: 0 0 4px; }
+      .field { display: grid; gap: 5px; margin: 0 0 12px; }
+      .field > span { font-weight: 600; font-size: 14px; }
+      .field input, .field textarea, .field select { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid #cdd3da; border-radius: 6px; background: #f6f8fa; color: #1c1f24; }
+      .field textarea { min-height: 52px; height: 52px; resize: none; }
+      .pasted { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #3b414a; }
+      .pasted i { width: 64px; height: 40px; border-radius: 4px; background: #d9dde3; }
+      .crumbs { color: #4a515c; }
+      .create { border: 0; border-radius: 6px; padding: 8px 16px; min-height: 36px; background: #1f7a3d; color: #fff; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main class="web">
+      <header><span class="mark">GitHub</span><span class="crumbs">hylla-io / ro · Issues · New issue</span><span style="margin-left:auto" class="note">Signed in as you</span></header>
+      <form class="form" aria-label="New issue: Bug report" onsubmit="return false">
+        <h1>Bug report</h1>
+        <p class="note" style="margin:0 0 14px">A drawing of GitHub's page for a new issue, with made-up words. The real page may look different. Nothing is sent until you create the issue here, and issues on GitHub are public.</p>
+        <label class="field"><span>Add a title</span><input value="The window went blank after I closed a tab" /></label>
+        <label class="field"><span>ro version</span><input value="0.0.1" /></label>
+        <label class="field"><span>Platform</span><select><option>Select one</option><option>macOS (Apple Silicon)</option><option>iPhone</option><option>iPad</option></select></label>
+        <label class="field"><span>OS version</span><input value="macOS 27.2.1" /></label>
+        <label class="field"><span>What happened?</span><textarea id="happened">The window went blank after I closed a tab</textarea></label>
+        <div class="pasted" id="pasted" hidden><i></i><span>Your picture is pasted, and GitHub keeps it with the issue.</span></div>
+        <label class="field"><span>Steps to reproduce</span><textarea></textarea></label>
+        <label class="field"><span>What did you expect to happen?</span><textarea></textarea></label>
+        <button type="button" class="create">Create</button>
+      </form>
+    </main>
+    <script>
+      // Command-V in a box pastes the picture ro copied (a drawing: nothing is uploaded here).
+      document.addEventListener("keydown", (event) => {
+        if (event.metaKey && event.key.toLowerCase() === "v" && document.activeElement && document.activeElement.id === "happened") {
+          event.preventDefault();
+          document.getElementById("pasted").hidden = false;
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -19,9 +19,10 @@ const DOCS = join(ROOT, "docs");
 const fixed = (day: string): Clock => ({ today: () => day });
 
 describe("the tutorials", () => {
-  test("set-up first, then rooms; ids unique; each file named by its id", () => {
-    assert.deepEqual(TUTORIALS.map((l) => l.tutorial.id), ["sync-mac-iphone", "rooms"]);
-    assert.deepEqual(TUTORIALS.map((l) => l.number), [1, 2]);
+  test("set-up first, then rooms, then what ro does that most browsers do not; ids unique; each file named by its id", () => {
+    const ids = ["sync-mac-iphone", "rooms", "strict-rooms", "sign-ins-per-room", "links-without-tracking-codes", "forget-on-quit", "https-warning", "report-a-fault", "fill-your-address"];
+    assert.deepEqual(TUTORIALS.map((l) => l.tutorial.id), ids);
+    assert.deepEqual(TUTORIALS.map((l) => l.number), ids.map((_, i) => i + 1));
     for (const l of TUTORIALS) assert.equal(l.file, l.tutorial.id + ".ts");
   });
   test("short sentences, one idea each: none over 22 words", () => {
@@ -42,7 +43,7 @@ describe("the tutorials", () => {
 describe("the drawn pictures", () => {
   test("each step's picture is one of them, and each has its page, which says it is a drawing", () => {
     const ids = new Set(PICTURES.map((p) => p.id));
-    for (const l of TUTORIALS) for (const s of l.tutorial.steps) if (s.picture !== undefined) assert.ok(ids.has(s.picture), l.tutorial.id + " shows " + s.picture);
+    for (const l of TUTORIALS) for (const s of l.tutorial.steps) for (const p of s.pictures ?? []) assert.ok(ids.has(p), l.tutorial.id + " shows " + p);
     for (const p of PICTURES) {
       const html = readFileSync(join(STAGE, "pictures", p.id + ".html"), "utf8");
       assert.match(html, /A drawing of/, p.id + " says it is a drawing");

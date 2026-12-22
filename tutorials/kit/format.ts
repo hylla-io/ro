@@ -43,8 +43,9 @@ export interface Step {
   readonly beats: readonly Beat[];
   /** The public docs the step rests on, when it shows a screen that is not ro's. */
   readonly sources?: readonly Source[];
-  /** The drawn picture (pictures.ts) the step shows, when it shows a screen that is not ro's. */
-  readonly picture?: string;
+  /** The drawn pictures (pictures.ts) the step shows, in order, when it shows screens that are not ro's. Every one:
+   *  the fast mode fails when the step shows a picture it does not name here. */
+  readonly pictures?: readonly string[];
 }
 
 /** A step's whole narration: its sentences, in order. */
@@ -98,7 +99,9 @@ export function tutorial(t: Tutorial): Tutorial {
       if (!/^https:\/\/[^\s]+$/.test(src.url) || src.title.trim() === "") throw new Error("tutorials: " + t.id + " step " + (i + 1) + " has a source without a title or an https address");
       if (!ISO_DAY.test(src.checkedOn)) throw new Error("tutorials: " + t.id + " step " + (i + 1) + " source checkedOn is not a day (YYYY-MM-DD)");
     }
-    if (s.picture !== undefined && (s.sources ?? []).length === 0) throw new Error("tutorials: " + t.id + " step " + (i + 1) + " shows a drawn picture but names no public doc it was checked against");
+    const pictures = s.pictures ?? [];
+    if (pictures.length > 0 && (s.sources ?? []).length === 0) throw new Error("tutorials: " + t.id + " step " + (i + 1) + " shows a drawn picture but names no public doc it was checked against");
+    if (new Set(pictures).size !== pictures.length) throw new Error("tutorials: " + t.id + " step " + (i + 1) + " names a picture twice");
   });
   if (t.poster !== undefined && (t.poster < 1 || t.poster > t.steps.length)) throw new Error("tutorials: " + t.id + " poster is not one of its steps");
   return t;

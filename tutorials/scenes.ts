@@ -5,6 +5,11 @@
 import type { FrameLocator, Page } from "./kit/pw.ts";
 import { longDate, pictureById } from "./pictures.ts";
 
+/** Which of the Mac's screens (tutorials/stage/mac.ts): Settings at a section, or the browser window with a page. */
+export type MacView =
+  | { readonly screen: "settings"; readonly section: string }
+  | { readonly screen: "browser"; readonly page?: "plain" | "not-private" };
+
 interface Scene {
   readonly screen: "mac" | "phone" | "picture";
   readonly picture?: string;
@@ -13,6 +18,8 @@ interface Scene {
   readonly what: string;
   readonly checked?: string;
   readonly paired?: boolean;
+  readonly mac?: MacView;
+  readonly linked?: boolean;
 }
 
 async function show(page: Page, scene: Scene): Promise<void> {
@@ -27,16 +34,31 @@ export async function openStage(page: Page, base: string): Promise<void> {
   await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 }
 
-/** Loads ro's screens out of sight, so the Mac and the phone can talk before either shows. */
-export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean }): Promise<void> {
+/**
+ * Loads ro's screens out of sight, so the Mac and the phone can talk before either shows. linked: the Mac starts
+ * linked to my-iphone; paired: the phone starts linked to the Mac.
+ */
+export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean }): Promise<void> {
   await page.evaluate(async (w) => {
     await (window as unknown as { __stage: { preload(w: unknown): Promise<void> } }).__stage.preload(w);
   }, which);
 }
 
-/** ro on the Mac, at Settings › Sync. */
-export async function showMac(page: Page): Promise<void> {
-  await show(page, { screen: "mac", device: "On your Mac", what: "ro" });
+/** ro on the Mac: the screen it last showed (Settings › Sync at first), or the one named. */
+export async function showMac(page: Page, view?: MacView): Promise<void> {
+  await show(page, { screen: "mac", device: "On your Mac", what: "ro", ...(view === undefined ? {} : { mac: view }) });
+}
+
+/** The drawn pictures shown since the last call (the suite checks each step names its own). */
+export async function takeShown(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __stage: { takeShown(): string[] } }).__stage.takeShown());
+}
+
+/** Runs a function in ro's phone page: what native would send it, such as a screenshot taken (tutorials/stage/phone.ts). */
+export async function onPhone(page: Page, what: "screenshot"): Promise<void> {
+  const frame = page.frames().find((f) => f.url().includes("/tutorial/phone.html"));
+  if (frame === undefined) throw new Error("the phone is not on the stage");
+  await frame.evaluate((command) => (window as unknown as { __tutPhone: { transport: { command(c: string): void } } }).__tutPhone.transport.command(command), what);
 }
 
 /** ro on the iPhone; paired: it starts linked to the Mac. */

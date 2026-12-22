@@ -51,11 +51,18 @@
 <ul>
 <li><a href="#sync-mac-iphone">Set up sync between your Mac and your iPhone</a>: Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.</li>
 <li><a href="#rooms">Rooms: keep parts of your life apart</a>: A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins.</li>
+<li><a href="#strict-rooms">Strict rooms: what strict turns on and what may break</a>: Make one room strict, such as the room for your bank. Strict turns on three privacy choices, and some sites may not work in it.</li>
+<li><a href="#sign-ins-per-room">Sign-ins per room: two accounts on one site</a>: Give a room its own sign-ins. Then one site can have your own account in one room and your work account in another.</li>
+<li><a href="#links-without-tracking-codes">Links without tracking codes</a>: ro can take the codes that only say who clicked out of the links you open and the links you copy. The rest of the link stays.</li>
+<li><a href="#forget-on-quit">Forget on quit, per room</a>: A room can forget its sign-ins and site data each time ro quits. Its tabs, your history, bookmarks and passwords stay.</li>
+<li><a href="#https-warning">A warning before pages without https</a>: Turn it on, and ro tries https first, then warns you before a page that has none. You can still open it.</li>
+<li><a href="#report-a-fault">Report a fault to GitHub</a>: Write a report in ro, read every word, then open GitHub and send it there. ro copies your picture, and you paste it. ro uploads nothing.</li>
+<li><a href="#fill-your-address">Fill your address, a different one per room</a>: Keep a few addresses in ro, and give each room its own. A form gets nothing until you pick one.</li>
 </ul>
 <section class="agent-prompt" aria-labelledby="agent-heading">
 <h2 id="agent-heading">Let an agent walk you through it</h2>
 <p>Use an AI assistant you trust. Copy this, and give it to your assistant. It reads our steps and goes one step at a time, and waits for you.</p>
-<pre tabindex="0" aria-label="Prompt for your assistant"><code>Help me set up ro, one step at a time. First read https://ro.hylla.io/llms.txt, and use the tutorial it lists for what I want to do. Give me one step, then wait until I say it is done. Tell me the date each step was checked. If my screen looks different from the step, say so and stop; do not guess. Never ask me for a password, a pairing code or a pairing link.</code></pre>
+<pre tabindex="0" aria-label="Prompt for your assistant"><code>Help me with ro, one step at a time. First read https://ro.hylla.io/llms.txt, and use the tutorial it lists for what I want to do. Give me one step, then wait until I say it is done. Tell me the date each step was checked. If my screen looks different from the step, say so and stop; do not guess. Never ask me for a password, a pairing code or a pairing link.</code></pre>
 <p>ro sends your assistant nothing. It knows only what you tell it and what it reads on this site.</p>
 </section>
 
@@ -154,6 +161,223 @@
 <h3>A room can also keep its own sign-ins, apart from your…</h3>
 <p>A room can also keep its own sign-ins, apart from your other rooms. Under Sign-ins, pick New sign-ins, type a name, and press Return. Tap Save, and sites in this room keep their own sign-ins. Only the names of sign-ins sync, so you sign in to a site once on each device.</p>
 <figure><img src="tutorials/rooms/step-04.png" alt="The screen at the end of step 4: A room can also keep its own sign-ins, apart from your…" loading="lazy"></figure>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="strict-rooms">
+<h2 id="strict-rooms">Strict rooms: what strict turns on and what may break</h2>
+<p>Make one room strict, such as the room for your bank. Strict turns on three privacy choices, and some sites may not work in it.</p>
+<p class="updated">Checked on 22 December 2026. Where: Edit Room on the Mac, under Privacy. <a href="tutorials/strict-rooms.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/strict-rooms/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>A strict room is for a part of your life you keep private,…</h3>
+<p>A strict room is for a part of your life you keep private, such as your bank. Click the room's name at the top of the column, then the pencil next to Bank. Edit Room shows the room's name, its look, its sign-ins and its privacy.</p>
+<figure><img src="tutorials/strict-rooms/step-01.png" alt="The screen at the end of step 1: A strict room is for a part of your life you keep private,…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Under Privacy, set Strict to On</h3>
+<p>Under Privacy, set Strict to On. Three rows now say On (strict): Remove tracking codes, Block cookie banners, and Warn before pages without https. On macOS 27 or later, links to other sites also do not say where you came from. On macOS 27 or later, sites are also asked not to sell or share your data. Strict does not round the page size: set that row yourself if you want it.</p>
+<figure><img src="tutorials/strict-rooms/step-02.png" alt="The screen at the end of step 2: Under Privacy, set Strict to On" loading="lazy"></figure>
+</li>
+<li>
+<h3>Nothing reloads: the choice applies as pages load</h3>
+<p>Nothing reloads: the choice applies as pages load. To use it now, click Reload this room's pages.</p>
+<figure><img src="tutorials/strict-rooms/step-03.png" alt="The screen at the end of step 3: Nothing reloads: the choice applies as pages load" loading="lazy"></figure>
+</li>
+<li>
+<h3>Some things may not work in a strict room</h3>
+<p>Some things may not work in a strict room. Some card payment checks, and some sign-ins that pass between sites, can fail. Embedded videos, and pictures a site shows only on its own pages, may not load. If a site breaks, open its site information and choose Turn off strict for this room. When you are done here, click Done.</p>
+<figure><img src="tutorials/strict-rooms/step-04.png" alt="The screen at the end of step 4: Some things may not work in a strict room" loading="lazy"></figure>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="sign-ins-per-room">
+<h2 id="sign-ins-per-room">Sign-ins per room: two accounts on one site</h2>
+<p>Give a room its own sign-ins. Then one site can have your own account in one room and your work account in another.</p>
+<p class="updated">Checked on 22 December 2026. Where: Edit Room on the Mac, under Sign-ins. <a href="tutorials/sign-ins-per-room.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/sign-ins-per-room/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>At first, all your rooms share one set of sign-ins, called…</h3>
+<p>At first, all your rooms share one set of sign-ins, called Main. So a site knows you as the same person in every room. Give a room its own sign-ins, and it can hold a second account on the same site.</p>
+<figure><img src="tutorials/sign-ins-per-room/step-01.png" alt="The screen at the end of step 1: At first, all your rooms share one set of sign-ins, called…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Open Edit Room for your Work room</h3>
+<p>Open Edit Room for your Work room. Under Sign-ins, choose New sign-ins. Type a name for them, such as Work, and click Add.</p>
+<figure><img src="tutorials/sign-ins-per-room/step-02.png" alt="The screen at the end of step 2: Open Edit Room for your Work room" loading="lazy"></figure>
+</li>
+<li>
+<h3>The room has open pages, so ro asks first: they reload, and…</h3>
+<p>The room has open pages, so ro asks first: they reload, and you may be signed out there. Click Change. Open Edit Room for Work again: under Sign-ins, it now says Work.</p>
+<figure><img src="tutorials/sign-ins-per-room/step-03.png" alt="The screen at the end of step 3: The room has open pages, so ro asks first: they reload, and…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Sites in the Work room keep their own sign-ins, and…</h3>
+<p>Sites in the Work room keep their own sign-ins, and extensions do not run in its tabs yet. Now sign in to your work account in the Work room. In your other rooms, the same site still knows your own account. Your linked devices get the name of these sign-ins, not the sign-ins themselves. Click Done to close Edit Room.</p>
+<figure><img src="tutorials/sign-ins-per-room/step-04.png" alt="The screen at the end of step 4: Sites in the Work room keep their own sign-ins, and…" loading="lazy"></figure>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="links-without-tracking-codes">
+<h2 id="links-without-tracking-codes">Links without tracking codes</h2>
+<p>ro can take the codes that only say who clicked out of the links you open and the links you copy. The rest of the link stays.</p>
+<p class="updated">Checked on 22 December 2026. Where: Settings › Privacy &amp; security › Tracking on the Mac, and Copy Link. <a href="tutorials/links-without-tracking-codes.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/links-without-tracking-codes/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>Many links carry codes that only say who clicked, such as…</h3>
+<p>Many links carry codes that only say who clicked, such as utm_source or fbclid. In Settings, under Privacy and security, find Tracking. Copy links without tracking codes is on from the start.</p>
+<figure><img src="tutorials/links-without-tracking-codes/step-01.png" alt="The screen at the end of step 1: Many links carry codes that only say who clicked, such as…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Remove tracking codes from links is off until you turn it on</h3>
+<p>Remove tracking codes from links is off until you turn it on. Turn it on, and a link that takes you to another site loses those codes before the page loads. Links within one site keep their codes, and so do sites where you paused protection. Each room can choose for itself, and a strict room always removes them.</p>
+<figure><img src="tutorials/links-without-tracking-codes/step-02.png" alt="The screen at the end of step 2: Remove tracking codes from links is off until you turn it on" loading="lazy"></figure>
+</li>
+<li>
+<h3>ro's list holds 33 names, such as gclid, fbclid and…</h3>
+<p>ro's list holds 33 names, such as gclid, fbclid and mkt_tok, and every name that starts with utm_. A name that is not on the list, such as id, stays, and so does the rest of the link.</p>
+<figure><img src="tutorials/links-without-tracking-codes/step-03.png" alt="The screen at the end of step 3: ro's list holds 33 names, such as gclid, fbclid and…" loading="lazy"></figure>
+</li>
+<li>
+<h3>To copy a link without its codes, right-click a tab, and…</h3>
+<p>To copy a link without its codes, right-click a tab, and choose Copy Link. The copy keeps id=7, and leaves out utm_source and fbclid. When codes were left out, the same menu also offers Copy Link with Tracking Codes, which keeps them. Copy Link in the Edit menu, Shift-Command-C, also leaves them out. Copy Link in a page's own right-click menu belongs to WebKit, and keeps the codes.</p>
+<figure><img src="tutorials/links-without-tracking-codes/step-04.png" alt="The screen at the end of step 4: To copy a link without its codes, right-click a tab, and…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://ro.hylla.io/protection.html#copy-links">ro's site: Copy links without tracking codes</a>.</p>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="forget-on-quit">
+<h2 id="forget-on-quit">Forget on quit, per room</h2>
+<p>A room can forget its sign-ins and site data each time ro quits. Its tabs, your history, bookmarks and passwords stay.</p>
+<p class="updated">Checked on 22 December 2026. Where: Edit Room on the Mac, under Privacy. <a href="tutorials/forget-on-quit.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/forget-on-quit/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>Forget on quit makes one room forget its sign-ins and site…</h3>
+<p>Forget on quit makes one room forget its sign-ins and site data each time ro quits. Open Edit Room for the room, such as Shopping. Forget on quit is under Privacy, and it is off at first.</p>
+<figure><img src="tutorials/forget-on-quit/step-01.png" alt="The screen at the end of step 1: Forget on quit makes one room forget its sign-ins and site…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Turn it on, and ro asks first</h3>
+<p>Turn it on, and ro asks first. It names the rooms that use the same sign-ins: they forget too. Your linked devices with this version of ro forget this room too. Click Turn on.</p>
+<figure><img src="tutorials/forget-on-quit/step-02.png" alt="The screen at the end of step 2: Turn it on, and ro asks first" loading="lazy"></figure>
+</li>
+<li>
+<h3>When ro quits, the room's cookies, local storage, caches…</h3>
+<p>When ro quits, the room's cookies, local storage, caches and other site data are wiped. You are signed out of its sites, but its tabs stay open. History, bookmarks, the list of downloads, passwords and passkeys stay.</p>
+<figure><img src="tutorials/forget-on-quit/step-03.png" alt="The screen at the end of step 3: When ro quits, the room's cookies, local storage, caches…" loading="lazy"></figure>
+</li>
+<li>
+<h3>If ro stops before the wipe ends, the next start wipes first</h3>
+<p>If ro stops before the wipe ends, the next start wipes first. To make one room forget alone, give it its own sign-ins first. Turn it off to stop: nothing more is wiped, and what was wiped does not come back.</p>
+<figure><img src="tutorials/forget-on-quit/step-04.png" alt="The screen at the end of step 4: If ro stops before the wipe ends, the next start wipes first" loading="lazy"></figure>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="https-warning">
+<h2 id="https-warning">A warning before pages without https</h2>
+<p>Turn it on, and ro tries https first, then warns you before a page that has none. You can still open it.</p>
+<p class="updated">Checked on 22 December 2026. Where: Settings › Privacy &amp; security › Tracking on the Mac, and the page itself. <a href="tutorials/https-warning.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/https-warning/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>A page without https travels in the clear, so others on the…</h3>
+<p>A page without https travels in the clear, so others on the network can read it and change it. In Settings, under Privacy and security, turn on Warn before pages without https. Each room can choose for itself, and a strict room always warns.</p>
+<figure><img src="tutorials/https-warning/step-01.png" alt="The screen at the end of step 1: A page without https travels in the clear, so others on the…" loading="lazy"></figure>
+</li>
+<li>
+<h3>When you open a plain http address, ro first tries the same…</h3>
+<p>When you open a plain http address, ro first tries the same address with https. An address with an IP number, or with its own port, is not tried first. If the site has no https, ro shows This page is not private in place of the page.</p>
+<figure><img src="tutorials/https-warning/step-02.png" alt="The screen at the end of step 2: When you open a plain http address, ro first tries the same…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Go back is chosen first, so Return takes you back</h3>
+<p>Go back is chosen first, so Return takes you back. Open anyway opens that site in this room until you quit ro. ro does not store or sync that choice.</p>
+<figure><img src="tutorials/https-warning/step-03.png" alt="The screen at the end of step 3: Go back is chosen first, so Return takes you back" loading="lazy"></figure>
+</li>
+<li>
+<h3>Your own network gets no warning: localhost, names such as…</h3>
+<p>Your own network gets no warning: localhost, names such as nas.local, and your tailnet. The warning is for whole pages: a picture inside a page follows WebKit's own rules. To stop the warnings, turn the setting off, or set a room's own choice to Off.</p>
+<figure><img src="tutorials/https-warning/step-04.png" alt="The screen at the end of step 4: Your own network gets no warning: localhost, names such as…" loading="lazy"></figure>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="report-a-fault">
+<h2 id="report-a-fault">Report a fault to GitHub</h2>
+<p>Write a report in ro, read every word, then open GitHub and send it there. ro copies your picture, and you paste it. ro uploads nothing.</p>
+<p class="updated">Checked on 22 December 2026. Where: Help › Report a fault… on the Mac (Control-Command-R), and the bar after a screenshot on iPhone. <a href="tutorials/report-a-fault.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/report-a-fault/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>To report a fault on your Mac, press Control-Command-R, or…</h3>
+<p>To report a fault on your Mac, press Control-Command-R, or choose Help, then Report a fault. Answer the questions: the first line of your first answer becomes the title.</p>
+<figure><img src="tutorials/report-a-fault/step-01.png" alt="The screen at the end of step 1: To report a fault on your Mac, press Control-Command-R, or…" loading="lazy"></figure>
+</li>
+<li>
+<h3>To add a screenshot, click Add a picture, or paste one</h3>
+<p>To add a screenshot, click Add a picture, or paste one. Device info goes in only if you tick it. Under This is what will be sent, read every word first.</p>
+<figure><img src="tutorials/report-a-fault/step-02.png" alt="The screen at the end of step 2: To add a screenshot, click Add a picture, or paste one" loading="lazy"></figure>
+</li>
+<li>
+<h3>Click Open GitHub: ro copies the picture, and opens GitHub…</h3>
+<p>Click Open GitHub: ro copies the picture, and opens GitHub in a new tab. ro uploads nothing: GitHub's form opens with your words in it. Click Done to close the sheet.</p>
+<figure><img src="tutorials/report-a-fault/step-03.png" alt="The screen at the end of step 3: Click Open GitHub: ro copies the picture, and opens GitHub…" loading="lazy"></figure>
+</li>
+<li>
+<h3>On GitHub, click in the box What happened, and paste the…</h3>
+<p>On GitHub, click in the box What happened, and paste the picture with Command-V. You need a GitHub account, and your report there is public. Read it once more, then create the issue on GitHub's page.</p>
+<figure><img src="tutorials/report-a-fault/step-04.png" alt="The screen at the end of step 4: On GitHub, click in the box What happened, and paste the…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue">GitHub Docs: Creating an issue, from a URL query (no date on the page)</a> and <a href="https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files">GitHub Docs: Attaching files (no date on the page)</a> and <a href="https://github.com/hylla-io/ro/blob/main/.github/ISSUE_TEMPLATE/bug_report.yml">ro's issue form for a fault, the one the report fills</a>.</p>
+</li>
+<li>
+<h3>On iPhone, take a screenshot: press the side button and the…</h3>
+<p>On iPhone, take a screenshot: press the side button and the volume up button together. In ro, a small bar then asks if you want to report a fault. Tap Report a fault, then pick the screenshot from Photos. ro does not see the screenshot: you pick it yourself.</p>
+<figure><img src="tutorials/report-a-fault/step-05.png" alt="The screen at the end of step 5: On iPhone, take a screenshot: press the side button and the…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://support.apple.com/guide/iphone/take-a-screenshot-iphc872c0115/ios">Apple iPhone User Guide: Take a screenshot on iPhone (no date on the page)</a>.</p>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="fill-your-address">
+<h2 id="fill-your-address">Fill your address, a different one per room</h2>
+<p>Keep a few addresses in ro, and give each room its own. A form gets nothing until you pick one.</p>
+<p class="updated">Checked on 22 December 2026. Where: Settings › Privacy &amp; security › Addresses on the Mac, and a form on a secure page. <a href="tutorials/fill-your-address.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/fill-your-address/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>On a Mac with macOS 27 or later, ro can fill your name and…</h3>
+<p>On a Mac with macOS 27 or later, ro can fill your name and address into a form. In Settings, under Privacy and security, find Addresses, and click Type an address. Give it a label, such as Work, fill in what you want, and click Save.</p>
+<figure><img src="tutorials/fill-your-address/step-01.png" alt="The screen at the end of step 1: On a Mac with macOS 27 or later, ro can fill your name and…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Add a second one the same way, such as Home</h3>
+<p>Add a second one the same way, such as Home. Give it another city, and click Save. Your addresses stay on this Mac, and they do not sync.</p>
+<figure><img src="tutorials/fill-your-address/step-02.png" alt="The screen at the end of step 2: Add a second one the same way, such as Home" loading="lazy"></figure>
+</li>
+<li>
+<h3>Under Address in each room, pick Work for the Work room,…</h3>
+<p>Under Address in each room, pick Work for the Work room, and Home for Personal. A strict room fills no address until you choose one here.</p>
+<figure><img src="tutorials/fill-your-address/step-03.png" alt="The screen at the end of step 3: Under Address in each room, pick Work for the Work room,…" loading="lazy"></figure>
+</li>
+<li>
+<h3>On a secure page in the Work room, click a name or address…</h3>
+<p>On a secure page in the Work room, click a name or address field. Click Fill Address beside it: the Work room's address comes first. Pick one, and ro fills that form's fields.</p>
+<figure><img src="tutorials/fill-your-address/step-04.png" alt="The screen at the end of step 4: On a secure page in the Work room, click a name or address…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://ro.hylla.io/privacy.html">ro's site: Privacy, what ro keeps (Addresses)</a>.</p>
+</li>
+<li>
+<h3>The page gets nothing until you pick, and ro never sends…</h3>
+<p>The page gets nothing until you pick, and ro never sends the form for you. ro fills only fields you can see, and never a password or a card number.</p>
+<figure><img src="tutorials/fill-your-address/step-05.png" alt="The screen at the end of step 5: The page gets nothing until you pick, and ro never sends…" loading="lazy"></figure>
 </li>
 </ol>
 </section>

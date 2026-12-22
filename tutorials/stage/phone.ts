@@ -14,7 +14,10 @@ type SyncStatus = State["sync"];
 import MobileApp from "$app/mobile/MobileApp.svelte";
 import { LINK, listen, NAMES, send } from "./bus.ts";
 
-/** The stand-in calls the Mac "MacBook Pro"; the tutorial's Mac is my-mac, and a pairing names it by its address. */
+/**
+ * The stand-in calls the Mac "MacBook Pro" and gives the phone no name of its own; the tutorial's Mac is my-mac (a
+ * pairing names it by its address), and the phone is my-iphone, the name the Mac lists it by.
+ */
 function renamedSync(sync: SyncStatus): SyncStatus {
   const out = { ...sync };
   if (out.macName === "MacBook Pro") out.macName = NAMES.mac;
@@ -25,13 +28,16 @@ function renamedSync(sync: SyncStatus): SyncStatus {
 /** A whole state, or the sync status a command such as sync_now answers with, under the tutorial's names. */
 function renamed<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
-  if ("sync" in value && typeof value.sync === "object" && value.sync !== null) return { ...value, sync: renamedSync((value as unknown as State).sync) } as T;
+  if ("sync" in value && typeof value.sync === "object" && value.sync !== null) {
+    const state = value as unknown as State;
+    return { ...state, sync: renamedSync(state.sync), deviceName: state.deviceName ?? NAMES.phone } as T;
+  }
   if ("paired" in value) return renamedSync(value as unknown as SyncStatus) as T;
   return value;
 }
 
 /**
- * Where native would draw the page: a plain box with the tab's title and grey lines, placed where the chrome says,
+ * Where native would draw the page: a plain box with a made-up site name and grey lines, placed where the chrome says,
  * hidden while a sheet covers it (as the frame's own browser preview does).
  */
 const stand = document.createElement("div");
@@ -47,7 +53,8 @@ function paint(): void {
   Object.assign(stand.style, { top: layout.top + "px", right: layout.right + "px", bottom: layout.bottom + "px", left: layout.left + "px" });
   const lines = Array.from({ length: 12 }, (_, at) => '<div style="height:12px;margin:14px 0;border-radius:6px;background:#e4e6ea;width:' + (92 - ((at * 37) % 45)) + '%"></div>').join("");
   stand.innerHTML = '<div style="font-weight:700;font-size:24px;line-height:1.2"></div>' + lines;
-  stand.firstElementChild!.textContent = title;
+  // A made-up name stands for the page: the stand-in's own tabs carry real sites' titles.
+  stand.firstElementChild!.textContent = "news.example";
 }
 
 const paired = new URLSearchParams(location.search).has("paired");

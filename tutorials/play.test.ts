@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { TUTORIALS } from "./all.ts";
-import { playTutorial } from "./kit/play.ts";
+import { playTutorial, stepName } from "./kit/play.ts";
+import { takeShown } from "./scenes.ts";
 import type { Browser, Page } from "./kit/pw.ts";
 import type { World } from "./kit/world-type.ts";
 import { FRAME, startWorld } from "./world.ts";
@@ -38,9 +39,12 @@ for (const l of TUTORIALS) {
         page = p;
         p.on("pageerror", (e) => errors.push(e.message));
       },
-      afterStep: async () => {
+      afterStep: async (i) => {
+        // A step names every drawn picture it shows, so its manifest and its sources cover each one.
+        const p = page as Page | null;
+        if (p !== null) assert.deepEqual([...new Set(await takeShown(p))], [...(l.tutorial.steps[i]!.pictures ?? [])], stepName(l.tutorial, i) + " shows other pictures than it names");
         // Every native command the Mac's screens asked for has a fake, so none answered "nothing" by accident.
-        const frame = (page as Page | null)?.frames().find((f) => f.url().endsWith("/tutorial/mac.html"));
+        const frame = (page as Page | null)?.frames().find((f) => f.url().includes("/tutorial/mac.html"));
         const unknown = frame === undefined ? [] : await frame.evaluate(() => (window as unknown as { __tutUnknown?: string[] }).__tutUnknown ?? []);
         assert.deepEqual(unknown, [], "the Mac's screens asked native for commands the stage does not fake");
       },

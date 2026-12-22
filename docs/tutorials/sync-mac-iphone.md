@@ -4,7 +4,7 @@
 
 Checked on 22 December 2026. Where: Settings › Sync on the Mac, and Settings on the iPhone.
 
-Screens that are not ro's, such as Tailscale's and Apple's, can change. Each step says when it was last checked, and against which page.
+Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page.
 
 ## For an agent
 

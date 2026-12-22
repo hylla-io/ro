@@ -3,17 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ro Settings</title>
+    <title>ro on the Mac</title>
     <style>
-      .stage { position: fixed; inset: 0; display: flex; overflow: hidden; background: var(--color-chrome); }
+      .stage { position: fixed; inset: 0; overflow: hidden; background: var(--color-chrome); }
+      .screen { position: absolute; inset: 0; display: flex; }
+      .screen[hidden] { display: none; }
       .side { display: flex; flex-direction: column; inline-size: 260px; }
       .page { flex: 1; min-inline-size: 0; padding: 8px 8px 8px 0; }
+      /* The browser window's column: the room chip, then the room's tabs (a stand-in list). */
+      #rooms-side { inline-size: 280px; padding-block-start: 12px; }
+      .tabs-stand-in { list-style: none; margin: 4px 0 0; padding: 0 10px; color: var(--color-text); font-size: 13px; }
+      .tabs-stand-in li { display: flex; align-items: center; gap: 8px; min-block-size: 34px; padding-inline: 8px; border-radius: 8px; }
+      .tabs-stand-in li:first-child { background: var(--row-hover); }
+      .tabs-stand-in i { inline-size: 16px; block-size: 16px; border-radius: 4px; background: #c9ced6; }
+      /* The page: native draws it in the app; here a white box with a title and grey lines. */
+      .web { block-size: 100%; overflow: auto; border-radius: 10px; background: #fff; color: #1c1f24; padding: 32px 40px; }
+      .web .title { font: 700 26px/1.2 -apple-system, system-ui, sans-serif; margin-block-end: 18px; }
+      .web .line { block-size: 12px; margin-block: 14px; border-radius: 6px; background: #e4e6ea; }
     </style>
   </head>
   <body>
     <div class="stage">
-      <div class="browser-sidebar side" id="side"></div>
-      <div class="page" id="page"></div>
+      <section class="screen" id="settings-screen">
+        <div class="browser-sidebar side" id="side"></div>
+        <div class="page" id="page"></div>
+      </section>
+      <section class="screen" id="browser-screen" hidden>
+        <div class="browser-sidebar side" id="rooms-side">
+          <div id="space-bar"></div>
+          <ul class="tabs-stand-in" aria-hidden="true">
+            <li><i></i>news.example</li>
+            <li><i></i>mail.example</li>
+            <li><i></i>shop.example</li>
+          </ul>
+        </div>
+        <div class="page"><div class="web" id="web"></div></div>
+      </section>
+      <div id="dialogs"></div>
     </div>
     <script type="module" src="%STAGE%/mac.ts"></script>
   </body>

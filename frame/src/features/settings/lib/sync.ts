@@ -77,7 +77,8 @@ export const syncCopy = {
   cancel: "Cancel",
   done: "Done",
   scan: "Open the Camera on your iPhone or iPad and point it at this code",
-  scanThen: "Then tap the ro banner and tap Pair. You approve the device here next.",
+  scanThen:
+    "Then tap the link at the bottom of the Camera screen, and tap Pair. You approve the device here next.",
   qrLabel: (name: string) => `QR code to link ${name}`,
   waiting: "Waiting for the device to scan…",
   asks: (name: string) => `${name} asks to link.`,

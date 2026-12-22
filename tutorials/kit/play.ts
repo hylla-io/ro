@@ -1,4 +1,4 @@
-// From hylla-io/lara at 525f58d, tutorials/play.ts (Apache-2.0: see tutorials/kit/LICENSE). Changed for ro: the world is started once by the caller and shared; no touch, no user agent, no init scripts; a fixed locale.
+// From hylla-io/lara at 525f58d, tutorials/play.ts (Apache-2.0: see tutorials/kit/LICENSE). Changed for ro: the world is started once by the caller and shared; no touch, no user agent, no init scripts; a fixed locale; a still waits for the transitions in every frame.
 /**
  * Plays one tutorial in a browser: its own world, its own context at the tutorial's device size, its setup, then each
  * step's beats. Recording (paced), each beat's action starts just after its sentence and the next sentence waits for it
@@ -52,6 +52,17 @@ async function settleLayer(): Promise<void> {
     return target !== null && layer.contains(target);
   });
   await Promise.all(fades.map((a) => a.finished.catch(() => undefined)));
+}
+
+/**
+ * Runs in each frame: resolves when the page's own transitions and animations have ended (a switch's knob, a dialog
+ * fading in), so a still shows where they end. One that repeats, or runs long, is not waited for past a second.
+ */
+async function settlePage(): Promise<void> {
+  // Two frames first: a change made just now starts its transition at the next style pass.
+  await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  const ending = document.getAnimations().filter((a) => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity));
+  await Promise.race([Promise.all(ending.map((a) => a.finished.catch(() => undefined))), new Promise((done) => setTimeout(done, 1000))]);
 }
 
 /** Runs in the page: hides what the drawing layer shows at once, and says which were shown. */
@@ -134,6 +145,7 @@ export async function playTutorial(browser: Browser, t: Tutorial, options: PlayO
                       // A still shows the step's end without the drawing layer; a ring that marks the sentence comes back after.
                       const shown = options.paced ? await page.evaluate(hideLayer).catch(() => []) : [];
                       if (options.paced) await page.evaluate(settleLayer).catch(() => undefined);
+                      if (options.paced) for (const frame of page.frames()) await frame.evaluate(settlePage).catch(() => undefined);
                       await options.afterStep!(i, page);
                       if (shown.length > 0) await page.evaluate(showLayer, shown).catch(() => undefined);
                     },

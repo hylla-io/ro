@@ -26,7 +26,7 @@ export default tutorial({
   },
   steps: [
     {
-      picture: "testflight-ro",
+      pictures: ["testflight-ro"],
       sources: [SOURCES.TESTFLIGHT],
       beats: [
         { say: "You need ro on your Mac and on your iPhone, and a Tailscale account." },
@@ -41,7 +41,7 @@ export default tutorial({
       ],
     },
     {
-      picture: "tailscale-sign-in",
+      pictures: ["tailscale-sign-in"],
       sources: [SOURCES.TS_MAC, SOURCES.TS_SSO],
       beats: [
         { say: "On your Mac, get Tailscale from tailscale.com or the Mac App Store, and open it.", do: async (page) => showPicture(page, "tailscale-sign-in") },
@@ -56,7 +56,7 @@ export default tutorial({
       ],
     },
     {
-      picture: "app-store-tailscale",
+      pictures: ["app-store-tailscale", "tailscale-vpn-alert", "tailscale-sign-in"],
       sources: [SOURCES.TS_IOS],
       beats: [
         {
@@ -83,7 +83,7 @@ export default tutorial({
       ],
     },
     {
-      picture: "tailscale-machines",
+      pictures: ["tailscale-machines"],
       sources: [SOURCES.TS_IPS, SOURCES.TS_DNS],
       beats: [
         { say: "Now check that both devices are in your Tailscale network.", do: async (page) => showPicture(page, "tailscale-machines") },
@@ -115,7 +115,7 @@ export default tutorial({
       ],
     },
     {
-      picture: "iphone-camera",
+      pictures: ["iphone-camera"],
       sources: [SOURCES.QR],
       beats: [
         { say: "On your iPhone, open the Camera and point it at the code on your Mac.", do: async (page) => showPicture(page, "iphone-camera") },
@@ -135,6 +135,8 @@ export default tutorial({
             await kit.see(phone(page).getByText("Pairing with my-mac.example.ts.net"));
             await kit.see(phone(page).getByLabel("Code 4 7 2 9 1 5"));
             await kit.see(phone(page).getByText("Check that your Mac shows 472 915"));
+            // The phone's own name is the one the Mac lists it by.
+            await kit.check(await phone(page).getByText("my-iphone", { exact: true }).isVisible(), "the iPhone does not call itself my-iphone");
           },
         },
         { say: "Leave it on the screen, and go back to your Mac." },
@@ -176,7 +178,7 @@ export default tutorial({
       ],
     },
     {
-      picture: "ios-vpn-settings",
+      pictures: ["ios-vpn-settings"],
       sources: [SOURCES.VPN],
       beats: [
         { say: "If your iPhone says the Mac is not reachable, check that Tailscale is on.", do: async (page) => showPicture(page, "ios-vpn-settings") },

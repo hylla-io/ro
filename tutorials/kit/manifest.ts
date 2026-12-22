@@ -17,8 +17,22 @@ export interface ChapterEntry {
   /** The step's narration, a file beside the manifest, and its length. */
   readonly audio: string;
   readonly audioMs: number;
-  /** A step shown on a drawn picture of a screen that is not ro's, and the day that picture was checked (YYYY-MM-DD). */
-  readonly picture?: { readonly id: string; readonly checkedOn: string };
+  /** The first drawn picture the step shows (a screen that is not ro's), and the day it was checked (YYYY-MM-DD). */
+  readonly picture?: PictureEntry;
+  /** Every drawn picture the step shows, in order, each with its day; picture is the first of them. */
+  readonly pictures?: readonly PictureEntry[];
+}
+
+export interface PictureEntry {
+  readonly id: string;
+  readonly checkedOn: string;
+}
+
+/** A step's pictures as the recorder writes them into its chapter: none, or all of them, the first also as picture. */
+export function pictureEntries(ids: readonly string[] | undefined, checkedOn: (id: string) => string): Pick<ChapterEntry, "picture" | "pictures"> {
+  if (ids === undefined || ids.length === 0) return {};
+  const pictures = ids.map((id) => ({ id, checkedOn: checkedOn(id) }));
+  return { picture: pictures[0]!, pictures };
 }
 
 export interface VideoEntry {
@@ -92,11 +106,18 @@ export function parseManifest(value: unknown): TutorialManifest {
   const chapters = value.chapters.map((c): ChapterEntry => {
     if (!isObj(c)) throw new Error("tutorials: a chapter is not an object");
     const base = { title: str(c, "title"), say: str(c, "say"), startMs: num(c, "startMs"), endMs: num(c, "endMs"), still: fileName(c, "still"), audio: fileName(c, "audio"), audioMs: num(c, "audioMs") };
-    const p = c.picture;
-    let ch: ChapterEntry = base;
-    if (p !== undefined) {
+    const entry = (p: unknown): PictureEntry => {
       if (!isObj(p) || !/^[a-z0-9][a-z0-9-]*$/.test(str(p, "id")) || !ISO_DAY.test(str(p, "checkedOn"))) throw new Error("tutorials: a chapter's picture is not an id and a day");
-      ch = { ...base, picture: { id: str(p, "id"), checkedOn: str(p, "checkedOn") } };
+      return { id: str(p, "id"), checkedOn: str(p, "checkedOn") };
+    };
+    let ch: ChapterEntry = base;
+    if (c.picture !== undefined) ch = { ...ch, picture: entry(c.picture) };
+    if (c.pictures !== undefined) {
+      if (!Array.isArray(c.pictures)) throw new Error("tutorials: a chapter's pictures are not a list");
+      const pictures = c.pictures.map(entry);
+      const first = pictures[0];
+      if (first !== undefined && (ch.picture?.id !== first.id || ch.picture.checkedOn !== first.checkedOn)) throw new Error("tutorials: a chapter's picture is not the first of its pictures");
+      ch = { ...ch, pictures };
     }
     if (ch.endMs < ch.startMs) throw new Error("tutorials: a chapter ends before it starts");
     return ch;

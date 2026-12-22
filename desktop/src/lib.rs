@@ -138,6 +138,7 @@ mod startup_styles;
 mod swipe;
 mod sync_agent_work;
 mod sync_household;
+mod sync_key_sets;
 mod sync_library;
 mod sync_rooms;
 mod sync_settings;
@@ -2286,6 +2287,14 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_agent_work::agent_work_set_allowed,
             sync_agent_work::room_agent_work,
             sync_agent_work::room_agent_work_set,
+            sync_agent_work::room_key_set_set,
+            sync_key_sets::key_sets_status,
+            sync_key_sets::key_set_add,
+            sync_key_sets::key_set_rename,
+            sync_key_sets::key_set_remove,
+            sync_key_sets::key_set_providers,
+            sync_key_sets::key_set_enter_key,
+            sync_key_sets::key_set_clear_key,
             sync_library::sync_devices,
             sync_library::sync_undo,
             sync_library::sync_removed,

@@ -487,6 +487,12 @@ export const copy = {
             : `If ${name} is off: Don't use another computer`
           : null,
   runsOnHelp: "Change it in this room's settings on a computer.",
+  keysOf: (set: string, on: readonly string[]) =>
+    on.length === 0
+      ? `Keys: ${set}. No computer has keys for this set.`
+      : on.length === 1
+        ? `Keys: ${set}. Keys are on ${on[0]} only.`
+        : `Keys: ${set}. Keys are on ${on.join(", ")}.`,
   runsOnLater: "For now, agent work runs on the computer you start it on.",
   signInsWaiting:
     "This room's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",

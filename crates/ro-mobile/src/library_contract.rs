@@ -628,6 +628,8 @@ mod tests {
                 kind: Some("mac".into()),
                 fallback: "order".into(),
                 order: vec!["my-air".into()],
+                keys: Some("Work keys".into()),
+                keys_on: vec!["my-mac".into()],
             }),
             ..space
         };
@@ -639,6 +641,8 @@ mod tests {
                 "kind": "mac",
                 "fallback": "order",
                 "order": ["my-air"],
+                "keys": "Work keys",
+                "keys_on": ["my-mac"],
             })
         );
     }

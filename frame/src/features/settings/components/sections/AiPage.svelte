@@ -16,6 +16,7 @@
   import SettingsRow from "$shared/ui/SettingsRow";
   import AiProviderRow from "../AiProviderRow.svelte";
   import AiVoiceRow from "../AiVoiceRow.svelte";
+  import KeySetsGroup from "../KeySetsGroup.svelte";
   import WorkDecisions from "../WorkDecisions.svelte";
 
   let profile = $derived(tabs.profile());
@@ -131,6 +132,7 @@
   </SettingsGroup>
   <AiVoiceRow />
   <WorkDecisions profile={profile.id} />
+  <KeySetsGroup />
 {/if}
 
 <style>

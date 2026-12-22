@@ -714,6 +714,25 @@ export const commands = {
 	 *  goes when that computer is off.
 	 */
 	roomAgentWorkSet: (space: string, runner: string, fallback: AgentFallback) => __TAURI_INVOKE<RoomAgentWork>("room_agent_work_set", { space, runner, fallback }),
+	/**  Names the key set room `space` uses; None: this computer's keys. */
+	roomKeySetSet: (space: string, set: string | null) => __TAURI_INVOKE<RoomAgentWork>("room_key_set_set", { space, set }),
+	/**  Settings › AI: the key sets and where their keys are. */
+	keySetsStatus: () => __TAURI_INVOKE<KeySetsStatus>("key_sets_status"),
+	/**  Makes a new set with no providers yet. */
+	keySetAdd: (name: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_add", { name }),
+	/**  Gives a set a new name. */
+	keySetRename: (set: string, name: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_rename", { set, name }),
+	/**
+	 *  Removes a set for good, and its keys on this computer. The frame asks
+	 *  first when rooms use it.
+	 */
+	keySetRemove: (set: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_remove", { set }),
+	/**  Keeps a set's providers, their server addresses and models. */
+	keySetProviders: (set: string, providers: KeySetProviderInput[]) => __TAURI_INVOKE<KeySetsStatus>("key_set_providers", { set, providers }),
+	/**  Keeps a key for one provider of a set, on this computer only. */
+	keySetEnterKey: (set: string, provider: WorkModelProvider, secret: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_enter_key", { set, provider, secret }),
+	/**  Drops one provider's key of a set from this computer. */
+	keySetClearKey: (set: string, provider: WorkModelProvider) => __TAURI_INVOKE<KeySetsStatus>("key_set_clear_key", { set, provider }),
 	/**  The other linked devices and the tabs each has open. */
 	syncDevices: () => __TAURI_INVOKE<SyncDevicesView>("sync_devices"),
 	/**
@@ -962,7 +981,9 @@ export type AgentPassedWhy = "off" | "not_heard" |
 /**  It is no longer one of the devices. */
 "gone" |
 /**  It lacks what the work needs. */
-"missing";
+"missing" |
+/**  It has no keys for the room's key set. */
+"no_keys";
 
 /**  Where a room's agent work goes now, from this computer. */
 export type AgentWorkNow =
@@ -1937,6 +1958,75 @@ export type ItemsState = {
 	 */
 	protection_available: boolean,
 	store_ask: StoreAskView | null,
+};
+
+/**  Why the last change was not kept. */
+export type KeySetFault =
+/**  Another set has that name. */
+"taken" |
+/**  The name is empty or too long. */
+"bad_name" |
+/**  A server address or model name is not one that can be kept. */
+"bad_providers" |
+/**  The set uses an address on another computer: change it there. */
+"not_here" |
+/**  This computer's vault did not keep or drop the key. */
+"vault" |
+/**  Anything else. */
+"failed";
+
+/**  A provider of a set, as the frame sends it. */
+export type KeySetProviderInput = {
+	provider: WorkModelProvider,
+	endpoint: string | null,
+	models: string[],
+};
+
+/**  One provider of a set. */
+export type KeySetProviderView = {
+	provider: WorkModelProvider,
+	/**  The address of the person's own server, for a compatible server. */
+	endpoint: string | null,
+	/**  The models to use, the main one first. */
+	models: string[],
+	/**  This computer holds this provider's key for the set. */
+	key_here: boolean,
+};
+
+/**  Where a set's keys are, in the words its row says. */
+export type KeySetStanding =
+/**  "Keys are on this computer." */
+{ kind: "here" } |
+/**  "Keys are on my-studio only." The other computers, by name. */
+{ kind: "on"; names: string[] } |
+/**  "No computer has keys for this set." */
+{ kind: "nobody" };
+
+/**  One set, as Settings lists it. */
+export type KeySetView = {
+	id: string,
+	name: string,
+	providers: KeySetProviderView[],
+	standing: KeySetStanding,
+	/**
+	 *  The computer whose own address the set uses, by name; only it can
+	 *  use the set. None for a set any computer can use.
+	 */
+	only_on: string | null,
+	/**  That computer is this one. */
+	only_here: boolean,
+	/**  The rooms that use the set, by room id. */
+	rooms: string[],
+};
+
+/**  What Settings › AI shows of key sets. */
+export type KeySetsStatus = {
+	/**  Key sets show where there is more than one computer. */
+	shows: boolean,
+	/**  This computer can keep keys. */
+	can_keep: boolean,
+	sets: KeySetView[],
+	fault: KeySetFault | null,
 };
 
 /**  The keymap changed; read it again. */
@@ -3255,6 +3345,17 @@ export type RoomAgentWork = {
 	now: AgentWorkNow,
 	/**  The last change was not kept. */
 	failed: boolean,
+	/**  The key set the room uses; None: this computer's keys. */
+	key_set: string | null,
+	/**  The key sets a room may use, with where their keys are. */
+	key_sets: RoomKeySet[],
+};
+
+/**  A set as the room editor offers it. */
+export type RoomKeySet = {
+	id: string,
+	name: string,
+	standing: KeySetStanding,
 };
 
 /**

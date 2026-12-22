@@ -18,6 +18,7 @@
   <h3 id={`${uid}-title`}>{copy.agentWork}</h3>
   <p class="value">{copy.runsOn(runs.on, runs.kind ? (KINDS[runs.kind] ?? null) : null)}</p>
   {#if ifOff}<p class="value">{ifOff}</p>{/if}
+  {#if runs.keys}<p class="value">{copy.keysOf(runs.keys, runs.keys_on ?? [])}</p>{/if}
   <p class="help">{copy.runsOnLater} {copy.runsOnHelp}</p>
 </section>
 

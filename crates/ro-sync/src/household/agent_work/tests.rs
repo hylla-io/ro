@@ -304,6 +304,8 @@ fn phones_read_where_rooms_run_by_name_and_nothing_with_one_computer() {
             kind: Some("mac".into()),
             fallback: "order".into(),
             order: vec!["my-mini".into(), "my-mac".into()],
+            keys: None,
+            keys_on: Vec::new(),
         }],
         "a room no computer is named for is left out"
     );

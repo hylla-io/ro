@@ -47,6 +47,17 @@ export async function room(space: string): Promise<RoomAgentWork | null> {
   }
 }
 
+export async function setRoomKeys(
+  space: string,
+  set: string | null,
+): Promise<RoomAgentWork | null> {
+  try {
+    return await commands.roomKeySetSet(space, set);
+  } catch {
+    return null;
+  }
+}
+
 export async function setRoom(
   space: string,
   runner: string,

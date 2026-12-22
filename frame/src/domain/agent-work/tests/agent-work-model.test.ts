@@ -25,6 +25,8 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     fallback: { kind: "usual" },
     now: { kind: "here" },
     failed: false,
+    key_set: null,
+    key_sets: [],
     ...overrides,
   };
 }
@@ -91,6 +93,24 @@ describe("agent work in words", () => {
     ],
   ])("says who runs it now: %s", (_case, given, line) => {
     expect(nowLine(given)).toBe(line);
+  });
+
+  it("says which computer has no keys for the room's key set, by the set's name", () => {
+    const passed = { device: "air", why: "no_keys" as const };
+    const sets = [{ id: "s1", name: "Work keys", standing: { kind: "here" as const } }];
+    expect(
+      nowLine(
+        room({
+          runner: "air",
+          key_set: "s1",
+          key_sets: sets,
+          now: { kind: "on", device: "mac", passed: [passed] },
+        }),
+      ),
+    ).toBe("my-air has no keys for Work keys. Next: my-mac.");
+    expect(
+      nowLine(room({ runner: "air", now: { kind: "nobody", tried: [passed], waits: true } })),
+    ).toBe("No computer can run this now: my-air has no keys for This computer's keys.");
   });
 
   it("says plainly that work runs here for now when another computer is named", () => {

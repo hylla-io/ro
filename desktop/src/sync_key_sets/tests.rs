@@ -1,0 +1,382 @@
+use super::*;
+use ro_sync::household::hushall::{Clock, DeviceField, Hlc, Key, Store};
+use serde_json::json;
+use std::cell::Cell;
+use std::time::Duration;
+
+const MARKER: &str = "sk-MARKER-4b1d-typed-on-my-mac-only";
+
+/// A vault in memory that really holds the keys, as the Keychain would.
+#[derive(Default)]
+struct MemoryVault {
+    keys: Mutex<HashMap<(String, WorkModelProvider), String>>,
+    refuse: bool,
+    keeps: bool,
+}
+
+impl MemoryVault {
+    fn keeping() -> Self {
+        Self {
+            keeps: true,
+            ..Self::default()
+        }
+    }
+}
+
+impl SetVault for MemoryVault {
+    fn can_keep(&self) -> bool {
+        self.keeps
+    }
+    fn store(
+        &self,
+        set: &str,
+        provider: WorkModelProvider,
+        secret: String,
+    ) -> Result<(), VaultRefused> {
+        if self.refuse {
+            return Err(VaultRefused);
+        }
+        lock(&self.keys).insert((set.to_owned(), provider), secret);
+        Ok(())
+    }
+    fn clear(&self, set: &str, provider: WorkModelProvider) -> Result<(), VaultRefused> {
+        if self.refuse {
+            return Err(VaultRefused);
+        }
+        lock(&self.keys).remove(&(set.to_owned(), provider));
+        Ok(())
+    }
+    fn present(&self, set: &str, provider: WorkModelProvider) -> bool {
+        lock(&self.keys).contains_key(&(set.to_owned(), provider))
+    }
+}
+
+struct Fixed(Cell<u64>);
+
+impl Clock for Fixed {
+    fn wall_ms(&self) -> u64 {
+        self.0.set(self.0.get() + 1);
+        self.0.get()
+    }
+    fn mono(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+fn me() -> Me {
+    Me {
+        name: "my-mac".into(),
+        kind: "mac".into(),
+    }
+}
+
+/// A sync folder whose household lists this computer and my-air.
+fn two() -> (tempfile::TempDir, Sidecar, DeviceId) {
+    let dir = tempfile::tempdir().unwrap();
+    let sidecar = Sidecar::open(dir.path()).unwrap();
+    let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
+    let mut household = Household::new();
+    let mut hlc = Hlc::default();
+    let mut put = |by: &DeviceId, key: Key, value: serde_json::Value| {
+        household.write(by, &mut hlc, 1_000, key, value).unwrap();
+    };
+    let air = DeviceId::new("air").unwrap();
+    for (who, name) in [(&air, "my-air"), (&own, "my-mac")] {
+        put(
+            who,
+            Key::Device(who.clone(), DeviceField::Joined),
+            json!(true),
+        );
+        put(
+            who,
+            Key::Device(who.clone(), DeviceField::Name),
+            json!(name),
+        );
+        put(
+            who,
+            Key::Device(who.clone(), DeviceField::Kind),
+            json!("mac"),
+        );
+    }
+    sidecar
+        .keep(&household.records().cloned().collect::<Vec<_>>())
+        .unwrap();
+    (dir, sidecar, own)
+}
+
+fn clock() -> Fixed {
+    Fixed(Cell::new(1_800_000_000_000))
+}
+
+fn openai() -> KeySetProviderInput {
+    KeySetProviderInput {
+        provider: WorkModelProvider::OpenAi,
+        endpoint: None,
+        models: vec![" gpt-x ".into(), String::new()],
+    }
+}
+
+fn only_set(status: &KeySetsStatus) -> &KeySetView {
+    assert_eq!(status.sets.len(), 1);
+    &status.sets[0]
+}
+
+#[test]
+fn every_provider_goes_by_the_word_the_frame_uses() {
+    for provider in PROVIDERS {
+        let word = provider_word(provider).unwrap();
+        assert_eq!(provider_of(&word), Some(provider), "{word}");
+    }
+    assert_eq!(provider_of("open_ai"), Some(WorkModelProvider::OpenAi));
+    assert_eq!(provider_of("nope"), None);
+}
+
+#[test]
+fn a_key_typed_here_stays_in_the_vault_and_the_household_says_only_that_it_is_here() {
+    let (dir, sidecar, own) = two();
+    let vault = MemoryVault::keeping();
+    let clock = clock();
+    let id = key_sets::add(&sidecar, &me(), "Work keys", &clock).unwrap();
+    set_providers(&sidecar, &me(), &vault, &id, vec![openai()]).unwrap();
+    key_sets::set_room(&sidecar, &me(), "work", Some(&id), &clock).unwrap();
+
+    let before = status_of(&sidecar, &me(), &vault);
+    let set = only_set(&before);
+    assert!(before.shows && before.can_keep);
+    assert_eq!(set.standing, KeySetStanding::Nobody);
+    assert_eq!(set.providers[0].models, ["gpt-x"], "models are trimmed");
+    assert!(!set.providers[0].key_here);
+    assert_eq!(set.rooms, ["work"]);
+
+    enter_key(
+        &sidecar,
+        &vault,
+        &id,
+        WorkModelProvider::OpenAi,
+        MARKER.into(),
+    )
+    .unwrap();
+    tend_with(&sidecar, &me(), &vault, &clock);
+    let after = status_of(&sidecar, &me(), &vault);
+    let set = only_set(&after);
+    assert_eq!(set.standing, KeySetStanding::Here);
+    assert!(set.providers[0].key_here);
+    assert_eq!(
+        lock(&vault.keys)
+            .get(&(id.clone(), WorkModelProvider::OpenAi))
+            .map(String::as_str),
+        Some(MARKER),
+        "the vault holds it"
+    );
+
+    // Nothing built from the set carries the key: not the records, not
+    // what the frame reads, not the sync file itself.
+    let household = Household::load(&sidecar).unwrap();
+    let computers = agent_work::computers(&household, &own, &me());
+    let room = room_keys(&household, &own, &computers, "work");
+    assert!(dir.path().join(ro_sync::SIDECAR_FILE).exists());
+    let mut file = Vec::new();
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        file.extend(std::fs::read(entry.unwrap().path()).unwrap());
+    }
+    let texts = [
+        serde_json::to_string(&household.records().collect::<Vec<_>>()).unwrap(),
+        serde_json::to_string(&after).unwrap(),
+        serde_json::to_string(&room.1).unwrap(),
+        String::from_utf8_lossy(&file).into_owned(),
+    ];
+    for (n, text) in texts.iter().enumerate() {
+        assert!(!text.contains("MARKER"), "item {n} carries the key");
+    }
+    assert!(texts[0].contains(&format!("keys:{id}")));
+    assert_eq!(room.0.as_deref(), Some(id.as_str()));
+}
+
+#[test]
+fn a_key_is_kept_only_for_a_provider_of_the_set_and_where_it_can_be_used() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let clock = clock();
+    let id = key_sets::add(&sidecar, &me(), "Work keys", &clock).unwrap();
+    set_providers(&sidecar, &me(), &vault, &id, vec![openai()]).unwrap();
+    let cases = [
+        (
+            "a provider the set does not name",
+            "anthropic",
+            KeySetFault::Failed,
+        ),
+        ("a set that does not exist", "open_ai", KeySetFault::Failed),
+    ];
+    for (case, provider, want) in cases {
+        let set = if case.contains("not exist") {
+            "nope"
+        } else {
+            id.as_str()
+        };
+        let provider = provider_of(provider).unwrap();
+        assert_eq!(
+            enter_key(&sidecar, &vault, set, provider, "k".into()),
+            Err(want),
+            "{case}"
+        );
+    }
+    let cannot = MemoryVault::default();
+    assert_eq!(
+        enter_key(
+            &sidecar,
+            &cannot,
+            &id,
+            WorkModelProvider::OpenAi,
+            "k".into()
+        ),
+        Err(KeySetFault::Failed),
+        "a computer that cannot keep keys keeps none"
+    );
+    let refusing = MemoryVault {
+        refuse: true,
+        keeps: true,
+        ..MemoryVault::default()
+    };
+    assert_eq!(
+        enter_key(
+            &sidecar,
+            &refusing,
+            &id,
+            WorkModelProvider::OpenAi,
+            "k".into()
+        ),
+        Err(KeySetFault::Vault)
+    );
+    assert!(lock(&vault.keys).is_empty());
+
+    // A set on my-air's own server: this computer keeps no key for it.
+    let mut household = Household::new();
+    let mut hlc = Hlc::default();
+    let air = DeviceId::new("air").unwrap();
+    household
+        .write(
+            &air,
+            &mut hlc,
+            1_900_000_000_000,
+            Key::Other("keyset/airs/name".into()),
+            json!("On my-air"),
+        )
+        .unwrap();
+    household
+        .write(
+            &air,
+            &mut hlc,
+            1_900_000_000_000,
+            Key::Other("keyset/airs/providers".into()),
+            json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
+        )
+        .unwrap();
+    sidecar
+        .keep(&household.records().cloned().collect::<Vec<_>>())
+        .unwrap();
+    assert_eq!(
+        enter_key(
+            &sidecar,
+            &vault,
+            "airs",
+            WorkModelProvider::Compatible,
+            "k".into()
+        ),
+        Err(KeySetFault::NotHere)
+    );
+    let status = status_of(&sidecar, &me(), &vault);
+    let airs = status.sets.iter().find(|set| set.id == "airs").unwrap();
+    assert_eq!(
+        (airs.only_on.as_deref(), airs.only_here),
+        (Some("my-air"), false)
+    );
+}
+
+#[test]
+fn removing_a_set_or_one_of_its_providers_drops_their_keys_here() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let clock = clock();
+    let id = key_sets::add(&sidecar, &me(), "Work keys", &clock).unwrap();
+    let both = vec![
+        openai(),
+        KeySetProviderInput {
+            provider: WorkModelProvider::Anthropic,
+            endpoint: None,
+            models: Vec::new(),
+        },
+    ];
+    set_providers(&sidecar, &me(), &vault, &id, both).unwrap();
+    for provider in [WorkModelProvider::OpenAi, WorkModelProvider::Anthropic] {
+        enter_key(&sidecar, &vault, &id, provider, "k".into()).unwrap();
+    }
+    set_providers(&sidecar, &me(), &vault, &id, vec![openai()]).unwrap();
+    assert!(vault.present(&id, WorkModelProvider::OpenAi));
+    assert!(!vault.present(&id, WorkModelProvider::Anthropic));
+    remove_set(&sidecar, &me(), &vault, &id).unwrap();
+    assert!(lock(&vault.keys).is_empty());
+    assert!(status_of(&sidecar, &me(), &vault).sets.is_empty());
+}
+
+#[test]
+fn a_set_removed_on_another_computer_loses_its_keys_here_at_the_next_round() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let clock = clock();
+    let id = key_sets::add(&sidecar, &me(), "Gone soon", &clock).unwrap();
+    set_providers(&sidecar, &me(), &vault, &id, vec![openai()]).unwrap();
+    enter_key(&sidecar, &vault, &id, WorkModelProvider::OpenAi, "k".into()).unwrap();
+    let mut household = Household::new();
+    let mut hlc = Hlc::default();
+    household
+        .write(
+            &DeviceId::new("air").unwrap(),
+            &mut hlc,
+            1_900_000_000_000,
+            Key::Other(format!("keyset/{id}/removed")),
+            json!(true),
+        )
+        .unwrap();
+    sidecar
+        .keep(&household.records().cloned().collect::<Vec<_>>())
+        .unwrap();
+    tend_with(&sidecar, &me(), &vault, &clock);
+    assert!(lock(&vault.keys).is_empty());
+}
+
+#[test]
+fn where_keys_are_reads_in_names() {
+    let names: HashMap<DeviceId, String> = [("air", "my-air"), ("mini", "my-mini")]
+        .into_iter()
+        .map(|(id, name)| (DeviceId::new(id).unwrap(), name.to_owned()))
+        .collect();
+    let id = |text: &str| DeviceId::new(text).unwrap();
+    let cases = [
+        (Standing::Here, KeySetStanding::Here),
+        (Standing::Nobody, KeySetStanding::Nobody),
+        (
+            Standing::On(vec![id("air")]),
+            KeySetStanding::On {
+                names: vec!["my-air".into()],
+            },
+        ),
+        (
+            Standing::On(vec![id("air"), id("mini"), id("gone")]),
+            KeySetStanding::On {
+                names: vec!["my-air".into(), "my-mini".into()],
+            },
+        ),
+    ];
+    for (standing, want) in cases {
+        assert_eq!(standing_of(standing, &names), want);
+    }
+}
+
+#[test]
+fn without_sync_state_no_key_set_shows() {
+    // Tests never start sync, so no data folder is set.
+    let status = change(&MemoryVault::keeping(), |_, _| Ok(()));
+    assert!(!status.shows && status.sets.is_empty());
+    assert_eq!(status.fault, Some(KeySetFault::Failed));
+    assert!(!vault().can_keep() || cfg!(any(target_os = "macos", target_os = "windows")));
+}

@@ -12,6 +12,7 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 - `Store` trait: where an application keeps its copy of the household, one record per key and writer; `Household::load` reads a household back from one.
 - `DeviceField::Label` and `Label`: what the device that paired another calls it (a name, a kind), until that device names itself.
 - `Device::label`, `Device::shown_name` and `Device::shown_kind`: a device's own name and kind, else the ones it was paired under.
+- `Household::value`: the value that counts for a key, by the same rules the household's own readers use, so an application reads back the keys it adds (`Key::Other`).
 - `introduce`: a device two others trust gives them a secret for each other. `wanted` picks the pairs, `Introduction` is the message to one side, `seal_label` binds a sealed secret to its introduction and both sides, and `check` says whether a side takes one (from its introducer, to a member not removed).
 
 ## 0.1.0

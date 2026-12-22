@@ -584,6 +584,52 @@ fn the_merge_is_commutative_associative_and_idempotent() {
 }
 
 #[test]
+fn an_applications_own_key_reads_back_by_the_same_rules() {
+    let key = Key::Other("app.thing/one/name".into());
+    let cases: [(&str, Vec<Record>, Option<Value>); 5] = [
+        ("nothing written", vec![], None),
+        (
+            "the newest wins",
+            vec![
+                rec(key.clone(), json!("old"), at(10, 0, "air")),
+                rec(key.clone(), json!("new"), at(20, 0, "studio")),
+            ],
+            Some(json!("new")),
+        ),
+        (
+            "a removed writer's later edit does not count",
+            vec![
+                rec(key.clone(), json!("kept"), at(10, 0, "studio")),
+                removed("air", 15, "studio"),
+                rec(key.clone(), json!("late"), at(20, 0, "air")),
+            ],
+            Some(json!("kept")),
+        ),
+        (
+            "what a writer wrote before its removal still counts",
+            vec![
+                rec(key.clone(), json!("before"), at(10, 0, "air")),
+                removed("air", 15, "studio"),
+            ],
+            Some(json!("before")),
+        ),
+        (
+            "another key is not read",
+            vec![rec(
+                Key::Other("app.thing/two/name".into()),
+                json!("x"),
+                at(10, 0, "air"),
+            )],
+            None,
+        ),
+    ];
+    for (case, records, want) in cases {
+        let h = household(records);
+        assert_eq!(h.value(&key).cloned(), want, "{case}");
+    }
+}
+
+#[test]
 fn a_label_names_a_device_until_it_names_itself() {
     let label = |device: &str, value: Value, wall_ms: u64, by: &str| {
         rec(

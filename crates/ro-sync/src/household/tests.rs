@@ -644,6 +644,8 @@ mod loopback {
                 kind: Some("mac".into()),
                 fallback: "none".into(),
                 order: Vec::new(),
+                keys: None,
+                keys_on: Vec::new(),
             }]
         );
 

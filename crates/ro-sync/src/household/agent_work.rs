@@ -18,7 +18,7 @@ use hushall::{
 };
 use serde_json::{json, Value};
 
-use super::{correction_ms, id, tend, HouseholdError, Me, Reach};
+use super::{correction_ms, id, key_sets, tend, HouseholdError, Me, Reach};
 use crate::identity::DeviceKind;
 use crate::sidecar::{KeptLink, Sidecar, SidecarError};
 use crate::wire::RoomRunsOn;
@@ -172,19 +172,30 @@ pub enum WorkNow {
     },
 }
 
-/// Who runs `thing` for `asker` now, and why not the others. Agent work
-/// needs nothing named yet (key sets come later).
+/// Who runs `thing` for `asker` now, and why not the others, when the
+/// work needs nothing of a computer.
 pub fn work_now(
     household: &Household,
     thing: &Thing,
     asker: &DeviceId,
     live: &dyn Liveness,
 ) -> WorkNow {
-    let needs = BTreeSet::new();
+    work_now_needing(household, thing, asker, &BTreeSet::new(), live)
+}
+
+/// [`work_now`] for work that needs `needs` of a computer, such as the keys
+/// of the room's key set ([`key_sets::needs`]).
+pub fn work_now_needing(
+    household: &Household,
+    thing: &Thing,
+    asker: &DeviceId,
+    needs: &BTreeSet<String>,
+    live: &dyn Liveness,
+) -> WorkNow {
     let ask = Ask {
         thing,
         asker,
-        needs: &needs,
+        needs,
     };
     match choose(household, ask, live) {
         Ok(chosen) => WorkNow::On {
@@ -226,8 +237,15 @@ impl Overview {
             .filter(|computer| !computer.this && household.granted(&own, &computer.id))
             .map(|computer| computer.id.clone())
             .collect();
+        let mut live = liveness(&own, heard, now);
+        // What each computer that is up can do: the key sets it holds.
+        for (device, state) in &mut live {
+            if let Live::Up(has) = state {
+                *has = key_sets::abilities(&household, device);
+            }
+        }
         Self {
-            live: liveness(&own, heard, now),
+            live,
             own,
             household,
             computers,
@@ -241,7 +259,8 @@ impl Overview {
             return (None, WorkNow::Here);
         };
         let assignment = self.household.assignment(&thing);
-        let now = work_now(&self.household, &thing, &self.own, &self.live);
+        let needs = key_sets::needs(&self.household, space);
+        let now = work_now_needing(&self.household, &thing, &self.own, &needs, &self.live);
         (assignment, now)
     }
 
@@ -297,22 +316,36 @@ fn edit(
     clock: &dyn Clock,
     plan: impl FnOnce(&DeviceId, &[Computer]) -> Result<Vec<(Key, Value)>, EditError>,
 ) -> Result<(), EditError> {
-    let own = id(&sidecar.member_id()?)?;
-    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
-    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
+    edit_with(sidecar, me, clock, |_, own, computers| plan(own, computers))
+}
+
+/// [`edit`], with the household as this computer holds it for the plan to
+/// read, and the plan's own errors.
+pub(super) fn edit_with<E: From<EditError>>(
+    sidecar: &Sidecar,
+    me: &Me,
+    clock: &dyn Clock,
+    plan: impl FnOnce(&Household, &DeviceId, &[Computer]) -> Result<Vec<(Key, Value)>, E>,
+) -> Result<(), E> {
+    let own = id(&sidecar.member_id().map_err(EditError::from)?).map_err(EditError::from)?;
+    let corrected = Corrected::new(clock, correction_ms(sidecar).map_err(EditError::from)?);
+    let mut member = Member::new(
+        own.clone(),
+        Household::load(sidecar).map_err(EditError::from)?,
+    );
     let mut made = tend(&mut member, &corrected, me);
     let computers = computers(member.household(), &own, me);
     if computers.len() < 2 {
-        return Err(EditError::Alone);
+        return Err(EditError::Alone.into());
     }
-    for (key, value) in plan(&own, &computers)? {
+    for (key, value) in plan(member.household(), &own, &computers)? {
         made.push(
             member
                 .edit(&corrected, key, value)
                 .map_err(|_| EditError::Refused)?,
         );
     }
-    sidecar.keep(&made)?;
+    sidecar.keep(&made).map_err(EditError::from)?;
     Ok(())
 }
 
@@ -449,12 +482,24 @@ pub fn runs_on(
                     .collect(),
                 Fallback::Usual | Fallback::None => Vec::new(),
             };
+            let set = key_sets::room_set(household, space);
+            let keys_on = set
+                .as_ref()
+                .map(|set| {
+                    key_sets::holders(household, set)
+                        .iter()
+                        .filter_map(|id| name(id).map(|(name, _)| name))
+                        .collect()
+                })
+                .unwrap_or_default();
             Some(RoomRunsOn {
                 space: space.clone(),
                 on,
                 kind,
                 fallback: fallback_word(&assignment.fallback).to_owned(),
                 order,
+                keys: set.map(|set| set.name),
+                keys_on,
             })
         })
         .filter(RoomRunsOn::is_valid)

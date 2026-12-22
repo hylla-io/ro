@@ -21,6 +21,17 @@ pub(crate) struct OfficialWorker {
     thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
     cancel: watch::Sender<bool>,
+    wanted: Wanted,
+}
+
+/// Whether anyone uses the worker's lists now. The base lists always are; an
+/// optional list only while a person has switched it on, and until then
+/// nothing of it is downloaded.
+pub(crate) type Wanted = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// The base lists, always wanted.
+pub(crate) fn always_wanted() -> Wanted {
+    Arc::new(|| true)
 }
 struct Shared {
     state: Mutex<State>,
@@ -93,9 +104,15 @@ impl Shared {
 }
 
 impl OfficialWorker {
-    pub(crate) fn start(root: PathBuf, seed: ActivatedCatalog) -> Result<Self, std::io::Error> {
+    /// The worker of `lists`, stored in `root`, with `seed` the bundled copy.
+    pub(crate) fn start(
+        root: PathBuf,
+        seed: ActivatedCatalog,
+        lists: &'static [OfficialFilter],
+        wanted: Wanted,
+    ) -> Result<Self, std::io::Error> {
         let initial_now = now();
-        let mut store = OfficialStore::open(root, seed.identity.revision, initial_now)
+        let mut store = OfficialStore::open_lists(root, lists, seed.identity.revision, initial_now)
             .map_err(std::io::Error::other)?;
         let mut next = store.record.clone();
         let newer_bundle = seed.identity.revision > next.highest_revision;
@@ -179,6 +196,7 @@ impl OfficialWorker {
             .build()?;
         let client = OfficialFilterClient::new().map_err(std::io::Error::other)?;
         let worker_shared = shared.clone();
+        let worker_wanted = wanted.clone();
         let thread = thread::Builder::new()
             .name("official-filter-updates".into())
             .spawn(move || {
@@ -348,6 +366,9 @@ impl OfficialWorker {
                                     .all(|source| store.cached_bytes(source).is_ok());
                                 if intact {
                                     CandidateRepairOutcome::Repaired
+                                } else if !worker_wanted() {
+                                    // Switched off since: nothing is fetched.
+                                    CandidateRepairOutcome::Failed(FailureKind::Transport)
                                 } else {
                                     match runtime.block_on(fetch_official_sources(
                                         &store,
@@ -403,6 +424,7 @@ impl OfficialWorker {
             thread: Some(thread),
             shared,
             cancel,
+            wanted,
         })
     }
 
@@ -447,6 +469,11 @@ impl OfficialWorker {
         let mut state = self.shared.lock();
         if state.sealed {
             return RefreshAdmission::Shutdown;
+        }
+        // Lists nobody uses are not fetched; the refresh reads as already
+        // in hand, and the next one is asked for while they are wanted.
+        if !(self.wanted)() {
+            return RefreshAdmission::Busy;
         }
         if state.busy
             || state.candidate_identity.is_some()
@@ -674,7 +701,7 @@ fn commit_candidate(next: &mut Record) {
     if next
         .current
         .as_ref()
-        .is_some_and(|package| package.sources.len() == OfficialFilter::ALL.len())
+        .is_some_and(|package| package.sources.len() == next.schedule.len())
     {
         next.retained.clear();
     }
@@ -771,12 +798,12 @@ where
         .iter()
         .any(|schedule| schedule.due <= checked_at);
     let mut fetched = Fetched {
-        sources: Vec::with_capacity(OfficialFilter::ALL.len()),
+        sources: Vec::with_capacity(store.lists().len()),
         checked: Vec::new(),
         failed: Vec::new(),
         stale: Vec::new(),
     };
-    for (index, filter) in OfficialFilter::ALL.into_iter().enumerate() {
+    for (index, &filter) in store.lists().iter().enumerate() {
         let old = store.record.prior(filter);
         let cached = if force {
             None
@@ -1067,6 +1094,21 @@ mod tests {
         store.persist(record).unwrap();
         (dir, store, package)
     }
+    fn start_base(root: PathBuf, seed: ActivatedCatalog) -> std::io::Result<OfficialWorker> {
+        OfficialWorker::start(root, seed, &OfficialFilter::ALL, always_wanted())
+    }
+    /// A store of `lists` in `root` holding a staged candidate of them.
+    fn staged(root: PathBuf, lists: &'static [OfficialFilter]) -> CatalogIdentity {
+        let mut store = OfficialStore::open_lists(root, lists, 100, now()).unwrap();
+        let sources = test_sources(&store, &FilterValidators::default());
+        let package = store.new_package(sources, now()).unwrap();
+        let mut record = store.record.clone();
+        record.highest_revision = package.identity.revision;
+        record.candidate = Some(package.clone());
+        record.due = now() + DAY;
+        store.persist(record).unwrap();
+        package.identity
+    }
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1118,7 +1160,7 @@ mod tests {
         let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
         let root = dir.path().join("official");
         let seed = seed(now());
-        let worker = OfficialWorker::start(root.clone(), seed.clone()).unwrap();
+        let worker = start_base(root.clone(), seed.clone()).unwrap();
         let due = worker.next_refresh_unix();
         assert_eq!(due, seed.identity.created_unix + FIRST_CHECK);
         assert!(matches!(worker.status().status, UpdateStatus::Ready(_)));
@@ -1129,7 +1171,7 @@ mod tests {
             worker.shutdown(Duration::from_secs(2)),
             ShutdownOutcome::Complete
         );
-        let restarted = OfficialWorker::start(root, seed).unwrap();
+        let restarted = start_base(root, seed).unwrap();
         assert_eq!(restarted.next_refresh_unix(), due);
         assert_eq!(restarted.status().last_refresh_attempt_unix, None);
         assert_eq!(
@@ -1259,7 +1301,7 @@ mod tests {
         };
         let candidate = stage(&mut store, fetched).unwrap();
         drop(store);
-        let worker = OfficialWorker::start(dir.path().join("official"), seed(1)).unwrap();
+        let worker = start_base(dir.path().join("official"), seed(1)).unwrap();
         let (status, initial, prepared) = worker.observe_and_take_catalogs();
         assert!(matches!(status.status, UpdateStatus::Ready(_)));
         assert_eq!(initial.unwrap().identity, original.identity);
@@ -1788,5 +1830,117 @@ mod tests {
         };
         reschedule(&mut next, &rest, 6_000);
         assert_eq!(next.checked, Some(5_000));
+    }
+
+    #[test]
+    fn a_rejected_optional_list_never_holds_back_the_base_lists() {
+        let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let base_candidate = staged(dir.path().join("official"), &OfficialFilter::ALL);
+        let optional_candidate = staged(dir.path().join("optional"), &OfficialFilter::OPTIONAL);
+        let base = start_base(dir.path().join("official"), seed(now() - 60)).unwrap();
+        let optional = OfficialWorker::start(
+            dir.path().join("optional"),
+            seed(now() - 60),
+            &OfficialFilter::OPTIONAL,
+            always_wanted(),
+        )
+        .unwrap();
+        // Each worker offers its own candidate.
+        assert_eq!(
+            base.observe_and_take_catalogs().2.unwrap().identity,
+            base_candidate
+        );
+        assert_eq!(
+            optional.observe_and_take_catalogs().2.unwrap().identity,
+            optional_candidate
+        );
+        // The cookie list's copy fails WebKit's check and is refused...
+        let due = base.next_refresh_unix();
+        let (sender, outcome) = mpsc::channel();
+        assert_eq!(
+            optional.reject_candidate(
+                optional_candidate,
+                FailureKind::Target,
+                CandidateRejectionReason::CompilerPolicy,
+                Box::new(move |result| sender.send(result).unwrap()),
+            ),
+            CandidateRejectDispatch::Scheduled
+        );
+        assert_eq!(
+            outcome.recv_timeout(Duration::from_secs(5)).unwrap(),
+            CandidateRejectOutcome::Rejected
+        );
+        assert!(matches!(
+            optional.status().status,
+            UpdateStatus::Failed {
+                failure: FailureKind::Target,
+                ..
+            }
+        ));
+        // ...which leaves the nine lists' schedule as it was...
+        assert_eq!(base.next_refresh_unix(), due);
+        assert!(base.status().revision == 1);
+        // ...and their update still goes in.
+        let (sender, outcome) = mpsc::channel();
+        assert_eq!(
+            base.commit_candidate(
+                base_candidate.clone(),
+                Box::new(move |result| sender.send(result).unwrap()),
+            ),
+            CandidateCommitDispatch::Scheduled
+        );
+        assert_eq!(
+            outcome.recv_timeout(Duration::from_secs(5)).unwrap(),
+            CandidateCommitOutcome::Committed
+        );
+        assert!(matches!(
+            base.status().status,
+            UpdateStatus::Ready(CatalogAvailability::Fresh(ref identity)) if *identity == base_candidate
+        ));
+        for worker in [base, optional] {
+            assert_eq!(
+                worker.shutdown(Duration::from_secs(2)),
+                ShutdownOutcome::Complete
+            );
+        }
+    }
+
+    #[test]
+    fn an_optional_list_nobody_wants_is_never_fetched() {
+        let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let wanted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let asked = wanted.clone();
+        let worker = OfficialWorker::start(
+            dir.path().join("optional"),
+            seed(now() - DAY),
+            &OfficialFilter::OPTIONAL,
+            Arc::new(move || asked.load(std::sync::atomic::Ordering::SeqCst)),
+        )
+        .unwrap();
+        let before = worker.status();
+        assert_eq!(worker.request_refresh(), RefreshAdmission::Busy);
+        assert_eq!(worker.request_refresh(), RefreshAdmission::Busy);
+        // No attempt was made or recorded, and nothing changed.
+        let after = worker.status();
+        assert_eq!(after.revision, before.revision);
+        assert_eq!(after.last_refresh_attempt_unix, None);
+        assert!(matches!(after.status, UpdateStatus::Ready(_)));
+        assert_eq!(
+            worker.shutdown(Duration::from_secs(2)),
+            ShutdownOutcome::Complete
+        );
+        // Its folder holds no list.
+        let lists = std::fs::read_dir(dir.path().join("optional"))
+            .unwrap()
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".txt")
+            })
+            .count();
+        assert_eq!(lists, 0);
     }
 }

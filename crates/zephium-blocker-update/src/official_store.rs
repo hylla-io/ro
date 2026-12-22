@@ -27,12 +27,25 @@ struct Spec {
     adblock_header: bool,
     min_bytes: usize,
     min_rules: u64,
-    /// Lists without a version number are versioned by their modification date.
-    dated: bool,
+    /// The header line that versions the list.
+    versioned: Versioned,
     /// Lists that legitimately shrink a lot between updates skip this guard.
     halving_guard: bool,
     /// Checked as often as the list's `Expires` header asks, within bounds.
     follows_expires: bool,
+}
+
+/// Which header line gives a list its `YYYYMMDDHHMM` version.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Versioned {
+    /// `! Version: 202611172310`, as EasyList and EasyPrivacy publish.
+    Number,
+    /// `! Last modified: Tue, 17 Nov 2026 12:21:37 +0000`, as uBlock
+    /// Origin's lists publish.
+    Date,
+    /// `! Last modified: 2026-12-21 10:35 UTC` beside a `! Checksum:` line,
+    /// with no version or commit, as EasyList's cookie list publishes.
+    UtcMinute,
 }
 
 fn spec(filter: OfficialFilter) -> Spec {
@@ -47,7 +60,7 @@ fn spec(filter: OfficialFilter) -> Spec {
             adblock_header: true,
             min_bytes: 256 * 1024,
             min_rules: 1000,
-            dated: false,
+            versioned: Versioned::Number,
             halving_guard: true,
             follows_expires: false,
         },
@@ -57,7 +70,7 @@ fn spec(filter: OfficialFilter) -> Spec {
             adblock_header: false,
             min_bytes: 128 * 1024,
             min_rules: 1000,
-            dated: true,
+            versioned: Versioned::Date,
             halving_guard: true,
             follows_expires: false,
         },
@@ -67,7 +80,7 @@ fn spec(filter: OfficialFilter) -> Spec {
             adblock_header: false,
             min_bytes: 8 * 1024,
             min_rules: 50,
-            dated: true,
+            versioned: Versioned::Date,
             halving_guard: false,
             follows_expires: true,
         },
@@ -101,6 +114,17 @@ fn spec(filter: OfficialFilter) -> Spec {
             32 * 1024,
             1000,
         ),
+        // Checked daily like the base lists, though it asks for nine days.
+        OfficialFilter::EasyListCookie => Spec {
+            title: "! Title: Easylist Cookie List",
+            homepage: Some("! Homepage: https://easylist.to/"),
+            adblock_header: true,
+            min_bytes: 128 * 1024,
+            min_rules: 1000,
+            versioned: Versioned::UtcMinute,
+            halving_guard: true,
+            follows_expires: false,
+        },
     }
 }
 
@@ -119,7 +143,7 @@ const fn uassets(
         adblock_header: false,
         min_bytes,
         min_rules,
-        dated: true,
+        versioned: Versioned::Date,
         halving_guard: true,
         follows_expires: false,
     }
@@ -128,6 +152,7 @@ const fn uassets(
 pub(crate) fn filter_for(id: &str) -> Option<OfficialFilter> {
     OfficialFilter::ALL
         .into_iter()
+        .chain(OfficialFilter::OPTIONAL)
         .find(|filter| filter.id() == id)
 }
 
@@ -157,7 +182,7 @@ impl Source {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Package {
     pub identity: CatalogIdentity,
-    /// One per official list, in `OfficialFilter::ALL` order.
+    /// One per list of the store, in its order.
     pub sources: Vec<Source>,
 }
 
@@ -201,7 +226,7 @@ pub(crate) struct Record {
     pub current: Option<Package>,
     pub previous: Option<Package>,
     pub candidate: Option<Package>,
-    /// One per official list, in `OfficialFilter::ALL` order.
+    /// One per list of the store, in its order.
     pub schedule: Vec<Schedule>,
     /// Downloaded lists kept from an older schema, reused while their bytes
     /// still verify until a package holds every list.
@@ -209,7 +234,7 @@ pub(crate) struct Record {
 }
 
 impl Record {
-    fn fresh(highest_revision: u64, now: u64) -> Self {
+    fn fresh(highest_revision: u64, now: u64, lists: usize) -> Self {
         Self {
             schema: SCHEMA,
             highest_revision,
@@ -227,7 +252,7 @@ impl Record {
                     due: now,
                     ..Schedule::default()
                 };
-                OfficialFilter::ALL.len()
+                lists
             ],
             retained: Vec::new(),
         }
@@ -317,7 +342,7 @@ fn migrate(old: v1::Record, now: u64, intact: impl Fn(&Source) -> bool) -> Optio
     if old.schema != 1 {
         return None;
     }
-    let mut record = Record::fresh(old.highest_revision, now);
+    let mut record = Record::fresh(old.highest_revision, now, OfficialFilter::ALL.len());
     record.jitter = old.jitter;
     record.attempted = old.attempted;
     record.verification = old.verification;
@@ -364,7 +389,7 @@ const SCHEMA_2_LISTS: [OfficialFilter; 4] = [
 /// so that copy is never reused. A list's rejected copy stays rejected until
 /// that list is checked past it.
 fn migrate_lists(old: Record, now: u64, intact: impl Fn(&Source) -> bool) -> Record {
-    let mut record = Record::fresh(old.highest_revision, now);
+    let mut record = Record::fresh(old.highest_revision, now, OfficialFilter::ALL.len());
     record.jitter = old.jitter;
     record.attempted = old.attempted;
     record.verification = old.verification;
@@ -428,31 +453,49 @@ fn source_intact(root: &Path, source: &Source) -> bool {
 pub(crate) struct OfficialStore {
     _lock: crate::cache_lock::CacheLock,
     root: PathBuf,
+    /// The lists this store holds, in package order: the base lists, or the
+    /// optional ones, each set in its own folder.
+    lists: &'static [OfficialFilter],
     pub record: Record,
     sealed: bool,
     needs_checkpoint: bool,
 }
 
 impl OfficialStore {
+    /// The base lists' store.
+    #[cfg(test)]
     pub fn open(root: PathBuf, seed_revision: u64, now: u64) -> Result<Self, StoreError> {
+        Self::open_lists(root, &OfficialFilter::ALL, seed_revision, now)
+    }
+
+    /// The store of `lists`. Only the base lists' store reads the state of
+    /// older schemas; the optional lists never had one.
+    pub fn open_lists(
+        root: PathBuf,
+        lists: &'static [OfficialFilter],
+        seed_revision: u64,
+        now: u64,
+    ) -> Result<Self, StoreError> {
+        let base = lists == OfficialFilter::ALL.as_slice();
         create_private_directory(&root)?;
         let lock = crate::cache_lock::CacheLock::acquire(&root.join("lock-v1"))
             .ok_or(StoreError::LockUnavailable)?;
         let decode = |path: &Path| -> Result<(Record, bool), StoreError> {
             let bytes = read_bounded_regular(path, MAX_STATE)?;
             let (record, migrated) = match serde_json::from_slice::<Record>(&bytes) {
-                Ok(record) if record.schema == 2 => (
+                Ok(record) if record.schema == 2 && base => (
                     migrate_lists(record, now, |source| source_intact(&root, source)),
                     true,
                 ),
                 Ok(record) => (record, false),
+                Err(_) if !base => return Err(StoreError::StateCorrupt),
                 Err(_) => serde_json::from_slice::<v1::Record>(&bytes)
                     .ok()
                     .and_then(|old| migrate(old, now, |source| source_intact(&root, source)))
                     .map(|record| (record, true))
                     .ok_or(StoreError::StateCorrupt)?,
             };
-            validate_record(&record, now)?;
+            validate_record(&record, lists, now)?;
             Ok((record, migrated))
         };
         let primary = decode(&root.join("state.json"));
@@ -462,7 +505,7 @@ impl OfficialStore {
             Err(StoreError::NotFound) if root.join("state.previous.json").exists() => {
                 decode(&root.join("state.previous.json"))?.0
             }
-            Err(StoreError::NotFound) => Record::fresh(seed_revision, now),
+            Err(StoreError::NotFound) => Record::fresh(seed_revision, now, lists.len()),
             Err(StoreError::StateCorrupt) => {
                 let (record, migrated) = decode(&root.join("state.previous.json"))?;
                 needs_checkpoint |= migrated;
@@ -473,12 +516,18 @@ impl OfficialStore {
         let store = Self {
             _lock: lock,
             root,
+            lists,
             record,
             sealed: false,
             needs_checkpoint,
         };
         store.collect()?;
         Ok(store)
+    }
+
+    /// The lists this store holds, in package order.
+    pub fn lists(&self) -> &'static [OfficialFilter] {
+        self.lists
     }
 
     pub fn catalog(&self, package: &Package) -> ActivatedCatalog {
@@ -603,6 +652,7 @@ impl OfficialStore {
         }
         validate_record(
             &next,
+            self.lists,
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|t| t.as_secs())
@@ -701,7 +751,7 @@ fn read_source(root: &Path, source: &Source) -> Result<Vec<u8>, StoreError> {
     }
     Ok(bytes)
 }
-fn validate_record(record: &Record, now: u64) -> Result<(), StoreError> {
+fn validate_record(record: &Record, lists: &[OfficialFilter], now: u64) -> Result<(), StoreError> {
     if record.schema != SCHEMA
         || record.highest_revision == 0
         || record.jitter > 6 * 60 * 60
@@ -714,7 +764,7 @@ fn validate_record(record: &Record, now: u64) -> Result<(), StoreError> {
         || record
             .attempted
             .is_some_and(|t| t > now.saturating_add(31 * DAY))
-        || record.schedule.len() != OfficialFilter::ALL.len()
+        || record.schedule.len() != lists.len()
         || record.schedule.iter().any(|s| {
             s.due > now.saturating_add(31 * DAY)
                 || s.failure_streak > 8
@@ -722,7 +772,7 @@ fn validate_record(record: &Record, now: u64) -> Result<(), StoreError> {
                     .is_some_and(|(_, seen)| seen == 0 || seen >= REVERT_AFTER)
                 || s.checked.is_some_and(|t| t > now.saturating_add(31 * DAY))
         })
-        || record.retained.len() > OfficialFilter::ALL.len()
+        || record.retained.len() > lists.len()
         || record
             .retained
             .iter()
@@ -742,12 +792,12 @@ fn validate_record(record: &Record, now: u64) -> Result<(), StoreError> {
     {
         if package.identity.revision == 0
             || package.identity.revision > record.highest_revision
-            || package.identity.source_count as usize != OfficialFilter::ALL.len()
-            || package.sources.len() != OfficialFilter::ALL.len()
+            || package.identity.source_count as usize != lists.len()
+            || package.sources.len() != lists.len()
             || !package
                 .sources
                 .iter()
-                .zip(OfficialFilter::ALL)
+                .zip(lists)
                 .all(|(source, filter)| source.id == filter.id())
             || package.identity.created_unix >= package.identity.expires_unix
             || package.identity.expires_unix
@@ -810,13 +860,16 @@ fn validate_source(filter: OfficialFilter, text: &str) -> Result<(String, u64, u
         return Err(StoreError::InvalidPackage);
     }
     let field = |name: &str| head.iter().find_map(|line| line.strip_prefix(name));
-    let version = if spec.dated {
-        field("! Last modified: ")
-            .and_then(zephium_update_transport::official_filters::version_from_date)
-    } else {
-        field("! Version: ")
+    let version = match spec.versioned {
+        Versioned::Date => field("! Last modified: ")
+            .and_then(zephium_update_transport::official_filters::version_from_date),
+        Versioned::Number => field("! Version: ")
             .filter(|s| s.len() == 12 && s.bytes().all(|b| b.is_ascii_digit()))
-            .map(str::to_owned)
+            .map(str::to_owned),
+        Versioned::UtcMinute => field("! Checksum: ")
+            .filter(|checksum| valid_checksum(checksum))
+            .and(field("! Last modified: "))
+            .and_then(version_from_utc_minute),
     }
     .ok_or(StoreError::InvalidPackage)?;
     let rules = text
@@ -836,6 +889,45 @@ fn validate_source(filter: OfficialFilter, text: &str) -> Result<(String, u64, u
     };
     Ok((version, rules, interval))
 }
+/// `2026-12-21 10:35 UTC` as the version `202612211035`.
+fn version_from_utc_minute(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let shape = bytes.len() == 20
+        && value.ends_with(" UTC")
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b' ',
+            13 => *byte == b':',
+            16.. => true,
+            _ => byte.is_ascii_digit(),
+        });
+    if !shape {
+        return None;
+    }
+    let number = |range: std::ops::Range<usize>| value[range].parse::<u32>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute) = (number(11..13)?, number(14..16)?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    ((1970..=9999).contains(&year) && (1..=days).contains(&day) && hour < 24 && minute < 60)
+        .then(|| format!("{year:04}{month:02}{day:02}{hour:02}{minute:02}"))
+}
+
+/// An Adblock Plus checksum: the list's MD5 digest in base64, without padding.
+/// Its shape is checked; HTTPS already vouches for the bytes.
+fn valid_checksum(value: &str) -> bool {
+    value.len() == 22
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
 /// `8 hours`, `5 days` or `4 days (update frequency)` in seconds.
 fn expires_seconds(value: &str) -> Option<u64> {
     let mut words = value.split_whitespace();
@@ -871,11 +963,14 @@ pub(super) fn object_name_for_test(hash: &[u8; 32]) -> String {
 pub(super) fn test_list(filter: OfficialFilter) -> Vec<u8> {
     let spec = spec(filter);
     let mut text = String::new();
-    if spec.adblock_header {
-        text.push_str("[Adblock Plus 2.0]\n! Version: 202609300001\n");
-    } else {
-        text.push_str("! Last modified: Wed, 30 Sep 2026 00:01:00 +0000\n! Expires: 8 hours\n");
-    }
+    text.push_str(match spec.versioned {
+        Versioned::Number => "[Adblock Plus 2.0]\n! Version: 202609300001\n",
+        Versioned::Date => "! Last modified: Wed, 30 Sep 2026 00:01:00 +0000\n! Expires: 8 hours\n",
+        Versioned::UtcMinute => {
+            "[Adblock Plus 2.0]\n! Checksum: AAAAAAAAAAAAAAAAAAAAAA\n\
+             ! Last modified: 2026-09-30 00:01 UTC\n! Expires: 9 days (update frequency)\n"
+        }
+    });
     text.push_str(spec.title);
     text.push('\n');
     if let Some(homepage) = spec.homepage {
@@ -888,12 +983,13 @@ pub(super) fn test_list(filter: OfficialFilter) -> Vec<u8> {
     text.into_bytes()
 }
 
-/// One valid descriptor per official list.
+/// One valid descriptor per list of the store.
 #[cfg(test)]
 pub(super) fn test_sources(store: &OfficialStore, validators: &FilterValidators) -> Vec<Source> {
-    OfficialFilter::ALL
-        .into_iter()
-        .map(|filter| {
+    store
+        .lists()
+        .iter()
+        .map(|&filter| {
             store
                 .put_source(filter, &test_list(filter), validators.clone(), None)
                 .unwrap()
@@ -1004,7 +1100,7 @@ mod tests {
         record.highest_revision = package.identity.revision;
         record.current = Some(package);
         assert_eq!(
-            validate_record(&record, 1001),
+            validate_record(&record, &OfficialFilter::ALL, 1001),
             Err(StoreError::StateCorrupt)
         );
     }
@@ -1041,6 +1137,140 @@ mod tests {
         assert_eq!(
             validate_source(OfficialFilter::UblockFilters, &undated),
             Err(StoreError::InvalidPackage)
+        );
+    }
+
+    /// The first lines of EasyList's cookie list as published on
+    /// 21 December 2026, header untouched.
+    const COOKIE_HEAD: &str = include_str!("fixtures/easylist-cookie-head.txt");
+
+    /// The published head, made as long as a whole list with more rules.
+    fn cookie_list(head: &str) -> String {
+        let mut text = head.to_owned();
+        for n in 0..12000 {
+            text.push_str(&format!("##.cookie-banner-{n}\n"));
+        }
+        text
+    }
+
+    #[test]
+    fn the_cookie_list_is_versioned_by_its_utc_minute_and_checked_daily() {
+        let text = cookie_list(COOKIE_HEAD);
+        let (version, rules, interval) =
+            validate_source(OfficialFilter::EasyListCookie, &text).unwrap();
+        assert_eq!(version, "202612211035");
+        assert_eq!(interval, DAY);
+        let head_rules = COOKIE_HEAD
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('!') && !l.starts_with('['))
+            .count() as u64;
+        assert_eq!(rules, head_rules + 12000);
+        // It has no version or commit line, and the base lists' readers
+        // refuse it.
+        assert!(!COOKIE_HEAD.contains("! Version:"));
+        assert!(!COOKIE_HEAD.contains("! Commit:"));
+        for filter in OfficialFilter::ALL {
+            assert_eq!(
+                validate_source(filter, &text),
+                Err(StoreError::InvalidPackage),
+                "{filter:?}"
+            );
+        }
+        // Its header must stay as published.
+        for (from, to) in [
+            ("! Checksum: OiktZMsvMbfX7f4txFWYuA\n", ""),
+            ("! Checksum: OiktZMsvMbfX7f4txFWYuA", "! Checksum: short"),
+            ("[Adblock Plus 2.0]\n", ""),
+            ("Easylist Cookie List", "Easylist Cookies"),
+            ("! Homepage: https://easylist.to/\n", ""),
+            ("! Last modified: 2026-12-21 10:35 UTC\n", ""),
+            (
+                "! Last modified: 2026-12-21 10:35 UTC",
+                "! Last modified: Mon, 21 Dec 2026 10:35:21 +0000",
+            ),
+        ] {
+            let changed = text.replacen(from, to, 1);
+            assert_ne!(changed, text, "{from}");
+            assert_eq!(
+                validate_source(OfficialFilter::EasyListCookie, &changed),
+                Err(StoreError::InvalidPackage),
+                "{from} -> {to}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_utc_minute_table() {
+        for (value, version) in [
+            ("2026-12-21 10:35 UTC", Some("202612211035")),
+            ("1970-01-01 00:00 UTC", Some("197001010000")),
+            ("2024-02-29 23:59 UTC", Some("202402292359")),
+            ("2023-02-29 00:00 UTC", None),
+            ("2026-04-31 00:00 UTC", None),
+            ("2026-13-01 00:00 UTC", None),
+            ("2026-00-10 00:00 UTC", None),
+            ("2026-12-00 00:00 UTC", None),
+            ("2026-12-21 24:00 UTC", None),
+            ("2026-12-21 10:60 UTC", None),
+            ("1969-12-31 23:59 UTC", None),
+            ("2026-12-21 10:35 GMT", None),
+            ("2026-12-21 10:35", None),
+            ("2026-12-21T10:35 UTC", None),
+            ("2026-1-21 10:35 UTC ", None),
+            ("+026-12-21 10:35 UTC", None),
+            ("Mon, 21 Dec 2026 10:35:21 +0000", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                version_from_utc_minute(value).as_deref(),
+                version,
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_optional_lists_keep_a_store_of_their_own() {
+        let directory = root();
+        let path = directory.path().join("optional");
+        let mut store =
+            OfficialStore::open_lists(path.clone(), &OfficialFilter::OPTIONAL, 100, 1000).unwrap();
+        assert_eq!(store.record.schedule.len(), 1);
+        let sources = test_sources(&store, &FilterValidators::default());
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].id, "easylist-cookie");
+        let package = store.new_package(sources, 1000).unwrap();
+        let mut next = store.record.clone();
+        next.highest_revision = package.identity.revision;
+        next.current = Some(package.clone());
+        store.persist(next).unwrap();
+        drop(store);
+        let store =
+            OfficialStore::open_lists(path.clone(), &OfficialFilter::OPTIONAL, 100, 1001).unwrap();
+        assert_eq!(
+            store.record.current.as_ref().unwrap().identity,
+            package.identity
+        );
+        drop(store);
+        // Neither store reads the other's state.
+        assert_eq!(
+            OfficialStore::open(path, 100, 1002).err(),
+            Some(StoreError::StateCorrupt)
+        );
+        let base = directory.path().join("official");
+        let store = OfficialStore::open(base.clone(), 100, 1000).unwrap();
+        let package = store
+            .new_package(test_sources(&store, &FilterValidators::default()), 1000)
+            .unwrap();
+        let mut store = store;
+        let mut next = store.record.clone();
+        next.highest_revision = package.identity.revision;
+        next.current = Some(package);
+        store.persist(next).unwrap();
+        drop(store);
+        assert_eq!(
+            OfficialStore::open_lists(base, &OfficialFilter::OPTIONAL, 100, 1001).err(),
+            Some(StoreError::StateCorrupt)
         );
     }
 

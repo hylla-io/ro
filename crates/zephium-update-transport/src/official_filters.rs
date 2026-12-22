@@ -33,6 +33,9 @@ pub enum OfficialFilter {
     UblockUnbreak,
     /// uBlock Origin's list of scam and malware sites.
     UblockBadware,
+    /// EasyList's cookie-banner list. Optional: fetched only while a person
+    /// has switched cookie-banner blocking on.
+    EasyListCookie,
 }
 impl OfficialFilter {
     /// Every source, in catalog order.
@@ -47,6 +50,10 @@ impl OfficialFilter {
         Self::UblockUnbreak,
         Self::UblockBadware,
     ];
+
+    /// The optional sources, kept apart from [`Self::ALL`]: they form their
+    /// own catalog, so a bad copy of one never holds back the base lists.
+    pub const OPTIONAL: [Self; 1] = [Self::EasyListCookie];
 
     /// Fixed canonical HTTPS URL. No caller-controlled URL is accepted.
     pub const fn url(self) -> &'static str {
@@ -68,6 +75,7 @@ impl OfficialFilter {
             }
             Self::UblockUnbreak => "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
             Self::UblockBadware => "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
+            Self::EasyListCookie => "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
         }
     }
 
@@ -83,6 +91,7 @@ impl OfficialFilter {
             Self::UblockResourceAbuse => "ublock-resource-abuse",
             Self::UblockUnbreak => "ublock-unbreak",
             Self::UblockBadware => "ublock-badware",
+            Self::EasyListCookie => "easylist-cookie",
         }
     }
 }
@@ -285,5 +294,25 @@ mod tests {
             Some("202611030030")
         );
         assert_eq!(version_from_date("yesterday"), None);
+    }
+
+    #[test]
+    fn optional_sources_stay_out_of_the_base_lists() {
+        assert_eq!(OfficialFilter::ALL.len(), 9);
+        assert_eq!(OfficialFilter::OPTIONAL, [OfficialFilter::EasyListCookie]);
+        for optional in OfficialFilter::OPTIONAL {
+            assert!(!OfficialFilter::ALL.contains(&optional));
+        }
+        assert_eq!(OfficialFilter::EasyListCookie.id(), "easylist-cookie");
+        assert_eq!(
+            OfficialFilter::EasyListCookie.url(),
+            "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"
+        );
+        let ids = OfficialFilter::ALL
+            .into_iter()
+            .chain(OfficialFilter::OPTIONAL)
+            .map(OfficialFilter::id)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(ids.len(), 10);
     }
 }

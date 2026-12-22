@@ -267,21 +267,25 @@ fn validate_source_header(
     let mut version = None;
     let mut commit = None;
     let mut modified = None;
+    let mut checksum = None;
     for line in lines {
         title = title.or_else(|| line.strip_prefix("! Title: "));
         version = version.or_else(|| line.strip_prefix("! Version: "));
         commit = commit.or_else(|| line.strip_prefix("! Commit: "));
         modified = modified.or_else(|| line.strip_prefix("! Last modified: "));
+        checksum = checksum.or_else(|| line.strip_prefix("! Checksum: "));
     }
-    let provenance = if adblock {
-        version
-            .zip(commit)
-            .map(|(version, commit)| (version.to_owned(), Some(commit)))
-    } else {
-        modified
-            .filter(|modified| Some(*modified) == descriptor.upstream_modified.as_deref())
-            .and_then(dated_version)
-            .map(|version| (version, None))
+    let named =
+        modified.filter(|modified| Some(*modified) == descriptor.upstream_modified.as_deref());
+    let provenance = match (adblock, version, commit) {
+        (true, Some(version), Some(commit)) => Some((version.to_owned(), Some(commit))),
+        // EasyList's cookie list: an ABP header and a checksum, versioned by
+        // its UTC minute, with no version or commit.
+        (true, None, None) if checksum.is_some() => named
+            .and_then(utc_minute_version)
+            .map(|version| (version, None)),
+        (false, _, _) => named.and_then(dated_version).map(|version| (version, None)),
+        _ => None,
     };
     let expected = (
         descriptor.upstream_version.as_str(),
@@ -305,6 +309,33 @@ fn validate_provenance_text(value: &str) -> Result<(), ReleaseSeedError> {
         return Err(ReleaseSeedError::Provenance);
     }
     Ok(())
+}
+
+/// A `Last modified` such as `2026-12-21 10:35 UTC` as the version
+/// `202612211035` the official list updater assigns it.
+fn utc_minute_version(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 20
+        || !value.ends_with(" UTC")
+        || !bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b' ',
+            13 => *byte == b':',
+            16.. => true,
+            _ => byte.is_ascii_digit(),
+        })
+    {
+        return None;
+    }
+    let number = |range: std::ops::Range<usize>| value[range].parse::<i64>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute) = (number(11..13)?, number(14..16)?);
+    // Only a real calendar day round-trips through the day count.
+    let valid_day = (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && civil_from_days(days_from_civil(year, month, day)) == (year, month, day);
+    ((1970..=9999).contains(&year) && valid_day && hour < 24 && minute < 60)
+        .then(|| format!("{year:04}{month:02}{day:02}{hour:02}{minute:02}"))
 }
 
 /// An RFC 2822 date such as `Mon, 02 Nov 2026 12:27:09 +0000` as the UTC
@@ -597,6 +628,51 @@ mod tests {
             Some("202802292245")
         );
         assert_eq!(dated_version("Mon, 31 Nov 2026 12:27:09 +0000"), None);
+    }
+
+    #[test]
+    fn the_cookie_list_carries_its_utc_minute_beside_its_abp_header() {
+        let cookie = ReleaseSeedAssetManifest {
+            target: "easylist-cookie.txt".into(),
+            compression: ReleaseSeedCompression::Gzip,
+            compressed_length: 1,
+            compressed_sha256: "0".repeat(64),
+            upstream_title: "Easylist Cookie List".into(),
+            upstream_version: "202612211035".into(),
+            upstream_commit: None,
+            upstream_modified: Some("2026-12-21 10:35 UTC".into()),
+        };
+        let source = "[Adblock Plus 2.0]\n! Checksum: OiktZMsvMbfX7f4txFWYuA\n! Title: Easylist Cookie List\n! Last modified: 2026-12-21 10:35 UTC\n! Expires: 9 days (update frequency)\n##.cookie-banner\n";
+        assert_eq!(validate_source_header(source, &cookie), Ok(()));
+        for (from, to) in [
+            ("10:35 UTC", "10:36 UTC"),
+            ("2026-12-21 10:35 UTC", "Mon, 21 Dec 2026 10:35:00 +0000"),
+            ("[Adblock Plus 2.0]\n", ""),
+            (
+                "! Checksum: OiktZMsvMbfX7f4txFWYuA\n",
+                "! Version: 202612211035\n",
+            ),
+        ] {
+            assert_eq!(
+                validate_source_header(&source.replace(from, to), &cookie),
+                Err(ReleaseSeedError::Provenance),
+                "{from} -> {to}"
+            );
+        }
+        let committed = ReleaseSeedAssetManifest {
+            upstream_commit: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            ..cookie.clone()
+        };
+        assert_eq!(
+            validate_source_header(source, &committed),
+            Err(ReleaseSeedError::Provenance)
+        );
+        assert_eq!(
+            utc_minute_version("2026-12-21 10:35 UTC").as_deref(),
+            Some("202612211035")
+        );
+        assert_eq!(utc_minute_version("2026-02-29 10:35 UTC"), None);
+        assert_eq!(utc_minute_version("2026-12-21 10:35"), None);
     }
 
     #[test]

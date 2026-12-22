@@ -26,8 +26,32 @@ impl CatalogUpdateWorker {
         storage: std::path::PathBuf,
         fallback: ActivatedCatalog,
     ) -> std::io::Result<Self> {
-        crate::official::OfficialWorker::start(storage, fallback)
-            .map(|worker| Self(Worker::Official(worker)))
+        crate::official::OfficialWorker::start(
+            storage,
+            fallback,
+            &zephium_update_transport::official_filters::OfficialFilter::ALL,
+            crate::official::always_wanted(),
+        )
+        .map(|worker| Self(Worker::Official(worker)))
+    }
+    /// Starts the worker of the optional official lists, such as the
+    /// cookie-banner list, in a folder of their own. They are a catalog and a
+    /// candidate of their own, so a copy of theirs that fails never holds
+    /// back the base lists. `wanted` says whether any room or the app uses
+    /// them now; while it says no, nothing is fetched.
+    #[cfg(feature = "official-https")]
+    pub fn start_optional(
+        storage: std::path::PathBuf,
+        fallback: ActivatedCatalog,
+        wanted: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> std::io::Result<Self> {
+        crate::official::OfficialWorker::start(
+            storage,
+            fallback,
+            &zephium_update_transport::official_filters::OfficialFilter::OPTIONAL,
+            wanted,
+        )
+        .map(|worker| Self(Worker::Official(worker)))
     }
     /// Persisted due time for official HTTPS mode; signed repositories retain
     /// their existing coordinator-owned signed-expiry scheduling.

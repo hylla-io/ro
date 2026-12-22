@@ -44,7 +44,21 @@ jobs:
             https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  ${archive}" | sha256sum --check --strict
           tar --extract --gzip --file "${archive}" --directory "${RUNNER_TEMP}" actionlint
-          "${RUNNER_TEMP}/actionlint" -color
+          # actionlint 1.7.12 does not know the `cache-mode` key yet; the
+          # Scorecard workflow sets it as the Scorecard action's README asks.
+          "${RUNNER_TEMP}/actionlint" -color -ignore 'unexpected key "cache-mode"'
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: zizmor@1.33.1
+          fallback: none
+      # Audits every workflow for unsafe patterns (template injection,
+      # credential persistence, excessive permissions, unpinned or impostor
+      # actions) at zizmor's default persona; the token lets it check pins
+      # against GitHub.
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --format=github .github/workflows
 
   # Decides which jobs a pull request needs: docs and repository metadata
   # need none, frame changes skip Rust unless Rust reads the file, and a CI
@@ -121,6 +135,9 @@ jobs:
       # The privacy report's page generator, data checks and simulator
       # clean-up rules, as plain data: no app, no simulator, no network.
       - run: node --test 'scripts/privacy-report/*.test.mjs'
+      # The nightly quiet-at-rest run's proxy, parser and judge, on recorded
+      # sample logs: no app, no capture, no network.
+      - run: node --test 'scripts/quiet-at-rest/*.test.mjs'
       - name: Typecheck, lint and unit tests
         run: pnpm --dir frame run check
       - name: Windows semantic input guards
@@ -170,6 +187,9 @@ jobs:
       - run: cargo xtask check-agentic-probe-boundary
       # The old project name stays out, except the lines name-guard.toml keeps.
       - run: cargo xtask check-names
+      # The permissions, entitlements and privacy manifest the apps declare
+      # match xtask/privacy-surface.toml, and the host lists agree.
+      - run: cargo xtask check-privacy-surface
       - run: cargo deny --locked check
 
   macos:

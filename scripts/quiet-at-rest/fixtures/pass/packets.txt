@@ -1,0 +1,15 @@
+2026-12-22 03:23:00.100000 (proc ro-desktop:4242, eproc ro-desktop:4242, out) IP 127.0.0.1.50001 > 127.0.0.1.49152: Flags [S], seq 100, win 65535, options [mss 16344,nop,wscale 6,nop,nop,TS val 1 ecr 0,sackOK,eol], length 0
+2026-12-22 03:23:00.100100 (proc node:3100, eproc node:3100, in) IP 127.0.0.1.50001 > 127.0.0.1.49152: Flags [S], seq 100, win 65535, length 0
+2026-12-22 03:23:00.100200 (proc node:3100, eproc node:3100, out) IP 127.0.0.1.49152 > 127.0.0.1.50001: Flags [S.], seq 200, ack 101, win 65535, length 0
+2026-12-22 03:23:00.100300 (proc ro-desktop:4242, eproc ro-desktop:4242, out) IP 127.0.0.1.50001 > 127.0.0.1.49152: Flags [.], ack 201, win 6379, length 0
+2026-12-22 03:23:00.101000 (proc mDNSResponder:180, eproc node:3100, out) IP 10.1.0.4.53001 > 168.63.129.16.53: 1111+ A? easylist.to. (29)
+2026-12-22 03:23:00.102000 (proc mDNSResponder:180, eproc mDNSResponder:180, in) IP 168.63.129.16.53 > 10.1.0.4.53001: 1111 2/0/0 A 104.21.0.10, A 172.67.0.10 (61)
+2026-12-22 03:23:00.103000 (proc node:3100, eproc node:3100, out) IP 10.1.0.4.50010 > 104.21.0.10.443: Flags [S], seq 300, win 65535, length 0
+2026-12-22 03:23:00.104000 (proc node:3100, eproc node:3100, out) IP 10.1.0.4.50010 > 104.21.0.10.443: Flags [.], ack 1, win 2058, length 0
+2026-12-22 03:23:00.105000 (proc mDNSResponder:180, eproc node:3100, out) IP 10.1.0.4.53002 > 168.63.129.16.53: 2222+ [1au] A? ublockorigin.github.io. (51)
+2026-12-22 03:23:00.106000 (proc mDNSResponder:180, eproc mDNSResponder:180, in) IP 168.63.129.16.53 > 10.1.0.4.53002: 2222 4/0/1 A 185.199.108.153, A 185.199.109.153, A 185.199.110.153, A 185.199.111.153 (115)
+2026-12-22 03:23:00.107000 (proc node:3100, eproc node:3100, out) IP 10.1.0.4.50011 > 185.199.108.153.443: Flags [SEW], seq 400, win 65535, length 0
+2026-12-22 03:23:01.000000 (proc Runner.Listener:900, eproc Runner.Listener:900, out) IP 10.1.0.4.50100 > 20.1.2.3.443: Flags [S], seq 1, win 65535, length 0
+2026-12-22 03:23:01.100000 (proc trustd:210, eproc trustd:210, out) IP 10.1.0.4.50101 > 17.253.1.1.80: Flags [S], seq 1, win 65535, length 0
+2026-12-22 03:23:02.000000 (proc ro-desktop:4242, eproc ro-desktop:4242, out) IP 127.0.0.1.50002 > 127.0.0.1.49152: Flags [S], seq 500, win 65535, length 0
+tcpdump: listening on pktap, link-type PKTAP (Apple DLT_PKTAP), snapshot length 524288 bytes

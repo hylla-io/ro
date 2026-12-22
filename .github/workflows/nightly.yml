@@ -201,6 +201,101 @@ jobs:
             --features native-agentic-semantic-probe \
             --bin windows-agentic-semantic-probe
 
+  # The binary half of the app scan: every host name in the release app, its
+  # built interface and its bundled files is on xtask/app-hosts.toml with a
+  # reason. No pull-request job builds the app; pull requests check the host
+  # lists and the declared permissions from source (cargo xtask
+  # check-privacy-surface in ci.yml).
+  app-scan:
+    name: App host scan (macOS)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: app-scan
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir frame run build
+      # What `tauri build` compiles: the release binary with the interface in it.
+      - run: cargo build --release --locked -p ro-desktop --features tauri/custom-protocol
+      - name: Scan the app for host names
+        run: cargo xtask check-app-hosts --binary target/release/ro-desktop --report "${RUNNER_TEMP}/app-hosts.tsv"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: app-hosts-${{ github.run_id }}
+          path: ${{ runner.temp }}/app-hosts.tsv
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ro at rest: the protection QA build ("ro test", release code generation)
+  # starts with a fresh throwaway profile and one blank window, sits for 10
+  # minutes and quits. A recording proxy and a PKTAP packet capture with
+  # process names log every outbound connection; any host not on
+  # scripts/quiet-at-rest/allowed-hosts.json, seen even once, fails the job.
+  # Only here: the script refuses to record anywhere but a hosted runner.
+  quiet-at-rest:
+    name: Quiet at rest (macOS)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: quiet-at-rest
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir frame run build
+      - name: Build the protection QA app
+        run: |
+          set -euo pipefail
+          TAURI_CONFIG="$(cat desktop/tauri.protection-qa.conf.json)" \
+            cargo build --locked -p ro-desktop --profile protection-qa --features adblock-qa
+      - name: Leave ro alone for 10 minutes and record its connections
+        run: |
+          set -euo pipefail
+          # An empty DNS cache: every name ro looks up is seen being looked up.
+          sudo dscacheutil -flushcache
+          sudo killall -HUP mDNSResponder
+          node scripts/quiet-at-rest/run.mjs record --binary target/protection-qa/ro-desktop \
+            --out "${RUNNER_TEMP}/quiet-at-rest" --minutes 10
+      - name: Write the summary
+        if: ${{ !cancelled() }}
+        run: |
+          summary="${RUNNER_TEMP}/quiet-at-rest/summary.md"
+          if [[ -f "${summary}" ]]; then
+            cat "${summary}" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+      # The connection log (host, port, protocol, which witness saw it; no
+      # payloads), the summary the docs quote, and the app's own log.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quiet-at-rest-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/quiet-at-rest/summary.md
+            ${{ runner.temp }}/quiet-at-rest/connections.jsonl
+            ${{ runner.temp }}/quiet-at-rest/proxy.jsonl
+            ${{ runner.temp }}/quiet-at-rest/app.log
+          if-no-files-found: ignore
+          retention-days: 90
+
   coverage:
     name: Coverage
     runs-on: macos-15

@@ -2,6 +2,9 @@
   <img src="assets/brand/ro-logo.svg" width="96" height="96" alt="" />
   <h1>ro</h1>
   <p>A calm web browser for Mac, iPhone and iPad.</p>
+  <p>
+    <a href="https://scorecard.dev/viewer/?uri=github.com/hylla-io/ro"><img src="https://api.scorecard.dev/projects/github.com/hylla-io/ro/badge" alt="OpenSSF Scorecard score for hylla-io/ro" /></a>
+  </p>
 </div>
 
 ro (Swedish for "inner peace" or "tranquility") is a quiet, minimal browser. It

@@ -6,6 +6,7 @@ mod agent_model_catalog_boundary;
 mod agent_runtime_boundary;
 mod agentic_evidence;
 mod agentic_probe_boundary;
+mod app_hosts;
 mod blocker_bench;
 mod blocker_bench_boundary;
 mod blocker_prune;
@@ -22,6 +23,7 @@ mod page_assist_boundary;
 mod page_reader_boundary;
 mod password_manager_qa;
 mod privacy_report;
+mod privacy_surface;
 mod updater_sign;
 mod webext_suite;
 mod work_composition_boundary;
@@ -95,6 +97,13 @@ fn main() {
         }
         Some("check-blocker-security-fork") => check_blocker_security_fork(),
         Some("check-names") => check_names(),
+        Some("check-privacy-surface") => check_privacy_surface(),
+        Some("check-app-hosts") => {
+            if let Err(error) = app_hosts::run(&arguments[1..]) {
+                eprintln!("app host scan failed: {error}");
+                exit(1);
+            }
+        }
         Some("blocker-bench") => {
             if let Err(error) = blocker_bench::run(&arguments[1..]) {
                 eprintln!("blocker bench: {error}");
@@ -166,7 +175,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]>"
+                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-privacy-surface|check-app-hosts --binary PATH [--report PATH]|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]>"
             );
             exit(2);
         }
@@ -715,6 +724,7 @@ fn check_release_engine_security() {
 fn ci() {
     share_workspace_target_dir();
     check_names();
+    check_privacy_surface();
     check_agentic_probe_boundary();
     check_agent_model_catalog_boundary();
     check_page_assist_boundary();
@@ -907,6 +917,20 @@ fn check_names() {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     if let Err(error) = name_guard::check(&repository) {
         eprintln!("name check failed: {error}");
+        exit(1);
+    }
+}
+
+/// The permissions, entitlements and privacy manifest the apps declare, and
+/// the host lists' shape and agreement: files only, no build.
+fn check_privacy_surface() {
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if let Err(error) = privacy_surface::check(&repository) {
+        eprintln!("privacy surface check failed: {error}");
+        exit(1);
+    }
+    if let Err(error) = app_hosts::check_lists(&repository) {
+        eprintln!("host list check failed: {error}");
         exit(1);
     }
 }

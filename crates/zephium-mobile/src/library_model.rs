@@ -17,6 +17,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use zephium_core::item::MAX_PAGE_TITLE_CHARS;
+use zephium_core::protection::{
+    self, Choice, EffectiveProtection, ProtectionDefaults, ProtectionOption, RoomProtection,
+};
 use zephium_core::spaces::SpaceLook;
 use zephium_sync::client::StateSync;
 use zephium_sync::library::{
@@ -26,6 +29,7 @@ use zephium_sync::library::{
 use zephium_sync::presence::{DeviceView, Presence, PresenceTab};
 use zephium_sync::wire::SiteIcon;
 
+use crate::contract::Settings;
 use crate::data_store::{self, Store};
 use crate::library_contract::{
     DeleteRefusal, DeleteTarget, DeleteWarning, DeviceTabs, ItemView, LibraryState,
@@ -126,6 +130,8 @@ pub enum LibraryModelError {
     NotEmpty,
     #[error("your Mac does not offer sign-ins per room yet; update ro there")]
     LoginsUnsupported,
+    #[error("your Mac does not offer privacy settings per room yet; update ro there")]
+    ProtectionUnsupported,
     #[error("those sign-ins no longer exist")]
     UnknownLoginSet,
     #[error("rooms still use these sign-ins; give them other sign-ins first")]
@@ -234,6 +240,13 @@ pub struct LibraryModel {
     /// The set each space used when the Mac last took sign-ins, kept while
     /// it does not (a downgraded or another Mac): those spaces' tabs wait.
     held_logins: BTreeMap<String, String>,
+    /// Each space's protection choices for the options the Mac no longer
+    /// sends, as it last sent them: a room never becomes less private
+    /// because a Mac went back to an older build.
+    held_protection: BTreeMap<String, RoomProtection>,
+    /// The app settings a room that uses them gets, as the chrome's rows
+    /// show them ([`Self::set_protection_defaults`]).
+    defaults: ProtectionDefaults,
 }
 
 /// Open tabs without their titles.
@@ -349,6 +362,7 @@ impl LibraryModel {
             mac_supported: saved.mac_supported,
             last_exchange_at: saved.last_exchange_at,
             held_logins: saved.held_logins,
+            held_protection: saved.held_protection,
             ..Self::default()
         };
         model.settle();
@@ -365,6 +379,7 @@ impl LibraryModel {
             mac_supported: self.mac_supported,
             last_exchange_at: self.last_exchange_at,
             held_logins: self.held_logins.clone(),
+            held_protection: self.held_protection.clone(),
             ..SavedLibrary::default()
         }
     }
@@ -419,6 +434,13 @@ impl LibraryModel {
     /// sending sign-ins, and the page waits rather than open with others.
     pub fn store_of(&self, tab_id: &str, private: bool) -> Option<Store> {
         let view = self.view();
+        let space = self.space_for(&view, tab_id);
+        self.placed_store(&view, space.as_deref(), private)
+    }
+
+    /// The space tab `tab_id` is in, or for a tab the list has not shown
+    /// yet, the space it will be placed in.
+    fn space_for(&self, view: &Library, tab_id: &str) -> Option<String> {
         let space = match self.tabs.iter().find(|tab| tab.id == tab_id) {
             Some(tab) => tab.space.clone(),
             None => match self.pending.get(tab_id) {
@@ -426,7 +448,7 @@ impl LibraryModel {
                 None => self.current_space.clone(),
             },
         };
-        self.placed_store(&view, resolve(&view, space.as_deref()).as_deref(), private)
+        resolve(view, space.as_deref())
     }
 
     /// The store of a page in `space`, or None while it waits for that
@@ -991,6 +1013,155 @@ impl LibraryModel {
             }),
         })?;
         Ok(Checked::Done(Edited::of(outcome)))
+    }
+
+    /// Sets option `option` of space `id` to `choice`, here at once and on
+    /// the Mac. Refused unless the Mac takes edits of that option: an older
+    /// Mac, or a device that never linked, keeps the app settings. Nothing
+    /// reloads; the pages pick it up as they load.
+    pub fn set_space_protection(
+        &mut self,
+        id: &str,
+        option: ProtectionOption,
+        choice: Choice,
+    ) -> Result<Edited, LibraryModelError> {
+        let view = self.view();
+        let space = view
+            .spaces
+            .iter()
+            .find(|space| space.id == id)
+            .ok_or(LibraryModelError::UnknownSpace)?;
+        if !view.takes_protection(option.as_str()) {
+            return Err(LibraryModelError::ProtectionUnsupported);
+        }
+        let from = space.protection.get(option);
+        if from == choice {
+            return Ok(Edited::default());
+        }
+        let outcome = self.edit(Op::SpaceProtect {
+            id: id.to_owned(),
+            option: option.as_str().to_owned(),
+            change: Change { from, to: choice },
+        })?;
+        Ok(Edited::of(outcome))
+    }
+
+    /// Lets go of what this device kept of space `id`'s protection after
+    /// the Mac stopped sending it: the room then uses the app settings
+    /// here. It makes the room less private, so the chrome confirms first.
+    pub fn use_app_protection(&mut self, id: &str) -> Result<Edited, LibraryModelError> {
+        if !has_space(&self.view(), id) {
+            return Err(LibraryModelError::UnknownSpace);
+        }
+        Ok(Edited {
+            changed: self.held_protection.remove(id).is_some(),
+            effects: Vec::new(),
+        })
+    }
+
+    /// What tab `tab_id`'s page gets: its room's choices over the app
+    /// `settings`. A tab the list has not shown yet is placed as
+    /// [`Self::store_of`] places it.
+    pub fn effective_of(&self, tab_id: &str, settings: &Settings) -> EffectiveProtection {
+        let view = self.view();
+        let space = self.space_for(&view, tab_id);
+        let (room, _) = self.room_protection(&view, space.as_deref());
+        protection::resolve(&room, &settings.protection_defaults(), None)
+    }
+
+    /// Every tab's [`Self::effective_of`], by tab id.
+    pub fn tab_protections(&self, settings: &Settings) -> HashMap<String, EffectiveProtection> {
+        let view = self.view();
+        let defaults = settings.protection_defaults();
+        self.tabs
+            .iter()
+            .map(|tab| {
+                let space = resolve(&view, tab.space.as_deref());
+                let (room, _) = self.room_protection(&view, space.as_deref());
+                (tab.id.clone(), protection::resolve(&room, &defaults, None))
+            })
+            .collect()
+    }
+
+    /// The app settings the chrome's rows resolve against. Returns whether
+    /// they changed.
+    pub fn set_protection_defaults(&mut self, defaults: ProtectionDefaults) -> bool {
+        let changed = self.defaults != defaults;
+        self.defaults = defaults;
+        changed
+    }
+
+    /// The options the Mac takes edits of, in its order, that this build
+    /// knows.
+    fn protection_options(view: &Library) -> Vec<ProtectionOption> {
+        let mut options: Vec<ProtectionOption> = Vec::new();
+        for name in view.protection_options.as_deref().unwrap_or_default() {
+            if let Some(option) = ProtectionOption::parse(name) {
+                if !options.contains(&option) {
+                    options.push(option);
+                }
+            }
+        }
+        options
+    }
+
+    /// The choices a page in `space` uses here, and the options among them
+    /// held: what the Mac sent for each option it takes, and for one it no
+    /// longer sends, what it sent last.
+    fn room_protection(
+        &self,
+        view: &Library,
+        space: Option<&str>,
+    ) -> (RoomProtection, Vec<ProtectionOption>) {
+        let sent = space
+            .and_then(|id| view.spaces.iter().find(|each| each.id == id))
+            .map(|each| each.protection)
+            .unwrap_or_default();
+        let held = space.and_then(|id| self.held_protection.get(id));
+        let mut room = RoomProtection::default();
+        let mut holding = Vec::new();
+        for option in ProtectionOption::ALL {
+            if view.takes_protection(option.as_str()) {
+                room.set(option, sent.get(option));
+            } else if let Some(choice) = held
+                .map(|held| held.get(option))
+                .filter(|choice| !choice.is_inherit())
+            {
+                room.set(option, choice);
+                holding.push(option);
+            }
+        }
+        (room, holding)
+    }
+
+    /// Keeps each space's choice of an option the Mac stops sending, as it
+    /// was before this exchange (this device's unanswered edits included):
+    /// never a reason to make a room less private. A Mac that takes the
+    /// option again ends the hold of it.
+    fn hold_protection(&mut self, before: &Library) {
+        let view = self.view();
+        for option in ProtectionOption::ALL {
+            let name = option.as_str();
+            if view.takes_protection(name) {
+                for held in self.held_protection.values_mut() {
+                    held.set(option, Choice::Inherit);
+                }
+            } else if before.takes_protection(name) {
+                for space in &before.spaces {
+                    let choice = space.protection.get(option);
+                    if !choice.is_inherit() {
+                        self.held_protection
+                            .entry(space.id.clone())
+                            .or_default()
+                            .set(option, choice);
+                    } else if let Some(held) = self.held_protection.get_mut(&space.id) {
+                        held.set(option, Choice::Inherit);
+                    }
+                }
+            }
+        }
+        self.held_protection
+            .retain(|space, held| !held.is_default() && has_space(&view, space));
     }
 
     /// Makes a set of sign-ins, signed out of everything. Its id is made
@@ -1584,6 +1755,7 @@ impl LibraryModel {
             ));
         }
         self.hold_logins(&view_before);
+        self.hold_protection(&view_before);
         self.note_store_changes(&stores_before, sets_before, &mut outcome);
         outcome.changed = before != self.state() || !outcome.effects.is_empty();
         outcome.resend = self.published.as_ref() != Some(&self.presence());
@@ -1660,16 +1832,23 @@ impl LibraryModel {
             spaces: view
                 .spaces
                 .iter()
-                .map(|space| SpaceView {
-                    id: space.id.clone(),
-                    name: space.name.clone(),
-                    look: space.look.clone(),
-                    essentials: item_views(&space.essentials, &confirmed),
-                    pinned: item_views(&space.pinned, &confirmed),
-                    tab_count: counts.get(&space.id).copied().unwrap_or(0),
-                    login: space.login.clone(),
+                .map(|space| {
+                    let (protection, held) = self.room_protection(&view, Some(&space.id));
+                    SpaceView {
+                        id: space.id.clone(),
+                        name: space.name.clone(),
+                        look: space.look.clone(),
+                        essentials: item_views(&space.essentials, &confirmed),
+                        pinned: item_views(&space.pinned, &confirmed),
+                        tab_count: counts.get(&space.id).copied().unwrap_or(0),
+                        login: space.login.clone(),
+                        protection,
+                        effective: protection::resolve(&protection, &self.defaults, None),
+                        held,
+                    }
                 })
                 .collect(),
+            protection_options: Self::protection_options(&view),
             takes_logins: view.takes_logins(),
             waiting_tabs: self.waiting_tabs(),
             holds_sign_ins: self.holds_sign_ins(),

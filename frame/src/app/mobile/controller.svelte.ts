@@ -17,6 +17,7 @@ import type {
   Settings,
   PageIcon,
   ReportDevice,
+  RoomProtection,
   Shelf,
   SpaceLook,
   State,
@@ -43,6 +44,7 @@ import {
   type Viewport,
 } from "./model/layout";
 import { isPairingLink } from "./model/pairing";
+import { changedChoices } from "./model/protection";
 import { keptPreviews, withPreview } from "./model/previews";
 
 /**
@@ -730,6 +732,21 @@ export class MobileController {
     await this.#saveSettings({ ...this.state.settings, removeTrackingCodes });
   }
 
+  /** The app setting for rounding the page size, in rooms that use it. */
+  async setRoundPageSize(roundPageSize: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, roundPageSize });
+  }
+
+  /** The app setting for strict rooms, in rooms that use it. */
+  async setStrictRooms(strictRooms: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, strictRooms });
+  }
+
+  /** The app setting for the cookie-banner list, in rooms that use it. */
+  async setBlockCookieBanners(blockCookieBanners: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, blockCookieBanners });
+  }
+
   /** False, with nothing sent, when the text is not a pairing link. */
   async pair(link: string): Promise<boolean> {
     if (!isPairingLink(link)) {
@@ -805,10 +822,16 @@ export class MobileController {
 
   /**
    * Makes the space the sheet edits, or saves its name, look and, when given,
-   * its sign-ins (null: Main). Other sign-ins for a space with open tabs ask
-   * first: the sheet stays until the person answers.
+   * its privacy choices and its sign-ins (null: Main). A privacy choice never
+   * reloads a page. Other sign-ins for a space with open tabs ask first: the
+   * sheet stays until the person answers.
    */
-  async saveSpace(name: string, look: SpaceLook, login?: string | null): Promise<boolean> {
+  async saveSpace(
+    name: string,
+    look: SpaceLook,
+    login?: string | null,
+    protection?: RoomProtection,
+  ): Promise<boolean> {
     const id = this.editing;
     if (id === null) {
       const reply = await this.#library({
@@ -818,6 +841,7 @@ export class MobileController {
         ...(login ? { login } : {}),
       });
       if (reply?.kind !== "created") return false;
+      if (protection && !(await this.#protect(reply.id, {}, protection))) return false;
       this.close();
       // A new space is shown at once, as on the Mac.
       await this.selectSpace(reply.id);
@@ -832,6 +856,7 @@ export class MobileController {
       return false;
     if (!sameLook(look, space.look) && !(await this.#library({ kind: "setSpaceLook", id, look })))
       return false;
+    if (protection && !(await this.#protect(id, space.protection ?? {}, protection))) return false;
     if (login !== undefined && login !== (space.login ?? null)) {
       const reply = await this.#library({ kind: "setSpaceLogin", id, login });
       if (!reply) return false;
@@ -843,6 +868,25 @@ export class MobileController {
     }
     this.close();
     return true;
+  }
+
+  /** Sends each privacy choice the editor changed, one at a time; false at the first refused. */
+  async #protect(id: string, before: RoomProtection, after: RoomProtection): Promise<boolean> {
+    for (const [option, choice] of changedChoices(this.library, before, after)) {
+      if (!(await this.#library({ kind: "setSpaceProtection", id, option, choice }))) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Asks before a room lets go of the privacy settings this device kept
+   * after the Mac stopped sending them: its pages then get the app settings.
+   */
+  askUseAppProtection(id: string): void {
+    const space = this.library.spaces.find((each) => each.id === id);
+    if (!space?.held?.length) return;
+    this.ask = { kind: "appProtection", id, name: space.name };
+    this.#over("ask");
   }
 
   /** Makes a set of sign-ins; native makes its id. Gives the id, or null when refused. */
@@ -888,6 +932,8 @@ export class MobileController {
       await this.#library({ kind: "setSpaceLogin", id: ask.id, login: ask.login, confirmed: true });
     } else if (ask.kind === "useMain") {
       await this.#library({ kind: "useMainSignIns", tabId: ask.tabId, confirmed: true });
+    } else if (ask.kind === "appProtection") {
+      await this.#library({ kind: "useAppProtection", id: ask.id });
     } else {
       await this.#library({ kind: "deleteLoginSet", id: ask.id });
     }

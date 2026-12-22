@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use zephium_core::protection::RoomProtection;
 use zephium_sync::library::{PhoneLibrary, QueuedOp, MAX_QUEUED_OPS};
 use zephium_sync::presence::DeviceView;
 
@@ -63,6 +64,11 @@ pub struct SavedLibrary {
     /// with other sign-ins. Empty, and left out, while the Mac takes them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub held_logins: BTreeMap<String, String>,
+    /// The protection choices each space had when the Mac last sent them,
+    /// for the options it no longer sends: kept so a room never becomes
+    /// less private without the person's word. Left out while empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub held_protection: BTreeMap<String, RoomProtection>,
 }
 
 /// Where a loaded library came from.
@@ -103,6 +109,11 @@ impl SavedLibrary {
             .retain(|space, set| short_id(space) && short_id(set));
         while self.held_logins.len() > zephium_sync::library::MAX_LIBRARY_SPACES {
             self.held_logins.pop_last();
+        }
+        self.held_protection
+            .retain(|space, held| short_id(space) && !held.is_default());
+        while self.held_protection.len() > zephium_sync::library::MAX_LIBRARY_SPACES {
+            self.held_protection.pop_last();
         }
         self.format = FORMAT;
         self
@@ -222,5 +233,38 @@ mod tests {
         assert_eq!(loaded.library.queue.len(), 1);
         assert_eq!(loaded.tabs[0].space, None);
         assert_eq!(loaded.tabs[0].item, None);
+    }
+
+    #[test]
+    fn held_protection_is_kept_and_only_what_holds() {
+        use zephium_core::protection::Choice;
+        let dir = tempfile::tempdir().unwrap();
+        let strict = RoomProtection {
+            strict: Choice::On,
+            ..RoomProtection::default()
+        };
+        // A file from before held protection reads with none.
+        files::write_private(&dir.path().join(LIBRARY_FILE), br#"{"format":1}"#).unwrap();
+        assert!(load(dir.path()).0.held_protection.is_empty());
+        let saved = SavedLibrary {
+            held_protection: BTreeMap::from([
+                ("s1".to_owned(), strict),
+                ("s2".to_owned(), RoomProtection::default()),
+                ("x".repeat(500), strict),
+            ]),
+            ..SavedLibrary::default()
+        };
+        save(dir.path(), &saved).unwrap();
+        let text = std::fs::read_to_string(dir.path().join(LIBRARY_FILE)).unwrap();
+        assert!(text.contains(r#""heldProtection":{"s1":{"strict":"on"}"#));
+        let (loaded, _) = load(dir.path());
+        assert_eq!(
+            loaded.held_protection,
+            BTreeMap::from([("s1".to_owned(), strict)])
+        );
+        // Nothing held: nothing written.
+        save(dir.path(), &SavedLibrary::default()).unwrap();
+        let text = std::fs::read_to_string(dir.path().join(LIBRARY_FILE)).unwrap();
+        assert!(!text.contains("heldProtection"));
     }
 }

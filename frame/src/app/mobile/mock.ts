@@ -31,6 +31,7 @@ import {
   isConnectionName,
 } from "./model/applets";
 import { hostOf, looksLikeAddress } from "./model/format";
+import { appDefaults, isOn, STRICT_COVERS } from "./model/protection";
 import { isPairingLink } from "./model/pairing";
 
 /*
@@ -264,6 +265,7 @@ function linkedLibrary(now: number): LibraryState {
     sync: { pendingEdits: 0, macSupported: true, lastExchangeAt: now - 30 },
     takesLogins: true,
     logins: [{ id: "logins-bank", name: "Bank", spaceIds: [] }],
+    protectionOptions: ["round_page_size", "strict", "tracking_codes", "cookie_banners"],
   };
 }
 
@@ -369,6 +371,9 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       pageLayout: "whole",
       globalPrivacyControl: true,
       removeTrackingCodes: false,
+      roundPageSize: false,
+      strictRooms: false,
+      blockCookieBanners: false,
     },
     navigation: false,
     ...(options.device ? { device: options.device } : {}),
@@ -424,6 +429,23 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       set.spaceIds = library.spaces
         .filter((space) => space.login === set.id)
         .map((space) => space.id);
+    // As native's resolve: the room's choice over the app setting; strict
+    // turns on what it covers.
+    const defaults = appDefaults(state.settings);
+    for (const space of library.spaces) {
+      const on = (option: keyof typeof defaults) =>
+        isOn(space.protection?.[option], defaults[option]);
+      const strict = on("strict");
+      space.effective = {
+        round_page_size: on("round_page_size"),
+        strict,
+        tracking_codes: on("tracking_codes"),
+        cookie_banners: on("cookie_banners"),
+        referrer_cut: strict,
+        gpc_forced: strict,
+      };
+      for (const option of STRICT_COVERS) if (strict) space.effective[option] = true;
+    }
   };
   const emitLibrary = () => {
     settleLibrary();
@@ -773,6 +795,31 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         else delete space.login;
         return done();
       }
+      case "setSpaceProtection": {
+        const space = library.spaces.find((each) => each.id === command.id);
+        if (!space) throw new Error("that room no longer exists");
+        if (!library.protectionOptions?.includes(command.option))
+          throw new Error("your Mac does not offer privacy settings per room yet; update ro there");
+        if ((space.protection?.[command.option] ?? "inherit") === command.choice)
+          return { kind: "unchanged" };
+        const protection = { ...space.protection, [command.option]: command.choice };
+        if (command.choice === "inherit") delete protection[command.option];
+        if (Object.keys(protection).length) space.protection = protection;
+        else delete space.protection;
+        // Nothing reloads: it applies as pages load.
+        return done();
+      }
+      case "useAppProtection": {
+        const space = library.spaces.find((each) => each.id === command.id);
+        if (!space) throw new Error("that room no longer exists");
+        if (!space.held?.length) return { kind: "unchanged" };
+        const protection = { ...space.protection };
+        for (const option of space.held) delete protection[option];
+        if (Object.keys(protection).length) space.protection = protection;
+        else delete space.protection;
+        delete space.held;
+        return done();
+      }
       case "createLoginSet": {
         if (!library.takesLogins) throw new Error("your Mac does not offer sign-ins per room yet");
         if (!command.name.trim()) throw new Error("a room needs a name");
@@ -988,6 +1035,8 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       if (settings.pageLayout !== state.settings.pageLayout) state.navigation = false;
       state.settings = { ...settings };
       emit();
+      // As native: a room that uses the app settings follows them.
+      emitLibrary();
     },
     blocker_retry: () => {
       if (state.blocker === "failed" || state.blocker === "late") {

@@ -61,6 +61,12 @@ export type Settings = {
   globalPrivacyControl: boolean;
   /** Tracking codes are removed from addresses opened from another site; off unless turned on. */
   removeTrackingCodes: boolean;
+  /** App setting: rooms that use it round the page size. Native always sends it; off unless turned on. */
+  roundPageSize?: boolean;
+  /** App setting: rooms that use it are strict. Native always sends it; off unless turned on. */
+  strictRooms?: boolean;
+  /** App setting: rooms that use it block cookie banners. Native always sends it; off unless turned on. */
+  blockCookieBanners?: boolean;
 };
 
 export type State = {
@@ -154,6 +160,18 @@ export type ItemView = {
   pending: boolean;
 };
 
+/** A protection option a room may set, by its name in the sync document. */
+export type ProtectionOption = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners";
+
+/** A room's choice for one option: the app setting, or its own. */
+export type ProtectionChoice = "inherit" | "on" | "off";
+
+/** A room's own choices, by option name; a missing option uses the app setting. */
+export type RoomProtection = Partial<Record<ProtectionOption, ProtectionChoice>>;
+
+/** What a page in a room gets: each option, plus the two strict adds, on or off. */
+type EffectiveProtection = Record<ProtectionOption | "referrer_cut" | "gpc_forced", boolean>;
+
 export type SpaceView = {
   id: string;
   name: string;
@@ -164,6 +182,12 @@ export type SpaceView = {
   tabCount: number;
   /** The sign-in set its pages use; none: Main. */
   login?: string | null;
+  /** The room's own privacy choices; absent: every option uses the app setting. */
+  protection?: RoomProtection;
+  /** What its pages get with the app settings. */
+  effective?: EffectiveProtection;
+  /** Options the Mac no longer sends, whose last choice this device keeps. */
+  held?: ProtectionOption[];
 };
 
 /** One named set of sign-ins: its own cookie store on each device. Only the name syncs. */
@@ -252,6 +276,9 @@ export type LibraryState = {
   /** Some space here waits for sign-ins this device lacks; unpairing
    *  removes them, so its confirm says so. */
   holdsSignIns?: boolean;
+  /** The privacy options the Mac takes per room, in order: only these rows
+   *  show. Empty or absent before linking and with an older Mac. */
+  protectionOptions?: ProtectionOption[];
 };
 
 type DeleteTarget =
@@ -309,6 +336,8 @@ export type LibraryCommand =
   | { kind: "moveTab"; tabId: string; spaceId: string; confirmed?: boolean }
   | { kind: "useMainSignIns"; tabId: string; confirmed?: boolean }
   | { kind: "setSpaceLogin"; id: string; login: string | null; confirmed?: boolean }
+  | { kind: "setSpaceProtection"; id: string; option: ProtectionOption; choice: ProtectionChoice }
+  | { kind: "useAppProtection"; id: string }
   | { kind: "createLoginSet"; name: string }
   | { kind: "renameLoginSet"; id: string; name: string }
   | { kind: "deleteLoginSet"; id: string }

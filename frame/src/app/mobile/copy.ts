@@ -82,6 +82,15 @@ export const copy = {
   removeTrackingCodes: "Remove tracking codes from links",
   removeTrackingCodesHelp:
     "Off until you turn it on. When a link takes you to another site, codes that only identify the click, such as utm_source and fbclid, are removed.",
+  roundPageSize: "Round page size",
+  roundPageSizeHelp:
+    "Off until you turn it on. The page area shrinks to a common size, so sites learn less about your screen. Rooms that use the app setting get this.",
+  strictRooms: "Strict rooms",
+  strictRoomsHelp:
+    "Off until you turn it on. A strict room removes tracking codes, blocks cookie banners, asks sites not to sell or share your data, and sends no referrer to other sites. Rooms that use the app setting get this.",
+  blockCookieBanners: "Block cookie banners",
+  blockCookieBannersHelp:
+    "Off until you turn it on. Hides many cookie consent pop-ups. Rooms that use the app setting get this.",
   applets: "Applets",
   appletsHelp:
     "Web apps you add from their own server. Each runs from a copy on this device and syncs its notes over Tailscale.",
@@ -339,6 +348,28 @@ export const copy = {
   focusPane: "Focus this pane",
   focusPaneNamed: (name: string) => `Focus pane: ${name}`,
   newTabPane: "New Tab",
+  // Privacy per room: the same options and words as the Mac's room editor.
+  roomPrivacyHelp: "Changes apply as pages load. Open pages do not reload.",
+  protectionOption: {
+    round_page_size: "Round page size",
+    strict: "Strict",
+    tracking_codes: "Remove tracking codes",
+    cookie_banners: "Block cookie banners",
+  },
+  protectionAppSetting: (on: boolean) => (on ? "Use app setting (On)" : "Use app setting (Off)"),
+  protectionOn: "On",
+  protectionOff: "Off",
+  protectionStrictOn: "On (strict)",
+  protectionStrictReason: "Strict turns this on.",
+  protectionStrictCovers: "Strict turns on Remove tracking codes and Block cookie banners.",
+  protectionHeld: (kept: readonly string[]) =>
+    `Your Mac no longer sends this room's privacy settings, so this device keeps them: ${kept.join(", ")}.`,
+  protectionKept: (option: string, on: boolean) => `${option} ${on ? "on" : "off"}`,
+  useAppProtection: "Use app settings for this room",
+  useAppProtectionAskTitle: (space: string) => `Use app settings in ${space}?`,
+  useAppProtectionAskBody:
+    "This room's pages lose the privacy settings this device kept. Open pages do not reload.",
+  useAppProtectionConfirm: "Use app settings",
   // Sign-ins per space.
   signIns: "Sign-ins",
   signInsMain: "Main",

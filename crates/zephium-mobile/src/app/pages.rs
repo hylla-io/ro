@@ -24,6 +24,7 @@ use wry::{
     WebViewBuilderExtDarwin, WebViewBuilderExtIos, WebViewExtDarwin, WebViewExtIOS, WryWebView,
 };
 use zephium_core::link_privacy::{NavigationFacts, NavigationKind, TrackingCodeState};
+use zephium_core::protection::{self, EffectiveProtection, RoomProtection};
 
 use crate::blocker_gate::{self, Gate, Notice, Plan, RULES_WAIT};
 use crate::contract::BlockerStatus;
@@ -33,7 +34,7 @@ use super::page_host;
 use super::ui::{self, PageUiDelegate};
 use super::{emit_state, ops, Shared, MAIN_WINDOW};
 use super::{pencil, pencil_page};
-use crate::contract::PaneRect;
+use crate::contract::{PaneRect, Settings};
 use crate::data_store::Store;
 use crate::layout::{Layout, PageRect, Placement};
 use crate::model::NEW_TAB_URL;
@@ -59,6 +60,10 @@ struct Page {
     /// when it is made, so a tab whose space now uses other sign-ins gets
     /// a new view ([`place`]).
     store: Store,
+    /// What its room's protection gives the page, kept up to date
+    /// ([`set_protection`]). Nothing acts on it yet, and a change never
+    /// reloads the page.
+    protection: EffectiveProtection,
 }
 
 #[derive(Default)]
@@ -422,16 +427,17 @@ fn load(view: &wry::WebView, id: &str, url: &str) {
 
 /// A tab not loading when its view is made was restored at launch. The view
 /// is built in `store`: a private tab's in memory, a sign-in set's own
-/// (`WKWebsiteDataStore(forIdentifier:)`, iOS 17), or the default one.
-fn create(
-    app: &AppHandle,
-    pages: &mut Pages,
-    id: &str,
-    url: &str,
-    private: bool,
-    restored: bool,
-    store: Store,
-) {
+/// (`WKWebsiteDataStore(forIdentifier:)`, iOS 17), or the default one. It
+/// keeps its room's `protection`.
+fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
+    let (id, url, private, restored, store, protection) = (
+        shown.id.as_str(),
+        shown.url.as_str(),
+        shown.private,
+        shown.restored,
+        shown.store,
+        shown.protection,
+    );
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
@@ -574,6 +580,7 @@ fn create(
             mask: None,
             zoom: 1.0,
             store,
+            protection,
         },
     );
 }
@@ -625,9 +632,10 @@ struct Showing {
     /// Not loading when its view is made: it was restored at launch.
     restored: bool,
     store: Store,
+    protection: EffectiveProtection,
 }
 
-fn showing(app: &AppHandle, tab: &crate::contract::Tab) -> Option<Showing> {
+fn showing(app: &AppHandle, tab: &crate::contract::Tab, settings: &Settings) -> Option<Showing> {
     if tab.error.is_some() || blank(&tab.url) {
         return None;
     }
@@ -640,7 +648,66 @@ fn showing(app: &AppHandle, tab: &crate::contract::Tab) -> Option<Showing> {
         private: tab.private,
         restored: !tab.loading,
         store,
+        protection: protection_of(app, tab, settings),
     })
+}
+
+/// What tab `tab`'s page gets from its room's protection and the app
+/// `settings`. An applet is in no room, and a tab whose room is not known
+/// yet has none: both get the app settings.
+fn protection_of(
+    app: &AppHandle,
+    tab: &crate::contract::Tab,
+    settings: &Settings,
+) -> EffectiveProtection {
+    let shared = app.state::<Shared>();
+    match shared.library() {
+        Some(library) if !crate::applet::is_applet_url(&tab.url) => {
+            library.effective_of(&tab.id, settings)
+        }
+        _ => protection::resolve(
+            &RoomProtection::default(),
+            &settings.protection_defaults(),
+            None,
+        ),
+    }
+}
+
+/// Gives tab `id`'s page view, when it has one, what its room's protection
+/// now gives it. Nothing acts on it yet, and it never reloads the page.
+pub(crate) fn set_protection(app: &AppHandle, id: String, protection: EffectiveProtection) {
+    on_main(app, move |_| {
+        let _ = PAGES.try_with(|pages| {
+            let Ok(mut pages) = pages.try_borrow_mut() else {
+                return;
+            };
+            if let Some(page) = pages.views.get_mut(&id) {
+                if page.protection != protection {
+                    page.protection = protection;
+                }
+            }
+        });
+    });
+}
+
+/// Works out every tab's protection again and gives it to its page view:
+/// after an exchange with the Mac, a room's edit, a tab's move to another
+/// room, or a change of the app settings.
+pub(crate) fn update_protection(app: &AppHandle) {
+    let fresh: Vec<(String, EffectiveProtection)> = {
+        let shared = app.state::<Shared>();
+        let model = shared.model();
+        let settings = model.settings;
+        model
+            .snapshot()
+            .tabs
+            .iter()
+            .map(|tab| (tab.id.clone(), protection_of(app, tab, &settings)))
+            .collect()
+    };
+    for (id, protection) in fresh {
+        set_protection(app, id, protection);
+    }
 }
 
 /// The panes that show, with what each shows, in reading order: its tab,
@@ -667,6 +734,7 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         let shared = app.state::<Shared>();
         let mut model = shared.model();
         let changed = model.set_window(window);
+        let settings = model.settings;
         // A view whose tab now belongs in another store (moved to a space
         // with other sign-ins, or its space changed them) is built anew; one
         // whose sign-ins are not available here goes until they are.
@@ -685,7 +753,7 @@ fn place(app: &AppHandle, pages: &mut Pages) {
         let active = model
             .active_id()
             .and_then(|id| model.tab(id))
-            .and_then(|tab| showing(app, tab));
+            .and_then(|tab| showing(app, tab, &settings));
         let split = model
             .split_shown()
             .then(|| model.split().cloned())
@@ -701,7 +769,11 @@ fn place(app: &AppHandle, pages: &mut Pages) {
                         let tab = model.tab(id);
                         let name = tab
                             .map_or_else(String::new, |tab| split::pane_name(&tab.url, &tab.title));
-                        (id.to_owned(), tab.and_then(|tab| showing(app, tab)), name)
+                        (
+                            id.to_owned(),
+                            tab.and_then(|tab| showing(app, tab, &settings)),
+                            name,
+                        )
                     })
                     .collect();
                 SplitNow {
@@ -728,16 +800,9 @@ fn place(app: &AppHandle, pages: &mut Pages) {
     }
     super::split_host::update(app, None);
     set_pane_rects(app, Vec::new());
-    if let Some(Showing {
-        id,
-        url,
-        private,
-        restored,
-        store,
-    }) = &active
-    {
-        if !pages.views.contains_key(id) {
-            create(app, pages, id, url, *private, *restored, *store);
+    if let Some(shown) = &active {
+        if !pages.views.contains_key(&shown.id) {
+            create(app, pages, shown);
         }
     }
     // An applet in front takes the bare whole screen, whatever the page
@@ -814,15 +879,7 @@ fn place_split(
             continue;
         };
         if !pages.views.contains_key(&id) {
-            create(
-                app,
-                pages,
-                &id,
-                &shown.url,
-                shown.private,
-                shown.restored,
-                shown.store,
-            );
+            create(app, pages, &shown);
         }
         if let Some(pane) = layout.rect_of(&id).and_then(|rect| base.pane(rect)) {
             placed.insert(id, pane);
@@ -1173,6 +1230,7 @@ pub(crate) fn page_state(
                 let zoom: f64 = unsafe { msg_send![&*web, pageZoom] };
                 let (find_visible, find_index, find_count) = ui::find_visible(&web);
                 serde_json::json!({
+                    "protection": page.protection,
                     "zoom": page.zoom,
                     "pageZoom": zoom,
                     "findVisible": find_visible,

@@ -132,6 +132,31 @@
           onchange={(on) => void app.setRemoveTrackingCodes(on)}
         />
       </div>
+      <!-- App settings for privacy per room: rooms that use the app setting get these. -->
+      <div class="row">
+        <Switch
+          label={copy.roundPageSize}
+          description={copy.roundPageSizeHelp}
+          checked={app.state.settings.roundPageSize ?? false}
+          onchange={(on) => void app.setRoundPageSize(on)}
+        />
+      </div>
+      <div class="row">
+        <Switch
+          label={copy.strictRooms}
+          description={copy.strictRoomsHelp}
+          checked={app.state.settings.strictRooms ?? false}
+          onchange={(on) => void app.setStrictRooms(on)}
+        />
+      </div>
+      <div class="row">
+        <Switch
+          label={copy.blockCookieBanners}
+          description={copy.blockCookieBannersHelp}
+          checked={app.state.settings.blockCookieBanners ?? false}
+          onchange={(on) => void app.setBlockCookieBanners(on)}
+        />
+      </div>
     </SettingsGroup>
 
     <SettingsGroup title={copy.sync} description={copy.syncHelp}>

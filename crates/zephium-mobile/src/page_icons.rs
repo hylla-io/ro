@@ -457,6 +457,9 @@ mod tests {
             pinned: pinned.iter().map(|url| item(url)).collect(),
             tab_count: 0,
             login: None,
+            protection: Default::default(),
+            effective: Default::default(),
+            held: Vec::new(),
         };
         let state = LibraryState {
             spaces: vec![

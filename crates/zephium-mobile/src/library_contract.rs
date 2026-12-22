@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use zephium_core::protection::{Choice, EffectiveProtection, ProtectionOption, RoomProtection};
 use zephium_core::spaces::SpaceLook;
 use zephium_sync::library::Section;
 
@@ -85,6 +86,11 @@ pub struct LibraryState {
     /// removes those sign-ins, so its confirm says so.
     #[serde(default)]
     pub holds_sign_ins: bool,
+    /// The protection options the Mac takes edits of, in its order: only
+    /// these rows show in a room. Empty before linking, and with a Mac that
+    /// does not offer privacy per room; the app settings then apply.
+    #[serde(default)]
+    pub protection_options: Vec<ProtectionOption>,
 }
 
 /// One named set of sign-ins: a cookie store of its own on each device.
@@ -125,6 +131,21 @@ pub struct SpaceView {
     /// The sign-in set ([`LoginSetView::id`]) its pages use; None: Main.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login: Option<String>,
+    /// The room's own choices, keyed by the option's name as
+    /// [`LibraryState::protection_options`] lists it (`{"strict": "on"}`); a
+    /// missing option uses the app setting. What the Mac sent, or for an
+    /// option in [`Self::held`], what it sent last.
+    #[serde(default, skip_serializing_if = "RoomProtection::is_default")]
+    pub protection: RoomProtection,
+    /// What a page in the room gets with the app settings: each option's
+    /// name, and `referrer_cut` and `gpc_forced`, to whether it is on.
+    #[serde(default)]
+    pub effective: EffectiveProtection,
+    /// Options the Mac no longer sends, whose last choice this device keeps
+    /// rather than make the room less private without a word. The person
+    /// can let them go ([`LibraryCommand::UseAppProtection`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<ProtectionOption>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,6 +347,20 @@ pub enum LibraryCommand {
         #[serde(default)]
         confirmed: bool,
     },
+    /// Sets one protection option of a space. Refused unless the Mac takes
+    /// edits of that option ([`LibraryState::protection_options`]). Nothing
+    /// reloads: it applies as pages load.
+    SetSpaceProtection {
+        id: String,
+        option: ProtectionOption,
+        choice: Choice,
+    },
+    /// Lets go of the protection this device kept for a space after the Mac
+    /// stopped sending it ([`SpaceView::held`]): the space uses the app
+    /// settings here. It makes the room less private, so confirm first.
+    UseAppProtection {
+        id: String,
+    },
     /// Makes a set of sign-ins; native makes its id. Answers
     /// [`LibraryReply::Created`] with it.
     CreateLoginSet {
@@ -513,6 +548,109 @@ mod tests {
             assert_eq!(parsed, expected, "{json}");
         }
         assert!(serde_json::from_str::<LibraryCommand>(r#"{"kind":"dropTables"}"#).is_err());
+    }
+
+    #[test]
+    fn protection_commands_read_the_chrome_shape() {
+        // (json, the command it reads as; None: refused)
+        let cases: [(&str, Option<LibraryCommand>); 6] = [
+            (
+                r#"{"kind":"setSpaceProtection","id":"s1","option":"strict","choice":"on"}"#,
+                Some(LibraryCommand::SetSpaceProtection {
+                    id: "s1".into(),
+                    option: ProtectionOption::Strict,
+                    choice: Choice::On,
+                }),
+            ),
+            (
+                r#"{"kind":"setSpaceProtection","id":"s1","option":"round_page_size","choice":"inherit"}"#,
+                Some(LibraryCommand::SetSpaceProtection {
+                    id: "s1".into(),
+                    option: ProtectionOption::RoundPageSize,
+                    choice: Choice::Inherit,
+                }),
+            ),
+            (
+                r#"{"kind":"setSpaceProtection","id":"s1","option":"cookie_banners","choice":"off"}"#,
+                Some(LibraryCommand::SetSpaceProtection {
+                    id: "s1".into(),
+                    option: ProtectionOption::CookieBanners,
+                    choice: Choice::Off,
+                }),
+            ),
+            (
+                r#"{"kind":"useAppProtection","id":"s1"}"#,
+                Some(LibraryCommand::UseAppProtection { id: "s1".into() }),
+            ),
+            // An option this build does not know is refused, not guessed.
+            (
+                r#"{"kind":"setSpaceProtection","id":"s1","option":"fingerprinting","choice":"on"}"#,
+                None,
+            ),
+            (
+                r#"{"kind":"setSpaceProtection","id":"s1","option":"strict"}"#,
+                None,
+            ),
+        ];
+        for (json, expected) in cases {
+            let parsed = serde_json::from_str::<LibraryCommand>(json).ok();
+            assert_eq!(parsed, expected, "{json}");
+        }
+    }
+
+    #[test]
+    fn a_rooms_protection_reaches_the_chrome_by_option_name() {
+        let mut protection = RoomProtection::default();
+        protection.set(ProtectionOption::Strict, Choice::On);
+        let space = SpaceView {
+            id: "s1".into(),
+            name: "Bank".into(),
+            look: SpaceLook::default(),
+            essentials: Vec::new(),
+            pinned: Vec::new(),
+            tab_count: 0,
+            login: None,
+            protection,
+            effective: zephium_core::protection::resolve(&protection, &Default::default(), None),
+            held: vec![ProtectionOption::Strict],
+        };
+        let value = serde_json::to_value(&space).unwrap();
+        assert_eq!(value["protection"], serde_json::json!({"strict": "on"}));
+        assert_eq!(
+            value["effective"],
+            serde_json::json!({
+                "round_page_size": false,
+                "strict": true,
+                "tracking_codes": true,
+                "cookie_banners": true,
+                "referrer_cut": true,
+                "gpc_forced": true,
+            })
+        );
+        assert_eq!(value["held"], serde_json::json!(["strict"]));
+        // A room on the app settings sends no choices and holds nothing.
+        let plain = SpaceView {
+            protection: RoomProtection::default(),
+            held: Vec::new(),
+            ..space
+        };
+        let value = serde_json::to_value(&plain).unwrap();
+        assert!(value.get("protection").is_none());
+        assert!(value.get("held").is_none());
+        // A state from a build before protection reads with none offered.
+        let state = serde_json::to_value(LibraryState {
+            protection_options: vec![ProtectionOption::RoundPageSize, ProtectionOption::Strict],
+            ..LibraryState::default()
+        })
+        .unwrap();
+        assert_eq!(
+            state["protectionOptions"],
+            serde_json::json!(["round_page_size", "strict"])
+        );
+        let mut older = state;
+        older.as_object_mut().unwrap().remove("protectionOptions");
+        let read: LibraryState = serde_json::from_value(older).unwrap();
+        assert!(read.protection_options.is_empty());
     }
 
     #[test]

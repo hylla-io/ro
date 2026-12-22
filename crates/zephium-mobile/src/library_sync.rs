@@ -7,15 +7,17 @@
 //! history. The exchange holds the model's lock only to start and to finish,
 //! so the chrome stays live while the Mac answers.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+use zephium_core::protection::EffectiveProtection;
 use zephium_sync::client::{self, PairingLink, StateSync, SyncError, SyncReport};
 use zephium_sync::library::PhoneLibrary;
 use zephium_sync::presence::Presence;
 use zephium_sync::wire::MAX_ICONS_PER_MESSAGE;
 
+use crate::contract::Settings;
 use crate::data_store::Store;
 use crate::library_contract::{LibraryCommand, LibraryReply, LibraryState};
 use crate::library_model::{
@@ -206,6 +208,24 @@ impl LibraryService {
         lock(&self.inner).model.store_of(tab_id, private)
     }
 
+    /// The app settings the rooms' rows resolve against: call at launch and
+    /// after each change of Settings. Returns whether the rows changed.
+    pub fn set_settings(&self, settings: &Settings) -> bool {
+        lock(&self.inner)
+            .model
+            .set_protection_defaults(settings.protection_defaults())
+    }
+
+    /// What tab `tab_id`'s page gets ([`LibraryModel::effective_of`]).
+    pub fn effective_of(&self, tab_id: &str, settings: &Settings) -> EffectiveProtection {
+        lock(&self.inner).model.effective_of(tab_id, settings)
+    }
+
+    /// Every tab's protection, by tab id ([`LibraryModel::tab_protections`]).
+    pub fn tab_protections(&self, settings: &Settings) -> HashMap<String, EffectiveProtection> {
+        lock(&self.inner).model.tab_protections(settings)
+    }
+
     /// Lets go of held sign-ins as the person unpairs this device; gives
     /// the stores to remove ([`LibraryModel::release_held_logins`]).
     pub fn release_held_logins(&self) -> Vec<[u8; 16]> {
@@ -321,6 +341,10 @@ impl LibraryService {
                 login,
                 confirmed,
             } => checked(model.set_space_login(&id, login.as_deref(), confirmed)?),
+            LibraryCommand::SetSpaceProtection { id, option, choice } => {
+                done(model.set_space_protection(&id, option, choice)?)
+            }
+            LibraryCommand::UseAppProtection { id } => done(model.use_app_protection(&id)?),
             LibraryCommand::CreateLoginSet { name } => {
                 let id = model.create_login_set(&name)?;
                 (LibraryReply::Created { id }, Edited::changed())
@@ -714,5 +738,53 @@ mod tests {
             .unwrap();
         assert_eq!(deleted.removed_stores, [store]);
         assert!(deleted.sync_soon);
+    }
+
+    #[test]
+    fn a_rooms_protection_is_set_through_the_command_and_follows_the_settings() {
+        use zephium_core::protection::{Choice, ProtectionOption};
+        let mut mac = FakeMac::sample();
+        mac.library.protection_options = Some(vec!["strict".into(), "round_page_size".into()]);
+        let service = LibraryService::with_model(LibraryModel::default(), None);
+        service.restore_tabs(&tabs(&[("t1", "https://a.test/")]), Some("t1"));
+        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
+        let state = service.state();
+        assert_eq!(
+            state.protection_options,
+            [ProtectionOption::Strict, ProtectionOption::RoundPageSize]
+        );
+        let work = state.spaces[0].id.clone();
+        let set = |option, choice| LibraryCommand::SetSpaceProtection {
+            id: work.clone(),
+            option,
+            choice,
+        };
+        let handled = service
+            .handle(set(ProtectionOption::Strict, Choice::On), true)
+            .unwrap();
+        assert_eq!(handled.reply, LibraryReply::Done);
+        assert!(handled.changed && handled.sync_soon);
+        assert!(!handled.stores_changed, "nothing reloads");
+        assert!(handled.effects.is_empty());
+        assert_eq!(
+            service.handle(set(ProtectionOption::CookieBanners, Choice::On), true),
+            Err(LibraryModelError::ProtectionUnsupported)
+        );
+        assert!(service.effective_of("t1", &Settings::default()).strict);
+
+        // The rows resolve against the settings they were given last.
+        let round = Settings {
+            round_page_size: true,
+            ..Settings::default()
+        };
+        assert!(!service.state().spaces[0].effective.round_page_size);
+        assert!(service.set_settings(&round));
+        assert!(service.state().spaces[0].effective.round_page_size);
+        assert!(service.tab_protections(&round)["t1"].round_page_size);
+        // Nothing held: there is nothing to let go.
+        let kept = service
+            .handle(LibraryCommand::UseAppProtection { id: work }, true)
+            .unwrap();
+        assert_eq!(kept.reply, LibraryReply::Unchanged);
     }
 }

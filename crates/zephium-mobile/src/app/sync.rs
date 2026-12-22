@@ -161,6 +161,9 @@ pub(crate) fn run(
         if outcome.stores_changed {
             pages::refresh(app);
         }
+        // The Mac may have changed a room's protection, or stopped sending
+        // it (then this device keeps it): pages get it as they load.
+        pages::update_protection(app);
         pages::remove_stores(app, std::mem::take(&mut outcome.removed_stores));
         // Once a run, with the full list of sets in hand: stores no set
         // names go (a removal the app missed, another Mac's sets).

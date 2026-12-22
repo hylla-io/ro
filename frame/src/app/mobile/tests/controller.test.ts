@@ -313,6 +313,9 @@ describe("MobileController", () => {
           pageLayout: "whole",
           globalPrivacyControl: true,
           removeTrackingCodes: false,
+          roundPageSize: false,
+          strictRooms: false,
+          blockCookieBanners: false,
         },
       },
     });
@@ -323,6 +326,9 @@ describe("MobileController", () => {
       pageLayout: "whole",
       globalPrivacyControl: true,
       removeTrackingCodes: false,
+      roundPageSize: false,
+      strictRooms: false,
+      blockCookieBanners: false,
     });
   });
 
@@ -344,8 +350,25 @@ describe("MobileController", () => {
           pageLayout: "whole",
           globalPrivacyControl: false,
           removeTrackingCodes: true,
+          roundPageSize: false,
+          strictRooms: false,
+          blockCookieBanners: false,
         },
       },
+    });
+  });
+
+  it("saves each room privacy app setting on its own", async () => {
+    const { app } = await started();
+    await app.setStrictRooms(true);
+    await app.setRoundPageSize(true);
+    await app.setBlockCookieBanners(true);
+    await app.setRoundPageSize(false);
+    expect(app.state.settings).toMatchObject({
+      roundPageSize: false,
+      strictRooms: true,
+      blockCookieBanners: true,
+      removeTrackingCodes: false,
     });
   });
 

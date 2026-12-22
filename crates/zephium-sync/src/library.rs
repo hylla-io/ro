@@ -446,6 +446,9 @@ pub struct HostView {
     /// The sign-in sets; None while the browser takes no edit of them, as
     /// [`Library::logins`].
     pub logins: Option<Vec<LibLoginSet>>,
+    /// The protection options the browser takes edits of, as
+    /// [`Library::protection_options`]; None where it keeps none.
+    pub protection_options: Option<Vec<String>>,
     pub tabs: Vec<PresenceTab>,
 }
 

@@ -113,6 +113,7 @@ impl EngineHost {
         partition: Partition,
         url: &str,
         bounds: Rect,
+        protection: zephium_core::protection::EffectiveProtection,
         event_token: Arc<AtomicBool>,
     ) {
         if !event_token.load(Ordering::Acquire) {
@@ -333,6 +334,7 @@ impl EngineHost {
                 }
             }
             self.partitions.insert(id, partition);
+            self.keep_view_protection(id, protection);
             self.views.insert(id, spare.view);
             self.finish_new_view_insertion(id, &event_token);
             return;
@@ -354,6 +356,7 @@ impl EngineHost {
                 return;
             }
             self.partitions.insert(id, partition);
+            self.keep_view_protection(id, protection);
             self.views.insert(id, view);
             self.finish_new_view_insertion(id, &event_token);
         } else {

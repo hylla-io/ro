@@ -41,6 +41,7 @@ pub(super) fn run_loopback_site() -> Result<(), ProbeFailure> {
             name: "Loopback replicas".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         active_space: Some(space),
         ..SessionState::default()
@@ -120,6 +121,7 @@ pub(super) fn run_loopback_site() -> Result<(), ProbeFailure> {
                                     zephium_core::ports::engine::Partition::Persistent(profile),
                                     "about:blank",
                                     zephium_core::geometry::Rect::new(0.0, 0.0, 1.0, 1.0),
+                                    Default::default(),
                                 ) {
                                     return Err("loopback_selected_store_admission");
                                 }

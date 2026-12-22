@@ -77,6 +77,10 @@ const defaults = {
   // off unless set to "true".
   "privacy.global-privacy-control": "true",
   "privacy.remove-tracking-codes": "false",
+  // What a room on "Use app setting" gets: each off unless set to "true".
+  "privacy.block-cookie-banners": "false",
+  "privacy.round-page-size": "false",
+  "privacy.strict": "false",
   // "allowed" or "refused"; empty until the person was asked.
   "extensions.update-checks": "",
 } as const;

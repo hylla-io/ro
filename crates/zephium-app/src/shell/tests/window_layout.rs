@@ -335,6 +335,7 @@ fn divider_drag_updates_ratio_and_projects_strips() {
         split_group: None,
         login_sets: Vec::new(),
         login_sets_available: true,
+        protection_available: true,
         store_ask: None,
     }));
     let (sink, strip_sink) = (screen.clone(), strips.clone());
@@ -522,6 +523,7 @@ fn native_split_update_cannot_ratify_a_cross_space_tree() {
         name: "Foreign".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     }));
     assert!(shell.items.insert_tab(
         foreign,

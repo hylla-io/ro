@@ -323,6 +323,7 @@ fn sample() -> SessionState {
             name: "Space".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         items: vec![
             PersistedItem {
@@ -380,6 +381,7 @@ fn two_profile_sample() -> SessionState {
         name: "Work".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     });
     state
 }
@@ -3378,6 +3380,7 @@ fn maximum_valid_session_fits_snapshot_budget() {
             name: "Space".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         items,
         active_space: Some(space),
@@ -3839,6 +3842,7 @@ fn profile_deletion_rejects_a_hard_link_to_another_profile_database() {
             name: "Work".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         items: Vec::new(),
         active_space: Some(SpaceId::from(4)),

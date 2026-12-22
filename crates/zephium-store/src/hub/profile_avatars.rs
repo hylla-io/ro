@@ -208,6 +208,7 @@ mod tests {
                     name: "Space".into(),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 })
                 .collect(),
             active_space: Some(SpaceId::from(profiles[0].0 + 100)),
@@ -327,6 +328,7 @@ mod tests {
                 name: "Space".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             }],
             active_space: Some(SpaceId::from(101)),
             ..SessionState::default()

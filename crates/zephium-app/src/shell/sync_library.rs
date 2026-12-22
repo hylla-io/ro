@@ -49,6 +49,8 @@ pub struct SyncSpace {
     pub look: SpaceLook,
     /// The sign-ins its pages use.
     pub jar: Jar,
+    /// The room's protection choices.
+    pub protection: zephium_core::protection::RoomProtection,
     pub essentials: Vec<SyncTab>,
     pub pinned: Vec<SyncTab>,
     pub open: Vec<SyncTab>,
@@ -91,6 +93,9 @@ pub struct SyncLibrarySnapshot {
     /// The shared profile's sign-in sets, in the order they were made; None
     /// where this platform gives sets no stores, so no device offers them.
     pub logins: Option<Vec<SyncLoginSet>>,
+    /// The protection options this Mac takes from linked devices; None
+    /// where it keeps no room protection, so no device offers them.
+    pub protection_options: Option<Vec<zephium_core::protection::ProtectionOption>>,
 }
 
 /// One change to the shared profile. The shell checks each against its
@@ -104,12 +109,20 @@ pub enum SyncLibraryEdit {
         look: SpaceLook,
         jar: Jar,
     },
-    /// A space's name, look and sign-ins, all or none.
+    /// A space's name, look and sign-ins, all or none. Its protection is
+    /// never touched: that changes only by [`Self::SetProtection`].
     UpdateSpace {
         id: SpaceId,
         name: String,
         look: SpaceLook,
         jar: Jar,
+    },
+    /// One protection option of a space. Its pages take it up without a
+    /// reload.
+    SetProtection {
+        id: SpaceId,
+        option: zephium_core::protection::ProtectionOption,
+        choice: zephium_core::protection::Choice,
     },
     /// A new, signed-out sign-in set of the shared profile.
     CreateLoginSet {
@@ -541,6 +554,7 @@ impl Shell {
                     name: space.name.clone(),
                     look: space.look.clone(),
                     jar: space.jar,
+                    protection: space.protection,
                     essentials: tabs(placement(space.id, SyncSection::Essentials)),
                     pinned: tabs(placement(space.id, SyncSection::Pinned)),
                     open: tabs(placement(space.id, SyncSection::Open)),
@@ -563,10 +577,14 @@ impl Shell {
                 })
                 .collect()
         });
+        let protection_options = self
+            .protection_available()
+            .then(|| zephium_core::protection::ProtectionOption::ALL.to_vec());
         Some(SyncLibrarySnapshot {
             profile,
             spaces,
             logins,
+            protection_options,
         })
     }
 
@@ -805,6 +823,11 @@ impl Shell {
                     Ok(false) => true,
                     Err(_) => false,
                 }
+            }
+            SyncLibraryEdit::SetProtection { id, option, choice } => {
+                self.protection_available()
+                    && self.synced_space(profile, id)
+                    && self.spaces.set_protection(id, option, choice).is_ok()
             }
             SyncLibraryEdit::CreateLoginSet { id, name } => {
                 let made = self.login_sets_available()

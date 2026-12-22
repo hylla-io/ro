@@ -55,6 +55,7 @@ test("going to the rail and back carries the kept sites both ways", async () => 
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   });
   flushSync();

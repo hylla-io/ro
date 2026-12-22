@@ -411,6 +411,10 @@ export const commands = {
 	 *  other sign-ins. `ask` is the question's id from the projection.
 	 */
 	spacesAnswer: (ask: string, accept: boolean) => __TAURI_INVOKE<OperationAdmission>("spaces_answer", { ask, accept }),
+	/**  One protection option of a room. Nothing reloads. */
+	spacesSetProtection: (space: string, option: ProtectionOptionView, choice: ProtectionChoiceView) => __TAURI_INVOKE<OperationAdmission>("spaces_set_protection", { space, option, choice }),
+	/**  Reloads the room's open pages, after a protection change. */
+	spacesReloadPages: (space: string) => __TAURI_INVOKE<OperationAdmission>("spaces_reload_pages", { space }),
 	/**  A new, signed-out sign-in set for the focused profile. */
 	loginSetsCreate: (name: string) => __TAURI_INVOKE<OperationAdmission>("login_sets_create", { name }),
 	loginSetsRename: (set: string, name: string) => __TAURI_INVOKE<OperationAdmission>("login_sets_rename", { set, name }),
@@ -1796,6 +1800,11 @@ export type ItemsState = {
 	 *  it does not, the frame offers no sets and the shell refuses them.
 	 */
 	login_sets_available: boolean,
+	/**
+	 *  Whether this platform keeps room protection. Where it does not, the
+	 *  frame offers no protection choices and the shell refuses them.
+	 */
+	protection_available: boolean,
 	store_ask: StoreAskView | null,
 };
 
@@ -2805,6 +2814,14 @@ export type ProfilesView = {
 	profiles: ProfileEntryView[],
 };
 
+/**  What a room chose for one option. */
+export type ProtectionChoiceView =
+/**  Use the app's setting. */
+"inherit" | "on" | "off";
+
+/**  A protection option a room may set. */
+export type ProtectionOptionView = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners";
+
 /**  Why a recorded shortcut was not taken. */
 export type Rejection = "invalid" |
 /**  Shift alone does not make a key global; it would type a capital. */
@@ -3073,6 +3090,24 @@ export type ResourceSummary = {
 	work: string | null,
 };
 
+/**
+ *  One protection option of a room: what the person chose, the app's
+ *  setting a room on Inherit uses, and what the room's pages get.
+ */
+export type RoomProtectionRowView = {
+	option: ProtectionOptionView,
+	choice: ProtectionChoiceView,
+	/**  The app's setting for the option. */
+	app_default: boolean,
+	/**  Whether the room's pages get the option. */
+	on: boolean,
+	/**
+	 *  On because the room is strict, whatever `choice` says. The editor
+	 *  shows it as on and offers no other choice until strict is off.
+	 */
+	forced_by_strict: boolean,
+};
+
 export type RuntimeRestartReason =
 /**  A newer browser runtime is installed; only a restart adopts it. */
 "runtime_update" |
@@ -3324,6 +3359,12 @@ export type SpaceView = {
 	previews: (IconRef | null)[],
 	/**  The sign-in set its pages use, or null for the profile's own. */
 	login: string | null,
+	/**
+	 *  One row per protection option, in the order the editor shows them.
+	 *  Empty where this platform keeps no room protection
+	 *  ([`ItemsState::protection_available`]).
+	 */
+	protection: RoomProtectionRowView[],
 };
 
 /**

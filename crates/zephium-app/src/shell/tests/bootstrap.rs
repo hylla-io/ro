@@ -361,6 +361,7 @@ fn qa_settings_tab_is_dropped_and_first_bootstrap_opens_a_usable_new_tab() {
                 name: "Today".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             }],
             items: vec![PersistedItem {
                 id: settings,
@@ -439,6 +440,7 @@ fn bootstrap_never_creates_views_for_foreign_focus_or_split_references() {
                     name: "Local".into(),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
                 PersistedSpace {
                     id: sibling_space,
@@ -446,6 +448,7 @@ fn bootstrap_never_creates_views_for_foreign_focus_or_split_references() {
                     name: "Sibling".into(),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
                 PersistedSpace {
                     id: foreign_space,
@@ -453,6 +456,7 @@ fn bootstrap_never_creates_views_for_foreign_focus_or_split_references() {
                     name: "Foreign".into(),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
             ],
             items: vec![
@@ -622,6 +626,7 @@ fn exhausted_space_aggregate_refuses_first_run_without_panicking() {
             name: "Full".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }));
     }
 
@@ -717,6 +722,7 @@ fn degraded_ancillary_profiles_are_recorded_without_blocking_exact_session_boots
             name: "Space".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         active_space: Some(space),
         ..SessionState::default()
@@ -751,6 +757,7 @@ fn forged_degraded_profile_report_cannot_bootstrap_an_unrelated_session() {
             name: "Space".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         active_space: Some(space),
         ..SessionState::default()

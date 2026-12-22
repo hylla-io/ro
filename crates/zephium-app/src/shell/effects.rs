@@ -184,9 +184,10 @@ impl Shell {
                     }
                     self.clear_capacity_status(id);
                     let url = self.https_first(id, &url).unwrap_or(url);
+                    let protection = self.protection_of(id);
                     if !self
                         .engine
-                        .create_view(id, self.partition_of(id), &url, bounds)
+                        .create_view(id, self.partition_of(id), &url, bounds, protection)
                     {
                         if self.retry_store_rebuild(id) {
                             // The page's old view in its former store is
@@ -207,6 +208,7 @@ impl Shell {
                         continue;
                     }
                     self.store_rebuilds.remove(&id);
+                    self.protection_given(id, protection);
                     self.record_view_creation(id);
                     self.restore_tab_mute(id);
                     logical_residents += 1;

@@ -382,6 +382,7 @@ fn first_session() -> zephium_core::session::SessionState {
             name: "Room".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         active_space: Some(space),
         ..SessionState::default()

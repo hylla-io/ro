@@ -61,6 +61,7 @@ test("activating either Essentials list clears the sidebar selection before nati
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   });
   const screen = await render(Shell);
@@ -107,6 +108,7 @@ test("Settings takes the whole column and returns to the same web tab", async ()
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   };
   emitNativeEvent("itemsChanged", items);
@@ -143,6 +145,7 @@ test("Work keeps the column as the rail of tabs, and a tab chosen there opens ov
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   });
   const screen = await render(Shell);
@@ -194,6 +197,7 @@ test("leaving Work or Settings gives back the column the window had", async () =
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   };
   emitNativeEvent("itemsChanged", items);
@@ -242,6 +246,7 @@ test("the new tab settings button opens General after another section was select
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   });
   const screen = await render(Shell);

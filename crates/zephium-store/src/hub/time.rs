@@ -477,6 +477,7 @@ mod tests {
                 name: "Fixture".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             }],
             active_space: Some(SpaceId::from(2)),
             ..SessionState::default()

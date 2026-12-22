@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::ids::{LoginSetId, ProfileId, SpaceId};
 use crate::logins::{Jar, LoginSetError, LoginSets};
+use crate::protection::{Choice, ProtectionOption, RoomProtection};
 
 /// Curated symbols the frame draws by index, and the avatar hues shared with
 /// profiles.
@@ -130,7 +131,14 @@ pub struct Space {
     /// Where the space's pages keep sign-ins. `Jar::Main` unless the person
     /// picked a set of the space's own profile.
     pub jar: Jar,
+    /// What the person chose for the room's pages, option by option. Each
+    /// option uses the app's setting until the person picks On or Off.
+    pub protection: RoomProtection,
 }
+
+/// The space an edit names is not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownSpace;
 
 /// Unforgeable aggregate proof of the exact spaces removed for one profile.
 /// `Items` consumes this proof so it never guesses ownership through a
@@ -227,6 +235,7 @@ impl Spaces {
                 name,
                 look,
                 jar: Jar::Main,
+                protection: RoomProtection::default(),
             })
     }
 
@@ -270,6 +279,23 @@ impl Spaces {
             return Ok(false);
         }
         space.jar = jar;
+        Ok(true)
+    }
+
+    /// Sets one protection option of a room. `Ok(false)` when the room
+    /// already has that choice. Nothing reloads: pages pick the change up
+    /// as the shell passes it to their views.
+    pub fn set_protection(
+        &mut self,
+        id: SpaceId,
+        option: ProtectionOption,
+        choice: Choice,
+    ) -> Result<bool, UnknownSpace> {
+        let space = self.map.get_mut(&id).ok_or(UnknownSpace)?;
+        if space.protection.get(option) == choice {
+            return Ok(false);
+        }
+        space.protection.set(option, choice);
         Ok(true)
     }
 
@@ -355,7 +381,41 @@ mod tests {
             name: format!("Space {id}"),
             look: SpaceLook::default(),
             jar: Jar::Main,
+            protection: RoomProtection::default(),
         }
+    }
+
+    #[test]
+    fn a_room_keeps_each_protection_choice_until_it_is_changed() {
+        let mut spaces = Spaces::default();
+        let bank = SpaceId::from(1);
+        assert!(spaces.create(bank, ProfileId::from(1), "Bank", SpaceLook::default()));
+        assert!(spaces.get(bank).unwrap().protection.is_default());
+        // (option, choice, changed)
+        for (option, choice, changed) in [
+            (ProtectionOption::Strict, Choice::On, true),
+            (ProtectionOption::Strict, Choice::On, false),
+            (ProtectionOption::RoundPageSize, Choice::Off, true),
+            (ProtectionOption::Strict, Choice::Inherit, true),
+            (ProtectionOption::CookieBanners, Choice::Inherit, false),
+        ] {
+            assert_eq!(
+                spaces.set_protection(bank, option, choice),
+                Ok(changed),
+                "{option:?} {choice:?}"
+            );
+            assert_eq!(spaces.get(bank).unwrap().protection.get(option), choice);
+        }
+        let held = spaces.get(bank).unwrap().protection;
+        assert_eq!(held.round_page_size, Choice::Off);
+        assert_eq!(held.strict, Choice::Inherit);
+        // A rename or a new look keeps the choices.
+        assert!(spaces.update(bank, "Money", SpaceLook::default()));
+        assert_eq!(spaces.get(bank).unwrap().protection, held);
+        assert_eq!(
+            spaces.set_protection(SpaceId::from(9), ProtectionOption::Strict, Choice::On),
+            Err(UnknownSpace)
+        );
     }
 
     #[test]

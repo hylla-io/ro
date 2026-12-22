@@ -285,6 +285,16 @@ pub enum SpaceCommand {
     },
     /// Deletes a set no space uses and erases its store.
     DeleteLoginSet(zephium_core::ids::LoginSetId),
+    /// One protection option of a room. Nothing reloads: the room's pages
+    /// take it up as they load.
+    SetProtection {
+        id: zephium_core::ids::SpaceId,
+        option: zephium_core::protection::ProtectionOption,
+        choice: zephium_core::protection::Choice,
+    },
+    /// Reloads the room's open pages, and asks nothing: the button the
+    /// editor offers after a protection change.
+    ReloadPages(zephium_core::ids::SpaceId),
 }
 
 /// The sign-ins a space's pages use, as the person chose them.

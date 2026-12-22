@@ -12,7 +12,10 @@ use crate::menu_text;
 use zephium_app::{Command, Handle, JarChoice, SpaceCommand};
 use zephium_core::ids::{ItemId, LoginSetId, SpaceId};
 use zephium_core::spaces::{SpaceIcon, SpaceLook, SpaceTheme};
-use zephium_ipc::{ItemsState, OperationAdmission, SpaceIconView, SpaceThemeView};
+use zephium_ipc::{
+    ItemsState, OperationAdmission, ProtectionChoiceView, ProtectionOptionView, SpaceIconView,
+    SpaceThemeView,
+};
 
 const SWITCH: &str = "space.switch=";
 const MOVE_ACTIVE: &str = "space.moveActive=";
@@ -415,6 +418,44 @@ pub(crate) fn spaces_reorder(
             &shell,
             SpaceCommand::Reorder { id, before },
         ),
+        None => super::rejected_operation(),
+    }
+}
+
+/// One protection option of a room. Nothing reloads.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn spaces_set_protection(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    space: String,
+    option: ProtectionOptionView,
+    choice: ProtectionChoiceView,
+) -> OperationAdmission {
+    match space_of(&space).filter(|_| admitted(&caller, "spaces_set_protection")) {
+        Some(id) => dispatch(
+            caller.app_handle(),
+            &shell,
+            SpaceCommand::SetProtection {
+                id,
+                option: option.into(),
+                choice: choice.into(),
+            },
+        ),
+        None => super::rejected_operation(),
+    }
+}
+
+/// Reloads the room's open pages, after a protection change.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn spaces_reload_pages(
+    caller: WebviewWindow,
+    shell: State<'_, Handle>,
+    space: String,
+) -> OperationAdmission {
+    match space_of(&space).filter(|_| admitted(&caller, "spaces_reload_pages")) {
+        Some(id) => dispatch(caller.app_handle(), &shell, SpaceCommand::ReloadPages(id)),
         None => super::rejected_operation(),
     }
 }

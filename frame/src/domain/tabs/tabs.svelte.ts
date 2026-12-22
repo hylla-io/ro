@@ -4,6 +4,8 @@ import { flushSync } from "svelte";
 import type {
   BrowsingDataResponse,
   ItemsState,
+  ProtectionChoiceView,
+  ProtectionOptionView,
   SpaceLoginInputV1,
   SpaceLookInputV1,
   TabMenuContext,
@@ -30,6 +32,9 @@ export const loginSets = () => state.login_sets;
 /** Whether this platform keeps sign-in sets at all; where it does not, none
  *  is offered. */
 export const loginSetsAvailable = () => state.login_sets_available;
+/** Whether this platform keeps room protection; where it does not, no
+ *  protection choice is offered. */
+export const protectionAvailable = () => state.protection_available;
 /** The question native waits on before a page reloads in other sign-ins. */
 export const storeAsk = () => state.store_ask;
 export const activeTab = (): TabView | undefined =>
@@ -286,6 +291,15 @@ function keptLogin(id: string): SpaceLoginInputV1 {
   const set = state.spaces.find((space) => space.id === id)?.login ?? null;
   return set === null ? MAIN_SIGN_INS : { kind: "set", id: set };
 }
+/** One protection option of a room. Nothing reloads: its pages take the
+ *  choice up as they load. */
+export const setSpaceProtection = (
+  id: string,
+  option: ProtectionOptionView,
+  choice: ProtectionChoiceView,
+) => settle(commands.spacesSetProtection(id, option, choice));
+/** Reloads the room's open pages, and nothing else. */
+export const reloadSpacePages = (id: string) => settle(commands.spacesReloadPages(id));
 /** Answers native's question before a page reloads in other sign-ins. */
 export const answerStoreAsk = (ask: string, accept: boolean) =>
   settle(commands.spacesAnswer(ask, accept));

@@ -14,15 +14,34 @@ const native = vi.hoisted(() => ({
   sets: [] as { id: string; name: string; spaces: string[] }[],
   available: true,
   ask: null as object | null,
+  protection: false,
 }));
 vi.mock("$domain/tabs", () => ({
   tabs: {
     updateSpace: native.update,
     deleteSpace: native.remove,
     profile: () => ({ id: native.profile, kind: native.kind }),
-    spaces: () => [{ id: "studio", login: native.login }],
+    spaces: () => [
+      {
+        id: "studio",
+        login: native.login,
+        tabs: 1,
+        protection: (
+          ["round_page_size", "strict", "tracking_codes", "cookie_banners"] as const
+        ).map((option) => ({
+          option,
+          choice: "inherit",
+          app_default: false,
+          on: false,
+          forced_by_strict: false,
+        })),
+      },
+    ],
     loginSets: () => native.sets,
     loginSetsAvailable: () => native.available,
+    protectionAvailable: () => native.protection,
+    setSpaceProtection: vi.fn(),
+    reloadSpacePages: vi.fn(),
     storeAsk: () => native.ask,
   },
 }));
@@ -58,6 +77,7 @@ afterEach(() => {
   native.sets = [];
   native.available = true;
   native.ask = null;
+  native.protection = false;
 });
 
 test("Done waits for the name and keeps it available to retry after a refusal", async () => {
@@ -313,4 +333,23 @@ test("a private window shows no sign-ins picker", async () => {
   native.kind = "incognito";
   const { screen } = await edit();
   expect(screen.getByRole("combobox", { name: "Sign-ins" }).query()).toBeNull();
+});
+
+test("the room's privacy choices follow sign-ins, only where the platform keeps them", async () => {
+  native.protection = true;
+  const { screen } = await edit();
+  const signIns = screen.getByRole("combobox", { name: "Sign-ins" });
+  const strict = screen.getByRole("combobox", { name: "Strict" });
+  await expect.element(screen.getByRole("group", { name: "Privacy" })).toBeVisible();
+  await expect.element(strict).toHaveValue("inherit");
+  // Under Sign-ins in reading order.
+  expect(
+    signIns.element().compareDocumentPosition(strict.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await screen.unmount();
+
+  native.protection = false;
+  const again = await edit();
+  await expect.element(again.screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+  expect(again.screen.getByRole("group", { name: "Privacy" }).query()).toBeNull();
 });

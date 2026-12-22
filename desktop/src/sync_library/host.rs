@@ -157,6 +157,7 @@ impl LibraryHost for ShellLibrary {
             // A list, empty too, tells each device that this Mac takes
             // sign-in edits; none where its browser gives sets no stores.
             logins: logins_of(&snapshot),
+            protection_options: protection_options_of(&snapshot),
         })
     }
 
@@ -334,10 +335,19 @@ fn space_of(space: &SyncSpace) -> LibSpace {
         essentials: space.essentials.iter().map(item_of).collect(),
         pinned: space.pinned.iter().map(item_of).collect(),
         login: space.jar.set().map(|id| id.to_string()),
-        // The shell keeps no room protection until piece P1, and its
-        // documents advertise no option, so none is sent or taken.
-        protection: Default::default(),
+        protection: space.protection,
     }
+}
+
+/// The protection options this Mac takes from linked devices, by their
+/// names in the library; None where it keeps no room protection.
+fn protection_options_of(snapshot: &SyncLibrarySnapshot) -> Option<Vec<String>> {
+    snapshot.protection_options.as_ref().map(|options| {
+        options
+            .iter()
+            .map(|option| option.as_str().to_owned())
+            .collect()
+    })
 }
 
 /// The shared profile's sign-in sets as the library holds them; None where
@@ -410,6 +420,7 @@ fn decide(
     let mut library = Library {
         spaces: spaces.clone(),
         logins: logins.clone(),
+        protection_options: protection_options_of(snapshot),
         ..Library::default()
     };
     let mut after_open = open.clone();
@@ -538,7 +549,8 @@ fn edits_between(before: Held<'_>, after: Held<'_>) -> Vec<SyncLibraryEdit> {
         let Some(jar) = jar_of(space.login.as_deref()) else {
             continue;
         };
-        match had.get(space.id.as_str()) {
+        let held = had.get(space.id.as_str());
+        match held {
             None => edits.push(SyncLibraryEdit::CreateSpace {
                 id,
                 name: space.name.clone(),
@@ -558,6 +570,15 @@ fn edits_between(before: Held<'_>, after: Held<'_>) -> Vec<SyncLibraryEdit> {
                 });
             }
             Some(_) => {}
+        }
+        // Protection changes only by its own edit, one option at a time;
+        // a new space starts on the app's settings.
+        let before = held.map(|held| held.protection).unwrap_or_default();
+        for option in zephium_core::protection::ProtectionOption::ALL {
+            let choice = space.protection.get(option);
+            if before.get(option) != choice {
+                edits.push(SyncLibraryEdit::SetProtection { id, option, choice });
+            }
         }
     }
     // A new space goes last; any other order is sent whole.

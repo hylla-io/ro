@@ -2664,7 +2664,14 @@ impl Engine for WebviewEngine {
         self.runtime_security_advisories
     }
 
-    fn create_view(&self, id: ItemId, partition: Partition, url: &str, bounds: Rect) -> bool {
+    fn create_view(
+        &self,
+        id: ItemId,
+        partition: Partition,
+        url: &str,
+        bounds: Rect,
+        protection: zephium_core::protection::EffectiveProtection,
+    ) -> bool {
         let profile = partition.profile();
         let Some(active) = lock_retirement_gate(&self.retirement).reserve_item(id, profile) else {
             return false;
@@ -2682,7 +2689,9 @@ impl Engine for WebviewEngine {
                 return;
             }
             let failure_token = queued_active.clone();
-            if !host::try_with(move |h| h.create_view(id, partition, &url, bounds, queued_active)) {
+            if !host::try_with(move |h| {
+                h.create_view(id, partition, &url, bounds, protection, queued_active)
+            }) {
                 queued_sink(EngineEventIngress::for_item(
                     EngineEvent::ViewCreationFailed { id },
                     failure_token,
@@ -3968,6 +3977,18 @@ impl Engine for WebviewEngine {
         host::PLATFORM_HAS_LOGIN_SET_STORES
     }
 
+    fn set_view_protection(
+        &self,
+        id: ItemId,
+        protection: zephium_core::protection::EffectiveProtection,
+    ) -> NativeDispatch {
+        self.run_for_active_item(id, move |h| h.set_view_protection(id, protection))
+    }
+
+    fn has_room_protection(&self) -> bool {
+        host::PLATFORM_HAS_ROOM_PROTECTION
+    }
+
     fn erase_login_set_data(
         &self,
         profile: ProfileId,
@@ -4732,7 +4753,13 @@ mod tests {
 
         // Both operations are admitted but deliberately held before the UI
         // thread. Retirement must invalidate them as well as future calls.
-        assert!(engine.create_view(id, partition, "https://example.test", Rect::default()));
+        assert!(engine.create_view(
+            id,
+            partition,
+            "https://example.test",
+            Rect::default(),
+            Default::default()
+        ));
         assert!(engine.navigate(id, "https://example.test/queued", NavigationRequestId(1)));
         assert_eq!(attempts.load(Ordering::Relaxed), 2);
 
@@ -4755,13 +4782,15 @@ mod tests {
             ItemId::from(2),
             partition,
             "https://example.test/new",
-            Rect::default()
+            Rect::default(),
+            Default::default()
         ));
         assert!(!engine.create_view(
             ItemId::from(3),
             Partition::Persistent(ProfileId::from(999)),
             "https://example.test/other-profile",
-            Rect::default()
+            Rect::default(),
+            Default::default()
         ));
         assert!(!engine.navigate(id, "https://example.test/blocked", NavigationRequestId(2)));
         engine.warm_spare(partition);

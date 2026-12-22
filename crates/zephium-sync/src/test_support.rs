@@ -66,6 +66,7 @@ impl LibraryHost for MemoryHost {
             name: "Studio Mac".into(),
             spaces: state.0.spaces.clone(),
             logins: state.0.logins.clone(),
+            protection_options: state.0.protection_options.clone(),
             tabs: state
                 .1
                 .iter()
@@ -121,6 +122,7 @@ pub(crate) fn store_with_profile() -> (SharedStore, ProfileId) {
             name: "Space".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         active_space: Some(space),
         ..SessionState::default()

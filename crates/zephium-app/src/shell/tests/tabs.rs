@@ -142,6 +142,7 @@ fn forged_runtime_ids_cannot_cross_the_focused_space_or_profile() {
         name: "Sibling".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     }));
     let foreign_profile = ProfileId::from(9002);
     let foreign_space = SpaceId::from(9003);
@@ -156,6 +157,7 @@ fn forged_runtime_ids_cannot_cross_the_focused_space_or_profile() {
         name: "Foreign".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     }));
 
     let sibling = ItemId::from(9004);
@@ -543,6 +545,7 @@ fn native_download_cleanup_survives_a_space_switch() {
         name: "Other".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     }));
     let window = shell.windows.focused_mut().unwrap();
     window.space = other;
@@ -717,6 +720,7 @@ fn a_background_tab_is_refused_outside_the_persons_scope_or_for_other_addresses(
         name: "Foreign".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     }));
     let tabs = shell.items.view_ids().len();
     let calls = engine.calls();
@@ -885,6 +889,7 @@ fn setup_with_raises() -> (Shell, Arc<FakeEngine>, Screen, RaiseLog) {
         split_group: None,
         login_sets: Vec::new(),
         login_sets_available: true,
+        protection_available: true,
         store_ask: None,
     }));
     let raises: RaiseLog = Arc::new(Mutex::new(0));

@@ -181,6 +181,7 @@ pub(super) fn recover_spaces(
                 name: "Recovered drafts".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             });
         }
     }
@@ -227,6 +228,7 @@ mod tests {
                     name: format!("Space {offset}"),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 });
             }
         }

@@ -139,6 +139,7 @@ describe("Svelte tab state lifecycle", () => {
       split_group: null,
       login_sets: [],
       login_sets_available: true,
+      protection_available: true,
       store_ask: null,
     });
     const empty = { ...tab("fresh", 1), url: null };
@@ -168,6 +169,7 @@ describe("Svelte tab state lifecycle", () => {
         split_group: null,
         login_sets: [],
         login_sets_available: true,
+        protection_available: true,
         store_ask: null,
       },
     });
@@ -206,6 +208,7 @@ describe("Svelte tab state lifecycle", () => {
         split_group: null,
         login_sets: [],
         login_sets_available: true,
+        protection_available: true,
         store_ask: null,
       },
     });
@@ -244,6 +247,7 @@ describe("Svelte tab state lifecycle", () => {
       split_group: split,
       login_sets: [],
       login_sets_available: true,
+      protection_available: true,
       store_ask: null,
     });
 

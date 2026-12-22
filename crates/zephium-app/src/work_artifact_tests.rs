@@ -307,6 +307,7 @@ fn durable_result_process() {
                 name: "Fixture".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             }],
             items: vec![],
             active_space: Some(2_u128.into()),

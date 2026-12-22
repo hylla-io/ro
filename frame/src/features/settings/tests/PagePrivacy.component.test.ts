@@ -11,6 +11,10 @@ const native = vi.hoisted(() => ({
   values: new Map<string, string>(),
   saving: false,
   set: vi.fn(),
+  rooms: true,
+}));
+vi.mock("$domain/tabs", () => ({
+  tabs: { protectionAvailable: () => native.rooms },
 }));
 // The stored defaults: the signal on, code removal off.
 const DEFAULTS: Record<string, string> = {
@@ -27,6 +31,7 @@ vi.mock("$domain/preferences", () => ({
 beforeEach(() => {
   native.values.clear();
   native.saving = false;
+  native.rooms = true;
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -85,4 +90,46 @@ test("the switches wait while a choice is being saved", async () => {
   await render(PagePrivacy);
   await expect.element(page.getByRole("switch", { name: GPC_NAME })).toBeDisabled();
   await expect.element(page.getByRole("switch", { name: CODES_NAME })).toBeDisabled();
+});
+
+const ROOM_DEFAULTS = [
+  ["Block cookie banners", "privacy.block-cookie-banners"],
+  ["Round the page size", "privacy.round-page-size"],
+  ["Strict rooms", "privacy.strict"],
+] as const;
+
+test("the room defaults are named switches, off until turned on, each writing its own key", async () => {
+  const screen = await render(PagePrivacy);
+  for (const [name, key] of ROOM_DEFAULTS) {
+    const toggle = page.getByRole("switch", { name });
+    await expect.element(toggle).not.toBeChecked();
+    await toggle.click();
+    expect(native.set).toHaveBeenLastCalledWith(key, "true");
+  }
+  expect(native.set).toHaveBeenCalledTimes(3);
+  expect(screen.container.textContent).toContain("Each room can choose for itself.");
+});
+
+test("a room default saved as on shows on", async () => {
+  native.values.set("privacy.strict", "true");
+  await render(PagePrivacy);
+  await expect.element(page.getByRole("switch", { name: "Strict rooms" })).toBeChecked();
+  await expect.element(page.getByRole("switch", { name: "Round the page size" })).not.toBeChecked();
+});
+
+test("the keyboard reaches the room defaults after the tracking switches", async () => {
+  await render(PagePrivacy);
+  for (const name of [GPC_NAME, CODES_NAME, ...ROOM_DEFAULTS.map(([label]) => label)]) {
+    await pressTab();
+    await expect.element(page.getByRole("switch", { name })).toHaveFocus();
+  }
+});
+
+test("a platform without room protection offers no room defaults", async () => {
+  native.rooms = false;
+  await render(PagePrivacy);
+  await expect.element(page.getByRole("switch", { name: CODES_NAME })).toBeVisible();
+  for (const [name] of ROOM_DEFAULTS) {
+    expect(page.getByRole("switch", { name }).query()).toBeNull();
+  }
 });

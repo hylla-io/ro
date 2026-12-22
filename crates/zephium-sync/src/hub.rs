@@ -130,9 +130,7 @@ pub fn handle_state(
     let library = Library {
         spaces: view.spaces,
         logins: view.logins,
-        // No Mac takes edits of room protection yet: the shell carries none
-        // until piece P1 adds it to the host's view.
-        protection_options: None,
+        protection_options: view.protection_options,
         settings: LibrarySettings {
             careful_deletes: sidecar.careful_deletes()?,
         },

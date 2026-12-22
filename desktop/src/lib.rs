@@ -2127,6 +2127,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             spaces::spaces_move_tab,
             spaces::spaces_move_tabs,
             spaces::spaces_answer,
+            spaces::spaces_set_protection,
+            spaces::spaces_reload_pages,
             spaces::login_sets_create,
             spaces::login_sets_rename,
             spaces::login_sets_delete,

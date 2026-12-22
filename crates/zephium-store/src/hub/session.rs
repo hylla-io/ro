@@ -86,6 +86,76 @@ struct BoundedSpace {
     /// Absent or null on snapshots from before sign-in sets: Main.
     #[serde(default)]
     jar: zephium_core::logins::Jar,
+    /// Absent on snapshots from before room protection, and while every
+    /// option uses the app's setting.
+    #[serde(default)]
+    protection: BoundedProtection,
+}
+
+/// A room's protection as the authoritative decode reads it: only the
+/// options and values this build writes. A newer snapshot with an option or
+/// a value this build does not know goes to recovery, so it is never saved
+/// back with that choice dropped. Recovery reads it leniently instead
+/// ([`recovered_protection`]).
+#[derive(Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoundedProtection {
+    #[serde(default, deserialize_with = "known_choice")]
+    round_page_size: zephium_core::protection::Choice,
+    #[serde(default, deserialize_with = "known_choice")]
+    strict: zephium_core::protection::Choice,
+    #[serde(default, deserialize_with = "known_choice")]
+    tracking_codes: zephium_core::protection::Choice,
+    #[serde(default, deserialize_with = "known_choice")]
+    cookie_banners: zephium_core::protection::Choice,
+}
+
+impl From<BoundedProtection> for zephium_core::protection::RoomProtection {
+    fn from(bounded: BoundedProtection) -> Self {
+        Self {
+            round_page_size: bounded.round_page_size,
+            strict: bounded.strict,
+            tracking_codes: bounded.tracking_codes,
+            cookie_banners: bounded.cookie_banners,
+        }
+    }
+}
+
+/// "inherit", "on" or "off", and nothing else.
+fn known_choice<'de, D>(deserializer: D) -> Result<zephium_core::protection::Choice, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+    use zephium_core::protection::Choice;
+    let text = std::borrow::Cow::<'de, str>::deserialize(deserializer)?;
+    match text.as_ref() {
+        "inherit" => Ok(Choice::Inherit),
+        "on" => Ok(Choice::On),
+        "off" => Ok(Choice::Off),
+        _ => Err(serde::de::Error::custom("unknown protection choice")),
+    }
+}
+
+/// A room's protection as recovery reads it from a snapshot that failed the
+/// authoritative decode: each option this build knows, alone. An unknown
+/// option is skipped, and a value that is not "on" or "off" uses the app's
+/// setting, so a damaged or newer choice never costs the room itself.
+fn recovered_protection(space: &serde_json::Value) -> zephium_core::protection::RoomProtection {
+    use zephium_core::protection::{Choice, ProtectionOption, RoomProtection};
+    let mut protection = RoomProtection::default();
+    if let Some(fields) = space
+        .get("protection")
+        .and_then(serde_json::Value::as_object)
+    {
+        for option in ProtectionOption::ALL {
+            if let Some(value) = fields.get(option.as_str()) {
+                let choice = serde_json::from_value::<Choice>(value.clone()).unwrap_or_default();
+                protection.set(option, choice);
+            }
+        }
+    }
+    protection
 }
 
 fn space_look_bounded(look: &zephium_core::spaces::SpaceLook) -> bool {
@@ -255,6 +325,7 @@ impl BoundedSessionState {
                 name: space.name,
                 look: space.look,
                 jar: space.jar,
+                protection: space.protection.into(),
             })
             .collect();
         let mut homes = HashMap::new();
@@ -609,6 +680,7 @@ mod qa_settings_recovery_tests {
                 name: "Browse".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             }],
             items: vec![
                 PersistedItem {
@@ -2015,6 +2087,7 @@ mod space_look_wire_tests {
                     name: "Home".into(),
                     look: SpaceLook::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
                 PersistedSpace {
                     id: SpaceId::from(3),
@@ -2022,6 +2095,7 @@ mod space_look_wire_tests {
                     name: "Studio".into(),
                     look,
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
             ],
             active_space: Some(SpaceId::from(3)),
@@ -2070,6 +2144,165 @@ mod space_look_wire_tests {
 }
 
 #[cfg(test)]
+mod room_protection_wire_tests {
+    use super::*;
+    use zephium_core::protection::{Choice, RoomProtection};
+
+    fn session(protection: RoomProtection) -> SessionState {
+        let profile = ProfileId::from(1);
+        SessionState {
+            profiles: vec![PersistedProfile {
+                id: profile,
+                name: "Personal".into(),
+                kind: ProfileKind::Default,
+            }],
+            spaces: vec![
+                PersistedSpace {
+                    id: SpaceId::from(2),
+                    profile,
+                    name: "Home".into(),
+                    look: Default::default(),
+                    jar: Default::default(),
+                    protection: RoomProtection::default(),
+                },
+                PersistedSpace {
+                    id: SpaceId::from(3),
+                    profile,
+                    name: "Bank".into(),
+                    look: Default::default(),
+                    jar: Default::default(),
+                    protection,
+                },
+            ],
+            active_space: Some(SpaceId::from(2)),
+            ..SessionState::default()
+        }
+    }
+
+    fn bank() -> RoomProtection {
+        RoomProtection {
+            round_page_size: Choice::On,
+            strict: Choice::On,
+            cookie_banners: Choice::Off,
+            ..RoomProtection::default()
+        }
+    }
+
+    #[test]
+    fn protection_survives_a_restart() {
+        let state = session(bank());
+        let dir = tempfile::tempdir().unwrap();
+        Hub::open(dir.path().to_path_buf())
+            .unwrap()
+            .save(&state)
+            .unwrap();
+        let loaded = Hub::open(dir.path().to_path_buf())
+            .unwrap()
+            .load()
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded, state);
+        assert_eq!(loaded.spaces[1].protection, bank());
+        assert!(loaded.spaces[0].protection.is_default());
+    }
+
+    #[test]
+    fn snapshot_without_protection_has_no_protection_key() {
+        let value = serde_json::to_value(session(RoomProtection::default())).unwrap();
+        assert!(value["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|space| space.get("protection").is_none()));
+        // What an older build wrote reads as every option on the app's setting.
+        let old = decode_authoritative_snapshot(&value.to_string()).unwrap();
+        assert!(old.spaces.iter().all(|space| space.protection.is_default()));
+
+        let value = serde_json::to_value(session(bank())).unwrap();
+        assert!(value["spaces"][0].get("protection").is_none());
+        assert_eq!(
+            value["spaces"][1]["protection"],
+            serde_json::json!({"round_page_size": "on", "strict": "on", "cookie_banners": "off"})
+        );
+    }
+
+    #[test]
+    fn an_unknown_option_or_choice_goes_to_recovery() {
+        let value = serde_json::to_value(session(bank())).unwrap();
+        assert!(decode_authoritative_snapshot(&value.to_string()).is_some());
+        for (key, choice) in [
+            ("fingerprinting", serde_json::json!("on")),
+            ("strict", serde_json::json!("maximum")),
+            ("strict", serde_json::json!(true)),
+        ] {
+            let mut newer = value.clone();
+            newer["spaces"][1]["protection"][key] = choice.clone();
+            assert!(
+                decode_authoritative_snapshot(&newer.to_string()).is_none(),
+                "{key}: {choice}"
+            );
+        }
+        let mut inherit = value.clone();
+        inherit["spaces"][1]["protection"]["tracking_codes"] = serde_json::json!("inherit");
+        let decoded = decode_authoritative_snapshot(&inherit.to_string()).unwrap();
+        assert_eq!(decoded.spaces[1].protection, bank());
+    }
+
+    #[test]
+    fn recovery_keeps_protection_and_reads_it_leniently() {
+        let me = ProfileId::from(1);
+        let registry: HashSet<ProfileId> = [me].into();
+        let space = |id: u128, protection: serde_json::Value| {
+            serde_json::json!({
+                "id": SpaceId::from(id).to_string(),
+                "profile": me.to_string(),
+                "name": "S",
+                "protection": protection,
+            })
+        };
+        let preserved = serde_json::json!({
+            "profiles": [{"id": me.to_string(), "name": "Me", "kind": "default"}],
+            "spaces": [
+                space(1, serde_json::json!({"strict": "on", "round_page_size": "off"})),
+                // A newer option and a newer value: the room stays, the rest
+                // uses the app's setting.
+                space(2, serde_json::json!({"fingerprinting": "on", "strict": "maximum", "cookie_banners": "on"})),
+                // Damaged: not choices at all.
+                space(3, serde_json::json!({"strict": 7})),
+                space(4, serde_json::json!("damaged")),
+            ],
+            "items": "damaged",
+        });
+        let state = restarted_session(&registry, Some(preserved.to_string().as_bytes()));
+        let got: Vec<RoomProtection> = state.spaces.iter().map(|space| space.protection).collect();
+        assert_eq!(
+            got,
+            [
+                RoomProtection {
+                    strict: Choice::On,
+                    round_page_size: Choice::Off,
+                    ..RoomProtection::default()
+                },
+                RoomProtection {
+                    cookie_banners: Choice::On,
+                    ..RoomProtection::default()
+                },
+                RoomProtection::default(),
+                RoomProtection::default(),
+            ]
+        );
+        let restored = zephium_core::session::restore(state);
+        assert_eq!(
+            restored
+                .spaces
+                .get(SpaceId::from(1))
+                .map(|space| space.protection.strict),
+            Some(Choice::On)
+        );
+    }
+}
+
+#[cfg(test)]
 mod login_set_wire_tests {
     use super::*;
     use zephium_core::ids::LoginSetId;
@@ -2092,6 +2325,7 @@ mod login_set_wire_tests {
                     name: "Home".into(),
                     look: Default::default(),
                     jar: Jar::Main,
+                    protection: Default::default(),
                 },
                 PersistedSpace {
                     id: SpaceId::from(3),
@@ -2099,6 +2333,7 @@ mod login_set_wire_tests {
                     name: "Job".into(),
                     look: Default::default(),
                     jar,
+                    protection: Default::default(),
                 },
             ],
             active_space: Some(SpaceId::from(2)),
@@ -2955,7 +3190,13 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
         .flatten()
         .take(MAX_SESSION_SPACES)
         .filter_map(|value| {
-            let space: BoundedSpace = serde_json::from_value(value.clone()).ok()?;
+            // Protection is read on its own below, so a damaged or newer
+            // choice never drops the room.
+            let mut bare = value.clone();
+            if let Some(fields) = bare.as_object_mut() {
+                fields.remove("protection");
+            }
+            let space: BoundedSpace = serde_json::from_value(bare).ok()?;
             if !(registry.contains(&space.profile)
                 && space.name.len() <= MAX_NAME_BYTES
                 && space_look_bounded(&space.look))
@@ -2992,6 +3233,7 @@ fn restarted_session(registry: &HashSet<ProfileId>, preserved: Option<&[u8]>) ->
                 name: space.name,
                 look: space.look,
                 jar,
+                protection: recovered_protection(value),
             })
         })
         .collect();
@@ -3206,6 +3448,7 @@ mod essentials_per_space_tests {
             name: "Space".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         };
         let profile = |id, name: &str, kind| PersistedProfile {
             id: ProfileId::from(id),

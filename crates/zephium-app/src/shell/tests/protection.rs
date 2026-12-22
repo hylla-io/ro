@@ -1,0 +1,279 @@
+use super::*;
+use crate::SpaceCommand;
+use zephium_core::preferences::{ROUND_PAGE_SIZE_KEY, STRICT_KEY};
+use zephium_core::protection::{Choice, EffectiveProtection, ProtectionOption};
+use zephium_core::spaces::SpaceLook;
+use zephium_ipc::{ProtectionChoiceView, ProtectionOptionView, RoomProtectionRowView};
+
+const STRICT: EffectiveProtection = EffectiveProtection {
+    round_page_size: false,
+    strict: true,
+    tracking_codes: true,
+    cookie_banners: true,
+    referrer_cut: true,
+    gpc_forced: true,
+};
+
+const ROUNDED: EffectiveProtection = EffectiveProtection {
+    round_page_size: true,
+    strict: false,
+    tracking_codes: false,
+    cookie_banners: false,
+    referrer_cut: false,
+    gpc_forced: false,
+};
+
+fn browsed() -> (Shell, Arc<FakeEngine>, Screen, Arc<FakeStore>) {
+    let store = Arc::new(FakeStore::default());
+    let (mut shell, engine, screen) = setup_with(store.clone());
+    shell.handle(Command::Bootstrap);
+    (shell, engine, screen, store)
+}
+
+fn space_op(shell: &mut Shell, command: SpaceCommand) -> OperationDisposition {
+    shell.handle_operation(Command::Space(Box::new(command)))
+}
+
+fn current(shell: &Shell) -> SpaceId {
+    shell.windows.focused().unwrap().space
+}
+
+/// A new room, shown, with one page open in it.
+fn room(shell: &mut Shell, screen: &Screen, name: &str, site: &str) -> (SpaceId, ItemId) {
+    let made = space_op(
+        shell,
+        SpaceCommand::Create {
+            name: name.into(),
+            look: SpaceLook::default(),
+            jar: crate::JarChoice::Main,
+        },
+    );
+    assert_ne!(made.outcome, OperationOutcome::Rejected);
+    let tab = active_id(screen);
+    navigate_and_commit(shell, tab, site);
+    (current(shell), tab)
+}
+
+fn protect(
+    shell: &mut Shell,
+    id: SpaceId,
+    option: ProtectionOption,
+    choice: Choice,
+) -> OperationDisposition {
+    space_op(shell, SpaceCommand::SetProtection { id, option, choice })
+}
+
+fn sent(engine: &FakeEngine) -> Vec<(ItemId, EffectiveProtection)> {
+    engine.set_protection.lock().unwrap().clone()
+}
+
+fn rows(screen: &Screen, space: SpaceId) -> Vec<RoomProtectionRowView> {
+    last(screen)
+        .spaces
+        .into_iter()
+        .find(|view| view.id == space.to_string())
+        .expect("the room is projected")
+        .protection
+}
+
+fn row(screen: &Screen, space: SpaceId, option: ProtectionOptionView) -> RoomProtectionRowView {
+    rows(screen, space)
+        .into_iter()
+        .find(|row| row.option == option)
+        .expect("every option has a row")
+}
+
+#[test]
+fn a_rooms_choice_is_projected_kept_and_reaches_only_its_pages_without_a_reload() {
+    let (mut shell, engine, screen, store) = browsed();
+    let home = current(&shell);
+    let home_tab = active_id(&screen);
+    navigate_and_commit(&mut shell, home_tab, "bank.example");
+    let (_other, other_tab) = room(&mut shell, &screen, "Other", "news.example");
+    let live = shell.items.view_ids();
+    assert!(live.contains(&home_tab) && live.contains(&other_tab));
+    assert!(
+        row(&screen, home, ProtectionOptionView::Strict).choice == ProtectionChoiceView::Inherit
+    );
+
+    let calls = engine.calls().len();
+    let before = sent(&engine).len();
+    let done = protect(&mut shell, home, ProtectionOption::Strict, Choice::On);
+    assert_eq!(done.outcome, OperationOutcome::Applied);
+    assert_eq!(sent(&engine)[before..], [(home_tab, STRICT)]);
+    let after: Vec<String> = engine.calls()[calls..].to_vec();
+    assert!(
+        after.iter().all(|call| !call.starts_with("reload")
+            && !call.starts_with("create")
+            && !call.starts_with("close")),
+        "nothing reloads or is rebuilt: {after:?}"
+    );
+
+    let strict = row(&screen, home, ProtectionOptionView::Strict);
+    assert_eq!(
+        (strict.choice, strict.on, strict.forced_by_strict),
+        (ProtectionChoiceView::On, true, false)
+    );
+    let codes = row(&screen, home, ProtectionOptionView::TrackingCodes);
+    assert_eq!(
+        (
+            codes.choice,
+            codes.app_default,
+            codes.on,
+            codes.forced_by_strict
+        ),
+        (ProtectionChoiceView::Inherit, false, true, true)
+    );
+    let size = row(&screen, home, ProtectionOptionView::RoundPageSize);
+    assert!(!size.on && !size.forced_by_strict);
+    assert!(last(&screen).protection_available);
+
+    // The same choice again changes and sends nothing.
+    let again = protect(&mut shell, home, ProtectionOption::Strict, Choice::On);
+    assert_eq!(again.outcome, OperationOutcome::NoOp);
+    assert_eq!(sent(&engine).len(), before + 1);
+
+    shell.persist();
+    let saved = store.saved.lock().unwrap().clone().unwrap();
+    let kept = saved.spaces.iter().find(|space| space.id == home).unwrap();
+    assert_eq!(kept.protection.strict, Choice::On);
+    let other = saved.spaces.iter().find(|space| space.id != home).unwrap();
+    assert!(other.protection.is_default());
+
+    // A page opened in the room later is built with it.
+    space_op(&mut shell, SpaceCommand::Switch(home));
+    shell.handle(Command::Open);
+    let fresh = active_id(&screen);
+    navigate_and_commit(&mut shell, fresh, "pay.example");
+    let built = engine.created_protection.lock().unwrap().clone();
+    assert_eq!(
+        built.iter().rev().find(|(id, _)| *id == fresh),
+        Some(&(fresh, STRICT))
+    );
+}
+
+#[test]
+fn an_app_setting_reaches_only_the_rooms_that_use_it() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let home = current(&shell);
+    let home_tab = active_id(&screen);
+    navigate_and_commit(&mut shell, home_tab, "home.example");
+    let (bank, bank_tab) = room(&mut shell, &screen, "Bank", "bank.example");
+    assert_eq!(
+        protect(&mut shell, bank, ProtectionOption::Strict, Choice::Off).outcome,
+        OperationOutcome::Applied
+    );
+
+    let before = sent(&engine).len();
+    shell.operation_set_app_setting(STRICT_KEY.into(), "true".into());
+    assert_eq!(sent(&engine)[before..], [(home_tab, STRICT)]);
+    for space in [home, bank] {
+        assert!(row(&screen, space, ProtectionOptionView::Strict).app_default);
+    }
+    assert!(row(&screen, home, ProtectionOptionView::Strict).on);
+    assert!(!row(&screen, bank, ProtectionOptionView::Strict).on);
+
+    // A default both rooms use reaches both.
+    let before = sent(&engine).len();
+    shell.operation_set_app_setting(ROUND_PAGE_SIZE_KEY.into(), "true".into());
+    let mut got = sent(&engine)[before..].to_vec();
+    got.sort_by_key(|(id, _)| *id);
+    let mut want = vec![
+        (
+            home_tab,
+            EffectiveProtection {
+                round_page_size: true,
+                ..STRICT
+            },
+        ),
+        (bank_tab, ROUNDED),
+    ];
+    want.sort_by_key(|(id, _)| *id);
+    assert_eq!(got, want);
+
+    // Storing the same value again sends nothing.
+    let before = sent(&engine).len();
+    shell.operation_set_app_setting(ROUND_PAGE_SIZE_KEY.into(), "true".into());
+    assert_eq!(sent(&engine).len(), before);
+}
+
+#[test]
+fn a_page_moved_to_another_room_takes_that_rooms_protection() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let home = current(&shell);
+    let (bank, _bank_tab) = room(&mut shell, &screen, "Bank", "bank.example");
+    protect(
+        &mut shell,
+        bank,
+        ProtectionOption::RoundPageSize,
+        Choice::On,
+    );
+    space_op(&mut shell, SpaceCommand::Switch(home));
+    shell.handle(Command::Open);
+    let page = active_id(&screen);
+    navigate_and_commit(&mut shell, page, "shop.example");
+    shell.handle(Command::Open);
+    navigate_and_commit(&mut shell, active_id(&screen), "other.example");
+
+    let calls = engine.calls().len();
+    let before = sent(&engine).len();
+    let moved = space_op(
+        &mut shell,
+        SpaceCommand::MoveTab {
+            tab: page,
+            space: bank,
+        },
+    );
+    assert_ne!(moved.outcome, OperationOutcome::Rejected);
+    assert_eq!(sent(&engine)[before..], [(page, ROUNDED)]);
+    // Both rooms keep Main sign-ins: the page itself is not rebuilt.
+    assert!(!engine.calls()[calls..]
+        .iter()
+        .any(|call| call.starts_with(&format!("create {page}"))));
+}
+
+#[test]
+fn the_reload_button_reloads_only_that_rooms_pages() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let home = current(&shell);
+    let home_tab = active_id(&screen);
+    navigate_and_commit(&mut shell, home_tab, "home.example");
+    let (bank, bank_tab) = room(&mut shell, &screen, "Bank", "bank.example");
+    let calls = engine.calls().len();
+    let reloaded = space_op(&mut shell, SpaceCommand::ReloadPages(bank));
+    assert_ne!(reloaded.outcome, OperationOutcome::Rejected);
+    let reloads: Vec<String> = engine.calls()[calls..]
+        .iter()
+        .filter(|call| call.starts_with("reload"))
+        .cloned()
+        .collect();
+    assert_eq!(reloads, [format!("reload {bank_tab}")]);
+    assert!(!reloads.contains(&format!("reload {home_tab}")));
+    let _ = home;
+
+    let foreign = space_op(&mut shell, SpaceCommand::ReloadPages(SpaceId::from(999)));
+    assert_eq!(foreign.reason, OperationReason::InvalidScope);
+    let unknown = protect(
+        &mut shell,
+        SpaceId::from(999),
+        ProtectionOption::Strict,
+        Choice::On,
+    );
+    assert_eq!(unknown.outcome, OperationOutcome::Rejected);
+    assert_eq!(unknown.reason, OperationReason::InvalidScope);
+}
+
+#[test]
+fn a_platform_without_room_protection_offers_and_takes_none() {
+    let (mut shell, engine, screen, _store) = browsed();
+    engine
+        .no_room_protection
+        .store(true, std::sync::atomic::Ordering::Release);
+    let (bank, _tab) = room(&mut shell, &screen, "Bank", "bank.example");
+    let state = last(&screen);
+    assert!(!state.protection_available);
+    assert!(state.spaces.iter().all(|space| space.protection.is_empty()));
+    let refused = protect(&mut shell, bank, ProtectionOption::Strict, Choice::On);
+    assert_eq!(refused.outcome, OperationOutcome::Rejected);
+    assert!(shell.spaces.get(bank).unwrap().protection.is_default());
+}

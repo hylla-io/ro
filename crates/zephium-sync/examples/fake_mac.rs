@@ -143,6 +143,7 @@ mod mac {
                     ],
                     pinned: vec![item(13, "https://wiki.example.com/", "Team wiki")],
                     login: None,
+                    protection: Default::default(),
                 },
                 LibSpace {
                     id: home.clone(),
@@ -151,6 +152,7 @@ mod mac {
                     essentials: vec![item(21, "https://news.example.com/", "News")],
                     pinned: Vec::new(),
                     login: None,
+                    protection: Default::default(),
                 },
             ],
             ..Library::default()

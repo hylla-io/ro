@@ -22,6 +22,7 @@ fn space(n: u32, name: &str, essentials: Vec<LibItem>, pinned: Vec<LibItem>) -> 
         essentials,
         pinned,
         login: None,
+        protection: RoomProtection::default(),
     }
 }
 
@@ -1382,4 +1383,353 @@ fn a_phone_sends_edits_of_sets_only_to_a_mac_that_takes_them() {
     assert!(report.removed.is_empty());
     assert_eq!(phone.outgoing().len(), 1);
     assert!(!phone.outgoing()[0].op.needs_logins());
+}
+
+// Per-room protection.
+
+/// A Mac that takes every protection option, with Work strict.
+fn with_protection() -> Library {
+    let mut lib = library();
+    lib.protection_options = Some(
+        ProtectionOption::ALL
+            .iter()
+            .map(|option| option.as_str().to_owned())
+            .collect(),
+    );
+    lib.spaces[0].protection.strict = Choice::On;
+    lib
+}
+
+fn protect(space: u32, option: &str, from: Choice, to: Choice) -> Op {
+    Op::SpaceProtect {
+        id: id(space),
+        option: option.into(),
+        change: Change { from, to },
+    }
+}
+
+#[test]
+fn a_room_changes_protection_only_from_what_the_sender_saw() {
+    let mut lib = with_protection();
+    let on = protect(2, "round_page_size", Choice::Inherit, Choice::On);
+    assert_eq!(run(&mut lib, &on), Outcome::Applied);
+    assert_eq!(lib.spaces[1].protection.round_page_size, Choice::On);
+    assert_eq!(
+        run(&mut lib, &on),
+        Outcome::Unchanged,
+        "a retry is no change"
+    );
+    let stale = protect(2, "round_page_size", Choice::Off, Choice::Inherit);
+    assert_eq!(run(&mut lib, &stale), Outcome::Conflict);
+    assert_eq!(
+        lib.spaces[1].protection.round_page_size,
+        Choice::On,
+        "a conflict changes nothing"
+    );
+    let back = protect(1, "strict", Choice::On, Choice::Inherit);
+    assert_eq!(run(&mut lib, &back), Outcome::Applied);
+    assert!(lib.spaces[0].protection.is_default());
+    assert_eq!(
+        run(&mut lib, &protect(9, "strict", Choice::Inherit, Choice::On)),
+        Outcome::Refused,
+        "a room that is gone"
+    );
+}
+
+#[test]
+fn a_mac_takes_only_the_protection_options_it_advertises() {
+    let only_size = || Library {
+        protection_options: Some(vec!["round_page_size".into(), "fingerprinting".into()]),
+        ..library()
+    };
+    let mut lib = only_size();
+    assert_eq!(
+        run(&mut lib, &protect(1, "strict", Choice::Inherit, Choice::On)),
+        Outcome::Refused,
+        "not advertised"
+    );
+    assert_eq!(
+        run(
+            &mut lib,
+            &protect(1, "fingerprinting", Choice::Inherit, Choice::On)
+        ),
+        Outcome::Refused,
+        "advertised, but this build does not know it"
+    );
+    assert_eq!(lib, only_size());
+    assert_eq!(
+        run(
+            &mut lib,
+            &protect(1, "round_page_size", Choice::Inherit, Choice::On)
+        ),
+        Outcome::Applied
+    );
+
+    let mut older = library();
+    for option in ProtectionOption::ALL {
+        let op = protect(1, option.as_str(), Choice::Inherit, Choice::On);
+        assert_eq!(run(&mut older, &op), Outcome::Refused, "{op:?}");
+        assert!(!older.takes(&op));
+    }
+    assert_eq!(older, library());
+}
+
+#[test]
+fn protection_and_its_edit_round_trip_as_tagged_json() {
+    let lib = with_protection();
+    let text = serde_json::to_value(&lib).unwrap();
+    assert_eq!(
+        text["protection_options"],
+        serde_json::json!([
+            "round_page_size",
+            "strict",
+            "tracking_codes",
+            "cookie_banners"
+        ])
+    );
+    assert_eq!(
+        text["spaces"][0]["protection"],
+        serde_json::json!({"strict": "on"})
+    );
+    assert!(
+        text["spaces"][1].get("protection").is_none(),
+        "a room on the app's settings writes nothing"
+    );
+    assert_eq!(serde_json::from_value::<Library>(text).unwrap(), lib);
+
+    let op = protect(1, "strict", Choice::On, Choice::Off);
+    let json = serde_json::json!({
+        "kind": "space_protect", "id": id(1), "option": "strict",
+        "change": {"from": "on", "to": "off"}
+    });
+    assert!(op.is_valid());
+    assert!(!op.needs_logins());
+    assert_eq!(serde_json::to_value(&op).unwrap(), json);
+    assert_eq!(serde_json::from_value::<Op>(json).unwrap(), op);
+
+    // A value from a newer device reads as Inherit; an unknown option is
+    // dropped, never a failure of the whole document.
+    let newer = serde_json::json!({
+        "spaces": [{
+            "id": id(1), "name": "Work",
+            "protection": {"strict": "maximum", "fingerprinting": "on", "tracking_codes": "on"}
+        }],
+        "protection_options": ["strict", "fingerprinting"]
+    });
+    let lib: Library = serde_json::from_value(newer).unwrap();
+    assert!(lib.is_valid());
+    assert_eq!(lib.spaces[0].protection.strict, Choice::Inherit);
+    assert_eq!(lib.spaces[0].protection.tracking_codes, Choice::On);
+}
+
+#[test]
+fn a_document_without_protection_is_what_an_older_mac_sends() {
+    let text = serde_json::to_value(library()).unwrap();
+    assert!(text.get("protection_options").is_none());
+    assert!(text["spaces"][0].get("protection").is_none());
+    let lib: Library = serde_json::from_value(serde_json::json!({
+        "spaces": [{"id": id(1), "name": "Work"}]
+    }))
+    .unwrap();
+    assert_eq!(lib.protection_options, None);
+    assert!(lib.spaces[0].protection.is_default());
+}
+
+#[test]
+fn edits_and_documents_of_protection_out_of_bounds_are_refused() {
+    for op in [
+        protect(1, "", Choice::Inherit, Choice::On),
+        protect(1, "Strict", Choice::Inherit, Choice::On),
+        protect(1, "strict mode", Choice::Inherit, Choice::On),
+        protect(1, &"a".repeat(33), Choice::Inherit, Choice::On),
+        Op::SpaceProtect {
+            id: "a b".into(),
+            option: "strict".into(),
+            change: Change {
+                from: Choice::Inherit,
+                to: Choice::On,
+            },
+        },
+    ] {
+        assert!(!op.is_valid(), "{op:?}");
+    }
+    assert!(protect(1, "fingerprinting", Choice::Inherit, Choice::On).is_valid());
+
+    let mut many = library();
+    many.protection_options = Some(
+        (0..=MAX_PROTECTION_OPTIONS)
+            .map(|n| format!("o{n}"))
+            .collect(),
+    );
+    assert!(!many.is_valid());
+    let mut odd = library();
+    odd.protection_options = Some(vec!["Strict!".into()]);
+    assert!(!odd.is_valid());
+    let mut none_yet = library();
+    none_yet.protection_options = Some(Vec::new());
+    assert!(none_yet.is_valid());
+}
+
+#[test]
+fn a_phone_sends_protection_only_to_a_mac_that_takes_it() {
+    let mut phone = phone();
+    let strict = protect(2, "strict", Choice::Inherit, Choice::On);
+    assert_eq!(
+        phone.edit(strict.clone()),
+        Ok(Outcome::Refused),
+        "an older Mac: never queued"
+    );
+    assert!(phone.queue.is_empty());
+
+    phone.merge("v2".into(), Some(with_protection()), &[]);
+    assert_eq!(phone.edit(strict.clone()), Ok(Outcome::Applied));
+    assert_eq!(phone.view().spaces[1].protection.strict, Choice::On);
+    phone
+        .edit(add(40, 2, Section::Essentials, "https://new.example/"))
+        .unwrap();
+    assert_eq!(phone.outgoing().len(), 2);
+
+    // Another Mac, not yet heard from: nothing goes past the first edit of
+    // protection.
+    phone.bind("mac_2");
+    phone.queue.insert(
+        0,
+        QueuedOp {
+            id: id(500),
+            op: add(41, 1, Section::Pinned, "https://first.example/"),
+        },
+    );
+    assert_eq!(
+        phone
+            .outgoing()
+            .iter()
+            .map(|queued| queued.id.as_str())
+            .collect::<Vec<_>>(),
+        [id(500).as_str()]
+    );
+
+    // A Mac that takes other options only: still held back.
+    let mut size_only = library();
+    size_only.protection_options = Some(vec!["round_page_size".into()]);
+    phone.merge("v3".into(), Some(size_only), &[]);
+    assert!(phone
+        .outgoing()
+        .iter()
+        .all(|queued| !matches!(queued.op, Op::SpaceProtect { .. })));
+}
+
+#[test]
+fn queued_protection_is_declined_when_the_mac_stops_advertising_it() {
+    let mut phone = phone();
+    phone.merge("v2".into(), Some(with_protection()), &[]);
+    let strict = protect(2, "strict", Choice::Inherit, Choice::On);
+    phone.edit(strict.clone()).unwrap();
+    phone
+        .edit(add(40, 2, Section::Essentials, "https://new.example/"))
+        .unwrap();
+
+    // The Mac went back to a build without protection.
+    let report = phone.merge("v3".into(), Some(library()), &[]);
+    assert_eq!(
+        report
+            .declined
+            .iter()
+            .map(|(queued, outcome)| (queued.op.clone(), *outcome))
+            .collect::<Vec<_>>(),
+        [(strict, Outcome::Refused)]
+    );
+    assert_eq!(phone.outgoing().len(), 1, "the rest still goes");
+    assert!(phone.view().spaces[1].protection.is_default());
+}
+
+#[test]
+fn an_older_phone_renames_a_room_and_the_mac_keeps_its_protection() {
+    /// Today's `LibSpace`, as a phone without protection decodes it.
+    #[derive(Debug, Serialize, Deserialize)]
+    struct OldLibSpace {
+        id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "SpaceLook::is_default")]
+        look: SpaceLook,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        login: Option<String>,
+        #[serde(default)]
+        essentials: Vec<LibItem>,
+        #[serde(default)]
+        pinned: Vec<LibItem>,
+    }
+    #[derive(Debug, Serialize, Deserialize)]
+    struct OldLibrary {
+        spaces: Vec<OldLibSpace>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        logins: Option<Vec<LibLoginSet>>,
+        #[serde(default)]
+        settings: LibrarySettings,
+    }
+    let mut mac = with_protection();
+    let sent = serde_json::to_string(&mac).unwrap();
+    let old: OldLibrary = serde_json::from_str(&sent).unwrap();
+    assert_eq!(old.spaces[0].name, "Work");
+    // Its own copy drops the field; it never sends the document back.
+    let saved = serde_json::to_value(&old).unwrap();
+    assert!(saved["spaces"][0].get("protection").is_none());
+
+    let rename = Op::SpaceUpdate {
+        id: old.spaces[0].id.clone(),
+        name: Some(Change {
+            from: old.spaces[0].name.clone(),
+            to: "Bank".into(),
+        }),
+        look: None,
+        login: None,
+    };
+    let wire = serde_json::to_string(&rename).unwrap();
+    let received: Op = serde_json::from_str(&wire).unwrap();
+    assert_eq!(run(&mut mac, &received), Outcome::Applied);
+    assert_eq!(mac.spaces[0].name, "Bank");
+    assert_eq!(mac.spaces[0].protection.strict, Choice::On, "kept");
+}
+
+#[test]
+fn a_restored_room_comes_back_with_its_protection_where_the_mac_takes_it() {
+    let mut lib = with_protection();
+    lib.spaces[0].protection.cookie_banners = Choice::Off;
+    let removed = apply(&mut lib, &Op::SpaceDelete { id: id(1) }, false, None)
+        .removed
+        .unwrap();
+    let ops = removed.restore_ops();
+    assert!(matches!(ops[0], Op::SpaceCreate { .. }));
+    assert_eq!(
+        ops[1..3],
+        [
+            protect(1, "strict", Choice::Inherit, Choice::On),
+            protect(1, "cookie_banners", Choice::Inherit, Choice::Off),
+        ]
+    );
+    for entry in [7, 8] {
+        lib.trash.push(TrashEntry {
+            id: entry,
+            removed_at: 100,
+            by: "iPad".into(),
+            removed: removed.clone(),
+        });
+    }
+    let mut takes = lib.clone();
+    assert_eq!(
+        run(&mut takes, &Op::TrashRestore { entry: 7 }),
+        Outcome::Applied
+    );
+    let space = takes.space(&id(1)).unwrap();
+    assert_eq!(space.protection.strict, Choice::On);
+    assert_eq!(space.protection.cookie_banners, Choice::Off);
+
+    // A Mac that no longer takes it gets the room back on the app's settings.
+    lib.protection_options = None;
+    assert_eq!(
+        run(&mut lib, &Op::TrashRestore { entry: 8 }),
+        Outcome::Applied
+    );
+    let space = lib.space(&id(1)).unwrap();
+    assert!(space.protection.is_default());
+    assert_eq!(urls(&space.essentials).len(), 2, "nothing else is lost");
 }

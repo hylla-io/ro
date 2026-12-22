@@ -130,6 +130,9 @@ pub fn handle_state(
     let library = Library {
         spaces: view.spaces,
         logins: view.logins,
+        // No Mac takes edits of room protection yet: the shell carries none
+        // until piece P1 adds it to the host's view.
+        protection_options: None,
         settings: LibrarySettings {
             careful_deletes: sidecar.careful_deletes()?,
         },
@@ -1212,6 +1215,7 @@ mod tests {
                 essentials: vec![page(51, &long)],
                 pinned: Vec::new(),
                 login: None,
+                protection: Default::default(),
             },
             open: vec![page(52, "https://short.example/")],
         };

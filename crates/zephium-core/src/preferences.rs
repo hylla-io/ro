@@ -72,8 +72,43 @@ pub const KEYS: &[&str] = &[
     "privacy.smartscreen",
     crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY,
     crate::link_privacy::REMOVE_TRACKING_CODES_KEY,
+    ROUND_PAGE_SIZE_KEY,
+    STRICT_KEY,
+    BLOCK_COOKIE_BANNERS_KEY,
+    COPY_CLEAN_LINKS_KEY,
     EXTENSION_UPDATE_CHECKS,
 ];
+
+/// The app's default for rounding a page's size down to a common one, in
+/// rooms that use the app setting. Off unless stored as "true".
+pub const ROUND_PAGE_SIZE_KEY: &str = "privacy.round-page-size";
+/// The app's default for strict rooms. Off unless stored as "true".
+pub const STRICT_KEY: &str = "privacy.strict";
+/// The app's default for the cookie-banner list. Off unless stored as "true".
+pub const BLOCK_COOKIE_BANNERS_KEY: &str = "privacy.block-cookie-banners";
+/// Whether "Copy Link" gives the address without tracking codes. On unless
+/// stored as "false".
+pub const COPY_CLEAN_LINKS_KEY: &str = "privacy.copy-clean-links";
+
+/// The stored [`ROUND_PAGE_SIZE_KEY`]: off unless explicitly "true".
+pub fn round_page_size(value: Option<&str>) -> bool {
+    value == Some("true")
+}
+
+/// The stored [`STRICT_KEY`]: off unless explicitly "true".
+pub fn strict(value: Option<&str>) -> bool {
+    value == Some("true")
+}
+
+/// The stored [`BLOCK_COOKIE_BANNERS_KEY`]: off unless explicitly "true".
+pub fn block_cookie_banners(value: Option<&str>) -> bool {
+    value == Some("true")
+}
+
+/// The stored [`COPY_CLEAN_LINKS_KEY`]: on unless explicitly "false".
+pub fn copy_clean_links(value: Option<&str>) -> bool {
+    value != Some("false")
+}
 
 /// Whether ro may ask Google for newer versions of installed store
 /// extensions: "allowed" or "refused". Unset means the person was not asked
@@ -363,6 +398,10 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
         | "privacy.smartscreen"
         | crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY
         | crate::link_privacy::REMOVE_TRACKING_CODES_KEY
+        | ROUND_PAGE_SIZE_KEY
+        | STRICT_KEY
+        | BLOCK_COOKIE_BANNERS_KEY
+        | COPY_CLEAN_LINKS_KEY
         | "focus.breaks" => {
             matches!(value, "true" | "false")
         }
@@ -432,6 +471,49 @@ mod tests {
             assert!(!value_allowed(key, "off"));
             assert!(!value_allowed(key, ""));
         }
+    }
+
+    #[test]
+    fn room_protection_defaults_are_known_keys_with_boolean_values() {
+        assert_eq!(
+            [
+                ROUND_PAGE_SIZE_KEY,
+                STRICT_KEY,
+                BLOCK_COOKIE_BANNERS_KEY,
+                COPY_CLEAN_LINKS_KEY
+            ],
+            [
+                "privacy.round-page-size",
+                "privacy.strict",
+                "privacy.block-cookie-banners",
+                "privacy.copy-clean-links"
+            ]
+        );
+        for key in [
+            ROUND_PAGE_SIZE_KEY,
+            STRICT_KEY,
+            BLOCK_COOKIE_BANNERS_KEY,
+            COPY_CLEAN_LINKS_KEY,
+        ] {
+            assert!(KEYS.contains(&key));
+            assert!(value_allowed(key, "true"));
+            assert!(value_allowed(key, "false"));
+            for refused in ["", "on", "off", "1", "TRUE", " true"] {
+                assert!(!value_allowed(key, refused), "{key}={refused:?}");
+            }
+        }
+        // Off by default: only an explicit "true" turns each on.
+        for read in [round_page_size, strict, block_cookie_banners] {
+            for value in [None, Some("false"), Some("on"), Some("")] {
+                assert!(!read(value), "{value:?}");
+            }
+            assert!(read(Some("true")));
+        }
+        // On by default: only an explicit "false" turns it off.
+        for value in [None, Some("true"), Some("off"), Some("")] {
+            assert!(copy_clean_links(value), "{value:?}");
+        }
+        assert!(!copy_clean_links(Some("false")));
     }
 
     #[test]

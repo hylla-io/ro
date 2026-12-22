@@ -569,6 +569,7 @@ impl LibraryModel {
                 essentials: Vec::new(),
                 pinned: Vec::new(),
                 login: None,
+                protection: Default::default(),
             });
         }
         let view = self.view();

@@ -145,6 +145,7 @@ mod tests {
             essentials: Vec::new(),
             pinned: Vec::new(),
             login: None,
+            protection: Default::default(),
         }
     }
 

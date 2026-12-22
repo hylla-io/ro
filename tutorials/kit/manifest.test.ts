@@ -1,7 +1,7 @@
 // From hylla-io/lara at 525f58d, tutorials/manifest.test.ts (Apache-2.0: see tutorials/kit/LICENSE). Changed for ro: node:test and a small expect (expect.ts) in place of bun:test; desk device, checked-on days and drawn pictures, ro's command.
 import { describe, test } from "node:test";
 import { expect } from "./expect.ts";
-import { helpEntry, indexVtt, parseManifest, staleLines, type TutorialManifest } from "./manifest.ts";
+import { helpEntry, indexVtt, parseManifest, pictureEntries, staleLines, type TutorialManifest } from "./manifest.ts";
 import { parseVtt } from "./timing.ts";
 
 const H = "a".repeat(64);
@@ -81,5 +81,29 @@ describe("ro's additions", () => {
     expect(() => parseManifest({ ...good, chapters: [{ ...good.chapters[0], picture: { id: "../x", checkedOn: "2026-12-22" } }] })).toThrow();
     expect(() => parseManifest({ ...good, chapters: [{ ...good.chapters[0], picture: { id: "x", checkedOn: "soon" } }] })).toThrow();
     expect(() => parseManifest({ ...good, device: "ipad" })).toThrow();
+  });
+  test("a chapter records every drawn picture its step shows, in order; picture stays the first", () => {
+    const three = [
+      { id: "app-store-tailscale", checkedOn: "2026-12-22" },
+      { id: "tailscale-vpn-alert", checkedOn: "2026-12-21" },
+      { id: "tailscale-sign-in", checkedOn: "2026-12-22" },
+    ];
+    const m = parseManifest(JSON.parse(JSON.stringify({ ...good, chapters: [{ ...good.chapters[0], picture: three[0], pictures: three }, good.chapters[1]] })));
+    expect(m.chapters[0]!.pictures).toEqual(three);
+    expect(m.chapters[0]!.picture).toEqual(three[0]);
+    expect(m.chapters[1]!.pictures).toBe(undefined);
+    expect(() => parseManifest({ ...good, chapters: [{ ...good.chapters[0], pictures: "tailscale-sign-in" }] })).toThrow();
+    expect(() => parseManifest({ ...good, chapters: [{ ...good.chapters[0], pictures: [{ id: "x", checkedOn: "soon" }] }] })).toThrow();
+    expect(() => parseManifest({ ...good, chapters: [{ ...good.chapters[0], picture: three[1], pictures: three }] })).toThrow();
+  });
+  test("the recorder's entries for a step: none, one, or all of them with each one's day", () => {
+    const day: Record<string, string> = { a: "2026-12-20", b: "2026-12-22" };
+    const cases: [readonly string[] | undefined, object][] = [
+      [undefined, {}],
+      [[], {}],
+      [["a"], { picture: { id: "a", checkedOn: "2026-12-20" }, pictures: [{ id: "a", checkedOn: "2026-12-20" }] }],
+      [["a", "b"], { picture: { id: "a", checkedOn: "2026-12-20" }, pictures: [{ id: "a", checkedOn: "2026-12-20" }, { id: "b", checkedOn: "2026-12-22" }] }],
+    ];
+    for (const [ids, want] of cases) expect(pictureEntries(ids, (id) => day[id]!)).toEqual(want);
   });
 });

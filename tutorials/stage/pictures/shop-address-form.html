@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A shop's form, with ro's Fill Address button (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+    <style>
+      .form { max-width: 560px; padding: 24px 28px; }
+      .field { display: grid; gap: 6px; margin: 0 0 14px; position: relative; }
+      .field > span, .field > label { font-weight: 600; font-size: 14px; }
+      .field input { font: inherit; font-size: 15px; padding: 9px 10px; border: 1px solid #cdd3da; border-radius: 6px; }
+      /* ro's button and menu, which macOS draws over the page in the app: the page cannot see them. */
+      .chip { position: absolute; left: calc(100% + 14px); bottom: 5px; white-space: nowrap; border: 1px solid #c4c9d0; border-radius: 7px; padding: 5px 12px; min-height: 30px; background: #f4f5f7; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+      .menu { position: absolute; left: calc(100% + 14px); top: calc(100% + 4px); width: 240px; padding: 5px; border-radius: 9px; background: rgba(246,247,249,.98); box-shadow: 0 8px 28px rgba(20,30,45,.25); border: 1px solid #d0d4da; z-index: 2; }
+      .menu [role="menuitem"] { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 5px; font-size: 14px; min-height: 30px; }
+      .menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus { background: #2f6fde; color: #fff; outline: none; }
+      .menu [aria-disabled="true"] { color: #8a9099; }
+      .menu [aria-disabled="true"]:hover { background: none; color: #8a9099; }
+    </style>
+  </head>
+  <body>
+    <main class="web">
+      <header><span class="mark">Shop</span><strong>shop.example</strong><span class="note" style="margin-left:auto">https</span></header>
+      <form class="form" aria-label="Delivery address" onsubmit="return false">
+        <h1 style="font-size:24px;margin:0 0 16px">Delivery address</h1>
+        <div class="field">
+          <label for="first"><span>First name</span></label><input id="first" autocomplete="off" />
+          <button type="button" class="chip" id="chip" hidden title="Fills this form with an address you keep in ro. The page gets nothing until you pick one.">Fill Address…</button>
+          <div class="menu" role="menu" aria-label="Fill this form with" id="menu" hidden>
+            <button type="button" role="menuitem" aria-disabled="true" tabindex="-1">Fill this form with</button>
+            <button type="button" role="menuitem" id="pick-work">Work (this room)</button>
+            <button type="button" role="menuitem" id="pick-home">Home</button>
+          </div>
+        </div>
+        <label class="field"><span>Last name</span><input id="last" autocomplete="off" /></label>
+        <label class="field"><span>Street address</span><input id="street" autocomplete="off" /></label>
+        <label class="field"><span>City</span><input id="city" autocomplete="off" /></label>
+        <label class="field"><span>Postal code</span><input id="postal" autocomplete="off" /></label>
+        <label class="field"><span>Email</span><input id="email" autocomplete="off" /></label>
+        <p role="status" id="filled" style="min-height:1.4em;margin:0"></p>
+        <p class="note" style="margin-top:18px">A drawing of a made-up shop's form. ro's Fill Address button and its menu are drawn by macOS in the app, over the page; they may look different.</p>
+      </form>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const cards = {
+        // What the tutorial typed into each address in Settings: ro fills only what an address holds.
+        "pick-work": { first: "Alex", last: "Sample", city: "Exampleby" },
+        "pick-home": { first: "Alex", last: "Sample", city: "Sampleton" },
+      };
+      $("first").addEventListener("pointerdown", () => { $("chip").hidden = false; });
+      $("first").addEventListener("focus", () => { $("chip").hidden = false; });
+      $("chip").addEventListener("click", (event) => { event.preventDefault(); $("menu").hidden = false; $("pick-work").focus(); });
+      for (const id of Object.keys(cards)) $(id).addEventListener("click", () => {
+        for (const field of ["first", "last", "street", "city", "postal", "email"]) $(field).value = cards[id][field] ?? "";
+        $("menu").hidden = true;
+        $("chip").hidden = true;
+        $("filled").textContent = "Form filled.";
+      });
+    </script>
+  </body>
+</html>

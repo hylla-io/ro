@@ -26,7 +26,7 @@ export const PAGES: readonly { readonly file: string; readonly title: string; re
 
 /** The prompt a person copies into their own agent. Short, and safe: the agent never asks for a secret. */
 export const AGENT_PROMPT = [
-  "Help me set up ro, one step at a time.",
+  "Help me with ro, one step at a time.",
   "First read " + SITE + "llms.txt, and use the tutorial it lists for what I want to do.",
   "Give me one step, then wait until I say it is done.",
   "Tell me the date each step was checked.",
@@ -63,7 +63,12 @@ export function tutorialMarkdown(l: Listed): string {
   const out: string[] = [];
   out.push("# " + t.title, "", "> " + t.summary, "");
   out.push("Checked on " + longDate(t.checkedOn) + ". Where: " + t.where + ".", "");
-  out.push("Screens that are not ro's, such as Tailscale's and Apple's, can change. Each step says when it was last checked, and against which page.", "");
+  out.push(
+    t.steps.some((s) => (s.sources ?? []).length > 0)
+      ? "Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page."
+      : "Every step shows ro's own screens, as they were on the day above.",
+    "",
+  );
   out.push("## For an agent", "");
   out.push("Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.", "");
   out.push("## Steps", "");

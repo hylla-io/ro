@@ -8,6 +8,13 @@ To walk a person through a task: pick the tutorial below, give one step at a tim
 
 - [Set up sync between your Mac and your iPhone](https://ro.hylla.io/tutorials/sync-mac-iphone.md): Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between. Checked on 22 December 2026.
 - [Rooms: keep parts of your life apart](https://ro.hylla.io/tutorials/rooms.md): A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins. Checked on 22 December 2026.
+- [Strict rooms: what strict turns on and what may break](https://ro.hylla.io/tutorials/strict-rooms.md): Make one room strict, such as the room for your bank. Strict turns on three privacy choices, and some sites may not work in it. Checked on 22 December 2026.
+- [Sign-ins per room: two accounts on one site](https://ro.hylla.io/tutorials/sign-ins-per-room.md): Give a room its own sign-ins. Then one site can have your own account in one room and your work account in another. Checked on 22 December 2026.
+- [Links without tracking codes](https://ro.hylla.io/tutorials/links-without-tracking-codes.md): ro can take the codes that only say who clicked out of the links you open and the links you copy. The rest of the link stays. Checked on 22 December 2026.
+- [Forget on quit, per room](https://ro.hylla.io/tutorials/forget-on-quit.md): A room can forget its sign-ins and site data each time ro quits. Its tabs, your history, bookmarks and passwords stay. Checked on 22 December 2026.
+- [A warning before pages without https](https://ro.hylla.io/tutorials/https-warning.md): Turn it on, and ro tries https first, then warns you before a page that has none. You can still open it. Checked on 22 December 2026.
+- [Report a fault to GitHub](https://ro.hylla.io/tutorials/report-a-fault.md): Write a report in ro, read every word, then open GitHub and send it there. ro copies your picture, and you paste it. ro uploads nothing. Checked on 22 December 2026.
+- [Fill your address, a different one per room](https://ro.hylla.io/tutorials/fill-your-address.md): Keep a few addresses in ro, and give each room its own. A form gets nothing until you pick one. Checked on 22 December 2026.
 
 ## Pages
 

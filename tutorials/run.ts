@@ -25,7 +25,7 @@ import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hashOf, type Listed, TUTORIALS } from "./all.ts";
 import { posterIndex, sayOf, VIEWPORTS } from "./kit/format.ts";
-import { type ChapterEntry, indexVtt, parseManifest, type TutorialManifest } from "./kit/manifest.ts";
+import { type ChapterEntry, indexVtt, parseManifest, pictureEntries, type TutorialManifest } from "./kit/manifest.ts";
 import { type CachedNarrator, cachedNarrator, type Clip, fakeNarrator, memoryEdges, narrateAll, placeWavs } from "./kit/narration.ts";
 import { type Played, playTutorial } from "./kit/play.ts";
 import type { Browser, Page } from "./kit/pw.ts";
@@ -251,7 +251,7 @@ async function record(browser: Browser, world: World, l: Listed, narrator: Cache
   const spans = timeline.spans.map((sp) => ({ startMs: sp.startMs - trimMs, endMs: Math.min(sp.endMs, ffmpeg !== null ? endMs : Infinity) - trimMs }));
   const chapters: ChapterEntry[] = t.steps.map((st, i) => ({
     title: chapterTitle(sayOf(st)), say: sayOf(st), startMs: spans[i]!.startMs, endMs: spans[i]!.endMs, still: stills[i]!, audio: audio[i]!.file, audioMs: audio[i]!.ms,
-    ...(st.picture === undefined ? {} : { picture: { id: st.picture, checkedOn: pictureById(st.picture).checkedOn } }),
+    ...pictureEntries(st.pictures, (id) => pictureById(id).checkedOn),
   }));
   const cues = captionCues(t.steps.flatMap((st, i) => st.beats.map((b, j) => ({ say: b.say, startMs: timeline.beats[i]![j]!.startMs - trimMs, cueEndMs: timeline.beats[i]![j]!.cueEndMs - trimMs }))));
   await writeFile(join(work, "captions.vtt"), toVtt(cues));

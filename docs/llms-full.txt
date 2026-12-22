@@ -8,7 +8,7 @@
 
 Checked on 22 December 2026. Where: Settings › Sync on the Mac, and Settings on the iPhone.
 
-Screens that are not ro's, such as Tailscale's and Apple's, can change. Each step says when it was last checked, and against which page.
+Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page.
 
 ### For an agent
 
@@ -109,7 +109,7 @@ Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutori
 
 Checked on 22 December 2026. Where: The tab grid and the room editor, on iPhone; the Mac has rooms too.
 
-Screens that are not ro's, such as Tailscale's and Apple's, can change. Each step says when it was last checked, and against which page.
+Every step shows ro's own screens, as they were on the day above.
 
 ### For an agent
 
@@ -145,3 +145,315 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 - Only the names of sign-ins sync, so you sign in to a site once on each device.
 
 Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/rooms/video.mp4, with captions beside it.
+
+## Strict rooms: what strict turns on and what may break
+
+> Make one room strict, such as the room for your bank. Strict turns on three privacy choices, and some sites may not work in it.
+
+Checked on 22 December 2026. Where: Edit Room on the Mac, under Privacy.
+
+Every step shows ro's own screens, as they were on the day above.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. A strict room is for a part of your life you keep private,…
+
+- A strict room is for a part of your life you keep private, such as your bank.
+- Click the room's name at the top of the column, then the pencil next to Bank.
+- Edit Room shows the room's name, its look, its sign-ins and its privacy.
+
+#### 2. Under Privacy, set Strict to On
+
+- Under Privacy, set Strict to On.
+- Three rows now say On (strict): Remove tracking codes, Block cookie banners, and Warn before pages without https.
+- On macOS 27 or later, links to other sites also do not say where you came from.
+- On macOS 27 or later, sites are also asked not to sell or share your data.
+- Strict does not round the page size: set that row yourself if you want it.
+
+#### 3. Nothing reloads: the choice applies as pages load
+
+- Nothing reloads: the choice applies as pages load.
+- To use it now, click Reload this room's pages.
+
+#### 4. Some things may not work in a strict room
+
+- Some things may not work in a strict room.
+- Some card payment checks, and some sign-ins that pass between sites, can fail.
+- Embedded videos, and pictures a site shows only on its own pages, may not load.
+- If a site breaks, open its site information and choose Turn off strict for this room.
+- When you are done here, click Done.
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/strict-rooms/video.mp4, with captions beside it.
+
+## Sign-ins per room: two accounts on one site
+
+> Give a room its own sign-ins. Then one site can have your own account in one room and your work account in another.
+
+Checked on 22 December 2026. Where: Edit Room on the Mac, under Sign-ins.
+
+Every step shows ro's own screens, as they were on the day above.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. At first, all your rooms share one set of sign-ins, called…
+
+- At first, all your rooms share one set of sign-ins, called Main.
+- So a site knows you as the same person in every room.
+- Give a room its own sign-ins, and it can hold a second account on the same site.
+
+#### 2. Open Edit Room for your Work room
+
+- Open Edit Room for your Work room.
+- Under Sign-ins, choose New sign-ins.
+- Type a name for them, such as Work, and click Add.
+
+#### 3. The room has open pages, so ro asks first: they reload, and…
+
+- The room has open pages, so ro asks first: they reload, and you may be signed out there.
+- Click Change.
+- Open Edit Room for Work again: under Sign-ins, it now says Work.
+
+#### 4. Sites in the Work room keep their own sign-ins, and…
+
+- Sites in the Work room keep their own sign-ins, and extensions do not run in its tabs yet.
+- Now sign in to your work account in the Work room.
+- In your other rooms, the same site still knows your own account.
+- Your linked devices get the name of these sign-ins, not the sign-ins themselves.
+- Click Done to close Edit Room.
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/sign-ins-per-room/video.mp4, with captions beside it.
+
+## Links without tracking codes
+
+> ro can take the codes that only say who clicked out of the links you open and the links you copy. The rest of the link stays.
+
+Checked on 22 December 2026. Where: Settings › Privacy & security › Tracking on the Mac, and Copy Link.
+
+Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. Many links carry codes that only say who clicked, such as…
+
+- Many links carry codes that only say who clicked, such as utm_source or fbclid.
+- In Settings, under Privacy and security, find Tracking.
+- Copy links without tracking codes is on from the start.
+
+#### 2. Remove tracking codes from links is off until you turn it on
+
+- Remove tracking codes from links is off until you turn it on.
+- Turn it on, and a link that takes you to another site loses those codes before the page loads.
+- Links within one site keep their codes, and so do sites where you paused protection.
+- Each room can choose for itself, and a strict room always removes them.
+
+#### 3. ro's list holds 33 names, such as gclid, fbclid and…
+
+- ro's list holds 33 names, such as gclid, fbclid and mkt_tok, and every name that starts with utm_.
+- A name that is not on the list, such as id, stays, and so does the rest of the link.
+
+#### 4. To copy a link without its codes, right-click a tab, and…
+
+- To copy a link without its codes, right-click a tab, and choose Copy Link.
+- The copy keeps id=7, and leaves out utm_source and fbclid.
+- When codes were left out, the same menu also offers Copy Link with Tracking Codes, which keeps them.
+- Copy Link in the Edit menu, Shift-Command-C, also leaves them out.
+- Copy Link in a page's own right-click menu belongs to WebKit, and keeps the codes.
+
+Checked on 22 December 2026 against:
+- [ro's site: Copy links without tracking codes](https://ro.hylla.io/protection.html#copy-links), checked on 22 December 2026
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/links-without-tracking-codes/video.mp4, with captions beside it.
+
+## Forget on quit, per room
+
+> A room can forget its sign-ins and site data each time ro quits. Its tabs, your history, bookmarks and passwords stay.
+
+Checked on 22 December 2026. Where: Edit Room on the Mac, under Privacy.
+
+Every step shows ro's own screens, as they were on the day above.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. Forget on quit makes one room forget its sign-ins and site…
+
+- Forget on quit makes one room forget its sign-ins and site data each time ro quits.
+- Open Edit Room for the room, such as Shopping.
+- Forget on quit is under Privacy, and it is off at first.
+
+#### 2. Turn it on, and ro asks first
+
+- Turn it on, and ro asks first.
+- It names the rooms that use the same sign-ins: they forget too.
+- Your linked devices with this version of ro forget this room too.
+- Click Turn on.
+
+#### 3. When ro quits, the room's cookies, local storage, caches…
+
+- When ro quits, the room's cookies, local storage, caches and other site data are wiped.
+- You are signed out of its sites, but its tabs stay open.
+- History, bookmarks, the list of downloads, passwords and passkeys stay.
+
+#### 4. If ro stops before the wipe ends, the next start wipes first
+
+- If ro stops before the wipe ends, the next start wipes first.
+- To make one room forget alone, give it its own sign-ins first.
+- Turn it off to stop: nothing more is wiped, and what was wiped does not come back.
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/forget-on-quit/video.mp4, with captions beside it.
+
+## A warning before pages without https
+
+> Turn it on, and ro tries https first, then warns you before a page that has none. You can still open it.
+
+Checked on 22 December 2026. Where: Settings › Privacy & security › Tracking on the Mac, and the page itself.
+
+Every step shows ro's own screens, as they were on the day above.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. A page without https travels in the clear, so others on the…
+
+- A page without https travels in the clear, so others on the network can read it and change it.
+- In Settings, under Privacy and security, turn on Warn before pages without https.
+- Each room can choose for itself, and a strict room always warns.
+
+#### 2. When you open a plain http address, ro first tries the same…
+
+- When you open a plain http address, ro first tries the same address with https.
+- An address with an IP number, or with its own port, is not tried first.
+- If the site has no https, ro shows This page is not private in place of the page.
+
+#### 3. Go back is chosen first, so Return takes you back
+
+- Go back is chosen first, so Return takes you back.
+- Open anyway opens that site in this room until you quit ro.
+- ro does not store or sync that choice.
+
+#### 4. Your own network gets no warning: localhost, names such as…
+
+- Your own network gets no warning: localhost, names such as nas.local, and your tailnet.
+- The warning is for whole pages: a picture inside a page follows WebKit's own rules.
+- To stop the warnings, turn the setting off, or set a room's own choice to Off.
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/https-warning/video.mp4, with captions beside it.
+
+## Report a fault to GitHub
+
+> Write a report in ro, read every word, then open GitHub and send it there. ro copies your picture, and you paste it. ro uploads nothing.
+
+Checked on 22 December 2026. Where: Help › Report a fault… on the Mac (Control-Command-R), and the bar after a screenshot on iPhone.
+
+Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. To report a fault on your Mac, press Control-Command-R, or…
+
+- To report a fault on your Mac, press Control-Command-R, or choose Help, then Report a fault.
+- Answer the questions: the first line of your first answer becomes the title.
+
+#### 2. To add a screenshot, click Add a picture, or paste one
+
+- To add a screenshot, click Add a picture, or paste one.
+- Device info goes in only if you tick it.
+- Under This is what will be sent, read every word first.
+
+#### 3. Click Open GitHub: ro copies the picture, and opens GitHub…
+
+- Click Open GitHub: ro copies the picture, and opens GitHub in a new tab.
+- ro uploads nothing: GitHub's form opens with your words in it.
+- Click Done to close the sheet.
+
+#### 4. On GitHub, click in the box What happened, and paste the…
+
+- On GitHub, click in the box What happened, and paste the picture with Command-V.
+- You need a GitHub account, and your report there is public.
+- Read it once more, then create the issue on GitHub's page.
+
+Checked on 22 December 2026 against:
+- [GitHub Docs: Creating an issue, from a URL query (no date on the page)](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue), checked on 22 December 2026
+- [GitHub Docs: Attaching files (no date on the page)](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files), checked on 22 December 2026
+- [ro's issue form for a fault, the one the report fills](https://github.com/hylla-io/ro/blob/main/.github/ISSUE_TEMPLATE/bug_report.yml), checked on 22 December 2026
+
+#### 5. On iPhone, take a screenshot: press the side button and the…
+
+- On iPhone, take a screenshot: press the side button and the volume up button together.
+- In ro, a small bar then asks if you want to report a fault.
+- Tap Report a fault, then pick the screenshot from Photos.
+- ro does not see the screenshot: you pick it yourself.
+
+Checked on 22 December 2026 against:
+- [Apple iPhone User Guide: Take a screenshot on iPhone (no date on the page)](https://support.apple.com/guide/iphone/take-a-screenshot-iphc872c0115/ios), checked on 22 December 2026
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/report-a-fault/video.mp4, with captions beside it.
+
+## Fill your address, a different one per room
+
+> Keep a few addresses in ro, and give each room its own. A form gets nothing until you pick one.
+
+Checked on 22 December 2026. Where: Settings › Privacy & security › Addresses on the Mac, and a form on a secure page.
+
+Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. On a Mac with macOS 27 or later, ro can fill your name and…
+
+- On a Mac with macOS 27 or later, ro can fill your name and address into a form.
+- In Settings, under Privacy and security, find Addresses, and click Type an address.
+- Give it a label, such as Work, fill in what you want, and click Save.
+
+#### 2. Add a second one the same way, such as Home
+
+- Add a second one the same way, such as Home.
+- Give it another city, and click Save.
+- Your addresses stay on this Mac, and they do not sync.
+
+#### 3. Under Address in each room, pick Work for the Work room,…
+
+- Under Address in each room, pick Work for the Work room, and Home for Personal.
+- A strict room fills no address until you choose one here.
+
+#### 4. On a secure page in the Work room, click a name or address…
+
+- On a secure page in the Work room, click a name or address field.
+- Click Fill Address beside it: the Work room's address comes first.
+- Pick one, and ro fills that form's fields.
+
+Checked on 22 December 2026 against:
+- [ro's site: Privacy, what ro keeps (Addresses)](https://ro.hylla.io/privacy.html), checked on 22 December 2026
+
+#### 5. The page gets nothing until you pick, and ro never sends…
+
+- The page gets nothing until you pick, and ro never sends the form for you.
+- ro fills only fields you can see, and never a password or a card number.
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/fill-your-address/video.mp4, with captions beside it.

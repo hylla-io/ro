@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ro's menu for a tab (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+    <style>
+      .window { display: flex; min-height: 896px; background: #eef0f3; }
+      .column { width: 280px; padding: 16px 10px; }
+      .tab { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: 8px; font-size: 13px; }
+      .tab.on { background: #dde1e7; }
+      .tab i { width: 16px; height: 16px; border-radius: 4px; background: #c9ced6; }
+      .page { flex: 1; margin: 8px 8px 8px 0; border-radius: 10px; background: #fff; padding: 28px 36px; }
+      .menu { position: absolute; left: 150px; top: 60px; width: 260px; padding: 5px; border-radius: 9px; background: rgba(246,247,249,.98); box-shadow: 0 8px 28px rgba(20,30,45,.25); border: 1px solid #d0d4da; }
+      .menu [role="menuitem"] { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 5px; font-size: 14px; min-height: 30px; }
+      .menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus { background: #2f6fde; color: #fff; outline: none; }
+      .menu hr { border: 0; border-top: 1px solid #d6d9de; margin: 4px 8px; }
+      .links { display: grid; gap: 10px; margin-top: 20px; font-size: 15px; }
+      .links code { font-size: 15px; background: #f3f5f8; padding: 3px 6px; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <main class="window">
+      <div class="column">
+        <div class="tab on" id="tab"><i></i>news.example</div>
+        <div class="tab"><i></i>mail.example</div>
+        <div class="menu" role="menu" aria-label="Tab" id="menu" hidden>
+          <button type="button" role="menuitem">Refresh</button>
+          <button type="button" role="menuitem">Duplicate Tab</button>
+          <button type="button" role="menuitem" id="copy">Copy Link</button>
+          <button type="button" role="menuitem" id="copy-codes">Copy Link with Tracking Codes</button>
+          <button type="button" role="menuitem">Bookmark Tab</button>
+          <button type="button" role="menuitem">Clear Data for This Site…</button>
+          <hr />
+          <button type="button" role="menuitem">Add to Essentials</button>
+          <button type="button" role="menuitem">Open in Split View</button>
+          <hr />
+          <button type="button" role="menuitem">Close Tab</button>
+        </div>
+      </div>
+      <div class="page">
+        <h1 style="font-size:24px;margin:0">news.example</h1>
+        <div class="links">
+          <div>The tab's link: <code>https://news.example/story?id=7&amp;utm_source=letter&amp;fbclid=made-up</code></div>
+          <div role="status" id="copied"></div>
+        </div>
+        <p class="note" style="margin-top:40px">A drawing of ro's menu for a tab, which macOS draws in the app. It may look different.</p>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      $("tab").addEventListener("contextmenu", (event) => { event.preventDefault(); $("menu").hidden = false; $("copy").focus(); });
+      $("copy").addEventListener("click", () => { $("menu").hidden = true; $("copied").innerHTML = "ro copied: <code>https://news.example/story?id=7</code>"; });
+      $("copy-codes").addEventListener("click", () => { $("menu").hidden = true; $("copied").innerHTML = "ro copied: <code>https://news.example/story?id=7&amp;utm_source=letter&amp;fbclid=made-up</code>"; });
+    </script>
+  </body>
+</html>

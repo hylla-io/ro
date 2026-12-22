@@ -4,7 +4,7 @@
 
 Checked on 22 December 2026. Where: The tab grid and the room editor, on iPhone; the Mac has rooms too.
 
-Screens that are not ro's, such as Tailscale's and Apple's, can change. Each step says when it was last checked, and against which page.
+Every step shows ro's own screens, as they were on the day above.
 
 ## For an agent
 

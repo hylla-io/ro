@@ -1,8 +1,10 @@
 /**
  * The stage: one screen at a time, and a line above it that says on which device, what it is, and for a drawn picture
  * the day it was checked. ro's screens stay loaded while another shows, so their state carries on. Runs in the browser;
- * a tutorial calls window.__stage.show through tutorials/scenes.ts.
+ * a tutorial calls window.__stage.show through tutorials/scenes.ts. The stage notes each drawn picture it shows, so the
+ * suite can check that a step names every picture it shows (__stage.takeShown).
  */
+import type { MacView } from "./mac.ts";
 export interface Scene {
   readonly screen: "mac" | "phone" | "picture";
   /** For a picture: its file under pictures/, and which frame it sits in. */
@@ -14,6 +16,25 @@ export interface Scene {
   readonly checked?: string;
   /** For the phone: start it linked to the Mac. */
   readonly paired?: boolean;
+  /** For the Mac: which of its screens, and whether it starts linked to my-iphone (kept from its first load). */
+  readonly mac?: MacView;
+  readonly linked?: boolean;
+}
+
+/** The pictures shown since the last call, in order. */
+const shown: string[] = [];
+function takeShown(): string[] {
+  return shown.splice(0);
+}
+
+/** ro on the Mac: loaded once, linked or not as first asked. */
+function macSrc(frame: HTMLIFrameElement, linked: boolean | undefined): string {
+  return frame.dataset.src ?? "/tutorial/mac.html" + (linked === true ? "?linked" : "");
+}
+
+async function macShow(frame: HTMLIFrameElement, view: MacView | undefined): Promise<void> {
+  if (view === undefined) return;
+  await (frame.contentWindow as unknown as { __mac: { show(v: MacView): Promise<void> } }).__mac.show(view);
 }
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,13 +63,15 @@ async function show(scene: Scene): Promise<void> {
     scene.screen === "mac" ? "mac" : scene.screen === "phone" ? "phone" : scene.frame === "phone" ? "picture-phone" : "picture-desk";
   const frame = byId<HTMLIFrameElement>(target);
   if (scene.screen === "mac") {
-    await loaded(frame, "/tutorial/mac.html");
+    await loaded(frame, macSrc(frame, scene.linked));
     await ready(frame);
+    await macShow(frame, scene.mac);
   } else if (scene.screen === "phone") {
     await loaded(frame, "/tutorial/phone.html" + (scene.paired === true ? "?paired" : ""));
     await ready(frame);
   } else {
     await loaded(frame, "/tutorial/pictures/" + scene.picture + ".html");
+    shown.push(scene.picture ?? "");
   }
   for (const id of frames) byId(id).hidden = id !== target;
   byId("phone-frame").hidden = target !== "phone" && target !== "picture-phone";
@@ -58,9 +81,9 @@ async function show(scene: Scene): Promise<void> {
 }
 
 /** Loads ro's screens before they show, so the two devices can talk from the start (a pairing link, an approval). */
-async function preload(which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean }): Promise<void> {
+async function preload(which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean }): Promise<void> {
   if (which.mac === true) {
-    await loaded(byId<HTMLIFrameElement>("mac"), "/tutorial/mac.html");
+    await loaded(byId<HTMLIFrameElement>("mac"), macSrc(byId<HTMLIFrameElement>("mac"), which.linked));
     await ready(byId<HTMLIFrameElement>("mac"));
   }
   if (which.phone === true) {
@@ -69,5 +92,5 @@ async function preload(which: { readonly mac?: boolean; readonly phone?: boolean
   }
 }
 
-(window as unknown as { __stage: { show: typeof show; preload: typeof preload } }).__stage = { show, preload };
+(window as unknown as { __stage: { show: typeof show; preload: typeof preload; takeShown: typeof takeShown } }).__stage = { show, preload, takeShown };
 document.documentElement.dataset.ready = "1";

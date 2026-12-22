@@ -171,6 +171,14 @@ test("a code shows and waits for the device to scan; nothing reads as linked", a
   await expect
     .element(dialog.getByText("Open the Camera on your iPhone or iPad and point it at this code"))
     .toBeVisible();
+  // Apple's own words: the Camera shows a link at the bottom of the screen.
+  await expect
+    .element(
+      dialog.getByText(
+        "Then tap the link at the bottom of the Camera screen, and tap Pair. You approve the device here next.",
+      ),
+    )
+    .toBeVisible();
   await expect
     .element(dialog.getByRole("status"))
     .toHaveTextContent("Waiting for the device to scan…");

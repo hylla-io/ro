@@ -1,18 +1,20 @@
 /**
  * The Mac's native side for the tutorial stage: everything the frame's bindings export, with commands and events
  * answered here instead of by the Rust core. Settings › Sync works as it does on a Mac with Tailscale connected, under
- * made-up names; a phone that asks to link (over the stage's bus) shows up to approve. A command no tutorial needs
+ * made-up names; a phone that asks to link (over the stage's bus) shows up to approve. The main window's rooms,
+ * Settings › Privacy & security, the report sheet and a page without https answer from mac-world.ts. A command no tutorial needs
  * answers nothing (null), as the frame's look benches do, and is noted in window.__tutUnknown for the suite to see.
  * The world (tutorials/world.ts) swaps this module in for every import of the real one.
  */
 export * from "../../frame/src/shared/ipc/bindings.ts";
 import type { commands as RealCommands, events as RealEvents, SyncDevice, SyncLinkCode, SyncLinkRequest, SyncLinkState, SyncStatus } from "../../frame/src/shared/ipc/bindings.ts";
 import { CODE, LINK, listen, NAMES, send } from "./bus.ts";
+import * as world from "./mac-world.ts";
 
 const now = () => Math.floor(Date.now() / 1000);
 
 let enabled = true;
-let devices: SyncDevice[] = [];
+let devices: SyncDevice[] = world.isLinked() ? [{ id: "dev-iphone", name: NAMES.phone, kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60 }] : [];
 let requests: SyncLinkRequest[] = [];
 let link: { readonly id: string; readonly name: string; state: SyncLinkState["state"] } | null = null;
 
@@ -92,6 +94,26 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
     return true;
   },
   chromeModal: async () => undefined,
+  // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).
+  tabsBootstrap: world.tabsBootstrap,
+  spacesUpdate: world.spacesUpdate,
+  spacesAnswer: world.spacesAnswer,
+  spacesSetProtection: world.spacesSetProtection,
+  spacesReloadPages: async () => world.OK,
+  spacesSwitch: world.spacesSwitch,
+  settingGet: world.settingGet,
+  settingSet: world.settingSet,
+  searchShortcutDefaults: async () => [],
+  syncDevices: world.syncDevices,
+  blockerStatus: world.blockerStatus,
+  sitePermissions: world.sitePermissions,
+  browserCredentialCapability: world.browserCredentialCapability,
+  addressesContactsMissing: async () => [],
+  reportDevice: world.reportDevice,
+  reportCrashNote: async () => null,
+  browserOpenUrl: world.browserOpenUrl,
+  tabsLeaveBlockedPage: world.tabsLeaveBlockedPage,
+  tabsContinuePastBlock: world.tabsContinuePastBlock,
 };
 
 export const commands = new Proxy(known, {

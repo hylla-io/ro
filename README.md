@@ -68,14 +68,18 @@ What is planned and not built yet. No dates.
   signal and the removal of tracking codes from links work on Mac, iPhone
   and iPad today. Windows and Linux will get both.
 - **Several computers.** Today one Mac is the hub for your phones and
-  tablets. Next: more than one computer, with one of them as the main one,
-  and a room that names the computer its agent work runs on, with a
-  fallback order you set.
+  tablets. Next: more than one computer. Each room, project or applet names
+  its own runner, the computer that does its work, with a fallback order
+  you set. No computer is the main one for everything unless you choose so.
 - **Sync with no main computer.** Later, any two of your devices sync
   directly: phone and tablet, laptop and desktop.
 - **Sync on Windows and Linux.**
-- **Report a fault by email, without an account.** An email becomes a GitHub
-  issue, with nothing in it but what you wrote.
+- **Open question: report a fault without a GitHub account.** Today a
+  report is a GitHub issue, so it needs an account. GitHub alone offers no
+  way to take a report from someone who is not signed in. The ways we know
+  each cost something we do not want: an email address of ours, or a small
+  server of ours that files the issue. We have not chosen. Ideas are
+  welcome in an issue.
 
 ## Build and check
 

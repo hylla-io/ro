@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tailscale admin: Machines (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+  </head>
+  <body>
+    <main class="web">
+      <header><span class="mark">Tailscale</span><strong>example.ts.net</strong>
+        <nav aria-label="Admin"><a href="#" aria-current="page">Machines</a><a href="#">Apps</a><a href="#">Users</a><a href="#">Access controls</a><a href="#">DNS</a><a href="#">Settings</a></nav>
+      </header>
+      <div style="padding:28px">
+        <h1 style="font-size:24px;margin:0 0 6px">Machines</h1>
+        <p class="note" style="margin:0 0 18px">The devices in your network. Your Mac and your iPhone should both be here.</p>
+        <table>
+          <thead><tr><th>Machine</th><th>Address</th><th>OS</th><th>Last seen</th></tr></thead>
+          <tbody>
+            <tr id="row-mac"><td><strong>my-mac</strong><br /><span class="note">my-mac.example.ts.net</span></td><td>100.64.0.1</td><td>macOS</td><td><span class="dot"></span>Connected</td></tr>
+            <tr id="row-iphone"><td><strong>my-iphone</strong><br /><span class="note">my-iphone.example.ts.net</span></td><td>100.64.0.2</td><td>iOS</td><td><span class="dot"></span>Connected</td></tr>
+          </tbody>
+        </table>
+        <p class="note" style="margin-top:28px">A drawing of Tailscale's admin page, with made-up names. The real page may look different.</p>
+      </div>
+    </main>
+  </body>
+</html>

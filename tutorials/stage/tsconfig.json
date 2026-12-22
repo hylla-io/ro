@@ -1,0 +1,9 @@
+{
+  "//": "Type checks the stage's browser files against the frame's own settings and aliases: frame/node_modules/.bin/tsc6 -p tutorials/stage",
+  "extends": "../../frame/tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "typeRoots": ["../../frame/node_modules/@types", "../../frame/node_modules"]
+  },
+  "include": ["*.ts", "../../frame/src/vite-env.d.ts"]
+}

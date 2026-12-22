@@ -1,0 +1,14 @@
+{
+  "//": "Type checks the tutorials' node side (the kit, the world, the tutorials, the runner and the tests) with the frame's TypeScript: frame/node_modules/.bin/tsc6 -p tutorials. The stage's browser files are checked by tutorials/stage/tsconfig.json.",
+  "extends": "../frame/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "typeRoots": ["../frame/node_modules/@types"],
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": false,
+    "erasableSyntaxOnly": true,
+    "paths": { "playwright": ["../frame/node_modules/playwright/index.d.ts"] }
+  },
+  "include": ["*.ts", "kit/*.ts"]
+}

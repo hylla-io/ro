@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Camera app (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+  </head>
+  <body>
+    <main style="min-height:844px;background:#111;color:#fff;position:relative;overflow:hidden">
+      <div style="position:absolute;inset:120px 40px 260px;border-radius:12px;background:#2a2d33;display:grid;place-items:center">
+        <div style="width:230px;height:160px;border-radius:8px;background:#e9ecf0;display:grid;place-items:center">
+          <svg width="120" height="120" viewBox="0 0 25 25" aria-label="The code on the Mac's screen" role="img"><rect width="25" height="25" fill="#fff"/><path id="code" fill="#111"/></svg>
+        </div>
+      </div>
+      <p style="position:absolute;top:60px;width:100%;text-align:center;margin:0;font-size:14px;opacity:.8">PHOTO</p>
+      <button type="button" id="link" style="position:absolute;left:50%;bottom:170px;transform:translateX(-50%);border:0;border-radius:999px;padding:12px 18px;background:#f2f2f7;color:#111;min-height:44px;font-weight:600">ro: open the link</button>
+      <p class="note" style="position:absolute;bottom:40px;left:16px;right:16px;color:#c9ccd2;text-align:center">A drawing of the Camera app. The real one may look different.</p>
+      <div class="dim" id="ask" hidden>
+        <div class="alert" role="alertdialog" aria-labelledby="ask-title" style="color:#111">
+          <h2 id="ask-title">Pair with your Mac?</h2>
+          <p>ro will sync your history with my-mac.example.ts.net over Tailscale.</p>
+          <div class="buttons"><button type="button" id="cancel">Cancel</button><button type="button" id="pair">Pair</button></div>
+        </div>
+      </div>
+    </main>
+    <script>
+      // The same look-alike code the Mac shows (tutorials/stage/mac-bindings.ts): it is not a real QR code.
+      const size = 25, parts = [];
+      const finder = (x, y) => parts.push("M" + x + " " + y + "h7v7h-7z M" + (x + 1) + " " + (y + 1) + "v5h5v-5z M" + (x + 2) + " " + (y + 2) + "h3v3h-3z");
+      finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
+      let seed = 20261222;
+      const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const inFinder = (x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8);
+        if (!inFinder && next() < 0.48) parts.push("M" + x + " " + y + "h1v1h-1z");
+      }
+      document.getElementById("code").setAttribute("d", parts.join(" "));
+      document.getElementById("link").addEventListener("click", () => { document.getElementById("ask").hidden = false; });
+      document.getElementById("cancel").addEventListener("click", () => { document.getElementById("ask").hidden = true; });
+      document.getElementById("pair").addEventListener("click", () => {
+        document.getElementById("ask").hidden = true;
+        const bus = new BroadcastChannel("ro-tutorial");
+        bus.postMessage({ kind: "open-link" });
+        bus.close();
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TestFlight (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+  </head>
+  <body>
+    <main class="ios">
+      <h1>TestFlight</h1>
+      <p class="label">Invitation</p>
+      <div class="group">
+        <div class="row"><span class="mark">ro</span><div><strong>ro</strong><br /><span class="note">Hylla, Inc.</span></div>
+          <button class="pill" id="accept" type="button">Accept</button></div>
+        <div class="row" id="install-row" hidden><span>ro is ready to test.</span>
+          <button class="pill" id="install" type="button">Install</button></div>
+      </div>
+      <p class="note">A drawing of Apple's TestFlight app. The real one may look different.</p>
+    </main>
+    <script>
+      document.getElementById("accept").addEventListener("click", () => { document.getElementById("accept").hidden = true; document.getElementById("install-row").hidden = false; });
+      document.getElementById("install").addEventListener("click", (e) => { e.target.textContent = "Open"; });
+    </script>
+  </body>
+</html>

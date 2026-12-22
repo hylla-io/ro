@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tailscale asks to add a VPN configuration (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+  </head>
+  <body>
+    <main class="ios" style="background:#fff;text-align:center">
+      <span class="mark big" style="margin-top:80px">Tailscale</span>
+      <h1 style="font-size:24px">Welcome to Tailscale</h1>
+      <p class="note">A drawing of the Tailscale app and of the question iOS asks. The real ones may look different.</p>
+      <div class="dim" id="ask">
+        <div class="alert" role="alertdialog" aria-labelledby="ask-title">
+          <h2 id="ask-title">“Tailscale” Would Like to Add VPN Configurations</h2>
+          <div class="buttons"><button type="button">Don’t Allow</button><button type="button" id="allow">Allow</button></div>
+        </div>
+      </div>
+    </main>
+    <script>
+      for (const b of document.querySelectorAll("#ask button")) b.addEventListener("click", () => { document.getElementById("ask").hidden = true; });
+    </script>
+  </body>
+</html>

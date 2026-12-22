@@ -1,0 +1,48 @@
+/* The tutorial stage: a line that says where we are, and the screen. Neutral, like ro's site. */
+:root {
+  color-scheme: light;
+  font: 16px/1.4 -apple-system, system-ui, sans-serif;
+  background: #e9edf2;
+  color: #1a2230;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+.where {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 64px;
+  padding: 0 24px;
+  background: #ffffff;
+  border-bottom: 1px solid #d5dce5;
+  white-space: nowrap;
+}
+.device { font-weight: 700; font-size: 20px; }
+.what { color: #3a4556; font-size: 17px; overflow: hidden; text-overflow: ellipsis; }
+.checked {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e6effc;
+  color: #164a9c;
+  font-size: 14px;
+  font-weight: 600;
+}
+.checked:empty { display: none; }
+.scene { position: relative; height: calc(100% - 64px); }
+iframe { border: 0; display: block; background: #fff; }
+[hidden] { display: none !important; }
+.desk { width: 100%; height: 100%; }
+.phone-frame {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  width: 410px;
+  height: 868px;
+  padding: 12px 10px;
+  border-radius: 46px;
+  background: #1d232c;
+  box-shadow: 0 10px 30px rgba(20, 30, 45, 0.25);
+}
+.phone-screen { width: 390px; height: 844px; border-radius: 36px; overflow: hidden; }

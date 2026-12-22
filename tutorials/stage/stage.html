@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ro tutorial stage</title>
+    <link rel="stylesheet" href="/tutorial/stage.css" />
+  </head>
+  <body>
+    <header class="where" aria-live="polite">
+      <span class="device" id="where-device"></span>
+      <span class="what" id="where-what"></span>
+      <span class="checked" id="where-checked"></span>
+    </header>
+    <main class="scene" id="scene">
+      <iframe id="mac" class="desk" title="ro on the Mac" hidden></iframe>
+      <iframe id="picture-desk" class="desk" title="A drawing of a screen" hidden></iframe>
+      <div class="phone-frame" id="phone-frame" hidden>
+        <iframe id="phone" class="phone-screen" title="ro on the iPhone" hidden></iframe>
+        <iframe id="picture-phone" class="phone-screen" title="A drawing of a phone screen" hidden></iframe>
+      </div>
+    </main>
+    <script type="module" src="%STAGE%/stage.ts"></script>
+  </body>
+</html>

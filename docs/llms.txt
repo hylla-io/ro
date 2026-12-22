@@ -1,0 +1,24 @@
+# ro
+
+> ro is a calm web browser for Mac, iPhone and iPad, made by Hylla, Inc. It keeps your data on your devices. This file lists the site's pages for agents.
+
+To walk a person through a task: pick the tutorial below, give one step at a time, and wait until they say it is done. Say the date each step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+## Tutorials
+
+- [Set up sync between your Mac and your iPhone](https://ro.hylla.io/tutorials/sync-mac-iphone.md): Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between. Checked on 22 December 2026.
+- [Rooms: keep parts of your life apart](https://ro.hylla.io/tutorials/rooms.md): A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins. Checked on 22 December 2026.
+
+## Pages
+
+- [Home](https://ro.hylla.io/index.html): What ro is, what it will never do, and how to get it.
+- [Tutorials](https://ro.hylla.io/tutorials.html): Step-by-step guides for what ro does that most browsers do not, each with the date it was checked.
+- [Sync between your devices](https://ro.hylla.io/sync.html): How ro syncs your Mac with your iPhone or iPad over your own Tailscale network, with no cloud in between.
+- [Privacy](https://ro.hylla.io/privacy.html): Everything ro keeps and sends, who gets it, and when.
+- [Protection](https://ro.hylla.io/protection.html): An outside test of ro's tracking protection, the choices for each room, and what ro does not stop.
+- [Support](https://ro.hylla.io/support.html): Where to report a fault or ask for a feature.
+
+## Optional
+
+- [Every tutorial in one file](https://ro.hylla.io/llms-full.txt): all the steps above, with their dates and sources.
+- [Source code](https://github.com/hylla-io/ro): everything ro does, open to read.

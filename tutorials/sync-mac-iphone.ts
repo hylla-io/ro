@@ -1,0 +1,188 @@
+/**
+ * Tutorial: set up sync between your Mac and your iPhone. ro's own screens are real (Settings › Sync on the Mac, and
+ * ro on the iPhone on its stand-in); Tailscale's and Apple's screens are drawn pictures, each checked against the
+ * public docs named in its step's sources on the day given. The steps and words of ro follow docs/sync.html and the
+ * pairing code: frame/src/features/settings/lib/sync.ts (Mac), frame/src/app/mobile/copy.ts (iPhone) and
+ * crates/ro-mobile/src/pairing.rs (the iPhone's question "Pair with your Mac?").
+ */
+import { tutorial } from "./kit/format.ts";
+import { SOURCES } from "./pictures.ts";
+import { mac, openStage, phone, preload, pictureDesk, picturePhone, showMac, showPhone, showPicture } from "./scenes.ts";
+
+const CHECKED = "2026-12-22";
+
+export default tutorial({
+  id: "sync-mac-iphone",
+  title: "Set up sync between your Mac and your iPhone",
+  summary: "Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.",
+  device: "desk",
+  where: "Settings › Sync on the Mac, and Settings on the iPhone",
+  checkedOn: CHECKED,
+  poster: 6,
+  setup: async (page, kit) => {
+    await openStage(page, kit.base);
+    await preload(page, { mac: true, phone: true });
+    await showPicture(page, "testflight-ro");
+  },
+  steps: [
+    {
+      picture: "testflight-ro",
+      sources: [SOURCES.TESTFLIGHT],
+      beats: [
+        { say: "You need ro on your Mac and on your iPhone, and a Tailscale account." },
+        { say: "On your iPhone, ro comes through TestFlight, by invitation." },
+        {
+          say: "Open your invitation in TestFlight, tap Accept, then tap Install.",
+          do: async (page, kit) => {
+            await kit.tap(picturePhone(page).getByRole("button", { name: "Accept" }));
+            await kit.tap(picturePhone(page).getByRole("button", { name: "Install" }));
+          },
+        },
+      ],
+    },
+    {
+      picture: "tailscale-sign-in",
+      sources: [SOURCES.TS_MAC, SOURCES.TS_SSO],
+      beats: [
+        { say: "On your Mac, get Tailscale from tailscale.com or the Mac App Store, and open it.", do: async (page) => showPicture(page, "tailscale-sign-in") },
+        { say: "When your Mac asks, allow the VPN configuration: this is how Tailscale makes your private network." },
+        {
+          say: "Sign in with an account you already have, such as Google or Apple, and remember which one.",
+          do: async (page, kit) => {
+            await kit.tap(pictureDesk(page).getByRole("button", { name: "Sign in with Google" }));
+            await kit.see(pictureDesk(page).getByText("Signed in."));
+          },
+        },
+      ],
+    },
+    {
+      picture: "app-store-tailscale",
+      sources: [SOURCES.TS_IOS],
+      beats: [
+        {
+          say: "On your iPhone, get Tailscale from the App Store.",
+          do: async (page, kit) => {
+            await showPicture(page, "app-store-tailscale");
+            await kit.tap(picturePhone(page).getByRole("button", { name: "Get" }));
+          },
+        },
+        {
+          say: "Open it, tap Get Started, and allow the VPN configuration when your iPhone asks.",
+          do: async (page, kit) => {
+            await showPicture(page, "tailscale-vpn-alert");
+            await kit.tap(picturePhone(page).getByRole("button", { name: "Allow", exact: true }));
+          },
+        },
+        {
+          say: "Then sign in with the same account you used on your Mac.",
+          do: async (page, kit) => {
+            await showPicture(page, "tailscale-sign-in", "phone");
+            await kit.tap(picturePhone(page).getByRole("button", { name: "Sign in with Google" }));
+          },
+        },
+      ],
+    },
+    {
+      picture: "tailscale-machines",
+      sources: [SOURCES.TS_IPS, SOURCES.TS_DNS],
+      beats: [
+        { say: "Now check that both devices are in your Tailscale network.", do: async (page) => showPicture(page, "tailscale-machines") },
+        { say: "Tailscale's list of machines should show your Mac and your iPhone.", do: async (page, kit) => kit.see(pictureDesk(page).locator("#row-iphone")) },
+        { say: "Each one has an address that starts with 100, such as 100.64.0.1." },
+      ],
+    },
+    {
+      beats: [
+        { say: "Now open ro on your Mac, and go to Settings, then Sync.", do: async (page, kit) => {
+          await showMac(page);
+          await kit.see(mac(page).getByRole("heading", { name: "Sync", exact: true }));
+        } },
+        { say: "The Tailscale row should say Connected as, then your Mac's name.", do: async (page, kit) => kit.see(mac(page).getByText("Connected as my-mac.example.ts.net")) },
+        { say: "Sync history must be on.", do: async (page, kit) => kit.see(mac(page).getByRole("switch", { name: "Sync history" })) },
+      ],
+    },
+    {
+      beats: [
+        { say: "Under Linked devices, click Link a device.", do: async (page, kit) => kit.tap(mac(page).getByRole("button", { name: "Link a device", exact: true })) },
+        {
+          say: "Name the device, such as my-iphone, and click Show code.",
+          do: async (page, kit) => {
+            await kit.type(mac(page).getByRole("textbox", { name: "Device name" }), "my-iphone");
+            await kit.tap(mac(page).getByRole("button", { name: "Show code" }));
+          },
+        },
+        { say: "ro shows a square code that works for ten minutes.", do: async (page, kit) => kit.see(mac(page).getByRole("img", { name: "QR code to link my-iphone" })) },
+      ],
+    },
+    {
+      picture: "iphone-camera",
+      sources: [SOURCES.QR],
+      beats: [
+        { say: "On your iPhone, open the Camera and point it at the code on your Mac.", do: async (page) => showPicture(page, "iphone-camera") },
+        { say: "Tap the link that shows at the bottom of the screen.", do: async (page, kit) => kit.tap(picturePhone(page).getByRole("button", { name: "ro: open the link" })) },
+        {
+          say: "ro asks if it should pair with your Mac, so tap Pair.",
+          do: async (page, kit) => kit.tap(picturePhone(page).getByRole("alertdialog", { name: "Pair with your Mac?" }).getByRole("button", { name: "Pair" })),
+        },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "ro on your iPhone now shows a six-digit code.",
+          do: async (page, kit) => {
+            await showPhone(page);
+            await kit.see(phone(page).getByText("Pairing with my-mac.example.ts.net"));
+            await kit.see(phone(page).getByLabel("Code 4 7 2 9 1 5"));
+            await kit.see(phone(page).getByText("Check that your Mac shows 472 915"));
+          },
+        },
+        { say: "Leave it on the screen, and go back to your Mac." },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "On your Mac, ro says that my-iphone asks to link, and shows a code.",
+          do: async (page, kit) => {
+            await showMac(page);
+            await kit.see(mac(page).getByRole("dialog").getByText("my-iphone asks to link."));
+          },
+        },
+        {
+          say: "Check that both codes are the same, then click Approve.",
+          do: async (page, kit) => kit.tap(mac(page).getByRole("dialog").getByRole("button", { name: "Approve", exact: true })),
+        },
+        { say: "If the codes are not the same, click Reject instead.", do: async (page, kit) => kit.see(mac(page).getByRole("heading", { name: "my-iphone" })) },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "Your iPhone now says it is paired with your Mac.",
+          do: async (page, kit) => {
+            await showPhone(page);
+            await kit.see(phone(page).getByText("Paired with my-mac"));
+          },
+        },
+        {
+          say: "Tap Sync now to sync for the first time.",
+          do: async (page, kit) => {
+            await kit.tap(phone(page).getByRole("button", { name: "Sync now" }));
+            await kit.see(phone(page).getByText(/Last synced/));
+          },
+        },
+        { say: "From now on, ro syncs while it is open on both, with Tailscale on." },
+      ],
+    },
+    {
+      picture: "ios-vpn-settings",
+      sources: [SOURCES.VPN],
+      beats: [
+        { say: "If your iPhone says the Mac is not reachable, check that Tailscale is on.", do: async (page) => showPicture(page, "ios-vpn-settings") },
+        { say: "In Settings, under General, then VPN and Device Management, the VPN should say Connected.", do: async (page, kit) => kit.see(picturePhone(page).getByText("Connected")) },
+        { say: "Your Mac must be awake, with ro open and Tailscale on." },
+      ],
+    },
+  ],
+});

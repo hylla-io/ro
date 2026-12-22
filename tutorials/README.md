@@ -1,0 +1,65 @@
+# Tutorials
+
+Step-by-step tutorials for ro, made from one source: each tutorial is one TypeScript file here. The same file
+feeds the video (with captions and chapters), the site's tutorial page, and the text agents read.
+
+## What is where
+
+- `sync-mac-iphone.ts`, `rooms.ts`: the tutorials. A step is a list of beats; a beat is one sentence (`say`)
+  and the action it names (`do`). `all.ts` lists them in order.
+- `kit/`: the generic kit, from Lära (Apache-2.0, see `kit/LICENSE` and ro's `NOTICE`): the format, the
+  pacing and captions, the narrator, the manifest, the pointer and ring, and the player.
+- `world.ts`: ro's world. It starts the frame's own Vite dev server on a free loopback port, with the stage.
+- `stage/`: what the browser shows. `mac.html` is ro's real Settings on a fake native side
+  (`mac-bindings.ts`); `phone.html` is ro's real iPhone chrome on its existing stand-in
+  (`frame/src/app/mobile/mock.ts`). The two talk over a `BroadcastChannel` (`bus.ts`), as the devices
+  would over Tailscale.
+- `stage/pictures/`: hand-drawn stand-ins for screens that are not ro's (Tailscale, the App Store, TestFlight,
+  the Camera, iOS Settings). No logo or artwork is copied; a grey box with the company's name stands in.
+- `pictures.ts`: each picture's checked-on day and the public docs it was checked against.
+- `freshness.ts`: a date older than 90 days fails the tests. Check the live screen and its docs, then change the date.
+- `text.ts`: makes `docs/llms.txt`, `docs/llms-full.txt`, `docs/tutorials/<id>.md`, `docs/tutorials.html`
+  and the "Let an agent walk you through it" block on `docs/sync.html`.
+- `voice.ts`: the seam for a real voice. Not wired: a paid voice waits for the owner's yes.
+
+Made-up names only: `my-mac`, `my-iphone`, `example.ts.net`, `100.64.0.1`. A test fails on any other tailnet
+name or 100.x address. Never record real data.
+
+## Commands
+
+Run from the repository root. WebKit for the frame's Playwright must be installed; set
+`PLAYWRIGHT_BROWSERS_PATH` to where it is. Nothing here downloads a browser.
+
+- `pnpm tutorials:test`: the kit's unit tests and the tutorials' checks, as plain data (under a second).
+- `pnpm tutorials:types`: the type check.
+- `pnpm tutorials:check`: the fast mode. Every tutorial plays on ro's screens in headless WebKit, no pacing,
+  no recording (about 10 seconds). A changed screen fails here.
+- `pnpm tutorials`: records every tutorial, paced, with silent narration and captions, into `tutorials/.out/`
+  (git ignores it): `video.mp4` (`video.webm` without ffmpeg), `captions.vtt`, `chapters.vtt`,
+  `still-NN.png`, `poster.png`, `say-NN.wav`, `manifest.json`, and `index.vtt`. About four minutes.
+- `pnpm tutorials --site-stills`: also puts each step's still on the site, 640 wide, when under 150 KB.
+- `pnpm tutorials --text`: rewrites the site's text from the tutorials. The tests fail until you do, after any
+  change to a tutorial's words.
+
+## Videos
+
+Videos are not kept in git. Once hosted, each sits at `https://ro.hylla.io/tutorials/media/<id>/video.mp4`
+with `captions.vtt` and `chapters.vtt` beside it.
+
+## A real voice
+
+Today the narration is silence as long as each sentence, so captions carry the words. A real voice costs money
+per sentence and waits for the owner's yes. After that: write `voiceNarrator` in `voice.ts` (Lära's
+`tutorials/rost-voice.ts` is the model), then, in a shell where `OPENROUTER_API_KEY` is set:
+
+    pnpm tutorials --voice openrouter:hexgrad/kokoro-82m:af_heart --narrate-only
+    pnpm tutorials --voice openrouter:hexgrad/kokoro-82m:af_heart
+
+Each sentence is made once and cached in `tutorials/.cache/`; an unchanged sentence is never paid for again.
+
+## A new tutorial
+
+1. Write `<id>.ts` with `tutorial({...})`; add it to `all.ts`. One sentence per beat, at most 22 words.
+2. A screen that is not ro's: draw it in `stage/pictures/<id>.html` (say "A drawing of ..." on it), add it to
+   `pictures.ts` with today's date and the public doc you checked, and cite that doc in the step's `sources`.
+3. `pnpm tutorials:check`, then `pnpm tutorials --text`, then `pnpm tutorials:test`.

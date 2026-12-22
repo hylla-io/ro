@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>App Store: Tailscale (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+  </head>
+  <body>
+    <main class="ios" style="background:#fff">
+      <div style="display:flex;gap:16px;align-items:center;margin-top:10px">
+        <span class="mark big">Tailscale</span>
+        <div><h1 style="font-size:24px;margin:0">Tailscale</h1><p class="note" style="margin:2px 0 10px">Tailscale Inc.</p>
+          <button class="pill" type="button" id="get">Get</button></div>
+      </div>
+      <p class="note" style="margin-top:28px">A drawing of the App Store. The real one may look different.</p>
+    </main>
+    <script>
+      document.getElementById("get").addEventListener("click", (e) => { e.target.textContent = "Open"; });
+    </script>
+  </body>
+</html>

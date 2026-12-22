@@ -1,0 +1,4 @@
+# What pnpm tutorials makes: video, captions, chapters, stills and manifests. Not kept in git.
+.out/
+# Narration clips, kept so an unchanged sentence is never made, or paid for, again.
+.cache/

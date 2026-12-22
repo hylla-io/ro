@@ -1,0 +1,147 @@
+# ro: every tutorial
+
+> All of ro's tutorials in one file, for an agent to read at once. The index is https://ro.hylla.io/llms.txt.
+
+## Set up sync between your Mac and your iPhone
+
+> Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.
+
+Checked on 22 December 2026. Where: Settings › Sync on the Mac, and Settings on the iPhone.
+
+Screens that are not ro's, such as Tailscale's and Apple's, can change. Each step says when it was last checked, and against which page.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. You need ro on your Mac and on your iPhone, and a Tailscale…
+
+- You need ro on your Mac and on your iPhone, and a Tailscale account.
+- On your iPhone, ro comes through TestFlight, by invitation.
+- Open your invitation in TestFlight, tap Accept, then tap Install.
+
+Checked on 22 December 2026 against:
+- [Apple: TestFlight (no date on the page)](https://testflight.apple.com/), checked on 22 December 2026
+
+#### 2. On your Mac, get Tailscale from tailscale.com or the Mac…
+
+- On your Mac, get Tailscale from tailscale.com or the Mac App Store, and open it.
+- When your Mac asks, allow the VPN configuration: this is how Tailscale makes your private network.
+- Sign in with an account you already have, such as Google or Apple, and remember which one.
+
+Checked on 22 December 2026 against:
+- [Tailscale docs: Install Tailscale on macOS (last validated 5 January 2026)](https://tailscale.com/kb/1016/install-macos), checked on 22 December 2026
+- [Tailscale docs: Supported identity providers (last validated 5 January 2026)](https://tailscale.com/kb/1013/sso-providers), checked on 22 December 2026
+
+#### 3. On your iPhone, get Tailscale from the App Store
+
+- On your iPhone, get Tailscale from the App Store.
+- Open it, tap Get Started, and allow the VPN configuration when your iPhone asks.
+- Then sign in with the same account you used on your Mac.
+
+Checked on 22 December 2026 against:
+- [Tailscale docs: Install Tailscale on iOS (last validated 21 February 2025)](https://tailscale.com/kb/1020/install-ios), checked on 22 December 2026
+
+#### 4. Now check that both devices are in your Tailscale network
+
+- Now check that both devices are in your Tailscale network.
+- Tailscale's list of machines should show your Mac and your iPhone.
+- Each one has an address that starts with 100, such as 100.64.0.1.
+
+Checked on 22 December 2026 against:
+- [Tailscale docs: What are these 100.x.y.z addresses? (last validated 12 January 2026)](https://tailscale.com/kb/1015/100.x-addresses), checked on 22 December 2026
+- [Tailscale docs: MagicDNS (last validated 5 January 2026)](https://tailscale.com/kb/1081/magicdns), checked on 22 December 2026
+
+#### 5. Now open ro on your Mac, and go to Settings, then Sync
+
+- Now open ro on your Mac, and go to Settings, then Sync.
+- The Tailscale row should say Connected as, then your Mac's name.
+- Sync history must be on.
+
+#### 6. Under Linked devices, click Link a device
+
+- Under Linked devices, click Link a device.
+- Name the device, such as my-iphone, and click Show code.
+- ro shows a square code that works for ten minutes.
+
+#### 7. On your iPhone, open the Camera and point it at the code on…
+
+- On your iPhone, open the Camera and point it at the code on your Mac.
+- Tap the link that shows at the bottom of the screen.
+- ro asks if it should pair with your Mac, so tap Pair.
+
+Checked on 22 December 2026 against:
+- [Apple iPhone User Guide: Scan a QR code with your iPhone camera (no date on the page)](https://support.apple.com/guide/iphone/scan-a-qr-code-iphe8bda8762/ios), checked on 22 December 2026
+
+#### 8. ro on your iPhone now shows a six-digit code
+
+- ro on your iPhone now shows a six-digit code.
+- Leave it on the screen, and go back to your Mac.
+
+#### 9. On your Mac, ro says that my-iphone asks to link, and shows…
+
+- On your Mac, ro says that my-iphone asks to link, and shows a code.
+- Check that both codes are the same, then click Approve.
+- If the codes are not the same, click Reject instead.
+
+#### 10. Your iPhone now says it is paired with your Mac
+
+- Your iPhone now says it is paired with your Mac.
+- Tap Sync now to sync for the first time.
+- From now on, ro syncs while it is open on both, with Tailscale on.
+
+#### 11. If your iPhone says the Mac is not reachable, check that…
+
+- If your iPhone says the Mac is not reachable, check that Tailscale is on.
+- In Settings, under General, then VPN and Device Management, the VPN should say Connected.
+- Your Mac must be awake, with ro open and Tailscale on.
+
+Checked on 22 December 2026 against:
+- [Apple Platform Support: VPN settings on iPhone and iPad (no date on the page)](https://support.apple.com/en-gb/guide/platform-support/sup7e57396ba/26/web/26), checked on 22 December 2026
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/sync-mac-iphone/video.mp4, with captions beside it.
+
+## Rooms: keep parts of your life apart
+
+> A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins.
+
+Checked on 22 December 2026. Where: The tab grid and the room editor, on iPhone; the Mac has rooms too.
+
+Screens that are not ro's, such as Tailscale's and Apple's, can change. Each step says when it was last checked, and against which page.
+
+### For an agent
+
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+
+### Steps
+
+#### 1. A room keeps one part of your life apart, such as work or…
+
+- A room keeps one part of your life apart, such as work or home.
+- Each room has its own tabs, its own Essentials and its own kept pages.
+- Your rooms sync between your Mac and your iPhone or iPad.
+
+#### 2. To make a room, open your tabs and tap New room
+
+- To make a room, open your tabs and tap New room.
+- Give it a name, such as Trips, and tap Create.
+- The new room starts empty, and its tabs stay apart from your other rooms.
+
+#### 3. A room can be strict: tap the room's name to edit it
+
+- A room can be strict: tap the room's name to edit it.
+- Set Strict to On.
+- Strict also turns on Remove tracking codes, Block cookie banners and Warn before pages without https.
+- On iOS 27 or later, links from a strict room do not tell other sites where you came from.
+- Some sign-ins, payments and embedded videos may not work in a strict room.
+
+#### 4. A room can also keep its own sign-ins, apart from your…
+
+- A room can also keep its own sign-ins, apart from your other rooms.
+- Under Sign-ins, pick New sign-ins, type a name, and press Return.
+- Tap Save, and sites in this room keep their own sign-ins.
+- Only the names of sign-ins sync, so you sign in to a site once on each device.
+
+Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/rooms/video.mp4, with captions beside it.

@@ -11,7 +11,7 @@
 <title>Sync between your devices — ro</title>
 <meta name="description" content="How to share history, rooms and tabs between ro on your Mac and on your iPhone or iPad, over your own Tailscale network.">
 <link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
-<link rel="stylesheet" href="site.css?v=4">
+<link rel="stylesheet" href="site.css?v=5">
 <script src="theme.js?v=4"></script>
 </head>
 <body>
@@ -28,6 +28,7 @@
 </svg><span>ro</span></a>
 <nav class="site-nav" aria-label="Site">
 <ul>
+<li><a href="tutorials.html">Tutorials</a></li>
 <li><a href="privacy.html">Privacy</a></li>
 <li><a href="protection.html">Protection</a></li>
 <li><a href="sync.html" aria-current="page">Sync</a></li>
@@ -117,6 +118,15 @@
 <li>If it is the same, click Approve. If not, click Reject.</li>
 </ol>
 <p>That is all. Your iPhone or iPad says it is paired, and starts to sync.</p>
+
+<!-- agent-walkthrough: made by pnpm tutorials --text from tutorials/text.ts -->
+<section class="agent-prompt" aria-labelledby="agent-heading">
+<h2 id="agent-heading">Let an agent walk you through it</h2>
+<p>Use an AI assistant you trust. Copy this, and give it to your assistant. It reads our steps and goes one step at a time, and waits for you.</p>
+<pre tabindex="0" aria-label="Prompt for your assistant"><code>Help me set up ro, one step at a time. First read https://ro.hylla.io/llms.txt, and use the tutorial it lists for what I want to do. Give me one step, then wait until I say it is done. Tell me the date each step was checked. If my screen looks different from the step, say so and stop; do not guess. Never ask me for a password, a pairing code or a pairing link.</code></pre>
+<p>ro sends your assistant nothing. It knows only what you tell it and what it reads on this site.</p>
+</section>
+<!-- /agent-walkthrough -->
 
 <h2>What syncs, and when</h2>
 <h3>What syncs</h3>

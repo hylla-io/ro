@@ -49,6 +49,10 @@ pub struct PhoneHousehold {
     /// says it in each answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<Root>,
+    /// What the computer it is paired with was last known to keep, so the
+    /// next offer starts from there. Absent before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<hushall::Peer>,
 }
 
 /// A record key's seed as a file keeps it: base64, wiped from memory when
@@ -286,6 +290,9 @@ fn exchange_once(
     let (mut member, offer, corrected, reply) = loop {
         let corrected = Corrected::new(clock, offset.saturating_mul(1000));
         let mut member = Member::new(own.clone(), kept.household_as(own.as_str()));
+        if let Some(known) = kept.peer.clone() {
+            member = member.knowing(peer.clone(), known);
+        }
         tend(&mut member, &corrected, me);
         let offer = match member.offer(&peer) {
             Ok(offer) => offer,
@@ -326,6 +333,7 @@ fn exchange_once(
     let exchanged = member
         .take_answer(&corrected, &keeper, &offer, &reply)
         .map_err(|_| SyncError::Protocol)?;
+    kept.peer = member.peer(&keeper).cloned();
     let household = member.household();
     kept.records = household
         .records()

@@ -1,7 +1,10 @@
 //! Request signatures, in ro's words. Every request carries its device id, a
 //! Unix time, a random nonce and `HMAC-SHA256(secret, method \n path \n ts \n
 //! nonce \n hex(sha256(body)))`. WireGuard already encrypts the tailnet,
-//! so the signature only proves which paired device is speaking.
+//! so the signature only proves which paired device is speaking. A device
+//! also sends a head signature ([`HEADER_HEAD_SIG`]) over the method, path,
+//! time, nonce and declared length, which the Mac checks before it reads a
+//! large body.
 //!
 //! The signing itself lives in [`hushall_auth`]; this module names ro's labels
 //! and header names ([`SCHEME`]) and keeps the functions ro has always
@@ -10,9 +13,9 @@
 use zeroize::Zeroizing;
 
 pub use hushall_auth::{
-    b64, new_id, now_unix, random_bytes, sign, spaced_code, timestamp_fresh, unb64, valid_share,
-    verify, RandomError, ReplayGuard, CODE_DIGITS, ID_BYTES, MAX_CLOCK_SKEW_SECS, NONCE_BYTES,
-    REPLY_METHOD, SECRET_BYTES, SHARE_BYTES,
+    b64, new_id, now_unix, random_bytes, sign, sign_head, spaced_code, timestamp_fresh, unb64,
+    valid_share, verify, verify_head, RandomError, ReplayGuard, CODE_DIGITS, ID_BYTES,
+    MAX_CLOCK_SKEW_SECS, NONCE_BYTES, REPLY_METHOD, SECRET_BYTES, SHARE_BYTES,
 };
 use hushall_auth::{Headers, Scheme};
 
@@ -35,6 +38,10 @@ pub const HEADER_DEVICE: &str = SCHEME.headers.device;
 pub const HEADER_TS: &str = SCHEME.headers.ts;
 pub const HEADER_NONCE: &str = SCHEME.headers.nonce;
 pub const HEADER_SIG: &str = SCHEME.headers.sig;
+/// The head signature ([`sign_head`]) a device sends beside its request
+/// signature, so the Mac can prove it before reading a large body. Devices
+/// built before it do not send it; it is part of the wire like the others.
+pub const HEADER_HEAD_SIG: &str = "x-zs-head-sig";
 
 /// The code both sides show while the owner approves a device:
 ///
@@ -162,9 +169,17 @@ mod tests {
                 HEADER_TS,
                 HEADER_NONCE,
                 HEADER_SIG,
+                HEADER_HEAD_SIG,
                 REPLY_METHOD
             ],
-            ["x-zs-device", "x-zs-ts", "x-zs-nonce", "x-zs-sig", "REPLY"]
+            [
+                "x-zs-device",
+                "x-zs-ts",
+                "x-zs-nonce",
+                "x-zs-sig",
+                "x-zs-head-sig",
+                "REPLY"
+            ]
         );
         let seven = [7u8; SECRET_BYTES];
         let counting: [u8; SECRET_BYTES] = std::array::from_fn(|i| i as u8);

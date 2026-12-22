@@ -7,6 +7,7 @@ In prose the name is hushåll ("household" in Swedish); the crate id is plain AS
 
 - `sign` and `verify`: an HMAC-SHA256 signature over a request's method, path, time, nonce and body hash.
   A reply signs with the method `REPLY`, so it answers one request and no other.
+- `sign_head` and `verify_head`: an HMAC-SHA256 over a fixed label, the method, path, time, nonce and declared body length, so a receiver can prove the device before it reads a large body.
 - `ReplayGuard` and `timestamp_fresh`: a captured request does not run twice, and a request more than 120 seconds off is refused.
 - `pairing_code` and `linked_secret`: the six digits both screens show while a person approves a device, and the secret that device signs with afterwards.
 - `RecordKey` and `verify_record`: Ed25519 (ring) for household records; the seed stays in `Zeroizing` and `Debug` shows only the public half. Known answer: RFC 8032 test 1.

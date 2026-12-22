@@ -786,12 +786,22 @@ impl<'a> Connection<'a> {
         let ts = auth::now_unix().saturating_add(self.offset_secs);
         let nonce = auth::b64(&auth::random_bytes::<NONCE_BYTES>()?);
         let signature = auth::sign(self.link.secret(), method, path, ts, &nonce, body);
+        // Proves the device before the Mac reads a large body.
+        let head_signature = auth::sign_head(
+            self.link.secret(),
+            method,
+            path,
+            ts,
+            &nonce,
+            body.len() as u64,
+        );
         let ts_text = ts.to_string();
         let headers = [
             (auth::HEADER_DEVICE, self.link.device_id.as_str()),
             (auth::HEADER_TS, ts_text.as_str()),
             (auth::HEADER_NONCE, nonce.as_str()),
             (auth::HEADER_SIG, signature.as_str()),
+            (auth::HEADER_HEAD_SIG, head_signature.as_str()),
         ];
         let mut writer = &stream;
         http::write_request(&mut writer, method, path, &host, &headers, body)

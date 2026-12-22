@@ -35,8 +35,8 @@ use std::time::Duration;
 
 use hushall::introduce::{self, Introduction, Pair};
 use hushall::{
-    Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member,
-    PublicKey, Record, Seen, Signer, Store, Thing, Trust,
+    Absence, Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member,
+    Peer, PublicKey, Record, Seen, Signer, Store, Thing, Trust,
 };
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
@@ -633,22 +633,29 @@ pub struct AddedFrom {
     pub kind: Option<String>,
     /// The name of the device that added it.
     pub by: Option<String>,
+    /// That name is this computer's own.
+    pub by_vouched: bool,
     /// When it was added, in Unix milliseconds.
     pub added_at_ms: Option<u64>,
 }
 
 /// A device the one a removal would take (or one added from it) had
-/// removed: it stays removed unless this computer brings it back.
+/// removed, whose removal stops counting with it: it comes back unless
+/// this computer keeps it removed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HadRemoved {
     /// Its id in the household.
     pub id: String,
     pub name: Option<String>,
+    /// The name is this computer's own.
+    pub vouched: bool,
     pub kind: Option<String>,
     /// The name of the device that removed it.
     pub by: Option<String>,
-    /// This computer can bring it back once the removal is done.
-    pub can_bring_back: bool,
+    /// That name is this computer's own.
+    pub by_vouched: bool,
+    /// This computer can keep it removed, with its own removal.
+    pub can_keep_removed: bool,
 }
 
 /// What removing a device here would do, for the dialog that asks.
@@ -659,7 +666,9 @@ pub struct RemovePlan {
     /// The devices added from it, and so on down, that would go with it,
     /// oldest first.
     pub added: Vec<AddedFrom>,
-    /// The devices it, or one added from it, had removed, oldest first.
+    /// The devices it, or one added from it, had removed that would come
+    /// back once it is removed, as a copy with the removal written reads,
+    /// oldest first.
     pub had_removed: Vec<HadRemoved>,
 }
 
@@ -702,12 +711,48 @@ fn own_name_for(
 }
 
 /// The name a device shows here, said or not: this computer's own name for
-/// it, else what the household says.
+/// it, else what the household says, else, for a device that no longer
+/// stands, what it last called itself.
 fn shown_name_of(household: &Household, device: &DeviceId) -> Option<String> {
     household
         .device(device)
         .and_then(|d| d.shown_name().map(str::to_owned))
         .or_else(|| household.label_of(device).and_then(|label| label.name))
+        .or_else(|| household.said_name(device))
+}
+
+/// The name a device shows here and whether it is this computer's own:
+/// this computer's name for itself, or for a device it linked or added;
+/// else what the device calls itself, or its label, which it is not.
+fn named(
+    sidecar: &Sidecar,
+    household: &Household,
+    own: &DeviceId,
+    device: &DeviceId,
+) -> (Option<String>, bool) {
+    if device == own {
+        return (shown_name_of(household, device), true);
+    }
+    match own_name_for(sidecar, household, own, device).ok().flatten() {
+        Some(name) => (Some(name), true),
+        None => (shown_name_of(household, device), false),
+    }
+}
+
+/// The devices `household` reads as removed by another device that a copy
+/// with one more removal (`after`) no longer does: what that removal
+/// brings back, by id with its remover.
+fn coming_back(household: &Household, after: &Household) -> Vec<(DeviceId, DeviceId)> {
+    household
+        .absent()
+        .into_iter()
+        .filter_map(|absent| match absent.why {
+            Absence::Removed { by, .. } if after.removed_by(&absent.id) != Some(&by) => {
+                Some((absent.id, by))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// What removing `target` (as [`remove`] takes it) would do.
@@ -730,27 +775,22 @@ pub fn remove_plan(
     let mut added = Vec::new();
     for device in &hanging {
         let admission = household.admission(device);
-        let own_name = own_name_for(sidecar, &household, &own, device)?;
-        let vouched = own_name.is_some();
+        let (name, vouched) = named(sidecar, &household, &own, device);
+        let (by, by_vouched) = admission
+            .map(|admission| named(sidecar, &household, &own, &admission.by))
+            .unwrap_or((None, false));
         added.push(AddedFrom {
             id: device.to_string(),
-            name: own_name.or_else(|| shown_name_of(&household, device)),
+            name,
             vouched,
             kind: admission.map(|admission| admission.kind.clone()),
-            by: admission.and_then(|admission| shown_name_of(&household, &admission.by)),
+            by,
+            by_vouched,
             added_at_ms: admission.map(|admission| admission.at.wall_ms),
         });
     }
-    // What it, and what goes with it, had removed: it stays removed. Which
-    // of those this computer can bring back, tried on a copy.
-    let mut gone: Vec<(DeviceId, DeviceId)> = Vec::new();
-    for remover in std::iter::once(&target).chain(&hanging) {
-        for device in household.removed_by_device(remover) {
-            if !hanging.contains(&device) && device != target {
-                gone.push((device, remover.clone()));
-            }
-        }
-    }
+    // What it, and what goes with it, had removed that comes back: read
+    // from a copy with the removal written, as it will be.
     let mut trial = Member::new(own.clone(), household.clone());
     let corrected = Corrected::new(clock, correction_ms(sidecar)?);
     let _ = trial.edit(
@@ -758,26 +798,21 @@ pub fn remove_plan(
         Key::Device(target.clone(), DeviceField::Removed),
         json!(true),
     );
-    for (device, _) in &gone {
-        let _ = trial.edit(
-            &corrected,
-            Key::Device(device.clone(), DeviceField::Renewed),
-            json!({"admits": false}),
-        );
-    }
-    let had_removed = gone
+    let had_removed = coming_back(&household, trial.household())
         .into_iter()
+        .filter(|(device, _)| *device != target && !hanging.contains(device))
         .map(|(device, remover)| {
             let admission = household.removed_admission(&device);
+            let (name, vouched) = named(sidecar, &household, &own, &device);
+            let (by, by_vouched) = named(sidecar, &household, &own, &remover);
             HadRemoved {
                 id: device.to_string(),
-                name: own_name_for(sidecar, &household, &own, &device)
-                    .ok()
-                    .flatten()
-                    .or_else(|| shown_name_of(&household, &device)),
+                name,
+                vouched,
                 kind: admission.map(|admission| admission.kind.clone()),
-                by: shown_name_of(&household, &remover),
-                can_bring_back: trial.household().is_member(&device),
+                by,
+                by_vouched,
+                can_keep_removed: trial.household().may_remove(&own, &device),
             }
         })
         .collect();
@@ -799,9 +834,10 @@ pub fn remove_plan(
 /// them may add devices until it is allowed again ([`allow`]). The rest
 /// are removed for good, so a link elsewhere cannot bring one back.
 ///
-/// What it (or what goes with it) had removed stays removed, but for the
-/// devices in `bring_back`: this computer renews each of those, so its
-/// removal no longer counts.
+/// What it (or what goes with it) had removed comes back once it goes (a
+/// device that does not stand removes no one), but for the devices in
+/// `keep_removed`: this computer writes its own removal of each of those
+/// ([`remove_plan`] lists them).
 ///
 /// Only a device added after this computer may be removed here
 /// ([`REMOVAL`]); a refusal changes nothing and says why.
@@ -810,9 +846,10 @@ pub fn remove(
     me: &Me,
     target: &str,
     keep: &[String],
-    bring_back: &[String],
+    keep_removed: &[String],
     clock: &dyn Clock,
 ) -> Result<RemoveOutcome, HouseholdError> {
+    let _open = share_gate(sidecar).ok_or(HouseholdError::Busy)?;
     let own = id(&sidecar.member_id()?)?;
     let members = sidecar.household_members()?;
     let linked = sidecar.devices()?.iter().any(|device| device.id == target);
@@ -844,11 +881,7 @@ pub fn remove(
             (device, admission)
         })
         .collect();
-    // What it, and what goes with it, had removed: what may come back.
-    let had_removed: Vec<DeviceId> = std::iter::once(&target_id)
-        .chain(added.iter().map(|(device, _)| device))
-        .flat_map(|remover| member.household().removed_by_device(remover))
-        .collect();
+    let before = member.household().clone();
     if listed || linked {
         match member.edit(
             &corrected,
@@ -887,16 +920,16 @@ pub fn remove(
             made.push(record);
         }
     }
-    // What it had removed and the person brings back: renewed here, after
-    // the removal, so that removal no longer counts.
-    for device in had_removed {
-        if !bring_back.iter().any(|id| id == device.as_str()) {
+    // What it had removed that comes back now, and the person keeps
+    // removed: removed here, by this computer, which stands.
+    for (device, _) in coming_back(&before, member.household()) {
+        if !keep_removed.iter().any(|id| id == device.as_str()) {
             continue;
         }
         if let Ok(record) = member.edit(
             &corrected,
-            Key::Device(device, DeviceField::Renewed),
-            json!({"admits": false}),
+            Key::Device(device, DeviceField::Removed),
+            json!(true),
         ) {
             made.push(record);
         }
@@ -922,6 +955,7 @@ pub fn allow(
     target: &str,
     clock: &dyn Clock,
 ) -> Result<bool, HouseholdError> {
+    let _open = share_gate(sidecar).ok_or(HouseholdError::Busy)?;
     let own = id(&sidecar.member_id()?)?;
     let target = member_of(&sidecar.household_members()?, target)?;
     let corrected = Corrected::new(clock, correction_ms(sidecar)?);
@@ -953,6 +987,155 @@ pub fn may_allow_again(household: &Household, own: &DeviceId, device: &DeviceId)
             .admission(device)
             .is_some_and(|admission| !admission.admits)
         && household.may_renew(own, device)
+}
+
+/// Brings back `target`, a device added from one that no longer stands:
+/// this computer renews it, as a computer added before the one that added
+/// it ([`Household::may_renew`]), with the right to add devices its own
+/// admission gave it. It stands again with its own rank and key, and what
+/// it had added stands again unless removed. True when it did.
+pub fn bring_back(
+    sidecar: &Sidecar,
+    me: &Me,
+    target: &str,
+    clock: &dyn Clock,
+) -> Result<bool, HouseholdError> {
+    let _open = share_gate(sidecar).ok_or(HouseholdError::Busy)?;
+    let own = id(&sidecar.member_id()?)?;
+    let target = member_of(&sidecar.household_members()?, target)?;
+    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
+    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
+    if member.household().is_member(&target) || !member.household().may_renew(&own, &target) {
+        return Ok(false);
+    }
+    let Some(admits) = member
+        .household()
+        .absent()
+        .into_iter()
+        .find(|absent| absent.id == target)
+        .map(|absent| absent.admission.admits)
+    else {
+        return Ok(false);
+    };
+    let mut made = tend(&mut member, &corrected, me);
+    let Ok(record) = member.edit(
+        &corrected,
+        Key::Device(target.clone(), DeviceField::Renewed),
+        json!({ "admits": admits }),
+    ) else {
+        return Ok(false);
+    };
+    made.push(record);
+    sidecar.keep(&made)?;
+    Ok(member.household().is_member(&target))
+}
+
+/// Why a device that had a place does not stand, in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AwayWhy {
+    /// It removed itself.
+    Left,
+    /// A device that stands removed it.
+    Removed,
+    /// The device that added it no longer stands.
+    AdderGone,
+    /// Another device holds the key it was added with.
+    KeyHeld,
+}
+
+/// A name in the list, and whether it is this computer's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// Its id in the household.
+    pub id: String,
+    pub name: Option<String>,
+    /// The name is this computer's own: it is this computer, or it linked
+    /// or added the device.
+    pub vouched: bool,
+}
+
+/// A device that had a place and does not stand now, as Your devices
+/// lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Away {
+    pub device: Named,
+    /// What it is, as it was added.
+    pub kind: Option<String>,
+    pub why: AwayWhy,
+    /// The device that removed it, added it, or holds its key.
+    pub by: Option<Named>,
+    /// Why that one does not stand, when it does not.
+    pub by_away: Option<AwayWhy>,
+    /// When it left or was removed, in Unix milliseconds, as the remover
+    /// stamped it.
+    pub at_ms: Option<u64>,
+    /// This computer may bring it back ([`bring_back`]).
+    pub can_bring_back: bool,
+    /// The devices it had removed, whose removal no longer counts.
+    pub had_removed: Vec<Named>,
+}
+
+fn away_why(why: &Absence) -> AwayWhy {
+    match why {
+        Absence::Left { .. } => AwayWhy::Left,
+        Absence::Removed { .. } => AwayWhy::Removed,
+        Absence::AdderGone { .. } => AwayWhy::AdderGone,
+        Absence::KeyHeld { .. } => AwayWhy::KeyHeld,
+    }
+}
+
+/// Every device that had a place in the household and does not stand now,
+/// with why, oldest first: removed (by whom and when), left, added from a
+/// device that no longer stands, or kept out by a device that holds its
+/// key. What this computer may bring back says so.
+pub fn away(sidecar: &Sidecar) -> Result<Vec<Away>, HouseholdError> {
+    let own = id(&sidecar.member_id()?)?;
+    let household = Household::load(sidecar)?;
+    let absent = household.absent();
+    let named_id = |device: &DeviceId| {
+        let (name, vouched) = named(sidecar, &household, &own, device);
+        Named {
+            id: device.to_string(),
+            name,
+            vouched,
+        }
+    };
+    Ok(absent
+        .iter()
+        .map(|each| {
+            let (by, at_ms) = match &each.why {
+                Absence::Left { at } => (None, Some(at.wall_ms)),
+                Absence::Removed { by, at } => (Some(by), Some(at.wall_ms)),
+                Absence::AdderGone { by } | Absence::KeyHeld { by } => (Some(by), None),
+            };
+            let by_away = by.and_then(|by| {
+                absent
+                    .iter()
+                    .find(|other| other.id == *by)
+                    .map(|other| away_why(&other.why))
+            });
+            let had_removed = if matches!(each.why, Absence::Left { .. } | Absence::Removed { .. })
+            {
+                household
+                    .removals_by(&each.id)
+                    .iter()
+                    .map(named_id)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Away {
+                device: named_id(&each.id),
+                kind: Some(each.admission.kind.clone()),
+                why: away_why(&each.why),
+                by: by.map(named_id),
+                by_away,
+                at_ms,
+                can_bring_back: household.may_renew(&own, &each.id),
+                had_removed,
+            }
+        })
+        .collect())
 }
 
 /// Starts over on this computer: a new household with only this computer
@@ -1076,9 +1259,17 @@ fn prepare(
         }
     });
     let corrected = Corrected::new(clock, hushall::correction(offsets));
-    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
-    let made = tend(&mut member, &corrected, me);
     let peer = id(kept.member.as_deref().unwrap_or(&kept.link.mac_id))?;
+    // What it was last known to keep: the offer starts from there, not
+    // from the oldest records.
+    let known: Option<Peer> = sidecar
+        .household_peer(&kept.link.mac_id)?
+        .and_then(|text| serde_json::from_str(&text).ok());
+    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
+    if let Some(known) = known {
+        member = member.knowing(peer.clone(), known);
+    }
+    let made = tend(&mut member, &corrected, me);
     let offer = match member.offer(&peer) {
         Ok(offer) => offer,
         Err(ExchangeError::Removed) => return Ok(Err(Reach::Refused)),
@@ -1222,6 +1413,12 @@ fn exchange_once(
         .map_err(|_| HouseholdError::Unreadable)?;
     sidecar.keep(&exchanged.kept)?;
     sidecar.forget(&exchanged.dropped)?;
+    if let Some(text) = member
+        .peer(&keeper)
+        .and_then(|known| serde_json::to_string(known).ok())
+    {
+        sidecar.keep_household_peer(mac_id, &text)?;
+    }
     apply_removals(sidecar, member.household())?;
     let own = member.me().clone();
     for introduction in &response.introductions {

@@ -215,9 +215,12 @@ pub fn read_blob_reply(body: &[u8], hash: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The four signature headers of a request to `target` with `body`, for
-/// `link`'s device at `now_s`: device, time, nonce, and the HMAC over
-/// `METHOD \n target \n ts \n nonce \n hex(sha256(body))`.
+/// The signature headers of a request to `target` with `body`, for
+/// `link`'s device at `now_s`: device, time, nonce, the HMAC over
+/// `METHOD \n target \n ts \n nonce \n hex(sha256(body))`, and the head
+/// signature over the method, target, time, nonce and body length
+/// (ro-sync's `auth::sign_head`), which a server may check before it reads
+/// a large body.
 pub fn sign_headers(
     link: &AppletLink,
     method: &str,
@@ -227,11 +230,20 @@ pub fn sign_headers(
     nonce: &str,
 ) -> Vec<(String, String)> {
     let sig = auth::sign(link.secret.bytes(), method, target, now_s, nonce, body);
+    let head_sig = auth::sign_head(
+        link.secret.bytes(),
+        method,
+        target,
+        now_s,
+        nonce,
+        body.len() as u64,
+    );
     vec![
         (auth::HEADER_DEVICE.to_owned(), link.device.clone()),
         (auth::HEADER_TS.to_owned(), now_s.to_string()),
         (auth::HEADER_NONCE.to_owned(), nonce.to_owned()),
         (auth::HEADER_SIG.to_owned(), sig),
+        (auth::HEADER_HEAD_SIG.to_owned(), head_sig),
     ]
 }
 
@@ -525,6 +537,15 @@ mod tests {
             "n0123456789",
             b"",
             header("x-zs-sig").unwrap()
+        ));
+        assert!(auth::verify_head(
+            link.secret.bytes(),
+            "GET",
+            &target,
+            1000,
+            "n0123456789",
+            0,
+            header("x-zs-head-sig").unwrap()
         ));
         assert_eq!(header("Content-Type"), None);
         let put = signed_request(

@@ -36,6 +36,7 @@ const status = (): SyncStatus => ({
   own_rooms: false,
   others: [],
   allow_again: [],
+  away: [],
   clock_off_minutes: null,
 });
 

@@ -122,14 +122,15 @@ Answer:
   `the connection to the applet's server broke`.
 
 Signatures. Every `request` is signed with this device's pairing secret exactly as the `/sync/`
-requests are (`wire::sign_headers`, ro-sync's `auth::sign`):
+requests are (`wire::sign_headers`, ro-sync's `auth::sign` and `auth::sign_head`):
 
-| Header        | Value                                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `x-zs-device` | the device id of the pairing (16 bytes, unpadded base64url)                                                                                            |
-| `x-zs-ts`     | Unix seconds, decimal                                                                                                                                  |
-| `x-zs-nonce`  | 16 fresh random bytes, unpadded base64url (22 characters), new for every request                                                                       |
-| `x-zs-sig`    | unpadded base64url of HMAC-SHA256, keyed by the 32 secret bytes, over `METHOD\n<target>\n<ts>\n<nonce>\n<lower-case hex of SHA-256 of the body bytes>` |
+| Header          | Value                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `x-zs-device`   | the device id of the pairing (16 bytes, unpadded base64url)                                                                                            |
+| `x-zs-ts`       | Unix seconds, decimal                                                                                                                                  |
+| `x-zs-nonce`    | 16 fresh random bytes, unpadded base64url (22 characters), new for every request                                                                       |
+| `x-zs-sig`      | unpadded base64url of HMAC-SHA256, keyed by the 32 secret bytes, over `METHOD\n<target>\n<ts>\n<nonce>\n<lower-case hex of SHA-256 of the body bytes>` |
+| `x-zs-head-sig` | unpadded base64url of HMAC-SHA256, same key, over `hushall-auth request head v1\nMETHOD\n<target>\n<ts>\n<nonce>\n<body length in decimal>`            |
 
 `METHOD` is the upper-case method sent; `<target>` is the path and query exactly as sent (the
 page's `path`); the body is the exact bytes sent (empty for none). A page cannot set or see any

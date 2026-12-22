@@ -513,24 +513,117 @@ pub(crate) struct SyncAddedFrom {
     pub(crate) kind: Option<String>,
     /// The name of the device that added it.
     pub(crate) by: Option<String>,
+    /// That name comes from this computer.
+    pub(crate) by_vouched: bool,
     /// When it was added, in Unix seconds.
     #[specta(type = Option<f64>)]
     pub(crate) added_at: Option<i64>,
 }
 
 /// A device the one being removed (or one added from it) had removed: it
-/// stays removed unless this computer brings it back.
+/// comes back once that one goes, unless this computer keeps it removed.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct SyncHadRemoved {
     pub(crate) id: String,
     pub(crate) name: Option<String>,
+    /// The name comes from this computer, not from the device itself.
+    pub(crate) vouched: bool,
     /// What it is ("mac", "iphone"), as it was added.
     pub(crate) kind: Option<String>,
     /// The name of the device that removed it.
     pub(crate) by: Option<String>,
-    /// This computer can bring it back; false when only a device added before
-    /// this one can.
+    /// That name comes from this computer.
+    pub(crate) by_vouched: bool,
+    /// This computer can keep it removed, with a removal of its own.
+    pub(crate) can_keep_removed: bool,
+}
+
+/// A device named in the list, and whether this computer gave the name.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncNamed {
+    pub(crate) id: String,
+    pub(crate) name: Option<String>,
+    /// The name comes from this computer, not from the device itself.
+    pub(crate) vouched: bool,
+}
+
+/// Why a device that had a place does not stand.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncAwayWhy {
+    /// It removed itself.
+    Left,
+    /// A device that stands removed it.
+    Removed,
+    /// The device that added it no longer stands.
+    AdderGone,
+    /// Another device uses the key it was added with.
+    KeyHeld,
+}
+
+/// A device that left or was removed, or that went with the device that
+/// added it, as Your devices lists it.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncAway {
+    pub(crate) device: SyncNamed,
+    /// What it is ("mac", "iphone"), as it was added.
+    pub(crate) kind: Option<String>,
+    pub(crate) why: SyncAwayWhy,
+    /// The device that removed it, added it, or uses its key.
+    pub(crate) by: Option<SyncNamed>,
+    /// Why that device does not stand, when it does not.
+    pub(crate) by_away: Option<SyncAwayWhy>,
+    /// When it left or was removed, in Unix seconds, as the remover said.
+    #[specta(type = Option<f64>)]
+    pub(crate) at: Option<i64>,
+    /// This computer can bring it back ([`bring_back`]).
     pub(crate) can_bring_back: bool,
+    /// The devices it had removed; that removal counts no more.
+    pub(crate) had_removed: Vec<SyncNamed>,
+}
+
+fn away_why(why: household::AwayWhy) -> SyncAwayWhy {
+    match why {
+        household::AwayWhy::Left => SyncAwayWhy::Left,
+        household::AwayWhy::Removed => SyncAwayWhy::Removed,
+        household::AwayWhy::AdderGone => SyncAwayWhy::AdderGone,
+        household::AwayWhy::KeyHeld => SyncAwayWhy::KeyHeld,
+    }
+}
+
+fn named(named: household::Named) -> SyncNamed {
+    SyncNamed {
+        id: named.id,
+        name: named.name,
+        vouched: named.vouched,
+    }
+}
+
+/// Every device that had a place and does not stand now, with why.
+pub(crate) fn away(sidecar: &Sidecar) -> Vec<SyncAway> {
+    household::away(sidecar)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|away| SyncAway {
+            device: named(away.device),
+            kind: kind_word(away.kind.as_deref()),
+            why: away_why(away.why),
+            by: away.by.map(named),
+            by_away: away.by_away.map(away_why),
+            at: away.at_ms.and_then(|ms| i64::try_from(ms / 1000).ok()),
+            can_bring_back: away.can_bring_back,
+            had_removed: away.had_removed.into_iter().map(named).collect(),
+        })
+        .collect()
+}
+
+/// Brings back device `id`, added from a device that no longer stands
+/// ([`household::bring_back`]). True when it stands again.
+pub(crate) fn bring_back(sidecar: &Sidecar, id: &str) -> bool {
+    let done = household::bring_back(sidecar, &me(sidecar), id, &hushall::SystemClock::new())
+        .unwrap_or(false);
+    nudge();
+    done
 }
 
 /// What removing a device here would do, read before the dialog shows.
@@ -540,8 +633,8 @@ pub(crate) struct SyncRemovePlan {
     pub(crate) allowed: bool,
     /// The devices added from it that go with it unless kept, oldest first.
     pub(crate) added: Vec<SyncAddedFrom>,
-    /// The devices it (or a device added from it) had removed: they stay
-    /// removed unless brought back.
+    /// The devices it (or a device added from it) had removed: they come
+    /// back once it is removed, unless kept removed.
     pub(crate) had_removed: Vec<SyncHadRemoved>,
 }
 
@@ -574,6 +667,7 @@ pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
                     vouched: added.vouched,
                     kind: kind_word(added.kind.as_deref()),
                     by: added.by,
+                    by_vouched: added.by_vouched,
                     added_at: added
                         .added_at_ms
                         .and_then(|ms| i64::try_from(ms / 1000).ok()),
@@ -585,9 +679,11 @@ pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
                 .map(|gone| SyncHadRemoved {
                     id: gone.id,
                     name: gone.name,
+                    vouched: gone.vouched,
                     kind: kind_word(gone.kind.as_deref()),
                     by: gone.by,
-                    can_bring_back: gone.can_bring_back,
+                    by_vouched: gone.by_vouched,
+                    can_keep_removed: gone.can_keep_removed,
                 })
                 .collect(),
         },
@@ -596,20 +692,20 @@ pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
 
 /// Removes a device from the household on this computer: a device linked
 /// here, or one the household lists, keeping the devices in `keep` that
-/// were added from it and bringing back those in `bring_back` it had
+/// were added from it and keeping removed those in `keep_removed` it had
 /// removed. The others learn at their next exchange.
 pub(crate) fn remove(
     sidecar: &Sidecar,
     id: &str,
     keep: &[String],
-    bring_back: &[String],
+    keep_removed: &[String],
 ) -> SyncRemoveOutcome {
     let outcome = match household::remove(
         sidecar,
         &me(sidecar),
         id,
         keep,
-        bring_back,
+        keep_removed,
         &hushall::SystemClock::new(),
     ) {
         Ok(household::RemoveOutcome::Done) => SyncRemoveOutcome::Done,

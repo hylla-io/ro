@@ -3,7 +3,10 @@
 //! Every request carries its device id, a Unix time, a random nonce and
 //! `HMAC-SHA256(secret, method \n path \n ts \n nonce \n hex(sha256(body)))`.
 //! A reply signs its request's path and nonce with [`REPLY_METHOD`] and its
-//! own time, so it answers that request and no other. The network below
+//! own time, so it answers that request and no other. A request may also
+//! carry a head signature ([`sign_head`]) over its method, path, time,
+//! nonce and declared body length, so a receiver can prove the device
+//! before it reads a large body. The network below
 //! (for example a WireGuard tailnet) is trusted to encrypt; the signature
 //! proves which paired device is speaking.
 //!
@@ -142,6 +145,50 @@ pub fn verify(
     };
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
     hmac::verify(&key, &signing_input(method, path, ts, nonce, body), &tag).is_ok()
+}
+
+/// The label a head signature starts with: what it signs can never read as
+/// what [`sign`] signs (that has five lines and starts with the method;
+/// this has six and starts with this label), so neither signature stands
+/// for the other.
+pub const HEAD_LABEL: &str = "hushall-auth request head v1";
+
+fn head_input(method: &str, path: &str, ts: i64, nonce: &str, length: u64) -> Vec<u8> {
+    format!("{HEAD_LABEL}\n{method}\n{path}\n{ts}\n{nonce}\n{length}").into_bytes()
+}
+
+/// A head signature: `HMAC-SHA256(secret, HEAD_LABEL \n method \n path \n
+/// ts \n nonce \n length)`, with `length` the declared body length in
+/// decimal. It proves the device before its body is read, so a receiver may
+/// set aside room for a large body only for a request that carries one. It
+/// is sent beside the request signature from [`sign`], never in its place.
+pub fn sign_head(
+    secret: &[u8],
+    method: &str,
+    path: &str,
+    ts: i64,
+    nonce: &str,
+    length: u64,
+) -> String {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+    b64(hmac::sign(&key, &head_input(method, path, ts, nonce, length)).as_ref())
+}
+
+/// Checks a head signature from [`sign_head`] in constant time.
+pub fn verify_head(
+    secret: &[u8],
+    method: &str,
+    path: &str,
+    ts: i64,
+    nonce: &str,
+    length: u64,
+    signature: &str,
+) -> bool {
+    let Some(tag) = unb64(signature) else {
+        return false;
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+    hmac::verify(&key, &head_input(method, path, ts, nonce, length), &tag).is_ok()
 }
 
 /// Whether a request time lies within [`MAX_CLOCK_SKEW_SECS`] of `now`.

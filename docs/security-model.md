@@ -1383,8 +1383,11 @@ an introduction), and a 401 comes before any state is touched.
   device holds. The kind is fixed in the admission; a phone that calls itself a computer
   stays a phone. Only a computer that stands (`admits`, not removed) admits others. A
   second, different key for a device that stands neither replaces nor removes it; if two
-  admit a device, the more senior admitter's admission counts. A key once used is never
-  admitted again, and at most 128 devices stand at once.
+  admit a device, the more senior admitter's admission counts. A key belongs to one
+  device: the one whose admission of it comes from the most senior admitter that stands.
+  An admission of another id under a key a standing device holds is refused, and the
+  device that held the key keeps its place, whatever the liar's stamp. A key once used is
+  never admitted again under another id, and at most 128 devices stand at once.
 - *Seniority.* Each device has a fixed place, by its admission: the first device first,
   then by admission stamp (ties by id). A device admitted by another is always after it.
 - *Who writes what.* A device's name, kind, abilities and listen addresses: only that
@@ -1417,13 +1420,17 @@ an introduction), and a 401 comes before any state is touched.
   device is never locked out. (`AnyRemovesAny` lets any computer that may add devices
   remove any other, both going when two remove each other, ties broken by stamp, then id,
   then signature; ro does not use it.)
-- *A removal stays.* A removal written by a device that stood counts for good, even after
-  that device is itself removed: removing my-air does not bring back the old phone my-air
-  had removed. This is a rule each copy computes from the records it keeps, the same in
-  every order of arrival, and not a set of records the remover writes again, because a
-  removal that arrives late, from a computer that is off, must count the same as one that
-  came first. It holds for removals the removed device wrote before it was removed, and
-  for those written by a device that went with it.
+- *A removal counts only while its writer stands.* A removal written by my-air counts
+  while my-air stands. Once my-air is removed, leaves, or goes with the device that added
+  it, its removals count for nothing, whatever time they carry: the old phone my-air had
+  removed comes back. Stamps cannot decide this, because a liar chooses its own stamps
+  and can date a removal before the moment it was removed. So the rule needs no clock: a
+  removal by a device that does not stand never counts. To keep such a device removed,
+  the computer that removes my-air writes its own removal of it ("Keep Old phone
+  removed" in the dialog below); that removal stands on its writer, not on my-air. A
+  removal that arrives late, from a computer that is off, counts the same as one that came
+  first, as long as its writer stands. Each copy computes this from the records it keeps,
+  the same in every order of arrival.
 - *What the Remove dialog says.* Removing a device takes with it what it added, and so on
   down. The dialog names each such device with what it is, who added it and when
   ("iPhone, added from my-air on 22 December"). A name this computer gave itself (it
@@ -1431,30 +1438,44 @@ an introduction), and a 401 comes before any state is touched.
   own ("calls itself “Kitchen”"). Each has a box to keep it, and every box starts
   unchecked ("Check only a device you know. The rest are removed."). A kept device is
   admitted by this computer, with the key and kind it had, and may not add devices. The
-  dialog also says what the removed device had removed ("my-air had removed: Old phone.
-  Keep them removed?"); they stay removed unless the person picks "Bring Old phone back".
-  Where this computer may not, the row says "This computer cannot bring Old phone back."
+  dialog also says what the removed device had removed, worked out on a trial copy with
+  the removal already in it ("my-air had removed: Old phone. Keep them removed?"). Each
+  has a box "Keep Old phone removed", unchecked; a ticked box writes this computer's own
+  removal of it. An unticked one comes back. Where this computer may not remove it (it
+  was here first), the row says so and it comes back. Names here follow the same marking:
+  the device, who removed it and who added it ("calls itself …").
   Where a computer may not remove a device, Settings offers no Remove and says why; a
   removal it could not write says "my-air cannot remove my-studio: my-studio was here
   first. To cut it off, use Start over on a device you still have."
-- *Allow again (the `renewed` record).* `device/<id>/renewed` = `{"admits": bool}` is
-  written by a computer that stands and may add devices. It counts when its writer is the
-  computer that added the device, or one added before that one. With `admits: true` on a
-  computer that stands, the computer may add devices again; only admissions and removals
-  it writes after the renewal count. With `admits: false` on a device whose remover is
-  gone, written by a device before that remover, the removal no longer counts: this is
-  "Bring back". A kept computer shows "my-mini can no longer add devices. Allow it again to
-  change that." with an "Allow again" button, on a computer that may.
+- *Allow again and Bring back (the `renewed` record).* `device/<id>/renewed` =
+  `{"admits": bool}` is written by a computer that stands and may add devices. On a device
+  that stands it counts when its writer is the computer that added the device, or one
+  added before that one: with `admits: true` the device may add devices again, and only
+  admissions and removals it writes after the renewal count. A kept computer shows
+  "my-mini can no longer add devices. Allow it again to change that." with an "Allow
+  again" button, on a computer that may. On a device that went with the device that added
+  it, a renewal by a computer that stands and was added before that adder brings it back
+  with its own admission: the key and kind it had, and the `admits` it had there, so a
+  computer that could add devices comes back able to, and what it added stands again.
+  Bring back trusts the key the gone adder wrote: bring back only a device you know.
+- *Devices that left or were removed.* Your devices lists every device that had a place
+  and does not stand, oldest first, with why in words: "Removed by my-air on 22
+  December", "Left on 22 December", "Added from my-air, which was removed", or "my-pad
+  uses its key". A device that left by itself stays listed, with what it had removed (that
+  no longer counts). Each row offers "Bring back" where `hushall::may_renew` allows it,
+  and says plainly why not where it does not ("To add it again, link it again.").
 - *What a stolen device can do, and how to recover.* A stolen newer computer can remove
   only devices added after it, and add devices, until a computer before it removes it;
   then every device it added goes too, unless kept (and a kept computer may add no one
-  until allowed again), and what it removed stays removed. A stolen phone can read what
+  until allowed again), and what it removed comes back unless kept removed. A stolen
+  computer cannot take another device's key: an admission under a key a standing device
+  holds is refused. A stolen phone can read what
   it synced and remove only itself; remove it on a computer. A stolen older computer can
   remove the devices after it: remove it from a computer before it, or, if none is left,
   use Start over on a computer you still have and add your devices again. A stolen first
   device cannot be removed by anyone: use Start over on each computer you still have,
-  then add them to one another again. Removed devices that a thief's computer removed
-  can be brought back by a computer before it, from the Remove dialog. A record stamped
+  then add them to one another again. Devices that a thief's computer removed come back
+  when it is removed; devices it added are listed and can be brought back. A record stamped
   far in the future waits until its time; a record stamped in the past is taken like
   any other, since order of arrival decides nothing. Removing a device linked to this
   computer takes effect here at once; a removal written on another computer takes effect
@@ -1469,11 +1490,18 @@ an introduction), and a 401 comes before any state is touched.
   its own. On a phone, Start over unpairs it. This is the answer to a stolen first
   computer: the others start over and add each other again.
 - *Bounds.* A reply carries at most 4096 records and 4 MiB, oldest first, and the rest
-  follow in the next exchange. Each request and reply also carries, per writer, a digest
-  (count and a sum of signatures) of the records it holds up to what it has seen from
-  that writer. Where the other side's digest differs and it holds no more, the missing
-  records are sent again, at most half a page at a time, so a record stamped back in time,
-  or let go while it waited, still reaches every copy. Bounds are per writer only, so one
+  follow in the next exchange. Records that decide who stands (admissions, removals,
+  renewals) go first and whole, before any other record and outside the data bounds; then
+  the sender's own new records; then the rest. Each request and reply also carries, per
+  writer, a digest (count and a sum of signatures) of the records it holds up to what it
+  has seen from that writer, with the part for records that decide who stands apart. Where
+  the digests differ, either way, the records are sent again: the deciding ones whole, the
+  rest at most half a page at a time, less those the other side lists as held (up to
+  4096 short record ids for writers that differ). So a record stamped back in time, let
+  go while it waited, or cut by a byte bound on one side, still reaches every copy. Each
+  computer keeps, per link, what the other side was last known to hold (in memory and in
+  its sync file, at most 512 KiB; a phone in its household file), so an exchange where
+  nothing changed sends no records. Bounds are per writer only, so one
   writer's flood never takes another's place: each writer keeps its admissions and
   removals that decide, then its newest records up to 1024 and 360 KiB (at most 64 of
   unknown keys). A copy keeps at most 128 × 1024 records. A phone reads a household file
@@ -1491,13 +1519,20 @@ an introduction), and a 401 comes before any state is touched.
 - *Listener.* The listener reads headers within 5 seconds and refuses a body over 16 KiB
   before reading it, unless the request names a linked device on a route that carries
   records or history (`/v1/sync`, `/v1/state`, `/v1/household`), which may send up to
-  8 MiB with the usual per-read wait. Only one such large body is read at a time for each
-  device id and for each peer address; another large one is refused (413) unread, and
-  small ones keep their 16 KiB cap. The HMAC signature is still checked over the whole
-  body before anything is acted on. What this costs a stranger: nothing past 16 KiB and
-  5 seconds unless it holds a linked device's id (random, sent only inside the tailnet's
-  encrypted links); with one, one 8 MiB body at a time before the signature fails.
-  Signing the headers alone, so the large read waits for a check, is future work.
+  8 MiB with the usual per-read wait. A large body is read only when its head proves the
+  device: current devices send `x-zs-head-sig`, an HMAC with the device secret over a
+  distinct label, the method, path, time, nonce and declared length; a wrong one is refused
+  (401) unread. A device built before that header sends a large body only from the tailnet
+  address its last verified request came from (kept in memory for 10 minutes, at most 64
+  devices), or from anywhere when it has not been heard from in that time, so an old phone
+  is never shut out for good. Only one large body is read at a time for each peer address,
+  never for each device id, so a stranger who knows a device's id cannot hold the device's
+  place; another large one is refused (413) unread, and small ones keep their 16 KiB cap.
+  The HMAC signature is still checked over the whole body before anything is acted on.
+  What this costs a stranger: nothing past 16 KiB and 5 seconds unless it holds a linked
+  device's id (random, sent only inside the tailnet's encrypted links); with one, while
+  that device has not been heard from for 10 minutes, one 8 MiB body at a time from its own
+  address before the signature fails.
 - *Introductions (known design).* The computer that introduces two devices makes their
   pair secret and keeps a copy until a side leaves, so it could act as either side. A
   copy of that computer's sync file holds those secrets in plain form. Removing the

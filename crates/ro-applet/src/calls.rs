@@ -522,7 +522,8 @@ pub(crate) fn answer_json(
 
 /// Sends a page's checked request to the applet's server, signed with the
 /// device key exactly as a sync request is (`x-zs-device`, `x-zs-ts`,
-/// `x-zs-nonce`, `x-zs-sig` over method, target, time, nonce and body).
+/// `x-zs-nonce`, `x-zs-sig` over method, target, time, nonce and body, and
+/// `x-zs-head-sig` over method, target, time, nonce and body length).
 /// Redirects are handed back as they are, never followed.
 pub fn send_api(
     link: &AppletLink,

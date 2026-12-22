@@ -55,6 +55,58 @@ fn signatures_match_their_known_answers() {
     }
 }
 
+/// Head signatures: known answers computed apart with Python's `hmac`
+/// module; each signed part changes the signature; and neither a head
+/// signature nor a request signature stands for the other.
+#[test]
+fn head_signatures_match_their_known_answers_and_bind_every_part() {
+    let seven = [7u8; SECRET_BYTES];
+    let counting: [u8; SECRET_BYTES] = std::array::from_fn(|i| i as u8);
+    let head = sign_head(&seven, "POST", "/v1/sync", 1000, "n1", 16_385);
+    assert_eq!(head, "H1M-7wbBZc6dY4o9o8IAXj5FRNBNLWT0wRxViLoOmnM");
+    assert_eq!(
+        sign_head(&counting, "GET", "/v1/hello", -5, "", 0),
+        "9s0Ug2U9Zg_jDqbttUdU2lBBkhtUoiRdPw26wh7UaU4"
+    );
+    assert!(verify_head(
+        &seven, "POST", "/v1/sync", 1000, "n1", 16_385, &head
+    ));
+    type HeadParts<'a> = (&'a str, &'a [u8], &'a str, &'a str, i64, &'a str, u64);
+    let cases: [HeadParts<'_>; 6] = [
+        ("secret", &counting, "POST", "/v1/sync", 1000, "n1", 16_385),
+        ("method", &seven, "PUT", "/v1/sync", 1000, "n1", 16_385),
+        ("path", &seven, "POST", "/v1/state", 1000, "n1", 16_385),
+        ("time", &seven, "POST", "/v1/sync", 1001, "n1", 16_385),
+        ("nonce", &seven, "POST", "/v1/sync", 1000, "n2", 16_385),
+        ("length", &seven, "POST", "/v1/sync", 1000, "n1", 16_386),
+    ];
+    for (name, secret, method, path, ts, nonce, length) in cases {
+        assert!(
+            !verify_head(secret, method, path, ts, nonce, length, &head),
+            "{name}"
+        );
+    }
+    assert!(!verify_head(
+        &seven,
+        "POST",
+        "/v1/sync",
+        1000,
+        "n1",
+        16_385,
+        "not base64!"
+    ));
+    // The two signatures never stand for each other.
+    let body_sig = sign(&seven, "POST", "/v1/sync", 1000, "n1", b"");
+    assert_ne!(
+        body_sig,
+        sign_head(&seven, "POST", "/v1/sync", 1000, "n1", 0)
+    );
+    assert!(!verify_head(
+        &seven, "POST", "/v1/sync", 1000, "n1", 0, &body_sig
+    ));
+    assert!(!verify(&seven, "POST", "/v1/sync", 1000, "n1", b"", &head));
+}
+
 #[test]
 fn the_pairing_code_and_device_key_follow_the_scheme_labels() {
     let secret = [7u8; SECRET_BYTES];

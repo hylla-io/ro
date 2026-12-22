@@ -427,12 +427,25 @@ fn what_a_removed_device_admitted_is_void_unless_kept() {
     let ipad = kept.admission(&id("ipad")).unwrap();
     assert_eq!((&ipad.by, ipad.at.wall_ms), (&id("studio"), 21));
     // A device that does not stand writes nothing that counts, and keeps
-    // no place in the bound.
+    // no place in the bound: only what it added stays, so the list of what
+    // may be brought back is the same after a restart.
     let mini_runner = k.signed(Key::Runner(work()), json!("mini"), at(30, 0, "mini"));
     let mut later = gone.clone();
     later.merge([mini_runner]);
     assert_eq!(later.assignment(&work()), None);
-    assert!(!later.records().any(|r| r.at.by == id("mini")));
+    assert!(!later
+        .records()
+        .any(|r| r.at.by == id("mini") && r.key != Key::Device(id("ipad"), DeviceField::Joined)));
+    let restarted = household(later.records().cloned());
+    assert!(restarted.may_renew(&id("studio"), &id("ipad")));
+    assert_eq!(
+        restarted
+            .absent()
+            .iter()
+            .map(|a| a.id.to_string())
+            .collect::<Vec<_>>(),
+        ["air", "mini", "ipad"]
+    );
 }
 
 /// R3: of two admissions of a device with different keys, the more senior
@@ -895,9 +908,9 @@ fn writes_are_refused_with_a_reason() {
     assert_eq!(remove(&mut cloud, &mut hlc, "studio"), Err(Refused::Senior));
     assert_eq!(remove(&mut cloud, &mut hlc, "phone"), Ok(()));
     assert_eq!(remove(&mut cloud, &mut hlc, "cloud"), Ok(()));
-    // A device that left keeps what it removed removed: its removal of the
-    // phone still counts.
-    assert!(cloud.is_removed(&id("cloud")) && cloud.is_removed(&id("phone")));
+    // A device that left removes no one any more: its removal of the
+    // phone no longer counts (round four).
+    assert!(cloud.is_removed(&id("cloud")) && cloud.is_member(&id("phone")));
     // A copy that does not know its household's first device signs nothing.
     let mut lost = Household::trusting(Trust {
         root: None,
@@ -998,7 +1011,8 @@ fn a_device_gets_only_the_records_it_has_not_seen_oldest_first_in_pages() {
     assert_eq!(b, a);
     let seen = b.seen();
     assert_eq!(seen.0.get(&id("studio")), Some(&at(7, 0, "studio")));
-    // Pages are cut in stamp order, so what a page brings moves seen on.
+    // Pages carry who belongs first, then the rest, each in stamp order,
+    // so what a page brings moves seen on.
     let mut c = kit().household("cloud");
     let mut calls = 0;
     loop {
@@ -1006,7 +1020,12 @@ fn a_device_gets_only_the_records_it_has_not_seen_oldest_first_in_pages() {
         if page.is_empty() {
             break;
         }
-        assert!(page.windows(2).all(|w| w[0].at <= w[1].at));
+        // Who belongs, then studio's own (a is studio's copy), then the
+        // rest.
+        let rank = |r: &Record| (!r.key.ledger(), r.at.by != id("studio"));
+        assert!(page
+            .windows(2)
+            .all(|w| (rank(&w[0]), &w[0].at) <= (rank(&w[1]), &w[1].at)));
         c.merge(page);
         calls += 1;
     }
@@ -1509,5 +1528,6 @@ fn a_copy_that_only_reads_signs_nothing() {
 }
 
 mod generated;
+mod round_four;
 mod round_three;
 mod round_two;

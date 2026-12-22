@@ -194,6 +194,16 @@ const INTRODUCTION_SCHEMA: &str = "
 /// The tables [`INTRODUCTION_SCHEMA`] makes.
 const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 
+/// Bytes of what a joined computer was last known to keep
+/// ([`Sidecar::keep_household_peer`]).
+pub const MAX_HOUSEHOLD_PEER_BYTES: usize = 512 * 1024;
+
+/// The meta key of what the computer joined as `mac_id` was last known to
+/// keep.
+fn household_peer_key(mac_id: &str) -> String {
+    format!("household_peer:{mac_id}")
+}
+
 /// Answered edits remembered, so a resent edit is answered, not applied
 /// again; past this the oldest go.
 pub const MAX_APPLIED_OPS: i64 = 4096;
@@ -444,7 +454,9 @@ impl Sidecar {
         let path = dir.join(crate::SIDECAR_FILE);
         create_private(&path)?;
         let conn = Connection::open(&path)?;
-        Self::init(conn, gate_of(&path))
+        // One gate for one file, however the folder was named.
+        let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        Self::init(conn, gate_of(&canonical))
     }
 
     #[cfg(test)]
@@ -1440,6 +1452,10 @@ impl Sidecar {
         self.conn
             .execute("DELETE FROM meta WHERE key = ?1", [ROOT_KEY])?;
         self.conn.execute(
+            "DELETE FROM meta WHERE key = ?1",
+            [household_peer_key(&link.mac_id)],
+        )?;
+        self.conn.execute(
             "INSERT INTO household_links(mac_id, link, joined_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(mac_id) DO UPDATE SET link = excluded.link, member = NULL,
                  joined_at = excluded.joined_at, last_ok = NULL, offset_secs = 0,
@@ -1469,10 +1485,39 @@ impl Sidecar {
 
     /// Forgets the link to the computer `mac_id`; true when one went.
     pub fn forget_link(&self, mac_id: &str) -> Result<bool, SidecarError> {
+        self.conn.execute(
+            "DELETE FROM meta WHERE key = ?1",
+            [household_peer_key(mac_id)],
+        )?;
         Ok(self
             .conn
             .execute("DELETE FROM household_links WHERE mac_id = ?1", [mac_id])?
             > 0)
+    }
+
+    /// What the computer this one joined as `mac_id` was last known to
+    /// keep, as the household exchange kept it (JSON); None when nothing is
+    /// kept.
+    pub fn household_peer(&self, mac_id: &str) -> Result<Option<String>, SidecarError> {
+        self.meta(&household_peer_key(mac_id))
+    }
+
+    /// Keeps what the computer joined as `mac_id` was last known to keep,
+    /// for the next exchange; one entry for each link kept here, of at most
+    /// [`MAX_HOUSEHOLD_PEER_BYTES`] (a larger one is not kept).
+    pub fn keep_household_peer(&self, mac_id: &str, text: &str) -> Result<(), SidecarError> {
+        if text.len() > MAX_HOUSEHOLD_PEER_BYTES {
+            return Ok(());
+        }
+        let linked: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM household_links WHERE mac_id = ?1",
+            [mac_id],
+            |row| row.get(0),
+        )?;
+        if linked == 0 {
+            return Ok(());
+        }
+        self.set_meta(&household_peer_key(mac_id), text)
     }
 
     /// This computer's id in the household, made once.
@@ -1498,7 +1543,8 @@ impl Sidecar {
         }
         transaction.execute_batch(
             "DELETE FROM household; DELETE FROM household_links;
-             DELETE FROM introductions; DELETE FROM pair_secrets;",
+             DELETE FROM introductions; DELETE FROM pair_secrets;
+             DELETE FROM meta WHERE substr(key, 1, 15) = 'household_peer:';",
         )?;
         transaction.commit()?;
         self.member_id()
@@ -1525,7 +1571,8 @@ impl Sidecar {
         between(1)?;
         transaction.execute_batch(
             "DELETE FROM household; DELETE FROM household_links;
-             DELETE FROM introductions; DELETE FROM pair_secrets;",
+             DELETE FROM introductions; DELETE FROM pair_secrets;
+             DELETE FROM meta WHERE substr(key, 1, 15) = 'household_peer:';",
         )?;
         between(2)?;
         transaction.execute_batch("DELETE FROM pending_links; DELETE FROM devices;")?;
@@ -2679,5 +2726,22 @@ mod tests {
         assert_eq!(sidecar.rows("introductions"), 0);
         assert_eq!(sidecar.rows("pair_secrets"), 0);
         assert!(sidecar.forget_pair_secret("phone").is_ok_and(|gone| !gone));
+    }
+
+    /// Round four, finding 7: one sidecar file has one Start over gate,
+    /// however the folder it is opened through is named.
+    #[cfg(unix)]
+    #[test]
+    fn one_file_has_one_gate_however_its_folder_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = dir.path().join("again");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let a = Sidecar::open(&real).unwrap();
+        let b = Sidecar::open(&link).unwrap();
+        let c = Sidecar::open(&real.join(".")).unwrap();
+        assert!(Arc::ptr_eq(&a.gate, &b.gate));
+        assert!(Arc::ptr_eq(&a.gate, &c.gate));
     }
 }

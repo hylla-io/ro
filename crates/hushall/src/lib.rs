@@ -45,16 +45,16 @@ pub use choose::{choose, Ask, Chosen, Live, Liveness, NoRunner, Unavailable};
 pub use clock::SystemClock;
 pub use clock::{correction, minutes_off, Clock, Corrected, OFF_AFTER_MS};
 pub use household::{
-    may_remove, Admission, Admit, Assignment, Device, DeviceField, Digest, Digests, Fallback,
-    Family, Household, Key, Label, Merged, Record, Refused, Removal, Seen, MAX_BYTES_PER_WRITER,
-    MAX_KEY_BYTES, MAX_KIND_CHARS, MAX_MEMBERS, MAX_OTHER_PER_WRITER, MAX_PER_WRITER, MAX_RECORDS,
-    MAX_VALUE_BYTES,
+    may_remove, Absence, Absent, Admission, Admit, Assignment, Device, DeviceField, Digest,
+    Digests, Fallback, Family, Holds, Household, Key, Label, Merged, Part, Record, Refused,
+    Removal, Seen, MAX_BYTES_PER_WRITER, MAX_HOLDS, MAX_KEY_BYTES, MAX_KIND_CHARS, MAX_MEMBERS,
+    MAX_OTHER_PER_WRITER, MAX_PER_WRITER, MAX_RECORDS, MAX_VALUE_BYTES,
 };
 pub use hushall_auth::RecordKey;
 pub use id::{DeviceId, IdError, Thing, MAX_ID_CHARS, MAX_THING_CHARS};
 pub use lease::{takeover_after, Ended, Lease, LeaseState};
 pub use member::{
-    ExchangeError, Exchanged, Member, Offer, EXCHANGE_PATH, MAX_AHEAD_MS, MAX_PAGE_BYTES,
+    ExchangeError, Exchanged, Member, Offer, Peer, EXCHANGE_PATH, MAX_AHEAD_MS, MAX_PAGE_BYTES,
     MAX_PAGE_RECORDS,
 };
 pub use sign::{signing_input, PublicKey, Root, Signer, Trust};

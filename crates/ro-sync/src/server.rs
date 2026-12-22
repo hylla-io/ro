@@ -71,6 +71,13 @@ const HEAD_WAIT: Duration = Duration::from_secs(5);
 /// link, a withdrawal, a GET. Read before the signature can be checked, so
 /// kept small.
 const SMALL_BODY_BYTES: usize = 16 * 1024;
+/// How long the address a device last proved itself from counts as where it
+/// is. A device built before head signatures sends a large body only from
+/// there, or when it has not been heard from for this long (just after this
+/// computer started, or after it moved), so it is never shut out for good.
+const HEARD_FOR_SECS: i64 = 10 * 60;
+/// Devices whose last address is remembered; past this the oldest go.
+const MAX_HEARD: usize = 64;
 /// The saved session is read from the store at most this often.
 const SESSION_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -215,9 +222,13 @@ struct Shared {
     session: Mutex<Option<(Instant, Vec<u8>)>>,
     connections: AtomicUsize,
     per_peer: Mutex<HashMap<IpAddr, usize>>,
-    /// The devices, and the addresses, whose large body is being read or
-    /// answered now: each may send one at a time.
-    large: Mutex<(HashSet<String>, HashSet<IpAddr>)>,
+    /// The addresses whose large body is being read or answered now: each
+    /// sends one at a time. Kept by address, never by the device a request
+    /// names, so a stranger who knows a device's id holds a place only at
+    /// its own address and never shuts the device out.
+    large: Mutex<HashSet<IpAddr>>,
+    /// Each linked device's address and time of its last proven request.
+    heard: Mutex<HashMap<String, (IpAddr, i64)>>,
     /// Peers on loopback are served too: only the fixed test listener,
     /// which binds loopback alone, sets this.
     loopback: bool,
@@ -242,7 +253,8 @@ impl Shared {
             session: Mutex::new(None),
             connections: AtomicUsize::new(0),
             per_peer: Mutex::new(HashMap::new()),
-            large: Mutex::new((HashSet::new(), HashSet::new())),
+            large: Mutex::new(HashSet::new()),
+            heard: Mutex::new(HashMap::new()),
             loopback: false,
             household: false,
         }
@@ -379,37 +391,53 @@ fn accept_loop(listener: &TcpListener, shared: &Arc<Shared>, stop: &AtomicBool) 
     }
 }
 
-/// A device's one large body at a time, and its address's: let go when
-/// dropped.
+/// An address's one large body at a time: let go when dropped.
 struct LargeBody<'a> {
     shared: &'a Shared,
-    device: String,
     peer: IpAddr,
 }
 
 impl Drop for LargeBody<'_> {
     fn drop(&mut self) {
-        let mut large = lock(&self.shared.large);
-        large.0.remove(&self.device);
-        large.1.remove(&self.peer);
+        lock(&self.shared.large).remove(&self.peer);
     }
 }
 
 impl Shared {
-    /// Takes the large-body place of `device` and of `peer`; None when a
-    /// large body from either is already being read or answered.
-    fn take_large(&self, device: &str, peer: IpAddr) -> Option<LargeBody<'_>> {
-        let mut large = lock(&self.large);
-        if large.0.contains(device) || large.1.contains(&peer) {
+    /// Takes the large-body place of `peer`; None when a large body from
+    /// it is already being read or answered.
+    fn take_large(&self, peer: IpAddr) -> Option<LargeBody<'_>> {
+        if !lock(&self.large).insert(peer) {
             return None;
         }
-        large.0.insert(device.to_owned());
-        large.1.insert(peer);
-        Some(LargeBody {
-            shared: self,
-            device: device.to_owned(),
-            peer,
-        })
+        Some(LargeBody { shared: self, peer })
+    }
+
+    /// Remembers that `device` proved a request from `peer` at `now`.
+    fn heard_from(&self, device: &str, peer: IpAddr, now: i64) {
+        let mut heard = lock(&self.heard);
+        if !heard.contains_key(device) && heard.len() >= MAX_HEARD {
+            if let Some(oldest) = heard
+                .iter()
+                .min_by_key(|(_, (_, at))| *at)
+                .map(|(id, _)| id.clone())
+            {
+                heard.remove(&oldest);
+            }
+        }
+        heard.insert(device.to_owned(), (peer, now));
+    }
+
+    /// Whether a large body whose head is not proven may be read from
+    /// `peer` for `device`: from the address the device last proved itself
+    /// from, or from anywhere when that was longer than [`HEARD_FOR_SECS`]
+    /// ago or never since this computer started. Only devices built before
+    /// head signatures send such a body.
+    fn may_send_unproven(&self, device: &str, peer: IpAddr, now: i64) -> bool {
+        match lock(&self.heard).get(device) {
+            Some((at, when)) if now.saturating_sub(*when) <= HEARD_FOR_SECS => *at == peer,
+            _ => true,
+        }
     }
 
     /// Takes a connection slot for `peer`; false when none is free.
@@ -639,11 +667,33 @@ fn respond<R: Read + http::Lengthen>(
         Ok(length) => length,
         Err(error) => return http_failure(&error),
     };
-    // A large body takes memory until it is answered: one at a time for
-    // each device and each address. Another is refused unread, as if the
-    // route carried little; the device sends it again at its next round.
+    // A large body takes memory until it is answered, so it is read only
+    // for a head that proves its device (or, from a device built before
+    // head signatures, from where that device was last heard), and one at a
+    // time for each address. Another is refused unread, as if the route
+    // carried little; the device sends it again at its next round.
     let _large = if length > SMALL_BODY_BYTES {
-        match shared.take_large(claim.device, peer) {
+        let proven = match head.header(auth::HEADER_HEAD_SIG) {
+            Some(head_signature) => {
+                if !auth::verify_head(
+                    &secret,
+                    method,
+                    path,
+                    claim.ts,
+                    claim.nonce,
+                    length as u64,
+                    head_signature,
+                ) {
+                    return Some(unauthorized());
+                }
+                true
+            }
+            None => shared.may_send_unproven(claim.device, peer, now),
+        };
+        if !proven {
+            return http_failure(&HttpError::TooLarge);
+        }
+        match shared.take_large(peer) {
             Some(place) => Some(place),
             None => return http_failure(&HttpError::TooLarge),
         }
@@ -745,7 +795,7 @@ fn respond<R: Read + http::Lengthen>(
     // The device may have been removed while the request was read: only a
     // device that is linked now is answered.
     match sidecar.link_state(claim.device, now) {
-        Ok(LinkState::Linked) => {}
+        Ok(LinkState::Linked) => shared.heard_from(claim.device, peer, now),
         Ok(_) => return Some(unauthorized()),
         Err(_) => return Some(plain(500, "state")),
     }
@@ -1277,8 +1327,8 @@ mod tests {
         assert!(reply.is_err() || reply.unwrap().start[1] == "408");
     }
 
-    /// The verifier's third round, finding 10: a known device, or its
-    /// address, sends one large body at a time. Two come at once, each
+    /// The verifier's third round, finding 10: an address sends one large
+    /// body at a time. Two come at once, each
     /// half sent: one is refused unread at once, the other is read once it
     /// is whole. Which one is refused depends on which head the server
     /// reads first; it is always exactly one.
@@ -1335,6 +1385,208 @@ mod tests {
         let mut reader = BufReader::new(&streams[read]);
         let reply = http::read_head(&mut reader, Instant::now() + Duration::from_secs(10)).unwrap();
         assert_eq!(reply.start[1], "401");
+    }
+
+    /// Serves one connection as if it came from `peer`, on its own thread;
+    /// returns the client end and the thread.
+    fn served_from(shared: &Arc<Shared>, peer: &str) -> (TcpStream, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let peer: IpAddr = peer.parse().unwrap();
+        let shared = Arc::clone(shared);
+        let thread = std::thread::spawn(move || serve_connection(&accepted, peer, &shared));
+        (client, thread)
+    }
+
+    fn status_of(stream: &TcpStream) -> String {
+        let mut reader = BufReader::new(stream);
+        http::read_head(&mut reader, Instant::now() + Duration::from_secs(10))
+            .map(|head| head.start[1].clone())
+            .unwrap_or_default()
+    }
+
+    /// The verifier's fourth finding: anyone on the tailnet who knows a
+    /// linked device's id sends a head that names it with a large length,
+    /// then trickles the body. That must not hold the device's large-body
+    /// place: the device, at its own address, still sends its large sync.
+    #[test]
+    fn a_stranger_who_knows_a_device_id_cannot_hold_its_large_body_place() {
+        let fx = fixture();
+        let secret = fx.link.secret().to_vec();
+        let shared = Arc::new(Shared::new(Arc::clone(&fx.mac_store), fx.dir.clone(), None));
+        let now = auth::now_unix();
+        let device_at = "100.64.0.2";
+        // The device is heard from its address first: a small signed hello.
+        let (hello, served) = served_from(&shared, device_at);
+        let hello_sig = auth::sign(&secret, "GET", "/v1/hello", now, "s0", b"");
+        let mut writer = &hello;
+        writer
+            .write_all(
+                format!(
+                    "GET /v1/hello HTTP/1.1\r\nHost: x\r\nX-ZS-Device: {}\r\nX-ZS-Ts: {now}\r\nX-ZS-Nonce: s0\r\nX-ZS-Sig: {hello_sig}\r\n\r\n",
+                    fx.link.device_id
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        assert_eq!(status_of(&hello), "200");
+        served.join().unwrap();
+        // The stranger, at another address, names the device with a large
+        // length and an unproven signature, and sends half the body.
+        let (stranger, stranger_served) = served_from(&shared, "100.64.0.66");
+        let mut writer = &stranger;
+        writer
+            .write_all(&signed_request(
+                &fx.link,
+                &[0u8; 32],
+                "/v1/sync",
+                now,
+                "s1",
+                b"",
+                Some(SMALL_BODY_BYTES + 1),
+            ))
+            .unwrap();
+        writer.write_all(&vec![b' '; SMALL_BODY_BYTES / 2]).unwrap();
+        // Until the stranger's head is read: it holds a place, or it was
+        // answered.
+        let waited = Instant::now();
+        while !stranger_served.is_finished()
+            && lock(&shared.large).is_empty()
+            && waited.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // The device's own large sync, signed, from its address: it is read
+        // (and refused only as a sync that does not decode), never 413.
+        let body = vec![b' '; SMALL_BODY_BYTES + 1];
+        let (device, device_served) = served_from(&shared, device_at);
+        let mut writer = &device;
+        writer
+            .write_all(&signed_request(
+                &fx.link, &secret, "/v1/sync", now, "s2", &body, None,
+            ))
+            .unwrap();
+        assert_eq!(status_of(&device), "400", "the device's sync was read");
+        device_served.join().unwrap();
+        // The stranger proved nothing and is not where the device was
+        // heard: refused unread.
+        assert_eq!(status_of(&stranger), "413", "the stranger is refused");
+        stranger_served.join().unwrap();
+    }
+
+    /// `signed_request` with a head signature under `head_secret`.
+    fn head_signed_request(
+        link: &PairingLink,
+        secret: &[u8],
+        head_secret: &[u8],
+        ts: i64,
+        nonce: &str,
+        body: &[u8],
+    ) -> Vec<u8> {
+        let path = "/v1/sync";
+        let head = auth::sign_head(head_secret, "POST", path, ts, nonce, body.len() as u64);
+        let mut out = signed_request(link, secret, path, ts, nonce, body, None);
+        let at = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        out.splice(
+            at..at,
+            format!("\r\n{}: {head}", auth::HEADER_HEAD_SIG).into_bytes(),
+        );
+        out
+    }
+
+    /// Who may send a large body: a head that proves its device, from any
+    /// address; without one (a device built before head signatures), only
+    /// from where the device was last heard, or from anywhere when it has
+    /// not been heard lately. A head signature that does not prove is
+    /// refused unread.
+    #[test]
+    fn a_large_body_needs_a_proven_head_or_the_devices_own_address() {
+        let fx = fixture();
+        let secret = fx.link.secret().to_vec();
+        let shared = Arc::new(Shared::new(Arc::clone(&fx.mac_store), fx.dir.clone(), None));
+        let now = auth::now_unix();
+        let body = vec![b' '; SMALL_BODY_BYTES + 1];
+        let send = |peer: &str, request: Vec<u8>| {
+            let (stream, served) = served_from(&shared, peer);
+            let mut writer = &stream;
+            // A refusal comes before the body is read: the write may break.
+            let _ = writer.write_all(&request);
+            let status = status_of(&stream);
+            served.join().unwrap();
+            status
+        };
+        let unproven =
+            |nonce: &str| signed_request(&fx.link, &secret, "/v1/sync", now, nonce, &body, None);
+        // Just after this computer started: an old device is read anywhere.
+        assert_eq!(send("100.64.0.7", unproven("h1")), "400", "never heard");
+        // Now heard at .7: an old device's large body from elsewhere waits
+        // for its address.
+        assert_eq!(send("100.64.0.8", unproven("h2")), "413", "elsewhere");
+        assert_eq!(send("100.64.0.7", unproven("h3")), "400", "its address");
+        // A new device proves its head and is read from anywhere.
+        assert_eq!(
+            send(
+                "100.64.0.8",
+                head_signed_request(&fx.link, &secret, &secret, now, "h4", &body)
+            ),
+            "400",
+            "a proven head"
+        );
+        // A head signature that does not prove: refused unread.
+        assert_eq!(
+            send(
+                "100.64.0.7",
+                head_signed_request(&fx.link, &secret, &[0u8; 32], now, "h5", &body)
+            ),
+            "401",
+            "a wrong head signature"
+        );
+        // A small request carries no large body: its head is not asked for.
+        assert_eq!(
+            send(
+                "100.64.0.9",
+                head_signed_request(&fx.link, &secret, &[0u8; 32], now, "h6", b"{}")
+            ),
+            "400",
+            "a small request"
+        );
+    }
+
+    #[test]
+    fn where_a_device_was_heard_counts_for_a_while() {
+        let (store, _) = store_with_profile();
+        let dir = tempfile::tempdir().unwrap();
+        let shared = Shared::new(store, dir.path().to_path_buf(), None);
+        let home: IpAddr = "100.64.0.2".parse().unwrap();
+        let away: IpAddr = "100.64.0.3".parse().unwrap();
+        let now = 10_000;
+        assert!(shared.may_send_unproven("d", away, now), "never heard");
+        shared.heard_from("d", home, now);
+        let cases = [
+            (home, now, true),
+            (away, now, false),
+            (away, now + HEARD_FOR_SECS, false),
+            (away, now + HEARD_FOR_SECS + 1, true),
+            (home, now + HEARD_FOR_SECS + 1, true),
+        ];
+        for (peer, at, may) in cases {
+            assert_eq!(shared.may_send_unproven("d", peer, at), may, "{peer} {at}");
+        }
+        assert!(
+            shared.may_send_unproven("other", away, now),
+            "another device"
+        );
+        // Bounded: past the limit the device heard longest ago goes.
+        for n in 0..MAX_HEARD {
+            shared.heard_from(&format!("e{n}"), home, now + 1 + n as i64);
+        }
+        assert_eq!(lock(&shared.heard).len(), MAX_HEARD);
+        assert!(!lock(&shared.heard).contains_key("d"));
+        assert!(shared.may_send_unproven("d", away, now));
     }
 
     #[test]

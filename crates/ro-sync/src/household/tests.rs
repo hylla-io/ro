@@ -1250,13 +1250,14 @@ fn ro_signs_records_under_its_label_as_the_fixed_vector_says() {
     );
 }
 
-/// The verifier's third round, finding 1, end to end: Air removes a lost
-/// phone; then the person removes Air on Studio. The dialog says what Air
-/// had removed, it stays removed by default, and the person can bring it
-/// back.
+/// The verifier's third round, finding 1, end to end, as round four
+/// changed it: Air removes a lost phone; then the person removes Air on
+/// Studio. The dialog, read from a copy with the removal written, says what
+/// Air had removed comes back; the person keeps it removed (Studio writes
+/// its own removal), or it comes back.
 #[test]
 fn removing_a_computer_keeps_what_it_removed_and_says_so() {
-    for bring_back in [false, true] {
+    for keep_removed in [false, true] {
         let pair = pair();
         assert_eq!(pair.exchange(), Reach::Ok);
         let phone = pair.studio.add_device("iPhone", 2).unwrap().id;
@@ -1279,12 +1280,14 @@ fn removing_a_computer_keeps_what_it_removed_and_says_so() {
             [HadRemoved {
                 id: phone.clone(),
                 name: Some("Old phone".into()),
+                vouched: true,
                 kind: Some("iPhone".into()),
                 by: Some("Air".into()),
-                can_bring_back: true,
+                by_vouched: true,
+                can_keep_removed: true,
             }]
         );
-        let back: Vec<String> = if bring_back {
+        let back: Vec<String> = if keep_removed {
             vec![phone.clone()]
         } else {
             Vec::new()
@@ -1305,9 +1308,12 @@ fn removing_a_computer_keeps_what_it_removed_and_says_so() {
         assert!(studio.is_removed(&pair.air_id()));
         assert_eq!(
             studio.is_member(&phone_id),
-            bring_back,
-            "brought back: {bring_back}"
+            !keep_removed,
+            "kept removed: {keep_removed}"
         );
+        if keep_removed {
+            assert_eq!(studio.removed_by(&phone_id), Some(&pair.studio_id()));
+        }
         assert_eq!(
             Household::load(&pair.studio).unwrap(),
             studio,
@@ -1499,4 +1505,265 @@ fn household_requests_wait_while_start_over_runs() {
     assert!(matches!(during, Some(Err(HouseholdError::Busy))));
     assert!(pair.studio.devices().unwrap().is_empty());
     assert_eq!(read(&pair.studio).unwrap().devices().len(), 1);
+}
+
+/// Round four, finding 7: Remove, Allow again, Bring back and every agent
+/// work or key set edit wait while Start over runs: none lands in the new
+/// group, or half in the old one.
+#[test]
+fn household_edits_wait_while_start_over_runs() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let air = pair.air_id().to_string();
+    let mut during = Vec::new();
+    start_over_by(
+        &pair.studio,
+        &me("Studio"),
+        &pair.studio_clock,
+        &mut |sidecar| {
+            let clock = &pair.studio_clock;
+            during.push(format!(
+                "{:?}",
+                remove(sidecar, &me("Studio"), &air, &[], &[], clock)
+            ));
+            during.push(format!("{:?}", allow(sidecar, &me("Studio"), &air, clock)));
+            during.push(format!(
+                "{:?}",
+                bring_back(sidecar, &me("Studio"), &air, clock)
+            ));
+            during.push(format!(
+                "{:?}",
+                agent_work::set_usual(sidecar, &me("Studio"), std::slice::from_ref(&air), clock)
+            ));
+            during.push(format!(
+                "{:?}",
+                key_sets::add(sidecar, &me("Studio"), "Work", clock)
+            ));
+        },
+    )
+    .unwrap();
+    assert_eq!(during.len(), 5);
+    for outcome in &during {
+        assert!(outcome.contains("Busy"), "{outcome}");
+    }
+}
+
+/// Round four, finding 3: a computer keeps what the computer it joined was
+/// last known to hold, so once both agree an exchange sends no record
+/// again; a new record goes alone.
+#[test]
+fn an_offer_starts_from_what_the_other_side_has() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let offered = |pair: &Pair| {
+        let kept = pair.air.kept_links().unwrap().remove(0);
+        let mut records = Vec::new();
+        let reach = exchange_by(
+            &pair.air,
+            &me("Air"),
+            &kept,
+            &pair.air_clock,
+            &mut |body, _| {
+                let sent: Value = serde_json::from_slice(body).unwrap();
+                records.push(sent["records"].as_array().map_or(0, Vec::len));
+                answer(
+                    &pair.studio,
+                    &me("Studio"),
+                    &pair.air_device,
+                    body,
+                    &pair.studio_clock,
+                )
+                .map_err(|_| SyncError::MacFailed(400))
+            },
+        )
+        .unwrap();
+        assert_eq!(reach, Reach::Ok);
+        records
+    };
+    assert_eq!(offered(&pair), [0], "nothing new: nothing sent");
+    assert_eq!(offered(me_renamed(&pair)), [1], "a new name goes alone");
+    assert_eq!(offered(&pair), [0]);
+    assert_eq!(read(&pair.air).unwrap(), read(&pair.studio).unwrap());
+}
+
+/// Air renames itself (a new record on Air).
+fn me_renamed(pair: &Pair) -> &Pair {
+    let own = pair.air_id();
+    let mut member = Member::new(own.clone(), read(&pair.air).unwrap());
+    let record = member
+        .edit(
+            &pair.air_clock,
+            Key::Device(own, DeviceField::Name),
+            json!("Air at home"),
+        )
+        .unwrap();
+    pair.air.keep(&[record]).unwrap();
+    pair
+}
+
+/// Writes records on `sidecar`'s copy as `signer`: a device a test makes.
+fn write_as(sidecar: &Sidecar, signer: &Signer, key: Key, value: Value, wall_ms: u64) {
+    let mut household = read(sidecar).unwrap();
+    let mut hlc = hushall::Hlc::default();
+    let record = household
+        .write_as(signer, &mut hlc, wall_ms, key, value)
+        .unwrap();
+    sidecar.keep(&[record]).unwrap();
+}
+
+/// Round four, findings 1b and 2: Air adds a computer (mini), which adds a
+/// phone; then Air leaves by itself. Studio lists Air as gone and mini as
+/// added from Air, which left; it brings mini back with the right to add
+/// devices mini had, and mini's phone stands again.
+#[test]
+fn a_device_added_from_one_that_left_is_listed_and_brought_back() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let air = pair.air_id();
+    let mini = Signer::new(
+        DeviceId::new("mini").unwrap(),
+        hushall::RecordKey::generate().unwrap(),
+    );
+    let pocket = Signer::new(
+        DeviceId::new("pocket").unwrap(),
+        hushall::RecordKey::generate().unwrap(),
+    );
+    let mut member = Member::new(air.clone(), read(&pair.air).unwrap());
+    let added = member
+        .edit(
+            &pair.air_clock,
+            Key::Device(mini.id().clone(), DeviceField::Joined),
+            json!({"key": mini.public(), "kind": "mac", "admits": true}),
+        )
+        .unwrap();
+    pair.air.keep(&[added]).unwrap();
+    write_as(
+        &pair.air,
+        &mini,
+        Key::Device(pocket.id().clone(), DeviceField::Joined),
+        json!({"key": pocket.public(), "kind": "iPhone", "admits": false}),
+        NOW_MS + 1,
+    );
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert!(read(&pair.studio).unwrap().is_member(pocket.id()));
+    // Air leaves: its own removal, made on Air.
+    let mut member = Member::new(air.clone(), read(&pair.air).unwrap());
+    let left = member
+        .edit(
+            &pair.air_clock,
+            Key::Device(air.clone(), DeviceField::Removed),
+            json!(true),
+        )
+        .unwrap();
+    pair.air.keep(&[left]).unwrap();
+    let _ = pair.exchange();
+    let studio = read(&pair.studio).unwrap();
+    assert!(studio.is_removed(&air) && !studio.is_member(mini.id()));
+    let list = away(&pair.studio).unwrap();
+    type Row = (String, AwayWhy, Option<String>, Option<AwayWhy>, bool);
+    let rows: Vec<Row> = list
+        .iter()
+        .map(|a| {
+            (
+                a.device.id.clone(),
+                a.why,
+                a.by.as_ref().map(|by| by.id.clone()),
+                a.by_away,
+                a.can_bring_back,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (air.to_string(), AwayWhy::Left, None, None, false),
+            (
+                "mini".into(),
+                AwayWhy::AdderGone,
+                Some(air.to_string()),
+                Some(AwayWhy::Left),
+                true
+            ),
+            (
+                "pocket".into(),
+                AwayWhy::AdderGone,
+                Some("mini".into()),
+                Some(AwayWhy::AdderGone),
+                true
+            ),
+        ]
+    );
+    // Air's link here went when it left: the name shown is the one it gave
+    // itself, marked as such.
+    assert_eq!(
+        (list[0].device.name.as_deref(), list[0].device.vouched),
+        (Some("Air"), false)
+    );
+    assert!(!list[1].by.as_ref().unwrap().vouched);
+    assert!(!list[1].device.vouched);
+    assert!(bring_back(&pair.studio, &me("Studio"), "mini", &pair.studio_clock).unwrap());
+    let studio = read(&pair.studio).unwrap();
+    let back = studio.admission(mini.id()).unwrap();
+    assert!(back.admits, "it comes back able to add devices");
+    assert_eq!(back.by, air, "with its own admission");
+    assert!(studio.is_member(pocket.id()), "what it added stands again");
+    assert!(!bring_back(
+        &pair.studio,
+        &me("Studio"),
+        &air.to_string(),
+        &pair.studio_clock
+    )
+    .unwrap());
+    assert_eq!(
+        Household::load(&pair.studio).unwrap(),
+        studio,
+        "the same after a restart"
+    );
+}
+
+/// Round four, finding 2: a device kept when its adder is removed stays
+/// unable to add devices until it is allowed again.
+#[test]
+fn a_kept_computer_adds_no_one_until_allowed_again() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let air = pair.air_id();
+    let mini = Signer::new(
+        DeviceId::new("mini").unwrap(),
+        hushall::RecordKey::generate().unwrap(),
+    );
+    let mut member = Member::new(air.clone(), read(&pair.air).unwrap());
+    let added = member
+        .edit(
+            &pair.air_clock,
+            Key::Device(mini.id().clone(), DeviceField::Joined),
+            json!({"key": mini.public(), "kind": "mac", "admits": true}),
+        )
+        .unwrap();
+    pair.air.keep(&[added]).unwrap();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert_eq!(
+        remove(
+            &pair.studio,
+            &me("Studio"),
+            &pair.air_device,
+            &["mini".to_owned()],
+            &[],
+            &pair.studio_clock
+        )
+        .unwrap(),
+        RemoveOutcome::Done
+    );
+    let studio = read(&pair.studio).unwrap();
+    assert!(!studio.admission(mini.id()).unwrap().admits);
+    assert!(!bring_back(&pair.studio, &me("Studio"), "mini", &pair.studio_clock).unwrap());
+    assert!(allow(&pair.studio, &me("Studio"), "mini", &pair.studio_clock).unwrap());
+    assert!(
+        read(&pair.studio)
+            .unwrap()
+            .admission(mini.id())
+            .unwrap()
+            .admits
+    );
 }

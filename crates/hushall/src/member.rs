@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Clock, DeviceId, Digests, Hlc, Household, Key, Merged, Record, Refused, Seen, Transport,
+    Clock, DeviceId, Digests, Hlc, Holds, Household, Key, Merged, Record, Refused, Seen, Transport,
     TransportError,
 };
 
@@ -40,6 +40,12 @@ struct Message {
     /// without it only `seen` counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     digests: Option<Digests>,
+    /// For each writer whose records differ from what the other side was
+    /// last known to keep, which of them this side holds, so it is sent
+    /// only what it lacks. Absent from builds before it, and when nothing
+    /// differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    holds: Option<Holds>,
     /// Each record on its own, so one record this build cannot read does
     /// not lose the others.
     records: Vec<Value>,
@@ -49,15 +55,34 @@ struct Message {
 struct Read {
     seen: Seen,
     digests: Option<Digests>,
+    holds: Option<Holds>,
     records: Vec<Record>,
     unreadable: usize,
 }
 
+/// What another device was last known to keep: what it said it had seen,
+/// its digests and the records it said it held. An application that makes
+/// a new [`Member`] for each exchange keeps this between them
+/// ([`Member::peer`], [`Member::knowing`]), so an offer starts from what
+/// the other side has.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    /// What it said it had seen.
+    pub seen: Seen,
+    /// Its digests, when it sent them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digests: Option<Digests>,
+    /// What it said it held, when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Holds>,
+}
+
 impl Message {
-    fn new(household: &Household, records: &[Record]) -> Self {
+    fn new(household: &Household, records: &[Record], holds: Option<Holds>) -> Self {
         Self {
             seen: household.seen(),
             digests: Some(household.digests()),
+            holds,
             records: records
                 .iter()
                 .filter_map(|record| serde_json::to_value(record).ok())
@@ -82,6 +107,7 @@ impl Message {
         Ok(Read {
             seen: message.seen,
             digests: message.digests,
+            holds: message.holds,
             records,
             unreadable,
         })
@@ -140,7 +166,7 @@ pub struct Member {
     household: Household,
     hlc: Hlc,
     /// What each other device said it had seen and kept, last time.
-    peers: BTreeMap<DeviceId, (Seen, Option<Digests>)>,
+    peers: BTreeMap<DeviceId, Peer>,
 }
 
 impl Member {
@@ -163,6 +189,17 @@ impl Member {
     /// This device's copy of the household.
     pub fn household(&self) -> &Household {
         &self.household
+    }
+
+    /// What `peer` was last known to keep, to keep for the next exchange.
+    pub fn peer(&self, peer: &DeviceId) -> Option<&Peer> {
+        self.peers.get(peer)
+    }
+
+    /// This member, knowing what `peer` was last known to keep.
+    pub fn knowing(mut self, peer: DeviceId, known: Peer) -> Self {
+        self.peers.insert(peer, known);
+        self
     }
 
     /// Makes an edit now. Returns the record to save.
@@ -230,15 +267,17 @@ impl Member {
         if self.household.is_removed(peer) {
             return Err(ExchangeError::Removed);
         }
-        let (they_saw, they_keep) = self.peers.get(peer).cloned().unwrap_or_default();
+        let known = self.peers.get(peer).cloned().unwrap_or_default();
         let offer = self.household.page_with(
-            &they_saw,
-            they_keep.as_ref(),
+            &known.seen,
+            known.digests.as_ref(),
+            known.holds.as_ref(),
             MAX_PAGE_RECORDS,
             MAX_PAGE_BYTES,
         );
+        let holds = self.household.holds_for(known.digests.as_ref());
         Ok(Offer {
-            body: Message::new(&self.household, &offer).encode(),
+            body: Message::new(&self.household, &offer, holds).encode(),
             records: offer.len(),
         })
     }
@@ -259,7 +298,14 @@ impl Member {
             ..Exchanged::default()
         };
         self.take_in(clock, peer, read.records, &mut done);
-        self.peers.insert(peer.clone(), (read.seen, read.digests));
+        self.peers.insert(
+            peer.clone(),
+            Peer {
+                seen: read.seen,
+                digests: read.digests,
+                holds: read.holds,
+            },
+        );
         Ok(done)
     }
 
@@ -283,14 +329,23 @@ impl Member {
         let reply = self.household.page_with(
             &read.seen,
             read.digests.as_ref(),
+            read.holds.as_ref(),
             MAX_PAGE_RECORDS,
             MAX_PAGE_BYTES,
         );
         done.sent = reply.len();
+        let holds = self.household.holds_for(read.digests.as_ref());
         // What it said it had seen, not what this answer brings it: an
         // answer can be lost on the way.
-        self.peers.insert(from.clone(), (read.seen, read.digests));
-        Ok((Message::new(&self.household, &reply).encode(), done))
+        self.peers.insert(
+            from.clone(),
+            Peer {
+                seen: read.seen,
+                digests: read.digests,
+                holds: read.holds,
+            },
+        );
+        Ok((Message::new(&self.household, &reply, holds).encode(), done))
     }
 }
 
@@ -303,6 +358,7 @@ mod tests {
     use super::*;
     use crate::testkit::{at, id, public, Kit};
     use crate::{DeviceField, Thing};
+    use crate::{Household, Peer};
 
     struct Fixed(Cell<u64>);
 
@@ -751,5 +807,133 @@ mod tests {
         }
         assert_eq!(calls, 2);
         assert_eq!(c.household(), b.borrow().household());
+    }
+
+    /// The flood of the verifier's fourth round, finding 3: a liar's
+    /// removal of X reaches computer A only, stamped back in time; five
+    /// puppets the liar added fill the oldest records; the liar gives the
+    /// root many small records and A large ones that fill A's bound for it.
+    /// Each side makes a new member for every exchange, as an application that keeps nothing between calls does.
+    struct Flood {
+        a: Household,
+        root: Household,
+        removal: Record,
+    }
+
+    fn flood() -> Flood {
+        let k = kit();
+        let mut base = vec![
+            k.founding(1),
+            k.admit("liar", "mac", true, at(2, 0, "studio")),
+            k.admit("a", "mac", true, at(3, 0, "studio")),
+            k.admit("x", "iphone", false, at(4, 0, "studio")),
+        ];
+        let mut puppets = Vec::new();
+        for p in 0..5u32 {
+            let name = format!("pup{p}");
+            puppets.push(k.admit(&name, "mac", false, at(5, p, "liar")));
+            for n in 0..1000u32 {
+                let thing = Thing::new("room.agent", format!("p{p}n{n}")).unwrap();
+                puppets.push(k.signed(
+                    Key::Runner(thing),
+                    json!(name),
+                    at(5 + u64::from(p), n + 1, &name),
+                ));
+            }
+        }
+        base.extend(
+            puppets
+                .iter()
+                .filter(|r| matches!(r.key, Key::Device(_, DeviceField::Joined)))
+                .cloned(),
+        );
+        let removal = k.remove("x", at(10, 0, "liar"));
+        let big: Vec<Record> = (0..112u64)
+            .map(|n| {
+                let thing = Thing::new("room.agent", format!("big{n}")).unwrap();
+                k.signed(
+                    Key::Runner(thing),
+                    json!("b".repeat(3200)),
+                    at(2_000 + n, 0, "liar"),
+                )
+            })
+            .collect();
+        let small: Vec<Record> = (0..1006u64)
+            .map(|n| {
+                let thing = Thing::new("room.agent", format!("small{n}")).unwrap();
+                k.signed(Key::Runner(thing), json!("s"), at(20 + n, 0, "liar"))
+            })
+            .collect();
+        let a = k.with(
+            "a",
+            base.iter()
+                .cloned()
+                .chain(puppets)
+                .chain([removal.clone()])
+                .chain(big),
+        );
+        let root = k.with("studio", base.into_iter().chain(small));
+        Flood { a, root, removal }
+    }
+
+    /// One exchange, A calling the root, each a new member, knowing what
+    /// `known` says of the other (as kept between calls).
+    fn call(
+        clock: &Fixed,
+        a: &mut Household,
+        root: &mut Household,
+        known: Option<Peer>,
+    ) -> (Exchanged, Exchanged, usize, Option<Peer>) {
+        let mut caller = Member::new(id("a"), a.clone());
+        if let Some(known) = known {
+            caller = caller.knowing(id("studio"), known);
+        }
+        let mut callee = Member::new(id("studio"), root.clone());
+        let offer = caller.offer(&id("studio")).unwrap();
+        let (answer, answered) = callee.answer(clock, &id("a"), &offer.body).unwrap();
+        let bytes = offer.body.len() + answer.len();
+        let done = caller
+            .take_answer(clock, &id("studio"), &offer, &answer)
+            .unwrap();
+        *a = caller.household().clone();
+        *root = callee.household().clone();
+        let known = caller.peer(&id("studio")).cloned();
+        (done, answered, bytes, known)
+    }
+
+    #[test]
+    fn a_removal_held_back_by_a_flood_reaches_every_copy() {
+        let clock = Fixed(Cell::new(10_000_000));
+        let Flood {
+            mut a,
+            mut root,
+            removal,
+        } = flood();
+        assert!(a.is_removed(&id("x")) && !root.is_removed(&id("x")));
+        let mut known = None;
+        let mut rounds = 0;
+        loop {
+            let (done, answered, bytes, peer) = call(&clock, &mut a, &mut root, known);
+            known = peer;
+            rounds += 1;
+            let quiet = done.kept.is_empty() && answered.kept.is_empty();
+            if quiet || rounds > 12 {
+                // Nothing changed: what is sent again is near nothing.
+                assert!(
+                    done.sent + answered.sent == 0,
+                    "{rounds}: {} + {}",
+                    done.sent,
+                    answered.sent
+                );
+                assert!(bytes < 64 * 1024, "{rounds}: {bytes} bytes");
+                break;
+            }
+        }
+        assert!(rounds <= 8, "{rounds} rounds");
+        assert!(root.holds(&removal), "the root holds the removal");
+        assert!(root.is_removed(&id("x")));
+        assert_eq!(root.removed_by_device(&id("liar")), [id("x")]);
+        assert_eq!(a.digests(), root.digests(), "the copies agree");
+        assert_eq!(a, root);
     }
 }

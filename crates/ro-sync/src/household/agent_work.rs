@@ -327,6 +327,8 @@ pub(super) fn edit_with<E: From<EditError>>(
     clock: &dyn Clock,
     plan: impl FnOnce(&Household, &DeviceId, &[Computer]) -> Result<Vec<(Key, Value)>, E>,
 ) -> Result<(), E> {
+    // Not while Start over runs: an edit then would land in the new group.
+    let _open = super::share_gate(sidecar).ok_or(EditError::Household(HouseholdError::Busy))?;
     let own = id(&sidecar.member_id().map_err(EditError::from)?).map_err(EditError::from)?;
     let corrected = Corrected::new(clock, correction_ms(sidecar).map_err(EditError::from)?);
     let mut member = Member::new(

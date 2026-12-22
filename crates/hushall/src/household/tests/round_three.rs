@@ -1,6 +1,8 @@
 //! The verifier's third round: each attack it proved, as a test. Each of
 //! these failed on the rules of the second round (run against the tree at
-//! 1bdad054c before the fix).
+//! 1bdad054c before the fix). Round four changed finding 1: a removal
+//! stays when its remover goes only when a senior keeps it removed with
+//! its own removal (the Remove dialog writes it).
 
 use super::*;
 use crate::rng::Rng;
@@ -20,7 +22,8 @@ fn laptop_and_phone() -> Vec<Record> {
 }
 
 /// Finding 1, as proved: the laptop removes a lost phone; later the owner
-/// retires the laptop on the first device. The phone stays removed, in
+/// retires the laptop on the first device, keeping the phone removed (the
+/// first device writes its own removal of it). The phone stays removed, in
 /// whatever order the records come, and on a copy made of what is kept.
 #[test]
 fn a_removal_stays_when_its_remover_is_removed() {
@@ -30,6 +33,7 @@ fn a_removal_stays_when_its_remover_is_removed() {
     assert!(h.is_removed(&id("lostphone")));
     assert!(h.hangs_on(&id("laptop")).is_empty());
     records.push(removed("laptop", 20, "studio"));
+    records.push(removed("lostphone", 20, "studio"));
     for order in [records.clone(), records.iter().rev().cloned().collect()] {
         let h = household(order);
         assert!(h.is_removed(&id("laptop")));
@@ -52,10 +56,9 @@ fn renewed(device: &str, admits: bool, wall_ms: u64, by: &str) -> Record {
     )
 }
 
-/// Finding 1, how the person brings one back: a device senior to the
-/// remover that is gone renews it, and that removal no longer counts. A
-/// device junior to the remover cannot. A device added after the remover
-/// went never counts its removals.
+/// Finding 1, how a device comes back: once its remover is gone and no
+/// senior kept it removed, it stands with no renewal at all (round four).
+/// A device added after the remover went never counts its removals.
 #[test]
 fn a_senior_brings_back_what_a_removed_device_removed() {
     let mut records = laptop_and_phone();
@@ -63,21 +66,14 @@ fn a_senior_brings_back_what_a_removed_device_removed() {
     records.push(removed("lostphone", 10, "laptop"));
     records.push(removed("laptop", 20, "studio"));
     let h = household(records.clone());
-    assert!(h.may_renew(&id("studio"), &id("lostphone")));
-    assert!(
-        !h.may_renew(&id("late"), &id("lostphone")),
-        "junior to the laptop"
-    );
-    // The junior's renewal does nothing; one written before the laptop
-    // went does nothing either.
+    assert!(h.is_member(&id("lostphone")), "back by itself");
+    assert!(!h.may_renew(&id("late"), &id("lostphone")), "junior");
+    // A renewal written now changes nothing about who stands.
     let h = household(records.iter().cloned().chain([
         renewed("lostphone", false, 31, "late"),
         renewed("lostphone", false, 15, "studio"),
     ]));
-    assert!(h.is_removed(&id("lostphone")));
-    records.push(renewed("lostphone", false, 30, "studio"));
-    let h = household(records.clone());
-    assert!(h.is_member(&id("lostphone")), "brought back");
+    assert!(h.is_member(&id("lostphone")));
     let relayed = household(h.since(&Seen::default()));
     assert!(relayed.is_member(&id("lostphone")));
     // A phone added after the laptop went: the laptop's removal of it,
@@ -91,7 +87,7 @@ fn a_senior_brings_back_what_a_removed_device_removed() {
 
 /// Finding 1, one level down: a computer the laptop added removed an old
 /// phone; the laptop is removed and that computer not kept. The phone
-/// stays removed.
+/// stays removed when the first device keeps it removed.
 #[test]
 fn a_removal_by_a_device_that_goes_with_its_adder_stays() {
     let records = vec![
@@ -101,6 +97,7 @@ fn a_removal_by_a_device_that_goes_with_its_adder_stays() {
         admit_as("oldphone", "iphone", false, 6, "studio"),
         removed("oldphone", 10, "mini"),
         removed("laptop", 20, "studio"),
+        removed("oldphone", 20, "studio"),
     ];
     let h = household(records);
     assert!(!h.is_member(&id("mini")));

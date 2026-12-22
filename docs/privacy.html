@@ -142,7 +142,8 @@ It checks sooner when a list is about to expire, and tries again later when a do
 
 <h2>How to check us</h2>
 <p>All of ro's code is open source, under the Mozilla Public License 2.0, at <a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a>. Anyone can read it and check what this page says.</p>
-<p>This page comes from reading the code, not from watching network traffic. ro is early (version 0.0.1), and this page will change with it.</p>
+<p>Most of this page comes from reading the code. One part is also measured. Every night a GitHub-hosted Mac starts ro with a new, empty profile and leaves it alone for 10 minutes. It records every connection ro makes. In the run of 22 December 2026 (commit <code>d1d0c3c51</code>, <a href="https://github.com/hylla-io/ro/actions/runs/51097731987">run 51097731987</a>) ro contacted only <code>easylist.to</code> and <code>ublockorigin.github.io</code>, to fetch its blocker lists. If ro ever contacts another host at rest, that check fails. It does not cover what ro does after you act, the update check, or the iPhone and iPad app.</p>
+<p>ro is early (version 0.0.1), and this page will change with it.</p>
 
 <h2>This website</h2>
 <p>This website has one small script of our own. It remembers your light or dark choice on your device. Nothing is sent. It sets no cookies, and it loads nothing from any other site.</p>

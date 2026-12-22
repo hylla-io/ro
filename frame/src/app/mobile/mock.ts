@@ -35,7 +35,7 @@ import { appDefaults, isOn, STRICT_COVERS } from "./model/protection";
 import { isPairingLink } from "./model/pairing";
 
 /*
- * An in-memory stand-in for the zephium-mobile crate, for the browser
+ * An in-memory stand-in for the ro-mobile crate, for the browser
  * preview (vite --mode mock) and the unit tests. Production builds never
  * include it: the entry reaches it only behind a build-time constant, and
  * vite.mobile.config.ts fails a production build that contains it.
@@ -1033,7 +1033,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       return copyOf(state.sync);
     },
     sync_devices_watch: () => undefined,
-    // Native keeps the rules (zephium_sync::identity); this stands in for them.
+    // Native keeps the rules (ro_sync::identity); this stands in for them.
     device_rename: ({ name }) => {
       const kept = name.trim();
       // eslint-disable-next-line no-control-regex

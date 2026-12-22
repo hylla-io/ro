@@ -1,0 +1,59 @@
+[package]
+name = "ro-terra-macos-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[features]
+default = []
+decision-eval = ["live-probe", "dep:ro-agent-model-catalog", "dep:ro-decision", "ro-decision/evals"]
+durable-runtime = ["live-probe", "ro-agentic/probe-harness", "ro-work-composition/durable-runtime", "ro-work-composition/retained-lifetime-diagnostic", "dep:ro-agent-model-catalog", "dep:ro-private-fs"]
+live-probe = [
+    "dep:ro-app",
+    "ro-agent-controller/probe-harness",
+    "ro-agent-provider-transport/probe-harness",
+    "ro-engine/native-agentic-semantic-probe",
+    "ro-engine/agentic-browser-qa",
+    "ro-work-composition/public-qualification",
+    "ro-work-composition/navigation-qualification",
+]
+
+[[bin]]
+name = "macos-terra-agentic-probe"
+path = "src/main.rs"
+required-features = ["live-probe"]
+
+[[bin]]
+name = "windows-work-probe"
+path = "src/windows_main.rs"
+required-features = ["durable-runtime"]
+
+[dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+ro-agent-model-catalog = { workspace = true, optional = true }
+serde_json.workspace = true
+sha2 = "=0.10.9"
+ro-ipc.workspace = true
+ro-agent-controller.workspace = true
+ro-agent-provider-transport.workspace = true
+ro-agentic.workspace = true
+ro-decision = { workspace = true, optional = true }
+ro-engine.workspace = true
+ro-agent-runtime.workspace = true
+ro-store.workspace = true
+ro-core.workspace = true
+ro-app = { workspace = true, optional = true }
+ro-work-composition.workspace = true
+ro-blocker.workspace = true
+ro-blocker-service.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "process", "io-util"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ro-blocker = { workspace = true, features = ["webkit"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+ro-blocker = { workspace = true, features = ["runtime"] }
+ro-private-fs = { workspace = true, optional = true, features = ["windows-work-test-fixtures"] }

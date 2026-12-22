@@ -242,16 +242,16 @@ function printPlan(options, outDir) {
 
 async function buildAll(options, targetDir, logs) {
   await build('Building the page code (frame)', 'pnpm', ['-C', 'frame', 'run', 'build'], { logFile: path.join(logs, 'build-frame.log') });
-  await build('Building the Mac test app', 'cargo', ['build', '--locked', '-p', 'zephium-desktop', '--profile', 'protection-qa', '--features', 'adblock-qa'], {
+  await build('Building the Mac test app', 'cargo', ['build', '--locked', '-p', 'ro-desktop', '--profile', 'protection-qa', '--features', 'adblock-qa'], {
     env: { TAURI_CONFIG: readFileSync(path.join(ROOT, 'desktop', 'tauri.protection-qa.conf.json'), 'utf8') },
     logFile: path.join(logs, 'build-mac.log'),
   });
   if (options.simulators) {
-    const crate = path.join(ROOT, 'crates', 'zephium-mobile');
+    const crate = path.join(ROOT, 'crates', 'ro-mobile');
     const bundleId = read(path.join(crate, 'scripts', 'bundle-id.sh'), []);
     await build('Building ro for the simulators', 'xcodebuild', [
-      '-project', path.join(crate, 'gen', 'apple', 'zephium-mobile.xcodeproj'),
-      '-scheme', 'zephium-mobile_iOS', '-configuration', 'release', '-sdk', 'iphonesimulator',
+      '-project', path.join(crate, 'gen', 'apple', 'ro-mobile.xcodeproj'),
+      '-scheme', 'ro-mobile_iOS', '-configuration', 'release', '-sdk', 'iphonesimulator',
       '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', path.join(targetDir, 'privacy-report-ios'),
       'build', 'CODE_SIGNING_ALLOWED=NO', `RO_BUNDLE_ID=${bundleId}`,
     ], { env: { PATH: `${path.join(crate, 'tools')}:${process.env.PATH}` }, logFile: path.join(logs, 'build-simulator.log') });
@@ -281,7 +281,7 @@ async function measure(options, outDir) {
   printPlan(options, outDir);
 
   if (options.build) await buildAll(options, targetDir, logs);
-  const binary = path.join(targetDir, 'protection-qa', 'zephium-desktop');
+  const binary = path.join(targetDir, 'protection-qa', 'ro-desktop');
   if (!existsSync(binary)) throw new Error(`no Mac test app at ${binary}; run without --no-build`);
   const app = options.simulators ? simulatorApp(targetDir) : null;
   if (options.simulators && !app) throw new Error('no simulator app was built; run without --no-build');

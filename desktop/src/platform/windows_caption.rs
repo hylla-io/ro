@@ -509,7 +509,7 @@ unsafe fn layout(p: *mut State) {
     }
     let progress = f64::from((*p).opacity) / 255.0;
     let displacement = (height as f64 * progress).round() as i32;
-    zephium_engine::set_window_caption_offset(
+    ro_engine::set_window_caption_offset(
         owner.0 as isize,
         if (*p).page_left.is_some() {
             displacement as f64 / scale
@@ -680,7 +680,7 @@ unsafe fn prepare_state_change(p: *mut State) {
     let _ = GetCursorPos(&mut cursor);
     (*p).reveal_block = Some(cursor);
     cancel_reveal(p);
-    zephium_engine::set_window_caption_offset((*p).owner.0 as isize, 0.0, false);
+    ro_engine::set_window_caption_offset((*p).owner.0 as isize, 0.0, false);
     stop_motion(p);
     let _ = KillTimer(Some((*p).strip), HIDE);
     announce(p, false, 0);
@@ -1385,7 +1385,7 @@ unsafe extern "system" fn owner_proc(
     if msg == WM_NCDESTROY {
         let _ = RemoveWindowSubclass(hwnd, Some(owner_proc), ID);
         super::pointer::forget(hwnd, pointer_moved);
-        zephium_engine::forget_window_caption_offset(hwnd.0 as isize);
+        ro_engine::forget_window_caption_offset(hwnd.0 as isize);
         // Owned popups are explicitly torn down before freeing subclass state.
         if IsWindow(Some((*p).strip)).as_bool() {
             let _ = DestroyWindow((*p).strip);

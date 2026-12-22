@@ -4,9 +4,9 @@ use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use zephium_app::Handle;
-use zephium_core::ids::{ExtensionInstallId, ProfileId};
-use zephium_webext::{archive, crx, manifest::Manifest, store, ExtensionId};
+use ro_app::Handle;
+use ro_core::ids::{ExtensionInstallId, ProfileId};
+use ro_webext::{archive, crx, manifest::Manifest, store, ExtensionId};
 
 use super::install::{discard, download, publish, stage, store_client, Source};
 use crate::webext::{Entry, WebExtensions};
@@ -36,7 +36,7 @@ pub(in crate::webext) fn start_updates(root: &Path, shell: &Handle) {
         let mut last = None;
         loop {
             let setting = tauri::async_runtime::spawn_blocking(|| {
-                crate::app_setting(zephium_core::preferences::EXTENSION_UPDATE_CHECKS)
+                crate::app_setting(ro_core::preferences::EXTENSION_UPDATE_CHECKS)
             })
             .await
             .ok()
@@ -56,7 +56,7 @@ pub(in crate::webext) fn start_updates(root: &Path, shell: &Handle) {
 /// Whether the automatic check runs now: only with the person's yes, and
 /// at most once an interval.
 fn check_due(setting: Option<&str>, last: Option<Instant>, now: Instant) -> bool {
-    zephium_core::preferences::extension_update_checks_allowed(setting)
+    ro_core::preferences::extension_update_checks_allowed(setting)
         && last.is_none_or(|last| now.saturating_duration_since(last) >= UPDATE_CHECK_INTERVAL)
 }
 
@@ -251,7 +251,7 @@ fn requires_review(root: &Path, profile: ProfileId, old: &Entry, fresh: &Entry) 
 
 fn permission_baseline(root: &Path, profile: ProfileId, old: &Entry) -> Option<Vec<String>> {
     if !old.reviewed_permissions.is_empty() {
-        let native = zephium_webext::permissions::external_native_messaging_allowed(
+        let native = ro_webext::permissions::external_native_messaging_allowed(
             &old.reviewed_permissions,
             old.publisher_verified,
         );
@@ -296,7 +296,7 @@ fn permission_baseline(root: &Path, profile: ProfileId, old: &Entry) -> Option<V
         .ok()?;
     if bytes.len() as u64 > super::MAX_PACKAGE_BYTES
         || (!old.source.is_empty()
-            && old.source != format!("crx-{}", zephium_webext::package::bytes_digest(&bytes)))
+            && old.source != format!("crx-{}", ro_webext::package::bytes_digest(&bytes)))
     {
         return None;
     }

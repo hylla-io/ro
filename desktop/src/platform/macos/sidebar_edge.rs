@@ -17,8 +17,8 @@ use objc2_app_kit::{
     NSWindow, NSWindowOrderingMode,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSPoint, NSPointInRect, NSRect};
+use ro_core::layout::HIDDEN_CARD_INSET;
 use tauri::{Manager, WebviewWindow};
-use zephium_core::layout::HIDDEN_CARD_INSET;
 
 use crate::edge_reach::at_edge;
 

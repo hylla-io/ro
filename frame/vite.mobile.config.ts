@@ -7,7 +7,7 @@ import { alias } from "./aliases.ts";
 
 /**
  * The iOS app's chrome, built on its own into dist-mobile, which the
- * zephium-mobile crate embeds. `--mode mock` builds the browser preview on
+ * ro-mobile crate embeds. `--mode mock` builds the browser preview on
  * an in-memory stand-in for native; every other build refuses it.
  */
 export default defineConfig(({ mode }) => ({

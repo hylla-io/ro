@@ -11,7 +11,7 @@ import { COOKIE_PROBE } from './probes.mjs';
 import { expectedMacUserAgent, isCommonSize, probeSet } from './report.mjs';
 
 const QA_IDENTIFIER = 'app.zephium.protection-qa';
-const EXECUTABLE = 'zephium-desktop';
+const EXECUTABLE = 'ro-desktop';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**

@@ -28,11 +28,9 @@ use std::io::Cursor;
 use std::time::Duration;
 
 use reqwest::{redirect::Policy, Client, Url};
-use zephium_app::{
-    CallbackHandle, Command, FaviconPageSource, FaviconProbe, FaviconProberAttachment,
-};
-use zephium_core::icon::{ICON_SIDE, RGBA32_BYTES};
-use zephium_core::ids::ProfileId;
+use ro_app::{CallbackHandle, Command, FaviconPageSource, FaviconProbe, FaviconProberAttachment};
+use ro_core::icon::{ICON_SIDE, RGBA32_BYTES};
+use ro_core::ids::ProfileId;
 
 pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const MAX_ICON_BYTES: usize = 256 * 1024;
@@ -49,7 +47,7 @@ const MAX_LINKS: usize = 64;
 const MAX_DECODED_SIDE: u32 = 1024;
 const MAX_DECODE_ALLOC: u64 = 16 * 1024 * 1024;
 const REPLY_ATTEMPTS: usize = 20;
-use zephium_agentic::public_asset::ROUTE_SETTLE_WAIT;
+use ro_agentic::public_asset::ROUTE_SETTLE_WAIT;
 const REPLY_RETRY: Duration = Duration::from_millis(250);
 
 /// Why a probe produced no icon. Never carries response content.
@@ -73,7 +71,7 @@ enum ProbePolicy {
 impl ProbePolicy {
     fn admits(self, url: &Url) -> bool {
         match self {
-            Self::Product => zephium_agentic::public_asset::public_https(url),
+            Self::Product => ro_agentic::public_asset::public_https(url),
             #[cfg(test)]
             Self::Local => matches!(url.scheme(), "http" | "https"),
         }
@@ -90,7 +88,7 @@ impl PageIdentity {
     /// What the person's page views send, once the engine knows it.
     fn current() -> Option<Self> {
         Some(Self {
-            user_agent: zephium_engine::page_user_agent()?,
+            user_agent: ro_engine::page_user_agent()?,
         })
     }
 }
@@ -102,7 +100,7 @@ fn client(policy: ProbePolicy, identity: &PageIdentity) -> Option<Client> {
     let builder = match policy {
         ProbePolicy::Product => builder
             .https_only(true)
-            .dns_resolver(zephium_agentic::public_asset::public_resolver()),
+            .dns_resolver(ro_agentic::public_asset::public_resolver()),
         #[cfg(test)]
         ProbePolicy::Local => builder,
     };
@@ -141,7 +139,7 @@ fn product_client() -> Option<Client> {
 /// known; otherwise, or once the route changes, the fetch never starts or
 /// stops, and the answer is `None`.
 async fn while_direct<T>(
-    routes: &zephium_agentic::public_asset::RouteSource,
+    routes: &ro_agentic::public_asset::RouteSource,
     bound: Duration,
     fetch: impl std::future::Future<Output = T>,
 ) -> Option<T> {
@@ -151,14 +149,11 @@ async fn while_direct<T>(
 
 /// Attaches the prober to the shell. Each request answers exactly once.
 /// `routes` is the route every anonymous reader shares.
-pub(crate) fn install(
-    shell: &zephium_app::Handle,
-    routes: zephium_agentic::public_asset::RouteSource,
-) {
+pub(crate) fn install(shell: &ro_app::Handle, routes: ro_agentic::public_asset::RouteSource) {
     let reply = shell.callback_handle();
     let cancel_network = tokio::sync::watch::Sender::new(());
     let cancellations = cancel_network.clone();
-    let prober: zephium_app::FaviconProber = std::sync::Arc::new(move |request| {
+    let prober: ro_app::FaviconProber = std::sync::Arc::new(move |request| {
         let routes = routes.clone();
         let reply = reply.clone();
         let mut cancelled = cancellations.subscribe();
@@ -808,7 +803,7 @@ mod tests {
             assert!(!identity.user_agent.contains("ro-"));
         }
         if let Some(identity) = PageIdentity::current() {
-            assert_eq!(Some(identity.user_agent), zephium_engine::page_user_agent());
+            assert_eq!(Some(identity.user_agent), ro_engine::page_user_agent());
         }
     }
 
@@ -817,10 +812,10 @@ mod tests {
     /// unknown), waiting at most `bound` for it to settle.
     fn fetched_on(app: Option<Option<&str>>, bound: Duration) -> Option<bool> {
         let routes =
-            zephium_agentic::public_asset::RouteSource::new(tauri::async_runtime::handle().inner());
+            ro_agentic::public_asset::RouteSource::new(tauri::async_runtime::handle().inner());
         if let Some(app) = app {
             routes.set_app_proxy(
-                app.and_then(|address| zephium_core::proxy::from_settings("http", address)),
+                app.and_then(|address| ro_core::proxy::from_settings("http", address)),
             );
         }
         let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

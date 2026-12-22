@@ -29,11 +29,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSDictionary, NSError};
 use objc2_web_kit::WKWebView;
-use tauri::{AppHandle, Manager};
-use zephium_applet::link::{Base, CONFIRM_BUTTON};
-use zephium_applet::net::{
+use ro_applet::link::{Base, CONFIRM_BUTTON};
+use ro_applet::net::{
     read_response, write_request, Https, Limits, NetError, Request, Response, Transport,
 };
+use tauri::{AppHandle, Manager};
 
 use super::{hub, view};
 
@@ -106,7 +106,7 @@ pub(super) fn start(app: &AppHandle) {
         .unwrap_or_else(std::env::temp_dir);
     // A fresh QA profile has no one to finish onboarding: the browser opens.
     if let Some(store) = crate::APP_STORE.get() {
-        zephium_app::finish_onboarding(store.as_ref());
+        ro_app::finish_onboarding(store.as_ref());
     }
     if route() == Route::Launched {
         // As a link that launched Zephium: it comes before the window.
@@ -217,7 +217,7 @@ fn picture_window(app: &AppHandle, path: &Path) {
         .ok_or_else(|| "no main window".to_owned())
         .and_then(|main| main.ns_window().map_err(|error| error.to_string()))
         // SAFETY: Tao's live NSWindow, on the main thread for this call.
-        .and_then(|pointer| unsafe { zephium_engine::capture_window_png(pointer) });
+        .and_then(|pointer| unsafe { ro_engine::capture_window_png(pointer) });
     match png.map(|png| std::fs::write(path, png)) {
         Ok(Ok(())) => step(format!("picture {}", path.display())),
         Ok(Err(error)) => step(format!("picture {} not kept: {error}", path.display())),
@@ -554,13 +554,13 @@ fn check_opened_while_running(
     step(format!("links left to open as pages: {rest:?}"));
     let words = answer_question(
         app,
-        zephium_applet::link::CANCEL_BUTTON,
+        ro_applet::link::CANCEL_BUTTON,
         &out.join("8-opened-question.png"),
     )
     .map_err(|last| format!("no question for the opened link: {last}"))?;
     step(format!(
         "the question: {words:?}; pressed {}",
-        zephium_applet::link::CANCEL_BUTTON
+        ro_applet::link::CANCEL_BUTTON
     ));
     std::thread::sleep(Duration::from_secs(1));
     let after = hub::list(app);
@@ -579,7 +579,7 @@ fn check_opened_while_running(
 fn drive(app: &AppHandle, link_file: &Path, out: &Path) -> Result<(), String> {
     let link = read_link(link_file)?;
     let link = link.as_str();
-    let name = zephium_applet::link::AppletLink::parse(link)
+    let name = ro_applet::link::AppletLink::parse(link)
         .map_err(|error| error.to_string())?
         .name;
     std::fs::create_dir_all(out).map_err(|error| error.to_string())?;

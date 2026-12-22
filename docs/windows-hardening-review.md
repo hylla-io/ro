@@ -155,7 +155,7 @@ $env:CARGO_PROFILE_DEV_DEBUG='0'
 $env:CARGO_PROFILE_TEST_DEBUG='0'
 $env:CARGO_INCREMENTAL='0'
 cargo test --workspace --locked -j 2 --no-run
-# Use the zephium_engine test executable printed above; run alone:
+# Use the ro_engine test executable printed above; run alone:
 & <engine-test-executable> native_windows_runtime_recovery --ignored --nocapture --test-threads=1
 ```
 
@@ -164,8 +164,8 @@ installed extension or the owner's browsing profile. Its passing branches also
 verify sleeping-tab style refresh, popup crash closure, one failed native popup
 close, disabled-extension removal at capacity, and restoration in a fresh
 process. Stable queue order and retry on a freed slot are implemented in
-`crates/zephium-app/src/shell/webext.rs`; native admission/removal ownership is in
-`crates/zephium-engine/src/host/webext_windows.rs`.
+`crates/ro-app/src/shell/webext.rs`; native admission/removal ownership is in
+`crates/ro-engine/src/host/webext_windows.rs`.
 
 ## Validation record
 
@@ -340,7 +340,7 @@ The earlier Windows branch remains available independently at `f937e2db`.
 | Native Work lifecycle, first preview, action guard | Passed |
 | Native Work `webmail-inbox`, `writes`, `human` | Initial runs failed; fresh narrow reruns and limits are detailed below |
 | Workspace source-contract tests (`xtask`) | 159 passed, 14 failed; the first workspace run stopped here |
-| Remaining workspace targets (`--exclude xtask --no-fail-fast`) | Completed; only `zephium-app --lib` failed (the default AppData temporary-directory run described above) |
+| Remaining workspace targets (`--exclude xtask --no-fail-fast`) | Completed; only `ro-app --lib` failed (the default AppData temporary-directory run described above) |
 | Strict workspace Clippy | Failed: oversized variants, boolean-expression lints, argument count and an `unreachable!` in the integrated Work code |
 | Frame emitted-style check | Failed on the integrated Work input glow (`0 -10px 40px -20px var(--glow)`); the checker still requires at most a 3px contact-shadow blur |
 

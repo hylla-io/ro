@@ -121,7 +121,7 @@ export const aiEnabled = () => values["ai.enabled"] !== "false";
 export type Feature = "work" | "notes" | "tasks" | "time";
 /** A feature switch: off, the feature leaves the app; its data stays. */
 export const enabled = (feature: Feature) => values[`${feature}.enabled`] !== "false";
-/** The feature a command belongs to. Mirrors `zephium_core::commands::feature_of`. */
+/** The feature a command belongs to. Mirrors `ro_core::commands::feature_of`. */
 function featureOf(command: string): Feature | "ai" | null {
   if (["work.dictate", "tool.ai", "mode.choose"].includes(command)) return "ai";
   if (command === "browser.work" || command === "mode.work" || command.startsWith("work."))

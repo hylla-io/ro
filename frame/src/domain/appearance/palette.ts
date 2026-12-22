@@ -3,7 +3,7 @@ import presetData from "$shared/ipc/theme-presets.json";
 export type Seeds = { bg: string; fg: string; accent: string };
 export type Mode = "light" | "dark";
 /** A theme's seeds as stored in `ui.theme-custom`. Mirrors
- *  `zephium_core::theme`, which validates every write. Contrast is its own
+ *  `ro_core::theme`, which validates every write. Contrast is its own
  *  setting, `ui.theme-contrast`, and travels with a theme only when shared. */
 export type ThemeSpec = { light: Seeds; dark: Seeds; from?: string };
 export type SharedTheme = { spec: ThemeSpec; contrast: number };
@@ -130,7 +130,7 @@ export function resolveTheme(id: string, custom: string): Resolved {
 }
 
 /** Whether the stored selection leaves the interface as graphite, as
- *  `zephium_core::theme::is_default` resolves it: the default preset at the
+ *  `ro_core::theme::is_default` resolves it: the default preset at the
  *  default contrast, or a selection that does not resolve at all. */
 export function isDefaultTheme(
   id: string,

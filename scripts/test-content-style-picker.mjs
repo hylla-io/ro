@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm';
 
 const source = name =>
   readFileSync(
-    new URL(`../crates/zephium-engine/src/host/${name}`, import.meta.url),
+    new URL(`../crates/ro-engine/src/host/${name}`, import.meta.url),
     'utf8'
   );
 

@@ -1,9 +1,9 @@
 name: Mobile
 
-# The iPhone and iPad app (crates/zephium-mobile). CI proves the Rust side
+# The iPhone and iPad app (crates/ro-mobile). CI proves the Rust side
 # compiles for iOS and, in a second job, that the unsigned simulator app
 # builds and opens a web page in a simulator. Signing and TestFlight upload
-# run on the owner's Mac (crates/zephium-mobile/scripts/testflight.sh), never
+# run on the owner's Mac (crates/ro-mobile/scripts/testflight.sh), never
 # here.
 
 on:
@@ -11,11 +11,11 @@ on:
     branches: [main]
     paths:
       - .github/workflows/mobile.yml
-      - crates/zephium-mobile/**
-      - crates/zephium-applet/**
-      - crates/zephium-sync/**
-      - crates/zephium-store/**
-      - crates/zephium-core/**
+      - crates/ro-mobile/**
+      - crates/ro-applet/**
+      - crates/ro-sync/**
+      - crates/ro-store/**
+      - crates/ro-core/**
       - frame/mobile.html
       - frame/vite.mobile.config.ts
       - frame/src/**
@@ -29,11 +29,11 @@ on:
   pull_request:
     paths:
       - .github/workflows/mobile.yml
-      - crates/zephium-mobile/**
-      - crates/zephium-applet/**
-      - crates/zephium-sync/**
-      - crates/zephium-store/**
-      - crates/zephium-core/**
+      - crates/ro-mobile/**
+      - crates/ro-applet/**
+      - crates/ro-sync/**
+      - crates/ro-store/**
+      - crates/ro-core/**
       - frame/mobile.html
       - frame/vite.mobile.config.ts
       - frame/src/**
@@ -80,19 +80,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # tauri-build embeds the chrome at compile time, so it must exist first.
       - name: Build the mobile chrome
-        run: sh crates/zephium-mobile/scripts/build-chrome.sh
-      # The Tauri Swift package needs the swift shim in crates/zephium-mobile/tools.
+        run: sh crates/ro-mobile/scripts/build-chrome.sh
+      # The Tauri Swift package needs the swift shim in crates/ro-mobile/tools.
       - name: Check the app for the simulator and the device
         run: |
           set -euo pipefail
-          export PATH="${PWD}/crates/zephium-mobile/tools:${PATH}"
-          cargo check -p zephium-mobile --locked --target aarch64-apple-ios-sim
-          cargo check -p zephium-mobile --locked --target aarch64-apple-ios
+          export PATH="${PWD}/crates/ro-mobile/tools:${PATH}"
+          cargo check -p ro-mobile --locked --target aarch64-apple-ios-sim
+          cargo check -p ro-mobile --locked --target aarch64-apple-ios
       - name: Clippy for iOS
         run: |
           set -euo pipefail
-          export PATH="${PWD}/crates/zephium-mobile/tools:${PATH}"
-          cargo clippy -p zephium-mobile --all-targets --locked --target aarch64-apple-ios-sim --no-deps -- -D warnings
+          export PATH="${PWD}/crates/ro-mobile/tools:${PATH}"
+          cargo clippy -p ro-mobile --all-targets --locked --target aarch64-apple-ios-sim --no-deps -- -D warnings
 
   # The runner needs an Xcode whose iOS SDK builds the project; the project
   # was made with Xcode 27.3. Until a hosted image with that Xcode is proven,
@@ -160,15 +160,15 @@ jobs:
           set -euo pipefail
           cargo fetch --locked
           cargo fetch --locked --manifest-path vendor/adblock/Cargo.toml
-          crates/zephium-mobile/scripts/content-rules.sh --force
+          crates/ro-mobile/scripts/content-rules.sh --force
       # The project's Rust build phase builds the chrome, the content rules
       # and the static library.
       - name: Build the unsigned simulator app
-        working-directory: crates/zephium-mobile/gen/apple
+        working-directory: crates/ro-mobile/gen/apple
         run: >-
           xcodebuild
-          -project zephium-mobile.xcodeproj
-          -scheme zephium-mobile_iOS
+          -project ro-mobile.xcodeproj
+          -scheme ro-mobile_iOS
           -configuration debug
           -sdk iphonesimulator
           -destination 'generic/platform=iOS Simulator'
@@ -191,6 +191,6 @@ jobs:
           xcrun simctl bootstatus "${udid}" -b
           app=$(find "${RUNNER_TEMP}/derived/Build/Products/debug-iphonesimulator" -maxdepth 1 -name '*.app' -type d -print | head -n 1)
           status=0
-          crates/zephium-mobile/scripts/release-smoke.sh --app "${app}" "${udid}" || status=$?
+          crates/ro-mobile/scripts/release-smoke.sh --app "${app}" "${udid}" || status=$?
           xcrun simctl shutdown "${udid}" || true
           exit "${status}"

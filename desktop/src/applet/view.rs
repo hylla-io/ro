@@ -32,6 +32,7 @@ use std::time::Duration;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSView;
 use objc2_web_kit::WKWebView;
+use ro_applet::{calls, APPLET_SCHEME};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{
@@ -40,7 +41,6 @@ use wry::{
     Rect, WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtDarwin,
     WebViewExtMacOS,
 };
-use zephium_applet::{calls, APPLET_SCHEME};
 
 use super::rules::{
     media_answer, take_question, AppletEdge, AppletRect, Claim, Crash, Layout, MediaAnswer,
@@ -166,9 +166,9 @@ fn keep_after(app: &AppHandle, saved: Saved, rest: Duration) {
 }
 
 /// Hands the shell a stage command: pages leave or come back to the stage.
-fn stage(app: &AppHandle, command: zephium_app::Command) -> bool {
+fn stage(app: &AppHandle, command: ro_app::Command) -> bool {
     let sent = app
-        .try_state::<zephium_app::Handle>()
+        .try_state::<ro_app::Handle>()
         .is_some_and(|shell| shell.dispatch(command));
     if !sent {
         eprintln!("applets: the shell did not take the applet stage");
@@ -178,11 +178,11 @@ fn stage(app: &AppHandle, command: zephium_app::Command) -> bool {
 
 /// The shell's stage command for `layout`. `focus_page` gives the page in
 /// front the keyboard once it shows.
-fn stage_of(layout: &Layout, focus_page: bool) -> zephium_app::Command {
+fn stage_of(layout: &Layout, focus_page: bool) -> ro_app::Command {
     match layout {
-        Layout::None => zephium_app::Command::applet_stage_none(focus_page),
-        Layout::Whole(_) => zephium_app::Command::applet_stage_whole(),
-        Layout::Panes(panes) => zephium_app::Command::applet_stage_panes(
+        Layout::None => ro_app::Command::applet_stage_none(focus_page),
+        Layout::Whole(_) => ro_app::Command::applet_stage_whole(),
+        Layout::Panes(panes) => ro_app::Command::applet_stage_panes(
             panes
                 .iter()
                 .map(|pane| (pane.name.clone(), pane.edge.name(), pane.ratio)),
@@ -191,7 +191,7 @@ fn stage_of(layout: &Layout, focus_page: bool) -> zephium_app::Command {
     }
 }
 
-fn rect_of(rect: zephium_core::geometry::Rect) -> AppletRect {
+fn rect_of(rect: ro_core::geometry::Rect) -> AppletRect {
     AppletRect {
         x: rect.x,
         y: rect.y,
@@ -208,7 +208,7 @@ fn watch_side(app: &AppHandle) {
         return;
     }
     let ear = app.clone();
-    let watch = zephium_app::Command::applet_place_watch(move |layout| {
+    let watch = ro_app::Command::applet_place_watch(move |layout| {
         let placed = layout.map(|layout| {
             let offers = layout
                 .offer_names()
@@ -747,7 +747,7 @@ fn make(
     // profile's cookies or storage, none of the chrome's, and none another
     // server's page of the same name kept.
     let origin = hub::origin(app, name).ok_or("this applet is not added")?;
-    let store = zephium_applet::store_id(name, &origin);
+    let store = ro_applet::store_id(name, &origin);
     let (policy_app, policy_name) = (app.clone(), name.to_owned());
     let (load_app, load_name) = (app.clone(), name.to_owned());
     let (crash_app, crash_name) = (app.clone(), name.to_owned());
@@ -1024,7 +1024,7 @@ pub(super) async fn open(
         Some((refused, any, back)) => {
             if !any {
                 *lock(&LAYOUT) = Layout::None;
-                stage(&app, zephium_app::Command::applet_stage_none(back));
+                stage(&app, ro_app::Command::applet_stage_none(back));
             } else {
                 // The applets that still show keep the stage they had.
                 let still = lock(&LAYOUT).clone();
@@ -1128,7 +1128,7 @@ fn hidden(app: &AppHandle) -> bool {
 /// The pages are back: the shell lays them out (and gives the page the
 /// keyboard), the stage is kept closed and the chrome hears it.
 fn left(app: &AppHandle, to_page: bool) {
-    stage(app, zephium_app::Command::applet_stage_none(to_page));
+    stage(app, ro_app::Command::applet_stage_none(to_page));
     keep(app, Saved::closed());
     crate::emit_ui_command(app, LEFT);
 }
@@ -1247,7 +1247,7 @@ pub(super) async fn forget(app: &AppHandle, name: &str) {
 /// `origin`: after its view is gone. A store WebKit still holds is left,
 /// and said in the log; a new server's page never reads it anyway.
 pub(super) fn drop_store(app: &AppHandle, name: &str, origin: &str) {
-    let store = zephium_applet::store_id(name, origin);
+    let store = ro_applet::store_id(name, origin);
     let name = name.to_owned();
     hub::on_main(app, move |_| {
         wry::WebView::remove_data_store(&store, move |removed| {
@@ -1364,7 +1364,7 @@ mod tests {
     fn an_applet_view_loads_only_its_own_address() {
         assert_eq!(address("lara"), "applet://lara/");
         assert_eq!(
-            zephium_applet::applet_name_of(&address("lara")).as_deref(),
+            ro_applet::applet_name_of(&address("lara")).as_deref(),
             Some("lara")
         );
     }

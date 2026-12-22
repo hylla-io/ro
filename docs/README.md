@@ -51,13 +51,13 @@ controls product intent.
 - [Using extensions](extensions-user-guide.md): installing from the Chrome Web Store and what to expect.
 - [Initial release scope](extension-release-scope.md): what extension support covers and its completion criteria.
 - [Windows extension QA](windows-extension-qa.md): the isolated QA build, acceptance checklist and performance checks.
-- [Windows extension lab](../crates/zephium-webext-windows/README.md): native qualification harness.
+- [Windows extension lab](../crates/ro-webext-windows/README.md): native qualification harness.
 
 ## Ad blocking
 
 - [Ad and tracker protection](adblock.md): the native network blocker, cosmetic hiding and release gates.
 - [Cosmetic index delivery](adblock-cosmetic-index.md): keeping the generic cosmetic index out of every page.
-- [Blocker fuzz harness](../crates/zephium-blocker/fuzz/README.md): running the fuzz targets.
+- [Blocker fuzz harness](../crates/ro-blocker/fuzz/README.md): running the fuzz targets.
 
 ## Contributing and maintenance
 

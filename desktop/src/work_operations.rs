@@ -1,15 +1,15 @@
 //! Application-owned, bounded provider/worker lifetimes. Observing a task never
 //! starts it; neither a completed callback nor a cached result owns an attempt.
+use ro_core::{
+    ids::ProfileId,
+    work::{WorkCommandId, WorkError},
+};
+use ro_ipc::work::{WorkOperationStateV1, WorkOperationV1};
 use std::{
     collections::BTreeMap,
     future::Future,
     sync::{Arc, Mutex},
 };
-use zephium_core::{
-    ids::ProfileId,
-    work::{WorkCommandId, WorkError},
-};
-use zephium_ipc::work::{WorkOperationStateV1, WorkOperationV1};
 
 type Key = (ProfileId, WorkCommandId);
 const MAX_OPERATIONS: usize = 16;
@@ -98,8 +98,8 @@ impl WorkOperations {
         &self,
         key: &str,
         value: &str,
-        dispatch: impl FnOnce() -> zephium_ipc::OperationAdmission,
-    ) -> Result<zephium_ipc::OperationAdmission, WorkError> {
+        dispatch: impl FnOnce() -> ro_ipc::OperationAdmission,
+    ) -> Result<ro_ipc::OperationAdmission, WorkError> {
         let ai = match key {
             "ai.enabled" => true,
             "work.enabled" => false,
@@ -134,7 +134,7 @@ impl WorkOperations {
 
     /// Called only after the exact actor disposition is accepted by the result
     /// ledger. A Store-queue refusal releases the fence without changing flags.
-    pub(crate) fn preference_processed(&self, disposition: &zephium_ipc::OperationDisposition) {
+    pub(crate) fn preference_processed(&self, disposition: &ro_ipc::OperationDisposition) {
         let Ok(mut registry) = self.0.lock() else {
             return;
         };
@@ -148,8 +148,8 @@ impl WorkOperations {
         let Some(pending) = registry.preference.take() else {
             return;
         };
-        if disposition.outcome == zephium_ipc::OperationOutcome::Deferred
-            && disposition.reason == zephium_ipc::OperationReason::StoreWorkPending
+        if disposition.outcome == ro_ipc::OperationOutcome::Deferred
+            && disposition.reason == ro_ipc::OperationReason::StoreWorkPending
         {
             if pending.ai {
                 registry.ai_enabled = pending.enabled;
@@ -248,7 +248,7 @@ impl WorkOperations {
     pub(crate) fn observe(
         &self,
         key: Key,
-        work: zephium_core::work::WorkId,
+        work: ro_core::work::WorkId,
         acknowledge: bool,
     ) -> Result<WorkOperationStateV1, WorkError> {
         let mut registry = self.0.lock().map_err(|_| WorkError::Unavailable)?;
@@ -318,10 +318,10 @@ impl WorkOperations {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zephium_core::work::{WorkId, WorkRevision};
+    use ro_core::work::{WorkId, WorkRevision};
     fn input(id: u128) -> WorkOperationV1 {
         WorkOperationV1::Plan {
-            request: zephium_ipc::work::WorkPlanRequestV1 {
+            request: ro_ipc::work::WorkPlanRequestV1 {
                 version: 1,
                 work: WorkId::from(id),
                 expected_revision: WorkRevision::INITIAL,
@@ -329,24 +329,24 @@ mod tests {
             },
         }
     }
-    fn queued(id: &str) -> zephium_ipc::OperationAdmission {
-        zephium_ipc::OperationAdmission {
+    fn queued(id: &str) -> ro_ipc::OperationAdmission {
+        ro_ipc::OperationAdmission {
             operation_id: Some(id.into()),
             accepted: true,
         }
     }
-    fn processed(id: &str, admitted: bool) -> zephium_ipc::OperationDisposition {
-        zephium_ipc::OperationDisposition {
+    fn processed(id: &str, admitted: bool) -> ro_ipc::OperationDisposition {
+        ro_ipc::OperationDisposition {
             operation_id: id.into(),
             outcome: if admitted {
-                zephium_ipc::OperationOutcome::Deferred
+                ro_ipc::OperationOutcome::Deferred
             } else {
-                zephium_ipc::OperationOutcome::Rejected
+                ro_ipc::OperationOutcome::Rejected
             },
             reason: if admitted {
-                zephium_ipc::OperationReason::StoreWorkPending
+                ro_ipc::OperationReason::StoreWorkPending
             } else {
-                zephium_ipc::OperationReason::StoreAdmissionRejected
+                ro_ipc::OperationReason::StoreAdmissionRejected
             },
         }
     }
@@ -410,7 +410,7 @@ mod tests {
     async fn setting_admission_and_store_refusal_never_publish_false_disabled_state() {
         let owner = WorkOperations::default();
         let rejected = owner
-            .preference("ai.enabled", "false", || zephium_ipc::OperationAdmission {
+            .preference("ai.enabled", "false", || ro_ipc::OperationAdmission {
                 operation_id: None,
                 accepted: false,
             })

@@ -19,7 +19,7 @@
     if (!editing) customUrl = value;
   });
 
-  /** Feedback only, mirroring `zephium_core::search::valid_template`. Native
+  /** Feedback only, mirroring `ro_core::search::valid_template`. Native
    *  remains the authority and rejects anything this misses. */
   let invalid = $derived.by(() => {
     const value = customUrl.trim();

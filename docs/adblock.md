@@ -26,7 +26,7 @@ Procedural cosmetics, resource replacement, response-CSP mutation and
 URL-parameter rewriting by the lists are out of scope. Apart from the lists,
 when the person turns it on (it is off by default), ro removes a fixed,
 short list of tracking codes from top-level links to another site
-(`crates/zephium-core/src/link_privacy.rs`). On macOS 15.4+ and Windows,
+(`crates/ro-core/src/link_privacy.rs`). On macOS 15.4+ and Windows,
 `##+js(...)` rules run scriptlets from a library built into the app, never
 fetched; lists only choose the scriptlet and its arguments, and only uBlock
 Origin's own lists may call `trusted-*` ones. The two that replace response
@@ -45,15 +45,15 @@ uBlock/Safari parity. The pinned adblock-rust fork is documented in
 
 ## Ownership and startup
 
-- `zephium-blocker-update` validates immutable catalogs and owns the official
+- `ro-blocker-update` validates immutable catalogs and owns the official
   HTTPS source store, conditional fetches, candidate staging and recovery.
-- `zephium-blocker-service` coordinates source preparation, native preflight,
+- `ro-blocker-service` coordinates source preparation, native preflight,
   durable activation, the compiler worker and monotonic catalog status.
-- `zephium-blocker` parses bounded sources, prepares immutable platform policies,
+- `ro-blocker` parses bounded sources, prepares immutable platform policies,
   resolves cosmetic exceptions, and persists compiled artifacts.
-- `zephium-app` owns profile preference revisions, site-control revisions,
+- `ro-app` owns profile preference revisions, site-control revisions,
   compile/install generations, private-session state and operation settlement.
-- `zephium-engine` owns exact native registrations, view/frame lifetime,
+- `ro-engine` owns exact native registrations, view/frame lifetime,
   pause gates, fixed stylesheet delivery and host-initiated picker evaluation.
 - Svelte projects the Rust state and sends typed intent. Admission does not
   imply durable or native success.
@@ -198,7 +198,7 @@ The tests in `desktop/src/blocker_service.rs` pin the seed's revision, source
 bytes, manifest digest, rule counts (runtime `accepted_rules` on Windows,
 WebKit's on macOS) and the YouTube marker its quick fixes key on. Update them
 from the refreshed catalog and compile report, then run
-`cargo test -p zephium-desktop --lib --locked blocker_service::tests`.
+`cargo test -p ro-desktop --lib --locked blocker_service::tests`.
 Keep every notice and licence file in `assets/blocker-seed/v1`.
 
 ## macOS
@@ -397,7 +397,7 @@ real site; no release build carries them.
 
 ## ro's own rules
 
-`crates/zephium-blocker/src/zephium_rules.txt` is a short filter list of our
+`crates/ro-blocker/src/zephium_rules.txt` is a short filter list of our
 own, reviewed and shipped with the app, compiled after every catalog's lists;
 its digest is part of the artifact's cache key. On Windows its site-scoped
 exceptions are judged against the view's main document, like every rule there
@@ -553,7 +553,7 @@ not measured with the marker.
 WebKit turns a content rule list into automata and runs every one of them on
 every resource load. Rules without `.*` share a few large automata; each rule
 with `.*` gets one of its own, so the lists' ~1,600 wildcard block rules carry
-most of its per-load cost. `crates/zephium-blocker/src/webkit_pruned.txt` lists
+most of its per-load cost. `crates/ro-blocker/src/webkit_pruned.txt` lists
 the wildcard block rules a recorded page corpus never matched, and the WebKit
 compiler leaves them out. The compile report counts them as pruned, not as
 unsupported.

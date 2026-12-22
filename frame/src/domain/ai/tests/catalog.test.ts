@@ -126,7 +126,7 @@ describe("the picker's details", () => {
   });
 
   test("a half-cent price rounds up, as native's cost line reads it", () => {
-    // `zephium-page-assist::cost::usd` rounds the exact micro-dollars half up;
+    // `ro-page-assist::cost::usd` rounds the exact micro-dollars half up;
     // a binary float rounds some exact halves down instead.
     expect(dollars(105_000)).toBe("$0.11");
     expect(dollars(145_000)).toBe("$0.15");

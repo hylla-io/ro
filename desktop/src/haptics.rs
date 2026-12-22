@@ -16,8 +16,8 @@ pub(crate) fn haptic(caller: WebviewWindow, kind: HapticKind) {
     if !authorize(&caller, CallerPolicy::Main, "haptic") {
         return;
     }
-    zephium_engine::haptic(match kind {
-        HapticKind::Align => zephium_engine::Haptic::Align,
-        HapticKind::Level => zephium_engine::Haptic::Level,
+    ro_engine::haptic(match kind {
+        HapticKind::Align => ro_engine::Haptic::Align,
+        HapticKind::Level => ro_engine::Haptic::Level,
     });
 }

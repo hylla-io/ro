@@ -3,8 +3,8 @@
 //! window only ever offers an exit that does nothing.
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ro_ipc::ItemsState;
 use tauri::AppHandle;
-use zephium_ipc::ItemsState;
 
 /// The registry command that ends the split in the focused window.
 pub(crate) const EXIT: &str = "split.exit";
@@ -114,7 +114,7 @@ mod tests {
             nodes: Vec::new(),
             tabs: Vec::new(),
             active: None,
-            split_group: (!members.is_empty()).then(|| zephium_ipc::SplitGroupView {
+            split_group: (!members.is_empty()).then(|| ro_ipc::SplitGroupView {
                 members: members.iter().map(|id| (*id).to_owned()).collect(),
             }),
             login_sets: Vec::new(),
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn the_exit_is_a_registered_command() {
-        let command = zephium_core::commands::get(EXIT).expect("exit split view command");
+        let command = ro_core::commands::get(EXIT).expect("exit split view command");
         assert_eq!(command.title, "Exit Split View");
     }
 }

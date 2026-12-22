@@ -5,12 +5,12 @@ use super::*;
 static STARTUP_CHOICE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
 
 #[cfg(any(target_os = "windows", test))]
-fn required(readback: zephium_core::ports::store::AppSettingReadback) -> Option<bool> {
-    use zephium_core::ports::store::AppSettingReadback;
+fn required(readback: ro_core::ports::store::AppSettingReadback) -> Option<bool> {
+    use ro_core::ports::store::AppSettingReadback;
     match readback {
-        AppSettingReadback::Value(value) => Some(zephium_core::preferences::smartscreen_required(
-            Some(&value),
-        )),
+        AppSettingReadback::Value(value) => {
+            Some(ro_core::preferences::smartscreen_required(Some(&value)))
+        }
         AppSettingReadback::Missing => Some(true),
         AppSettingReadback::Unavailable => None,
     }
@@ -18,7 +18,7 @@ fn required(readback: zephium_core::ports::store::AppSettingReadback) -> Option<
 
 #[cfg(any(target_os = "windows", test))]
 fn startup_choice(
-    read: impl FnOnce() -> zephium_core::ports::store::AppSettingReadback + Send + 'static,
+    read: impl FnOnce() -> ro_core::ports::store::AppSettingReadback + Send + 'static,
     budget: std::time::Duration,
 ) -> Option<bool> {
     let (send, receive) = std::sync::mpsc::sync_channel(1);
@@ -38,10 +38,10 @@ fn startup_choice(
 #[cfg(target_os = "windows")]
 pub(crate) fn initialize(
     app: &tauri::AppHandle,
-    store: std::sync::Arc<dyn zephium_core::ports::store::Store + Send + Sync>,
+    store: std::sync::Arc<dyn ro_core::ports::store::Store + Send + Sync>,
 ) {
     let app = app.clone();
-    zephium_engine::on_windows_reputation_managed(move || {
+    ro_engine::on_windows_reputation_managed(move || {
         emit_to_privileged(
             &app,
             MAIN_LABEL,
@@ -58,7 +58,7 @@ pub(crate) fn initialize(
     if choice.is_none() {
         eprintln!("Windows reputation preference was unavailable at launch; retaining default ON for this launch");
     }
-    if !zephium_engine::initialize_windows_reputation_checking(choice.unwrap_or(true)) {
+    if !ro_engine::initialize_windows_reputation_checking(choice.unwrap_or(true)) {
         eprintln!(
             "Windows reputation preference was already initialized; retaining startup choice"
         );
@@ -75,7 +75,7 @@ pub(crate) fn windows_reputation_managed(caller: WebviewWindow) -> Option<bool> 
     #[cfg(target_os = "windows")]
     {
         match STARTUP_CHOICE.get() {
-            Some(Some(_)) => Some(zephium_engine::windows_reputation_managed()),
+            Some(Some(_)) => Some(ro_engine::windows_reputation_managed()),
             _ => None,
         }
     }
@@ -114,7 +114,7 @@ pub(crate) fn windows_diagnostics_settings(caller: WebviewWindow) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zephium_core::ports::store::AppSettingReadback;
+    use ro_core::ports::store::AppSettingReadback;
     #[test]
     fn preference_readback_preserves_default_on_and_unavailable_provenance() {
         assert_eq!(required(AppSettingReadback::Unavailable), None);

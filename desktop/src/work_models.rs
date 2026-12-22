@@ -2,10 +2,8 @@
 //! Settings → AI. Keys cross this boundary only inbound; the frame sees
 //! missing / set / valid / invalid, never a key.
 use super::*;
-use zephium_core::ids::ProfileId;
-use zephium_core::work::model::{
-    WorkModelEntry, WorkModelProvider, WorkModelReasoning, WorkModelRole,
-};
+use ro_core::ids::ProfileId;
+use ro_core::work::model::{WorkModelEntry, WorkModelProvider, WorkModelReasoning, WorkModelRole};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -112,18 +110,18 @@ pub(crate) struct WorkModelsChanged {
 #[cfg(feature = "work-product")]
 mod product {
     use super::*;
-    use zephium_app::work_models as models;
-    use zephium_core::work::model::WorkModelError;
+    use ro_app::work_models as models;
+    use ro_core::work::model::WorkModelError;
 
     struct AppSettings;
 
     impl models::WorkModelSettings for AppSettings {
         fn get(&self, key: &str) -> Option<String> {
-            use zephium_core::ports::store::Store;
+            use ro_core::ports::store::Store;
             APP_STORE.get().and_then(|store| store.app_setting(key))
         }
         fn set(&self, key: String, value: String) -> bool {
-            use zephium_core::ports::store::Store;
+            use ro_core::ports::store::Store;
             APP_STORE
                 .get()
                 .is_some_and(|store| store.set_app_setting(key, value))
@@ -371,7 +369,7 @@ pub(crate) async fn work_models_ready(
     #[cfg(feature = "work-product")]
     let (ready, search) = match profile {
         Some(profile) => {
-            use zephium_app::work_models::{self as models, WorkSearchReadiness};
+            use ro_app::work_models::{self as models, WorkSearchReadiness};
             // Runs search results pages in the agent browser wherever Work
             // runs; a model's search is only their fallback.
             let search = if cfg!(any(target_os = "macos", target_os = "windows")) {
@@ -568,7 +566,7 @@ pub(crate) async fn work_local_servers(caller: WebviewWindow) -> Vec<WorkLocalSe
     }
     #[cfg(feature = "work-product")]
     {
-        use zephium_agentic::lead::{detect_local_servers, LocalServerKind};
+        use ro_agentic::lead::{detect_local_servers, LocalServerKind};
         detect_local_servers()
             .await
             .into_iter()

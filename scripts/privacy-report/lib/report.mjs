@@ -214,7 +214,7 @@ export function secondsText(ms) {
 
 /**
  * Whether a page's CSS size is one that "Round page size" gives
- * (zephium_core::letterbox): a width in steps of 200 from 1000, of 100 from
+ * (ro_core::letterbox): a width in steps of 200 from 1000, of 100 from
  * 500, else of 50, or `keptWidth` (an iPhone page across the whole window
  * keeps its width); a height in steps of 100 from 300, else of 50.
  */

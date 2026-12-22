@@ -1134,7 +1134,7 @@ results are capped. These are denial-of-service controls, not proof that arbitra
 pages cannot exhaust an engine renderer.
 
 **Page-derived native networking and images.** Pages the person did not open are read by
-`zephium-public-fetch` with no cookies, credentials, referrer, or profile state. It admits
+`ro-public-fetch` with no cookies, credentials, referrer, or profile state. It admits
 named public HTTPS hosts on port 443, re-checks every redirect hop (at most three), and on a
 direct connection refuses a DNS answer holding any non-public address. Reads are capped at
 30 seconds, 8 MiB decoded, and 16 at once (4 per host). They follow ro's HTTP proxy or
@@ -1225,7 +1225,7 @@ prepared. The feature, including HTTP/TLS transport, update worker, timers, and 
 cache, is absent from the desktop release-bundle dependency graph; an independent CI
 feature matrix prevents that retained implementation from rotting.
 Its redirect-free HTTPS boundary is shared through
-`zephium-update-transport`, which owns no trust root or package policy and
+`ro-update-transport`, which owns no trust root or package policy and
 exposes only untrusted streams. Both origins are exact HTTPS directories;
 credentials, redirects, compressed responses, queries, fragments, encoded
 paths, and cross-origin finals are refused, and diagnostics retain only the

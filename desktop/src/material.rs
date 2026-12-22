@@ -124,7 +124,7 @@ pub fn themed_ground(light: bool) -> Option<[u8; 3]> {
         .map(|(id, _)| id.clone())
         .or_else(|| theme.id.clone())
         .or_else(|| crate::app_setting("ui.theme"))
-        .unwrap_or_else(|| zephium_core::theme::DEFAULT.into());
+        .unwrap_or_else(|| ro_core::theme::DEFAULT.into());
     let custom = match space {
         Some((_, custom)) => custom,
         None => theme
@@ -135,12 +135,12 @@ pub fn themed_ground(light: bool) -> Option<[u8; 3]> {
     let level = theme
         .level
         .or_else(|| crate::app_setting("ui.theme-contrast").and_then(|value| value.parse().ok()))
-        .unwrap_or(zephium_core::theme::DEFAULT_CONTRAST);
+        .unwrap_or(ro_core::theme::DEFAULT_CONTRAST);
     let contrast = theme
         .contrast
         .unwrap_or_else(|| crate::app_setting("ui.contrast").as_deref() == Some("true"));
-    (!zephium_core::theme::is_default(&id, custom.as_deref(), level, contrast))
-        .then(|| zephium_core::theme::chrome(&id, custom.as_deref(), level, contrast, light))
+    (!ro_core::theme::is_default(&id, custom.as_deref(), level, contrast))
+        .then(|| ro_core::theme::chrome(&id, custom.as_deref(), level, contrast, light))
 }
 
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]

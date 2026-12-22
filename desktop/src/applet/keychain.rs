@@ -5,10 +5,10 @@
 //! no applet owns can never touch the installed app's. Error words carry the
 //! Keychain's status code, never a key.
 
+use ro_applet::connections::{key_account, Key, KeyStore};
 use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
 use security_framework::os::macos::keychain::SecKeychain;
 use security_framework::os::macos::passwords::find_generic_password;
-use zephium_applet::connections::{key_account, Key, KeyStore};
 
 /// `errSecItemNotFound` (SecBase.h).
 const NOT_FOUND: i32 = -25300;

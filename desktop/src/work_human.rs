@@ -1,5 +1,5 @@
 use super::*;
-use zephium_ipc::work::*;
+use ro_ipc::work::*;
 
 #[cfg_attr(
     not(all(

@@ -1,5 +1,5 @@
+use ro_core::ids::{ItemId, WindowId};
 use tauri::Manager;
-use zephium_core::ids::{ItemId, WindowId};
 
 pub(crate) const SCHEME: &str = "zephium-preview";
 
@@ -52,12 +52,12 @@ pub(crate) fn serve(
         responder.respond(response(None));
         return;
     };
-    let Some(shell) = context.app_handle().try_state::<zephium_app::Handle>() else {
+    let Some(shell) = context.app_handle().try_state::<ro_app::Handle>() else {
         responder.respond(response(None));
         return;
     };
     let (done, reply) = std::sync::mpsc::sync_channel(1);
-    if !shell.dispatch(zephium_app::Command::ReadTabPreview {
+    if !shell.dispatch(ro_app::Command::ReadTabPreview {
         window,
         tab,
         revision,

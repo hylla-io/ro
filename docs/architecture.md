@@ -14,12 +14,12 @@ For detailed trust rules, use the [security model](security-model.md).
 services, opens storage, starts the application actor, registers IPC, and wires
 native callbacks and shutdown. It is where Tauri meets the browser services.
 
-`zephium-app` is the actor shell around `zephium-core`. UI intents and engine
+`ro-app` is the actor shell around `ro-core`. UI intents and engine
 callbacks enter its queue; the actor owns application state, applies domain
 transitions, invokes ports, and publishes projections. Blocking I/O belongs in
 adapters or workers, rather than in reducers or a renderer event handler.
 
-`zephium-core` owns domain types, reducers, navigation policy, layout math, and
+`ro-core` owns domain types, reducers, navigation policy, layout math, and
 port contracts. It forbids unsafe code. Change the domain here when browser
 meaning changes, then adapt the application, storage, engine, and IPC edges.
 A frontend store is a projection or transient interaction state, not a second
@@ -33,21 +33,21 @@ These groups locate work; they do not define a dependency graph.
 
 | Area | Owners and entry points |
 | --- | --- |
-| Browser state and orchestration | `zephium-core/src/`, `zephium-app/src/` |
-| Desktop and frontend | `desktop/src/`, `frame/src/`, `zephium-ipc/src/` |
-| Native browser | `zephium-engine/src/host/`, `zephium-engine/src/platform/` |
-| Persistence and private files | `zephium-store`, `zephium-private-fs` |
-| User resources and import | `zephium-notes`, `zephium-import` |
-| Content protection | `zephium-blocker`, `zephium-blocker-service`, `zephium-blocker-update`, `zephium-update-transport` |
-| Extensions | `zephium-webext`, `zephium-webext-macos`, `zephium-webext-windows`, `desktop/src/webext/` |
-| Browser execution contracts | `zephium-agentic`, `zephium-agent-controller`, `zephium-agent-runtime` |
-| Work composition | `zephium-work-composition`, `zephium-app/src/work_*`, `desktop/src/work_*` |
-| Provider and decision services | `zephium-agent-provider-transport`, `zephium-agent-model-catalog`, `zephium-decision` |
-| Credentials | `zephium-credentials` |
-| Sidebar assistance and voice | `zephium-page-assist`, `zephium-voice`, desktop adapters |
-| Search map | `zephium-map` (pure logic, depends only on `zephium-core`), `zephium-public-fetch` (anonymous public reads and the public-address guard), `zephium-map-driver` (runs one search session over a results source and the anonymous reader, and projects it for the interface) |
-| External protocol integration | `zephium-mcp` |
-| Development and qualification | `xtask`, `scripts/`, `zephium-terra-macos-probe` |
+| Browser state and orchestration | `ro-core/src/`, `ro-app/src/` |
+| Desktop and frontend | `desktop/src/`, `frame/src/`, `ro-ipc/src/` |
+| Native browser | `ro-engine/src/host/`, `ro-engine/src/platform/` |
+| Persistence and private files | `ro-store`, `ro-private-fs` |
+| User resources and import | `ro-notes`, `ro-import` |
+| Content protection | `ro-blocker`, `ro-blocker-service`, `ro-blocker-update`, `ro-update-transport` |
+| Extensions | `ro-webext`, `ro-webext-macos`, `ro-webext-windows`, `desktop/src/webext/` |
+| Browser execution contracts | `ro-agentic`, `ro-agent-controller`, `ro-agent-runtime` |
+| Work composition | `ro-work-composition`, `ro-app/src/work_*`, `desktop/src/work_*` |
+| Provider and decision services | `ro-agent-provider-transport`, `ro-agent-model-catalog`, `ro-decision` |
+| Credentials | `ro-credentials` |
+| Sidebar assistance and voice | `ro-page-assist`, `ro-voice`, desktop adapters |
+| Search map | `ro-map` (pure logic, depends only on `ro-core`), `ro-public-fetch` (anonymous public reads and the public-address guard), `ro-map-driver` (runs one search session over a results source and the anonymous reader, and projects it for the interface) |
+| External protocol integration | `ro-mcp` |
+| Development and qualification | `xtask`, `scripts/`, `ro-terra-macos-probe` |
 
 Read manifests and module headers before moving behavior across boundaries.
 Qualification crates and probes do not establish shipping product behavior.
@@ -84,7 +84,7 @@ a link a mini page opens gets its own mini window of the same profile. The
 page is `Placement::Mini`: never saved, kept awake while its window is open.
 `desktop/src/mini.rs` builds each window, `mini-<id>`, with a privileged
 toolbar (`frame/mini.html`) above a content stage the engine attaches to it.
-`zephium-app` owns admission (cap, profile, private refusal), the pin and the
+`ro-app` owns admission (cap, profile, private refusal), the pin and the
 remembered size; "Open in ro" moves the live page into the main window
 without a reload, and a window that cannot be built hands its page back as a
 tab. On macOS the stage is reparented as an NSView; on Windows the page's
@@ -102,7 +102,7 @@ The typical path is:
 4. Native or storage ports perform effects and return correlated outcomes.
 5. Projections and events update the interface.
 
-`zephium-ipc` owns shared DTOs. Rust command/type registration and generated
+`ro-ipc` owns shared DTOs. Rust command/type registration and generated
 TypeScript bindings keep the interface aligned; follow the existing generation
 workflow instead of editing generated bindings. See [frontend](frontend.md)
 for interface structure and IPC consumption rules.
@@ -118,7 +118,7 @@ rather than treating command return as proof of native completion.
 
 ## 5. Persistence and profile boundaries
 
-`zephium-store` provides SQLite persistence behind a dedicated actor. It owns
+`ro-store` provides SQLite persistence behind a dedicated actor. It owns
 blocking database work and forward migrations. Keep schema changes and migration
 tests with the store; keep domain decisions in core/application code.
 
@@ -137,13 +137,13 @@ profile database. Profile deletion coordinates durable authorization, native
 retirement, and file removal; bypassing that workflow can leave live engine
 storage or remove data without settled authorization.
 
-`zephium-private-fs` owns capability-oriented private filesystem operations.
-Account secrets belong behind `zephium-credentials` and account services;
+`ro-private-fs` owns capability-oriented private filesystem operations.
+Account secrets belong behind `ro-credentials` and account services;
 renderer state, general preferences, and IPC projections are not secret stores.
 
 ## 6. History, navigation, and launcher
 
-History is a native-backed browser feature. `zephium-app` handles history
+History is a native-backed browser feature. `ro-app` handles history
 requests and completion, the store owns durable records and queries, and
 `frame/src/features/history/` owns presentation and transient query state.
 Launcher search ranks and deduplicates destinations; the history library pages
@@ -168,7 +168,7 @@ behavior on both supported hosts when changing the activation path.
 
 Work has a desktop composition and a Svelte workspace. Application modules own
 sessions, planning, resources, execution, persistence, and recovery;
-`zephium-work-composition` joins trusted native/store adapters without owning
+`ro-work-composition` joins trusted native/store adapters without owning
 Tauri UI. Runtime and controller crates provide reusable execution mechanisms.
 
 Browser execution must retain native context identity, lifecycle ownership,
@@ -177,8 +177,8 @@ mechanisms, not permission to execute an arbitrary browser action.
 See [Work](work.md) for product composition and [agentic browsing](agentic-browsing.md)
 for the browser-execution substrate and qualification references.
 
-The sidebar service lives in `zephium-work-composition/src/page_assist/`, with
-`zephium-page-assist` contracts and native readers. It has its own conversation
+The sidebar service lives in `ro-work-composition/src/page_assist/`, with
+`ro-page-assist` contracts and native readers. It has its own conversation
 and lifecycle. Do not infer Work resource or action authority
 from access to sidebar text, or treat the two interfaces as the same session.
 
@@ -222,14 +222,14 @@ isolated-world messaging, frame coverage and ordering, bounded resource use,
 navigation-generation binding, debugger coexistence, and terminal cleanup.
 Live runtime evidence must cover isolation and performance, not just successful
 compilation or a returned script result. The blockers and probe contracts live
-beside `zephium-engine/src/platform/windows/cdp.rs`.
+beside `ro-engine/src/platform/windows/cdp.rs`.
 
 Installed extension management is wired into ordinary desktop startup on both
 Windows and macOS: desktop registers management commands, constructs the
 manager, restores enabled installations, and starts updates. It is not globally
 disabled behind an opt-in desktop feature.
 
-`zephium-webext` handles package verification, extraction, manifests, permissions,
+`ro-webext` handles package verification, extraction, manifests, permissions,
 and preparation. The platform crates and engine adapters own native runtime
 integration; desktop owns install review and management. Compatibility remains
 API-, extension-, runtime-, and platform-specific. Startup wiring does not prove

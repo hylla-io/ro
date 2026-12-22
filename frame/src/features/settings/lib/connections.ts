@@ -142,7 +142,7 @@ export type FormFault = "name" | "command" | "url" | "env" | "token";
 
 /** A value native admits as a word: not blank, at most `max` characters (not
  *  UTF-16 units) and no control characters. Mirrors `words` in
- *  `zephium-ipc`'s work connections. */
+ *  `ro-ipc`'s work connections. */
 function words(value: string, max: number): boolean {
   return value.trim().length > 0 && [...value].length <= max && !/\p{Cc}/u.test(value);
 }

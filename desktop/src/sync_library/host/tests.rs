@@ -1,8 +1,8 @@
 use super::super::{devices_of, SyncDevicesView};
 use super::*;
-use zephium_core::ids::{ItemId, ProfileId, SpaceId};
-use zephium_core::spaces::SpaceLook;
-use zephium_sync::library::Change;
+use ro_core::ids::{ItemId, ProfileId, SpaceId};
+use ro_core::spaces::SpaceLook;
+use ro_sync::library::Change;
 
 fn tab(url: &str) -> SyncTab {
     SyncTab {
@@ -47,7 +47,7 @@ fn snapshot() -> SyncLibrarySnapshot {
         profile: ProfileId::generate(),
         spaces: vec![work, play],
         logins: Some(Vec::new()),
-        protection_options: Some(zephium_core::protection::ProtectionOption::ALL.to_vec()),
+        protection_options: Some(ro_core::protection::ProtectionOption::ALL.to_vec()),
     }
 }
 
@@ -344,8 +344,8 @@ fn a_mac_delete_keeps_the_whole_space() {
     );
 }
 
-fn linked_sidecar(dir: &std::path::Path) -> zephium_sync::sidecar::Sidecar {
-    let sidecar = zephium_sync::sidecar::Sidecar::open(dir).unwrap();
+fn linked_sidecar(dir: &std::path::Path) -> ro_sync::sidecar::Sidecar {
+    let sidecar = ro_sync::sidecar::Sidecar::open(dir).unwrap();
     sidecar.add_device("iPhone", 1).unwrap();
     sidecar
 }
@@ -513,7 +513,7 @@ fn an_offer_held_past_its_time_is_still_undone_by_its_key() {
 fn without_a_linked_device_or_in_the_careful_mode_nothing_is_offered() {
     let held = snapshot();
     let dir = tempfile::tempdir().unwrap();
-    let alone = zephium_sync::sidecar::Sidecar::open(dir.path()).unwrap();
+    let alone = ro_sync::sidecar::Sidecar::open(dir.path()).unwrap();
     let mut slot = None;
     let closed = SyncLibraryLoss::Space(held.spaces[1].clone());
     assert!(!keep_losses(
@@ -599,9 +599,9 @@ fn a_restored_space_puts_its_folder_tabs_back_in_order() {
 
 #[test]
 fn the_sidebar_lists_linked_devices_with_their_tabs() {
-    use zephium_sync::presence::Presence;
+    use ro_sync::presence::Presence;
     let dir = tempfile::tempdir().unwrap();
-    let sidecar = zephium_sync::sidecar::Sidecar::open(dir.path()).unwrap();
+    let sidecar = ro_sync::sidecar::Sidecar::open(dir.path()).unwrap();
     assert_eq!(devices_of(&sidecar), SyncDevicesView::default());
     let phone = sidecar.add_device("iPhone", 1).unwrap();
     let waiting = sidecar.add_pending_device("iPad", 1).unwrap();
@@ -888,7 +888,7 @@ fn a_space_moves_to_a_set_only_the_mac_holds() {
 
 /// Work, strict and with rounded page size; Play on the app's settings.
 fn protected() -> SyncLibrarySnapshot {
-    use zephium_core::protection::Choice;
+    use ro_core::protection::Choice;
     let mut held = snapshot();
     held.spaces[0].protection.strict = Choice::On;
     held.spaces[0].protection.round_page_size = Choice::On;
@@ -948,7 +948,7 @@ fn a_phone_rename_keeps_the_rooms_protection() {
 
 #[test]
 fn a_phone_protection_edit_is_one_set_protection() {
-    use zephium_core::protection::{Choice, ProtectionOption};
+    use ro_core::protection::{Choice, ProtectionOption};
     let held = protected();
     let play = &held.spaces[1];
     let protect = |option: &str, from: Choice, to: Choice| Op::SpaceProtect {

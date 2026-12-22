@@ -1,26 +1,26 @@
 //! The sync hub's [`LibraryHost`] on macOS, where the hub runs: it asks the
 //! shell through [`ShellLibrary`]. A device's edit is decided by
-//! `zephium_sync::library::apply` on the shell's own snapshot, inside the
+//! `ro_sync::library::apply` on the shell's own snapshot, inside the
 //! shell's turn, and the shell applies the result like any other change.
 
 use super::{SyncUndo, SyncUndoKind};
 use crate::*;
+use ro_app::sync_library::{
+    SyncLibraryApplied, SyncLibraryDecider, SyncLibraryEdit, SyncLibraryLoss, SyncLibraryRequest,
+    SyncLibrarySnapshot, SyncLibraryWatcher, SyncLoginSet, SyncSection, SyncSpace, SyncTab,
+};
+use ro_core::ids::{ItemId, LoginSetId, SpaceId};
+use ro_core::logins::Jar;
+use ro_sync::library::{
+    Applied, HostError, HostView, LibItem, LibLoginSet, LibSpace, Library, LibraryHost, Op,
+    OpenTab, Outcome, Removed, Section,
+};
+use ro_sync::presence::PresenceTab;
+use ro_sync::wire::SiteIcon;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
-use zephium_app::sync_library::{
-    SyncLibraryApplied, SyncLibraryDecider, SyncLibraryEdit, SyncLibraryLoss, SyncLibraryRequest,
-    SyncLibrarySnapshot, SyncLibraryWatcher, SyncLoginSet, SyncSection, SyncSpace, SyncTab,
-};
-use zephium_core::ids::{ItemId, LoginSetId, SpaceId};
-use zephium_core::logins::Jar;
-use zephium_sync::library::{
-    Applied, HostError, HostView, LibItem, LibLoginSet, LibSpace, Library, LibraryHost, Op,
-    OpenTab, Outcome, Removed, Section,
-};
-use zephium_sync::presence::PresenceTab;
-use zephium_sync::wire::SiteIcon;
 
 /// How long the hub waits on the shell before it answers that the browser
 /// is busy; the device tries again at its next sync.
@@ -403,7 +403,7 @@ fn decide(
         ..Library::default()
     };
     let mut after_open = open.clone();
-    let applied = zephium_sync::library::apply(&mut library, op, careful, Some(&mut after_open));
+    let applied = ro_sync::library::apply(&mut library, op, careful, Some(&mut after_open));
     if applied.outcome != Outcome::Applied {
         return (applied, Vec::new());
     }
@@ -512,8 +512,8 @@ fn section_of(section: Section) -> SyncSection {
 /// tab a new or moved one goes before is already in place, then deleted
 /// spaces, whose tabs go with them.
 fn edits_between(before: Held<'_>, after: Held<'_>) -> Vec<SyncLibraryEdit> {
-    let space_id = |id: &str| zephium_core::ids::SpaceId::parse(id);
-    let item_id = |id: &str| zephium_core::ids::ItemId::parse(id);
+    let space_id = |id: &str| ro_core::ids::SpaceId::parse(id);
+    let item_id = |id: &str| ro_core::ids::ItemId::parse(id);
     let had: HashMap<&str, &LibSpace> = before
         .0
         .iter()
@@ -553,7 +553,7 @@ fn edits_between(before: Held<'_>, after: Held<'_>) -> Vec<SyncLibraryEdit> {
         // Protection changes only by its own edit, one option at a time;
         // a new space starts on the app's settings.
         let before = held.map(|held| held.protection).unwrap_or_default();
-        for option in zephium_core::protection::ProtectionOption::ALL {
+        for option in ro_core::protection::ProtectionOption::ALL {
             let choice = space.protection.get(option);
             if before.get(option) != choice {
                 edits.push(SyncLibraryEdit::SetProtection { id, option, choice });
@@ -814,7 +814,7 @@ fn note_losses(lost: Vec<SyncLibraryLoss>) -> bool {
         &sidecar,
         &sync_settings::this_computer_name(&sidecar),
         &lost,
-        zephium_sync::auth::now_unix(),
+        ro_sync::auth::now_unix(),
         &mut offer_slot(),
         Instant::now(),
     )
@@ -822,7 +822,7 @@ fn note_losses(lost: Vec<SyncLibraryLoss>) -> bool {
 
 /// [`note_losses`] for one sync file and offer slot.
 fn keep_losses(
-    sidecar: &zephium_sync::sidecar::Sidecar,
+    sidecar: &ro_sync::sidecar::Sidecar,
     by: &str,
     lost: &[SyncLibraryLoss],
     now: i64,
@@ -831,7 +831,7 @@ fn keep_losses(
 ) -> bool {
     let linked = sidecar
         .devices()
-        .is_ok_and(|devices| devices.iter().any(zephium_sync::sidecar::Device::linked));
+        .is_ok_and(|devices| devices.iter().any(ro_sync::sidecar::Device::linked));
     if !linked {
         return false;
     }
@@ -926,7 +926,7 @@ fn take_offer(slot: &mut Option<Offer>, key: &str) -> Option<Offer> {
 }
 
 /// Drops the records of what was kept again: nothing is left to restore.
-fn forget_records(sidecar: &zephium_sync::sidecar::Sidecar, back: &[KeepBack]) {
+fn forget_records(sidecar: &ro_sync::sidecar::Sidecar, back: &[KeepBack]) {
     for record in back.iter().filter_map(|keep| keep.record) {
         let _ = sidecar.remove_trash(record);
     }
@@ -990,12 +990,8 @@ pub(super) fn restore(entry: i64) -> bool {
     let (Some(host), Some(sidecar)) = (HOST.get(), sync_settings::sidecar()) else {
         return false;
     };
-    let restored = zephium_sync::hub::restore_trash(
-        host.as_ref(),
-        &sidecar,
-        entry,
-        zephium_sync::auth::now_unix(),
-    );
+    let restored =
+        ro_sync::hub::restore_trash(host.as_ref(), &sidecar, entry, ro_sync::auth::now_unix());
     host.devices_changed();
     restored.is_ok_and(|outcome| outcome != Outcome::Refused)
 }

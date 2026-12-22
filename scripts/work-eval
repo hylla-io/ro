@@ -34,33 +34,33 @@ MODEL = "gpt-6-luna"
 SCHEMA = 1
 EXPORT_SCHEMA = 1
 INSTRUMENTATION = {
-    "crates/zephium-terra-macos-probe/src/acceptance.rs",
-    "crates/zephium-terra-macos-probe/src/work_durable.rs",
-    "crates/zephium-terra-macos-probe/src/loopback_support.rs",
+    "crates/ro-terra-macos-probe/src/acceptance.rs",
+    "crates/ro-terra-macos-probe/src/work_durable.rs",
+    "crates/ro-terra-macos-probe/src/loopback_support.rs",
     "scripts/work-eval", "scripts/test_work_eval.py",
 }
 
 
 FORM_INSTRUMENTATION = {
-    "crates/zephium-engine/src/host/work_resource.rs",
-    "crates/zephium-engine/src/host/work_resource_form_oracle.rs",
-    "crates/zephium-engine/src/host/work_form_oracle.js",
-    "crates/zephium-engine/src/host/work_resource_action.rs",
-    "crates/zephium-engine/src/platform/mod.rs",
-    "crates/zephium-engine/src/platform/form_qualification.rs",
-    "crates/zephium-engine/src/platform/form_submit_observer.js",
-    "crates/zephium-engine/src/platform/work_document_navigation.rs",
-    "crates/zephium-engine/src/platform/macos/agent_context.rs",
-    "crates/zephium-engine/src/platform/macos/semantic_runtime.rs",
-    "crates/zephium-engine/src/platform/macos/agentic_semantic_program_probe.rs",
-    "crates/zephium-engine/src/platform/macos/agentic_form_diagnostic_probe.rs",
-    "crates/zephium-engine/src/platform/macos/agentic_form_diagnostic_probe.js",
+    "crates/ro-engine/src/host/work_resource.rs",
+    "crates/ro-engine/src/host/work_resource_form_oracle.rs",
+    "crates/ro-engine/src/host/work_form_oracle.js",
+    "crates/ro-engine/src/host/work_resource_action.rs",
+    "crates/ro-engine/src/platform/mod.rs",
+    "crates/ro-engine/src/platform/form_qualification.rs",
+    "crates/ro-engine/src/platform/form_submit_observer.js",
+    "crates/ro-engine/src/platform/work_document_navigation.rs",
+    "crates/ro-engine/src/platform/macos/agent_context.rs",
+    "crates/ro-engine/src/platform/macos/semantic_runtime.rs",
+    "crates/ro-engine/src/platform/macos/agentic_semantic_program_probe.rs",
+    "crates/ro-engine/src/platform/macos/agentic_form_diagnostic_probe.rs",
+    "crates/ro-engine/src/platform/macos/agentic_form_diagnostic_probe.js",
 }
 LOCAL_INSTRUMENTATION = {
-    "crates/zephium-terra-macos-probe/src/main.rs",
-    "crates/zephium-terra-macos-probe/src/work_local_fixture.rs",
-    "crates/zephium-terra-macos-probe/src/work_heldout_blocks.rs",
-    "crates/zephium-terra-macos-probe/Cargo.toml", "Cargo.lock", "eval/work-heldout-v1.json",
+    "crates/ro-terra-macos-probe/src/main.rs",
+    "crates/ro-terra-macos-probe/src/work_local_fixture.rs",
+    "crates/ro-terra-macos-probe/src/work_heldout_blocks.rs",
+    "crates/ro-terra-macos-probe/Cargo.toml", "Cargo.lock", "eval/work-heldout-v1.json",
 }
 LOCAL_ELIGIBILITY = {"pending_confined_fixture", "pending_blocks_state_oracle"}
 

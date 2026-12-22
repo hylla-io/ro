@@ -1,7 +1,7 @@
 //! The applet hub on the Mac: the paired applets, their stores and copies,
 //! the door's calls, the sync worker, pairing and removal. A port of the
-//! iPhone's `zephium-mobile/src/app/applet_host.rs` without UIKit; the logic
-//! is the shared `zephium_applet` crate.
+//! iPhone's `ro-mobile/src/app/applet_host.rs` without UIKit; the logic
+//! is the shared `ro_applet` crate.
 //!
 //! Threads: door calls run in order on one thread, so a page's appends land
 //! in the order it made them; sync rounds run on another; a page request, a
@@ -20,23 +20,23 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use ro_applet::calls::{self, Bucket, Call, CallId, Slots, SINCE_BYTES};
+use ro_applet::connections::usage::{CapsChange, Metered, UsageScan};
+use ro_applet::connections::{
+    self, Connection, ConnectionFile, ConnectionInfo, Key, KeyStore, Meter, OutsideRequest, Streams,
+};
+use ro_applet::copy::{offline_page, Copy, Updated};
+use ro_applet::icon::{ChoiceIcon, IconChoice};
+use ro_applet::link::{self, AppletLink};
+use ro_applet::net::{Https, Transport};
+use ro_applet::registry::{Opened, Registry};
+use ro_applet::store::{Status, Store};
+use ro_applet::{self as bridge, sync, AppletInfo, Clock, DeviceClock, SystemClock};
+use ro_ipc::SpaceIconView;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use wry::http::{Request as HttpRequest, Response as HttpResponse};
 use wry::RequestAsyncResponder;
-use zephium_applet::calls::{self, Bucket, Call, CallId, Slots, SINCE_BYTES};
-use zephium_applet::connections::usage::{CapsChange, Metered, UsageScan};
-use zephium_applet::connections::{
-    self, Connection, ConnectionFile, ConnectionInfo, Key, KeyStore, Meter, OutsideRequest, Streams,
-};
-use zephium_applet::copy::{offline_page, Copy, Updated};
-use zephium_applet::icon::{ChoiceIcon, IconChoice};
-use zephium_applet::link::{self, AppletLink};
-use zephium_applet::net::{Https, Transport};
-use zephium_applet::registry::{Opened, Registry};
-use zephium_applet::store::{Status, Store};
-use zephium_applet::{self as bridge, sync, AppletInfo, Clock, DeviceClock, SystemClock};
-use zephium_ipc::SpaceIconView;
 
 use super::keychain::Keychain;
 use super::{
@@ -264,7 +264,7 @@ pub(super) fn start(app: &AppHandle, data_dir: &Path) {
     let hub = Arc::new(Hub {
         applets: Opened::new(registry.clone()),
         registry,
-        folder: data_dir.join(zephium_applet::registry::APPLETS_DIR),
+        folder: data_dir.join(ro_applet::registry::APPLETS_DIR),
         syncing: Mutex::new(HashSet::new()),
         fetching: Mutex::new(HashSet::new()),
         shown: Mutex::new(HashSet::new()),
@@ -1289,8 +1289,8 @@ mod tests {
 
     #[test]
     fn a_look_goes_to_the_shared_crate_and_back_unchanged() {
-        use zephium_applet::icon::{ICON_COLORS, ICON_SYMBOLS};
-        use zephium_core::spaces::{SPACE_COLORS, SPACE_SYMBOLS};
+        use ro_applet::icon::{ICON_COLORS, ICON_SYMBOLS};
+        use ro_core::spaces::{SPACE_COLORS, SPACE_SYMBOLS};
         // The picker is the space picker: the same symbols and hues.
         assert_eq!(ICON_SYMBOLS, SPACE_SYMBOLS);
         assert_eq!(ICON_COLORS, SPACE_COLORS);

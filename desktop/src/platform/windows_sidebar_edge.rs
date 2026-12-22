@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::pointer;
 use crate::edge_reach::at_edge;
-use zephium_core::layout::HIDDEN_CARD_INSET;
+use ro_core::layout::HIDDEN_CARD_INSET;
 
 struct Edge {
     window: WebviewWindow,

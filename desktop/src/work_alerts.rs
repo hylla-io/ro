@@ -2,10 +2,10 @@
 //! the Dock or taskbar while it waits and, while Zephium is not in front, one
 //! system notification per wait. Nothing leaves the computer.
 use super::WorkProductState;
+use ro_ipc::work::WorkHumanReasonV1;
+use ro_work_composition::WaitingHumanPage;
 use std::{collections::BTreeSet, sync::Mutex};
 use tauri::Manager;
-use zephium_ipc::work::WorkHumanReasonV1;
-use zephium_work_composition::WaitingHumanPage;
 
 #[derive(Default)]
 pub(crate) struct WorkAlerts {

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import vm from 'node:vm';
 
-const library = new URL('../../crates/zephium-blocker/src/scriptlets/', import.meta.url);
+const library = new URL('../../crates/ro-blocker/src/scriptlets/', import.meta.url);
 const source = (name) => readFileSync(new URL(name, library), 'utf8')
   .split('\n').filter((line) => !line.startsWith('//')).join('\n');
 const files = ['pattern.js', 'json-pruner.js', 'request-matcher.js', 'timer-booster.js', 'text-replacer.js',

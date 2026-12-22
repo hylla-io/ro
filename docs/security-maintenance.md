@@ -15,9 +15,9 @@ distribution, or the Tauri or Wry projects publish a security notice.
 
 Current deadlines are encoded next to their evidence in:
 
-- `crates/zephium-core/src/macos.rs`
-- `crates/zephium-core/src/webview2.rs`
-- `crates/zephium-core/src/webkitgtk.rs`
+- `crates/ro-core/src/macos.rs`
+- `crates/ro-core/src/webview2.rs`
+- `crates/ro-core/src/webkitgtk.rs`
 - `deny.toml` for temporary advisory exceptions
 
 These commands check the dates. In CI an expired date is a warning; `--strict`

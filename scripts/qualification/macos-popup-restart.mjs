@@ -28,7 +28,7 @@ const metadata = JSON.parse(
 cargo([
   "build",
   "-p",
-  "zephium-webext-macos",
+  "ro-webext-macos",
   "--features",
   "lab",
   "--bin",
@@ -43,7 +43,7 @@ for (const kind of ["classic", "module"]) {
   mkdirSync(output, { recursive: true });
   const fixture = join(output, "fixture");
   cpSync(
-    join(root, "crates/zephium-webext-macos/fixtures/popup-restart"),
+    join(root, "crates/ro-webext-macos/fixtures/popup-restart"),
     fixture,
     { recursive: true },
   );

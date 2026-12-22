@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
-const dir = new URL('../crates/zephium-engine/src/platform/macos/', import.meta.url);
+const dir = new URL('../crates/ro-engine/src/platform/macos/', import.meta.url);
 const read = (name) => readFileSync(new URL(name, dir), 'utf8');
 const source = `(() => {\nconst signIn = ${read('autofill_sign_in.js')};\n${read('autofill_focus.js')}})();\n`;
 

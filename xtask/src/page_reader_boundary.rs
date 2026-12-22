@@ -5,24 +5,24 @@
 
 use std::path::Path;
 
-const BOOTSTRAP: &str = "crates/zephium-engine/src/platform/page_reader_bootstrap.js";
-const RECIPES: &str = "crates/zephium-engine/src/platform/page_reader_recipes.js";
-const KIT: &str = "crates/zephium-engine/src/host/picker_kit.js";
-const SERVE: &str = "crates/zephium-engine/src/platform/macos/page_reader_serve.js";
-const RECIPE: &str = "crates/zephium-engine/src/platform/page_recipe.rs";
-const MACOS_READER: &str = "crates/zephium-engine/src/platform/macos/browse_reader.rs";
-const WINDOWS_READER: &str = "crates/zephium-engine/src/platform/windows/browse_reader.rs";
-const PROTOCOL: &str = "crates/zephium-engine/src/platform/agent_semantic_cdp_protocol.rs";
-const HOST: &str = "crates/zephium-engine/src/host/page_reader.rs";
-const CONSTRUCTION: &str = "crates/zephium-engine/src/host/construction.rs";
-const PUBLIC: &str = "crates/zephium-engine/src/page_reader.rs";
-const RUNTIME: &str = "crates/zephium-engine/src/platform/macos/semantic_runtime.rs";
-const ENGINE_MANIFEST: &str = "crates/zephium-engine/Cargo.toml";
-const PERSON: &str = "crates/zephium-agentic/src/semantic_person.rs";
-const EFFECT: &str = "crates/zephium-agentic/src/agent_policy/effect.rs";
+const BOOTSTRAP: &str = "crates/ro-engine/src/platform/page_reader_bootstrap.js";
+const RECIPES: &str = "crates/ro-engine/src/platform/page_reader_recipes.js";
+const KIT: &str = "crates/ro-engine/src/host/picker_kit.js";
+const SERVE: &str = "crates/ro-engine/src/platform/macos/page_reader_serve.js";
+const RECIPE: &str = "crates/ro-engine/src/platform/page_recipe.rs";
+const MACOS_READER: &str = "crates/ro-engine/src/platform/macos/browse_reader.rs";
+const WINDOWS_READER: &str = "crates/ro-engine/src/platform/windows/browse_reader.rs";
+const PROTOCOL: &str = "crates/ro-engine/src/platform/agent_semantic_cdp_protocol.rs";
+const HOST: &str = "crates/ro-engine/src/host/page_reader.rs";
+const CONSTRUCTION: &str = "crates/ro-engine/src/host/construction.rs";
+const PUBLIC: &str = "crates/ro-engine/src/page_reader.rs";
+const RUNTIME: &str = "crates/ro-engine/src/platform/macos/semantic_runtime.rs";
+const ENGINE_MANIFEST: &str = "crates/ro-engine/Cargo.toml";
+const PERSON: &str = "crates/ro-agentic/src/semantic_person.rs";
+const EFFECT: &str = "crates/ro-agentic/src/agent_policy/effect.rs";
 /// The only places a person-directed step may be prepared.
-const PERSON_USERS: [&str; 1] = ["crates/zephium-engine/src/page_reader.rs"];
-const SHIPPING_MANIFESTS: [&str; 2] = ["desktop/Cargo.toml", "crates/zephium-app/Cargo.toml"];
+const PERSON_USERS: [&str; 1] = ["crates/ro-engine/src/page_reader.rs"];
+const SHIPPING_MANIFESTS: [&str; 2] = ["desktop/Cargo.toml", "crates/ro-app/Cargo.toml"];
 const MAX_BOOTSTRAP_BYTES: usize = 1_024;
 
 const NATIVE_HEADER: [&str; 4] = [
@@ -292,7 +292,7 @@ fn check_macos_reader(source: &str) -> Result<(), String> {
         "program.push_str(KIT);",
         "program.push_str(RECIPES);",
         "program.push_str(SERVE);",
-        "letinstallation=zephium_agentic::SEMANTIC_RUNTIME_PROGRAM.installation_source();",
+        "letinstallation=ro_agentic::SEMANTIC_RUNTIME_PROGRAM.installation_source();",
         "message.world()",
         "message.name()",
         "message.webView()",

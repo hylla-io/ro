@@ -1,0 +1,31 @@
+[package]
+name = "ro-agent-controller"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = false
+
+[features]
+default = []
+provider-transport = [
+    "dep:ro-agent-provider-transport",
+    "dep:ro-decision",
+    "ro-agent-provider-transport/provider-transport",
+]
+probe-harness = [
+    "provider-transport",
+    "ro-agent-provider-transport/probe-harness",
+]
+
+[dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+ro-agentic.workspace = true
+ro-decision = { workspace = true, optional = true }
+ro-agent-model-catalog.workspace = true
+ro-agent-provider-transport = { workspace = true, optional = true }
+ro-agent-runtime.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

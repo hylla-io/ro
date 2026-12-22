@@ -10,14 +10,14 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use tauri::WebviewWindow;
 
-use zephium_app::{
+use ro_app::{
     ChromePresentation, ChromePresentationCallback, ChromePresentationDispatch, PresentationChrome,
     SharedChrome,
 };
-use zephium_core::geometry::Size;
-use zephium_core::ports::chrome::{Chrome, ChromeFrame};
-use zephium_core::ports::engine::Shortcut;
-use zephium_engine::MainThreadDispatch;
+use ro_core::geometry::Size;
+use ro_core::ports::chrome::{Chrome, ChromeFrame};
+use ro_core::ports::engine::Shortcut;
+use ro_engine::MainThreadDispatch;
 
 mod zero_fixed {
     use super::*;
@@ -171,12 +171,7 @@ pub fn init(window: &WebviewWindow) -> Result<(), LinuxInitError> {
         .map_err(|error| LinuxInitError::DefaultVBoxUnavailable(error.to_string()))?;
     let chrome = privileged_webview(&vbox)?;
     harden_privileged_webview(&chrome)?;
-    install_composition(
-        &gtk_window,
-        &vbox,
-        &chrome,
-        zephium_engine::install_container,
-    )
+    install_composition(&gtk_window, &vbox, &chrome, ro_engine::install_container)
 }
 
 fn install_composition(
@@ -787,7 +782,7 @@ impl PresentationChrome for ChromeAdapter {
     fn restore_browser_chrome(
         &self,
         revision: u64,
-        items: zephium_ipc::ItemsState,
+        items: ro_ipc::ItemsState,
         done: ChromePresentationCallback,
     ) -> ChromePresentationDispatch {
         crate::restore_browser_chrome(&self.window, revision, items, done)

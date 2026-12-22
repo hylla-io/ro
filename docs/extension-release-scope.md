@@ -22,4 +22,4 @@ implementation ownership and the distinction between extensions and userscript
 probes, and the [user guide](extensions-user-guide.md) for management behavior.
 Native changes require separate Windows and macOS validation; the
 [Windows QA guide](windows-extension-qa.md) and
-[Windows lab](../crates/zephium-webext-windows/README.md) describe specialized checks.
+[Windows lab](../crates/ro-webext-windows/README.md) describe specialized checks.

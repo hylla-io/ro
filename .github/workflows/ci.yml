@@ -264,9 +264,9 @@ jobs:
       # elevated runner creates directories owned by Administrators. Both run on
       # the Windows QA machine instead.
       - run: >-
-          cargo nextest run --workspace --exclude zephium-desktop --locked --profile ci --retries 2 --no-fail-fast
+          cargo nextest run --workspace --exclude ro-desktop --locked --profile ci --retries 2 --no-fail-fast
           -E 'not (test(/^platform::windows::native_storage::work::tests::/)
-          or (package(zephium-store) and test(/^(hub::agent_work|actor::tests::work_journal_|hub::work_document::runtime_store::tests::approved_deadline_)/)))'
+          or (package(ro-store) and test(/^(hub::agent_work|actor::tests::work_journal_|hub::work_document::runtime_store::tests::approved_deadline_)/)))'
       - name: Report flaky tests
         if: ${{ !cancelled() }}
         shell: bash

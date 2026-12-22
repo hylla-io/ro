@@ -2,7 +2,7 @@
 
 > Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.
 
-Checked on 22 December 2026. Where: Settings › Sync on the Mac, and Settings on the iPhone.
+Checked on 22 December 2026. Where: Settings › Your devices on the Mac, and Settings on the iPhone.
 
 Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page.
 
@@ -50,16 +50,16 @@ Checked on 22 December 2026 against:
 - [Tailscale docs: What are these 100.x.y.z addresses? (last validated 12 January 2026)](https://tailscale.com/kb/1015/100.x-addresses), checked on 22 December 2026
 - [Tailscale docs: MagicDNS (last validated 5 January 2026)](https://tailscale.com/kb/1081/magicdns), checked on 22 December 2026
 
-### 5. Now open ro on your Mac, and go to Settings, then Sync
+### 5. Now open ro on your Mac, and go to Settings, then Your…
 
-- Now open ro on your Mac, and go to Settings, then Sync.
+- Now open ro on your Mac, and go to Settings, then Your devices.
 - The Tailscale row should say Connected as, then your Mac's name.
 - Sync history must be on.
 
-### 6. Under Linked devices, click Link a device
+### 6. Under Linked devices, click Add a device
 
-- Under Linked devices, click Link a device.
-- Name the device, such as my-iphone, and click Show code.
+- Under Linked devices, click Add a device.
+- Choose A phone or tablet, name it, such as my-iphone, and click Show code.
 - ro shows a square code that works for ten minutes.
 
 ### 7. On your iPhone, open the Camera and point it at the code on…
@@ -88,7 +88,11 @@ Checked on 22 December 2026 against:
 - Tap Sync now to sync for the first time.
 - From now on, ro syncs while it is open on both, with Tailscale on.
 
-### 11. If your iPhone says the Mac is not reachable, check that…
+### 11. On your Mac, Your devices lists every device, and says…
+
+- On your Mac, Your devices lists every device, and says my-mac keeps your rooms.
+
+### 12. If your iPhone says the Mac is not reachable, check that…
 
 - If your iPhone says the Mac is not reachable, check that Tailscale is on.
 - In Settings, under General, then VPN and Device Management, the VPN should say Connected.

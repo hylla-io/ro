@@ -66,6 +66,8 @@ async function show(scene: Scene): Promise<void> {
     await loaded(frame, macSrc(frame, scene.linked));
     await ready(frame);
     await macShow(frame, scene.mac);
+    // Going back to the Mac gives ro's window the focus, and Settings › Your devices reads its state again then.
+    frame.contentWindow?.dispatchEvent(new Event("focus"));
   } else if (scene.screen === "phone") {
     await loaded(frame, "/tutorial/phone.html" + (scene.paired === true ? "?paired" : ""));
     await ready(frame);

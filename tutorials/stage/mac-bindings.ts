@@ -1,6 +1,6 @@
 /**
  * The Mac's native side for the tutorial stage: everything the frame's bindings export, with commands and events
- * answered here instead of by the Rust core. Settings › Sync works as it does on a Mac with Tailscale connected, under
+ * answered here instead of by the Rust core. Settings › Your devices works as it does on a Mac with Tailscale connected, under
  * made-up names; a phone that asks to link (over the stage's bus) shows up to approve. The main window's rooms,
  * Settings › Privacy & security, the report sheet and a page without https answer from mac-world.ts. A command no tutorial needs
  * answers nothing (null), as the frame's look benches do, and is noted in window.__tutUnknown for the suite to see.
@@ -29,6 +29,13 @@ const status = (): SyncStatus => ({
   suggested_name: "iPhone",
   full: false,
   careful_deletes: false,
+  // A Mac takes devices; with a device linked and no other computer, it keeps the rooms, as the core says
+  // (desktop/src/sync_household.rs, view_of).
+  hosts: true,
+  keeper: devices.length > 0 ? NAMES.mac : null,
+  own_rooms: false,
+  others: [],
+  clock_off_minutes: null,
 });
 
 /** A picture that looks like a QR code and is not one: finder squares and made-up modules. It opens nothing. */

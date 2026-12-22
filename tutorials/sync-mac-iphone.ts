@@ -1,5 +1,5 @@
 /**
- * Tutorial: set up sync between your Mac and your iPhone. ro's own screens are real (Settings › Sync on the Mac, and
+ * Tutorial: set up sync between your Mac and your iPhone. ro's own screens are real (Settings › Your devices on the Mac, and
  * ro on the iPhone on its stand-in); Tailscale's and Apple's screens are drawn pictures, each checked against the
  * public docs named in its step's sources on the day given. The steps and words of ro follow docs/sync.html and the
  * pairing code: frame/src/features/settings/lib/sync.ts (Mac), frame/src/app/mobile/copy.ts (iPhone) and
@@ -16,7 +16,7 @@ export default tutorial({
   title: "Set up sync between your Mac and your iPhone",
   summary: "Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.",
   device: "desk",
-  where: "Settings › Sync on the Mac, and Settings on the iPhone",
+  where: "Settings › Your devices on the Mac, and Settings on the iPhone",
   checkedOn: CHECKED,
   poster: 6,
   setup: async (page, kit) => {
@@ -93,9 +93,9 @@ export default tutorial({
     },
     {
       beats: [
-        { say: "Now open ro on your Mac, and go to Settings, then Sync.", do: async (page, kit) => {
+        { say: "Now open ro on your Mac, and go to Settings, then Your devices.", do: async (page, kit) => {
           await showMac(page);
-          await kit.see(mac(page).getByRole("heading", { name: "Sync", exact: true }));
+          await kit.see(mac(page).getByRole("heading", { name: "Your devices", exact: true }));
         } },
         { say: "The Tailscale row should say Connected as, then your Mac's name.", do: async (page, kit) => kit.see(mac(page).getByText("Connected as my-mac.example.ts.net")) },
         { say: "Sync history must be on.", do: async (page, kit) => kit.see(mac(page).getByRole("switch", { name: "Sync history" })) },
@@ -103,10 +103,11 @@ export default tutorial({
     },
     {
       beats: [
-        { say: "Under Linked devices, click Link a device.", do: async (page, kit) => kit.tap(mac(page).getByRole("button", { name: "Link a device", exact: true })) },
+        { say: "Under Linked devices, click Add a device.", do: async (page, kit) => kit.tap(mac(page).getByRole("button", { name: "Add a device", exact: true })) },
         {
-          say: "Name the device, such as my-iphone, and click Show code.",
+          say: "Choose A phone or tablet, name it, such as my-iphone, and click Show code.",
           do: async (page, kit) => {
+            await kit.tap(mac(page).getByRole("radio", { name: "A phone or tablet" }));
             await kit.type(mac(page).getByRole("textbox", { name: "Device name" }), "my-iphone");
             await kit.tap(mac(page).getByRole("button", { name: "Show code" }));
           },
@@ -175,6 +176,19 @@ export default tutorial({
           },
         },
         { say: "From now on, ro syncs while it is open on both, with Tailscale on." },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "On your Mac, Your devices lists every device, and says my-mac keeps your rooms.",
+          do: async (page, kit) => {
+            await showMac(page);
+            await kit.see(mac(page).getByRole("heading", { name: "my-iphone" }));
+            await kit.see(mac(page).getByText("iPhone · Awake"));
+            await kit.see(mac(page).getByText("my-mac keeps your rooms."));
+          },
+        },
       ],
     },
     {

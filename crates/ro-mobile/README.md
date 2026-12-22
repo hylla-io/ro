@@ -305,14 +305,14 @@ state and `{"op": "zoom", "scale": 2}` zooms it.
    for sync only on Tailscale addresses (100.64.0.0/10 and
    fd7a:115c:a1e0::/48), port 47821, and only while a device is linked or
    waiting to link.
-2. On the Mac: ro > Settings > Sync. The page says whether Tailscale is
-   connected and under what name; Check again reads it anew. Choose Link a
-   device, keep or change the suggested name (iPhone, iPad, ...), and choose
-   Show code. The app draws the QR code itself; the link it holds is never
+2. On the Mac: ro > Settings > Your devices. The page says whether
+   Tailscale is connected and under what name; Check again reads it anew.
+   Choose Add a device, then A phone or tablet, keep or change the
+   suggested name (iPhone, iPad, ...), and choose Show code. The app draws the QR code itself; the link it holds is never
    written to disk or a log.
-3. On the device: Settings > Sync > Scan code opens the camera scanner (or
-   point the Camera app at the code and tap the ro banner). ro
-   asks "Pair with your Mac?", naming the Mac. Tap Pair. Nothing is kept
+3. On the device: Settings > Your devices > Scan code opens the camera
+   scanner (or point the Camera app at the code and tap the link it shows at
+   the bottom of the screen). ro asks "Pair with your Mac?", naming the Mac. Tap Pair. Nothing is kept
    before that tap, because any web page can open a `ro-sync://` link
    too; a page inside ro cannot open one at all. The scanner says
    "This is not a pairing code for ro" for any other code, and a plain
@@ -322,8 +322,8 @@ state and `{"op": "zoom", "scale": 2}` zooms it.
    your Mac shows 472 915, then click Approve on the Mac." The Mac's dialog
    changes from "Waiting for the device to scan…" to "<name> asks to link.
    Check that it shows this code: 472 915" with Approve and Reject. If the
-   dialog was closed, Settings > Sync lists the device under "Waiting for
-   your approval" with the same code and buttons.
+   dialog was closed, Settings > Your devices lists the device under
+   "Waiting for your approval" with the same code and buttons.
 5. Approve: the device says "Paired with …" and syncs; the Mac lists it
    under Linked devices ("Approved, waiting for the device" until the
    device first reaches it, then "Last synced …").
@@ -347,8 +347,8 @@ A code works once and for ten minutes; a request waits ten minutes from
 when the device asked. Closing the dialog before a device asked withdraws
 the code; an unused code or unanswered request is refused and removed by
 the Mac. For a device that cannot scan, Show link instead under
-the code reveals the link with a Copy button; paste it under Settings > Sync
-> Paste a link instead on the device.
+the code reveals the link with a Copy button; paste it under Settings > Your
+devices > Paste a link instead on the device.
 
 In debug builds the development driver's
 `{"op": "open_url", "link": "ro-sync://pair?..."}` has the app open a link

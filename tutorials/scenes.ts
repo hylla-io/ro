@@ -44,7 +44,7 @@ export async function preload(page: Page, which: { readonly mac?: boolean; reado
   }, which);
 }
 
-/** ro on the Mac: the screen it last showed (Settings › Sync at first), or the one named. */
+/** ro on the Mac: the screen it last showed (Settings › Your devices at first), or the one named. */
 export async function showMac(page: Page, view?: MacView): Promise<void> {
   await show(page, { screen: "mac", device: "On your Mac", what: "ro", ...(view === undefined ? {} : { mac: view }) });
 }

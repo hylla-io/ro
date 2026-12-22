@@ -1,0 +1,19 @@
+{
+  "$comment": "Hosts ro may contact by itself, at rest, with a fresh profile and one blank window. The nightly quiet-at-rest run (scripts/quiet-at-rest) fails on any other host, seen even once. The same hosts are \"at-rest\" in xtask/app-hosts.toml; cargo xtask check-privacy-surface checks that the two lists agree.",
+  "hosts": [
+    {
+      "host": "easylist.to",
+      "ports": [
+        443
+      ],
+      "reason": "Blocker lists EasyList and EasyPrivacy. A fresh profile fetches them at once: the bundled copy is older than its 6-hour first check (crates/ro-blocker-update/src/official.rs, crates/ro-update-transport/src/official_filters.rs)."
+    },
+    {
+      "host": "ublockorigin.github.io",
+      "ports": [
+        443
+      ],
+      "reason": "uBlock Origin's lists (filters, quick fixes, link shorteners, privacy, resource abuse, unbreak, badware), fetched with EasyList on the same schedule."
+    }
+  ]
+}

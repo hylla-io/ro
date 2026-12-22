@@ -1,0 +1,719 @@
+# Every host name the shipped Mac app holds, with what ro does with it and
+# why. `cargo xtask check-app-hosts --binary PATH` (xtask/src/app_hosts.rs)
+# scans the release binary, frame/dist and the bundled files in the nightly
+# and fails on a host not listed here, on a "never-shipped" host found in the
+# app, and on an entry the app no longer holds.
+#
+# use:
+#   at-rest        ro contacts it by itself, with no action from the person.
+#                  Must match scripts/quiet-at-rest/allowed-hosts.json.
+#   on-action      ro contacts it only after the person acts.
+#   link           a page the person may open in a tab; ro never fetches it
+#                  by itself.
+#   inert          not an address ro reaches (a namespace, a reserved or
+#                  example name, a word that only looks like a host).
+#   never-shipped  a test or QA host; must not be in the shipped app.
+#
+# The scan finds hosts after a URL scheme, and reserved test names anywhere.
+# It cannot see a host stored without a scheme, such as api.github.com in the
+# GitHub connection (crates/ro-app/src/work_connections/github_broker).
+
+[[host]]
+host = "easylist.to"
+use = "at-rest"
+reason = "Blocker lists EasyList and EasyPrivacy. A fresh profile fetches them at once, then on their own schedule (crates/ro-update-transport/src/official_filters.rs). Also named in the bundled list notice."
+
+[[host]]
+host = "ublockorigin.github.io"
+use = "at-rest"
+reason = "uBlock Origin's blocker lists, fetched with EasyList on the same schedule (crates/ro-update-transport/src/official_filters.rs). Also named in the bundled list notice."
+
+[[host]]
+host = "127.0.0.1"
+use = "on-action"
+reason = "Loopback: a local model or MCP server the person runs and adds in Settings (for example Figma's at 127.0.0.1:3845 or a model at localhost:11434). It never leaves the Mac."
+
+[[host]]
+host = "ai.todoist.net"
+use = "on-action"
+reason = "A suggested MCP server in Settings, Connections. ro contacts it only after the person adds it (frame/src/features/settings/lib/connections.ts)."
+
+[[host]]
+host = "api.anthropic.com"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.cerebras.ai"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.deepseek.com"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.groq.com"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.mistral.ai"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.openai.com"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.orcarouter.ai"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.typesafe.ai"
+use = "on-action"
+reason = "TypeSafe's decision API, used by Work only with the person's own key (crates/ro-agentic/src/provider_transport/decision.rs)."
+
+[[host]]
+host = "api.x.ai"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "api.z.ai"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "chromewebstore.google.com"
+use = "on-action"
+reason = "The Chrome Web Store: ro downloads and updates an extension from it only after the person installs one and allows update checks (crates/ro-webext/src/store.rs, desktop/src/webext)."
+
+[[host]]
+host = "clients2.google.com"
+use = "on-action"
+reason = "The Chrome Web Store: ro downloads and updates an extension from it only after the person installs one and allows update checks (crates/ro-webext/src/store.rs, desktop/src/webext)."
+
+[[host]]
+host = "dashscope.aliyuncs.com"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "duckduckgo.com"
+use = "on-action"
+reason = "A search engine. ro sends what the person types for suggestions only when suggestions are on (off by default), and opens its results page when the person searches with it (crates/ro-core/src/search.rs)."
+
+[[host]]
+host = "generativelanguage.googleapis.com"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "i.ytimg.com"
+use = "on-action"
+reason = "YouTube video posters that a Work result shows, only for a task the person starts (crates/ro-app/skills/learning-path)."
+
+[[host]]
+host = "localhost"
+use = "on-action"
+reason = "Loopback: a local model or MCP server the person runs and adds in Settings (for example Figma's at 127.0.0.1:3845 or a model at localhost:11434). It never leaves the Mac."
+
+[[host]]
+host = "mcp.linear.app"
+use = "on-action"
+reason = "A suggested MCP server in Settings, Connections. ro contacts it only after the person adds it (frame/src/features/settings/lib/connections.ts)."
+
+[[host]]
+host = "mcp.notion.com"
+use = "on-action"
+reason = "A suggested MCP server in Settings, Connections. ro contacts it only after the person adds it (frame/src/features/settings/lib/connections.ts)."
+
+[[host]]
+host = "mcp.sentry.dev"
+use = "on-action"
+reason = "A suggested MCP server in Settings, Connections. ro contacts it only after the person adds it (frame/src/features/settings/lib/connections.ts)."
+
+[[host]]
+host = "mcp.stripe.com"
+use = "on-action"
+reason = "A suggested MCP server in Settings, Connections. ro contacts it only after the person adds it (frame/src/features/settings/lib/connections.ts)."
+
+[[host]]
+host = "openrouter.ai"
+use = "on-action"
+reason = "An AI provider. ro calls it only for Work, with the person's own key (crates/ro-agentic/src/provider_transport, frame/src/domain/ai/catalog.ts)."
+
+[[host]]
+host = "search.brave.com"
+use = "on-action"
+reason = "A search engine. ro sends what the person types for suggestions only when suggestions are on (off by default), and opens its results page when the person searches with it (crates/ro-core/src/search.rs)."
+
+[[host]]
+host = "secure.fanboy.co.nz"
+use = "on-action"
+reason = "The cookie-banner list, fetched only while Block cookie banners is on; it is off by default (crates/ro-update-transport/src/official_filters.rs)."
+
+[[host]]
+host = "www.bing.com"
+use = "on-action"
+reason = "A search engine. ro sends what the person types for suggestions only when suggestions are on (off by default), and opens its results page when the person searches with it (crates/ro-core/src/search.rs)."
+
+[[host]]
+host = "www.google.com"
+use = "on-action"
+reason = "A search engine. ro sends what the person types for suggestions only when suggestions are on (off by default), and opens its results page when the person searches with it (crates/ro-core/src/search.rs)."
+
+[[host]]
+host = "www.youtube.com"
+use = "on-action"
+reason = "YouTube: Work asks its oEmbed service for a pasted video's title, and the person may open it as a site shortcut (crates/ro-agentic/src/provider_transport/youtube_oembed.rs, crates/ro-core/src/search/shortcuts.json)."
+
+[[host]]
+host = "aistudio.google.com"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "allegro.pl"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "app.asana.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "app.hubspot.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "app.notion.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "app.slack.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "app.todoist.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "archive.org"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "calendar.google.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "chatgpt.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "claude.ai"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "cli.github.com"
+use = "link"
+reason = "A help page that Settings, Connections links to (frame/src/features/settings). Opens only when the person clicks it."
+
+[[host]]
+host = "cloud.cerebras.ai"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "code.claude.com"
+use = "link"
+reason = "A help page that Settings, Connections links to (frame/src/features/settings). Opens only when the person clicks it."
+
+[[host]]
+host = "console.groq.com"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "console.mistral.ai"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "console.x.ai"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "developer.microsoft.com"
+use = "link"
+reason = "Microsoft's privacy statement and WebView2 download page, linked from Windows-only settings and the Windows start-up alert."
+
+[[host]]
+host = "developers.openai.com"
+use = "link"
+reason = "A help page that Settings, Connections links to (frame/src/features/settings). Opens only when the person clicks it."
+
+[[host]]
+host = "discord.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "git-scm.com"
+use = "link"
+reason = "A help page that Settings, Connections links to (frame/src/features/settings). Opens only when the person clicks it."
+
+[[host]]
+host = "github.com"
+use = "link"
+reason = "ro's source, releases and issue pages, and the licence notices; opened only when the person clicks a link. Library messages name it too."
+
+[[host]]
+host = "hn.algolia.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "images.google.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "kagi.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "linear.app"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "mail.google.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "maps.google.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "mediamarkt.pl"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "news.ycombinator.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "open.spotify.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "outlook.live.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "platform.claude.com"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "platform.deepseek.com"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "platform.openai.com"
+use = "link"
+reason = "A page in Settings where the person gets an AI key (frame/src/features/settings/components). Opens only when they click it."
+
+[[host]]
+host = "privacy.microsoft.com"
+use = "link"
+reason = "Microsoft's privacy statement and WebView2 download page, linked from Windows-only settings and the Windows start-up alert."
+
+[[host]]
+host = "translate.google.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "vercel.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "web.whatsapp.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "wiki.archlinux.org"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.airbnb.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.amazon.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.bestbuy.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.booking.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.dropbox.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "www.ebay.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.empik.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.figma.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.hetzner.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.idealo.de"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.kayak.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.lego.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.linkedin.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "www.mediamarkt.de"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.notion.so"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.office.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "www.perplexity.ai"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.reddit.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.rome2rio.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.startpage.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.target.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.twitch.tv"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.walmart.com"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "www.wolframalpha.com"
+use = "link"
+reason = "A site shortcut or kept site the person can open in a tab (crates/ro-core/src/search/shortcuts.json, crates/ro-app/src/shell/kept_sites.rs). ro never fetches it by itself."
+
+[[host]]
+host = "www.x-kom.pl"
+use = "link"
+reason = "A shop or travel site in Work's search recipes and task notes (crates/ro-app/src/work_lead/recipes.rs, crates/ro-work-composition/src/durable_runtime/apps.rs). Work reads it in a tab only for a task the person starts."
+
+[[host]]
+host = "x.com"
+use = "link"
+reason = "A work app that Work and the start page know by name (crates/ro-app/src/work_sites.rs, crates/ro-app/src/work_lead/route.rs, crates/ro-app/src/work_personal). It opens in a tab only when the person opens it or starts a task there."
+
+[[host]]
+host = "ad.doubleclick.com"
+use = "inert"
+reason = "A URL the blocker checks its own rules against at start-up; matched, never fetched (crates/ro-blocker/src/rules.rs)."
+
+[[host]]
+host = "creativecommons.org"
+use = "inert"
+reason = "Licence text bundled with the app. Never fetched."
+
+[[host]]
+host = "developer.mozilla.org"
+use = "inert"
+reason = "A link in a Rust library's message or documentation compiled into the binary. Never fetched."
+
+[[host]]
+host = "docs.rs"
+use = "inert"
+reason = "A link in a Rust library's message or documentation compiled into the binary. Never fetched."
+
+[[host]]
+host = "dummy.test"
+use = "inert"
+reason = "A reserved name a parser uses as a base or a stand-in, never contacted: native-origin.invalid (crates/ro-core/src/permissions/page.rs), match.invalid (crates/ro-core/src/injection.rs), ftp.invalid (crates/ro-webext-macos/src/compat/compat.js), dummy.test (the urlpattern crate), no.url.provided.local (reqwest), fallback.com (the interface's URL fallback outside a window)."
+
+[[host]]
+host = "en.wikipedia.org"
+use = "inert"
+reason = "A link in a Rust library's message or documentation compiled into the binary. Never fetched."
+
+[[host]]
+host = "example.com"
+use = "inert"
+reason = "A reserved example name in help text, a placeholder or a message (for example proxy.example.com:3128 in the proxy setting). Reserved names never resolve."
+
+[[host]]
+host = "example.invalid"
+use = "inert"
+reason = "A reserved example name in help text, a placeholder or a message (for example proxy.example.com:3128 in the proxy setting). Reserved names never resolve."
+
+[[host]]
+host = "fallback.com"
+use = "inert"
+reason = "A reserved name a parser uses as a base or a stand-in, never contacted: native-origin.invalid (crates/ro-core/src/permissions/page.rs), match.invalid (crates/ro-core/src/injection.rs), ftp.invalid (crates/ro-webext-macos/src/compat/compat.js), dummy.test (the urlpattern crate), no.url.provided.local (reqwest), fallback.com (the interface's URL fallback outside a window)."
+
+[[host]]
+host = "frames.invalid"
+use = "inert"
+reason = "Two words of packed sentences that only look like a host (\"on DATA frames\" + \"invalid\", \"its original source\" + \"invalid\")."
+
+[[host]]
+host = "fsf.org"
+use = "inert"
+reason = "Licence text bundled with the app. Never fetched."
+
+[[host]]
+host = "ftp.invalid"
+use = "inert"
+reason = "A reserved name a parser uses as a base or a stand-in, never contacted: native-origin.invalid (crates/ro-core/src/permissions/page.rs), match.invalid (crates/ro-core/src/injection.rs), ftp.invalid (crates/ro-webext-macos/src/compat/compat.js), dummy.test (the urlpattern crate), no.url.provided.local (reqwest), fallback.com (the interface's URL fallback outside a window)."
+
+[[host]]
+host = "ipc.localhost"
+use = "inert"
+reason = "ro's own internal scheme, served inside the app. It never leaves the Mac."
+
+[[host]]
+host = "match.invalid"
+use = "inert"
+reason = "A reserved name a parser uses as a base or a stand-in, never contacted: native-origin.invalid (crates/ro-core/src/permissions/page.rs), match.invalid (crates/ro-core/src/injection.rs), ftp.invalid (crates/ro-webext-macos/src/compat/compat.js), dummy.test (the urlpattern crate), no.url.provided.local (reqwest), fallback.com (the interface's URL fallback outside a window)."
+
+[[host]]
+host = "mcp.example.com"
+use = "inert"
+reason = "A reserved example name in help text, a placeholder or a message (for example proxy.example.com:3128 in the proxy setting). Reserved names never resolve."
+
+[[host]]
+host = "meet.example"
+use = "inert"
+reason = "A reserved example name in help text, a placeholder or a message (for example proxy.example.com:3128 in the proxy setting). Reserved names never resolve."
+
+[[host]]
+host = "mozilla.org"
+use = "inert"
+reason = "Licence text bundled with the app. Never fetched."
+
+[[host]]
+host = "native-origin.invalid"
+use = "inert"
+reason = "A reserved name a parser uses as a base or a stand-in, never contacted: native-origin.invalid (crates/ro-core/src/permissions/page.rs), match.invalid (crates/ro-core/src/injection.rs), ftp.invalid (crates/ro-webext-macos/src/compat/compat.js), dummy.test (the urlpattern crate), no.url.provided.local (reqwest), fallback.com (the interface's URL fallback outside a window)."
+
+[[host]]
+host = "no.url.provided.local"
+use = "inert"
+reason = "A reserved name a parser uses as a base or a stand-in, never contacted: native-origin.invalid (crates/ro-core/src/permissions/page.rs), match.invalid (crates/ro-core/src/injection.rs), ftp.invalid (crates/ro-webext-macos/src/compat/compat.js), dummy.test (the urlpattern crate), no.url.provided.local (reqwest), fallback.com (the interface's URL fallback outside a window)."
+
+[[host]]
+host = "ns.adobe.com"
+use = "inert"
+reason = "An XML namespace or metadata identifier in images, SVG files or libraries. Never fetched."
+
+[[host]]
+host = "paraglidejs.com"
+use = "inert"
+reason = "A help link inside a library's error text or notice in the bundled interface. Never fetched."
+
+[[host]]
+host = "prosemirror.net"
+use = "inert"
+reason = "A help link inside a library's error text or notice in the bundled interface. Never fetched."
+
+[[host]]
+host = "proxy.example.com"
+use = "inert"
+reason = "A reserved example name in help text, a placeholder or a message (for example proxy.example.com:3128 in the proxy setting). Reserved names never resolve."
+
+[[host]]
+host = "purl.org"
+use = "inert"
+reason = "An XML namespace or metadata identifier in images, SVG files or libraries. Never fetched."
+
+[[host]]
+host = "ro-media.localhost"
+use = "inert"
+reason = "ro's own internal scheme, served inside the app. It never leaves the Mac."
+
+[[host]]
+host = "ro-preview.localhost"
+use = "inert"
+reason = "ro's own internal scheme, served inside the app. It never leaves the Mac."
+
+[[host]]
+host = "sodipodi.sourceforge.net"
+use = "inert"
+reason = "An XML namespace or metadata identifier in images, SVG files or libraries. Never fetched."
+
+[[host]]
+host = "source.invalid"
+use = "inert"
+reason = "Two words of packed sentences that only look like a host (\"on DATA frames\" + \"invalid\", \"its original source\" + \"invalid\")."
+
+[[host]]
+host = "stackoverflow.com"
+use = "inert"
+reason = "A link in a Rust library's message or documentation compiled into the binary. Never fetched."
+
+[[host]]
+host = "status.example.com"
+use = "inert"
+reason = "A reserved example name in help text, a placeholder or a message (for example proxy.example.com:3128 in the proxy setting). Reserved names never resolve."
+
+[[host]]
+host = "svelte.dev"
+use = "inert"
+reason = "A help link inside a library's error text or notice in the bundled interface. Never fetched."
+
+[[host]]
+host = "svelteflow.dev"
+use = "inert"
+reason = "A help link inside a library's error text or notice in the bundled interface. Never fetched."
+
+[[host]]
+host = "tailwindcss.com"
+use = "inert"
+reason = "A help link inside a library's error text or notice in the bundled interface. Never fetched."
+
+[[host]]
+host = "www.eclipse.org"
+use = "inert"
+reason = "A help link inside a library's error text or notice in the bundled interface. Never fetched."
+
+[[host]]
+host = "www.example.com"
+use = "inert"
+reason = "A reserved example name in help text, a placeholder or a message (for example proxy.example.com:3128 in the proxy setting). Reserved names never resolve."
+
+[[host]]
+host = "www.gnu.org"
+use = "inert"
+reason = "Licence text bundled with the app. Never fetched."
+
+[[host]]
+host = "www.googletagmanager.com"
+use = "inert"
+reason = "A URL the blocker checks its own rules against at start-up; matched, never fetched (crates/ro-blocker/src/rules.rs)."
+
+[[host]]
+host = "www.inkscape.org"
+use = "inert"
+reason = "An XML namespace or metadata identifier in images, SVG files or libraries. Never fetched."
+
+[[host]]
+host = "www.style"
+use = "inert"
+reason = "A word in the Brotli compression dictionary compiled into the binary, not a host."
+
+[[host]]
+host = "www.w3.org"
+use = "inert"
+reason = "An XML namespace or metadata identifier in images, SVG files or libraries. Never fetched."
+
+[[host]]
+host = "www.world"
+use = "inert"
+reason = "A word in the Brotli compression dictionary compiled into the binary, not a host."
+
+[[host]]
+host = "blocked-ads.test"
+use = "never-shipped"
+reason = "Protection QA builds only (ro-blocker feature qa-test-hosts): a test page the blocker must refuse. The shipped app must not hold it."
+
+[[host]]
+host = "blocked-badware.test"
+use = "never-shipped"
+reason = "Protection QA builds only (ro-blocker feature qa-test-hosts): a test page the blocker must refuse. The shipped app must not hold it."

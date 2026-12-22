@@ -65,6 +65,51 @@ an application release, it must do so asynchronously through ro-signed,
 rollback-resistant update metadata, persist only an authenticated newer
 policy, and retain the embedded hard floor as the offline fallback.
 
+## Checks that prove the privacy page
+
+Three checks run by themselves on GitHub. They test what
+[privacy.html](privacy.html) promises: ro sends no telemetry.
+
+1. **Quiet at rest** (`nightly.yml`, job Quiet at rest; on GitHub's macOS
+   runner, never on a person's Mac). It starts the protection QA build of ro
+   ("ro test": the real app with release code generation) with a fresh
+   throwaway profile and one blank window. It leaves it alone for 10 minutes,
+   then quits it. Two witnesses record every outbound connection: a recording
+   proxy (host and port, never a path or a body) and a packet capture that
+   names the process behind each packet. One host not on
+   `scripts/quiet-at-rest/allowed-hosts.json`, seen even once, fails the job.
+   The job uploads the connection log and a short summary (date, commit,
+   hosts). To read old logs without running anything:
+   `node scripts/quiet-at-rest/run.mjs judge --dir DIR`.
+   - It proves: at rest, ro's own process and its WebKit helpers reached only
+     the listed hosts, in that run.
+   - It cannot prove: what ro does after a person acts; what macOS does for
+     ro in other processes (certificate checks by trustd, for example); a
+     host behind a shared address when DNS was not seen; anything on an
+     iPhone. The QA build never checks for app updates, and the shipped build
+     has no update address yet.
+2. **App scan** (`cargo xtask check-privacy-surface` on every Rust change;
+   `cargo xtask check-app-hosts` in `nightly.yml`, job App host scan).
+   - On every change: the Mac and phone apps' usage-description keys,
+     entitlements and the phone's privacy manifest must match
+     `xtask/privacy-surface.toml`. A change shows as a diff until that file
+     changes in the same review.
+   - Nightly: every host name in the release binary, the built interface and
+     the bundled files must be on `xtask/app-hosts.toml`, with its use and
+     its reason. A test host in the shipped app fails.
+   - It cannot see a host stored without a scheme (`api.github.com` is one)
+     or one built from parts at run time.
+3. **zizmor and OpenSSF Scorecard.** zizmor (pinned, `ci.yml`, job
+   Workflows) audits every workflow on each change to `.github`. Scorecard
+   (`scorecard.yml`, weekly and on each push to main) publishes a public
+   score; the README shows its badge.
+   - They prove: the workflows hold no known unsafe pattern, and the
+     repository's supply-chain practice is scored in public.
+   - They say nothing about the app's own behaviour.
+
+A red run of any of them is read and fixed the same day. A host is added to a
+list only with a true reason, and `docs/privacy.html` changes with it.
+
 ## Native-engine floor review
 
 For each platform:

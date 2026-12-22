@@ -67,6 +67,7 @@ done
 cargo xtask check-security-fork-locks
 cargo xtask check-agentic-probe-boundary
 cargo xtask check-names
+cargo xtask check-privacy-surface
 cargo deny --locked check
 ```
 
@@ -95,6 +96,23 @@ cargo test -p ro-mobile --locked
 PATH="$PWD/crates/ro-mobile/tools:$PATH" \
   cargo clippy -p ro-mobile --all-targets --locked --target aarch64-apple-ios-sim --no-deps -- -D warnings
 ```
+
+Privacy and supply-chain checks (details in
+[docs/security-maintenance.md](docs/security-maintenance.md)):
+
+- **Quiet at rest** (`nightly.yml`, GitHub's macOS runner only): ro sits
+  10 minutes with a fresh profile; a host not on
+  `scripts/quiet-at-rest/allowed-hosts.json` fails. Its parser and judge run
+  here on sample logs: `node --test 'scripts/quiet-at-rest/*.test.mjs'`.
+- **App scan**: `cargo xtask check-privacy-surface` (job Rust policy) holds
+  the permissions, entitlements and privacy manifest to
+  `xtask/privacy-surface.toml`; the nightly `cargo xtask check-app-hosts`
+  holds every host in the release app to `xtask/app-hosts.toml`.
+- **zizmor** (job Workflows) audits the workflows; **OpenSSF Scorecard**
+  (`scorecard.yml`) publishes the repository's score.
+
+A new permission or host changes its list in the same pull request, with a
+reason.
 
 `cargo xtask ci` is a larger local aggregate. It does not replace the hosted
 jobs.

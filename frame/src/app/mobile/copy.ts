@@ -465,6 +465,20 @@ export const copy = {
     `Used by ${spaces.join(", ")}. Give ${spaces.length === 1 ? "that room" : "those rooms"} other sign-ins to delete these.`,
   signInsUnused: "No room uses these sign-ins.",
   signInsWaitingTitle: "Sign-ins not available",
+  agentWork: "Agent work",
+  runsOn: (name: string, kind: string | null) => `Runs on: ${kind ? `${name}, ${kind}` : name}`,
+  runsOnIfOff: (name: string, fallback: string, order: readonly string[]): string | null =>
+    fallback === "usual"
+      ? `If ${name} is off: Use my usual order`
+      : fallback === "none"
+        ? `If ${name} is off: Don't use another computer`
+        : fallback === "order"
+          ? order.length
+            ? `If ${name} is off: Try ${order.join(", then ")}`
+            : `If ${name} is off: Don't use another computer`
+          : null,
+  runsOnHelp: "Change it in this room's settings on a computer.",
+  runsOnLater: "For now, agent work runs on the computer you start it on.",
   signInsWaiting:
     "This room's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
   useMainSignIns: "Use Main sign-ins here",

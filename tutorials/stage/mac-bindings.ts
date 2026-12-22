@@ -7,7 +7,7 @@
  * The world (tutorials/world.ts) swaps this module in for every import of the real one.
  */
 export * from "../../frame/src/shared/ipc/bindings.ts";
-import type { commands as RealCommands, events as RealEvents, SyncDevice, SyncLinkCode, SyncLinkRequest, SyncLinkState, SyncStatus } from "../../frame/src/shared/ipc/bindings.ts";
+import type { AgentComputer, commands as RealCommands, events as RealEvents, SyncDevice, SyncLinkCode, SyncLinkRequest, SyncLinkState, SyncStatus } from "../../frame/src/shared/ipc/bindings.ts";
 import { CODE, LINK, listen, NAMES, send } from "./bus.ts";
 import * as world from "./mac-world.ts";
 
@@ -55,6 +55,8 @@ export function lookAlikeCode(size = 25): string {
   return parts.join(" ");
 }
 
+const oneComputer = (): AgentComputer => ({ id: "my-mac", name: NAMES.mac, kind: "mac", state: "this_computer", allowed: false });
+
 const request = (name: string): SyncLinkRequest => ({ id: "dev-iphone", name, code: CODE, model: "iPhone", contested: false, expires_at: now() + 600 });
 
 listen((message) => {
@@ -101,6 +103,10 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
     return true;
   },
   chromeModal: async () => undefined,
+  // One computer, as the stage's Mac is: agent work by room shows nothing, in the room editor or in Settings
+  // (desktop/src/sync_agent_work.rs).
+  agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false }),
+  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, failed: false }),
   // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).
   tabsBootstrap: world.tabsBootstrap,
   spacesUpdate: world.spacesUpdate,

@@ -550,6 +550,8 @@ pub enum StateSync {
         devices: Vec<DeviceView>,
         /// The icons the Mac held of those asked for; only those.
         icons: Vec<SiteIcon>,
+        /// Which computer runs each room's agent work, as the Mac says.
+        runs_on: Vec<wire::RoomRunsOn>,
     },
 }
 
@@ -646,6 +648,7 @@ pub(crate) fn run_state(
         report,
         devices: response.devices,
         icons,
+        runs_on: response.runs_on,
     })
 }
 
@@ -974,6 +977,7 @@ mod tests {
                     results: Vec::new(),
                     devices: Vec::new(),
                     icons: vec![icon("https://unasked.example"), icon("https://a.example")],
+                    runs_on: Vec::new(),
                 }))
             }
         }
@@ -1207,6 +1211,7 @@ mod tests {
                     results: Vec::new(),
                     devices: Vec::new(),
                     icons: Vec::new(),
+                    runs_on: Vec::new(),
                 }))
             }
         }

@@ -412,6 +412,51 @@ fn states_and_model_words_read_back() {
 
 /// Two real listeners on loopback: one computer joins another the way a
 /// person does it, and a phone linked before keeps syncing.
+#[test]
+fn a_rooms_agent_work_set_on_either_computer_reaches_the_other() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let air = pair.air_id();
+    let studio = pair.studio_id();
+    // Studio names Air for room "work"; Air lets Studio start work on it.
+    agent_work::set_room(
+        &pair.studio,
+        &me("Studio"),
+        "work",
+        air.as_str(),
+        hushall::Fallback::Usual,
+        &pair.studio_clock,
+    )
+    .unwrap();
+    agent_work::set_allowed(
+        &pair.air,
+        &me("Air"),
+        studio.as_str(),
+        true,
+        &pair.air_clock,
+    )
+    .unwrap();
+    pair.air_clock.0.set(NOW_MS + 1_000);
+    pair.studio_clock.0.set(NOW_MS + 1_000);
+    assert_eq!(pair.exchange(), Reach::Ok);
+    for (sidecar, name) in [(&pair.air, "Air"), (&pair.studio, "Studio")] {
+        let overview = agent_work::overview(sidecar, &me(name), NOW).unwrap();
+        let (assignment, _) = overview.room("work");
+        assert_eq!(assignment.map(|a| a.runner), Some(air.clone()), "{name}");
+        assert!(overview.household.granted(&air, &studio), "{name}");
+        assert_eq!(overview.computers.len(), 2, "{name}");
+    }
+    // On Air, Air runs it itself.
+    let on_air = agent_work::overview(&pair.air, &me("Air"), NOW).unwrap();
+    assert_eq!(
+        on_air.room("work").1,
+        agent_work::WorkNow::On {
+            device: air.clone(),
+            passed: vec![]
+        }
+    );
+}
+
 #[cfg(target_os = "macos")]
 mod loopback {
     use std::sync::Arc;
@@ -552,6 +597,55 @@ mod loopback {
         assert!(devices
             .iter()
             .any(|device| device.name == "Air" && device.kind == "Mac"));
+
+        // Studio hears from Air at each exchange, so Air reads as awake there.
+        studio.sidecar.record_contact(&air_device, 1, None).unwrap();
+        exchange_all(&air, &me("Air"), &clock).unwrap();
+        let heard = studio
+            .sidecar
+            .devices()
+            .unwrap()
+            .into_iter()
+            .find(|device| device.id == air_device)
+            .and_then(|device| device.last_seen);
+        assert!(heard.is_some_and(|at| at > 1), "{heard:?}");
+
+        // A room set on Air to run on Studio: the phone reads it by name.
+        let room = crate::library::tests::library().spaces[0].id.clone();
+        let studio_member = studio.sidecar.member_id().unwrap();
+        agent_work::set_room(
+            &air,
+            &me("Air"),
+            &room,
+            &studio_member,
+            hushall::Fallback::None,
+            &clock,
+        )
+        .unwrap();
+        exchange_all(&air, &me("Air"), &clock).unwrap();
+        let client::StateSync::Synced {
+            devices, runs_on, ..
+        } = client::sync_state(
+            &phone_link,
+            &mut library,
+            None,
+            Introduction::default(),
+            &[],
+        )
+        .unwrap()
+        else {
+            panic!("the library still syncs");
+        };
+        assert_eq!(
+            runs_on,
+            [wire::RoomRunsOn {
+                space: room,
+                on: devices[0].name.clone(),
+                kind: Some("mac".into()),
+                fallback: "none".into(),
+                order: Vec::new(),
+            }]
+        );
 
         // Removed on Studio: Air is refused from then on.
         assert!(remove(&studio.sidecar, &me("Studio"), &air_device, &clock).unwrap());

@@ -726,7 +726,12 @@ fn respond<R: Read>(
                 )
             };
             return Some(match answered {
-                Ok(body) => signed(200, body),
+                // Heard from: the computer reads as awake on this one. A
+                // failure here costs only that word, never the exchange.
+                Ok(body) => {
+                    let _ = sidecar.record_contact(claim.device, now, None);
+                    signed(200, body)
+                }
                 Err(household::HouseholdError::Removed) => {
                     signed(410, br#"{"error":"removed"}"#.to_vec())
                 }

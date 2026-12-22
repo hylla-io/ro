@@ -218,6 +218,21 @@ export type SpaceView = {
   effective?: EffectiveProtection;
   /** Options the Mac no longer sends, whose last choice this device keeps. */
   held?: ProtectionOption[];
+  /** Which computer runs the room's agent work, as the Mac said last; absent
+   *  while none is named or there is one computer. Shown only. */
+  runsOn?: RoomRunsOn | null;
+};
+
+/** Which computer runs a room's agent work, by name, as the Mac sends it. */
+export type RoomRunsOn = {
+  space: string;
+  on: string;
+  /** "mac", "windows" or "linux", when it said. */
+  kind?: string | null;
+  /** "usual", "none" or "order"; a word this build does not know shows nothing. */
+  fallback: string;
+  /** For "order": the computers to try, by name, in order. */
+  order?: string[];
 };
 
 /** One named set of sign-ins: its own cookie store on each device. Only the name syncs. */

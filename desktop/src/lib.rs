@@ -136,6 +136,7 @@ mod startup_recovery;
 #[cfg(feature = "work-development-traces")]
 mod startup_styles;
 mod swipe;
+mod sync_agent_work;
 mod sync_household;
 mod sync_library;
 mod sync_settings;
@@ -2279,6 +2280,11 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_household::sync_join_start,
             sync_household::sync_join_state,
             sync_household::sync_join_cancel,
+            sync_agent_work::agent_work_status,
+            sync_agent_work::agent_work_set_usual,
+            sync_agent_work::agent_work_set_allowed,
+            sync_agent_work::room_agent_work,
+            sync_agent_work::room_agent_work_set,
             sync_library::sync_devices,
             sync_library::sync_undo,
             sync_library::sync_removed,

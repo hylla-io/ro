@@ -1,0 +1,489 @@
+//! Room agent work: which computer runs a room's agent work, and where it
+//! goes when that computer is off. Every edit here is a household record
+//! ([`Key::Runner`], [`Key::Fallback`], [`Key::Usual`], [`Key::Grant`]), so it
+//! reaches the other computers with the next exchange; the rooms themselves
+//! do not change.
+//!
+//! [`Overview::room`] answers "who runs agent work for this room now, and
+//! why not the others" as plain data, from hushåll's [`choose`] over what this
+//! computer has heard of each computer. Nothing runs on another computer yet:
+//! agent work still runs on the computer it starts on, and the person is told
+//! so where it matters.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use hushall::{
+    choose, Ask, Assignment, Clock, Corrected, DeviceId, Fallback, Household, Key, Live, Liveness,
+    Member, NoRunner, Store, Thing, Unavailable,
+};
+use serde_json::{json, Value};
+
+use super::{correction_ms, id, tend, HouseholdError, Me, Reach};
+use crate::identity::DeviceKind;
+use crate::sidecar::{KeptLink, Sidecar, SidecarError};
+use crate::wire::RoomRunsOn;
+
+/// The kind of the thing "a room's agent work"; its id is the room's id.
+pub const ROOM_WORK: &str = "room.agent";
+/// A computer heard from this recently reads as awake.
+pub const AWAKE_SECS: i64 = 3 * 60;
+/// Computers a fallback order names at most.
+pub const MAX_ORDER: usize = crate::sidecar::MAX_DEVICES;
+
+/// The thing whose runner does room `space`'s agent work; None for an id
+/// no thing can carry.
+pub fn room_work(space: &str) -> Option<Thing> {
+    Thing::new(ROOM_WORK, space).ok()
+}
+
+/// Whether a kind word names a computer (a Mac, Windows or Linux), not a
+/// phone or tablet.
+pub fn is_computer(kind: Option<&str>) -> bool {
+    kind.and_then(DeviceKind::parse)
+        .is_some_and(|kind| !kind.is_handheld())
+}
+
+/// One computer as agent work sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Computer {
+    pub id: DeviceId,
+    /// The name it shows; None for one that has not said yet.
+    pub name: Option<String>,
+    /// Its kind word ("mac", "windows", "linux").
+    pub kind: Option<String>,
+    /// It is this computer.
+    pub this: bool,
+}
+
+/// The household's computers, this one included, in the person's usual
+/// order: the ones that order names first, then the rest, this computer
+/// first and the others by name.
+pub fn computers(household: &Household, own: &DeviceId, me: &Me) -> Vec<Computer> {
+    let mut all: Vec<Computer> = household
+        .devices()
+        .into_iter()
+        .filter(|device| device.id != *own && is_computer(device.shown_kind()))
+        .map(|device| Computer {
+            name: device.shown_name().map(str::to_owned),
+            kind: kind_word(device.shown_kind()),
+            id: device.id,
+            this: false,
+        })
+        .collect();
+    all.push(Computer {
+        id: own.clone(),
+        name: Some(me.name.clone()),
+        kind: kind_word(Some(&me.kind)),
+        this: true,
+    });
+    all.sort_by(|a, b| (!a.this, &a.name, &a.id).cmp(&(!b.this, &b.name, &b.id)));
+    let usual = household.usual();
+    let place = |computer: &Computer| usual.iter().position(|id| *id == computer.id);
+    // Stable: the ones the order names by their place, the rest after.
+    all.sort_by_key(|computer| place(computer).unwrap_or(usize::MAX));
+    all
+}
+
+fn kind_word(kind: Option<&str>) -> Option<String> {
+    kind.and_then(DeviceKind::parse)
+        .map(|kind| kind.as_str().to_owned())
+}
+
+/// What this computer heard from another one lately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heard {
+    pub id: DeviceId,
+    /// When it last went through, in Unix seconds; None: never yet.
+    pub last: Option<i64>,
+    /// The last try went through.
+    pub answered: bool,
+}
+
+/// What this computer knows of each computer now: itself is up; another is
+/// up when it was heard from in the last [`AWAKE_SECS`], down when heard
+/// from before or when its last try failed, and not heard from when this
+/// computer never heard from it (it is known only through another).
+pub fn liveness(own: &DeviceId, heard: &[Heard], now: i64) -> BTreeMap<DeviceId, Live> {
+    let mut live = BTreeMap::new();
+    for each in heard {
+        let state = match each.last {
+            None => continue,
+            Some(at) if each.answered && now - at < AWAKE_SECS => Live::Up(BTreeSet::new()),
+            Some(_) => Live::Down,
+        };
+        // Heard twice (a computer this one joined that also joined this
+        // one): up wins.
+        let kept = live.entry(each.id.clone()).or_insert(Live::Down);
+        if state != Live::Down {
+            *kept = state;
+        }
+    }
+    live.insert(own.clone(), Live::Up(BTreeSet::new()));
+    live
+}
+
+/// What the sidecar says this computer heard from each computer: the ones
+/// it joined by their last exchange, the ones linked here by their last call.
+fn heard(sidecar: &Sidecar) -> Result<Vec<Heard>, SidecarError> {
+    let mut heard: Vec<Heard> = sidecar
+        .kept_links()?
+        .iter()
+        .filter_map(|kept: &KeptLink| {
+            Some(Heard {
+                id: DeviceId::new(kept.member.as_deref()?).ok()?,
+                last: kept.last_ok,
+                answered: Reach::parse(&kept.state) == Reach::Ok,
+            })
+        })
+        .collect();
+    let members = sidecar.household_members()?;
+    for device in sidecar.devices()? {
+        let Some(member) = members.get(&device.id) else {
+            continue;
+        };
+        if let (true, Ok(id)) = (device.linked(), DeviceId::new(member.as_str())) {
+            heard.push(Heard {
+                id,
+                last: device.last_seen,
+                answered: true,
+            });
+        }
+    }
+    Ok(heard)
+}
+
+/// Where a room's agent work goes now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkNow {
+    /// No computer is named for the room (or this computer is not in the
+    /// household yet): it runs on the computer it is started on.
+    Here,
+    /// `device` runs it; `passed` are the computers tried first, in
+    /// order, with why each was passed over.
+    On {
+        device: DeviceId,
+        passed: Vec<(DeviceId, Unavailable)>,
+    },
+    /// No computer can: each one tried, in order, with why. `waits` when
+    /// the room uses no other computer.
+    Nobody {
+        tried: Vec<(DeviceId, Unavailable)>,
+        waits: bool,
+    },
+}
+
+/// Who runs `thing` for `asker` now, and why not the others. Agent work
+/// needs nothing named yet (key sets come later).
+pub fn work_now(
+    household: &Household,
+    thing: &Thing,
+    asker: &DeviceId,
+    live: &dyn Liveness,
+) -> WorkNow {
+    let needs = BTreeSet::new();
+    let ask = Ask {
+        thing,
+        asker,
+        needs: &needs,
+    };
+    match choose(household, ask, live) {
+        Ok(chosen) => WorkNow::On {
+            device: chosen.device,
+            passed: chosen.passed,
+        },
+        Err(NoRunner::NoneAvailable { tried, waits }) => WorkNow::Nobody { tried, waits },
+        Err(NoRunner::Unassigned | NoRunner::AskerUnknown | NoRunner::AskerRemoved) => {
+            WorkNow::Here
+        }
+    }
+}
+
+/// Everything agent work shows, read once from the sidecar.
+#[derive(Clone, Debug)]
+pub struct Overview {
+    pub own: DeviceId,
+    pub household: Household,
+    /// The household's computers, this one first unless the usual order
+    /// says otherwise; with one, nothing about agent work shows.
+    pub computers: Vec<Computer>,
+    pub live: BTreeMap<DeviceId, Live>,
+    /// The computers this one lets start agent work on it.
+    pub allowed: BTreeSet<DeviceId>,
+}
+
+impl Overview {
+    /// The overview from what this computer holds and heard.
+    pub fn from_parts(
+        household: Household,
+        own: DeviceId,
+        me: &Me,
+        heard: &[Heard],
+        now: i64,
+    ) -> Self {
+        let computers = computers(&household, &own, me);
+        let allowed = computers
+            .iter()
+            .filter(|computer| !computer.this && household.granted(&own, &computer.id))
+            .map(|computer| computer.id.clone())
+            .collect();
+        Self {
+            live: liveness(&own, heard, now),
+            own,
+            household,
+            computers,
+            allowed,
+        }
+    }
+
+    /// Room `space`'s assignment and where its agent work goes now.
+    pub fn room(&self, space: &str) -> (Option<Assignment>, WorkNow) {
+        let Some(thing) = room_work(space) else {
+            return (None, WorkNow::Here);
+        };
+        let assignment = self.household.assignment(&thing);
+        let now = work_now(&self.household, &thing, &self.own, &self.live);
+        (assignment, now)
+    }
+
+    /// The computer `id` names, when it is one of the household's.
+    pub fn computer(&self, id: &DeviceId) -> Option<&Computer> {
+        self.computers.iter().find(|computer| computer.id == *id)
+    }
+}
+
+/// The overview as the sidecar holds it now.
+pub fn overview(sidecar: &Sidecar, me: &Me, now: i64) -> Result<Overview, HouseholdError> {
+    let own = id(&sidecar.member_id()?)?;
+    Ok(Overview::from_parts(
+        Household::load(sidecar)?,
+        own,
+        me,
+        &heard(sidecar)?,
+        now,
+    ))
+}
+
+/// Why an agent work edit was not kept.
+#[derive(Debug, thiserror::Error)]
+pub enum EditError {
+    #[error(transparent)]
+    Household(#[from] HouseholdError),
+    /// There is no other computer: nothing to choose.
+    #[error("this is the only computer")]
+    Alone,
+    /// The id names no computer of the household, or names this one where
+    /// another is meant.
+    #[error("not one of your other computers")]
+    NotAComputer,
+    /// The room id cannot name a thing.
+    #[error("no such room")]
+    NotARoom,
+    /// The household would not take it.
+    #[error("the household refused the edit")]
+    Refused,
+}
+
+impl From<SidecarError> for EditError {
+    fn from(error: SidecarError) -> Self {
+        Self::Household(error.into())
+    }
+}
+
+/// Makes the edits `plan` gives, from the household's computers, as this
+/// computer, and keeps them; the others take them at the next exchange.
+fn edit(
+    sidecar: &Sidecar,
+    me: &Me,
+    clock: &dyn Clock,
+    plan: impl FnOnce(&DeviceId, &[Computer]) -> Result<Vec<(Key, Value)>, EditError>,
+) -> Result<(), EditError> {
+    let own = id(&sidecar.member_id()?)?;
+    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
+    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
+    let mut made = tend(&mut member, &corrected, me);
+    let computers = computers(member.household(), &own, me);
+    if computers.len() < 2 {
+        return Err(EditError::Alone);
+    }
+    for (key, value) in plan(&own, &computers)? {
+        made.push(
+            member
+                .edit(&corrected, key, value)
+                .map_err(|_| EditError::Refused)?,
+        );
+    }
+    sidecar.keep(&made)?;
+    Ok(())
+}
+
+fn computer_id(computers: &[Computer], text: &str) -> Result<DeviceId, EditError> {
+    computers
+        .iter()
+        .find(|computer| computer.id.as_str() == text)
+        .map(|computer| computer.id.clone())
+        .ok_or(EditError::NotAComputer)
+}
+
+/// Names the computer that runs room `space`'s agent work, and where it
+/// goes when that computer is off. An order names other computers, each
+/// once, never the runner.
+pub fn set_room(
+    sidecar: &Sidecar,
+    me: &Me,
+    space: &str,
+    runner: &str,
+    fallback: Fallback,
+    clock: &dyn Clock,
+) -> Result<(), EditError> {
+    let thing = room_work(space).ok_or(EditError::NotARoom)?;
+    edit(sidecar, me, clock, |_, computers| {
+        let runner = computer_id(computers, runner)?;
+        let fallback = match fallback {
+            Fallback::Order(order) => {
+                let mut seen = BTreeSet::new();
+                let mut kept = Vec::new();
+                for each in &order {
+                    let each = computer_id(computers, each.as_str())?;
+                    if each == runner || !seen.insert(each.clone()) {
+                        return Err(EditError::NotAComputer);
+                    }
+                    kept.push(each);
+                }
+                if kept.len() > MAX_ORDER {
+                    return Err(EditError::NotAComputer);
+                }
+                Fallback::Order(kept)
+            }
+            other => other,
+        };
+        let fallback = serde_json::to_value(fallback).map_err(|_| EditError::Refused)?;
+        Ok(vec![
+            (Key::Runner(thing.clone()), json!(runner.as_str())),
+            (Key::Fallback(thing), fallback),
+        ])
+    })
+}
+
+/// Keeps the person's usual order of computers. It names each computer of
+/// the household once.
+pub fn set_usual(
+    sidecar: &Sidecar,
+    me: &Me,
+    order: &[String],
+    clock: &dyn Clock,
+) -> Result<(), EditError> {
+    edit(sidecar, me, clock, |_, computers| {
+        let mut seen = BTreeSet::new();
+        for each in order {
+            if !seen.insert(computer_id(computers, each)?) {
+                return Err(EditError::NotAComputer);
+            }
+        }
+        if seen.len() != computers.len() {
+            return Err(EditError::NotAComputer);
+        }
+        Ok(vec![(Key::Usual, json!(order))])
+    })
+}
+
+/// Lets computer `to` start agent work on this one, or stops it. Only this
+/// computer writes its own grants.
+pub fn set_allowed(
+    sidecar: &Sidecar,
+    me: &Me,
+    to: &str,
+    allowed: bool,
+    clock: &dyn Clock,
+) -> Result<(), EditError> {
+    edit(sidecar, me, clock, |own, computers| {
+        let to = computer_id(computers, to)?;
+        if to == *own {
+            return Err(EditError::NotAComputer);
+        }
+        Ok(vec![(
+            Key::Grant {
+                by: own.clone(),
+                to,
+            },
+            json!(allowed),
+        )])
+    })
+}
+
+/// The fallback word a phone reads.
+fn fallback_word(fallback: &Fallback) -> &'static str {
+    match fallback {
+        Fallback::Usual => "usual",
+        Fallback::None => "none",
+        Fallback::Order(_) => "order",
+    }
+}
+
+/// What phones show of each room's agent work, in names: only rooms a
+/// computer is named for, and nothing while there is one computer.
+pub fn runs_on(
+    household: &Household,
+    own: &DeviceId,
+    me: &Me,
+    spaces: &[String],
+) -> Vec<RoomRunsOn> {
+    let computers = computers(household, own, me);
+    if computers.len() < 2 {
+        return Vec::new();
+    }
+    let name = |id: &DeviceId| {
+        computers
+            .iter()
+            .find(|computer| computer.id == *id)
+            .and_then(|computer| Some((computer.name.clone()?, computer.kind.clone())))
+    };
+    spaces
+        .iter()
+        .filter_map(|space| {
+            let assignment = household.assignment(&room_work(space)?)?;
+            let (on, kind) = name(&assignment.runner)?;
+            let order = match &assignment.fallback {
+                Fallback::Order(order) => order
+                    .iter()
+                    .filter_map(|id| name(id).map(|(name, _)| name))
+                    .collect(),
+                Fallback::Usual | Fallback::None => Vec::new(),
+            };
+            Some(RoomRunsOn {
+                space: space.clone(),
+                on,
+                kind,
+                fallback: fallback_word(&assignment.fallback).to_owned(),
+                order,
+            })
+        })
+        .filter(RoomRunsOn::is_valid)
+        .collect()
+}
+
+/// [`runs_on`] as the sidecar holds it; empty when anything fails, since a
+/// phone's exchange never fails for it.
+pub fn runs_on_of(sidecar: &Sidecar, me: &Me, spaces: &[String]) -> Vec<RoomRunsOn> {
+    let Ok(household) = Household::load(sidecar) else {
+        return Vec::new();
+    };
+    // A lone computer makes no household id for it.
+    let computers_known = household
+        .devices()
+        .iter()
+        .filter(|device| is_computer(device.shown_kind()))
+        .count();
+    if computers_known < 2 {
+        return Vec::new();
+    }
+    let Ok(own) = sidecar.member_id() else {
+        return Vec::new();
+    };
+    let Ok(own) = DeviceId::new(own) else {
+        return Vec::new();
+    };
+    runs_on(&household, &own, me, spaces)
+}
+
+#[cfg(test)]
+mod tests;

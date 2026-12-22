@@ -9,7 +9,7 @@ use ro_sync::library::{
     TrashEntry, MAX_TRASH_IN_DOCUMENT,
 };
 use ro_sync::presence::{DeviceView, Presence, PresenceTab, MAC_KIND};
-use ro_sync::wire::SiteIcon;
+use ro_sync::wire::{RoomRunsOn, SiteIcon};
 
 use crate::library_contract::LibraryState;
 use crate::library_model::{LibraryModel, TabRef};
@@ -56,6 +56,8 @@ pub struct FakeMac {
     pub icons_asked: Vec<String>,
     /// The name the last exchange said the device's person chose.
     pub name_sent: Option<String>,
+    /// Which computer runs each room's agent work, as the Mac sends it.
+    pub runs_on: Vec<RoomRunsOn>,
     version: u64,
     next_trash: i64,
 }
@@ -76,6 +78,7 @@ impl FakeMac {
             icons: Vec::new(),
             icons_asked: Vec::new(),
             name_sent: None,
+            runs_on: Vec::new(),
             version: 1,
             next_trash: 0,
         }
@@ -239,6 +242,7 @@ impl StateExchange for FakeMac {
             report,
             devices: self.device_views(),
             icons,
+            runs_on: self.runs_on.clone(),
         })
     }
 }

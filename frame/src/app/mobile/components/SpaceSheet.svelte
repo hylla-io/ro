@@ -8,6 +8,7 @@
   import { hueOf, loginSetsOf } from "../model/spaces";
   import LookPicker from "./LookPicker.svelte";
   import RoomPrivacy from "./RoomPrivacy.svelte";
+  import RoomRunsOn from "./RoomRunsOn.svelte";
   import Sheet from "./Sheet.svelte";
   import SpaceMark from "./SpaceMark.svelte";
 
@@ -179,6 +180,8 @@
     {/if}
 
     <RoomPrivacy {app} {space} bind:choices={protection} />
+
+    {#if space?.runsOn}<RoomRunsOn runs={space.runsOn} />{/if}
 
     {#if space}
       <div class="manage">

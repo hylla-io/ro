@@ -26,7 +26,7 @@ static NUDGE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 /// Joins that wait for the other computer, by join id.
 static JOINS: Mutex<Option<HashMap<String, PendingJoin>>> = Mutex::new(None);
 /// A computer heard from this recently reads as awake.
-const AWAKE_SECS: i64 = 3 * 60;
+const AWAKE_SECS: i64 = household::agent_work::AWAKE_SECS;
 
 struct PendingJoin {
     /// The link signed with the key the request made: it carries that key.

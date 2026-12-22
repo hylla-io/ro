@@ -52,6 +52,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncJoinStart: native.joinStart,
     syncJoinState: native.joinState,
     syncJoinCancel: native.joinCancel,
+    agentWorkStatus: async () => ({ computers: [], failed: false }),
   });
 });
 

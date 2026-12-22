@@ -27,7 +27,7 @@ use ro_sync::library::{
     Removed, Section, MAX_LIBRARY_LOGIN_SETS,
 };
 use ro_sync::presence::{DeviceView, Presence, PresenceTab};
-use ro_sync::wire::SiteIcon;
+use ro_sync::wire::{RoomRunsOn, SiteIcon};
 
 use crate::contract::Settings;
 use crate::data_store::{self, Store};
@@ -230,6 +230,9 @@ pub struct LibraryModel {
     /// Places named before the tab list showed the tab.
     pending: HashMap<String, (Option<String>, Option<String>)>,
     devices: Vec<DeviceView>,
+    /// Which computer runs each room's agent work, as the Mac said in the
+    /// last exchange. Kept in memory only: it shows again after the next.
+    runs_on: Vec<RoomRunsOn>,
     mac_supported: Option<bool>,
     last_exchange_at: Option<i64>,
     /// The open tabs the Mac took last, in this run of the app.
@@ -1658,7 +1661,7 @@ impl LibraryModel {
         let stores_before = self.tab_stores();
         let sets_before = self.set_stores();
         let view_before = self.view();
-        let (report, devices, icons) = match result {
+        let (report, devices, icons, runs_on) = match result {
             StateSync::Unsupported => {
                 self.end_linking();
                 let changed = self.mac_supported != Some(false);
@@ -1682,7 +1685,8 @@ impl LibraryModel {
                 report,
                 devices,
                 icons,
-            } => (report, devices, icons),
+                runs_on,
+            } => (report, devices, icons, runs_on),
         };
         self.linking = false;
         let before = self.state();
@@ -1702,6 +1706,7 @@ impl LibraryModel {
         library.queue.extend(made_meanwhile);
         self.library = library;
         self.devices = devices;
+        self.runs_on = runs_on;
         self.mac_supported = Some(true);
         self.last_exchange_at = Some(now);
         if ticket.presence.is_some() {
@@ -1885,6 +1890,11 @@ impl LibraryModel {
                         protection,
                         effective: protection::resolve(&protection, &self.defaults, None),
                         held,
+                        runs_on: self
+                            .runs_on
+                            .iter()
+                            .find(|runs| runs.space == space.id)
+                            .cloned(),
                     }
                 })
                 .collect(),

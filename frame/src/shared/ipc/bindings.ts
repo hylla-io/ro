@@ -701,6 +701,19 @@ export const commands = {
 	syncJoinState: (joinId: string) => __TAURI_INVOKE<SyncJoinState>("sync_join_state", { joinId }),
 	/**  Stops asking to join, so the other computer cannot allow it any more. */
 	syncJoinCancel: (joinId: string) => __TAURI_INVOKE<boolean>("sync_join_cancel", { joinId }),
+	/**  Settings: the household's computers for agent work. */
+	agentWorkStatus: () => __TAURI_INVOKE<AgentWorkStatus>("agent_work_status"),
+	/**  Keeps the person's usual order of computers, every computer once. */
+	agentWorkSetUsual: (order: string[]) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_usual", { order }),
+	/**  Lets another computer start agent work on this one, or stops it. */
+	agentWorkSetAllowed: (device: string, allowed: boolean) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_allowed", { device, allowed }),
+	/**  The room editor: room `space`'s agent work. */
+	roomAgentWork: (space: string) => __TAURI_INVOKE<RoomAgentWork>("room_agent_work", { space }),
+	/**
+	 *  Names the computer that runs room `space`'s agent work, and where it
+	 *  goes when that computer is off.
+	 */
+	roomAgentWorkSet: (space: string, runner: string, fallback: AgentFallback) => __TAURI_INVOKE<RoomAgentWork>("room_agent_work_set", { space, runner, fallback }),
 	/**  The other linked devices and the tabs each has open. */
 	syncDevices: () => __TAURI_INVOKE<SyncDevicesView>("sync_devices"),
 	/**
@@ -896,6 +909,70 @@ export type AboutInfo = {
 	/**  Product name and version, such as "macOS 26.1.0". */
 	os: string,
 	arch: string,
+};
+
+/**  One of the household's computers, as agent work lists it. */
+export type AgentComputer = {
+	id: string,
+	/**  The name it shows; None for one that has not said yet. */
+	name: string | null,
+	/**  "mac", "windows" or "linux", when it said. */
+	kind: string | null,
+	state: AgentComputerState,
+	/**  This computer lets it start agent work here. False for this computer. */
+	allowed: boolean,
+};
+
+/**  How a computer stands, in the words its row says. */
+export type AgentComputerState = "this_computer" |
+/**  Heard from in the last few minutes. */
+"awake" |
+/**  Not heard from lately: asleep, off or away. */
+"off" |
+/**  Never heard from by this computer: known through another. */
+"not_heard";
+
+/**  Where a room's agent work goes when its computer is off. */
+export type AgentFallback =
+/**  The usual order. */
+{ kind: "usual" } |
+/**  Nowhere: it waits for its computer. */
+{ kind: "none" } |
+/**  These computers, by id, in order. */
+{ kind: "order"; order: string[] };
+
+export type AgentPassed = {
+	device: string,
+	why: AgentPassedWhy,
+};
+
+/**  Why a computer was passed over. */
+export type AgentPassedWhy = "off" | "not_heard" |
+/**  It does not let this computer start agent work on it. */
+"not_allowed" |
+/**  It is no longer one of the devices. */
+"gone" |
+/**  It lacks what the work needs. */
+"missing";
+
+/**  Where a room's agent work goes now, from this computer. */
+export type AgentWorkNow =
+/**  No computer is named: it runs where it is started. */
+{ kind: "here" } |
+/**  `device` would run it; `passed` were tried first. */
+{ kind: "on"; device: string; passed: AgentPassed[] } |
+/**  No computer can now. */
+{ kind: "nobody"; tried: AgentPassed[]; waits: boolean };
+
+/**  What Settings shows of agent work. */
+export type AgentWorkStatus = {
+	/**
+	 *  The household's computers in the person's usual order. With fewer
+	 *  than two, nothing about agent work shows.
+	 */
+	computers: AgentComputer[],
+	/**  The last change was not kept. */
+	failed: boolean,
 };
 
 /**  One outside AI connection as Settings shows it: never its key. */
@@ -3157,6 +3234,18 @@ export type ResourceSummary = {
 	context: TaskContext | null,
 	sort_key: string | null,
 	work: string | null,
+};
+
+/**  What the room editor shows of a room's agent work. */
+export type RoomAgentWork = {
+	/**  As in [`AgentWorkStatus::computers`]: fewer than two shows nothing. */
+	computers: AgentComputer[],
+	/**  The computer named for the room; None: it runs where it is started. */
+	runner: string | null,
+	fallback: AgentFallback,
+	now: AgentWorkNow,
+	/**  The last change was not kept. */
+	failed: boolean,
 };
 
 /**

@@ -46,6 +46,23 @@ vi.mock("$domain/tabs", () => ({
   },
 }));
 
+// One computer, as on most Macs: the editor shows nothing about agent work.
+const agent = vi.hoisted(() => ({
+  room: vi.fn(async (_space: string) => ({
+    computers: [
+      { id: "mac", name: "my-mac", kind: "mac", state: "this_computer" as const, allowed: false },
+    ],
+    runner: null,
+    fallback: { kind: "usual" as const },
+    now: { kind: "here" as const },
+    failed: false,
+  })),
+}));
+vi.mock("$domain/agent-work", async (original) => ({
+  ...(await original<typeof import("$domain/agent-work")>()),
+  agentWork: { room: agent.room, setRoom: vi.fn() },
+}));
+
 const applied: Settlement = { outcome: "applied", disposition: null };
 const denied: Settlement = { outcome: "rejected", disposition: null };
 
@@ -352,4 +369,19 @@ test("the room's privacy choices follow sign-ins, only where the platform keeps 
   const again = await edit();
   await expect.element(again.screen.getByRole("textbox", { name: "Name" })).toBeVisible();
   expect(again.screen.getByRole("group", { name: "Privacy" }).query()).toBeNull();
+});
+
+test("with one computer a new room asks nothing about agent work and shows no group for it", async () => {
+  native.update.mockResolvedValue(applied);
+  const screen = await render(SpaceEditor, {
+    space: spaceFixture("studio", "Studio"),
+    fresh: true,
+    deletable: true,
+    onclose: vi.fn(),
+  });
+  await expect.poll(() => agent.room.mock.calls).toEqual([["studio"]]);
+  await expect.element(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Agent work");
+  expect(screen.container.textContent).not.toContain("Where does agent work");
+  expect(screen.container.querySelectorAll('input[type="radio"]')).toHaveLength(0);
 });

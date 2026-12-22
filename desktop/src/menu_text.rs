@@ -49,7 +49,7 @@ fn translated(tag: &str) -> Option<&'static str> {
 pub(crate) fn set_language(preference: Option<&str>) -> bool {
     let wanted = match preference {
         Some(tag) if tag != "system" => translated(tag),
-        _ => zephium_voice::preferred_languages()
+        _ => ro_voice::preferred_languages()
             .iter()
             .find_map(|tag| translated(tag)),
     }
@@ -227,7 +227,7 @@ mod tests {
                 .filter(|label| label.chars().next().is_some_and(char::is_uppercase))
         });
         for label in labels.chain(
-            zephium_core::commands::REGISTRY
+            ro_core::commands::REGISTRY
                 .iter()
                 .map(|command| command.title),
         ) {

@@ -649,7 +649,7 @@ button.getAttribute = () => "poisoned";
 button.getBoundingClientRect = () => ({ x: 0, y: 0, width: 0, height: 0 });
 
 const sourcePath = path.resolve(
-  process.argv[2] || "crates/zephium-agentic/assets/semantic-runtime-v1.js"
+  process.argv[2] || "crates/ro-agentic/assets/semantic-runtime-v1.js"
 );
 const negativeControl = process.argv[3] === "--without-document-parent-brand";
 const readonlyViewerCase = process.argv[3] === "--readonly-viewer";
@@ -661,7 +661,7 @@ if (commandCase) {
   const anchor = '  function runFixedFill(target, descriptor, request) {';
   const finishAnchor = 'const result = runFixedFill(target, descriptor, request);';
   assert(source.split(anchor).length === 2 && source.split(finishAnchor).length === 2, 'candidate insertion anchors changed');
-  const candidate = fs.readFileSync('crates/zephium-engine/src/platform/macos/agentic_isolated_fill_candidate.js','utf8');
+  const candidate = fs.readFileSync('crates/ro-engine/src/platform/macos/agentic_isolated_fill_candidate.js','utf8');
   source = source.replace(anchor, candidate + '\n  function runSyntheticFill(target, descriptor, request) {')
     .replace(finishAnchor, finishAnchor+'\n      if (typeof result !== "string") return apply(promiseThen, result, [finishFill, () => actionFault("applied_unverified_postcondition")]);');
   if(preparationOnly) source=source.replace('const commandPreparationOnly = false;', 'const commandPreparationOnly = true;');

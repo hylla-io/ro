@@ -2,7 +2,7 @@ import type { SearchShortcut } from "$shared/ipc/bindings";
 
 /** UTF-8 length, as core bounds stored text (`str::len` counts bytes). */
 const bytes = (value: string) => new TextEncoder().encode(value).length;
-/** Internal hosts `zephium_core::navigation::is_allowed` refuses in any spelling. */
+/** Internal hosts `ro_core::navigation::is_allowed` refuses in any spelling. */
 const RESERVED_HOSTS = [
   "asset.localhost",
   "ipc.localhost",

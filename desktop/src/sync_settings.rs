@@ -2,19 +2,19 @@
 //! linked iPhones and iPads, and linking a new one by a QR code that the
 //! owner then approves here, after checking both screens show one code. The
 //! rules (names, the ten-minute code and request, the code) live in
-//! `zephium-sync`; these commands read them for the frame.
+//! `ro-sync`; these commands read them for the frame.
 //!
 //! A link carries a device secret. It goes to the dialog that shows it and
 //! nowhere else: nothing here logs it.
 
 use super::*;
+use ro_sync::identity::{self, DeviceKind, NameError};
+use ro_sync::link::CreateError;
+use ro_sync::sidecar::{ApproveOutcome, Asking, Device, LinkState, Pairing, Sidecar};
+use ro_sync::tailnet::{self, Presence};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use zephium_sync::identity::{self, DeviceKind, NameError};
-use zephium_sync::link::CreateError;
-use zephium_sync::sidecar::{ApproveOutcome, Asking, Device, LinkState, Pairing, Sidecar};
-use zephium_sync::tailnet::{self, Presence};
 
 /// The data folder whose `sync.sqlite` the hub serves; unset where this
 /// build runs no hub, so every command answers that sync is unavailable.
@@ -23,10 +23,10 @@ static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// Starts the sync hub for `data_dir` and serves its Settings. Linked
 /// devices share the browser's spaces through `app`'s shell.
 #[cfg(target_os = "macos")]
-pub(crate) fn start(app: tauri::AppHandle, store: zephium_sync::SharedStore, data_dir: &Path) {
+pub(crate) fn start(app: tauri::AppHandle, store: ro_sync::SharedStore, data_dir: &Path) {
     let _ = DATA_DIR.set(data_dir.to_path_buf());
     let library = sync_library::ShellLibrary::install(app);
-    zephium_sync::server::start_with_library(store, data_dir, Some(library));
+    ro_sync::server::start_with_library(store, data_dir, Some(library));
 }
 
 pub(crate) fn sidecar() -> Option<Sidecar> {
@@ -55,7 +55,7 @@ pub(crate) fn system_name() -> String {
             name.trim()
                 .chars()
                 .filter(|c| !c.is_control())
-                .take(zephium_sync::sidecar::MAX_DEVICE_NAME_CHARS)
+                .take(ro_sync::sidecar::MAX_DEVICE_NAME_CHARS)
                 .collect::<String>()
         })
         .filter(|name| !name.is_empty())
@@ -80,7 +80,7 @@ pub(crate) fn this_computer_name(sidecar: &Sidecar) -> String {
 /// Has the hub listen, or stop, now rather than at its next scan.
 fn rescan() {
     #[cfg(target_os = "macos")]
-    zephium_sync::server::rescan_now();
+    ro_sync::server::rescan_now();
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
@@ -148,7 +148,7 @@ fn request(id: &str, name: &str, asking: &Asking) -> SyncLinkRequest {
     SyncLinkRequest {
         id: id.to_owned(),
         name: name.to_owned(),
-        code: zephium_sync::auth::spaced_code(&asking.code),
+        code: ro_sync::auth::spaced_code(&asking.code),
         model: asking.model.clone(),
         contested: asking.contested,
         expires_at: asking.expires_at,
@@ -268,8 +268,8 @@ fn view(
                 Pairing::Waiting { .. } | Pairing::Linked => None,
             })
             .collect(),
-        suggested_name: zephium_sync::link::suggest_name(names),
-        full: devices.len() >= zephium_sync::sidecar::MAX_DEVICES,
+        suggested_name: ro_sync::link::suggest_name(names),
+        full: devices.len() >= ro_sync::sidecar::MAX_DEVICES,
         careful_deletes: false,
     }
 }
@@ -278,7 +278,7 @@ fn status_now() -> SyncStatus {
     let Some(sidecar) = sidecar() else {
         return SyncStatus::unavailable();
     };
-    let _ = sidecar.purge_expired_links(zephium_sync::auth::now_unix());
+    let _ = sidecar.purge_expired_links(ro_sync::auth::now_unix());
     let (Ok(enabled), Ok(devices)) = (sidecar.enabled(), sidecar.devices()) else {
         return SyncStatus::unavailable();
     };
@@ -484,20 +484,20 @@ fn start_link(name: &str) -> SyncLinkStart {
     if tailscale.presence != Presence::Connected {
         return refused(SyncLinkRefusal::Offline);
     }
-    let now = zephium_sync::auth::now_unix();
-    let made = zephium_sync::link::create(
+    let now = ro_sync::auth::now_unix();
+    let made = ro_sync::link::create(
         &sidecar,
         name,
         tailscale.host,
         tailscale.ips,
-        zephium_sync::DEFAULT_PORT,
+        ro_sync::DEFAULT_PORT,
         now,
     );
     let code = match made {
         Ok(code) => code,
         Err(error) => return refused(refusal(&error)),
     };
-    let Ok(qr) = zephium_sync::qr::encode(&code.link) else {
+    let Ok(qr) = ro_sync::qr::encode(&code.link) else {
         let _ = sidecar.cancel_link(&code.device_id);
         return refused(SyncLinkRefusal::Failed);
     };
@@ -547,7 +547,7 @@ pub(crate) enum SyncLinkState {
 }
 
 fn link_state_of(sidecar: &Sidecar, device_id: &str) -> SyncLinkState {
-    match sidecar.link_state(device_id, zephium_sync::auth::now_unix()) {
+    match sidecar.link_state(device_id, ro_sync::auth::now_unix()) {
         Ok(LinkState::Waiting { .. }) => SyncLinkState::Waiting,
         Ok(LinkState::Asking(asking)) => {
             let name = sidecar
@@ -608,7 +608,7 @@ fn approve(device_id: &str) -> SyncApproval {
         return SyncApproval::Gone;
     };
     let outcome = sidecar
-        .approve(device_id, zephium_sync::auth::now_unix())
+        .approve(device_id, ro_sync::auth::now_unix())
         .map_or(SyncApproval::Gone, approval);
     rescan();
     outcome
@@ -847,24 +847,24 @@ mod tests {
     fn the_dialog_reads_every_state_of_a_code() {
         let dir = tempfile::tempdir().unwrap();
         let sidecar = Sidecar::open(dir.path()).unwrap();
-        let now = zephium_sync::auth::now_unix();
+        let now = ro_sync::auth::now_unix();
         let made = sidecar.add_pending_device("iPhone", now).unwrap();
         assert_eq!(link_state_of(&sidecar, &made.id), SyncLinkState::Waiting);
-        let share = zephium_sync::auth::b64(&[1u8; zephium_sync::auth::SHARE_BYTES]);
-        let zephium_sync::sidecar::AskOutcome::Asked { value, expires_at } = sidecar
+        let share = ro_sync::auth::b64(&[1u8; ro_sync::auth::SHARE_BYTES]);
+        let ro_sync::sidecar::AskOutcome::Asked { value, expires_at } = sidecar
             .ask_to_link(&made.id, &share, Some("iPhone"), now)
             .unwrap()
         else {
             panic!("not asked");
         };
-        let code = zephium_sync::auth::pairing_code(&made.secret, &made.id, &share, &value);
+        let code = ro_sync::auth::pairing_code(&made.secret, &made.id, &share, &value);
         assert_eq!(
             link_state_of(&sidecar, &made.id),
             SyncLinkState::Asking {
                 request: SyncLinkRequest {
                     id: made.id.clone(),
                     name: "iPhone".into(),
-                    code: zephium_sync::auth::spaced_code(&code),
+                    code: ro_sync::auth::spaced_code(&code),
                     model: Some("iPhone".into()),
                     contested: false,
                     expires_at,
@@ -876,7 +876,7 @@ mod tests {
         sidecar.revoke(&made.id).unwrap();
         assert_eq!(link_state_of(&sidecar, &made.id), SyncLinkState::Gone);
         let late = sidecar
-            .add_pending_device("iPad", now - zephium_sync::sidecar::LINK_TTL_SECS)
+            .add_pending_device("iPad", now - ro_sync::sidecar::LINK_TTL_SECS)
             .unwrap();
         assert_eq!(link_state_of(&sidecar, &late.id), SyncLinkState::Expired);
     }
@@ -951,7 +951,7 @@ mod tests {
             assert_eq!(status.tailscale, expected);
             assert_eq!(status.mac_name, None);
         }
-        let full: Vec<Device> = (0..zephium_sync::sidecar::MAX_DEVICES)
+        let full: Vec<Device> = (0..ro_sync::sidecar::MAX_DEVICES)
             .map(|n| device(&format!("phone {n}"), true, None))
             .collect();
         assert!(

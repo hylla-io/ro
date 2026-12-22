@@ -22,7 +22,7 @@ class Element {
   getBoundingClientRect(){return {...this.box,right:this.box.x+this.box.width,bottom:this.box.y+this.box.height,left:this.box.x,top:this.box.y};}
   querySelector(){return null;}
 }
-const asset=readFileSync(process.argv[2]||new URL('../crates/zephium-agentic/assets/semantic-record-media-v1.js',import.meta.url),'utf8');
+const asset=readFileSync(process.argv[2]||new URL('../crates/ro-agentic/assets/semantic-record-media-v1.js',import.meta.url),'utf8');
 assert.equal(asset.split('Object.freeze({evidence,invoke})').length,2);
 // Expose only the private revalidation predicate in this synthetic process.
 const program=asset.replace('Object.freeze({evidence,invoke})','Object.freeze({evidence,invoke,target})');

@@ -18,13 +18,13 @@ use windows::core::Interface;
 
 use crate::startup_alert::{runtime_failure, StartupFailure, StartupProblem};
 
-use zephium_app::{
+use ro_app::{
     ChromePresentation, ChromePresentationCallback, ChromePresentationDispatch, PresentationChrome,
     SharedChrome,
 };
-use zephium_core::geometry::Size;
-use zephium_core::ports::chrome::{Chrome, ChromeFrame};
-use zephium_engine::MainThreadDispatch;
+use ro_core::geometry::Size;
+use ro_core::ports::chrome::{Chrome, ChromeFrame};
+use ro_engine::MainThreadDispatch;
 
 static MATERIALS: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, crate::material::Material>>,
@@ -70,14 +70,14 @@ fn take_pwstr_bounded(
 }
 
 pub fn remove_privileged_version_observer(label: &str) -> bool {
-    zephium_engine::detach_privileged_environment_update(label)
+    ro_engine::detach_privileged_environment_update(label)
 }
 
 pub fn finalize_privileged_environment_observers(
     expected_labels: &[&str],
     deadline: std::time::Instant,
 ) -> (bool, bool) {
-    zephium_engine::finalize_privileged_environment_registrations(expected_labels, deadline)
+    ro_engine::finalize_privileged_environment_registrations(expected_labels, deadline)
 }
 
 /// Starts the log before anything can fail, in the folder Tauri will resolve
@@ -112,11 +112,11 @@ pub fn open_startup_log(identifier: &str) {
 /// Capability checks still run per-view; an outdated runtime is reported as
 /// an update advisory instead of refused.
 pub fn enforce_runtime_security_floor(
-) -> Result<zephium_core::runtime_security::RuntimeSecurityAdvisories, StartupFailure> {
+) -> Result<ro_core::runtime_security::RuntimeSecurityAdvisories, StartupFailure> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    if let Some(name) = zephium_core::webview2::first_present_environment_override(|name| {
+    if let Some(name) = ro_core::webview2::first_present_environment_override(|name| {
         std::env::var_os(name).is_some()
     }) {
         return Err(StartupFailure::new(StartupProblem::WebViewOverride, name));
@@ -137,7 +137,7 @@ pub fn enforce_runtime_security_floor(
     crate::write_diagnostic(format_args!(
         "startup: WebView2 runtime selected at launch: {reported}"
     ));
-    let (_, advisory) = zephium_core::webview2::assess_runtime(&reported, now)
+    let (_, advisory) = ro_core::webview2::assess_runtime(&reported, now)
         .map_err(|error| runtime_failure(&reported, error))?;
     Ok(advisory)
 }
@@ -168,7 +168,7 @@ pub fn init(
     );
     if hardened.is_ok() {
         if let Ok(hwnd) = window.hwnd() {
-            pointer::listen_buttons(hwnd, zephium_engine::record_middle_click);
+            pointer::listen_buttons(hwnd, ro_engine::record_middle_click);
         }
     }
     apply_material(window, true);
@@ -176,12 +176,12 @@ pub fn init(
 }
 
 fn middle_click_foreground_changed(owner: Option<windows::Win32::Foundation::HWND>) {
-    zephium_engine::watch_middle_clicks(owner);
+    ro_engine::watch_middle_clicks(owner);
 }
 
 pub fn unwatch_middle_clicks(window: &WebviewWindow) {
     if let Ok(hwnd) = window.hwnd() {
-        pointer::forget_buttons(hwnd, zephium_engine::record_middle_click);
+        pointer::forget_buttons(hwnd, ro_engine::record_middle_click);
     }
 }
 
@@ -189,7 +189,7 @@ pub fn unwatch_middle_clicks(window: &WebviewWindow) {
 /// the caption hears them from the WebView's accelerator hook instead.
 fn bridge_caption_keys(window: &WebviewWindow) {
     let scheduled = window.with_webview(|webview| {
-        if let Err(error) = zephium_engine::bridge_caption_keys(&webview.controller()) {
+        if let Err(error) = ro_engine::bridge_caption_keys(&webview.controller()) {
             crate::write_diagnostic(format_args!(
                 "caption: keyboard bridge unavailable: {error}"
             ));
@@ -264,7 +264,7 @@ pub fn harden_privileged(
             crate::write_diagnostic(format_args!(
                 "startup: privileged WebView2 environment runs on {reported_version}"
             ));
-            zephium_core::webview2::admit_runtime(&reported_version)
+            ro_core::webview2::admit_runtime(&reported_version)
                 .map_err(|error| runtime_failure(&reported_version, error))?;
 
             let environment7 = require::<ICoreWebView2Environment7>(&environment, "Environment7")?;
@@ -281,7 +281,7 @@ pub fn harden_privileged(
                     "privileged WebView2 user-data folder is malformed or exceeds the Windows path bound",
                 )
             })?;
-            let matches = zephium_core::webview2::user_data_directory_matches(
+            let matches = ro_core::webview2::user_data_directory_matches(
                 &expected_user_data_folder,
                 Path::new(&actual_user_data_folder),
             )
@@ -341,7 +341,7 @@ pub fn harden_privileged(
                 )
                 .into());
             }
-            zephium_engine::configure_windows_reputation_checking(&core)?;
+            ro_engine::configure_windows_reputation_checking(&core)?;
             let settings4 = require::<ICoreWebView2Settings4>(&settings, "Settings4")?;
             settings4.SetIsPasswordAutosaveEnabled(false)?;
             settings4.SetIsGeneralAutofillEnabled(false)?;
@@ -465,7 +465,7 @@ pub fn harden_privileged(
             )?;
             match environment_owner {
                 PrivilegedEnvironment::Own(on_runtime_update) => {
-                    zephium_engine::install_privileged_environment_registration(
+                    ro_engine::install_privileged_environment_registration(
                         label,
                         &environment,
                         on_runtime_update,
@@ -481,7 +481,7 @@ pub fn harden_privileged(
                     let mut browser = 0_u32;
                     core.BrowserProcessId(&mut browser)?;
                     if browser == 0
-                        || zephium_engine::privileged_environment_process(owner) != Some(browser)
+                        || ro_engine::privileged_environment_process(owner) != Some(browser)
                     {
                         return Err(windows::core::Error::new(
                             windows::Win32::Foundation::E_ACCESSDENIED,
@@ -881,7 +881,7 @@ impl Chrome for ChromeAdapter {
         let window = self.window.clone();
         let hidden = HIDDEN_SIDEBARS.with(|windows| windows.borrow().contains(self.window.label()));
         let edge = if hidden {
-            zephium_core::layout::hidden_card_edge(frame.rect.width)
+            ro_core::layout::hidden_card_edge(frame.rect.width)
         } else {
             frame.rect.width
         };
@@ -896,7 +896,7 @@ impl PresentationChrome for ChromeAdapter {
     fn restore_browser_chrome(
         &self,
         revision: u64,
-        items: zephium_ipc::ItemsState,
+        items: ro_ipc::ItemsState,
         done: ChromePresentationCallback,
     ) -> ChromePresentationDispatch {
         crate::restore_browser_chrome(&self.window, revision, items, done)

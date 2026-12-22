@@ -2,7 +2,7 @@ import type { WebExtensionView } from "$shared/ipc/bindings";
 
 /** The preference that holds the person's answer: "allowed" or "refused";
  * empty until they were asked. Mirrors
- * `zephium_core::preferences::EXTENSION_UPDATE_CHECKS`. */
+ * `ro_core::preferences::EXTENSION_UPDATE_CHECKS`. */
 export const UPDATE_CHECKS = "extensions.update-checks";
 
 /** Automatic checks send the ids of installed store extensions to Google,

@@ -181,7 +181,7 @@ export const mobileChromeArchitecture = {
   },
 };
 
-/** The iOS chrome's own transport: its commands are the zephium-mobile crate's, not the desktop's. */
+/** The iOS chrome's own transport: its commands are the ro-mobile crate's, not the desktop's. */
 export const mobileIpcArchitecture = {
   files: ["src/app/mobile/ipc.ts"],
   rules: { "no-restricted-imports": "off" },

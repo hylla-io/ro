@@ -9,16 +9,16 @@
 //! page. On Windows every toolbar joins the launcher's WebView2 browser, so
 //! no window adds a privileged browser that teardown would not prove gone.
 
+use ro_app::{
+    ChromePresentation, ChromePresentationCallback, ChromePresentationDispatch, Command, Handle,
+    MiniAction,
+};
+use ro_core::geometry::Size;
+use ro_ipc::{MiniClosedView, MiniOpenedView, MiniView, OperationAdmission};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{Manager, State, WebviewWindow};
-use zephium_app::{
-    ChromePresentation, ChromePresentationCallback, ChromePresentationDispatch, Command, Handle,
-    MiniAction,
-};
-use zephium_core::geometry::Size;
-use zephium_ipc::{MiniClosedView, MiniOpenedView, MiniView, OperationAdmission};
 
 use crate::{authorize, emit_to_privileged, shutdown_started, CallerPolicy};
 
@@ -76,7 +76,7 @@ enum Routed {
 }
 
 fn routed(id: &str) -> Option<Routed> {
-    Some(match zephium_core::commands::runs_as(id) {
+    Some(match ro_core::commands::runs_as(id) {
         "tab.close" => Routed::Act(MiniAction::Close),
         "nav.reload" | "nav.hardReload" => Routed::Act(MiniAction::Reload),
         "nav.back" => Routed::Act(MiniAction::Back),
@@ -129,11 +129,11 @@ fn act(app: &tauri::AppHandle, window: u64, action: MiniAction) -> OperationAdmi
 }
 
 /// The window and space a space menu item names.
-fn space_choice(id: &str) -> Option<(u64, zephium_core::ids::SpaceId)> {
+fn space_choice(id: &str) -> Option<(u64, ro_core::ids::SpaceId)> {
     let (window, space) = id.strip_prefix(SPACE_MENU)?.split_once(':')?;
     Some((
         window_of(&format!("{LABEL_PREFIX}{window}"))?,
-        zephium_core::ids::SpaceId::parse(space)?,
+        ro_core::ids::SpaceId::parse(space)?,
     ))
 }
 
@@ -265,14 +265,14 @@ fn space_menu(
 /// their pages and, on Windows, the launcher's user-data folder they share.
 struct Factory {
     url: tauri::Url,
-    engine: Arc<zephium_engine::WebviewEngine>,
+    engine: Arc<ro_engine::WebviewEngine>,
     #[cfg(target_os = "windows")]
     runtime: std::path::PathBuf,
 }
 
 pub(crate) fn install(
     app: &tauri::AppHandle,
-    engine: Arc<zephium_engine::WebviewEngine>,
+    engine: Arc<ro_engine::WebviewEngine>,
     url: tauri::Url,
     #[cfg(target_os = "windows")] runtime: std::path::PathBuf,
 ) {
@@ -333,17 +333,17 @@ fn build(app: &tauri::AppHandle, opened: MiniOpenedView) -> bool {
     let Ok(bootstrap) = tauri::Url::parse(crate::PRIVILEGED_BOOTSTRAP_URL) else {
         return false;
     };
-    let Some(size) = zephium_app::admitted_mini_size(Size::new(opened.width, opened.height)) else {
+    let Some(size) = ro_app::admitted_mini_size(Size::new(opened.width, opened.height)) else {
         return false;
     };
-    let min = zephium_app::MINI_WINDOW_MIN_SIZE;
+    let min = ro_app::MINI_WINDOW_MIN_SIZE;
     let builder =
         tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::External(bootstrap))
             .title("ro")
             .incognito(true)
             .devtools(cfg!(debug_assertions))
             .general_autofill_enabled(false)
-            .initialization_script_for_all_frames(zephium_engine::PAGE_PRINT_DENY_SCRIPT)
+            .initialization_script_for_all_frames(ro_engine::PAGE_PRINT_DENY_SCRIPT)
             .on_download(|_, _| false)
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
             .on_web_resource_request(|_, response| {
@@ -379,7 +379,7 @@ fn build(app: &tauri::AppHandle, opened: MiniOpenedView) -> bool {
     };
     #[cfg(target_os = "macos")]
     if !crate::platform::imp::harden_privileged(&window)
-        || !crate::platform::imp::fit_toolbar(&window, zephium_app::MINI_TOOLBAR_HEIGHT)
+        || !crate::platform::imp::fit_toolbar(&window, ro_app::MINI_TOOLBAR_HEIGHT)
     {
         return fail(&window);
     }
@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn a_space_menu_item_names_its_window_and_space() {
-        let space = zephium_core::ids::SpaceId::generate();
+        let space = ro_core::ids::SpaceId::generate();
         assert_eq!(
             space_choice(&format!("{SPACE_MENU}3:{space}")),
             Some((3, space))

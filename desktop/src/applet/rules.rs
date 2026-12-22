@@ -7,16 +7,16 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
+use ro_core::spaces::{SpaceIcon, SPACE_COLORS};
+use ro_ipc::SpaceIconView;
 use serde::{Deserialize, Serialize};
-use zephium_core::spaces::{SpaceIcon, SPACE_COLORS};
-use zephium_ipc::SpaceIconView;
 
 /// What a command from anywhere but the main window's chrome hears.
 pub(super) const REFUSED: &str = "this window cannot change applets";
 /// What a command hears when its work stopped for no reason it can name.
 pub(super) const FAILED: &str = "that did not work; try again";
 
-/// A pairing link, at most (`zephium_applet::link::MAX_LINK_BYTES`).
+/// A pairing link, at most (`ro_applet::link::MAX_LINK_BYTES`).
 pub(super) const MAX_LINK_BYTES: usize = 2048;
 /// An applet or connection name, at most (`link::MAX_NAME_CHARS`).
 pub(super) const MAX_NAME_BYTES: usize = 32;
@@ -40,7 +40,7 @@ pub(super) fn check_link(link: &str) -> Result<(), String> {
 }
 
 /// An applet name: a lower-case letter, then lower-case letters, digits or
-/// hyphens, as `zephium_applet::link::is_applet_name`.
+/// hyphens, as `ro_applet::link::is_applet_name`.
 pub(super) fn check_name(name: &str) -> Result<(), String> {
     let mut bytes = name.bytes();
     let first = bytes.next().is_some_and(|b| b.is_ascii_lowercase());
@@ -153,11 +153,11 @@ pub(super) fn check_cap(cap: Option<f64>, max: u64) -> Result<Option<u64>, Strin
     Ok(Some(cap as u64))
 }
 
-/// The applet scheme (`zephium_applet::APPLET_SCHEME`, a macOS-only
+/// The applet scheme (`ro_applet::APPLET_SCHEME`, a macOS-only
 /// dependency).
 const APPLET_SCHEME: &str = "applet";
 
-/// The highest daily caps (`zephium_applet::connections::usage`).
+/// The highest daily caps (`ro_applet::connections::usage`).
 pub(super) const MAX_TOKEN_CAP: u64 = 1_000_000_000_000;
 pub(super) const MAX_REQUEST_CAP: u64 = 10_000_000;
 
@@ -180,7 +180,7 @@ pub(crate) fn is_pair_link(url: &str) -> bool {
     url.len() <= MAX_LINK_BYTES
         && url
             .split_once(':')
-            .is_some_and(|(scheme, _)| zephium_applet::link::is_pair_scheme(scheme))
+            .is_some_and(|(scheme, _)| ro_applet::link::is_pair_scheme(scheme))
 }
 
 /// After a question about an opened link ends with no applet added, opened
@@ -616,7 +616,7 @@ pub(super) fn check_look(look: &AppletLook) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zephium_core::spaces::SPACE_SYMBOLS;
+    use ro_core::spaces::SPACE_SYMBOLS;
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> AppletRect {
         AppletRect {
@@ -935,7 +935,7 @@ mod tests {
     /// lets through is then refused.
     #[test]
     fn the_space_and_applet_icon_rules_agree() {
-        use zephium_applet::icon::{ChoiceIcon, ICON_COLORS, ICON_SYMBOLS};
+        use ro_applet::icon::{ChoiceIcon, ICON_COLORS, ICON_SYMBOLS};
         assert_eq!(ICON_SYMBOLS, SPACE_SYMBOLS);
         assert_eq!(ICON_COLORS, SPACE_COLORS);
         let long = "🚀".repeat(8);
@@ -1004,27 +1004,24 @@ mod tests {
 
     #[test]
     fn a_link_the_engine_sends_from_a_page_is_one_the_pairing_question_takes() {
-        // The engine judges a page's click by zephium_core; the host takes
+        // The engine judges a page's click by ro_core; the host takes
         // only what is_pair_link takes. They must agree, or a clicked link
         // would be dropped.
+        assert_eq!(MAX_LINK_BYTES, ro_core::navigation::MAX_PAIRING_LINK_BYTES);
         assert_eq!(
-            MAX_LINK_BYTES,
-            zephium_core::navigation::MAX_PAIRING_LINK_BYTES
-        );
-        assert_eq!(
-            zephium_applet::link::MAX_LINK_BYTES,
-            zephium_core::navigation::MAX_PAIRING_LINK_BYTES
+            ro_applet::link::MAX_LINK_BYTES,
+            ro_core::navigation::MAX_PAIRING_LINK_BYTES
         );
         // The same schemes, both ways, in any letter case.
-        for scheme in zephium_core::navigation::PAIRING_SCHEMES {
-            assert!(zephium_applet::link::is_pair_scheme(scheme), "{scheme}");
+        for scheme in ro_core::navigation::PAIRING_SCHEMES {
+            assert!(ro_applet::link::is_pair_scheme(scheme), "{scheme}");
         }
         for scheme in [
-            zephium_applet::link::PAIR_SCHEME,
-            zephium_applet::link::OLD_PAIR_SCHEME,
+            ro_applet::link::PAIR_SCHEME,
+            ro_applet::link::OLD_PAIR_SCHEME,
         ] {
             assert!(
-                zephium_core::navigation::PAIRING_SCHEMES
+                ro_core::navigation::PAIRING_SCHEMES
                     .iter()
                     .any(|kept| kept.eq_ignore_ascii_case(scheme)),
                 "{scheme}"
@@ -1048,7 +1045,7 @@ mod tests {
             &long,
         ] {
             assert_eq!(
-                zephium_core::navigation::is_pairing_link(url),
+                ro_core::navigation::is_pairing_link(url),
                 is_pair_link(url),
                 "{url}"
             );

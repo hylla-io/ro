@@ -21,7 +21,7 @@ test('folders the run made are removed; folders that were there stay, except thi
 
 test('no folder of the installed ro app is ever a candidate', () => {
   for (const folder of qaDataFolders(home)) {
-    assert.match(folder, /app\.zephium\.protection-qa|zephium-desktop/);
+    assert.match(folder, /app\.zephium\.protection-qa|ro-desktop/);
     assert.doesNotMatch(folder, /io\.hylla\.ro|\/ro(\.app)?$/);
   }
 });

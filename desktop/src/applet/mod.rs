@@ -1,7 +1,7 @@
 //! Applets on the Mac: a web app the person pairs (such as the study app
 //! Lära) runs from a copy kept here, keeps its notes in a local change log
 //! and syncs them with its own server over Tailscale HTTPS. The logic is the
-//! shared `zephium-applet` crate, the same one iPhone and iPad use; this
+//! shared `ro-applet` crate, the same one iPhone and iPad use; this
 //! module is the Mac glue.
 //!
 //! - [`rules`]: plain data, tested on any host: input bounds, the view rect,
@@ -22,7 +22,7 @@
 //!   launched Zephium, goes to the same pairing question as a pasted one.
 //!
 //! An open applet takes the whole window under the chrome's band: the shell
-//! takes every page off the stage (`zephium_app`'s applet stage) and the
+//! takes every page off the stage (`ro_app`'s applet stage) and the
 //! applet's view has the keyboard until the person goes back. Or up to three
 //! stand in panes around the pages: the shell splits the content region,
 //! tells the desktop where each applet goes, and the chrome draws each
@@ -89,10 +89,7 @@ pub(crate) fn take_pair_links(
 /// question, through the same gate and queue as a link opened from another
 /// app. It never opens as a page.
 #[cfg(target_os = "macos")]
-pub(crate) fn take_page_pair_link(
-    app: &tauri::AppHandle,
-    link: &zephium_core::navigation::PairingLink,
-) {
+pub(crate) fn take_page_pair_link(app: &tauri::AppHandle, link: &ro_core::navigation::PairingLink) {
     let rest = opened::take(app, [link.as_str().to_owned()]);
     if !rest.is_empty() {
         // The link holds a secret: it is never printed.

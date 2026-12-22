@@ -8,9 +8,9 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use ro_app::Handle;
+use ro_ipc::{BlockerProtection, BlockerStatusView};
 use tauri::{Manager, WebviewWindow};
-use zephium_app::Handle;
-use zephium_ipc::{BlockerProtection, BlockerStatusView};
 
 use crate::webext::WebExtensions;
 use crate::{authorize, CallerPolicy};
@@ -143,7 +143,7 @@ fn local_facts(app: &tauri::AppHandle) -> Vec<(&'static str, String)> {
     let features: Vec<String> = FEATURES
         .iter()
         .map(|(label, feature)| {
-            let on = zephium_core::preferences::feature_enabled(stored, feature);
+            let on = ro_core::preferences::feature_enabled(stored, feature);
             format!("{label} {}", if on { "on" } else { "off" })
         })
         .collect();
@@ -269,7 +269,7 @@ fn engine() -> String {
 
 #[cfg(target_os = "windows")]
 fn engine() -> String {
-    use zephium_core::webview2::WebView2Version;
+    use ro_core::webview2::WebView2Version;
     match tauri::webview_version() {
         Ok(reported) => match reported.parse::<WebView2Version>() {
             Ok(version) => {

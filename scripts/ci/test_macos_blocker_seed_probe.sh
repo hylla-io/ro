@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 probe="${root}/scripts/ci/probe_macos_blocker_seed.swift"
 workflow="${root}/.github/workflows/ci.yml"
-engine_policy="${root}/crates/zephium-engine/src/host/content_rules.rs"
+engine_policy="${root}/crates/ro-engine/src/host/content_rules.rs"
 
 test -f "${probe}"
 test ! -L "${probe}"

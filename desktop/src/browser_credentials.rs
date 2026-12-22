@@ -44,30 +44,30 @@ pub(crate) struct BrowserCredentialCapabilityView {
 
 #[cfg(target_os = "macos")]
 fn capability_view() -> BrowserCredentialCapabilityView {
-    capability_view_from_state(zephium_engine::macos_passkey_authorization_state())
+    capability_view_from_state(ro_engine::macos_passkey_authorization_state())
 }
 
 #[cfg(target_os = "macos")]
 fn capability_view_from_state(
-    state: zephium_engine::MacosPasskeyAuthorizationState,
+    state: ro_engine::MacosPasskeyAuthorizationState,
 ) -> BrowserCredentialCapabilityView {
     let passkey_authorization = match state {
-        zephium_engine::MacosPasskeyAuthorizationState::Authorized => {
+        ro_engine::MacosPasskeyAuthorizationState::Authorized => {
             BrowserPasskeyAuthorizationView::Authorized
         }
-        zephium_engine::MacosPasskeyAuthorizationState::Denied => {
+        ro_engine::MacosPasskeyAuthorizationState::Denied => {
             BrowserPasskeyAuthorizationView::Denied
         }
-        zephium_engine::MacosPasskeyAuthorizationState::NotDetermined => {
+        ro_engine::MacosPasskeyAuthorizationState::NotDetermined => {
             BrowserPasskeyAuthorizationView::NotDetermined
         }
-        zephium_engine::MacosPasskeyAuthorizationState::EntitlementRequired => {
+        ro_engine::MacosPasskeyAuthorizationState::EntitlementRequired => {
             BrowserPasskeyAuthorizationView::EntitlementRequired
         }
-        zephium_engine::MacosPasskeyAuthorizationState::Unknown => {
+        ro_engine::MacosPasskeyAuthorizationState::Unknown => {
             BrowserPasskeyAuthorizationView::Unknown
         }
-        zephium_engine::MacosPasskeyAuthorizationState::Unavailable => {
+        ro_engine::MacosPasskeyAuthorizationState::Unavailable => {
             BrowserPasskeyAuthorizationView::Unavailable
         }
     };
@@ -147,7 +147,7 @@ pub(crate) fn browser_passkey_authorization_request(caller: WebviewWindow) -> bo
         let callback_app = app.clone();
         let scheduled = app.run_on_main_thread(move || {
             let completion_app = callback_app.clone();
-            let result = zephium_engine::request_macos_passkey_authorization(move |state| {
+            let result = ro_engine::request_macos_passkey_authorization(move |state| {
                 PASSKEY_AUTHORIZATION_REQUEST_PENDING.store(false, Ordering::Release);
                 let view = capability_view_from_state(state);
                 emit_to_privileged(

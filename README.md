@@ -99,14 +99,14 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo nextest run --workspace --locked
 ```
 
-The iPhone and iPad app is in [`crates/zephium-mobile`](crates/zephium-mobile/README.md).
+The iPhone and iPad app is in [`crates/ro-mobile`](crates/ro-mobile/README.md).
 Its checks:
 
 ```sh
 rustup target add aarch64-apple-ios-sim aarch64-apple-ios
-cargo test -p zephium-mobile --locked
-PATH="$PWD/crates/zephium-mobile/tools:$PATH" \
-  cargo check -p zephium-mobile --locked --target aarch64-apple-ios-sim
+cargo test -p ro-mobile --locked
+PATH="$PWD/crates/ro-mobile/tools:$PATH" \
+  cargo check -p ro-mobile --locked --target aarch64-apple-ios-sim
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) lists every check and how CI runs them.

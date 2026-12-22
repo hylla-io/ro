@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use zephium_core::webview2::AdmissionError;
+use ro_core::webview2::AdmissionError;
 
 const TITLE: &str = "ro couldn't start";
 const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
@@ -335,7 +335,7 @@ pub(crate) fn show_then(
 mod tests {
     use std::path::Path;
 
-    use zephium_core::webview2::{admit_runtime, assess_runtime};
+    use ro_core::webview2::{admit_runtime, assess_runtime};
 
     use super::{runtime_failure, StartupFailure, StartupProblem};
 

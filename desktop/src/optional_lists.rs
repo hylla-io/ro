@@ -1,6 +1,6 @@
 //! The cookie-banner list on the Mac: compiled once a page whose room turns
 //! it on is open, never before, and handed to the engine, which attaches it
-//! to those pages (`zephium_engine` `host::optional_lists`).
+//! to those pages (`ro_engine` `host::optional_lists`).
 //!
 //! It uses the list as bundled with this release. Nothing is fetched for it:
 //! the list's own updater (`ManagedBlocker::with_optional_updates`) is not
@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use zephium_blocker::CompiledArtifactCacheConfig;
-use zephium_blocker_service::ManagedBlocker;
-use zephium_core::blocker::{BlockerConfig, ContentPolicyGeneration, ContentRules};
-use zephium_core::ids::ProfileId;
-use zephium_core::ports::blocker::{BlockerCompileOutcome, BlockerCompiler, BlockerDispatch};
+use ro_blocker::CompiledArtifactCacheConfig;
+use ro_blocker_service::ManagedBlocker;
+use ro_core::blocker::{BlockerConfig, ContentPolicyGeneration, ContentRules};
+use ro_core::ids::ProfileId;
+use ro_core::ports::blocker::{BlockerCompileOutcome, BlockerCompiler, BlockerDispatch};
 
 /// The list's compiled-artifact cache, apart from the base lists' own.
 const COMPILED_CACHE_DIRECTORY: &str = "blocker-compiled-optional-v1";
@@ -39,7 +39,7 @@ fn starts(made: Made, wanted: bool) -> bool {
 
 /// Registers with the engine: the first time an open page asks for the
 /// list, it is compiled on a thread of its own and handed over.
-pub(crate) fn start(engine: &Arc<zephium_engine::WebviewEngine>, data_dir: &Path) {
+pub(crate) fn start(engine: &Arc<ro_engine::WebviewEngine>, data_dir: &Path) {
     let made = Arc::new(Mutex::new(Made::No));
     let weak = Arc::downgrade(engine);
     let cache = data_dir.join(COMPILED_CACHE_DIRECTORY);

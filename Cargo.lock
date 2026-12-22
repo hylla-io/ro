@@ -4531,6 +4531,663 @@ dependencies = [
 ]
 
 [[package]]
+name = "ro-agent-controller"
+version = "0.1.0"
+dependencies = [
+ "ro-agent-model-catalog",
+ "ro-agent-provider-transport",
+ "ro-agent-runtime",
+ "ro-agentic",
+ "ro-decision",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
+name = "ro-agent-model-catalog"
+version = "0.1.0"
+dependencies = [
+ "ro-agentic",
+]
+
+[[package]]
+name = "ro-agent-provider-transport"
+version = "0.1.0"
+dependencies = [
+ "ro-agentic",
+]
+
+[[package]]
+name = "ro-agent-runtime"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-queue",
+ "ro-agentic",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
+name = "ro-agentic"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "crc32fast",
+ "dirs 7.0.0",
+ "dom_query 0.28.0",
+ "futures-util",
+ "httpdate",
+ "proptest",
+ "psl",
+ "reqwest",
+ "rig-core",
+ "ro-core",
+ "ro-credentials",
+ "ro-decision",
+ "ro-public-fetch",
+ "security-framework",
+ "security-framework-sys",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
+ "tokio",
+ "ulid",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "ro-app"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "globset",
+ "grep-matcher",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "jiff 0.2.39",
+ "libc",
+ "lopdf",
+ "objc2",
+ "objc2-foundation",
+ "psl",
+ "regex",
+ "reqwest",
+ "ro-agent-controller",
+ "ro-agent-model-catalog",
+ "ro-agent-provider-transport",
+ "ro-agent-runtime",
+ "ro-agentic",
+ "ro-core",
+ "ro-ipc",
+ "ro-mcp",
+ "ro-private-fs",
+ "ro-store",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "similar",
+ "socket2",
+ "tempfile",
+ "tokio",
+ "url",
+ "windows",
+ "windows-core 0.61.2",
+]
+
+[[package]]
+name = "ro-applet"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "ro-sync",
+ "rusqlite",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "url",
+]
+
+[[package]]
+name = "ro-blocker"
+version = "0.1.0"
+dependencies = [
+ "adblock",
+ "base64 0.22.1",
+ "flate2",
+ "idna",
+ "proptest",
+ "regex",
+ "ring",
+ "ro-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "url",
+ "windows",
+]
+
+[[package]]
+name = "ro-blocker-service"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "ring",
+ "ro-blocker",
+ "ro-blocker-update",
+ "ro-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "ro-blocker-update"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "jiff 0.2.39",
+ "ro-blocker",
+ "ro-core",
+ "ro-update-transport",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tough",
+ "url",
+ "windows",
+]
+
+[[package]]
+name = "ro-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "proptest",
+ "psl",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "tempfile",
+ "ulid",
+ "url",
+ "winreg 0.56.0",
+ "zeroize",
+]
+
+[[package]]
+name = "ro-credentials"
+version = "0.1.0"
+dependencies = [
+ "core-foundation 0.10.1",
+ "dirs 7.0.0",
+ "security-framework",
+ "security-framework-sys",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "ro-decision"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "ro-desktop"
+version = "0.0.1"
+dependencies = [
+ "async-io",
+ "base64 0.22.1",
+ "block2",
+ "dispatch2",
+ "futures-lite",
+ "getrandom 0.4.4",
+ "gtk",
+ "image",
+ "json-patch",
+ "libc",
+ "minisign-verify 0.3.2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "objc2-service-management",
+ "objc2-user-notifications",
+ "objc2-web-kit",
+ "plist",
+ "raw-window-handle",
+ "reqwest",
+ "rfd 0.18.0",
+ "ro-agent-controller",
+ "ro-agent-model-catalog",
+ "ro-agent-provider-transport",
+ "ro-agent-runtime",
+ "ro-agentic",
+ "ro-app",
+ "ro-applet",
+ "ro-blocker",
+ "ro-blocker-service",
+ "ro-core",
+ "ro-credentials",
+ "ro-engine",
+ "ro-import",
+ "ro-ipc",
+ "ro-notes",
+ "ro-store",
+ "ro-sync",
+ "ro-voice",
+ "ro-webext",
+ "ro-webext-macos",
+ "ro-work-composition",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "specta",
+ "specta-typescript",
+ "tao",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tauri-specta",
+ "tauri-utils",
+ "tempfile",
+ "tokio",
+ "webkit2gtk",
+ "webview2-com",
+ "window-vibrancy 0.8.1",
+ "windows",
+ "windows-version",
+ "wry",
+ "x11rb",
+ "xkeysym",
+ "zbus",
+]
+
+[[package]]
+name = "ro-engine"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "block2",
+ "dirs 7.0.0",
+ "dispatch2",
+ "flate2",
+ "gtk",
+ "image",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-authentication-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-location",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "objc2-security",
+ "objc2-web-kit",
+ "raw-window-handle",
+ "ro-agentic",
+ "ro-blocker",
+ "ro-core",
+ "ro-webext",
+ "ro-webext-macos",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+ "webkit2gtk",
+ "webview2-com",
+ "windows",
+ "windows-core 0.61.2",
+ "windows-numerics",
+ "windows-sys 0.61.2",
+ "wry",
+ "zeroize",
+]
+
+[[package]]
+name = "ro-import"
+version = "0.1.0"
+dependencies = [
+ "plist",
+ "ro-core",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "url",
+]
+
+[[package]]
+name = "ro-ipc"
+version = "0.1.0"
+dependencies = [
+ "ro-core",
+ "serde",
+ "serde_json",
+ "specta",
+ "specta-serde",
+ "specta-typescript",
+ "url",
+]
+
+[[package]]
+name = "ro-map"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "html5ever 0.39.0",
+ "proptest",
+ "psl",
+ "quick-xml",
+ "ro-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "url",
+]
+
+[[package]]
+name = "ro-map-driver"
+version = "0.1.0"
+dependencies = [
+ "ro-core",
+ "ro-map",
+ "ro-public-fetch",
+ "serde",
+ "serde_json",
+ "specta",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "ro-mcp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "core-foundation 0.10.1",
+ "http",
+ "libc",
+ "reqwest",
+ "rmcp",
+ "ro-credentials",
+ "security-framework",
+ "security-framework-sys",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "ulid",
+ "url",
+ "windows",
+ "zeroize",
+]
+
+[[package]]
+name = "ro-mobile"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "objc2-ui-kit",
+ "objc2-web-kit",
+ "raw-window-handle",
+ "ro-applet",
+ "ro-core",
+ "ro-store",
+ "ro-sync",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tempfile",
+ "thiserror 2.0.18",
+ "url",
+ "wry",
+]
+
+[[package]]
+name = "ro-notes"
+version = "0.1.0"
+dependencies = [
+ "notify",
+ "proptest",
+ "pulldown-cmark",
+ "ro-core",
+ "ro-private-fs",
+ "rusqlite",
+ "rustix",
+ "sha2 0.10.9",
+ "tempfile",
+ "tracing",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ro-page-assist"
+version = "0.1.0"
+dependencies = [
+ "cssparser 0.37.0",
+ "proptest",
+ "ro-ipc",
+]
+
+[[package]]
+name = "ro-private-fs"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustix",
+ "tempfile",
+ "thiserror 2.0.18",
+ "unicode-normalization",
+ "windows",
+]
+
+[[package]]
+name = "ro-public-fetch"
+version = "0.1.0"
+dependencies = [
+ "brotli",
+ "brotli-decompressor",
+ "flate2",
+ "proptest",
+ "psl",
+ "reqwest",
+ "ro-core",
+ "system-configuration 0.8.0",
+ "tokio",
+ "tower-layer",
+ "tower-service",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ro-store"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "ro-agentic",
+ "ro-core",
+ "ro-private-fs",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "ulid",
+ "url",
+ "windows",
+]
+
+[[package]]
+name = "ro-sync"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "qrcodegen",
+ "ring",
+ "ro-core",
+ "ro-store",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "ro-terra-macos-probe"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "ro-agent-controller",
+ "ro-agent-model-catalog",
+ "ro-agent-provider-transport",
+ "ro-agent-runtime",
+ "ro-agentic",
+ "ro-app",
+ "ro-blocker",
+ "ro-blocker-service",
+ "ro-core",
+ "ro-decision",
+ "ro-engine",
+ "ro-ipc",
+ "ro-private-fs",
+ "ro-store",
+ "ro-work-composition",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ro-update-transport"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "reqwest",
+ "thiserror 2.0.18",
+ "time",
+ "tough",
+ "url",
+]
+
+[[package]]
+name = "ro-voice"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "embed_plist",
+ "objc2",
+ "objc2-avf-audio",
+ "objc2-foundation",
+ "objc2-speech",
+ "windows",
+]
+
+[[package]]
+name = "ro-webext"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.18",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "ro-webext-macos"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "block2",
+ "dispatch2",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-user-notifications",
+ "objc2-web-kit",
+ "ro-core",
+ "ro-webext",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "ro-webext-windows"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "raw-window-handle",
+ "ro-webext",
+ "serde_json",
+ "sha2 0.10.9",
+ "webview2-com",
+ "windows",
+ "wry",
+]
+
+[[package]]
+name = "ro-work-composition"
+version = "0.1.0"
+dependencies = [
+ "ro-agent-controller",
+ "ro-agent-provider-transport",
+ "ro-agent-runtime",
+ "ro-agentic",
+ "ro-app",
+ "ro-core",
+ "ro-engine",
+ "ro-ipc",
+ "ro-page-assist",
+ "ro-store",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
 name = "rpassword"
 version = "7.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7466,6 +8123,11 @@ dependencies = [
  "psl",
  "regex",
  "ring",
+ "ro-blocker",
+ "ro-core",
+ "ro-map",
+ "ro-map-driver",
+ "ro-public-fetch",
  "semver",
  "serde",
  "serde_json",
@@ -7476,11 +8138,6 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "url",
  "windows",
- "zephium-blocker",
- "zephium-core",
- "zephium-map",
- "zephium-map-driver",
- "zephium-public-fetch",
 ]
 
 [[package]]
@@ -7574,663 +8231,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "zephium-agent-controller"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "zephium-agent-model-catalog",
- "zephium-agent-provider-transport",
- "zephium-agent-runtime",
- "zephium-agentic",
- "zephium-decision",
-]
-
-[[package]]
-name = "zephium-agent-model-catalog"
-version = "0.1.0"
-dependencies = [
- "zephium-agentic",
-]
-
-[[package]]
-name = "zephium-agent-provider-transport"
-version = "0.1.0"
-dependencies = [
- "zephium-agentic",
-]
-
-[[package]]
-name = "zephium-agent-runtime"
-version = "0.1.0"
-dependencies = [
- "crossbeam-queue",
- "thiserror 2.0.18",
- "tokio",
- "zephium-agentic",
-]
-
-[[package]]
-name = "zephium-agentic"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "crc32fast",
- "dirs 7.0.0",
- "dom_query 0.28.0",
- "futures-util",
- "httpdate",
- "proptest",
- "psl",
- "reqwest",
- "rig-core",
- "security-framework",
- "security-framework-sys",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.18",
- "tokio",
- "ulid",
- "url",
- "zephium-core",
- "zephium-credentials",
- "zephium-decision",
- "zephium-public-fetch",
- "zeroize",
-]
-
-[[package]]
-name = "zephium-app"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "globset",
- "grep-matcher",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "jiff 0.2.39",
- "libc",
- "lopdf",
- "objc2",
- "objc2-foundation",
- "psl",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "similar",
- "socket2",
- "tempfile",
- "tokio",
- "url",
- "windows",
- "windows-core 0.61.2",
- "zephium-agent-controller",
- "zephium-agent-model-catalog",
- "zephium-agent-provider-transport",
- "zephium-agent-runtime",
- "zephium-agentic",
- "zephium-core",
- "zephium-ipc",
- "zephium-mcp",
- "zephium-private-fs",
- "zephium-store",
-]
-
-[[package]]
-name = "zephium-applet"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "ring",
- "rusqlite",
- "rustls",
- "rustls-platform-verifier",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "url",
- "zephium-sync",
-]
-
-[[package]]
-name = "zephium-blocker"
-version = "0.1.0"
-dependencies = [
- "adblock",
- "base64 0.22.1",
- "flate2",
- "idna",
- "proptest",
- "regex",
- "ring",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "url",
- "windows",
- "zephium-core",
-]
-
-[[package]]
-name = "zephium-blocker-service"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "ring",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "zephium-blocker",
- "zephium-blocker-update",
- "zephium-core",
-]
-
-[[package]]
-name = "zephium-blocker-update"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "aws-lc-rs",
- "jiff 0.2.39",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tough",
- "url",
- "windows",
- "zephium-blocker",
- "zephium-core",
- "zephium-update-transport",
-]
-
-[[package]]
-name = "zephium-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "proptest",
- "psl",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "specta",
- "tempfile",
- "ulid",
- "url",
- "winreg 0.56.0",
- "zeroize",
-]
-
-[[package]]
-name = "zephium-credentials"
-version = "0.1.0"
-dependencies = [
- "core-foundation 0.10.1",
- "dirs 7.0.0",
- "security-framework",
- "security-framework-sys",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
-name = "zephium-decision"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "zephium-desktop"
-version = "0.0.1"
-dependencies = [
- "async-io",
- "base64 0.22.1",
- "block2",
- "dispatch2",
- "futures-lite",
- "getrandom 0.4.4",
- "gtk",
- "image",
- "json-patch",
- "libc",
- "minisign-verify 0.3.2",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-quartz-core",
- "objc2-service-management",
- "objc2-user-notifications",
- "objc2-web-kit",
- "plist",
- "raw-window-handle",
- "reqwest",
- "rfd 0.18.0",
- "security-framework",
- "serde",
- "serde_json",
- "specta",
- "specta-typescript",
- "tao",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tauri-specta",
- "tauri-utils",
- "tempfile",
- "tokio",
- "webkit2gtk",
- "webview2-com",
- "window-vibrancy 0.8.1",
- "windows",
- "windows-version",
- "wry",
- "x11rb",
- "xkeysym",
- "zbus",
- "zephium-agent-controller",
- "zephium-agent-model-catalog",
- "zephium-agent-provider-transport",
- "zephium-agent-runtime",
- "zephium-agentic",
- "zephium-app",
- "zephium-applet",
- "zephium-blocker",
- "zephium-blocker-service",
- "zephium-core",
- "zephium-credentials",
- "zephium-engine",
- "zephium-import",
- "zephium-ipc",
- "zephium-notes",
- "zephium-store",
- "zephium-sync",
- "zephium-voice",
- "zephium-webext",
- "zephium-webext-macos",
- "zephium-work-composition",
-]
-
-[[package]]
-name = "zephium-engine"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "block2",
- "dirs 7.0.0",
- "dispatch2",
- "flate2",
- "gtk",
- "image",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-authentication-services",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-location",
- "objc2-foundation",
- "objc2-quartz-core",
- "objc2-security",
- "objc2-web-kit",
- "raw-window-handle",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "url",
- "webkit2gtk",
- "webview2-com",
- "windows",
- "windows-core 0.61.2",
- "windows-numerics",
- "windows-sys 0.61.2",
- "wry",
- "zephium-agentic",
- "zephium-blocker",
- "zephium-core",
- "zephium-webext",
- "zephium-webext-macos",
- "zeroize",
-]
-
-[[package]]
-name = "zephium-import"
-version = "0.1.0"
-dependencies = [
- "plist",
- "rusqlite",
- "serde_json",
- "tempfile",
- "url",
- "zephium-core",
-]
-
-[[package]]
-name = "zephium-ipc"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "specta",
- "specta-serde",
- "specta-typescript",
- "url",
- "zephium-core",
-]
-
-[[package]]
-name = "zephium-map"
-version = "0.1.0"
-dependencies = [
- "encoding_rs",
- "html5ever 0.39.0",
- "proptest",
- "psl",
- "quick-xml",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "url",
- "zephium-core",
-]
-
-[[package]]
-name = "zephium-map-driver"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "specta",
- "tokio",
- "url",
- "zephium-core",
- "zephium-map",
- "zephium-public-fetch",
-]
-
-[[package]]
-name = "zephium-mcp"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "core-foundation 0.10.1",
- "http",
- "libc",
- "reqwest",
- "rmcp",
- "security-framework",
- "security-framework-sys",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "ulid",
- "url",
- "windows",
- "zephium-credentials",
- "zeroize",
-]
-
-[[package]]
-name = "zephium-mobile"
-version = "0.1.0"
-dependencies = [
- "block2",
- "objc2",
- "objc2-core-foundation",
- "objc2-foundation",
- "objc2-ui-kit",
- "objc2-web-kit",
- "raw-window-handle",
- "security-framework",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tempfile",
- "thiserror 2.0.18",
- "url",
- "wry",
- "zephium-applet",
- "zephium-core",
- "zephium-store",
- "zephium-sync",
-]
-
-[[package]]
-name = "zephium-notes"
-version = "0.1.0"
-dependencies = [
- "notify",
- "proptest",
- "pulldown-cmark",
- "rusqlite",
- "rustix",
- "sha2 0.10.9",
- "tempfile",
- "tracing",
- "unicode-normalization",
- "zephium-core",
- "zephium-private-fs",
-]
-
-[[package]]
-name = "zephium-page-assist"
-version = "0.1.0"
-dependencies = [
- "cssparser 0.37.0",
- "proptest",
- "zephium-ipc",
-]
-
-[[package]]
-name = "zephium-private-fs"
-version = "0.1.0"
-dependencies = [
- "libc",
- "rustix",
- "tempfile",
- "thiserror 2.0.18",
- "unicode-normalization",
- "windows",
-]
-
-[[package]]
-name = "zephium-public-fetch"
-version = "0.1.0"
-dependencies = [
- "brotli",
- "brotli-decompressor",
- "flate2",
- "proptest",
- "psl",
- "reqwest",
- "system-configuration 0.8.0",
- "tokio",
- "tower-layer",
- "tower-service",
- "url",
- "windows-sys 0.61.2",
- "zephium-core",
-]
-
-[[package]]
-name = "zephium-store"
-version = "0.1.0"
-dependencies = [
- "image",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "ulid",
- "url",
- "windows",
- "zephium-agentic",
- "zephium-core",
- "zephium-private-fs",
-]
-
-[[package]]
-name = "zephium-sync"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "libc",
- "qrcodegen",
- "ring",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "url",
- "zephium-core",
- "zephium-store",
- "zeroize",
-]
-
-[[package]]
-name = "zephium-terra-macos-probe"
-version = "0.1.0"
-dependencies = [
- "image",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "zephium-agent-controller",
- "zephium-agent-model-catalog",
- "zephium-agent-provider-transport",
- "zephium-agent-runtime",
- "zephium-agentic",
- "zephium-app",
- "zephium-blocker",
- "zephium-blocker-service",
- "zephium-core",
- "zephium-decision",
- "zephium-engine",
- "zephium-ipc",
- "zephium-private-fs",
- "zephium-store",
- "zephium-work-composition",
-]
-
-[[package]]
-name = "zephium-update-transport"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "futures-util",
- "reqwest",
- "thiserror 2.0.18",
- "time",
- "tough",
- "url",
-]
-
-[[package]]
-name = "zephium-voice"
-version = "0.1.0"
-dependencies = [
- "block2",
- "embed_plist",
- "objc2",
- "objc2-avf-audio",
- "objc2-foundation",
- "objc2-speech",
- "windows",
-]
-
-[[package]]
-name = "zephium-webext"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.18",
- "url",
- "zip",
-]
-
-[[package]]
-name = "zephium-webext-macos"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "block2",
- "dispatch2",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-user-notifications",
- "objc2-web-kit",
- "serde_json",
- "url",
- "zephium-core",
- "zephium-webext",
-]
-
-[[package]]
-name = "zephium-webext-windows"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "raw-window-handle",
- "serde_json",
- "sha2 0.10.9",
- "webview2-com",
- "windows",
- "wry",
- "zephium-webext",
-]
-
-[[package]]
-name = "zephium-work-composition"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "zephium-agent-controller",
- "zephium-agent-provider-transport",
- "zephium-agent-runtime",
- "zephium-agentic",
- "zephium-app",
- "zephium-core",
- "zephium-engine",
- "zephium-ipc",
- "zephium-page-assist",
- "zephium-store",
 ]
 
 [[package]]

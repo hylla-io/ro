@@ -59,7 +59,7 @@ authentication callback URLs. Use disposable accounts for credential tests.
    affecting only that install. Existing tabs/extensions must remain usable.
    A package rejected during preparation can instead stop at review.
 
-The keyed fixture at `crates/zephium-webext-windows/fixtures/storage` can be
+The keyed fixture at `crates/ro-webext-windows/fixtures/storage` can be
 installed via **Install from file > Unpacked folder**. Save its value, switch
 All -> Specific -> All, restart and recheck without account data. Remove test
 fixtures when finished.

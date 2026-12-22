@@ -291,7 +291,7 @@ pub(super) fn confirm_update_relaunch(
             |send| {
                 app.run_on_main_thread(move || {
                     #[cfg(any(target_os = "macos", target_os = "windows"))]
-                    zephium_engine::downloads_in_progress(move |active| {
+                    ro_engine::downloads_in_progress(move |active| {
                         let _ = send.send(active);
                     });
                     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -458,7 +458,7 @@ fn request_flush(
     let (requests, receivers) = gate.enlist_new(
         &mut participants,
         |label| app.get_webview_window(label).is_some(),
-        || zephium_core::ids::ResourceId::generate().to_string(),
+        || ro_core::ids::ResourceId::generate().to_string(),
     );
     drop(gate);
     if let Some(panel) = app.try_state::<super::overlay::Overlay>() {
@@ -483,7 +483,7 @@ fn request_flush(
                     let (additional, waiting) = gate.enlist_new(
                         &mut participants,
                         |label| app.get_webview_window(label).is_some(),
-                        || zephium_core::ids::ResourceId::generate().to_string(),
+                        || ro_core::ids::ResourceId::generate().to_string(),
                     );
                     drop(gate);
                     if let Some(panel) = app.try_state::<super::overlay::Overlay>() {

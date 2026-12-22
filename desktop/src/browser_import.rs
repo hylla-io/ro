@@ -4,8 +4,8 @@
 //! chrome as whole snapshots of the one job that may run at a time.
 
 use super::*;
+use ro_import::{Browser, ImportError, Locations};
 use std::sync::Mutex;
-use zephium_import::{Browser, ImportError, Locations};
 
 const EVENT_IMPORT_PROGRESS: &str = "zephium:import-progress";
 const MAX_PROFILE_ID_BYTES: usize = 512;
@@ -121,9 +121,9 @@ fn problem(error: &ImportError) -> ImportProblemView {
     }
 }
 
-fn discover() -> Vec<zephium_import::Source> {
+fn discover() -> Vec<ro_import::Source> {
     Locations::from_env()
-        .map(|locations| zephium_import::discover(&locations))
+        .map(|locations| ro_import::discover(&locations))
         .unwrap_or_default()
 }
 
@@ -216,7 +216,7 @@ pub(crate) async fn import_start(
     };
     let (send, receive) = tokio::sync::oneshot::channel();
     let admitted = shell.dispatch(Command::ImportDestination {
-        done: zephium_app::ImportDestinationCompletion::new(move |destination| {
+        done: ro_app::ImportDestinationCompletion::new(move |destination| {
             let _ = send.send(destination);
         }),
     });
@@ -289,7 +289,7 @@ async fn run(
     app: &tauri::AppHandle,
     browser: Browser,
     profile: String,
-    destination: zephium_app::ImportDestination,
+    destination: ro_app::ImportDestination,
     kinds: Vec<ImportKindView>,
     cancelled: Arc<AtomicBool>,
 ) {
@@ -361,37 +361,37 @@ struct ImportedOrigins {
 
 impl ImportedOrigins {
     fn list(&mut self, url: &str) {
-        if let Some(origin) = zephium_import::https_origin(url) {
+        if let Some(origin) = ro_import::https_origin(url) {
             if self.seen.insert(origin.clone()) {
                 self.listed.push(origin);
             }
         }
     }
 
-    fn note(&mut self, work: &zephium_app::ImportWork) {
-        fn walk(origins: &mut ImportedOrigins, nodes: &[zephium_import::ImportNode]) {
+    fn note(&mut self, work: &ro_app::ImportWork) {
+        fn walk(origins: &mut ImportedOrigins, nodes: &[ro_import::ImportNode]) {
             for node in nodes {
                 match node {
-                    zephium_import::ImportNode::Link { url, .. } => origins.list(url),
-                    zephium_import::ImportNode::Folder { children, .. } => walk(origins, children),
+                    ro_import::ImportNode::Link { url, .. } => origins.list(url),
+                    ro_import::ImportNode::Folder { children, .. } => walk(origins, children),
                 }
             }
         }
         match work {
-            zephium_app::ImportWork::Bookmarks { nodes, .. } => walk(self, nodes),
-            zephium_app::ImportWork::Essentials(sites) => {
+            ro_app::ImportWork::Bookmarks { nodes, .. } => walk(self, nodes),
+            ro_app::ImportWork::Essentials(sites) => {
                 for site in sites {
                     self.list(&site.url);
                 }
             }
-            zephium_app::ImportWork::History(visits) => {
+            ro_app::ImportWork::History(visits) => {
                 for visit in visits {
-                    if let Some(origin) = zephium_import::https_origin(&visit.url) {
+                    if let Some(origin) = ro_import::https_origin(&visit.url) {
                         *self.visited.entry(origin).or_default() += 1;
                     }
                 }
             }
-            zephium_app::ImportWork::Icons(_) => {}
+            ro_app::ImportWork::Icons(_) => {}
         }
     }
 
@@ -407,7 +407,7 @@ impl ImportedOrigins {
             .collect();
         visited.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         listed.extend(visited.into_iter().map(|(origin, _)| origin));
-        listed.truncate(zephium_import::MAX_ICONS);
+        listed.truncate(ro_import::MAX_ICONS);
         listed
     }
 }
@@ -417,7 +417,7 @@ async fn import_icons(
     app: &tauri::AppHandle,
     browser: Browser,
     profile: &str,
-    destination: zephium_app::ImportDestination,
+    destination: ro_app::ImportDestination,
     wanted: Vec<String>,
 ) {
     if wanted.is_empty() {
@@ -426,7 +426,7 @@ async fn import_icons(
     let profile = profile.to_owned();
     let icons = tauri::async_runtime::spawn_blocking(move || {
         let locations = Locations::from_env()?;
-        let icons = zephium_import::icons(&locations, browser, &profile, &wanted).ok()?;
+        let icons = ro_import::icons(&locations, browser, &profile, &wanted).ok()?;
         Some(
             icons
                 .into_iter()
@@ -442,19 +442,19 @@ async fn import_icons(
     .unwrap_or_default();
     // Sent even when empty: storing it is what refreshes the sidebar, so a
     // source with no icons of its own still has its Essentials fetched.
-    let _ = write(app, destination, zephium_app::ImportWork::Icons(icons)).await;
+    let _ = write(app, destination, ro_app::ImportWork::Icons(icons)).await;
 }
 
 async fn read(
     browser: Browser,
     profile: &str,
     kind: ImportKindView,
-) -> Result<(zephium_app::ImportWork, u32, bool), ImportError> {
+) -> Result<(ro_app::ImportWork, u32, bool), ImportError> {
     let profile = profile.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         let locations = Locations::from_env().ok_or(ImportError::Missing)?;
         // Discovery again: only a profile this source lists right now is read.
-        let source = zephium_import::source(&locations, browser).ok_or(ImportError::Missing)?;
+        let source = ro_import::source(&locations, browser).ok_or(ImportError::Missing)?;
         let listed = source
             .profiles
             .iter()
@@ -462,19 +462,19 @@ async fn read(
             .ok_or(ImportError::Missing)?;
         match kind {
             ImportKindView::Essentials => {
-                let sites: Vec<zephium_app::ImportedSite> =
-                    zephium_import::essentials(&locations, browser, &profile)?
+                let sites: Vec<ro_app::ImportedSite> =
+                    ro_import::essentials(&locations, browser, &profile)?
                         .into_iter()
-                        .map(|site| zephium_app::ImportedSite {
+                        .map(|site| ro_app::ImportedSite {
                             url: site.url,
                             title: site.title,
                         })
                         .collect();
                 let total = u32::try_from(sites.len()).unwrap_or(u32::MAX);
-                Ok((zephium_app::ImportWork::Essentials(sites), total, false))
+                Ok((ro_app::ImportWork::Essentials(sites), total, false))
             }
             ImportKindView::Bookmarks => {
-                let (nodes, partial) = zephium_import::bookmarks(&locations, browser, &profile)?;
+                let (nodes, partial) = ro_import::bookmarks(&locations, browser, &profile)?;
                 let total = links(&nodes);
                 // One folder per source, and per profile when there are several,
                 // so imports from two Chrome profiles stay apart.
@@ -484,7 +484,7 @@ async fn read(
                     format!("Imported from {}", browser.name())
                 };
                 Ok((
-                    zephium_app::ImportWork::Bookmarks { folder, nodes },
+                    ro_app::ImportWork::Bookmarks { folder, nodes },
                     total,
                     partial,
                 ))
@@ -493,9 +493,9 @@ async fn read(
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |elapsed| elapsed.as_secs() as i64);
-                let visits = zephium_import::history(&locations, browser, &profile, now)?;
+                let visits = ro_import::history(&locations, browser, &profile, now)?;
                 let total = u32::try_from(visits.len()).unwrap_or(u32::MAX);
-                Ok((zephium_app::ImportWork::History(visits), total, false))
+                Ok((ro_app::ImportWork::History(visits), total, false))
             }
         }
     })
@@ -503,30 +503,30 @@ async fn read(
     .unwrap_or(Err(ImportError::Unreadable))
 }
 
-fn links(nodes: &[zephium_import::ImportNode]) -> u32 {
+fn links(nodes: &[ro_import::ImportNode]) -> u32 {
     nodes
         .iter()
         .map(|node| match node {
-            zephium_import::ImportNode::Link { url, .. } => u32::from(
-                url.len() <= zephium_core::bookmarks::MAX_URL_BYTES
-                    && zephium_core::navigation::is_allowed_str(url),
+            ro_import::ImportNode::Link { url, .. } => u32::from(
+                url.len() <= ro_core::bookmarks::MAX_URL_BYTES
+                    && ro_core::navigation::is_allowed_str(url),
             ),
-            zephium_import::ImportNode::Folder { children, .. } => links(children),
+            ro_import::ImportNode::Folder { children, .. } => links(children),
         })
         .fold(0u32, u32::saturating_add)
 }
 
 async fn write(
     app: &tauri::AppHandle,
-    destination: zephium_app::ImportDestination,
-    work: zephium_app::ImportWork,
+    destination: ro_app::ImportDestination,
+    work: ro_app::ImportWork,
 ) -> Option<(u32, bool)> {
     let shell = app.try_state::<Handle>()?.inner().clone();
     let (send, receive) = tokio::sync::oneshot::channel();
     if !shell.dispatch(Command::Import {
         destination,
         work: Box::new(work),
-        done: zephium_app::ImportCompletion::new(move |added| {
+        done: ro_app::ImportCompletion::new(move |added| {
             let _ = send.send(added);
         }),
     }) {
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn links_count_through_folders() {
-        use zephium_import::ImportNode;
+        use ro_import::ImportNode;
         let link = || ImportNode::Link {
             title: String::new(),
             url: "https://a.example/".into(),
@@ -594,7 +594,7 @@ mod tests {
             title: String::new(),
             url: format!(
                 "https://a.example/{}",
-                "a".repeat(zephium_core::bookmarks::MAX_URL_BYTES)
+                "a".repeat(ro_core::bookmarks::MAX_URL_BYTES)
             ),
         };
         assert_eq!(links(&[oversized]), 0);
@@ -602,7 +602,7 @@ mod tests {
 
     #[test]
     fn icons_are_wanted_for_listed_sites_first_then_the_most_visited() {
-        use zephium_import::{ImportNode, ImportedVisit};
+        use ro_import::{ImportNode, ImportedVisit};
         let visit = |url: &str| ImportedVisit {
             url: url.into(),
             title: String::new(),
@@ -610,14 +610,14 @@ mod tests {
             login_set: None,
         };
         let mut origins = ImportedOrigins::default();
-        origins.note(&zephium_app::ImportWork::History(vec![
+        origins.note(&ro_app::ImportWork::History(vec![
             visit("https://rare.example/"),
             visit("https://often.example/a"),
             visit("https://often.example/b"),
             visit("https://x.com/home"),
             visit("http://plain.example/"),
         ]));
-        origins.note(&zephium_app::ImportWork::Bookmarks {
+        origins.note(&ro_app::ImportWork::Bookmarks {
             folder: "Imported".into(),
             nodes: vec![ImportNode::Folder {
                 title: "F".into(),

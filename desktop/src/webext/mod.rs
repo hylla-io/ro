@@ -12,10 +12,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use ro_app::Handle;
+use ro_core::ids::ProfileId;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State, WebviewWindow};
-use zephium_app::Handle;
-use zephium_core::ids::ProfileId;
 
 use crate::{authorize, shutdown_started, CallerPolicy};
 
@@ -352,18 +352,18 @@ pub(crate) fn web_extension_store_button(
     state: WebExtensionStoreButtonState,
     label: String,
 ) -> bool {
-    use zephium_core::ports::engine::{StoreButton, StoreButtonState};
+    use ro_core::ports::engine::{StoreButton, StoreButtonState};
     if !authorize(&caller, CallerPolicy::Main, "web_extension_store_button") {
         return false;
     }
-    let Some(tab) = zephium_core::ids::ItemId::parse(&tab_id) else {
+    let Some(tab) = ro_core::ids::ItemId::parse(&tab_id) else {
         return false;
     };
-    if zephium_webext::ExtensionId::parse(&extension_id).is_none() {
+    if ro_webext::ExtensionId::parse(&extension_id).is_none() {
         return false;
     }
     let label_chars = label.chars().count();
-    if label_chars == 0 || label_chars > zephium_core::ports::engine::MAX_STORE_BUTTON_LABEL_CHARS {
+    if label_chars == 0 || label_chars > ro_core::ports::engine::MAX_STORE_BUTTON_LABEL_CHARS {
         return false;
     }
     let state = match state {
@@ -371,7 +371,7 @@ pub(crate) fn web_extension_store_button(
         WebExtensionStoreButtonState::Adding => StoreButtonState::Adding,
         WebExtensionStoreButtonState::Remove => StoreButtonState::Remove,
     };
-    shell.dispatch(zephium_app::Command::ShowStoreButton {
+    shell.dispatch(ro_app::Command::ShowStoreButton {
         tab,
         button: StoreButton {
             extension: extension_id,
@@ -553,7 +553,7 @@ pub(crate) async fn web_extension_retry(
         &shell,
         &extensions,
         ProfileId::parse(&profile_id).ok_or("Invalid profile.")?,
-        zephium_core::ids::ExtensionInstallId::parse(&install_id).ok_or("Invalid installation.")?,
+        ro_core::ids::ExtensionInstallId::parse(&install_id).ok_or("Invalid installation.")?,
     )
     .await;
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -567,7 +567,7 @@ pub(crate) async fn web_extension_retry(
 /// grant it again.
 pub(crate) fn access_removed(
     app: &tauri::AppHandle,
-    removal: zephium_ipc::WebExtensionAccessRemovalView,
+    removal: ro_ipc::WebExtensionAccessRemovalView,
 ) {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
@@ -594,7 +594,7 @@ pub(crate) fn access_removed(
 pub(crate) async fn web_extension_answer_access(
     caller: WebviewWindow,
     shell: State<'_, Handle>,
-    request: zephium_ipc::WebExtensionAccessRequestView,
+    request: ro_ipc::WebExtensionAccessRequestView,
     allowed: bool,
 ) -> Result<(), String> {
     if !authorize(&caller, CallerPolicy::Main, "web_extension_answer_access") {

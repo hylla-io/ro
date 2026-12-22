@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /*
- * The chrome's contract with the zephium-mobile crate. These types mirror its
+ * The chrome's contract with the ro-mobile crate. These types mirror its
  * serde (camelCase) structs by hand, because the mobile crate is not part of
  * the desktop binding export. Timestamps are Unix seconds, as the store keeps
  * them. Every command is named here once; nothing else in the chrome invokes.
@@ -42,7 +42,7 @@ type PairingStatus = {
 /**
  * Why native did not keep a name for this device: nothing but spaces, more
  * than 40 characters, or a line break or another character that does not
- * show. The rules live in Rust (`zephium_sync::identity::chosen_name`).
+ * show. The rules live in Rust (`ro_sync::identity::chosen_name`).
  */
 export type DeviceNameRefusal = "empty" | "too_long" | "hidden";
 

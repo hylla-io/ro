@@ -1,0 +1,84 @@
+[package]
+name = "ro-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "ro for iPhone and iPad: a Tauri app whose pages are native WKWebViews"
+
+[lib]
+name = "ro_mobile"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+ro-core.workspace = true
+ro-store.workspace = true
+ro-sync = { path = "../ro-sync", version = "=0.1.0" }
+# The applet bridge (fork crate); re-exported as `applet` and `files`.
+ro-applet = { path = "../ro-applet", version = "=0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# The app itself only builds for iOS. Desktop hosts compile the pure modules
+# (tab model, address input, page layout) so the workspace stays green there.
+[target.'cfg(target_os = "ios")'.dependencies]
+tauri = { version = "=2.11.3", features = [] }
+wry.workspace = true
+raw-window-handle.workspace = true
+objc2 = "=0.6.5"
+block2 = "=0.6.2"
+# Outside AI connection keys in the Keychain; already in the lock file
+# through rustls-platform-verifier and ro-credentials.
+security-framework = { version = "=3.7.0", default-features = false }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "NSArray",
+  "NSBundle",
+  "NSDictionary",
+  "NSError",
+  "NSKeyValueObserving",
+  "NSObject",
+  "NSString",
+  "NSURL",
+  "NSValue",
+] }
+objc2-ui-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "objc2-core-foundation",
+  "UIAccessibility",
+  "UIAccessibilityConstants",
+  "UIApplication",
+  "UIControl",
+  "UIEvent",
+  "UIGeometry",
+  "UIGestureRecognizer",
+  "UIHoverGestureRecognizer",
+  "UIInteraction",
+  "UIPencilInteraction",
+  "UIRefreshControl",
+  "UIResponder",
+  "UIScribbleInteraction",
+  "UIScrollView",
+  "UIView",
+  "UIWindow",
+] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "WKContentRuleList",
+  "WKContentRuleListStore",
+  "WKScriptMessage",
+  "WKScriptMessageHandler",
+  "WKUserContentController",
+] }

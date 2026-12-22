@@ -5,11 +5,11 @@
 //! privileged chrome through the projection it reads back.
 
 use super::*;
+use ro_core::accelerator::{Accelerator, AcceleratorError, Platform};
+use ro_core::commands::{self, Group, KeymapError, ResolvedCommand};
+use ro_core::ports::engine::Shortcut;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::RwLock;
-use zephium_core::accelerator::{Accelerator, AcceleratorError, Platform};
-use zephium_core::commands::{self, Group, KeymapError, ResolvedCommand};
-use zephium_core::ports::engine::Shortcut;
 
 const SETTING: &str = "keymap";
 const FEATURES: [&str; 5] = ["ai", "work", "notes", "tasks", "time"];
@@ -187,7 +187,7 @@ impl Keymap {
         if key == "tabs.home" {
             // The rail builds its own menu on demand, without waiting on the store.
             self.home_configured.store(
-                zephium_core::preferences::home_page(value).is_some(),
+                ro_core::preferences::home_page(value).is_some(),
                 Ordering::Release,
             );
             return false;

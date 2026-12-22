@@ -94,7 +94,7 @@ pub(crate) struct SyncDevicesView {
     pub(crate) undo: Option<SyncUndo>,
 }
 
-fn devices_of(sidecar: &zephium_sync::sidecar::Sidecar) -> SyncDevicesView {
+fn devices_of(sidecar: &ro_sync::sidecar::Sidecar) -> SyncDevicesView {
     let Ok(mac) = sidecar.mac_id() else {
         return SyncDevicesView::default();
     };
@@ -199,8 +199,8 @@ pub(crate) struct SyncRemoved {
     pub(crate) removed_at: i64,
 }
 
-fn removed_of(entry: zephium_sync::library::TrashEntry) -> SyncRemoved {
-    use zephium_sync::library::Removed;
+fn removed_of(entry: ro_sync::library::TrashEntry) -> SyncRemoved {
+    use ro_sync::library::Removed;
     let (kind, name, space_name, pages) = match entry.removed {
         Removed::Space { space, open } => {
             let pages = space.essentials.len() + space.pinned.len() + open.len();
@@ -230,7 +230,7 @@ fn removed_of(entry: zephium_sync::library::TrashEntry) -> SyncRemoved {
 
 fn removed_now() -> Vec<SyncRemoved> {
     sync_settings::sidecar()
-        .and_then(|sidecar| sidecar.trash(zephium_sync::auth::now_unix()).ok())
+        .and_then(|sidecar| sidecar.trash(ro_sync::auth::now_unix()).ok())
         .unwrap_or_default()
         .into_iter()
         .map(removed_of)
@@ -269,7 +269,7 @@ pub(crate) async fn sync_restore(caller: WebviewWindow, id: String) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zephium_sync::library::{LibItem, LibSpace, Removed, Section, TrashEntry};
+    use ro_sync::library::{LibItem, LibSpace, Removed, Section, TrashEntry};
 
     fn item(url: &str, title: &str) -> LibItem {
         LibItem {

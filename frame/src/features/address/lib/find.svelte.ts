@@ -10,7 +10,7 @@ import { expandBriefly } from "$session/sidebar-mode.svelte";
 const TYPING_PAUSE_MS = 90;
 /** What a query may hold: this many UTF-16 units in the field, and no more
  *  than `page_find` admits, which is 1024 bytes of UTF-8 (MAX_FIND_QUERY_BYTES
- *  in `zephium_core::ports::engine`). A multibyte line reaches the byte bound
+ *  in `ro_core::ports::engine`). A multibyte line reaches the byte bound
  *  first, and native refuses the rest with a bare false. */
 const QUERY_UNITS = 512;
 const QUERY_BYTES = 1024;

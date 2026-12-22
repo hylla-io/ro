@@ -87,12 +87,12 @@ CI also builds and tests on Windows (job Rust (Windows)) while that code is
 in the tree. ro does not ship on Windows.
 
 iPhone and iPad (`mobile.yml`; see
-[crates/zephium-mobile/README.md](crates/zephium-mobile/README.md)):
+[crates/ro-mobile/README.md](crates/ro-mobile/README.md)):
 
 ```sh
-cargo test -p zephium-mobile --locked
-PATH="$PWD/crates/zephium-mobile/tools:$PATH" \
-  cargo clippy -p zephium-mobile --all-targets --locked --target aarch64-apple-ios-sim --no-deps -- -D warnings
+cargo test -p ro-mobile --locked
+PATH="$PWD/crates/ro-mobile/tools:$PATH" \
+  cargo clippy -p ro-mobile --all-targets --locked --target aarch64-apple-ios-sim --no-deps -- -D warnings
 ```
 
 `cargo xtask ci` is a larger local aggregate. It does not replace the hosted

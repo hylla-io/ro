@@ -1,9 +1,9 @@
 //! Copy Link without tracking codes. Chrome asks here before it copies an
 //! address from ro's own menus, the launcher, a bookmark or the address
 //! field, so the frame holds no copy of the rule. Only
-//! [`zephium_core::link_privacy::clean_copied_link`] decides, on any site:
+//! [`ro_core::link_privacy::clean_copied_link`] decides, on any site:
 //! copying is not navigation. The person turns it off with
-//! [`zephium_core::preferences::COPY_CLEAN_LINKS_KEY`]; it is on unless saved
+//! [`ro_core::preferences::COPY_CLEAN_LINKS_KEY`]; it is on unless saved
 //! as "false".
 
 use super::*;
@@ -20,7 +20,7 @@ pub(crate) struct LinkClean {
 /// has none, `url` unchanged.
 pub(crate) fn clean(url: &str, enabled: bool) -> LinkClean {
     let stripped = enabled
-        .then(|| zephium_core::link_privacy::clean_copied_link(url))
+        .then(|| ro_core::link_privacy::clean_copied_link(url))
         .flatten();
     match stripped {
         Some(clean) => LinkClean {
@@ -40,8 +40,8 @@ pub(crate) fn clean(url: &str, enabled: bool) -> LinkClean {
 #[specta::specta]
 pub(crate) fn link_clean(caller: WebviewWindow, url: String) -> LinkClean {
     let enabled = authorize(&caller, CallerPolicy::AnyChrome, "link_clean")
-        && zephium_core::preferences::copy_clean_links(
-            app_setting(zephium_core::preferences::COPY_CLEAN_LINKS_KEY).as_deref(),
+        && ro_core::preferences::copy_clean_links(
+            app_setting(ro_core::preferences::COPY_CLEAN_LINKS_KEY).as_deref(),
         );
     clean(&url, enabled)
 }

@@ -25,7 +25,7 @@
   let renameButton = $state<HTMLButtonElement | undefined>();
   let form = $state<HTMLFormElement | undefined>();
 
-  // The rules live in Rust (zephium_sync::identity::chosen_name); these are
+  // The rules live in Rust (ro_sync::identity::chosen_name); these are
   // only their words.
   const problems: Record<SyncNameRefusal, () => string> = {
     empty: m.sync_computer_name_empty,

@@ -8,11 +8,11 @@ pull requests. This is the only agent instruction file.
 ## Where code lives
 
 - [docs/architecture.md](docs/architecture.md) is the ownership map.
-  `desktop/` composes the Mac app and its privileged IPC; `crates/zephium-core`
-  owns domain types and reducers; `zephium-app` coordinates application state;
-  `zephium-engine` owns browser views; `zephium-store` owns durable records;
-  `zephium-mobile` is the iPhone and iPad app; `zephium-sync` is Tailscale sync;
-  `zephium-applet` is applets. The `zephium-*` names are internal and will be
+  `desktop/` composes the Mac app and its privileged IPC; `crates/ro-core`
+  owns domain types and reducers; `ro-app` coordinates application state;
+  `ro-engine` owns browser views; `ro-store` owns durable records;
+  `ro-mobile` is the iPhone and iPad app; `ro-sync` is Tailscale sync;
+  `ro-applet` is applets. The `zephium-*` names are internal and will be
   renamed in one pass; do not rename them piecemeal.
 - `frame/` is the interface: composition in `src/app`, feature UI in
   `features`, projections in `domain`, transient state in `session`, shared
@@ -65,7 +65,7 @@ and say what you did not run.
 ## Generated files and forks
 
 - IPC bindings come from Rust:
-  `cargo test -p zephium-desktop --locked export_typescript_bindings`. Never
+  `cargo test -p ro-desktop --locked export_typescript_bindings`. Never
   hand-edit `frame/src/shared/ipc/bindings.ts`, `work-constants.ts` or
   `theme-presets.json`.
 - `frame/src/shared/i18n` comes from `pnpm --dir frame run i18n`.
@@ -74,7 +74,7 @@ and say what you did not run.
   notices and licences.
 - Each fork in `vendor/` follows its own `FORK.toml`, `UPSTREAM.md` and
   `REBASE.md`. Check them with `cargo xtask check-security-fork-locks`.
-- `crates/zephium-app/skills/**/SKILL.md` are runtime prompts, not guides.
+- `crates/ro-app/skills/**/SKILL.md` are runtime prompts, not guides.
 
 ## Licence
 

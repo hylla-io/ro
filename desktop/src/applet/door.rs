@@ -15,10 +15,10 @@ use objc2::runtime::{AnyObject, NSObject, ProtocolObject};
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_foundation::{NSError, NSObjectProtocol, NSString};
 use objc2_web_kit::{WKScriptMessageHandler, WKUserContentController};
+use ro_applet::calls::{Bucket, DOOR_HANDLER, MAX_MESSAGE_BYTES};
+use ro_applet::{applet_name_of, TabApplets, APPLET_SCHEME};
 use tauri::AppHandle;
 use wry::{WebViewExtMacOS, WryWebView};
-use zephium_applet::calls::{Bucket, DOOR_HANDLER, MAX_MESSAGE_BYTES};
-use zephium_applet::{applet_name_of, TabApplets, APPLET_SCHEME};
 
 use super::hub::{self, on_main, uptime};
 

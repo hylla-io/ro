@@ -12,7 +12,7 @@ import type {
  * Privacy per room as the chrome reads it, as plain data: the rows a room
  * shows, what each row's first choice names, the rows strict turns on, and
  * what this device keeps after the Mac stopped sending it. Native owns every
- * rule (zephium_core::protection::resolve); this only words its state and the
+ * rule (ro_core::protection::resolve); this only words its state and the
  * editor's unsaved picks.
  */
 

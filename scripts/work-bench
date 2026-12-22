@@ -101,7 +101,7 @@ def prepare_probe(directory):
 
 def build():
     env = dict(os.environ, CARGO_TARGET_DIR=TARGET)
-    if sh("cargo", "build", "-p", "zephium-terra-macos-probe", "--features", "durable-runtime", env=env).returncode:
+    if sh("cargo", "build", "-p", "ro-terra-macos-probe", "--features", "durable-runtime", env=env).returncode:
         die("probe build failed")
     print(f"Built {PROBE}; run will sign and retain a private copy.")
 
@@ -214,7 +214,7 @@ def run_one(name, logs, probe, probe_hash):
         row["fixture_verified"] = False if row["fixture_verified"] is not None else None
     row["args"] = SCENARIOS[name][0]
     source = "work_site.rs" if name == "day" else "acceptance.rs"
-    row["scenario_source"] = file_id(os.path.join(REPO, "crates/zephium-terra-macos-probe/src", source))
+    row["scenario_source"] = file_id(os.path.join(REPO, "crates/ro-terra-macos-probe/src", source))
     row["log"] = log_path
     return row
 

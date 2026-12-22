@@ -202,7 +202,7 @@ function publish(results, today, write) {
   if (errors.length) throw new Error(`the data to publish is not valid: ${errors.join('; ')}`);
   const { before, after } = renderPage(data, today);
   say();
-  say('Publishing:');
+  say(write ? 'Publishing:' : 'Not published (add --write-docs). It would publish:');
   for (const note of notes) say(`  ${note}`);
   if (!write) return;
   writeJson(DOCS_DATA, data);

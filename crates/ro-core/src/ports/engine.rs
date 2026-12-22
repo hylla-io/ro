@@ -1339,6 +1339,12 @@ pub trait Engine {
     fn allow_blocked_navigation(&self, _item: ItemId, _url: String) -> NativeDispatch {
         NativeDispatch::Unsupported
     }
+    /// The hosts `item`'s view opens without https although its room warns
+    /// first: those the person opened anyway in that room since ro started.
+    /// Replaces what the view had; kept in memory only.
+    fn set_insecure_hosts(&self, _item: ItemId, _hosts: Vec<String>) -> NativeDispatch {
+        NativeDispatch::Unsupported
+    }
     /// Answers the tab's sign-in prompt with credentials, or cancels it with
     /// None. A stale or unknown request is ignored and its credentials are
     /// dropped.
@@ -1589,6 +1595,9 @@ pub enum NavigationBlockReason {
     Badware,
     /// A known ad or tracking redirect.
     FilterLists,
+    /// A page without https, where the tab's room warns first
+    /// ([`crate::https_warning`]).
+    NotPrivate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

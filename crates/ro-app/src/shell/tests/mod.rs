@@ -1121,6 +1121,10 @@ impl Engine for FakeEngine {
         self.log(format!("allow-blocked {item} {url}"));
         self.native_admission()
     }
+    fn set_insecure_hosts(&self, item: ItemId, hosts: Vec<String>) -> NativeDispatch {
+        self.log(format!("insecure-hosts {item} {}", hosts.join(",")));
+        self.native_admission()
+    }
     fn allow_tracking_codes_once(&self, item: ItemId, url: String) -> NativeDispatch {
         self.log(format!("allow-tracking-codes {item} {url}"));
         self.native_admission()
@@ -2848,3 +2852,5 @@ mod webext;
 mod recent_tabs;
 #[cfg(target_os = "windows")]
 mod webext_windows;
+
+mod https_warning;

@@ -108,6 +108,8 @@ struct BoundedProtection {
     tracking_codes: ro_core::protection::Choice,
     #[serde(default, deserialize_with = "known_choice")]
     cookie_banners: ro_core::protection::Choice,
+    #[serde(default, deserialize_with = "known_choice")]
+    https_warning: ro_core::protection::Choice,
 }
 
 impl From<BoundedProtection> for ro_core::protection::RoomProtection {
@@ -117,6 +119,7 @@ impl From<BoundedProtection> for ro_core::protection::RoomProtection {
             strict: bounded.strict,
             tracking_codes: bounded.tracking_codes,
             cookie_banners: bounded.cookie_banners,
+            https_warning: bounded.https_warning,
         }
     }
 }

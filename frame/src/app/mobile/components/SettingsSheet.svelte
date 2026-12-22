@@ -166,6 +166,14 @@
           onchange={(on) => void app.setBlockCookieBanners(on)}
         />
       </div>
+      <div class="row">
+        <Switch
+          label={copy.httpsWarning}
+          description={copy.httpsWarningHelp}
+          checked={app.state.settings.httpsWarning ?? false}
+          onchange={(on) => void app.setHttpsWarning(on)}
+        />
+      </div>
     </SettingsGroup>
 
     <SettingsGroup title={copy.sync} description={copy.syncHelp}>

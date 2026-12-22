@@ -8,6 +8,7 @@
   import DevicesSheet from "./components/DevicesSheet.svelte";
   import MenuSheet from "./components/MenuSheet.svelte";
   import MoveSheet from "./components/MoveSheet.svelte";
+  import NotPrivate from "./components/NotPrivate.svelte";
   import PaneBoxes from "./components/PaneBoxes.svelte";
   import PhoneBar from "./components/PhoneBar.svelte";
   import ReportSheet from "./components/ReportSheet.svelte";
@@ -203,6 +204,8 @@
       {#if app.panesShown}
         <!-- Panes on iPad: a start page or a failed load draws in its own pane. -->
         <PaneBoxes {app} {transport} {area} />
+      {:else if app.notPrivate && app.activeTab}
+        <NotPrivate {app} id={app.activeTab.id} url={app.notPrivate} />
       {:else if app.ready && blank}
         <StartPage {app} {transport} />
       {:else if waiting && app.activeTab}

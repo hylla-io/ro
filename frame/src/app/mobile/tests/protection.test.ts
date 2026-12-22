@@ -8,7 +8,13 @@ import { appDefaults, changedChoices, heldWording, isOn, privacyRows } from "../
 // the first choice naming the app setting, strict's rows, and what this
 // device keeps once the Mac stops sending it.
 
-const ALL: ProtectionOption[] = ["round_page_size", "strict", "tracking_codes", "cookie_banners"];
+const ALL: ProtectionOption[] = [
+  "round_page_size",
+  "strict",
+  "tracking_codes",
+  "cookie_banners",
+  "https_warning",
+];
 
 const library = (protectionOptions?: ProtectionOption[]): LibraryState => ({
   spaces: [
@@ -63,6 +69,8 @@ describe("privacy per room", () => {
       [{ removeTrackingCodes: true }, "tracking_codes", true],
       [{ blockCookieBanners: true }, "cookie_banners", true],
       [{ blockCookieBanners: false }, "cookie_banners", false],
+      [{ httpsWarning: true }, "https_warning", true],
+      [{}, "https_warning", false],
     ];
     for (const [over, option, on] of cases) {
       const row = privacyRows(library(ALL), settings(over), {}).find((r) => r.option === option);
@@ -73,6 +81,7 @@ describe("privacy per room", () => {
       strict: false,
       tracking_codes: false,
       cookie_banners: false,
+      https_warning: false,
     });
     expect(copy.protectionAppSetting(true)).toBe("Use app setting (On)");
     expect(copy.protectionAppSetting(false)).toBe("Use app setting (Off)");
@@ -82,8 +91,8 @@ describe("privacy per room", () => {
     // (the room's strict pick, the app's strict setting, rows forced)
     const cases: ["on" | "off" | "inherit" | undefined, boolean, ProtectionOption[]][] = [
       [undefined, false, []],
-      ["on", false, ["tracking_codes", "cookie_banners"]],
-      ["inherit", true, ["tracking_codes", "cookie_banners"]],
+      ["on", false, ["tracking_codes", "cookie_banners", "https_warning"]],
+      ["inherit", true, ["tracking_codes", "cookie_banners", "https_warning"]],
       ["off", true, []],
     ];
     for (const [strict, appStrict, forced] of cases) {

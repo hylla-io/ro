@@ -21,27 +21,34 @@ const applied: Settlement = { outcome: "applied", disposition: null };
 const refused: Settlement = { outcome: "rejected", disposition: null };
 
 const REASON = "Strict turns this on. To choose, turn Strict off.";
-const NAMES = ["Round page size", "Strict", "Remove tracking codes", "Block cookie banners"];
+const NAMES = [
+  "Round page size",
+  "Strict",
+  "Remove tracking codes",
+  "Block cookie banners",
+  "Warn before pages without https",
+];
 
 function rows(overrides: Partial<Record<string, Partial<RoomProtectionRowView>>> = {}) {
-  return (["round_page_size", "strict", "tracking_codes", "cookie_banners"] as const).map(
-    (option): RoomProtectionRowView => ({
-      option,
-      choice: "inherit",
-      app_default: false,
-      on: false,
-      forced_by_strict: false,
-      ...overrides[option],
-    }),
-  );
+  return (
+    ["round_page_size", "strict", "tracking_codes", "cookie_banners", "https_warning"] as const
+  ).map((option): RoomProtectionRowView => ({
+    option,
+    choice: "inherit",
+    app_default: false,
+    on: false,
+    forced_by_strict: false,
+    ...overrides[option],
+  }));
 }
 
-/** A strict room: the two rows strict covers are on and locked. */
+/** A strict room: the three rows strict covers are on and locked. */
 const strictRows = () =>
   rows({
     strict: { choice: "on", on: true },
     tracking_codes: { on: true, forced_by_strict: true },
     cookie_banners: { choice: "off", on: true, forced_by_strict: true },
+    https_warning: { on: true, forced_by_strict: true },
   });
 
 const optionsOf = (name: string) =>
@@ -76,7 +83,11 @@ test("a strict room shows the rows it covers as on, locked, with the reason", as
   await render(RoomPrivacy, { space: "bank", rows: strictRows(), pages: 1 });
   await expect.element(page.getByRole("combobox", { name: "Strict" })).toHaveValue("on");
   await expect.element(page.getByRole("combobox", { name: "Round page size" })).toBeEnabled();
-  for (const name of ["Remove tracking codes", "Block cookie banners"]) {
+  for (const name of [
+    "Remove tracking codes",
+    "Block cookie banners",
+    "Warn before pages without https",
+  ]) {
     const picker = page.getByRole("combobox", { name });
     await expect.element(picker).toBeDisabled();
     await expect.element(picker).toHaveAccessibleDescription(REASON);

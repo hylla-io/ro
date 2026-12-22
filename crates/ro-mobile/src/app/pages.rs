@@ -111,6 +111,21 @@ thread_local! {
     /// Tabs that already asked a pairing question: until the person types
     /// an address or closes the tab, so a reload cannot ask again.
     static ASKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    /// The warning before a page without https, for this run only.
+    static WITHOUT_HTTPS: RefCell<WithoutHttps> = RefCell::new(WithoutHttps::default());
+}
+
+/// What the warning before a page without https keeps while the app runs,
+/// in memory only: never stored, never synced.
+#[derive(Default)]
+struct WithoutHttps {
+    /// Each tab's https try in place of a page without https, and the
+    /// address it was asked for.
+    tries: HashMap<String, url::Url>,
+    /// Hosts whose https try failed: they are not tried again.
+    failed: HashSet<String>,
+    /// Hosts the person opened anyway, by room ([`room_key`]).
+    opened: HashSet<(String, String)>,
 }
 
 /// One step a page takes in its own history or loading.
@@ -210,6 +225,12 @@ fn navigation_policy(
     }
     if web_scheme(&scheme) {
         let web = matches!(scheme.as_str(), "http" | "https");
+        if web
+            && action.target_is_main_frame == Some(true)
+            && stop_without_https(app, id, private, &url, protection)
+        {
+            return false;
+        }
         if web && remove_tracking_codes(app, id, &url, &action, protection) {
             return false;
         }
@@ -297,6 +318,127 @@ fn remove_tracking_codes(
     true
 }
 
+/// The room whose opened-anyway hosts tab `id` follows: its room, apart
+/// for a private tab.
+fn room_key(app: &AppHandle, id: &str, private: bool) -> String {
+    let room = app
+        .state::<Shared>()
+        .library()
+        .and_then(|library| library.room_of(id))
+        .unwrap_or_default();
+    format!("{}:{room}", if private { "private" } else { "room" })
+}
+
+/// A top-level page without https where the tab's room warns first
+/// (`ro_core::https_warning::stops`): the navigation stops before anything
+/// is requested, and on a later turn the tab tries https once in its place
+/// or shows the notice. Returns whether it stopped.
+fn stop_without_https(
+    app: &AppHandle,
+    id: &str,
+    private: bool,
+    url: &str,
+    protection: &EffectiveProtection,
+) -> bool {
+    if !protection.https_warning {
+        return false;
+    }
+    let room = room_key(app, id, private);
+    let stops = ro_core::https_warning::stops(url, true, true, |host| {
+        WITHOUT_HTTPS.with_borrow(|kept| kept.opened.contains(&(room.clone(), host.to_owned())))
+    });
+    if !stops {
+        return false;
+    }
+    let (Some(mtm), Ok(asked)) = (MainThreadMarker::new(), url::Url::parse(url)) else {
+        return true;
+    };
+    let id = id.to_owned();
+    let app = app.clone();
+    on_next_main_turn(mtm, move || after_stop(&app, &id, asked));
+    true
+}
+
+/// What follows a stop at `asked` in tab `id`: its https try, or the
+/// notice (`ro_core::https_warning::next_step`).
+fn after_stop(app: &AppHandle, id: &str, asked: url::Url) {
+    use ro_core::https_warning::{next_step, NextStep};
+    let host = asked.host_str().unwrap_or_default().to_ascii_lowercase();
+    let (tried, failed_before) = WITHOUT_HTTPS
+        .with_borrow_mut(|kept| (kept.tries.remove(id).is_some(), kept.failed.contains(&host)));
+    if let NextStep::TryHttps(https) = next_step(&asked, tried, failed_before) {
+        // The try waits for the rule list as a typed address does.
+        let sent = PAGES.with_borrow_mut(|pages| {
+            let view = Rc::clone(&pages.views.get(id)?.view);
+            Some((view, pages.gate.request(id, https.as_str())))
+        });
+        if let Some((view, now)) = sent {
+            WITHOUT_HTTPS.with_borrow_mut(|kept| kept.tries.insert(id.to_owned(), asked));
+            if now {
+                load(&view, id, https.as_str());
+            } else {
+                refresh(app);
+            }
+            return;
+        }
+    }
+    show_not_private(app, id, asked.as_str());
+}
+
+/// Tab `id` shows the notice for `url` in place of its page.
+fn show_not_private(app: &AppHandle, id: &str, url: &str) {
+    if app.state::<Shared>().model().warn_not_private(id, url) {
+        emit_state(app);
+        refresh(app);
+    }
+}
+
+/// "Go back" on the notice: the page the view still holds shows again, or
+/// the start page when it holds none.
+pub(crate) fn leave_not_private(app: &AppHandle, id: String) {
+    on_main(app, move |app| {
+        let shown = PAGES.with_borrow(|pages| {
+            let web = pages.views.get(&id)?.view.webview();
+            // SAFETY: WKWebView `URL` on the main thread.
+            let url = unsafe { web.URL() }?;
+            url.absoluteString().map(|url| url.to_string())
+        });
+        let left = app
+            .state::<Shared>()
+            .model()
+            .leave_not_private(&id, shown.as_deref());
+        if left.is_some() {
+            emit_state(app);
+            refresh(app);
+        }
+    });
+}
+
+/// "Open anyway" on the notice for `url`: its host opens in the tab's room
+/// until the app quits, and the page loads.
+pub(crate) fn open_not_private(app: &AppHandle, id: String, url: String) {
+    on_main(app, move |app| {
+        let Some(host) = url::Url::parse(&url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        else {
+            return;
+        };
+        let private = {
+            let shared = app.state::<Shared>();
+            let model = shared.model();
+            model.tab(&id).is_some_and(|tab| tab.private)
+        };
+        let room = room_key(app, &id, private);
+        WITHOUT_HTTPS.with_borrow_mut(|kept| {
+            kept.tries.remove(&id);
+            kept.opened.insert((room, host));
+        });
+        // The notice goes once the page starts to load.
+        let _ = super::ops::navigate(app, id, &url);
+    });
+}
+
 /// Runs `work` on a later turn of the main queue, never inside the caller,
 /// so a WebKit callback hands its answer back first. Public Foundation API:
 /// `NSOperationQueue.mainQueue` `addOperationWithBlock:`.
@@ -365,6 +507,19 @@ fn failure_text(failure: NavigationFailure) -> &'static str {
 /// The page's load failed: the chrome shows why, with a retry, in place of
 /// the page view.
 fn load_failed(app: &AppHandle, id: &str, failure: NavigationFailure) {
+    // An https try in place of a page without https: the notice shows for
+    // the address asked for, and its host is not tried again.
+    let tried = WITHOUT_HTTPS.with_borrow_mut(|kept| {
+        let asked = kept.tries.remove(id)?;
+        if let Some(host) = asked.host_str() {
+            kept.failed.insert(host.to_ascii_lowercase());
+        }
+        Some(asked)
+    });
+    if let Some(asked) = tried {
+        show_not_private(app, id, asked.as_str());
+        return;
+    }
     let changed = app
         .state::<Shared>()
         .model()
@@ -550,6 +705,8 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
             // wry reports `Started` at WebKit's commit of a new main-frame
             // document: what the old page asked of the pencil ends.
             if matches!(event, PageLoadEvent::Started) {
+                // A page committed: an https try in its place is over.
+                WITHOUT_HTTPS.with_borrow_mut(|kept| kept.tries.remove(&load_id));
                 pencil_page::document_changed(&load_id);
                 super::applet_door::document_changed(&door_app, &load_id, &url);
             }
@@ -756,7 +913,7 @@ struct Showing {
 }
 
 fn showing(app: &AppHandle, tab: &crate::contract::Tab, settings: &Settings) -> Option<Showing> {
-    if tab.error.is_some() || blank(&tab.url) {
+    if tab.error.is_some() || tab.not_private.is_some() || blank(&tab.url) {
         return None;
     }
     let PageStore::In(store) = store_of(app, tab) else {
@@ -1087,6 +1244,7 @@ pub(crate) fn close(app: &AppHandle, id: String) {
         PAGES.with_borrow_mut(|pages| {
             ASKED.with_borrow_mut(|asked| asked.remove(&id));
             TRACKING_CODES.with_borrow_mut(|states| states.remove(&id));
+            WITHOUT_HTTPS.with_borrow_mut(|kept| kept.tries.remove(&id));
             drop_view(app, pages, &id);
             place(app, pages);
         });
@@ -1181,6 +1339,7 @@ pub(crate) fn set_layout(app: &AppHandle, layout: Layout) {
 pub(crate) fn navigate(app: &AppHandle, id: String, url: String) {
     on_main(app, move |app| {
         ASKED.with_borrow_mut(|asked| asked.remove(&id));
+        WITHOUT_HTTPS.with_borrow_mut(|kept| kept.tries.remove(&id));
         PAGES.with_borrow_mut(|pages| {
             if let Some(page) = pages.views.get(&id) {
                 if pages.gate.request(&id, &url) {

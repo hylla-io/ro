@@ -83,6 +83,7 @@ const defaults = {
   "privacy.block-cookie-banners": "false",
   "privacy.round-page-size": "false",
   "privacy.strict": "false",
+  "privacy.https-warning": "false",
   // On the Mac, moving to the password after a login is picked for the user
   // name: on unless set to "false".
   "passwords.next-field": "true",

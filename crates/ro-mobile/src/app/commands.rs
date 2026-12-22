@@ -119,6 +119,16 @@ pub(crate) fn tab_stop(app: AppHandle, id: String) -> Reply<()> {
 }
 
 #[tauri::command]
+pub(crate) fn tab_leave_not_private(app: AppHandle, id: String) -> Reply<()> {
+    ops::leave_not_private(&app, id)
+}
+
+#[tauri::command]
+pub(crate) fn tab_open_not_private(app: AppHandle, id: String) -> Reply<()> {
+    ops::open_not_private(&app, id)
+}
+
+#[tauri::command]
 pub(crate) fn tab_share(app: AppHandle, id: String) -> Reply<()> {
     ops::share(&app, id)
 }

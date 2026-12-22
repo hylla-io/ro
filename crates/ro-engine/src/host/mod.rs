@@ -251,6 +251,10 @@ struct ObservedView {
     /// ([`EngineHost::give_view_protection`]).
     #[cfg(target_os = "macos")]
     protection: Rc<Cell<Option<ro_core::protection::EffectiveProtection>>>,
+    /// Hosts this view opens without https although its room warns first
+    /// ([`EngineHost::set_insecure_hosts`]).
+    #[cfg(target_os = "macos")]
+    insecure_hosts: Rc<std::cell::RefCell<Vec<String>>>,
     #[cfg(target_os = "macos")]
     popup_policy: Rc<popup_sites::ViewPopupPolicy>,
     content_styles: Arc<content_styles::DocumentStyleState>,

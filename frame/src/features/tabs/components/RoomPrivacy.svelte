@@ -31,6 +31,7 @@
     strict: m.room_privacy_strict,
     tracking_codes: m.room_privacy_tracking_codes,
     cookie_banners: m.room_privacy_cookie_banners,
+    https_warning: m.room_privacy_https_warning,
   };
 
   let changed = $state(false);

@@ -625,6 +625,7 @@ mod tests {
                 "cookie_banners": true,
                 "referrer_cut": true,
                 "gpc_forced": true,
+                "https_warning": true,
             })
         );
         assert_eq!(value["held"], serde_json::json!(["strict"]));

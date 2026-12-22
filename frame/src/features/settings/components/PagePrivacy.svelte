@@ -15,6 +15,7 @@
   const COOKIE_BANNERS = "privacy.block-cookie-banners";
   const ROUND_PAGE_SIZE = "privacy.round-page-size";
   const STRICT = "privacy.strict";
+  const HTTPS_WARNING = "privacy.https-warning";
 
   // Each room can choose for itself; these are what a room on "Use app
   // setting" gets. Offered only where this platform keeps room protection.
@@ -32,6 +33,11 @@
             help: m.privacy_round_page_size_help(),
           },
           { key: STRICT, title: m.privacy_strict(), help: m.privacy_strict_help() },
+          {
+            key: HTTPS_WARNING,
+            title: m.privacy_https_warning(),
+            help: m.privacy_https_warning_help(),
+          },
         ] as const)
       : [],
   );

@@ -30,6 +30,19 @@ impl EngineHost {
         }
     }
 
+    /// The hosts view `id` opens without https although its room warns
+    /// first, replacing what it had. Only memory holds them.
+    pub(crate) fn set_insecure_hosts(&mut self, id: ItemId, hosts: Vec<String>) {
+        #[cfg(target_os = "macos")]
+        if let Some(view) = self.views.get(&id) {
+            if let Ok(mut kept) = view.insecure_hosts.try_borrow_mut() {
+                *kept = hosts;
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (id, hosts);
+    }
+
     /// Hands a live view's navigations what is kept for it, so its next
     /// navigation follows it with no reload.
     pub(super) fn give_view_protection(&self, id: ItemId) {

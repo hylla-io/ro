@@ -87,10 +87,13 @@ export const copy = {
     "Off until you turn it on. The page shows at a common size, so its exact size tells sites less. On iPhone only the height changes. Rooms that use the app setting get this.",
   strictRooms: "Strict rooms",
   strictRoomsHelp:
-    "Off until you turn it on. In a strict room on iOS and iPadOS 27 or later, links to other sites do not say where you came from, and sites are asked not to sell or share your data. A form you send to another site still tells it. Tracking codes are removed, and listed cookie consent scripts are stopped while ad and tracker blocking is on. Some sign-ins, payments and embedded videos may not work. Rooms that use the app setting get this.",
+    "Off until you turn it on. In a strict room on iOS and iPadOS 27 or later, links to other sites do not say where you came from, and sites are asked not to sell or share your data. A form you send to another site still tells it. Tracking codes are removed, and listed cookie consent scripts are stopped while ad and tracker blocking is on. Pages without https show a warning first. Some sign-ins, payments and embedded videos may not work. Rooms that use the app setting get this.",
   blockCookieBanners: "Block cookie banners",
   blockCookieBannersHelp:
     "Off until you turn it on. Stops many cookie consent scripts, so their pop-ups do not appear. A pop-up a site draws itself can still show. Some sites wait for an answer to their pop-up and may not work. Rooms that use the app setting get this.",
+  httpsWarning: "Warn before pages without https",
+  httpsWarningHelp:
+    "Off until you turn it on. ro tries https first where it can. When a site has no https, ro shows a warning before it opens the page. Pages on your own network and your tailnet get no warning. Rooms that use the app setting get this.",
   copyCleanLinks: "Copy links without tracking codes",
   copyCleanLinksHelp:
     "On until you turn it off. When you copy or share a link in ro, codes that only identify the click, such as utm_source and fbclid, are left out. Copy link with tracking codes keeps them.",
@@ -301,6 +304,12 @@ export const copy = {
   findInPage: "Find on page",
   retry: "Try again",
   loadFailed: "This page did not load",
+  // ro's notice in place of a page without https.
+  notPrivateTitle: "This page is not private",
+  notPrivateBody: "It does not use https, so anyone on the network can read it and change it.",
+  notPrivateGoBack: "Go back",
+  notPrivateOpen: "Open anyway",
+  notPrivateOpenHelp: (host: string) => `Open anyway allows ${host} in this room until ro closes.`,
   copied: "Link copied",
   sidebar: "Sidebar",
   hideSidebar: "Hide sidebar",
@@ -401,13 +410,15 @@ export const copy = {
     strict: "Strict",
     tracking_codes: "Remove tracking codes",
     cookie_banners: "Block cookie banners",
+    https_warning: "Warn before pages without https",
   },
   protectionAppSetting: (on: boolean) => (on ? "Use app setting (On)" : "Use app setting (Off)"),
   protectionOn: "On",
   protectionOff: "Off",
   protectionStrictOn: "On (strict)",
   protectionStrictReason: "Strict turns this on.",
-  protectionStrictCovers: "Strict turns on Remove tracking codes and Block cookie banners.",
+  protectionStrictCovers:
+    "Strict turns on Remove tracking codes, Block cookie banners and Warn before pages without https.",
   protectionHeld: (kept: readonly string[]) =>
     `Your Mac no longer sends this room's privacy settings, so this device keeps them: ${kept.join(", ")}.`,
   protectionKept: (option: string, on: boolean) => `${option} ${on ? "on" : "off"}`,
@@ -419,7 +430,7 @@ export const copy = {
   // The page menu in a strict room.
   strictRoom: "Strict room",
   strictRoomHelp:
-    "On iOS and iPadOS 27 or later, links to other sites do not say where you came from, and sites are asked not to sell or share your data. A form you send to another site still tells it. Tracking codes are removed, and listed cookie consent scripts are stopped while ad and tracker blocking is on.",
+    "On iOS and iPadOS 27 or later, links to other sites do not say where you came from, and sites are asked not to sell or share your data. A form you send to another site still tells it. Tracking codes are removed, and listed cookie consent scripts are stopped while ad and tracker blocking is on. Pages without https show a warning first.",
   strictTurnOff: "Turn off strict for this room",
   strictTurnedOff: "Strict is off for this room. It applies as pages load.",
   // Sign-ins per space.

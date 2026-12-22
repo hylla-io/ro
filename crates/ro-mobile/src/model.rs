@@ -319,6 +319,7 @@ impl Model {
                 can_go_forward: false,
                 private,
                 error: None,
+                not_private: None,
             },
         );
         Ok(id)
@@ -701,8 +702,41 @@ impl Model {
         // its load has stopped.
         if page.loading {
             tab.error = None;
+            tab.not_private = None;
         }
         *tab != before
+    }
+
+    /// Tab `id` did not open `url`, a page without https its room warns
+    /// about: the chrome shows the notice. Returns whether the tab changed.
+    pub fn warn_not_private(&mut self, id: &str, url: &str) -> bool {
+        let Ok(tab) = self.tab_mut(id) else {
+            return false;
+        };
+        let before = tab.clone();
+        tab.not_private = Some(url.to_owned());
+        tab.error = None;
+        tab.loading = false;
+        tab.progress = 1.0;
+        *tab != before
+    }
+
+    /// The person leaves the notice of tab `id`: the page under it shows
+    /// again at `shown`, the address its view holds, or the start page
+    /// when it holds none. Returns the address the notice was for.
+    pub fn leave_not_private(&mut self, id: &str, shown: Option<&str>) -> Option<String> {
+        let tab = self.tab_mut(id).ok()?;
+        let refused = tab.not_private.take()?;
+        match shown.filter(|url| !url.is_empty() && *url != "about:blank") {
+            Some(url) => url.clone_into(&mut tab.url),
+            None => {
+                tab.url = NEW_TAB_URL.to_owned();
+                tab.title = String::new();
+                tab.can_go_back = false;
+                tab.can_go_forward = false;
+            }
+        }
+        Some(refused)
     }
 
     /// Notes why tab `id`'s load failed. Returns whether the tab changed.
@@ -789,6 +823,7 @@ impl Model {
                 can_go_forward: false,
                 private: false,
                 error: None,
+                not_private: None,
             });
         }
         self.active_id = active
@@ -998,6 +1033,60 @@ mod tests {
             model.tab(&id).unwrap().error.is_none(),
             "a new load clears it"
         );
+    }
+
+    #[test]
+    fn the_notice_before_a_page_without_https_holds_until_left_or_a_new_load() {
+        let mut model = Model::default();
+        let id = model.open("https://news.test/", false).unwrap();
+        assert!(model.warn_not_private(&id, "http://plain.test/a"));
+        assert!(!model.warn_not_private(&id, "http://plain.test/a"));
+        let tab = model.tab(&id).unwrap();
+        assert_eq!(tab.not_private.as_deref(), Some("http://plain.test/a"));
+        assert!(!tab.loading);
+        assert!(tab.error.is_none());
+        let stopped = PageState {
+            url: None,
+            title: String::new(),
+            loading: false,
+            progress: 1.0,
+            can_go_back: true,
+            can_go_forward: false,
+        };
+        model.apply_page(&id, stopped.clone());
+        assert!(
+            model.tab(&id).unwrap().not_private.is_some(),
+            "a stop keeps it"
+        );
+        model.apply_page(
+            &id,
+            PageState {
+                loading: true,
+                ..stopped
+            },
+        );
+        assert!(
+            model.tab(&id).unwrap().not_private.is_none(),
+            "a new load clears it"
+        );
+
+        // Leaving shows the page under it, or the start page when the view
+        // holds none.
+        model.warn_not_private(&id, "http://plain.test/a");
+        assert_eq!(
+            model.leave_not_private(&id, Some("https://news.test/")),
+            Some("http://plain.test/a".to_owned())
+        );
+        let tab = model.tab(&id).unwrap();
+        assert_eq!(tab.url, "https://news.test/");
+        assert!(tab.not_private.is_none());
+        assert_eq!(model.leave_not_private(&id, None), None, "nothing to leave");
+        for shown in [None, Some(""), Some("about:blank")] {
+            model.warn_not_private(&id, "http://plain.test/a");
+            assert!(model.leave_not_private(&id, shown).is_some());
+            assert_eq!(model.tab(&id).unwrap().url, NEW_TAB_URL, "{shown:?}");
+        }
+        assert!(!model.warn_not_private("missing", "http://plain.test/"));
     }
 
     #[test]

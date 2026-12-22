@@ -20,6 +20,9 @@ impl Shell {
         else {
             return;
         };
+        if reason == NavigationBlockReason::NotPrivate {
+            return self.on_not_private(id, url, request);
+        }
         if self
             .items
             .record_refusal(id, reason, url, request, can_continue)
@@ -110,7 +113,26 @@ impl Shell {
         if url::Url::parse(shown).ok().as_ref() != Some(&url) || !continuable {
             return operation_result(OperationOutcome::Rejected, OperationReason::InvalidInput);
         }
-        if self.engine.allow_blocked_navigation(id, url.to_string()) == NativeDispatch::Rejected {
+        // A page without https opens in this room until ro quits; the lists'
+        // own refusals are another matter.
+        let not_private = self
+            .items
+            .tab(id)
+            .and_then(|tab| tab.failure.as_deref())
+            .is_some_and(|failure| {
+                failure.reason
+                    == NavigationFailureReason::Blocked(NavigationBlockReason::NotPrivate)
+            });
+        if not_private {
+            if !self.open_without_https(id, &url) {
+                return operation_result(
+                    OperationOutcome::Rejected,
+                    OperationReason::NativeDispatchRejected,
+                );
+            }
+        } else if self.engine.allow_blocked_navigation(id, url.to_string())
+            == NativeDispatch::Rejected
+        {
             return operation_result(
                 OperationOutcome::Rejected,
                 OperationReason::NativeDispatchRejected,

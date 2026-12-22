@@ -188,7 +188,8 @@
 <tr><th scope="row"><a href="#what-ro-adds">Remove tracking codes</a></th><td>Off</td><td>A link to another site loses codes such as <code>utm_source</code>.</td></tr>
 <tr><th scope="row"><a href="#cookie-banners">Block cookie banners</a></th><td>Off</td><td>Stops listed cookie consent scripts.</td></tr>
 <tr><th scope="row"><a href="#round-page-size">Round page size</a></th><td>Off</td><td>Shows pages at a common size.</td></tr>
-<tr><th scope="row"><a href="#strict">Strict</a></th><td>Off</td><td>Sends no referrer to other sites. Turns on Remove tracking codes, Block cookie banners and the &ldquo;do not sell or share&rdquo; signal.</td></tr>
+<tr><th scope="row"><a href="#strict">Strict</a></th><td>Off</td><td>Sends no referrer to other sites. Turns on Remove tracking codes, Block cookie banners, Warn before pages without https and the &ldquo;do not sell or share&rdquo; signal.</td></tr>
+<tr><th scope="row"><a href="#https-warning">Warn before pages without https</a></th><td>Off</td><td>Tries https first, and warns before a page that has none.</td></tr>
 <tr><th scope="row"><a href="#copy-links">Copy links without tracking codes</a></th><td>On</td><td>Leaves tracking codes out of links you copy. One setting for all rooms.</td></tr>
 </tbody>
 </table>
@@ -236,7 +237,7 @@
 <p>Off until you turn it on. It is meant for a room you keep locked or private.</p>
 <ul>
 <li><strong>No referrer to other sites.</strong> When a link takes you to another site, that site is not told which page you came from. For example, a link from your bank to a shop arrives with no <code>Referer</code>, and the shop's page reads an empty <code>document.referrer</code>. A link within one site keeps its referrer.</li>
-<li><strong>It turns three things on:</strong> the &ldquo;do not sell or share&rdquo; signal, Remove tracking codes and Block cookie banners. In a strict room they stay on, even when their own setting is off.</li>
+<li><strong>It turns four things on:</strong> the &ldquo;do not sell or share&rdquo; signal, Remove tracking codes, Block cookie banners and Warn before pages without https. In a strict room they stay on, even when their own setting is off.</li>
 <li><strong>It does not round the page size.</strong></li>
 </ul>
 <p>Its limits:</p>
@@ -253,6 +254,17 @@
 <li>Right after a form sent to another site, a few sites refuse the next request from the page you land on.</li>
 </ul>
 <p><strong>To undo:</strong> on a Mac, open the site information panel and choose &ldquo;Turn off strict for this room&rdquo;. On iPhone and iPad, the same button is in the page menu, when your Mac offers room choices. It sets the room's own Strict choice to Off; you can also do that in the room's own choices. Nothing reloads. The next page you open is not strict.</p>
+
+<h3 id="https-warning">Warn before pages without https</h3>
+<p>Off until you turn it on. A page without https is sent in the clear. Anyone on the network between you and the site can read it and change it.</p>
+<ul>
+<li><strong>ro tries https first.</strong> When you open a plain http address, or a link or a redirect leads to one, ro first asks for the same address over https. An address with an IP number or its own port is not tried.</li>
+<li><strong>When https does not work,</strong> ro shows its own page in place of the site: &ldquo;This page is not private&rdquo;. &ldquo;Go back&rdquo; is chosen first. &ldquo;Open anyway&rdquo; opens the page, and the rest of that site, in that room until you quit ro. ro does not store or sync that choice.</li>
+<li><strong>No warning on your own network:</strong> localhost and other loopback addresses, private and link-local addresses, names such as <code>nas.local</code>, and your tailnet (100.64.0.0/10 and names under <code>ts.net</code>).</li>
+<li><strong>Whole pages only.</strong> A picture or script inside a page follows WebKit's own rules for mixed content.</li>
+<li><strong>Applets</strong> on iPhone and iPad load from ro's own copy, so they are never warned about.</li>
+<li><strong>To undo:</strong> set the room's Warn before pages without https to Off, or turn the app setting off.</li>
+</ul>
 
 <h2 id="limits">What ro does not stop</h2>
 <ul>

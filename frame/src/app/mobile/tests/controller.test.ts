@@ -317,6 +317,7 @@ describe("MobileController", () => {
           blockCookieBanners: false,
           copyCleanLinks: true,
           reportAfterScreenshot: true,
+          httpsWarning: false,
         },
       },
     });
@@ -332,6 +333,7 @@ describe("MobileController", () => {
       blockCookieBanners: false,
       copyCleanLinks: true,
       reportAfterScreenshot: true,
+      httpsWarning: false,
     });
   });
 
@@ -358,6 +360,7 @@ describe("MobileController", () => {
           blockCookieBanners: false,
           copyCleanLinks: true,
           reportAfterScreenshot: true,
+          httpsWarning: false,
         },
       },
     });
@@ -376,6 +379,7 @@ describe("MobileController", () => {
           blockCookieBanners: false,
           copyCleanLinks: false,
           reportAfterScreenshot: true,
+          httpsWarning: false,
         },
       },
     });
@@ -410,11 +414,13 @@ describe("MobileController", () => {
     await app.setRoundPageSize(true);
     await app.setBlockCookieBanners(true);
     await app.setRoundPageSize(false);
+    await app.setHttpsWarning(true);
     expect(app.state.settings).toMatchObject({
       roundPageSize: false,
       strictRooms: true,
       blockCookieBanners: true,
       removeTrackingCodes: false,
+      httpsWarning: true,
     });
   });
 

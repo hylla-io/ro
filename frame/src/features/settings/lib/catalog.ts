@@ -435,6 +435,13 @@ export const fields = {
     description: m.privacy_strict_help,
     initial: false,
   },
+  "privacy.https-warning": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_https_warning,
+    description: m.privacy_https_warning_help,
+    initial: false,
+  },
   "privacy.blocking": {
     section: "privacy",
     label: m.pref_privacy_blocking,

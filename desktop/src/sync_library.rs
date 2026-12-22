@@ -317,6 +317,7 @@ mod tests {
                     essentials: vec![item("https://a.example/", "A")],
                     pinned: vec![item("https://b.example/", "B")],
                     login: None,
+                    protection: Default::default(),
                 },
                 open: vec![item("https://c.example/", "C")],
             },

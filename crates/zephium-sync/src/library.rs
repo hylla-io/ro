@@ -20,6 +20,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
+use zephium_core::protection::{Choice, ProtectionOption, RoomProtection};
 use zephium_core::spaces::SpaceLook;
 
 use crate::presence::PresenceTab;
@@ -51,6 +52,10 @@ const SPACES_BYTES_SLACK: usize = 256 * 1024;
 const MAX_FOLDER_NAME_CHARS: usize = zephium_core::session::MAX_SESSION_NAME_CHARS;
 /// Sign-in sets the library holds, as one profile may on the Mac.
 pub const MAX_LIBRARY_LOGIN_SETS: usize = zephium_core::logins::MAX_PROFILE_LOGIN_SETS;
+/// Protection options one document advertises at most.
+pub const MAX_PROTECTION_OPTIONS: usize = 16;
+/// Bytes of one protection option's name.
+const MAX_PROTECTION_OPTION_BYTES: usize = 32;
 
 /// Where in a space an item sits. [`Section::Open`] is the Mac's open tabs,
 /// which are not in the library: an item moved there leaves it.
@@ -85,6 +90,12 @@ pub struct LibSpace {
     /// then read every space as Main.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login: Option<String>,
+    /// The room's protection choices; absent while every option uses the
+    /// app's setting. An older phone drops it when it reads the document,
+    /// which is harmless: a phone sends edits, never the document, and an
+    /// edit changes only the fields it names.
+    #[serde(default, skip_serializing_if = "RoomProtection::is_default")]
+    pub protection: RoomProtection,
     #[serde(default)]
     pub essentials: Vec<LibItem>,
     #[serde(default)]
@@ -143,6 +154,12 @@ pub struct Library {
     /// empty: it takes them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logins: Option<Vec<LibLoginSet>>,
+    /// The protection options ([`ProtectionOption::as_str`]) the Mac that
+    /// sent the document takes edits of. None: an older Mac, so a phone
+    /// neither shows nor sends any. A name this build does not know is kept
+    /// and never sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection_options: Option<Vec<String>>,
     #[serde(default)]
     pub settings: LibrarySettings,
     #[serde(default)]
@@ -231,6 +248,15 @@ pub enum Op {
     /// Deletes a sign-in set: its sign-ins go on every device. Refused while
     /// a space uses it.
     LoginSetDelete { id: String },
+    /// One protection option of a space, if it is still what the sender
+    /// saw. One option per edit, so an older Mac never writes back a whole
+    /// set of choices with a newer option dropped. Refused unless the
+    /// document advertises the option ([`Library::protection_options`]).
+    SpaceProtect {
+        id: String,
+        option: String,
+        change: Change<Choice>,
+    },
 }
 
 /// What applying one edit did.
@@ -325,6 +351,19 @@ impl Removed {
                     before: None,
                     login: space.login.clone(),
                 }];
+                // A Mac that no longer takes an option refuses its edit; the
+                // room comes back on the app's setting for it.
+                ops.extend(ProtectionOption::ALL.into_iter().filter_map(|option| {
+                    let choice = space.protection.get(option);
+                    (!choice.is_inherit()).then(|| Op::SpaceProtect {
+                        id: space.id.clone(),
+                        option: option.as_str().to_owned(),
+                        change: Change {
+                            from: Choice::Inherit,
+                            to: choice,
+                        },
+                    })
+                }));
                 ops.extend(
                     space
                         .essentials
@@ -483,6 +522,16 @@ fn valid_login_set(set: &LibLoginSet) -> bool {
     valid_ulid(&set.id) && set.name.len() <= MAX_TITLE_BYTES
 }
 
+/// A protection option's name: a short snake_case word. One this build does
+/// not know is still well formed, for a newer device.
+fn valid_option_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_PROTECTION_OPTION_BYTES
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
 fn valid_space(space: &LibSpace) -> bool {
     valid_id(&space.id)
         && space.name.len() <= MAX_TITLE_BYTES
@@ -626,6 +675,7 @@ impl Op {
                 valid_ulid(id) && valid_name(&name.to) && name.from.len() <= MAX_TITLE_BYTES
             }
             Self::LoginSetDelete { id } => valid_ulid(id),
+            Self::SpaceProtect { id, option, .. } => valid_id(id) && valid_option_name(option),
         }
     }
 }
@@ -666,6 +716,10 @@ impl Library {
             && logins
                 .iter()
                 .all(|set| valid_login_set(set) && set_ids.insert(set.id.as_str()))
+            && self.protection_options.as_ref().is_none_or(|options| {
+                options.len() <= MAX_PROTECTION_OPTIONS
+                    && options.iter().all(|option| valid_option_name(option))
+            })
             && self.trash.len() <= MAX_TRASH_IN_DOCUMENT
             && self.trash.iter().all(|entry| {
                 entry.id > 0 && entry.by.len() <= MAX_TITLE_BYTES && entry.removed.valid()
@@ -715,6 +769,26 @@ impl Library {
     /// Whether the Mac that sent the document takes edits of sign-ins.
     pub fn takes_logins(&self) -> bool {
         self.logins.is_some()
+    }
+
+    /// Whether the Mac that sent the document takes edits of protection
+    /// option `option`.
+    pub fn takes_protection(&self, option: &str) -> bool {
+        self.protection_options
+            .as_deref()
+            .is_some_and(|options| options.iter().any(|taken| taken == option))
+    }
+
+    /// Whether the Mac that sent the document can read and take `op`: an
+    /// edit of sign-ins needs [`Self::logins`], and an edit of a protection
+    /// option needs that option in [`Self::protection_options`]. An older Mac
+    /// refuses a whole message for one edit it cannot read, so a phone sends
+    /// such an edit only where this holds.
+    pub fn takes(&self, op: &Op) -> bool {
+        match op {
+            Op::SpaceProtect { option, .. } => self.takes_protection(option),
+            _ => !op.needs_logins() || self.takes_logins(),
+        }
     }
 
     /// Whether `login` is Main or a set the document holds.
@@ -780,8 +854,9 @@ pub fn apply(
             .and_then(|tabs| tabs.iter().position(|tab| tab.item.id == id))
     };
     // A library with no sign-in sets (an older Mac's, or one whose browser
-    // does not offer them) takes no edit of them.
-    if op.needs_logins() && !library.takes_logins() {
+    // does not offer them) takes no edit of them; nor one that does not
+    // advertise a protection option an edit of it.
+    if !library.takes(op) {
         return Applied::outcome(Outcome::Refused);
     }
     match op {
@@ -807,6 +882,7 @@ pub fn apply(
                 name: name.clone(),
                 look: look.clone(),
                 login: login.clone(),
+                protection: RoomProtection::default(),
                 essentials: Vec::new(),
                 pinned: Vec::new(),
             };
@@ -1189,6 +1265,24 @@ pub fn apply(
             }
             Applied::outcome(Outcome::Applied)
         }
+        Op::SpaceProtect { id, option, change } => {
+            // Advertised by a newer Mac, but unknown to this build.
+            let Some(option) = ProtectionOption::parse(option) else {
+                return Applied::outcome(Outcome::Refused);
+            };
+            let Some(space) = library.space_mut(id) else {
+                return Applied::outcome(Outcome::Refused);
+            };
+            let now = space.protection.get(option);
+            if now == change.to {
+                return Applied::outcome(Outcome::Unchanged);
+            }
+            if now != change.from {
+                return Applied::outcome(Outcome::Conflict);
+            }
+            space.protection.set(option, change.to);
+            Applied::outcome(Outcome::Applied)
+        }
     }
 }
 
@@ -1300,15 +1394,14 @@ impl PhoneLibrary {
         Ok(outcome)
     }
 
-    /// The edits the next request carries, oldest first. While the copy
-    /// does not show that the Mac takes edits of sign-ins (a Mac not yet
-    /// heard from, after [`Self::bind`]), they stop before the first such
-    /// edit: an older Mac would refuse the whole message.
+    /// The edits the next request carries, oldest first. They stop before
+    /// the first edit the copy does not show the Mac takes ([`Library::takes`]:
+    /// sign-ins, or a protection option), as for a Mac not yet heard from
+    /// after [`Self::bind`]: an older Mac would refuse the whole message.
     pub fn outgoing(&self) -> Vec<QueuedOp> {
-        let takes_logins = self.confirmed.takes_logins();
         self.queue
             .iter()
-            .take_while(|queued| takes_logins || !queued.op.needs_logins())
+            .take_while(|queued| self.confirmed.takes(&queued.op))
             .take(MAX_OPS_PER_MESSAGE)
             .cloned()
             .collect()
@@ -1367,17 +1460,16 @@ impl PhoneLibrary {
         if let Some(library) = library {
             self.confirmed = library;
         }
-        // A Mac that takes no edit of sign-ins will never take these: they
-        // are declined, so the edits after them still reach it.
-        if !self.confirmed.takes_logins() {
-            let (refused, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue)
-                .into_iter()
-                .partition(|queued| queued.op.needs_logins());
-            self.queue = kept;
-            report
-                .declined
-                .extend(refused.into_iter().map(|queued| (queued, Outcome::Refused)));
-        }
+        // A Mac that does not take an edit (of sign-ins, or of a protection
+        // option it stopped advertising) will never take it: it is declined,
+        // so the edits after it still reach the Mac.
+        let (kept, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut self.queue)
+            .into_iter()
+            .partition(|queued| self.confirmed.takes(&queued.op));
+        self.queue = kept;
+        report
+            .declined
+            .extend(refused.into_iter().map(|queued| (queued, Outcome::Refused)));
         self.version = Some(version);
         let after = self.view();
         report.changed = before != after;

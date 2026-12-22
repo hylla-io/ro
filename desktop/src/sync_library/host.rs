@@ -334,6 +334,9 @@ fn space_of(space: &SyncSpace) -> LibSpace {
         essentials: space.essentials.iter().map(item_of).collect(),
         pinned: space.pinned.iter().map(item_of).collect(),
         login: space.jar.set().map(|id| id.to_string()),
+        // The shell keeps no room protection until piece P1, and its
+        // documents advertise no option, so none is sent or taken.
+        protection: Default::default(),
     }
 }
 

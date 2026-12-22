@@ -70,6 +70,7 @@ mod tests {
             name: id.into(),
             look: Default::default(),
             login: login.map(str::to_owned),
+            protection: Default::default(),
             essentials: Vec::new(),
             pinned: Vec::new(),
         }

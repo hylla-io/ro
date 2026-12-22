@@ -20,6 +20,8 @@ pub mod injection;
 pub mod item;
 pub mod items;
 pub mod layout;
+/// Rounding a page area down to a common size, so its size tells sites less.
+pub mod letterbox;
 pub mod link_privacy;
 /// Named sign-in sets: the cookie jars a profile's spaces may use.
 pub mod logins;
@@ -32,6 +34,8 @@ pub mod notes;
 pub mod permissions;
 pub mod ports;
 pub mod profiles;
+/// Per-room protection choices and what a page in a room gets.
+pub mod protection;
 pub mod proxy;
 pub mod runtime_security;
 pub mod search;

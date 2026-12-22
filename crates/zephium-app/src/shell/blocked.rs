@@ -35,8 +35,9 @@ impl Shell {
 
     /// The engine stopped a navigation to another site that carried
     /// tracking codes; the same tab opens the address without them. When the
-    /// shell will not open the clean address (the person turned the choice
-    /// off meanwhile, or it is not a web address the tab can open), it opens
+    /// shell will not open the clean address (the tab's room, or the app
+    /// setting it follows, no longer removes them, or it is not a web address
+    /// the tab can open), it opens
     /// `original` as it was, let through once, so the click is never lost.
     /// The engine stops navigations only in Web tabs' page views; a tab of
     /// another kind opens nothing.
@@ -47,8 +48,8 @@ impl Shell {
                 .filter(|url| matches!(url.scheme(), "http" | "https"))
         };
         let clean = self
-            .page_privacy
-            .remove_tracking_codes
+            .protection_of(id)
+            .tracking_codes
             .then(|| web(&url))
             .flatten();
         let mut effects = clean

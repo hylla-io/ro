@@ -61,9 +61,12 @@ struct Page {
     /// a new view ([`place`]).
     store: Store,
     /// What its room's protection gives the page, kept up to date
-    /// ([`set_protection`]). Nothing acts on it yet, and a change never
-    /// reloads the page.
+    /// ([`set_protection`]). A change never reloads the page.
     protection: EffectiveProtection,
+    /// The same, as the view's navigation handlers read it: a strict room's
+    /// referrer cut and signal, and tracking codes. The next navigation
+    /// follows a change; nothing reloads.
+    navigations: Rc<Cell<EffectiveProtection>>,
 }
 
 #[derive(Default)]
@@ -171,6 +174,7 @@ fn navigation_policy(
     private: bool,
     url: String,
     action: AppleNavigationAction,
+    protection: &EffectiveProtection,
 ) -> bool {
     let scheme = url
         .split_once(':')
@@ -197,7 +201,7 @@ fn navigation_policy(
     }
     if web_scheme(&scheme) {
         let web = matches!(scheme.as_str(), "http" | "https");
-        if web && remove_tracking_codes(app, id, &url, &action) {
+        if web && remove_tracking_codes(app, id, &url, &action, protection) {
             return false;
         }
         if action.target_is_main_frame.is_none() && web {
@@ -233,6 +237,7 @@ fn remove_tracking_codes(
     id: &str,
     url: &str,
     action: &AppleNavigationAction,
+    protection: &EffectiveProtection,
 ) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
@@ -245,16 +250,14 @@ fn remove_tracking_codes(
             .map(|source| (source.scheme.as_str(), source.host.as_str())),
         main_frame: action.target_is_main_frame,
         is_get: action.is_get,
-        kind: match action.navigation_type {
-            AppleNavigationType::LinkActivated => NavigationKind::Link,
-            AppleNavigationType::FormSubmitted => NavigationKind::FormSubmitted,
-            AppleNavigationType::BackForward => NavigationKind::BackForward,
-            AppleNavigationType::Reload => NavigationKind::Reload,
-            AppleNavigationType::FormResubmitted => NavigationKind::FormResubmitted,
-            AppleNavigationType::Other => NavigationKind::Other,
-        },
+        kind: navigation_kind(action.navigation_type),
     };
-    let enabled = REMOVE_TRACKING_CODES.load(Ordering::Relaxed);
+    // The page's room decides (strict forces it); the app setting is what
+    // its room inherits.
+    let enabled = protection::removes_tracking_codes(
+        Some(protection),
+        REMOVE_TRACKING_CODES.load(Ordering::Relaxed),
+    );
     let clean = TRACKING_CODES.with_borrow_mut(|states| {
         crate::tracking_codes::replacement(
             states.entry(id.to_owned()).or_default(),
@@ -446,6 +449,9 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
         return;
     };
     let load_id = id.to_owned();
+    let navigations = Rc::new(Cell::new(protection));
+    let policy_protection = Rc::clone(&navigations);
+    let preferences_protection = Rc::clone(&navigations);
     let policy_app = app.clone();
     let policy_id = id.to_owned();
     let failed_app = app.clone();
@@ -480,7 +486,18 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
             {
                 return test_page_policy(&policy_app, &policy_id, url, &action);
             }
-            navigation_policy(&policy_app, &policy_id, private, url, action)
+            navigation_policy(
+                &policy_app,
+                &policy_id,
+                private,
+                url,
+                action,
+                &policy_protection.get(),
+            )
+        })
+        // A strict room: no Referer to another site, and the signal on.
+        .with_apple_navigation_preferences_handler(move |target, action| {
+            navigation_preferences(&preferences_protection.get(), target, action)
         })
         .with_navigation_failure_handler(move |_, failure, _| {
             load_failed(&failed_app, &failed_id, failure);
@@ -581,8 +598,50 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
             zoom: 1.0,
             store,
             protection,
+            navigations,
         },
     );
+}
+
+/// The preferences one admitted navigation of a page loads with: what its
+/// room asks of it (`protection::navigation_choices`). Public WebKit API
+/// from iOS 27 (`WKWebpagePreferences` `alternateRequest`,
+/// `overrideReferrer` and `globalPrivacyControlEnabled`); wry sends each
+/// only where WebKit has it.
+fn navigation_preferences(
+    protection: &EffectiveProtection,
+    target: &str,
+    action: &AppleNavigationAction,
+) -> wry::AppleNavigationPreferences {
+    use protection::ReferrerCut;
+    let source = action
+        .source
+        .as_ref()
+        .and_then(|source| protection::origin_address(&source.scheme, &source.host, source.port));
+    let choices = protection::navigation_choices(
+        source.as_deref(),
+        target,
+        navigation_kind(action.navigation_type),
+        action.is_get,
+        protection,
+    );
+    wry::AppleNavigationPreferences {
+        override_referrer: (choices.referrer == ReferrerCut::Header).then(String::new),
+        load_without_referrer: choices.referrer == ReferrerCut::Request,
+        global_privacy_control: choices.force_gpc.then_some(true),
+    }
+}
+
+/// WebKit's cause of a navigation, as the core names it.
+fn navigation_kind(kind: AppleNavigationType) -> NavigationKind {
+    match kind {
+        AppleNavigationType::LinkActivated => NavigationKind::Link,
+        AppleNavigationType::FormSubmitted => NavigationKind::FormSubmitted,
+        AppleNavigationType::BackForward => NavigationKind::BackForward,
+        AppleNavigationType::Reload => NavigationKind::Reload,
+        AppleNavigationType::FormResubmitted => NavigationKind::FormResubmitted,
+        AppleNavigationType::Other => NavigationKind::Other,
+    }
 }
 
 /// Where a tab's page may be built, as far as is known.
@@ -674,7 +733,8 @@ fn protection_of(
 }
 
 /// Gives tab `id`'s page view, when it has one, what its room's protection
-/// now gives it. Nothing acts on it yet, and it never reloads the page.
+/// now gives it: its next navigation follows it, and it never reloads the
+/// page.
 pub(crate) fn set_protection(app: &AppHandle, id: String, protection: EffectiveProtection) {
     on_main(app, move |_| {
         let _ = PAGES.try_with(|pages| {
@@ -684,6 +744,7 @@ pub(crate) fn set_protection(app: &AppHandle, id: String, protection: EffectiveP
             if let Some(page) = pages.views.get_mut(&id) {
                 if page.protection != protection {
                     page.protection = protection;
+                    page.navigations.set(protection);
                 }
             }
         });

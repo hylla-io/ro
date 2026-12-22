@@ -16,6 +16,7 @@
   import { copy } from "../copy";
   import { isBlank } from "../model/format";
   import Sheet from "./Sheet.svelte";
+  import StrictRoom from "./StrictRoom.svelte";
 
   let {
     app,
@@ -84,6 +85,7 @@
 </script>
 
 <Sheet title={copy.menu} titleHidden {wide} kind="action" onclose={() => app.close()}>
+  <StrictRoom {app} />
   <ul class="menu">
     {#each items as item (item.label)}
       <li>

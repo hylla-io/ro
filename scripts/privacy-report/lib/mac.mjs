@@ -349,6 +349,58 @@ async function trackingCodes(app, server, log) {
   return out;
 }
 
+/**
+ * What a link to another site sends as its Referer: an ordinary room sends
+ * the site only (WebKit's own rule); a strict room sends none, and its new
+ * page's own loads are recorded. Strict is turned on through the app setting
+ * every room follows by default, and off again after.
+ */
+export async function measureReferrer(app, server, log) {
+  const { ip } = server.bases;
+  const out = {};
+  const follow = async (tag) => {
+    const opened = await app.send({ op: 'open', url: `${ip}ref/src?tag=${tag}`, timeoutMs: 20_000 }, 25_000);
+    if (!opened.tab) return null;
+    await click(app, opened.tab, 'go');
+    const page = await server.waitRequest('ref/dst', tag, 10_000);
+    const picture = await server.waitRequest('ref/picture.png', tag, 5000);
+    await app.send({ op: 'close', tab: opened.tab }, 10_000);
+    return { page, picture };
+  };
+  const shown = (value) => (value === null ? 'none' : value);
+  const ordinary = await follow('mac-ref-ordinary');
+  out.ordinary = {
+    label: 'ordinary room, link to another site sends the site only',
+    expected: ip.replace(/[^/]+\/$/, ''),
+    observed: ordinary?.page ? shown(ordinary.page.referer) : 'not measured',
+    pass: ordinary?.page?.referer === ip.replace(/[^/]+\/$/, ''),
+  };
+  const on = await app.send({ op: 'setting', key: 'privacy.strict', value: 'true', timeoutMs: 10_000 }, 15_000);
+  if (!on.ok) log(`the strict setting was refused: ${on.error}`);
+  // The app applies a setting a few seconds after it accepts it.
+  let strict = null;
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    await sleep(1500);
+    strict = await follow(`mac-ref-strict-${attempt}`);
+    if (strict?.page && strict.page.referer === null) break;
+  }
+  out.strict = {
+    label: 'strict room, link to another site sends no Referer',
+    expected: 'none',
+    observed: strict?.page ? shown(strict.page.referer) : 'not measured',
+    pass: !!strict?.page && strict.page.referer === null,
+  };
+  out.strictSubresource = {
+    label: "strict room, the new page's own picture (recorded, not judged)",
+    expected: 'recorded only',
+    observed: strict?.picture ? shown(strict.picture.referer) : 'not measured',
+    pass: null,
+  };
+  const off = await app.send({ op: 'setting', key: 'privacy.strict', value: 'false', timeoutMs: 10_000 }, 15_000);
+  if (!off.ok) log(`the strict setting was not turned back off: ${off.error}`);
+  return out;
+}
+
 /** One Cover Your Tracks run in an ordinary or a private window. */
 async function coverYourTracks(app, mode, outDir, log) {
   const started = Date.now();
@@ -392,7 +444,7 @@ export async function measureMac({ binary, root, server, outDir, label, host, ro
     ro,
     host,
     cyt: { normal: null, private: null, repeatSameVerdicts: null },
-    probes: { userAgent: null, gpc: {}, trackers: { ordinary: null, private: null }, trackingCodes: {} },
+    probes: { userAgent: null, gpc: {}, trackers: { ordinary: null, private: null }, trackingCodes: {}, referrer: {} },
     files: { screenshots: [], log: 'mac-app.log' },
     errors: [],
   };
@@ -438,6 +490,9 @@ export async function measureMac({ binary, root, server, outDir, label, host, ro
 
     section.probes.trackingCodes = await trackingCodes(app, server, log);
     log('checked tracking-code removal');
+
+    section.probes.referrer = await measureReferrer(app, server, log);
+    log('checked the referrer in an ordinary and a strict room');
 
     section.cyt.normal = await coverYourTracks(app, 'normal', outDir, log);
     section.cyt.private = await coverYourTracks(app, 'private', outDir, log);

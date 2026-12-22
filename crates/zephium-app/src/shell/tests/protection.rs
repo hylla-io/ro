@@ -277,3 +277,44 @@ fn a_platform_without_room_protection_offers_and_takes_none() {
     assert_eq!(refused.outcome, OperationOutcome::Rejected);
     assert!(shell.spaces.get(bank).unwrap().protection.is_default());
 }
+
+#[test]
+fn a_strict_room_opens_the_address_without_tracking_codes_with_the_app_setting_off() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let home_tab = active_id(&screen);
+    navigate_and_commit(&mut shell, home_tab, "home.example");
+    let (bank, bank_tab) = room(&mut shell, &screen, "Bank", "news.example");
+    assert_eq!(
+        protect(&mut shell, bank, ProtectionOption::Strict, Choice::On).outcome,
+        OperationOutcome::Applied
+    );
+    // The app's own setting is off (its default): only the strict room's
+    // page gets the clean address; the other opens it as it was.
+    let (clean, original) = (
+        "https://shop.example/p?k=v",
+        "https://shop.example/p?k=v&utm_source=news",
+    );
+    for (tab, want) in [
+        (bank_tab, format!("navigate {bank_tab} {clean}")),
+        (
+            home_tab,
+            format!("allow-tracking-codes {home_tab} {original}"),
+        ),
+    ] {
+        let from = engine.calls().len();
+        shell.handle(Command::Engine(EngineEvent::TrackingCodesRemoved {
+            id: tab,
+            url: clean.into(),
+            original: original.into(),
+        }));
+        let opened: Vec<String> = engine.calls()[from..]
+            .iter()
+            .filter(|call| {
+                call.starts_with(&format!("navigate {tab} "))
+                    || call.starts_with(&format!("allow-tracking-codes {tab} "))
+            })
+            .cloned()
+            .collect();
+        assert_eq!(opened.first(), Some(&want), "{opened:?}");
+    }
+}

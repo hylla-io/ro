@@ -374,6 +374,12 @@ export const copy = {
   useAppProtectionAskBody:
     "This room's pages lose the privacy settings this device kept. Open pages do not reload.",
   useAppProtectionConfirm: "Use app settings",
+  // The page menu in a strict room.
+  strictRoom: "Strict room",
+  strictRoomHelp:
+    "Links to other sites send no referrer. Tracking codes and cookie banners are blocked. Sites are asked not to sell or share your data.",
+  strictTurnOff: "Turn off strict for this room",
+  strictTurnedOff: "Strict is off for this room. It applies as pages load.",
   // Sign-ins per space.
   signIns: "Sign-ins",
   signInsMain: "Main",

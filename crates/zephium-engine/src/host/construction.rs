@@ -336,6 +336,7 @@ impl EngineHost {
             self.partitions.insert(id, partition);
             self.keep_view_protection(id, protection);
             self.views.insert(id, spare.view);
+            self.give_view_protection(id);
             self.finish_new_view_insertion(id, &event_token);
             return;
         }
@@ -358,6 +359,7 @@ impl EngineHost {
             self.partitions.insert(id, partition);
             self.keep_view_protection(id, protection);
             self.views.insert(id, view);
+            self.give_view_protection(id);
             self.finish_new_view_insertion(id, &event_token);
         } else {
             eprintln!("view-create: native build returned no view");
@@ -1425,6 +1427,23 @@ impl EngineHost {
         // the extension broker), browser-owned pages (no web view) and
         // applets (iPhone and iPad only). A popup's first request is its
         // opener's own and is kept (`TrackingCodeState::for_popup`).
+        // What this view's room gives it (`EngineHost::give_view_protection`),
+        // read at each navigation; None until the shell gives it one, and
+        // then the app's own settings stand.
+        #[cfg(target_os = "macos")]
+        let view_protection: Rc<
+            Cell<Option<zephium_core::protection::EffectiveProtection>>,
+        > = Rc::new(Cell::new(None));
+        // A strict room's navigations: no Referer to another site, and the
+        // Global Privacy Control signal on whatever the app's choice
+        // (`WKWebpagePreferences`, public WebKit API from macOS 27).
+        #[cfg(target_os = "macos")]
+        {
+            let protection = view_protection.clone();
+            builder = builder.with_apple_navigation_preferences_handler(move |target, action| {
+                navigation_preferences(protection.get(), target, action)
+            });
+        }
         #[cfg(target_os = "macos")]
         let tracking_codes = Rc::new(std::cell::RefCell::new(if native_popup {
             zephium_core::link_privacy::TrackingCodeState::for_popup()
@@ -1447,6 +1466,7 @@ impl EngineHost {
             let strip_sink = self.sink.clone();
             let strip_tab = id.clone();
             let strip_state = tracking_codes.clone();
+            let strip_protection = view_protection.clone();
             builder = builder.with_apple_navigation_action_handler(move |target, action| {
                 // Wry calls only this handler when it is set, for every frame.
                 zephium_core::blocker::PageActivity::shared().note_navigation();
@@ -1534,7 +1554,10 @@ impl EngineHost {
                     let replacement = strip_state.try_borrow_mut().ok().and_then(|mut state| {
                         state.replacement(
                             &facts,
-                            crate::page_privacy::current().remove_tracking_codes,
+                            zephium_core::protection::removes_tracking_codes(
+                                strip_protection.get().as_ref(),
+                                crate::page_privacy::current().remove_tracking_codes,
+                            ),
                             || strip_scope.explicitly_paused_at(&target),
                             std::time::Instant::now(),
                         )
@@ -3093,6 +3116,8 @@ impl EngineHost {
             #[cfg(target_os = "macos")]
             tracking_codes,
             #[cfg(target_os = "macos")]
+            protection: view_protection,
+            #[cfg(target_os = "macos")]
             popup_policy,
             content_styles: Arc::new(super::content_styles::DocumentStyleState::default()),
             #[cfg(target_os = "macos")]
@@ -3624,6 +3649,37 @@ fn apple_app_link_source(
 /// What WebKit says about a navigation, as the tracking-code decision reads
 /// it.
 #[cfg(target_os = "macos")]
+/// The preferences one admitted navigation of a view loads with: what
+/// `protection`, its room's, asks of it (`navigation_choices`). A view
+/// given no protection keeps the view's defaults.
+#[cfg(target_os = "macos")]
+fn navigation_preferences(
+    protection: Option<zephium_core::protection::EffectiveProtection>,
+    target: &str,
+    action: &wry::AppleNavigationAction,
+) -> wry::AppleNavigationPreferences {
+    use zephium_core::protection::{self, ReferrerCut};
+    let Some(protection) = protection else {
+        return wry::AppleNavigationPreferences::default();
+    };
+    let source = action
+        .source
+        .as_ref()
+        .and_then(|source| protection::origin_address(&source.scheme, &source.host, source.port));
+    let choices = protection::navigation_choices(
+        source.as_deref(),
+        target,
+        apple_navigation_facts(target, action).kind,
+        action.is_get,
+        &protection,
+    );
+    wry::AppleNavigationPreferences {
+        override_referrer: (choices.referrer == ReferrerCut::Header).then(String::new),
+        load_without_referrer: choices.referrer == ReferrerCut::Request,
+        global_privacy_control: choices.force_gpc.then_some(true),
+    }
+}
+
 fn apple_navigation_facts<'a>(
     target: &'a str,
     action: &'a wry::AppleNavigationAction,

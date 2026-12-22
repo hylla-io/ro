@@ -252,6 +252,7 @@ impl EngineHost {
             self.keep_view_protection(child, protection);
         }
         self.views.insert(child, view);
+        self.give_view_protection(child);
         permit.emit(
             &self.sink,
             EngineEvent::NativeTabOpened {

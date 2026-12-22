@@ -780,6 +780,10 @@ struct WebViewAttributes<'a> {
   /// browser history traversal from page-driven links, forms, and reloads.
   #[cfg(any(target_os = "macos", target_os = "ios"))]
   pub apple_navigation_action_handler: Option<Box<dyn Fn(String, AppleNavigationAction) -> bool>>,
+  /// Apple-only: the preferences an admitted navigation loads with
+  /// ([`WebViewBuilder::with_apple_navigation_preferences_handler`]).
+  #[cfg(any(target_os = "macos", target_os = "ios"))]
+  pub apple_navigation_preferences_handler: Option<AppleNavigationPreferencesHandler>,
   /// Accepted main-frame navigation attempts, before a document commits.
   /// The callback is observational and must not grant page authority.
   #[cfg(target_os = "macos")]
@@ -1046,6 +1050,8 @@ impl Default for WebViewAttributes<'_> {
       navigation_handler: None,
       #[cfg(any(target_os = "macos", target_os = "ios"))]
       apple_navigation_action_handler: None,
+      #[cfg(any(target_os = "macos", target_os = "ios"))]
+      apple_navigation_preferences_handler: None,
       #[cfg(target_os = "macos")]
       main_frame_navigation_attempt_handler: None,
       #[cfg(target_os = "macos")]
@@ -1555,6 +1561,19 @@ impl<'a> WebViewBuilder<'a> {
     callback: impl Fn(String, AppleNavigationAction) -> bool + 'static,
   ) -> Self {
     self.attrs.apple_navigation_action_handler = Some(Box::new(callback));
+    self
+  }
+
+  /// Chooses the preferences of each navigation the policy handler admitted,
+  /// main frame and subframe alike: its address and the same native action.
+  /// What the callback leaves `None` keeps the view's default. Called only
+  /// for an admitted navigation, never for a download or a refused one.
+  #[cfg(any(target_os = "macos", target_os = "ios"))]
+  pub fn with_apple_navigation_preferences_handler(
+    mut self,
+    callback: impl Fn(&str, &AppleNavigationAction) -> AppleNavigationPreferences + 'static,
+  ) -> Self {
+    self.attrs.apple_navigation_preferences_handler = Some(Box::new(callback));
     self
   }
 
@@ -3683,6 +3702,31 @@ pub struct AppleNavigationAction {
   /// The frame that asked, when WebKit names one.
   pub source: Option<AppleNavigationSource>,
 }
+
+/// The preferences one admitted navigation loads with
+/// (`WKWebpagePreferences`, set in WebKit's navigation policy call). `None`
+/// keeps the view's default. Both are public WebKit API from macOS and iOS
+/// 27; an older WebKit ignores them.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppleNavigationPreferences {
+  /// `overrideReferrer`: the `Referer` header of every resource load in the
+  /// frame for this navigation.
+  pub override_referrer: Option<String>,
+  /// `globalPrivacyControlEnabled`: `Sec-GPC: 1` and
+  /// `navigator.globalPrivacyControl` for this navigation.
+  pub global_privacy_control: Option<bool>,
+  /// `alternateRequest`: the navigation's main resource loads from a copy of
+  /// its request without a `Referer` header, so the server gets none and the
+  /// new document's `document.referrer` is empty. GET only: WebKit's copy of
+  /// a request carries no body, so any other method is left as it is.
+  pub load_without_referrer: bool,
+}
+
+/// See [`WebViewBuilder::with_apple_navigation_preferences_handler`].
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub type AppleNavigationPreferencesHandler =
+  Box<dyn Fn(&str, &AppleNavigationAction) -> AppleNavigationPreferences>;
 
 /// Background throttling policy
 #[derive(Debug, Clone)]

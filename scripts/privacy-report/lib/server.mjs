@@ -48,6 +48,7 @@ export async function startServer({ log = () => {} } = {}) {
       userAgent: req.headers['user-agent'] ?? null,
       gpc: req.headers['sec-gpc'] ?? null,
       dest: req.headers['sec-fetch-dest'] ?? null,
+      referer: req.headers.referer ?? null,
     };
     requests.push(record);
     const html = (body) => {
@@ -97,6 +98,15 @@ export async function startServer({ log = () => {} } = {}) {
           `<p><a id="same" href="${ip}codes/s?utm_source=x&amp;id=1">same site, with codes</a></p>` +
           `<p><a id="semi" href="${name}codes/semi?utm_source=x;id=2">another site, semicolon query</a></p>` +
           `<p><a id="loop" href="${name}codes/land?id=7&amp;utm_source=x">another site that adds its codes back</a></p>`));
+      case 'ref/src':
+        // The strict-room referrer cases: a link to the other site, whose
+        // page loads one picture of its own.
+        return html(page('Referrer source', `<p><a id="go" href="${name}ref/dst?tag=${tag ?? 'untagged'}">another site</a></p>`));
+      case 'ref/dst':
+        return html(page('Referrer target', `<img alt="" src="${name}ref/picture.png?tag=${tag ?? 'untagged'}">`));
+      case 'ref/picture.png':
+        res.writeHead(200, { 'content-type': 'image/gif', 'cache-control': 'no-store' });
+        return res.end(GIF);
       case 'codes/b':
       case 'codes/s':
       case 'codes/semi':

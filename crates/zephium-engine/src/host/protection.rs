@@ -22,6 +22,20 @@ impl EngineHost {
     pub(crate) fn set_view_protection(&mut self, id: ItemId, protection: EffectiveProtection) {
         if self.views.contains_key(&id) {
             self.view_protections.insert(id, protection);
+            self.give_view_protection(id);
         }
+    }
+
+    /// Hands a live view's navigations what is kept for it, so its next
+    /// navigation follows it with no reload.
+    pub(super) fn give_view_protection(&self, id: ItemId) {
+        #[cfg(target_os = "macos")]
+        if let (Some(view), Some(protection)) =
+            (self.views.get(&id), self.view_protections.get(&id))
+        {
+            view.protection.set(Some(*protection));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = id;
     }
 }

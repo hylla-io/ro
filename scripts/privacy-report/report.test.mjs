@@ -104,3 +104,16 @@ test('the diff lists only what changed', () => {
   ]);
   assert.deepEqual(diffPublished(null, next), ['Nothing is published yet, so there is nothing to compare.']);
 });
+
+test('the referrer rows: a strict room sends none, an ordinary one the site only, the new page\'s own load recorded', () => {
+  const run = results();
+  run.mac.probes.referrer = {
+    ordinary: { label: 'ordinary room, link to another site sends the site only', expected: 'http://127.0.0.1:1/', observed: 'http://127.0.0.1:1/', pass: true },
+    strict: { label: 'strict room, link to another site sends no Referer', expected: 'none', observed: 'http://127.0.0.1:1/', pass: false },
+    strictSubresource: { label: "strict room, the new page's own picture (recorded, not judged)", expected: 'recorded only', observed: 'none', pass: null },
+  };
+  const rows = allChecks(run).filter((c) => c.id.startsWith('referrer-'));
+  assert.deepEqual(rows.map((c) => [c.id, c.pass]), [['referrer-ordinary', true], ['referrer-strict', false], ['referrer-strictSubresource', null]]);
+  assert.equal(rows[1].label, 'Referrer: strict room, link to another site sends no Referer');
+  assert.deepEqual(validate(run), []);
+});

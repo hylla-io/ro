@@ -117,6 +117,9 @@ export function macChecks(mac) {
   for (const [name, item] of Object.entries(mac.probes?.trackingCodes ?? {})) {
     out.push(check(`codes-${name}`, `Tracking codes: ${item.label}`, item.expected, item.observed, item.pass));
   }
+  for (const [name, item] of Object.entries(mac.probes?.referrer ?? {})) {
+    out.push(check(`referrer-${name}`, `Referrer: ${item.label}`, item.expected, item.observed, item.pass));
+  }
   return out;
 }
 

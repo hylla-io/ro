@@ -136,6 +136,10 @@ export default defineConfig({
               new URL("../crates/ro-agentic/assets/work-human-wall-v1.js", import.meta.url),
               "utf8",
             ),
+            autofillNextSource: readFileSync(
+              new URL("../crates/ro-engine/src/platform/macos/autofill_next.js", import.meta.url),
+              "utf8",
+            ),
             contentStyleSource: readFileSync(
               new URL("../crates/ro-engine/src/host/content_style.js", import.meta.url),
               "utf8",

@@ -48,8 +48,8 @@ const MAX_COORDINATE: f64 = 1_000_000.0;
 /// Space between the field and the chip, in view points.
 const GAP: f64 = 4.0;
 const TITLE: &str = "Fill from Passwords…";
-const HELP: &str = "Opens the Passwords panel for this field. Neither ro nor the page sees a \
-                    password until you pick a login there. Also in Edit > AutoFill Password.";
+const HELP: &str = "Opens the Passwords panel for this field. Filled by your Mac. ro never \
+                    sees or keeps your password. Also in Edit > AutoFill Password.";
 /// Asks the top document whether the field the chip was shown for still has
 /// focus, looking through open shadow roots. A closed one answers no.
 const STILL_FOCUSED: &str = "(() => { \
@@ -530,7 +530,7 @@ fn admit(
     Some((report, origin))
 }
 
-fn current_origin(page: &WKWebView) -> Option<Origin> {
+pub(super) fn current_origin(page: &WKWebView) -> Option<Origin> {
     // SAFETY: a main-thread read of a live view.
     let address = unsafe { page.URL().and_then(|url| url.absoluteString()) }?;
     Origin::of_address(&address.to_string())

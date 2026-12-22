@@ -12,6 +12,8 @@ pub mod downloads;
 pub mod export;
 pub mod extension_data;
 pub mod extensions;
+/// What each field of a web form is for, and which field comes next.
+pub mod form;
 pub mod geometry;
 pub mod http_auth;
 pub mod icon;

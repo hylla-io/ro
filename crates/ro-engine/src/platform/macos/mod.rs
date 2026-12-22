@@ -47,6 +47,7 @@ pub(crate) use automatic_pip::{after_document_fullscreen, automatic_pip};
 pub(crate) use fullscreen::{exit as exit_fullscreen, state as fullscreen_state};
 pub(crate) mod autofill;
 pub(crate) mod autofill_chip;
+pub(crate) mod autofill_next;
 mod content_filter;
 mod credentials;
 mod find;

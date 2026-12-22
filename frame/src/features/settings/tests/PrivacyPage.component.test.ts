@@ -59,6 +59,9 @@ test("the release page offers browsing data that works and none of the previews"
     .toBeVisible();
   await expect.element(page.getByRole("switch", { name: "Strict rooms" })).toBeVisible();
   await expect
+    .element(page.getByRole("switch", { name: "Go to the password after the user name" }))
+    .toBeVisible();
+  await expect
     .element(
       page.getByRole("switch", {
         name: "Tell sites not to sell or share my data (Global Privacy Control)",

@@ -2670,6 +2670,15 @@ impl EngineHost {
                 },
             )
         };
+        // The next-field helper, where the chip is: never in a private window.
+        #[cfg(target_os = "macos")]
+        let autofill_next = if matches!(partition, Partition::Ephemeral(_)) {
+            None
+        } else {
+            crate::platform::macos::autofill_next::AutofillNext::install(
+                &crate::platform::imp::native_webview(&view),
+            )
+        };
         // Private windows run no extensions, so their pages carry no button.
         #[cfg(target_os = "macos")]
         let store_button = if matches!(partition, Partition::Ephemeral(_)) {
@@ -3147,6 +3156,8 @@ impl EngineHost {
             find: None,
             #[cfg(target_os = "macos")]
             _autofill_chip: autofill_chip,
+            #[cfg(target_os = "macos")]
+            autofill_next,
             #[cfg(target_os = "macos")]
             store_button,
             #[cfg(target_os = "windows")]

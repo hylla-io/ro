@@ -322,6 +322,9 @@ struct ObservedView {
     // Before `view`: it removes its button and handler while the view lives.
     #[cfg(target_os = "macos")]
     _autofill_chip: Option<crate::platform::macos::autofill_chip::AutofillChip>,
+    // Before `view`: it removes its handler while the view lives.
+    #[cfg(target_os = "macos")]
+    pub(super) autofill_next: Option<crate::platform::macos::autofill_next::AutofillNext>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     store_button: store_button::StoreButtonSlot,
     // Before `view`: the Ask panel's reader removes its scripts and

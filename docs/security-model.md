@@ -1722,6 +1722,24 @@ These inherited properties must not be overstated:
   no chip. ro cannot list matching logins or offer to save one: without Apple's managed
   browser entitlement no public API does either. Whether the panel narrows its list to
   the page's domain has not been checked on a native build.
+- The next-field helper (macOS 27, on unless `passwords.next-field` is "false"; same
+  views as the chip): when ro opens the panel on an encrypted page (never on the
+  plain-http path), a second script in the AutoFill world, top document only, describes
+  the form around the focused field (tag, type, name, id, autocomplete, label,
+  placeholder, visible, editable, form, frame origin; never a value) and watches that one
+  field. `ro_core::form` classifies the fields. Only a user name leads on, and only to a
+  current-password field of the same form and frame that a person can see and change. A
+  trusted `input` on the watched field with no key press, press, paste, drop, cut or
+  input method since the panel opened counts as the panel's fill; the script then posts
+  "filled <token>" once the page has the keyboard back. ro admits it only from its own
+  view, world and top frame, while the view shows the same origin and has the keyboard;
+  the script moves focus only if the filled field still has it and the target is still
+  connected, visible and editable, and ro then reopens the panel by the same guarded
+  private call. It never submits a form and moves focus at most once per pick. The page
+  sees only that focus move, the same events as a person's Tab without the key press.
+  Its username-classification and visibility checks are heuristics: a page that styles a
+  field to pass them can be chosen, which at worst puts focus on a field of that page's
+  own form; the panel still fills only what the person picks.
 - Arbitrary relying-party passkey registration and assertion require Apple's
   managed `com.apple.developer.web-browser.public-key-credential` entitlement.
   The credential boundary reads the current task's exact signed Boolean before

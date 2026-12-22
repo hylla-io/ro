@@ -7,6 +7,7 @@ import type {
   Command,
   DeleteWarning,
   HistoryEntry,
+  HouseholdDevice,
   ItemView,
   LibraryCommand,
   LibraryReply,
@@ -43,6 +44,8 @@ import { isPairingLink } from "./model/pairing";
 
 export type MockOptions = {
   paired?: boolean;
+  /** Every device of the household, as a Mac that shares it sends them. */
+  household?: HouseholdDevice[];
   empty?: boolean;
   /** Milliseconds a navigation stays loading; 0 settles at once. */
   loadMs?: number;
@@ -370,7 +373,13 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       : SEED.slice(0, 4).map(([url, title], at) => tab(url, title, { canGoBack: at === 0 })),
     activeId: null,
     sync: options.paired
-      ? { paired: true, enabled: true, lastSyncAt: now() - 240, macName: "MacBook Pro" }
+      ? {
+          paired: true,
+          enabled: true,
+          lastSyncAt: now() - 240,
+          macName: "MacBook Pro",
+          ...(options.household ? { household: options.household } : {}),
+        }
       : { paired: false, enabled: false },
     settings: {
       searchEngine: "duckduckgo",
@@ -1061,7 +1070,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
           stage: "waiting",
           macName: "MacBook Pro",
           code: "472 915",
-          message: "Check that your Mac shows 472 915, then click Approve on the Mac.",
+          message: "Check that your Mac shows 472 915, then click Allow on the Mac.",
         },
       };
       emit();
@@ -1081,6 +1090,14 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     sync_now: () => {
       if (!state.sync.paired || !state.sync.enabled) throw new Error("not syncing");
       state.sync = { ...state.sync, lastSyncAt: now(), lastError: null };
+      // As native: a sync runs the rooms' exchange with the Mac too, so the
+      // rooms read as synced from then on.
+      library.sync = {
+        ...library.sync,
+        macSupported: true,
+        lastExchangeAt: now(),
+        lastError: null,
+      };
       emit();
       return copyOf(state.sync);
     },

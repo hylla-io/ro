@@ -44,5 +44,7 @@ pub const PING_PATH: &str = "/v1/ping";
 pub const RUN_START_PATH: &str = "/v1/run/start";
 /// The events of an attempt after a number.
 pub const RUN_EVENTS_PATH: &str = "/v1/run/events";
+/// The introductions waiting for the caller ([`hushall::introduce`]).
+pub const INTRODUCTIONS_PATH: &str = "/v1/introductions";
 /// The device id the bench signs its control calls as.
 pub const BENCH_ID: &str = "bench";

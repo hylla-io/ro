@@ -11,6 +11,8 @@
 //! - [`Lease`]: how long a runner may go on unheard, sleep included.
 //! - [`Member`]: one device's copy and the exchange between two devices.
 //! - [`run`]: the messages of running work on another computer.
+//! - [`introduce`]: a device two others trust gives them a secret for each
+//!   other.
 //! - `sim` (feature `sim`): a seeded simulated network and clock.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -20,6 +22,7 @@ mod choose;
 mod clock;
 mod household;
 mod id;
+pub mod introduce;
 mod lease;
 mod member;
 #[cfg(any(test, feature = "sim"))]

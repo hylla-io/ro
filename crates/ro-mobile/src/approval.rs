@@ -227,20 +227,20 @@ pub fn poll_delay(attempt: u32) -> Duration {
     Duration::from_secs(POLL_SECONDS[at])
 }
 
-/// "Check that your Mac shows 472 915, then click Approve on the Mac."
+/// "Check that your Mac shows 472 915, then click Allow on the Mac."
 pub fn waiting_message(code: &str) -> String {
-    format!("Check that your Mac shows {code}, then click Approve on the Mac.")
+    format!("Check that your Mac shows {code}, then click Allow on the Mac.")
 }
 
 /// What the person reads once a pairing stopped; the pairing is forgotten.
 pub fn ended_message(ended: &Ended) -> String {
     match ended {
         Ended::Rejected => {
-            "Your Mac did not approve this pairing. To try again, show a new code on your Mac."
+            "Your Mac did not allow this pairing. To try again, show a new code on your Mac."
                 .into()
         }
         Ended::Expired => {
-            "Nobody approved this pairing on your Mac within ten minutes. Show a new code on your Mac and scan it again.".into()
+            "Nobody allowed this pairing on your Mac within ten minutes. Show a new code on your Mac and scan it again.".into()
         }
         Ended::CodeGone => {
             "This code no longer works. Show a new code on your Mac and scan it again.".into()
@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(shown.stage, PairingStage::Waiting);
         assert_eq!(
             shown.message,
-            "Check that your Mac shows 341 293, then click Approve on the Mac."
+            "Check that your Mac shows 341 293, then click Allow on the Mac."
         );
 
         assert!(matches!(

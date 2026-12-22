@@ -1,6 +1,6 @@
 /*
  * What the sidebar and the space editor say about linked devices. English
- * only for now, like Settings › Sync (features/settings/lib/sync.ts): these
+ * only for now, like parts of Settings › Your devices (features/settings/lib/sync.ts): these
  * move to the message catalogs when sync is translated.
  */
 export const devicesCopy = {
@@ -23,7 +23,7 @@ export const devicesCopy = {
   open: (title: string, name: string) => `Open ${title} from ${name}`,
   inFront: "In front",
   spaceSpreads:
-    "It is also deleted on your linked devices. For 30 days you can bring it back from Settings › Sync, or from any of them.",
+    "It is also deleted on your linked devices. For 30 days you can bring it back from Settings › Your devices, or from any of them.",
   undoEssentials: (title: string, count: number) =>
     count > 1
       ? `${count} pages removed from Essentials on all linked devices`
@@ -38,7 +38,7 @@ export const devicesCopy = {
       : `${title} closed on all linked devices`,
   undo: "Undo",
   undoNamed: (line: string) => `Undo: ${line}`,
-  undoFailed: "It could not be put back. Find it in Settings › Sync.",
+  undoFailed: "It could not be put back. Find it in Settings › Your devices.",
   dismiss: "Dismiss",
   untitled: "Page",
 } as const;

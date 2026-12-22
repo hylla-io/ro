@@ -235,7 +235,8 @@ pub(crate) fn view_of(
         .iter()
         .filter_map(|(device_id, member)| {
             let device = household.device(&hushall::DeviceId::new(member.as_str()).ok()?)?;
-            Some((device_id.clone(), (device.name, device.kind)))
+            // A phone that takes part is bound too; it is no computer.
+            household::is_computer(&device).then(|| (device_id.clone(), (device.name, device.kind)))
         })
         .collect();
     HouseholdView {
@@ -606,9 +607,14 @@ mod tests {
     #[test]
     fn the_keeper_lists_only_what_is_not_linked_here_and_names_itself() {
         let linked: HashSet<String> = ["air_device".to_owned(), "phone".to_owned()].into();
-        let members = HashMap::from([("air_device".to_owned(), "air".to_owned())]);
+        // The phone takes part itself, as the member it was linked as.
+        let members = HashMap::from([
+            ("air_device".to_owned(), "air".to_owned()),
+            ("phone".to_owned(), "phone".to_owned()),
+        ]);
         let view = view_of(&household(), "studio", "Studio", &linked, &members, &[], 1);
         assert_eq!(view.keeper.as_deref(), Some("Studio"));
+        assert_eq!(view.computers.get("phone"), None, "a phone is no computer");
         assert!(!view.own_rooms);
         assert!(view.others.is_empty(), "every device is linked here");
         assert_eq!(

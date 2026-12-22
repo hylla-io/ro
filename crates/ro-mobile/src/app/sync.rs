@@ -17,6 +17,7 @@ use tauri::{AppHandle, Manager};
 use super::{device_model, emit_notice, emit_state, library, lock, pages, Shared};
 use crate::backend::Backend;
 use crate::contract::SyncStatus;
+use crate::household_sync::LinkHousehold;
 use crate::library_sync::{after_history, LinkExchange};
 use crate::schedule::{Schedule, Scope, Trigger};
 
@@ -148,10 +149,30 @@ pub(crate) fn run(
             }
             _ => None,
         };
+        // The household, when the Mac shares it; on a full run only. Which
+        // Mac the rooms come from does not change.
+        if let Some(service) = shared.household() {
+            if scope == Scope::Full && history.as_ref().is_none_or(after_history) {
+                let kind = device_model();
+                let name = shared.model().device_name.clone();
+                // A failure here shows nowhere: history and rooms say how
+                // the Mac answered, and the list keeps what it last read.
+                let _ = service.sync(
+                    &mut LinkHousehold { link },
+                    ro_sync::household::phone::PhoneMe {
+                        kind: kind.as_deref(),
+                        name: name.as_deref(),
+                    },
+                    Instant::now(),
+                );
+            }
+        }
         (history, exchanged)
     };
+    let household = super::household_devices(&shared, link);
     let status = {
         let mut model = shared.model();
+        model.sync.household = household;
         match history {
             Some(Ok(report)) => {
                 model.sync.last_sync_at = Some(report.synced_at);

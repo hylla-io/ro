@@ -151,6 +151,34 @@ const HOUSEHOLD_SCHEMA: &str = "
 ";
 /// The tables [`HOUSEHOLD_SCHEMA`] makes.
 const HOUSEHOLD_TABLES: [&str; 3] = ["household", "household_members", "household_links"];
+/// The introduction tables (`crate::household`), added to version 4 files
+/// as they are, as the household tables were:
+///
+/// - `introductions`: the pairs this computer introduced, by the member ids
+///   of the two sides in id order, with the secret it made for them. Kept
+///   until a side leaves, so a side that was away gets it when it next
+///   calls.
+/// - `pair_secrets`: the secrets other computers gave this one, one for each
+///   device it was introduced to, by that device's member id.
+const INTRODUCTION_SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS introductions (
+        id TEXT PRIMARY KEY,
+        a TEXT NOT NULL,
+        b TEXT NOT NULL,
+        secret BLOB NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE (a, b)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS pair_secrets (
+        device TEXT PRIMARY KEY,
+        id TEXT NOT NULL,
+        secret BLOB NOT NULL,
+        introduced_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    ) STRICT;
+";
+/// The tables [`INTRODUCTION_SCHEMA`] makes.
+const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 
 /// Answered edits remembered, so a resent edit is answered, not applied
 /// again; past this the oldest go.
@@ -448,6 +476,16 @@ impl Sidecar {
         if usize::try_from(present).ok() != Some(HOUSEHOLD_TABLES.len()) {
             let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
             transaction.execute_batch(HOUSEHOLD_SCHEMA)?;
+            transaction.commit()?;
+        }
+        let present: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (?1, ?2)",
+            INTRODUCTION_TABLES,
+            |row| row.get(0),
+        )?;
+        if usize::try_from(present).ok() != Some(INTRODUCTION_TABLES.len()) {
+            let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            transaction.execute_batch(INTRODUCTION_SCHEMA)?;
             transaction.commit()?;
         }
         Ok(Self { conn })
@@ -1408,9 +1446,128 @@ impl Sidecar {
     pub fn renew_member_id(&self) -> Result<String, SidecarError> {
         let transaction = self.conn.unchecked_transaction()?;
         transaction.execute("DELETE FROM meta WHERE key = ?1", [MEMBER_ID_KEY])?;
-        transaction.execute_batch("DELETE FROM household; DELETE FROM household_links;")?;
+        transaction.execute_batch(
+            "DELETE FROM household; DELETE FROM household_links;
+             DELETE FROM introductions; DELETE FROM pair_secrets;",
+        )?;
         transaction.commit()?;
         self.member_id()
+    }
+}
+
+/// A pair this computer introduced, as kept in `introductions`.
+pub struct MadeIntroduction {
+    pub id: String,
+    /// The member ids of the two sides, in id order.
+    pub a: String,
+    pub b: String,
+    /// The secret the two share; it never leaves this computer unsealed.
+    pub secret: Zeroizing<Vec<u8>>,
+}
+
+/// A secret another computer gave this one for a device, as kept in
+/// `pair_secrets`.
+pub struct PairSecret {
+    /// The member id of the device it is shared with.
+    pub device: String,
+    /// The introduction it came in.
+    pub id: String,
+    pub secret: Zeroizing<Vec<u8>>,
+    /// The member id of the computer that introduced the two.
+    pub introduced_by: String,
+    pub created_at: i64,
+}
+
+impl Sidecar {
+    /// The pairs this computer introduced.
+    pub fn introductions(&self) -> Result<Vec<MadeIntroduction>, SidecarError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, a, b, secret FROM introductions ORDER BY a, b")?;
+        let made = statement
+            .query_map([], |row| {
+                Ok(MadeIntroduction {
+                    id: row.get(0)?,
+                    a: row.get(1)?,
+                    b: row.get(2)?,
+                    secret: Zeroizing::new(row.get(3)?),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(made)
+    }
+
+    /// Keeps a new introduction of `a` and `b` (in id order); false when
+    /// the pair already has one, which stays.
+    pub fn add_introduction(
+        &self,
+        id: &str,
+        a: &str,
+        b: &str,
+        secret: &[u8],
+        now: i64,
+    ) -> Result<bool, SidecarError> {
+        Ok(self.conn.execute(
+            "INSERT OR IGNORE INTO introductions(id, a, b, secret, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, a, b, secret, now],
+        )? > 0)
+    }
+
+    /// Forgets the introduction `id`; true when one went.
+    pub fn drop_introduction(&self, id: &str) -> Result<bool, SidecarError> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM introductions WHERE id = ?1", [id])?
+            > 0)
+    }
+
+    /// The secrets other computers gave this one, by device.
+    pub fn pair_secrets(&self) -> Result<Vec<PairSecret>, SidecarError> {
+        let mut statement = self.conn.prepare(
+            "SELECT device, id, secret, introduced_by, created_at FROM pair_secrets
+             ORDER BY device",
+        )?;
+        let kept = statement
+            .query_map([], |row| {
+                Ok(PairSecret {
+                    device: row.get(0)?,
+                    id: row.get(1)?,
+                    secret: Zeroizing::new(row.get(2)?),
+                    introduced_by: row.get(3)?,
+                    created_at: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(kept)
+    }
+
+    /// Keeps the secret introduction `id` gave for `device`, in place of
+    /// any held for it.
+    pub fn keep_pair_secret(
+        &self,
+        device: &str,
+        id: &str,
+        secret: &[u8],
+        introduced_by: &str,
+        now: i64,
+    ) -> Result<(), SidecarError> {
+        self.conn.execute(
+            "INSERT INTO pair_secrets(device, id, secret, introduced_by, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(device) DO UPDATE SET id = excluded.id, secret = excluded.secret,
+                 introduced_by = excluded.introduced_by, created_at = excluded.created_at",
+            params![device, id, secret, introduced_by, now],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets the secret held for `device`; true when one went.
+    pub fn forget_pair_secret(&self, device: &str) -> Result<bool, SidecarError> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM pair_secrets WHERE device = ?1", [device])?
+            > 0)
     }
 }
 
@@ -2228,5 +2385,71 @@ mod tests {
         sidecar.revoke(&air).unwrap();
         assert!(sidecar.household_members().unwrap().is_empty());
         assert!(sidecar.bind_member(&mini, "air").unwrap(), "free again");
+    }
+
+    #[test]
+    fn a_file_from_before_introductions_gains_their_tables_and_keeps_its_household() {
+        let dir = tempfile::tempdir().unwrap();
+        let member = {
+            let sidecar = Sidecar::open(dir.path()).unwrap();
+            let member = sidecar.member_id().unwrap();
+            // As the build with the household and no introductions left it.
+            sidecar
+                .conn
+                .execute_batch("DROP TABLE introductions; DROP TABLE pair_secrets;")
+                .unwrap();
+            member
+        };
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let version: i64 = sidecar
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION, "an older build still opens it");
+        for table in INTRODUCTION_TABLES {
+            assert_eq!(sidecar.rows(table), 0, "{table}");
+        }
+        assert_eq!(sidecar.member_id().unwrap(), member);
+
+        // One introduction per pair; a second for the same pair is refused.
+        assert!(sidecar
+            .add_introduction("i1", "air", "phone", &[1; 32], 5)
+            .unwrap());
+        assert!(!sidecar
+            .add_introduction("i2", "air", "phone", &[2; 32], 6)
+            .unwrap());
+        let made = sidecar.introductions().unwrap();
+        assert_eq!(
+            (made.len(), made[0].id.as_str(), made[0].secret.as_slice()),
+            (1, "i1", &[1u8; 32][..])
+        );
+        assert!(sidecar.drop_introduction("i1").unwrap());
+        assert!(!sidecar.drop_introduction("i1").unwrap());
+
+        // A secret given for a device replaces the one held for it.
+        sidecar
+            .keep_pair_secret("phone", "i1", &[1; 32], "studio", 5)
+            .unwrap();
+        sidecar
+            .keep_pair_secret("phone", "i2", &[2; 32], "studio", 6)
+            .unwrap();
+        let held = sidecar.pair_secrets().unwrap();
+        assert_eq!(
+            (
+                held.len(),
+                held[0].id.as_str(),
+                held[0].secret.as_slice(),
+                held[0].created_at
+            ),
+            (1, "i2", &[2u8; 32][..], 6)
+        );
+        // Joining again after a removal forgets them all.
+        sidecar
+            .add_introduction("i3", "air", "phone", &[3; 32], 7)
+            .unwrap();
+        sidecar.renew_member_id().unwrap();
+        assert_eq!(sidecar.rows("introductions"), 0);
+        assert_eq!(sidecar.rows("pair_secrets"), 0);
+        assert!(sidecar.forget_pair_secret("phone").is_ok_and(|gone| !gone));
     }
 }

@@ -14,6 +14,7 @@ pub mod camera;
 pub mod contract;
 pub mod copy_link;
 pub mod data_store;
+pub mod household_sync;
 pub mod input;
 pub mod layout;
 pub mod library_contract;

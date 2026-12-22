@@ -20,19 +20,32 @@
 //! A removal made on any computer spreads with the next exchange. A
 //! computer that learns of one stops answering that device at once
 //! ([`apply_removals`]).
+//!
+//! Phones take part too ([`phone`]): a phone that sees the feature in the
+//! hello exchanges with the computer it is paired with, names itself, and
+//! reads the whole record. That computer introduces each phone that takes
+//! part to each other computer that does ([`hushall::introduce`]): it makes
+//! a secret for the two and hands it to each, sealed with the key that side
+//! signs with, in the answer to its next exchange. Neither side is asked
+//! again; a removal of either side, or of the computer that introduced
+//! them, ends it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
+use hushall::introduce::{self, Introduction, Pair};
 use hushall::{
     Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member, Record,
     Store, Thing,
 };
 use serde_json::{json, Value};
+use zeroize::Zeroizing;
 
 use crate::client::{self, Connection, PairingLink, SyncError};
 use crate::sidecar::{KeptLink, Sidecar, SidecarError};
 use crate::wire::{self, HouseholdRequest, HouseholdResponse, FEATURE_HOUSEHOLD, HOUSEHOLD_PATH};
+
+pub mod phone;
 
 /// The household core, for the app's glue.
 pub use hushall;
@@ -198,12 +211,12 @@ fn tend_keeper(
     let names = sidecar.chosen_names()?;
     for device in sidecar.devices()? {
         // A computer speaks for itself; a phone that never said its kind is
-        // listed once it does.
-        let (true, None, Some(kind)) = (
-            device.linked(),
-            members.get(&device.id),
-            kinds.get(&device.id),
-        ) else {
+        // listed once it does. A phone that takes part is the member it was
+        // linked as, and keeps its label until it names itself.
+        let computer = members
+            .get(&device.id)
+            .is_some_and(|member| *member != device.id);
+        let (true, false, Some(kind)) = (device.linked(), computer, kinds.get(&device.id)) else {
             continue;
         };
         let Ok(phone) = DeviceId::new(device.id.as_str()) else {
@@ -259,7 +272,139 @@ pub fn apply_removals(sidecar: &Sidecar, household: &Household) -> Result<usize,
             gone += 1;
         }
     }
+    // An introduction ends with either side, and with the computer that
+    // made it: that one knows the secret too.
+    for kept in sidecar.pair_secrets()? {
+        if (removed(&kept.device) || removed(&kept.introduced_by))
+            && sidecar.forget_pair_secret(&kept.device)?
+        {
+            gone += 1;
+        }
+    }
+    for made in sidecar.introductions()? {
+        if removed(&made.a) || removed(&made.b) {
+            sidecar.drop_introduction(&made.id)?;
+        }
+    }
     Ok(gone)
+}
+
+/// Whether a device in the household is a computer, by the kind it says
+/// or was linked as. Only a computer and a phone are introduced.
+pub fn is_computer(device: &hushall::Device) -> bool {
+    device
+        .shown_kind()
+        .and_then(crate::identity::DeviceKind::parse)
+        .is_some_and(|kind| !kind.is_handheld())
+}
+
+/// The devices linked here that take part in the household themselves
+/// (each has exchanged it once), by member id.
+fn taking_part(sidecar: &Sidecar) -> Result<BTreeSet<DeviceId>, SidecarError> {
+    let linked: HashSet<String> = sidecar
+        .devices()?
+        .into_iter()
+        .filter(crate::sidecar::Device::linked)
+        .map(|device| device.id)
+        .collect();
+    Ok(sidecar
+        .household_members()?
+        .into_iter()
+        .filter(|(device, _)| linked.contains(device))
+        .filter_map(|(_, member)| DeviceId::new(member).ok())
+        .collect())
+}
+
+/// Makes a secret for each phone and computer this computer introduces and
+/// holds none for yet, and forgets those of pairs it no longer introduces.
+fn introduce_pairs(
+    sidecar: &Sidecar,
+    household: &Household,
+    own: &DeviceId,
+    now: i64,
+) -> Result<(), SidecarError> {
+    let wanted = introduce::wanted(household, own, &taking_part(sidecar)?, |x, y| {
+        is_computer(x) != is_computer(y)
+    });
+    let mut held = BTreeSet::new();
+    for made in sidecar.introductions()? {
+        match made_pair(&made.a, &made.b) {
+            Some(pair) if wanted.contains(&pair) => {
+                held.insert(pair);
+            }
+            _ => {
+                sidecar.drop_introduction(&made.id)?;
+            }
+        }
+    }
+    for pair in wanted.difference(&held) {
+        let id = crate::auth::new_id()?;
+        let secret = Zeroizing::new(crate::auth::random_bytes::<{ crate::auth::SECRET_BYTES }>()?);
+        sidecar.add_introduction(
+            &id,
+            pair.a().as_str(),
+            pair.b().as_str(),
+            secret.as_slice(),
+            now,
+        )?;
+    }
+    Ok(())
+}
+
+fn made_pair(a: &str, b: &str) -> Option<Pair> {
+    Pair::new(DeviceId::new(a).ok()?, DeviceId::new(b).ok()?)
+}
+
+/// The introductions waiting for member `to`, each sealed with `key`, the
+/// secret `to` signs with here; those it says it holds (`have`) stay out.
+fn introductions_for(
+    sidecar: &Sidecar,
+    own: &DeviceId,
+    to: &DeviceId,
+    key: &[u8],
+    have: &[String],
+) -> Result<Vec<Introduction>, SidecarError> {
+    let mut waiting = Vec::new();
+    for made in sidecar.introductions()? {
+        if waiting.len() == introduce::MAX_INTRODUCTIONS {
+            break;
+        }
+        let Some(pair) = made_pair(&made.a, &made.b) else {
+            continue;
+        };
+        let Some(with) = pair.other(to) else {
+            continue;
+        };
+        if have.contains(&made.id) {
+            continue;
+        }
+        let label = introduce::seal_label(&made.id, to, with);
+        let sealed = hushall_auth::seal(key, &label, &made.secret)?;
+        waiting.push(Introduction {
+            id: made.id,
+            with: with.clone(),
+            by: own.clone(),
+            sealed: crate::auth::b64(&sealed),
+        });
+    }
+    Ok(waiting)
+}
+
+/// The secret in an introduction for `me` that came from `from`, opened
+/// with `key`, the secret `me` signs with there; None when `me` does not
+/// take it ([`introduce::check`]) or the box does not open.
+pub(crate) fn opened(
+    household: &Household,
+    me: &DeviceId,
+    from: &DeviceId,
+    key: &[u8],
+    introduction: &Introduction,
+) -> Option<Zeroizing<Vec<u8>>> {
+    introduce::check(household, me, from, introduction).ok()?;
+    let sealed = crate::auth::unb64(&introduction.sealed)?;
+    let label = introduce::seal_label(&introduction.id, me, &introduction.with);
+    let secret = hushall_auth::open(key, &label, &sealed)?;
+    (secret.len() == crate::auth::SECRET_BYTES).then_some(secret)
 }
 
 /// Answers a household exchange from linked device `device_id`, whose
@@ -307,6 +452,11 @@ pub fn answer(
     sidecar.keep(&made)?;
     sidecar.keep(&exchanged.kept)?;
     apply_removals(sidecar, member.household())?;
+    introduce_pairs(sidecar, member.household(), &own, clock_secs(clock))?;
+    let key = sidecar
+        .device_secret(device_id)?
+        .ok_or(HouseholdError::NotThatMember)?;
+    let introductions = introductions_for(sidecar, &own, &from, &key, &request.introduced)?;
     let mut reply: Value =
         serde_json::from_slice(&reply).map_err(|_| HouseholdError::Unreadable)?;
     let Some(fields) = reply.as_object_mut() else {
@@ -314,6 +464,9 @@ pub fn answer(
     };
     fields.insert("wire".into(), json!(wire::WIRE_VERSION));
     fields.insert("member".into(), json!(own.as_str()));
+    if !introductions.is_empty() {
+        fields.insert("introductions".into(), json!(introductions));
+    }
     serde_json::to_vec(&reply).map_err(|_| HouseholdError::Unreadable)
 }
 
@@ -474,6 +627,16 @@ fn prepare(
     fields.insert("wire".into(), json!(wire::WIRE_VERSION));
     fields.insert("device_id".into(), json!(kept.link.device_id));
     fields.insert("member".into(), json!(own.as_str()));
+    let introduced: Vec<String> = sidecar
+        .pair_secrets()?
+        .into_iter()
+        .filter(|held| held.introduced_by == peer.as_str())
+        .map(|held| held.id)
+        .take(introduce::MAX_INTRODUCTIONS)
+        .collect();
+    if !introduced.is_empty() {
+        fields.insert("introduced".into(), json!(introduced));
+    }
     let body = serde_json::to_vec(&body).map_err(|_| HouseholdError::Unreadable)?;
     Ok(Ok(Prepared {
         member,
@@ -554,6 +717,24 @@ pub(crate) fn exchange_by(
         .map_err(|_| HouseholdError::Unreadable)?;
     sidecar.keep(&exchanged.kept)?;
     apply_removals(sidecar, member.household())?;
+    let own = member.me().clone();
+    for introduction in &response.introductions {
+        if let Some(secret) = opened(
+            member.household(),
+            &own,
+            &keeper,
+            kept.link.secret(),
+            introduction,
+        ) {
+            sidecar.keep_pair_secret(
+                introduction.with.as_str(),
+                &introduction.id,
+                &secret,
+                keeper.as_str(),
+                clock_secs(clock),
+            )?;
+        }
+    }
     Ok(Reach::Ok)
 }
 
@@ -585,7 +766,8 @@ pub fn linked_computers(sidecar: &Sidecar) -> Result<HashMap<String, SaidOfItsel
         .into_iter()
         .filter_map(|(device_id, member)| {
             let device = household.device(&DeviceId::new(member).ok()?)?;
-            Some((device_id, (device.name, device.kind)))
+            // A phone that takes part is a member too, but no computer.
+            is_computer(&device).then_some((device_id, (device.name, device.kind)))
         })
         .collect())
 }

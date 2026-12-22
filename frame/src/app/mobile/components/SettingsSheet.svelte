@@ -13,6 +13,7 @@
   import { isPairingLink } from "../model/pairing";
   import AppletsGroup from "./AppletsGroup.svelte";
   import DeviceName from "./DeviceName.svelte";
+  import HouseholdList from "./HouseholdList.svelte";
   import LoginSets from "./LoginSets.svelte";
   import Sheet from "./Sheet.svelte";
   import SpacesSync from "./SpacesSync.svelte";
@@ -204,6 +205,9 @@
           <strong>{sync.macName ? copy.syncedWith(sync.macName) : copy.pairedMac}</strong>
           <span class:error={!!sync.lastError} role="status">{status}</span>
         </div>
+        {#if sync.household?.length}
+          <HouseholdList devices={sync.household} />
+        {/if}
         <div class="row">
           <Switch
             label={copy.syncEnabled}

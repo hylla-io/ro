@@ -29,6 +29,8 @@ const PREFS_FILE: &str = "settings.json";
 const LINK_FILE: &str = "pairing-link";
 /// A pairing that waits for the Mac's approval ([`PendingPairing`]).
 const PENDING_FILE: &str = "pairing-pending";
+/// This device's copy of the household ([`crate::household_sync`]).
+pub(crate) const HOUSEHOLD_FILE: &str = "household.json";
 const MAX_PENDING_FILE_BYTES: u64 = 8 * 1024;
 const MAX_TABS_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PREFS_FILE_BYTES: u64 = 64 * 1024;
@@ -411,9 +413,11 @@ impl AppFiles {
             .map_err(|error| format!("the pairing could not be saved: {error}"))
     }
 
-    /// Forgets the pairing, and one waiting for approval. History stays.
+    /// Forgets the pairing, and one waiting for approval, and what this
+    /// device knew of the household through it. History stays.
     pub fn unpair(&self) -> std::io::Result<()> {
         remove(&self.dir.join(LINK_FILE))?;
+        remove(&self.dir.join(HOUSEHOLD_FILE))?;
         self.clear_pending()
     }
 }
@@ -448,6 +452,7 @@ pub fn sync_status(
         last_error: link.and(last_error),
         mac_name: link.and_then(mac_name),
         pairing: None,
+        household: Vec::new(),
     }
 }
 

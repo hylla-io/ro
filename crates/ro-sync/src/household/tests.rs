@@ -615,4 +615,89 @@ mod loopback {
             Err(SyncError::MacFailed(404))
         ));
     }
+
+    /// A phone paired today, with this build: it reads the hello, and only
+    /// when the computer names the household does it exchange it; its
+    /// history and rooms sync as before either way.
+    fn phone_on(computer: &Computer) -> (PairingLink, Option<phone::PhoneHousehold>) {
+        let paired = computer.sidecar.add_device("iPhone", 1).unwrap();
+        let link = link_for(computer, &paired.id, &paired.secret);
+        let mut library = crate::library::PhoneLibrary::default();
+        let synced = client::sync_state(
+            &link,
+            &mut library,
+            Some(Presence::default()),
+            Introduction {
+                kind: Some("iPhone"),
+                name: None,
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(matches!(synced, client::StateSync::Synced { .. }));
+        let hello = client::hello(&link).unwrap();
+        if !hello.features.iter().any(|f| f == FEATURE_HOUSEHOLD) {
+            return (link, None);
+        }
+        let mut kept = phone::PhoneHousehold::default();
+        phone::exchange(
+            &link,
+            &mut kept,
+            phone::PhoneMe {
+                kind: Some("iPhone"),
+                name: Some("Pocket"),
+            },
+            &hushall::SystemClock::new(),
+        )
+        .unwrap();
+        (link, Some(kept))
+    }
+
+    #[test]
+    fn a_new_phone_reads_the_household_from_a_new_computer_and_never_asks_an_old_one() {
+        // New phone, computer from before: no feature, so no call.
+        let old = computer(false);
+        let (link, kept) = phone_on(&old);
+        assert_eq!(kept, None);
+        assert_eq!(read(&old.sidecar).unwrap().records().count(), 0);
+        let phone_dir = tempfile::tempdir().unwrap();
+        assert!(client::sync_once(store_with_profile().0, phone_dir.path(), &link).is_ok());
+
+        // New phone, new computer, with a second computer that joined: the
+        // phone lists all three over the real listener and is introduced.
+        let studio = computer(true);
+        let air_dir = tempfile::tempdir().unwrap();
+        let air = Sidecar::open(air_dir.path()).unwrap();
+        let (air_device, linked) = ask(&studio, "Air");
+        studio
+            .sidecar
+            .approve(&air_device, auth::now_unix())
+            .unwrap();
+        check_join(&air, &linked, auth::now_unix()).unwrap();
+        let clock = hushall::SystemClock::new();
+        exchange_all(&air, &me("Air"), &clock).unwrap();
+        let (link, kept) = phone_on(&studio);
+        let mut kept = kept.expect("the computer names the household");
+        let listed: Vec<(Option<String>, bool, bool)> = kept
+            .devices(&link.device_id)
+            .into_iter()
+            .map(|d| (d.name, d.keeps_rooms, d.known_through.is_some()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Some("Studio Mac".into()), true, false),
+                (Some("Pocket".into()), false, false),
+                (Some("Air".into()), false, true),
+            ]
+        );
+        exchange_all(&air, &me("Air"), &clock).unwrap();
+        assert_eq!(
+            air.pair_secrets().unwrap()[0].secret.to_vec(),
+            auth::unb64(&kept.known[0].secret).unwrap()
+        );
+        // Again: nothing new, and the rooms still come from Studio alone.
+        let again = phone::exchange(&link, &mut kept, phone::PhoneMe::default(), &clock).unwrap();
+        assert_eq!(again.introduced, 0);
+    }
 }

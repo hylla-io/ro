@@ -188,6 +188,37 @@ pub struct SyncStatus {
     /// one that just ended unapproved. `paired` stays false for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing: Option<PairingStatus>,
+    /// Every device of the household, as its record lists them, once the
+    /// Mac shares it ([`crate::household_sync`]); empty before, and with a
+    /// Mac from before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub household: Vec<HouseholdDevice>,
+}
+
+/// One device as Settings › Your devices lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HouseholdDevice {
+    pub id: String,
+    /// The name it says, or the one it was linked under; None when it gave
+    /// neither yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What it says it is: "mac", "windows", "linux", "iPhone", "iPad".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// It is this device.
+    #[serde(default)]
+    pub this_device: bool,
+    /// It keeps the rooms: this device gets rooms and tabs from it.
+    #[serde(default)]
+    pub keeps_rooms: bool,
+    /// When the Mac last heard from it, Unix seconds, where the Mac said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<i64>,
+    /// The name of the computer that introduced this device to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_through: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

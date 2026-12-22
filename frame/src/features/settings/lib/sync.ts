@@ -1,9 +1,12 @@
-import type { SyncLinkRefusal, SyncRemoved, SyncTailscale } from "$shared/ipc/bindings";
+import type { SyncRemoved, SyncTailscale } from "$shared/ipc/bindings";
 import { formatLocale } from "$shared/lib/format-locale";
 
 /*
- * Settings › Sync, in words. English only for now, like the phone app's
- * chrome: these move to the message catalogs when sync is translated.
+ * Settings › Your devices, in words. The devices, the requests and adding a
+ * device are in the message catalogs (messages/*.json, keys sync_*), read by
+ * the components: this module ships with the browser's startup code, so a
+ * message read here would add a request at launch. The rows below are
+ * English only for now and move there when they are translated.
  */
 export const syncCopy = {
   macNote: "Sync runs over Tailscale, between your own devices. Nothing goes through a cloud.",
@@ -18,7 +21,11 @@ export const syncCopy = {
   } satisfies Record<SyncTailscale, unknown>,
   checkAgain: "Check again",
   syncTitle: "Sync history",
-  syncHelp: "Linked devices send and receive history while ro runs.",
+  // The switch stops the listener and every exchange (ro-sync's server and
+  // the household), so off means nothing syncs. Computers that joined each
+  // other share only the list of devices: each keeps its own rooms.
+  syncHelp:
+    "While ro is open, the phones and tablets linked here sync history, rooms, Essentials and tabs with this computer. Your computers share only the list of devices, not history or rooms. Off: nothing syncs, and devices stay linked.",
   carefulTitle: "Keep what other devices remove",
   carefulHelp:
     "Off: removing an Essential, a kept tab or a room on any device removes it on all of them, and any device can bring it back for 30 days from Recently removed. On: what another device removes stays here as an open tab, and a room goes only when it is empty. Every device uses this setting.",
@@ -36,73 +43,6 @@ export const syncCopy = {
   restoreLabel: (name: string) => `Restore ${name}`,
   restored: (name: string) => `Restored ${name}`,
   restoreFailed: "It was not restored. It may be back already, or its 30 days are over.",
-  devicesGroup: "Linked devices",
-  devicesNote: "A linked device syncs until you remove it.",
-  noDevices: "No device is linked yet.",
-  lastSynced: (when: string) => `Last synced ${when}`,
-  // Approved, but the device has not reached the Mac since: it may have
-  // given up. It reads as linked only once the Mac heard from it.
-  notHeardFrom: "Approved, waiting for the device",
-  requestsGroup: "Waiting for your approval",
-  requestsNote: "Approve a device only when its screen shows the same code.",
-  requestRow: (code: string) => `Asks to link. Check that it shows ${code}.`,
-  approve: "Approve",
-  reject: "Reject",
-  approveLabel: (name: string) => `Approve ${name}`,
-  rejectLabel: (name: string) => `Reject ${name}`,
-  approved: (name: string) => `Approved ${name}`,
-  rejected: (name: string) => `Rejected ${name}. It cannot sync.`,
-  requestGone: "This request is no longer waiting. Make a new code to link the device.",
-  contested:
-    "Two devices used this code, so someone else may have seen it. Reject it and make a new code.",
-  model: (model: string) => `It says it is an ${model}.`,
-  remove: "Remove",
-  removeLabel: (name: string) => `Remove ${name}`,
-  removeTitle: (name: string) => `Remove ${name}?`,
-  removeBody:
-    "It stops syncing with this Mac. History already synced stays on both. To sync it again, link it again.",
-  removed: (name: string) => `Removed ${name}`,
-  removeFailed: "The device was not removed. Try again.",
-  linkNeedsTailscale: "Connect Tailscale on this Mac to link a device.",
-  linkNeedsSync: "Turn on sync to link a device.",
-  linkFull: "16 devices are linked. Remove one to link another.",
-  nameDescription: "Name the device. The name shows in your list of linked devices.",
-  nameLabel: "Device name",
-  nameTaken: "A linked device already has this name.",
-  nameInvalid: "Use 1 to 64 characters.",
-  showCode: "Show code",
-  cancel: "Cancel",
-  done: "Done",
-  scan: "Open the Camera on your iPhone or iPad and point it at this code",
-  scanThen:
-    "Then tap the link at the bottom of the Camera screen, and tap Pair. You approve the device here next.",
-  qrLabel: (name: string) => `QR code to link ${name}`,
-  waiting: "Waiting for the device to scan…",
-  asks: (name: string) => `${name} asks to link.`,
-  checkCode: "Check that it shows this code:",
-  codeLabel: (code: string) => `Code ${[...code.replace(/\s/gu, "")].join(" ")}`,
-  asksStatus: (name: string) => `${name} asks to link – approve or reject.`,
-  approvedStatus: (name: string) => `Approved: ${name}. Waiting for the device…`,
-  rejectedStatus: (name: string) => `Rejected ${name}.`,
-  expiresIn: (time: string) => `The code works for ${time}.`,
-  expired: "This code expired. Make a new one to link the device.",
-  newCode: "Make a new code",
-  showLink: "Show link instead",
-  linkField: "Pairing link",
-  linkHelp:
-    "For a device that cannot scan: open this link on it. The link works once, for this device only. Share it with nothing else.",
-  copyLink: "Copy link",
-  copied: "Link copied",
-  copyFailed: "Copy did not work. Select the link and copy it.",
-  refusal: {
-    name: "Use 1 to 64 characters.",
-    taken: "A linked device already has this name.",
-    full: "16 devices are linked. Remove one to link another.",
-    offline: "This Mac is not on Tailscale. Open Tailscale and sign in, then try again.",
-    sync_off: "Turn on sync to link a device.",
-    unavailable: "Sync is not available in this build of ro.",
-    failed: "The code was not made. Try again.",
-  } satisfies Record<SyncLinkRefusal, string>,
 } as const;
 
 const MAX_NAME_CHARS = 64;
@@ -113,14 +53,14 @@ function isControl(char: string) {
   return code < 0x20 || (code >= 0x7f && code <= 0x9f);
 }
 
-/** Why a device name cannot be used, or null when it can. Rust has the last
- *  word; this only saves a round trip while typing. */
-export function nameProblem(name: string, taken: readonly string[]): string | null {
+/** Why a device name cannot be used ("invalid": empty, too long or a
+ *  control character; "taken": another device has it), or null when it can.
+ *  Rust has the last word; this only saves a round trip while typing. */
+export function nameProblem(name: string, taken: readonly string[]): "invalid" | "taken" | null {
   const chars = [...name.trim()];
-  if (!chars.length || chars.length > MAX_NAME_CHARS || chars.some(isControl))
-    return syncCopy.nameInvalid;
+  if (!chars.length || chars.length > MAX_NAME_CHARS || chars.some(isControl)) return "invalid";
   const lower = name.trim().toLowerCase();
-  if (taken.some((other) => other.trim().toLowerCase() === lower)) return syncCopy.nameTaken;
+  if (taken.some((other) => other.trim().toLowerCase() === lower)) return "taken";
   return null;
 }
 

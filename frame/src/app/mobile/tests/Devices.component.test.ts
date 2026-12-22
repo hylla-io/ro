@@ -55,6 +55,58 @@ test("each device says its kind and when it was seen, and the Mac keeps the room
   await expect.element(ipad).toMatchTextContent(/iPad · /u);
 });
 
+test("Your devices lists every device in words, and the computers it was introduced to", async () => {
+  await page.viewport(390, 844);
+  const now = Math.floor(Date.now() / 1000);
+  const transport = createMockTransport({
+    paired: true,
+    household: [
+      { id: "studio", name: "my-mac", kind: "mac", thisDevice: false, keepsRooms: true },
+      { id: "phone", name: "Pocket", kind: "iPhone", thisDevice: true, keepsRooms: false },
+      {
+        id: "air",
+        name: "Air",
+        kind: "mac",
+        thisDevice: false,
+        keepsRooms: false,
+        lastSeen: now - 300,
+        knownThrough: "my-mac",
+      },
+      { id: "tab", name: null, kind: "iPad", thisDevice: false, keepsRooms: false },
+    ],
+  });
+  const app = new MobileController(transport);
+  await app.start();
+  dispose = () => app.dispose();
+  await render(MobileApp, { app, transport });
+  app.open("settings");
+  const list = page.getByRole("list", { name: copy.householdList });
+  await expect.element(list).toBeVisible();
+  const rows = list.getByRole("listitem");
+  expect(rows.elements()).toHaveLength(4);
+  const texts = rows.elements().map((row) => row.textContent?.replace(/\s+/gu, " ").trim());
+  expect(texts).toEqual([
+    `my-mac ${copy.deviceLine("Mac", copy.householdKeepsRooms)}`,
+    `Pocket ${copy.deviceLine("iPhone", copy.householdThis)}`,
+    `Air ${copy.deviceLine("Mac", copy.seen(copy.minutesAgo(5)))} ${copy.knownThrough("my-mac")}`,
+    `iPad ${copy.deviceLine("iPad", copy.householdNotHeard)}`,
+  ]);
+  // Shown once, under the computer it was introduced to; never as colour alone.
+  expect(document.body.textContent?.split(copy.knownThrough("my-mac")).length).toBe(2);
+  for (const row of rows.elements()) {
+    expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  }
+  // Nothing in the list takes the focus: it is read, not used.
+  expect(list.element().querySelectorAll("button, a, input, [tabindex]")).toHaveLength(0);
+});
+
+test("a Mac that does not share the list shows none", async () => {
+  const { app } = await phone();
+  app.open("settings");
+  await expect.element(page.getByRole("heading", { name: "Your devices" })).toBeVisible();
+  expect(page.getByRole("list", { name: copy.householdList }).elements()).toHaveLength(0);
+});
+
 test("the phone's settings call the group Your devices", async () => {
   const { app } = await phone();
   app.open("settings");

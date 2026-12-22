@@ -19,9 +19,7 @@ pub(crate) fn open(path: &Path) -> Result<Snapshot, ImportError> {
     if !path.is_file() {
         return Err(ImportError::Missing);
     }
-    let dir = tempfile::Builder::new()
-        .prefix("zephium-import-")
-        .tempdir()?;
+    let dir = tempfile::Builder::new().prefix("ro-import-").tempdir()?;
     let copy = dir.path().join("snapshot.sqlite");
     std::fs::copy(path, &copy)?;
     for suffix in ["-wal", "-journal"] {

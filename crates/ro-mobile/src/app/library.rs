@@ -149,7 +149,7 @@ pub(crate) fn apply(app: &AppHandle, service: &LibraryService, effects: Vec<TabE
             TabEffect::Close { tab_id } => super::ops::close_tab(app, tab_id),
         };
         if let Err(error) = done {
-            eprintln!("zephium-mobile: a tab change for spaces was not made: {error}");
+            eprintln!("ro-mobile: a tab change for spaces was not made: {error}");
         }
     }
     front
@@ -249,7 +249,7 @@ pub(crate) fn emit_library(app: &AppHandle) {
         return;
     }
     if let Err(error) = app.emit(LIBRARY_EVENT, &state) {
-        eprintln!("zephium-mobile: library event not sent: {error}");
+        eprintln!("ro-mobile: library event not sent: {error}");
     }
     *sent = Some(state);
 }

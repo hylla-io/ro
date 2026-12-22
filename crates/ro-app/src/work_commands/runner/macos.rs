@@ -192,7 +192,7 @@ where
 {
     monitor_mode(cancelled, include_errors, false, None::<fn(u32)>, spawn).await
 }
-pub(super) const PYTHON_READY: &[u8] = b"\0ZEPHIUM-PYTHON-SEALED-V1\0";
+pub(super) const PYTHON_READY: &[u8] = b"\0RO-PYTHON-SEALED-V1\0";
 pub(super) async fn monitor_custodied<C, CF, S>(
     cancelled: &C,
     spawn: impl FnOnce() -> Result<super::macos_spawn::Child, Failure>,
@@ -584,7 +584,7 @@ mod tests {
             ("shared-home", PathBuf::from("/Users/Shared"), "list"),
             (
                 "other-home",
-                PathBuf::from("/Users/zephium-absent-fixture-user"),
+                PathBuf::from("/Users/ro-absent-fixture-user"),
                 "list",
             ),
         ];
@@ -811,7 +811,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "Subprocess-only terminal shutdown fixture"]
     async fn shutdown_child_fixture() {
-        if std::env::var_os("ZEPHIUM_RUNNER_SHUTDOWN_FIXTURE").is_none() {
+        if std::env::var_os("RO_RUNNER_SHUTDOWN_FIXTURE").is_none() {
             return;
         }
         let snapshot = Snapshot::fixture(&[]);
@@ -863,7 +863,7 @@ mod tests {
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", "/private/tmp")
-            .env("ZEPHIUM_RUNNER_SHUTDOWN_FIXTURE", "1")
+            .env("RO_RUNNER_SHUTDOWN_FIXTURE", "1")
             .stdin(Stdio::null())
             .status()
             .unwrap();

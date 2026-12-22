@@ -149,7 +149,7 @@ impl Hub {
     /// The person asked for a sync: entries the server refused go again.
     fn retry_refused(&self, applet: &Applet) {
         if let Err(error) = lock(&applet.store).retry_refused() {
-            eprintln!("zephium-mobile: refused entries not set to go again: {error}");
+            eprintln!("ro-mobile: refused entries not set to go again: {error}");
         }
     }
 
@@ -214,7 +214,7 @@ impl Hub {
 fn emit_list(app: &AppHandle) {
     if let Some(hub) = hub(app) {
         if let Err(error) = app.emit(APPLETS_EVENT, hub.list()) {
-            eprintln!("zephium-mobile: applets event not sent: {error}");
+            eprintln!("ro-mobile: applets event not sent: {error}");
         }
     }
 }
@@ -247,36 +247,36 @@ pub(crate) fn start(app: &AppHandle, data_dir: &Path) {
     // Keys outlive an uninstall and a removal that failed halfway: those of
     // applets no longer here go. Off the main thread, once a launch.
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-keys".into())
+        .name("ro-applet-keys".into())
         .spawn(move || {
             // Not when the list of applets does not read: every key would
             // look left behind.
             if let Err(error) =
                 connections::sweep_orphan_keys(sweep_hub.keys.as_ref(), &sweep_hub.registry)
             {
-                eprintln!("zephium-mobile: a left-behind connection key was not removed: {error}");
+                eprintln!("ro-mobile: a left-behind connection key was not removed: {error}");
             }
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: applet keys thread not started: {error}");
+        eprintln!("ro-mobile: applet keys thread not started: {error}");
     }
     let sync_app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-sync".into())
+        .name("ro-applet-sync".into())
         .spawn(move || sync_worker(&sync_app, &job_rx));
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: applet sync thread not started: {error}");
+        eprintln!("ro-mobile: applet sync thread not started: {error}");
     }
     let door_app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-door".into())
+        .name("ro-applet-door".into())
         .spawn(move || {
             while let Ok(job) = call_rx.recv() {
                 run_call(&door_app, job);
             }
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: applet door thread not started: {error}");
+        eprintln!("ro-mobile: applet door thread not started: {error}");
     }
 }
 
@@ -534,7 +534,7 @@ fn count_tokens(applet: &Applet, connection: &str, tokens: Option<u64>) {
         return;
     };
     if let Err(error) = applet.meter.add_tokens(connection, tokens, &DeviceClock) {
-        eprintln!("zephium-mobile: an outside answer's tokens were not counted: {error}");
+        eprintln!("ro-mobile: an outside answer's tokens were not counted: {error}");
     }
 }
 
@@ -596,7 +596,7 @@ fn start_stream(app: &AppHandle, hub: &Arc<Hub>, job: DoorJob, id: CallId, outsi
     let (tab, generation, name) = (job.tab.clone(), job.generation, job.name.clone());
     let thread_id = id.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-stream".into())
+        .name("ro-applet-stream".into())
         .spawn(move || {
             let send = |script: String| {
                 applet_door::reply(&thread_app, tab.clone(), generation, name.clone(), script);
@@ -649,7 +649,7 @@ fn start_stream(app: &AppHandle, hub: &Arc<Hub>, job: DoorJob, id: CallId, outsi
             }
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: applet stream thread not started: {error}");
+        eprintln!("ro-mobile: applet stream thread not started: {error}");
         lock(&hub.streams).end(stream);
         let script = calls::settle_script(&id, &Err("the stream could not start".into()));
         applet_door::reply(app, job.tab, job.generation, job.name, script);
@@ -683,7 +683,7 @@ fn side_call(
     };
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-call".into())
+        .name("ro-applet-call".into())
         .spawn(move || {
             let _slot = slot;
             let result = work(&applet);
@@ -691,7 +691,7 @@ fn side_call(
             applet_door::reply(&app, job.tab, job.generation, job.name, script);
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: applet call thread not started: {error}");
+        eprintln!("ro-mobile: applet call thread not started: {error}");
     }
 }
 
@@ -729,7 +729,7 @@ fn refresh_copy(app: &AppHandle, hub: &Arc<Hub>, name: &str) {
     let app = app.clone();
     let name = name.to_owned();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-files".into())
+        .name("ro-applet-files".into())
         .spawn(move || {
             if let Ok(applet) = hub.applet(&name) {
                 let link = lock(&applet.link).clone();
@@ -737,7 +737,7 @@ fn refresh_copy(app: &AppHandle, hub: &Arc<Hub>, name: &str) {
                     Ok(Updated::New(_) | Updated::Next(_)) => hub.retry_refused(&applet),
                     Ok(Updated::Same(_)) => {}
                     Err(error) => {
-                        eprintln!("zephium-mobile: the applet {name} was not updated: {error}");
+                        eprintln!("ro-mobile: the applet {name} was not updated: {error}");
                     }
                 }
             }
@@ -745,7 +745,7 @@ fn refresh_copy(app: &AppHandle, hub: &Arc<Hub>, name: &str) {
             emit_list(&app);
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: applet files thread not started: {error}");
+        eprintln!("ro-mobile: applet files thread not started: {error}");
     }
 }
 
@@ -782,10 +782,10 @@ pub(crate) fn scheme_handler(
         }
         let method = request.method().as_str().to_owned();
         let spawned = std::thread::Builder::new()
-            .name("zephium-applet-file".into())
+            .name("ro-applet-file".into())
             .spawn(move || responder.respond(serve(&app, &uri, &method)));
         if let Err(error) = spawned {
-            eprintln!("zephium-mobile: applet file thread not started: {error}");
+            eprintln!("ro-mobile: applet file thread not started: {error}");
         }
     }
 }
@@ -822,7 +822,7 @@ fn serve(app: &AppHandle, uri: &str, method: &str) -> HttpResponse<Cow<'static, 
             Ok(true) => emit_list(app),
             Ok(false) => {}
             Err(error) => {
-                eprintln!("zephium-mobile: the applet {name}'s new version waits: {error}");
+                eprintln!("ro-mobile: the applet {name}'s new version waits: {error}");
             }
         }
     }
@@ -1011,13 +1011,13 @@ pub(crate) fn ask_waiting(app: &AppHandle) {
                 // Disk work (the registry, the store, a repair) runs off the
                 // main thread.
                 let spawned = std::thread::Builder::new()
-                    .name("zephium-applet-pair".into())
+                    .name("ro-applet-pair".into())
                     .spawn(move || match pair(&pair_app, &link) {
                         Ok(()) => emit_notice(&pair_app, &link::paired_notice(&link)),
                         Err(error) => emit_notice(&pair_app, &error),
                     });
                 if let Err(error) = spawned {
-                    eprintln!("zephium-mobile: applet pairing thread not started: {error}");
+                    eprintln!("ro-mobile: applet pairing thread not started: {error}");
                 }
             };
             let buttons = vec![
@@ -1199,7 +1199,7 @@ pub(crate) fn applet_remove(app: AppHandle, name: String) -> Reply<()> {
         // By account, not by the kept list, so a damaged list leaves no key;
         // one left anyway goes at the next launch.
         if let Err(error) = connections::delete_applet_keys(&name, hub.keys.as_ref()) {
-            eprintln!("zephium-mobile: a connection key of {name} was not removed: {error}");
+            eprintln!("ro-mobile: a connection key of {name} was not removed: {error}");
         }
         // Its tab goes too: no list shows it, and a new pairing of the
         // same name must not find the old page in it.
@@ -1210,7 +1210,7 @@ pub(crate) fn applet_remove(app: AppHandle, name: String) -> Reply<()> {
             .map(str::to_owned);
         if let Some(tab) = tab {
             if let Err(error) = super::ops::close_tab(&app, tab) {
-                eprintln!("zephium-mobile: the removed applet's tab was not closed: {error}");
+                eprintln!("ro-mobile: the removed applet's tab was not closed: {error}");
             }
         }
     }

@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Zephium Work Navigation Probe",
-  "identifier": "app.zephium.work-navigation-probe",
+  "productName": "ro Work Navigation Probe",
+  "identifier": "io.hylla.ro.work-navigation-probe",
   "build": { "devUrl": null },
   "app": {
     "windows": [{
       "label": "main",
       "create": false,
-      "title": "Zephium Work Navigation Probe",
+      "title": "ro Work Navigation Probe",
       "width": 1200,
       "height": 800,
       "minWidth": 680,

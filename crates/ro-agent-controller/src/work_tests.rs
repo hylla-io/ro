@@ -2665,7 +2665,7 @@ fn provider_fixture_with_discovery_account(
                     .iter()
                     .flat_map(|item| item["content"].as_array().into_iter().flatten())
                     .filter_map(|part| part["text"].as_str())
-                    .find(|text| text.contains("ZEPHIUM_HOST_ACTION_PROGRESS_V1"))
+                    .find(|text| text.contains("RO_HOST_ACTION_PROGRESS_V1"))
                     .expect("verified action history reaches count and generation requests");
                 assert!(progress.contains("ExactTargetValue"));
                 assert!(!progress.contains("fixture value") && !progress.contains("@a2"));

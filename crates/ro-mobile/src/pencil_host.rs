@@ -114,7 +114,7 @@ input, textarea, [contenteditable]:not([contenteditable=\"false\"]), [contentedi
 { -webkit-user-select: text !important; user-select: text !important; }";
 
 /// Id of the style element [`ink_script`] adds.
-pub const INK_STYLE_ID: &str = "zephium-ink-surface";
+pub const INK_STYLE_ID: &str = "ro-ink-surface";
 
 /// The script that adds (`on`) or removes the ink style sheet. It runs in
 /// the app's own content world: the page's CSP does not block it and the
@@ -248,7 +248,7 @@ mod tests {
     fn ink_script_adds_or_removes_one_style() {
         let on = ink_script(true);
         assert!(on.contains("if (true)"));
-        assert!(on.contains("\"zephium-ink-surface\""));
+        assert!(on.contains("\"ro-ink-surface\""));
         assert!(on.contains("-webkit-touch-callout: none !important"));
         assert!(on.contains("-webkit-user-drag: none !important"));
         let off = ink_script(false);

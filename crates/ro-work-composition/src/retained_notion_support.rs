@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 
 const TOTAL: Duration = Duration::from_secs(150);
 pub(super) const ORIGIN: &str = "https://app.notion.com";
-const TARGET_ENVIRONMENT: &str = "ZEPHIUM_NOTION_QUALIFICATION_URL";
+const TARGET_ENVIRONMENT: &str = "RO_NOTION_QUALIFICATION_URL";
 
 pub(super) struct RequestParts {
     pub identity: ContextIdentity,
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn strict_target_accepts_only_an_exact_notion_page() {
         let accepted = parse_target(
-            "https://app.notion.com/p/Zephium-Agent-Qualification-0123456789abcdef0123456789abcdef",
+            "https://app.notion.com/p/ro-Agent-Qualification-0123456789abcdef0123456789abcdef",
         )
         .unwrap();
         let url = accepted.as_url();

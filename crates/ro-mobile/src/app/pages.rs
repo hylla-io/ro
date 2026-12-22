@@ -125,7 +125,7 @@ pub(crate) enum PageAction {
 pub(crate) fn on_main(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || work(&handle)) {
-        eprintln!("zephium-mobile: main-thread work not queued: {error}");
+        eprintln!("ro-mobile: main-thread work not queued: {error}");
     }
 }
 
@@ -216,7 +216,7 @@ fn navigation_policy(
         if action.target_is_main_frame.is_none() && web {
             on_main(app, move |app| {
                 if let Err(error) = ops::open_tab(app, Some(&url), private) {
-                    eprintln!("zephium-mobile: new-window tab not opened: {error}");
+                    eprintln!("ro-mobile: new-window tab not opened: {error}");
                 }
             });
             return false;
@@ -455,7 +455,7 @@ fn load(view: &wry::WebView, id: &str, url: &str) {
     super::applet_door::expect_load(id, url);
     let Some(html) = test_pages::builtin_html(url) else {
         if let Err(error) = view.load_url(url) {
-            eprintln!("zephium-mobile: page not loaded: {error}");
+            eprintln!("ro-mobile: page not loaded: {error}");
         }
         return;
     };
@@ -489,7 +489,7 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
         return;
     };
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        eprintln!("zephium-mobile: no main window for a page");
+        eprintln!("ro-mobile: no main window for a page");
         return;
     };
     let load_id = id.to_owned();
@@ -584,7 +584,7 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
     let view = match built {
         Ok(view) => view,
         Err(error) => {
-            eprintln!("zephium-mobile: page view not made: {error}");
+            eprintln!("ro-mobile: page view not made: {error}");
             return;
         }
     };
@@ -596,7 +596,7 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
     // wry put the view in the window's root view; it moves into the page
     // host, over the chrome and under the navigation button.
     let Some(root) = web.superview() else {
-        eprintln!("zephium-mobile: a page view has no window");
+        eprintln!("ro-mobile: a page view has no window");
         return;
     };
     page_host::adopt(app, &root, &web);
@@ -1123,7 +1123,7 @@ pub(crate) fn remove_stores(app: &AppHandle, stores: Vec<[u8; 16]>) {
 fn remove_store(store: [u8; 16]) {
     <wry::WebView as WebViewExtDarwin>::remove_data_store(&store, |result| {
         if let Err(error) = result {
-            eprintln!("zephium-mobile: a sign-in store was not removed: {error}");
+            eprintln!("ro-mobile: a sign-in store was not removed: {error}");
         }
     });
 }
@@ -1157,7 +1157,7 @@ pub(crate) fn sweep_stores(app: &AppHandle, known: HashSet<[u8; 16]>) {
                 });
             });
         if let Err(error) = fetched {
-            eprintln!("zephium-mobile: sign-in stores not listed: {error}");
+            eprintln!("ro-mobile: sign-in stores not listed: {error}");
         }
     });
 }
@@ -1451,7 +1451,7 @@ pub(crate) fn run_in_pencil_target(
             return;
         }
         if let Err(error) = page.view.evaluate_script(&make(&web, with_point)) {
-            eprintln!("zephium-mobile: page event not sent: {error}");
+            eprintln!("ro-mobile: page event not sent: {error}");
         }
     });
 }
@@ -1479,7 +1479,7 @@ pub(crate) fn run_in_active(app: &AppHandle, make: impl FnOnce(&WryWebView) -> S
             return;
         }
         if let Err(error) = page.view.evaluate_script(&make(&web)) {
-            eprintln!("zephium-mobile: page event not sent: {error}");
+            eprintln!("ro-mobile: page event not sent: {error}");
         }
     });
 }
@@ -1596,10 +1596,10 @@ fn want_cookie_list(app: &AppHandle, pages: &mut Pages) {
     }
     let later = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-cookie-start".into())
+        .name("ro-cookie-start".into())
         .spawn(move || on_main(&later, super::blocking::start_cookie_list));
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: cookie-banner list not started: {error}");
+        eprintln!("ro-mobile: cookie-banner list not started: {error}");
         pages.optional.failed();
     }
 }
@@ -1670,7 +1670,7 @@ pub(crate) fn cookie_rules_failed(_app: &AppHandle) {
 fn arm_deadline(app: &AppHandle, attempt: u32) {
     let timer = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-rules-limit".into())
+        .name("ro-rules-limit".into())
         .spawn(move || {
             std::thread::sleep(RULES_WAIT);
             on_main(&timer, move |app| {
@@ -1679,7 +1679,7 @@ fn arm_deadline(app: &AppHandle, attempt: u32) {
         });
     if let Err(error) = spawned {
         // Pages must not wait for ever.
-        eprintln!("zephium-mobile: content rules limit not started: {error}");
+        eprintln!("ro-mobile: content rules limit not started: {error}");
         run_gate(app, |gate| gate.deadline(attempt));
     }
 }
@@ -1732,7 +1732,7 @@ pub(crate) fn evaluate(
         PAGES.with_borrow(|pages| match pages.views.get(&id) {
             Some(page) => {
                 if let Err(error) = page.view.evaluate_script_with_callback(&script, done) {
-                    eprintln!("zephium-mobile: script not run: {error}");
+                    eprintln!("ro-mobile: script not run: {error}");
                 }
             }
             None => done("null".into()),

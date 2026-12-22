@@ -32,7 +32,7 @@ pub struct Ivars {
 define_class!(
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumSidebarEdge"]
+    #[name = "RoSidebarEdge"]
     #[ivars = Ivars]
     pub struct Edge;
 
@@ -120,7 +120,7 @@ impl Edge {
         crate::emit_to_privileged(
             ivars.window.app_handle(),
             ivars.window.label(),
-            "zephium:sidebar-edge",
+            "ro:sidebar-edge",
             &serde_json::json!({ "near": near, "over": over }),
         );
     }

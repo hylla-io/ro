@@ -1,4 +1,4 @@
-//! `chrome.sessions` over the browser's recently closed tabs. Zephium
+//! `chrome.sessions` over the browser's recently closed tabs. ro
 //! reopens tabs, not whole windows, and syncs no devices.
 
 use ro_core::extension_data::{ClosedTab, ExtensionDataCall, ExtensionDataReply, MAX_CLOSED_TABS};

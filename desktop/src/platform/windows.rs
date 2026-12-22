@@ -526,7 +526,7 @@ pub fn harden_privileged(
 }
 
 /// The interface, or the missing feature named in the error: a runtime
-/// that lacks one is too old for Zephium rather than broken.
+/// that lacks one is too old for ro rather than broken.
 fn require<T: Interface>(source: &impl Interface, feature: &str) -> windows::core::Result<T> {
     source.cast::<T>().map_err(|error| {
         windows::core::Error::new(
@@ -715,7 +715,9 @@ pub fn apply_material(window: &WebviewWindow, dark: bool) -> bool {
         });
     }
     if let Ok(value) = serde_json::to_string(&material) {
-        let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('zephium:ui-command',{{detail:'material.'+{value}}}))"));
+        let _ = window.eval(format!(
+            "window.dispatchEvent(new CustomEvent('ro:ui-command',{{detail:'material.'+{value}}}))"
+        ));
     }
     result.is_ok()
 }

@@ -245,15 +245,15 @@ fn actual_shell_sqlite_artifact_survives_process_exit_without_restoring_executio
     for phase in ["publish", "read"] {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         #[cfg(windows)]
-        command.env("ZEPHIUM_ARTIFACT_TEST_WORK_SESSION", &session_label);
+        command.env("RO_ARTIFACT_TEST_WORK_SESSION", &session_label);
         let child = command
             .args([
                 "--exact",
                 "work::tests::artifact_tests::durable_result_process",
                 "--ignored",
             ])
-            .env("ZEPHIUM_ARTIFACT_TEST_DIRECTORY", directory.path())
-            .env("ZEPHIUM_ARTIFACT_TEST_PHASE", phase)
+            .env("RO_ARTIFACT_TEST_DIRECTORY", directory.path())
+            .env("RO_ARTIFACT_TEST_PHASE", phase)
             .output()
             .unwrap();
         assert!(
@@ -273,16 +273,16 @@ fn durable_result_process() {
         profiles::ProfileKind,
         session::{PersistedProfile, PersistedSpace, SessionState},
     };
-    let directory = std::env::var_os("ZEPHIUM_ARTIFACT_TEST_DIRECTORY").unwrap();
-    let phase = std::env::var("ZEPHIUM_ARTIFACT_TEST_PHASE").unwrap();
+    let directory = std::env::var_os("RO_ARTIFACT_TEST_DIRECTORY").unwrap();
+    let phase = std::env::var("RO_ARTIFACT_TEST_PHASE").unwrap();
     assert!(matches!(phase.as_str(), "publish" | "read"));
     #[cfg(windows)]
     let store = Arc::new(
         ro_store::SqliteStore::open_with_windows_work_storage(
             std::path::Path::new(&directory),
             ro_store::WindowsWorkStorage::for_application(
-                "app.zephium.webext-qa",
-                Some(&std::env::var("ZEPHIUM_ARTIFACT_TEST_WORK_SESSION").unwrap()),
+                "io.hylla.ro.webext-qa",
+                Some(&std::env::var("RO_ARTIFACT_TEST_WORK_SESSION").unwrap()),
             )
             .unwrap(),
         )

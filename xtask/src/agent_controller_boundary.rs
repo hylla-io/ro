@@ -319,7 +319,7 @@ fn validate_scoped_extraction(read: &str, continuation: &str, policy: &str) -> R
                 "if &exact != request",
                 "frame.generation() <= anchor.snapshot_generation()",
                 "root.key() != anchor.capability().node_key()",
-                "ZEPHIUM-SEMANTIC-SUBTREE-READ-GUARD-1",
+                "RO-SEMANTIC-SUBTREE-READ-GUARD-1",
             ][..],
         ),
         (
@@ -363,7 +363,7 @@ fn validate_navigation_route_contract(source: &str) -> Result<(), String> {
         "|| self.navigation_discovery.is_some()",
         "|| self.origins.binary_search(route.origin()).is_err()",
         "if routed != 0",
-        "ZEPHIUM-AGENT-NAVIGATION-ROUTES-1",
+        "RO-AGENT-NAVIGATION-ROUTES-1",
         "hasher.update(node.id().bytes())",
         "std::iter::once(route.departure()).chain(route.destinations())",
         "hasher.update((bytes.len() as u64).to_be_bytes())",
@@ -397,7 +397,7 @@ fn validate_navigation_progress(
             "policy.validate_provider_navigation_checkpoint(request, checkpoint.binding)",
         ][..]),
         (request, &[
-            "struct AgentProviderNavigationContext", "ZEPHIUM_HOST_NAVIGATION_CHECKPOINT_V1",
+            "struct AgentProviderNavigationContext", "RO_HOST_NAVIGATION_CHECKPOINT_V1",
             // acc7cc16: every checkpoint URL passes the model-safe public URL gate.
             "crate::semantic_wire::model_safe_public_url(target)",
             ".map(provider_navigation_url)",
@@ -1684,7 +1684,7 @@ mod tests {
             "destinations.is_empty() || destinations.len() > MAX_AGENT_NAVIGATION_ROUTE_HOPS",
             "target == &departure || destinations[..index - 1].contains(target)",
             "std::iter::once(route.departure()).chain(route.destinations())",
-            "ZEPHIUM-AGENT-NAVIGATION-ROUTES-1",
+            "RO-AGENT-NAVIGATION-ROUTES-1",
         ] {
             assert!(
                 validate_navigation_route_contract(&RUN_MANIFEST.replace(removed, "removed"))
@@ -1879,7 +1879,7 @@ mod tests {
             "if &exact != request",
             "frame.generation() <= anchor.snapshot_generation()",
             "root.key() != anchor.capability().node_key()",
-            "ZEPHIUM-SEMANTIC-SUBTREE-READ-GUARD-1",
+            "RO-SEMANTIC-SUBTREE-READ-GUARD-1",
         ] {
             assert!(validate_scoped_extraction(
                 &READ.replace(boundary, "removed_boundary"),

@@ -118,7 +118,7 @@ pub(crate) struct DividerIvars {
 define_class!(
     #[unsafe(super(UIView, UIResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumSplitDivider"]
+    #[name = "RoSplitDivider"]
     #[ivars = DividerIvars]
     /// One divider between two parts; see the module docs.
     pub(crate) struct Divider;
@@ -203,7 +203,7 @@ pub(crate) struct ControlIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumSplitControl"]
+    #[name = "RoSplitControl"]
     #[ivars = ControlIvars]
     /// Target and delegate of the dividers' drags and the pane touch, and
     /// the watcher of the keyboard focus and VoiceOver's cursor.
@@ -266,7 +266,7 @@ define_class!(
                 match ops::activate(app, &tab) {
                     // A touch moved the focus: VoiceOver hears where.
                     Ok(()) => ops::announce_focused(app, &tab),
-                    Err(error) => eprintln!("zephium-mobile: the pane was not focused: {error}"),
+                    Err(error) => eprintln!("ro-mobile: the pane was not focused: {error}"),
                 }
             }
         }
@@ -442,7 +442,7 @@ fn entered(app: &AppHandle, item: &AnyObject) {
     .unwrap_or(false);
     if other {
         if let Err(error) = ops::activate(app, &tab) {
-            eprintln!("zephium-mobile: the pane was not focused: {error}");
+            eprintln!("ro-mobile: the pane was not focused: {error}");
         }
     }
 }
@@ -826,7 +826,7 @@ pub(crate) fn update(app: &AppHandle, shown: Option<Shown>) {
                 Spoken::Value,
                 &split::divider_value(at.ratio, upright, &first, &second),
             );
-            let id = NSString::from_str(&format!("zephium-split-divider-{index}"));
+            let id = NSString::from_str(&format!("ro-split-divider-{index}"));
             // SAFETY: UIAccessibilityIdentification
             // `setAccessibilityIdentifier:`, on the main thread.
             unsafe {

@@ -383,7 +383,7 @@ mod tests {
         let summary = tests("Ran 3 tests in 0.002s\n\nOK (skipped=1)\n").unwrap();
         assert_eq!((summary.passed, summary.failed, summary.skipped), (2, 0, 1));
 
-        assert!(tests("Compiling zephium v0.1.0\nFinished dev").is_none());
+        assert!(tests("Compiling ro v0.1.0\nFinished dev").is_none());
     }
 
     #[test]

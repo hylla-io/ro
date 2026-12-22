@@ -184,7 +184,7 @@ impl ViewSiteScope {
 }
 use crate::navigation_epoch::{NavigationEpoch, NavigationEpochTracker};
 
-const INSPECT: &str = "(()=>{const a=globalThis.__zephium_content_style_v1__;return a&&a.version===1?a.inspectEncoded():null})()";
+const INSPECT: &str = "(()=>{const a=globalThis.__ro_content_style_v1__;return a&&a.version===1?a.inspectEncoded():null})()";
 const MAX_DELIVERY_BYTES: usize = 64 * 1024 * 1024;
 static DELIVERY_BYTES: AtomicUsize = AtomicUsize::new(0);
 
@@ -756,7 +756,7 @@ fn document_style_script(
         "a.subscription(p[0],p[1],p[2],p[3],p[4],p[5],p[6])"
     };
     format!(
-        "((p)=>{{const a=globalThis.__zephium_content_style_v1__;if(!a)return false;const s={subscription};const u=a.apply('personal',p[0],p[1],p[2],p[7],p[8]);const v=a.apply('page-style',p[0],p[1],p[2],p[9],p[10]);return s===true&&u===true&&v===true;}})({arguments})"
+        "((p)=>{{const a=globalThis.__ro_content_style_v1__;if(!a)return false;const s={subscription};const u=a.apply('personal',p[0],p[1],p[2],p[7],p[8]);const v=a.apply('page-style',p[0],p[1],p[2],p[9],p[10]);return s===true&&u===true&&v===true;}})({arguments})"
     )
 }
 

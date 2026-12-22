@@ -58,7 +58,7 @@ mod validation {
                 .unwrap();
         assert_eq!(
             review.directory(),
-            fixture.path().join(ANCHOR).join("app.zephium.review-qa")
+            fixture.path().join(ANCHOR).join("io.hylla.ro.review-qa")
         );
         assert_ne!(review.identity(), expected);
         assert!(matches!(

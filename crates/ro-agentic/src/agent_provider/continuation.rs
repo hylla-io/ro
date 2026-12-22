@@ -3223,7 +3223,7 @@ mod tests {
             super::super::request::encode_openai_continuation_body(&config, &bound).unwrap();
         assert!(std::str::from_utf8(&encoded)
             .unwrap()
-            .contains("ZEPHIUM_HOST_ACTION_PROGRESS_V1"));
+            .contains("RO_HOST_ACTION_PROGRESS_V1"));
         let targets = bound.action_targets().expect("fresh action targets");
         assert!(targets.matches(current));
         assert_eq!(targets.exclusion_count(), 0);
@@ -4921,13 +4921,13 @@ mod tests {
         assert!(rebound
             .inspection_checkpoint()
             .unwrap()
-            .contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
+            .contains("RO_HOST_INSPECTION_PROGRESS_V1"));
         let body = super::super::request::encode_openai_continuation_body(&config, &rebound)
             .expect("non-navigation inspection history is encodable");
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let input = body["input"].to_string();
-        assert!(input.contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
-        assert!(!input.contains("ZEPHIUM_HOST_NAVIGATION_CHECKPOINT_V1"));
+        assert!(input.contains("RO_HOST_INSPECTION_PROGRESS_V1"));
+        assert!(!input.contains("RO_HOST_NAVIGATION_CHECKPOINT_V1"));
 
         let history = AgentInspectionProgress::record(None, &initial, &subtree).unwrap();
         let history = AgentInspectionProgress::record(Some(history), &subtree, &restored).unwrap();
@@ -7082,10 +7082,7 @@ mod tests {
                     );
                     assert_eq!(wire["text"]["format"]["type"], "json_schema");
                     assert_eq!(wire["text"]["format"]["strict"], true);
-                    assert_eq!(
-                        wire["text"]["format"]["name"],
-                        "zephium_semantic_extraction_v1"
-                    );
+                    assert_eq!(wire["text"]["format"]["name"], "ro_semantic_extraction_v1");
                     assert_eq!(
                         wire["text"]["format"]["schema"]["additionalProperties"],
                         false

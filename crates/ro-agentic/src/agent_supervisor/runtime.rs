@@ -1273,7 +1273,7 @@ fn execution_guard(
     attempt: AgentSupervisorAttemptId,
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-AGENT-SUPERVISOR-EXECUTION-1\0");
+    hasher.update(b"RO-AGENT-SUPERVISOR-EXECUTION-1\0");
     hasher.update(supervisor.get().to_be_bytes());
     hasher.update(topology_guard);
     hasher.update(node.bytes());

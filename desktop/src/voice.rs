@@ -73,7 +73,7 @@ pub(crate) enum VoiceFaultV1 {
 
 /// A take moved on. `text` is set once, when it is done.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "zephium:voice-changed")]
+#[tauri_specta(event_name = "ro:voice-changed")]
 pub(crate) struct VoiceChanged {
     pub(crate) take: u32,
     pub(crate) request: String,
@@ -88,7 +88,7 @@ pub(crate) struct VoiceChanged {
 /// Input levels in percent, one per 40 ms of audio, oldest first; they
 /// arrive about ten times a second.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "zephium:voice-levels")]
+#[tauri_specta(event_name = "ro:voice-levels")]
 pub(crate) struct VoiceLevels {
     pub(crate) take: u32,
     pub(crate) request: String,
@@ -174,7 +174,7 @@ fn percent(level: f32) -> u8 {
 }
 
 fn emit(app: &tauri::AppHandle, event: &VoiceChanged) {
-    emit_to_privileged(app, MAIN_LABEL, "zephium:voice-changed", event);
+    emit_to_privileged(app, MAIN_LABEL, "ro:voice-changed", event);
 }
 
 #[cfg(feature = "work-product")]
@@ -278,7 +278,7 @@ mod product {
             emit_to_privileged(
                 &self.app,
                 MAIN_LABEL,
-                "zephium:voice-levels",
+                "ro:voice-levels",
                 &VoiceLevels {
                     take: self.take,
                     request: self.request.clone(),

@@ -1,7 +1,7 @@
 // Immutable isolated-world pixel privacy survey. No values leave this world.
 (() => {
   "use strict";
-  const NAME = "__zephiumPixelPrivacyV1";
+  const NAME = "__roPixelPrivacyV1";
   if (Object.hasOwn(globalThis, NAME)) return;
   const stringify = JSON.stringify, getStyle = getComputedStyle;
   const rect = Element.prototype.getBoundingClientRect;

@@ -29,7 +29,7 @@ pub use work_fixture::NativeWorkStorageTestSession;
 /// Closed application identities; callers cannot select an arbitrary directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NativeApplication {
-    /// The ordinary Zephium installation.
+    /// The ordinary ro installation.
     Product,
     /// `pnpm dev` builds, kept apart from the installed product's profile.
     Development,
@@ -56,14 +56,14 @@ impl NativeApplication {
         match self {
             Self::Product => "app.zephium",
             Self::Development => "app.zephium.dev",
-            Self::ReviewQa => "app.zephium.review-qa",
-            Self::ExtensionQa => "app.zephium.webext-qa",
-            Self::FilesIntegrationQa => "app.zephium.files-integration-qa",
-            Self::Performance => "app.zephium.performance",
-            Self::ProtectionQa => "app.zephium.protection-qa",
-            Self::WorkIntegration => "app.zephium.work-integration",
-            Self::WorkNavigationProbe => "app.zephium.work-navigation-probe",
-            Self::WorkRenderingProbe => "app.zephium.work-rendering-probe",
+            Self::ReviewQa => "io.hylla.ro.review-qa",
+            Self::ExtensionQa => "io.hylla.ro.webext-qa",
+            Self::FilesIntegrationQa => "io.hylla.ro.files-integration-qa",
+            Self::Performance => "io.hylla.ro.performance",
+            Self::ProtectionQa => "io.hylla.ro.protection-qa",
+            Self::WorkIntegration => "io.hylla.ro.work-integration",
+            Self::WorkNavigationProbe => "io.hylla.ro.work-navigation-probe",
+            Self::WorkRenderingProbe => "io.hylla.ro.work-rendering-probe",
         }
     }
 }

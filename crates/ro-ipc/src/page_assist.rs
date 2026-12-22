@@ -646,7 +646,7 @@ pub enum PageAssistEventV1 {
     Invalidated,
 }
 
-/// Payload of `zephium:page-assist-changed`.
+/// Payload of `ro:page-assist-changed`.
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq, Type)]
 #[serde(deny_unknown_fields)]
 pub struct PageAssistChangedV1 {

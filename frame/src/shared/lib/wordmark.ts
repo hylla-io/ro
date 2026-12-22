@@ -1,5 +1,5 @@
 /** The wordmark's letters as one path, in the coordinates of its own file
- *  (`public/zephium-wordmark.svg`), so the page can cut them out of its
+ *  (`public/ro-wordmark.svg`), so the page can cut them out of its
  *  ground and fill them from one vector drawn in the same pass. The name is
  *  "ro", in lower case: two plain strokes of one weight, centred in a wide
  *  box so it sits where a longer name would and never grows taller. */

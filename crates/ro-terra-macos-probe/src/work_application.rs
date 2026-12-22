@@ -122,7 +122,7 @@ fn run_mode(mode: Qualification) -> Result<(), super::ProbeFailure> {
         super::work_actor::input(started)?
     };
     let data = tempfile::Builder::new()
-        .prefix("zephium-public-work-")
+        .prefix("ro-public-work-")
         .tempdir()
         .map_err(|_| Error::Runtime)?;
     let store = Arc::new(ro_store::SqliteStore::open(data.path()).map_err(|_| Error::Runtime)?);
@@ -683,7 +683,7 @@ fn verify_prepared_result(result: &ro_agentic::SemanticOwnedExtractionResult) ->
     else {
         return false;
     };
-    value.as_str() == "Zephium open source browser"
+    value.as_str() == "ro open source browser"
         && text == value.as_str()
         && *source_bytes == text.len()
         && !truncated

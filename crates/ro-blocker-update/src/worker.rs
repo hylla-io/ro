@@ -200,7 +200,7 @@ impl CatalogUpdateWorker {
         let thread_shared = Arc::clone(&shared);
         let thread_admission = Arc::clone(&admission);
         let thread = thread::Builder::new()
-            .name("zephium-blocker-update".into())
+            .name("ro-blocker-update".into())
             .spawn(move || {
                 run_worker(config, store, command_rx, thread_shared, thread_admission);
                 let _ = done_tx.try_send(());

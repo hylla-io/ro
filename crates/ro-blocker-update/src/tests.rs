@@ -1602,7 +1602,7 @@ fn exact_cache_lock_excludes_another_process_and_releases_on_drop() {
         .arg("tests::cache_lock_child_observes_exclusion")
         .arg("--nocapture")
         .env(
-            "ZEPHIUM_BLOCKER_LOCK_TEST_CACHE",
+            "RO_BLOCKER_LOCK_TEST_CACHE",
             config.storage_dir().as_os_str(),
         )
         .status()
@@ -1615,7 +1615,7 @@ fn exact_cache_lock_excludes_another_process_and_releases_on_drop() {
 
 #[test]
 fn cache_lock_child_observes_exclusion() {
-    let Some(cache) = std::env::var_os("ZEPHIUM_BLOCKER_LOCK_TEST_CACHE") else {
+    let Some(cache) = std::env::var_os("RO_BLOCKER_LOCK_TEST_CACHE") else {
         return;
     };
     let config = storage_config_for_cache(PathBuf::from(cache));

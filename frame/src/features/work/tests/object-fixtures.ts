@@ -1628,7 +1628,7 @@ export const looks: Record<string, { object: ObjectView; width: number }[]> = {
         labels: ["area: work", "enhancement"],
         summary:
           "Asks for an agent that learns which REST request powers an action and reuses it instead of driving the page.",
-        url: "https://github.com/zephium-browser/Zephium/issues/103",
+        url: "https://github.com/ro-browser/ro/issues/103",
       },
       width: 560,
     },
@@ -1646,7 +1646,7 @@ export const looks: Record<string, { object: ObjectView; width: number }[]> = {
         ],
         facts: [{ label: "Changed files", value: "14" }],
         labels: [],
-        url: "https://github.com/zephium-browser/Zephium/pull/48",
+        url: "https://github.com/ro-browser/ro/pull/48",
       },
       width: 480,
     },

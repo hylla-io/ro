@@ -37,7 +37,7 @@ pub(crate) fn start(app: &AppHandle) {
     };
     let app = app.clone();
     let _ = std::thread::Builder::new()
-        .name("zephium-debug-driver".into())
+        .name("ro-debug-driver".into())
         .spawn(move || loop {
             std::thread::sleep(Duration::from_millis(400));
             let input = dir.join(IN_FILE);

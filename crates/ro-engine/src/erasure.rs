@@ -171,7 +171,7 @@ impl Completion {
             watchdog.watchdog_exited.store(true, Ordering::Release);
         };
         if let Err(error) = std::thread::Builder::new()
-            .name("zephium-erasure-watchdog".into())
+            .name("ro-erasure-watchdog".into())
             .spawn(watchdog_task)
         {
             // Without the watchdog there is no bounded proof that a native
@@ -325,7 +325,7 @@ impl Completion {
         self.record_terminal(outcome);
         if let Some(done) = done {
             let _ = std::thread::Builder::new()
-                .name("zephium-erasure-completion".into())
+                .name("ro-erasure-completion".into())
                 .spawn(move || done(outcome));
         }
     }

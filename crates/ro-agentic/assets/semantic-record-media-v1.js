@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const NAME="__zephiumRecordMediaV1";
+  const NAME="__roRecordMediaV1";
   if(Object.hasOwn(globalThis,NAME))return;
   const snapshots=new Map(), style=getComputedStyle, rect=Element.prototype.getBoundingClientRect;
   const fetchAsset=fetch, encode=btoa, stringify=JSON.stringify, parse=JSON.parse;

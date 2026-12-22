@@ -133,7 +133,7 @@ impl Snapshot {
             Self::validate_files(&files, check)?;
         }
         let mut builder = tempfile::Builder::new();
-        builder.prefix("zephium-work-copy-");
+        builder.prefix("ro-work-copy-");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -399,7 +399,7 @@ mod tests {
                 "--test-threads=1",
             ])
             .env_clear()
-            .env("ZEPHIUM_SNAPSHOT_PERMISSION_CHILD", "1")
+            .env("RO_SNAPSHOT_PERMISSION_CHILD", "1")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -411,7 +411,7 @@ mod tests {
     #[test]
     #[ignore = "Only the isolated permissive-umask fixture subprocess changes its process mask"]
     fn permission_fixture_child() {
-        if std::env::var("ZEPHIUM_SNAPSHOT_PERMISSION_CHILD").as_deref() != Ok("1") {
+        if std::env::var("RO_SNAPSHOT_PERMISSION_CHILD").as_deref() != Ok("1") {
             return;
         }
         unsafe {

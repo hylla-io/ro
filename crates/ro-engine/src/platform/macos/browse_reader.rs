@@ -50,9 +50,9 @@ use super::semantic_runtime::{
 use crate::page_reader::{PageActFailure, PageReadFailure, PageReadout};
 use crate::platform::page_recipe::PageRecipe;
 
-const BOOT_HANDLER: &str = "zephiumPageAssistBootV1";
-const CHANNEL_HANDLER: &str = "zephiumPageAssistV1";
-const WORLD_PREFIX: &str = "zephium-page-assist-v1-";
+const BOOT_HANDLER: &str = "roPageAssistBootV1";
+const CHANNEL_HANDLER: &str = "roPageAssistV1";
+const WORLD_PREFIX: &str = "ro-page-assist-v1-";
 /// A document's script has not received the program yet.
 const BOOT_FRESH: &str = "B1";
 /// A document's script holds the program and waits to serve again; the
@@ -69,7 +69,7 @@ const MAX_STARTS: u8 = 2;
 /// Documents whose program token is remembered, for back-forward restores.
 const MAX_DOCUMENTS: usize = 8;
 const STOP: &str = "S1";
-const FIXED_ERROR: &str = "zephium page reader refused";
+const FIXED_ERROR: &str = "ro page reader refused";
 const MAX_QUEUED: usize = 8;
 const READ_TIMEOUT: Duration = Duration::from_secs(12);
 const RECIPE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -1192,7 +1192,7 @@ struct BootIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPageAssistBootHandler"]
+    #[name = "RoPageAssistBootHandler"]
     #[ivars = BootIvars]
     struct BootHandler;
 
@@ -1310,7 +1310,7 @@ mod tests {
         assert_eq!(program.matches(KIT).count(), 1);
         assert!(program.find(KIT) < program.find(RECIPES));
         assert!(program.ends_with(SERVE));
-        assert_eq!(SERVE.matches("handlers.zephiumPageAssistV1").count(), 1);
+        assert_eq!(SERVE.matches("handlers.roPageAssistV1").count(), 1);
     }
 
     #[test]

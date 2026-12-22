@@ -407,7 +407,7 @@ mod macos {
     pub fn publish(window: &WebviewWindow, material: Material) {
         // Serialization is a closed enum, never page or model input.
         if let Ok(value) = serde_json::to_string(&material) {
-            let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('zephium:ui-command',{{detail:'material.'+{value}}}))"));
+            let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('ro:ui-command',{{detail:'material.'+{value}}}))"));
         }
     }
 }

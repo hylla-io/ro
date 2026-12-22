@@ -71,7 +71,7 @@ describe("a stored page's site", () => {
     await favicons.init();
     deliver([{ origin: "https://github.com", revision: "a", rgba: raster(5) }]);
 
-    expect(favicons.forPage("HTTPS://user@GitHub.com:443/zephium/browser")?.image.data[0]).toBe(5);
+    expect(favicons.forPage("HTTPS://user@GitHub.com:443/ro/browser")?.image.data[0]).toBe(5);
     expect(favicons.forPage("https://github.com:8443/")).toBeNull();
   });
 

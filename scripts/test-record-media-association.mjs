@@ -76,7 +76,7 @@ function fixture({other=false, metadata=true, duplicate=false, changedUrl=false,
     };
   }
   runInNewContext(program,context);
-  const api=context.__zephiumRecordMediaV1;
+  const api=context.__roRecordMediaV1;
   const helpers={apply:Reflect.apply,read:(get,node)=>get.call(node),nodeContains:Element.prototype.contains,
     elementRect:node=>node.getBoundingClientRect(),tagName:node=>node.localName,nodeType:node=>node.nodeType,
     nodeParentGetter:function(){return this.parentNode;},imageCompleteGetter:function(){return this.complete;},
@@ -192,7 +192,7 @@ function cardFixture({mixed=false,wrapped=true,duplicateId=false,extraVisual=fal
     location:{origin:new URL(page).origin},setTimeout,clearTimeout,addEventListener(){},fetch(){throw Error('no network');},btoa(){throw Error('no pixels');},
     getComputedStyle(node,pseudo){return {display:'block',visibility:'visible',backgroundImage:pseudo?'none':node.attrs.background||'none',content:''};}};
   runInNewContext(program,context);
-  const api=context.__zephiumRecordMediaV1;
+  const api=context.__roRecordMediaV1;
   const helpers={apply:Reflect.apply,read:(get,node)=>get.call(node),nodeContains:Element.prototype.contains,elementRect:node=>node.getBoundingClientRect(),tagName:node=>node.localName,nodeType:node=>node.nodeType,nodeParentGetter:function(){return this.parentNode;},imageCompleteGetter:function(){return this.complete;},imageNaturalWidthGetter:function(){return this.naturalWidth;},pageTitleText:()=>null};
   const rows=api.evidence(records,1,1,helpers);
   return {api,rows,cards};

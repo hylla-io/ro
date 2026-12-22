@@ -20,7 +20,7 @@ use super::EngineHost;
 // workers, canvas, history API) is not, and is deliberately left unpatched.
 pub(super) const DISCARD_SAFETY_BOOTSTRAP_JS: &str = r#"(function(){
   'use strict';
-  var key = '__zephium_discard_safety_v1__';
+  var key = '__ro_discard_safety_v1__';
   if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
   var uncertain = false;
   // Inspection that may have missed form or editor state. It matters only once
@@ -532,7 +532,7 @@ pub(super) const DISCARD_SAFETY_BOOTSTRAP_JS: &str = r#"(function(){
 pub(super) const DISCARD_SAFETY_QUERY_JS: &str = r#"(function(){
   'use strict';
   try {
-    var query = globalThis.__zephium_discard_safety_v1__;
+    var query = globalThis.__ro_discard_safety_v1__;
     if (typeof query !== 'function') throw new Error('missing safety tracker');
     return query();
   } catch (_) {
@@ -542,15 +542,15 @@ pub(super) const DISCARD_SAFETY_QUERY_JS: &str = r#"(function(){
 
 #[cfg(target_os = "windows")]
 pub(super) const DISCARD_TOP_QUERY_JS: &str =
-    "(()=>{try{return globalThis.__zephium_discard_safety_v1__.top(false)}catch(_){return 256}})()";
+    "(()=>{try{return globalThis.__ro_discard_safety_v1__.top(false)}catch(_){return 256}})()";
 #[cfg(target_os = "windows")]
 pub(super) const DISCARD_BOOTSTRAP_TOP_QUERY_JS: &str =
-    "(()=>{try{return globalThis.__zephium_discard_safety_v1__.top(true)}catch(_){return 256}})()";
+    "(()=>{try{return globalThis.__ro_discard_safety_v1__.top(true)}catch(_){return 256}})()";
 
 // Suspension keeps every byte of page state, so only audible or capturing
 // work vetoes it; readiness, edits and uncertainty matter only to discard.
 #[cfg(target_os = "windows")]
-pub(super) const SUSPEND_ACTIVITY_QUERY_JS: &str = "(()=>{try{const mask=globalThis.__zephium_discard_safety_v1__();return typeof mask==='number'?((mask&(16|32|64))?mask:1):256}catch(_){return 256}})()";
+pub(super) const SUSPEND_ACTIVITY_QUERY_JS: &str = "(()=>{try{const mask=globalThis.__ro_discard_safety_v1__();return typeof mask==='number'?((mask&(16|32|64))?mask:1):256}catch(_){return 256}})()";
 
 // Capture native string/DOM intrinsics before page script can replace them.
 // The locked function returns one primitive string: truncation flag + at most
@@ -558,7 +558,7 @@ pub(super) const SUSPEND_ACTIVITY_QUERY_JS: &str = "(()=>{try{const mask=globalT
 // calculable bound and never traverses a page-controlled object/toJSON hook.
 pub(super) const EXTRACT_HTML_BOOTSTRAP_JS: &str = r#"(function(){
   'use strict';
-  var key = '__zephium_extract_html_v1__';
+  var key = '__ro_extract_html_v1__';
   if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
   try {
     var apply = Reflect.apply;
@@ -585,7 +585,7 @@ pub(super) const MAX_HTML_CHARS: usize = 2 * 1024 * 1024;
 // one-unit flag and surrounding quotes. The bootstrap enforces this before
 // the platform creates the callback string.
 pub(super) const MAX_HTML_RESULT_BYTES: usize = (MAX_HTML_CHARS + 1) * 6 + 2;
-pub(super) const EXTRACT_HTML_JS: &str = "(function(){try{var f=globalThis.__zephium_extract_html_v1__;return typeof f==='function'?f(__MAX__):null}catch(_){return null}})()";
+pub(super) const EXTRACT_HTML_JS: &str = "(function(){try{var f=globalThis.__ro_extract_html_v1__;return typeof f==='function'?f(__MAX__):null}catch(_){return null}})()";
 
 // WebView2 156 exposes conditional creation but kills the renderer when its
 // browser-side Edge passkey-upgrade feature is disabled (#345). Chromium has
@@ -1201,7 +1201,7 @@ function fixture(capabilities = true) {
         UserScript {
             id: ScriptId::from(id),
             owner: ScriptOwner::Principal(principal),
-            source: "globalThis.__zephium_test__ = true".into(),
+            source: "globalThis.__ro_test__ = true".into(),
             world: World::Isolated(principal),
             matches: MatchSet::all_urls(),
             run_at: RunAt::DocumentStart,

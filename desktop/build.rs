@@ -11,7 +11,7 @@ const MAIN_LABEL: &str = "main";
 const LINUX_APP_ID: &str = "app.zephium";
 const DEVELOPMENT_IDENTIFIER: &str = "io.hylla.ro.dev";
 const PROTECTION_QA_PROFILE: &str = "protection-qa";
-const LINUX_DESKTOP_TEMPLATE: &str = "linux/zephium.desktop.hbs";
+const LINUX_DESKTOP_TEMPLATE: &str = "linux/ro.desktop.hbs";
 const PACKAGE_LICENSE: &str = "MPL-2.0 AND CC-BY-SA-3.0 AND GPL-3.0-only";
 const LEGAL_RESOURCES: [(&str, &str); 4] = [
     ("../LICENSE", "licenses/MPL-2.0.txt"),
@@ -72,7 +72,7 @@ fn record_source_revision() {
         .filter(|output| output.status.success())
         .map(|output| !output.stdout.is_empty());
     println!(
-        "cargo:rustc-env=ZEPHIUM_BUILD_REVISION={revision}{}",
+        "cargo:rustc-env=RO_BUILD_REVISION={revision}{}",
         match dirty {
             Some(true) => "+dirty",
             Some(false) => "",
@@ -178,8 +178,8 @@ fn validate_privileged_window_ownership() -> Result<(), Box<dyn Error>> {
         let config = config_override
             .as_ref()
             .ok_or("the extensions QA app requires its isolated configuration override")?;
-        if config.get("identifier").and_then(Value::as_str) != Some("app.zephium.webext-qa")
-            || config.get("productName").and_then(Value::as_str) != Some("Zephium Extensions QA")
+        if config.get("identifier").and_then(Value::as_str) != Some("io.hylla.ro.webext-qa")
+            || config.get("productName").and_then(Value::as_str) != Some("ro Extensions QA")
         {
             return Err("the extensions QA app must use its exact isolated identity".into());
         }
@@ -210,16 +210,16 @@ fn validate_privileged_window_ownership() -> Result<(), Box<dyn Error>> {
             return Err("product UI QA requires an isolated supported-platform debug build".into());
         }
         let (qa_id, qa_name) = if adblock_qa {
-            ("app.zephium.protection-qa", "Zephium Protection QA")
+            ("io.hylla.ro.protection-qa", "ro test")
         } else if file_workflows_qa {
             (
-                "app.zephium.files-integration-qa",
-                "Zephium Files Integration QA",
+                "io.hylla.ro.files-integration-qa",
+                "ro Files Integration QA",
             )
         } else if work_integration_qa {
-            ("app.zephium.work-integration", "Zephium Work Integration")
+            ("io.hylla.ro.work-integration", "ro Work Integration")
         } else {
-            ("app.zephium.resources-qa", "Zephium Resources QA")
+            ("io.hylla.ro.resources-qa", "ro Resources QA")
         };
         let config = config_override
             .as_ref()
@@ -374,7 +374,7 @@ fn validate_linux_desktop_template(path: &Path) -> io::Result<()> {
         "Exec={{exec}} %U",
         "StartupWMClass=app.zephium",
         "Icon={{icon}}",
-        "Name=Zephium",
+        "Name=ro",
         "Terminal=false",
         "Type=Application",
     ] {

@@ -52,15 +52,15 @@ export function customShortcut(
   )
     return null;
   try {
-    const url = new URL(template.replace("{query}", "zephium-query"));
+    const url = new URL(template.replace("{query}", "ro-query-sentinel"));
     if (
       url.protocol !== "https:" ||
       url.username ||
       url.password ||
       reservedHost(url.hostname) ||
       url.hash ||
-      url.hostname.includes("zephium-query") ||
-      !(url.pathname.includes("zephium-query") || url.search.includes("zephium-query"))
+      url.hostname.includes("ro-query-sentinel") ||
+      !(url.pathname.includes("ro-query-sentinel") || url.search.includes("ro-query-sentinel"))
     )
       return null;
     return {

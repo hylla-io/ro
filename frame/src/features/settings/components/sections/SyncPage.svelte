@@ -23,7 +23,7 @@
   import LinkDialog from "../sync/LinkDialog.svelte";
   import { ago, kindLabel, syncCopy as copy } from "../../lib/sync";
 
-  // Tailscale can change behind Zephium's back: read on open, when the
+  // Tailscale can change behind ro's back: read on open, when the
   // window comes back, and on Check again; never on a timer.
   let status = $state.raw<SyncStatus | null>(null);
   let checking = $state(false);

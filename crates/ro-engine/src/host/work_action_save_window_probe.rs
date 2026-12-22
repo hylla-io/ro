@@ -7,9 +7,8 @@ const WINDOW: Duration = Duration::from_secs(3);
 const RETIREMENT_MARGIN: Duration = Duration::from_millis(100);
 
 fn diagnostics_selected() -> bool {
-    std::env::var("ZEPHIUM_LOCAL_NOTION_SAVE_WINDOW_PROBE").as_deref() == Ok("1")
-        && std::env::var("ZEPHIUM_LOCAL_OWNED_SURFACE_PROBE").as_deref()
-            == Ok("isolated-fill-normal")
+    std::env::var("RO_LOCAL_NOTION_SAVE_WINDOW_PROBE").as_deref() == Ok("1")
+        && std::env::var("RO_LOCAL_OWNED_SURFACE_PROBE").as_deref() == Ok("isolated-fill-normal")
 }
 
 #[allow(clippy::print_stderr)]
@@ -48,10 +47,10 @@ impl SaveWindow {
         deadline: Instant,
     ) -> Option<Self> {
         if !Self::selected(
-            std::env::var("ZEPHIUM_LOCAL_NOTION_SAVE_WINDOW_PROBE")
+            std::env::var("RO_LOCAL_NOTION_SAVE_WINDOW_PROBE")
                 .ok()
                 .as_deref(),
-            std::env::var("ZEPHIUM_LOCAL_OWNED_SURFACE_PROBE")
+            std::env::var("RO_LOCAL_OWNED_SURFACE_PROBE")
                 .ok()
                 .as_deref(),
             failure,

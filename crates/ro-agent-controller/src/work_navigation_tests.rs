@@ -828,7 +828,7 @@ impl NavigationFault {
         if let Self::DiscoveryAction(action_first) = self {
             let text = std::str::from_utf8(bytes).unwrap();
             assert_eq!(
-                text.contains("ZEPHIUM_HOST_LINK_DISCOVERY_V1"),
+                text.contains("RO_HOST_LINK_DISCOVERY_V1"),
                 !text.contains("ZEXTRACT1 schema_content=trusted")
             );
             if turns < 3 {
@@ -928,11 +928,11 @@ impl NavigationFault {
             let limit = configured_limit.min((operations - 1) as u8);
             let text = std::str::from_utf8(bytes).unwrap();
             assert_eq!(
-                text.contains("ZEPHIUM_HOST_LINK_DISCOVERY_V1"),
+                text.contains("RO_HOST_LINK_DISCOVERY_V1"),
                 !text.contains("ZEXTRACT1 schema_content=trusted")
             );
             assert_eq!(
-                text.matches("ZEPHIUM_HOST_DECISION_BUDGET_V1").count(),
+                text.matches("RO_HOST_DECISION_BUDGET_V1").count(),
                 usize::from(turns < limit - 1)
             );
             if turns < limit - 1 {
@@ -972,10 +972,10 @@ impl NavigationFault {
                 assert!(text.contains("frame_boundary"));
             }
             assert_eq!(
-                text.contains("ZEPHIUM_HOST_LINK_DISCOVERY_V1"),
+                text.contains("RO_HOST_LINK_DISCOVERY_V1"),
                 !text.contains("ZEXTRACT1 schema_content=trusted")
             );
-            assert!(!text.contains("ZEPHIUM_HOST_NAVIGATION_CHECKPOINT_V1"));
+            assert!(!text.contains("RO_HOST_NAVIGATION_CHECKPOINT_V1"));
             if !text.contains("ZEXTRACT1 schema_content=trusted") {
                 assert!(text.contains(&format!(
                     r#"\"completed_hops\":{},\"total_hops\":2,\"next_navigation_target\":null"#,
@@ -994,10 +994,10 @@ impl NavigationFault {
         let text = std::str::from_utf8(bytes).unwrap();
         if matches!(self, Self::Discovery | Self::DiscoveryMissingLink) {
             assert_eq!(
-                text.contains("ZEPHIUM_HOST_LINK_DISCOVERY_V1"),
+                text.contains("RO_HOST_LINK_DISCOVERY_V1"),
                 !text.contains("ZEXTRACT1 schema_content=trusted")
             );
-            assert!(!text.contains("ZEPHIUM_HOST_NAVIGATION_CHECKPOINT_V1"));
+            assert!(!text.contains("RO_HOST_NAVIGATION_CHECKPOINT_V1"));
             assert_eq!(
                 text.contains(r#"\"next_navigation_target\":null"#),
                 !text.contains("ZEXTRACT1 schema_content=trusted")

@@ -9,8 +9,8 @@ use serde_json::Value;
 use super::results::{Launch, Results, SpeedometerRun, Visit, YoutubeStep};
 use super::stats;
 
-pub(super) const ZEPHIUM_ON: &str = "zephium-on";
-pub(super) const ZEPHIUM_OFF: &str = "zephium-off";
+pub(super) const RO_ON: &str = "ro-on";
+pub(super) const RO_OFF: &str = "ro-off";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Metric {
@@ -257,8 +257,8 @@ impl Tally {
 type Medians = BTreeMap<(String, Metric), (f64, usize)>;
 
 fn on_off(medians: &Medians, metric: Metric) -> Option<f64> {
-    let on = medians.get(&(ZEPHIUM_ON.to_string(), metric))?.0;
-    let off = medians.get(&(ZEPHIUM_OFF.to_string(), metric))?.0;
+    let on = medians.get(&(RO_ON.to_string(), metric))?.0;
+    let off = medians.get(&(RO_OFF.to_string(), metric))?.0;
     (off > 0.0).then(|| on / off)
 }
 
@@ -368,10 +368,8 @@ fn medians_section(tally: &Tally) -> String {
             row
         })
         .collect();
-    if tally.configs.iter().any(|c| c == ZEPHIUM_ON)
-        && tally.configs.iter().any(|c| c == ZEPHIUM_OFF)
-    {
-        let mut row = vec!["zephium on/off".to_string()];
+    if tally.configs.iter().any(|c| c == RO_ON) && tally.configs.iter().any(|c| c == RO_OFF) {
+        let mut row = vec!["ro on/off".to_string()];
         row.extend(METRICS.iter().map(|metric| {
             on_off(&medians, *metric).map_or("-".to_string(), |ratio| format!("{ratio:.2}x"))
         }));
@@ -536,7 +534,7 @@ fn startup_section(results: &Results) -> String {
         })
         .collect();
     format!(
-        "## Launches\n\nMean ± sd in milliseconds. `startupMs` is the browser's own report of how long it took until it was ready; the Zephium protection app also reports when its window was shown, when its bootstrap finished and when its blocker policy was ready, all from Tauri setup. `sourcesSettledMs` is when its background list download and compile had finished, and is not part of `startupMs`; the measurement starts after it, and a launch whose lists were still updating after 120 s fails.\n\n{}\n",
+        "## Launches\n\nMean ± sd in milliseconds. `startupMs` is the browser's own report of how long it took until it was ready; the ro protection app also reports when its window was shown, when its bootstrap finished and when its blocker policy was ready, all from Tauri setup. `sourcesSettledMs` is when its background list download and compile had finished, and is not part of `startupMs`; the measurement starts after it, and a launch whose lists were still updating after 120 s fails.\n\n{}\n",
         table(
             &["config", "phase", "launched", "failed", "startupMs", "windowMs", "bootstrapMs", "policyReadyMs", "sourcesSettledMs"],
             &rows
@@ -780,14 +778,14 @@ fn speedometer_section(results: &Results) -> String {
             &rows
         )
     );
-    if let (Some(on), Some(off)) = (means.get(ZEPHIUM_ON), means.get(ZEPHIUM_OFF)) {
+    if let (Some(on), Some(off)) = (means.get(RO_ON), means.get(RO_OFF)) {
         let percent = |pick: usize| match (on[pick], off[pick]) {
             (Some(on), Some(off)) if off > 0.0 => format!("{:+.1}%", (on / off - 1.0) * 100.0),
             _ => "-".to_string(),
         };
         let _ = writeln!(
             out,
-            "Zephium on against off: score {}, CPU {}, memory {}.\n",
+            "ro on against off: score {}, CPU {}, memory {}.\n",
             percent(0),
             percent(1),
             percent(2)
@@ -847,7 +845,7 @@ pub(super) fn compare(old: &Results, new: &Results) -> String {
             (on_off(&old_medians, metric), on_off(&new_medians, metric))
         {
             rows.push(vec![
-                "zephium on/off".to_string(),
+                "ro on/off".to_string(),
                 metric.label().to_string(),
                 format!("{before:.2}x"),
                 format!("{now:.2}x"),
@@ -929,7 +927,7 @@ mod tests {
         Results {
             label: "t".into(),
             mode: "sites".into(),
-            configs: vec![ZEPHIUM_OFF.into(), ZEPHIUM_ON.into()],
+            configs: vec![RO_OFF.into(), RO_ON.into()],
             sites: vec!["a".into(), "b".into(), "c".into()],
             visits,
             ..Results::default()
@@ -945,16 +943,16 @@ mod tests {
                 "b" => 20.0,
                 _ => 90.0,
             };
-            visits.push(visit(ZEPHIUM_OFF, site, size, 100.0, 4.0));
-            visits.push(visit(ZEPHIUM_OFF, site, size + 2.0, 100.0, 6.0));
-            visits.push(visit(ZEPHIUM_ON, site, size / 2.0, 50.0, 0.0));
+            visits.push(visit(RO_OFF, site, size, 100.0, 4.0));
+            visits.push(visit(RO_OFF, site, size + 2.0, 100.0, 6.0));
+            visits.push(visit(RO_ON, site, size / 2.0, 50.0, 0.0));
         }
         let tally = Tally::new(&results(visits));
         let medians = tally.medians();
         let get = |config: &str, metric| medians[&(config.to_string(), metric)];
-        assert_eq!(get(ZEPHIUM_OFF, Metric::CpuMs), (21.0, 3));
-        assert_eq!(get(ZEPHIUM_ON, Metric::CpuMs), (10.0, 3));
-        assert_eq!(get(ZEPHIUM_OFF, Metric::Ads), (5.0, 3));
+        assert_eq!(get(RO_OFF, Metric::CpuMs), (21.0, 3));
+        assert_eq!(get(RO_ON, Metric::CpuMs), (10.0, 3));
+        assert_eq!(get(RO_OFF, Metric::Ads), (5.0, 3));
         assert_eq!(on_off(&medians, Metric::Requests), Some(0.5));
         assert_eq!(on_off(&medians, Metric::Ads), Some(0.0));
     }
@@ -963,27 +961,21 @@ mod tests {
     fn a_site_whose_wall_stayed_up_gives_no_ad_numbers_to_any_configuration() {
         let mut visits = Vec::new();
         for site in ["a", "b", "c"] {
-            visits.push(visit(ZEPHIUM_OFF, site, 10.0, 100.0, 5.0));
-            visits.push(visit(ZEPHIUM_ON, site, 10.0, 60.0, 1.0));
+            visits.push(visit(RO_OFF, site, 10.0, 100.0, 5.0));
+            visits.push(visit(RO_ON, site, 10.0, 60.0, 1.0));
         }
-        // Zephium never cleared the wall on "b", so its few ads are not a win.
-        visits[3] = walled(visit(ZEPHIUM_ON, "b", 10.0, 5.0, 0.0));
+        // ro never cleared the wall on "b", so its few ads are not a win.
+        visits[3] = walled(visit(RO_ON, "b", 10.0, 5.0, 0.0));
         let tally = Tally::new(&results(visits));
         assert!(tally.flagged.contains("b"));
         let medians = tally.medians();
-        assert_eq!(
-            medians[&(ZEPHIUM_ON.to_string(), Metric::Requests)],
-            (60.0, 2)
-        );
-        assert_eq!(
-            medians[&(ZEPHIUM_OFF.to_string(), Metric::Requests)],
-            (100.0, 2)
-        );
+        assert_eq!(medians[&(RO_ON.to_string(), Metric::Requests)], (60.0, 2));
+        assert_eq!(medians[&(RO_OFF.to_string(), Metric::Requests)], (100.0, 2));
         // Speed and memory still count every site.
-        assert_eq!(medians[&(ZEPHIUM_ON.to_string(), Metric::CpuMs)], (10.0, 3));
+        assert_eq!(medians[&(RO_ON.to_string(), Metric::CpuMs)], (10.0, 3));
         let text = render(&results(vec![
-            visit(ZEPHIUM_OFF, "b", 10.0, 100.0, 5.0),
-            walled(visit(ZEPHIUM_ON, "b", 10.0, 5.0, 0.0)),
+            visit(RO_OFF, "b", 10.0, 100.0, 5.0),
+            walled(visit(RO_ON, "b", 10.0, 5.0, 0.0)),
         ]));
         assert!(text.contains("b*"));
         assert!(text.contains("wall"));
@@ -993,28 +985,25 @@ mod tests {
     #[test]
     fn a_configuration_missing_a_site_does_not_move_the_others_medians() {
         let visits = vec![
-            visit(ZEPHIUM_OFF, "a", 10.0, 100.0, 5.0),
-            visit(ZEPHIUM_OFF, "b", 30.0, 100.0, 5.0),
-            visit(ZEPHIUM_ON, "b", 20.0, 50.0, 1.0),
+            visit(RO_OFF, "a", 10.0, 100.0, 5.0),
+            visit(RO_OFF, "b", 30.0, 100.0, 5.0),
+            visit(RO_ON, "b", 20.0, 50.0, 1.0),
         ];
         let medians = Tally::new(&results(visits)).medians();
-        assert_eq!(
-            medians[&(ZEPHIUM_OFF.to_string(), Metric::CpuMs)],
-            (30.0, 1)
-        );
-        assert_eq!(medians[&(ZEPHIUM_ON.to_string(), Metric::CpuMs)], (20.0, 1));
+        assert_eq!(medians[&(RO_OFF.to_string(), Metric::CpuMs)], (30.0, 1));
+        assert_eq!(medians[&(RO_ON.to_string(), Metric::CpuMs)], (20.0, 1));
     }
 
     #[test]
     fn timed_out_visits_keep_their_numbers_and_a_failed_probe_has_none() {
-        let mut slow = visit(ZEPHIUM_OFF, "a", 10.0, 100.0, 5.0);
+        let mut slow = visit(RO_OFF, "a", 10.0, 100.0, 5.0);
         slow.timed_out = true;
         slow.nav_ms = Some(30000.0);
-        let mut broken = visit(ZEPHIUM_OFF, "a", 10.0, 100.0, 5.0);
+        let mut broken = visit(RO_OFF, "a", 10.0, 100.0, 5.0);
         broken.probe = None;
         broken.errors.push("probe failed".into());
         let tally = Tally::new(&results(vec![slow, broken]));
-        let cell = tally.cell("a", ZEPHIUM_OFF).unwrap();
+        let cell = tally.cell("a", RO_OFF).unwrap();
         assert_eq!((cell.visits, cell.failed), (2, 2));
         // The driver's timeout does not touch the page's own load time, and
         // the other numbers of a timed-out visit stay in.
@@ -1056,16 +1045,16 @@ mod tests {
             visit
         };
         let visits = vec![
-            shown(visit(ZEPHIUM_OFF, "a", 10.0, 100.0, 5.0)),
+            shown(visit(RO_OFF, "a", 10.0, 100.0, 5.0)),
             visit("brave", "a", 10.0, 100.0, 5.0),
-            visit(ZEPHIUM_OFF, "b", 10.0, 100.0, 5.0),
+            visit(RO_OFF, "b", 10.0, 100.0, 5.0),
             visit("brave", "b", 10.0, 100.0, 5.0),
         ];
         let mut results = results(visits);
-        results.configs = vec![ZEPHIUM_OFF.into(), "brave".into()];
+        results.configs = vec![RO_OFF.into(), "brave".into()];
         let tally = Tally::new(&results);
         assert_eq!(tally.hidden["brave"], ["a"]);
-        assert!(!tally.hidden.contains_key(ZEPHIUM_OFF));
+        assert!(!tally.hidden.contains_key(RO_OFF));
         let text = render(&results);
         assert!(text.contains("brave†"), "{text}");
         assert!(
@@ -1076,13 +1065,13 @@ mod tests {
 
     #[test]
     fn visits_whose_page_was_not_visible_are_counted() {
-        let mut hidden = visit(ZEPHIUM_ON, "a", 10.0, 100.0, 5.0);
+        let mut hidden = visit(RO_ON, "a", 10.0, 100.0, 5.0);
         hidden.visibility = Some("hidden".into());
-        let mut shown = visit(ZEPHIUM_ON, "b", 10.0, 100.0, 5.0);
+        let mut shown = visit(RO_ON, "b", 10.0, 100.0, 5.0);
         shown.visibility = Some("visible".into());
         let results = results(vec![hidden, shown]);
-        assert_eq!(Tally::new(&results).background[ZEPHIUM_ON], (1, 2));
-        assert!(render(&results).contains("1 of 2 zephium-on visits"));
+        assert_eq!(Tally::new(&results).background[RO_ON], (1, 2));
+        assert!(render(&results).contains("1 of 2 ro-on visits"));
     }
 
     #[test]
@@ -1097,26 +1086,26 @@ mod tests {
     #[test]
     fn a_comparison_reports_the_change_of_each_median() {
         let old = results(vec![
-            visit(ZEPHIUM_OFF, "a", 100.0, 100.0, 5.0),
-            visit(ZEPHIUM_ON, "a", 80.0, 60.0, 1.0),
+            visit(RO_OFF, "a", 100.0, 100.0, 5.0),
+            visit(RO_ON, "a", 80.0, 60.0, 1.0),
         ]);
         let new = results(vec![
-            visit(ZEPHIUM_OFF, "a", 100.0, 100.0, 5.0),
-            visit(ZEPHIUM_ON, "a", 60.0, 60.0, 1.0),
+            visit(RO_OFF, "a", 100.0, 100.0, 5.0),
+            visit(RO_ON, "a", 60.0, 60.0, 1.0),
         ]);
         let text = compare(&old, &new);
-        assert!(text.contains("| zephium-on"), "{text}");
+        assert!(text.contains("| ro-on"), "{text}");
         assert!(text.contains("-25.0%"), "{text}");
-        assert!(text.contains("zephium on/off"), "{text}");
+        assert!(text.contains("ro on/off"), "{text}");
     }
 
     #[test]
     fn a_comparison_uses_only_the_sites_both_runs_measured() {
         let old = results(vec![
-            visit(ZEPHIUM_OFF, "a", 100.0, 100.0, 5.0),
-            visit(ZEPHIUM_OFF, "b", 300.0, 100.0, 5.0),
+            visit(RO_OFF, "a", 100.0, 100.0, 5.0),
+            visit(RO_OFF, "b", 300.0, 100.0, 5.0),
         ]);
-        let mut new = results(vec![visit(ZEPHIUM_OFF, "a", 100.0, 100.0, 5.0)]);
+        let mut new = results(vec![visit(RO_OFF, "a", 100.0, 100.0, 5.0)]);
         new.sites = vec!["a".into()];
         let text = compare(&old, &new);
         assert!(text.contains("+0.0%"), "{text}");
@@ -1130,12 +1119,12 @@ mod tests {
     #[test]
     fn a_configuration_only_one_run_measured_does_not_empty_the_comparison() {
         let old = results(vec![
-            visit(ZEPHIUM_OFF, "a", 100.0, 100.0, 5.0),
-            visit(ZEPHIUM_ON, "a", 80.0, 60.0, 1.0),
+            visit(RO_OFF, "a", 100.0, 100.0, 5.0),
+            visit(RO_ON, "a", 80.0, 60.0, 1.0),
         ]);
         let new = results(vec![
-            visit(ZEPHIUM_OFF, "a", 100.0, 100.0, 5.0),
-            visit(ZEPHIUM_ON, "a", 60.0, 60.0, 1.0),
+            visit(RO_OFF, "a", 100.0, 100.0, 5.0),
+            visit(RO_ON, "a", 60.0, 60.0, 1.0),
             visit("ublock", "b", 70.0, 60.0, 1.0),
         ]);
         let text = compare(&old, &new);
@@ -1144,13 +1133,13 @@ mod tests {
     }
 
     #[test]
-    fn speedometer_scores_are_averaged_and_zephium_on_is_set_against_off() {
+    fn speedometer_scores_are_averaged_and_ro_on_is_set_against_off() {
         let mut results = results(Vec::new());
         for (config, score) in [
-            (ZEPHIUM_OFF, 90.0),
-            (ZEPHIUM_OFF, 110.0),
-            (ZEPHIUM_ON, 99.0),
-            (ZEPHIUM_ON, 121.0),
+            (RO_OFF, 90.0),
+            (RO_OFF, 110.0),
+            (RO_ON, 99.0),
+            (RO_ON, 121.0),
         ] {
             results.speedometer.push(SpeedometerRun {
                 config: config.into(),
@@ -1174,7 +1163,7 @@ mod tests {
         let mut results = results(Vec::new());
         for startup in [900.0, 1100.0] {
             results.launches.push(Launch {
-                config: ZEPHIUM_ON.into(),
+                config: RO_ON.into(),
                 phase: "warm".into(),
                 ready: Some(
                     json!({ "startupMs": startup, "bootstrapMs": 300, "policyReadyMs": 700 }),
@@ -1183,27 +1172,27 @@ mod tests {
             });
         }
         results.launches.push(Launch {
-            config: ZEPHIUM_ON.into(),
+            config: RO_ON.into(),
             phase: "warm".into(),
             error: Some("exited".into()),
             ..Launch::default()
         });
         for preload in [Some(true), Some(false)] {
             results.launches.push(Launch {
-                config: ZEPHIUM_ON.into(),
+                config: RO_ON.into(),
                 phase: "run".into(),
                 preload,
                 ..Launch::default()
             });
         }
         results.youtube.push(YoutubeStep {
-            config: ZEPHIUM_ON.into(),
+            config: RO_ON.into(),
             step: "watch".into(),
             result: Some(json!({ "adSeen": false, "adMs": 0, "adPlacements": 2, "playerAds": 0, "adSlots": 1, "played": 29.5, "stalledMs": 0, "contentFrameMs": 1840, "seekMs": [420, null] })),
             ..YoutubeStep::default()
         });
         results.youtube.push(YoutubeStep {
-            config: ZEPHIUM_ON.into(),
+            config: RO_ON.into(),
             step: "watch".into(),
             result: Some(json!({ "seekMs": [null, null] })),
             timed_out: true,
@@ -1211,7 +1200,7 @@ mod tests {
         });
         let text = render(&results);
         assert!(
-            text.contains(&format!("document-start script: {ZEPHIUM_ON} 1/2.")),
+            text.contains(&format!("document-start script: {RO_ON} 1/2.")),
             "{text}"
         );
         assert!(text.contains("1000 ± 141"), "{text}");
@@ -1226,9 +1215,9 @@ mod tests {
     #[test]
     fn the_consent_line_counts_the_steps_that_answered_per_browser() {
         let mut results = results(Vec::new());
-        results.configs = vec![ZEPHIUM_ON.into(), "brave".into()];
+        results.configs = vec![RO_ON.into(), "brave".into()];
         results.options = json!({ "youtubeConsent": "accept" });
-        for (config, answered) in [(ZEPHIUM_ON, true), (ZEPHIUM_ON, false), ("brave", false)] {
+        for (config, answered) in [(RO_ON, true), (RO_ON, false), ("brave", false)] {
             results.youtube.push(YoutubeStep {
                 config: config.into(),
                 consent_answered: answered,
@@ -1238,7 +1227,7 @@ mod tests {
         assert_eq!(
             consent_line(&results),
             format!(
-                "YouTube's consent prompt was answered \"accept all\" on these steps: {ZEPHIUM_ON} 1 of 2, brave 0 of 1."
+                "YouTube's consent prompt was answered \"accept all\" on these steps: {RO_ON} 1 of 2, brave 0 of 1."
             )
         );
     }

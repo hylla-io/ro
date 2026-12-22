@@ -1,13 +1,13 @@
 <script lang="ts">
-  /** Zephium's app icon itself, its own squircle and shadow included, the
+  /** ro's app icon itself, its own squircle and shadow included, the
    *  same in either theme. */
   let { size = 16 }: { size?: number } = $props();
 </script>
 
 <img
-  class="zephium-tile"
-  src="/zephium-icon.png"
-  srcset="/zephium-icon.png 128w, /zephium-icon@2x.png 256w"
+  class="ro-tile"
+  src="/ro-icon.png"
+  srcset="/ro-icon.png 128w, /ro-icon@2x.png 256w"
   sizes={`${size}px`}
   width={size}
   height={size}
@@ -17,7 +17,7 @@
 />
 
 <style>
-  .zephium-tile {
+  .ro-tile {
     display: inline-block;
     flex: none;
     object-fit: contain;

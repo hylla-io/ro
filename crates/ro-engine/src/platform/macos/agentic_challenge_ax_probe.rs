@@ -14,7 +14,7 @@ use std::{
 const MAX_NODES: usize = 256;
 const MAX_DEPTH: u8 = 16;
 const READ_WINDOW: Duration = Duration::from_millis(500);
-pub(super) const WINDOW_ID: &str = "zephium-liveness-probe-window-v1";
+pub(super) const WINDOW_ID: &str = "ro-liveness-probe-window-v1";
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {

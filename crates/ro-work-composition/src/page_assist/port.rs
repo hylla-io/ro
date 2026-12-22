@@ -388,7 +388,7 @@ pub struct BringRequest {
     pub note: Option<String>,
     /// A GitHub repository, `owner/name`.
     pub repository: Option<String>,
-    /// A local folder, such as `~/Dev/zephium-infra`.
+    /// A local folder, such as `~/Dev/ro-infra`.
     pub folder: Option<String>,
 }
 

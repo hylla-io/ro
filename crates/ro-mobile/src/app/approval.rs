@@ -43,10 +43,10 @@ pub(crate) fn start(app: &AppHandle, pending: &PendingPairing) {
     let worker = app.clone();
     let model = super::device_model();
     let spawned = std::thread::Builder::new()
-        .name("zephium-pairing".into())
+        .name("ro-pairing".into())
         .spawn(move || run(&worker, generation, &Tailnet { model }));
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: pairing thread not started: {error}");
+        eprintln!("ro-mobile: pairing thread not started: {error}");
     }
 }
 
@@ -72,14 +72,14 @@ pub(crate) fn cancel(app: &AppHandle) -> Result<(), String> {
 /// never hears about at its deadline.
 fn withdraw(pending: PendingPairing) {
     let spawned = std::thread::Builder::new()
-        .name("zephium-withdraw".into())
+        .name("ro-withdraw".into())
         .spawn(move || {
             if let Err(error) = approval::withdraw(&pending, &Tailnet { model: None }) {
-                eprintln!("zephium-mobile: the pairing was not withdrawn on the Mac: {error}");
+                eprintln!("ro-mobile: the pairing was not withdrawn on the Mac: {error}");
             }
         });
     if let Err(error) = spawned {
-        eprintln!("zephium-mobile: withdraw thread not started: {error}");
+        eprintln!("ro-mobile: withdraw thread not started: {error}");
     }
 }
 
@@ -111,7 +111,7 @@ fn run(app: &AppHandle, generation: u64, mac: &Tailnet) {
         }
         if pending.value != before {
             if let Err(error) = files.save_pending(&pending) {
-                eprintln!("zephium-mobile: the pairing was not kept: {error}");
+                eprintln!("ro-mobile: the pairing was not kept: {error}");
             }
         }
         match step {
@@ -139,7 +139,7 @@ fn run(app: &AppHandle, generation: u64, mac: &Tailnet) {
             }
             Step::Ended(ended) => {
                 if let Err(error) = files.clear_pending() {
-                    eprintln!("zephium-mobile: the ended pairing was not removed: {error}");
+                    eprintln!("ro-mobile: the ended pairing was not removed: {error}");
                 }
                 shared.model().sync.pairing = approval::status(&link, &Step::Ended(ended));
                 emit_state(app);

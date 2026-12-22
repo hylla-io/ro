@@ -176,9 +176,7 @@ async function choose(screen: Awaited<ReturnType<typeof render>>) {
   await expect.element(screen.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
   await expect
     .poll(() =>
-      screen.container
-        .querySelector('[data-zephium-tab-id="b"]')
-        ?.getAttribute("data-split-candidate"),
+      screen.container.querySelector('[data-ro-tab-id="b"]')?.getAttribute("data-split-candidate"),
     )
     .toBe("true");
 }
@@ -196,7 +194,7 @@ for (const mode of ["compact", "hidden"] as const) {
     expect(sidebar.isHidden()).toBe(false);
     expect(native.hidden).toHaveBeenLastCalledWith(false);
     aside.dispatchEvent(new PointerEvent("pointerleave"));
-    window.dispatchEvent(new CustomEvent("zephium:sidebar-edge", { detail: { near: false } }));
+    window.dispatchEvent(new CustomEvent("ro:sidebar-edge", { detail: { near: false } }));
     flushSync();
     await expect.element(screen.getByText("Choose a second tab for split view")).toBeVisible();
     await screen.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -325,8 +323,8 @@ test("the sidebar's split group offers Exit split view, which unsplits without c
   expect(native.split).not.toHaveBeenCalled();
   project({ split_group: null });
   await expect.poll(() => exit().elements().length).toBe(0);
-  expect(screen.container.querySelector('[data-zephium-tab-id="a"]')).not.toBeNull();
-  expect(screen.container.querySelector('[data-zephium-tab-id="b"]')).not.toBeNull();
+  expect(screen.container.querySelector('[data-ro-tab-id="a"]')).not.toBeNull();
+  expect(screen.container.querySelector('[data-ro-tab-id="b"]')).not.toBeNull();
 });
 
 test("Exit split view by keyboard puts the focus on the tab in front's row, not the page body", async () => {
@@ -339,8 +337,6 @@ test("Exit split view by keyboard puts the focus on the tab in front's row, not 
   expect(native.unsplit).toHaveBeenCalledOnce();
   project({ split_group: null });
   await expect.poll(() => exit.elements().length).toBe(0);
-  const row = screen.container.querySelector<HTMLElement>(
-    '[data-zephium-tab-id="a"] button.tab-open',
-  );
+  const row = screen.container.querySelector<HTMLElement>('[data-ro-tab-id="a"] button.tab-open');
   await expect.poll(() => document.activeElement).toBe(row);
 });

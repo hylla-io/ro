@@ -19,7 +19,7 @@
 //! - `upload` (macOS): the native open panel for a file input in an
 //!   applet's page; the page gets only the files the person picked.
 //! - `opened` (macOS): a pairing link opened from another app, or one that
-//!   launched Zephium, goes to the same pairing question as a pasted one.
+//!   launched ro, goes to the same pairing question as a pasted one.
 //!
 //! An open applet takes the whole window under the chrome's band: the shell
 //! takes every page off the stage (`ro_app`'s applet stage) and the
@@ -114,7 +114,7 @@ pub(crate) struct AppletSummary {
     pub(crate) syncing: bool,
     /// A copy of the applet is on this Mac, so it opens offline.
     pub(crate) ready: bool,
-    /// It showed when Zephium last closed, or shows now: the chrome opens
+    /// It showed when ro last closed, or shows now: the chrome opens
     /// it again as it starts.
     #[serde(default)]
     #[specta(optional)]

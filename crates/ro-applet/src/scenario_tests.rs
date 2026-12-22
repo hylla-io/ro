@@ -111,7 +111,7 @@ fn the_whole_story(transport: &dyn Transport, clock: &dyn Clock, a: &AppletLink,
         let kept = store_a
             .lock()
             .unwrap()
-            .append(&a.device, clock.now_ms(), "zephium.e2e", &payload, None)
+            .append(&a.device, clock.now_ms(), "ro.e2e", &payload, None)
             .unwrap();
         ids.push(kept.id);
     }
@@ -151,7 +151,7 @@ fn the_whole_story(transport: &dyn Transport, clock: &dyn Clock, a: &AppletLink,
         .append(
             &b.device,
             clock.now_ms(),
-            "zephium.e2e",
+            "ro.e2e",
             &json!({"v": 1, "text": "from b"}),
             None,
         )
@@ -172,7 +172,7 @@ fn the_whole_story(transport: &dyn Transport, clock: &dyn Clock, a: &AppletLink,
         .append(
             &a.device,
             clock.now_ms(),
-            "zephium.e2e",
+            "ro.e2e",
             &json!({"after": "401"}),
             None,
         )
@@ -197,7 +197,7 @@ fn the_whole_story(transport: &dyn Transport, clock: &dyn Clock, a: &AppletLink,
         .append(
             &a.device,
             clock.now_ms(),
-            "zephium.e2e",
+            "ro.e2e",
             &json!({"after": "cut"}),
             None,
         )
@@ -239,7 +239,7 @@ fn the_whole_story(transport: &dyn Transport, clock: &dyn Clock, a: &AppletLink,
         .append(
             &a.device,
             clock.now_ms(),
-            "zephium.e2e",
+            "ro.e2e",
             &json!({"offline": true}),
             None,
         )
@@ -314,7 +314,7 @@ fn a_revoked_device_is_not_accepted_and_keeps_its_notes() {
     store
         .lock()
         .unwrap()
-        .append(&a.device, 1, "zephium.e2e", &json!(1), None)
+        .append(&a.device, 1, "ro.e2e", &json!(1), None)
         .unwrap();
     server.revoke(&a.device);
     let (result, status) = sync::round_and_record(&store, &a, &server, &clock);
@@ -456,7 +456,7 @@ fn a_pull_after_the_server_log_was_replaced_starts_over() {
         store_a
             .lock()
             .unwrap()
-            .append(&a.device, 1, "zephium.e2e", &json!(n), None)
+            .append(&a.device, 1, "ro.e2e", &json!(n), None)
             .unwrap();
     }
     sync::round(&store_a, &a, &server, &clock).unwrap();
@@ -474,7 +474,7 @@ fn a_pull_after_the_server_log_was_replaced_starts_over() {
         device: a.device.clone(),
         seq: 9,
         time: 1,
-        kind: "zephium.e2e".into(),
+        kind: "ro.e2e".into(),
         payload: json!("newer"),
     };
     log.push(newer.clone());

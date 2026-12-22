@@ -167,7 +167,7 @@ fn synthetic_policy(count: usize) -> String {
 
 fn source(policy: &str) -> FilterSource {
     FilterSource::new(
-        SourceId::new("zephium-synthetic-lab").expect("fixed source id is valid"),
+        SourceId::new("ro-synthetic-lab").expect("fixed source id is valid"),
         SourceFormat::Standard,
         policy.to_owned(),
     )

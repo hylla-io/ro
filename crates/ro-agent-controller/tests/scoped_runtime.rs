@@ -263,7 +263,7 @@ impl Drop for FutureWithDrop {
 }
 impl AgentRuntimeScopedController for Controller {
     fn run(self: Box<Self>, mut worker: AgentRuntimeWorker) -> AgentRuntimeControllerFuture {
-        assert_eq!(std::thread::current().name(), Some("zephium-agent-runtime"));
+        assert_eq!(std::thread::current().name(), Some("ro-agent-runtime"));
         let mode = self.mode;
         Box::pin(FutureWithDrop {
             panic_on_drop: matches!(mode, Mode::DropPanic),

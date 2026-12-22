@@ -1153,7 +1153,7 @@ pub(crate) fn is_document_successor(prior: ContextJoin, next: ContextJoin) -> bo
 
 fn target_guard(target: &ContextNavigationTarget) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update(b"zephium.exact-navigation-target.v1\0");
+    hash.update(b"ro.exact-navigation-target.v1\0");
     hash.update(target.as_url().as_str().as_bytes());
     hash.finalize().into()
 }
@@ -1168,7 +1168,7 @@ fn navigation_progress_id(
     hop: usize,
 ) -> AgentNavigationProgressId {
     let mut hash = Sha256::new();
-    hash.update(b"zephium.navigation-progress-authority.v2\0");
+    hash.update(b"ro.navigation-progress-authority.v2\0");
     hash.update(manifest);
     hash.update(source);
     hash.update(target);

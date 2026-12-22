@@ -37,7 +37,7 @@ pub(crate) struct DoorIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumAppletDoor"]
+    #[name = "RoAppletDoor"]
     #[ivars = DoorIvars]
     /// One page view's applet door handler.
     pub(crate) struct DoorHandler;

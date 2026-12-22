@@ -317,7 +317,7 @@ async function reset(keys: PreferenceKey[]): Promise<boolean> {
   return true;
 }
 
-/** Every preference back to how Zephium ships, one validated write at a time. */
+/** Every preference back to how ro ships, one validated write at a time. */
 export function resetAll(): Promise<boolean> {
   return reset(Object.keys(defaults) as PreferenceKey[]);
 }

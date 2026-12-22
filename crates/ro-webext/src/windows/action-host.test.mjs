@@ -42,12 +42,12 @@ function fixture({defaultIcon} = {}) {
   const ImageData = class { constructor(data) { this.data = data; } };
   vm.runInNewContext(source, {chrome, window, document, fetch, createImageBitmap, URL, ImageData, Uint8ClampedArray});
   const refresh = async (id = 10) => {
-    window.__zephiumRefresh(id);
+    window.__roRefresh(id);
     queries.at(-1).resolve([{id: id * 10}]);
     await settle();
     return messages.at(-1);
   };
-  const changed = () => state.listener({__zephiumActionChanged: true}, {id: 'fixture'});
+  const changed = () => state.listener({__roActionChanged: true}, {id: 'fixture'});
   const readChange = async () => {
     changed();
     queries.at(-1).resolve([{id: 100}]);
@@ -60,9 +60,9 @@ function fixture({defaultIcon} = {}) {
 for (const fails of [false, true]) {
   test(`tab switching keeps ${fails ? 'failed' : 'successful'} snapshots bound to their original tab`, async () => {
     const {queries, messages, window} = fixture();
-    window.__zephiumRefresh(10);
-    window.__zephiumRefresh(20);
-    window.__zephiumRefresh(30);
+    window.__roRefresh(10);
+    window.__roRefresh(20);
+    window.__roRefresh(30);
     assert.equal(queries.length, 1);
     assert.equal(queries[0].query.windowId, 10);
     if (fails) queries[0].reject(new Error('Retired controller'));
@@ -141,7 +141,7 @@ test('a change during the worker response cannot leave the next icon stale', asy
   const {window, queries, state, messages, changed} = fixture({defaultIcon: 'first.png'});
   let finish;
   state.report = () => new Promise(resolve => { finish = resolve; });
-  window.__zephiumRefresh(10);
+  window.__roRefresh(10);
   queries[0].resolve([{id: 100}]);
   await settle();
   changed();
@@ -163,7 +163,7 @@ test('a failed worker snapshot retries and another extension cannot invalidate t
   await refresh();
   assert.equal(state.snapshots, 2);
   const count = queries.length;
-  state.listener({__zephiumActionChanged: true}, {id: 'other'});
+  state.listener({__roActionChanged: true}, {id: 'other'});
   assert.equal(queries.length, count);
   await refresh();
   assert.equal(state.snapshots, 2);

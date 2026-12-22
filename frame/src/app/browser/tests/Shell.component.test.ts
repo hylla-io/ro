@@ -68,7 +68,7 @@ test("activating either Essentials list clears the sidebar selection before nati
   const selected = () => screen.container.querySelectorAll('[data-multi-selected="true"]');
   for (const layout of ["dock-row", "dock-stack"]) {
     screen.container
-      .querySelector<HTMLButtonElement>('[data-zephium-tab-id="b"] .tab-open')!
+      .querySelector<HTMLButtonElement>('[data-ro-tab-id="b"] .tab-open')!
       .dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
     flushSync();
     expect(selected()).toHaveLength(2);
@@ -87,7 +87,7 @@ test("activating either Essentials list clears the sidebar selection before nati
     tile.click();
     await expect
       .poll(() => native.activate.mock.calls.at(-1))
-      .toEqual([tile.closest<HTMLElement>("[data-zephium-tab-id]")!.dataset.zephiumTabId]);
+      .toEqual([tile.closest<HTMLElement>("[data-ro-tab-id]")!.dataset.roTabId]);
     expect(selectedAtActivation).toBe(0);
     expect(barAtActivation).toBe(false);
   }
@@ -114,18 +114,18 @@ test("Settings takes the whole column and returns to the same web tab", async ()
   emitNativeEvent("itemsChanged", items);
   const screen = await render(Shell);
   emitNativeEvent("uiCommand", "browser.settings");
-  expect(screen.container.querySelector('[data-zephium-surface="settings"]')).not.toBeNull();
+  expect(screen.container.querySelector('[data-ro-surface="settings"]')).not.toBeNull();
   expect(screen.container.querySelector(".settings-sidebar-navigation")).not.toBeNull();
   // Settings is the column's only content: no tab rail beside it.
-  expect(screen.container.querySelector(`[data-zephium-tab-id="${tab.id}"]`)).toBeNull();
+  expect(screen.container.querySelector(`[data-ro-tab-id="${tab.id}"]`)).toBeNull();
   expect(screen.container.querySelector("aside")!.style.width).not.toBe("56px");
   emitNativeEvent("browserReturn", { ...items, projection_revision: revision(42) });
-  expect(screen.container.querySelector('[data-zephium-surface="browse"]')).not.toBeNull();
-  const tabRows = () => screen.container.querySelectorAll(`[data-zephium-tab-id="${tab.id}"]`);
+  expect(screen.container.querySelector('[data-ro-surface="browse"]')).not.toBeNull();
+  const tabRows = () => screen.container.querySelectorAll(`[data-ro-tab-id="${tab.id}"]`);
   await expect.poll(() => tabRows().length).toBe(1);
   const rows = tabRows();
-  expect(rows[0]?.querySelector("[data-zephium-tab-label]")?.textContent).toBe(tab.title);
-  expect(screen.container.querySelector<HTMLInputElement>("[data-zephium-address]")?.value).toBe(
+  expect(rows[0]?.querySelector("[data-ro-tab-label]")?.textContent).toBe(tab.title);
+  expect(screen.container.querySelector<HTMLInputElement>("[data-ro-address]")?.value).toBe(
     "example.com",
   );
 });
@@ -168,7 +168,7 @@ test("Work keeps the column as the rail of tabs, and a tab chosen there opens ov
   // The same column, not a new one: the rail, its tabs, no tool case.
   expect(screen.container.querySelector("aside")).toBe(column);
   expect(screen.container.querySelector(".shelf")).toBeNull();
-  const rowSelector = `[data-zephium-tab-id="${tab.id}"] button`;
+  const rowSelector = `[data-ro-tab-id="${tab.id}"] button`;
   await expect.poll(() => screen.container.querySelector(rowSelector)).not.toBeNull();
   const row = screen.container.querySelector<HTMLElement>(rowSelector)!;
   const { tabRequest } = await import("$session/work-tab.svelte");

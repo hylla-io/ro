@@ -914,7 +914,7 @@ mod tests {
             "setup.exe",
             "Setup.EXE",
             "installer.msi",
-            "Zephium.dmg",
+            "ro.dmg",
             "tool.pkg",
             "run.bat",
             "run.cmd",

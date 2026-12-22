@@ -214,7 +214,7 @@ fn bundle_string(bundle: &NSBundle, key: &NSString) -> Result<String, String> {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPrivilegedUIDelegate"]
+    #[name = "RoPrivilegedUIDelegate"]
     #[ivars = ()]
     struct PrivilegedUIDelegate;
 
@@ -781,19 +781,19 @@ pub async fn configure_sidebar_resize(
                 }
                 let (width, travel, event, active) = match resize {
                     sidebar_resize::Resize::CardProgress { width, active } => {
-                        (width, false, "zephium:sidebar-resize-progress", Some(active))
+                        (width, false, "ro:sidebar-resize-progress", Some(active))
                     }
                     sidebar_resize::Resize::ColumnProgress { width, active } => {
-                        (width, false, "zephium:sidebar-width-following", Some(active))
+                        (width, false, "ro:sidebar-width-following", Some(active))
                     }
                     sidebar_resize::Resize::Land { width, travel } => {
-                        (width, travel, "zephium:sidebar-width-selected", None)
+                        (width, travel, "ro:sidebar-width-selected", None)
                     }
                     sidebar_resize::Resize::Hide { width } => {
                         return crate::try_emit_to_privileged(
                             sender.app_handle(),
                             crate::MAIN_LABEL,
-                            "zephium:sidebar-hide-selected",
+                            "ro:sidebar-hide-selected",
                             &serde_json::json!({"width": width, "revision": revision}),
                         );
                     }

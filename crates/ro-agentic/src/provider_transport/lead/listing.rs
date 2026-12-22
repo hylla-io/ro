@@ -132,7 +132,7 @@ pub struct LocalServer {
     pub models: usize,
 }
 
-/// The local model servers Zephium recognises.
+/// The local model servers ro recognises.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LocalServerKind {
     /// Ollama, on port 11434.

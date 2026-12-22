@@ -3,7 +3,7 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $run = Join-Path $repo ('target\webext-lifecycle\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $run -Force | Out-Null
 $fixture = Join-Path $PSScriptRoot 'fixtures\storage'
-$injected = 'for(let i=0;i<100&&(location.pathname!=="__PATH__"||document.readyState!=="complete");i++) await new Promise(r=>setTimeout(r,50));if(location.pathname!=="__PATH__"||document.readyState!=="complete") throw new Error("Fixture navigation did not finish");return document.documentElement.dataset.zephiumStorageQualifier === "injected";'
+$injected = 'for(let i=0;i<100&&(location.pathname!=="__PATH__"||document.readyState!=="complete");i++) await new Promise(r=>setTimeout(r,50));if(location.pathname!=="__PATH__"||document.readyState!=="complete") throw new Error("Fixture navigation did not finish");return document.documentElement.dataset.roStorageQualifier === "injected";'
 $steps = @(
     @{load=$fixture}, @{view='popup'}, @{in='popup';popup=$true}, @{sleep=500},
     @{in='popup';eval='await chrome.storage.local.set({qaValue:"profile-one"});return true;'},

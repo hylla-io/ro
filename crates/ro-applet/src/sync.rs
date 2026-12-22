@@ -161,7 +161,7 @@ pub fn round_and_record(
         Err(error) => guard.record_round(Err(&error.to_string())),
     };
     if let Err(error) = recorded {
-        eprintln!("zephium-mobile: an applet's sync state was not kept: {error}");
+        eprintln!("ro-mobile: an applet's sync state was not kept: {error}");
     }
     let status = guard.status().unwrap_or_default();
     (result, status)

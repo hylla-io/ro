@@ -18,7 +18,7 @@
   const output = checks => {
     let no_task_submit = null;
     try {
-      const receipt = globalThis.__zephiumPublicFormSubmitReceiptV1;
+      const receipt = globalThis.__roPublicFormSubmitReceiptV1;
       if (typeof receipt === "function") {
         const value = receipt();
         if (typeof value === "boolean") no_task_submit = value;

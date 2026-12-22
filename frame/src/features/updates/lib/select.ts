@@ -53,8 +53,8 @@ function movedOn(previous: string, current: string) {
   return order === null ? previous !== current : order < 0;
 }
 
-/** Dismissed at an older Zephium, or never: a system still behind is
- *  mentioned again once per Zephium version. */
+/** Dismissed at an older ro, or never: a system still behind is
+ *  mentioned again once per ro version. */
 function securityDue(dismissed: string, version: string) {
   return dismissed === "" || movedOn(dismissed, version);
 }
@@ -69,7 +69,7 @@ export function selectNotices(facts: NoticeFacts): Notices {
       : null;
   const first = session ?? cleanup;
   // A restart the runtime waits on is due in every build, even one that
-  // cannot update Zephium itself.
+  // cannot update ro itself.
   const restart: UpdatePill | null = facts.restart
     ? { kind: "restart", reason: facts.restart, pending: facts.restarting }
     : null;

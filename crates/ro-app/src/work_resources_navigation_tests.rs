@@ -4,7 +4,7 @@ use super::*;
 const FIRST: &str = "https://retained-fixture.invalid/one";
 const SECOND: &str = "https://retained-fixture.invalid/two";
 fn assert_host_checkpoint(request: &str, current: &str, prior: &[&str]) {
-    assert!(request.contains("ZEPHIUM_HOST_LINK_DISCOVERY_V1"));
+    assert!(request.contains("RO_HOST_LINK_DISCOVERY_V1"));
     let prior = prior
         .iter()
         .map(|url| format!(r#"\"{url}\""#))
@@ -614,14 +614,14 @@ fn retained_progressive_capture_retires_old_replay_and_keeps_navigation_live() {
         requests[1].contains("new_scoped_evidence") && !requests[1].contains("document_marker_0")
     );
     assert!(!requests[1].contains("call_1") && !requests[1].contains("fc_1"));
-    assert!(requests[1].contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
+    assert!(requests[1].contains("RO_HOST_INSPECTION_PROGRESS_V1"));
     assert!(requests[2].contains("new_scoped_evidence") && requests[2].contains("ZREAD3"));
-    assert!(requests[2].contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
+    assert!(requests[2].contains("RO_HOST_INSPECTION_PROGRESS_V1"));
     assert!(
         requests[3].contains("document_marker_1") && !requests[3].contains("new_scoped_evidence")
     );
     assert_host_checkpoint(&requests[1], "https://retained-fixture.invalid/frozen", &[]);
-    assert!(!requests[3].contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
+    assert!(!requests[3].contains("RO_HOST_INSPECTION_PROGRESS_V1"));
     let mut destroy = owner.destroy(&resource).unwrap();
     assert!(matches!(
         destroy.poll(now()).unwrap(),
@@ -805,9 +805,9 @@ fn retained_region_initial_oscillation_preserves_progress_not_old_authority() {
     native.join();
     assert_eq!(server.join().unwrap(), 7);
     let requests = requests.lock().unwrap();
-    assert!(!requests[0].contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
+    assert!(!requests[0].contains("RO_HOST_INSPECTION_PROGRESS_V1"));
     for (index, request) in requests.iter().enumerate().take(5).skip(1) {
-        assert!(request.contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
+        assert!(request.contains("RO_HOST_INSPECTION_PROGRESS_V1"));
         let completed = index.min(3);
         assert!(request.contains(&format!(r#"\"completed_inspections\":{completed}"#)));
         assert_eq!(request.contains("page_unchanged"), index >= 4);
@@ -821,7 +821,7 @@ fn retained_region_initial_oscillation_preserves_progress_not_old_authority() {
     assert!(
         requests[3].contains("new_scoped_evidence") && !requests[3].contains("document_marker_0")
     );
-    assert!(!requests[5].contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1"));
+    assert!(!requests[5].contains("RO_HOST_INSPECTION_PROGRESS_V1"));
     let mut destroy = owner.destroy(&resource).unwrap();
     assert!(destroy.poll(now()).unwrap().is_some());
     owner.seal_resources().unwrap();

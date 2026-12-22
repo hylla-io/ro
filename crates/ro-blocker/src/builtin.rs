@@ -1,4 +1,4 @@
-//! Zephium's own filter rules, compiled after every catalog's lists where
+//! ro's own filter rules, compiled after every catalog's lists where
 //! requests carry their page. They are reviewed code shipped with the app,
 //! never fetched.
 
@@ -8,10 +8,10 @@ use crate::{CompileTarget, FilterSource, SourceFormat, SourceId};
 /// Reserved: no catalog source may use it.
 pub(crate) const ID: &str = "zephium";
 #[cfg(not(feature = "qa-test-hosts"))]
-const RULES: &str = include_str!("zephium_rules.txt");
+const RULES: &str = include_str!("ro_rules.txt");
 #[cfg(feature = "qa-test-hosts")]
 const RULES: &str = concat!(
-    include_str!("zephium_rules.txt"),
+    include_str!("ro_rules.txt"),
     "||blocked-ads.test^$document\n"
 );
 /// Protection QA builds only: judged as uBlock Origin's badware list is. The
@@ -26,7 +26,7 @@ pub(crate) fn source() -> FilterSource {
         SourceFormat::Standard,
         RULES.to_owned(),
     )
-    .zephium_rules()
+    .ro_rules()
 }
 
 /// Whether these rules compile for `target`. They are per-site exceptions,

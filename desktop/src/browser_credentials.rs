@@ -16,7 +16,7 @@ use crate::{authorize, shutdown_started, CallerPolicy};
 use crate::{emit_to_privileged, MAIN_LABEL};
 
 #[cfg(target_os = "macos")]
-const EVENT_BROWSER_CREDENTIAL_CAPABILITY: &str = "zephium:browser-credential-capability";
+const EVENT_BROWSER_CREDENTIAL_CAPABILITY: &str = "ro:browser-credential-capability";
 #[cfg(target_os = "macos")]
 static PASSKEY_AUTHORIZATION_REQUEST_PENDING: AtomicBool = AtomicBool::new(false);
 

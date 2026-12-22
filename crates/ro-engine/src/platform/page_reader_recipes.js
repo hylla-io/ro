@@ -4,7 +4,7 @@
 // closed `Q1:` invocations; every page string is data.
 (() => {
   "use strict";
-  const NAME = "__zephiumPageAssistV1";
+  const NAME = "__roPageAssistV1";
   if (Object.hasOwn(globalThis, NAME)) return;
   const doc = document;
   const apply = Reflect.apply, parse = JSON.parse, stringify = JSON.stringify;

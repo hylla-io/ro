@@ -711,8 +711,8 @@ fn runtime_security_advisory_view(
             }
         },
         update_target: match advisory.update_target() {
-            ro_core::runtime_security::RuntimeSecurityUpdateTarget::Zephium => {
-                RuntimeSecurityUpdateTarget::Zephium
+            ro_core::runtime_security::RuntimeSecurityUpdateTarget::Ro => {
+                RuntimeSecurityUpdateTarget::Ro
             }
             ro_core::runtime_security::RuntimeSecurityUpdateTarget::OperatingSystem => {
                 RuntimeSecurityUpdateTarget::OperatingSystem

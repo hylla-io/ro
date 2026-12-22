@@ -108,7 +108,7 @@ fn check_bootstrap(source: &str) -> Result<(), String> {
     }
     let compact = compact(source);
     for required in [
-        "messageHandlers.zephiumPageAssistBootV1",
+        "messageHandlers.roPageAssistBootV1",
         "run=Function",
         "serve=run(a.slice(i+1))()",
         "[serve===null?\"B1\":\"B2:\"+token]",
@@ -139,7 +139,7 @@ fn check_bootstrap(source: &str) -> Result<(), String> {
 fn check_recipes(source: &str) -> Result<(), String> {
     let compact = compact(source);
     for required in [
-        "constNAME=\"__zephiumPageAssistV1\";if(Object.hasOwn(globalThis,NAME))return;",
+        "constNAME=\"__roPageAssistV1\";if(Object.hasOwn(globalThis,NAME))return;",
         "writable:false,configurable:false,enumerable:false",
         "if(encoded===\"Q1:selection\")returnselection();",
         "if(encoded===\"Q1:outline\")returnoutline();",
@@ -217,10 +217,10 @@ fn check_kit(source: &str) -> Result<(), String> {
 fn check_serve(source: &str) -> Result<(), String> {
     let compact = compact(source);
     for required in [
-        "handlers.zephiumPageAssistV1",
+        "handlers.roPageAssistV1",
         "[\"P1\"]",
         "request===\"S1\")return;",
-        "request.startsWith(\"Q1:\")?zephiumAssist.recipe(request):awaitzephiumRuntime.invoke(request)",
+        "request.startsWith(\"Q1:\")?roAssist.recipe(request):awaitroRuntime.invoke(request)",
         "[\"R1:\"+result]",
         "if(acknowledgement!==\"A1\")return;",
     ] {
@@ -424,7 +424,7 @@ fn check_windows_reader(source: &str, protocol: &str) -> Result<(), String> {
     let protocol = compact(protocol);
     for required in [
         "constPAGE_RECIPES_SOURCE:&str=concat!(include_str!(\"../host/picker_kit.js\"),\"\\n\",include_str!(\"page_reader_recipes.js\"));",
-        "constPAGE_RECIPE_FUNCTION:&str=\"function(encoded){returnglobalThis.__zephiumPageAssistV1.recipe(encoded);}\";",
+        "constPAGE_RECIPE_FUNCTION:&str=\"function(encoded){returnglobalThis.__roPageAssistV1.recipe(encoded);}\";",
         "\"arguments\":[{\"value\":recipe.as_str()}],",
         ".and_then(|value|recipe.decode(value.as_bytes()))",
         "pub(crate)fninvoke_action_recipe_command(",

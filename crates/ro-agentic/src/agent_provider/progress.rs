@@ -73,7 +73,7 @@ impl AgentBrowserToolProposal {
         observation: &SemanticObservation,
     ) -> Option<([u8; 32], [u8; 32])> {
         let mut intent = Sha256::new();
-        intent.update(b"ZEPHIUM-PROPOSAL-PROGRESS-1\0");
+        intent.update(b"RO-PROPOSAL-PROGRESS-1\0");
         text(&mut intent, &format!("{:?}", self.kind()));
         match self {
             Self::Snapshot(value) => scope(&mut intent, observation, value)?,
@@ -119,7 +119,7 @@ impl AgentBrowserToolProposal {
             _ => return None,
         }
         let mut page = Sha256::new();
-        page.update(b"ZEPHIUM-PAGE-PROGRESS-1\0");
+        page.update(b"RO-PAGE-PROGRESS-1\0");
         for snapshot in observation.frames() {
             crate::semantic_action::hash_frame(&mut page, snapshot.frame());
             page.update(crate::semantic_action::page_digest(snapshot));

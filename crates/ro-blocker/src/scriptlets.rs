@@ -24,13 +24,13 @@ mod object_query;
 
 /// The permission `trusted-*` scriptlets need and only uBO's lists grant.
 const TRUSTED: PermissionMask = PermissionMask::from_bits(1);
-/// The permission Zephium's own scriptlets need and only its built-in rules
+/// The permission ro's own scriptlets need and only its built-in rules
 /// grant; those rules never hold [`TRUSTED`].
-const ZEPHIUM: PermissionMask = PermissionMask::from_bits(2);
+const RO: PermissionMask = PermissionMask::from_bits(2);
 /// The scriptlet that marks YouTube's client for uBO's player-request edits.
-const PLAYER_MARKER: &str = "zephium-player-marker";
+const PLAYER_MARKER: &str = "ro-player-marker";
 /// Ends every library function, so a host's calls are what follows the last.
-const END: &str = "/* zephium scriptlet end */";
+const END: &str = "/* ro scriptlet end */";
 /// How adblock-rust closes each call it emits.
 const CALL_END: &str = "} catch ( e ) { }";
 const MAX_RULES: usize = 20_000;
@@ -59,49 +59,49 @@ struct Scriptlet {
 /// Helpers named here are dependencies, not rule names.
 const HELPERS: &[Scriptlet] = &[
     Scriptlet {
-        name: "zephium-constant.fn",
+        name: "ro-constant.fn",
         aliases: &[],
         trusted: false,
         dependencies: &[],
         source: include_str!("scriptlets/constant.js"),
     },
     Scriptlet {
-        name: "zephium-pattern.fn",
+        name: "ro-pattern.fn",
         aliases: &[],
         trusted: false,
         dependencies: &[],
         source: include_str!("scriptlets/pattern.js"),
     },
     Scriptlet {
-        name: "zephium-json-pruner.fn",
+        name: "ro-json-pruner.fn",
         aliases: &[],
         trusted: false,
         dependencies: &[],
         source: include_str!("scriptlets/json-pruner.js"),
     },
     Scriptlet {
-        name: "zephium-timer-booster.fn",
+        name: "ro-timer-booster.fn",
         aliases: &[],
         trusted: false,
-        dependencies: &["zephium-pattern.fn"],
+        dependencies: &["ro-pattern.fn"],
         source: include_str!("scriptlets/timer-booster.js"),
     },
     Scriptlet {
-        name: "zephium-request-matcher.fn",
+        name: "ro-request-matcher.fn",
         aliases: &[],
         trusted: false,
-        dependencies: &["zephium-pattern.fn"],
+        dependencies: &["ro-pattern.fn"],
         source: include_str!("scriptlets/request-matcher.js"),
     },
     Scriptlet {
-        name: "zephium-text-replacer.fn",
+        name: "ro-text-replacer.fn",
         aliases: &[],
         trusted: false,
-        dependencies: &["zephium-pattern.fn"],
+        dependencies: &["ro-pattern.fn"],
         source: include_str!("scriptlets/text-replacer.js"),
     },
     Scriptlet {
-        name: "zephium-object-editor.fn",
+        name: "ro-object-editor.fn",
         aliases: &[],
         trusted: false,
         dependencies: &[],
@@ -114,14 +114,14 @@ const SCRIPTLETS: &[Scriptlet] = &[
         name: "set-constant.js",
         aliases: &["set.js"],
         trusted: false,
-        dependencies: &["zephium-constant.fn"],
+        dependencies: &["ro-constant.fn"],
         source: include_str!("scriptlets/set-constant.js"),
     },
     Scriptlet {
         name: "json-prune.js",
         aliases: &[],
         trusted: false,
-        dependencies: &["zephium-pattern.fn", "zephium-json-pruner.fn"],
+        dependencies: &["ro-pattern.fn", "ro-json-pruner.fn"],
         source: include_str!("scriptlets/json-prune.js"),
     },
     Scriptlet {
@@ -129,9 +129,9 @@ const SCRIPTLETS: &[Scriptlet] = &[
         aliases: &[],
         trusted: false,
         dependencies: &[
-            "zephium-pattern.fn",
-            "zephium-json-pruner.fn",
-            "zephium-request-matcher.fn",
+            "ro-pattern.fn",
+            "ro-json-pruner.fn",
+            "ro-request-matcher.fn",
         ],
         source: include_str!("scriptlets/json-prune-fetch-response.js"),
     },
@@ -140,9 +140,9 @@ const SCRIPTLETS: &[Scriptlet] = &[
         aliases: &[],
         trusted: false,
         dependencies: &[
-            "zephium-pattern.fn",
-            "zephium-json-pruner.fn",
-            "zephium-request-matcher.fn",
+            "ro-pattern.fn",
+            "ro-json-pruner.fn",
+            "ro-request-matcher.fn",
         ],
         source: include_str!("scriptlets/json-prune-xhr-response.js"),
     },
@@ -151,9 +151,9 @@ const SCRIPTLETS: &[Scriptlet] = &[
         aliases: &["trusted-rpfr.js"],
         trusted: true,
         dependencies: &[
-            "zephium-pattern.fn",
-            "zephium-request-matcher.fn",
-            "zephium-text-replacer.fn",
+            "ro-pattern.fn",
+            "ro-request-matcher.fn",
+            "ro-text-replacer.fn",
         ],
         source: include_str!("scriptlets/trusted-replace-fetch-response.js"),
     },
@@ -162,9 +162,9 @@ const SCRIPTLETS: &[Scriptlet] = &[
         aliases: &[],
         trusted: true,
         dependencies: &[
-            "zephium-pattern.fn",
-            "zephium-request-matcher.fn",
-            "zephium-text-replacer.fn",
+            "ro-pattern.fn",
+            "ro-request-matcher.fn",
+            "ro-text-replacer.fn",
         ],
         source: include_str!("scriptlets/trusted-replace-xhr-response.js"),
     },
@@ -179,28 +179,28 @@ const SCRIPTLETS: &[Scriptlet] = &[
         name: "trusted-edit-inbound-object.js",
         aliases: &[],
         trusted: true,
-        dependencies: &["zephium-object-editor.fn"],
+        dependencies: &["ro-object-editor.fn"],
         source: include_str!("scriptlets/trusted-edit-inbound-object.js"),
     },
     Scriptlet {
         name: "no-xhr-if.js",
         aliases: &["prevent-xhr.js"],
         trusted: false,
-        dependencies: &["zephium-pattern.fn"],
+        dependencies: &["ro-pattern.fn"],
         source: include_str!("scriptlets/no-xhr-if.js"),
     },
     Scriptlet {
         name: "nano-setTimeout-booster.js",
         aliases: &["nano-stb.js"],
         trusted: false,
-        dependencies: &["zephium-pattern.fn", "zephium-timer-booster.fn"],
+        dependencies: &["ro-pattern.fn", "ro-timer-booster.fn"],
         source: include_str!("scriptlets/nano-settimeout-booster.js"),
     },
     Scriptlet {
         name: "nano-setInterval-booster.js",
         aliases: &["nano-sib.js"],
         trusted: false,
-        dependencies: &["zephium-pattern.fn", "zephium-timer-booster.fn"],
+        dependencies: &["ro-pattern.fn", "ro-timer-booster.fn"],
         source: include_str!("scriptlets/nano-setinterval-booster.js"),
     },
 ];
@@ -214,13 +214,13 @@ fn function_text(source: &str) -> String {
     format!("{}\n{END}", body.join("\n").trim_end())
 }
 
-/// Zephium's own scriptlets, which only its built-in rules can call.
-const ZEPHIUM_SCRIPTLETS: &[Scriptlet] = &[Scriptlet {
-    name: "zephium-player-marker.js",
+/// ro's own scriptlets, which only its built-in rules can call.
+const RO_SCRIPTLETS: &[Scriptlet] = &[Scriptlet {
+    name: "ro-player-marker.js",
     aliases: &[],
     trusted: false,
     dependencies: &[],
-    source: include_str!("scriptlets/zephium-player-marker.js"),
+    source: include_str!("scriptlets/ro-player-marker.js"),
 }];
 
 /// Every library function, with the permission a rule needs to call it.
@@ -236,11 +236,7 @@ fn library() -> impl Iterator<Item = (&'static Scriptlet, PermissionMask)> {
             };
             (scriptlet, permission)
         })
-        .chain(
-            ZEPHIUM_SCRIPTLETS
-                .iter()
-                .map(|scriptlet| (scriptlet, ZEPHIUM)),
-        )
+        .chain(RO_SCRIPTLETS.iter().map(|scriptlet| (scriptlet, RO)))
 }
 
 fn resources() -> Vec<Resource> {
@@ -273,14 +269,11 @@ fn resources() -> Vec<Resource> {
 /// Whether the library has a scriptlet by this rule name.
 fn known(name: &str) -> bool {
     let name = name.strip_suffix(".js").unwrap_or(name);
-    SCRIPTLETS
-        .iter()
-        .chain(ZEPHIUM_SCRIPTLETS)
-        .any(|scriptlet| {
-            std::iter::once(scriptlet.name)
-                .chain(scriptlet.aliases.iter().copied())
-                .any(|candidate| candidate.strip_suffix(".js") == Some(name))
-        })
+    SCRIPTLETS.iter().chain(RO_SCRIPTLETS).any(|scriptlet| {
+        std::iter::once(scriptlet.name)
+            .chain(scriptlet.aliases.iter().copied())
+            .any(|candidate| candidate.strip_suffix(".js") == Some(name))
+    })
 }
 
 /// Which scriptlets a list's rules may call beyond the plain library.
@@ -302,8 +295,8 @@ pub enum ScriptletTrust {
     Plain,
     /// uBlock Origin's own lists: `trusted-*` scriptlets too.
     Trusted,
-    /// Zephium's built-in rules: Zephium's scriptlets too, never `trusted-*`.
-    Zephium,
+    /// ro's built-in rules: ro's scriptlets too, never `trusted-*`.
+    Ro,
 }
 
 impl ScriptletTrust {
@@ -311,7 +304,7 @@ impl ScriptletTrust {
         match self {
             Self::Plain => PermissionMask::from_bits(0),
             Self::Trusted => TRUSTED,
-            Self::Zephium => ZEPHIUM,
+            Self::Ro => RO,
         }
     }
 }
@@ -402,7 +395,7 @@ pub(crate) fn classify(line: &str) -> Kind {
     }
 }
 
-/// Keeps in Zephium's marker rules only markers uBO's admitted edit rules
+/// Keeps in ro's marker rules only markers uBO's admitted edit rules
 /// both key an edit on and strip from comment requests, on every host the
 /// marker rule runs on, and drops a marker rule left with none, so a marker
 /// uBO has renamed or scoped elsewhere is never sent. An exception that turns
@@ -411,10 +404,7 @@ pub(crate) fn classify(line: &str) -> Kind {
 pub(crate) fn keep_edited_markers(rules: &mut Vec<ScriptletRule>) -> usize {
     let mut edits = Vec::new();
     let mut exceptions = Vec::new();
-    for rule in rules
-        .iter()
-        .filter(|rule| rule.trust != ScriptletTrust::Zephium)
-    {
+    for rule in rules.iter().filter(|rule| rule.trust != ScriptletTrust::Ro) {
         let Some((exception, domains, body)) = split(&rule.line) else {
             continue;
         };
@@ -436,7 +426,7 @@ pub(crate) fn keep_edited_markers(rules: &mut Vec<ScriptletRule>) -> usize {
     }
     let mut dropped = 0;
     rules.retain_mut(|rule| {
-        if rule.trust != ScriptletTrust::Zephium {
+        if rule.trust != ScriptletTrust::Ro {
             return true;
         }
         let Some(mut arguments) = rule_arguments(&rule.line, PLAYER_MARKER) else {
@@ -961,11 +951,7 @@ mod tests {
         )])
         .unwrap()
         .unwrap();
-        for helper in [
-            "zephiumPattern(",
-            "zephiumJsonPruner(",
-            "zephiumRequestMatcher(",
-        ] {
+        for helper in ["roPattern(", "roJsonPruner(", "roRequestMatcher("] {
             assert_eq!(
                 program
                     .script
@@ -975,7 +961,7 @@ mod tests {
                 "{helper}"
             );
         }
-        assert!(program.script.contains(r#"zephiumJsonPruneFetchResponse("adPlacements adSlots playerResponse.adPlacements", "", "propsToMatch", "/\\/player(\\?|$)/")"#));
+        assert!(program.script.contains(r#"roJsonPruneFetchResponse("adPlacements adSlots playerResponse.adPlacements", "", "propsToMatch", "/\\/player(\\?|$)/")"#));
     }
 
     #[test]
@@ -996,17 +982,11 @@ mod tests {
         // youtube.com and example.com have entries; the excepted m.youtube.com has none.
         assert_eq!(program.hosts, 2);
         assert_eq!(program.calls, 2);
-        assert!(program.script.contains("function zephiumSetConstant("));
+        assert!(program.script.contains("function roSetConstant("));
         assert!(program
             .script
             .contains("ytInitialPlayerResponse.adPlacements"));
-        assert_eq!(
-            program
-                .script
-                .matches("function zephiumSetConstant(")
-                .count(),
-            1
-        );
+        assert_eq!(program.script.matches("function roSetConstant(").count(), 1);
     }
 
     #[test]
@@ -1090,7 +1070,7 @@ mod tests {
                 )
             })
             .collect();
-        rules.push(marker_rule(ScriptletTrust::Zephium));
+        rules.push(marker_rule(ScriptletTrust::Ro));
         assert_eq!(keep_edited_markers(&mut rules), 0);
     }
 
@@ -1216,15 +1196,12 @@ mod tests {
         ])
         .unwrap()
         .unwrap();
-        assert!(program.script.contains(r#"zephiumTrustedReplaceXhrResponse("/\"adPlacements.*?(\"adSlots\"|\"adBreakHeartbeatParams\")/gms", "$1", "/\\/player(?:\\?.+)?$/")"#));
+        assert!(program.script.contains(r#"roTrustedReplaceXhrResponse("/\"adPlacements.*?(\"adSlots\"|\"adBreakHeartbeatParams\")/gms", "$1", "/\\/player(?:\\?.+)?$/")"#));
         assert!(program.script.contains(
-            r#"zephiumTrustedReplaceFetchResponse("\"adPlacements\"", "\"no_ads\"", "player?")"#
+            r#"roTrustedReplaceFetchResponse("\"adPlacements\"", "\"no_ads\"", "player?")"#
         ));
         assert_eq!(
-            program
-                .script
-                .matches("function zephiumTextReplacer(")
-                .count(),
+            program.script.matches("function roTextReplacer(").count(),
             1
         );
     }
@@ -1258,14 +1235,14 @@ mod tests {
             assert!(build(&[rule(line, false)]).unwrap().is_none(), "{line}");
             let program = build(&[rule(line, true)]).unwrap().unwrap();
             let call = format!(
-                "zephiumTrustedEditInboundObject(\"JSON.stringify\", \"0\", {})",
+                "roTrustedEditInboundObject(\"JSON.stringify\", \"0\", {})",
                 serde_json::to_string(query).unwrap()
             );
             assert!(program.script.contains(&call), "{line}");
         }
     }
 
-    const MARKER: &str = r"www.youtube.com##+js(zephium-player-marker, channel lactmilli yahi inline, buffer_health_seconds=0.00 s|resolution=0x0, debug_info^=SSAP\, AD, 1000, a.b=c, support.google.com/x, a.b*=t)";
+    const MARKER: &str = r"www.youtube.com##+js(ro-player-marker, channel lactmilli yahi inline, buffer_health_seconds=0.00 s|resolution=0x0, debug_info^=SSAP\, AD, 1000, a.b=c, support.google.com/x, a.b*=t)";
 
     fn marker_rule(trust: ScriptletTrust) -> ScriptletRule {
         ScriptletRule {
@@ -1275,18 +1252,18 @@ mod tests {
     }
 
     #[test]
-    fn only_zephium_s_own_rules_call_its_scriptlets_and_never_trusted_ones() {
+    fn only_ro_s_own_rules_call_its_scriptlets_and_never_trusted_ones() {
         let marked = |rules: &[ScriptletRule]| {
             build(rules)
                 .unwrap()
-                .is_some_and(|program| program.script.contains("zephiumPlayerMarker(\"channel"))
+                .is_some_and(|program| program.script.contains("roPlayerMarker(\"channel"))
         };
-        assert!(marked(&[marker_rule(ScriptletTrust::Zephium)]));
+        assert!(marked(&[marker_rule(ScriptletTrust::Ro)]));
         assert!(!marked(&[marker_rule(ScriptletTrust::Trusted)]));
         assert!(!marked(&[marker_rule(ScriptletTrust::Plain)]));
         let edit = ScriptletRule {
             line: YOUTUBE_EDITS[1].to_owned(),
-            trust: ScriptletTrust::Zephium,
+            trust: ScriptletTrust::Ro,
         };
         assert!(build(&[edit]).unwrap().is_none());
         assert!(matches!(
@@ -1302,16 +1279,14 @@ mod tests {
             trust: ScriptletTrust::Trusted,
         };
         let markers = |rules: &[ScriptletRule]| -> Option<String> {
-            let marker = rules
-                .iter()
-                .find(|rule| rule.trust == ScriptletTrust::Zephium)?;
+            let marker = rules.iter().find(|rule| rule.trust == ScriptletTrust::Ro)?;
             rule_arguments(&marker.line, PLAYER_MARKER)?
                 .into_iter()
                 .nth(1)
         };
         let mut rules: Vec<ScriptletRule> =
             YOUTUBE_EDITS.iter().map(|line| trusted(line)).collect();
-        rules.push(marker_rule(ScriptletTrust::Zephium));
+        rules.push(marker_rule(ScriptletTrust::Ro));
         assert_eq!(keep_edited_markers(&mut rules), 0);
         assert_eq!(
             markers(&rules).as_deref(),
@@ -1325,12 +1300,12 @@ mod tests {
             .filter(|line| !line.contains(r#"*="yahi""#))
             .map(|line| trusted(&line.replace("|yahi", "")))
             .collect();
-        rules.push(marker_rule(ScriptletTrust::Zephium));
+        rules.push(marker_rule(ScriptletTrust::Ro));
         assert_eq!(keep_edited_markers(&mut rules), 1);
         assert_eq!(markers(&rules).as_deref(), Some("channel lactmilli inline"));
         let program = build(&rules).unwrap().unwrap();
         assert!(program.script.contains(
-            r#"zephiumPlayerMarker("channel lactmilli inline", "buffer_health_seconds=0.00 s|resolution=0x0", "debug_info^=SSAP, AD", "1000""#
+            r#"roPlayerMarker("channel lactmilli inline", "buffer_health_seconds=0.00 s|resolution=0x0", "debug_info^=SSAP, AD", "1000""#
         ));
 
         // Edits with no strip, or none at all, leave nothing to mark with.
@@ -1338,10 +1313,10 @@ mod tests {
             .iter()
             .map(|line| trusted(line))
             .collect();
-        rules.push(marker_rule(ScriptletTrust::Zephium));
+        rules.push(marker_rule(ScriptletTrust::Ro));
         assert_eq!(keep_edited_markers(&mut rules), 4);
         assert_eq!(markers(&rules), None);
-        let mut alone = vec![marker_rule(ScriptletTrust::Zephium)];
+        let mut alone = vec![marker_rule(ScriptletTrust::Ro)];
         assert_eq!(keep_edited_markers(&mut alone), 4);
         assert!(alone.is_empty());
 
@@ -1350,7 +1325,7 @@ mod tests {
             .iter()
             .map(|line| trusted(&line.replace("lactmilli", "lactmilli-v2")))
             .collect();
-        rules.push(marker_rule(ScriptletTrust::Zephium));
+        rules.push(marker_rule(ScriptletTrust::Ro));
         assert_eq!(keep_edited_markers(&mut rules), 1);
         assert_eq!(markers(&rules).as_deref(), Some("channel yahi inline"));
 
@@ -1372,7 +1347,7 @@ mod tests {
                 "channel lactmilli yahi inline",
                 "Channel lact-milli -yahi inline",
             ),
-            trust: ScriptletTrust::Zephium,
+            trust: ScriptletTrust::Ro,
         });
         assert_eq!(keep_edited_markers(&mut rules), 2);
         assert_eq!(markers(&rules).as_deref(), Some("lact-milli inline"));
@@ -1388,7 +1363,7 @@ mod tests {
                 .iter()
                 .map(|line| trusted(&line.replacen("www.youtube.com", hosts, 1)))
                 .collect();
-            rules.push(marker_rule(ScriptletTrust::Zephium));
+            rules.push(marker_rule(ScriptletTrust::Ro));
             assert_eq!(keep_edited_markers(&mut rules), 4, "{hosts}");
         }
         // Edits for a parent domain, or the host's entity, run on it.
@@ -1397,7 +1372,7 @@ mod tests {
                 .iter()
                 .map(|line| trusted(&line.replacen("www.youtube.com", hosts, 1)))
                 .collect();
-            rules.push(marker_rule(ScriptletTrust::Zephium));
+            rules.push(marker_rule(ScriptletTrust::Ro));
             assert_eq!(keep_edited_markers(&mut rules), 0, "{hosts}");
         }
         // An exception that turns the edits, or every scriptlet, off there
@@ -1412,7 +1387,7 @@ mod tests {
             let mut rules: Vec<ScriptletRule> =
                 YOUTUBE_EDITS.iter().map(|line| trusted(line)).collect();
             rules.push(rule(exception, false));
-            rules.push(marker_rule(ScriptletTrust::Zephium));
+            rules.push(marker_rule(ScriptletTrust::Ro));
             assert_eq!(keep_edited_markers(&mut rules), 4, "{exception}");
         }
         // Exceptions elsewhere, or that leave the marker's host out, leave
@@ -1424,7 +1399,7 @@ mod tests {
             let mut rules: Vec<ScriptletRule> =
                 YOUTUBE_EDITS.iter().map(|line| trusted(line)).collect();
             rules.push(rule(exception, false));
-            rules.push(marker_rule(ScriptletTrust::Zephium));
+            rules.push(marker_rule(ScriptletTrust::Ro));
             assert_eq!(keep_edited_markers(&mut rules), 0, "{exception}");
         }
         // A host the marker rule leaves out needs no edits.
@@ -1440,7 +1415,7 @@ mod tests {
             .collect();
         rules.push(ScriptletRule {
             line: MARKER.replacen("www.youtube.com", "www.youtube.com,~sub.www.youtube.com", 1),
-            trust: ScriptletTrust::Zephium,
+            trust: ScriptletTrust::Ro,
         });
         assert_eq!(keep_edited_markers(&mut rules), 0);
 
@@ -1452,7 +1427,7 @@ mod tests {
                 trust: ScriptletTrust::Plain,
             })
             .collect();
-        untrusted.push(marker_rule(ScriptletTrust::Zephium));
+        untrusted.push(marker_rule(ScriptletTrust::Ro));
         assert_eq!(keep_edited_markers(&mut untrusted), 4);
     }
 
@@ -1509,16 +1484,14 @@ mod tests {
         let untrusted = build(&[rule(bypass, false), rule(xhr, false)])
             .unwrap()
             .unwrap();
-        assert!(!untrusted
-            .script
-            .contains("zephiumTrustedPreventDomBypass(\""));
+        assert!(!untrusted.script.contains("roTrustedPreventDomBypass(\""));
         assert!(untrusted.script.contains(
-            r#"zephiumNoXhrIf("/\\/api\\/stats\\/atr\\?.+?&fexp=v1%[-%0-9C]{300,}&/ method:POST")"#
+            r#"roNoXhrIf("/\\/api\\/stats\\/atr\\?.+?&fexp=v1%[-%0-9C]{300,}&/ method:POST")"#
         ));
         let trusted = build(&[rule(bypass, true)]).unwrap().unwrap();
         assert!(trusted
             .script
-            .contains(r#"zephiumTrustedPreventDomBypass("Node.prototype.appendChild", "fetch")"#));
+            .contains(r#"roTrustedPreventDomBypass("Node.prototype.appendChild", "fetch")"#));
     }
 
     #[test]

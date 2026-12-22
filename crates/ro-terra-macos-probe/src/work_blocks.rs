@@ -79,9 +79,9 @@ pub(super) async fn seed(
         _ => return Ok(None),
     };
     if [
-        "ZEPHIUM_PROBE_PROFILE",
-        "ZEPHIUM_PROBE_SEEDED_PROFILE",
-        "ZEPHIUM_PROBE_WORK_MEMORY",
+        "RO_PROBE_PROFILE",
+        "RO_PROBE_SEEDED_PROFILE",
+        "RO_PROBE_WORK_MEMORY",
     ]
     .iter()
     .any(|k| std::env::var_os(k).is_some())

@@ -122,7 +122,7 @@ fn an_observation_becomes_one_user_turn_under_the_fixed_instructions() {
     body["input"]
         .as_array_mut()
         .expect("input")
-        .push(json!({"role":"developer","content":[{"type":"input_text","text":"ZEPHIUM_HOST_ACTION_BUDGET_V1\nnative_actions_remaining=2"}]}));
+        .push(json!({"role":"developer","content":[{"type":"input_text","text":"RO_HOST_ACTION_BUDGET_V1\nnative_actions_remaining=2"}]}));
     let (request, _) = translate(&config, &model(), false, &bytes(&body)).expect("translated");
     assert_eq!(request.model, model());
     assert_eq!(
@@ -162,7 +162,7 @@ fn an_observation_becomes_one_user_turn_under_the_fixed_instructions() {
         [
             OBJECTIVE,
             OBSERVATION,
-            "[developer]\nZEPHIUM_HOST_ACTION_BUDGET_V1\nnative_actions_remaining=2"
+            "[developer]\nRO_HOST_ACTION_BUDGET_V1\nnative_actions_remaining=2"
         ]
     );
     // The budget changes every call, so caches close before it; the key is
@@ -246,7 +246,7 @@ fn extraction_forces_one_answer_tool_with_the_mapping_schema() {
     );
     assert!(request.system[0]
         .text
-        .starts_with("You are Zephium's bounded extraction mapper"));
+        .starts_with("You are ro's bounded extraction mapper"));
 }
 
 #[test]
@@ -333,7 +333,7 @@ fn contract() -> (AgentProviderCallConfig, ModelClientReplyContract) {
 }
 
 #[test]
-fn the_first_offered_call_is_decoded_under_zephium_ids() {
+fn the_first_offered_call_is_decoded_under_ro_ids() {
     let (config, contract) = contract();
     let reply = contract
         .finish(
@@ -369,11 +369,8 @@ fn the_first_offered_call_is_decoded_under_zephium_ids() {
     let (_, tool) = reply.finished.into_parts();
     let (correlation, proposal) = tool.expect("tool").into_continuation_parts();
     assert_eq!(proposal.kind(), AgentBrowserToolKind::Locate);
-    assert_eq!(correlation.id.as_str(), "call_zephium_7");
-    assert_eq!(
-        correlation.provider_item_id.as_deref(),
-        Some("fc_zephium_7")
-    );
+    assert_eq!(correlation.id.as_str(), "call_ro_7");
+    assert_eq!(correlation.provider_item_id.as_deref(), Some("fc_ro_7"));
 }
 
 #[test]
@@ -580,7 +577,7 @@ fn a_model_s_own_turn_returns_to_its_wire_under_its_own_identity() {
 }
 
 #[test]
-fn a_trimmed_reply_returns_only_zephium_s_call() {
+fn a_trimmed_reply_returns_only_ro_s_call() {
     let request = continued(vec![
         WorkModelPart::Replay(json!({"wire": "gemini", "value": [{"functionCall": {}}]})),
         call(
@@ -595,10 +592,10 @@ fn a_trimmed_reply_returns_only_zephium_s_call() {
         panic!("user, assistant, tool results");
     };
     let [WorkModelPart::ToolCall(tool)] = turn.as_slice() else {
-        panic!("only Zephium's call");
+        panic!("only ro's call");
     };
-    assert_eq!(tool.id, "call_zephium_7");
-    assert_eq!(results[0].call, "call_zephium_7");
+    assert_eq!(tool.id, "call_ro_7");
+    assert_eq!(results[0].call, "call_ro_7");
 }
 
 #[test]
@@ -608,6 +605,6 @@ fn a_model_turn_without_its_call_is_refused() {
     body["input"]
         .as_array_mut()
         .unwrap()
-        .push(json!({"type": "zephium_model_turn", "call_id": "toolu_1", "parts": []}));
+        .push(json!({"type": "ro_model_turn", "call_id": "toolu_1", "parts": []}));
     assert!(translate(&config, &model(), false, &bytes(&body)).is_err());
 }

@@ -61,7 +61,7 @@ const _: () = assert!(
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPageObserver"]
+    #[name = "RoPageObserver"]
     #[ivars = ObserverIvars]
     pub(crate) struct PageObserver;
 

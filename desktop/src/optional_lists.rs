@@ -53,7 +53,7 @@ pub(crate) fn start(engine: &Arc<ro_engine::WebviewEngine>, data_dir: &Path) {
         }
         let (making, weak, cache) = (made.clone(), weak.clone(), cache.clone());
         let spawned = std::thread::Builder::new()
-            .name("zephium-cookie-list".into())
+            .name("ro-cookie-list".into())
             .spawn(move || {
                 let outcome = compile(cache);
                 let done = match outcome {

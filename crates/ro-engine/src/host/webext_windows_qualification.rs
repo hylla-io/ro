@@ -35,7 +35,7 @@ impl Host {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 hInstance: module.into(),
-                lpszClassName: windows_core::w!("ZephiumRuntimeQualification"),
+                lpszClassName: windows_core::w!("RoRuntimeQualification"),
                 ..Default::default()
             };
             RegisterClassW(&class);
@@ -43,7 +43,7 @@ impl Host {
                 CreateWindowExW(
                     WS_EX_TOOLWINDOW,
                     class.lpszClassName,
-                    windows_core::w!("Zephium Protection Qualification"),
+                    windows_core::w!("ro Protection Qualification"),
                     WS_OVERLAPPEDWINDOW,
                     0,
                     0,
@@ -186,7 +186,7 @@ fn native_windows_runtime_recovery() {
         .unwrap();
     }
     let window = Host::new();
-    let restart = std::env::var_os("ZEPHIUM_QUALIFICATION_RESTART_ROOT");
+    let restart = std::env::var_os("RO_QUALIFICATION_RESTART_ROOT");
     let root = if let Some(path) = &restart {
         let path = PathBuf::from(path).canonicalize().unwrap();
         assert_eq!(
@@ -197,10 +197,10 @@ fn native_windows_runtime_recovery() {
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("zephium-runtime-"));
+            .starts_with("ro-runtime-"));
         path
     } else {
-        std::env::temp_dir().join(format!("zephium-runtime-{}", ProfileId::generate()))
+        std::env::temp_dir().join(format!("ro-runtime-{}", ProfileId::generate()))
     };
     std::fs::create_dir_all(&root).unwrap();
     let (tx, rx) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
@@ -257,7 +257,7 @@ fn native_windows_runtime_recovery() {
     }
     let mut shutdown = Shutdown(false);
     let profile = if restart.is_some() {
-        ProfileId::parse(&std::env::var("ZEPHIUM_QUALIFICATION_RESTART_PROFILE").unwrap()).unwrap()
+        ProfileId::parse(&std::env::var("RO_QUALIFICATION_RESTART_PROFILE").unwrap()).unwrap()
     } else {
         ProfileId::generate()
     };
@@ -328,7 +328,7 @@ fn native_windows_runtime_recovery() {
             host(move |h| {
                 evaluate(
                     &h.windows_extensions.installs[&key].bridge.view,
-                    "typeof window.__zephiumRefresh",
+                    "typeof window.__roRefresh",
                 ) == "function"
             })
         },
@@ -371,7 +371,7 @@ fn native_windows_runtime_recovery() {
             host(move |h| {
                 evaluate(
                     &h.windows_extensions.installs[&key].bridge.view,
-                    "typeof window.__zephiumRefresh === 'function' && typeof preCrash === 'undefined'",
+                    "typeof window.__roRefresh === 'function' && typeof preCrash === 'undefined'",
                 ) == true
             })
         },
@@ -422,7 +422,7 @@ fn native_windows_runtime_recovery() {
     host(move |h| {
         evaluate(
             &h.windows_extensions.installs[&key].bridge.view,
-            "globalThis.qaSnapshots=0;globalThis.qaReports=0;globalThis.qaError=null;const send=chrome.runtime.sendMessage;chrome.runtime.sendMessage=function(...args){if(args[0]?.__zephiumActionSnapshot)qaSnapshots++;return Reflect.apply(send,this,args)};const post=chrome.webview.postMessage.bind(chrome.webview);chrome.webview.postMessage=function(message){if(JSON.parse(message).kind==='action')qaReports++;else qaError=message;post(message)};true",
+            "globalThis.qaSnapshots=0;globalThis.qaReports=0;globalThis.qaError=null;const send=chrome.runtime.sendMessage;chrome.runtime.sendMessage=function(...args){if(args[0]?.__roActionSnapshot)qaSnapshots++;return Reflect.apply(send,this,args)};const post=chrome.webview.postMessage.bind(chrome.webview);chrome.webview.postMessage=function(message){if(JSON.parse(message).kind==='action')qaReports++;else qaError=message;post(message)};true",
         );
     });
     println!("RUNTIME_STEP native window identities {windows:?}");
@@ -432,7 +432,7 @@ fn native_windows_runtime_recovery() {
             h.windows_extensions.installs[&key]
                 .bridge
                 .view
-                .evaluate_script(&format!("window.__zephiumRefresh({window})"))
+                .evaluate_script(&format!("window.__roRefresh({window})"))
                 .unwrap();
         });
         until(
@@ -472,11 +472,11 @@ fn native_windows_runtime_recovery() {
     host(move |h| {
         evaluate(
             &h.windows_extensions.installs[&key].bridge.view,
-            "qaSnapshots=0;qaReports=0;globalThis.qaNotification=null;chrome.runtime.onMessage.addListener((message,sender)=>{qaNotification={message,senderId:sender.id}});const sendBroken=chrome.runtime.sendMessage;chrome.runtime.sendMessage=function(...args){const result=Reflect.apply(sendBroken,this,args);return args[0]?.__zephiumActionSnapshot?result.catch(()=>null).then(()=>({icon:{path:'missing-qualification.png'},perTabIcons:false})):result};true",
+            "qaSnapshots=0;qaReports=0;globalThis.qaNotification=null;chrome.runtime.onMessage.addListener((message,sender)=>{qaNotification={message,senderId:sender.id}});const sendBroken=chrome.runtime.sendMessage;chrome.runtime.sendMessage=function(...args){const result=Reflect.apply(sendBroken,this,args);return args[0]?.__roActionSnapshot?result.catch(()=>null).then(()=>({icon:{path:'missing-qualification.png'},perTabIcons:false})):result};true",
         );
         assert_eq!(evaluate(
             &h.views[&tab],
-            "(()=>{try{globalThis.qaSignal='pending';chrome.runtime.sendMessage({__zephiumActionChanged:true}).then(()=>qaSignal='sent',error=>qaSignal=String(error));return true}catch(error){return String(error)}})()",
+            "(()=>{try{globalThis.qaSignal='pending';chrome.runtime.sendMessage({__roActionChanged:true}).then(()=>qaSignal='sent',error=>qaSignal=String(error));return true}catch(error){return String(error)}})()",
         ), true, "extension notification injection failed");
     });
     let notification_deadline = Instant::now() + Duration::from_secs(8);
@@ -509,7 +509,7 @@ fn native_windows_runtime_recovery() {
             h.windows_extensions.installs[&key]
                 .bridge
                 .view
-                .evaluate_script(&format!("window.__zephiumRefresh({window})"))
+                .evaluate_script(&format!("window.__roRefresh({window})"))
                 .unwrap();
         });
         until(
@@ -824,8 +824,8 @@ fn native_windows_runtime_recovery() {
             "--nocapture",
             "--test-threads=1",
         ])
-        .env("ZEPHIUM_QUALIFICATION_RESTART_ROOT", &root)
-        .env("ZEPHIUM_QUALIFICATION_RESTART_PROFILE", profile.to_string())
+        .env("RO_QUALIFICATION_RESTART_ROOT", &root)
+        .env("RO_QUALIFICATION_RESTART_PROFILE", profile.to_string())
         .status()
         .unwrap();
     assert!(

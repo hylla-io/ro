@@ -473,7 +473,7 @@ mod tests {
             .unwrap();
         let path = scratch
             .path()
-            .join(format!("zephium-inert-{}.txt", super::super::recovery_id()));
+            .join(format!("ro-inert-{}.txt", super::super::recovery_id()));
         std::fs::write(&path, "inert recycle fixture").unwrap();
         let file = File::open(&path).unwrap();
         let expected = identity(&file).unwrap();

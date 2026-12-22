@@ -21,7 +21,7 @@ use std::{
 
 pub(super) fn run_loopback_site() -> Result<(), ProbeFailure> {
     let data = tempfile::Builder::new()
-        .prefix("zephium-windows-work-")
+        .prefix("ro-windows-work-")
         .tempdir()
         .map_err(|_| ProbeFailure::Runtime)?;
     let store = Arc::new(super::windows_work_storage_fixture::open_store(

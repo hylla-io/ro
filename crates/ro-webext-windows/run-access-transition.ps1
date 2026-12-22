@@ -13,14 +13,14 @@ $steps = @(
     @{load=$all}, @{view='popup'}, @{in='popup';popup=$true}, @{sleep=700},
     @{in='popup';eval="await chrome.storage.local.set({qaValue:'survives'}); return chrome.runtime.getManifest().host_permissions";label='all-manifest'},
     @{navigate='$DENIED/before'}, @{sleep=700},
-    @{eval="return document.documentElement.dataset.zephiumStorageQualifier === 'injected'";label='before-denied-injects'},
+    @{eval="return document.documentElement.dataset.roStorageQualifier === 'injected'";label='before-denied-injects'},
     @{enabled=$false}, @{in='popup';navigate='about:blank'},
     @{load=$specific}, @{enabled=$true}, @{in='popup';popup=$true}, @{sleep=700},
     @{in='popup';eval="return {data:await chrome.storage.local.get('qaValue'),hosts:chrome.runtime.getManifest().host_permissions}";label='specific-data-and-manifest'},
     @{navigate='$DENIED/after'}, @{sleep=700},
-    @{eval="return document.documentElement.dataset.zephiumStorageQualifier === 'injected'";label='after-denied-injects'},
+    @{eval="return document.documentElement.dataset.roStorageQualifier === 'injected'";label='after-denied-injects'},
     @{navigate='$ORIGIN/after'}, @{sleep=700},
-    @{eval="return document.documentElement.dataset.zephiumStorageQualifier === 'injected'";label='after-allowed-injects'}
+    @{eval="return document.documentElement.dataset.roStorageQualifier === 'injected'";label='after-allowed-injects'}
 )
 $scenario = Join-Path $results 'scenario.json'
 [IO.File]::WriteAllText($scenario, (ConvertTo-Json -InputObject $steps -Depth 8), [Text.UTF8Encoding]::new($false))

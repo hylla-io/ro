@@ -179,7 +179,7 @@ fn the_store_button_answers_only_for_the_listing_in_front() {
         button: StoreButton {
             extension: extension.into(),
             state: StoreButtonState::Add,
-            label: "Add to Zephium".into(),
+            label: "Add to ro".into(),
         },
     };
     let click = |id, extension: &str| {

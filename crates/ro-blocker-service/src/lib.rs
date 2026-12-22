@@ -2071,7 +2071,7 @@ impl BlockerCompiler for ManagedBlocker {
         let updater_thread = updater_slot.as_ref().and_then(|slot| {
             let slot = Arc::clone(slot);
             thread::Builder::new()
-                .name("zephium-blocker-update-shutdown".into())
+                .name("ro-blocker-update-shutdown".into())
                 .spawn(move || {
                     let updater = slot
                         .lock()

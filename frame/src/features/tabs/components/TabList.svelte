@@ -224,7 +224,7 @@
     const focused = document.activeElement;
     if (focused !== null && focused !== document.body) return;
     list
-      ?.querySelector<HTMLElement>(`[data-zephium-tab-id="${CSS.escape(id)}"] button.tab-open`)
+      ?.querySelector<HTMLElement>(`[data-ro-tab-id="${CSS.escape(id)}"] button.tab-open`)
       ?.focus();
   });
 

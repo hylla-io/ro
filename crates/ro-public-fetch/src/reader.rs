@@ -30,7 +30,7 @@ use crate::types::{
     TimeoutPhase, Timings,
 };
 
-/// The one identity every anonymous Zephium request presents.
+/// The one identity every anonymous ro request presents.
 pub const USER_AGENT: &str = "ro-Agent-Browser/0.1";
 const ACCEPTED_CODINGS: &str = "gzip, br";
 

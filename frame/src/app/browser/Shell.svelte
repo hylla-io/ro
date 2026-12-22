@@ -543,8 +543,8 @@
   data-tauri-drag-region
   class:pb-0={inWork}
   data-caption={IS_WINDOWS || undefined}
-  data-zephium-active-tab={tabs.activeId() ?? ""}
-  data-zephium-surface={browserPage.currentPage() ?? "browse"}
+  data-ro-active-tab={tabs.activeId() ?? ""}
+  data-ro-surface={browserPage.currentPage() ?? "browse"}
   data-private={incognito || undefined}
 >
   {#if !newTabImage()}<SkyLight shown={skyShown} />{/if}
@@ -770,7 +770,7 @@
       page and the new tab never changes the window's shape. The inline start
       inset matches the core layout gap between chrome and content.
     -->
-      <main class="min-w-0 flex-1 ps-2" data-zephium-new-tab>
+      <main class="min-w-0 flex-1 ps-2" data-ro-new-tab>
         <!-- New Tab paints its own ground, so its dock can open onto the frame. -->
         <div class="content-pane h-full w-full overflow-hidden" data-ground="own">
           <LazyView

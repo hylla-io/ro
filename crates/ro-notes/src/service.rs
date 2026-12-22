@@ -98,7 +98,7 @@ impl NoteService {
         let worker_releases = releases.clone();
         let own = sender.clone();
         let thread = std::thread::Builder::new()
-            .name("zephium-notes".into())
+            .name("ro-notes".into())
             .spawn(move || {
                 // Receiver disconnection can precede destruction of the
                 // libraries and watchers. Catch outside the owning frame so

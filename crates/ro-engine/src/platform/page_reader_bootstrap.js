@@ -1,5 +1,5 @@
 (()=>{"use strict";
-const w=globalThis.webkit,h=w&&w.messageHandlers&&w.messageHandlers.zephiumPageAssistBootV1;
+const w=globalThis.webkit,h=w&&w.messageHandlers&&w.messageHandlers.roPageAssistBootV1;
 if(!h)return;
 const post=h.postMessage,apply=Reflect.apply,run=Function;
 let serve=null,token="",pulling=false,again=false;

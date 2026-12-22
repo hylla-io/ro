@@ -1,6 +1,6 @@
 (()=>{
 "use strict";
-const NAME="__zephiumRecordMediaV1";
+const NAME="__roRecordMediaV1";
 if(Object.hasOwn(globalThis,NAME))return;
 const snapshots=new Map(),style=getComputedStyle,rect=Element.prototype.getBoundingClientRect;
 const fetchAsset=fetch,encode=btoa,stringify=JSON.stringify,parse=JSON.parse;
@@ -558,7 +558,7 @@ Object.defineProperty(globalThis,NAME,{value:Object.freeze({evidence,invoke}),wr
 })();
 (()=>{
 "use strict";
-const NAME="__zephiumPixelPrivacyV1";
+const NAME="__roPixelPrivacyV1";
 if(Object.hasOwn(globalThis,NAME))return;
 const stringify=JSON.stringify,getStyle=getComputedStyle;
 const rect=Element.prototype.getBoundingClientRect;
@@ -693,7 +693,7 @@ Object.defineProperty(globalThis,NAME,{value:Object.freeze({probe}),writable:fal
 })();
 (()=>{
 "use strict";
-const GLOBAL_NAME="__zephiumSemanticRuntimeV1";
+const GLOBAL_NAME="__roSemanticRuntimeV1";
 const PROTOCOL_VERSION=1;
 const WIRE_VERSION=1;
 const MAX_REQUEST_BYTES=17707;
@@ -3591,7 +3591,7 @@ for(let index=0;index<records.length;index+=1)records[index].depth=depths[index]
 }
 }
 function mediaEvidence(records,request){
-try{return globalThis.__zephiumRecordMediaV1.evidence(records,request.i,request.g,{apply,read,weakMapGet,weakMapSet,nodeContains,elementRect,tagName,nodeType,nodeParentGetter,imageCompleteGetter,imageNaturalWidthGetter,pageTitleText});}catch(_){return[];}
+try{return globalThis.__roRecordMediaV1.evidence(records,request.i,request.g,{apply,read,weakMapGet,weakMapSet,nodeContains,elementRect,tagName,nodeType,nodeParentGetter,imageCompleteGetter,imageNaturalWidthGetter,pageTitleText});}catch(_){return[];}
 }
 function encodeSnapshot(request,records,completeness){
 let dialogSample="";
@@ -4890,7 +4890,7 @@ return encodeSnapshot(request,records,state.completeness);
 }
 function pixelPrivacy(publicOnly=false){
 try{
-return globalThis.__zephiumPixelPrivacyV1.probe((element,value,field)=>{
+return globalThis.__roPixelPrivacyV1.probe((element,value,field)=>{
 if(element===null)return looksLikeSecret(value)||(field&&classifyLiveValue(value)!==2);
 const descriptor=classify(element)||{role:"group",tag:tagName(element)};
 if(credentialField(element,descriptor,attribute(element,"aria-label",512)||"")!==0)return true;
@@ -4902,10 +4902,10 @@ return attribute(element,"maxlength",4)==="1"|| /(?:^|[^a-z])(?:code|otp[0-9]*|p
 }
 function invoke(encoded){
 if(busy)return fault("busy");
-if(typeof encoded==="string"&&["M1:","V1:","U1:"].includes(encoded.slice(0,3)))return globalThis.__zephiumRecordMediaV1.invoke(encoded,pixelPrivacy);
+if(typeof encoded==="string"&&["M1:","V1:","U1:"].includes(encoded.slice(0,3)))return globalThis.__roRecordMediaV1.invoke(encoded,pixelPrivacy);
 if(encoded==="P1:privacy")return pixelPrivacy();
 if(encoded==="P1:public")return pixelPrivacy(true);
-if(encoded==="H1:survey"){try{return globalThis.__zephiumHumanSurveyV1.survey();}catch(_){return"E1:survey";}}
+if(encoded==="H1:survey"){try{return globalThis.__roHumanSurveyV1.survey();}catch(_){return"E1:survey";}}
 const request=parseRequest(encoded);
 if(request===null)return fault("invalid_request");
 busy=true;
@@ -4994,7 +4994,7 @@ let post;
 try{
 const webkit=globalThis.webkit;
 const handlers=webkit&&webkit.messageHandlers;
-channel=handlers&&handlers.zephiumSemanticRuntimeV1;
+channel=handlers&&handlers.roSemanticRuntimeV1;
 post=channel&&channel.postMessage;
 }catch(_){
 return;

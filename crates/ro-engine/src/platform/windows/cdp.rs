@@ -59,7 +59,7 @@ const MAX_MESSAGES_PER_RATE_WINDOW: u32 = 128;
 const MESSAGE_RATE_WINDOW: Duration = Duration::from_secs(1);
 const MAX_REPLY_AGE: Duration = Duration::from_secs(30);
 const MAX_CDP_RESULT_BYTES: usize = 128 * 1_024;
-const BRIDGE_API_NAME: &str = "__ZEPHIUM_NATIVE_V1__";
+const BRIDGE_API_NAME: &str = "__RO_NATIVE_V1__";
 
 /// Product-facing capability remains disabled until live proof covers pre-page
 /// injection in every required frame, native-bound bounded messaging, exact
@@ -325,9 +325,9 @@ impl CdpRuntimeState {
                 return Err(CdpRejection::DuplicatePrincipal);
             }
             let namespace = principal_namespace(spec.principal);
-            let world_name = format!("zephium_{namespace}_world");
-            let binding_name = format!("__zephium_{namespace}_post");
-            let reply_name = format!("__zephium_{namespace}_reply");
+            let world_name = format!("ro_{namespace}_world");
+            let binding_name = format!("__ro_{namespace}_post");
+            let reply_name = format!("__ro_{namespace}_reply");
             debug_assert!(world_name.len() <= MAX_CONTEXT_NAME_BYTES);
             debug_assert!(binding_name.len() <= MAX_BINDING_NAME_BYTES);
             let record = PrincipalRecord {

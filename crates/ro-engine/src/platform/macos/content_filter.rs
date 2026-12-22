@@ -66,7 +66,7 @@ impl Drop for ContentPolicyRegistration {
     fn drop(&mut self) {
         self._pause.take();
         if let (Some(manager), Some(list)) = (&self.manager, &self.list) {
-            // Remove only the exact Zephium-owned object. `removeAll...`
+            // Remove only the exact ro-owned object. `removeAll...`
             // would erase future extension/user-script policy sharing this
             // controller.
             unsafe { manager.removeContentRuleList(list) };
@@ -422,7 +422,7 @@ fn content_policy_cache_page(
 fn content_policy_cache_window(total: usize, cursor: usize) -> (usize, usize, bool, bool) {
     // The hard cursor ceiling prevents a corrupt native inventory from
     // turning maintenance into unbounded main-thread iteration. Normal GC
-    // keeps Zephium's namespace far below it.
+    // keeps ro's namespace far below it.
     let start = cursor.min(MAX_CACHE_IDENTIFIER_CURSOR).min(total);
     let end = start
         .saturating_add(MAX_CACHE_IDENTIFIERS_PER_PAGE)
@@ -819,7 +819,7 @@ mod tests {
             LookupFailureAction::Fail
         );
 
-        let foreign_domain = NSString::from_str("app.zephium.tests.not-webkit");
+        let foreign_domain = NSString::from_str("io.hylla.ro.tests.not-webkit");
         let foreign_error = unsafe {
             NSError::errorWithDomain_code_userInfo(
                 &foreign_domain,

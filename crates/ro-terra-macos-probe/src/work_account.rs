@@ -241,10 +241,105 @@ fn slack_channel(url: &str) -> bool {
                     .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
         })
 }
+/// Every environment variable ro's own code reads (found by the rename
+/// script). An exact list: a prefix test for "RO_" would also stop on names
+/// that are not ro's, such as RO_BUNDLE_ID from the phone build.
+const RO_ENVIRONMENT: &[&str] = &[
+    "RO_APPLET_QA_DRIVE",
+    "RO_APPLET_QA_OUT",
+    "RO_APPLET_QA_ROUTE",
+    "RO_APPLET_QA_SERVER",
+    "RO_ARTIFACT_TEST_DIRECTORY",
+    "RO_ARTIFACT_TEST_PHASE",
+    "RO_ARTIFACT_TEST_WORK_SESSION",
+    "RO_BLOCKER_LOCK_TEST_CACHE",
+    "RO_BLOCKER_WEBKIT_ARTIFACT",
+    "RO_BUILD_REVISION",
+    "RO_COMPONENT_BROWSER",
+    "RO_EVAL_CASE_ID",
+    "RO_EVAL_FORM_ORACLE",
+    "RO_EVAL_MODEL",
+    "RO_EVAL_PAGE_PHASE_DIAGNOSTIC",
+    "RO_EVAL_PUBLIC_EXPORT",
+    "RO_EVAL_PUBLIC_PAGE_TRACE",
+    "RO_EVAL_READ_DECISIONS",
+    "RO_FAIL_CLOSED_DIRECTORY",
+    "RO_FAIL_CLOSED_PHASE",
+    "RO_FIXED_WORK_CHILD_SESSION",
+    "RO_GUARD_SHUTDOWN_FIXTURE",
+    "RO_LOCAL_AX_FILL_PROBE",
+    "RO_LOCAL_ISOLATED_FILL_PREPARATION_ONLY_PROBE",
+    "RO_LOCAL_ISOLATED_FILL_PREPARATION_PROBE",
+    "RO_LOCAL_ISOLATED_FILL_PROBE",
+    "RO_LOCAL_NOTION_SAVE_WINDOW_PROBE",
+    "RO_LOCAL_OWNED_SURFACE_PROBE",
+    "RO_LOCAL_RESPONDER_FILL_PROBE",
+    "RO_LOCAL_TRUSTED_EDIT_PROBE",
+    "RO_MCP_FIXTURE",
+    "RO_MCP_PROCESS_TREE_FIXTURE",
+    "RO_NATIVE_STARTUP_PROBE",
+    "RO_NOTION_QUALIFICATION_URL",
+    "RO_ONBOARDING",
+    "RO_PAGE_WORLD_FILL_RELAY_HOSTILE_PROBE",
+    "RO_PAGE_WORLD_FILL_RELAY_PROBE",
+    "RO_PRIVATE_FS_FIFO_PROBE_ROOT",
+    "RO_PRIVATE_FS_LOCK_TEST_BUSY",
+    "RO_PRIVATE_FS_LOCK_TEST_ROOT",
+    "RO_PRIVATE_FS_LOCK_TEST_SLOT",
+    "RO_PRIVATE_FS_SOCKET_FIXTURE_NAME",
+    "RO_PROBE_CHOSEN_PAGE_MODEL",
+    "RO_PROBE_DECISION_RECORD",
+    "RO_PROBE_JOURNEY_SCRIPTED",
+    "RO_PROBE_MEDIA_DIAGNOSTIC",
+    "RO_PROBE_PAGE_MODEL",
+    "RO_PROBE_PERSON",
+    "RO_PROBE_PROFILE",
+    "RO_PROBE_SEARCH_ENGINE",
+    "RO_PROBE_SEEDED_PROFILE",
+    "RO_PROBE_WORK_MEMORY",
+    "RO_PROBE_WORK_MEMORY_CLEAR",
+    "RO_PROTECTION_COUNTING",
+    "RO_PROTECTION_IDLE_SECONDS",
+    "RO_PROTECTION_MODE",
+    "RO_PROTECTION_SITE",
+    "RO_PROTECTION_TABS",
+    "RO_QUALIFICATION_RESTART_PROFILE",
+    "RO_QUALIFICATION_RESTART_ROOT",
+    "RO_RETAINED_ADMISSION_CHILD",
+    "RO_RETAINED_PRODUCT_CHILD",
+    "RO_RUNNER_FIXTURE",
+    "RO_RUNNER_PARENT_SENTINEL",
+    "RO_RUNNER_SHUTDOWN_FIXTURE",
+    "RO_SCOPED_DURABLE_FIXTURE",
+    "RO_SNAPSHOT_PERMISSION_CHILD",
+    "RO_TEST_FAVICON_PROXY_CHILD",
+    "RO_TEST_JUNCTION_LINK",
+    "RO_TEST_JUNCTION_TARGET",
+    "RO_TEST_SOCKET_DIR",
+    "RO_TEST_WORK_DIRECTORY",
+    "RO_TEST_WORK_EXPECTED",
+    "RO_WEBEXT_CORPUS",
+    "RO_WEBEXT_TRACE",
+    "RO_WINDOWS_REPLICA_JOURNAL_SESSION",
+    "RO_WINDOWS_WORK_DIAGNOSTIC_UDF_LOCAL_TEMP",
+    "RO_WINDOWS_WORK_DIAGNOSTIC_UDF_SHORT_PATH",
+    "RO_WORK_CLOSED_FAILURE_FIXTURE",
+    "RO_WORK_REQUEST",
+    "RO_WORK_REVIEW",
+];
+
+/// Whether any of ro's own environment variables is set: an inherited
+/// profile, seeded cookies, debug or export or a model override.
+pub(super) fn ro_environment_set() -> bool {
+    RO_ENVIRONMENT
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+}
+
 fn configure_mode(url: &str, send: bool) -> Result<String, &'static str> {
     let origin = origin(url).ok_or("account_site")?;
     // No inherited profile, seeded cookies, debug/export or model override.
-    if std::env::vars_os().any(|(key, _)| key.to_string_lossy().starts_with("ZEPHIUM_")) {
+    if ro_environment_set() {
         return Err("account_environment");
     }
     let host = origin.trim_start_matches("https://").trim_end_matches('/');

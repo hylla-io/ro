@@ -6,11 +6,11 @@ use ro_ipc::page_assist::*;
 
 /// One change to an assistant conversation.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "zephium:page-assist-changed")]
+#[tauri_specta(event_name = "ro:page-assist-changed")]
 pub(crate) struct PageAssistChanged(pub(crate) PageAssistChangedV1);
 
 const VERSION: u16 = 2;
-const EVENT: &str = "zephium:page-assist-changed";
+const EVENT: &str = "ro:page-assist-changed";
 
 fn allowed(caller: &WebviewWindow, command: &'static str) -> bool {
     authorize(caller, CallerPolicy::Main, command)

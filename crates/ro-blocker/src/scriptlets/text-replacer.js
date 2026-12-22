@@ -1,5 +1,5 @@
 // Shared by the replace-response scriptlets: the pattern, replacement and `includes, pattern` token uBlock Origin's Resources Library documents for "trusted-replace-fetch-response.js".
-function zephiumTextReplacer(pattern, replacement, options) {
+function roTextReplacer(pattern, replacement, options) {
     if (typeof pattern !== 'string' || pattern === '') {
         return null;
     }
@@ -8,7 +8,7 @@ function zephiumTextReplacer(pattern, replacement, options) {
         settings[options[i]] = options[i + 1];
     }
     const includes = typeof settings.includes === 'string' && settings.includes !== ''
-        ? zephiumPattern(settings.includes)
+        ? roPattern(settings.includes)
         : null;
     const value = typeof replacement === 'string' ? replacement : '';
     let search = pattern;

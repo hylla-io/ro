@@ -814,8 +814,8 @@ fn wait_rendered(
         serde_json::to_string(url).ok()?,
     );
     let script = format!(
-        "(() => {{ const page = document.querySelector('[data-zephium-blocked-tab]'); \
-         if (!page || page.dataset.zephiumBlockedTab !== {tab} || page.dataset.zephiumBlockedUrl !== {url}) return false; \
+        "(() => {{ const page = document.querySelector('[data-ro-blocked-tab]'); \
+         if (!page || page.dataset.roBlockedTab !== {tab} || page.dataset.roBlockedUrl !== {url}) return false; \
          return page.getBoundingClientRect().height > 0; }})()"
     );
     loop {

@@ -1,5 +1,5 @@
 //! Where the person's day lives: their connections, the daily apps they use
-//! signed in, and Zephium's own tasks and notes. The first time, one question
+//! signed in, and ro's own tasks and notes. The first time, one question
 //! offers what was found; the answer is remembered and every later day plan
 //! reads the same sources without asking.
 use ro_core::work::{
@@ -57,12 +57,12 @@ pub(crate) const APPS: [DayApp; 6] = [
         read: "review requests, assigned issues and mentions",
     },
 ];
-/// Zephium's own tasks and notes, as the person sees the choice.
-const ZEPHIUM: &str = "Zephium tasks and notes";
+/// ro's own tasks and notes, as the person sees the choice.
+const RO: &str = "ro tasks and notes";
 /// How a remembered answer begins; the lead reads it in its memory too.
 const REMEMBERED: &str = "Plans the day from";
 const USE_THESE: &str = "Use these";
-const ONLY_ZEPHIUM: &str = "Only my Zephium tasks";
+const ONLY_RO: &str = "Only my ro tasks";
 /// Visits older than this don't make an app a daily one.
 const RECENT_DAYS: i64 = 30;
 
@@ -74,7 +74,7 @@ pub(crate) enum DaySource {
         key: &'static str,
         connection: Option<String>,
     },
-    Zephium,
+    Ro,
 }
 
 fn app(key: &str) -> Option<&'static DayApp> {
@@ -93,10 +93,18 @@ pub(crate) fn named(text: &str) -> (Vec<&'static str>, bool) {
         })
         .map(|app| app.key)
         .collect();
-    (apps, lower.contains("zephium") || lower.contains("tasks"))
+    (apps, names_ro(&lower) || lower.contains("tasks"))
 }
 
-/// "Gmail, Google Calendar and Zephium tasks and notes".
+/// Whether the text names ro as a word ("ro tasks", "only ro"), never as
+/// part of another word such as "from" or "notes".
+fn names_ro(lower: &str) -> bool {
+    lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word == "ro")
+}
+
+/// "Gmail, Google Calendar and ro tasks and notes".
 fn listed(names: &[String]) -> String {
     match names {
         [] => String::new(),
@@ -117,7 +125,7 @@ fn source_name(source: &DaySource) -> String {
                 None => name.to_owned(),
             }
         }
-        DaySource::Zephium => ZEPHIUM.to_owned(),
+        DaySource::Ro => RO.to_owned(),
     }
 }
 
@@ -164,7 +172,7 @@ async fn detect(context: &LeadToolContext<'_>) -> Vec<DaySource> {
             });
         }
     }
-    found.push(DaySource::Zephium);
+    found.push(DaySource::Ro);
     found
 }
 
@@ -196,7 +204,7 @@ pub(crate) async fn day_sources(
         true => remembered(&context).await,
         false => None,
     };
-    let (keys, zephium) = match remembered {
+    let (keys, ro) = match remembered {
         _ if !said.0.is_empty() => said,
         Some(choice) => {
             context
@@ -212,29 +220,30 @@ pub(crate) async fn day_sources(
             let detected = detect(&context).await;
             let names: Vec<String> = detected.iter().map(source_name).collect();
             let prompt = format!("Plan your day from {}?", listed(&names));
-            let answer =
-                match context
-                    .ask(prompt, vec![USE_THESE.into(), ONLY_ZEPHIUM.into()])
-                    .await
-                {
-                    Ok(Some(answer)) => answer,
-                    _ => return LeadToolOutcome::ok(
-                        "The person didn't answer; plan from their Zephium tasks and notes only.",
-                    ),
-                };
+            let answer = match context
+                .ask(prompt, vec![USE_THESE.into(), ONLY_RO.into()])
+                .await
+            {
+                Ok(Some(answer)) => answer,
+                _ => {
+                    return LeadToolOutcome::ok(
+                        "The person didn't answer; plan from their ro tasks and notes only.",
+                    )
+                }
+            };
             let answer = answer.trim();
-            let (keys, zephium) = if answer.eq_ignore_ascii_case(USE_THESE) {
+            let (keys, ro) = if answer.eq_ignore_ascii_case(USE_THESE) {
                 (
                     detected
                         .iter()
                         .filter_map(|source| match source {
                             DaySource::App { key, .. } => Some(*key),
-                            DaySource::Zephium => None,
+                            DaySource::Ro => None,
                         })
                         .collect(),
                     true,
                 )
-            } else if answer.eq_ignore_ascii_case(ONLY_ZEPHIUM) {
+            } else if answer.eq_ignore_ascii_case(ONLY_RO) {
                 (Vec::new(), true)
             } else {
                 named(answer)
@@ -243,8 +252,8 @@ pub(crate) async fn day_sources(
                 .iter()
                 .filter_map(|key| app(key).map(|app| app.name.to_owned()))
                 .collect();
-            if zephium {
-                chosen.push(ZEPHIUM.into());
+            if ro {
+                chosen.push(RO.into());
             }
             if !chosen.is_empty() {
                 let _ = super::remember(
@@ -257,11 +266,11 @@ pub(crate) async fn day_sources(
                 )
                 .await;
             }
-            (keys, zephium)
+            (keys, ro)
         }
     };
-    if zephium {
-        // Choosing Zephium's tasks and notes answers the notes question.
+    if ro {
+        // Choosing ro's tasks and notes answers the notes question.
         let _ = super::consent(
             context.handle(),
             context.profile(),
@@ -294,8 +303,8 @@ pub(crate) async fn day_sources(
             }),
         });
     }
-    if zephium {
-        sources.push(json!({"name": ZEPHIUM, "read": "list_tasks (open tasks, overdue and today first), then search_notes for today's date or meeting names when a note would help"}));
+    if ro {
+        sources.push(json!({"name": RO, "read": "list_tasks (open tasks, overdue and today first), then search_notes for today's date or meeting names when a note would help"}));
     }
     if sources.is_empty() {
         return LeadToolOutcome::ok(
@@ -305,7 +314,7 @@ pub(crate) async fn day_sources(
     LeadToolOutcome::ok(
         json!({
             "sources": sources,
-            "how": "Start one part per app in one turn, with the part given, and read Zephium's tasks yourself meanwhile. Never ask about these sources again."
+            "how": "Start one part per app in one turn, with the part given, and read ro's tasks yourself meanwhile. Never ask about these sources again."
         })
         .to_string(),
     )
@@ -367,6 +376,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ro_is_named_only_as_a_word() {
+        for (text, named) in [
+            ("only my ro tasks", true),
+            ("ro", true),
+            ("use ro, and gmail", true),
+            ("from my notes", false),
+            ("robots and rooms", false),
+            ("", false),
+        ] {
+            assert_eq!(names_ro(text), named, "{text}");
+        }
+    }
+
+    #[test]
     fn midnights_step_back_by_days() {
         let today = local_midnight(0);
         let now = std::time::SystemTime::now()
@@ -385,12 +408,12 @@ mod tests {
             (vec!["calendar", "gmail", "linear"], false)
         );
         assert_eq!(
-            named("Plans the day from Slack and Zephium tasks and notes"),
+            named("Plans the day from Slack and ro tasks and notes"),
             (vec!["slack"], true)
         );
         assert_eq!(
-            listed(&["Gmail".into(), "Slack".into(), ZEPHIUM.into()]),
-            "Gmail, Slack and Zephium tasks and notes"
+            listed(&["Gmail".into(), "Slack".into(), RO.into()]),
+            "Gmail, Slack and ro tasks and notes"
         );
         assert_eq!(
             source_name(&DaySource::App {

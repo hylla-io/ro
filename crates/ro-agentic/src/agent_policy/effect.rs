@@ -1579,7 +1579,7 @@ fn effect_guard(
     taints: &[AgentTaintCohort],
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-AGENT-SEMANTIC-EFFECT-PERMIT-1\0");
+    hasher.update(b"RO-AGENT-SEMANTIC-EFFECT-PERMIT-1\0");
     hasher.update(manifest_guard);
     hasher.update(request.id().get().to_be_bytes());
     hasher.update(request.lease().bytes());

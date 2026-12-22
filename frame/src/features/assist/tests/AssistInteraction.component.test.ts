@@ -250,7 +250,7 @@ test("+ attaches another tab of the Space alongside the page in front", async ()
   setTabs({
     tabs: [
       tab(TAB, "https://news.ycombinator.com/", "Hacker News"),
-      tab("tab-2", "https://github.com/zephium", "Zephium · GitHub"),
+      tab("tab-2", "https://github.com/ro", "ro · GitHub"),
       tab("tab-3", "about:blank", ""),
     ],
   });
@@ -260,7 +260,7 @@ test("+ attaches another tab of the Space alongside the page in front", async ()
   await expect
     .element(page.getByRole("menuitem", { name: /about:blank/u }))
     .not.toBeInTheDocument();
-  await page.getByRole("menuitem", { name: /Zephium · GitHub/u }).click();
+  await page.getByRole("menuitem", { name: /ro · GitHub/u }).click();
   await expect.element(screen.getByRole("button", { name: "Remove github.com" })).toBeVisible();
   await field.fill("Compare these");
   await userEvent.keyboard("{Enter}");

@@ -276,7 +276,7 @@ test('no chip for a new password, with filling off, or outside sign-in', () => {
   p.press(p.password);
   assert.deepEqual(p.shows(), []);
   const q = page();
-  q.sandbox.__zephiumFillingOff = true;
+  q.sandbox.__roFillingOff = true;
   q.press(q.password);
   assert.deepEqual(q.shows(), []);
   const r = page();
@@ -287,7 +287,7 @@ test('no chip for a new password, with filling off, or outside sign-in', () => {
   // Filling turned off while the chip shows hides it on the next frame.
   const s = page();
   s.press(s.password);
-  s.sandbox.__zephiumFillingOff = true;
+  s.sandbox.__roFillingOff = true;
   s.frame();
   assert.equal(s.posted.at(-1), 'hide');
 });

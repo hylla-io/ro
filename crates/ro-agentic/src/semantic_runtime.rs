@@ -65,9 +65,9 @@ pub const MAX_SEMANTIC_RUNTIME_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 /// explicit installation bound per platform.
 pub const MAX_SEMANTIC_RUNTIME_SOURCE_BYTES: usize = 216 * 1024;
 /// Sole fixed isolated-world global installed by the production runtime.
-pub const SEMANTIC_RUNTIME_GLOBAL_NAME: &str = "__zephiumSemanticRuntimeV1";
+pub const SEMANTIC_RUNTIME_GLOBAL_NAME: &str = "__roSemanticRuntimeV1";
 /// Sole fixed native message handler visible in the production isolated world.
-pub const SEMANTIC_RUNTIME_CHANNEL_NAME: &str = "zephiumSemanticRuntimeV1";
+pub const SEMANTIC_RUNTIME_CHANNEL_NAME: &str = "roSemanticRuntimeV1";
 /// Exact runtime-to-native request for one pending closed invocation.
 pub const SEMANTIC_RUNTIME_CHANNEL_PULL: &str = "P1";
 /// Exact prefix on one runtime result returned to the native adapter.
@@ -94,8 +94,8 @@ pub const MAX_SEMANTIC_RUNTIME_CHANNEL_RESULT_BYTES: usize =
 
 const SEMANTIC_RUNTIME_SOURCE: &str = include_str!("../assets/semantic-runtime-v1.js");
 const SEMANTIC_RUNTIME_SOURCE_SHA256: [u8; 32] = [
-    0xcd, 0x26, 0x69, 0x89, 0xc1, 0x70, 0x63, 0x04, 0x30, 0x1b, 0xf0, 0x00, 0x08, 0xda, 0x68, 0x54,
-    0x6d, 0x34, 0x9b, 0x65, 0x48, 0x6a, 0xaf, 0x44, 0x4b, 0xa4, 0x8a, 0xb2, 0xa7, 0xf4, 0x45, 0x12,
+    0xd0, 0xc2, 0x4c, 0x67, 0x9c, 0x62, 0xc1, 0xa2, 0xa6, 0x67, 0xbe, 0x6a, 0x24, 0x19, 0xf7, 0x34,
+    0x04, 0xd5, 0xe1, 0xa8, 0x76, 0x69, 0x33, 0x68, 0x8b, 0x83, 0x93, 0x37, 0x8c, 0x90, 0x4c, 0xf3,
 ];
 
 /// Immutable production program passed only to a trusted isolated-world adapter.
@@ -121,7 +121,7 @@ impl SemanticRuntimeProgram {
         concat!(
             include_str!("../assets/semantic-record-media-v1.js"),
             include_str!("../assets/semantic-pixel-privacy-v1.js"),
-            "// Fixed passive human-wall survey; closed numeric codes only.\n(() => {\nconst NAME = \"__zephiumHumanSurveyV1\";\nif (Object.hasOwn(globalThis, NAME)) return;\nconst survey = () => { const code =\n",
+            "// Fixed passive human-wall survey; closed numeric codes only.\n(() => {\nconst NAME = \"__roHumanSurveyV1\";\nif (Object.hasOwn(globalThis, NAME)) return;\nconst survey = () => { const code =\n",
             include_str!("../assets/work-human-wall-v1.js"),
             ";\nreturn typeof code === \"number\" && Number.isInteger(code) && code >= 0 && code <= 24 ? String(code) : \"E1:survey\"; };\nObject.defineProperty(globalThis, NAME, {value: Object.freeze({survey}), writable: false, configurable: false, enumerable: false});\n})();\n",
             include_str!("../assets/semantic-runtime-v1.js")
@@ -1803,7 +1803,7 @@ mod tests {
         assert!(source.contains("sweepIdentities(request.g);"));
         assert_eq!(
             source
-                .matches("handlers && handlers.zephiumSemanticRuntimeV1")
+                .matches("handlers && handlers.roSemanticRuntimeV1")
                 .count(),
             1
         );
@@ -1846,7 +1846,7 @@ mod tests {
         assert!(source.len() <= 36 * 1024);
         assert_eq!(
             format!("{:x}", Sha256::digest(source.as_bytes())),
-            "46111abaf3e6cbbf0255fa65258184075d6af32b8d2be6436e9379627127bf6d"
+            "99af2b486d85e79ea0144e99105725b39f82e56457af994e3c1f3cc1733a7ed8"
         );
         assert!(source.contains("new AbortController()"));
         assert!(source.contains("redirect:\"error\""));
@@ -1858,7 +1858,7 @@ mod tests {
         assert!(source.len() <= 8 * 1024);
         assert_eq!(
             format!("{:x}", Sha256::digest(source.as_bytes())),
-            "d035a1561338f91cbfb7fc4ace8fa65303a9f28e1c69bf0ac256b3ab45f28ace"
+            "1d438a099e2d0f4d837175e455e3cb8db19b50d9a00ba057f4543b5e64b37c3a"
         );
         assert!(source.contains("observer.takeRecords()"));
     }
@@ -1869,10 +1869,7 @@ mod tests {
         assert!(survey.len() <= 32 * 1024 && survey.is_ascii());
         let installation = SEMANTIC_RUNTIME_PROGRAM.installation_source();
         assert_eq!(installation.matches(survey).count(), 1);
-        assert_eq!(
-            installation.matches("\"__zephiumHumanSurveyV1\"").count(),
-            1
-        );
+        assert_eq!(installation.matches("\"__roHumanSurveyV1\"").count(), 1);
         assert!(installation.ends_with(SEMANTIC_RUNTIME_PROGRAM.source()));
         let routed = format!("if (encoded === \"{SEMANTIC_RUNTIME_HUMAN_SURVEY}\")");
         assert_eq!(
@@ -1881,7 +1878,7 @@ mod tests {
         );
         assert!(!SEMANTIC_RUNTIME_PROGRAM
             .cdp_source()
-            .contains("__zephiumHumanSurveyV1 ="));
+            .contains("__roHumanSurveyV1 ="));
     }
 
     #[test]

@@ -113,7 +113,7 @@ pub(super) fn filling_on(profile: ProfileId) -> bool {
 }
 
 fn state_script(enabled: bool) -> String {
-    format!("globalThis.__zephiumFillingOff = {};", !enabled)
+    format!("globalThis.__roFillingOff = {};", !enabled)
 }
 
 /// Adds `source` to every later document of `page`, in `world`; with

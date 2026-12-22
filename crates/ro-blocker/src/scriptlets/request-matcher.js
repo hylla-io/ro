@@ -1,5 +1,5 @@
 // Shared by the response scriptlets: propsToMatch and stackToMatch as uBlock Origin's Resources Library documents them for "json-prune-fetch-response.js".
-function zephiumRequestMatcher(options) {
+function roRequestMatcher(options) {
     const settings = {};
     for (let i = 0; i + 1 < options.length; i += 2) {
         settings[options[i]] = options[i + 1];
@@ -8,10 +8,10 @@ function zephiumRequestMatcher(options) {
         .filter((token) => token !== '')
         .map((token) => {
             const named = /^([a-zA-Z]+):(.*)$/.exec(token);
-            return named === null ? ['url', zephiumPattern(token)] : [named[1], zephiumPattern(named[2])];
+            return named === null ? ['url', roPattern(token)] : [named[1], roPattern(named[2])];
         });
     const stack = typeof settings.stackToMatch === 'string' && settings.stackToMatch !== ''
-        ? zephiumPattern(settings.stackToMatch)
+        ? roPattern(settings.stackToMatch)
         : null;
     // `details` holds the request's url and the options it was made with.
     return (details) => props.every(([name, test]) => details[name] !== undefined && test(String(details[name])))

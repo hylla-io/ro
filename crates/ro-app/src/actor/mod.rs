@@ -1197,7 +1197,7 @@ impl Handle {
 
     /// Requests ordered shutdown under a caller-started absolute deadline.
     ///
-    /// Deadlines beyond Zephium's fixed process budget are clamped; callers
+    /// Deadlines beyond ro's fixed process budget are clamped; callers
     /// cannot extend teardown by supplying a later instant.
     pub fn shutdown_with_deadline(&self, deadline: std::time::Instant) -> ShutdownRequest {
         let (ack, done) = sync_channel(1);
@@ -1573,7 +1573,7 @@ fn spawn_suspended_with_worker_spawner<Agent: PendingAgentLifecycle>(
         let callback = handle.callback_handle();
         move || run_store_reader(reader_store, reader_queue, callback)
     });
-    let store_reader = match worker_spawner("zephium-store-reader", store_reader_task) {
+    let store_reader = match worker_spawner("ro-store-reader", store_reader_task) {
         Ok(worker) => worker,
         Err(error) => {
             let cleanup_proven = cleanup_failed_workers(&queue, &store_reads, &workers);
@@ -1642,7 +1642,7 @@ fn spawn_suspended_with_worker_spawner<Agent: PendingAgentLifecycle>(
             }
         }
     });
-    let actor = match worker_spawner("zephium-shell", actor_task) {
+    let actor = match worker_spawner("ro-shell", actor_task) {
         Ok(actor) => actor,
         Err(error) => {
             drop(shell_handoff);
@@ -1837,7 +1837,7 @@ fn spawn_suspended_with_worker_spawner<Agent: PendingAgentLifecycle>(
             }
         }
     });
-    let timer = match worker_spawner("zephium-timer", timer_task) {
+    let timer = match worker_spawner("ro-timer", timer_task) {
         Ok(timer) => timer,
         Err(error) => {
             // Wake the actor waiter before joining it. Any agent lifecycle

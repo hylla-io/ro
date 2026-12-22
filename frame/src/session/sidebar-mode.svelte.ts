@@ -243,22 +243,22 @@ function installResizeListener() {
       if (revision === resizeRevision && typeof width === "number" && Number.isFinite(width))
         handle(width, active);
     });
-  listen("zephium:sidebar-resize-progress", (width, active) => {
+  listen("ro:sidebar-resize-progress", (width, active) => {
     if (!isHidden()) return;
     if (active === true) {
       beginSidebarResize();
       expandedWidth = clampExpanded(width);
     } else if (active === false) cancelSidebarResize();
   });
-  listen("zephium:sidebar-width-following", (width, active) => {
+  listen("ro:sidebar-width-following", (width, active) => {
     if (isHidden() || hasPanel() || isCompact()) return;
     if (active === true) beginSidebarResize(true);
     else if (active === false && drag?.live) drag = null;
     else return;
     expandedWidth = clampExpanded(width);
   });
-  listen("zephium:sidebar-width-selected", (width) => adoptResizeWidth(width));
-  listen("zephium:sidebar-hide-selected", (width) => {
+  listen("ro:sidebar-width-selected", (width) => adoptResizeWidth(width));
+  listen("ro:sidebar-hide-selected", (width) => {
     if (!isHidden() && !hasPanel() && !isCompact()) hideFromDrag(width);
   });
 }

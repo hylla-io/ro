@@ -82,8 +82,8 @@
   };
   runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== runtime.id ||
-        sender.url !== runtime.getURL('zephium-windows-host/host.html') ||
-        message?.__zephiumActionClick !== true || !Number.isInteger(message.tabId)) return;
+        sender.url !== runtime.getURL('ro-windows-host/host.html') ||
+        message?.__roActionClick !== true || !Number.isInteger(message.tabId)) return;
     (async () => {
       const tab = await tabs.get(message.tabId);
       if (!await action.isEnabled(tab.id) || await action.getPopup({tabId: tab.id}))

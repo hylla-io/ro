@@ -370,8 +370,8 @@ pub fn canonical_user_data_directory(path: &Path) -> io::Result<PathBuf> {
 /// under this root, and [`canonical_user_data_directory`] refuses any
 /// redirecting component, so the root is resolved through what redirects
 /// above it here, once, and everything below is built on the resolved
-/// directory: a junction retargeted later no longer leads anywhere Zephium
-/// uses. The root itself is Zephium's own directory and must not redirect,
+/// directory: a junction retargeted later no longer leads anywhere ro
+/// uses. The root itself is ro's own directory and must not redirect,
 /// and the resolved root passes the same walk as every user-data path, so
 /// nothing at or below it can redirect either.
 ///
@@ -440,7 +440,7 @@ fn win32_spelling(path: &Path) -> Option<PathBuf> {
 }
 
 /// Compare the actual directory reported by `ICoreWebView2Environment7`
-/// against the directory Zephium assigned to the environment. Both operands
+/// against the directory ro assigned to the environment. Both operands
 /// are resolved independently so spelling, relative components, and Windows
 /// long-path prefixes cannot make different filesystem objects appear equal.
 pub fn user_data_directory_matches(expected: &Path, actual: &Path) -> io::Result<bool> {

@@ -270,11 +270,11 @@ pub(crate) fn worker_gone(shared: &runtime::Shared, extension: &str) {
     native::close_extension(shared, extension);
 }
 
-/// Diagnostics for development builds: `ZEPHIUM_WEBEXT_TRACE=1` prints how
+/// Diagnostics for development builds: `RO_WEBEXT_TRACE=1` prints how
 /// tabs bind to views and the shape (never the content) of bridged frames.
 pub fn tracing() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("ZEPHIUM_WEBEXT_TRACE").is_some_and(|v| v == "1"))
+    *ENABLED.get_or_init(|| std::env::var_os("RO_WEBEXT_TRACE").is_some_and(|v| v == "1"))
 }
 
 /// The application name every web view in the browser must share.
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn extension_constants_resolve_on_supported_hosts_and_missing_names_do_not() {
-        assert!(webkit_string(c"WKZephiumMadeUpConstant").is_none());
+        assert!(webkit_string(c"WKRoMadeUpConstant").is_none());
         if !supported() {
             return;
         }

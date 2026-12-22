@@ -62,7 +62,7 @@ if (window === top && handler) {
   const update = () => {
     const input = field?.deref();
     if (!input) return;
-    if (globalThis.__zephiumFillingOff || !input.isConnected || focusedNow() !== input) {
+    if (globalThis.__roFillingOff || !input.isConnected || focusedNow() !== input) {
       hide();
       return;
     }
@@ -97,7 +97,7 @@ if (window === top && handler) {
     }
   };
   const eligible = (input) =>
-    input instanceof HTMLInputElement && !globalThis.__zephiumFillingOff && signIn(input);
+    input instanceof HTMLInputElement && !globalThis.__roFillingOff && signIn(input);
   const chose = (input) => {
     const now = intent;
     intent = undefined;

@@ -765,7 +765,7 @@ fn structured_product_window_reaches_third_provider_request_with_original_policy
     );
     let body = std::str::from_utf8(prepared.request().body()).unwrap();
     assert!(
-        body.contains("ZEPHIUM_HOST_INSPECTION_PROGRESS_V1")
+        body.contains("RO_HOST_INSPECTION_PROGRESS_V1")
             && body.contains("new product dimension evidence")
     );
     assert!(!body.contains("previous-only product inventory") && !body.contains("@a122"));
@@ -1548,7 +1548,7 @@ fn route_provider_request_counts_trusted_checkpoint_and_refuses_unsupported_or_s
             assert!(input[3]["content"][0]["text"]
                 .as_str()
                 .unwrap()
-                .starts_with("ZEPHIUM_HOST_ACT_TARGETS_V1\n"));
+                .starts_with("RO_HOST_ACT_TARGETS_V1\n"));
             assert_eq!(input[0]["role"], "user");
             assert_eq!(
                 input[0]["content"][0]["text"],
@@ -1557,7 +1557,7 @@ fn route_provider_request_counts_trusted_checkpoint_and_refuses_unsupported_or_s
             assert_eq!(input[1]["role"], "user");
             assert_eq!(input[2]["role"], "developer");
             let checkpoint = input[2]["content"][0]["text"].as_str().unwrap();
-            assert!(checkpoint.starts_with("ZEPHIUM_HOST_NAVIGATION_CHECKPOINT_V1\n"));
+            assert!(checkpoint.starts_with("RO_HOST_NAVIGATION_CHECKPOINT_V1\n"));
             let progress: Value = serde_json::from_str(checkpoint.lines().last().unwrap()).unwrap();
             assert_eq!(
                 progress,
@@ -1822,9 +1822,9 @@ fn route_screenshot_reuses_only_its_delivered_baseline_and_current_checkpoint() 
             .unwrap()
             .iter()
             .any(|item| item["role"] == "developer"
-                && item["content"][0]["text"].as_str().is_some_and(
-                    |text| text.starts_with("ZEPHIUM_HOST_NAVIGATION_CHECKPOINT_V1\n")
-                )));
+                && item["content"][0]["text"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("RO_HOST_NAVIGATION_CHECKPOINT_V1\n"))));
         if stale {
             let auth = route_request(&f, &registry, &observed, binding);
             let permit = f

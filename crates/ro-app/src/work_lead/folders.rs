@@ -11,7 +11,7 @@ use super::run::LeadRun;
 pub(crate) const ALLOW: &str = "Allow for this work";
 pub(crate) const NOT_NOW: &str = "Not now";
 /// The folder ask's picker option: the person chooses the folder in the
-/// system's own panel, which also lets macOS open it to Zephium.
+/// system's own panel, which also lets macOS open it to ro.
 pub(crate) const CHOOSE: &str = "Choose folder…";
 /// Paths one request may ask about.
 const MAX_ASKED: usize = 3;
@@ -40,7 +40,7 @@ pub(crate) enum Named {
     Missing {
         path: String,
     },
-    /// Outside what Zephium may read: the home folder itself, private
+    /// Outside what ro may read: the home folder itself, private
     /// folders, or anything outside home.
     Refused {
         path: String,
@@ -350,7 +350,7 @@ pub(crate) async fn request(run: &LeadRun, named: &str, why: &str) -> (String, b
         .map_or(written.clone(), |root| root.to_string_lossy().into_owned());
     if admitted.is_empty() && path.exists() {
         return (
-            format!("{written} is outside the folders Zephium may use (the home folder itself or private folders): say so in one sentence"),
+            format!("{written} is outside the folders ro may use (the home folder itself or private folders): say so in one sentence"),
             true,
         );
     }
@@ -394,7 +394,7 @@ pub(crate) async fn request(run: &LeadRun, named: &str, why: &str) -> (String, b
                     )
                 }
                 None => (
-                    format!("{chosen} is outside the folders Zephium may use: say so in one sentence"),
+                    format!("{chosen} is outside the folders ro may use: say so in one sentence"),
                     true,
                 ),
             }
@@ -484,7 +484,7 @@ pub(crate) fn context(run: &LeadRun, named: &[Named]) -> String {
                 "{path} does not exist on this Mac: say so in one sentence.\n"
             )),
             Named::Refused { path } => out.push_str(&format!(
-                "{path} is outside the folders Zephium may read (the home folder itself or private folders): say so in one sentence.\n"
+                "{path} is outside the folders ro may read (the home folder itself or private folders): say so in one sentence.\n"
             )),
             Named::Granted { .. } => {}
         }
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn windows_drive_paths_are_recognized_without_a_home_variable() {
-        for path in [r"C:\Users\ana\Documents", "D:/Projects/Zephium"] {
+        for path in [r"C:\Users\ana\Documents", "D:/Projects/ro"] {
             assert_eq!(
                 paths_in(&format!("Read `{path}` please."), None),
                 [PathBuf::from(path)]
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn a_file_is_asked_for_by_its_project() {
-        let base = std::env::temp_dir().join(format!("zephium-folders-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ro-folders-{}", std::process::id()));
         let project = base.join("Lunios");
         std::fs::create_dir_all(project.join("src/routes")).unwrap();
         std::fs::write(project.join("package.json"), "{}").unwrap();
@@ -596,7 +596,7 @@ mod tests {
 
     #[test]
     fn a_folder_is_named_by_its_path_or_by_its_name_in_the_home_folder() {
-        let home = std::env::temp_dir().join(format!("zephium-home-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("ro-home-{}", std::process::id()));
         std::fs::create_dir_all(home.join("Documents")).unwrap();
         assert_eq!(
             resolve("my Documents folder", &home),

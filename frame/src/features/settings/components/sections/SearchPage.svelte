@@ -26,11 +26,11 @@
     if (!value) return false;
     if (value.length > 2048 || value.split("{searchTerms}").length !== 2) return true;
     try {
-      const url = new URL(value.replace("{searchTerms}", "zephium-query"));
+      const url = new URL(value.replace("{searchTerms}", "ro-query-sentinel"));
       return (
         url.protocol !== "https:" ||
-        !url.search.includes("zephium-query") ||
-        url.hostname.includes("zephium-query")
+        !url.search.includes("ro-query-sentinel") ||
+        url.hostname.includes("ro-query-sentinel")
       );
     } catch {
       return true;

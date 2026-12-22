@@ -12,7 +12,7 @@ pull requests. This is the only agent instruction file.
   owns domain types and reducers; `ro-app` coordinates application state;
   `ro-engine` owns browser views; `ro-store` owns durable records;
   `ro-mobile` is the iPhone and iPad app; `ro-sync` is Tailscale sync;
-  `ro-applet` is applets. The `zephium-*` names are internal and will be
+  `ro-applet` is applets. The `ro-*` names are internal and will be
   renamed in one pass; do not rename them piecemeal.
 - `frame/` is the interface: composition in `src/app`, feature UI in
   `features`, projections in `domain`, transient state in `session`, shared

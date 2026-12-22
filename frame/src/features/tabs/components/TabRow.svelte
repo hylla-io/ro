@@ -70,9 +70,9 @@
 <li
   data-motion-key={`tab:${tab.id}`}
   data-plate
-  data-zephium-tab-id={tab.id}
-  data-zephium-tab-url={tab.url ?? ""}
-  data-zephium-projection-revision={tab.projection_revision}
+  data-ro-tab-id={tab.id}
+  data-ro-tab-url={tab.url ?? ""}
+  data-ro-projection-revision={tab.projection_revision}
   data-audio-host
   class={["browse-tab", grouped && "browse-tab-grouped", className]}
   data-selected={active}
@@ -105,7 +105,7 @@
       {fallback}
       notched={!!tab.audio}
     />
-    <span data-zephium-tab-label class="tab-label">{tab.title}</span>
+    <span data-ro-tab-label class="tab-label">{tab.title}</span>
   </button>
   {#if tab.audio}
     <AudioControl

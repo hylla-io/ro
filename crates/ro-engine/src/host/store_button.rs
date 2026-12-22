@@ -160,7 +160,7 @@ impl EngineHost {
         #[cfg(target_os = "windows")]
         let _ = view
             .view
-            .evaluate_script(&format!("window.__zephium_store_v1__?.show({state})"));
+            .evaluate_script(&format!("window.__ro_store_v1__?.show({state})"));
     }
 
     fn store_button_clicked(&mut self, id: ItemId, extension: &str) {
@@ -259,7 +259,7 @@ impl EngineHost {
         };
         let (permit, navigation) = (view.event_permit.clone(), view.navigation.clone());
         let polled = view.view.evaluate_script_with_callback(
-            "window.__zephium_store_v1__?.poll() ?? ''",
+            "window.__ro_store_v1__?.poll() ?? ''",
             move |result| {
                 let (permit, navigation) = (permit.clone(), navigation.clone());
                 let _ = super::try_with(move |host| {

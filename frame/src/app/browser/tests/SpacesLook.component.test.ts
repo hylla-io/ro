@@ -371,7 +371,7 @@ for (const theme of ["light", "dark"] as const) {
 
   test(`a tab carried across the column, ${theme}`, async () => {
     await stage(theme);
-    const row = document.querySelector<HTMLElement>(`[data-zephium-tab-id="spotify"] .tab-open`)!;
+    const row = document.querySelector<HTMLElement>(`[data-ro-tab-id="spotify"] .tab-open`)!;
     const from = row.getBoundingClientRect();
     const init = { bubbles: true, pointerId: 1, button: 0, isPrimary: true };
     const at = (x: number, y: number) => ({ ...init, clientX: x, clientY: y });

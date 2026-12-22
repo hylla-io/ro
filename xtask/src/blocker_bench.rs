@@ -1,10 +1,10 @@
-//! `cargo xtask blocker-bench`: loads real sites in Zephium with protection
+//! `cargo xtask blocker-bench`: loads real sites in ro with protection
 //! off and on, and in Brave and Firefox with uBlock Origin, and compares page
 //! speed, CPU, memory, network and how many ads stay visible.
 //!
 //! Every browser is driven over the line protocol in `protocol.rs`:
 //! `scripts/blocker-bench/driver.mjs` speaks CDP and WebDriver BiDi for Brave,
-//! Edge, Chrome and Firefox, and the Zephium protection QA app
+//! Edge, Chrome and Firefox, and the ro protection QA app
 //! (`--blocker-bench`) speaks it itself. Each configuration gets a fresh
 //! profile, and the configuration order rotates from run to run so none always
 //! goes first. Raw samples go to `target/blocker-bench/<label>/results.json`
@@ -21,7 +21,7 @@
 //!   cargo build -p ro-desktop --profile protection-qa --features adblock-qa
 //! ```
 //!
-//! and pass `--zephium target/protection-qa/ro-desktop` (`.exe` on
+//! and pass `--ro target/protection-qa/ro-desktop` (`.exe` on
 //! Windows, where PowerShell sets `$env:TAURI_CONFIG` from the same file). A
 //! debug build (`CARGO_PROFILE_DEV_OPT_LEVEL=2`, same command without
 //! `--profile`) is enough for on/off comparisons.
@@ -48,7 +48,7 @@ use sites::{ConsentMode, Recipe, Site};
 
 const OPEN_TIMEOUT_MS: u64 = 30_000;
 const EVAL_TIMEOUT_MS: u64 = 20_000;
-/// Above the Zephium driver's own waits: 120 s for its policy, then 120 s for
+/// Above the ro driver's own waits: 120 s for its policy, then 120 s for
 /// its list sources, plus startup.
 const READY_WITHIN: Duration = Duration::from_secs(300);
 const REFRESH_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -81,12 +81,12 @@ const YOUTUBE_DIALOG_WAIT_MS: u64 = 4000;
 /// answer's reload is still under way.
 const CONSENT_RETRY: Duration = Duration::from_secs(1);
 const CONSENT_RETRY_WITHIN: Duration = Duration::from_secs(8);
-const QA_IDENTIFIER: &str = "app.zephium.protection-qa";
+const QA_IDENTIFIER: &str = "io.hylla.ro.protection-qa";
 /// Speedometer starts itself when it is given `startAutomatically`.
 const SPEEDOMETER_URL: &str = "https://browserbench.org/Speedometer3.1/?startAutomatically=true";
 const SPEEDOMETER_POLL: Duration = Duration::from_secs(5);
 const SPEEDOMETER_CAP: Duration = Duration::from_secs(10 * 60);
-// A fresh Zephium profile compiles its lists again when the list update it
+// A fresh ro profile compiles its lists again when the list update it
 // fetches at launch lands; by default every browser idles this long so no run
 // overlaps that.
 const SPEEDOMETER_SETTLE: Duration = Duration::from_secs(20);
@@ -156,8 +156,8 @@ impl YoutubeConsent {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Config {
-    ZephiumOff,
-    ZephiumOn,
+    RoOff,
+    RoOn,
     Brave,
     /// Brave with Shields down on every site: the same engine and lists, none applied.
     BraveOff,
@@ -169,16 +169,16 @@ enum Config {
 
 impl Config {
     const DEFAULT: [Config; 4] = [
-        Config::ZephiumOff,
-        Config::ZephiumOn,
+        Config::RoOff,
+        Config::RoOn,
         Config::Brave,
         Config::FirefoxUbo,
     ];
 
     fn name(self) -> &'static str {
         match self {
-            Config::ZephiumOff => summary::ZEPHIUM_OFF,
-            Config::ZephiumOn => summary::ZEPHIUM_ON,
+            Config::RoOff => summary::RO_OFF,
+            Config::RoOn => summary::RO_ON,
             Config::Brave => "brave",
             Config::BraveOff => "brave-off",
             Config::Edge => "edge",
@@ -190,8 +190,8 @@ impl Config {
 
     fn parse(name: &str) -> Option<Config> {
         [
-            Config::ZephiumOff,
-            Config::ZephiumOn,
+            Config::RoOff,
+            Config::RoOn,
             Config::Brave,
             Config::BraveOff,
             Config::Edge,
@@ -203,8 +203,8 @@ impl Config {
         .find(|config| config.name() == name)
     }
 
-    fn zephium(self) -> bool {
-        matches!(self, Config::ZephiumOff | Config::ZephiumOn)
+    fn ro(self) -> bool {
+        matches!(self, Config::RoOff | Config::RoOn)
     }
 
     fn chromium(self) -> bool {
@@ -229,8 +229,8 @@ impl Config {
     /// Short enough for a QA session label.
     fn token(self) -> &'static str {
         match self {
-            Config::ZephiumOff => "zoff",
-            Config::ZephiumOn => "zon",
+            Config::RoOff => "zoff",
+            Config::RoOn => "zon",
             Config::Brave => "brave",
             Config::BraveOff => "braveoff",
             Config::Edge => "edge",
@@ -248,10 +248,10 @@ struct Options {
     only: Vec<String>,
     settle: Duration,
     youtube: bool,
-    /// Zephium only: whether a playlist keeps its place and order when the
+    /// ro only: whether a playlist keeps its place and order when the
     /// player reloads a video.
     youtube_playlist: bool,
-    /// Zephium only: when the player's own "onSnackbarMessage" event fires,
+    /// ro only: when the player's own "onSnackbarMessage" event fires,
     /// against its stats, holds and requests.
     youtube_snackbar: bool,
     youtube_consent: YoutubeConsent,
@@ -259,13 +259,13 @@ struct Options {
     speedometer: Option<usize>,
     speedometer_url: Option<String>,
     speedometer_settle: Duration,
-    /// Keep each browser's profile (Zephium's QA session, the others' profile
+    /// Keep each browser's profile (ro's QA session, the others' profile
     /// directory) across Speedometer runs, after one uncounted warm-up run, as a
     /// returning user's caches would be.
     speedometer_warm: bool,
     label: Option<String>,
     compare: Option<PathBuf>,
-    zephium: Option<PathBuf>,
+    ro: Option<PathBuf>,
     brave: Option<PathBuf>,
     edge: Option<PathBuf>,
     chrome: Option<PathBuf>,
@@ -332,7 +332,7 @@ impl Options {
                 }
                 "--label" => options.label = Some(value()?),
                 "--compare" => options.compare = path(value()?),
-                "--zephium" => options.zephium = path(value()?),
+                "--ro" => options.ro = path(value()?),
                 "--brave" => options.brave = path(value()?),
                 "--edge" => options.edge = path(value()?),
                 "--chrome" => options.chrome = path(value()?),
@@ -382,11 +382,11 @@ impl Options {
         if passes.into_iter().filter(|pass| *pass).count() > 1 {
             return Err("--youtube, --startup and --speedometer are separate passes".into());
         }
-        if options.youtube_playlist && options.browsers.iter().any(|config| !config.zephium()) {
-            return Err("--youtube-playlist measures Zephium only".into());
+        if options.youtube_playlist && options.browsers.iter().any(|config| !config.ro()) {
+            return Err("--youtube-playlist measures ro only".into());
         }
-        if options.youtube_snackbar && options.browsers.iter().any(|config| !config.zephium()) {
-            return Err("--youtube-snackbar measures Zephium only".into());
+        if options.youtube_snackbar && options.browsers.iter().any(|config| !config.ro()) {
+            return Err("--youtube-snackbar measures ro only".into());
         }
         if options.youtube_playlist && options.youtube_snackbar {
             return Err("--youtube-playlist and --youtube-snackbar are separate passes".into());
@@ -448,7 +448,7 @@ struct Session {
 
 /// What each page visit needs to know about the browser it runs in.
 struct Plan {
-    zephium: bool,
+    ro: bool,
     net: bool,
     settle: Duration,
     youtube_consent: YoutubeConsent,
@@ -653,9 +653,10 @@ fn executables(options: &Options) -> Result<BTreeMap<&'static str, PathBuf>, Str
     let mut found = BTreeMap::new();
     for config in &options.browsers {
         let path = match config {
-            Config::ZephiumOff | Config::ZephiumOn => options.zephium.clone().ok_or(
-                "zephium-off and zephium-on need --zephium <path to the protection QA app binary>",
-            )?,
+            Config::RoOff | Config::RoOn => options
+                .ro
+                .clone()
+                .ok_or("ro-off and ro-on need --ro <path to the protection QA app binary>")?,
             Config::Brave | Config::BraveOff => options
                 .brave
                 .clone()
@@ -900,7 +901,7 @@ fn copy_profile(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A throwaway Zephium QA session, deleted with its guard. The app keeps
+/// A throwaway ro QA session, deleted with its guard. The app keeps
 /// every session under `qa-sessions/` in its own data directory.
 struct QaSession {
     label: String,
@@ -1000,7 +1001,7 @@ impl Context {
             .ok_or_else(|| format!("no executable for {}", config.name()))
     }
 
-    /// The command that starts a driver (or, for Zephium, the app itself).
+    /// The command that starts a driver (or, for ro, the app itself).
     fn command(
         &self,
         config: Config,
@@ -1012,7 +1013,7 @@ impl Context {
             let mut command = Command::new(program);
             command.args(rest);
             command
-        } else if config.zephium() {
+        } else if config.ro() {
             Command::new(executable)
         } else {
             let mut command = Command::new("node");
@@ -1020,17 +1021,13 @@ impl Context {
             command
         };
         command.current_dir(&self.repository);
-        if config.zephium() {
-            let qa = qa.ok_or("a Zephium launch needs a QA session")?;
+        if config.ro() {
+            let qa = qa.ok_or("a ro launch needs a QA session")?;
             command.args([
                 "--blocker-bench".to_string(),
                 format!(
                     "--blocker-bench-protection={}",
-                    if config == Config::ZephiumOn {
-                        "on"
-                    } else {
-                        "off"
-                    }
+                    if config == Config::RoOn { "on" } else { "off" }
                 ),
                 format!("--blocker-bench-session={}", qa.label),
             ]);
@@ -1077,9 +1074,9 @@ impl Context {
         })
     }
 
-    /// Starts `config` on a fresh profile; `qa` is the Zephium session.
+    /// Starts `config` on a fresh profile; `qa` is the ro session.
     fn launch(&self, config: Config, qa: Option<&QaSession>, log: &str) -> Result<Session, String> {
-        let profile = if config.zephium() {
+        let profile = if config.ro() {
             None
         } else {
             Some(self.profile(config)?)
@@ -1087,7 +1084,7 @@ impl Context {
         self.launch_in(config, qa, profile, None, log)
     }
 
-    /// A new profile directory for a non-Zephium browser, from its template.
+    /// A new profile directory for a non-ro browser, from its template.
     fn profile(&self, config: Config) -> Result<tempfile::TempDir, String> {
         let directory = tempfile::Builder::new()
             .prefix(&format!("{}-", config.name()))
@@ -1145,7 +1142,7 @@ impl Context {
 
     fn plan(&self, config: Config) -> Plan {
         Plan {
-            zephium: config.zephium(),
+            ro: config.ro(),
             net: !self.options.no_net,
             settle: self.options.settle,
             youtube_consent: self.options.youtube_consent,
@@ -1237,7 +1234,7 @@ fn close(driver: &mut Driver, tab: &Value) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Today's blocked count, which only the Zephium app reports.
+/// Today's blocked count, which only the ro app reports.
 fn blocked(driver: &mut Driver) -> Result<Option<u64>, Failure> {
     match driver.call("blocked", json!({}), Duration::from_secs(30)) {
         Ok(reply) => Ok(reply.get("value").and_then(Value::as_u64)),
@@ -1492,7 +1489,7 @@ fn measure_steps(
         .map_err(|error| visit.errors.push(format!("sampling: {error}")))
         .ok();
     visit.footprint_before_mb = before.as_ref().map(|b| megabytes(b.footprint_bytes));
-    if plan.zephium {
+    if plan.ro {
         visit.blocked_before = blocked(driver)?;
     }
 
@@ -1584,7 +1581,7 @@ fn measure_steps(
         }
         let probe = eval(driver, &tab, &sites::probe_script(site), EVAL_TIMEOUT_MS);
         visit.probe = soft(&mut visit.errors, "probe", probe)?.filter(Value::is_object);
-        if plan.zephium {
+        if plan.ro {
             visit.blocked_after = blocked(driver)?;
             visit.blocked = visit
                 .blocked_before
@@ -1616,7 +1613,7 @@ fn measure_steps(
 /// the run do not fall on whichever configuration goes first.
 fn warm_up(context: &Context, config: Config, sites: &[Site]) {
     eprintln!("warming up with {} on {} sites", config.name(), sites.len());
-    let qa = config.zephium().then(|| QaSession::new(config, "warm"));
+    let qa = config.ro().then(|| QaSession::new(config, "warm"));
     let mut session =
         match context.launch(config, qa.as_ref(), &format!("warmup-{}", config.name())) {
             Ok(session) => session,
@@ -1671,7 +1668,7 @@ fn run_sites(
             let name = config.name();
             eprintln!("run {run}/{} {name}", context.options.runs);
             let qa = config
-                .zephium()
+                .ro()
                 .then(|| QaSession::new(config, &format!("r{run}")));
             let mut launch = Launch {
                 config: name.to_string(),
@@ -1748,7 +1745,7 @@ fn run_youtube(context: &Context, results: &mut Results, saved: &Path) -> Result
             let name = config.name();
             eprintln!("run {run}/{} {name}", context.options.runs);
             let qa = config
-                .zephium()
+                .ro()
                 .then(|| QaSession::new(config, &format!("y{run}")));
             let mut launch = Launch {
                 config: name.to_string(),
@@ -2231,7 +2228,7 @@ fn youtube_step(
     let driver = &mut session.driver;
     let outcome = (|| -> Result<(), Failure> {
         let before = measure::sample(root).ok();
-        let blocked_before = if plan.zephium { blocked(driver)? } else { None };
+        let blocked_before = if plan.ro { blocked(driver)? } else { None };
         let opened = match open(driver, url) {
             Ok(opened) => opened,
             Err(failure) if failure.is_gone() => return Err(failure),
@@ -2277,7 +2274,7 @@ fn youtube_step(
                 record.cpu_ms = Some(tenths(after.cpu_ms_since(before)));
                 record.footprint_mb = Some(megabytes(after.footprint_bytes));
             }
-            if plan.zephium {
+            if plan.ro {
                 record.blocked = blocked_before
                     .zip(blocked(driver)?)
                     .map(|(before, after)| after.saturating_sub(before));
@@ -2315,7 +2312,7 @@ fn run_speedometer(
         .as_deref()
         .unwrap_or(SPEEDOMETER_URL);
     let warm = context.options.speedometer_warm;
-    // Warm runs keep each browser's profile: Zephium's QA session, or the
+    // Warm runs keep each browser's profile: ro's QA session, or the
     // other browsers' profile directory.
     let mut kept_sessions: BTreeMap<&str, QaSession> = BTreeMap::new();
     let mut kept_profiles: BTreeMap<&str, tempfile::TempDir> = BTreeMap::new();
@@ -2324,7 +2321,7 @@ fn run_speedometer(
     if warm {
         for config in &context.options.browsers {
             let name = config.name();
-            if config.zephium() {
+            if config.ro() {
                 kept_sessions.insert(name, QaSession::new(*config, "sw"));
                 continue;
             }
@@ -2356,8 +2353,7 @@ fn run_speedometer(
             } else {
                 eprintln!("run {run}/{runs} {name}: leave the machine alone");
             }
-            let fresh =
-                (!warm && config.zephium()).then(|| QaSession::new(config, &format!("s{run}")));
+            let fresh = (!warm && config.ro()).then(|| QaSession::new(config, &format!("s{run}")));
             let qa = fresh.as_ref().or_else(|| kept_sessions.get(name));
             let mut launch = Launch {
                 config: name.to_string(),
@@ -2365,7 +2361,7 @@ fn run_speedometer(
                 phase: if run == 0 { "warm-up" } else { "run" }.into(),
                 ..Launch::default()
             };
-            let launched = (!warm && !config.zephium())
+            let launched = (!warm && !config.ro())
                 .then(|| context.profile(config))
                 .transpose()
                 .and_then(|profile| {
@@ -2453,11 +2449,7 @@ fn speedometer_run(
         std::thread::sleep(settle);
         let before = measure::sample(root).ok();
         record.footprint_before_mb = before.as_ref().map(|b| megabytes(b.footprint_bytes));
-        let blocked_before = if config.zephium() {
-            blocked(driver)?
-        } else {
-            None
-        };
+        let blocked_before = if config.ro() { blocked(driver)? } else { None };
         let opened = open(driver, url)?;
         record.nav_ms = opened.load_ms;
         let started = Instant::now();
@@ -2498,7 +2490,7 @@ fn speedometer_run(
             record.cpu_ms = Some(tenths(after.cpu_ms_since(before)));
             record.footprint_mb = Some(megabytes(after.footprint_bytes));
         }
-        if config.zephium() {
+        if config.ro() {
             record.blocked = blocked_before
                 .zip(blocked(driver)?)
                 .map(|(before, after)| after.saturating_sub(before));
@@ -2522,7 +2514,7 @@ fn number_in(text: &str) -> Option<f64> {
     digits.parse().ok()
 }
 
-/// Launch-and-quit, `launches` times for each configuration. A Zephium
+/// Launch-and-quit, `launches` times for each configuration. A ro
 /// session is launched once more first, cold, because the first launch on a
 /// new session compiles the lists; the rest are the warm launches users see.
 fn run_startup(
@@ -2534,15 +2526,15 @@ fn run_startup(
     let configs = &context.options.browsers;
     let sessions: BTreeMap<&str, QaSession> = configs
         .iter()
-        .filter(|config| config.zephium())
+        .filter(|config| config.ro())
         .map(|config| (config.name(), QaSession::new(*config, "st")))
         .collect();
     for round in 0..=launches {
         for config in rotated(configs, round) {
-            if round == 0 && !config.zephium() {
+            if round == 0 && !config.ro() {
                 continue;
             }
-            let phase = match (config.zephium(), round) {
+            let phase = match (config.ro(), round) {
                 (true, 0) => "cold",
                 (true, _) => "warm",
                 _ => "fresh",
@@ -2646,7 +2638,7 @@ fn machine(context: &Context) -> Value {
     let mut browsers = serde_json::Map::new();
     for config in &context.options.browsers {
         let executable = &context.executables[config.name()];
-        let version = if config.zephium() {
+        let version = if config.ro() {
             std::fs::metadata(executable).ok().and_then(|metadata| {
                 let modified = metadata
                     .modified()
@@ -2806,7 +2798,7 @@ mod tests {
     #[test]
     fn options_read_values_in_both_spellings() {
         let mut given = arguments(
-            "--browsers brave,firefox --runs=2 --only Wikipedia,cnn --settle-ms 2000 --youtube --zephium /x/qa --driver-command",
+            "--browsers brave,firefox --runs=2 --only Wikipedia,cnn --settle-ms 2000 --youtube --ro /x/qa --driver-command",
         );
         given.push("node /y/stub.mjs".into());
         let options = Options::parse(&given).unwrap();
@@ -2815,7 +2807,7 @@ mod tests {
         assert_eq!(options.only, ["wikipedia", "cnn"]);
         assert_eq!(options.settle, Duration::from_millis(2000));
         assert_eq!(options.mode(), "youtube");
-        assert_eq!(options.zephium, Some(PathBuf::from("/x/qa")));
+        assert_eq!(options.ro, Some(PathBuf::from("/x/qa")));
         assert_eq!(options.driver_command, ["node", "/y/stub.mjs"]);
     }
 
@@ -2862,8 +2854,8 @@ mod tests {
             "--speedometer-warm",
             "--youtube-consent maybe",
             "--youtube-consent",
-            "--youtube-snackbar --browsers zephium-on,brave",
-            "--youtube-snackbar --youtube-playlist --browsers zephium-on",
+            "--youtube-snackbar --browsers ro-on,brave",
+            "--youtube-snackbar --youtube-playlist --browsers ro-on",
         ] {
             assert!(Options::parse(&arguments(bad)).is_err(), "{bad}");
         }
@@ -2906,8 +2898,8 @@ mod tests {
 
     #[test]
     fn session_labels_are_valid_and_unique() {
-        let first = QaSession::new(Config::ZephiumOn, "r3");
-        let second = QaSession::new(Config::ZephiumOn, "r3");
+        let first = QaSession::new(Config::RoOn, "r3");
+        let second = QaSession::new(Config::RoOn, "r3");
         assert!(valid_label(&first.label), "{}", first.label);
         assert_ne!(first.label, second.label);
         assert!(!valid_label(""));
@@ -3111,14 +3103,14 @@ mod tests {
     }
 
     #[test]
-    fn a_zephium_launch_names_the_protection_and_session() {
+    fn a_ro_launch_names_the_protection_and_session() {
         let options = Options {
-            browsers: vec![Config::ZephiumOn],
-            zephium: Some(PathBuf::from("/x/qa")),
+            browsers: vec![Config::RoOn],
+            ro: Some(PathBuf::from("/x/qa")),
             ..Options::default()
         };
         let context = Context {
-            executables: BTreeMap::from([("zephium-on", PathBuf::from("/x/qa"))]),
+            executables: BTreeMap::from([("ro-on", PathBuf::from("/x/qa"))]),
             options,
             repository: PathBuf::from("/repo"),
             cache: PathBuf::new(),
@@ -3126,9 +3118,9 @@ mod tests {
             xpi: None,
             templates: BTreeMap::new(),
         };
-        let qa = QaSession::new(Config::ZephiumOn, "r1");
+        let qa = QaSession::new(Config::RoOn, "r1");
         let command = context
-            .command(Config::ZephiumOn, Path::new(""), Some(&qa))
+            .command(Config::RoOn, Path::new(""), Some(&qa))
             .unwrap();
         let arguments: Vec<_> = command
             .get_args()
@@ -3141,9 +3133,7 @@ mod tests {
             arguments[2],
             format!("--blocker-bench-session={}", qa.label)
         );
-        assert!(context
-            .command(Config::ZephiumOn, Path::new(""), None)
-            .is_err());
+        assert!(context.command(Config::RoOn, Path::new(""), None).is_err());
         std::mem::forget(qa);
     }
 }

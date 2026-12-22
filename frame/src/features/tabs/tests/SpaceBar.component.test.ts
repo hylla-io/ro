@@ -540,7 +540,7 @@ test("a neighbour the window has shown is drawn as it was, its own tab lit", asy
   expect(next.textContent).toContain("Moodboard");
   expect(next.querySelector('[data-selected="true"]')?.textContent).toContain("Palette");
   // A drawn copy is never a tab to native: it carries none of its markers.
-  expect(next.querySelector("[data-zephium-tab-id]")).toBeNull();
+  expect(next.querySelector("[data-ro-tab-id]")).toBeNull();
   expect(next.inert).toBe(true);
 });
 
@@ -713,8 +713,8 @@ test("without spaces New tab follows the last row, with pinned tabs still above 
       child.classList.contains("tab-divider") ? "divider" : child.getAttribute("aria-label"),
     );
   expect(sections).toEqual(["Pinned tabs", "divider", "Open tabs"]);
-  const rows = [...scroller.querySelectorAll<HTMLElement>("[data-zephium-tab-id]")];
-  expect(rows.map((row) => row.dataset.zephiumTabId)).toEqual(["a", "b", "c"]);
+  const rows = [...scroller.querySelectorAll<HTMLElement>("[data-ro-tab-id]")];
+  expect(rows.map((row) => row.dataset.roTabId)).toEqual(["a", "b", "c"]);
   expect(button.getBoundingClientRect().top).toBeGreaterThanOrEqual(
     rows.at(-1)!.getBoundingClientRect().bottom,
   );
@@ -728,7 +728,7 @@ test("dropping a tab in the room below the last row appends it in a private wind
   screen.container.style.cssText = "display:flex;flex-direction:column;block-size:600px";
   const scroller = screen.container.querySelector<HTMLElement>(".tab-scroller")!;
   const handle = screen.container.querySelector<HTMLElement>(
-    '.browse-tab[data-zephium-tab-id="b"] .tab-open',
+    '.browse-tab[data-ro-tab-id="b"] .tab-open',
   )!;
   const from = handle.getBoundingClientRect();
   const init = { bubbles: true, pointerId: 1, button: 0, isPrimary: true };

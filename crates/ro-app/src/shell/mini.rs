@@ -462,7 +462,7 @@ impl Shell {
         }
     }
 
-    /// The space "Open in Zephium" uses by default: the one the main window
+    /// The space "Open in ro" uses by default: the one the main window
     /// shows when it is the page's profile, else the one the window opened
     /// from.
     pub(super) fn mini_target(&self, window: WindowId) -> Option<SpaceId> {

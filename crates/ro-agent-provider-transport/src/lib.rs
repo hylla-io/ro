@@ -1,4 +1,4 @@
-//! Safe façade for Zephium's optional provider transport runtime.
+//! Safe façade for ro's optional provider transport runtime.
 //!
 //! The implementation is co-located with provider policy and decoding inside
 //! `ro-agentic`, where crate privacy makes EOF and tool authority

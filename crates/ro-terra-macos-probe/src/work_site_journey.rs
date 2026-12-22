@@ -122,7 +122,7 @@ impl WorkModelClient for Client {
             let offered: Vec<_> = controls.iter().map(|(reference,field,expected,value,fill)| serde_json::json!({
                 "ref":reference,"field":field,"matches":agrees(value.as_deref(),expected),"fill":fill,"click":click_refs.contains(reference)
             })).collect();
-            let scripted = std::env::var_os("ZEPHIUM_PROBE_JOURNEY_SCRIPTED").is_some();
+            let scripted = std::env::var_os("RO_PROBE_JOURNEY_SCRIPTED").is_some();
             let result = if scripted {
                 script(&request, &controls, call)
             } else {
@@ -244,7 +244,7 @@ fn script(
 pub(super) async fn run(
     context: &super::Context<'_>,
 ) -> Result<super::WorkflowResult, &'static str> {
-    if std::env::var_os("ZEPHIUM_PROBE_JOURNEY_SCRIPTED").is_some() {
+    if std::env::var_os("RO_PROBE_JOURNEY_SCRIPTED").is_some() {
         use std::io::Write;
         let _ = writeln!(
             std::io::stdout().lock(),

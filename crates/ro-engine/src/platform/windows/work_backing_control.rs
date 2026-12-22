@@ -67,7 +67,7 @@ fn owns_clip(window: windows::Win32::Foundation::HWND) -> bool {
     !unsafe {
         windows::Win32::UI::WindowsAndMessaging::GetPropW(
             window,
-            windows_core::w!("ZephiumWorkObservationClipOwner"),
+            windows_core::w!("RoWorkObservationClipOwner"),
         )
     }
     .0
@@ -141,7 +141,7 @@ fn run_canvas() -> Result<(), &'static str> {
         SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SW_SHOWNOACTIVATE,
     };
     let directory = tempfile::Builder::new()
-        .prefix("zephium-native-canvas-")
+        .prefix("ro-native-canvas-")
         .tempdir()
         .map_err(|_| "canvas_directory")?;
     let path = directory.path().to_owned();
@@ -667,7 +667,7 @@ fn run() -> Result<(), &'static str> {
         SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SW_SHOWNOACTIVATE,
     };
     let directory = tempfile::Builder::new()
-        .prefix("zephium-native-backing-")
+        .prefix("ro-native-backing-")
         .tempdir()
         .map_err(|_| "directory")?;
     let path = directory.path().to_owned();

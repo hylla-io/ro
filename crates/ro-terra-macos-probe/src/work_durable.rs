@@ -175,9 +175,9 @@ pub(super) fn run_lead(name: &std::ffi::OsStr) -> Result<(), super::ProbeFailure
         .ok_or(super::ProbeFailure::Authority)?;
     if scenario.name.starts_with("blocks-")
         && [
-            "ZEPHIUM_PROBE_PROFILE",
-            "ZEPHIUM_PROBE_SEEDED_PROFILE",
-            "ZEPHIUM_PROBE_WORK_MEMORY",
+            "RO_PROBE_PROFILE",
+            "RO_PROBE_SEEDED_PROFILE",
+            "RO_PROBE_WORK_MEMORY",
         ]
         .iter()
         .any(|key| std::env::var_os(key).is_some())
@@ -543,7 +543,7 @@ fn run_mode(mode: Mode) -> Result<(), super::ProbeFailure> {
     use super::ProbeFailure as Error;
     ro_app::work_trace::install(Arc::new(|line: std::fmt::Arguments<'_>| {
         if super::work_account::active().is_none()
-            && std::env::var_os("ZEPHIUM_EVAL_PUBLIC_EXPORT").is_none()
+            && std::env::var_os("RO_EVAL_PUBLIC_EXPORT").is_none()
             && !LEAD_SCENARIO
                 .get()
                 .is_some_and(|scenario| scenario.name.starts_with("blocks-"))
@@ -559,14 +559,14 @@ fn run_mode(mode: Mode) -> Result<(), super::ProbeFailure> {
         }
     }));
     ro_engine::configure_macos_public_media_diagnostic(
-        std::env::var("ZEPHIUM_PROBE_MEDIA_DIAGNOSTIC").as_deref() == Ok("1")
-            && std::env::var_os("ZEPHIUM_EVAL_PUBLIC_EXPORT").is_some(),
+        std::env::var("RO_PROBE_MEDIA_DIAGNOSTIC").as_deref() == Ok("1")
+            && std::env::var_os("RO_EVAL_PUBLIC_EXPORT").is_some(),
         super::work_account::active().is_some(),
     );
     let coordinated = !matches!(mode, Mode::Public | Mode::MoneyNode);
     use std::os::unix::fs::PermissionsExt;
     let data = tempfile::Builder::new()
-        .prefix("zephium-durable-work-")
+        .prefix("ro-durable-work-")
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
         .map_err(|_| Error::Runtime)?;
@@ -579,7 +579,7 @@ fn run_mode(mode: Mode) -> Result<(), super::ProbeFailure> {
         ro_app::work_screenshots::initialize,
     );
     // A named profile lets two probe processes share Work's memory.
-    let profile = std::env::var("ZEPHIUM_PROBE_PROFILE")
+    let profile = std::env::var("RO_PROBE_PROFILE")
         .ok()
         .and_then(|id| ProfileId::parse(&id))
         .unwrap_or_else(ProfileId::generate);
@@ -675,7 +675,7 @@ fn run_mode(mode: Mode) -> Result<(), super::ProbeFailure> {
             || matches!(mode, Mode::AgentHumanGovernment)
             || (mode == Mode::LoopbackSite && super::work_site::needs_human_presentation())
             // A person sits at the window to sign in or pass a check.
-            || (mode == Mode::Lead && std::env::var_os("ZEPHIUM_PROBE_PERSON").is_some())
+            || (mode == Mode::Lead && std::env::var_os("RO_PROBE_PERSON").is_some())
         {
             ro_engine::MacosWorkProbeInput::Human
         } else {
@@ -2383,7 +2383,7 @@ async fn agent_workflow(
     };
     let files_objective = folder.as_ref().map(|folder| {
         format!(
-            "In the granted folder {}: read README.md and place the three product names it mentions as cited findings from that file. Then edit NOTES.md, replacing the exact line Review pending with Reviewed by Zephium, and finish once the change is applied. Do not search the web or read web pages.",
+            "In the granted folder {}: read README.md and place the three product names it mentions as cited findings from that file. Then edit NOTES.md, replacing the exact line Review pending with Reviewed by ro, and finish once the change is applied. Do not search the web or read web pages.",
             folder.display()
         )
     });
@@ -2748,7 +2748,7 @@ async fn agent_workflow(
                 && step.kind.file_decision() == Some(true)
         });
         let notes = std::fs::read_to_string(folder.join("NOTES.md")).unwrap_or_default();
-        let applied = notes.contains("Reviewed by Zephium") && !notes.contains("Review pending");
+        let applied = notes.contains("Reviewed by ro") && !notes.contains("Review pending");
         let cited = execution.artifacts.iter().any(|artifact| {
             artifact.evidence.iter().any(|link| {
                 execution

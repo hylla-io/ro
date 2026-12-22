@@ -113,7 +113,7 @@ fn programs_resolve_on_the_given_path() {
     );
     assert_eq!(program_path("./program", path.to_str().unwrap()), None);
     assert_eq!(
-        program_path("no-such-program-zephium", path.to_str().unwrap()),
+        program_path("no-such-program-ro", path.to_str().unwrap()),
         None
     );
 }

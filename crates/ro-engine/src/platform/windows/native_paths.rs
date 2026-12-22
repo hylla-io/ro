@@ -33,7 +33,7 @@ pub(crate) fn webview2_user_data_path(canonical: &Path) -> io::Result<PathBuf> {
     // All confinement, erasure and environment proofs retain canonical paths.
     let shorter = verified_short_path::shorter(canonical, &projected)?;
     #[cfg(all(debug_assertions, feature = "native-agentic-work-lifetime-diagnostic"))]
-    if std::env::var_os("ZEPHIUM_WINDOWS_WORK_DIAGNOSTIC_UDF_SHORT_PATH").as_deref()
+    if std::env::var_os("RO_WINDOWS_WORK_DIAGNOSTIC_UDF_SHORT_PATH").as_deref()
         == Some(std::ffi::OsStr::new("1"))
         && shorter.is_none()
     {

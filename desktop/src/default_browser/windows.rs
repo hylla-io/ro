@@ -33,13 +33,13 @@ impl Registration {
             .filter(|c| *c != '\\' && !c.is_control())
             .collect();
         let client = match client.trim() {
-            "" => "Zephium".to_owned(),
+            "" => "ro".to_owned(),
             name => name.to_owned(),
         };
         // A ProgID holds letters, digits and dots, at most 39 of them. A name
         // that fits as it is (Stable's) is used whole; any other is shortened
-        // and told apart by a hash of the full name, so "Zephium Dev" and
-        // "ZephiumDev" never share a class.
+        // and told apart by a hash of the full name, so "ro Dev" and
+        // "RoDev" never share a class.
         let plain = client.len() <= 36 && client.chars().all(|c| c.is_ascii_alphanumeric());
         let prog_id = if plain {
             format!("{client}URL")
@@ -73,10 +73,10 @@ pub(crate) fn claim(product: &str) {
 }
 
 fn registration() -> &'static Registration {
-    REGISTRATION.get_or_init(|| Registration::for_product("Zephium"))
+    REGISTRATION.get_or_init(|| Registration::for_product("ro"))
 }
 
-/// Whether the person's own choice for both web schemes is Zephium.
+/// Whether the person's own choice for both web schemes is ro.
 pub(crate) fn is_default() -> bool {
     SCHEMES.iter().all(|scheme| {
         let key = format!(
@@ -86,7 +86,7 @@ pub(crate) fn is_default() -> bool {
     })
 }
 
-/// Registers Zephium as a browser for the current user. Idempotent; the
+/// Registers ro as a browser for the current user. Idempotent; the
 /// command line always points at the running executable, so it follows a
 /// moved or updated install.
 pub(crate) fn register() -> bool {
@@ -162,7 +162,7 @@ pub(crate) fn register() -> bool {
     written
 }
 
-/// Opens Default apps at Zephium's own page (Windows 11), or the list on
+/// Opens Default apps at ro's own page (Windows 11), or the list on
 /// Windows 10, which ignores the parameter.
 pub(crate) fn open_settings() -> bool {
     let client = uri_component(&registration().client);
@@ -266,30 +266,30 @@ mod tests {
 
     #[test]
     fn stable_keeps_its_names_and_every_other_identity_has_its_own() {
-        let stable = Registration::for_product("Zephium");
-        assert_eq!(stable.client, "Zephium");
-        assert_eq!(stable.prog_id, "ZephiumURL");
+        let stable = Registration::for_product("ro");
+        assert_eq!(stable.client, "ro");
+        assert_eq!(stable.prog_id, "RoURL");
         assert_eq!(
             stable.capabilities(),
-            r"Software\Clients\StartMenuInternet\Zephium\Capabilities"
+            r"Software\Clients\StartMenuInternet\ro\Capabilities"
         );
-        let dev = Registration::for_product("Zephium Dev");
-        assert_eq!(dev.client, "Zephium Dev");
-        let joined = Registration::for_product("ZephiumDev");
-        assert_eq!(joined.prog_id, "ZephiumDevURL");
+        let dev = Registration::for_product("ro Dev");
+        assert_eq!(dev.client, "ro Dev");
+        let joined = Registration::for_product("RoDev");
+        assert_eq!(joined.prog_id, "RoDevURL");
         assert_ne!(dev.prog_id, joined.prog_id);
-        assert!(dev.prog_id.starts_with("ZephiumDev.") && dev.prog_id.ends_with("URL"));
-        let qa = Registration::for_product("Zephium Protection QA");
+        assert!(dev.prog_id.starts_with("RoDev.") && dev.prog_id.ends_with("URL"));
+        let qa = Registration::for_product("ro Protection QA");
         assert_ne!(qa.client_key(), stable.client_key());
         assert_ne!(qa.prog_id, stable.prog_id);
     }
 
     #[test]
     fn a_name_cannot_reach_outside_its_own_keys() {
-        let odd = Registration::for_product("Zephium\\..\\Classes\u{7}");
-        assert_eq!(odd.client, "Zephium..Classes");
-        assert_eq!(Registration::for_product("  ").client, "Zephium");
-        for name in ["Z".repeat(80), "Zephium Nightly ".repeat(5)] {
+        let odd = Registration::for_product("ro\\..\\Classes\u{7}");
+        assert_eq!(odd.client, "ro..Classes");
+        assert_eq!(Registration::for_product("  ").client, "ro");
+        for name in ["Z".repeat(80), "ro Nightly ".repeat(5)] {
             let prog_id = Registration::for_product(&name).prog_id;
             assert!(prog_id.len() <= 39, "{prog_id}");
             assert!(prog_id
@@ -300,10 +300,10 @@ mod tests {
 
     #[test]
     fn the_settings_link_carries_the_name_as_one_uri_component() {
-        assert_eq!(uri_component("Zephium"), "Zephium");
+        assert_eq!(uri_component("ro"), "ro");
         assert_eq!(
-            uri_component("Zephium Dev #2 & 100%"),
-            "Zephium%20Dev%20%232%20%26%20100%25"
+            uri_component("ro Dev #2 & 100%"),
+            "ro%20Dev%20%232%20%26%20100%25"
         );
     }
 }

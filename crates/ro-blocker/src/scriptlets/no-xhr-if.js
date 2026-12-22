@@ -1,5 +1,5 @@
 // Implements no-xhr-if from uBlock Origin's wiki, Resources Library: "no-xhr-if.js".
-function zephiumNoXhrIf(conditions = '', directive = '') {
+function roNoXhrIf(conditions = '', directive = '') {
     if (typeof XMLHttpRequest !== 'function') {
         return;
     }
@@ -8,11 +8,11 @@ function zephiumNoXhrIf(conditions = '', directive = '') {
         .map((token) => {
             const named = /^(method|url):(.*)$/.exec(token);
             if (named !== null) {
-                const test = zephiumPattern(named[2]);
+                const test = roPattern(named[2]);
                 return (details) => test(details[named[1]]);
             }
             const negated = token.startsWith('!');
-            const test = zephiumPattern(negated ? token.slice(1) : token);
+            const test = roPattern(negated ? token.slice(1) : token);
             return (details) => test(details.url) !== negated;
         });
     // Without conditions uBlock Origin only logs, which the app does not.

@@ -2660,7 +2660,7 @@ fn extraction_result_guard(
     model_output: &[u8],
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"zephium.semantic-extraction-result.v1\0");
+    hasher.update(b"ro.semantic-extraction-result.v1\0");
     hasher.update(schema.get().to_be_bytes());
     hasher.update(read.guard());
     hasher.update([match sensitivity_limit {

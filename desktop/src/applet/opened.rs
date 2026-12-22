@@ -1,11 +1,11 @@
 //! Applet pairing links opened from outside the chrome: a link clicked in
-//! another app or in a page, or one that launched Zephium. Each goes to the
+//! another app or in a page, or one that launched ro. Each goes to the
 //! same pairing question as a link pasted in Settings, on the main window,
 //! one at a time; nothing is kept unless the person says yes there. A link
 //! that comes before the window is ready waits for it. Such a link may add
 //! an applet but never move one to another server: that takes a paste in
 //! Settings. The same link again, or any link soon after a Cancel, is
-//! dropped, so an app cannot keep pulling Zephium forward. A link holds a
+//! dropped, so an app cannot keep pulling ro forward. A link holds a
 //! secret: it is never logged or shown.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -75,7 +75,7 @@ fn start_taking(app: &AppHandle) {
     }
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("zephium-applet-links".into())
+        .name("ro-applet-links".into())
         .spawn(move || {
             loop {
                 take_waiting(&app);

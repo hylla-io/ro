@@ -20,7 +20,7 @@ const OFFICIAL_CANARY: [(&str, Option<&str>); 3] = [
         Some("easylist"),
     ),
     (
-        "https://www.googletagmanager.com/zephium-blocker-smoke.js",
+        "https://www.googletagmanager.com/ro-blocker-smoke.js",
         Some("easyprivacy"),
     ),
     ("https://example.com/app.js", None),

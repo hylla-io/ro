@@ -62,7 +62,7 @@ pub(super) fn configure(id: &str, export: &Path) -> Result<String, &'static str>
         || !export.is_absolute()
         || export.exists()
         || export.with_extension("freeze.json").exists()
-        || std::env::vars_os().any(|(key, _)| key.to_string_lossy().starts_with("ZEPHIUM_"))
+        || super::work_account::ro_environment_set()
     {
         return Err("blocks_scope");
     }

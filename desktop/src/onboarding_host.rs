@@ -105,7 +105,7 @@ mod tests {
             DOCUMENT,
             "/assets/onboarding-BEEq6a-I.js",
             "/assets/ui-core.css",
-            "/zephium-icon.png",
+            "/ro-icon.png",
         ] {
             assert!(admitted(path), "{path}");
         }

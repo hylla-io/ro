@@ -141,7 +141,7 @@ fn control(
     options: ControlEnvironment,
 ) -> Result<(), &'static str> {
     let directory = tempfile::Builder::new()
-        .prefix("zephium-cookie-control-")
+        .prefix("ro-cookie-control-")
         .tempdir()
         .map_err(|_| "cookie_control_tempdir")?;
     let mut udf_directory = directory.path().to_path_buf();

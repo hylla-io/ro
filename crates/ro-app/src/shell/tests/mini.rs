@@ -439,7 +439,7 @@ fn links_past_the_window_limit_open_as_tabs() {
 }
 
 #[test]
-fn open_in_zephium_puts_the_page_in_the_space_the_person_picks() {
+fn open_in_ro_puts_the_page_in_the_space_the_person_picks() {
     let mut mini = mini(true);
     let home = mini.shell.windows.focused().unwrap().space;
     let created =
@@ -1038,7 +1038,7 @@ fn past_the_window_limit_a_popup_is_not_kept_in_a_space_that_moved_to_other_sign
 }
 
 #[test]
-fn open_in_zephium_waits_for_a_browser_page_to_return_first() {
+fn open_in_ro_waits_for_a_browser_page_to_return_first() {
     let (mut shell, engine, chrome, screen) = setup_with_async_chrome();
     engine
         .hosts_mini_windows

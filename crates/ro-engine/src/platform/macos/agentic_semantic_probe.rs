@@ -88,8 +88,8 @@ const MUTATION_APPLY_SETTLE: Duration = Duration::from_millis(250);
 const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const RUN_LOOP_SLICE: Duration = Duration::from_millis(5);
 const MAX_DOCUMENT_LOADING_RETRIES: u16 = 512;
-const PAGE_WORLD_FILL_RELAY_PROBE_ENV: &str = "ZEPHIUM_PAGE_WORLD_FILL_RELAY_PROBE";
-const PAGE_WORLD_FILL_RELAY_HOSTILE_PROBE_ENV: &str = "ZEPHIUM_PAGE_WORLD_FILL_RELAY_HOSTILE_PROBE";
+const PAGE_WORLD_FILL_RELAY_PROBE_ENV: &str = "RO_PAGE_WORLD_FILL_RELAY_PROBE";
+const PAGE_WORLD_FILL_RELAY_HOSTILE_PROBE_ENV: &str = "RO_PAGE_WORLD_FILL_RELAY_HOSTILE_PROBE";
 const MODEL_PROBE_POLICY_NOW_MILLIS: u64 = 10_000;
 const MODEL_PROBE_POLICY_EXPIRES_MILLIS: u64 = MODEL_PROBE_POLICY_NOW_MILLIS + 10 * 60 * 1_000;
 const MODEL_PROBE_MODEL_TOKEN_BUDGET: u64 = 300_000;
@@ -1249,7 +1249,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
         for (name, value, role, batch, attempt, completed) in [
             (
                 "Semantic fill text",
-                "Zephium fixed text",
+                "ro fixed text",
                 SemanticRole::Textbox,
                 2,
                 2,
@@ -1257,7 +1257,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
             ),
             (
                 "Semantic fill search",
-                "Zephium fixed search",
+                "ro fixed search",
                 SemanticRole::Searchbox,
                 3,
                 3,
@@ -1265,7 +1265,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
             ),
             (
                 "Semantic fill textarea",
-                "  Zephium  fixed textarea\nline two  ",
+                "  ro  fixed textarea\nline two  ",
                 SemanticRole::Textbox,
                 4,
                 4,
@@ -1298,7 +1298,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
                 &observation,
                 &runtime,
                 "Semantic hostile fill",
-                "Zephium hostile attempt",
+                "ro hostile attempt",
                 5,
                 5,
             )?;
@@ -1321,7 +1321,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
                 &observation,
                 &runtime,
                 "Semantic hostile recovery",
-                "Zephium hostile recovery",
+                "ro hostile recovery",
                 6,
                 6,
             )?;
@@ -1339,7 +1339,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
             verify_primary_fill(
                 &after_recovery.snapshot,
                 "Semantic hostile recovery",
-                "Zephium hostile recovery",
+                "ro hostile recovery",
                 SemanticRole::Textbox,
                 4,
             )?;
@@ -1352,7 +1352,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
                 &observation,
                 &runtime,
                 "Semantic hostile credential fill",
-                "Zephium credential blocked",
+                "ro credential blocked",
                 7,
                 7,
             )?;
@@ -1375,7 +1375,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
                 &observation,
                 &runtime,
                 "Semantic hostile credential fill",
-                "Zephium credential recovery",
+                "ro credential recovery",
                 8,
                 8,
             )?;
@@ -1405,7 +1405,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
             &editable_observation,
             &runtime,
             "Semantic fill editable",
-            "  Zephium fixed editable\nline two  ",
+            "  ro fixed editable\nline two  ",
             10,
             10,
         )?;
@@ -1442,7 +1442,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
         verify_primary_fill(
             &after_editable.snapshot,
             "Semantic fill editable",
-            "  Zephium fixed editable\nline two  ",
+            "  ro fixed editable\nline two  ",
             SemanticRole::Textbox,
             if hostile_relay_probe { 5 } else { 4 },
         )?;
@@ -1681,7 +1681,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
             &rotated_observation,
             &runtime,
             "Semantic fill text",
-            "Zephium fixed text",
+            "ro fixed text",
             5,
             5,
         )?;
@@ -1699,7 +1699,7 @@ fn begin(mut mode: ProbeMode<'_>) -> Result<PendingTeardown, &'static str> {
         verify_primary_fill(
             &rotated_after.snapshot,
             "Semantic fill text",
-            "Zephium fixed text",
+            "ro fixed text",
             SemanticRole::Textbox,
             1,
         )?;
@@ -2091,7 +2091,7 @@ fn install_history_lifecycle_witness(
 ) -> Result<(), &'static str> {
     let result = evaluate_history_probe(
         page,
-        "(()=>{const s={pageshow:0,persisted:false};Object.defineProperty(globalThis,'__zephiumHistoryWitness',{value:s,configurable:false});addEventListener('pageshow',e=>{s.pageshow+=1;s.persisted=Boolean(e.persisted);},{capture:true});return 'armed';})()",
+        "(()=>{const s={pageshow:0,persisted:false};Object.defineProperty(globalThis,'__roHistoryWitness',{value:s,configurable:false});addEventListener('pageshow',e=>{s.pageshow+=1;s.persisted=Boolean(e.persisted);},{capture:true});return 'armed';})()",
         runtime,
     )?;
     (result == "armed")
@@ -2105,7 +2105,7 @@ fn read_history_lifecycle_witness(
 ) -> Result<[bool; 3], &'static str> {
     let encoded = evaluate_history_probe(
         page,
-        "(()=>{const s=globalThis.__zephiumHistoryWitness;return JSON.stringify({resident:Boolean(s),pageshow:s?.pageshow||0,persisted:Boolean(s?.persisted)});})()",
+        "(()=>{const s=globalThis.__roHistoryWitness;return JSON.stringify({resident:Boolean(s),pageshow:s?.pageshow||0,persisted:Boolean(s?.persisted)});})()",
         runtime,
     )?;
     let value: serde_json::Value =
@@ -2623,7 +2623,7 @@ fn verify_hostile_credential_recovery(snapshot: &SemanticSnapshot) -> Result<(),
     if !snapshot_value_is(
         snapshot,
         "Semantic hostile credential fill",
-        "Zephium credential recovery",
+        "ro credential recovery",
     ) || !snapshot_contains(
         snapshot,
         "Semantic hostile credential recovered input untrusted value exact credential-marker clear target-marker clear",
@@ -3468,7 +3468,7 @@ fn run_work_host(
         };
         // SAFETY: the retained host is explicitly closed exactly once below.
         unsafe { window.setReleasedWhenClosed(false) };
-        window.setTitle(&NSString::from_str("Zephium Work qualification"));
+        window.setTitle(&NSString::from_str("ro Work qualification"));
         app.activate();
         #[allow(deprecated)]
         app.activateIgnoringOtherApps(true);

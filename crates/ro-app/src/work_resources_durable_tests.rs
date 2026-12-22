@@ -27,7 +27,7 @@ fn acknowledge(
 fn scoped_terminals_persist_without_destroying_retained_page_or_reopening_old_actor() {
     // The real Store process fence outlives its connection. A child process
     // isolates this test from other real-Store tests without resetting the fence.
-    const CHILD: &str = "ZEPHIUM_SCOPED_DURABLE_FIXTURE";
+    const CHILD: &str = "RO_SCOPED_DURABLE_FIXTURE";
     if std::env::var_os(CHILD).is_none() {
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "work_resources::controller::tests::durable_tests::scoped_terminals_persist_without_destroying_retained_page_or_reopening_old_actor", "--nocapture"])

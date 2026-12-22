@@ -15,7 +15,7 @@ fn source(data: &[u8]) -> FilterSource {
         })
         .collect::<String>();
     FilterSource::new(
-        SourceId::new("zephium-fuzz-webkit").expect("fixed source id is valid"),
+        SourceId::new("ro-fuzz-webkit").expect("fixed source id is valid"),
         SourceFormat::Standard,
         format!(
             "||baseline.fuzz.invalid^\n\

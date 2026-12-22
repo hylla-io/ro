@@ -69,9 +69,9 @@
     {@const active = tab.id === tabs.activeId()}
     <li
       data-motion-key={`tab:${tab.id}`}
-      data-zephium-tab-id={tab.id}
-      data-zephium-tab-url={tab.url ?? ""}
-      data-zephium-projection-revision={tab.projection_revision}
+      data-ro-tab-id={tab.id}
+      data-ro-tab-url={tab.url ?? ""}
+      data-ro-projection-revision={tab.projection_revision}
       data-audio-host
     >
       <button
@@ -97,7 +97,7 @@
           fallback={Globe02Icon}
           notched={!!tab.audio}
         />
-        <span data-zephium-tab-label class="sr-only">{tab.title}</span>
+        <span data-ro-tab-label class="sr-only">{tab.title}</span>
       </button>
       {#if tab.audio}<AudioControl
           audio={tab.audio}

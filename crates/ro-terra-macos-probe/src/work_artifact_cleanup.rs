@@ -160,7 +160,7 @@ pub(super) fn recover(directory: &Path) -> Result<(), super::ProbeFailure> {
     if !directory
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with("zephium-public-work-"))
+        .is_some_and(|name| name.starts_with("ro-public-work-"))
     {
         return Err(Error::Authority);
     }

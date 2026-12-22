@@ -178,8 +178,8 @@ fn serve(
                 respond(stream, "text/plain", "");
             } else if bytes[..length].starts_with(b"GET /verified HTTP/1.") {
                 let cookie = bytes[..length]
-                    .windows(b"zephium_fixture=present".len())
-                    .any(|value| value == b"zephium_fixture=present");
+                    .windows(b"ro_fixture=present".len())
+                    .any(|value| value == b"ro_fixture=present");
                 verified.store(cookie, Ordering::Release);
                 eprintln!("liveness_fixture route=Verified session_cookie={cookie}");
                 respond(
@@ -202,7 +202,7 @@ fn respond(mut stream: TcpStream, kind: &str, body: &str) {
             .set_write_timeout(Some(Duration::from_millis(250)))
             .is_ok()
     {
-        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nSet-Cookie: zephium_fixture=present; Path=/; SameSite=Lax; HttpOnly\r\nConnection: close\r\n\r\n{body}", body.len());
+        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nSet-Cookie: ro_fixture=present; Path=/; SameSite=Lax; HttpOnly\r\nConnection: close\r\n\r\n{body}", body.len());
     }
 }
 

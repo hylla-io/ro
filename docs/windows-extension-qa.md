@@ -9,9 +9,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop\run-webext-qa.ps1 -B
 powershell -NoProfile -ExecutionPolicy Bypass -File desktop\run-webext-qa.ps1
 ```
 
-The launcher verifies **Zephium Extensions QA** and refuses a second instance.
+The launcher verifies **ro Extensions QA** and refuses a second instance.
 The binary, `revision.txt` and `build-profile.txt` live in `target\webext-qa`.
-Data stays in `%APPDATA%\app.zephium.webext-qa`; normal profiles are not imported.
+Data stays in `%APPDATA%\io.hylla.ro.webext-qa`; normal profiles are not imported.
 Execution policy changes only for the invoked PowerShell process.
 
 For repeatable checks without changing the usual QA session, append

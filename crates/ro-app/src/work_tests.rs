@@ -1167,7 +1167,7 @@ fn actual_shell_command_path_closes_the_same_sqlite_store_after_durable_terminal
     let _serial = lock(&SERIAL);
     // A fresh process is mandatory for a second Store: the real process fence
     // intentionally outlives clean Shell/Store shutdown. Do not reset it here.
-    let (fault, phase, disposition) = if std::env::var_os("ZEPHIUM_WORK_CLOSED_FAILURE_FIXTURE")
+    let (fault, phase, disposition) = if std::env::var_os("RO_WORK_CLOSED_FAILURE_FIXTURE")
         .is_some()
     {
         (
@@ -1182,7 +1182,7 @@ fn actual_shell_command_path_closes_the_same_sqlite_store_after_durable_terminal
                 "work::tests::actual_shell_command_path_closes_the_same_sqlite_store_after_durable_terminal",
                 "--nocapture",
             ])
-            .env("ZEPHIUM_WORK_CLOSED_FAILURE_FIXTURE", "1")
+            .env("RO_WORK_CLOSED_FAILURE_FIXTURE", "1")
             .output()
             .unwrap();
         assert!(child.status.success(), "failed-close child: {child:?}");

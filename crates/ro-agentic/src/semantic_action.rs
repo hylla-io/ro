@@ -992,7 +992,7 @@ impl SemanticBoundAction {
         );
         if let Some(binding) = approval_binding {
             let mut sealed = Sha256::new();
-            sealed.update(b"ZEPHIUM-PREPARED-APPROVAL-1\0");
+            sealed.update(b"RO-PREPARED-APPROVAL-1\0");
             sealed.update(guard);
             sealed.update(binding.guard_bytes());
             guard = sealed.finalize().into();
@@ -1015,7 +1015,7 @@ impl SemanticBoundAction {
 
     pub(crate) fn verification_guard(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"ZEPHIUM-SEMANTIC-VERIFICATION-GUARD-1\0");
+        hasher.update(b"RO-SEMANTIC-VERIFICATION-GUARD-1\0");
         hasher.update(self.batch.get().to_be_bytes());
         hasher.update(self.source_observation.get().to_be_bytes());
         hasher.update(self.source_observation_generation.get().to_be_bytes());
@@ -1960,7 +1960,7 @@ fn prepared_guard(
     option_states: Option<SemanticStates>,
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-SEMANTIC-PREPARED-ACTION-GUARD-1\0");
+    hasher.update(b"RO-SEMANTIC-PREPARED-ACTION-GUARD-1\0");
     hasher.update(action.verification_guard());
     hasher.update(invocation.get().to_be_bytes());
     hasher.update(snapshot.get().to_be_bytes());
@@ -1994,7 +1994,7 @@ fn hash_value(hasher: &mut Sha256, value: Option<&SemanticValueSummary>) {
 
 fn structural_digest(node: &crate::SemanticNode, parent_key: Option<u64>) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-SEMANTIC-ACTION-GUARD-1\0");
+    hasher.update(b"RO-SEMANTIC-ACTION-GUARD-1\0");
     hasher.update([role_code(node.role())]);
     hasher.update([node.heading_level().map_or(0, |level| level.get())]);
     if let Some(kind) = node.landmark_kind() {
@@ -2165,7 +2165,7 @@ fn hash_verification(hasher: &mut Sha256, verification: SemanticVerification) {
 /// with the same content is no change.
 pub(crate) fn page_digest(snapshot: &SemanticSnapshot) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-SEMANTIC-PAGE-CONTENT-1\0");
+    hasher.update(b"RO-SEMANTIC-PAGE-CONTENT-1\0");
     let text = |hasher: &mut Sha256, value: Option<&str>| match value {
         Some(value) => {
             hasher.update([1]);

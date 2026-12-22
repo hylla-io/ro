@@ -1,5 +1,5 @@
 // Shared by the value scriptlets: the fixed values uBlock Origin's Resources Library documents for set-constant.
-function zephiumConstant(raw) {
+function roConstant(raw) {
     const text = typeof raw === 'string' ? raw.trim() : '';
     switch (text) {
         case 'undefined': return { value: undefined };

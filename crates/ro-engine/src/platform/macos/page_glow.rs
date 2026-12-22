@@ -56,10 +56,10 @@ const PAUSED_SHARE: f32 = 0.45;
 const STRIP_PX: usize = 512;
 /// Colour steps a corner takes per trip.
 const CORNER_STEPS: usize = 12;
-const TRAVEL: &str = "zephium.glow.travel";
-const FADE: &str = "zephium.glow.fade";
+const TRAVEL: &str = "ro.glow.travel";
+const FADE: &str = "ro.glow.fade";
 
-/// Zephium's blues, sRGB: azure, sky, periwinkle and a cooler sky. The
+/// ro's blues, sRGB: azure, sky, periwinkle and a cooler sky. The
 /// light travels through one family of colour, so it reads as the window's
 /// own light at work rather than a spectrum running round the page.
 const AURORA_LIGHT: [[f64; 3]; 4] = [
@@ -78,7 +78,7 @@ const AURORA_DARK: [[f64; 3]; 4] = [
 define_class!(
     /// The glow's root: it lays its pieces out when its size changes.
     #[unsafe(super(CALayer))]
-    #[name = "ZephiumPageGlowLayer"]
+    #[name = "RoPageGlowLayer"]
     struct GlowLayer;
 
     impl GlowLayer {

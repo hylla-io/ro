@@ -1785,7 +1785,7 @@ mod qa_settings_recovery_tests {
     }
 
     #[test]
-    fn a_session_kept_for_a_newer_zephium_opens_once_a_build_that_reads_it_is_back() {
+    fn a_session_kept_for_a_newer_ro_opens_once_a_build_that_reads_it_is_back() {
         // An older build met this session, could not read it and kept it;
         // this build reads it, so it opens as it was.
         let (dir, expected) = marked_directory(ro_core::ports::store::NEWER_SESSION_REASON);
@@ -1834,7 +1834,7 @@ mod qa_settings_recovery_tests {
     }
 
     #[test]
-    fn a_session_from_a_newer_zephium_is_kept_for_it_rather_than_set_aside() {
+    fn a_session_from_a_newer_ro_is_kept_for_it_rather_than_set_aside() {
         let (dir, _saved) = marked_directory("unrelated");
         let meta = Connection::open(dir.path().join("meta.sqlite")).unwrap();
         meta.execute("DELETE FROM session_recovery", []).unwrap();

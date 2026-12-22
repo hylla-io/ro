@@ -10,10 +10,10 @@ const MAX_WINDOWS_INPUT_STEPS: usize = 16;
 ///
 /// The handler is registered only in [`MACOS_PROBE_CONTENT_WORLD_V1`]; page
 /// world JavaScript has no function with this name.
-pub const MACOS_PROBE_HANDLER_V1: &str = "zephiumAgenticProbeV1";
+pub const MACOS_PROBE_HANDLER_V1: &str = "roAgenticProbeV1";
 
 /// Dedicated content-world name for the release-excluded macOS probe.
-pub const MACOS_PROBE_CONTENT_WORLD_V1: &str = "zephium-agentic-probe-v1";
+pub const MACOS_PROBE_CONTENT_WORLD_V1: &str = "ro-agentic-probe-v1";
 
 /// Version of the closed isolated-runtime message envelope.
 pub const NATIVE_INPUT_RUNTIME_PROTOCOL_V1: u8 = 1;
@@ -33,7 +33,7 @@ pub const MACOS_NATIVE_INPUT_RUNTIME_V1: &str = r###"(() => {
   'use strict';
   const PROTOCOL = 1;
   const MAX_ROW = 128;
-  const HANDLER = 'zephiumAgenticProbeV1';
+  const HANDLER = 'roAgenticProbeV1';
   const cases = new Set([
     'button', 'link', 'text_input', 'content_editable', 'select',
     'pointer_mouse', 'keyboard', 'transient_activation', 'popup',
@@ -468,14 +468,14 @@ impl FixedProbeScript {
     pub fn source(self) -> Option<Cow<'static, str>> {
         match self {
             Self::Ready => Some(Cow::Borrowed(
-                "typeof window.__zephiumNativeInputFixtureV1 === 'object' && document.documentElement.dataset.fixtureReady === 'v1' ? 'ready' : 'pending'",
+                "typeof window.__roNativeInputFixtureV1 === 'object' && document.documentElement.dataset.fixtureReady === 'v1' ? 'ready' : 'pending'",
             )),
             Self::Reset(case) => Some(Cow::Owned(format!(
-                "window.__zephiumNativeInputFixtureV1.reset('{}') ? 'ok' : 'failed'",
+                "window.__roNativeInputFixtureV1.reset('{}') ? 'ok' : 'failed'",
                 case_name(case)
             ))),
             Self::Read => Some(Cow::Borrowed(
-                "window.__zephiumNativeInputFixtureV1.readJson()",
+                "window.__roNativeInputFixtureV1.readJson()",
             )),
             Self::Geometry(case) => geometry_script(case).map(Cow::Owned),
             Self::DomRecipe(case) => dom_recipe(case).map(Cow::Borrowed),

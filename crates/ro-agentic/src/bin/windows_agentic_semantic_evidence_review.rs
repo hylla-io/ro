@@ -223,7 +223,7 @@ mod tests {
         fn new() -> Self {
             let sequence = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
-                "zephium-windows-semantic-evidence-review-test-{}-{sequence}",
+                "ro-windows-semantic-evidence-review-test-{}-{sequence}",
                 std::process::id()
             ));
             std::fs::create_dir(&path).expect("create isolated test directory");

@@ -232,7 +232,7 @@ export const commands = {
 	tabsContinuePastBlock: (id: string, url: string) => __TAURI_INVOKE<OperationAdmission>("tabs_continue_past_block", { id, url }),
 	/**  Leaves the page the filter lists refused. */
 	tabsLeaveBlockedPage: (id: string) => __TAURI_INVOKE<OperationAdmission>("tabs_leave_blocked_page", { id }),
-	/**  Shows the folder with Zephium's local log and crash report. */
+	/**  Shows the folder with ro's local log and crash report. */
 	diagnosticsShowLogs: () => __TAURI_INVOKE<boolean>("diagnostics_show_logs"),
 	/**  The text for a bug report: version, system and the redacted recent log. */
 	diagnosticsReport: () => __TAURI_INVOKE<string | null>("diagnostics_report"),
@@ -268,7 +268,7 @@ export const commands = {
 	webExtensionPrepare: (tabId: string) => typedError<WebExtensionReview, string>(__TAURI_INVOKE("web_extension_prepare", { tabId })),
 	/**
 	 *  What the install button on the Web Store listing in `tab_id` shows. A
-	 *  click on it arrives as `zephium:web-extension-store-click`.
+	 *  click on it arrives as `ro:web-extension-store-click`.
 	 */
 	webExtensionStoreButton: (tabId: string, extensionId: string, state: WebExtensionStoreButtonState, label: string) => __TAURI_INVOKE<boolean>("web_extension_store_button", { tabId, extensionId, state, label }),
 	webExtensionConfirm: (id: string, reviewId: string) => typedError<null, string>(__TAURI_INVOKE("web_extension_confirm", { id, reviewId })),
@@ -593,7 +593,7 @@ export const commands = {
 	updateCheck: () => __TAURI_INVOKE<({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason?: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never } | null>("update_check"),
 	/**  Installs the parked update and relaunches through the orderly shutdown. */
 	updateRelaunch: () => __TAURI_INVOKE<boolean>("update_relaunch"),
-	/**  Closes Zephium as a quit does, then starts it again. */
+	/**  Closes ro as a quit does, then starts it again. */
 	appRelaunch: () => __TAURI_INVOKE<boolean>("app_relaunch"),
 	/**  What the release now running brought, when it arrived as an update. */
 	updateHighlights: () => __TAURI_INVOKE<{
@@ -630,7 +630,7 @@ export const commands = {
 	can_request: boolean,
 } | null>("default_browser_status"),
 	/**
-	 *  Asks the system to make Zephium the default browser, then reports what is
+	 *  Asks the system to make ro the default browser, then reports what is
 	 *  true afterwards. On Windows the answer arrives later, from Settings; chrome
 	 *  reads the status again when the window regains focus.
 	 */
@@ -778,7 +778,7 @@ export const commands = {
 	focusControl: (control: FocusControl) => __TAURI_INVOKE<OperationAdmission>("focus_control", { control }),
 	/**
 	 *  Finds `query` in the page in front, stepping forward or back when it
-	 *  repeats; no query ends the search. Results arrive as `zephium:find`.
+	 *  repeats; no query ends the search. Results arrive as `ro:find`.
 	 */
 	pageFind: (query: string | null, forward: boolean) => __TAURI_INVOKE<boolean>("page_find", { query, forward }),
 	importSources: () => __TAURI_INVOKE<ImportSourceView[]>("import_sources"),
@@ -821,7 +821,7 @@ export const commands = {
 	miniReady: () => __TAURI_INVOKE<boolean>("mini_ready"),
 	miniAction: (action: MiniIntent) => __TAURI_INVOKE<OperationAdmission>("mini_action", { action }),
 	/**
-	 *  Pops the spaces "Open in Zephium" can put the page in, under the
+	 *  Pops the spaces "Open in ro" can put the page in, under the
 	 *  toolbar's button at `x`, `y`.
 	 */
 	miniSpaceMenu: (x: number | null, y: number | null) => __TAURI_INVOKE<boolean>("mini_space_menu", { x, y }),
@@ -847,6 +847,15 @@ export const events = {
 	operationProcessed: makeEvent<OperationProcessed>("operation-processed"),
 	pagePermissionPromptChanged: makeEvent<PagePermissionPromptChanged>("page-permission-prompt-changed"),
 	resourceChanged: makeEvent<ResourceChanged>("resource-changed"),
+	roImportProgress: makeEvent<ImportJobView>("ro:import-progress"),
+	roKeymapChanged: makeEvent<KeymapChanged>("ro:keymap-changed"),
+	roPageAssistChanged: makeEvent<PageAssistChanged>("ro:page-assist-changed"),
+	roSwipe: makeEvent<SwipeScroll>("ro:swipe"),
+	roVoiceChanged: makeEvent<VoiceChanged>("ro:voice-changed"),
+	roVoiceLevels: makeEvent<VoiceLevels>("ro:voice-levels"),
+	roWorkDecisionPreferenceChanged: makeEvent<WorkDecisionPreferenceChanged>("ro:work-decision-preference-changed"),
+	roWorkHumanChanged: makeEvent<WorkHumanChanged>("ro:work-human-changed"),
+	roWorkModelsChanged: makeEvent<WorkModelsChanged>("ro:work-models-changed"),
 	runtimeStatusChanged: makeEvent<RuntimeStatusChanged>("runtime-status-changed"),
 	searchChanged: makeEvent<SearchChanged>("search-changed"),
 	tabChanged: makeEvent<TabChanged>("tab-changed"),
@@ -855,15 +864,6 @@ export const events = {
 	webExtensionStoreClicked: makeEvent<WebExtensionStoreClicked>("web-extension-store-clicked"),
 	workChanged: makeEvent<WorkChanged>("work-changed"),
 	workEnvironmentChanged: makeEvent<WorkEnvironmentChanged>("work-environment-changed"),
-	zephiumImportProgress: makeEvent<ImportJobView>("zephium:import-progress"),
-	zephiumKeymapChanged: makeEvent<KeymapChanged>("zephium:keymap-changed"),
-	zephiumPageAssistChanged: makeEvent<PageAssistChanged>("zephium:page-assist-changed"),
-	zephiumSwipe: makeEvent<SwipeScroll>("zephium:swipe"),
-	zephiumVoiceChanged: makeEvent<VoiceChanged>("zephium:voice-changed"),
-	zephiumVoiceLevels: makeEvent<VoiceLevels>("zephium:voice-levels"),
-	zephiumWorkDecisionPreferenceChanged: makeEvent<WorkDecisionPreferenceChanged>("zephium:work-decision-preference-changed"),
-	zephiumWorkHumanChanged: makeEvent<WorkHumanChanged>("zephium:work-human-changed"),
-	zephiumWorkModelsChanged: makeEvent<WorkModelsChanged>("zephium:work-models-changed"),
 };
 
 /* Types */
@@ -1006,7 +1006,7 @@ export type AppletSummary = {
 	/**  A copy of the applet is on this Mac, so it opens offline. */
 	ready: boolean,
 	/**
-	 *  It showed when Zephium last closed, or shows now: the chrome opens
+	 *  It showed when ro last closed, or shows now: the chrome opens
 	 *  it again as it starts.
 	 */
 	resume?: boolean,
@@ -1763,7 +1763,7 @@ export type ImportKindView =
 export type ImportProblemView =
 /**  The browser holds its files locked; quitting it lets the import run. */
 "busy" | "permission" | "unreadable" | "missing" |
-/**  Zephium could not keep what was read. */
+/**  ro could not keep what was read. */
 "storage";
 
 export type ImportProfileView = {
@@ -2013,11 +2013,11 @@ export type MiniView = {
 	window: number | null,
 	tab: TabView | null,
 	/**
-	 *  Where "Open in Zephium" can put the page: its profile's spaces, in
+	 *  Where "Open in ro" can put the page: its profile's spaces, in
 	 *  sidebar order.
 	 */
 	spaces: MiniSpaceView[],
-	/**  The space "Open in Zephium" uses unless the person picks another. */
+	/**  The space "Open in ro" uses unless the person picks another. */
 	space: string | null,
 	/**  The window stays above other applications' windows. */
 	pinned: boolean,
@@ -2272,7 +2272,7 @@ export type PageAssistBringV1 = {
 /**  One change to an assistant conversation. */
 export type PageAssistChanged = PageAssistChangedV1;
 
-/**  Payload of `zephium:page-assist-changed`. */
+/**  Payload of `ro:page-assist-changed`. */
 export type PageAssistChangedV1 = {
 	space: string,
 	conversation: string,
@@ -2607,7 +2607,7 @@ export type PagePermissionPromptEntryView = {
 	 */
 	in_sidebar: boolean,
 	/**
-	 *  The operating system refuses Zephium this capability; chrome says
+	 *  The operating system refuses ro this capability; chrome says
 	 *  where to turn it on.
 	 */
 	blocked_by_system: boolean,
@@ -3158,7 +3158,7 @@ export type RuntimeSecurityAdvisoryKind = "review_overdue" | "update_recommended
  *  Fixed destination of the recommended maintenance action. No page or
  *  network response can select this value.
  */
-export type RuntimeSecurityUpdateTarget = "zephium" | "operating_system" | "browser_runtime";
+export type RuntimeSecurityUpdateTarget = "ro" | "operating_system" | "browser_runtime";
 
 /**
  *  Process-local browser-runtime status. Once `restart_required` becomes true
@@ -3719,7 +3719,7 @@ export type TabFailureReason = "offline" | "host_not_found" | "unreachable" | "t
 /**  The page's process ended and it could not be brought back on its own. */
 "crashed" |
 /**
- *  The profile's browser engine can be trusted again only after Zephium
+ *  The profile's browser engine can be trusted again only after ro
  *  restarts; every tab in it says so.
  */
 "restart_required" |
@@ -4174,13 +4174,13 @@ export type WorkAccountEffectV1_Serialize = ({ kind: "read" }) & { update?: neve
 
 /**
  *  One origin read with the profile's signed-in session for one request.
- *  The person's approval attests the account; Zephium never infers it.
+ *  The person's approval attests the account; ro never infers it.
  */
 export type WorkAccountGrantV1 = WorkAccountGrantV1_Serialize | WorkAccountGrantV1_Deserialize;
 
 /**
  *  One origin read with the profile's signed-in session for one request.
- *  The person's approval attests the account; Zephium never infers it.
+ *  The person's approval attests the account; ro never infers it.
  */
 export type WorkAccountGrantV1_Deserialize = {
 	/**  Exact HTTPS origin. */
@@ -4195,7 +4195,7 @@ export type WorkAccountGrantV1_Deserialize = {
 
 /**
  *  One origin read with the profile's signed-in session for one request.
- *  The person's approval attests the account; Zephium never infers it.
+ *  The person's approval attests the account; ro never infers it.
  */
 export type WorkAccountGrantV1_Serialize = {
 	/**  Exact HTTPS origin. */
@@ -4727,7 +4727,7 @@ export type WorkCapability_Deserialize =
 ({ kind: "synthesize" }) & { grant?: never; max_hops?: never; model?: never; provider?: never; scope?: never; update?: never } |
 /**
  *  Read one exact page with the profile's own signed-in session. The
- *  approving user attests the account; Zephium cannot verify it.
+ *  approving user attests the account; ro cannot verify it.
  */
 ({ kind: "account_read"; scope: WorkAccountScope }) & { grant?: never; max_hops?: never; model?: never; provider?: never; update?: never } |
 /**
@@ -4764,7 +4764,7 @@ export type WorkCapability_Serialize =
 ({ kind: "synthesize" }) & { grant?: never; max_hops?: never; model?: never; provider?: never; scope?: never; update?: never } |
 /**
  *  Read one exact page with the profile's own signed-in session. The
- *  approving user attests the account; Zephium cannot verify it.
+ *  approving user attests the account; ro cannot verify it.
  */
 ({ kind: "account_read"; scope: WorkAccountScope }) & { grant?: never; max_hops?: never; model?: never; provider?: never; update?: never } |
 /**
@@ -6027,7 +6027,7 @@ export type WorkInterventionKindV1 =
 "challenge" |
 /**  A permission or operating-system boundary needs a person. */
 "permission" |
-/**  The page needs an interaction Zephium cannot automate safely. */
+/**  The page needs an interaction ro cannot automate safely. */
 "unsupported_interaction" |
 /**  The effect or its verification needs the user's review. */
 "review" |
@@ -6179,7 +6179,7 @@ export type WorkMemoryKindV1 =
 "preference" |
 /**  "Anna is the design lead", "My manager is Tom". */
 "person" |
-/**  "Zephium ships from the work-mode-integration branch". */
+/**  "ro ships from the work-mode-integration branch". */
 "project" | "fact";
 
 /**  Which memories to list: the words to look for, or one work's. */
@@ -7734,7 +7734,7 @@ export type WorkSiteAccessResponseV1 = {
 export type WorkSiteAccessV1 =
 /**  Work in the person's session without asking. */
 "always" |
-/**  Ask once per run, including on a site Zephium treats as sensitive. */
+/**  Ask once per run, including on a site ro treats as sensitive. */
 "ask" |
 /**  Never use the person's session here; pages open privately. */
 "never";

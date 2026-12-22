@@ -25,7 +25,7 @@ pub(super) enum Stage {
     None,
     Whole,
     /// One applet beside the pages, at the right edge when `right`: what an
-    /// earlier Zephium kept. It reads as one pane and is never written.
+    /// earlier ro kept. It reads as one pane and is never written.
     Side {
         right: bool,
         ratio: f64,
@@ -37,7 +37,7 @@ pub(super) enum Stage {
 }
 
 /// What is kept: the applet open over the whole window (or, from an earlier
-/// Zephium, beside the pages), if any, and the stage.
+/// ro, beside the pages), if any, and the stage.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Saved {
     pub(super) applet: Option<String>,
@@ -202,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_an_earlier_zephium_kept_beside_the_pages_reads_as_one_pane() {
+    fn a_stage_an_earlier_ro_kept_beside_the_pages_reads_as_one_pane() {
         let kept =
             Saved::parse(br#"{"applet":"lara","stage":{"kind":"side","right":true,"ratio":0.3}}"#);
         assert_eq!(

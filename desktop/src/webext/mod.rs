@@ -203,7 +203,7 @@ fn remove_previous_repository(data_dir: &Path) {
         return;
     }
     let spawned = std::thread::Builder::new()
-        .name("zephium-legacy-extension-cleanup".into())
+        .name("ro-legacy-extension-cleanup".into())
         .spawn(move || {
             unseal(&path);
             if let Err(error) = std::fs::remove_dir_all(&path) {
@@ -341,7 +341,7 @@ pub(crate) enum WebExtensionStoreButtonState {
 }
 
 /// What the install button on the Web Store listing in `tab_id` shows. A
-/// click on it arrives as `zephium:web-extension-store-click`.
+/// click on it arrives as `ro:web-extension-store-click`.
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn web_extension_store_button(

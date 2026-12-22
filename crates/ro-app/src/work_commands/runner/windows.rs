@@ -392,7 +392,7 @@ where
         .is_some_and(|name| name == "native-fixture.exe")
     {
         environment.push((
-            "ZEPHIUM_RUNNER_FIXTURE".into(),
+            "RO_RUNNER_FIXTURE".into(),
             snapshot.temporary.join("fixture.json").into_os_string(),
         ));
     }
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     #[ignore = "Fixture child runs only inside the parent LPAC qualification test"]
     fn native_lpac_fixture_child() {
-        let Some(manifest) = std::env::var_os("ZEPHIUM_RUNNER_FIXTURE") else {
+        let Some(manifest) = std::env::var_os("RO_RUNNER_FIXTURE") else {
             return;
         };
         let value: serde_json::Value =

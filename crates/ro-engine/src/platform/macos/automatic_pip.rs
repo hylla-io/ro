@@ -18,10 +18,7 @@ fn world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
             // SAFETY: `mtm` proves main-thread creation and the name is a live
             // retained NSString.
             .get_or_init(|| unsafe {
-                WKContentWorld::worldWithName(
-                    &NSString::from_str("zephium-automatic-video-pip"),
-                    mtm,
-                )
+                WKContentWorld::worldWithName(&NSString::from_str("ro-automatic-video-pip"), mtm)
             })
             .clone()
     })

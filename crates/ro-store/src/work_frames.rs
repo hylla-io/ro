@@ -212,7 +212,7 @@ mod tests {
     }
     #[test]
     fn frames_round_trip_per_work_and_stay_bounded() {
-        let dir = std::env::temp_dir().join(format!("zephium-frames-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ro-frames-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = WorkFrameStore::new(dir.clone());
         let profile = ProfileId::generate();

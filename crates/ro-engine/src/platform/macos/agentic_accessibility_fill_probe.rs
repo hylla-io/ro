@@ -21,7 +21,7 @@ type PublicAccessibility = (
     bool,
 );
 
-pub(super) const ENV: &str = "ZEPHIUM_LOCAL_AX_FILL_PROBE";
+pub(super) const ENV: &str = "RO_LOCAL_AX_FILL_PROBE";
 
 struct Target {
     element: Retained<AnyObject>,

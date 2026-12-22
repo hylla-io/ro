@@ -197,7 +197,7 @@ pub struct FilterSource {
     format: SourceFormat,
     contents: String,
     trusted: bool,
-    zephium: bool,
+    ro: bool,
 }
 
 impl FilterSource {
@@ -208,13 +208,13 @@ impl FilterSource {
             format,
             contents,
             trusted: false,
-            zephium: false,
+            ro: false,
         }
     }
 
-    /// Zephium's built-in rules: they may call Zephium's own scriptlets.
-    pub(crate) const fn zephium_rules(mut self) -> Self {
-        self.zephium = true;
+    /// ro's built-in rules: they may call ro's own scriptlets.
+    pub(crate) const fn ro_rules(mut self) -> Self {
+        self.ro = true;
         self
     }
 
@@ -756,8 +756,8 @@ pub(crate) fn cosmetic_text(
 
 /// What scriptlets of `source` may run.
 pub(crate) const fn scriptlet_trust(source: &FilterSource) -> crate::ScriptletTrust {
-    if source.zephium {
-        crate::ScriptletTrust::Zephium
+    if source.ro {
+        crate::ScriptletTrust::Ro
     } else if source.trusted {
         crate::ScriptletTrust::Trusted
     } else {
@@ -892,7 +892,7 @@ fn webkit_equivalent_without_resource_semantics(
     mut filter: adblock::filters::network::NetworkFilter<'_>,
 ) -> Result<CbRuleEquivalent, CbRuleCreationFailure> {
     // The upstream converter targets an older Safari resource vocabulary.
-    // Zephium serializes the current WebKit resource tokens itself, so use one
+    // ro serializes the current WebKit resource tokens itself, so use one
     // harmless legacy type only to obtain the audited URL/domain/load/action
     // conversion and replace its resource set before serialization.
     filter.mask.remove(NetworkFilterMask::FROM_ALL_TYPES);
@@ -1986,7 +1986,7 @@ pub enum CompileError {
     /// Upstream violated a debug-mode invariant required for conversion.
     #[error("adblock-rust violated a content-conversion invariant")]
     UpstreamInvariant,
-    /// A forbidden action passed Zephium's admission classifier.
+    /// A forbidden action passed ro's admission classifier.
     #[error("a forbidden rule action passed compiler admission")]
     AdmissionInvariant,
 }

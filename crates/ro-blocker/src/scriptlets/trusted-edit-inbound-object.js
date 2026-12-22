@@ -1,6 +1,6 @@
 // Implements trusted-edit-inbound-object from uBlock Origin's wiki, Resources Library: "edit-inbound-object" and its trusted version, which may assign values: the method's property chain, the 0-based position of the argument to edit (negative counts from the end), and the query.
-function zephiumTrustedEditInboundObject(chain, position, query) {
-    const edit = zephiumObjectEditor(query);
+function roTrustedEditInboundObject(chain, position, query) {
+    const edit = roObjectEditor(query);
     const index = Number(position);
     const names = typeof chain === 'string' ? chain.split('.') : [];
     if (edit === undefined || !Number.isInteger(index) || names.length === 0 || names.some((name) => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) {

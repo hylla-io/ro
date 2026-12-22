@@ -20,7 +20,7 @@ const view = (id: string, title: string, url: string | null, children = 0): Book
 
 const top = [
   view("1", "Reading", null, 2),
-  view("2", "Zephium", "https://browser.example/"),
+  view("2", "ro", "https://browser.example/"),
   view("3", "Rust docs", "https://doc.rust-lang.org/std/"),
 ];
 const reading = [view("4", "Long read", "https://essay.example/a")];
@@ -58,9 +58,9 @@ afterEach(() => {
 test("browses folders, opens links, and renames in place", async () => {
   native.call.mockImplementation(async (_profile: string, call: BookmarkCall) => answer(call));
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
 
-  await screen.getByRole("button", { name: /Zephium/u }).click();
+  await screen.getByRole("button", { name: /\bro\b/u }).click();
   expect(native.open).toHaveBeenLastCalledWith("https://browser.example/", false);
 
   await screen
@@ -160,14 +160,14 @@ test("a requested bookmark opens where it lives, drawn apart", async () => {
 test("takes its query from the frame that owns the field", async () => {
   native.call.mockImplementation(async (_profile: string, call: BookmarkCall) =>
     call.kind === "search"
-      ? { kind: "results", items: [view("2", "Zephium", "https://browser.example/")] }
+      ? { kind: "results", items: [view("2", "ro", "https://browser.example/")] }
       : answer(call),
   );
-  await render(BookmarksPanel, { profile: "p", query: "Zeph" });
+  await render(BookmarksPanel, { profile: "p", query: "ro" });
   // The first request already carries the query, so the unfiltered list never
   // appears and then vanishes.
   await vi.waitFor(() =>
-    expect(native.call).toHaveBeenCalledWith("p", { kind: "search", query: "Zeph" }),
+    expect(native.call).toHaveBeenCalledWith("p", { kind: "search", query: "ro" }),
   );
   expect(native.call.mock.calls.map(([, call]) => call.kind)).toEqual(["search"]);
 });
@@ -175,7 +175,7 @@ test("takes its query from the frame that owns the field", async () => {
 test("Escape during composition keeps the add-bookmark draft", async () => {
   native.call.mockImplementation(async (_profile: string, call: BookmarkCall) => answer(call));
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   compose.request("link");
   const address = screen.getByRole("textbox", { name: "Address" });
   const name = screen.getByRole("textbox", { name: "Name (optional)" });
@@ -207,7 +207,7 @@ test("adds a page by its address and says when it is not one", async () => {
     return answer(call);
   });
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   // The header's Add menu asks; the panel opens the form.
   compose.request("link");
   const address = screen.getByRole("textbox", { name: "Address" });
@@ -234,7 +234,7 @@ test("a new folder asked for from the header is made and named in place", async 
     call.kind === "add_folder" ? { kind: "saved", id: "9" } : answer(call),
   );
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   compose.request("folder");
   await vi.waitFor(() =>
     expect(native.call).toHaveBeenCalledWith("p", expect.objectContaining({ kind: "add_folder" })),
@@ -311,7 +311,7 @@ test("submits a bookmark only once while the add is pending, and allows retry af
       : Promise.resolve(answer(call)),
   );
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   compose.request("link");
   const address = screen.getByRole("textbox", { name: "Address" });
   await userEvent.type(address, "example.com{Enter}{Enter}");
@@ -340,7 +340,7 @@ test.each(["saved", "invalid"] as const)(
         : Promise.resolve(answer(call)),
     );
     const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-    await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
     compose.request("link");
     const address = screen.getByRole("textbox", { name: "Address" });
     await userEvent.type(address, "old.example{Enter}");
@@ -363,7 +363,7 @@ test("a pending add does not carry its form into another profile", async () => {
       : Promise.resolve(answer(call)),
   );
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   compose.request("link");
   const address = screen.getByRole("textbox", { name: "Address" });
   await userEvent.type(address, "old.example{Enter}");
@@ -382,7 +382,7 @@ test("a pending add does not carry its form into another profile", async () => {
 test("folders end in a chevron, not a count, and the top level has no crumb row", async () => {
   native.call.mockImplementation(async (_profile: string, call: BookmarkCall) => answer(call));
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   expect(screen.container.querySelector(".crumbs")).toBeNull();
   expect(screen.container.textContent).not.toMatch(/\d+ items/u);
   expect(screen.container.querySelectorAll(".chevron")).toHaveLength(1);
@@ -413,7 +413,7 @@ test("dragging a bookmark reorders it, and onto a folder files it there", async 
     from.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: at.x, clientY: at.y }));
   };
 
-  await carry(row(/Rust docs/u), row(/Zephium/u), 0.1);
+  await carry(row(/Rust docs/u), row(/\bro\b/u), 0.1);
   await vi.waitFor(() =>
     expect(native.call).toHaveBeenCalledWith("p", {
       kind: "move",
@@ -423,7 +423,7 @@ test("dragging a bookmark reorders it, and onto a folder files it there", async 
     }),
   );
 
-  await carry(row(/Zephium/u), row(/Reading/u), 0.5);
+  await carry(row(/\bro\b/u), row(/Reading/u), 0.5);
   await vi.waitFor(() =>
     expect(native.call).toHaveBeenCalledWith("p", {
       kind: "move",
@@ -441,7 +441,7 @@ test("a late deletion cannot offer Undo in the next profile", async () => {
     return answer(call);
   });
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   await screen.getByRole("button", { name: "Delete", exact: true }).nth(1).click();
   await expect.poll(() => typeof finish).toBe("function");
   await screen.rerender({ profile: "other", query: "" });
@@ -453,7 +453,7 @@ test("a late deletion cannot offer Undo in the next profile", async () => {
 test("a profile switch drops a pending folder removal and undo", async () => {
   native.call.mockImplementation(async (_profile: string, call: BookmarkCall) => answer(call));
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
 
   // A deleted link waits to be put back, and a folder removal waits for its
   // second press.
@@ -468,7 +468,7 @@ test("a profile switch drops a pending folder removal and undo", async () => {
   // Both belong to the profile that is gone, not the one now shown.
   expect(screen.getByRole("status").query()).toBeNull();
   expect(screen.getByRole("group").query()).toBeNull();
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   expect(native.call).not.toHaveBeenCalledWith(
     "other",
     expect.objectContaining({ kind: "add_link" }),
@@ -478,7 +478,7 @@ test("a profile switch drops a pending folder removal and undo", async () => {
 test("a rename in progress does not carry into another profile", async () => {
   native.call.mockImplementation(async (_profile: string, call: BookmarkCall) => answer(call));
   const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
 
   await screen.getByRole("button", { name: "Rename" }).nth(1).click();
   const field = screen.getByRole("textbox", { name: "Rename" });
@@ -487,7 +487,7 @@ test("a rename in progress does not carry into another profile", async () => {
   await userEvent.type(field, "Other name");
 
   await screen.rerender({ profile: "other", query: "" });
-  await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Rename" }).query()).toBeNull();
   expect(native.call).not.toHaveBeenCalledWith(
     "other",
@@ -500,12 +500,12 @@ test.each(["Enter", "Escape"] as const)(
   async (key) => {
     native.call.mockImplementation(async (_profile: string, call: BookmarkCall) => answer(call));
     const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-    const row = screen.getByRole("button", { name: /Zephium/u });
+    const row = screen.getByRole("button", { name: /\bro\b/u });
     await expect.element(row).toBeVisible();
     await screen.getByRole("button", { name: "Rename" }).nth(1).click();
     const field = screen.getByRole("textbox", { name: "Rename" });
     await userEvent.clear(field);
-    await userEvent.type(field, "Zephium docs");
+    await userEvent.type(field, "ro docs");
     await userEvent.keyboard(`{${key}}`);
     await expect.element(field).not.toBeInTheDocument();
     await expect.element(row).toHaveFocus();
@@ -514,7 +514,7 @@ test.each(["Enter", "Escape"] as const)(
         expect(native.call).toHaveBeenCalledWith("p", {
           kind: "rename",
           id: "2",
-          title: "Zephium docs",
+          title: "ro docs",
         }),
       );
     else
@@ -534,7 +534,7 @@ test("Escape from the add form consumes the key wherever focus sits in it", asyn
   window.addEventListener("keydown", listener);
   try {
     const screen = await render(BookmarksPanel, { profile: "p", query: "" });
-    await expect.element(screen.getByRole("button", { name: /Zephium/u })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /\bro\b/u })).toBeVisible();
     compose.request("link");
     const address = screen.getByRole("textbox", { name: "Address" });
     await userEvent.type(address, "example.com");

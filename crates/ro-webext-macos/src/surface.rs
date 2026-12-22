@@ -52,7 +52,7 @@ pub(crate) struct TabIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumWebExtTab"]
+    #[name = "RoWebExtTab"]
     #[ivars = TabIvars]
     pub(crate) struct Tab;
 
@@ -423,7 +423,7 @@ pub(crate) struct WindowIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumWebExtWindow"]
+    #[name = "RoWebExtWindow"]
     #[ivars = WindowIvars]
     pub(crate) struct Window;
 

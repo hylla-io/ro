@@ -1148,7 +1148,7 @@ fn manifest_guard(
     nodes: &[AgentPlanNodeScope],
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-AGENT-RUN-MANIFEST-1\0");
+    hasher.update(b"RO-AGENT-RUN-MANIFEST-1\0");
     hasher.update(id.bytes());
     hasher.update(run.bytes());
     hash_profiles(&mut hasher, scope.profiles());
@@ -1187,7 +1187,7 @@ fn manifest_guard(
         .filter(|node| node.navigation_route().is_some())
         .count();
     if routed != 0 {
-        hasher.update(b"ZEPHIUM-AGENT-NAVIGATION-ROUTES-1\0");
+        hasher.update(b"RO-AGENT-NAVIGATION-ROUTES-1\0");
         hasher.update((routed as u64).to_be_bytes());
         for node in nodes {
             if let Some(route) = node.navigation_route() {
@@ -1206,15 +1206,15 @@ fn manifest_guard(
         .filter(|node| node.navigation_discovery().is_some())
         .count();
     if discovered != 0 {
-        hasher.update(b"ZEPHIUM-AGENT-NAVIGATION-DISCOVERY-2\0");
+        hasher.update(b"RO-AGENT-NAVIGATION-DISCOVERY-2\0");
         hasher.update((discovered as u64).to_be_bytes());
         for node in nodes {
             if let Some(discovery) = node.navigation_discovery() {
                 if discovery.is_public_web() {
-                    hasher.update(b"ZEPHIUM-PUBLIC-WEB-ISOLATED-1\0");
+                    hasher.update(b"RO-PUBLIC-WEB-ISOLATED-1\0");
                 }
                 if discovery.is_site_session() {
-                    hasher.update(b"ZEPHIUM-SITE-SESSION-1\0");
+                    hasher.update(b"RO-SITE-SESSION-1\0");
                 }
                 hasher.update(node.id().bytes());
                 hasher.update((discovery.max_hops() as u64).to_be_bytes());
@@ -1235,7 +1235,7 @@ fn manifest_guard(
                     hasher.update(value.as_bytes());
                 }
                 if discovery.is_production() {
-                    hasher.update(b"ZEPHIUM-AGENT-PRODUCTION-NAVIGATION-1\0");
+                    hasher.update(b"RO-AGENT-PRODUCTION-NAVIGATION-1\0");
                     hasher.update((discovery.max_visits_per_destination() as u64).to_be_bytes());
                     hasher.update((discovery.rules().len() as u64).to_be_bytes());
                     for rule in discovery.rules() {

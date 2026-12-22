@@ -58,7 +58,7 @@ afterEach(() => {
   native.available = false;
   native.actions = [];
   // A hold from a test never reaches the next one.
-  window.dispatchEvent(new CustomEvent("zephium:popover-closed"));
+  window.dispatchEvent(new CustomEvent("ro:popover-closed"));
 });
 
 async function rail(over: Parameters<typeof tabFixture>[0]) {
@@ -207,7 +207,7 @@ test("a popup chosen from the rail menu holds the column out until it closes", a
   await expect.poll(() => native.invoke.mock.calls.length).toBe(1);
   // The popup takes the keyboard, so the column stays out until it closes.
   expect(attention.wanted()).toBe(true);
-  window.dispatchEvent(new CustomEvent("zephium:popover-closed"));
+  window.dispatchEvent(new CustomEvent("ro:popover-closed"));
   expect(attention.wanted()).toBe(false);
 
   native.actions = [{ ...menuAction(true), enabled: false }];

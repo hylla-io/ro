@@ -278,7 +278,7 @@ pub(crate) struct DelegateIvars {
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "ZephiumWebExtSocketDelegate"]
+    #[name = "RoWebExtSocketDelegate"]
     #[ivars = DelegateIvars]
     struct SessionDelegate;
 

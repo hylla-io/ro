@@ -1233,7 +1233,7 @@ origin. The ordinary desktop graph still links no network updater through that
 extraction.
 
 Curated acquired extensions reuse that network boundary without inheriting its
-TUF adapter. `zephium-extension-distribution` cannot be constructed until the
+TUF adapter. `ro-extension-distribution` cannot be constructed until the
 compiled product extension authority is valid. It authenticates the exact
 fixed-name catalog before any secondary request, requires a complete ordered
 runtime projection, and derives immutable CRX/legal object paths only from the
@@ -1595,7 +1595,7 @@ These inherited properties must not be overstated:
 - Every retained raw WebView2 environment owns one deduplicated RAII
   `NewBrowserVersionAvailable` registration. The first callback sets a sticky,
   queryable backend `restart_required` state, emits one typed engine event, and is
-  replayed to reloaded privileged chrome through the typed `zephium:runtime-status`
+  replayed to reloaded privileged chrome through the typed `ro:runtime-status`
   event. It does **not** recycle raw profiles or claim that the newer runtime was
   adopted: Tauri's privileged environments still run the old generation, so the only
   valid transition is the ordinary ordered whole-application shutdown followed by a
@@ -1903,7 +1903,7 @@ unavailable rather than being approximated.
 
 The macOS native extension compatibility broker is a narrow zone-1 service,
 not native-messaging authority for installed extensions. It accepts only the
-fixed internal identifier `app.zephium.extension-broker.v1`, a canonical
+fixed internal identifier `io.hylla.ro.extension-broker.v1`, a canonical
 versioned string request, and a loaded context belonging to the exact retained
 controller. Product authority must have admitted the distinct brokered
 compatibility profile, and the published runtime must consume an operation-

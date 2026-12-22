@@ -23,7 +23,7 @@ fn pause() {
 }
 
 #[test]
-fn time_counts_while_zephium_is_in_front_and_reaches_the_store_on_the_tick() {
+fn time_counts_while_ro_is_in_front_and_reaches_the_store_on_the_tick() {
     let store = Arc::new(FakeStore::default());
     let (mut shell, _engine, screen) = setup_with(store.clone());
     shell.handle(Command::Bootstrap);

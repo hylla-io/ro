@@ -1,7 +1,7 @@
 //! `chrome.notifications` through the Mac's notification center. Each
 //! notification names its extension under the title, buttons become the
 //! notification's actions, and clicks, button presses and dismissals come
-//! back as the extension's events. They show while Zephium is in front too,
+//! back as the extension's events. They show while ro is in front too,
 //! as Chrome's do.
 
 use std::cell::{Cell, RefCell};
@@ -86,7 +86,7 @@ pub(crate) fn create(
         return Err("Notifications are unavailable in this build.".into());
     }
     if CENTER.with(|center| center.borrow().authorized) == Some(false) {
-        return Err("Notifications are turned off for Zephium.".into());
+        return Err("Notifications are turned off for ro.".into());
     }
     let id: String = message
         .get("id")
@@ -427,7 +427,7 @@ fn respond(identifier: String, action: String) {
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "ZephiumWebExtNotificationDelegate"]
+    #[name = "RoWebExtNotificationDelegate"]
     struct Delegate;
 
     unsafe impl NSObjectProtocol for Delegate {}

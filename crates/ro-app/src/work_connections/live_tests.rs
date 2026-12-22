@@ -1,6 +1,6 @@
 //! Connections end to end against the real `gh` and the MCP fixture server.
 //! Ignored by default: run with `--ignored` on a Mac where gh is signed in
-//! and `ZEPHIUM_MCP_FIXTURE` names the built `ro-mcp-fixture`.
+//! and `RO_MCP_FIXTURE` names the built `ro-mcp-fixture`.
 use std::sync::Mutex;
 
 use ro_core::work::runtime::WorkConfirmV1;
@@ -87,8 +87,8 @@ async fn gh_reads_an_issue_and_holds_a_comment() {
 #[tokio::test]
 #[ignore = "needs the ro-mcp-fixture binary"]
 async fn an_mcp_server_is_a_connection() {
-    let Ok(program) = std::env::var("ZEPHIUM_MCP_FIXTURE") else {
-        panic!("set ZEPHIUM_MCP_FIXTURE");
+    let Ok(program) = std::env::var("RO_MCP_FIXTURE") else {
+        panic!("set RO_MCP_FIXTURE");
     };
     let server = WorkServerV1 {
         id: "fixture".into(),

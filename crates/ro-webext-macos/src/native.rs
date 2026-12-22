@@ -660,7 +660,7 @@ fn spawn(path: &Path, extension: &str, key: usize, owner: usize) -> io::Result<O
     };
     let supervised_inbox = inbox.clone();
     std::thread::Builder::new()
-        .name("zephium-native-host-custody".into())
+        .name("ro-native-host-custody".into())
         .spawn(move || {
             let _ = stopped.recv();
             drop(custody);
@@ -669,7 +669,7 @@ fn spawn(path: &Path, extension: &str, key: usize, owner: usize) -> io::Result<O
         })?;
     let writer_stop = stop.clone();
     std::thread::Builder::new()
-        .name("zephium-native-host-writer".into())
+        .name("ro-native-host-writer".into())
         .spawn(move || {
             for frame in receiver {
                 let written = input
@@ -684,7 +684,7 @@ fn spawn(path: &Path, extension: &str, key: usize, owner: usize) -> io::Result<O
             let _ = writer_stop.try_send(());
         })?;
     std::thread::Builder::new()
-        .name("zephium-native-host-reader".into())
+        .name("ro-native-host-reader".into())
         .spawn(move || {
             let error = loop {
                 match read_frame_sized(&mut output) {
@@ -941,7 +941,7 @@ mod tests {
 
     #[test]
     fn finds_the_first_registration_that_admits_the_extension() {
-        let dir = std::env::temp_dir().join(format!("zephium-native-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ro-native-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (first, second) = (dir.join("chrome"), dir.join("edge"));
         let origin = format!("chrome-extension://{EXTENSION}/");
@@ -1016,7 +1016,7 @@ mod custody_tests {
     fn stalled_host() -> (Fixture, Outbound) {
         let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
         let directory =
-            std::env::temp_dir().join(format!("zephium-stalled-host-{}-{key}", std::process::id()));
+            std::env::temp_dir().join(format!("ro-stalled-host-{}-{key}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         let pid_file = directory.join("pid");
         let path = directory.join("host");

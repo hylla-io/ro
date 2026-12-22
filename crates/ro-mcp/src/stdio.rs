@@ -203,7 +203,7 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
     const FIXTURE_TEST: &str = "stdio::tests::process_tree_fixture";
-    const FIXTURE_ROLE: &str = "ZEPHIUM_MCP_PROCESS_TREE_FIXTURE";
+    const FIXTURE_ROLE: &str = "RO_MCP_PROCESS_TREE_FIXTURE";
     const DESCENDANT: &str = "mcp-fixture-descendant=";
 
     #[cfg(unix)]

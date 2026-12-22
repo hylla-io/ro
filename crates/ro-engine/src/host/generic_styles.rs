@@ -153,7 +153,7 @@ mod supported {
                 provider,
             };
             let params = serde_json::json!([pull.token, pull.key.url, pull.fingerprint]);
-            let expression = format!("((p)=>{{const a=globalThis.__zephium_content_style_v1__;return a?a.pullGeneric(p[0],p[1],p[2]):null;}})({params})");
+            let expression = format!("((p)=>{{const a=globalThis.__ro_content_style_v1__;return a?a.pullGeneric(p[0],p[1],p[2]):null;}})({params})");
             let pending = Mutex::new(Some(pull));
             // The platform call never blocks its native UI thread. It returns
             // a JSON string only when new bounded tokens exist, or cancellation.
@@ -203,7 +203,7 @@ mod supported {
                     || batch.subscription != pull.fingerprint { return None; }
                 let selectors = pull.provider.generic_selectors(&pull.key.url, &batch.tokens).ok()?;
                 let params = serde_json::json!([pull.token, pull.key.url, pull.fingerprint, batch.serial, selectors]);
-                let script = format!("((p)=>{{const a=globalThis.__zephium_content_style_v1__;return !!a&&a.applyGeneric(p[0],p[1],p[2],p[3],p[4]);}})({params})");
+                let script = format!("((p)=>{{const a=globalThis.__ro_content_style_v1__;return !!a&&a.applyGeneric(p[0],p[1],p[2],p[3],p[4]);}})({params})");
                 if script.len() > 2 * 1024 * 1024 { return None; }
                 pull.charged_bytes = super::super::content_styles::charge_script(script.len())?;
                 Some(Box::new(move || { let id = pull.id;

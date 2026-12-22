@@ -122,7 +122,7 @@ impl SocketFixture {
             Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "socket_fixture_child", "--nocapture"])
                 .current_dir(root)
-                .env("ZEPHIUM_PRIVATE_FS_SOCKET_FIXTURE_NAME", name)
+                .env("RO_PRIVATE_FS_SOCKET_FIXTURE_NAME", name)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
@@ -179,7 +179,7 @@ fn socket_fixture_child() {
     use std::io::Write as _;
     use std::os::unix::net::UnixListener;
 
-    let Ok(name) = std::env::var("ZEPHIUM_PRIVATE_FS_SOCKET_FIXTURE_NAME") else {
+    let Ok(name) = std::env::var("RO_PRIVATE_FS_SOCKET_FIXTURE_NAME") else {
         return;
     };
     let name = entry_name(&name);
@@ -1986,7 +1986,7 @@ fn concurrent_callers_have_one_serial_no_replace_winner() {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn fifo_nonblocking_probe_child() {
-    let Ok(root) = std::env::var("ZEPHIUM_PRIVATE_FS_FIFO_PROBE_ROOT") else {
+    let Ok(root) = std::env::var("RO_PRIVATE_FS_FIFO_PROBE_ROOT") else {
         return;
     };
     let namespace = open(Path::new(&root));
@@ -2023,7 +2023,7 @@ fn fifo_and_socket_rejection_is_nonblocking_and_bounded() {
         .arg("--exact")
         .arg("fifo_nonblocking_probe_child")
         .arg("--nocapture")
-        .env("ZEPHIUM_PRIVATE_FS_FIFO_PROBE_ROOT", &root)
+        .env("RO_PRIVATE_FS_FIFO_PROBE_ROOT", &root)
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);

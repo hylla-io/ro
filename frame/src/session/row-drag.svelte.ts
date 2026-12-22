@@ -32,19 +32,17 @@ type Options = {
  *  when the pointer is past its middle, so the end of a row or a list can be
  *  chosen by dropping on the last tab's far half. */
 function placeBefore(over: Element | null, x: number, y: number, dragged: string): string | null {
-  const row = over?.closest<HTMLElement>("[data-zephium-tab-id]");
+  const row = over?.closest<HTMLElement>("[data-ro-tab-id]");
   if (!row) return null;
   const rect = row.getBoundingClientRect();
   const sideways = !!over?.closest("[data-essentials-drop]");
   const after = sideways ? x > rect.left + rect.width / 2 : y > rect.top + rect.height / 2;
-  if (!after && row.dataset.zephiumTabId !== dragged) return row.dataset.zephiumTabId ?? null;
-  const rows = [
-    ...(row.closest("ul")?.querySelectorAll<HTMLElement>("[data-zephium-tab-id]") ?? []),
-  ];
+  if (!after && row.dataset.roTabId !== dragged) return row.dataset.roTabId ?? null;
+  const rows = [...(row.closest("ul")?.querySelectorAll<HTMLElement>("[data-ro-tab-id]") ?? [])];
   const next = rows
     .slice(rows.indexOf(row) + 1)
-    .find((candidate) => candidate.dataset.zephiumTabId !== dragged);
-  return next?.dataset.zephiumTabId ?? null;
+    .find((candidate) => candidate.dataset.roTabId !== dragged);
+  return next?.dataset.roTabId ?? null;
 }
 
 /**

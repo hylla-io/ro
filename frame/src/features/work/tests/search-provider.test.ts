@@ -10,7 +10,7 @@ test("a citation names OpenAI's search, or the model's own provider searching na
     provider: "Anthropic",
     model: "claude-haiku-4-5-20251001",
   });
-  expect(searchProvider("native", "zephium/zr_quick")).toEqual({
+  expect(searchProvider("native", "ro/zr_quick")).toEqual({
     provider: "ro",
     model: "zr_quick",
   });

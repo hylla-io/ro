@@ -1,5 +1,5 @@
-//! `chrome.bookmarks` over Zephium's one tree of folders and links. Chrome's
-//! root "0" stands above Zephium's top level; Zephium has no bookmarks bar
+//! `chrome.bookmarks` over ro's one tree of folders and links. Chrome's
+//! root "0" stands above ro's top level; ro has no bookmarks bar
 //! or other permanent folders, so its ids are shifted past the ones Chrome
 //! reserves for them, and an extension naming one hears it doesn't exist
 //! instead of writing into an unrelated folder.
@@ -35,8 +35,8 @@ fn parent_id(parent: Option<i64>) -> String {
     parent.map_or_else(|| ROOT.to_owned(), chrome_id)
 }
 
-/// Zephium's id for a Chrome id; `Ok(None)` is the root.
-fn zephium_id(id: &str) -> Result<Option<i64>, String> {
+/// ro's id for a Chrome id; `Ok(None)` is the root.
+fn ro_id(id: &str) -> Result<Option<i64>, String> {
     if id == ROOT {
         return Ok(None);
     }
@@ -47,7 +47,7 @@ fn zephium_id(id: &str) -> Result<Option<i64>, String> {
 }
 
 fn not_root(id: &str) -> Result<i64, String> {
-    zephium_id(id)?.ok_or_else(|| "Can't modify the root bookmark folders.".into())
+    ro_id(id)?.ok_or_else(|| "Can't modify the root bookmark folders.".into())
 }
 
 fn node(entry: &BookmarkEntry) -> Map<String, Value> {
@@ -240,7 +240,7 @@ pub(crate) fn call(op: &str, message: &Value) -> Result<Call, String> {
             Box::new(|reply| Ok(json!([tree(None, &entries(reply, "getTree")?)]))),
         ),
         "getSubTree" => {
-            let root = zephium_id(id_arg(message)?)?;
+            let root = ro_id(id_arg(message)?)?;
             (
                 BookmarkRequest::Subtree { root },
                 Box::new(move |reply| {
@@ -254,7 +254,7 @@ pub(crate) fn call(op: &str, message: &Value) -> Result<Call, String> {
         }
         "getChildren" => (
             BookmarkRequest::ChildEntries {
-                parent: zephium_id(id_arg(message)?)?,
+                parent: ro_id(id_arg(message)?)?,
             },
             nodes("getChildren"),
         ),
@@ -271,10 +271,8 @@ pub(crate) fn call(op: &str, message: &Value) -> Result<Call, String> {
                     "At most {MAX_ENTRIES} bookmarks can be read at once."
                 ));
             }
-            let order: Vec<Option<i64>> = ids
-                .iter()
-                .map(|id| zephium_id(id))
-                .collect::<Result<_, _>>()?;
+            let order: Vec<Option<i64>> =
+                ids.iter().map(|id| ro_id(id)).collect::<Result<_, _>>()?;
             let wanted: Vec<i64> = order.iter().flatten().copied().collect();
             if wanted.is_empty() {
                 // Only the root, which the store doesn't hold.
@@ -335,9 +333,7 @@ pub(crate) fn call(op: &str, message: &Value) -> Result<Call, String> {
         }
         "create" => {
             let parent = match optional_text(details, "parentId")? {
-                Some(id) => {
-                    zephium_id(&id).map_err(|_| failure(BookmarkFailure::Missing, "create"))?
-                }
+                Some(id) => ro_id(&id).map_err(|_| failure(BookmarkFailure::Missing, "create"))?,
                 None => None,
             };
             (
@@ -364,7 +360,7 @@ pub(crate) fn call(op: &str, message: &Value) -> Result<Call, String> {
         "move" => {
             let id = not_root(id_arg(message)?)?;
             let parent = match optional_text(details, "parentId")? {
-                Some(parent) => Some(zephium_id(&parent)?),
+                Some(parent) => Some(ro_id(&parent)?),
                 None => None,
             };
             (
@@ -434,7 +430,7 @@ mod tests {
             request("getChildren", json!({ "id": "4" })),
             Ok(BookmarkRequest::ChildEntries { parent: Some(1) })
         );
-        // "1" is Chrome's bookmarks bar, which Zephium doesn't have.
+        // "1" is Chrome's bookmarks bar, which ro doesn't have.
         assert_eq!(
             request(
                 "create",

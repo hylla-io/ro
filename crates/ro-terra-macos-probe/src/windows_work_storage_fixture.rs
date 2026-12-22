@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SESSION_ENV: &str = "ZEPHIUM_WINDOWS_REPLICA_JOURNAL_SESSION";
+const SESSION_ENV: &str = "RO_WINDOWS_REPLICA_JOURNAL_SESSION";
 const CHILD_BUDGET: Duration = Duration::from_secs(930);
 
 struct OwnedChild {
@@ -123,7 +123,7 @@ pub(super) fn run(scenario: &OsStr) -> Result<(), ProbeFailure> {
 pub(super) fn open_store(directory: &Path) -> Result<ro_store::SqliteStore, ProbeFailure> {
     let label = std::env::var(SESSION_ENV).map_err(|_| ProbeFailure::Authority)?;
     let selector =
-        ro_store::WindowsWorkStorage::for_application("app.zephium.webext-qa", Some(&label))
+        ro_store::WindowsWorkStorage::for_application("io.hylla.ro.webext-qa", Some(&label))
             .map_err(|_| ProbeFailure::Authority)?;
     ro_store::SqliteStore::open_with_windows_work_storage(directory, selector)
         .map_err(|_| ProbeFailure::Runtime)

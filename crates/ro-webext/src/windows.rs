@@ -4,8 +4,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
-pub const HOST_DIRECTORY: &str = "zephium-windows-host";
-const READY_FILE: &str = "zephium-windows-prepared.txt";
+pub const HOST_DIRECTORY: &str = "ro-windows-host";
+const READY_FILE: &str = "ro-windows-prepared.txt";
 const OBSERVER: &str = include_str!("windows/action-observer.js");
 const WORKER_COMPAT: &str = include_str!("windows/worker-compat.js");
 const HOST_SCRIPT: &str = include_str!("windows/action-host.js");
@@ -104,7 +104,7 @@ pub fn is_prepared(dir: &Path, revision: &str) -> bool {
 
 pub fn access_revision(sites: Option<&[String]>) -> String {
     let mut hash = Sha256::new();
-    hash.update(b"zephium-windows-manifest-v2");
+    hash.update(b"ro-windows-manifest-v2");
     hash.update(OBSERVER);
     hash.update(WORKER_COMPAT);
     hash.update(HOST_SCRIPT);
@@ -378,7 +378,7 @@ mod path_budget_tests {
         let app_data =
             r"C:\Users\user\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming";
         let deepest = BITWARDEN_DEEPEST.len();
-        let identity = "app.zephium.performance";
+        let identity = "io.hylla.ro.performance";
         assert!(path_budget(&package_root(app_data, identity, &short()), deepest).is_ok());
         let refused = path_budget(&package_root(app_data, identity, &long()), deepest).unwrap_err();
         assert!(refused.contains("283 characters long"), "{refused}");

@@ -44,7 +44,7 @@ pub(crate) struct UiIvars {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPageUIDelegate"]
+    #[name = "RoPageUIDelegate"]
     #[ivars = UiIvars]
     pub(crate) struct PageUiDelegate;
 
@@ -155,7 +155,7 @@ define_class!(
             if let Some(url) = web {
                 let ivars = self.ivars();
                 if let Err(error) = ops::open_tab(&ivars.app, Some(&url), ivars.private) {
-                    eprintln!("zephium-mobile: window.open tab not opened: {error}");
+                    eprintln!("ro-mobile: window.open tab not opened: {error}");
                 }
             }
             // The page gets no window object back; the new tab loads by itself.
@@ -188,7 +188,7 @@ define_class!(
             if let Some(url) = link_of(element) {
                 let ivars = self.ivars();
                 if let Err(error) = ops::navigate(&ivars.app, ivars.tab.clone(), &url) {
-                    eprintln!("zephium-mobile: link not opened: {error}");
+                    eprintln!("ro-mobile: link not opened: {error}");
                 }
             }
         }
@@ -667,7 +667,7 @@ fn link_items(app: &AppHandle, private: bool, url: &str) -> Vec<Retained<AnyObje
     [
         action("Open in New Tab", "plus.square.on.square", move || {
             if let Err(error) = ops::open_tab(&new_app, Some(&new_url), private) {
-                eprintln!("zephium-mobile: link not opened: {error}");
+                eprintln!("ro-mobile: link not opened: {error}");
             }
         }),
         action(
@@ -675,7 +675,7 @@ fn link_items(app: &AppHandle, private: bool, url: &str) -> Vec<Retained<AnyObje
             "square.on.square",
             move || match ops::open_background(&back_app, &back_url, private) {
                 Ok(_) => announce("Opened in a background tab"),
-                Err(error) => eprintln!("zephium-mobile: link not opened: {error}"),
+                Err(error) => eprintln!("ro-mobile: link not opened: {error}"),
             },
         ),
     ]

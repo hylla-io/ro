@@ -322,7 +322,7 @@ pub(super) fn request_scenario(request: &str, answer: &str) -> &'static LeadScen
 /// Opt-in local evaluation output. This mode is limited to public requests in
 /// a fresh private profile and never exports account/file/context contents.
 fn public_eval_path(scenario: &LeadScenario) -> Result<Option<std::path::PathBuf>, &'static str> {
-    let Some(path) = std::env::var_os("ZEPHIUM_EVAL_PUBLIC_EXPORT") else {
+    let Some(path) = std::env::var_os("RO_EVAL_PUBLIC_EXPORT") else {
         return Ok(None);
     };
     let path = std::path::PathBuf::from(path);
@@ -331,10 +331,10 @@ fn public_eval_path(scenario: &LeadScenario) -> Result<Option<std::path::PathBuf
         || scenario.name != "request"
         || scenario.folder
         || [
-            "ZEPHIUM_PROBE_PROFILE",
-            "ZEPHIUM_PROBE_SEEDED_PROFILE",
-            "ZEPHIUM_PROBE_WORK_MEMORY",
-            "ZEPHIUM_PROBE_WORK_MEMORY_CLEAR",
+            "RO_PROBE_PROFILE",
+            "RO_PROBE_SEEDED_PROFILE",
+            "RO_PROBE_WORK_MEMORY",
+            "RO_PROBE_WORK_MEMORY_CLEAR",
         ]
         .iter()
         .any(|key| std::env::var_os(key).is_some())
@@ -1269,7 +1269,7 @@ fn export_eval(
     write_eval_file(
         path,
         &serde_json::json!({
-            "schema_version": 1, "case_id": std::env::var("ZEPHIUM_EVAL_CASE_ID").ok(),
+            "schema_version": 1, "case_id": std::env::var("RO_EVAL_CASE_ID").ok(),
             "public_artifacts": if public { "exported" } else { "withheld_private_provenance" },
             "profile_mode": "fresh_private", "stand_in": "decline_effects", "wall_ms": wall_ms,
             "models": models, "model_calls": local.calls, "model_calls_truncated": local.truncated,
@@ -1325,7 +1325,7 @@ pub(super) const LEAD_SCENARIOS: [LeadScenario; 26] = [
         site: None,
     },
     // A day planned from sources that need no real profile: the person's
-    // Zephium tasks, seeded for today; the day's sources are asked once.
+    // ro tasks, seeded for today; the day's sources are asked once.
     LeadScenario {
         name: "day",
         requests: &["Plan my day"],
@@ -1558,7 +1558,7 @@ async fn seed_tasks(
 
 /// Where the probe's throwaway folders live under home. Work refuses any
 /// folder named `app.zephium…` as the app's own data, so the name avoids it.
-pub(super) const PROBE_FOLDERS: &str = "Library/Caches/zephium-work-probe";
+pub(super) const PROBE_FOLDERS: &str = "Library/Caches/ro-work-probe";
 
 /// A small throwaway repository under the home folder: a web app with a
 /// manifest, sources, a README and one uncommitted change.
@@ -1845,7 +1845,7 @@ async fn stand_in(
                     // A person at the terminal decides, as they would on the card.
                     let approve = !public_eval
                         && !consent
-                        && std::env::var_os("ZEPHIUM_PROBE_PERSON").is_some()
+                        && std::env::var_os("RO_PROBE_PERSON").is_some()
                         && person_approves(confirm).await;
                     say(format_args!(
                         "lead-person: held step category={:?} approved={approve} consent_miss={consent}",
@@ -2087,7 +2087,7 @@ pub(super) async fn lead_workflow(
         return Err("account_scope");
     }
     let read_decision_env = if public_eval {
-        std::env::var("ZEPHIUM_EVAL_READ_DECISIONS")
+        std::env::var("RO_EVAL_READ_DECISIONS")
             .map(Some)
             .or_else(|error| match error {
                 std::env::VarError::NotPresent => Ok(None),
@@ -2098,7 +2098,7 @@ pub(super) async fn lead_workflow(
     };
     let (read_decisions, read_decision_name) = eval_read_decisions(read_decision_env.as_deref())?;
     let eval_model_env = if public_eval {
-        match std::env::var("ZEPHIUM_EVAL_MODEL") {
+        match std::env::var("RO_EVAL_MODEL") {
             Ok(value) => Some(value),
             Err(std::env::VarError::NotPresent) => None,
             Err(_) => return Err("eval_model_choice"),
@@ -2134,7 +2134,7 @@ pub(super) async fn lead_workflow(
             .map(|(entry, client)| LeadModel { entry, client })
     };
     // A named page model, as a person picks one in Settings → AI.
-    if let Ok(id) = std::env::var("ZEPHIUM_PROBE_PAGE_MODEL").and_then(|id| {
+    if let Ok(id) = std::env::var("RO_PROBE_PAGE_MODEL").and_then(|id| {
         if public_eval || block_probe || account_probe || local_probe {
             Err(std::env::VarError::NotPresent)
         } else {
@@ -2177,7 +2177,7 @@ pub(super) async fn lead_workflow(
                 diagnostics: local_diagnostics.clone(),
                 visual_diagnostics: public_eval,
                 trace_pages: public_eval
-                    && std::env::var("ZEPHIUM_EVAL_PUBLIC_PAGE_TRACE").as_deref() == Ok("1"),
+                    && std::env::var("RO_EVAL_PUBLIC_PAGE_TRACE").as_deref() == Ok("1"),
                 reject_images: account_probe,
             });
         }
@@ -2214,7 +2214,7 @@ pub(super) async fn lead_workflow(
     // person's session, so its page opens in Work's own store.
     let memory_host = scenario
         .site
-        .filter(|_| std::env::var_os("ZEPHIUM_PROBE_WORK_MEMORY").is_some())
+        .filter(|_| std::env::var_os("RO_PROBE_WORK_MEMORY").is_some())
         .and_then(|start| ro_app::work_sites::site_of(start.split(' ').next()?));
     if let Some(host) = &memory_host {
         ro_app::work_sites::set_standing(
@@ -2283,8 +2283,8 @@ pub(super) async fn lead_workflow(
     )
     .map_err(|_| "search_provider")?;
     // As the app searches: the engine's results page first, the provider's
-    // search behind it. ZEPHIUM_PROBE_SEARCH_ENGINE picks the engine.
-    let engine = std::env::var("ZEPHIUM_PROBE_SEARCH_ENGINE")
+    // search behind it. RO_PROBE_SEARCH_ENGINE picks the engine.
+    let engine = std::env::var("RO_PROBE_SEARCH_ENGINE")
         .ok()
         .and_then(|id| ro_core::search::SearchEngine::from_id(&id))
         .unwrap_or_default();
@@ -2462,7 +2462,7 @@ pub(super) async fn lead_workflow(
                     if public_page_diagnostic_enabled(
                         public_eval,
                         account_probe,
-                        std::env::var("ZEPHIUM_EVAL_PAGE_PHASE_DIAGNOSTIC")
+                        std::env::var("RO_EVAL_PAGE_PHASE_DIAGNOSTIC")
                             .ok()
                             .as_deref(),
                     ) {
@@ -2493,7 +2493,7 @@ pub(super) async fn lead_workflow(
                 result = running => result,
                 _ = account.person(handle, composition, profile, work) => Err(WorkError::Unavailable),
             }
-        } else if std::env::var_os("ZEPHIUM_PROBE_PERSON").is_some() {
+        } else if std::env::var_os("RO_PROBE_PERSON").is_some() {
             tokio::select! {
                 result = running => result,
                 () = super::work_account::present_human_pages(composition, profile, work) => Err(WorkError::Unavailable),
@@ -2572,7 +2572,7 @@ pub(super) async fn lead_workflow(
             "work-memory: profile={profile} stage=after stores(own,work)={:?}",
             super::work_site::stores_hold(profile, host)
         ));
-        if std::env::var_os("ZEPHIUM_PROBE_WORK_MEMORY_CLEAR").is_some() {
+        if std::env::var_os("RO_PROBE_WORK_MEMORY_CLEAR").is_some() {
             say(format_args!(
                 "work-memory: profile={profile} stage=cleared empty={:?} stores(own,work)={:?}",
                 super::work_site::clear_work_memory(profile),

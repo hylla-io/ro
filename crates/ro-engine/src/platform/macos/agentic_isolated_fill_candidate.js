@@ -262,7 +262,7 @@ function runFixedFill(target, descriptor, request, finish) {
   if (commandPreparationBarrier === null) return insertPrepared();
   try {
     return apply(promiseThen, commandPreparationBarrier(), [
-      permit => permit === "ZEPHIUM_PREPARED_FILL_CONTINUE_V1" ? insertPrepared() : "applied_unverified_beforeinput_revalidation",
+      permit => permit === "RO_PREPARED_FILL_CONTINUE_V1" ? insertPrepared() : "applied_unverified_beforeinput_revalidation",
       () => "applied_unverified_beforeinput_revalidation"
     ]);
   } catch (_) { return "applied_unverified_beforeinput_revalidation"; }

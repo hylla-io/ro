@@ -1300,7 +1300,7 @@ impl AgentInspectionProgress {
             })
             .collect();
         // What the tag and its fields mean stands once in the instructions.
-        let mut text = "\nZEPHIUM_HOST_INSPECTION_PROGRESS_V1\n".to_owned();
+        let mut text = "\nRO_HOST_INSPECTION_PROGRESS_V1\n".to_owned();
         let mut progress = serde_json::json!({"completed_inspections": captures.len(), "remaining_inspections": MAX_AGENT_INSPECTION_CAPTURES.saturating_sub(captures.len()), "viewport_restore_available": self.can_restore_viewport(current), "captures": captures});
         if let Some(note) = &self.note {
             progress["last_step"] = serde_json::json!(note);

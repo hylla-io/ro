@@ -1,5 +1,5 @@
 (() => {
-  const binding = __ZEPHIUM_BINDING__;
+  const binding = __RO_BINDING__;
   if (location.protocol !== 'chrome-extension:' || location.host !== binding.extensionId ||
       !Number.isInteger(binding.tabId) || !Number.isInteger(binding.windowId)) return;
   const original = chrome.tabs.query;

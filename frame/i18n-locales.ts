@@ -30,7 +30,7 @@ export function i18nLocales(messages = new URL("./messages/", import.meta.url)):
     return index.at.get(key);
   };
   return {
-    name: "zephium-i18n-locales",
+    name: "ro-i18n-locales",
     enforce: "pre",
     configureVitest({ defineCacheKeyGenerator }) {
       defineCacheKeyGenerator(({ id }) => {

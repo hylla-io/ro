@@ -121,7 +121,7 @@ fn test_shutdown_deadline() -> std::time::Instant {
 
 #[test]
 fn every_worker_spawn_refusal_is_reported_after_bounded_cleanup() {
-    for target in ["zephium-store-reader", "zephium-shell", "zephium-timer"] {
+    for target in ["ro-store-reader", "ro-shell", "ro-timer"] {
         let failure = match spawn_with_test_workers(|name, task| {
             if name == target {
                 drop(task);
@@ -136,9 +136,9 @@ fn every_worker_spawn_refusal_is_reported_after_bounded_cleanup() {
         assert!(failure.worker_cleanup_proven(), "{target} cleanup");
         assert!(matches!(
             (target, failure.error()),
-            ("zephium-store-reader", SpawnError::StoreReader(_))
-                | ("zephium-shell", SpawnError::Actor(_))
-                | ("zephium-timer", SpawnError::Timer(_))
+            ("ro-store-reader", SpawnError::StoreReader(_))
+                | ("ro-shell", SpawnError::Actor(_))
+                | ("ro-timer", SpawnError::Timer(_))
         ));
     }
 }
@@ -146,7 +146,7 @@ fn every_worker_spawn_refusal_is_reported_after_bounded_cleanup() {
 #[test]
 fn disconnected_actor_handoff_is_reported_after_bounded_cleanup() {
     let failure = match spawn_with_test_workers(|name, task| {
-        if name == "zephium-shell" {
+        if name == "ro-shell" {
             // Drop the real waiter (and therefore the one-shot receiver), but
             // return a successfully-created worker to exercise handoff
             // recovery rather than the actor-spawn refusal path.
@@ -167,7 +167,7 @@ fn disconnected_actor_handoff_is_reported_after_bounded_cleanup() {
 #[cfg(feature = "agentic-browser")]
 #[test]
 fn every_agentic_worker_refusal_returns_the_agent_lifecycle_losslessly() {
-    for target in ["zephium-store-reader", "zephium-shell", "zephium-timer"] {
+    for target in ["ro-store-reader", "ro-shell", "ro-timer"] {
         let (agent_lifecycle, agent_probe) = agent_lifecycle_probe();
         let failure = match spawn_agentic_with_test_workers(agent_lifecycle, |name, task| {
             if name == target {
@@ -194,9 +194,9 @@ fn every_agentic_worker_refusal_returns_the_agent_lifecycle_losslessly() {
         let (error, agent_lifecycle) = failure.into_parts();
         assert!(matches!(
             (target, error),
-            ("zephium-store-reader", SpawnError::StoreReader(_))
-                | ("zephium-shell", SpawnError::Actor(_))
-                | ("zephium-timer", SpawnError::Timer(_))
+            ("ro-store-reader", SpawnError::StoreReader(_))
+                | ("ro-shell", SpawnError::Actor(_))
+                | ("ro-timer", SpawnError::Timer(_))
         ));
         assert!(matches!(
             agent_lifecycle.shutdown_until(test_shutdown_deadline()),
@@ -216,7 +216,7 @@ fn every_agentic_worker_refusal_returns_the_agent_lifecycle_losslessly() {
 fn disconnected_agentic_handoff_returns_the_agent_lifecycle_losslessly() {
     let (agent_lifecycle, agent_probe) = agent_lifecycle_probe();
     let failure = match spawn_agentic_with_test_workers(agent_lifecycle, |name, task| {
-        if name == "zephium-shell" {
+        if name == "ro-shell" {
             drop(task);
             spawn_worker(name, Box::new(|| {}))
         } else {

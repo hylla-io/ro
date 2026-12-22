@@ -1,5 +1,5 @@
 // Shared by the scriptlets: a "string or regular expression" argument as uBlock Origin's Resources Library documents it.
-function zephiumPattern(raw) {
+function roPattern(raw) {
     const text = typeof raw === 'string' ? raw : '';
     if (text === '') {
         return () => true;

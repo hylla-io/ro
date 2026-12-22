@@ -66,10 +66,10 @@ test('size is bounded and overflowing root content is included', () => {
 test('animation respects reduced motion and frames cannot request sizing', () => {
   for (const reduced of [false, true]) {
     const {window, state} = fixture({reduced});
-    window.__zephiumPopupShown();
+    window.__roPopupShown();
     assert.equal(state.animations, reduced ? 0 : 1);
   }
   const {window, events} = fixture({frame: true});
-  assert.equal(window.__zephiumPopupShown, undefined);
+  assert.equal(window.__roPopupShown, undefined);
   assert.deepEqual(events, {});
 });

@@ -130,7 +130,7 @@ impl AgentActionProgress {
         progress.last_ordinal = verified.ordinal();
         progress.last_observation = observation;
         progress.encoded = format!(
-            "ZEPHIUM_HOST_ACTION_PROGRESS_V1\n{}",
+            "RO_HOST_ACTION_PROGRESS_V1\n{}",
             serde_json::json!({
                 "verified_results": progress.total,
                 "omitted_older_results": progress.total.saturating_sub(progress.recent.len() as u64),

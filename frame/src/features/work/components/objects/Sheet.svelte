@@ -22,7 +22,7 @@
   import { vendorHost } from "../../lib/vendors";
   import Title from "./Title.svelte";
   import Mark, { hasMark } from "./Mark.svelte";
-  import ZephiumMark, { isZephium } from "./ZephiumMark.svelte";
+  import RoMark, { isro } from "./RoMark.svelte";
   import YesNo from "./YesNo.svelte";
   import Dots from "./Dots.svelte";
   let {
@@ -138,9 +138,10 @@
         width={size + 8}
         height={size + 8}
       />
-    </span>{:else if isZephium(row?.cells[0] ?? "")}<ZephiumMark
+    </span>{:else if isro(row?.cells[0] ?? "")}<RoMark {size} />{:else if logo(index)}<Mark
+      address={logo(index)!}
       {size}
-    />{:else if logo(index)}<Mark address={logo(index)!} {size} />{/if}
+    />{/if}
 {/snippet}
 
 {#snippet value(index: number, at: number)}
@@ -161,7 +162,7 @@
   {:else if column.kind === "entity"}
     {@const known = vendorHost(undefined, text)}
     <span class="subject">
-      {#if isZephium(text)}<ZephiumMark size={16} />{:else if known}<Mark
+      {#if isro(text)}<RoMark size={16} />{:else if known}<Mark
           address={known}
           size={16}
         />{/if}<span class="name">{text}</span>

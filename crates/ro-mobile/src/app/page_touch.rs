@@ -31,7 +31,7 @@ pub(crate) struct WatchIvars {
 define_class!(
     #[unsafe(super(UIGestureRecognizer, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "ZephiumPageTouchWatch"]
+    #[name = "RoPageTouchWatch"]
     #[ivars = WatchIvars]
     /// Notes when a touch on one page view ends; recognizes nothing.
     pub(crate) struct TouchWatch;

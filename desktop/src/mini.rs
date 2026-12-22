@@ -23,8 +23,8 @@ use tauri::{Manager, State, WebviewWindow};
 use crate::{authorize, emit_to_privileged, shutdown_started, CallerPolicy};
 
 const LABEL_PREFIX: &str = "mini-";
-pub(crate) const EVENT_MINI: &str = "zephium:mini";
-const EVENT_MINI_PRESENTATION: &str = "zephium:mini-presentation";
+pub(crate) const EVENT_MINI: &str = "ro:mini";
+const EVENT_MINI_PRESENTATION: &str = "ro:mini-presentation";
 /// Space menu items: `mini.space=<window>:<space>`.
 const SPACE_MENU: &str = "mini.space=";
 /// How far each further open mini window steps from the last, so a new one
@@ -208,7 +208,7 @@ fn content_size(window: &WebviewWindow) -> Option<Size> {
     }
 }
 
-/// Pops the spaces "Open in Zephium" can put the page in, under the
+/// Pops the spaces "Open in ro" can put the page in, under the
 /// toolbar's button at `x`, `y`.
 #[tauri::command]
 #[specta::specta]
@@ -603,7 +603,7 @@ pub(crate) fn apply_presentation(
         return ChromePresentationDispatch::Rejected;
     };
     let nonce = format!(
-        "zephium-mini-presentation-v1:{window}:{}:{:032x}",
+        "ro-mini-presentation-v1:{window}:{}:{:032x}",
         presentation.id,
         presentation.navigation.into_raw()
     );
@@ -613,19 +613,19 @@ pub(crate) fn apply_presentation(
     let script = format!(
         r#"(() => {{
   "use strict";
-  const rejected = "zephium-presentation-rejected";
+  const rejected = "ro-presentation-rejected";
   try {{
     const tab = {payload};
     window.dispatchEvent(new CustomEvent({event}, {{ detail: {{ tab }} }}));
-    const shell = document.querySelector("[data-zephium-mini-tab]");
-    if (!shell || shell.dataset.zephiumMiniTab !== tab.id) return rejected;
-    if (shell.dataset.zephiumTabUrl !== (tab.url ?? "") ||
-        shell.dataset.zephiumProjectionRevision !== tab.projection_revision) return rejected;
-    const label = shell.querySelector("[data-zephium-tab-label]");
+    const shell = document.querySelector("[data-ro-mini-tab]");
+    if (!shell || shell.dataset.roMiniTab !== tab.id) return rejected;
+    if (shell.dataset.roTabUrl !== (tab.url ?? "") ||
+        shell.dataset.roProjectionRevision !== tab.projection_revision) return rejected;
+    const label = shell.querySelector("[data-ro-tab-label]");
     if (!label || label.textContent !== tab.title) return rejected;
     let expected = "";
     try {{ expected = new URL(tab.url).host; }} catch (_) {{ return rejected; }}
-    const address = shell.querySelector("[data-zephium-address]");
+    const address = shell.querySelector("[data-ro-address]");
     if (!address || address.textContent !== expected) return rejected;
     void document.documentElement.getBoundingClientRect();
     return {serialized_nonce};

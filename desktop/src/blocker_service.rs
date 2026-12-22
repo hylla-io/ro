@@ -241,7 +241,7 @@ mod tests {
         };
         assert!(rules.enabled());
         assert!(rules.coverage().has_blocking_entries());
-        // Zephium's own eight exceptions compile with every catalog where
+        // ro's own eight exceptions compile with every catalog where
         // requests carry their page; on Windows that is the view's main
         // document.
         // Its YouTube marker rule is a source rule the network matcher does
@@ -323,7 +323,7 @@ mod tests {
         };
         assert!(rules.enabled());
         assert!(rules.coverage().has_blocking_entries());
-        // Zephium's own eight exceptions compile with the lists where requests
+        // ro's own eight exceptions compile with the lists where requests
         // carry their page; on Windows that is the view's main document. The
         // Windows matcher drops the regex rules its regex engine cannot compile.
         // Its YouTube marker rule is a source rule the network matcher does not
@@ -343,8 +343,8 @@ mod tests {
             .cosmetics()
             .and_then(|cosmetics| cosmetics.scriptlet_program())
             .expect("the bundled lists have scriptlets");
-        assert!(program.contains("zephiumPlayerMarker(\"oaeb channel yahi inline\""));
-        assert!(program.contains("zephiumTrustedEditInboundObject(\"JSON.stringify\""));
+        assert!(program.contains("roPlayerMarker(\"oaeb channel yahi inline\""));
+        assert!(program.contains("roTrustedEditInboundObject(\"JSON.stringify\""));
         assert_eq!(
             service.shutdown_until(Instant::now() + Duration::from_secs(10)),
             BlockerShutdownOutcome::Clean

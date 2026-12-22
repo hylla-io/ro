@@ -1037,13 +1037,13 @@ impl WorkModelClient for Connected {
 }
 
 #[tokio::test]
-#[ignore = "needs the ro-mcp-fixture binary in ZEPHIUM_MCP_FIXTURE"]
+#[ignore = "needs the ro-mcp-fixture binary in RO_MCP_FIXTURE"]
 async fn a_service_the_person_connected_is_offered_once_before_its_website() {
     use ro_ipc::work::{WorkServerTransportV1, WorkServerV1};
-    let program = std::env::var("ZEPHIUM_MCP_FIXTURE").expect("set ZEPHIUM_MCP_FIXTURE");
+    let program = std::env::var("RO_MCP_FIXTURE").expect("set RO_MCP_FIXTURE");
     let store = Arc::new(ro_store::SqliteStore::in_memory().unwrap());
     let (mut shell, queue, handle, profile) = fixture(store);
-    let data = std::env::temp_dir().join(format!("zephium-connected-{}", std::process::id()));
+    let data = std::env::temp_dir().join(format!("ro-connected-{}", std::process::id()));
     crate::work_connections::store::install(&data);
     let server = WorkServerV1 {
         id: "slack".into(),

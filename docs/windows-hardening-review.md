@@ -119,7 +119,7 @@ passed live testing. The remaining work column is deliberately explicit.
 | Native chrome | Custom native caption, `HTMAXBUTTON` Snap hit testing, DPI-change handling, and high-contrast menu fallback exist. | Physical DPI, Snap, focus/IME, Narrator and touch acceptance; broader shortcut trace. |
 | Lifecycle | Content process-failure handling exists. Hidden tabs receive low-memory hints; sleeping tabs use `TrySuspend`/`Resume`. Native low/high-memory notifications drive the shared policy. Privileged recovery passed two real renderer crashes. | Longer sleep/wake and discarded-tab stress; launcher recovery acceptance. |
 | Certificates / runtime | Content certificate errors explicitly cancel. Actual WebView2 version, private mode and UDF identity are checked. Shipping arguments retain SmartScreen. Wry enables custom crash reporting to suppress automatic uploads. | Native failure-path checks and final security review. The owner-controlled vendor release blocker is unchanged. |
-| Permissions | Windows camera/microphone use WebView2's prompt; macOS has a browser-owned deferred broker. Other page permissions and client certificates are denied; HTTP sign-in on human tabs uses Zephium's own card, and is denied elsewhere. Privileged UI denies ambient capabilities. | Permission UX parity and supported capability decisions; no silent granting of currently denied capabilities. |
+| Permissions | Windows camera/microphone use WebView2's prompt; macOS has a browser-owned deferred broker. Other page permissions and client certificates are denied; HTTP sign-in on human tabs uses ro's own card, and is denied elsewhere. Privileged UI denies ambient capabilities. | Permission UX parity and supported capability decisions; no silent granting of currently denied capabilities. |
 | IPC / navigation | Chrome has a navigation lock and caller-scoped commands; content uses separate native views. Privileged subframes and external URI launches have native guards. External-app requests pass through browser approval before `ShellExecuteW`. Windows userscripts remain disabled pending CDP isolation proof. | Complete origin/source and navigation-race review across all bridges; userscript support is a deliberate parity gap. |
 | Downloads | Windows uses private staging, handle/identity checks, Attachment Services, and verified Internet-zone `Zone.Identifier` metadata. | Real interrupted/resumed downloads, scanner rejection, filesystem and file-lock edge cases. |
 | Private data | Runtime generations and browser-process exit ownership govern UDF cleanup; deleting live locked WebView2 data is avoided. | Crash/relaunch residue checks and broader cookie-isolation qualification. |
@@ -229,7 +229,7 @@ These are debug correctness checks, not release performance measurements.
 The native chrome test is opt-in under
 `platform::windows::renderer::tests::privileged_renderer_recovers_twice_through_native_process_failed`.
 The engine's `native_protection_qualification` test uses
-`ZEPHIUM_PROTECTION_SITE=fixture` or `csp`, `ZEPHIUM_PROTECTION_MODE=on`,
+`RO_PROTECTION_SITE=fixture` or `csp`, `RO_PROTECTION_MODE=on`,
 and `--ignored --nocapture --test-threads=1`. All reported native checks here
 use debug binaries for correctness. Their incidental timing output must not
 be presented as release performance evidence.
@@ -390,9 +390,9 @@ to obtain a passing gate. Full details are retained in
 `target/review-qa/integrated-workspace-tests.log` and
 `target/review-qa/integrated-clippy-4.log`.
 
-The final QA executable is `target/review-qa/Zephium Review QA.exe`, built with
+The final QA executable is `target/review-qa/ro Review QA.exe`, built with
 `--debug --no-bundle --config ../target/review-qa/tauri.review-qa.conf.json`.
-Its identifier is `app.zephium.review-qa`; its security configuration matches
+Its identifier is `io.hylla.ro.review-qa`; its security configuration matches
 the integrated product configuration. Direct launch from the packaged development
 host redirects newly created Roaming descendants into that host's MSIX cache,
 which correctly fails the runtime canonical-parent check. Launching through

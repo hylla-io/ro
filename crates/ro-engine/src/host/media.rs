@@ -69,7 +69,7 @@ const CHOOSE_JS: &str = r#"
 /// answer, and a newer watch of the same document cancels this one.
 pub(super) const MEDIA_WATCH_JS: &str = r#"(function(last){
   'use strict';
-  var STOP = '__zephium_media_stop__';
+  var STOP = '__ro_media_stop__';
   var GATHER_MS = 300;
   var EVENTS = ['play', 'playing', 'pause', 'waiting', 'ended', 'emptied', 'loadedmetadata',
       'durationchange', 'seeked', 'ratechange', 'enterpictureinpicture',

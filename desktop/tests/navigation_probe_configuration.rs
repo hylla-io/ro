@@ -10,8 +10,8 @@ fn navigation_qualification_requires_exact_bundled_isolation() {
     configuration::validate(&config).unwrap();
     for (pointer, replacement) in [
         ("/identifier", serde_json::json!("app.zephium")),
-        ("/productName", serde_json::json!("Zephium")),
-        ("/app/windows/0/title", serde_json::json!("Zephium")),
+        ("/productName", serde_json::json!("ro")),
+        ("/app/windows/0/title", serde_json::json!("ro")),
         ("/identifier", serde_json::json!("io.hylla.ro")),
         ("/productName", serde_json::json!("ro")),
         ("/app/windows/0/title", serde_json::json!("ro")),

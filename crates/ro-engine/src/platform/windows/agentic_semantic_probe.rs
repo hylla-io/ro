@@ -197,7 +197,7 @@ fn probe_window_class() -> Option<PCWSTR> {
     static CLASS: OnceLock<Option<Vec<u16>>> = OnceLock::new();
     CLASS
         .get_or_init(|| {
-            let name = "ZephiumAgenticSemanticProbeV1"
+            let name = "RoAgenticSemanticProbeV1"
                 .encode_utf16()
                 .chain(std::iter::once(0))
                 .collect::<Vec<_>>();
@@ -2876,7 +2876,7 @@ pub(crate) fn run_work_application_probe(
     // differ from the private journal fixture. This never selects a user profile
     // or changes the product's configured data root or an existing ACL.
     #[cfg(all(debug_assertions, feature = "native-agentic-work-lifetime-diagnostic"))]
-    let ambient_udf = std::env::var_os("ZEPHIUM_WINDOWS_WORK_DIAGNOSTIC_UDF_LOCAL_TEMP").as_deref()
+    let ambient_udf = std::env::var_os("RO_WINDOWS_WORK_DIAGNOSTIC_UDF_LOCAL_TEMP").as_deref()
         == Some(std::ffi::OsStr::new("1"));
     #[cfg(not(all(debug_assertions, feature = "native-agentic-work-lifetime-diagnostic")))]
     let ambient_udf = false;

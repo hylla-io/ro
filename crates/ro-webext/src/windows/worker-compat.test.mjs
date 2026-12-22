@@ -30,10 +30,10 @@ test('create and the action relay keep working after the worker replaces its chr
   const result = chrome.tabs.create({url: 'https://example.com/'});
   calls[0].callback({id: 7});
   assert.equal((await result).id, 7);
-  const host = {id: runtime.id, url: runtime.getURL('zephium-windows-host/host.html')};
+  const host = {id: runtime.id, url: runtime.getURL('ro-windows-host/host.html')};
   const seen = [];
   chrome.action.onClicked.addListener(tab => seen.push(tab.id));
-  const reply = await new Promise(resolve => runtime.onMessage.emit({__zephiumActionClick: true, tabId: 5}, host, resolve));
+  const reply = await new Promise(resolve => runtime.onMessage.emit({__roActionClick: true, tabId: 5}, host, resolve));
   assert.equal(reply.dispatched, true);
   assert.deepEqual(seen, [5]);
 });
@@ -126,8 +126,8 @@ test('action relay checks host identity and honors listener removal and popup ch
   chrome.action.onClicked.addListener(removed);
   chrome.action.onClicked.removeListener(removed);
   chrome.action.onClicked.addListener(tab => seen.push(tab.id));
-  const host = {id: chrome.runtime.id, url: chrome.runtime.getURL('zephium-windows-host/host.html')};
-  const message = {__zephiumActionClick: true, tabId: 23};
+  const host = {id: chrome.runtime.id, url: chrome.runtime.getURL('ro-windows-host/host.html')};
+  const message = {__roActionClick: true, tabId: 23};
   chrome.runtime.onMessage.emit(message, {...host, url: 'https://example.com/'}, () => assert.fail('web sender accepted'));
   const dispatch = () => new Promise(resolve => chrome.runtime.onMessage.emit(message, host, resolve));
   assert.equal((await dispatch()).dispatched, true);

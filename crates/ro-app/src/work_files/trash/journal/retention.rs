@@ -232,7 +232,7 @@ mod tests {
     use super::*;
     fn root() -> tempfile::TempDir {
         tempfile::Builder::new()
-            .prefix("zephium-retention-inert-")
+            .prefix("ro-retention-inert-")
             .tempdir()
             .unwrap()
     }

@@ -102,7 +102,7 @@ pub fn start_with_library(
 ) {
     let shared = Arc::new(Shared::new(store, data_dir.to_path_buf(), library));
     let spawned = std::thread::Builder::new()
-        .name("zephium-sync".into())
+        .name("ro-sync".into())
         .spawn(move || supervise(&shared));
     if spawned.is_err() {
         eprintln!("sync: the listener thread could not start");
@@ -277,7 +277,7 @@ impl Listener {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
-            .name("zephium-sync-accept".into())
+            .name("ro-sync-accept".into())
             .spawn(move || accept_loop(&socket, &shared, &flag))?;
         Ok(Self { addr, stop, thread })
     }
@@ -378,7 +378,7 @@ fn dispatch(stream: TcpStream, peer: IpAddr, shared: &Arc<Shared>) {
     }
     let worker = Arc::clone(shared);
     let spawned = std::thread::Builder::new()
-        .name("zephium-sync-request".into())
+        .name("ro-sync-request".into())
         .spawn(move || {
             serve_connection(&stream, &worker);
             worker.release(peer);

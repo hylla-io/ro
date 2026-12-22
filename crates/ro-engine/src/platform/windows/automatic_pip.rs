@@ -28,7 +28,7 @@ pub(crate) fn automatic_pip(view: &wry::WebView, script: String, current: Rc<dyn
                 &next,
                 "Page.createIsolatedWorld",
                 serde_json::json!({
-                    "frameId": frame, "worldName": "zephium-automatic-video-pip",
+                    "frameId": frame, "worldName": "ro-automatic-video-pip",
                 }),
                 move |response| {
                     if !current() {

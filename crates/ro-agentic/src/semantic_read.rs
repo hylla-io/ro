@@ -1197,7 +1197,7 @@ pub fn read_semantic_target<'a>(
     )?;
     read.selected_target = Some(target);
     let mut guard = Sha256::new();
-    guard.update(b"ZEPHIUM-SEMANTIC-TARGET-READ-1\0");
+    guard.update(b"RO-SEMANTIC-TARGET-READ-1\0");
     guard.update(read.guard);
     guard.update(target.get().to_be_bytes());
     read.guard = guard.finalize().into();
@@ -1913,7 +1913,7 @@ impl<'a> SemanticReadBuilder<'a> {
         );
         if let Some(proof) = &subtree {
             let mut hasher = Sha256::new();
-            hasher.update(b"ZEPHIUM-SEMANTIC-SUBTREE-READ-GUARD-1\0");
+            hasher.update(b"RO-SEMANTIC-SUBTREE-READ-GUARD-1\0");
             hasher.update(guard);
             hasher.update(proof.predecessor.guard());
             hasher.update(proof.target.get().to_be_bytes());
@@ -2241,7 +2241,7 @@ fn read_guard(
     url_sources: u8,
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-SEMANTIC-READ-GUARD-3\0");
+    hasher.update(b"RO-SEMANTIC-READ-GUARD-3\0");
     if url_sources & 1 != 0 {
         hasher.update(b"LINK-DESTINATIONS-1\0");
     }

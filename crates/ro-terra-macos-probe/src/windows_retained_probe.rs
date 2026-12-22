@@ -788,7 +788,7 @@ fn run_inner(
     first_preview: bool,
 ) -> Result<(), super::ProbeFailure> {
     let data = tempfile::Builder::new()
-        .prefix("zephium-windows-retained-")
+        .prefix("ro-windows-retained-")
         .tempdir()
         .map_err(|_| super::ProbeFailure::Runtime)?;
     let store = Arc::new(

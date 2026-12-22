@@ -397,7 +397,7 @@ real site; no release build carries them.
 
 ## ro's own rules
 
-`crates/ro-blocker/src/zephium_rules.txt` is a short filter list of our
+`crates/ro-blocker/src/ro_rules.txt` is a short filter list of our
 own, reviewed and shipped with the app, compiled after every catalog's lists;
 its digest is part of the artifact's cache key. On Windows its site-scoped
 exceptions are judged against the view's main document, like every rule there
@@ -425,7 +425,7 @@ reported upstream when it applies there.
   before it starts, unless the player's client carries one of the markers
   uBlock Origin's quick fixes key their player-request edits on (macOS,
   2026-11-06, 5 videos x 5 runs: Brave marked 18/18 not held and unmarked 7/7
-  held; ro 25/25 held, stall median 8.5 s). `zephium-player-marker` sets
+  held; ro 25/25 held, stall median 8.5 s). `ro-player-marker` sets
   that marker and moves to the next on a hold; the edits themselves come from
   the quick fixes. Markers, hold signature and Premium check are arguments,
   and a marker no admitted quick-fix rule both edits on and strips from
@@ -507,7 +507,7 @@ No test result claims Windows runtime, installer, battery or broad-web coverage.
 ## YouTube
 
 uBlock Origin's `set` rules remove the pre-roll ad data from the watch page, so
-no pre-roll plays. Without a marker (see `zephium-player-marker` above) YouTube
+no pre-roll plays. Without a marker (see `ro-player-marker` above) YouTube
 then holds the video before it starts. Measured on macOS on 2026-11-06 with QA
 builds, 5 videos × 5 runs, medians:
 
@@ -628,7 +628,7 @@ so `compile-report.json` records the pruned count, and
 Use `cargo xtask check-blocker-seed` for exact bundled artifacts; blocker
 property/fuzz/fork-contract tests for compiler boundaries; and
 `synthetic_blocker_lab` for bounded matcher measurements. The native child-frame probe was removed with that delivery path. The `adblock-qa` desktop feature builds a separate,
-debug-only `app.zephium.protection-qa` application and data directory. This
+debug-only `io.hylla.ro.protection-qa` application and data directory. This
 feature rejects opt-level 0; use `CARGO_PROFILE_DEV_OPT_LEVEL=2` for QA builds.
 
 Before each release: run the Windows protection QA (`scripts/qualification/windows-protection.ps1`),

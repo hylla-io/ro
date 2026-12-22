@@ -34,7 +34,7 @@ impl WorkProviders {
         }));
         record_diagnostic(format_args!(
             "work: event=session_started build={} content=redacted",
-            option_env!("ZEPHIUM_BUILD_REVISION").unwrap_or("unknown")
+            option_env!("RO_BUILD_REVISION").unwrap_or("unknown")
         ));
         // A request may offer a grant for a signed-in attached tab: the engine
         // answers whether the profile holds cookies for a site, nothing more.

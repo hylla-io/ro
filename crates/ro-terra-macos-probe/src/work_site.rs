@@ -290,13 +290,13 @@ const EVERYDAY_SITES: &[&str] = &[
     "https://github.com/",
 ];
 
-/// `ZEPHIUM_PROBE_SEEDED_PROFILE` set: before the run, the profile's own
+/// `RO_PROBE_SEEDED_PROFILE` set: before the run, the profile's own
 /// store visits everyday sites (or the space-separated addresses the
 /// variable names), so the run meets the cookies a real profile holds.
 /// Prints, per site, whether the profile now holds a session for it.
 #[cfg(target_os = "macos")]
 pub(super) async fn seed_profile(profile: ProfileId) -> Result<(), &'static str> {
-    let Some(named) = std::env::var_os("ZEPHIUM_PROBE_SEEDED_PROFILE") else {
+    let Some(named) = std::env::var_os("RO_PROBE_SEEDED_PROFILE") else {
         return Ok(());
     };
     let named = named.to_string_lossy();
@@ -364,7 +364,7 @@ pub(super) fn slack_send_request(url: &str, message: &str) -> String {
 
 pub(super) fn run(which: &std::ffi::OsStr) -> Result<(), super::ProbeFailure> {
     #[cfg(windows)]
-    if std::env::var_os("ZEPHIUM_PROBE_SEEDED_PROFILE").is_some() {
+    if std::env::var_os("RO_PROBE_SEEDED_PROFILE").is_some() {
         return Err(super::ProbeFailure::Authority);
     }
     let checks = match which.to_str() {
@@ -1903,9 +1903,8 @@ pub(super) async fn workflow(
     keys: Vec<ro_agentic::AgentProviderCredential>,
 ) -> Result<WorkflowResult, &'static str> {
     let checks = CHECKS.get().cloned().unwrap_or_else(|| ALL.to_vec());
-    let chosen = if std::env::var_os("ZEPHIUM_PROBE_CHOSEN_PAGE_MODEL").is_some()
-        || (checks == [Check::Journey]
-            && std::env::var_os("ZEPHIUM_PROBE_JOURNEY_SCRIPTED").is_some())
+    let chosen = if std::env::var_os("RO_PROBE_CHOSEN_PAGE_MODEL").is_some()
+        || (checks == [Check::Journey] && std::env::var_os("RO_PROBE_JOURNEY_SCRIPTED").is_some())
     {
         use ro_core::work::model::WorkModelRole;
         let _ = ro_app::work_models::view(profile).await;
@@ -2322,7 +2321,7 @@ pub(super) async fn workflow(
                     && run.confirmed.first().is_some_and(|h| h.contains("#design"))
             }
             Check::SlackRequest => {
-                let expected = "Zephium Work qualification: approved send and extraction test.";
+                let expected = "ro Work qualification: approved send and extraction test.";
                 let before = context.sites.written("/edit/slack/send").len();
                 let request = slack_send_request(&format!("{ACCOUNT}/edit/slack"), expected);
                 let objective = request.lines().next().ok_or("fixture_request")?;

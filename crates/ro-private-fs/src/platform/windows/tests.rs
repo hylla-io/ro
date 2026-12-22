@@ -272,14 +272,14 @@ mod validation {
 
     #[test]
     fn namespace_lock_child() {
-        let Some(root) = std::env::var_os("ZEPHIUM_PRIVATE_FS_LOCK_TEST_ROOT") else {
+        let Some(root) = std::env::var_os("RO_PRIVATE_FS_LOCK_TEST_ROOT") else {
             return;
         };
-        if let Some(slot) = std::env::var_os("ZEPHIUM_PRIVATE_FS_LOCK_TEST_SLOT") {
+        if let Some(slot) = std::env::var_os("RO_PRIVATE_FS_LOCK_TEST_SLOT") {
             first_creation_child(std::path::Path::new(&root), &slot);
             return;
         }
-        let expected_busy = std::env::var_os("ZEPHIUM_PRIVATE_FS_LOCK_TEST_BUSY").is_some();
+        let expected_busy = std::env::var_os("RO_PRIVATE_FS_LOCK_TEST_BUSY").is_some();
         let result = LockedPrivateNamespace::open_or_create(std::path::PathBuf::from(root));
         if expected_busy {
             assert!(matches!(result, Err(PrivateFsError::LockUnavailable)));
@@ -301,10 +301,10 @@ mod validation {
                     "platform::windows::tests::validation::namespace_lock_child",
                     "--nocapture",
                 ])
-                .env("ZEPHIUM_PRIVATE_FS_LOCK_TEST_ROOT", &root)
-                .env_remove("ZEPHIUM_PRIVATE_FS_LOCK_TEST_BUSY");
+                .env("RO_PRIVATE_FS_LOCK_TEST_ROOT", &root)
+                .env_remove("RO_PRIVATE_FS_LOCK_TEST_BUSY");
             if busy {
-                command.env("ZEPHIUM_PRIVATE_FS_LOCK_TEST_BUSY", "1");
+                command.env("RO_PRIVATE_FS_LOCK_TEST_BUSY", "1");
             }
             let mut process = command.spawn().unwrap();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
@@ -469,11 +469,11 @@ mod validation {
                 "--nocapture",
             ])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .env("ZEPHIUM_PRIVATE_FS_LOCK_TEST_ROOT", root)
-            .env_remove("ZEPHIUM_PRIVATE_FS_LOCK_TEST_BUSY")
-            .env_remove("ZEPHIUM_PRIVATE_FS_LOCK_TEST_SLOT");
+            .env("RO_PRIVATE_FS_LOCK_TEST_ROOT", root)
+            .env_remove("RO_PRIVATE_FS_LOCK_TEST_BUSY")
+            .env_remove("RO_PRIVATE_FS_LOCK_TEST_SLOT");
         if let Some(slot) = slot {
-            command.env("ZEPHIUM_PRIVATE_FS_LOCK_TEST_SLOT", slot);
+            command.env("RO_PRIVATE_FS_LOCK_TEST_SLOT", slot);
         }
         FixtureProcess(command.spawn().unwrap())
     }
@@ -643,9 +643,9 @@ mod validation {
         assert!(!link.exists());
         let mut child = FixtureProcess(
             std::process::Command::new("powershell.exe")
-                .args(["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:ZEPHIUM_TEST_JUNCTION_LINK -Value $env:ZEPHIUM_TEST_JUNCTION_TARGET | Out-Null"])
-                .env("ZEPHIUM_TEST_JUNCTION_LINK", link)
-                .env("ZEPHIUM_TEST_JUNCTION_TARGET", target)
+                .args(["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:RO_TEST_JUNCTION_LINK -Value $env:RO_TEST_JUNCTION_TARGET | Out-Null"])
+                .env("RO_TEST_JUNCTION_LINK", link)
+                .env("RO_TEST_JUNCTION_TARGET", target)
                 .creation_flags(0x0800_0000)
                 .spawn().unwrap(),
         );

@@ -682,7 +682,7 @@ mod tests {
     use super::*;
     use rusqlite::{params, Connection};
 
-    const PROFILE_SCRUB_MARKER: &str = "zephiumscrubmarker97613";
+    const PROFILE_SCRUB_MARKER: &str = "roscrubmarker97613";
 
     #[test]
     fn profile_erasure_inventory_and_purge_include_external_file_owners() {

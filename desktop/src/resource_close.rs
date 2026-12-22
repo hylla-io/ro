@@ -368,7 +368,7 @@ pub(super) fn cancel_prepared(app: &tauri::AppHandle) {
         std::mem::take(&mut gate.flushed)
     };
     for (label, token) in flushed {
-        super::emit_to_privileged(app, &label, "zephium:resource-close-cancelled", &token);
+        super::emit_to_privileged(app, &label, "ro:resource-close-cancelled", &token);
     }
 }
 
@@ -465,7 +465,7 @@ fn request_flush(
         panel.wake();
     }
     for (label, token) in &requests {
-        super::emit_to_privileged(&app, label, "zephium:resource-close", token);
+        super::emit_to_privileged(&app, label, "ro:resource-close", token);
     }
     tauri::async_runtime::spawn(async move {
         let mut participants = participants;
@@ -490,7 +490,7 @@ fn request_flush(
                         panel.wake();
                     }
                     for (label, token) in &additional {
-                        super::emit_to_privileged(&app, label, "zephium:resource-close", token);
+                        super::emit_to_privileged(&app, label, "ro:resource-close", token);
                     }
                     requests.extend(additional);
                     receivers = waiting;
@@ -546,12 +546,7 @@ fn request_flush(
                     return;
                 }
                 for (label, token) in &requests {
-                    super::emit_to_privileged(
-                        &app,
-                        label,
-                        "zephium:resource-close-cancelled",
-                        token,
-                    );
+                    super::emit_to_privileged(&app, label, "ro:resource-close-cancelled", token);
                 }
                 if let Some(panel) = app.try_state::<super::overlay::Overlay>() {
                     if !panel.snapshot().visible {

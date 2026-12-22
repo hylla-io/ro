@@ -378,7 +378,7 @@ impl GatedStore {
     }
 }
 fn child(test: &str) -> bool {
-    const CHILD: &str = "ZEPHIUM_RETAINED_ADMISSION_CHILD";
+    const CHILD: &str = "RO_RETAINED_ADMISSION_CHILD";
     if std::env::var_os(CHILD).is_some() {
         return false;
     }
@@ -1395,8 +1395,8 @@ fn run_fresh_read(work: &mut RetainedWork, servers: &Servers) {
 
 #[test]
 fn fail_closed_admission_never_refuses_later_claims_or_a_reopened_store() {
-    const PHASE: &str = "ZEPHIUM_FAIL_CLOSED_PHASE";
-    const DIRECTORY: &str = "ZEPHIUM_FAIL_CLOSED_DIRECTORY";
+    const PHASE: &str = "RO_FAIL_CLOSED_PHASE";
+    const DIRECTORY: &str = "RO_FAIL_CLOSED_DIRECTORY";
     let Some(phase) = std::env::var_os(PHASE) else {
         // The Store fences one claimant per process: reopening it takes a
         // second process, as a relaunch does.

@@ -35,7 +35,7 @@ const MOVE: StoreAskView = {
 
 async function asked(question: StoreAskView = MOVE) {
   const row = document.createElement("button");
-  row.dataset.zephiumTabId = "tab-1";
+  row.dataset.roTabId = "tab-1";
   row.textContent = "Tab";
   document.body.append(row);
   row.focus();
@@ -48,7 +48,7 @@ afterEach(() => {
   setAsk(null);
   native.answer.mockReset();
   native.modal.mockReset();
-  document.querySelectorAll("[data-zephium-tab-id]").forEach((row) => row.remove());
+  document.querySelectorAll("[data-ro-tab-id]").forEach((row) => row.remove());
 });
 
 test("a move to other sign-ins asks first, with focus on Cancel", async () => {

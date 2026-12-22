@@ -115,7 +115,7 @@ test("a line held by the keyboard stays past its offer, and its Undo still works
   (undoButton().element() as HTMLElement).focus();
   // Rust no longer offers it to a sidebar drawn now; the held line stays.
   native.devices.mockResolvedValue(view(null));
-  window.dispatchEvent(new CustomEvent("zephium:sync-devices-changed"));
+  window.dispatchEvent(new CustomEvent("ro:sync-devices-changed"));
   await vi.waitFor(() => expect(native.devices).toHaveBeenCalledTimes(2));
   await new Promise((settle) => setTimeout(settle, 50));
   await expect.element(undoButton()).toBeVisible();

@@ -1,4 +1,4 @@
-// Zephium's own "Add to Zephium" stands where the store's "Add to Chrome"
+// ro's own "Add to ro" stands where the store's "Add to Chrome"
 // does, which WebKit shows disabled and WebView2 leaves live. The store also
 // asks other browsers to switch to Chrome, in a banner over listings and a
 // dialog under the header; both are hidden. Everything is found by its
@@ -6,7 +6,7 @@
 // navigation between listings.
 //
 // The browser shows the button with `show` and learns of clicks from the
-// `zephiumStore` handler on macOS, where this runs in a world of its own, or
+// `roStore` handler on macOS, where this runs in a world of its own, or
 // through `poll` on WebView2, where it shares the page's world. For the
 // latter, everything used after document start is taken before page scripts
 // run, the button lives in a closed shadow root, and only trusted clicks
@@ -15,7 +15,7 @@
 (() => {
   if (window !== top || location.protocol !== 'https:' ||
       location.hostname !== 'chromewebstore.google.com' || location.port) return;
-  const key = '__zephium_store_v1__';
+  const key = '__ro_store_v1__';
   if (Object.prototype.hasOwnProperty.call(window, key)) return;
 
   const call = Reflect.apply;
@@ -39,13 +39,13 @@
   const freeze = Object.freeze;
   const Observer = MutationObserver;
   const observe = Observer.prototype.observe;
-  const handler = globalThis.webkit?.messageHandlers?.zephiumStore;
+  const handler = globalThis.webkit?.messageHandlers?.roStore;
   const post = handler?.postMessage;
 
   const LISTING = /^\/detail\/(?:[^/]+\/)?([a-p]{32})$/;
   const ID = /^[a-p]{32}$/;
   const PAGE_STYLE = '[jscontroller="o2G9me"], [jscontroller="h4ilFc"], ' +
-    '[jscontroller="ri2s0b"] > :not([data-zephium-store]) { display: none !important; }';
+    '[jscontroller="ri2s0b"] > :not([data-ro-store]) { display: none !important; }';
   // The store's Material filled button, through the same theme properties.
   const BUTTON_STYLE = `
     :host { display: inline-block; }
@@ -119,7 +119,7 @@
 
   const build = () => {
     host = call(create, document, ['div']);
-    call(setAttribute, host, ['data-zephium-store', '']);
+    call(setAttribute, host, ['data-ro-store', '']);
     const shadow = call(attach, host, [{mode: 'closed'}]);
     const style = call(create, document, ['style']);
     call(setText, style, [BUTTON_STYLE]);

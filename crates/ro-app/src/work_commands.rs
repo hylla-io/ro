@@ -327,7 +327,7 @@ mod groups {
                 os::fd::{FromRawFd, IntoRawFd, OwnedFd},
             };
             assert_eq!(
-                std::env::var("ZEPHIUM_GUARD_SHUTDOWN_FIXTURE").as_deref(),
+                std::env::var("RO_GUARD_SHUTDOWN_FIXTURE").as_deref(),
                 Ok("1")
             );
             let (mut read, write) = std::io::pipe().unwrap();
@@ -363,7 +363,7 @@ mod groups {
                     "work_commands::groups::tests::guard_shutdown_fixture_child",
                     "--ignored",
                 ])
-                .env("ZEPHIUM_GUARD_SHUTDOWN_FIXTURE", "1")
+                .env("RO_GUARD_SHUTDOWN_FIXTURE", "1")
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .spawn()

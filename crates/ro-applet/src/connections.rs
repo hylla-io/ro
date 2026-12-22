@@ -1513,7 +1513,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn zephium_adds_the_key_and_the_page_never_sees_it() {
+    fn ro_adds_the_key_and_the_page_never_sees_it() {
         let recorder = Recorder::new(200, "application/json", br#"{"ok":true}"#);
         let key = Key::parse(KEY).unwrap();
         let req = request(json!({

@@ -319,11 +319,11 @@ pub(crate) fn shortcut(id: &str, accelerator: &str) -> Option<Shortcut> {
     })
 }
 
-pub(crate) const EVENT_KEYMAP_CHANGED: &str = "zephium:keymap-changed";
+pub(crate) const EVENT_KEYMAP_CHANGED: &str = "ro:keymap-changed";
 
 /// The keymap changed; read it again.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "zephium:keymap-changed")]
+#[tauri_specta(event_name = "ro:keymap-changed")]
 pub(crate) struct KeymapChanged {
     pub(crate) version: u32,
 }

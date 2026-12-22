@@ -59,7 +59,7 @@ export function planIcs(
     if (!end) return;
     events.push(
       "BEGIN:VEVENT",
-      `UID:${plan.id}-${index}@ro.work`,
+      `UID:${plan.id}-${index}@ro.hylla.io`,
       `DTSTAMP:${dtstamp}`,
       `DTSTART;VALUE=DATE:${step.date.replaceAll("-", "")}`,
       `DTEND;VALUE=DATE:${end}`,

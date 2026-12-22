@@ -3,7 +3,8 @@ import { render } from "vitest-browser-svelte";
 import { preferences } from "$domain/preferences";
 import ProxyRows from "../components/ProxyRows.svelte";
 
-// These tests read the macOS wording; on Windows a proxy applies after a restart.
+// These tests read the macOS wording; on Windows a proxy applies after a
+// restart (ProxyRowsWindows.component.test.ts).
 vi.mock("$shared/platform", () => ({ IS_MAC: true, IS_WINDOWS: false }));
 
 const state = vi.hoisted(() => ({ values: {} as Record<string, string>, failed: false }));
@@ -52,4 +53,15 @@ test("a saved address is shown and saving needs a change", async () => {
   const screen = await render(ProxyRows);
   await expect.element(screen.getByRole("textbox")).toHaveValue("proxy.example.com:3128");
   await expect.element(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
+// ro's own requests (filter lists, AI calls) do not go through the proxy set
+// here: the setting says so rather than promise more.
+test("the setting says it covers web pages only", async () => {
+  const screen = await render(ProxyRows);
+  await expect.element(screen.getByRole("heading", { name: "Proxy for web pages" })).toBeVisible();
+  await expect.element(screen.getByRole("combobox", { name: "Proxy for web pages" })).toBeVisible();
+  expect(screen.container.textContent).toContain(
+    "Web pages use the proxy you set here. Some of ro's own requests do not, such as filter list updates and AI calls. Applies to tabs opened from now on",
+  );
 });

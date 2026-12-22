@@ -16,6 +16,7 @@
 //! - [`presence`]: each device's open tabs.
 //! - [`client`]: the phone side: pairing links, one sync run, deletions.
 //! - [`link`]: linking a new device by a code that waits for it.
+//! - [`identity`]: a device's lasting id, chosen name, kind and role.
 //! - [`qr`]: the QR code a link is shown as, drawn here with no network.
 //! - `server` (macOS): the listener on the Mac's tailnet addresses.
 //!
@@ -38,6 +39,7 @@ pub mod client;
 mod history;
 mod http;
 pub mod hub;
+pub mod identity;
 pub mod library;
 pub mod link;
 pub mod presence;

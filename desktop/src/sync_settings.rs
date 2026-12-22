@@ -8,8 +8,10 @@
 //! nowhere else: nothing here logs it.
 
 use super::*;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use zephium_sync::identity::{self, DeviceKind, NameError};
 use zephium_sync::link::CreateError;
 use zephium_sync::sidecar::{ApproveOutcome, Asking, Device, LinkState, Pairing, Sidecar};
 use zephium_sync::tailnet::{self, Presence};
@@ -34,6 +36,46 @@ pub(crate) fn sidecar() -> Option<Sidecar> {
         .and_then(|dir: &Path| Sidecar::open(dir).ok())
 }
 
+/// This computer's name as its system has it, read once: the Computer Name
+/// in System Settings on a Mac. Used while its person chose no name of its
+/// own, so a new name on the system shows at the next launch.
+pub(crate) fn system_name() -> String {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        let read = std::process::Command::new("/usr/sbin/scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok());
+        #[cfg(not(target_os = "macos"))]
+        let read: Option<String> = None;
+        read.map(|name| {
+            name.trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(zephium_sync::sidecar::MAX_DEVICE_NAME_CHARS)
+                .collect::<String>()
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| {
+            if cfg!(target_os = "macos") {
+                "Mac".to_owned()
+            } else {
+                "Computer".to_owned()
+            }
+        })
+    })
+    .clone()
+}
+
+/// The name this computer shows its devices: the one its person chose, or
+/// its system name.
+pub(crate) fn this_computer_name(sidecar: &Sidecar) -> String {
+    identity::shown_name(sidecar.own_name().ok().flatten().as_deref(), &system_name())
+}
+
 /// Has the hub listen, or stop, now rather than at its next scan.
 fn rescan() {
     #[cfg(target_os = "macos")]
@@ -50,10 +92,36 @@ pub(crate) enum SyncTailscale {
     Missing,
 }
 
+/// This computer as its devices know it.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncComputer {
+    /// The name its person chose, or else its system name.
+    pub(crate) name: String,
+    /// The person chose the name; false while the system's shows.
+    pub(crate) chosen: bool,
+    /// What it is: "mac", "windows" or "linux".
+    pub(crate) kind: String,
+}
+
+fn computer_of(own: Option<String>, system: &str) -> SyncComputer {
+    SyncComputer {
+        name: identity::shown_name(own.as_deref(), system),
+        chosen: own.is_some(),
+        kind: DeviceKind::this_computer()
+            .unwrap_or(DeviceKind::Mac)
+            .as_str()
+            .to_owned(),
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct SyncDevice {
     pub(crate) id: String,
+    /// The name the device's person chose on it, or else the one it was
+    /// linked under.
     pub(crate) name: String,
+    /// What it is ("iphone", "ipad"); absent until it says so.
+    pub(crate) kind: Option<String>,
     /// When it last synced, in Unix seconds.
     #[specta(type = Option<f64>)]
     pub(crate) last_seen: Option<i64>,
@@ -90,6 +158,9 @@ fn request(id: &str, name: &str, asking: &Asking) -> SyncLinkRequest {
 pub(crate) struct SyncStatus {
     /// False where this build serves no sync, such as off macOS.
     pub(crate) available: bool,
+    /// This computer, as its devices know it; None where sync is not
+    /// available.
+    pub(crate) computer: Option<SyncComputer>,
     pub(crate) enabled: bool,
     pub(crate) tailscale: SyncTailscale,
     /// This Mac as devices reach it: its MagicDNS name, or an address.
@@ -113,6 +184,7 @@ impl SyncStatus {
     fn unavailable() -> Self {
         Self {
             available: false,
+            computer: None,
             enabled: false,
             tailscale: SyncTailscale::Missing,
             mac_name: None,
@@ -134,12 +206,36 @@ fn presence(presence: Presence) -> SyncTailscale {
     }
 }
 
+/// What the sidecar holds of who each device is, by device id.
+#[derive(Debug, Default)]
+struct Known {
+    /// The names devices' people chose on them.
+    names: HashMap<String, String>,
+    /// What each device said it is, as it said it ("iPhone").
+    kinds: HashMap<String, String>,
+}
+
+impl Known {
+    fn read(sidecar: &Sidecar) -> Self {
+        Self {
+            names: sidecar.chosen_names().unwrap_or_default(),
+            kinds: sidecar.device_kinds().unwrap_or_default(),
+        }
+    }
+}
+
 /// The Settings view of the sidecar and of Tailscale.
-fn view(enabled: bool, devices: &[Device], tailscale: &tailnet::Status) -> SyncStatus {
+fn view(
+    enabled: bool,
+    devices: &[Device],
+    known: &Known,
+    tailscale: &tailnet::Status,
+) -> SyncStatus {
     let names = devices.iter().map(|device| device.name.as_str());
     let connected = tailscale.presence == Presence::Connected;
     SyncStatus {
         available: true,
+        computer: None,
         enabled,
         tailscale: presence(tailscale.presence),
         mac_name: connected
@@ -155,7 +251,12 @@ fn view(enabled: bool, devices: &[Device], tailscale: &tailnet::Status) -> SyncS
             .filter(|device| device.linked())
             .map(|device| SyncDevice {
                 id: device.id.clone(),
-                name: device.name.clone(),
+                name: known.names.get(&device.id).unwrap_or(&device.name).clone(),
+                kind: known
+                    .kinds
+                    .get(&device.id)
+                    .and_then(|kind| DeviceKind::parse(kind))
+                    .map(|kind| kind.as_str().to_owned()),
                 last_seen: device.last_seen,
             })
             .collect(),
@@ -182,8 +283,80 @@ fn status_now() -> SyncStatus {
     };
     SyncStatus {
         careful_deletes: sidecar.careful_deletes().unwrap_or(false),
-        ..view(enabled, &devices, &tailnet::status())
+        computer: Some(computer_of(
+            sidecar.own_name().ok().flatten(),
+            &system_name(),
+        )),
+        ..view(
+            enabled,
+            &devices,
+            &Known::read(&sidecar),
+            &tailnet::status(),
+        )
     }
+}
+
+/// Why a new name for this computer was not kept.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncNameRefusal {
+    /// Nothing but spaces.
+    Empty,
+    /// More than 40 characters.
+    TooLong,
+    /// A line break or another character that does not show.
+    Hidden,
+    /// This build serves no sync.
+    Unavailable,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncRename {
+    /// Kept: linked devices see the name at their next sync.
+    Renamed {
+        computer: SyncComputer,
+    },
+    Refused {
+        reason: SyncNameRefusal,
+    },
+}
+
+fn rename(sidecar: Option<&Sidecar>, name: &str) -> SyncRename {
+    let refused = |reason| SyncRename::Refused { reason };
+    let name = match identity::chosen_name(name) {
+        Ok(name) => name,
+        Err(NameError::Empty) => return refused(SyncNameRefusal::Empty),
+        Err(NameError::TooLong) => return refused(SyncNameRefusal::TooLong),
+        Err(NameError::Hidden) => return refused(SyncNameRefusal::Hidden),
+    };
+    let Some(sidecar) = sidecar else {
+        return refused(SyncNameRefusal::Unavailable);
+    };
+    match sidecar.set_own_name(&name) {
+        Ok(kept) => SyncRename::Renamed {
+            computer: computer_of(Some(kept), &system_name()),
+        },
+        Err(_) => refused(SyncNameRefusal::Failed),
+    }
+}
+
+/// Names this computer as its person chose; linked devices see the name at
+/// their next sync. Two devices may share a name.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_set_name(caller: WebviewWindow, name: String) -> SyncRename {
+    if !authorize(&caller, CallerPolicy::Main, "sync_set_name") {
+        return SyncRename::Refused {
+            reason: SyncNameRefusal::Unavailable,
+        };
+    }
+    tauri::async_runtime::spawn_blocking(move || rename(sidecar().as_ref(), &name))
+        .await
+        .unwrap_or(SyncRename::Refused {
+            reason: SyncNameRefusal::Failed,
+        })
 }
 
 /// Reads sync's state and Tailscale's. Asking Tailscale can take a moment.
@@ -541,6 +714,7 @@ mod tests {
         let status = view(
             true,
             &devices,
+            &Known::default(),
             &tailscale(Presence::Connected, None, &["100.64.0.1"]),
         );
         assert_eq!(
@@ -574,6 +748,90 @@ mod tests {
             ]
         );
         assert_eq!(status.suggested_name, "iPhone 2");
+    }
+
+    #[test]
+    fn linked_devices_show_the_names_their_people_chose_and_their_kinds() {
+        let devices = [
+            device("iPhone", true, Some(50)),
+            device("iPad", true, None),
+            device("Old phone", true, None),
+        ];
+        let known = Known {
+            names: HashMap::from([("id-iPad".to_owned(), "Sofa".to_owned())]),
+            kinds: HashMap::from([
+                ("id-iPhone".to_owned(), "iPhone".to_owned()),
+                ("id-iPad".to_owned(), "iPad".to_owned()),
+                ("id-Old phone".to_owned(), "Phone".to_owned()),
+            ]),
+        };
+        let status = view(true, &devices, &known, &tailscale(Presence::Off, None, &[]));
+        assert_eq!(
+            status
+                .devices
+                .iter()
+                .map(|d| (d.name.as_str(), d.kind.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("iPhone", Some("iphone")),
+                ("Sofa", Some("ipad")),
+                ("Old phone", None),
+            ],
+            "a kind this build does not know shows none"
+        );
+        // A free name is offered by the names devices were linked under.
+        assert_eq!(status.suggested_name, "iPhone 2");
+    }
+
+    #[test]
+    fn this_computer_is_renamed_by_the_shared_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let system = system_name();
+        assert_eq!(
+            this_computer_name(&sidecar),
+            system,
+            "the system's until chosen"
+        );
+        assert_eq!(
+            computer_of(None, "MacBook Air"),
+            SyncComputer {
+                name: "MacBook Air".into(),
+                chosen: false,
+                kind: DeviceKind::this_computer()
+                    .unwrap_or(DeviceKind::Mac)
+                    .as_str()
+                    .into(),
+            }
+        );
+        let refusals = [
+            ("", SyncNameRefusal::Empty),
+            ("   ", SyncNameRefusal::Empty),
+            (
+                "Studio Studio Studio Studio Studio Studio",
+                SyncNameRefusal::TooLong,
+            ),
+            ("Stu\ndio", SyncNameRefusal::Hidden),
+        ];
+        for (name, reason) in refusals {
+            assert_eq!(
+                rename(Some(&sidecar), name),
+                SyncRename::Refused { reason },
+                "{name:?}"
+            );
+        }
+        assert_eq!(sidecar.own_name().unwrap(), None, "nothing kept");
+        let SyncRename::Renamed { computer } = rename(Some(&sidecar), "  Studio  ") else {
+            panic!("not renamed");
+        };
+        assert_eq!((computer.name.as_str(), computer.chosen), ("Studio", true));
+        assert_eq!(this_computer_name(&sidecar), "Studio");
+        assert_eq!(
+            rename(None, "Studio"),
+            SyncRename::Refused {
+                reason: SyncNameRefusal::Unavailable
+            }
+        );
     }
 
     #[test]
@@ -639,6 +897,7 @@ mod tests {
         let status = view(
             true,
             &devices,
+            &Known::default(),
             &tailscale(
                 Presence::Connected,
                 Some("mac.tail.ts.net"),
@@ -653,6 +912,7 @@ mod tests {
             [SyncDevice {
                 id: "id-iPhone".into(),
                 name: "iPhone".into(),
+                kind: None,
                 last_seen: Some(50),
             }],
             "a code still waiting is not a linked device"
@@ -668,6 +928,7 @@ mod tests {
         let by_address = view(
             true,
             &[],
+            &Known::default(),
             &tailscale(
                 Presence::Connected,
                 None,
@@ -683,6 +944,7 @@ mod tests {
             let status = view(
                 true,
                 &[],
+                &Known::default(),
                 &tailscale(presence, Some("mac.tail.ts.net"), &[]),
             );
             assert_eq!(status.tailscale, expected);
@@ -691,7 +953,15 @@ mod tests {
         let full: Vec<Device> = (0..zephium_sync::sidecar::MAX_DEVICES)
             .map(|n| device(&format!("phone {n}"), true, None))
             .collect();
-        assert!(view(true, &full, &tailscale(Presence::Off, None, &[])).full);
+        assert!(
+            view(
+                true,
+                &full,
+                &Known::default(),
+                &tailscale(Presence::Off, None, &[])
+            )
+            .full
+        );
     }
 
     #[test]

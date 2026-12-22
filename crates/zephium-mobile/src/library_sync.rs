@@ -38,6 +38,7 @@ pub trait StateExchange {
         library: &mut PhoneLibrary,
         presence: Option<Presence>,
         kind: Option<&str>,
+        name: Option<&str>,
         icons_wanted: &[String],
     ) -> Result<StateSync, SyncError>;
 }
@@ -57,9 +58,16 @@ impl StateExchange for LinkExchange<'_> {
         library: &mut PhoneLibrary,
         presence: Option<Presence>,
         kind: Option<&str>,
+        name: Option<&str>,
         icons_wanted: &[String],
     ) -> Result<StateSync, SyncError> {
-        client::sync_state(self.link, library, presence, kind, icons_wanted)
+        client::sync_state(
+            self.link,
+            library,
+            presence,
+            client::Introduction { kind, name },
+            icons_wanted,
+        )
     }
 }
 
@@ -146,6 +154,12 @@ impl LibraryService {
         inner.save_error = library_store::save(dir, &inner.model.to_saved())
             .err()
             .map(|error| format!("rooms could not be saved on this device: {error}"));
+    }
+
+    /// The Mac's name as it last listed itself, while these rooms are Mac
+    /// `mac_id`'s copy.
+    pub fn mac_name(&self, mac_id: &str) -> Option<String> {
+        lock(&self.inner).model.mac_name(mac_id)
     }
 
     pub fn state(&self) -> LibraryState {
@@ -379,7 +393,8 @@ impl LibraryService {
     }
 
     /// One library and presence exchange; call it after the history sync
-    /// ([`after_history`]). `kind` is "iPhone" or "iPad"; `now` is Unix
+    /// ([`after_history`]). `kind` is "iPhone" or "iPad"; `name` is the
+    /// name the person chose for this device, if any; `now` is Unix
     /// seconds; `lacks` says whether this device lacks a site's icon, by
     /// origin. Apply the outcome's effects as for [`Self::handle`], and keep
     /// its icons.
@@ -387,6 +402,7 @@ impl LibraryService {
         &self,
         exchange: &mut dyn StateExchange,
         kind: Option<&str>,
+        name: Option<&str>,
         now: i64,
         lacks: &dyn Fn(&str) -> bool,
     ) -> Result<ExchangeOutcome, SyncError> {
@@ -397,7 +413,7 @@ impl LibraryService {
             (inner.model.begin_exchange(exchange.mac_id()), wanted)
         };
         let presence = ticket.presence();
-        let result = match exchange.exchange(ticket.library_mut(), presence, kind, &wanted) {
+        let result = match exchange.exchange(ticket.library_mut(), presence, kind, name, &wanted) {
             Ok(result) => result,
             Err(error) => {
                 let mut inner = lock(&self.inner);
@@ -501,12 +517,12 @@ mod tests {
 
         // A fresh device lists nothing yet, so it asks for nothing; what
         // the exchange brought is asked for at once, not at the next timer.
-        let first = service.sync(&mut mac, None, NOW, &lacks).unwrap();
+        let first = service.sync(&mut mac, None, None, NOW, &lacks).unwrap();
         assert!(mac.icons_asked.is_empty());
         assert!(first.icons.is_empty());
         assert!(first.resend);
 
-        let second = service.sync(&mut mac, None, NOW + 1, &lacks).unwrap();
+        let second = service.sync(&mut mac, None, None, NOW + 1, &lacks).unwrap();
         let asked: BTreeSet<&str> = mac.icons_asked.iter().map(String::as_str).collect();
         assert_eq!(
             asked,
@@ -539,7 +555,7 @@ mod tests {
         let service = LibraryService::open(dir.path());
         service.restore_tabs(&tabs(&[("t1", "https://a.test/")]), Some("t1"));
         service
-            .sync(&mut mac, Some("iPhone"), NOW, &|_| false)
+            .sync(&mut mac, Some("iPhone"), None, NOW, &|_| false)
             .unwrap();
         let handled = service
             .handle(
@@ -576,11 +592,11 @@ mod tests {
     fn an_exchange_that_fails_changes_nothing_and_an_edit_meanwhile_stays_queued() {
         let mut mac = FakeMac::sample();
         let service = LibraryService::with_model(LibraryModel::default(), None);
-        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
+        service.sync(&mut mac, None, None, NOW, &|_| false).unwrap();
         let before = service.state();
         mac.offline = true;
         assert!(matches!(
-            service.sync(&mut mac, None, NOW + 1, &|_| false),
+            service.sync(&mut mac, None, None, NOW + 1, &|_| false),
             Err(SyncError::Unreachable)
         ));
         // Nothing changed but the reason, which Settings shows.
@@ -598,7 +614,9 @@ mod tests {
                 true,
             )
             .unwrap();
-        service.sync(&mut mac, None, NOW + 2, &|_| false).unwrap();
+        service
+            .sync(&mut mac, None, None, NOW + 2, &|_| false)
+            .unwrap();
         assert!(mac.library.spaces.iter().any(|space| space.name == "Trips"));
         assert_eq!(service.state().sync.pending_edits, 0);
         assert_eq!(
@@ -612,7 +630,7 @@ mod tests {
     fn commands_that_fail_say_why_and_change_nothing() {
         let mut mac = FakeMac::sample();
         let service = LibraryService::with_model(LibraryModel::default(), None);
-        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
+        service.sync(&mut mac, None, None, NOW, &|_| false).unwrap();
         let before = service.state();
         let cases = [
             (
@@ -666,7 +684,7 @@ mod tests {
         mac.library.logins = Some(Vec::new());
         let service = LibraryService::with_model(LibraryModel::default(), None);
         service.restore_tabs(&tabs(&[("t1", "https://a.test/")]), Some("t1"));
-        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
+        service.sync(&mut mac, None, None, NOW, &|_| false).unwrap();
         let state = service.state();
         let (work, home) = (state.spaces[0].id.clone(), state.spaces[1].id.clone());
         let LibraryReply::Created { id: set } = service
@@ -747,7 +765,7 @@ mod tests {
         mac.library.protection_options = Some(vec!["strict".into(), "round_page_size".into()]);
         let service = LibraryService::with_model(LibraryModel::default(), None);
         service.restore_tabs(&tabs(&[("t1", "https://a.test/")]), Some("t1"));
-        service.sync(&mut mac, None, NOW, &|_| false).unwrap();
+        service.sync(&mut mac, None, None, NOW, &|_| false).unwrap();
         let state = service.state();
         assert_eq!(
             state.protection_options,
@@ -786,5 +804,20 @@ mod tests {
             .handle(LibraryCommand::UseAppProtection { id: work }, true)
             .unwrap();
         assert_eq!(kept.reply, LibraryReply::Unchanged);
+    }
+
+    #[test]
+    fn an_exchange_tells_the_mac_the_name_the_person_chose() {
+        let service = LibraryService::with_model(LibraryModel::default(), None);
+        let mut mac = FakeMac::sample();
+        service
+            .sync(&mut mac, Some("iPad"), Some("Sofa"), NOW, &|_| false)
+            .unwrap();
+        assert_eq!(mac.name_sent.as_deref(), Some("Sofa"));
+        service
+            .sync(&mut mac, Some("iPad"), None, NOW + 1, &|_| false)
+            .unwrap();
+        assert_eq!(mac.name_sent, None, "none chosen, none sent");
+        assert_eq!(service.mac_name(&mac.mac_id).as_deref(), Some("Studio Mac"));
     }
 }

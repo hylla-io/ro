@@ -175,6 +175,12 @@ pub(crate) fn sync_pair(app: AppHandle, link: String) -> Reply<()> {
     ops::pair(&app, &link)
 }
 
+/// Names this device as its person chose; the Mac hears it at the next sync.
+#[tauri::command]
+pub(crate) fn device_rename(app: AppHandle, name: String) -> Reply<()> {
+    ops::rename_device(&app, &name)
+}
+
 #[tauri::command]
 pub(crate) fn sync_unpair(app: AppHandle) -> Reply<()> {
     ops::unpair(&app)

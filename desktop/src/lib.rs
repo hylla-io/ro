@@ -2215,6 +2215,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_settings::sync_link_cancel,
             sync_settings::sync_device_remove,
             sync_settings::sync_set_careful_deletes,
+            sync_settings::sync_set_name,
             sync_library::sync_devices,
             sync_library::sync_undo,
             sync_library::sync_removed,

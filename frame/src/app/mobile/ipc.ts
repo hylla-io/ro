@@ -39,6 +39,13 @@ type PairingStatus = {
   problem?: string | null;
 };
 
+/**
+ * Why native did not keep a name for this device: nothing but spaces, more
+ * than 40 characters, or a line break or another character that does not
+ * show. The rules live in Rust (`zephium_sync::identity::chosen_name`).
+ */
+export type DeviceNameRefusal = "empty" | "too_long" | "hidden";
+
 type SyncStatus = {
   /** True only once the Mac approved this device. */
   paired: boolean;
@@ -87,6 +94,8 @@ export type State = {
   navigation: boolean;
   /** What this device is ("iPhone", "iPad"), as the system says. */
   device?: string | null;
+  /** The name this device shows: the one its person chose, or else what it is. */
+  deviceName?: string | null;
   /** Up to four tabs sharing the page area on an iPad, while there are. */
   split?: SplitView | null;
   /** Where one more pane could go beside the tab in front (iPad). */
@@ -472,6 +481,8 @@ type Commands = {
   /** Opens the native camera scanner for the Mac's code. */
   sync_scan: [Record<string, never>, void];
   sync_unpair: [Record<string, never>, void];
+  /** Names this device; a refusal names the rule it broke ({@link DeviceNameRefusal}). */
+  device_rename: [{ name: string }, void];
   sync_now: [Record<string, never>, SyncStatus];
   /** The Devices view opened or closed: open, it syncs now and every 15 seconds. */
   sync_devices_watch: [{ watching: boolean }, void];

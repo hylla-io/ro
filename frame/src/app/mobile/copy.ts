@@ -183,6 +183,18 @@ export const copy = {
   unpairConfirmSignIns:
     "Unpair this device? History stays on both devices. Sign-ins on this device that wait for your Mac will be removed.",
   syncedWith: (mac: string) => `Paired with ${mac}`,
+  deviceNameHelp: "Your Mac and your other devices show this name.",
+  deviceNameLabel: "Name",
+  renameDevice: "Rename",
+  renameDeviceLabel: (kind: string) => `Rename this ${kind}`,
+  saveName: "Save",
+  deviceRenamed: (kind: string, name: string) => `This ${kind} is now called ${name}.`,
+  deviceNameProblem: {
+    empty: "Enter a name.",
+    too_long: "Use 40 characters or fewer.",
+    hidden: "Use one line, without line breaks.",
+    failed: "The name was not saved. Try again.",
+  },
   pairedMac: "Paired with your Mac",
   lastSynced: (when: string) => `Last synced ${when}`,
   neverSynced: "Not synced yet",

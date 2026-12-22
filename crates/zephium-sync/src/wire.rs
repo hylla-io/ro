@@ -203,6 +203,18 @@ pub struct Hello {
     /// Absent from older Macs; older phones ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    /// What the Mac is called: the name its person chose, or else its
+    /// system name. Absent from older Macs; older phones ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What it is, as [`DeviceKind::as_str`](crate::identity::DeviceKind)
+    /// says ("mac"). Absent from older Macs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The part it plays, as [`DeviceRole::as_str`](crate::identity::DeviceRole)
+    /// says ("main"). Absent from older Macs, which are all the main one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// The feature a Mac that answers [`STATE_PATH`] names in its [`Hello`].
@@ -230,6 +242,11 @@ pub struct StateRequest {
     /// What this device is, as UIKit names it ("iPhone", "iPad").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The name this device's person chose for it; None when they chose
+    /// none, and the Mac keeps the name it was linked under. An older Mac
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Origins of pages this device lists (Essentials, kept tabs, other
     /// devices' tabs) whose icon it lacks, best first. An older Mac ignores
     /// them.
@@ -271,6 +288,10 @@ impl StateRequest {
                 .all(|op| op.is_valid() && op_ids.insert(op.id.as_str()))
             || !self.presence.as_ref().is_none_or(Presence::is_valid)
             || !self.kind.as_deref().is_none_or(crate::presence::valid_kind)
+            || !self
+                .name
+                .as_deref()
+                .is_none_or(crate::identity::readable_name)
             || self.icons_wanted.len() > MAX_ICONS_PER_MESSAGE
             || !self
                 .icons_wanted
@@ -502,7 +523,17 @@ impl Hello {
         }
         let features_ok = self.features.len() <= MAX_FEATURES
             && self.features.iter().all(|feature| valid_id(feature));
-        if !valid_id(&self.mac_id) || !self.profile.as_deref().is_none_or(valid_id) || !features_ok
+        let identity_ok = self
+            .name
+            .as_deref()
+            .is_none_or(crate::identity::readable_name)
+            && [&self.kind, &self.role]
+                .into_iter()
+                .all(|word| word.as_deref().is_none_or(crate::identity::valid_word));
+        if !valid_id(&self.mac_id)
+            || !self.profile.as_deref().is_none_or(valid_id)
+            || !features_ok
+            || !identity_ok
         {
             return Err(WireError::Invalid);
         }
@@ -891,6 +922,9 @@ mod tests {
             mac_id: "mac_1".into(),
             profile: None,
             features: vec![FEATURE_STATE.into()],
+            name: None,
+            kind: None,
+            role: None,
         };
         let bytes = encode(&new).unwrap();
         let old: OldHello = decode(&bytes).unwrap();
@@ -907,6 +941,181 @@ mod tests {
             ..new
         };
         assert_eq!(bad.validate(), Err(WireError::Invalid));
+    }
+
+    /// The greeting exactly as a Mac of today (before names) writes it.
+    const TODAYS_HELLO: &[u8] =
+        br#"{"wire":1,"mac_id":"mac_1","profile":"01JG0000000000000000000041","features":["state"]}"#;
+
+    /// [`Hello`] as a build from before names has it, field for field.
+    #[derive(Debug, Deserialize)]
+    struct TodaysHello {
+        wire: u32,
+        mac_id: String,
+        profile: Option<String>,
+        #[serde(default)]
+        features: Vec<String>,
+    }
+
+    fn named_hello() -> Hello {
+        Hello {
+            wire: WIRE_VERSION,
+            mac_id: "mac_1".into(),
+            profile: None,
+            features: vec![FEATURE_STATE.into()],
+            name: Some("Studio".into()),
+            kind: Some("mac".into()),
+            role: Some("main".into()),
+        }
+    }
+
+    #[test]
+    fn a_hello_names_the_computer_and_older_builds_read_it_both_ways() {
+        // A new phone reads a Mac of today: no name, kind or role.
+        let from_today: Hello = decode(TODAYS_HELLO).unwrap();
+        assert_eq!(
+            (from_today.name, from_today.kind, from_today.role),
+            (None, None, None)
+        );
+        assert_eq!(from_today.features, [FEATURE_STATE]);
+        // A new Mac with no name of its own writes today's bytes.
+        let unnamed = Hello {
+            profile: Some("01JG0000000000000000000041".into()),
+            name: None,
+            kind: None,
+            role: None,
+            ..named_hello()
+        };
+        assert_eq!(encode(&unnamed).unwrap(), TODAYS_HELLO);
+        // A phone of today reads a new Mac's hello and ignores the rest.
+        let bytes = encode(&named_hello()).unwrap();
+        assert_eq!(
+            std::str::from_utf8(&bytes).unwrap(),
+            r#"{"wire":1,"mac_id":"mac_1","profile":null,"features":["state"],"name":"Studio","kind":"mac","role":"main"}"#
+        );
+        let today: TodaysHello = decode(&bytes).unwrap();
+        assert_eq!(
+            (
+                today.wire,
+                today.mac_id.as_str(),
+                today.profile,
+                today.features
+            ),
+            (1, "mac_1", None, vec![FEATURE_STATE.to_owned()])
+        );
+        let read: Hello = decode(&bytes).unwrap();
+        assert_eq!(read, named_hello());
+        assert!(read.validate().is_ok());
+    }
+
+    #[test]
+    fn a_hello_with_a_word_this_build_does_not_know_still_reads() {
+        let later = Hello {
+            kind: Some("android".into()),
+            role: Some("relay".into()),
+            name: Some("a".repeat(crate::identity::MAX_READ_NAME_CHARS)),
+            ..named_hello()
+        };
+        assert_eq!(later.validate(), Ok(()));
+        let bad: [(&str, Hello); 5] = [
+            (
+                "name with a line break",
+                Hello {
+                    name: Some("Stu\ndio".into()),
+                    ..named_hello()
+                },
+            ),
+            (
+                "empty name",
+                Hello {
+                    name: Some(String::new()),
+                    ..named_hello()
+                },
+            ),
+            (
+                "name too long for any build",
+                Hello {
+                    name: Some("a".repeat(crate::identity::MAX_READ_NAME_CHARS + 1)),
+                    ..named_hello()
+                },
+            ),
+            (
+                "kind with a space",
+                Hello {
+                    kind: Some("a mac".into()),
+                    ..named_hello()
+                },
+            ),
+            (
+                "role in capitals",
+                Hello {
+                    role: Some("MAIN".into()),
+                    ..named_hello()
+                },
+            ),
+        ];
+        for (name, hello) in bad {
+            assert_eq!(hello.validate(), Err(WireError::Invalid), "{name}");
+        }
+    }
+
+    /// A state request exactly as a phone of today (before names) writes it.
+    const TODAYS_STATE_REQUEST: &[u8] = br#"{"wire":1,"device_id":"device_1","have":"v1","ops":[],"presence":{"tabs":[{"url":"https://a.example/","title":"A","active":true}]},"kind":"iPhone","icons_wanted":["https://a.example"]}"#;
+
+    /// [`StateRequest`] as a Mac from before names has it, field for field.
+    #[derive(Debug, Deserialize)]
+    struct TodaysStateRequest {
+        wire: u32,
+        device_id: String,
+        #[serde(default)]
+        have: Option<String>,
+        #[serde(default)]
+        ops: Vec<QueuedOp>,
+        #[serde(default)]
+        presence: Option<Presence>,
+        #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
+        icons_wanted: Vec<String>,
+    }
+
+    #[test]
+    fn a_state_request_names_the_phone_and_older_builds_read_it_both_ways() {
+        // A new Mac reads a phone of today: no name, the rest as before.
+        let from_today: StateRequest = decode(TODAYS_STATE_REQUEST).unwrap();
+        assert_eq!(from_today.name, None);
+        assert_eq!(from_today.kind.as_deref(), Some("iPhone"));
+        assert!(from_today.validate().is_ok());
+        // A phone whose person chose no name writes today's bytes.
+        assert_eq!(encode(&from_today).unwrap(), TODAYS_STATE_REQUEST);
+        // A Mac of today reads a named phone's request and ignores the name.
+        let named = StateRequest {
+            name: Some("Kitchen iPad".into()),
+            ..from_today.clone()
+        };
+        assert!(named.validate().is_ok());
+        let bytes = encode(&named).unwrap();
+        let today: TodaysStateRequest = decode(&bytes).unwrap();
+        assert_eq!(
+            (
+                today.wire,
+                today.device_id.as_str(),
+                today.have.as_deref(),
+                today.ops.len(),
+                today.presence.map(|presence| presence.tabs.len()),
+                today.kind.as_deref(),
+                today.icons_wanted.len(),
+            ),
+            (1, "device_1", Some("v1"), 0, Some(1), Some("iPhone"), 1)
+        );
+        assert_eq!(decode::<StateRequest>(&bytes).unwrap(), named);
+        for bad in ["", " Kitchen", "Kit\nchen"] {
+            let request = StateRequest {
+                name: Some(bad.into()),
+                ..from_today.clone()
+            };
+            assert_eq!(request.validate(), Err(WireError::Invalid), "{bad:?}");
+        }
     }
 
     #[test]

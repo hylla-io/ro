@@ -54,6 +54,8 @@ pub struct FakeMac {
     pub icons: Vec<SiteIcon>,
     /// The origins the last exchange asked icons for.
     pub icons_asked: Vec<String>,
+    /// The name the last exchange said the device's person chose.
+    pub name_sent: Option<String>,
     version: u64,
     next_trash: i64,
 }
@@ -73,6 +75,7 @@ impl FakeMac {
             now: 1_800_000_000,
             icons: Vec::new(),
             icons_asked: Vec::new(),
+            name_sent: None,
             version: 1,
             next_trash: 0,
         }
@@ -196,6 +199,7 @@ impl StateExchange for FakeMac {
         library: &mut PhoneLibrary,
         presence: Option<Presence>,
         kind: Option<&str>,
+        name: Option<&str>,
         icons_wanted: &[String],
     ) -> Result<StateSync, SyncError> {
         if self.offline {
@@ -224,6 +228,7 @@ impl StateExchange for FakeMac {
             (library.version.as_deref() != Some(version.as_str())).then(|| self.library.clone());
         let report = library.merge(version, document, &results);
         self.icons_asked = icons_wanted.to_vec();
+        self.name_sent = name.map(str::to_owned);
         let icons = self
             .icons
             .iter()
@@ -265,7 +270,7 @@ pub fn sample_state() -> LibraryState {
     model.restore_tabs(&refs, Some("t1"));
     let mut ticket = model.begin_exchange(&mac.mac_id);
     let presence = ticket.presence();
-    if let Ok(result) = mac.exchange(ticket.library_mut(), presence, Some("iPhone"), &[]) {
+    if let Ok(result) = mac.exchange(ticket.library_mut(), presence, Some("iPhone"), None, &[]) {
         model.finish_exchange(ticket, result, mac.now);
     }
     model.place_tab("t1", Some(fixed_id(1)), Some(fixed_id(11)));

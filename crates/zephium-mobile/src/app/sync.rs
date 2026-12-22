@@ -135,9 +135,16 @@ pub(crate) fn run(
         let exchanged = match shared.library() {
             Some(service) if history.as_ref().is_none_or(after_history) => {
                 let kind = device_model();
+                let name = shared.model().device_name.clone();
                 let now = zephium_sync::auth::now_unix();
                 let lacks = |origin: &str| !shared.icons().holds(origin);
-                Some(service.sync(&mut LinkExchange { link }, kind.as_deref(), now, &lacks))
+                Some(service.sync(
+                    &mut LinkExchange { link },
+                    kind.as_deref(),
+                    name.as_deref(),
+                    now,
+                    &lacks,
+                ))
             }
             _ => None,
         };
@@ -152,6 +159,13 @@ pub(crate) fn run(
             }
             Some(Err(error)) => model.sync.last_error = Some(error.to_string()),
             None => {}
+        }
+        // The Mac's own name, as it listed itself in this exchange.
+        if let Some(name) = shared
+            .library()
+            .and_then(|service| service.mac_name(&link.mac_id))
+        {
+            model.sync.mac_name = Some(name);
         }
         model.sync.clone()
     };

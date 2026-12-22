@@ -59,6 +59,10 @@ impl MemoryHost {
 }
 
 impl LibraryHost for MemoryHost {
+    fn system_name(&self) -> Option<String> {
+        Some("Studio Mac".into())
+    }
+
     fn read(&self) -> Result<HostView, HostError> {
         self.check()?;
         let state = self.state.lock().unwrap();

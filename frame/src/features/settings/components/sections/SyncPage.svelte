@@ -18,8 +18,10 @@
   import Link01Icon from "@hugeicons/core-free-icons/Link01Icon";
   import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
   import AccountDialog from "../account/AccountDialog.svelte";
+  import * as m from "$shared/i18n/messages";
+  import ComputerName from "../sync/ComputerName.svelte";
   import LinkDialog from "../sync/LinkDialog.svelte";
-  import { ago, syncCopy as copy } from "../../lib/sync";
+  import { ago, kindLabel, syncCopy as copy } from "../../lib/sync";
 
   // Tailscale can change behind Zephium's back: read on open, when the
   // window comes back, and on Check again; never on a timer.
@@ -187,7 +189,15 @@
 {#if status && !status.available}
   <p class="sync-note" role="alert">{copy.refusal.unavailable}</p>
 {:else}
-  <SettingsGroup title={copy.macGroup} description={copy.macNote}>
+  <SettingsGroup title={m.sync_computer_title()} description={copy.macNote}>
+    {#if status?.computer}
+      <ComputerName
+        computer={status.computer}
+        onrenamed={(computer) => {
+          if (status) status = { ...status, computer };
+        }}
+      />
+    {/if}
     <SettingsRow settingId="sync.tailscale" title={copy.tailscale} description={tailscaleText}>
       <div class="tailscale">
         <span class="dot" data-on={connected} aria-hidden="true"></span>
@@ -268,7 +278,12 @@
         <div class="copy">
           <h3>{device.name}</h3>
           <p>
-            {device.last_seen ? copy.lastSynced(ago(device.last_seen, now)) : copy.notHeardFrom}
+            {[
+              device.kind ? kindLabel(device.kind) : null,
+              device.last_seen ? copy.lastSynced(ago(device.last_seen, now)) : copy.notHeardFrom,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <Button

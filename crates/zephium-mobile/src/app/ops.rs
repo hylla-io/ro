@@ -554,6 +554,21 @@ pub(crate) fn set_button_anchor(app: &AppHandle, class: DeviceClass, role: Role,
     save_prefs(app);
 }
 
+/// Names this device as its person chose, by the rules every device keeps
+/// (`zephium_sync::identity::chosen_name`). The Mac hears it at the next
+/// exchange, which this asks for. A refusal names its rule: "empty",
+/// "too_long" or "hidden".
+pub(crate) fn rename_device(app: &AppHandle, name: &str) -> Reply<()> {
+    let name =
+        zephium_sync::identity::chosen_name(name).map_err(|error| error.as_str().to_owned())?;
+    let shared = app.state::<Shared>();
+    shared.model().device_name = Some(name);
+    save_prefs(app);
+    emit_state(app);
+    shared.sync.trigger(Trigger::Changed);
+    Ok(())
+}
+
 pub(crate) fn set_sync_enabled(app: &AppHandle, enabled: bool) {
     app.state::<Shared>().model().sync.enabled = enabled;
     save_prefs(app);

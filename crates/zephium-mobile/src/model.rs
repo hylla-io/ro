@@ -41,6 +41,8 @@ pub struct Model {
     closed: Vec<ClosedTab>,
     /// What this device is ("iPhone", "iPad"), read once at launch.
     pub device: Option<String>,
+    /// The name the person chose for this device; kept with the settings.
+    pub device_name: Option<String>,
     /// Where leaving the applet in front goes: what was in front before the
     /// first applet opened. Never written to disk.
     return_to: Option<ReturnTo>,
@@ -189,6 +191,7 @@ impl Model {
             settings: self.settings,
             navigation: self.navigation,
             device: self.device.clone(),
+            device_name: self.shown_name(),
             split: self.split.as_ref().map(|split| {
                 let shown = self.split_shown();
                 SplitView {
@@ -203,6 +206,16 @@ impl Model {
             }),
             split_room: self.split_room(),
             blocker: self.blocker,
+        }
+    }
+
+    /// The name this device shows: the one its person chose, or else what
+    /// it is; None while neither is known.
+    pub fn shown_name(&self) -> Option<String> {
+        match (&self.device_name, &self.device) {
+            (Some(chosen), _) => Some(chosen.clone()),
+            (None, Some(model)) => Some(zephium_sync::identity::shown_name(None, model)),
+            (None, None) => None,
         }
     }
 
@@ -802,6 +815,21 @@ mod tests {
 
     fn ids(model: &Model) -> Vec<&str> {
         model.tabs.iter().map(|t| t.id.as_str()).collect()
+    }
+
+    #[test]
+    fn this_device_shows_its_chosen_name_or_what_it_is() {
+        let mut model = Model::default();
+        assert_eq!(model.snapshot().device_name, None, "nothing known yet");
+        model.device = Some("iPad".into());
+        assert_eq!(model.snapshot().device_name.as_deref(), Some("iPad"));
+        model.device_name = Some("Sofa".into());
+        assert_eq!(model.snapshot().device_name.as_deref(), Some("Sofa"));
+        assert_eq!(
+            model.snapshot().device.as_deref(),
+            Some("iPad"),
+            "kind stays"
+        );
     }
 
     #[test]

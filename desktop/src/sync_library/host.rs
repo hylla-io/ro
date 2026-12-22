@@ -148,10 +148,15 @@ impl ShellLibrary {
 }
 
 impl LibraryHost for ShellLibrary {
+    fn system_name(&self) -> Option<String> {
+        Some(sync_settings::system_name())
+    }
+
     fn read(&self) -> Result<HostView, HostError> {
         let snapshot = self.snapshot()?;
         Ok(HostView {
-            name: mac_name(),
+            // The hub shows the name the person chose instead, when they did.
+            name: sync_settings::system_name(),
             spaces: library_of(&snapshot).0,
             tabs: presence_of(&snapshot),
             // A list, empty too, tells each device that this Mac takes
@@ -290,32 +295,6 @@ fn settled(applied: Applied, done: SyncLibraryApplied) -> Applied {
     } else {
         applied
     }
-}
-
-/// This Mac's name as its owner set it, read once; "Mac" when unknown.
-fn mac_name() -> String {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        #[cfg(target_os = "macos")]
-        let read = std::process::Command::new("/usr/sbin/scutil")
-            .args(["--get", "ComputerName"])
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok());
-        #[cfg(not(target_os = "macos"))]
-        let read: Option<String> = None;
-        read.map(|name| {
-            name.trim()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(64)
-                .collect::<String>()
-        })
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "Mac".to_owned())
-    })
-    .clone()
 }
 
 fn item_of(tab: &SyncTab) -> LibItem {
@@ -833,7 +812,7 @@ fn note_losses(lost: Vec<SyncLibraryLoss>) -> bool {
     };
     keep_losses(
         &sidecar,
-        &mac_name(),
+        &sync_settings::this_computer_name(&sidecar),
         &lost,
         zephium_sync::auth::now_unix(),
         &mut offer_slot(),

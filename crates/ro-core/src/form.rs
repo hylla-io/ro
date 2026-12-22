@@ -188,6 +188,11 @@ impl FieldKind {
     fn is_password(self) -> bool {
         matches!(self, Self::CurrentPassword | Self::NewPassword)
     }
+
+    /// A name, address, email or phone field: what an address fills.
+    pub fn is_contact(self) -> bool {
+        self.family() == Some(Family::Contact)
+    }
 }
 
 /// Classifies every field of `form`; the result lines up with
@@ -227,7 +232,7 @@ pub fn next_field(form: &Form, kinds: &[FieldKind], filled: usize) -> Option<usi
 }
 
 /// A field a person can see and type into, of a type a fill can reach.
-fn usable(field: &Field) -> bool {
+pub(crate) fn usable(field: &Field) -> bool {
     field.visible && field.editable && fillable(field)
 }
 
@@ -247,7 +252,7 @@ fn text_like(field: &Field) -> bool {
     field.tag == "input" && matches!(field.input_type.as_str(), "" | "text" | "email" | "tel")
 }
 
-fn same_group(a: &Field, b: &Field) -> bool {
+pub(crate) fn same_group(a: &Field, b: &Field) -> bool {
     a.frame_origin == b.frame_origin && a.form == b.form
 }
 
@@ -555,21 +560,6 @@ fn by_words(field: &Field, words: &Words) -> Read {
     if full_name(words) {
         return guess(FullName);
     }
-    if words.has(&[
-        "street",
-        "addressline",
-        "address1",
-        "address2",
-        "addr1",
-        "addr2",
-        "strasse",
-        "straße",
-        "direccion",
-    ]) || (words.word(&["address", "adresse", "rue", "calle"])
-        && !words.word(&["ip", "web", "url", "wallet", "mac"]))
-    {
-        return guess(Street);
-    }
     if words.has(&["postal", "postcode", "zip", "postleitzahl", "codepostal"])
         || words.word(&["plz", "cp"])
     {
@@ -586,6 +576,22 @@ fn by_words(field: &Field, words: &Words) -> Read {
     }
     if words.has(&["country", "countries", "pais", "país"]) || words.word(&["land", "pays"]) {
         return guess(Country);
+    }
+    // After the parts of an address, so "addressCity" is a city.
+    if words.has(&[
+        "street",
+        "addressline",
+        "address1",
+        "address2",
+        "addr1",
+        "addr2",
+        "strasse",
+        "straße",
+        "direccion",
+    ]) || (words.word(&["address", "adresse", "rue", "calle"])
+        && !words.word(&["ip", "web", "url", "wallet", "mac"]))
+    {
+        return guess(Street);
     }
     guess(Unknown)
 }

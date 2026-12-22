@@ -329,6 +329,9 @@ struct ObservedView {
     // Before `view`: it removes its handler while the view lives.
     #[cfg(target_os = "macos")]
     pub(super) autofill_next: Option<crate::platform::macos::autofill_next::AutofillNext>,
+    // Before `view`: it removes its chip and handler while the view lives.
+    #[cfg(target_os = "macos")]
+    pub(super) address_fill: Option<crate::platform::macos::address_fill::AddressFill>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     store_button: store_button::StoreButtonSlot,
     // Before `view`: the Ask panel's reader removes its scripts and
@@ -613,6 +616,9 @@ pub(crate) struct EngineHost {
     /// What each page's room gives it, as the shell last sent it. A page
     /// opened by another starts with its opener's.
     view_protections: HashMap<ItemId, ro_core::protection::EffectiveProtection>,
+    /// The room each page is in, as the shell last sent it; a page in no
+    /// room has None.
+    view_rooms: HashMap<ItemId, Option<ro_core::ids::SpaceId>>,
     /// Windows that keep every page at its whole pane for now (Work).
     #[cfg(target_os = "macos")]
     page_rounding_held: HashSet<WindowId>,

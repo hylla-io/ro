@@ -2746,6 +2746,20 @@ impl EngineHost {
                 &crate::platform::imp::native_webview(&view),
             )
         };
+        // The address fill, where the chip is: never in a private window.
+        #[cfg(target_os = "macos")]
+        let address_fill = if matches!(partition, Partition::Ephemeral(_)) {
+            None
+        } else {
+            let tab = id.clone();
+            crate::platform::macos::address_fill::AddressFill::install(
+                &crate::platform::imp::native_webview(&view),
+                move || {
+                    let id = tab.get();
+                    let _ = super::try_with(move |host| host.fill_address(id));
+                },
+            )
+        };
         // Private windows run no extensions, so their pages carry no button.
         #[cfg(target_os = "macos")]
         let store_button = if matches!(partition, Partition::Ephemeral(_)) {
@@ -3227,6 +3241,8 @@ impl EngineHost {
             _autofill_chip: autofill_chip,
             #[cfg(target_os = "macos")]
             autofill_next,
+            #[cfg(target_os = "macos")]
+            address_fill,
             #[cfg(target_os = "macos")]
             store_button,
             #[cfg(target_os = "windows")]

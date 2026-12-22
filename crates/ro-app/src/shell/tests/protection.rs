@@ -417,3 +417,60 @@ fn each_page_names_the_room_whose_choices_it_follows() {
     // A page the shell does not know is in no room.
     assert_eq!(shell.room_view(ItemId::from(987_654_321)), None);
 }
+
+fn rooms_told(engine: &FakeEngine) -> Vec<(ItemId, Option<SpaceId>)> {
+    engine.set_room.lock().unwrap().clone()
+}
+
+#[test]
+fn each_page_is_told_its_room_once_and_again_when_it_moves() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let home = current(&shell);
+    let home_tab = active_id(&screen);
+    navigate_and_commit(&mut shell, home_tab, "shop.example");
+    let (other, other_tab) = room(&mut shell, &screen, "Other", "news.example");
+    let told = rooms_told(&engine);
+    assert!(told.contains(&(home_tab, Some(home))), "{told:?}");
+    assert!(told.contains(&(other_tab, Some(other))), "{told:?}");
+    for tab in [home_tab, other_tab] {
+        assert_eq!(told.iter().filter(|(id, _)| *id == tab).count(), 1);
+    }
+
+    // Nothing changed: nothing is sent again.
+    shell.reconcile_view_protection();
+    assert_eq!(rooms_told(&engine).len(), told.len());
+
+    // The page moves to the other room and is told so, once.
+    space_op(&mut shell, SpaceCommand::Switch(home));
+    let moved = space_op(
+        &mut shell,
+        SpaceCommand::MoveTab {
+            tab: home_tab,
+            space: other,
+        },
+    );
+    assert_ne!(moved.outcome, OperationOutcome::Rejected);
+    let after = rooms_told(&engine);
+    assert_eq!(after[told.len()..], [(home_tab, Some(other))]);
+}
+
+#[test]
+fn fill_address_asks_the_engine_only_for_the_loaded_page_in_front() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let page = active_id(&screen);
+    let asked = |engine: &FakeEngine| -> Vec<String> {
+        engine
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("fill-address "))
+            .collect()
+    };
+    let run = |shell: &mut Shell| shell.handle_operation(Command::Run("page.fillAddress".into()));
+    assert_eq!(run(&mut shell).outcome, OperationOutcome::NoOp);
+    navigate_and_commit(&mut shell, page, "shop.example");
+    assert_eq!(run(&mut shell).outcome, OperationOutcome::Deferred);
+    assert_eq!(asked(&engine), [format!("fill-address {page}")]);
+    shell.handle_operation(Command::ShowBrowserPage(Some(crate::BrowserPage::Settings)));
+    assert_eq!(run(&mut shell).outcome, OperationOutcome::NoOp);
+    assert_eq!(asked(&engine).len(), 1);
+}

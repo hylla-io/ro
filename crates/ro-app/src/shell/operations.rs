@@ -1158,6 +1158,7 @@ impl Shell {
             "page.viewSource" => self.operation_view_source(),
             "page.save" => self.operation_save_page(),
             "page.autofillPassword" => self.operation_autofill_password(),
+            "page.fillAddress" => self.operation_fill_address(),
             "page.devtools" => active.map_or_else(
                 || operation_result(OperationOutcome::NoOp, OperationReason::NoFocusedWindow),
                 |id| {

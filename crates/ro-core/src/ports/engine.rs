@@ -968,6 +968,12 @@ pub trait Engine {
     fn has_room_protection(&self) -> bool {
         false
     }
+    /// The room the view's page is in, or None for a page in no room. The
+    /// engine keeps it with the view: which address a page is offered first
+    /// follows its room ([`crate::addresses::offers`]).
+    fn set_view_room(&self, _id: ItemId, _room: Option<crate::ids::SpaceId>) -> NativeDispatch {
+        NativeDispatch::Unsupported
+    }
     /// Schedules a navigation on the native UI thread. `false` means the
     /// request was not admitted. An admitted request can still fail before
     /// its identity-bearing native commit, synchronously or asynchronously;
@@ -1130,6 +1136,13 @@ pub trait Engine {
     /// person has said to fill there anyway; the page gets the keyboard back
     /// first.
     fn autofill_insecure_password(&self, _id: ItemId) -> NativeDispatch {
+        NativeDispatch::Unsupported
+    }
+    /// Offers the addresses the page's room offers at the field focused in
+    /// the page, from which the person picks one to fill its form. Nothing
+    /// shows unless the page has the keyboard, the field is a name, address,
+    /// email or phone field, and the room offers an address.
+    fn fill_address(&self, _id: ItemId) -> NativeDispatch {
         NativeDispatch::Unsupported
     }
     /// Starts watching the committed document's icon links: what they name

@@ -13,7 +13,11 @@ vi.mock("../lib/settings-model", async (original) => ({
   showPreviews: false,
 }));
 vi.mock("$domain/tabs", () => ({
-  tabs: { profile: () => ({ id: "profile" }), protectionAvailable: () => true },
+  tabs: {
+    profile: () => ({ id: "profile" }),
+    protectionAvailable: () => true,
+    spaces: () => [],
+  },
 }));
 vi.mock("$domain/permissions", () => ({
   sitePermissions: { list: async () => null, set: vi.fn() },

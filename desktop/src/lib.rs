@@ -66,6 +66,7 @@ pub use work::{
 };
 
 mod about;
+mod addresses;
 mod applet;
 #[cfg(feature = "adblock-qa")]
 mod blocker_bench;
@@ -2098,6 +2099,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             webext::web_extension_review_update,
             browser_credentials::browser_credential_capability,
             browser_credentials::browser_passkey_authorization_request,
+            addresses::addresses_contacts_access,
+            addresses::addresses_contacts_request,
+            addresses::addresses_contacts_find,
+            addresses::addresses_contacts_missing,
             page_permission_respond,
             page_permission_card_host,
             chrome_modal,
@@ -6558,7 +6563,10 @@ fn build_menu(
         .item(&find)
         .item(&item("page.copyLink")?);
     #[cfg(target_os = "macos")]
-    let edit = edit.separator().item(&item("page.autofillPassword")?);
+    let edit = edit
+        .separator()
+        .item(&item("page.autofillPassword")?)
+        .item(&item("page.fillAddress")?);
     let edit = edit.build()?;
     let appearance = SubmenuBuilder::new(handle, menu_text::label("Appearance"))
         .item(&item("theme.system")?)
@@ -7316,6 +7324,10 @@ fn finish_browser_setup(
             .app_setting(ro_core::preferences::AUTOFILL_NEXT_FIELD_KEY)
             .as_deref(),
     ));
+    for key in [ro_core::addresses::BOOK_KEY, ro_core::addresses::OFFER_KEY] {
+        addresses::apply_setting(key, store.app_setting(key).as_deref());
+    }
+    addresses::apply_language();
     updates::schedule_native_checks(app);
     work_models::install(app);
 
@@ -7832,6 +7844,7 @@ fn finish_browser_setup(
                         Some(value),
                     ));
                 }
+                addresses::apply_setting(key, Some(value));
                 if material::theme_changed(key, value) {
                     reinstall_native_materials(&emit_handle);
                 }
@@ -7840,6 +7853,9 @@ fn finish_browser_setup(
                     if keymap.follow_preference(key, value) || language {
                         keymap.rebuild_menu_bar(&emit_handle);
                     }
+                }
+                if key == "ui.language" {
+                    addresses::apply_language();
                 }
             }
             emit_ui_command(&emit_handle, &id);

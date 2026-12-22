@@ -454,6 +454,7 @@ pub(crate) fn install(
             navigation_snapshots: HashMap::new(),
             partitions: HashMap::new(),
             view_protections: HashMap::new(),
+            view_rooms: HashMap::new(),
             #[cfg(target_os = "macos")]
             page_rounding_held: HashSet::new(),
             #[cfg(target_os = "macos")]

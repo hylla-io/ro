@@ -130,6 +130,19 @@ impl Shell {
         mutation_result(native)
     }
 
+    /// Offers the addresses of the room of the page in front at the field
+    /// in focus. Never in a private window: the engine keeps no address
+    /// fill there.
+    pub(super) fn operation_fill_address(&mut self) -> OperationDisposition {
+        let id = match self.loaded_page_in_front() {
+            Ok(id) => id,
+            Err(refused) => return refused,
+        };
+        let mut native = NativeWork::default();
+        native.record(self.engine.fill_address(id));
+        mutation_result(native)
+    }
+
     pub(super) fn on_html_extracted(&mut self, id: ItemId, html: String, truncated: bool) {
         if self.sources.awaiting != Some(id) {
             return;

@@ -228,6 +228,19 @@ impl EngineHost {
         }
     }
 
+    /// Opens the address menu at the field focused in page `id`. Never in a
+    /// private window (no address fill is installed there) or for an agent's
+    /// page (never in `views`).
+    #[cfg(target_os = "macos")]
+    pub(crate) fn fill_address(&self, id: ItemId) {
+        let Some(view) = self.views.get(&id) else {
+            return;
+        };
+        if let Some(fill) = &view.address_fill {
+            fill.open(&crate::platform::imp::native_webview(view));
+        }
+    }
+
     /// The person chose to fill a page that is not encrypted. Answering the
     /// card took the keyboard; the page gets it back, with the field it had.
     #[cfg(target_os = "macos")]

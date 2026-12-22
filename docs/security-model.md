@@ -1740,6 +1740,29 @@ These inherited properties must not be overstated:
   Its username-classification and visibility checks are heuristics: a page that styles a
   field to pass them can be chosen, which at worst puts focus on a field of that page's
   own form; the panel still fills only what the person picks.
+- The address fill (macOS 27; on unless `addresses.offer` is "false"; same views as the
+  chip, never private windows or agent views; encrypted (https) pages only). What ro
+  keeps is one local, unsynced setting (`addresses.book`, checked by
+  `ro_core::addresses::AddressBook::from_setting` on every write): identities typed into
+  ro, or only a Contacts identifier and a label; the app default; and each room's choice
+  (an identity, none, or the app default by hand). A strict room that chose nothing
+  offers nothing. A script in the AutoFill world, top document only, reports only a
+  focused field's box after the person's own press or Tab, and describes the form only
+  when ro asks (as the next-field helper does; never a value). ro shows its native chip
+  only when `ro_core::addresses::can_fill` reads the focused field as a name, address,
+  email or phone field and the room offers an identity; the chip and its menu are
+  outside the page, so a page cannot learn whether any identity exists. Only after the
+  person picks one in the menu (chip or Edit > Fill Address…) does ro read it (a
+  contact through public `CNContactStore` API at that moment; nothing of it is kept) and
+  hand the script the text `ro_core::addresses::plan` names: fields of the focused
+  field's own form, in the top document, a person can see and change, read as name,
+  address, email or phone; never a hidden, other-frame, password, card or unknown
+  field. The script fills them only if the same token is current, the same field still
+  has focus and is visible, and each target is still connected, visible, editable and
+  of a text type that can take the text; each gets the value, `autofilled`, and one
+  untrusted `input` and `change` event. Contacts access is asked for only when the
+  person chooses "Use my card" or "Use a contact…" in Settings
+  (`NSContactsUsageDescription`, `com.apple.security.personal-information.addressbook`).
 - Arbitrary relying-party passkey registration and assertion require Apple's
   managed `com.apple.developer.web-browser.public-key-credential` entitlement.
   The credential boundary reads the current task's exact signed Boolean before

@@ -336,6 +336,21 @@ export const commands = {
 	 *  second request cannot overlap the first.
 	 */
 	browserPasskeyAuthorizationRequest: () => __TAURI_INVOKE<boolean>("browser_passkey_authorization_request"),
+	/**  Reads whether ro may read Contacts. Asks nothing. */
+	addressesContactsAccess: () => __TAURI_INVOKE<ContactsAccessView>("addresses_contacts_access"),
+	/**
+	 *  Shows the system's request for Contacts, when the person was not asked
+	 *  yet, and answers what they chose. Only the person's own press in
+	 *  Settings calls this.
+	 */
+	addressesContactsRequest: () => __TAURI_INVOKE<ContactsAccessView>("addresses_contacts_request"),
+	/**  Contacts whose name matches `query`: identifier and name only. */
+	addressesContactsFind: (query: string) => __TAURI_INVOKE<ContactChoiceView[]>("addresses_contacts_find", { query }),
+	/**
+	 *  Which of `ids` name no contact ro can read now: deleted, or Contacts no
+	 *  longer allowed. "me" stands for the person's own card.
+	 */
+	addressesContactsMissing: (ids: string[]) => __TAURI_INVOKE<string[]>("addresses_contacts_missing", { ids }),
 	/**
 	 *  Answers only the exact Shell-projected foreground page request. Origin and
 	 *  capability names are intentionally absent: chrome can choose a disposition
@@ -1348,6 +1363,17 @@ export type ClosedTabView = {
 	title: string,
 	icon: IconRef | null,
 };
+
+/**  A contact the person may choose: its identifier and name, never more. */
+export type ContactChoiceView = {
+	id: string,
+	name: string,
+};
+
+/**  Whether ro may read the person's Contacts. */
+export type ContactsAccessView = "allowed" | "refused" | "not_asked" |
+/**  This platform has no Contacts ro can read. */
+"unavailable";
 
 export type DefaultBrowserStatus = {
 	is_default: boolean,

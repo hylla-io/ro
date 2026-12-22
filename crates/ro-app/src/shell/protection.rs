@@ -19,6 +19,8 @@ pub(super) struct ProtectionState {
     sent: std::cell::RefCell<HashMap<ItemId, EffectiveProtection>>,
     /// Whether each window keeps its pages at their whole pane, as last sent.
     held: std::cell::RefCell<HashMap<WindowId, bool>>,
+    /// The room each live view was last told it is in.
+    rooms: std::cell::RefCell<HashMap<ItemId, Option<SpaceId>>>,
     /// The common size each page shows at, in CSS pixels, while its room
     /// rounds the page size; as the engine reports it.
     rounded_sizes: std::cell::RefCell<HashMap<ItemId, (u32, u32)>>,
@@ -114,6 +116,14 @@ impl Shell {
         }
     }
 
+    /// The room the page of item `id` is in; None for a page in no room.
+    fn room_of(&self, id: ItemId) -> Option<SpaceId> {
+        match self.items.get(id).map(|item| item.placement) {
+            Some(Placement::Favorites { space } | Placement::Space { space, .. }) => Some(space),
+            _ => None,
+        }
+    }
+
     /// What a page of item `id` gets now.
     pub(super) fn protection_of(&self, id: ItemId) -> EffectiveProtection {
         resolve(
@@ -176,6 +186,27 @@ impl Shell {
         }
         drop(sent);
         self.reconcile_insecure_hosts();
+        self.reconcile_view_rooms();
+    }
+
+    /// Tells each live view whose room changed which room it is in now;
+    /// forgets views that are gone. A view the engine did not admit yet is
+    /// told again on the next pass.
+    fn reconcile_view_rooms(&self) {
+        let Ok(mut rooms) = self.protection.rooms.try_borrow_mut() else {
+            return;
+        };
+        let live: HashSet<ItemId> = self.items.view_ids().into_iter().collect();
+        rooms.retain(|id, _| live.contains(id));
+        for id in live {
+            let now = self.room_of(id);
+            if rooms.get(&id) == Some(&now) {
+                continue;
+            }
+            if self.engine.set_view_room(id, now) != NativeDispatch::Rejected {
+                rooms.insert(id, now);
+            }
+        }
     }
 
     /// An app setting was stored. A protection default that changed reaches

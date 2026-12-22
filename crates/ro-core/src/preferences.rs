@@ -79,6 +79,8 @@ pub const KEYS: &[&str] = &[
     EXTENSION_UPDATE_CHECKS,
     AUTOFILL_NEXT_FIELD_KEY,
     HTTPS_WARNING_KEY,
+    crate::addresses::OFFER_KEY,
+    crate::addresses::BOOK_KEY,
 ];
 
 /// The app's default for rounding a page's size down to a common one, in
@@ -393,6 +395,10 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-'))
         }
         EXTENSION_UPDATE_CHECKS => matches!(value, "allowed" | "refused"),
+        // Every identity, the app's default and each room's choice, or none.
+        crate::addresses::BOOK_KEY => {
+            value.is_empty() || crate::addresses::AddressBook::from_setting(value).is_some()
+        }
         "search.suggestions"
         | "ui.reduce-motion"
         | "ui.newtab-greeting"
@@ -425,6 +431,7 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
         | COPY_CLEAN_LINKS_KEY
         | AUTOFILL_NEXT_FIELD_KEY
         | HTTPS_WARNING_KEY
+        | crate::addresses::OFFER_KEY
         | "focus.breaks" => {
             matches!(value, "true" | "false")
         }
@@ -552,6 +559,24 @@ mod tests {
             assert!(!https_warning(value), "{value:?}");
         }
         assert!(https_warning(Some("true")));
+    }
+
+    #[test]
+    fn the_address_settings_are_known_keys_with_checked_values() {
+        use crate::addresses::{BOOK_KEY, OFFER_KEY};
+        assert_eq!((OFFER_KEY, BOOK_KEY), ("addresses.offer", "addresses.book"));
+        assert!(KEYS.contains(&OFFER_KEY) && KEYS.contains(&BOOK_KEY));
+        assert!(value_allowed(OFFER_KEY, "true") && value_allowed(OFFER_KEY, "false"));
+        assert!(!value_allowed(OFFER_KEY, "on"));
+        assert!(value_allowed(BOOK_KEY, ""));
+        assert!(value_allowed(BOOK_KEY, r#"{"identities":[]}"#));
+        assert!(value_allowed(
+            BOOK_KEY,
+            r#"{"identities":[{"id":"a","label":"Home","source":{"kind":"me"}}],"default":"a"}"#
+        ));
+        for refused in ["x", "[]", r#"{"default":"gone"}"#] {
+            assert!(!value_allowed(BOOK_KEY, refused), "{refused}");
+        }
     }
 
     #[test]

@@ -1,7 +1,8 @@
 // The report's data: schema checks, the public view, merging, summary and diff.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allChecks, cytScreenSize, diffPublished, isCommonSize, mergePublished, pageSizeChecks, publicSection, sizeChecks, summarize, trackerOutcome, validate, HIDDEN } from './lib/report.mjs';
+import { allChecks, cookieListObserved, cookieListPass, cytScreenSize, diffPublished, isCommonSize, mergePublished, pageSizeChecks, publicSection, sizeChecks, summarize, trackerOutcome, validate, HIDDEN } from './lib/report.mjs';
+import { COOKIE_PROBE, probeHosts, probePage } from './lib/probes.mjs';
 import { cyt, device, results } from './fixtures.mjs';
 
 test('a complete run matches the schema; broken ones say what is wrong', () => {
@@ -202,4 +203,31 @@ test('a run with the rounded page size keeps its rows, checks its EFF run and hi
   assert.equal(zone.value, HIDDEN);
   run.mac.cyt.rounded.rows[0].bits = 'many';
   assert.deepEqual(validate(run), ['mac.cyt.rounded.rows[0]: needs name, value, bits and oneIn']);
+});
+
+test('the cookie list passes only when the consent script loads with it off and is blocked with it on', () => {
+  for (const [seen, observed, pass] of [
+    [{ off: 'load', on: 'error', settledAfterMs: 2100 }, 'off: load, on: error after 2.1 s', true],
+    [{ off: 'load', on: 'load', settledAfterMs: null }, 'off: load, on: load', false],
+    // Blocked with it off too: a base list blocks it, so it proves nothing.
+    [{ off: 'error', on: 'error', settledAfterMs: 1000 }, 'off: error, on: error after 1.0 s', false],
+    [{ off: null, on: 'error', settledAfterMs: 1000 }, 'off: no report, on: error after 1.0 s', false],
+    [null, 'not measured', null],
+  ]) {
+    assert.equal(cookieListObserved(seen), observed);
+    assert.equal(cookieListPass(seen), pass);
+  }
+  const run = results();
+  run.mac.probes.cookieList = { off: 'load', on: 'error', settledAfterMs: 3000 };
+  const row = allChecks(run).find((c) => c.id === 'cookie-list');
+  assert.deepEqual([row.label, row.expected, row.pass], ['Cookie list on: a listed consent script is blocked; off: it loads', 'off: load, on: error', true]);
+  assert.equal(allChecks(results()).find((c) => c.id === 'cookie-list'), undefined);
+});
+
+test('the cookie page loads only the listed consent script, and the tracker page never does', () => {
+  const page = probePage('t', { cookie: true });
+  assert.ok(page.includes(COOKIE_PROBE.url));
+  assert.ok(!page.includes('google-analytics'));
+  assert.ok(!probePage('t').includes(COOKIE_PROBE.url));
+  assert.ok(!probeHosts().includes(new URL(COOKIE_PROBE.url).host));
 });

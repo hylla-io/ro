@@ -464,6 +464,8 @@ impl EngineHost {
             .get(&profile)
             .and_then(|p| p.applied.as_ref())
             .and_then(|p| p.cosmetics.clone());
+        #[cfg(target_os = "macos")]
+        let provider = provider.map(|base| self.optional_document_styles(id, base));
         let page_style = self.page_style_for(profile, &url);
         let key = StyleKey {
             epoch,

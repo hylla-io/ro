@@ -57,7 +57,7 @@ export async function startServer({ log = () => {} } = {}) {
     const { ip, name } = bases();
     switch (path) {
       case 'probe':
-        return html(probePage(tag ?? 'untagged', { light: url.searchParams.get('light') === '1' }));
+        return html(probePage(tag ?? 'untagged', { light: url.searchParams.get('light') === '1', cookie: url.searchParams.get('cookie') === '1' }));
       case 'ua':
         // Opened in another browser (Safari in a simulator): only its
         // request's User-Agent header is wanted, kept in requests.

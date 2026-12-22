@@ -24,6 +24,8 @@ impl EngineHost {
             self.view_protections.insert(id, protection);
             #[cfg(target_os = "macos")]
             self.relayout_rounding(id);
+            #[cfg(target_os = "macos")]
+            self.optional_lists_changed(id);
         }
     }
 }

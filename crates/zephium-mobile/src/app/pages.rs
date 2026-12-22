@@ -38,6 +38,7 @@ use crate::contract::{PaneRect, Settings};
 use crate::data_store::Store;
 use crate::layout::{Fit, Layout, PageRect, Placement};
 use crate::model::NEW_TAB_URL;
+use crate::optional_lists::OptionalLists;
 use crate::page_link::{self, PageLink};
 use crate::pencil_event::support_script;
 use crate::shortcuts::{self, Shortcut};
@@ -64,6 +65,9 @@ struct Page {
     /// ([`set_protection`]). Its `round_page_size` sizes the view
     /// ([`sized`]); a change never reloads the page.
     protection: EffectiveProtection,
+    /// Whether the cookie-banner list is attached to the view now
+    /// ([`crate::optional_lists`]).
+    cookie_list: bool,
 }
 
 #[derive(Default)]
@@ -72,6 +76,10 @@ struct Pages {
     /// `None` until the chrome reports its first layout; pages stay hidden.
     layout: Option<Layout>,
     rules: Option<Retained<WKContentRuleList>>,
+    /// The cookie-banner list once made, and where it stands: attached to
+    /// each view whose room turns it on, never waited for.
+    cookie_rules: Option<Retained<WKContentRuleList>>,
+    optional: OptionalLists,
     /// The blocking switch and the rule list, and the loads waiting for them:
     /// with blocking on, no page load starts before the list is attached to
     /// its view. A view whose load waits stays hidden.
@@ -581,6 +589,21 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
             unsafe { view.manager().addContentRuleList(rules) };
         }
     }
+    // A room that turns the cookie-banner list on gets it before the load,
+    // when it is ready; the load never waits for it.
+    let cookie_list = match &pages.cookie_rules {
+        Some(rules)
+            if pages
+                .optional
+                .carries(pages.gate.active(), protection.cookie_banners) =>
+        {
+            // SAFETY: a compiled rule list added to this view's controller,
+            // on the main thread.
+            unsafe { view.manager().addContentRuleList(rules) };
+            true
+        }
+        _ => false,
+    };
     let ui = PageUiDelegate::install(mtm, app.clone(), id.to_owned(), private, &web);
     ui::enable_find(&web);
     if let Some(placed) = placement(&root, pages.layout) {
@@ -616,8 +639,10 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
             zoom: 1.0,
             store,
             protection,
+            cookie_list,
         },
     );
+    want_cookie_list(app, pages);
 }
 
 /// Where a tab's page may be built, as far as is known.
@@ -731,6 +756,7 @@ pub(crate) fn set_protection(app: &AppHandle, id: String, protection: EffectiveP
                 place(app, &mut pages);
             }
         });
+        sync_cookie_list(app);
     });
 }
 
@@ -1292,6 +1318,7 @@ pub(crate) fn page_state(
                 serde_json::json!({
                     "protection": page.protection,
                     "frame": [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
+                    "cookie_list": page.cookie_list,
                     "zoom": page.zoom,
                     "pageZoom": zoom,
                     "findVisible": find_visible,
@@ -1490,6 +1517,89 @@ impl blocker_gate::Views for GateViews<'_> {
 /// ([`blocker_gate::Plan`]). On the main thread, with the map free.
 fn run_gate(app: &AppHandle, change: impl FnOnce(&mut Gate) -> Plan) {
     blocker_gate::run(&GateViews(app), change);
+    // Blocking came on, or went off: the cookie-banner list follows.
+    sync_cookie_list(app);
+}
+
+/// Starts making the cookie-banner list when a page's room wants it and
+/// the launch wait is over ([`OptionalLists::start`]). Inside a borrow of
+/// [`PAGES`]: the making starts on a later turn of the main thread.
+fn want_cookie_list(app: &AppHandle, pages: &mut Pages) {
+    let wanted = pages
+        .views
+        .values()
+        .any(|page| page.protection.cookie_banners);
+    if !pages.optional.start(pages.gate.active(), wanted) {
+        return;
+    }
+    let later = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("zephium-cookie-start".into())
+        .spawn(move || on_main(&later, super::blocking::start_cookie_list));
+    if let Err(error) = spawned {
+        eprintln!("zephium-mobile: cookie-banner list not started: {error}");
+        pages.optional.failed();
+    }
+}
+
+/// Attaches the cookie-banner list to each view whose room turns it on and
+/// removes it from the rest, and starts making it when it is wanted. On the
+/// main thread with the page map free.
+fn sync_cookie_list(app: &AppHandle) {
+    PAGES.with_borrow_mut(|pages| {
+        apply_cookie_rules(pages);
+        want_cookie_list(app, pages);
+    });
+}
+
+/// Attaches or removes the cookie-banner list where a view's room, or the
+/// blocking switch, asks for a change ([`OptionalLists::changes`]).
+fn apply_cookie_rules(pages: &mut Pages) {
+    let Some(rules) = pages.cookie_rules.clone() else {
+        return;
+    };
+    let changes = pages.optional.changes(
+        pages.gate.active(),
+        pages.views.iter().map(|(id, page)| {
+            (
+                id.as_str(),
+                page.protection.cookie_banners,
+                page.cookie_list,
+            )
+        }),
+    );
+    for (id, attach) in changes {
+        let Some(page) = pages.views.get_mut(&id) else {
+            continue;
+        };
+        let controller = page.view.manager();
+        // SAFETY: adding or removing a compiled rule list on a view's own
+        // controller, on the main thread.
+        unsafe {
+            if attach {
+                controller.addContentRuleList(&rules);
+            } else {
+                controller.removeContentRuleList(&rules);
+            }
+        }
+        page.cookie_list = attach;
+    }
+}
+
+/// The cookie-banner list is made; on the main thread with the page map
+/// free. It is attached to each view whose room turns it on.
+pub(crate) fn cookie_rules_ready(app: &AppHandle, rules: Retained<WKContentRuleList>) {
+    PAGES.with_borrow_mut(|pages| {
+        pages.cookie_rules = Some(rules);
+        pages.optional.ready();
+    });
+    sync_cookie_list(app);
+}
+
+/// The cookie-banner list cannot be made in this run; pages go on with the
+/// ad and tracker list alone.
+pub(crate) fn cookie_rules_failed(_app: &AppHandle) {
+    PAGES.with_borrow_mut(|pages| pages.optional.failed());
 }
 
 /// After [`RULES_WAIT`], pages stop waiting for a rule list still being made.

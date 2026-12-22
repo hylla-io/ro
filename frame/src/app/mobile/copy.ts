@@ -90,7 +90,7 @@ export const copy = {
     "Off until you turn it on. A strict room removes tracking codes, blocks cookie banners, asks sites not to sell or share your data, and sends no referrer to other sites. Rooms that use the app setting get this.",
   blockCookieBanners: "Block cookie banners",
   blockCookieBannersHelp:
-    "Off until you turn it on. Hides many cookie consent pop-ups. Rooms that use the app setting get this.",
+    "Off until you turn it on. Stops many cookie consent scripts, so their pop-ups do not appear. A pop-up a site draws itself can still show. Rooms that use the app setting get this.",
   copyCleanLinks: "Copy links without tracking codes",
   copyCleanLinksHelp:
     "On until you turn it off. When you copy or share a link in ro, codes that only identify the click, such as utm_source and fbclid, are left out. Copy link with tracking codes keeps them.",

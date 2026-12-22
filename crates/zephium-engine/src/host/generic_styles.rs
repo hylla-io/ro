@@ -126,6 +126,8 @@ mod supported {
             else {
                 return;
             };
+            #[cfg(target_os = "macos")]
+            let provider = self.optional_document_styles(id, provider);
             let state = view.content_styles.clone();
             let Some((key, fingerprint, token, visibility_revision)) = state.begin_generic() else {
                 return;

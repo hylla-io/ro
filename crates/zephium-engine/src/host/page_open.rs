@@ -252,6 +252,8 @@ impl EngineHost {
             self.keep_view_protection(child, protection);
         }
         self.views.insert(child, view);
+        #[cfg(target_os = "macos")]
+        self.optional_lists_changed(child);
         permit.emit(
             &self.sink,
             EngineEvent::NativeTabOpened {

@@ -458,6 +458,8 @@ pub(crate) fn install(
             view_protections: HashMap::new(),
             #[cfg(target_os = "macos")]
             page_rounding_held: HashSet::new(),
+            #[cfg(target_os = "macos")]
+            optional_lists: Default::default(),
             profile_persistence_classes: HashMap::new(),
             login_set_owners: HashMap::new(),
             content_policies: HashMap::new(),

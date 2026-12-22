@@ -2296,6 +2296,26 @@ impl WebviewEngine {
 
     /// Keeps the compiled rule lists with these digests through the native
     /// cache's collection, as the blocker's cache still names them.
+    /// Registers `demand`, told on the main thread whether any open page's
+    /// room asks for an optional list (the cookie-banner list) now. It must
+    /// only hand work elsewhere.
+    #[cfg(target_os = "macos")]
+    pub fn set_optional_list_demand(&self, demand: Arc<dyn Fn(bool) + Send + Sync>) {
+        self.run(move || {
+            let _ = host::try_with(move |engine| engine.set_optional_list_demand(demand));
+        });
+    }
+
+    /// The cookie-banner list, compiled for WebKit by its own blocker. Pages
+    /// whose room turns it on get it when WebKit has compiled it; nothing
+    /// reloads.
+    #[cfg(target_os = "macos")]
+    pub fn set_optional_cookie_rules(&self, rules: Arc<ContentRules>) {
+        self.run(move || {
+            let _ = host::try_with(move |engine| engine.set_optional_cookie_rules(rules));
+        });
+    }
+
     pub fn retain_content_rule_cache_digests(&self, digests: Vec<[u8; 32]>) {
         #[cfg(not(target_os = "windows"))]
         self.run(move || {

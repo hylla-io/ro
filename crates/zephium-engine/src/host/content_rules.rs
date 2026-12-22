@@ -415,6 +415,7 @@ impl EngineHost {
                 .get(&job.digest)
                 .is_some_and(|waiters| !waiters.is_empty());
             if has_waiters
+                || self.optional_list_awaits(&job.digest)
                 || self
                     .content_rule_preflight
                     .as_ref()
@@ -574,6 +575,8 @@ impl EngineHost {
             };
             self.finish_content_policy_compilation(profile, generation, result);
         }
+        #[cfg(target_os = "macos")]
+        self.settle_optional_list(digest, result.as_ref().ok().cloned());
         let Some(DeclarativeContentPolicyMaintenance::Compilation(active)) =
             self.active_declarative_content_policy_maintenance.take()
         else {
@@ -968,6 +971,10 @@ impl EngineHost {
         {
             return true;
         }
+        #[cfg(target_os = "macos")]
+        if self.optional_lists.protects(digest) {
+            return true;
+        }
         if self.content_policies.values().any(|state| {
             state
                 .applied
@@ -1008,9 +1015,24 @@ impl EngineHost {
             .is_some_and(|native| native.strong_count() != 0)
     }
 
+    /// Whether an optional list, such as the cookie-banner list, waits for
+    /// the compiler job of `digest`.
+    #[cfg(not(target_os = "windows"))]
+    fn optional_list_awaits(&self, digest: &[u8; 32]) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.optional_lists.awaits(digest);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = digest;
+            false
+        }
+    }
+
     #[cfg(not(target_os = "windows"))]
     fn fail_unstarted_declarative_content_policy(&mut self, job: DeclarativeContentPolicyJob) {
         self.finish_content_rule_preflight(job.digest, ContentRuleValidationOutcome::Unavailable);
+        #[cfg(target_os = "macos")]
+        self.settle_optional_list(job.digest, None);
         self.release_declarative_content_policy_bytes(job.encoded_bytes);
         let waiters = self
             .declarative_content_policy_compilations
@@ -1104,6 +1126,8 @@ impl EngineHost {
                 digest: native_digest,
             });
             self.set_profile_navigation(profile, navigation);
+            #[cfg(target_os = "macos")]
+            self.sync_profile_optional_lists(profile);
             self.refresh_profile_document_styles(profile);
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             if self.wait_for_scriptlets(profile, generation) {
@@ -1344,6 +1368,8 @@ impl EngineHost {
             digest: native_digest,
         });
         self.set_profile_navigation(profile, navigation);
+        #[cfg(target_os = "macos")]
+        self.sync_profile_optional_lists(profile);
         self.refresh_profile_document_styles(profile);
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if self.wait_for_scriptlets(profile, generation) {
@@ -1503,6 +1529,8 @@ impl EngineHost {
             self.content_rule_preflight.take();
             self.preflight_cache_digests.clear();
         }
+        #[cfg(target_os = "macos")]
+        self.shut_optional_lists();
         self.content_policies.clear();
         self.declarative_content_policy_cache.clear();
         self.declarative_content_policy_compilations.clear();

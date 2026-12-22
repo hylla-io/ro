@@ -40,6 +40,22 @@ test.each([
   await expect.element(page.getByRole("button")).not.toBeInTheDocument();
 });
 
+test.each([
+  [[], "Keys: Work keys. No computer has keys for this set."],
+  [["my-studio"], "Keys: Work keys. Keys are on my-studio only."],
+  [["my-studio", "my-air"], "Keys: Work keys. Keys are on my-studio, my-air."],
+])("the room names its key set and where its keys are: %j", async (on, line) => {
+  await render(RoomRunsOn, {
+    runs: { space: "work", on: "my-mac", fallback: "none", keys: "Work keys", keys_on: on },
+  });
+  await expect.element(page.getByText(line)).toBeVisible();
+});
+
+test("a room with each computer's own keys names no key set", async () => {
+  await render(RoomRunsOn, { runs: { space: "work", on: "my-mac", fallback: "none" } });
+  await expect.element(page.getByText(/^Keys:/u)).not.toBeInTheDocument();
+});
+
 test("a fallback word this build does not know shows no line for it", async () => {
   await render(RoomRunsOn, {
     runs: { space: "work", on: "my-mac", kind: null, fallback: "nearest" },

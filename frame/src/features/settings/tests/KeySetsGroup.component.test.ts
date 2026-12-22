@@ -1,0 +1,191 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { render } from "vitest-browser-svelte";
+import { page, userEvent } from "vitest/browser";
+import type { KeySetsStatus, KeySetView } from "$shared/ipc/bindings";
+import { pressTab } from "$shared/testing/keyboard";
+import KeySetsGroup from "../components/KeySetsGroup.svelte";
+
+const native = vi.hoisted(() => ({
+  status: vi.fn<() => Promise<KeySetsStatus | null>>(),
+  add: vi.fn<(name: string) => Promise<KeySetsStatus | null>>(),
+  rename: vi.fn<(set: string, name: string) => Promise<KeySetsStatus | null>>(),
+  remove: vi.fn<(set: string) => Promise<KeySetsStatus | null>>(),
+  setProviders: vi.fn<(set: string, providers: unknown[]) => Promise<KeySetsStatus | null>>(),
+  enterKey:
+    vi.fn<(set: string, provider: string, secret: string) => Promise<KeySetsStatus | null>>(),
+  clearKey: vi.fn<(set: string, provider: string) => Promise<KeySetsStatus | null>>(),
+}));
+vi.mock("$domain/key-sets", async (original) => ({
+  ...(await original<typeof import("$domain/key-sets")>()),
+  keySets: native,
+}));
+vi.mock("$domain/tabs", async (original) => {
+  const real = await original<typeof import("$domain/tabs")>();
+  return { ...real, tabs: { ...real.tabs, spaces: () => [{ id: "r1", name: "Work" }] } };
+});
+
+const SECRET = "sk-test-typed-here";
+
+function workKeys(overrides: Partial<KeySetView> = {}): KeySetView {
+  return {
+    id: "s1",
+    name: "Work keys",
+    providers: [{ provider: "open_ai", endpoint: null, models: ["gpt-x"], key_here: false }],
+    standing: { kind: "on", names: ["my-studio"] },
+    only_on: null,
+    only_here: false,
+    rooms: ["r1"],
+    ...overrides,
+  };
+}
+
+function status(sets: KeySetView[], overrides: Partial<KeySetsStatus> = {}): KeySetsStatus {
+  return { shows: true, can_keep: true, sets, fault: null, ...overrides };
+}
+
+afterEach(() => {
+  for (const each of Object.values(native)) each.mockReset();
+});
+
+test("with one computer no key set shows", async () => {
+  native.status.mockResolvedValue(status([], { shows: false }));
+  const screen = await render(KeySetsGroup);
+  await expect.poll(() => native.status.mock.calls.length).toBe(1);
+  expect(screen.container.textContent?.trim()).toBe("");
+});
+
+test("each set says where its keys are and which rooms use it, in words", async () => {
+  native.status.mockResolvedValue(
+    status([
+      workKeys(),
+      workKeys({
+        id: "s2",
+        name: "Home keys",
+        standing: { kind: "nobody" },
+        rooms: [],
+        only_on: "my-mac",
+        only_here: true,
+      }),
+    ]),
+  );
+  await render(KeySetsGroup);
+  const group = page.getByRole("region", { name: "Key sets" });
+  await expect.element(group.getByRole("heading", { name: "This computer's keys" })).toBeVisible();
+  await expect.element(group.getByText("Keys are on my-studio only.")).toBeVisible();
+  await expect.element(group.getByText("Used by Work.")).toBeVisible();
+  await expect.element(group.getByText("No computer has keys for this set.")).toBeVisible();
+  await expect
+    .element(
+      group.getByText("It uses a server on this computer, so only this computer can use it."),
+    )
+    .toBeVisible();
+  // Keyboard: each set's buttons in order, named by the set.
+  (group.getByRole("button", { name: "Providers of Work keys" }).element() as HTMLElement).focus();
+  await pressTab();
+  await expect.element(group.getByRole("button", { name: "Rename Work keys" })).toHaveFocus();
+  await pressTab();
+  await expect.element(group.getByRole("button", { name: "Remove Work keys" })).toHaveFocus();
+});
+
+test("a set is added by name, and a name another set has is refused in words", async () => {
+  native.status.mockResolvedValue(status([]));
+  native.add.mockResolvedValueOnce(status([workKeys()], { fault: "taken" }));
+  native.add.mockResolvedValueOnce(status([workKeys(), workKeys({ id: "s2", name: "Home keys" })]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Add a key set" }).click();
+  const field = page.getByRole("textbox", { name: "Name of the new key set" });
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard("Work keys{Enter}");
+  expect(native.add).toHaveBeenLastCalledWith("Work keys");
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Another key set has that name.");
+  await field.fill("Home keys");
+  await userEvent.keyboard("{Enter}");
+  expect(native.add).toHaveBeenLastCalledWith("Home keys");
+  await expect.element(page.getByText("Home keys added.")).toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Add a key set" })).toHaveFocus();
+});
+
+test("removing a set rooms use asks first and names the rooms", async () => {
+  native.status.mockResolvedValue(status([workKeys()]));
+  native.remove.mockResolvedValue(status([]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Remove Work keys" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove Work keys?" });
+  await expect.element(dialog).toBeVisible();
+  await expect
+    .element(
+      dialog.getByText("Rooms that use it: Work. They will use each computer's own keys instead."),
+    )
+    .toBeVisible();
+  expect(native.remove).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Remove key set" }).click();
+  expect(native.remove).toHaveBeenCalledWith("s1");
+  await expect.element(page.getByText("Work keys removed.")).toBeInTheDocument();
+});
+
+test("a key typed for a set goes to native once and never stays on the page", async () => {
+  native.status.mockResolvedValue(status([workKeys()]));
+  native.enterKey.mockResolvedValue(
+    status([
+      workKeys({
+        standing: { kind: "here" },
+        providers: [{ provider: "open_ai", endpoint: null, models: ["gpt-x"], key_here: true }],
+      }),
+    ]),
+  );
+  const screen = await render(KeySetsGroup);
+  const providers = page.getByRole("button", { name: "Providers of Work keys" });
+  await providers.click();
+  await expect.element(providers).toHaveAttribute("aria-expanded", "true");
+  await expect.element(page.getByText("No key on this computer")).toBeVisible();
+  await expect.element(page.getByRole("textbox", { name: "Model" })).toHaveValue("gpt-x");
+  await page.getByRole("button", { name: "Enter the OpenAI key for Work keys" }).click();
+  const field = page.getByLabelText("OpenAI key for Work keys");
+  await expect.element(field).toHaveFocus();
+  await expect.element(field).toHaveAttribute("type", "password");
+  await userEvent.keyboard(`${SECRET}{Enter}`);
+  expect(native.enterKey).toHaveBeenCalledWith("s1", "open_ai", SECRET);
+  await expect.element(page.getByText("OpenAI key saved on this computer.")).toBeInTheDocument();
+  await expect.element(page.getByText("Keys are on this computer.")).toBeVisible();
+  await expect.element(page.getByText("Key saved on this computer", { exact: true })).toBeVisible();
+  expect(screen.container.innerHTML).not.toContain(SECRET);
+  await expect
+    .element(page.getByRole("button", { name: "Enter the OpenAI key for Work keys" }))
+    .toHaveFocus();
+});
+
+test("a provider is added from the list and its model is saved", async () => {
+  native.status.mockResolvedValue(status([workKeys()]));
+  native.setProviders.mockResolvedValue(status([workKeys()]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  await page.getByRole("textbox", { name: "Model" }).fill("gpt-z");
+  await page.getByRole("button", { name: "Save OpenAI in Work keys" }).click();
+  expect(native.setProviders).toHaveBeenLastCalledWith("s1", [
+    { provider: "open_ai", endpoint: null, models: ["gpt-z"] },
+  ]);
+  await page.getByRole("button", { name: "Remove OpenAI from Work keys" }).click();
+  expect(native.setProviders).toHaveBeenLastCalledWith("s1", []);
+});
+
+test("a set on another computer's server and a computer that keeps no keys say so", async () => {
+  native.status.mockResolvedValue(
+    status([workKeys({ only_on: "my-studio", standing: { kind: "on", names: ["my-studio"] } })], {
+      can_keep: false,
+    }),
+  );
+  await render(KeySetsGroup);
+  await expect.element(page.getByText("Keys cannot be kept on this computer yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  await expect
+    .element(
+      page.getByText(
+        "It uses a server on my-studio, so only my-studio can use it. Change its providers on my-studio.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByRole("textbox", { name: "Model" })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Enter the OpenAI key for Work keys" }))
+    .not.toBeInTheDocument();
+});

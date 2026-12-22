@@ -72,6 +72,8 @@ pub(crate) enum AgentPassedWhy {
     Gone,
     /// It lacks what the work needs.
     Missing,
+    /// It has no keys for the room's key set.
+    NoKeys,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
@@ -109,6 +111,10 @@ pub(crate) struct RoomAgentWork {
     pub(crate) now: AgentWorkNow,
     /// The last change was not kept.
     pub(crate) failed: bool,
+    /// The key set the room uses; None: this computer's keys.
+    pub(crate) key_set: Option<String>,
+    /// The key sets a room may use, with where their keys are.
+    pub(crate) key_sets: Vec<sync_key_sets::RoomKeySet>,
 }
 
 impl RoomAgentWork {
@@ -119,6 +125,8 @@ impl RoomAgentWork {
             fallback: AgentFallback::Usual,
             now: AgentWorkNow::Here,
             failed: false,
+            key_set: None,
+            key_sets: Vec::new(),
         }
     }
 }
@@ -155,7 +163,13 @@ fn passed_of(passed: &[(DeviceId, Unavailable)]) -> Vec<AgentPassed> {
                 Unavailable::NotHeard => AgentPassedWhy::NotHeard,
                 Unavailable::NotAllowed => AgentPassedWhy::NotAllowed,
                 Unavailable::Unknown | Unavailable::Removed => AgentPassedWhy::Gone,
-                Unavailable::Missing(_) => AgentPassedWhy::Missing,
+                Unavailable::Missing(need) => {
+                    if ro_sync::household::key_sets::set_of_need(need).is_some() {
+                        AgentPassedWhy::NoKeys
+                    } else {
+                        AgentPassedWhy::Missing
+                    }
+                }
             },
         })
         .collect()
@@ -164,6 +178,12 @@ fn passed_of(passed: &[(DeviceId, Unavailable)]) -> Vec<AgentPassed> {
 /// The room editor's view of room `space`.
 fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
     let (assignment, now) = overview.room(space);
+    let (key_set, key_sets) = sync_key_sets::room_keys(
+        &overview.household,
+        &overview.own,
+        &overview.computers,
+        space,
+    );
     let fallback = match assignment.as_ref().map(|a| &a.fallback) {
         None | Some(Fallback::Usual) => AgentFallback::Usual,
         Some(Fallback::None) => AgentFallback::None,
@@ -187,6 +207,8 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
             },
         },
         failed: false,
+        key_set,
+        key_sets,
     }
 }
 
@@ -326,6 +348,31 @@ pub(crate) async fn room_agent_work_set(
             change(|sidecar, me| {
                 agent_work::set_room(sidecar, me, &space, &runner, fallback, &hushall_clock())
             })
+        });
+        room_now(&space, !kept)
+    })
+    .await
+    .unwrap_or_else(|_| RoomAgentWork::none())
+}
+
+/// Names the key set room `space` uses; None: this computer's keys.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn room_key_set_set(
+    caller: WebviewWindow,
+    space: String,
+    set: Option<String>,
+) -> RoomAgentWork {
+    if !authorize(&caller, CallerPolicy::Main, "room_key_set_set") {
+        return RoomAgentWork::none();
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let kept = change(|sidecar, me| {
+            if sync_key_sets::set_room_keys(sidecar, me, &space, set.as_deref()) {
+                Ok(())
+            } else {
+                Err(EditError::Refused)
+            }
         });
         room_now(&space, !kept)
     })
@@ -502,6 +549,18 @@ mod tests {
             assert_eq!(read.now, now, "{room:?}");
             assert_eq!(read.computers.len(), 3);
         }
+    }
+
+    #[test]
+    fn a_computer_without_the_rooms_keys_is_passed_over_for_that_reason() {
+        let passed = passed_of(&[
+            (id("air"), Unavailable::Missing("keys:s1".into())),
+            (id("mini"), Unavailable::Missing("gpu".into())),
+        ]);
+        let whys: Vec<_> = passed.iter().map(|each| each.why).collect();
+        assert_eq!(whys, [AgentPassedWhy::NoKeys, AgentPassedWhy::Missing]);
+        let room = room_of(&overview(household(None)), "work");
+        assert_eq!((room.key_set, room.key_sets.len()), (None, 0));
     }
 
     #[test]

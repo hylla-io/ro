@@ -51,6 +51,7 @@ pub mod phone;
 pub use hushall;
 
 pub mod agent_work;
+pub mod key_sets;
 
 /// How often a computer that joined another exchanges with it.
 pub const EXCHANGE_EVERY: Duration = Duration::from_secs(60);

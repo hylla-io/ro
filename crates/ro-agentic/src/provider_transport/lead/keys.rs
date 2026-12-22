@@ -28,6 +28,25 @@ pub fn service(provider: WorkModelProvider) -> Option<&'static str> {
     })
 }
 
+/// Bytes a key set's id may take in a Keychain service name.
+pub const MAX_SET_ID_BYTES: usize = 64;
+
+/// The Keychain service holding `provider`'s key in the named key set `set`:
+/// the provider's own service, then `.set.<set id>`. Today's items keep their
+/// names; a set only adds items. None for an id that is empty, too long or
+/// holds anything but letters, digits, `-` and `_`.
+pub fn set_service(set: &str, provider: WorkModelProvider) -> Option<String> {
+    let valid = !set.is_empty()
+        && set.len() <= MAX_SET_ID_BYTES
+        && set
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    if !valid {
+        return None;
+    }
+    Some(format!("{}.set.{set}", service(provider)?))
+}
+
 /// Content-free Keychain failures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LeadKeyError {
@@ -141,6 +160,65 @@ pub fn store_typesafe(secret: LeadSecret) -> Result<(), LeadKeyError> {
 /// Blocking; no secret is read back to perform removal.
 pub fn clear_typesafe() -> Result<(), LeadKeyError> {
     platform::delete("io.hylla.ro.agent-provider.typesafe")
+}
+
+/// Stores `secret` as `provider`'s key in key set `set`, replacing any
+/// earlier one. Blocking. The secret is never read back here.
+pub fn store_in_set(
+    set: &str,
+    provider: WorkModelProvider,
+    secret: &LeadSecret,
+) -> Result<(), LeadKeyError> {
+    let service = set_service(set, provider).ok_or(LeadKeyError::Invalid)?;
+    platform::write(&service, secret)
+}
+
+/// Removes `provider`'s key from key set `set`. Missing succeeds. Blocking.
+pub fn clear_in_set(set: &str, provider: WorkModelProvider) -> Result<(), LeadKeyError> {
+    let service = set_service(set, provider).ok_or(LeadKeyError::Invalid)?;
+    platform::delete(&service)
+}
+
+/// Whether key set `set` holds a key for `provider` here, from the item's
+/// attributes only (never its secret). Blocking.
+pub fn present_in_set(set: &str, provider: WorkModelProvider) -> Result<bool, LeadKeyError> {
+    let service = set_service(set, provider).ok_or(LeadKeyError::Invalid)?;
+    platform::present(&service)
+}
+
+/// Secret storage for named key sets. Tests supply memory implementations,
+/// never the OS vault.
+pub trait SetKeyVault: Send + Sync {
+    /// Stores a key; blocking.
+    fn store(
+        &self,
+        set: &str,
+        provider: WorkModelProvider,
+        secret: &LeadSecret,
+    ) -> Result<(), LeadKeyError>;
+    /// Removes a key; blocking. Missing succeeds.
+    fn clear(&self, set: &str, provider: WorkModelProvider) -> Result<(), LeadKeyError>;
+    /// Whether a key is held, without reading it; blocking.
+    fn present(&self, set: &str, provider: WorkModelProvider) -> Result<bool, LeadKeyError>;
+}
+
+/// The operating system key vault for named key sets.
+pub struct SystemSetVault;
+impl SetKeyVault for SystemSetVault {
+    fn store(
+        &self,
+        set: &str,
+        provider: WorkModelProvider,
+        secret: &LeadSecret,
+    ) -> Result<(), LeadKeyError> {
+        store_in_set(set, provider, secret)
+    }
+    fn clear(&self, set: &str, provider: WorkModelProvider) -> Result<(), LeadKeyError> {
+        clear_in_set(set, provider)
+    }
+    fn present(&self, set: &str, provider: WorkModelProvider) -> Result<bool, LeadKeyError> {
+        present_in_set(set, provider)
+    }
 }
 
 /// Reads the provider's Keychain key once per process, again after a refusal.
@@ -346,6 +424,62 @@ mod tests {
         assert_eq!(
             service(WorkModelProvider::OpenAi),
             Some("io.hylla.ro.agent-provider.openai")
+        );
+    }
+
+    #[test]
+    fn a_key_sets_items_add_to_the_providers_own_and_never_rename_them() {
+        let cases = [
+            (
+                "AbC-12_x",
+                WorkModelProvider::OpenAi,
+                Some("io.hylla.ro.agent-provider.openai.set.AbC-12_x"),
+            ),
+            (
+                "s1",
+                WorkModelProvider::Compatible,
+                Some("io.hylla.ro.agent-provider.compatible.set.s1"),
+            ),
+            ("", WorkModelProvider::OpenAi, None),
+            ("a.b", WorkModelProvider::OpenAi, None),
+            ("a/b", WorkModelProvider::OpenAi, None),
+            ("a b", WorkModelProvider::OpenAi, None),
+            ("é", WorkModelProvider::OpenAi, None),
+        ];
+        for (set, provider, want) in cases {
+            assert_eq!(set_service(set, provider).as_deref(), want, "{set:?}");
+        }
+        let longest = "a".repeat(MAX_SET_ID_BYTES);
+        assert!(set_service(&longest, WorkModelProvider::Groq).is_some());
+        assert!(set_service(&format!("{longest}a"), WorkModelProvider::Groq).is_none());
+        // Today's items keep their exact names.
+        for provider in [
+            WorkModelProvider::OpenAi,
+            WorkModelProvider::Anthropic,
+            WorkModelProvider::Compatible,
+        ] {
+            let own = service(provider).unwrap();
+            assert!(set_service("s1", provider)
+                .unwrap()
+                .starts_with(&format!("{own}.set.")));
+            assert!(!own.contains(".set."));
+        }
+    }
+
+    #[test]
+    fn a_set_key_with_an_unusable_id_never_reaches_the_vault() {
+        let secret = LeadSecret::new("x".into()).unwrap();
+        assert_eq!(
+            store_in_set("bad id", WorkModelProvider::OpenAi, &secret),
+            Err(LeadKeyError::Invalid)
+        );
+        assert_eq!(
+            clear_in_set("", WorkModelProvider::OpenAi),
+            Err(LeadKeyError::Invalid)
+        );
+        assert_eq!(
+            present_in_set("a/b", WorkModelProvider::OpenAi),
+            Err(LeadKeyError::Invalid)
         );
     }
 }

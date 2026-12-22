@@ -69,7 +69,14 @@ function reason(room: RoomAgentWork, passed: AgentPassed): string {
       return m.agent_work_why_gone({ name });
     case "missing":
       return m.agent_work_why_missing({ name });
+    case "no_keys":
+      return m.agent_work_why_no_keys({ name, set: keySetName(room) });
   }
+}
+
+/** The name of the room's key set; this computer's keys when it names none. */
+function keySetName(room: RoomAgentWork): string {
+  return room.key_sets.find((set) => set.id === room.key_set)?.name ?? m.agent_work_keys_this();
 }
 
 const reasons = (room: RoomAgentWork, passed: AgentPassed[]) =>

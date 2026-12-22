@@ -398,6 +398,12 @@ pub struct RoomRunsOn {
     /// The computers to try, in order, by name, for "order".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,
+    /// The name of the room's key set; None: each computer's own keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<String>,
+    /// The computers that hold that set's keys, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys_on: Vec<String>,
 }
 
 impl RoomRunsOn {
@@ -409,6 +415,15 @@ impl RoomRunsOn {
             && self.order.len() <= crate::sidecar::MAX_DEVICES
             && self
                 .order
+                .iter()
+                .all(|name| crate::identity::readable_name(name))
+            && self
+                .keys
+                .as_deref()
+                .is_none_or(crate::identity::readable_name)
+            && self.keys_on.len() <= crate::sidecar::MAX_DEVICES
+            && self
+                .keys_on
                 .iter()
                 .all(|name| crate::identity::readable_name(name))
     }
@@ -1409,6 +1424,8 @@ mod tests {
             kind: Some("mac".into()),
             fallback: "order".into(),
             order: vec!["my-air".into()],
+            keys: Some("Work keys".into()),
+            keys_on: vec!["my-mac".into()],
         };
         let with = StateResponse {
             runs_on: vec![runs.clone()],
@@ -1454,6 +1471,22 @@ mod tests {
             },
             RoomRunsOn {
                 order: vec!["my-air".into(); crate::sidecar::MAX_DEVICES + 1],
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                keys: Some(String::new()),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                keys: Some("Work\nkeys".into()),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                keys_on: vec![" my-mac".into()],
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                keys_on: vec!["my-mac".into(); crate::sidecar::MAX_DEVICES + 1],
                 ..runs.clone()
             },
         ];

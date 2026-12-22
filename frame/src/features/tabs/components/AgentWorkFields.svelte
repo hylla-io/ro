@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as m from "$shared/i18n/messages";
   import type { AgentComputer, AgentFallback, RoomAgentWork } from "$shared/ipc/bindings";
+  import { standingText } from "$domain/key-sets";
   import {
     agentWork,
     computerName,
@@ -33,6 +34,8 @@
   let room = $state.raw<RoomAgentWork | null>(null);
   let runner = $state<string | undefined>();
   let fallbackKind = $state<FallbackKind>("usual");
+  // The room's key set by id; "" is this computer's keys.
+  let keyChoice = $state("");
   let failed = $state(false);
   // A move said aloud: where the computer is now.
   let said = $state("");
@@ -46,6 +49,7 @@
     room = next;
     runner = shownRunner(next);
     fallbackKind = next.fallback.kind;
+    keyChoice = next.key_sets.some((set) => set.id === next.key_set) ? (next.key_set ?? "") : "";
   }
 
   async function read() {
@@ -96,6 +100,20 @@
         : (room?.fallback ?? { kind: "usual" });
     void send(id, fallback);
   }
+
+  /** The room's key set; null: this computer's keys. Kept at once. */
+  function pickKeys(set: string | null) {
+    ++epoch;
+    chain = chain.then(async () => {
+      const answered = await agentWork.setRoomKeys(space, set);
+      if (disposed) return;
+      failed = !answered || answered.failed;
+      if (answered) show(answered);
+      else await read();
+    });
+  }
+
+  const chosenSet = $derived(room?.key_sets.find((set) => set.id === keyChoice) ?? null);
 
   function pickFallback(kind: FallbackKind) {
     if (!runner) return;
@@ -205,6 +223,45 @@
           </li>
         {/each}
       </ol>
+    {/if}
+
+    {#if room.key_sets.length > 0}
+      <fieldset class="choices">
+        <legend class="group-head">{m.agent_work_keys()}</legend>
+        <label class="choice">
+          <input
+            type="radio"
+            name={`${uid}-keys`}
+            value=""
+            bind:group={keyChoice}
+            onchange={() => pickKeys(null)}
+          />
+          <span>{m.agent_work_keys_this()}</span>
+        </label>
+        {#each room.key_sets as set (set.id)}
+          <label class="choice">
+            <input
+              type="radio"
+              name={`${uid}-keys`}
+              value={set.id}
+              bind:group={keyChoice}
+              onchange={() => pickKeys(set.id)}
+            />
+            <span>{set.name}</span>
+          </label>
+        {/each}
+      </fieldset>
+      {#if chosenSet}
+        <p class="group-help" aria-live="polite">
+          {m.agent_work_keys_line({
+            set: chosenSet.name,
+            standing: standingText(chosenSet.standing),
+          })}
+          {m.agent_work_keys_later()}
+        </p>
+      {/if}
+    {:else}
+      <p class="group-help">{m.agent_work_keys_only_this()}</p>
     {/if}
 
     <p class="agent-now" aria-live="polite">{nowLine(room)}</p>

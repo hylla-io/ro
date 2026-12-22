@@ -588,6 +588,15 @@ impl Household {
         })
     }
 
+    /// The value that counts for `key`, by the rules every reader here
+    /// uses: the newest record that reads, from a writer not removed by
+    /// then, about no removed device. For a key an application adds
+    /// ([`Key::Other`]), this is how it reads its own records back.
+    pub fn value(&self, key: &Key) -> Option<&Value> {
+        self.current(key, &self.removals())
+            .map(|record| &record.value)
+    }
+
     /// The person's usual order of computers; empty when not set.
     pub fn usual(&self) -> Vec<DeviceId> {
         self.current(&Key::Usual, &self.removals())

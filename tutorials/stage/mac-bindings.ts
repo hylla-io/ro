@@ -106,7 +106,9 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   // One computer, as the stage's Mac is: agent work by room shows nothing, in the room editor or in Settings
   // (desktop/src/sync_agent_work.rs).
   agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false }),
-  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, failed: false }),
+  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, failed: false, key_set: null, key_sets: [] }),
+  // Key sets show only with more than one computer (desktop/src/sync_key_sets.rs).
+  keySetsStatus: async () => ({ shows: false, can_keep: true, sets: [], fault: null }),
   // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).
   tabsBootstrap: world.tabsBootstrap,
   spacesUpdate: world.spacesUpdate,

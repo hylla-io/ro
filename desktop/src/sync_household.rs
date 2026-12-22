@@ -97,6 +97,7 @@ fn exchange_now() {
     if !sidecar.enabled().unwrap_or(false) {
         return;
     }
+    sync_key_sets::tend(&sidecar, &me(&sidecar));
     let _ = household::exchange_all(&sidecar, &me(&sidecar), &hushall::SystemClock::new());
 }
 

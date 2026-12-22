@@ -56,6 +56,8 @@ const agent = vi.hoisted(() => ({
     fallback: { kind: "usual" as const },
     now: { kind: "here" as const },
     failed: false,
+    key_set: null,
+    key_sets: [],
   })),
 }));
 vi.mock("$domain/agent-work", async (original) => ({

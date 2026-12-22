@@ -11,10 +11,11 @@ const native = vi.hoisted(() => ({
     vi.fn<
       (space: string, runner: string, fallback: AgentFallback) => Promise<RoomAgentWork | null>
     >(),
+  setRoomKeys: vi.fn<(space: string, set: string | null) => Promise<RoomAgentWork | null>>(),
 }));
 vi.mock("$domain/agent-work", async (original) => ({
   ...(await original<typeof import("$domain/agent-work")>()),
-  agentWork: { room: native.room, setRoom: native.setRoom },
+  agentWork: { room: native.room, setRoom: native.setRoom, setRoomKeys: native.setRoomKeys },
 }));
 
 const mac: AgentComputer = {
@@ -46,6 +47,8 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     fallback: { kind: "usual" },
     now: { kind: "here" },
     failed: false,
+    key_set: null,
+    key_sets: [],
     ...overrides,
   };
 }
@@ -53,6 +56,7 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
 afterEach(() => {
   native.room.mockReset();
   native.setRoom.mockReset();
+  native.setRoomKeys.mockReset();
 });
 
 test("with one computer nothing about agent work shows", async () => {
@@ -182,4 +186,65 @@ test("no computer can run it now: the line says why, and a refused change says s
   await expect
     .element(page.getByRole("radio", { name: "Don't use another computer" }))
     .toBeChecked();
+});
+
+test("keys: this computer's keys or a named set, and the line says where its keys are", async () => {
+  const sets = [
+    { id: "s1", name: "Work keys", standing: { kind: "on" as const, names: ["my-mini"] } },
+  ];
+  native.room.mockResolvedValue(room({ runner: "air", key_sets: sets }));
+  native.setRoomKeys.mockResolvedValue(
+    room({
+      runner: "air",
+      key_set: "s1",
+      key_sets: sets,
+      now: { kind: "on", device: "mac", passed: [{ device: "air", why: "no_keys" }] },
+    }),
+  );
+  await render(AgentWorkFields, { space: "work" });
+  const keys = page.getByRole("group", { name: "Keys" });
+  await expect.element(keys.getByRole("radio", { name: "This computer's keys" })).toBeChecked();
+  // Keyboard: from the fallback choice, Tab reaches the keys choice.
+  (page.getByRole("radio", { name: "Use my usual order" }).element() as HTMLElement).focus();
+  await pressTab();
+  await expect.element(keys.getByRole("radio", { name: "This computer's keys" })).toHaveFocus();
+  await keys.getByRole("radio", { name: "Work keys" }).click();
+  expect(native.setRoomKeys).toHaveBeenCalledWith("work", "s1");
+  await expect.element(keys.getByRole("radio", { name: "Work keys" })).toBeChecked();
+  await expect
+    .element(
+      page.getByText(
+        "Work keys: Keys are on my-mini only. For now, agent work uses the keys of the computer you start it on.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByText("my-air has no keys for Work keys. Next: my-mac."))
+    .toBeVisible();
+});
+
+test("keys: with no key set made, the room says each computer uses its own", async () => {
+  native.room.mockResolvedValue(room());
+  await render(AgentWorkFields, { space: "work" });
+  await expect
+    .element(
+      page.getByText("Keys: each computer's own. Make key sets in Settings › AI & connections."),
+    )
+    .toBeVisible();
+  await expect.element(page.getByRole("group", { name: "Keys" })).not.toBeInTheDocument();
+});
+
+test("keys: a refused change shows what native holds again", async () => {
+  const sets = [{ id: "s1", name: "Work keys", standing: { kind: "nobody" as const } }];
+  native.room.mockResolvedValue(room({ key_sets: sets }));
+  native.setRoomKeys.mockResolvedValue(null);
+  await render(AgentWorkFields, { space: "work" });
+  const keys = page.getByRole("group", { name: "Keys" });
+  await keys.getByRole("radio", { name: "Work keys" }).click();
+  expect(native.setRoomKeys).toHaveBeenCalledWith("work", "s1");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("That change was not saved. Try again.");
+  await expect.element(keys.getByRole("radio", { name: "This computer's keys" })).toBeChecked();
+  await expect.element(keys.getByRole("radio", { name: "Work keys" })).not.toBeChecked();
 });

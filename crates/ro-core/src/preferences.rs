@@ -77,6 +77,7 @@ pub const KEYS: &[&str] = &[
     BLOCK_COOKIE_BANNERS_KEY,
     COPY_CLEAN_LINKS_KEY,
     EXTENSION_UPDATE_CHECKS,
+    AUTOFILL_NEXT_FIELD_KEY,
 ];
 
 /// The app's default for rounding a page's size down to a common one, in
@@ -107,6 +108,16 @@ pub fn block_cookie_banners(value: Option<&str>) -> bool {
 
 /// The stored [`COPY_CLEAN_LINKS_KEY`]: on unless explicitly "false".
 pub fn copy_clean_links(value: Option<&str>) -> bool {
+    value != Some("false")
+}
+
+/// Whether, on the Mac, picking a login in the Passwords panel for a user
+/// name moves focus to the password field and opens the panel there. On
+/// unless stored as "false".
+pub const AUTOFILL_NEXT_FIELD_KEY: &str = "passwords.next-field";
+
+/// The stored [`AUTOFILL_NEXT_FIELD_KEY`]: on unless explicitly "false".
+pub fn autofill_next_field(value: Option<&str>) -> bool {
     value != Some("false")
 }
 
@@ -402,6 +413,7 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
         | STRICT_KEY
         | BLOCK_COOKIE_BANNERS_KEY
         | COPY_CLEAN_LINKS_KEY
+        | AUTOFILL_NEXT_FIELD_KEY
         | "focus.breaks" => {
             matches!(value, "true" | "false")
         }
@@ -514,6 +526,24 @@ mod tests {
             assert!(copy_clean_links(value), "{value:?}");
         }
         assert!(!copy_clean_links(Some("false")));
+    }
+
+    #[test]
+    fn the_next_field_helper_is_on_unless_saved_off() {
+        assert_eq!(AUTOFILL_NEXT_FIELD_KEY, "passwords.next-field");
+        assert!(KEYS.contains(&AUTOFILL_NEXT_FIELD_KEY));
+        assert!(value_allowed(AUTOFILL_NEXT_FIELD_KEY, "true"));
+        assert!(value_allowed(AUTOFILL_NEXT_FIELD_KEY, "false"));
+        for refused in ["", "on", "off", "1", "TRUE"] {
+            assert!(
+                !value_allowed(AUTOFILL_NEXT_FIELD_KEY, refused),
+                "{refused:?}"
+            );
+        }
+        for value in [None, Some("true"), Some("off"), Some("")] {
+            assert!(autofill_next_field(value), "{value:?}");
+        }
+        assert!(!autofill_next_field(Some("false")));
     }
 
     #[test]

@@ -407,6 +407,13 @@ export const fields = {
     description: m.privacy_copy_clean_links_help,
     initial: true,
   },
+  "passwords.next-field": {
+    section: "privacy",
+    macOnly: true,
+    label: m.passwords_next_field,
+    description: m.passwords_next_field_help,
+    initial: true,
+  },
   "privacy.block-cookie-banners": {
     section: "privacy",
     macOnly: true,

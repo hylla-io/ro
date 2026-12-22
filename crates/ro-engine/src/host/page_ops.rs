@@ -222,6 +222,9 @@ impl EngineHost {
         let page = crate::platform::imp::native_webview(view);
         if !crate::platform::macos::autofill::show_passwords(&page) {
             eprintln!("engine: AutoFill has no focused field here");
+        } else if let Some(next) = &view.autofill_next {
+            // Only here: a page that is not encrypted never gets the helper.
+            next.opened(&page);
         }
     }
 

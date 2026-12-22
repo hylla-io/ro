@@ -632,6 +632,22 @@ use ro_core::ports::engine::{
 use ro_core::runtime_security::RuntimeSecurityAdvisories;
 use ro_core::split::Pane;
 
+/// The person's choice for the Mac's next-field helper
+/// (`ro_core::preferences::AUTOFILL_NEXT_FIELD_KEY`); on until told.
+static AUTOFILL_NEXT_FIELD: AtomicBool = AtomicBool::new(true);
+
+/// Turns the next-field helper on or off: after a login is picked in the
+/// Passwords panel for a user name, focus moves to the password field and the
+/// panel opens there. Only the Mac has it; elsewhere this changes nothing.
+pub fn set_autofill_next_field(on: bool) {
+    AUTOFILL_NEXT_FIELD.store(on, Ordering::Relaxed);
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn autofill_next_field() -> bool {
+    AUTOFILL_NEXT_FIELD.load(Ordering::Relaxed)
+}
+
 /// Runs a closure on the main thread (where the webviews live). Provided by the
 /// composition root over the event loop, so this crate stays Tauri-free.
 pub type MainThreadDispatch = Arc<dyn Fn(Box<dyn FnOnce() + Send + 'static>) -> bool + Send + Sync>;

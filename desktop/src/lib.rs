@@ -7293,6 +7293,11 @@ fn finish_browser_setup(
     #[cfg(target_os = "windows")]
     windows_privacy::initialize(app, store.clone());
     menu_text::set_language(store.app_setting("ui.language").as_deref());
+    ro_engine::set_autofill_next_field(ro_core::preferences::autofill_next_field(
+        store
+            .app_setting(ro_core::preferences::AUTOFILL_NEXT_FIELD_KEY)
+            .as_deref(),
+    ));
     updates::schedule_native_checks(app);
     work_models::install(app);
 
@@ -7804,6 +7809,11 @@ fn finish_browser_setup(
                 .and_then(|rest| rest.split_once('='))
             {
                 page_assist::preference_changed(key, value);
+                if key == ro_core::preferences::AUTOFILL_NEXT_FIELD_KEY {
+                    ro_engine::set_autofill_next_field(ro_core::preferences::autofill_next_field(
+                        Some(value),
+                    ));
+                }
                 if material::theme_changed(key, value) {
                     reinstall_native_materials(&emit_handle);
                 }

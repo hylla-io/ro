@@ -83,6 +83,9 @@ const defaults = {
   "privacy.block-cookie-banners": "false",
   "privacy.round-page-size": "false",
   "privacy.strict": "false",
+  // On the Mac, moving to the password after a login is picked for the user
+  // name: on unless set to "false".
+  "passwords.next-field": "true",
   // "allowed" or "refused"; empty until the person was asked.
   "extensions.update-checks": "",
 } as const;

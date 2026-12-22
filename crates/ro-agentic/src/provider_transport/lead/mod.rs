@@ -328,26 +328,47 @@ pub(crate) fn compatible_base(base: &str) -> Option<Url> {
     .then_some(url)
 }
 
-fn http(local: bool) -> Result<&'static Client, WorkModelError> {
-    static SECURE: OnceLock<Option<Client>> = OnceLock::new();
+fn configure(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder
+        .user_agent(USER_AGENT)
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
+        .retry(reqwest::retry::never())
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(20 * 60))
+        .pool_idle_timeout(Duration::from_secs(60))
+}
+
+/// The client for a model: a loopback one for a local model, which never
+/// leaves this device, else one that follows the person's proxy setting and
+/// is none while ro's own requests are paused.
+fn http(local: bool) -> Result<Client, WorkModelError> {
+    static SECURE: OnceLock<ro_public_fetch::outbound::OwnClient> = OnceLock::new();
     static LOCAL: OnceLock<Option<Client>> = OnceLock::new();
-    let slot = if local { &LOCAL } else { &SECURE };
-    slot.get_or_init(|| {
-        let builder = Client::builder()
-            .user_agent(USER_AGENT)
-            .redirect(reqwest::redirect::Policy::none())
-            .referer(false)
-            .retry(reqwest::retry::never())
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(180))
-            .timeout(Duration::from_secs(20 * 60))
-            .pool_idle_timeout(Duration::from_secs(60))
-            .https_only(!local);
-        let builder = if local { builder.no_proxy() } else { builder };
-        builder.build().ok()
-    })
-    .as_ref()
-    .ok_or(WorkModelError::Network)
+    if local {
+        return LOCAL
+            .get_or_init(|| {
+                configure(ro_public_fetch::outbound::Outbound::loopback())
+                    .https_only(false)
+                    .build()
+                    .ok()
+            })
+            .clone()
+            .ok_or(WorkModelError::Network);
+    }
+    SECURE
+        .get_or_init(|| {
+            ro_public_fetch::outbound::OwnClient::new(
+                ro_public_fetch::outbound::Outbound::app(),
+                |builder| configure(builder).https_only(true),
+            )
+        })
+        .get()
+        .map_err(|error| match error {
+            ro_public_fetch::outbound::OwnClientError::Paused(_) => WorkModelError::ProxyPaused,
+            ro_public_fetch::outbound::OwnClientError::Build => WorkModelError::Network,
+        })
 }
 
 /// One model on one endpoint. Cheap to share; holds no socket at rest.

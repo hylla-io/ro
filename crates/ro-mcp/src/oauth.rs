@@ -61,6 +61,48 @@ pub struct HttpServer {
     /// An `https` URL, or `http` on the loopback address.
     pub url: String,
     pub auth: HttpAuth,
+    /// Where every request to it starts.
+    pub base: ClientBase,
+}
+
+/// How one of ro's own requests leaves the device, decided by the app's
+/// shell from the person's proxy setting.
+pub enum OwnRoute {
+    /// No proxy set in ro: reqwest's own client, which follows the system's.
+    AsSystem(reqwest::ClientBuilder),
+    /// Through the proxy the person set in ro (loopback stays direct).
+    Proxied(reqwest::ClientBuilder),
+    /// Nothing may be sent: a SOCKS proxy is set, which this client cannot use.
+    Paused,
+}
+
+/// The shell's route for each URL. This crate makes no client any other way.
+#[derive(Clone)]
+pub struct ClientBase(Arc<dyn Fn(&url::Url) -> OwnRoute + Send + Sync>);
+
+impl ClientBase {
+    pub fn new(route: impl Fn(&url::Url) -> OwnRoute + Send + Sync + 'static) -> Self {
+        Self(Arc::new(route))
+    }
+
+    /// Never sends: for a caller that was given no route.
+    pub fn paused() -> Self {
+        Self::new(|_| OwnRoute::Paused)
+    }
+
+    fn route(&self, url: &str) -> Result<OwnRoute, McpError> {
+        let url = url::Url::parse(url).map_err(|_| McpError::Protocol)?;
+        match (self.0)(&url) {
+            OwnRoute::Paused => Err(McpError::ProxyPaused),
+            route => Ok(route),
+        }
+    }
+}
+
+impl std::fmt::Debug for ClientBase {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ClientBase")
+    }
 }
 
 struct Store(Arc<dyn TokenStore>);
@@ -122,17 +164,42 @@ fn config(url: &str) -> StreamableHttpClientTransportConfig {
     config
 }
 
-fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
+/// The client for `url`, and whether it goes through a proxy set in ro.
+fn http_client(base: &ClientBase, url: &str) -> Result<(reqwest::Client, bool), McpError> {
+    let (builder, proxied) = match base.route(url)? {
+        OwnRoute::AsSystem(builder) => (builder, false),
+        OwnRoute::Proxied(builder) => (builder, true),
+        OwnRoute::Paused => return Err(McpError::ProxyPaused),
+    };
+    let client = builder
         .connect_timeout(Duration::from_secs(10))
         .user_agent(concat!("ro/", env!("CARGO_PKG_VERSION")))
         .build()
-        .unwrap_or_default()
+        .map_err(|_| McpError::Closed)?;
+    Ok((client, proxied))
+}
+
+/// An OAuth manager whose requests follow the same route. With no proxy set
+/// in ro, the SDK's own client stays, with its check of every address it
+/// resolves. Through a proxy set in ro, the proxy resolves names, so the SDK
+/// is given that client instead, as it is when a system proxy is set.
+async fn authorization(base: &ClientBase, url: &str) -> Result<AuthorizationManager, McpError> {
+    let (client, proxied) = http_client(base, url)?;
+    let mut manager = AuthorizationManager::new(url)
+        .await
+        .map_err(|_| McpError::Closed)?;
+    if proxied {
+        manager.with_client(client).map_err(|_| McpError::Closed)?;
+    }
+    Ok(manager)
 }
 
 /// Whether the server turns away a request without credentials.
-async fn asks_for_sign_in(url: &str, bearer: Option<&str>) -> bool {
-    let mut request = http_client()
+async fn asks_for_sign_in(base: &ClientBase, url: &str, bearer: Option<&str>) -> bool {
+    let Ok((client, _)) = http_client(base, url) else {
+        return false;
+    };
+    let mut request = client
         .post(url)
         .header("accept", "application/json, text/event-stream")
         .header("content-type", "application/json")
@@ -173,13 +240,13 @@ impl HttpServer {
                 if let HttpAuth::Bearer(token) = &self.auth {
                     config.auth_header = Some(token.clone());
                 }
-                let transport = StreamableHttpClientTransport::with_client(http_client(), config);
+                let (http, _) = http_client(&self.base, &self.url)?;
+                let transport = StreamableHttpClientTransport::with_client(http, config);
                 tokio::time::timeout(limit, client.serve_with_lifecycle(transport, lifecycle)).await
             }
             HttpAuth::OAuth(store) => {
-                let mut manager = AuthorizationManager::new(self.url.as_str())
-                    .await
-                    .map_err(|_| McpError::Closed)?;
+                let (http, _) = http_client(&self.base, &self.url)?;
+                let mut manager = authorization(&self.base, &self.url).await?;
                 manager.set_credential_store(Store(store.clone()));
                 if !manager
                     .initialize_from_store()
@@ -195,7 +262,7 @@ impl HttpServer {
                     .await
                     .map_err(|_| McpError::Unauthorized)?;
                 let transport = StreamableHttpClientTransport::with_client(
-                    AuthClient::new(http_client(), manager),
+                    AuthClient::new(http, manager),
                     config(&self.url),
                 );
                 tokio::time::timeout(limit, client.serve_with_lifecycle(transport, lifecycle)).await
@@ -210,7 +277,7 @@ impl HttpServer {
                     _ => None,
                 };
                 if matches!(self.auth, HttpAuth::OAuth(_))
-                    || asks_for_sign_in(&self.url, bearer).await
+                    || asks_for_sign_in(&self.base, &self.url, bearer).await
                 {
                     Err(McpError::Unauthorized)
                 } else {
@@ -226,17 +293,19 @@ impl HttpServer {
 /// are saved through `store`.
 pub async fn sign_in(
     url: &str,
+    base: &ClientBase,
     store: Arc<dyn TokenStore>,
     open: impl FnOnce(String) + Send,
 ) -> Result<(), McpError> {
     let (_cancel, receiver) = tokio::sync::watch::channel(false);
-    sign_in_cancellable(url, store, open, receiver).await
+    sign_in_cancellable(url, base, store, open, receiver).await
 }
 
 /// Cancels the complete flow, including discovery, callback and token exchange.
 /// Dropping the flow releases the loopback listener on every exit path.
 pub async fn sign_in_cancellable(
     url: &str,
+    base: &ClientBase,
     store: Arc<dyn TokenStore>,
     open: impl FnOnce(String) + Send,
     mut cancel: tokio::sync::watch::Receiver<bool>,
@@ -244,12 +313,13 @@ pub async fn sign_in_cancellable(
     tokio::select! {
         biased;
         _ = async { if !*cancel.borrow() { let _ = cancel.changed().await; } } => Err(McpError::Cancelled),
-        result = tokio::time::timeout(SIGN_IN_PATIENCE, sign_in_inner(url, store, open)) => result.map_err(|_| McpError::Timeout)?,
+        result = tokio::time::timeout(SIGN_IN_PATIENCE, sign_in_inner(url, base, store, open)) => result.map_err(|_| McpError::Timeout)?,
     }
 }
 
 async fn sign_in_inner(
     url: &str,
+    base: &ClientBase,
     store: Arc<dyn TokenStore>,
     open: impl FnOnce(String) + Send,
 ) -> Result<(), McpError> {
@@ -261,9 +331,7 @@ async fn sign_in_inner(
         .map_err(|_| McpError::Closed)?;
     let port = listener.local_addr().map_err(|_| McpError::Closed)?.port();
     let redirect = format!("http://127.0.0.1:{port}/callback");
-    let mut manager = AuthorizationManager::new(url)
-        .await
-        .map_err(|_| McpError::Closed)?;
+    let mut manager = authorization(base, url).await?;
     manager.set_credential_store(Store(store));
     let mut state = OAuthState::Unauthorized(manager);
     state
@@ -388,6 +456,7 @@ mod tests {
         assert_eq!(
             sign_in_cancellable(
                 "https://example.invalid/mcp",
+                &ClientBase::paused(),
                 Arc::new(MemoryTokens::default()),
                 |_| panic!("must not open"),
                 receiver

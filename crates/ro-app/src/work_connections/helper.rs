@@ -157,6 +157,9 @@ impl ConnectionToolSet {
                         }
                         ro_mcp::McpError::Spawn => "The server's program was not found.",
                         ro_mcp::McpError::Timeout => "The server did not answer in time.",
+                        ro_mcp::McpError::ProxyPaused => {
+                            "Not sent: ro's own requests are paused while a SOCKS proxy is set in Settings."
+                        }
                         _ => "The server could not be reached.",
                     }
                     .to_owned()

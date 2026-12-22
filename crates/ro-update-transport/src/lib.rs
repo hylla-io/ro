@@ -13,6 +13,7 @@ pub mod chrome_store;
 pub mod official_filters;
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(feature = "tough")]
@@ -53,6 +54,43 @@ pub fn content_digest_etag(sha256: [u8; 32]) -> HeaderValue {
     HeaderValue::from_bytes(&bytes).expect("fixed quoted hexadecimal digest is an HTTP header")
 }
 
+/// Where every client in this crate starts: a builder with the person's
+/// proxy setting already applied, handed down by the app's shell. It gives
+/// `None` while ro's own requests are paused (a SOCKS proxy is set), and
+/// then nothing is sent. This crate never makes a client any other way.
+#[derive(Clone)]
+pub struct ClientBase(Arc<dyn Fn() -> Option<reqwest::ClientBuilder> + Send + Sync>);
+
+impl ClientBase {
+    /// The shell's way to start a client for one of ro's own requests.
+    pub fn new(base: impl Fn() -> Option<reqwest::ClientBuilder> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(base))
+    }
+
+    /// A base that never sends: for a caller that was given no route.
+    pub fn paused() -> Self {
+        Self::new(|| None)
+    }
+
+    /// reqwest's own client, which follows the system proxy and the proxy
+    /// environment variables: only for tools that run outside the app, where
+    /// there is no proxy setting of ro's. The app never uses it.
+    pub fn for_tools_outside_the_app() -> Self {
+        Self::new(|| Some(Client::builder()))
+    }
+
+    /// A fresh builder for the setting in force now, or `None` while paused.
+    pub fn builder(&self) -> Option<reqwest::ClientBuilder> {
+        (self.0)()
+    }
+}
+
+impl fmt::Debug for ClientBase {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ClientBase")
+    }
+}
+
 /// Configuration failure before any request can be issued.
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
 pub enum FixedOriginTransportConfigError {
@@ -68,6 +106,9 @@ pub enum FixedOriginTransportConfigError {
     /// The HTTPS client could not be constructed.
     #[error("repository HTTPS client is unavailable")]
     ClientUnavailable,
+    /// ro's own requests are paused while a SOCKS proxy is set.
+    #[error("repository requests are paused while a SOCKS proxy is set")]
+    ProxyPaused,
 }
 
 /// Stable, URL-free failure while reading one fixed-origin response.
@@ -153,6 +194,7 @@ impl FixedOriginTransport {
         request_timeout: Duration,
         connect_timeout: Duration,
         user_agent: &'static str,
+        base: &ClientBase,
     ) -> Result<Self, FixedOriginTransportConfigError> {
         if !valid_base(&metadata_base) || !valid_base(&targets_base) {
             return Err(FixedOriginTransportConfigError::InvalidBaseUrl);
@@ -168,7 +210,9 @@ impl FixedOriginTransport {
         if user_agent.is_empty() {
             return Err(FixedOriginTransportConfigError::InvalidUserAgent);
         }
-        let client = Client::builder()
+        let client = base
+            .builder()
+            .ok_or(FixedOriginTransportConfigError::ProxyPaused)?
             .https_only(true)
             .redirect(Policy::none())
             .timeout(request_timeout)
@@ -452,6 +496,10 @@ fn redacted_origin(url: &Url) -> String {
 mod tests {
     use super::*;
 
+    fn test_base() -> ClientBase {
+        ClientBase::for_tools_outside_the_app()
+    }
+
     #[test]
     fn conditional_status_cannot_authorize_an_unsolicited_cache_hit_or_partial_body() {
         assert!(response_status_admitted(StatusCode::OK, false));
@@ -509,6 +557,7 @@ mod tests {
             Duration::from_secs(30),
             Duration::from_secs(10),
             "ro-Test-Updater/1",
+            &test_base(),
         )
         .unwrap()
     }
@@ -558,6 +607,7 @@ mod tests {
                     Duration::from_secs(30),
                     Duration::from_secs(10),
                     "ro-Test-Updater/1",
+                    &test_base(),
                 )
                 .unwrap_err(),
                 FixedOriginTransportConfigError::InvalidBaseUrl,
@@ -571,9 +621,26 @@ mod tests {
                 Duration::from_secs(5),
                 Duration::from_secs(6),
                 "ro-Test-Updater/1",
+                &test_base(),
             )
             .unwrap_err(),
             FixedOriginTransportConfigError::InvalidDeadlines
+        );
+    }
+
+    #[test]
+    fn a_paused_base_makes_no_client() {
+        assert_eq!(
+            FixedOriginTransport::new(
+                Url::parse("https://updates.example/metadata/").unwrap(),
+                Url::parse("https://cdn.example/targets/").unwrap(),
+                Duration::from_secs(30),
+                Duration::from_secs(10),
+                "ro-Test-Updater/1",
+                &ClientBase::paused(),
+            )
+            .unwrap_err(),
+            FixedOriginTransportConfigError::ProxyPaused
         );
     }
 

@@ -311,8 +311,18 @@ async fn check_and_download(
 
     // Without these a stalled connection would hold the status at Checking or
     // Downloading for the rest of the session and block every later check.
-    let updater = app
-        .updater_builder()
+    // The person's HTTP proxy carries the check too; with SOCKS set nothing
+    // is sent. With no proxy set in ro, the plugin's client follows the
+    // system's proxy, as before.
+    let mut updater = app.updater_builder();
+    if let Some(proxy) = ro_public_fetch::outbound::Outbound::app()
+        .manual_http_url()
+        .map_err(outbound::message)?
+    {
+        let proxy = reqwest::Url::parse(&proxy).map_err(|_| outbound::PAUSED_MESSAGE)?;
+        updater = updater.proxy(proxy);
+    }
+    let updater = updater
         .timeout(Duration::from_secs(30))
         .configure_client(|client| {
             client

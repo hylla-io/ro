@@ -118,10 +118,20 @@ pub struct RepositoryConfig {
     pub(crate) limits: UpdateLimits,
     pub(crate) license_policy: LicensePolicy,
     pub(crate) repository_identity: [u8; 32],
+    /// Where its requests start; paused until the composer gives a route.
+    pub(crate) client_base: ro_update_transport::ClientBase,
 }
 
 #[cfg(feature = "tuf")]
 impl RepositoryConfig {
+    /// Sends this repository's requests from `base`: the shell's client
+    /// builder with the person's proxy setting applied. Without one, the
+    /// repository sends nothing.
+    pub fn with_client_base(mut self, base: ro_update_transport::ClientBase) -> Self {
+        self.client_base = base;
+        self
+    }
+
     /// Creates a fixed-origin HTTPS configuration.
     pub fn new(
         repository_id: RepositoryId,
@@ -169,6 +179,7 @@ impl RepositoryConfig {
             limits: limits.validate()?,
             license_policy,
             repository_identity,
+            client_base: ro_update_transport::ClientBase::paused(),
         })
     }
 
@@ -227,6 +238,7 @@ impl RepositoryConfig {
             limits,
             license_policy,
             repository_identity,
+            client_base: ro_update_transport::ClientBase::paused(),
         }
     }
 }
@@ -728,6 +740,7 @@ mod tests {
             limits,
             license_policy: LicensePolicy::new(licenses.iter().copied()).unwrap(),
             repository_identity: [7; 32],
+            client_base: ro_update_transport::ClientBase::paused(),
         };
         let first = config(&["MIT", "Apache-2.0"], UpdateLimits::default());
         let reordered = config(&["Apache-2.0", "MIT"], UpdateLimits::default());

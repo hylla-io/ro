@@ -91,6 +91,22 @@ pub fn endpoint(profile: &str, server: &WorkServerV1) -> Result<Endpoint, McpErr
     )
 }
 
+/// The route for ro's own requests to an MCP server: through the proxy the
+/// person set in ro, as the system's when none is set, and none while a
+/// SOCKS proxy is set. A server on this device stays on this device.
+pub fn own_route() -> ro_mcp::oauth::ClientBase {
+    use ro_agentic::outbound::{is_loopback, Outbound};
+    use ro_mcp::oauth::OwnRoute;
+    ro_mcp::oauth::ClientBase::new(|url| {
+        let outbound = Outbound::app();
+        match outbound.builder_for(url) {
+            Err(_) => OwnRoute::Paused,
+            Ok(builder) if outbound.manual() && !is_loopback(url) => OwnRoute::Proxied(builder),
+            Ok(builder) => OwnRoute::AsSystem(builder),
+        }
+    })
+}
+
 /// Builds a connection against an injected secret source, including unsaved drafts.
 pub fn endpoint_with(
     server: &WorkServerV1,
@@ -129,6 +145,7 @@ pub fn endpoint_with(
                 WorkServerAuthV1::Bearer => HttpAuth::Bearer(read("bearer")?),
                 WorkServerAuthV1::OAuth => HttpAuth::OAuth(tokens),
             },
+            base: own_route(),
         })),
     }
 }
@@ -424,6 +441,9 @@ impl McpConnection {
                     McpError::Unknown => "The server refused this call; check the arguments.",
                     McpError::Unauthorized => {
                         "The server needs the person to sign in again in Settings → Connections."
+                    }
+                    McpError::ProxyPaused => {
+                        "Not sent: ro's own requests are paused while a SOCKS proxy is set in Settings."
                     }
                     _ => "The server could not be reached.",
                 })

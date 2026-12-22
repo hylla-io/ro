@@ -240,6 +240,9 @@ pub enum WorkModelError {
     /// One request is larger than the provider plan allows per minute, so
     /// waiting cannot help.
     PlanLimit,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy is
+    /// set, since they cannot go through one.
+    ProxyPaused,
 }
 
 /// A cache key for one conversation, from what stays fixed across its calls:

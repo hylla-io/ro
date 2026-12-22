@@ -23,7 +23,7 @@ struct Pending {
 /// any one of them abort the others' work.
 static PENDING: Mutex<Option<HashMap<String, Pending>>> = Mutex::new(None);
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
-static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+static CLIENT: OnceLock<ro_public_fetch::outbound::OwnClient> = OnceLock::new();
 
 /// Delay before touching the note index. Wide enough that ordinary typing
 /// replaces the task first, which bounds index work by time rather than by
@@ -224,17 +224,22 @@ pub(super) fn schedule(
             let Some(endpoint) = engine.suggestions(&parsed.query) else {
                 return;
             };
+            // Built again whenever the proxy setting changes; while a SOCKS
+            // proxy is set there is no client, and no suggestions are asked.
             let client = CLIENT.get_or_init(|| {
-                reqwest::Client::builder()
-                    .https_only(true)
-                    .redirect(reqwest::redirect::Policy::none())
-                    .connect_timeout(Duration::from_secs(1))
-                    .timeout(Duration::from_secs(2))
-                    .pool_max_idle_per_host(1)
-                    .build()
-                    .ok()
+                ro_public_fetch::outbound::OwnClient::new(
+                    ro_public_fetch::outbound::Outbound::app(),
+                    |builder| {
+                        builder
+                            .https_only(true)
+                            .redirect(reqwest::redirect::Policy::none())
+                            .connect_timeout(Duration::from_secs(1))
+                            .timeout(Duration::from_secs(2))
+                            .pool_max_idle_per_host(1)
+                    },
+                )
             });
-            let Some(client) = client else {
+            let Ok(client) = client.get() else {
                 return;
             };
             let response = client

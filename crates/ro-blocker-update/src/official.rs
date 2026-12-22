@@ -108,6 +108,7 @@ impl OfficialWorker {
         seed: ActivatedCatalog,
         lists: &'static [OfficialFilter],
         wanted: Wanted,
+        base: ro_update_transport::ClientBase,
     ) -> Result<Self, std::io::Error> {
         let initial_now = now();
         let mut store = OfficialStore::open_lists(root, lists, seed.identity.revision, initial_now)
@@ -192,7 +193,7 @@ impl OfficialWorker {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let client = OfficialFilterClient::new().map_err(std::io::Error::other)?;
+        let client = OfficialFilterClient::new(base);
         let worker_shared = shared.clone();
         let worker_wanted = wanted.clone();
         let thread = thread::Builder::new()
@@ -1084,7 +1085,13 @@ mod tests {
         (dir, store, package)
     }
     fn start_base(root: PathBuf, seed: ActivatedCatalog) -> std::io::Result<OfficialWorker> {
-        OfficialWorker::start(root, seed, &OfficialFilter::ALL, always_wanted())
+        OfficialWorker::start(
+            root,
+            seed,
+            &OfficialFilter::ALL,
+            always_wanted(),
+            ro_update_transport::ClientBase::paused(),
+        )
     }
     /// A store of `lists` in `root` holding a staged candidate of them.
     fn staged(root: PathBuf, lists: &'static [OfficialFilter]) -> CatalogIdentity {
@@ -1359,6 +1366,7 @@ mod tests {
         let mut fetch = |filter, _: Option<FilterValidators>| {
             std::future::ready(if filter == OfficialFilter::UblockFilters {
                 Err(FilterFetchFailure {
+                    proxy_paused: false,
                     retry_after_seconds: Some(7200),
                 })
             } else {
@@ -1399,6 +1407,7 @@ mod tests {
         let mut fetch = |filter, _: Option<FilterValidators>| {
             std::future::ready(if filter == OfficialFilter::UblockFilters {
                 Err(FilterFetchFailure {
+                    proxy_paused: false,
                     retry_after_seconds: None,
                 })
             } else {
@@ -1832,6 +1841,7 @@ mod tests {
             seed(now() - 60),
             &OfficialFilter::OPTIONAL,
             always_wanted(),
+            ro_update_transport::ClientBase::paused(),
         )
         .unwrap();
         // Each worker offers its own candidate.
@@ -1904,6 +1914,7 @@ mod tests {
             seed(now() - DAY),
             &OfficialFilter::OPTIONAL,
             Arc::new(move || asked.load(std::sync::atomic::Ordering::SeqCst)),
+            ro_update_transport::ClientBase::paused(),
         )
         .unwrap();
         let before = worker.status();

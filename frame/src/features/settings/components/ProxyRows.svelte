@@ -9,7 +9,8 @@
   import SettingsRow from "$shared/ui/SettingsRow";
 
   let mode = $derived(preferences.value("network.proxy"));
-  // What the proxy covers comes first: web pages, not every request ro makes.
+  // What the proxy covers comes first: web pages and ro's own requests, what
+  // pauses under SOCKS, and that sync over Tailscale never uses it.
   // Sentences in Chinese and Japanese run on with no space between them.
   const join = (first: string, then: string) =>
     /[。！？]$/.test(first) ? first + then : `${first} ${then}`;

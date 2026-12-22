@@ -1,0 +1,29 @@
+# ro's own HTTP clients start from one builder, `ro_public_fetch::outbound`,
+# so the proxy a person sets in ro covers everything ro sends, or nothing is
+# sent. `cargo xtask check-outbound-clients` (xtask/src/outbound_clients.rs)
+# fails on any other file that makes a reqwest client. A file below may, for
+# the reason given; an entry whose file makes no client fails too.
+
+[[allow]]
+path = "crates/ro-public-fetch/src/outbound.rs"
+reason = "the shared builder itself"
+
+[[allow]]
+path = "crates/ro-public-fetch/src/reader.rs"
+reason = "Work's anonymous public reads check every address they reach, so they connect directly with that check, or through the person's HTTP proxy, and refuse under SOCKS or a route they cannot reproduce"
+
+[[allow]]
+path = "crates/ro-agentic/src/public_asset.rs"
+reason = "public pictures and the YouTube title connect directly with an address check, and only while no proxy is in use"
+
+[[allow]]
+path = "crates/ro-app/src/work_connections/github_broker/fetch.rs"
+reason = "public GitHub lookups connect directly with an address check, and are paused while a proxy is set in ro"
+
+[[allow]]
+path = "desktop/src/favicon_probe.rs"
+reason = "site icons connect directly with an address check, and are not fetched while any proxy is in use"
+
+[[allow]]
+path = "crates/ro-update-transport/src/lib.rs"
+reason = "ClientBase::for_tools_outside_the_app, for tools that run outside the app; the app hands down the shared builder instead"

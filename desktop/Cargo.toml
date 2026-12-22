@@ -141,6 +141,8 @@ ro-store.workspace = true
 ro-notes.workspace = true
 ro-import.workspace = true
 ro-blocker-service = { workspace = true, features = ["official-https"] }
+# The one builder for ro's own HTTP clients (`ro_public_fetch::outbound`).
+ro-public-fetch = { path = "../crates/ro-public-fetch", version = "=0.1.0" }
 tauri-plugin-single-instance.workspace = true
 window-vibrancy = "=0.8.1"
 serde.workspace = true

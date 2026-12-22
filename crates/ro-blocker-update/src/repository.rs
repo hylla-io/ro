@@ -89,6 +89,7 @@ async fn verify_repository_with_time(
                     config.limits.request_timeout,
                     config.limits.connect_timeout,
                     "ro-Filter-Updater/1",
+                    &config.client_base,
                 )
                 .map_err(|_| VerificationError::Transport)?,
             )

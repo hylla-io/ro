@@ -149,13 +149,14 @@ const allowedName = (allow, name, port) => allow.has(name) && (port === null || 
  * by any witness. `broken` means a witness could not vouch for the run, which
  * is no pass either. Timing never decides anything.
  */
-export function judge({ allow, proxyEvents, packetsText, appNames, proxyPid, proxyPort }) {
+export function judge({ allow, proxyEvents, packetsText, appNames, proxyPid, proxyPort, manualProxy = false }) {
   const { packets, names, queries } = readPackets(packetsText, { appNames });
   const contacted = new Map();
   const note = (key, item) => {
     const entry = contacted.get(key);
     if (entry) {
       entry.count += item.count ?? 1;
+      entry.around ||= Boolean(item.around);
       for (const witness of item.witnesses) if (!entry.witnesses.includes(witness)) entry.witnesses.push(witness);
     } else contacted.set(key, { ...item, count: item.count ?? 1 });
   };
@@ -168,13 +169,16 @@ export function judge({ allow, proxyEvents, packetsText, appNames, proxyPid, pro
     const allowed = resolved.some((name) => allowedName(allow, name, attempt.port));
     const host = resolved.length ? resolved.join(' | ') : attempt.ip;
     const protocol = attempt.proto === 'udp' && attempt.port === 443 ? 'udp (QUIC)' : attempt.proto;
-    note(`${host}|${attempt.port}|${attempt.proto}`, { host, ip: attempt.ip, port: attempt.port, protocol, witnesses: [`packets (${attempt.process})`], allowed, count: attempt.count });
+    // With a proxy set in ro, nothing of ro's may leave except through it.
+    note(`${host}|${attempt.port}|${attempt.proto}`, { host, ip: attempt.ip, port: attempt.port, protocol, witnesses: [`packets (${attempt.process})`], allowed, count: attempt.count, around: manualProxy });
   }
   for (const query of queries) {
-    note(`${query.name}|dns`, { host: query.name, port: null, protocol: `dns ${query.type}`, witnesses: ['dns'], allowed: allowedName(allow, query.name, null) });
+    note(`${query.name}|dns`, { host: query.name, port: null, protocol: `dns ${query.type}`, witnesses: ['dns'], allowed: allowedName(allow, query.name, null), around: manualProxy });
   }
   const list = [...contacted.values()].sort((a, b) => a.host.localeCompare(b.host) || (a.port ?? 0) - (b.port ?? 0));
-  const problems = list.filter((item) => !item.allowed).map((item) => `${item.host}${item.port === null ? '' : `:${item.port}`} (${item.protocol}; seen by ${item.witnesses.join(', ')}) is not on the allow-list`);
+  const problems = list
+    .filter((item) => item.around || !item.allowed)
+    .map((item) => `${item.host}${item.port === null ? '' : `:${item.port}`} (${item.protocol}; seen by ${item.witnesses.join(', ')}) ${item.around ? 'went around the proxy set in ro' : 'is not on the allow-list'}`);
   const broken = [];
   const withMetadata = packets.filter((packet) => packet.proc);
   if (withMetadata.length === 0) broken.push('the packet log holds no packet with a process name, so it cannot say which program sent what');
@@ -190,15 +194,17 @@ export function judge({ allow, proxyEvents, packetsText, appNames, proxyPid, pro
 }
 
 /** The short summary the job prints and the docs can quote. */
-export function summary({ verdict, date, commit, runner, minutes, appStatus }) {
+export function summary({ verdict, date, commit, runner, minutes, appStatus, manualProxy = false }) {
   const lines = [];
   lines.push('# ro at rest: outbound connections');
   lines.push('');
   lines.push(`- Date: ${date}`);
   lines.push(`- Commit: ${commit || 'unknown'}`);
   lines.push(`- Runner: ${runner || 'unknown'}`);
-  lines.push(`- Run: a fresh profile, one blank window, ${minutes} minutes at rest, then quit. ${appStatus}`);
-  lines.push(`- Verdict: ${verdict.ok ? 'pass: every host ro contacted is on the allow-list' : verdict.problems.length ? 'FAIL: ro contacted a host that is not on the allow-list' : 'NOT VERIFIED: a witness could not vouch for this run'}`);
+  lines.push(`- Run: a fresh profile, one blank window, ${manualProxy ? 'an HTTP proxy set in ro, ' : ''}${minutes} minutes at rest, then quit. ${appStatus}`);
+  const pass = manualProxy ? 'pass: every connection went to the proxy set in ro, and every host is on the allow-list' : 'pass: every host ro contacted is on the allow-list';
+  const fail = manualProxy ? 'FAIL: ro went around the proxy set in ro, or contacted a host that is not on the allow-list' : 'FAIL: ro contacted a host that is not on the allow-list';
+  lines.push(`- Verdict: ${verdict.ok ? pass : verdict.problems.length ? fail : 'NOT VERIFIED: a witness could not vouch for this run'}`);
   lines.push('');
   if (verdict.contacted.length === 0) {
     lines.push('ro contacted no host.');

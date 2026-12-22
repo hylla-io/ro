@@ -134,7 +134,7 @@ fn failure(error: WorkModelError) -> Option<WorkKeyFault> {
         WorkModelError::OverBudget => WorkKeyFault::Billing,
         WorkModelError::RateLimited { .. } => WorkKeyFault::RateLimited,
         WorkModelError::Overloaded => WorkKeyFault::ProviderDown,
-        WorkModelError::Network => WorkKeyFault::Offline,
+        WorkModelError::Network | WorkModelError::ProxyPaused => WorkKeyFault::Offline,
         WorkModelError::BadRequest | WorkModelError::Protocol => WorkKeyFault::Request,
         _ => return None,
     })

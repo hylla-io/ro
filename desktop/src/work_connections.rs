@@ -682,6 +682,7 @@ async fn sign_in_flow(
         (request_id.to_owned(), owner.to_owned(), id.to_owned());
     let signed = ro_app::work_connections::client::oauth::sign_in_cancellable(
         url,
+        &ro_app::work_connections::mcp::own_route(),
         tokens,
         move |page| {
             if ro_core::navigation::is_allowed_str(&page) {

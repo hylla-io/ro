@@ -1,6 +1,6 @@
 //! The client against a small streamable HTTP server written by hand, so the
 //! wire format is checked independently of the SDK's own server.
-use ro_mcp::oauth::{HttpAuth, HttpServer};
+use ro_mcp::oauth::{ClientBase, HttpAuth, HttpServer, OwnRoute};
 use ro_mcp::{Endpoint, McpError, McpSession, CALL};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -152,6 +152,7 @@ async fn an_http_server_answers_over_json() {
     let session = McpSession::connect(&Endpoint::Http(HttpServer {
         url,
         auth: HttpAuth::None,
+        base: direct(),
     }))
     .await
     .expect("connects");
@@ -171,6 +172,7 @@ async fn oversized_http_json_response_is_rejected() {
     let result = McpSession::connect(&Endpoint::Http(HttpServer {
         url,
         auth: HttpAuth::Bearer("oversized".into()),
+        base: direct(),
     }))
     .await;
     assert_eq!(result.err(), Some(McpError::Protocol));
@@ -227,6 +229,7 @@ async fn a_bearer_is_sent_and_a_refusal_asks_for_sign_in() {
     let open = McpSession::connect(&Endpoint::Http(HttpServer {
         url: url.clone(),
         auth: HttpAuth::Bearer("secret".into()),
+        base: direct(),
     }))
     .await
     .expect("connects with the token");
@@ -234,6 +237,7 @@ async fn a_bearer_is_sent_and_a_refusal_asks_for_sign_in() {
     let refused = McpSession::connect(&Endpoint::Http(HttpServer {
         url,
         auth: HttpAuth::None,
+        base: direct(),
     }))
     .await;
     assert_eq!(refused.err(), Some(McpError::Unauthorized));
@@ -250,6 +254,7 @@ async fn ticktick_style_bearer_server_reconnects_and_lists_tools() {
         let session = McpSession::connect(&Endpoint::Http(HttpServer {
             url: url.clone(),
             auth: HttpAuth::Bearer("ticktick-test-token".into()),
+            base: direct(),
         }))
         .await
         .unwrap();
@@ -282,6 +287,7 @@ async fn oauth_refresh_persists_rotations_and_rejection_needs_sign_in() {
         let result = McpSession::connect(&Endpoint::Http(HttpServer {
             url: format!("{base}/mcp"),
             auth: HttpAuth::OAuth(tokens.clone()),
+            base: direct(),
         }))
         .await;
         if mode == "oauth-good" {
@@ -296,4 +302,83 @@ async fn oauth_refresh_persists_rotations_and_rejection_needs_sign_in() {
         worker.abort();
         let _ = worker.await;
     }
+}
+
+/// reqwest's own client, as the app gives when no proxy is set in ro.
+fn direct() -> ClientBase {
+    ClientBase::new(|_| OwnRoute::AsSystem(reqwest::Client::builder()))
+}
+
+/// Records the request line of every connection and answers 502.
+async fn recording_proxy() -> (std::sync::Arc<std::sync::Mutex<Vec<String>>>, String) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let lines = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && head.len() < 8192 {
+                match socket.read(&mut byte).await {
+                    Ok(1) => head.push(byte[0]),
+                    _ => break,
+                }
+            }
+            let line = String::from_utf8_lossy(&head)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            lines.lock().unwrap().push(line);
+            let _ = socket
+                .write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                )
+                .await;
+        }
+    });
+    (seen, format!("http://{address}"))
+}
+
+#[tokio::test]
+async fn with_a_proxy_set_in_ro_every_request_goes_to_the_proxy() {
+    let (seen, proxy) = recording_proxy().await;
+    let base = ClientBase::new(move |_| {
+        OwnRoute::Proxied(reqwest::Client::builder().proxy(reqwest::Proxy::all(&proxy).unwrap()))
+    });
+    for auth in [HttpAuth::None, HttpAuth::Bearer("secret".into())] {
+        let result = McpSession::connect(&Endpoint::Http(HttpServer {
+            url: "https://mcp.ro-test.example/mcp".into(),
+            auth,
+            base: base.clone(),
+        }))
+        .await;
+        assert!(result.is_err());
+    }
+    let seen = seen.lock().unwrap().clone();
+    assert!(!seen.is_empty());
+    for line in seen {
+        assert_eq!(line, "CONNECT mcp.ro-test.example:443 HTTP/1.1");
+    }
+}
+
+#[tokio::test]
+async fn with_a_socks_proxy_set_in_ro_nothing_is_sent() {
+    let url = server(None).await;
+    let session = McpSession::connect(&Endpoint::Http(HttpServer {
+        url: url.clone(),
+        auth: HttpAuth::None,
+        base: ClientBase::paused(),
+    }))
+    .await;
+    assert_eq!(session.err(), Some(McpError::ProxyPaused));
+    let signed = ro_mcp::oauth::sign_in(
+        &url,
+        &ClientBase::paused(),
+        std::sync::Arc::new(ro_mcp::oauth::MemoryTokens::default()),
+        |_| panic!("must not open a page"),
+    )
+    .await;
+    assert_eq!(signed, Err(McpError::ProxyPaused));
 }

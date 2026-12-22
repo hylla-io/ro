@@ -1660,6 +1660,9 @@ where
                     "The work has grown too large for one turn"
                 }
                 CallFailure::Refused(WorkModelError::Network) => "The model could not be reached",
+                CallFailure::Refused(WorkModelError::ProxyPaused) => {
+                    "ro's own requests are paused while a SOCKS proxy is set in Settings"
+                }
                 CallFailure::Refused(WorkModelError::OverBudget) => {
                     "The model provider's account is out of credit; add credit there or choose another model in Settings → AI"
                 }
@@ -2100,6 +2103,9 @@ fn model_stop(error: WorkModelError) -> &'static str {
         }
         WorkModelError::Overloaded => "The model provider was overloaded and did not answer.",
         WorkModelError::Network => "The model could not be reached.",
+        WorkModelError::ProxyPaused => {
+            "ro's own requests are paused while a SOCKS proxy is set, so I did not ask the model."
+        }
         WorkModelError::ContextTooLong => {
             "The work grew too large for the model to take in one turn."
         }
@@ -2120,7 +2126,7 @@ fn model_fault(error: WorkModelError) -> Option<WorkModelFaultV1> {
         WorkModelError::PlanLimit => WorkModelFaultV1::PlanLimit,
         WorkModelError::RateLimited { .. } => WorkModelFaultV1::RateLimited,
         WorkModelError::Overloaded => WorkModelFaultV1::ProviderDown,
-        WorkModelError::Network => WorkModelFaultV1::Unreachable,
+        WorkModelError::Network | WorkModelError::ProxyPaused => WorkModelFaultV1::Unreachable,
         WorkModelError::ContextTooLong => WorkModelFaultV1::TooLarge,
         _ => return None,
     })

@@ -21,6 +21,7 @@ mod map_bench;
 mod map_bench_section_flags;
 mod map_try;
 mod name_guard;
+mod outbound_clients;
 mod page_assist_boundary;
 mod page_reader_boundary;
 mod password_manager_qa;
@@ -107,6 +108,7 @@ fn main() {
         Some("check-blocker-security-fork") => check_blocker_security_fork(),
         Some("check-names") => check_names(),
         Some("check-privacy-surface") => check_privacy_surface(),
+        Some("check-outbound-clients") => check_outbound_clients(),
         Some("check-app-hosts") => {
             if let Err(error) = app_hosts::run(&arguments[1..]) {
                 eprintln!("app host scan failed: {error}");
@@ -184,7 +186,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-hushall-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-privacy-surface|check-app-hosts --binary PATH [--report PATH]|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]|hushall-bench <loopback|docker> [--keep-image]>"
+                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-hushall-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-privacy-surface|check-outbound-clients|check-app-hosts --binary PATH [--report PATH]|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]|hushall-bench <loopback|docker> [--keep-image]>"
             );
             exit(2);
         }
@@ -734,6 +736,7 @@ fn ci() {
     share_workspace_target_dir();
     check_names();
     check_privacy_surface();
+    check_outbound_clients();
     check_agentic_probe_boundary();
     check_agent_model_catalog_boundary();
     check_page_assist_boundary();
@@ -927,6 +930,16 @@ fn check_names() {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     if let Err(error) = name_guard::check(&repository) {
         eprintln!("name check failed: {error}");
+        exit(1);
+    }
+}
+
+/// ro's own HTTP clients start from the shared builder, so the person's proxy
+/// setting covers them: files only, no build.
+fn check_outbound_clients() {
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if let Err(error) = outbound_clients::check(&repository) {
+        eprintln!("outbound client check failed: {error}");
         exit(1);
     }
 }

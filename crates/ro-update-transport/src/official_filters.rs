@@ -12,6 +12,8 @@ use reqwest::header::{
 use reqwest::{Client, StatusCode};
 use std::time::Duration;
 
+use crate::ClientBase;
+
 /// The entire allowlist of remotely maintained subscription sources.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OfficialFilter {
@@ -124,25 +126,45 @@ pub enum FilterResponse {
 pub struct FilterFetchFailure {
     /// Optional bounded Retry-After delay, in seconds.
     pub retry_after_seconds: Option<u64>,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy is set.
+    pub proxy_paused: bool,
 }
 impl std::fmt::Display for FilterFetchFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("official filter request failed")
+        if self.proxy_paused {
+            f.write_str("official filter requests are paused while a SOCKS proxy is set")
+        } else {
+            f.write_str("official filter request failed")
+        }
     }
 }
 impl std::error::Error for FilterFetchFailure {}
 const FAILURE: FilterFetchFailure = FilterFetchFailure {
     retry_after_seconds: None,
+    proxy_paused: false,
+};
+const PAUSED: FilterFetchFailure = FilterFetchFailure {
+    retry_after_seconds: None,
+    proxy_paused: true,
 };
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
-/// Reusable client without cookies, authorization, redirects or a referrer.
-#[derive(Clone)]
-pub struct OfficialFilterClient(Client);
+/// Client without cookies, authorization, redirects or a referrer, made for
+/// each request from the shell's base, so it always follows the person's
+/// proxy setting in force.
+#[derive(Clone, Debug)]
+pub struct OfficialFilterClient(ClientBase);
 impl OfficialFilterClient {
-    /// Creates a verified-TLS, system-proxy client with a finite request deadline.
-    pub fn new() -> Result<Self, FilterFetchFailure> {
-        Client::builder()
+    /// Requests start from `base`; nothing is sent while it is paused.
+    pub fn new(base: ClientBase) -> Self {
+        Self(base)
+    }
+
+    /// A verified-TLS client with a finite request deadline.
+    fn client(&self) -> Result<Client, FilterFetchFailure> {
+        self.0
+            .builder()
+            .ok_or(PAUSED)?
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
             .referer(false)
@@ -150,7 +172,6 @@ impl OfficialFilterClient {
             .connect_timeout(Duration::from_secs(10))
             .user_agent("ro-Filter-Updates/1")
             .build()
-            .map(Self)
             .map_err(|_| FAILURE)
     }
 
@@ -162,7 +183,7 @@ impl OfficialFilterClient {
         cached: Option<&FilterValidators>,
     ) -> Result<FilterResponse, FilterFetchFailure> {
         let mut request = self
-            .0
+            .client()?
             .get(source.url())
             .header(ACCEPT, "text/plain")
             .header(ACCEPT_ENCODING, "identity");
@@ -184,6 +205,7 @@ impl OfficialFilterClient {
         }
         if response.status() != StatusCode::OK {
             return Err(FilterFetchFailure {
+                proxy_paused: false,
                 retry_after_seconds: response
                     .headers()
                     .get(RETRY_AFTER)
@@ -270,6 +292,7 @@ fn retry_delay(value: &str, now: std::time::SystemTime) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
     #[test]
     fn conditional_headers_are_bounded_and_cannot_inject_requests() {
         assert!(valid_header("W/\"abc\""));
@@ -294,6 +317,35 @@ mod tests {
             Some("202611030030")
         );
         assert_eq!(version_from_date("yesterday"), None);
+    }
+
+    #[test]
+    fn a_paused_base_sends_nothing_and_says_why() {
+        let client = OfficialFilterClient::new(ClientBase::paused());
+        let mut fetch = std::pin::pin!(client.fetch(OfficialFilter::EasyList, None));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        // No socket, timer or runtime is reached: the first poll refuses.
+        match fetch.as_mut().poll(&mut context) {
+            std::task::Poll::Ready(Err(failure)) => {
+                assert!(failure.proxy_paused);
+                assert_eq!(failure.retry_after_seconds, None);
+                assert!(failure.to_string().contains("SOCKS"));
+            }
+            other => panic!("expected a paused refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_request_starts_from_the_shells_base() {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = calls.clone();
+        let client = OfficialFilterClient::new(ClientBase::new(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(Client::builder())
+        }));
+        client.client().unwrap();
+        client.clone().client().unwrap();
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]

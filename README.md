@@ -40,6 +40,12 @@ of ro's tracking protection, and what ro does not stop.
   EasyPrivacy and uBlock Origin lists. ro aims to protect you from ad
   tracking and from personalized ("surveillance") pricing; today, that means
   this blocker.
+- **Privacy choices for each room.** Each room can remove tracking codes from
+  links, block cookie banners, round the page size, or go strict (no
+  referrer to other sites). Each one has an app setting, and a room can use
+  it or choose On or Off. Copy Link leaves tracking codes out. ro does not
+  hide your IP address; use a VPN you trust if that matters. See the
+  [protection page](https://ro.hylla.io/protection.html#rooms).
 - **Your own AI key.** Hylla offers no AI service in ro. AI features do
   nothing until you add your own key, and you can change the prompts.
 
@@ -121,7 +127,9 @@ ro is licensed under the [Mozilla Public License 2.0](LICENSE).
 The bundled EasyList and EasyPrivacy filter lists are used under
 [CC BY-SA 3.0](assets/blocker-seed/v1/LICENSE-CC-BY-SA-3.0.txt), and uBlock
 Origin's filters, unmodified, under
-[GPL-3.0](assets/blocker-seed/v1/LICENSE-GPL-3.0.txt); see
+[GPL-3.0](assets/blocker-seed/v1/LICENSE-GPL-3.0.txt). The EasyList Cookie
+List, used only where you turn on cookie-banner blocking, is used under
+[CC BY 3.0](assets/blocker-seed/v1/LICENSE-CC-BY-3.0.txt); see
 [the notice](assets/blocker-seed/v1/NOTICE).
 
 ro stands on [Tauri](https://tauri.app), [Wry](https://github.com/tauri-apps/wry),

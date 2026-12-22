@@ -81,16 +81,16 @@ export const copy = {
     "Sends the Global Privacy Control signal with every page. In some places sites must honour it. Needs iOS or iPadOS 27 or later; applies to tabs opened after a change.",
   removeTrackingCodes: "Remove tracking codes from links",
   removeTrackingCodesHelp:
-    "Off until you turn it on. When a link takes you to another site, codes that only identify the click, such as utm_source and fbclid, are removed.",
+    "Off until you turn it on. When a link takes you to another site, codes that only identify the click, such as utm_source and fbclid, are removed. Rooms that use the app setting get this.",
   roundPageSize: "Round page size",
   roundPageSizeHelp:
-    "Off until you turn it on. The page area shrinks to a common size, so sites learn less about your screen. Rooms that use the app setting get this.",
+    "Off until you turn it on. The page shows at a common size, so its exact size tells sites less. On iPhone only the height changes. Rooms that use the app setting get this.",
   strictRooms: "Strict rooms",
   strictRoomsHelp:
-    "Off until you turn it on. A strict room removes tracking codes, blocks cookie banners, asks sites not to sell or share your data, and sends no referrer to other sites. Rooms that use the app setting get this.",
+    "Off until you turn it on. In a strict room, links to other sites send no referrer. It also removes tracking codes, blocks cookie banners and asks sites not to sell or share your data. Some sign-ins, payments and embedded videos may not work. Rooms that use the app setting get this.",
   blockCookieBanners: "Block cookie banners",
   blockCookieBannersHelp:
-    "Off until you turn it on. Stops many cookie consent scripts, so their pop-ups do not appear. A pop-up a site draws itself can still show. Rooms that use the app setting get this.",
+    "Off until you turn it on. Stops many cookie consent scripts, so their pop-ups do not appear. A pop-up a site draws itself can still show. Some sites wait for an answer to their pop-up and may not work. Rooms that use the app setting get this.",
   copyCleanLinks: "Copy links without tracking codes",
   copyCleanLinksHelp:
     "On until you turn it off. When you copy or share a link in ro, codes that only identify the click, such as utm_source and fbclid, are left out. Copy link with tracking codes keeps them.",

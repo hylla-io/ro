@@ -682,9 +682,21 @@ export const commands = {
 	syncLinkCancel: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_link_cancel", { deviceId }),
 	/**
 	 *  Removes a device: one linked here can no longer sync until linked
-	 *  again, and every computer in the household stops answering it.
+	 *  again, and every computer in the household stops answering it. The
+	 *  devices in `keep`, added from it, stay.
 	 */
-	syncDeviceRemove: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_device_remove", { deviceId }),
+	syncDeviceRemove: (deviceId: string, keep: string[]) => __TAURI_INVOKE<SyncRemoveOutcome>("sync_device_remove", { deviceId, keep }),
+	/**
+	 *  What removing a device here would do: whether this computer may, and
+	 *  the devices added from it that would go with it unless kept.
+	 */
+	syncDeviceRemovePlan: (deviceId: string) => __TAURI_INVOKE<SyncRemovePlan>("sync_device_remove_plan", { deviceId }),
+	/**
+	 *  Starts over: a new group with only this computer in it. Every other
+	 *  device stops syncing with this computer until it is added again; rooms
+	 *  and history stay.
+	 */
+	syncStartOver: () => __TAURI_INVOKE<boolean>("sync_start_over"),
 	/**
 	 *  Turns the careful mode for deletes on or off for every linked device,
 	 *  then reports what the sidecar holds. Devices take it at their next sync.
@@ -1989,8 +2001,18 @@ export type KeySetProviderView = {
 	endpoint: string | null,
 	/**  The models to use, the main one first. */
 	models: string[],
-	/**  This computer holds this provider's key for the set. */
+	/**
+	 *  This computer holds this provider's key for the set, for the server
+	 *  the set names now.
+	 */
 	key_here: boolean,
+	/**
+	 *  A key is here, but the set names another server than the one it was
+	 *  typed for: it is not used until it is typed again. The host it names
+	 *  now; None for the provider's own service.
+	 */
+	server_changed: boolean,
+	server_now: string | null,
 };
 
 /**  Where a set's keys are, in the words its row says. */
@@ -3691,6 +3713,17 @@ export type SwipeScroll = {
 	time: number | null,
 };
 
+/**
+ *  A device added from the one a removal would take, as the dialog lists
+ *  it with a box to keep it.
+ */
+export type SyncAddedFrom = {
+	id: string,
+	name: string | null,
+	/**  What it is ("mac", "iphone"), when it said. */
+	kind: string | null,
+};
+
 export type SyncApproval =
 /**  Linked: the device syncs from now on. */
 "approved" |
@@ -3884,6 +3917,12 @@ export type SyncOther = {
 	 *  another.
 	 */
 	via: string | null,
+	/**
+	 *  It was in the group before this computer, so this computer may not
+	 *  remove it ([`household::REMOVAL`]). Settings offers no Remove and
+	 *  says why.
+	 */
+	here_first: boolean,
 };
 
 /**  How another device stands, in words the list says. */
@@ -3907,6 +3946,25 @@ export type SyncOwnRoom = {
 	pages: number,
 	/**  Its last share, when there is one. */
 	share: SyncShareState | null,
+};
+
+/**  What a removal did. */
+export type SyncRemoveOutcome =
+/**  Removed here; the others learn at their next exchange. */
+{ kind: "done" } |
+/**  Refused: it was in the group before this computer. Nothing changed. */
+{ kind: "here_first"; name: string | null } |
+/**  Nothing by that id is known here any more. */
+{ kind: "unknown" } |
+/**  It could not be read or written here. */
+{ kind: "failed" };
+
+/**  What removing a device here would do, read before the dialog shows. */
+export type SyncRemovePlan = {
+	/**  This computer may remove it; false when it was here first. */
+	allowed: boolean,
+	/**  The devices added from it that go with it unless kept, oldest first. */
+	added: SyncAddedFrom[],
 };
 
 /**  One record of a synced delete, for Settings › Sync. */
@@ -3954,6 +4012,13 @@ export type SyncRooms = {
 	last_ok: number | null,
 	/**  This computer's own rooms: every room it shows while off. */
 	own: SyncOwnRoom[],
+	/**
+	 *  Another computer now says it keeps the rooms, while this one still
+	 *  follows `keeper`. This computer never moves to it by itself.
+	 */
+	claimed: boolean,
+	/**  That computer's name, when it gave one. */
+	claimed_by: string | null,
 };
 
 /**

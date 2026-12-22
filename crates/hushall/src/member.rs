@@ -24,13 +24,6 @@ pub const EXCHANGE_PATH: &str = "/v1/household";
 /// a clock set far ahead cannot make its edits win for days. The same
 /// window a signed request is allowed.
 pub const MAX_AHEAD_MS: u64 = 120_000;
-/// How far behind the newest record a device holds from a writer another
-/// record of that writer's may be stamped and still be taken. An honest
-/// device sends a writer's records oldest first and never ones the other
-/// side has covered, so only a writer that backdates (or a device passing
-/// on one) sends older; such a record is refused, so a device cannot slip
-/// an old-looking removal in after it was heard from.
-pub const MAX_BEHIND_MS: u64 = MAX_AHEAD_MS;
 /// Records one exchange message carries at most.
 pub const MAX_PAGE_RECORDS: usize = 4096;
 /// Bytes of records, as JSON, one exchange message carries at most (one
@@ -158,23 +151,15 @@ impl Member {
             .write(&self.me, &mut self.hlc, clock.wall_ms(), key, value)
     }
 
-    /// Merges records, holding back those stamped too far ahead and
-    /// refusing those stamped too far behind what this device holds from
-    /// their writer.
+    /// Merges records, holding back those stamped too far ahead of this
+    /// clock: they come again with a later exchange. Nothing else here
+    /// depends on the clock or on what this copy held before.
     fn take_in(&mut self, clock: &dyn Clock, records: Vec<Record>, done: &mut Exchanged) {
         let limit = clock.wall_ms().saturating_add(MAX_AHEAD_MS);
-        let held = self.household.seen();
         let mut now = Vec::new();
         for record in records {
-            let behind = held.0.get(&record.at.by).is_some_and(|newest| {
-                record.at.wall_ms.saturating_add(MAX_BEHIND_MS) < newest.wall_ms
-            });
             if record.at.wall_ms > limit {
                 done.held_back += 1;
-            } else if behind && self.household.holds(&record) {
-                // Already held: nothing to take.
-            } else if behind {
-                done.refused.push((record, Refused::Backdated));
             } else {
                 now.push(record);
             }
@@ -469,37 +454,67 @@ mod tests {
         assert_eq!(a.borrow().household().usual(), [air]);
     }
 
-    /// A writer heard from lately cannot slip in a record stamped long
-    /// before: the backdated removal of the verifier's second finding,
-    /// even within the writer's admission.
+    /// The verifier's second round, finding 4: two copies that got the
+    /// same records in other orders end alike after full exchanges. A
+    /// removal stamped long before its writer's newest record counts the
+    /// same everywhere: here by rank, as Studio (the first device) wrote
+    /// it.
     #[test]
-    fn a_record_stamped_far_behind_its_writers_newest_is_refused() {
+    fn copies_that_got_records_in_other_orders_end_alike() {
         let clock = Fixed(Cell::new(10_000_000));
         let k = kit();
-        let mut studio = founded(&clock);
-        let air_name = k.signed(
-            Key::Device(id("air"), DeviceField::Name),
-            json!("Air"),
-            at(9_000_000, 0, "air"),
+        let base = |me: &str| {
+            let mut member = Member::new(id(me), kit().household(me));
+            let body = json!({"seen": {}, "records": [
+                k.founding(1_000),
+                k.admit("air", "mac", true, at(2_000, 0, "studio")),
+                k.admit("phone", "iphone", false, at(3_000, 0, "studio")),
+            ]})
+            .to_string()
+            .into_bytes();
+            member.answer(&clock, &id("studio"), &body).unwrap();
+            member
+        };
+        let late = k.signed(
+            Key::Device(id("studio"), DeviceField::Name),
+            json!("Studio"),
+            at(9_000_000, 0, "studio"),
         );
-        let early = k.remove("studio", at(9_000_000 - MAX_BEHIND_MS - 1, 0, "air"));
+        let early = k.remove("phone", at(9_000_000 - 2 * MAX_AHEAD_MS, 0, "studio"));
         let body = |records: Vec<Record>| {
             json!({"seen": {}, "records": records})
                 .to_string()
                 .into_bytes()
         };
-        let (_, done) = studio
-            .answer(&clock, &id("air"), &body(vec![air_name]))
+        let studio = RefCell::new(base("studio"));
+        let mut air = base("air");
+        studio
+            .borrow_mut()
+            .answer(&clock, &id("studio"), &body(vec![late.clone()]))
             .unwrap();
-        assert_eq!(done.kept.len(), 1);
-        let (_, done) = studio
-            .answer(&clock, &id("air"), &body(vec![early]))
+        studio
+            .borrow_mut()
+            .answer(&clock, &id("studio"), &body(vec![early.clone()]))
             .unwrap();
-        assert_eq!(
-            done.refused.iter().map(|(_, why)| *why).collect::<Vec<_>>(),
-            [Refused::Backdated]
-        );
-        assert!(!studio.household().is_removed(&id("studio")));
+        air.answer(&clock, &id("studio"), &body(vec![early]))
+            .unwrap();
+        air.answer(&clock, &id("studio"), &body(vec![late]))
+            .unwrap();
+        let net = Direct {
+            me: id("air"),
+            other: &studio,
+            clock: &clock,
+            lose_answer: false,
+        };
+        for _ in 0..3 {
+            let done = air
+                .exchange(&net, &clock, &id("studio"), Duration::from_secs(1))
+                .unwrap();
+            assert!(done.refused.is_empty(), "{:?}", done.refused);
+        }
+        assert!(air.household().is_removed(&id("phone")));
+        assert!(studio.borrow().household().is_removed(&id("phone")));
+        assert_eq!(air.household(), studio.borrow().household());
     }
 
     #[test]
@@ -561,16 +576,25 @@ mod tests {
     }
 
     /// The verifier's fourth finding: an answer never carries more than one
-    /// message may, and the caller catches up over several exchanges.
+    /// message may, and the caller catches up over several exchanges. Five
+    /// writers each keep their bound, more than one message holds.
     #[test]
     fn a_large_household_crosses_in_pages() {
         let clock = Fixed(Cell::new(1_000_000_000));
-        let mut a = founded(&clock);
-        for n in 0..(MAX_PAGE_RECORDS + 10) {
-            let thing = Thing::new("room.agent", format!("r{n}")).unwrap();
-            a.edit(&clock, Key::Runner(thing), json!("studio")).unwrap();
+        let k = kit();
+        let writers = ["studio", "air", "cloud", "mini", "pad"];
+        let mut records = vec![k.founding(1)];
+        for (n, device) in writers.iter().enumerate().skip(1) {
+            records.push(k.admit(device, "mac", true, at(2, n as u32, "studio")));
         }
-        let b = RefCell::new(a);
+        for device in writers {
+            for n in 0..crate::MAX_PER_WRITER as u64 {
+                let thing = Thing::new("room.agent", format!("{device}{n}")).unwrap();
+                records.push(k.signed(Key::Runner(thing), json!(device), at(10 + n, 0, device)));
+            }
+        }
+        let b = RefCell::new(Member::new(id("studio"), k.with("studio", records)));
+        assert!(b.borrow().household().records().count() > MAX_PAGE_RECORDS);
         let mut c = member("air");
         let net = Direct {
             me: id("air"),

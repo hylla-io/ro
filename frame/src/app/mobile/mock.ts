@@ -46,6 +46,8 @@ export type MockOptions = {
   paired?: boolean;
   /** Every device of the household, as a Mac that shares it sends them. */
   household?: HouseholdDevice[];
+  /** The paired Mac is now in another group, as native says it. */
+  groupChanged?: boolean;
   empty?: boolean;
   /** Milliseconds a navigation stays loading; 0 settles at once. */
   loadMs?: number;
@@ -379,6 +381,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
           lastSyncAt: now() - 240,
           macName: "MacBook Pro",
           ...(options.household ? { household: options.household } : {}),
+          ...(options.groupChanged ? { groupChanged: true } : {}),
         }
       : { paired: false, enabled: false },
     settings: {

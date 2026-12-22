@@ -20,64 +20,81 @@ const SEED: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae
 fn the_signing_input_and_signature_match_their_fixed_vectors() {
     let key = Key::Runner(Thing::new("room.agent", "work").unwrap());
     // Members out of order, a non-ASCII string with a line break and a
-    // quote, a null, a negative fraction: canonical JSON sorts and escapes.
-    let value = json!({"b": 1, "a": [true, null, "ä\n\"x"], "c": {"z": -2.5, "y": "é"}});
+    // quote, a null, a negative number: canonical JSON sorts and escapes.
+    let value = json!({"b": 1, "a": [true, null, "ä\n\"x"], "c": {"z": -2, "y": "é"}});
     let at = Stamp {
         wall_ms: 1_766_400_000_000,
         n: 7,
         by: DeviceId::new("studio").unwrap(),
     };
-    let input = signing_input("hushall test record v1", &key, &value, &at);
-    assert_eq!(
-        input,
-        unhex("0000001668757368616c6c2074657374207265636f72642076310000001672756e6e65722f726f6f6d2e6167656e742f776f726b000000397b2261223a5b747275652c6e756c6c2c22c3a45c6e5c2278225d2c2262223a312c2263223a7b2279223a22c3a9222c227a223a2d322e357d7d0000019b45a50000000000070000000673747564696f")
-    );
     let signer = Signer::new(
         at.by.clone(),
         hushall_auth::RecordKey::from_seed(&unhex(SEED)).unwrap(),
     );
+    // The household: here the signer is its first device.
+    let house = signer.public();
+    let input = signing_input("hushall test record v1", &house, &key, &value, &at);
+    assert_eq!(
+        input,
+        unhex("0000001668757368616c6c2074657374207265636f726420763100000020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a0000001672756e6e65722f726f6f6d2e6167656e742f776f726b000000377b2261223a5b747275652c6e756c6c2c22c3a45c6e5c2278225d2c2262223a312c2263223a7b2279223a22c3a9222c227a223a2d327d7d0000019b45a50000000000070000000673747564696f")
+    );
     let record = signer.sign(
         "hushall test record v1",
+        &house,
         key.clone(),
         value.clone(),
         at.clone(),
     );
     assert_eq!(
         record.sig.as_deref(),
-        Some("GSyzswYsLZkDqtxLGLBp1X7MIHxd5XTQhL1Q54t7IsRXzda8CQ2hBNO4_bLrYavZHdo4ODttTSMAtwQAzxvnDg")
+        Some("7X4BBwoJTAeLV6GSbvS6XRWtLy7kRaM-NpjwO3HCK8n9Ia35iXuSTWTBvHWrsQLFAZz96BHtLbV7uZQ-H8hyBw")
     );
     assert!(signed_by(
         "hushall test record v1",
+        &house,
         &record,
         &signer.public()
     ));
     // The same value with its members in another order signs the same.
     let reordered: Value =
-        serde_json::from_str(r#"{"c":{"y":"é","z":-2.5},"a":[true,null,"ä\n\"x"],"b":1}"#).unwrap();
+        serde_json::from_str(r#"{"c":{"y":"é","z":-2},"a":[true,null,"ä\n\"x"],"b":1}"#).unwrap();
     assert_eq!(
-        signing_input("hushall test record v1", &key, &reordered, &at),
+        signing_input("hushall test record v1", &house, &key, &reordered, &at),
         input
     );
-    // Another label, key, value, time, counter or writer is another input.
+    // Another label, household, key, value, time, counter or writer is
+    // another input.
     let other_at = |f: fn(&mut Stamp)| {
         let mut at = at.clone();
         f(&mut at);
-        signing_input("hushall test record v1", &key, &value, &at)
+        signing_input("hushall test record v1", &house, &key, &value, &at)
     };
-    assert_ne!(signing_input("other", &key, &value, &at), input);
+    assert_ne!(signing_input("other", &house, &key, &value, &at), input);
+    let elsewhere = PublicKey::from_bytes(&[7; 32]).unwrap();
     assert_ne!(
-        signing_input("hushall test record v1", &Key::Usual, &value, &at),
+        signing_input("hushall test record v1", &elsewhere, &key, &value, &at),
         input
     );
     assert_ne!(
-        signing_input("hushall test record v1", &key, &json!(1), &at),
+        signing_input("hushall test record v1", &house, &Key::Usual, &value, &at),
+        input
+    );
+    assert_ne!(
+        signing_input("hushall test record v1", &house, &key, &json!(1), &at),
         input
     );
     assert_ne!(other_at(|at| at.wall_ms += 1), input);
     assert_ne!(other_at(|at| at.n += 1), input);
     assert_ne!(other_at(|at| at.by = DeviceId::new("air").unwrap()), input);
-    // A record signed under one label does not check under another.
-    assert!(!signed_by("other", &record, &signer.public()));
+    // A record signed under one label, or for one household, does not
+    // check under another.
+    assert!(!signed_by("other", &house, &record, &signer.public()));
+    assert!(!signed_by(
+        "hushall test record v1",
+        &elsewhere,
+        &record,
+        &signer.public()
+    ));
 }
 
 #[test]

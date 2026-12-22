@@ -6,6 +6,7 @@
   import SettingsGroup from "$shared/ui/SettingsGroup";
   import LiveText from "$shared/ui/LiveText";
   import Switch from "$shared/ui/Switch";
+  import { tick } from "svelte";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import type { PageLayoutMode, SearchEngine, Transport } from "../ipc";
@@ -25,6 +26,12 @@
   let link = $state("");
   let pairing = $state(false);
   let confirming = $state(false);
+  let startingOver = $state(false);
+  /** What Start over did, said politely once it is done. */
+  let startedOver = $state("");
+  let startOverConfirm = $state<HTMLButtonElement>();
+  let startOverButton = $state<HTMLButtonElement>();
+  let scanButton = $state<HTMLButtonElement>();
   const sync = $derived(app.state.sync);
   const asking = $derived(sync.pairing ?? null);
   const blocker = $derived(app.state.blocker ?? "ready");
@@ -43,7 +50,10 @@
     value,
     label: copy.pageLayouts[value],
   }));
+  /** The Mac now in another group: said in words before any other state. */
+  const problem = $derived(!!sync.groupChanged || !!sync.lastError);
   const status = $derived.by(() => {
+    if (sync.groupChanged) return copy.groupChanged;
     if (!sync.enabled) return copy.syncOff;
     if (sync.lastError) return sync.lastError;
     if (sync.lastSyncAt)
@@ -59,7 +69,31 @@
     }
   }
 
+  async function askStartOver() {
+    startingOver = true;
+    startedOver = "";
+    await tick();
+    startOverConfirm?.focus();
+  }
+
+  async function cancelStartOver() {
+    startingOver = false;
+    await tick();
+    startOverButton?.focus();
+  }
+
+  /** Start over on a phone is an unpair: it leaves the group it was in. */
+  async function startOver() {
+    startingOver = false;
+    await app.unpair();
+    if (app.state.sync.paired) return;
+    startedOver = copy.startedOver;
+    await tick();
+    scanButton?.focus();
+  }
+
   async function pair() {
+    startedOver = "";
     pairing = true;
     try {
       if (await app.pair(link)) link = "";
@@ -203,11 +237,29 @@
       {#if sync.paired}
         <div class="row status">
           <strong>{sync.macName ? copy.syncedWith(sync.macName) : copy.pairedMac}</strong>
-          <span class:error={!!sync.lastError} role="status">{status}</span>
+          <span class:error={problem} role="status">{status}</span>
         </div>
         {#if sync.household?.length}
           <HouseholdList devices={sync.household} />
         {/if}
+        <div class="row buttons">
+          {#if startingOver}
+            <span class="confirm" id={`${uid}-start-over`}>{copy.startOverConfirm}</span>
+            <Button
+              variant="danger"
+              bind:ref={startOverConfirm}
+              aria-describedby={`${uid}-start-over`}
+              onclick={() => void startOver()}
+            >
+              {copy.startOver}
+            </Button>
+            <Button variant="ghost" onclick={() => void cancelStartOver()}>{copy.cancel}</Button>
+          {:else}
+            <Button variant="ghost" bind:ref={startOverButton} onclick={() => void askStartOver()}>
+              {copy.startOver}
+            </Button>
+          {/if}
+        </div>
         <div class="row">
           <Switch
             label={copy.syncEnabled}
@@ -247,7 +299,9 @@
         <div class="row pair">
           <strong>{copy.pairTitle}</strong>
           <p class="scan">{copy.pairScan}</p>
-          <Button variant="primary" onclick={() => void app.scan()}>{copy.scanCode}</Button>
+          <Button variant="primary" bind:ref={scanButton} onclick={() => void app.scan()}>
+            {copy.scanCode}
+          </Button>
           <details class="paste-instead">
             <summary>{copy.pasteInstead}</summary>
             <form
@@ -292,6 +346,7 @@
           </details>
         </div>
       {/if}
+      <p class="sr-only" role="status">{startedOver}</p>
     </SettingsGroup>
 
     <SpacesSync {app} />

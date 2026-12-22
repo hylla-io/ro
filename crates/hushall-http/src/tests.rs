@@ -506,7 +506,8 @@ fn stopping_frees_the_address() {
 fn two_members_keep_one_household_over_http() {
     let system: SharedClock = Arc::new(SystemClock::new());
     let (studio_id, air_id) = (id("studio"), id("air"));
-    let kit = hushall::testkit::Kit::new("studio");
+    // Air is the first device here, so it may remove Studio.
+    let kit = hushall::testkit::Kit::new("air");
     let air_member = Arc::new(Mutex::new(Member::new(
         air_id.clone(),
         kit.household("air"),
@@ -540,34 +541,34 @@ fn two_members_keep_one_household_over_http() {
     transport.set_addresses(air_id.clone(), vec![listener.local_addr().to_string()]);
 
     let mut studio_member = Member::new(studio_id.clone(), kit.household("studio"));
-    for device in [&studio_id, &air_id] {
-        studio_member
-            .edit(
+    {
+        let mut air = air_member.lock().unwrap();
+        for device in [&air_id, &studio_id] {
+            air.edit(
                 &*system,
                 Key::Device(device.clone(), DeviceField::Joined),
                 json!({"key": hushall::testkit::public(device.as_str()), "kind": "mac", "admits": true}),
             )
             .unwrap();
-    }
-    air_member
-        .lock()
-        .unwrap()
-        .edit(
+        }
+        air.edit(
             &*system,
             Key::Device(air_id.clone(), DeviceField::Name),
             json!("Air"),
         )
         .unwrap();
+    }
     let done = studio_member
         .exchange(&transport, &*system, &air_id, T)
         .unwrap();
-    assert_eq!((done.sent, done.kept.len()), (2, 1));
+    assert_eq!((done.sent, done.kept.len()), (0, 3));
     assert_eq!(
         studio_member.household(),
         air_member.lock().unwrap().household()
     );
 
-    // Air removes Studio: Studio's next exchange is refused, signed.
+    // Air, the first, removes Studio: Studio's next exchange is refused,
+    // signed.
     air_member
         .lock()
         .unwrap()

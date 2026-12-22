@@ -7,6 +7,7 @@ use super::*;
 use crate::auth;
 use crate::household::{
     self, answer, exchange_by as join_exchange, read, remove, HouseholdError, Me, Reach,
+    RemoveOutcome,
 };
 use crate::presence::Presence;
 use crate::sidecar::{LinkState, Sidecar};
@@ -264,6 +265,46 @@ fn the_keeper_introduces_the_phone_to_the_other_computer_with_one_sealed_secret(
     assert_eq!(home.studio.introductions().unwrap().len(), 2);
 }
 
+/// The verifier's second round, finding 6: the household's first device is
+/// taken once, from the computer this phone is paired with. A computer that
+/// names another one later is not followed: the phone is told to pair
+/// again, and keeps what it had.
+#[test]
+fn a_phone_takes_the_first_device_once_and_a_change_is_refused() {
+    let mut home = home();
+    home.phone_exchange(None).unwrap();
+    let held = home
+        .kept
+        .root
+        .clone()
+        .expect("learned at the first exchange");
+    assert_eq!(
+        Some(&held),
+        read(&home.studio).unwrap().trust().root.as_ref()
+    );
+    // Learned in the first answer, so its own records went at once.
+    assert!(read(&home.studio)
+        .unwrap()
+        .is_member(&hushall::DeviceId::new(&home.phone.device_id).unwrap()));
+
+    // As if Studio now named another first device.
+    let other = hushall::Signer::new(held.id.clone(), hushall::RecordKey::generate().unwrap());
+    home.kept.root = Some(hushall::Root {
+        id: held.id.clone(),
+        key: other.public(),
+    });
+    let before = home.kept.records.clone();
+    assert!(matches!(
+        home.phone_exchange(None),
+        Err(SyncError::GroupChanged)
+    ));
+    assert_eq!(home.kept.records, before, "nothing taken");
+    assert_eq!(
+        SyncError::GroupChanged.to_string(),
+        "this phone's computer changed its group; pair again"
+    );
+}
+
 #[test]
 fn a_removal_on_any_device_ends_the_introduction_on_every_side() {
     // Air is removed on Studio: the phone forgets it at its next exchange.
@@ -271,7 +312,17 @@ fn a_removal_on_any_device_ends_the_introduction_on_every_side() {
     home.air_exchange();
     home.phone_exchange(None).unwrap();
     home.air_exchange();
-    assert!(remove(&home.studio, &me("Studio"), &home.air_device, &home.clock).unwrap());
+    assert_eq!(
+        remove(
+            &home.studio,
+            &me("Studio"),
+            &home.air_device,
+            &[],
+            &home.clock
+        )
+        .unwrap(),
+        RemoveOutcome::Done
+    );
     assert!(home.studio.introductions().unwrap().is_empty());
     home.phone_exchange(None).unwrap();
     assert!(home.kept.known.is_empty());
@@ -283,7 +334,17 @@ fn a_removal_on_any_device_ends_the_introduction_on_every_side() {
     home.air_exchange();
     home.phone_exchange(None).unwrap();
     home.air_exchange();
-    assert!(remove(&home.air, &me("Air"), &home.phone.device_id, &home.clock).unwrap());
+    assert_eq!(
+        remove(
+            &home.air,
+            &me("Air"),
+            &home.phone.device_id,
+            &[],
+            &home.clock
+        )
+        .unwrap(),
+        RemoveOutcome::Done
+    );
     assert!(home.air.pair_secrets().unwrap().is_empty());
     assert_eq!(home.air_exchange(), Reach::Ok);
     assert!(home.studio.introductions().unwrap().is_empty());

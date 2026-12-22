@@ -307,6 +307,11 @@ pub enum SyncError {
     Protocol,
     #[error("the Mac sent a reply for another pairing")]
     WrongMac,
+    /// The computer this phone is paired with names another first device
+    /// than the one it named when the phone first took part: it belongs
+    /// to another group of devices now. The phone pairs again.
+    #[error("this phone's computer changed its group; pair again")]
+    GroupChanged,
     #[error("this device's history refused the change")]
     Store,
     #[error(transparent)]

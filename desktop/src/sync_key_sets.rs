@@ -14,7 +14,9 @@
 use super::*;
 use ro_core::work::model::WorkModelProvider;
 use ro_sync::household::hushall::{DeviceId, Household};
-use ro_sync::household::key_sets::{self, HeldKeys, KeySet, KeySetError, SetProvider, Standing};
+use ro_sync::household::key_sets::{
+    self, ForServer, HeldKeys, KeyServer, KeySet, KeySetError, SetProvider, Standing,
+};
 use ro_sync::household::{agent_work, Me};
 use ro_sync::sidecar::Sidecar;
 use std::collections::{BTreeSet, HashMap};
@@ -194,8 +196,14 @@ pub(crate) struct KeySetProviderView {
     pub(crate) endpoint: Option<String>,
     /// The models to use, the main one first.
     pub(crate) models: Vec<String>,
-    /// This computer holds this provider's key for the set.
+    /// This computer holds this provider's key for the set, for the server
+    /// the set names now.
     pub(crate) key_here: bool,
+    /// A key is here, but the set names another server than the one it was
+    /// typed for: it is not used until it is typed again. The host it names
+    /// now; None for the provider's own service.
+    pub(crate) server_changed: bool,
+    pub(crate) server_now: Option<String>,
 }
 
 /// One set, as Settings lists it.
@@ -288,6 +296,7 @@ fn standing_of(standing: Standing, names: &HashMap<DeviceId, String>) -> KeySetS
 
 /// Set `set` as Settings lists it, from computer `own`.
 fn view_of(
+    sidecar: &Sidecar,
     household: &Household,
     own: &DeviceId,
     names: &HashMap<DeviceId, String>,
@@ -300,11 +309,20 @@ fn view_of(
         .iter()
         .filter_map(|each| {
             let provider = provider_of(&each.provider)?;
+            let present = vault.present(&set.id, provider);
+            let server = key_sets::key_server(sidecar, household, &set.id, &each.provider);
+            let (key_here, server_changed, server_now) = match server {
+                KeyServer::Same => (present, false, None),
+                KeyServer::Changed { host } if present => (false, true, host),
+                KeyServer::Changed { .. } | KeyServer::Unknown => (false, false, None),
+            };
             Some(KeySetProviderView {
                 provider,
                 endpoint: each.endpoint.clone(),
                 models: each.models.clone(),
-                key_here: vault.present(&set.id, provider),
+                key_here,
+                server_changed,
+                server_now,
             })
         })
         .collect();
@@ -340,7 +358,7 @@ fn status_of(sidecar: &Sidecar, me: &Me, vault: &dyn SetVault) -> KeySetsStatus 
         can_keep: vault.can_keep(),
         sets: key_sets::sets(&household)
             .into_iter()
-            .map(|set| view_of(&household, &own, &names, vault, set))
+            .map(|set| view_of(sidecar, &household, &own, &names, vault, set))
             .collect(),
         fault: None,
     }
@@ -369,7 +387,15 @@ fn tend_with(
             }
         }
     }
-    let _ = key_sets::publish_held(sidecar, me, &Here(vault), clock);
+    // Only keys for the server their set names now count as held.
+    if let Ok(household) = Household::load(sidecar) {
+        let keys = ForServer {
+            keys: &Here(vault),
+            sidecar,
+            household: &household,
+        };
+        let _ = key_sets::publish_held(sidecar, me, &keys, clock);
+    }
 }
 
 /// Drops every key set `set` may hold here; true when all went.
@@ -490,7 +516,12 @@ fn enter_key(
     }
     vault
         .store(&set.id, provider, secret)
-        .map_err(|_| KeySetFault::Vault)
+        .map_err(|_| KeySetFault::Vault)?;
+    // The key is for the server the set names now, and only for it.
+    let server = key_sets::server_of(&set, &word).unwrap_or_default();
+    sidecar
+        .bind_set_key(&set.id, &word, &server)
+        .map_err(|_| KeySetFault::Failed)
 }
 
 fn clear_key(

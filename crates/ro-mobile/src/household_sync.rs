@@ -24,10 +24,11 @@ use crate::files;
 /// How long a Mac's answer that it has no household holds before its hello
 /// is read again: it may have been updated since.
 pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
-/// The largest household file read: a household at every bound
-/// ([`ro_sync::household::hushall::MAX_RECORDS`] records of up to 4 KiB, and
-/// every admission and removal) fits, so a household within them never
-/// reads as empty.
+/// The largest household file read: a household at every bound (each of
+/// [`ro_sync::household::hushall::MAX_MEMBERS`] writers at its
+/// [`ro_sync::household::hushall::MAX_BYTES_PER_WRITER`], and every
+/// admission and removal) fits, so a household within them never reads as
+/// empty.
 pub(crate) const MAX_FILE_BYTES: u64 = 48 * 1024 * 1024;
 
 /// The household calls to one Mac.
@@ -84,6 +85,10 @@ struct Inner {
     saved: Saved,
     /// What the Mac's hello said, and when it was read.
     offered: Option<(String, bool, Instant)>,
+    /// The last exchange found the Mac in another group than the one this
+    /// device first learned ([`SyncError::GroupChanged`]): it must pair
+    /// again.
+    group_changed: bool,
 }
 
 /// This device's copy of the household behind a lock.
@@ -117,6 +122,7 @@ impl HouseholdService {
             inner: Mutex::new(Inner {
                 saved,
                 offered: None,
+                group_changed: false,
             }),
             exchanging: Mutex::new(()),
         }
@@ -176,6 +182,7 @@ impl HouseholdService {
             // An older build again: read its hello next time.
             lock(&self.inner).offered = None;
         }
+        lock(&self.inner).group_changed = matches!(result, Err(SyncError::GroupChanged));
         let changed = match &result {
             Ok(_) => true,
             // Turned away: what it introduced is gone.
@@ -191,6 +198,12 @@ impl HouseholdService {
             self.save(&inner.saved);
         }
         result.map(Some)
+    }
+
+    /// Whether the last exchange found the Mac in another group: this
+    /// device must pair again ([`SyncError::GroupChanged`]).
+    pub fn group_changed(&self) -> bool {
+        lock(&self.inner).group_changed
     }
 
     /// Every device of the household while this device is paired with Mac

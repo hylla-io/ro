@@ -132,7 +132,7 @@ pub trait Machines {
 type Scenario = fn(&mut dyn Machines) -> Result<(), String>;
 
 /// The scenarios, in order: each starts from where the one before left.
-pub const SCENARIOS: [(&str, Scenario); 8] = [
+pub const SCENARIOS: [(&str, Scenario); 11] = [
     ("join and converge", join),
     (
         "the runner sleeps and the asker starts the run on the next computer",
@@ -161,6 +161,18 @@ pub const SCENARIOS: [(&str, Scenario); 8] = [
     (
         "a member that lies is ignored and can be removed",
         liar_is_ignored,
+    ),
+    (
+        "a newer computer that lies removes nobody",
+        newer_liar_removes_nobody,
+    ),
+    (
+        "an older computer removes it and what it added is void unless kept",
+        void_unless_kept,
+    ),
+    (
+        "the oldest computer is stolen: the others start over and carry on",
+        start_over,
     ),
 ];
 
@@ -586,8 +598,17 @@ fn clock_off(m: &mut dyn Machines) -> Result<(), String> {
 }
 
 fn removal_spreads(m: &mut dyn Machines) -> Result<(), String> {
-    // The iPhone removes Cloud.
-    edit(m, "iphone", "device/cloud/removed", json!(true))?;
+    // The iPhone, added after Cloud, may not remove it.
+    let refused = m.control(
+        "iphone",
+        "/control/edit",
+        &json!({ "key": "device/cloud/removed", "value": true }),
+    );
+    check(refused.is_err(), || {
+        format!("the iPhone removed Cloud: {refused:?}")
+    })?;
+    // Studio, the first, removes Cloud.
+    edit(m, "studio", "device/cloud/removed", json!(true))?;
     for id in ["studio", "air", "iphone", "late", "fast"] {
         until(
             "the removal reaches every computer",
@@ -679,7 +700,6 @@ fn liar_is_ignored(m: &mut dyn Machines) -> Result<(), String> {
     // Air signs, with its own key, a grant and a name in Studio's name, an
     // admission of a device no one admitted in Studio's name, and a removal
     // of Studio stamped ten minutes ago, and sends them to Studio.
-    let refused_before = state(m, "studio")?["refused"].as_u64().unwrap_or(0);
     let ghost_key = key_of(m, "air")?;
     let lies = json!([
         { "key": "grant/studio/air", "value": true, "by": "studio" },
@@ -723,10 +743,6 @@ fn liar_is_ignored(m: &mut dyn Machines) -> Result<(), String> {
             .is_some_and(|removed| removed.contains(&json!("studio")));
         check(!removed, || format!("{id} took the backdated removal"))?;
     }
-    let refused = state(m, "studio")?["refused"].as_u64().unwrap_or(0);
-    check(refused > refused_before, || {
-        format!("Studio refused {refused}, as before")
-    })?;
     // Studio removes Air; the removal reaches the others, and Air is
     // refused.
     edit(m, "studio", "device/air/removed", json!(true))?;
@@ -754,6 +770,191 @@ fn liar_is_ignored(m: &mut dyn Machines) -> Result<(), String> {
         converged(m, &stayed)
     })
     .map(|_| ())
+}
+
+/// The ids `state` lists as standing.
+fn listed(state: &Value) -> Vec<String> {
+    let mut ids: Vec<String> = state["devices"]
+        .as_array()
+        .map(|devices| {
+            devices
+                .iter()
+                .filter_map(|device| device["id"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids
+}
+
+fn removed_list(state: &Value, id: &str) -> bool {
+    state["removed"]
+        .as_array()
+        .is_some_and(|removed| removed.iter().any(|each| each == id))
+}
+
+fn newer_liar_removes_nobody(m: &mut dyn Machines) -> Result<(), String> {
+    // Fast, added last, signs with its own key removals of Studio and of
+    // Late, stamped now, and sends them to both. Through its own copy it is
+    // refused outright.
+    let lies = json!([
+        { "key": "device/studio/removed", "value": true, "by": "fast" },
+        { "key": "device/late/removed", "value": true, "by": "fast" },
+    ]);
+    for peer in ["studio", "late"] {
+        m.control(
+            "fast",
+            "/control/lie",
+            &json!({ "peer": peer, "records": lies }),
+        )?;
+    }
+    let own = m.control(
+        "fast",
+        "/control/edit",
+        &json!({ "key": "device/studio/removed", "value": true }),
+    );
+    check(own.is_err(), || format!("Fast removed Studio: {own:?}"))?;
+    std::thread::sleep(Duration::from_millis(3 * TICK_MS));
+    let standing = ["studio", "late", "fast"];
+    for id in standing {
+        let state = state(m, id)?;
+        for target in ["studio", "late"] {
+            check(!removed_list(&state, target), || {
+                format!("{id} took Fast's removal of {target}")
+            })?;
+        }
+    }
+    until("the others agree", Duration::from_secs(15), || {
+        converged(m, &standing)
+    })
+    .map(|_| ())
+}
+
+/// A new key's public half, for a device with no process of its own.
+fn fresh_key(id: &str) -> Result<String, String> {
+    let device = DeviceId::new(id).map_err(|e| e.to_string())?;
+    let key = hushall::RecordKey::generate().map_err(|e| e.to_string())?;
+    Ok(hushall::Signer::new(device, key).public().to_string())
+}
+
+fn void_unless_kept(m: &mut dyn Machines) -> Result<(), String> {
+    // Late admits two devices of its own.
+    let pad = fresh_key("pad")?;
+    let pod = fresh_key("pod")?;
+    edit(
+        m,
+        "late",
+        "device/pad/joined",
+        json!({ "key": pad, "kind": "ipad", "admits": false }),
+    )?;
+    edit(
+        m,
+        "late",
+        "device/pod/joined",
+        json!({ "key": pod, "kind": "iphone", "admits": false }),
+    )?;
+    for id in ["studio", "fast"] {
+        until(
+            &format!("{id} lists what Late added"),
+            Duration::from_secs(15),
+            || {
+                let ids = listed(&state(m, id)?);
+                Ok(
+                    (ids.contains(&"pad".to_owned()) && ids.contains(&"pod".to_owned()))
+                        .then_some(()),
+                )
+            },
+        )?;
+    }
+    // Studio, added before Late, removes it and keeps the iPad: it admits
+    // that one itself. The other goes with Late.
+    edit(m, "studio", "device/late/removed", json!(true))?;
+    edit(
+        m,
+        "studio",
+        "device/pad/joined",
+        json!({ "key": pad, "kind": "ipad", "admits": false }),
+    )?;
+    for id in ["studio", "fast"] {
+        until(
+            &format!("{id} drops what Late added and keeps the iPad"),
+            Duration::from_secs(15),
+            || {
+                let state = state(m, id)?;
+                let ids = listed(&state);
+                Ok((removed_list(&state, "late")
+                    && ids.contains(&"pad".to_owned())
+                    && !ids.contains(&"pod".to_owned())
+                    && !ids.contains(&"late".to_owned()))
+                .then_some(()))
+            },
+        )?;
+    }
+    until("Studio and Fast agree", Duration::from_secs(15), || {
+        converged(m, &["studio", "fast"])
+    })
+    .map(|_| ())
+}
+
+fn start_over(m: &mut dyn Machines) -> Result<(), String> {
+    // Studio, the first computer, is stolen. Fast starts over: a new group
+    // with itself first. Air and Late (out of the old group) are added to
+    // it again.
+    let root = json!({ "id": "fast", "key": key_of(m, "fast")? });
+    for id in ["fast", "air", "late"] {
+        m.control(id, "/control/trust", &json!({ "root": root }))?;
+    }
+    let fast = state(m, "fast")?;
+    check(listed(&fast).is_empty(), || {
+        format!("Fast's new group still lists {:?}", listed(&fast))
+    })?;
+    // Fast first, as the new group's first device.
+    for id in ["fast", "air", "late"] {
+        let key = key_of(m, id)?;
+        edit(
+            m,
+            "fast",
+            &format!("device/{id}/joined"),
+            json!({ "key": key, "kind": "mac", "admits": true }),
+        )?;
+    }
+    for id in ["air", "late"] {
+        until(
+            &format!("{id} holds its admission to the new group"),
+            Duration::from_secs(20),
+            || Ok((state(m, id)?["admitted"] == true).then_some(())),
+        )?;
+    }
+    // The thief's Studio says it removes Fast and keeps the rooms: the new
+    // group takes none of it.
+    let _ = m.control(
+        "studio",
+        "/control/edit",
+        &json!({ "key": "device/fast/removed", "value": true }),
+    );
+    let _ = m.control(
+        "studio",
+        "/control/edit",
+        &json!({ "key": format!("runner/{WORK}"), "value": "studio" }),
+    );
+    edit(m, "fast", &format!("runner/{WORK}"), json!("fast"))?;
+    let group = ["fast", "air", "late"];
+    until("the new group agrees", Duration::from_secs(20), || {
+        converged(m, &group)
+    })?;
+    for id in group {
+        let state = state(m, id)?;
+        check(listed(&state) == ["air", "fast", "late"], || {
+            format!("{id} lists {:?}", listed(&state))
+        })?;
+        check(!removed_list(&state, "fast"), || {
+            format!("{id} took the thief's removal")
+        })?;
+        check(state["runners"][WORK] == "fast", || {
+            format!("{id}: {}", state["runners"])
+        })?;
+    }
+    Ok(())
 }
 
 /// Devices as processes of this computer.

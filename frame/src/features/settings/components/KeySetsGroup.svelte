@@ -12,6 +12,7 @@
     keySets,
     onlyText,
     roomsText,
+    serverChangedText,
     standingText,
     withChange,
     withProvider,
@@ -275,10 +276,12 @@
               <ul class="provider-list">
                 {#each set.providers as each (each.provider)}
                   {@const name = providerName(each.provider)}
+                  {@const changed = serverChangedText(set, each)}
                   <li class="provider">
                     <h4>{name}</h4>
                     <p class="key-state">
-                      {each.key_here ? m.key_sets_key_here() : m.key_sets_key_missing()}
+                      {changed ??
+                        (each.key_here ? m.key_sets_key_here() : m.key_sets_key_missing())}
                     </p>
                     {#if changeable(set)}
                       <form

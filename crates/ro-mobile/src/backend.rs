@@ -453,6 +453,7 @@ pub fn sync_status(
         mac_name: link.and_then(mac_name),
         pairing: None,
         household: Vec::new(),
+        group_changed: false,
     }
 }
 

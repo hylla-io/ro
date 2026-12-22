@@ -422,6 +422,8 @@ mod tests {
             }),
             signer: None,
             families: ro_sync::household::key_sets::FAMILIES,
+            removal: ro_sync::household::REMOVAL,
+            guarded: ro_sync::household::GUARDED,
         });
         let mut hlc = Hlc::default();
         for (who, name) in [("mac", "my-mac"), ("air", "my-air"), ("mini", "my-mini")] {

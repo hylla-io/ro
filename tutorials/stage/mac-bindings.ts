@@ -109,7 +109,7 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, failed: false, key_set: null, key_sets: [] }),
   // The stage's Mac keeps its own rooms and joined no computer: Rooms on this computer shows nothing
   // (desktop/src/sync_rooms.rs).
-  syncRooms: async () => ({ offered: false, keeper: null, on: false, pending: 0, reach: null, last_ok: null, own: [] }),
+  syncRooms: async () => ({ offered: false, keeper: null, on: false, pending: 0, reach: null, last_ok: null, own: [], claimed: false, claimed_by: null }),
   // Key sets show only with more than one computer (desktop/src/sync_key_sets.rs).
   keySetsStatus: async () => ({ shows: false, can_keep: true, sets: [], fault: null }),
   // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).

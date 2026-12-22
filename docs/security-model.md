@@ -1351,57 +1351,96 @@ an introduction), and a 401 comes before any state is touched.
   (`sync.sqlite`, meta `household_key`), a phone in its private `household.json`,
   beside the link secret; the seed is never sent or logged, is held in `Zeroizing`, and
   its `Debug` shows only the public half. The signature covers a length-prefixed
-  encoding of a fixed label (`ro-sync household record v1`), the key, the value as
-  canonical JSON (members sorted by bytes), and the whole stamp, writer included. Fixed
-  vectors pin the encoding (`crates/hushall/src/sign/tests.rs`). A record without a
-  signature, with a wrong one, or signed by any key but its writer's admitted key is not
-  kept. Records from builds before signing are dropped when a device loads its copy; each
+  encoding of a fixed label (`ro-sync household record v1`), the household's id (the
+  first device's public key), the key, the value as canonical JSON (members sorted by
+  bytes), and the whole stamp, writer included, so a record signed in one group counts
+  for nothing in another. Fixed vectors pin the encoding
+  (`crates/hushall/src/sign/tests.rs`). A record without a signature, with a wrong one,
+  or signed by any key but its writer's admitted key is not kept. A value holding a
+  number that is not a whole number is refused when written and when merged; ro writes
+  none. Records from builds before signing are dropped when a device loads its copy; each
   device writes its own records again, and the keeper re-admits the devices it linked.
 - *Admission is the root of trust.* The household's first computer admits itself
   (`device/<id>/joined` = `{key, kind, admits}`). A device that joins learns that first
   computer and its key in the reply to its first `/v1/household` exchange, which the
-  link secret authenticates; it keeps it and refuses a reply that names another. The
-  keeper binds a joiner's public key at that first authenticated exchange: the joiner
-  sends the key in the HMAC-signed request, and the keeper writes the admission. What
-  binds the key to the device is therefore the link secret that the six-digit code
-  confirmed at Allow, not the code itself. A phone's member id is its link device id; a
-  computer names its member id once and may not take an id another linked device holds.
-  The kind is fixed in the admission from what the device was allowed as; a phone that
-  calls itself a computer stays a phone. Only an admitted computer (`admits`) admits
-  others; a key once used is never admitted again, and at most 128 admissions count.
+  link secret authenticates; it keeps it and refuses a reply that names another. A phone
+  learns it once: if its computer later names another first device, the phone takes
+  nothing and says "This phone's computer changed its group. Pair again." The keeper
+  binds a joiner's public key at that first authenticated exchange: the joiner sends the
+  key in the HMAC-signed request, and the keeper writes the admission. No admission is
+  written without a key; a phone from before keys is listed by its keeper from its own
+  links until it sends one. What binds the key to the device is the link secret that the
+  six-digit code confirmed at Allow, not the code itself. A phone's member id is its link
+  device id; a computer names its member id once and may not take an id another linked
+  device holds. The kind is fixed in the admission; a phone that calls itself a computer
+  stays a phone. Only a computer that stands (`admits`, not removed) admits others. A
+  second, different key for a device that stands neither replaces nor removes it; if two
+  admit a device, the more senior admitter's admission counts. A key once used is never
+  admitted again, and at most 128 devices stand at once.
+- *Seniority.* Each device has a fixed place, by its admission: the first device first,
+  then by admission stamp (ties by id). A device admitted by another is always after it.
 - *Who writes what.* A device's name, kind, abilities and listen addresses: only that
   device. Its label: only the device that admitted it. A grant: only its giver. Runner,
-  fallback and the usual order: any admitted, unremoved member. Unknown keys: only a
-  member, at most 64 per writer. A writer's records count only from its admission
-  (with 2 minutes of slack) until its removal.
+  fallback and the usual order: any member that stands; the computer that keeps the
+  rooms is guarded: a claim counts only from the device it names, or from a device
+  before that one, and of such claims the most senior writer's wins. A computer that
+  follows the rooms never moves to a new claim by itself: Settings says "my-air now says
+  it keeps the rooms. This computer still follows my-mac." Unknown keys: only a member,
+  at most 64 per writer. What a writer wrote counts only while it stands: the records of
+  a removed or voided writer are dropped, but for a short tombstone.
 - *Key sets.* A key set's name, providers and removal, and the set a room uses, are
-  shared choices: any admitted, unremoved member writes them. These keys are declared
-  families with their own bounds per writer (768 key-set records, 2048 room records), so a
-  person with many rooms loses none; keys a later build adds stay capped at 64. Two rules
-  hold when each copy reads what it merged, not only in the editor: a set whose server is
-  on the computer itself names that computer, a computer naming itself, and while it does,
-  only that computer's provider records count; and only a device itself says which sets
-  it holds keys for. A removed set stays removed. No record carries a key: each computer
+  shared choices: any member that stands writes them. These keys are declared families
+  with their own bounds per writer (192 key-set records: three for each of 64 sets; 512
+  room records), so every writer stays within its own bound (below). Two rules hold when
+  each copy reads what it merged, not only in the editor: a set whose server is on the
+  computer itself names that computer, a computer naming itself, and while it does, only
+  that computer's provider records count; and only a device itself says which sets it
+  holds keys for. A removed set stays removed. No record carries a key: each computer
   keeps its own in its own vault, and its household signing key stays in its sync file.
-- *Removal.* A removal counts only from a writer admitted and not removed at that time.
-  A record stamped more than 2 minutes behind the newest one this device already holds
-  from the same writer is refused, so a removal cannot be slipped in as if it came
-  first. When two devices remove each other, both are removed. A removed device never
-  comes back with the same key or id. The household can never lock out its last
-  admitting device: if every one would be removed, the earliest admitted stays. Removing
-  a device linked to this computer takes effect here at once; a removal written on
-  another computer takes effect on the computer the device is linked to when that one
-  next hears of it, which needs both awake.
+  A key typed on a computer is tied to the server its set named then (its host, kept in
+  the sync file beside the key's name). If the set later names another server, the key is
+  not used, this computer no longer says it holds the set, and Settings says "The server
+  for Home changed to 100.64.0.1. Enter the key again to use it."
+- *Removal.* `hushall::may_remove` is the one rule. With the default
+  (`OlderRemovesNewer`), a removal counts only when signed by the device itself or by a
+  device that stands and is before it; the first device is removed only by itself. A
+  newer computer that lies removes nobody, and the first device is never locked out:
+  tested over thousands of generated sets of lying records, in every order and grouping.
+  (`AnyRemovesAny` lets any member remove any other, both going when two remove each
+  other; ro does not use it.) When a device goes, what it admitted goes with it, and so
+  on down, unless a device that stands admitted the same device with the same key. The
+  Remove dialog names those devices ("These were added from my-air: iPad. Keep them?"),
+  each with a box, all checked ("Uncheck a device you do not know."); Remove writes the
+  removal and admits each kept one itself, and removes the rest for good. Where a
+  computer may not remove a device, Settings offers no Remove and says why; a removal it
+  could not write says "my-air cannot remove my-studio: my-studio was here first. To cut
+  it off, use Start over on a device you still have." A record stamped far in the future
+  waits until its time; a record stamped in the past is taken like any other, since
+  order of arrival no longer decides anything. Removing a device linked to this computer
+  takes effect here at once; a removal written on another computer takes effect on the
+  computer the device is linked to when that one next hears of it.
+- *Start over.* On any computer, Settings › Your devices › Start over makes a new group
+  with only that computer: a new first-device key (so a new household id), its household
+  records and pair secrets dropped, and every device linked to it unlinked, so an old link
+  secret is refused at once. Rooms and history stay; a computer that followed another's
+  rooms keeps what it showed as its own. On a phone, Start over unpairs it. This is the
+  answer to a stolen first computer: the others start over and add each other again.
 - *Bounds.* A reply carries at most 4096 records and 4 MiB, oldest first, and the rest
-  follow in the next exchange. A copy keeps at most 4096 ordinary records, shared fairly
-  between writers; the oldest go first, never an admission or a removal. A phone reads a
-  household file of up to 48 MiB. Records signed by a key not known yet wait, in memory
-  only (at most 4096), until their writer's admission arrives.
+  follow in the next exchange. Bounds are per writer only, so one writer's flood never
+  takes another's place: each writer keeps its admissions and removals that decide, then
+  its newest records up to 1024 and 360 KiB (at most 64 of unknown keys). A copy keeps at
+  most 128 × 1024 records. A phone reads a household file of up to 48 MiB, which 128
+  writers at their bounds fit. Records that cannot be checked yet wait, in memory only (at
+  most 4096), until what decides them arrives.
 - *Listener.* The listener reads headers within 5 seconds and refuses a body over 16 KiB
   before reading it, unless the request names a linked device on a route that carries
   records or history (`/v1/sync`, `/v1/state`, `/v1/household`), which may send up to
   8 MiB with the usual per-read wait. The HMAC signature is still checked over the whole
-  body before anything is acted on.
+  body before anything is acted on. What this costs a stranger: nothing past 16 KiB and
+  5 seconds unless it holds a linked device's id (random, sent only inside the tailnet's
+  encrypted links); with one, at most 8 connections of 8 MiB for one request each before
+  the signature fails. Signing the headers alone, so the large read waits for a check,
+  is future work.
 - *Introductions (known design).* The computer that introduces two devices makes their
   pair secret and keeps a copy until a side leaves, so it could act as either side. A
   copy of that computer's sync file holds those secrets in plain form. Removing the

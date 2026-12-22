@@ -153,6 +153,8 @@ impl PhoneHousehold {
             root: self.root.clone(),
             signer,
             families: super::key_sets::FAMILIES,
+            removal: super::REMOVAL,
+            guarded: super::GUARDED,
         });
         household.merge(
             self.records
@@ -242,8 +244,29 @@ pub fn exchange(
 }
 
 /// [`exchange`] with the request sent by `send`: given the body and the
-/// seconds to add to this clock when stamping it, the verified answer.
+/// seconds to add to this clock when stamping it, the verified answer. A
+/// phone that learns the household's first device in this answer
+/// exchanges once more at once: it could sign nothing before.
 pub(crate) fn exchange_by(
+    link: &PairingLink,
+    kept: &mut PhoneHousehold,
+    me: PhoneMe<'_>,
+    clock: &dyn Clock,
+    send: &mut super::Sender<'_>,
+) -> Result<PhoneExchanged, SyncError> {
+    let rooted = kept.root.is_some();
+    let first = exchange_once(link, kept, me, clock, send)?;
+    if rooted || kept.root.is_none() {
+        return Ok(first);
+    }
+    let again = exchange_once(link, kept, me, clock, send)?;
+    Ok(PhoneExchanged {
+        kept: first.kept + again.kept,
+        introduced: first.introduced + again.introduced,
+    })
+}
+
+fn exchange_once(
     link: &PairingLink,
     kept: &mut PhoneHousehold,
     me: PhoneMe<'_>,
@@ -290,10 +313,15 @@ pub(crate) fn exchange_by(
     response.validate()?;
     let keeper = DeviceId::new(response.member.as_str()).map_err(|_| SyncError::Protocol)?;
     // The household's first device as the computer it is paired with names
-    // it: the phone trusts that computer for it.
-    if response.root.is_some() && response.root != kept.root {
-        kept.root = response.root.clone();
-        member = retrust(member, kept.household_as(own.as_str()).trust().clone());
+    // it, over the link its person allowed: learned once. A computer that
+    // names another one later is not taken: the phone must pair again.
+    match (&kept.root, &response.root) {
+        (None, Some(root)) => {
+            kept.root = Some(root.clone());
+            member = retrust(member, kept.household_as(own.as_str()).trust().clone());
+        }
+        (Some(held), Some(root)) if held != root => return Err(SyncError::GroupChanged),
+        _ => {}
     }
     let exchanged = member
         .take_answer(&corrected, &keeper, &offer, &reply)

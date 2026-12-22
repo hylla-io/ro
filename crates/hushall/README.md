@@ -14,9 +14,13 @@ An application brings the network and the time in through two small traits, `Tra
   Every record is signed (Ed25519) by its writer; a copy keeps only records signed with the key their writer was admitted with.
   Admission is the root of trust: the first device admits itself, and an admitted computer admits the others, each with its key and kind (`Admit`, `Trust`, `Root`, `Signer`).
   A device alone writes its own name, kind, abilities and addresses; only its admitter writes its label; only the giver writes a grant.
-  A removal counts only from a writer admitted and not removed then; a record stamped far behind what this copy holds from its writer is refused; two devices that remove each other are both removed; the last admitting device is never locked out.
-  A removed device stays removed, and its key is never admitted again; what it wrote after its removal is ignored.
-  Copies are bounded: 4096 ordinary records, shared between writers, the oldest dropped first, never an admission or a removal.
+  Each device has a fixed place by its admission (the first device first, then by admission stamp; one admitted by another is always after it).
+  One rule, `may_remove`, decides removals under a policy the application sets in its `Trust` (`Removal`): with `OlderRemovesNewer` (the default) a removal counts only from the device itself or from a device that stands and is before it, so the first device is removed only by itself and is never locked out; with `AnyRemovesAny` any member removes any other.
+  What a removed device admitted goes with it, and so on down, unless a device that stands admitted the same device with the same key; `hangs_on` lists them so an application can ask its person which to keep.
+  A removed device stays removed, and its key is never admitted again; what a removed or voided writer wrote no longer counts.
+  The signature covers the household's id (the first device's key), so a record from another group counts for nothing; a value with a number that is not whole is refused.
+  A guarded runner (`Trust::guarded`) moves only by the device it names or one before that.
+  Copies are bounded per writer only: each writer's deciding admissions and removals, then its newest records up to `MAX_PER_WRITER` and `MAX_BYTES_PER_WRITER`; one writer's flood takes no one else's place.
 - `Thing`: something a computer runs, as `{kind, id}`. The kind is the application's word.
 - An assignment: each thing's runner, and where it goes when the runner is away (`Fallback`: the usual order, none, or an order of its own).
 - Grants: whether one computer lets another device start work on it.
@@ -46,7 +50,7 @@ cargo test --manifest-path crates/hushall/Cargo.toml --no-default-features
 cargo test --manifest-path crates/hushall/Cargo.toml --all-features
 ```
 
-The first runs the unit tests: the merge laws over 1,000 seeds with forged, admitting and removing writers, the attacks on the record (forged writer, forged grant, relabel, ghost device, backdated and mutual removals, replay), the signing vectors, the decision table of `choose`, the lease cases.
+The first runs the unit tests: the merge laws over 1,000 seeds with forged, admitting and removing writers, the attacks on the record (forged writer, forged grant, relabel, ghost device, removals by newer devices, mutual removals, replay, floods, records from another group), the first device standing over 1,500 generated sets of lying records under each removal policy, the signing vectors, the decision table of `choose`, the lease cases.
 The second adds the simulation: three computers and a phone that converge after partitions, over 200 seeds, and a run that starts again on the next computer while its runner sleeps.
 Each takes a few seconds, most of it compiling.
 

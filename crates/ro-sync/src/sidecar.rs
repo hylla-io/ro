@@ -1480,6 +1480,40 @@ impl Sidecar {
         self.member_id()
     }
 
+    /// Starts over: a new household id and key ([`Self::renew_member_id`]),
+    /// and every device linked here unlinked, so an old link secret is
+    /// refused here from now on. The rooms, history and settings stay.
+    pub fn start_over(&self) -> Result<String, SidecarError> {
+        self.renew_member_id()?;
+        let transaction = self.conn.unchecked_transaction()?;
+        transaction.execute_batch("DELETE FROM pending_links; DELETE FROM devices;")?;
+        forget_removed_devices(&transaction)?;
+        transaction.commit()?;
+        self.member_id()
+    }
+
+    /// Notes that the key typed here for `provider` in key set `set` is for
+    /// `server` (its host, or "" for the provider's own service). A key
+    /// is used only while its set names that server.
+    pub fn bind_set_key(
+        &self,
+        set: &str,
+        provider: &str,
+        server: &str,
+    ) -> Result<(), SidecarError> {
+        self.set_meta(&set_key_server_key(set, provider), server)
+    }
+
+    /// The server the key typed here for `provider` in set `set` is for;
+    /// None for a key typed before this was kept, or none at all.
+    pub fn set_key_server(
+        &self,
+        set: &str,
+        provider: &str,
+    ) -> Result<Option<String>, SidecarError> {
+        self.meta(&set_key_server_key(set, provider))
+    }
+
     /// Notes the model device `id` was allowed as, as [`Self::approve`] does
     /// (tests that link a device without asking).
     #[cfg(test)]
@@ -1671,6 +1705,8 @@ impl hushall::Store for Sidecar {
             root,
             signer: Some(signer),
             families: crate::household::key_sets::FAMILIES,
+            removal: crate::household::REMOVAL,
+            guarded: crate::household::GUARDED,
         })
     }
 
@@ -1718,6 +1754,10 @@ impl hushall::Store for Sidecar {
 
 /// Drops the open tabs, the answered edits and the chosen names of devices
 /// that are gone.
+fn set_key_server_key(set: &str, provider: &str) -> String {
+    format!("set_key_server:{set}:{provider}")
+}
+
 fn forget_removed_devices(conn: &Connection) -> Result<(), SidecarError> {
     conn.execute_batch(
         "DELETE FROM presence WHERE device_id NOT IN (SELECT id FROM devices);

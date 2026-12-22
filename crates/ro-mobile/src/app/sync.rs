@@ -170,9 +170,13 @@ pub(crate) fn run(
         (history, exchanged)
     };
     let household = super::household_devices(&shared, link);
+    let group_changed = shared
+        .household()
+        .is_some_and(crate::household_sync::HouseholdService::group_changed);
     let status = {
         let mut model = shared.model();
         model.sync.household = household;
+        model.sync.group_changed = group_changed;
         match history {
             Some(Ok(report)) => {
                 model.sync.last_sync_at = Some(report.synced_at);

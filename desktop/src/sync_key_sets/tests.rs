@@ -385,3 +385,68 @@ fn without_sync_state_no_key_set_shows() {
     assert_eq!(status.fault, Some(KeySetFault::Failed));
     assert!(!vault().can_keep() || cfg!(any(target_os = "macos", target_os = "windows")));
 }
+
+/// Item 1 of the second round: a key typed here is for the server its set
+/// named then. When the set names another server, Settings says so and the
+/// key is not used until it is typed again.
+#[test]
+fn a_key_is_not_used_once_its_set_names_another_server() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let clock = clock();
+    let id = key_sets::add(&sidecar, &me(), "Home", &clock).unwrap();
+    let at = |endpoint: &str| KeySetProviderInput {
+        provider: WorkModelProvider::OpenAi,
+        endpoint: Some(endpoint.into()),
+        models: vec!["gpt-x".into()],
+    };
+    set_providers(
+        &sidecar,
+        &me(),
+        &vault,
+        &id,
+        vec![at("https://models.example.ts.net/v1")],
+    )
+    .unwrap();
+    enter_key(&sidecar, &vault, &id, WorkModelProvider::OpenAi, "k".into()).unwrap();
+    tend_with(&sidecar, &me(), &vault, &clock);
+    let set = only_set(&status_of(&sidecar, &me(), &vault)).clone();
+    assert_eq!(
+        (set.providers[0].key_here, set.providers[0].server_changed),
+        (true, false)
+    );
+    assert_eq!(set.standing, KeySetStanding::Here);
+
+    set_providers(
+        &sidecar,
+        &me(),
+        &vault,
+        &id,
+        vec![at("http://100.64.0.1:8080/v1")],
+    )
+    .unwrap();
+    tend_with(&sidecar, &me(), &vault, &clock);
+    let status = status_of(&sidecar, &me(), &vault);
+    let set = only_set(&status);
+    assert_eq!(
+        (
+            set.providers[0].key_here,
+            set.providers[0].server_changed,
+            set.providers[0].server_now.as_deref()
+        ),
+        (false, true, Some("100.64.0.1"))
+    );
+    assert_eq!(set.standing, KeySetStanding::Nobody, "not said to be held");
+
+    // Typed again: used for the new server.
+    enter_key(
+        &sidecar,
+        &vault,
+        &id,
+        WorkModelProvider::OpenAi,
+        "k2".into(),
+    )
+    .unwrap();
+    let status = status_of(&sidecar, &me(), &vault);
+    assert!(only_set(&status).providers[0].key_here);
+}

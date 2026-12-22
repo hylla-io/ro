@@ -62,6 +62,11 @@ type SyncStatus = {
    * shares it; absent before, and with a Mac from before.
    */
   household?: HouseholdDevice[];
+  /**
+   * The Mac this device is paired with is now in another group: pair
+   * again. Absent when false.
+   */
+  groupChanged?: boolean;
 };
 
 /** One device as Settings › Your devices lists it. */

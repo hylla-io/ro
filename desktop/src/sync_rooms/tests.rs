@@ -205,3 +205,58 @@ fn without_sync_state_nothing_is_offered_and_nothing_is_shared() {
         }
     );
 }
+
+/// Item 2 of the second round: another computer that now says it keeps the
+/// rooms does not move this one. Settings says both, and this computer
+/// keeps following the one its person chose.
+#[test]
+fn a_new_claim_on_the_rooms_is_said_and_never_followed_by_itself() {
+    let mut following = Following::default();
+    following.start("studio_mac", &Library::default());
+    assert!(following.on);
+    let named = |id: &str| (id == "studio_mac").then(|| "my-mac".to_owned());
+    let cases = [
+        // (claimant, its name, keeper shown, claimed, claimed by, on)
+        (
+            "studio_mac",
+            Some("my-mac"),
+            Some("my-mac"),
+            false,
+            None,
+            true,
+        ),
+        (
+            "air_mac",
+            Some("my-air"),
+            Some("my-mac"),
+            true,
+            Some("my-air"),
+            true,
+        ),
+        ("air_mac", None, Some("my-mac"), true, None, true),
+    ];
+    for (claimant, name, keeper, claimed, by, on) in cases {
+        let view = shown(&following, (claimant, name.map(str::to_owned)), named, None);
+        assert_eq!(
+            (
+                view.keeper.as_deref(),
+                view.claimed,
+                view.claimed_by.as_deref(),
+                view.on
+            ),
+            (keeper, claimed, by, on),
+            "{claimant}"
+        );
+    }
+    // Not following: the household's keeper is offered, off.
+    let view = shown(
+        &Following::default(),
+        ("air_mac", Some("my-air".into())),
+        named,
+        None,
+    );
+    assert_eq!(
+        (view.keeper.as_deref(), view.claimed, view.on),
+        (Some("my-air"), false, false)
+    );
+}

@@ -26,15 +26,17 @@ fn work() -> Thing {
 /// Cloud does not. The usual order is Studio, Air, Cloud. "work" runs on
 /// Studio and uses the usual order. Each row then makes its own edits.
 fn base() -> (Household, Hlc) {
-    let mut h = Kit::new("studio").household("studio");
+    // The household's first device admits the rest and runs nothing: any
+    // of them may be removed, by it.
+    let mut h = Kit::new("root").household("studio");
     let mut hlc = Hlc::default();
     let mut put = |h: &mut Household, me: &str, key: Key, value: Value| {
         h.write_as(&signer(me), &mut hlc, 1000, key, value).unwrap();
     };
-    for device in ["studio", "air", "cloud", "iphone"] {
+    for device in ["root", "studio", "air", "cloud", "iphone"] {
         put(
             &mut h,
-            "studio",
+            "root",
             Key::Device(id(device), DeviceField::Joined),
             admit(device),
         );
@@ -50,13 +52,15 @@ fn base() -> (Household, Hlc) {
             json!(true),
         );
     }
+    // What the first device writes stays when another device is removed;
+    // what a removed device wrote goes with it.
     put(
         &mut h,
-        "studio",
+        "root",
         Key::Usual,
         json!(["studio", "air", "cloud"]),
     );
-    put(&mut h, "iphone", Key::Runner(work()), json!("studio"));
+    put(&mut h, "root", Key::Runner(work()), json!("studio"));
     (h, hlc)
 }
 
@@ -87,11 +91,10 @@ fn fallback(value: Value) -> Edit {
     ("iphone", Key::Fallback(work()), value)
 }
 
-/// A removal: by studio, or by air when it is studio that goes (no
-/// device removes itself).
+/// A removal, by the household's first device.
 fn remove(device: &str) -> Edit {
     (
-        if device == "studio" { "air" } else { "studio" },
+        "root",
         Key::Device(id(device), DeviceField::Removed),
         json!(true),
     )

@@ -523,6 +523,7 @@ mod tests {
                 round_page_size: true,
                 strict_rooms: true,
                 block_cookie_banners: true,
+                copy_clean_links: false,
             },
             sync_enabled: false,
             button: ButtonPlaces {

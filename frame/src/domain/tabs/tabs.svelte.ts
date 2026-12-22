@@ -13,6 +13,7 @@ import { settle } from "$domain/operations";
 import { commands } from "$shared/ipc/bindings";
 import { events } from "$shared/ipc/native-events";
 import { TabProjectionModel } from "./tabs-model";
+import { cleanLink } from "./clean-link";
 
 const model = new TabProjectionModel();
 let state = $state.raw<ItemsState>(model.value);
@@ -191,8 +192,9 @@ export const canSplitActive = () => state.tabs.some((tab) => canSplitWith(tab.id
 // clipboard action can resolve a URL privileged chrome already projects.
 let menuTarget: string | null = null;
 
-/** What the tab menu can offer for one tab; native checks each action again. */
-function tabMenuContext(id: string, mediaOnly = false): TabMenuContext {
+/** What the tab menu can offer for one tab; native checks each action again.
+ *  `hasCodes`: Copy Link takes tracking codes out of its address. */
+function tabMenuContext(id: string, mediaOnly = false, hasCodes = false): TabMenuContext {
   const tab = state.tabs.find((candidate) => candidate.id === id);
   const tabOf = (node: ItemsState["nodes"][number]) =>
     node.kind.type === "tab" ? node.kind.tab_id : null;
@@ -210,12 +212,19 @@ function tabMenuContext(id: string, mediaOnly = false): TabMenuContext {
     muted: tab?.audio?.muted ?? false,
     capture: tab?.capture?.navigation_id ?? null,
     media_only: mediaOnly,
+    has_codes: hasCodes,
   };
 }
 
+/** The tab menu offers Copy Link with Tracking Codes only when Copy Link
+ *  would take some out, so native is asked before the menu opens. */
 export function openTabMenu(id: string, x: number, y: number) {
   menuTarget = id;
-  void commands.tabMenuPopup(id, x, y, tabMenuContext(id));
+  const url = state.tabs.find((tab) => tab.id === id)?.url;
+  void (url ? cleanLink(url) : Promise.resolve(null)).then((answer) => {
+    if (menuTarget !== id) return;
+    void commands.tabMenuPopup(id, x, y, tabMenuContext(id, false, answer?.changed ?? false));
+  });
 }
 
 /** What can be done about a tab's camera, microphone and sound, opened from
@@ -230,11 +239,12 @@ export function openChromeMenu(x: number, y: number, page: boolean) {
   void commands.chromeMenuPopup(x, y, page, canSplitActive());
 }
 
-export function copyMenuTargetLink(): Promise<boolean> {
+/** Copies the menu's tab address; `withCodes` keeps its tracking codes. */
+export function copyMenuTargetLink(withCodes = false): Promise<boolean> {
   const id = menuTarget;
   menuTarget = null;
   if (id === null) return Promise.resolve(false);
-  return copyLink(state.tabs.find((tab) => tab.id === id)?.url);
+  return copyLink(state.tabs.find((tab) => tab.id === id)?.url, withCodes);
 }
 
 /** The tab the menu was opened on and its address, taken once. */
@@ -256,10 +266,12 @@ export function copyActiveLink(): Promise<boolean> {
   return copyLink(activeTab()?.url);
 }
 
-/** Whether the address reached the clipboard, so chrome can say so. */
-function copyLink(url: string | null | undefined): Promise<boolean> {
-  if (!url) return Promise.resolve(false);
-  return navigator.clipboard.writeText(url).then(
+/** Whether the address reached the clipboard, so chrome can say so. It goes
+ *  without tracking codes unless `withCodes` or the person's setting says. */
+async function copyLink(url: string | null | undefined, withCodes = false): Promise<boolean> {
+  if (!url) return false;
+  const text = withCodes ? url : (await cleanLink(url)).clean;
+  return navigator.clipboard.writeText(text).then(
     () => true,
     // A denied clipboard is a user-visible no-op, never a chrome failure.
     () => false,

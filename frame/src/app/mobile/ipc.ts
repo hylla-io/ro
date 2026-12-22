@@ -67,7 +67,12 @@ export type Settings = {
   strictRooms?: boolean;
   /** App setting: rooms that use it block cookie banners. Native always sends it; off unless turned on. */
   blockCookieBanners?: boolean;
+  /** Copy link and Share hand on addresses without tracking codes; on unless turned off. */
+  copyCleanLinks: boolean;
 };
+
+/** The address to copy or share, and whether tracking codes were taken out of it. */
+export type LinkClean = { clean: string; changed: boolean };
 
 export type State = {
   tabs: Tab[];
@@ -450,6 +455,8 @@ type Commands = {
   tab_reload: [{ id: string }, void];
   tab_stop: [{ id: string }, void];
   tab_share: [{ id: string }, void];
+  /** The address to copy: without tracking codes unless the person turned that off. */
+  link_clean: [{ url: string }, LinkClean];
   tab_find: [{ id: string }, void];
   chrome_set_layout: [{ layout: PageLayout }, void];
   /** Shows or puts away the navigation in the whole-screen layout. */

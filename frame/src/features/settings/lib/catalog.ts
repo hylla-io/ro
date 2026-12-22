@@ -400,6 +400,13 @@ export const fields = {
     description: m.privacy_tracking_codes_help,
     initial: false,
   },
+  "privacy.copy-clean-links": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_copy_clean_links,
+    description: m.privacy_copy_clean_links_help,
+    initial: true,
+  },
   "privacy.blocking": {
     section: "privacy",
     label: m.pref_privacy_blocking,

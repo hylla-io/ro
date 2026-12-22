@@ -6,6 +6,8 @@ import type { BookmarkCall, BookmarkResponse, BookmarkView } from "$shared/ipc/b
 import * as compose from "../lib/compose.svelte";
 import * as reveal from "../lib/reveal.svelte";
 import BookmarksPanel from "../components/BookmarksPanel.svelte";
+import { uiCommands } from "$domain/ui-commands";
+import { emitNativeEvent } from "$shared/testing/native-events";
 
 const view = (id: string, title: string, url: string | null, children = 0): BookmarkView => ({
   id,
@@ -26,10 +28,17 @@ const reading = [view("4", "Long read", "https://essay.example/a")];
 const native = vi.hoisted(() => ({
   call: vi.fn(),
   open: vi.fn(async () => ({ operation_id: null, accepted: true })),
+  menu: vi.fn(async () => true),
+  clean: vi.fn(async (url: string) => ({ clean: url, changed: false })),
 }));
 vi.mock("$shared/ipc/bindings", async () => {
   const { mockBindings } = await import("$shared/testing/bindings");
-  return mockBindings({ bookmarkCall: native.call, browserOpenUrl: native.open });
+  return mockBindings({
+    bookmarkCall: native.call,
+    browserOpenUrl: native.open,
+    bookmarkMenuPopup: native.menu,
+    linkClean: native.clean,
+  });
 });
 
 function answer(call: BookmarkCall): BookmarkResponse {
@@ -536,4 +545,38 @@ test("Escape from the add form consumes the key wherever focus sits in it", asyn
   } finally {
     window.removeEventListener("keydown", listener);
   }
+});
+
+test("Copy Link in a bookmark's menu copies the address without its tracking codes", async () => {
+  const written: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void written.push(text) },
+  });
+  const tracked = "https://shop.example/b?utm_source=x&id=7";
+  native.clean.mockImplementation(async (url: string) =>
+    url === tracked
+      ? { clean: "https://shop.example/b?id=7", changed: true }
+      : { clean: url, changed: false },
+  );
+  native.call.mockImplementation(async (_profile: string, call: BookmarkCall) =>
+    call.kind === "list" && !call.folder
+      ? { kind: "listing", folder: null, path: [], items: [view("9", "Shop", tracked)] }
+      : answer(call),
+  );
+  await uiCommands.init();
+  const screen = await render(BookmarksPanel, { profile: "p", query: "" });
+  const row = screen.getByRole("button", { name: /Shop/u });
+  await expect.element(row).toBeVisible();
+  row
+    .element()
+    .dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }),
+    );
+  await vi.waitFor(() => expect(native.menu).toHaveBeenCalledOnce());
+  emitNativeEvent("uiCommand", "bookmark.menu.copyLink");
+  await vi.waitFor(() => expect(written).toEqual(["https://shop.example/b?id=7"]));
+  expect(native.clean).toHaveBeenCalledWith(tracked);
+  uiCommands.dispose();
+  native.clean.mockImplementation(async (url: string) => ({ clean: url, changed: false }));
 });

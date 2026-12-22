@@ -91,6 +91,9 @@ export const copy = {
   blockCookieBanners: "Block cookie banners",
   blockCookieBannersHelp:
     "Off until you turn it on. Hides many cookie consent pop-ups. Rooms that use the app setting get this.",
+  copyCleanLinks: "Copy links without tracking codes",
+  copyCleanLinksHelp:
+    "On until you turn it off. When you copy or share a link in ro, codes that only identify the click, such as utm_source and fbclid, are left out. Copy link with tracking codes keeps them.",
   applets: "Applets",
   appletsHelp:
     "Web apps you add from their own server. Each runs from a copy on this device and syncs its notes over Tailscale.",
@@ -281,6 +284,7 @@ export const copy = {
   editsWaiting: (n: number) =>
     n === 1 ? "1 change waits to reach your Mac." : `${n} changes wait to reach your Mac.`,
   copyLink: "Copy link",
+  copyLinkWithCodes: "Copy link with tracking codes",
   share: "Share…",
   findInPage: "Find on page",
   retry: "Try again",

@@ -757,6 +757,11 @@ export const commands = {
 	/**  Removes connection `name` of `applet` and its key. */
 	appletConnectionRemove: (applet: string, name: string) => __TAURI_INVOKE<AppletConnections>("applet_connection_remove", { applet, name }),
 	haptic: (kind: HapticKind) => __TAURI_INVOKE<void>("haptic", { kind }),
+	/**
+	 *  The address chrome should copy for `url`, by the person's setting. Pure:
+	 *  it reads one setting and touches no page, clipboard or network.
+	 */
+	linkClean: (url: string) => __TAURI_INVOKE<LinkClean>("link_clean", { url }),
 	/**  The Bookmarks panel's reads and writes, scoped to the focused profile. */
 	bookmarkCall: (expectedProfile: string, call: BookmarkCall) => __TAURI_INVOKE<BookmarkResponse>("bookmark_call", { expectedProfile, call }),
 	timeCall: (expectedProfile: string, call: TimeCall) => __TAURI_INVOKE<TimeResponse>("time_call", { expectedProfile, call }),
@@ -1845,6 +1850,15 @@ export type LayoutChanged = LayoutState;
 export type LayoutState = {
 	dividers: DividerView[],
 	work_pane: WorkPaneLayout | null,
+};
+
+/**
+ *  The address to copy, and whether tracking codes were taken out of it.
+ *  `changed` false means `clean` is the address as it was given.
+ */
+export type LinkClean = {
+	clean: string,
+	changed: boolean,
 };
 
 export type LoginItemStatus = {
@@ -3643,6 +3657,11 @@ export type TabMenuContext = {
 	 *  in-use indicator.
 	 */
 	media_only: boolean,
+	/**
+	 *  Copy Link takes tracking codes out of this tab's address, so the menu
+	 *  also offers to copy it with them.
+	 */
+	has_codes: boolean,
 };
 
 export type TabSwitcherAction = { type: "step"; reverse: boolean } | { type: "select"; index: number } | { type: "commit" } | { type: "cancel" } | { type: "close" } |

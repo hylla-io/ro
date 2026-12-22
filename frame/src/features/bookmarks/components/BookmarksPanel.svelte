@@ -15,6 +15,7 @@
   import { favicons } from "$domain/favicons";
   import { keymap } from "$domain/keymap";
   import { uiCommands } from "$domain/ui-commands";
+  import { cleanLink } from "$domain/tabs";
   import * as notices from "$session/notice.svelte";
   import { IS_MAC } from "$shared/platform";
   import { acceleratorKeys } from "$shared/lib/accelerator";
@@ -281,10 +282,12 @@
         break;
       case "copyLink":
         if (item.url)
-          void navigator.clipboard.writeText(item.url).then(
-            () => notices.show(m.notice_link_copied()),
-            () => {},
-          );
+          void cleanLink(item.url)
+            .then(({ clean }) => navigator.clipboard.writeText(clean))
+            .then(
+              () => notices.show(m.notice_link_copied()),
+              () => {},
+            );
         break;
       case "rename":
         startRename(item);

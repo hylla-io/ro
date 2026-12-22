@@ -316,6 +316,7 @@ describe("MobileController", () => {
           roundPageSize: false,
           strictRooms: false,
           blockCookieBanners: false,
+          copyCleanLinks: true,
         },
       },
     });
@@ -329,6 +330,7 @@ describe("MobileController", () => {
       roundPageSize: false,
       strictRooms: false,
       blockCookieBanners: false,
+      copyCleanLinks: true,
     });
   });
 
@@ -353,9 +355,47 @@ describe("MobileController", () => {
           roundPageSize: false,
           strictRooms: false,
           blockCookieBanners: false,
+          copyCleanLinks: true,
         },
       },
     });
+    await app.setCopyCleanLinks(false);
+    expect(transport.calls.at(-1)).toEqual({
+      command: "settings_set",
+      args: {
+        settings: {
+          searchEngine: "duckduckgo",
+          contentBlocking: true,
+          pageLayout: "whole",
+          globalPrivacyControl: false,
+          removeTrackingCodes: true,
+          copyCleanLinks: false,
+        },
+      },
+    });
+  });
+
+  it("asks native for the address to copy, and copies it as it is when native cannot answer", async () => {
+    const { app, transport } = await started();
+    await expect(app.cleanLink("https://shop.example/b?utm_source=x&id=7")).resolves.toEqual({
+      clean: "https://shop.example/b?id=7",
+      changed: true,
+    });
+    expect(transport.calls.at(-1)).toEqual({
+      command: "link_clean",
+      args: { url: "https://shop.example/b?utm_source=x&id=7" },
+    });
+    const broken = new MobileController({
+      ...transport,
+      invoke: async () => {
+        throw new Error("gone");
+      },
+    });
+    await expect(broken.cleanLink("https://shop.example/b?utm_source=x")).resolves.toEqual({
+      clean: "https://shop.example/b?utm_source=x",
+      changed: false,
+    });
+    app.dispose();
   });
 
   it("saves each room privacy app setting on its own", async () => {

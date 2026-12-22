@@ -406,6 +406,8 @@
       const report = reportRequest.kindOf(command.id);
       if (report) reportRequest.ask(report);
       if (command.id === "tab.copyLink") void tabs.copyMenuTargetLink().then(linkCopied);
+      if (command.id === "tab.copyLinkWithCodes")
+        void tabs.copyMenuTargetLink(true).then(linkCopied);
       if (command.id === "page.copyLink") void tabs.copyActiveLink().then(linkCopied);
       if (command.id === "tab.clearSiteData") {
         const target = tabs.takeMenuTargetTab();

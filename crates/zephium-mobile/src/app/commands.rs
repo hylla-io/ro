@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager};
 
 use super::pages::{self, PageAction};
 use super::{ops, Shared};
-use crate::contract::{HistoryEntry, PageIcon, Settings, State, SyncStatus, TabPreview};
+use crate::contract::{HistoryEntry, LinkClean, PageIcon, Settings, State, SyncStatus, TabPreview};
 use crate::layout::Layout;
 use crate::split::Place;
 
@@ -238,6 +238,13 @@ pub(crate) fn keyboard_test_open(app: AppHandle) -> Reply<String> {
 #[tauri::command]
 pub(crate) fn blocker_retry(app: AppHandle) {
     pages::retry_blocker(&app);
+}
+
+/// The address to copy for `url`: without tracking codes unless the
+/// person turned that off.
+#[tauri::command]
+pub(crate) fn link_clean(app: AppHandle, url: String) -> LinkClean {
+    ops::link_clean(&app, &url)
 }
 
 #[tauri::command]

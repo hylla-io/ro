@@ -6,6 +6,7 @@ import PagePrivacy from "../components/PagePrivacy.svelte";
 
 const GPC_NAME = "Tell sites not to sell or share my data (Global Privacy Control)";
 const CODES_NAME = "Remove tracking codes from links";
+const COPY_NAME = "Copy links without tracking codes";
 
 const native = vi.hoisted(() => ({
   values: new Map<string, string>(),
@@ -17,6 +18,7 @@ const DEFAULTS: Record<string, string> = {
   "privacy.global-privacy-control": "true",
   "privacy.remove-tracking-codes": "false",
 };
+// Copying without codes is left out: it is on unless saved as "false".
 vi.mock("$domain/preferences", () => ({
   preferences: {
     value: (key: string) => native.values.get(key) ?? DEFAULTS[key] ?? "",
@@ -85,4 +87,36 @@ test("the switches wait while a choice is being saved", async () => {
   await render(PagePrivacy);
   await expect.element(page.getByRole("switch", { name: GPC_NAME })).toBeDisabled();
   await expect.element(page.getByRole("switch", { name: CODES_NAME })).toBeDisabled();
+  await expect.element(page.getByRole("switch", { name: COPY_NAME })).toBeDisabled();
+});
+
+test("copying without tracking codes is on by default and says how to keep them", async () => {
+  const screen = await render(PagePrivacy);
+  const copy = page.getByRole("switch", { name: COPY_NAME });
+  await expect.element(copy).toBeChecked();
+  expect(screen.container.textContent).toContain("On until you turn it off.");
+  expect(screen.container.textContent).toContain("Copy Link with Tracking Codes keeps them.");
+  await copy.click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith("privacy.copy-clean-links", "false");
+});
+
+test("copying without tracking codes shows off only when saved as off", async () => {
+  native.values.set("privacy.copy-clean-links", "false");
+  await render(PagePrivacy);
+  const copy = page.getByRole("switch", { name: COPY_NAME });
+  await expect.element(copy).not.toBeChecked();
+  await copy.click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith("privacy.copy-clean-links", "true");
+});
+
+test("the keyboard reaches the copy switch after code removal", async () => {
+  await render(PagePrivacy);
+  await pressTab();
+  await pressTab();
+  await expect.element(page.getByRole("switch", { name: CODES_NAME })).toHaveFocus();
+  await pressTab();
+  await expect.element(page.getByRole("switch", { name: COPY_NAME })).toHaveFocus();
+  const { userEvent } = await import("vitest/browser");
+  await userEvent.keyboard(" ");
+  expect(native.set).toHaveBeenCalledWith("privacy.copy-clean-links", "false");
 });

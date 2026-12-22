@@ -22,6 +22,7 @@ use tauri::AppHandle;
 use wry::WryWebView;
 
 use super::ops;
+use crate::copy_link;
 
 /// WKPermissionDecision: let WebKit ask the person, as Safari does.
 const PERMISSION_PROMPT: isize = 0;
@@ -172,7 +173,9 @@ define_class!(
             let ivars = self.ivars();
             // Not a web link: WebKit's own menu, or none.
             let configuration =
-                link_of(element).and_then(|url| link_configuration(&ivars.app, ivars.private, url));
+                link_of(element).and_then(|url| {
+                    link_configuration(&ivars.app, ivars.private, ivars.tab.clone(), url)
+                });
             let pointer = configuration
                 .as_deref()
                 .map_or(null_mut(), |c| std::ptr::from_ref(c).cast_mut());
@@ -681,12 +684,72 @@ fn link_items(app: &AppHandle, private: bool, url: &str) -> Vec<Retained<AnyObje
     .collect()
 }
 
+/// ro's own Copy Link and Share… for a link in tab `tab`, which hand on
+/// the address without tracking codes unless the person turned that off.
+/// Each is made only where `plan` swaps out WebKit's.
+fn own_link_items(
+    app: &AppHandle,
+    tab: &str,
+    url: &str,
+    plan: &copy_link::LinkMenuPlan,
+) -> Vec<Retained<AnyObject>> {
+    let mut items = Vec::new();
+    if plan.own_copy {
+        let (app, url) = (app.clone(), url.to_owned());
+        items.extend(action("Copy Link", "doc.on.doc", move || {
+            if copy_text(&ops::link_clean(&app, &url).clean) {
+                announce("Link copied");
+            }
+        }));
+    }
+    if plan.own_share {
+        let (app, tab, url) = (app.clone(), tab.to_owned(), url.to_owned());
+        items.extend(action("Share…", "square.and.arrow.up", move || {
+            ops::share_link(&app, tab.clone(), &url);
+        }));
+    }
+    items
+}
+
+/// Puts `text` on the general pasteboard; false where UIKit has none.
+fn copy_text(text: &str) -> bool {
+    let Some(pasteboard_class) = class(c"UIPasteboard") else {
+        return false;
+    };
+    let text = NSString::from_str(text);
+    // SAFETY: UIPasteboard `generalPasteboard` (non-null) and its `string`
+    // setter, on the main thread.
+    unsafe {
+        let pasteboard: Retained<AnyObject> = msg_send![pasteboard_class, generalPasteboard];
+        let () = msg_send![&*pasteboard, setString: &*text];
+    }
+    true
+}
+
+/// The `identifier` of a suggested UIAction, or `None` for another kind of
+/// menu element.
+fn action_identifier(element: &AnyObject) -> Option<String> {
+    let action_class = class(c"UIAction")?;
+    // SAFETY: `isKindOfClass:`, then UIAction `identifier` (a non-null
+    // NSString, iOS 13), on the main thread.
+    unsafe {
+        let is_action: bool = msg_send![element, isKindOfClass: action_class];
+        if !is_action {
+            return None;
+        }
+        let identifier: Retained<NSString> = msg_send![element, identifier];
+        Some(identifier.to_string())
+    }
+}
+
 /// The context menu of a link: the app's items, then WebKit's own
 /// (`suggested`: Open, Copy Link, Share and, for a linked picture, Save to
-/// Photos).
+/// Photos), with its Copy Link and Share swapped for ro's
+/// ([`copy_link::link_menu_plan`]).
 fn link_menu(
     app: &AppHandle,
     private: bool,
+    tab: &str,
     url: &str,
     suggested: Option<&AnyObject>,
 ) -> Option<Retained<AnyObject>> {
@@ -700,7 +763,19 @@ fn link_menu(
                 .map(|index| msg_send![suggested, objectAtIndex: index])
                 .collect()
         };
-        if let Some(theirs) = menu("", None, true, &elements).filter(|_| !elements.is_empty()) {
+        let identifiers: Vec<Option<String>> = elements
+            .iter()
+            .map(|element| action_identifier(element))
+            .collect();
+        let identifiers: Vec<Option<&str>> = identifiers.iter().map(Option::as_deref).collect();
+        let plan = copy_link::link_menu_plan(&identifiers);
+        let mut kept: Vec<Retained<AnyObject>> = elements
+            .into_iter()
+            .zip(plan.keep.iter())
+            .filter_map(|(element, keep)| keep.then_some(element))
+            .collect();
+        kept.extend(own_link_items(app, tab, url, &plan));
+        if let Some(theirs) = menu("", None, true, &kept).filter(|_| !kept.is_empty()) {
             children.push(theirs);
         }
     }
@@ -709,13 +784,18 @@ fn link_menu(
 }
 
 /// The context menu configuration of a link in a page of tab `private`.
-fn link_configuration(app: &AppHandle, private: bool, url: String) -> Option<Retained<AnyObject>> {
+fn link_configuration(
+    app: &AppHandle,
+    private: bool,
+    tab: String,
+    url: String,
+) -> Option<Retained<AnyObject>> {
     let config_class = class(c"UIContextMenuConfiguration")?;
     let app = app.clone();
     let provider = RcBlock::new(move |suggested: NonNull<AnyObject>| -> *mut AnyObject {
         // SAFETY: UIKit passes a live NSArray for the call.
         let suggested = unsafe { suggested.as_ref() };
-        link_menu(&app, private, &url, Some(suggested))
+        link_menu(&app, private, &tab, &url, Some(suggested))
             .map_or(null_mut(), Retained::autorelease_return)
     });
     // SAFETY: UIContextMenuConfiguration
@@ -759,7 +839,7 @@ pub(crate) fn link_menu_titles(app: &AppHandle, url: &str) -> Vec<String> {
         }
     }
     let mut out = Vec::new();
-    if let Some(menu) = link_menu(app, false, url, None) {
+    if let Some(menu) = link_menu(app, false, "", url, None) {
         titles(&menu, &mut out);
     }
     out

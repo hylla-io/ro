@@ -16,6 +16,7 @@ const native = vi.hoisted(() => ({
   edit: vi.fn(async () => true),
   run: vi.fn(async (_id: string) => ({ accepted: true, operation_id: null })),
   answer: vi.fn(async () => ({ accepted: true, operation_id: null })),
+  clean: vi.fn(async (url: string) => ({ clean: url, changed: false })),
 }));
 
 vi.mock("$domain/surface", () => ({ surface: { currentPage: () => native.page } }));
@@ -50,6 +51,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     launcherEdit: native.edit,
     tabsAnswerPageRequest: native.answer as never,
     settingGet: async (key: string) => (key === "zoom.default" ? native.defaultZoom : null),
+    linkClean: native.clean,
   });
 });
 
@@ -67,6 +69,7 @@ afterEach(() => {
   native.page = null;
   native.edit.mockClear();
   native.run.mockClear();
+  native.clean.mockClear();
 });
 
 async function field(
@@ -371,4 +374,53 @@ test("address shortcut activates on Space and deactivates on empty Backspace", a
   await userEvent.keyboard("{Backspace}");
   await expect.poll(() => input.value).toBe("");
   expect(screen.container.querySelector("[data-shortcut]")).toBeNull();
+});
+
+/** Copies from the field as the person's Command-C does, and says what the
+ *  clipboard got, or null when the field left the copy to the browser. */
+function copyFrom(input: HTMLInputElement): string | null {
+  const data = new DataTransfer();
+  const event = new ClipboardEvent("copy", {
+    clipboardData: data,
+    bubbles: true,
+    cancelable: true,
+  });
+  input.dispatchEvent(event);
+  return event.defaultPrevented ? data.getData("text/plain") : null;
+}
+
+test("copying the whole untouched address copies it without tracking codes", async () => {
+  const tracked = "https://shop.example/b?utm_source=x&id=7";
+  native.clean.mockImplementation(async (url: string) =>
+    url === tracked
+      ? { clean: "https://shop.example/b?id=7", changed: true }
+      : { clean: url, changed: false },
+  );
+  const { screen, input } = await field({}, { url: tracked });
+  await screen.getByRole("textbox", { name: /address/iu }).click();
+  await expect.poll(() => input.value).toBe(tracked);
+  await vi.waitFor(() => expect(native.clean).toHaveBeenCalledWith(tracked));
+  input.select();
+  await expect.poll(() => copyFrom(input)).toBe("https://shop.example/b?id=7");
+
+  // A partial selection copies what it selects.
+  input.setSelectionRange(0, 12);
+  expect(copyFrom(input)).toBeNull();
+
+  // An edited address copies as typed.
+  await userEvent.type(input, "{End}x");
+  input.select();
+  expect(copyFrom(input)).toBeNull();
+  native.clean.mockReset();
+  native.clean.mockImplementation(async (url: string) => ({ clean: url, changed: false }));
+});
+
+test("an address with nothing to take out copies as the browser does", async () => {
+  const { screen, input } = await field();
+  await screen.getByRole("textbox", { name: /address/iu }).click();
+  await vi.waitFor(() =>
+    expect(native.clean).toHaveBeenCalledWith("https://www.wikipedia.org/wiki/Premium"),
+  );
+  input.select();
+  expect(copyFrom(input)).toBeNull();
 });

@@ -1,0 +1,50 @@
+/**
+ * The fast mode: every tutorial played on ro's real screens in headless WebKit, with no pacing and no recording, so a
+ * changed screen breaks this test and not a video. Needs WebKit for the frame's Playwright (PLAYWRIGHT_BROWSERS_PATH
+ * where it is installed). Run: pnpm tutorials:check
+ */
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { TUTORIALS } from "./all.ts";
+import { playTutorial } from "./kit/play.ts";
+import type { Browser, Page } from "./kit/pw.ts";
+import type { World } from "./kit/world-type.ts";
+import { FRAME, startWorld } from "./world.ts";
+
+let world: World;
+let browser: Browser;
+
+before(async () => {
+  world = await startWorld();
+  const { webkit } = (await import(pathToFileURL(join(FRAME, "node_modules", "playwright", "index.mjs")).href)) as { webkit: { launch(o: { headless: boolean }): Promise<Browser> } };
+  browser = await webkit.launch({ headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  await world?.stop();
+});
+
+for (const l of TUTORIALS) {
+  test(l.number + " " + l.tutorial.id + " plays on ro's screens", async () => {
+    const errors: string[] = [];
+    let page: Page | null = null;
+    await playTutorial(browser, l.tutorial, {
+      world,
+      paced: false,
+      onPage: (p) => {
+        page = p;
+        p.on("pageerror", (e) => errors.push(e.message));
+      },
+      afterStep: async () => {
+        // Every native command the Mac's screens asked for has a fake, so none answered "nothing" by accident.
+        const frame = (page as Page | null)?.frames().find((f) => f.url().endsWith("/tutorial/mac.html"));
+        const unknown = frame === undefined ? [] : await frame.evaluate(() => (window as unknown as { __tutUnknown?: string[] }).__tutUnknown ?? []);
+        assert.deepEqual(unknown, [], "the Mac's screens asked native for commands the stage does not fake");
+      },
+    });
+    assert.deepEqual(errors, [], "the pages threw");
+  });
+}

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C1118" media="(prefers-color-scheme: dark)">
+<title>Tutorials — ro</title>
+<meta name="description" content="Step-by-step guides for ro: sync between your Mac and your iPhone, rooms, and more, each with the date it was checked.">
+<link rel="icon" type="image/png" sizes="128x128" href="ro-icon.png">
+<link rel="alternate" type="text/plain" href="llms.txt" title="For agents">
+<link rel="stylesheet" href="site.css?v=5">
+<script src="theme.js?v=4"></script>
+<!-- Made by pnpm tutorials --text from tutorials/*.ts. Do not edit by hand: tutorials/tutorials.test.ts fails when this file and the tutorials differ. -->
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+<header class="site-header">
+<a class="brand" href="index.html"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect class="tile" width="512" height="512" rx="112" fill="#0F1C2E"/>
+<circle cx="256" cy="256" r="18" fill="#DCE6F0"/>
+<path d="M168.66 245.28 A88 88 0 1 1 191.64 316.02" fill="none" stroke="#DCE6F0" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+<circle cx="172.31" cy="283.19" r="7.5" fill="#F2C14E"/>
+<path d="M405.92 230.91 A152 152 0 1 1 342.09 130.73" fill="none" stroke="#DCE6F0" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
+<circle cx="384.20" cy="174.33" r="6.5" fill="#DCE6F0"/>
+</svg><span>ro</span></a>
+<nav class="site-nav" aria-label="Site">
+<ul>
+<li><a href="tutorials.html" aria-current="page">Tutorials</a></li>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="protection.html">Protection</a></li>
+<li><a href="sync.html">Sync</a></li>
+<li><a href="support.html">Support</a></li>
+<li><a href="https://github.com/hylla-io/ro">Source</a></li>
+</ul>
+</nav>
+<button type="button" class="theme-toggle" data-theme-toggle aria-label="Colour theme: Light. Switch to Dark" title="Colour theme: Light. Switch to Dark"><svg class="theme-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<g class="i-light"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.23 3.23l1.06 1.06M11.71 11.71l1.06 1.06M3.23 12.77l1.06-1.06M11.71 4.29l1.06-1.06"/></g>
+<g class="i-dark"><path d="M13.4 9.7A5.75 5.75 0 1 1 6.3 2.6a4.6 4.6 0 0 0 7.1 7.1z"/></g>
+</svg></button>
+</header>
+<main id="main">
+<h1>Tutorials</h1>
+<p class="lead">Step by step, for what ro does that most browsers do not.</p>
+<p>Some steps happen in other apps, such as Tailscale and the App Store. Those screens can change. Each step says when we last checked it, and against which page.</p>
+<h2>The tutorials</h2>
+<ul>
+<li><a href="#sync-mac-iphone">Set up sync between your Mac and your iPhone</a>: Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.</li>
+<li><a href="#rooms">Rooms: keep parts of your life apart</a>: A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins.</li>
+</ul>
+<section class="agent-prompt" aria-labelledby="agent-heading">
+<h2 id="agent-heading">Let an agent walk you through it</h2>
+<p>Use an AI assistant you trust. Copy this, and give it to your assistant. It reads our steps and goes one step at a time, and waits for you.</p>
+<pre tabindex="0" aria-label="Prompt for your assistant"><code>Help me set up ro, one step at a time. First read https://ro.hylla.io/llms.txt, and use the tutorial it lists for what I want to do. Give me one step, then wait until I say it is done. Tell me the date each step was checked. If my screen looks different from the step, say so and stop; do not guess. Never ask me for a password, a pairing code or a pairing link.</code></pre>
+<p>ro sends your assistant nothing. It knows only what you tell it and what it reads on this site.</p>
+</section>
+
+<section class="tutorial" aria-labelledby="sync-mac-iphone">
+<h2 id="sync-mac-iphone">Set up sync between your Mac and your iPhone</h2>
+<p>Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.</p>
+<p class="updated">Checked on 22 December 2026. Where: Settings › Sync on the Mac, and Settings on the iPhone. <a href="tutorials/sync-mac-iphone.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/sync-mac-iphone/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>You need ro on your Mac and on your iPhone, and a Tailscale…</h3>
+<p>You need ro on your Mac and on your iPhone, and a Tailscale account. On your iPhone, ro comes through TestFlight, by invitation. Open your invitation in TestFlight, tap Accept, then tap Install.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-01.png" alt="The screen at the end of step 1: You need ro on your Mac and on your iPhone, and a Tailscale…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://testflight.apple.com/">Apple: TestFlight (no date on the page)</a>.</p>
+</li>
+<li>
+<h3>On your Mac, get Tailscale from tailscale.com or the Mac…</h3>
+<p>On your Mac, get Tailscale from tailscale.com or the Mac App Store, and open it. When your Mac asks, allow the VPN configuration: this is how Tailscale makes your private network. Sign in with an account you already have, such as Google or Apple, and remember which one.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-02.png" alt="The screen at the end of step 2: On your Mac, get Tailscale from tailscale.com or the Mac…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://tailscale.com/kb/1016/install-macos">Tailscale docs: Install Tailscale on macOS (last validated 5 January 2026)</a> and <a href="https://tailscale.com/kb/1013/sso-providers">Tailscale docs: Supported identity providers (last validated 5 January 2026)</a>.</p>
+</li>
+<li>
+<h3>On your iPhone, get Tailscale from the App Store</h3>
+<p>On your iPhone, get Tailscale from the App Store. Open it, tap Get Started, and allow the VPN configuration when your iPhone asks. Then sign in with the same account you used on your Mac.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-03.png" alt="The screen at the end of step 3: On your iPhone, get Tailscale from the App Store" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://tailscale.com/kb/1020/install-ios">Tailscale docs: Install Tailscale on iOS (last validated 21 February 2025)</a>.</p>
+</li>
+<li>
+<h3>Now check that both devices are in your Tailscale network</h3>
+<p>Now check that both devices are in your Tailscale network. Tailscale's list of machines should show your Mac and your iPhone. Each one has an address that starts with 100, such as 100.64.0.1.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-04.png" alt="The screen at the end of step 4: Now check that both devices are in your Tailscale network" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://tailscale.com/kb/1015/100.x-addresses">Tailscale docs: What are these 100.x.y.z addresses? (last validated 12 January 2026)</a> and <a href="https://tailscale.com/kb/1081/magicdns">Tailscale docs: MagicDNS (last validated 5 January 2026)</a>.</p>
+</li>
+<li>
+<h3>Now open ro on your Mac, and go to Settings, then Sync</h3>
+<p>Now open ro on your Mac, and go to Settings, then Sync. The Tailscale row should say Connected as, then your Mac's name. Sync history must be on.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-05.png" alt="The screen at the end of step 5: Now open ro on your Mac, and go to Settings, then Sync" loading="lazy"></figure>
+</li>
+<li>
+<h3>Under Linked devices, click Link a device</h3>
+<p>Under Linked devices, click Link a device. Name the device, such as my-iphone, and click Show code. ro shows a square code that works for ten minutes.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-06.png" alt="The screen at the end of step 6: Under Linked devices, click Link a device" loading="lazy"></figure>
+</li>
+<li>
+<h3>On your iPhone, open the Camera and point it at the code on…</h3>
+<p>On your iPhone, open the Camera and point it at the code on your Mac. Tap the link that shows at the bottom of the screen. ro asks if it should pair with your Mac, so tap Pair.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-07.png" alt="The screen at the end of step 7: On your iPhone, open the Camera and point it at the code on…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://support.apple.com/guide/iphone/scan-a-qr-code-iphe8bda8762/ios">Apple iPhone User Guide: Scan a QR code with your iPhone camera (no date on the page)</a>.</p>
+</li>
+<li>
+<h3>ro on your iPhone now shows a six-digit code</h3>
+<p>ro on your iPhone now shows a six-digit code. Leave it on the screen, and go back to your Mac.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-08.png" alt="The screen at the end of step 8: ro on your iPhone now shows a six-digit code" loading="lazy"></figure>
+</li>
+<li>
+<h3>On your Mac, ro says that my-iphone asks to link, and shows…</h3>
+<p>On your Mac, ro says that my-iphone asks to link, and shows a code. Check that both codes are the same, then click Approve. If the codes are not the same, click Reject instead.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-09.png" alt="The screen at the end of step 9: On your Mac, ro says that my-iphone asks to link, and shows…" loading="lazy"></figure>
+</li>
+<li>
+<h3>Your iPhone now says it is paired with your Mac</h3>
+<p>Your iPhone now says it is paired with your Mac. Tap Sync now to sync for the first time. From now on, ro syncs while it is open on both, with Tailscale on.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-10.png" alt="The screen at the end of step 10: Your iPhone now says it is paired with your Mac" loading="lazy"></figure>
+</li>
+<li>
+<h3>If your iPhone says the Mac is not reachable, check that…</h3>
+<p>If your iPhone says the Mac is not reachable, check that Tailscale is on. In Settings, under General, then VPN and Device Management, the VPN should say Connected. Your Mac must be awake, with ro open and Tailscale on.</p>
+<figure><img src="tutorials/sync-mac-iphone/step-11.png" alt="The screen at the end of step 11: If your iPhone says the Mac is not reachable, check that…" loading="lazy"></figure>
+<p class="muted">Checked on 22 December 2026 against <a href="https://support.apple.com/en-gb/guide/platform-support/sup7e57396ba/26/web/26">Apple Platform Support: VPN settings on iPhone and iPad (no date on the page)</a>.</p>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="rooms">
+<h2 id="rooms">Rooms: keep parts of your life apart</h2>
+<p>A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins.</p>
+<p class="updated">Checked on 22 December 2026. Where: The tab grid and the room editor, on iPhone; the Mac has rooms too. <a href="tutorials/rooms.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/rooms/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>A room keeps one part of your life apart, such as work or…</h3>
+<p>A room keeps one part of your life apart, such as work or home. Each room has its own tabs, its own Essentials and its own kept pages. Your rooms sync between your Mac and your iPhone or iPad.</p>
+<figure><img src="tutorials/rooms/step-01.png" alt="The screen at the end of step 1: A room keeps one part of your life apart, such as work or…" loading="lazy"></figure>
+</li>
+<li>
+<h3>To make a room, open your tabs and tap New room</h3>
+<p>To make a room, open your tabs and tap New room. Give it a name, such as Trips, and tap Create. The new room starts empty, and its tabs stay apart from your other rooms.</p>
+<figure><img src="tutorials/rooms/step-02.png" alt="The screen at the end of step 2: To make a room, open your tabs and tap New room" loading="lazy"></figure>
+</li>
+<li>
+<h3>A room can be strict: tap the room's name to edit it</h3>
+<p>A room can be strict: tap the room's name to edit it. Set Strict to On. Strict also turns on Remove tracking codes, Block cookie banners and Warn before pages without https. On iOS 27 or later, links from a strict room do not tell other sites where you came from. Some sign-ins, payments and embedded videos may not work in a strict room.</p>
+<figure><img src="tutorials/rooms/step-03.png" alt="The screen at the end of step 3: A room can be strict: tap the room's name to edit it" loading="lazy"></figure>
+</li>
+<li>
+<h3>A room can also keep its own sign-ins, apart from your…</h3>
+<p>A room can also keep its own sign-ins, apart from your other rooms. Under Sign-ins, pick New sign-ins, type a name, and press Return. Tap Save, and sites in this room keep their own sign-ins. Only the names of sign-ins sync, so you sign in to a site once on each device.</p>
+<figure><img src="tutorials/rooms/step-04.png" alt="The screen at the end of step 4: A room can also keep its own sign-ins, apart from your…" loading="lazy"></figure>
+</li>
+</ol>
+</section>
+</main>
+<footer class="site-footer">
+<p>ro is under the MPL-2.0 licence. Its credits are in NOTICE, in the source.</p>
+<p><a href="https://github.com/hylla-io/ro">github.com/hylla-io/ro</a></p>
+</footer>
+</div>
+</body>
+</html>

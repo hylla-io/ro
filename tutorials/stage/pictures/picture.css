@@ -1,0 +1,41 @@
+/* Drawn pictures of screens that are not ro's. Plain shapes and words; no logo or artwork is copied. */
+:root { color-scheme: light; font: 16px/1.4 -apple-system, system-ui, sans-serif; color: #1c1f24; background: #f5f6f8; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+button { font: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+.mark {
+  display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 14px;
+  background: #d9dde3; color: #3b414a; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-align: center;
+}
+.mark.big { width: 96px; height: 96px; border-radius: 22px; font-size: 14px; }
+.note { color: #6a717c; font-size: 13px; }
+/* Phone pages: 390 by 844. */
+.ios { min-height: 844px; background: #f2f2f7; padding: 54px 16px 24px; }
+.ios h1 { font-size: 30px; margin: 8px 4px 14px; }
+.group { background: #fff; border-radius: 12px; overflow: hidden; margin: 0 0 18px; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 16px; border-bottom: 1px solid #e3e3e8; }
+.row:last-child { border-bottom: 0; }
+.row .end { margin-left: auto; color: #6a717c; }
+.label { margin: 0 16px 6px; color: #6a717c; font-size: 13px; text-transform: uppercase; }
+.pill { border: 0; border-radius: 999px; padding: 6px 18px; background: #0b62d6; color: #fff; font-weight: 700; min-height: 44px; min-width: 72px; }
+.pill.soft { background: #e4ebf5; color: #0b4fae; }
+.dim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; }
+.alert { width: 280px; border-radius: 16px; background: #f4f4f6; text-align: center; overflow: hidden; }
+.alert h2 { font-size: 17px; margin: 18px 16px 6px; }
+.alert p { font-size: 13px; margin: 0 16px 16px; }
+.alert .buttons { display: flex; border-top: 1px solid #d1d1d6; }
+.alert .buttons button { flex: 1; min-height: 46px; border: 0; background: none; color: #0b62d6; font-size: 17px; }
+.alert .buttons button + button { border-left: 1px solid #d1d1d6; font-weight: 600; }
+.switch { width: 51px; height: 31px; border-radius: 999px; background: #34c759; position: relative; border: 0; }
+.switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
+/* Desk pages: the stage's wide screen. */
+.web { min-height: 896px; background: #fff; }
+.web header { display: flex; align-items: center; gap: 14px; height: 60px; padding: 0 28px; border-bottom: 1px solid #e6e8eb; }
+.web nav { display: flex; gap: 22px; margin-left: 24px; }
+.web nav a { color: #4a515c; text-decoration: none; padding: 18px 0; }
+.web nav a[aria-current] { color: #111; font-weight: 700; border-bottom: 2px solid #111; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 14px 12px; border-bottom: 1px solid #eceef1; }
+th { color: #6a717c; font-weight: 600; font-size: 13px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #2fa35a; margin-right: 6px; }

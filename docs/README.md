@@ -64,3 +64,4 @@ controls product intent.
 - [Contributing](../CONTRIBUTING.md): prerequisites, workflow and quality bar.
 - [Security maintenance](security-maintenance.md): recurring security and engine-floor checks.
 - [Frame guide](../frame/README.md): layout of the Svelte frontend.
+- [Tutorials](../tutorials/README.md): the tutorial kit, its stage on ro's real screens, and the site text it makes (`llms.txt`, `tutorials.html`).

@@ -138,6 +138,12 @@ jobs:
       # The nightly quiet-at-rest run's proxy, parser and judge, on recorded
       # sample logs: no app, no capture, no network.
       - run: node --test 'scripts/quiet-at-rest/*.test.mjs'
+      # The tutorials as plain data, in under a second: the kit's timing,
+      # narration and manifest; short step text; every checked-on date at
+      # most 90 days old; made-up names only; and the site's text made from
+      # the tutorials (docs/llms.txt, docs/tutorials.html, ...) unchanged.
+      - run: node --test 'tutorials/kit/*.test.ts' tutorials/tutorials.test.ts
+      - run: pnpm run tutorials:types
       - name: Typecheck, lint and unit tests
         run: pnpm --dir frame run check
       - name: Windows semantic input guards

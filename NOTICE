@@ -13,4 +13,10 @@ Third-party software bundled with ro keeps its own licence. The bundled filter
 lists are described in assets/blocker-seed/v1/NOTICE, and the vendored
 libraries in vendor/ keep their own licence files.
 
+The tutorial kit in tutorials/kit, and tutorials/run.ts, come from Lära
+(https://github.com/hylla-io/lara, commit 525f58d), Copyright 2026 the Lära
+authors, licensed under the Apache License, Version 2.0. The licence text is in
+tutorials/kit/LICENSE. Each such file names its origin on its first line and
+says what was changed for ro.
+
 ro is not affiliated with or endorsed by the Zephium project or its authors.

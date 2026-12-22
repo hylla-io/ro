@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ro Settings</title>
+    <style>
+      .stage { position: fixed; inset: 0; display: flex; overflow: hidden; background: var(--color-chrome); }
+      .side { display: flex; flex-direction: column; inline-size: 260px; }
+      .page { flex: 1; min-inline-size: 0; padding: 8px 8px 8px 0; }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <div class="browser-sidebar side" id="side"></div>
+      <div class="page" id="page"></div>
+    </div>
+    <script type="module" src="%STAGE%/mac.ts"></script>
+  </body>
+</html>

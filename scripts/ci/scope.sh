@@ -13,6 +13,11 @@ workflows=false
 while IFS= read -r path; do
   [[ -z "${path}" ]] && continue
   case "${path}" in
+    tutorials/* | docs/llms.txt | docs/llms-full.txt | docs/tutorials.html | docs/tutorials/* | docs/sync.html)
+      # The tutorials, and the site's text made from them: their checks run in
+      # the frontend job.
+      frontend=true
+      ;;
     docs/* | *.md | .coderabbit.yaml | .github/ISSUE_TEMPLATE/* | CODEOWNERS | LICENSE*) ;;
     frame/*)
       frontend=true

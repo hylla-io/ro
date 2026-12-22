@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in to Tailscale (a drawing)</title>
+    <link rel="stylesheet" href="/tutorial/pictures/picture.css" />
+  </head>
+  <body>
+    <main class="web" style="display:grid;place-items:center;padding:40px 16px">
+      <div style="width:100%;max-width:380px;text-align:center">
+        <span class="mark big">Tailscale</span>
+        <h1 style="font-size:26px;margin:18px 0 6px">Sign in to Tailscale</h1>
+        <p class="note" style="margin:0 0 22px">Pick the account you already use. Remember which one.</p>
+        <div style="display:grid;gap:10px">
+          <button class="pill soft" type="button" id="google">Sign in with Google</button>
+          <button class="pill soft" type="button">Sign in with Microsoft</button>
+          <button class="pill soft" type="button">Sign in with GitHub</button>
+          <button class="pill soft" type="button">Sign in with Apple</button>
+          <button class="pill soft" type="button">Other ways to sign in</button>
+        </div>
+        <p class="note" id="done" hidden style="margin-top:18px">Signed in. You can close this page.</p>
+        <p class="note" style="margin-top:28px">A drawing of Tailscale's sign-in page. The real page may look different.</p>
+      </div>
+    </main>
+    <script>
+      for (const b of document.querySelectorAll("button")) b.addEventListener("click", () => { document.getElementById("done").hidden = false; });
+    </script>
+  </body>
+</html>

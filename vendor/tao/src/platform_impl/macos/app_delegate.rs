@@ -134,9 +134,9 @@ extern "C" fn did_finish_launching(this: &Object, _: Sel, _: id) {
 
 extern "C" fn application_should_terminate(_: &Object, _: Sel, _: id) -> usize {
   if let Some(termination) = crate::event_loop::SYSTEM_TERMINATION.get() {
-    // NSTerminateLater keeps AppKit dispatching main-thread cleanup callbacks.
-    AppState::defer_system_termination(termination.request());
-    2
+    // NSTerminateLater keeps AppKit dispatching main-thread cleanup callbacks;
+    // once the reply was sent, NSTerminateNow, since nothing replies again.
+    AppState::defer_system_termination(termination.request())
   } else {
     1 // NSTerminateNow for hosts without an orderly shutdown handler.
   }
@@ -144,8 +144,12 @@ extern "C" fn application_should_terminate(_: &Object, _: Sel, _: id) -> usize {
 
 extern "C" fn application_will_terminate(_: &Object, _: Sel, _: id) {
   trace!("Triggered `applicationWillTerminate`");
-  AppState::exit();
+  let code = AppState::exit();
   trace!("Completed `applicationWillTerminate`");
+  // AppKit exits with 0 next; a deferred termination keeps the host's code.
+  if let Some(code) = AppState::system_termination_exit_code(code) {
+    std::process::exit(code);
+  }
 }
 
 extern "C" fn application_open_urls(_: &Object, _: Sel, _: id, urls: &NSArray<NSURL>) {

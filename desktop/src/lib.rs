@@ -128,6 +128,7 @@ mod renderer_recovery;
 mod report;
 mod resource_close;
 mod search_providers;
+mod shutdown_progress;
 mod spaces;
 mod split_view;
 mod startup_alert;
@@ -443,7 +444,13 @@ struct HardExitWatchdog {
     changed: std::sync::Condvar,
     #[cfg(any(target_os = "macos", test))]
     installing: AtomicBool,
+    progress: shutdown_progress::Progress,
 }
+
+/// Work's local tasks get this long to stop, so the shell keeps most of the
+/// quit for the session, the store and the engine.
+#[cfg(feature = "work-product")]
+const WORK_OPERATIONS_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Clone)]
 struct UiStartupGate {
@@ -1038,6 +1045,10 @@ impl HardExitWatchdog {
                 }
                 drop(deadline);
                 #[cfg(not(target_os = "windows"))]
+                if let Some(holder) = watchdog.progress.holder(std::time::Instant::now()) {
+                    write_diagnostic(format_args!("{}", holder.deadline_line()));
+                }
+                #[cfg(not(target_os = "windows"))]
                 write_diagnostic(format_args!(
                     "shutdown: process exit did not complete within the hard deadline; forcing unsuccessful termination"
                 ));
@@ -1175,10 +1186,25 @@ impl ShutdownCoordinator {
         if let Some(work) = app.try_state::<work_product::WorkProductState>() {
             let operations = work.operations.clone();
             let coordinator = self.clone();
+            self.enter_step(shutdown_progress::Step::WorkOperations);
+            let until = deadline.min(std::time::Instant::now() + WORK_OPERATIONS_BOUND);
             tauri::async_runtime::spawn(async move {
-                if !operations.shutdown().await {
-                    coordinator.terminal_failure.store(true, Ordering::Release);
-                    diagnostic!("shutdown: Work operation cleanup was not proven");
+                let stopped = shutdown_progress::bounded(
+                    shutdown_progress::Step::WorkOperations,
+                    until,
+                    operations.shutdown(),
+                )
+                .await;
+                match stopped {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        coordinator.terminal_failure.store(true, Ordering::Release);
+                        diagnostic!("shutdown: Work operation cleanup was not proven");
+                    }
+                    Err(line) => {
+                        coordinator.terminal_failure.store(true, Ordering::Release);
+                        write_diagnostic(format_args!("{line}"));
+                    }
                 }
                 coordinator.request_after_work(app, shell, deadline);
             });
@@ -1193,12 +1219,24 @@ impl ShutdownCoordinator {
         shell: Handle,
         deadline: std::time::Instant,
     ) {
+        self.enter_step(shutdown_progress::Step::ShellAndStore);
         let completion = shell.shutdown_with_deadline(deadline);
         let coordinator = self.clone();
         // SQLite and the shell actor are blocking by design. Wait away from
         // the event loop, then schedule a permitted exit back onto it.
         tauri::async_runtime::spawn_blocking(move || {
-            let outcome = shutdown_receive_outcome(completion.recv_until_deadline());
+            let began = std::time::Instant::now();
+            let received = completion.recv_until_deadline();
+            if matches!(received, Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+                write_diagnostic(format_args!(
+                    "{}",
+                    shutdown_progress::bound_line(
+                        shutdown_progress::Step::ShellAndStore,
+                        began.elapsed()
+                    )
+                ));
+            }
+            let outcome = shutdown_receive_outcome(received);
             coordinator.finish_requested_shutdown(app, outcome);
         });
     }
@@ -1231,6 +1269,7 @@ impl ShutdownCoordinator {
                 }
             }
         }
+        self.enter_step(shutdown_progress::Step::EventLoopExit);
         self.schedule_authorized_exit(app, exit_code);
     }
 
@@ -1360,6 +1399,23 @@ impl ShutdownCoordinator {
 
     fn arm_hard_exit_watchdog(&self) -> bool {
         self.watchdog.arm()
+    }
+
+    fn enter_step(&self, step: shutdown_progress::Step) {
+        self.watchdog
+            .progress
+            .enter(step, std::time::Instant::now());
+    }
+
+    /// Writes how long the quit took once the event loop has ended.
+    fn log_event_loop_end(&self) {
+        let Some(holder) = self.watchdog.progress.holder(std::time::Instant::now()) else {
+            return;
+        };
+        let code = self.authorized_exit_code.load(Ordering::Acquire);
+        let code = (code != NO_AUTHORIZED_EXIT_CODE).then_some(code);
+        write_diagnostic(format_args!("{}", holder.finished_line(code)));
+        self.enter_step(shutdown_progress::Step::ProcessExit);
     }
 }
 
@@ -7167,6 +7223,49 @@ fn build_profile_menu(
     Menu::with_items(handle, &items)
 }
 
+/// What the end of the event loop may still start, once every profile is
+/// saved. A system quit (a logout, a restart, a Dock Quit, a quit sent as an
+/// Apple event) starts neither: an install would hold up the logout, and
+/// macOS may cancel a logout that waits too long; a relaunch would start ro
+/// again while the system ends it. Before ro answered that quit in time, the
+/// hard deadline ended the process first, so neither ever ran there.
+#[cfg(any(not(target_os = "windows"), test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ExitFollowUp {
+    install_update: bool,
+    relaunch: bool,
+}
+
+#[cfg(any(not(target_os = "windows"), test))]
+impl ExitFollowUp {
+    const NONE: Self = Self {
+        install_update: false,
+        relaunch: false,
+    };
+
+    fn after(system_termination: bool) -> Self {
+        if system_termination {
+            return Self::NONE;
+        }
+        Self {
+            install_update: true,
+            relaunch: true,
+        }
+    }
+}
+
+/// True once the system asked ro to quit (`applicationShouldTerminate:`).
+#[cfg(target_os = "macos")]
+fn system_termination_started() -> bool {
+    tao::event_loop::system_termination_deadline().is_some()
+}
+
+/// Linux has no system quit request.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn system_termination_started() -> bool {
+    false
+}
+
 fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     if matches!(event, tauri::RunEvent::Exit)
@@ -7176,6 +7275,11 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
         if let Some(shutdown) = app.try_state::<ShutdownCoordinator>() {
             shutdown.terminal_failure.store(true, Ordering::Release);
             shutdown.authorized_exit_code.store(1, Ordering::Release);
+        }
+    }
+    if matches!(event, tauri::RunEvent::Exit) {
+        if let Some(shutdown) = app.try_state::<ShutdownCoordinator>() {
+            shutdown.log_event_loop_end();
         }
     }
     #[cfg(feature = "macos-work-public-inspection")]
@@ -7196,13 +7300,21 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     if matches!(&event, tauri::RunEvent::Exit) {
         linux_global_shortcuts::shutdown(app);
     }
-    #[cfg(target_os = "macos")]
-    if matches!(&event, tauri::RunEvent::Exit) {
-        updates::finish_on_exit(app);
-    }
     #[cfg(not(target_os = "windows"))]
     if matches!(&event, tauri::RunEvent::Exit) {
-        relaunch::finish_on_exit(app);
+        let follow_up = ExitFollowUp::after(system_termination_started());
+        if follow_up == ExitFollowUp::NONE {
+            write_diagnostic(format_args!(
+                "shutdown: a system quit installs no update and does not start ro again"
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        if follow_up.install_update {
+            updates::finish_on_exit(app);
+        }
+        if follow_up.relaunch {
+            relaunch::finish_on_exit(app);
+        }
     }
     #[cfg(target_os = "macos")]
     if let tauri::RunEvent::Opened { urls } = &event {
@@ -7257,6 +7369,7 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     }
     api.prevent_exit();
     if let Some(shell) = app.try_state::<Handle>() {
+        coordinator.enter_step(shutdown_progress::Step::RendererFlush);
         let owner = coordinator.inner().clone();
         let exit_app = app.clone();
         let handle = shell.inner().clone();
@@ -8760,6 +8873,7 @@ pub fn run() {
                             let owner = termination_owner.clone();
                             let handle = shell.inner().clone();
                             let flush_app = app.clone();
+                            owner.enter_step(shutdown_progress::Step::RendererFlush);
                             owner.request_system_flush(
                                 flush_deadline,
                                 move |deadline, done| {
@@ -9007,6 +9121,12 @@ pub fn run() {
 
 #[cfg(test)]
 mod frame_sources;
+
+/// The vendored tao's AppKit termination state, tested here: the tao fork
+/// has no test run of its own.
+#[cfg(test)]
+#[path = "../../vendor/tao/src/platform_impl/macos/termination.rs"]
+mod tao_termination;
 
 #[cfg(test)]
 mod tests {
@@ -9301,7 +9421,7 @@ mod tests {
     }
 
     #[test]
-    fn macos_system_termination_defers_and_replies_after_cleanup() {
+    fn macos_system_termination_replies_inside_the_appkit_wait_once_cleanup_ends() {
         let delegate = include_str!("../../vendor/tao/src/platform_impl/macos/app_delegate.rs");
         assert!(delegate.contains("sel!(applicationShouldTerminate:)"));
         let should = delegate
@@ -9311,23 +9431,154 @@ mod tests {
             .split("extern \"C\" fn application_will_terminate")
             .next()
             .unwrap();
-        assert!(should.contains("defer_system_termination(termination.request())"));
-        assert!(should.contains("2"));
-        let state = include_str!("../../vendor/tao/src/platform_impl/macos/app_state.rs");
-        let exit = state
-            .split("pub fn exit() -> i32")
+        // The state answers: NSTerminateLater while a reply is owed,
+        // NSTerminateNow once it was sent (tao_termination's table).
+        assert!(should
+            .contains("AppState::defer_system_termination(termination.request())\n  } else {"));
+        let will = delegate
+            .split("extern \"C\" fn application_will_terminate")
             .nth(1)
             .unwrap()
-            .split("pub fn launched")
+            .split("extern \"C\" fn application_open_urls")
             .next()
             .unwrap();
-        assert!(
-            exit.find("Event::LoopDestroyed").unwrap()
-                < exit
-                    .find("replyToApplicationShouldTerminate(true)")
-                    .unwrap()
+        assert!(will.contains("let code = AppState::exit();"));
+        assert!(will.contains("AppState::system_termination_exit_code(code)"));
+
+        let state = include_str!("../../vendor/tao/src/platform_impl/macos/app_state.rs");
+        assert_eq!(
+            state.matches("replyToApplicationShouldTerminate").count(),
+            1
         );
-        assert!(state.contains("ControlFlow::ExitWithCode(1)"));
+        assert_eq!(
+            state
+                .matches("Self::reply_to_system_termination();")
+                .count(),
+            3
+        );
+        let branch = |from: &str, to: &str| -> String {
+            state
+                .split(from)
+                .nth(1)
+                .unwrap()
+                .split(to)
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        // The host asked to exit while AppKit waits: no stop:, reply here.
+        let cleared = branch("ExitStep::DestroyThenReply => {", "ExitStep::Nothing");
+        // The deadline fired while AppKit waits: no stop:, reply here.
+        let deadline = branch("DeadlineStep::ExitUnsuccessfully => {", "/// Delivers");
+        // [NSApp run] returned: reply only if a reply is still owed.
+        let exit = branch(
+            "pub fn exit() -> i32 {",
+            "pub fn system_termination_exit_code",
+        );
+        for finish in [&cleared, &deadline] {
+            assert!(!finish.contains("stop:"), "{finish}");
+            assert!(
+                finish.find("Self::destroy_loop();").unwrap()
+                    < finish.find("Self::reply_to_system_termination();").unwrap(),
+                "{finish}"
+            );
+        }
+        assert!(deadline.contains("ControlFlow::ExitWithCode(1)"));
+        assert!(
+            exit.find("Self::destroy_loop();").unwrap()
+                < exit.find("HANDLER.termination().take_reply()").unwrap()
+        );
+        assert!(
+            exit.find("HANDLER.termination().take_reply()").unwrap()
+                < exit.find("Self::reply_to_system_termination();").unwrap()
+        );
+        let destroy = branch("fn destroy_loop() {", "/// AppKit then calls");
+        assert!(destroy.find("is_none()").unwrap() < destroy.find("Event::LoopDestroyed").unwrap());
+        let observer = branch("pub fn cleared(", "/// A hack to make activation");
+        assert!(observer.contains("ExitStep::StopRunLoop => unsafe {"));
+        // The termination lock is released before LoopDestroyed and the
+        // reply: inside the reply AppKit calls applicationWillTerminate:,
+        // which takes it again. A `match HANDLER.termination()...` would
+        // hold it across both and deadlock.
+        assert!(observer
+            .contains("let step = HANDLER.termination().exit_requested();\n      match step {"));
+        assert!(!state.contains("match HANDLER.termination()"));
+        let ask = branch(
+            "pub fn defer_system_termination(",
+            "fn system_termination_deadline_at(",
+        );
+        assert!(ask.contains("let deferral = HANDLER.termination().defer();"));
+        // The deadline looks at the loop state only once no callback holds
+        // it, and never asks the host's code: it always exits with 1.
+        let closure = branch("fn system_termination_deadline_at(", "/// Delivers");
+        let at = |needle: &str| {
+            closure
+                .find(needle)
+                .unwrap_or_else(|| panic!("{needle} is missing from {closure}"))
+        };
+        assert!(at("HANDLER.get_in_callback()") < at("HANDLER.loop_state_free()"));
+        assert!(
+            at("HANDLER.loop_state_free()")
+                < at("let step = HANDLER.termination().deadline(busy);")
+        );
+        assert!(at("let step = HANDLER.termination().deadline(busy);") < at("match step {"));
+        assert!(at("match step {") < at("HANDLER.control_flow.lock()"));
+        assert!(!closure.contains("should_exit"), "{closure}");
+        let free = branch("fn loop_state_free(&self) -> bool {", "\n  }");
+        assert!(free.contains("self.callback.try_lock().is_ok()"), "{free}");
+        assert!(
+            free.contains("self.control_flow.try_lock().is_ok()"),
+            "{free}"
+        );
+    }
+
+    #[test]
+    fn a_system_quit_installs_no_update_and_starts_no_relaunch() {
+        // (the system asked ro to quit, what the end of the loop starts)
+        let table = [
+            (
+                false,
+                super::ExitFollowUp {
+                    install_update: true,
+                    relaunch: true,
+                },
+            ),
+            (true, super::ExitFollowUp::NONE),
+        ];
+        for (system, follow_up) in table {
+            assert_eq!(super::ExitFollowUp::after(system), follow_up, "{system}");
+        }
+
+        let source = include_str!("lib.rs");
+        let exit = source
+            .split("fn handle_run_event(")
+            .nth(1)
+            .unwrap()
+            .split("let tauri::RunEvent::ExitRequested")
+            .next()
+            .unwrap();
+        let at = |needle: &str| {
+            exit.find(needle)
+                .unwrap_or_else(|| panic!("{needle} is missing from handle_run_event"))
+        };
+        assert!(
+            at("let follow_up = ExitFollowUp::after(system_termination_started());")
+                < at("if follow_up.install_update {\n            updates::finish_on_exit(app);")
+        );
+        assert!(
+            at("if follow_up.install_update {")
+                < at("if follow_up.relaunch {\n            relaunch::finish_on_exit(app);")
+        );
+        assert_eq!(exit.matches("updates::finish_on_exit(app)").count(), 1);
+        assert_eq!(exit.matches("relaunch::finish_on_exit(app)").count(), 1);
+        let started = source
+            .split("#[cfg(target_os = \"macos\")]\nfn system_termination_started() -> bool {")
+            .nth(1)
+            .unwrap()
+            .split('}')
+            .next()
+            .unwrap();
+        assert!(started.contains("tao::event_loop::system_termination_deadline().is_some()"));
     }
 
     #[test]

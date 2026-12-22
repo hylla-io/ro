@@ -102,8 +102,13 @@ mod tests {
         assert!(restart.contains("write_diagnostic(format_args!("));
         assert!(!restart.contains("tauri::process::restart"));
         let exit_hook = lib.split("relaunch::finish_on_exit(app)").next().unwrap();
-        assert!(exit_hook.trim_end().ends_with(
-            "#[cfg(not(target_os = \"windows\"))]\n    if matches!(&event, tauri::RunEvent::Exit) {"
-        ));
+        assert!(exit_hook.trim_end().ends_with("if follow_up.relaunch {"));
+        let exit_block = exit_hook
+            .rsplit("#[cfg(not(target_os = \"windows\"))]")
+            .next()
+            .unwrap();
+        assert!(exit_block
+            .trim_start()
+            .starts_with("if matches!(&event, tauri::RunEvent::Exit) {"));
     }
 }

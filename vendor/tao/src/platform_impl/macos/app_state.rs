@@ -13,7 +13,7 @@ use std::{
     atomic::{AtomicBool, Ordering},
     Mutex, MutexGuard,
   },
-  time::Instant,
+  time::{Duration, Instant},
 };
 
 use objc2::{msg_send, rc::Retained, runtime::AnyObject as Object};
@@ -33,6 +33,7 @@ use crate::{
       event_loop::{post_dummy_event, PanicInfo},
       ffi::{id, nil},
       observer::{CFRunLoopGetMain, CFRunLoopWakeUp, EventLoopWaker},
+      termination::{DeadlineStep, Deferral, ExitStep, Termination},
       util::{self, Never},
       window::get_window_id,
     },
@@ -123,7 +124,7 @@ impl<T> EventHandler for EventLoopHandler<T> {
 #[derive(Default)]
 struct Handler {
   ready: AtomicBool,
-  termination_pending: AtomicBool,
+  termination: Mutex<Termination>,
   in_callback: AtomicBool,
   control_flow: Mutex<ControlFlow>,
   control_flow_prev: Mutex<ControlFlow>,
@@ -156,6 +157,20 @@ impl Handler {
 
   fn set_ready(&self) {
     self.ready.store(true, Ordering::Release);
+  }
+
+  fn termination(&self) -> MutexGuard<'_, Termination> {
+    self.termination.lock().unwrap_or_else(|error| error.into_inner())
+  }
+
+  /// True when nothing holds the host's callback or the control flow. Not
+  /// every callback sets `in_callback` (`Opened`, `Reopen` and a
+  /// `drawRect:` redraw do not), and a nested run loop inside any of them
+  /// can run the termination deadline on this thread, where `lock()` would
+  /// deadlock. A poisoned lock counts as held: the host's watchdog ends that
+  /// quit instead of a panic across FFI.
+  fn loop_state_free(&self) -> bool {
+    self.callback.try_lock().is_ok() && self.control_flow.try_lock().is_ok()
   }
 
   fn should_exit(&self) -> bool {
@@ -270,45 +285,76 @@ impl AppState {
     }));
   }
 
-  pub fn defer_system_termination(deadline: Instant) {
-    if HANDLER.termination_pending.swap(true, Ordering::AcqRel) {
-      return;
+  /// Answers `applicationShouldTerminate:` for a host with a termination
+  /// handler.
+  pub fn defer_system_termination(deadline: Instant) -> usize {
+    let deferral = HANDLER.termination().defer();
+    if deferral == Deferral::StartDeadline {
+      Self::system_termination_deadline_at(deadline);
     }
+    deferral.answer()
+  }
+
+  fn system_termination_deadline_at(deadline: Instant) {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if let Ok(when) = dispatch2::DispatchTime::try_from(remaining) {
       let _ = dispatch2::DispatchQueue::main().after(when, || {
-        if HANDLER.termination_pending.load(Ordering::Acquire) && !HANDLER.should_exit() {
-          *HANDLER.control_flow.lock().unwrap() = ControlFlow::ExitWithCode(1);
-          unsafe {
-            let app = NSApp(MainThreadMarker::new().unwrap());
-            let () = msg_send![&app, stop: nil];
-            post_dummy_event(&app);
+        // A callback may hold the loop state; touching it then would lock
+        // it again on this thread. Look only when it is free.
+        let busy = HANDLER.get_in_callback() || !HANDLER.loop_state_free();
+        let step = HANDLER.termination().deadline(busy);
+        match step {
+          DeadlineStep::Nothing => {}
+          DeadlineStep::LookAgain => {
+            Self::system_termination_deadline_at(Instant::now() + Duration::from_millis(100))
+          }
+          DeadlineStep::ExitUnsuccessfully => {
+            *HANDLER.control_flow.lock().unwrap() = ControlFlow::ExitWithCode(1);
+            Self::destroy_loop();
+            Self::reply_to_system_termination();
           }
         }
       });
     }
   }
 
-  pub fn exit() -> i32 {
+  /// Delivers `LoopDestroyed` once and drops the host's callback.
+  fn destroy_loop() {
     if HANDLER.callback.lock().unwrap().is_none() {
-      return match HANDLER.get_old_and_new_control_flow().1 {
-        ControlFlow::ExitWithCode(code) => code,
-        _ => 0,
-      };
+      return;
     }
     HANDLER.set_in_callback(true);
     HANDLER.handle_nonuser_event(EventWrapper::StaticEvent(Event::LoopDestroyed));
     HANDLER.set_in_callback(false);
     HANDLER.callback.lock().unwrap().take();
-    if HANDLER.termination_pending.swap(false, Ordering::AcqRel) {
-      let app = NSApp(MainThreadMarker::new().unwrap());
-      app.replyToApplicationShouldTerminate(true);
-    }
+  }
+
+  /// AppKit then calls `applicationWillTerminate:` and exits the process.
+  fn reply_to_system_termination() {
+    let app = NSApp(MainThreadMarker::new().unwrap());
+    app.replyToApplicationShouldTerminate(true);
+  }
+
+  fn exit_code() -> i32 {
     if let ControlFlow::ExitWithCode(code) = HANDLER.get_old_and_new_control_flow().1 {
       code
     } else {
       0
     }
+  }
+
+  pub fn exit() -> i32 {
+    Self::destroy_loop();
+    if HANDLER.termination().take_reply() {
+      Self::reply_to_system_termination();
+    }
+    Self::exit_code()
+  }
+
+  /// The code a replied system termination exits with, when AppKit's own
+  /// exit would turn a failure into success.
+  pub fn system_termination_exit_code(code: i32) -> Option<i32> {
+    HANDLER.termination().exit_code_to_keep(code)
   }
 
   pub fn launched(app_delegate: &Object) {
@@ -431,14 +477,25 @@ impl AppState {
     HANDLER.handle_nonuser_event(EventWrapper::StaticEvent(Event::RedrawEventsCleared));
     HANDLER.set_in_callback(false);
     if HANDLER.should_exit() {
-      unsafe {
-        let mtm = MainThreadMarker::new().unwrap();
-        let app = NSApp(mtm);
-        let _pool = NSAutoreleasePool::new();
-        let () = msg_send![&app, stop: nil];
-        // To stop event loop immediately, we need to post some event here.
-        post_dummy_event(&app);
-      };
+      let step = HANDLER.termination().exit_requested();
+      match step {
+        ExitStep::StopRunLoop => unsafe {
+          let mtm = MainThreadMarker::new().unwrap();
+          let app = NSApp(mtm);
+          let _pool = NSAutoreleasePool::new();
+          let () = msg_send![&app, stop: nil];
+          // To stop event loop immediately, we need to post some event here.
+          post_dummy_event(&app);
+        },
+        // AppKit waits inside `terminate:`, so `[NSApp run]` cannot return
+        // and `stop:` would end nothing. Finish here and reply.
+        ExitStep::DestroyThenReply => {
+          Self::destroy_loop();
+          Self::reply_to_system_termination();
+          return;
+        }
+        ExitStep::Nothing => return,
+      }
     }
     HANDLER.update_start_time();
     match HANDLER.get_old_and_new_control_flow() {

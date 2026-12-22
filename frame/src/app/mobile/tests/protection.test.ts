@@ -40,6 +40,7 @@ const settings = (over: Partial<Settings> = {}): Settings => ({
   pageLayout: "whole",
   globalPrivacyControl: true,
   removeTrackingCodes: false,
+  copyCleanLinks: true,
   ...over,
 });
 

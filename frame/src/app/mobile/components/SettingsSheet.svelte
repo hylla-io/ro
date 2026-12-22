@@ -132,6 +132,14 @@
           onchange={(on) => void app.setRemoveTrackingCodes(on)}
         />
       </div>
+      <div class="row">
+        <Switch
+          label={copy.copyCleanLinks}
+          description={copy.copyCleanLinksHelp}
+          checked={app.state.settings.copyCleanLinks}
+          onchange={(on) => void app.setCopyCleanLinks(on)}
+        />
+      </div>
       <!-- App settings for privacy per room: rooms that use the app setting get these. -->
       <div class="row">
         <Switch
@@ -155,14 +163,6 @@
           description={copy.blockCookieBannersHelp}
           checked={app.state.settings.blockCookieBanners ?? false}
           onchange={(on) => void app.setBlockCookieBanners(on)}
-        />
-      </div>
-      <div class="row">
-        <Switch
-          label={copy.copyCleanLinks}
-          description={copy.copyCleanLinksHelp}
-          checked={app.state.settings.copyCleanLinks}
-          onchange={(on) => void app.setCopyCleanLinks(on)}
         />
       </div>
     </SettingsGroup>

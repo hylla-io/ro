@@ -491,12 +491,15 @@ mod tests {
         let barrier = Arc::new(std::sync::Barrier::new(2));
         let admission_owner = owner.clone();
         let admission_barrier = barrier.clone();
-        let worker = tokio::spawn(async move {
+        // Both sides wait at a blocking barrier, so each runs on a blocking
+        // thread. On async workers the first to wait could hold the worker
+        // that still had the second in its queue, and the test never ended.
+        let worker = tokio::task::spawn_blocking(move || {
             admission_barrier.wait();
             admission_owner.admit((1.into(), 2.into()), input(1), std::future::pending())
         });
         let preference_owner = owner.clone();
-        let disable = tokio::spawn(async move {
+        let disable = tokio::task::spawn_blocking(move || {
             barrier.wait();
             preference_owner.preference("work.enabled", "false", || queued("pref"))
         });

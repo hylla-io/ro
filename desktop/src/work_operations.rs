@@ -290,6 +290,10 @@ impl WorkOperations {
     /// Revoke local workers and join their destructors before Shell/Store
     /// shutdown. Attempt drops enqueue abandonment on the original runtime lane;
     /// the normal Shell drain owns native resources and persistence settlement.
+    /// A quit waits for this join only up to `WORK_OPERATIONS_BOUND` (2 s, less
+    /// near the quit's deadline). Past that bound the quit counts as failed and
+    /// Shell/Store shutdown starts anyway: a destructor still running then may
+    /// enqueue its abandonment after the Shell's drain, and that record is lost.
     pub(crate) async fn shutdown(&self) -> bool {
         let tasks = {
             let Ok(mut registry) = self.0.lock() else {

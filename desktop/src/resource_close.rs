@@ -467,12 +467,22 @@ fn request_flush(
     for (label, token) in &requests {
         super::emit_to_privileged(&app, label, "ro:resource-close", token);
     }
+    let began = std::time::Instant::now();
     tauri::async_runtime::spawn(async move {
         let mut participants = participants;
         let mut requests = requests;
         let mut receivers = receivers;
         loop {
             let completed = wait_for_flush(receivers, deadline.clone()).await;
+            if terminal && !completed && std::time::Instant::now() >= *deadline.borrow() {
+                super::write_diagnostic(format_args!(
+                    "{}",
+                    super::shutdown_progress::bound_line(
+                        super::shutdown_progress::Step::RendererFlush,
+                        began.elapsed()
+                    )
+                ));
+            }
             let retry = {
                 let mut gate = crate::resource_close::gate()
                     .lock()

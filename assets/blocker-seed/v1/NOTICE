@@ -1,6 +1,6 @@
-Zephium bundled blocker seed v1
+ro bundled blocker seed v1
 
-This directory contains unmodified filter list subscription text. Zephium
+This directory contains unmodified filter list subscription text. ro
 changes only the storage representation by applying deterministic gzip
 compression; the decompressed source bytes are unchanged.
 
@@ -76,6 +76,6 @@ Source: https://secure.fanboy.co.nz/fanboy-cookiemonster.txt
 Version: 202612211035
 Raw SHA-256: 443a5a649f2870374f7e889e15c9765ce222155948976aa7d1928542587f794e
 
-The upstream authors do not endorse Zephium. Release engineering must regenerate
+The upstream authors do not endorse ro. Release engineering must regenerate
 and verify this record with `cargo xtask update-blocker-seed` whenever a
 subscription changes.

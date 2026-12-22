@@ -55,7 +55,7 @@ cookie = "0.18"
 javascriptcore-rs = { version = "=1.1.2", features = [
   "v2_28",
 ], optional = true }
-# Zephium's admitted WebKitGTK runtime is substantially newer than 2.40. Keep
+# ro's admitted WebKitGTK runtime is substantially newer than 2.40. Keep
 # the Rust API floor aligned with the non-deprecated JavaScript evaluation API
 # so workspace feature unification cannot turn Wry's calls into warnings.
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"], optional = true }

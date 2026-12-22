@@ -464,8 +464,8 @@ fn has_pairing_scheme(target: &str) -> bool {
     })
 }
 
-/// Whether `target` is an applet pairing link for this browser, under its
-/// current or its old name, in any letter case. It never loads as a page and
+/// Whether `target` is an applet pairing link for this browser, in any
+/// letter case. It never loads as a page and
 /// never goes to another application: only the pairing question reads it.
 pub fn is_pairing_link(target: &str) -> bool {
     target.len() <= MAX_PAIRING_LINK_BYTES && has_pairing_scheme(target)

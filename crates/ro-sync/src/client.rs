@@ -31,14 +31,10 @@ use crate::SharedStore;
 
 /// The link scheme `ro-sync pair` and the Mac's QR code print.
 pub const LINK_SCHEME: &str = "ro-sync";
-/// The scheme links had before the app was named ro. A link in it is still
-/// read; none is printed. Keep this literal when names are changed in bulk.
-pub const OLD_LINK_SCHEME: &str = "zephium-sync";
 
-/// Whether `scheme` is a sync pairing scheme, the present or the old one,
-/// in any letter case.
+/// Whether `scheme` is the sync pairing scheme, in any letter case.
 pub fn is_link_scheme(scheme: &str) -> bool {
-    scheme.eq_ignore_ascii_case(LINK_SCHEME) || scheme.eq_ignore_ascii_case(OLD_LINK_SCHEME)
+    scheme.eq_ignore_ascii_case(LINK_SCHEME)
 }
 /// Longest pairing link accepted.
 pub const MAX_LINK_CHARS: usize = 2048;
@@ -146,7 +142,8 @@ impl PairingLink {
         Ok(())
     }
 
-    /// Reads a `ro-sync://pair?...` link, or one in the old scheme.
+    /// Reads a `ro-sync://pair?...` link; a link in any other scheme is
+    /// refused.
     pub fn parse(text: &str) -> Result<Self, LinkError> {
         let text = text.trim();
         if text.len() > MAX_LINK_CHARS {
@@ -1648,31 +1645,24 @@ mod tests {
     }
 
     #[test]
-    fn links_in_the_old_scheme_and_any_case_read_and_print_in_the_new_one() {
+    fn links_in_any_case_read_and_print_in_lower_case() {
         let new = link_text("");
         assert!(new.starts_with("ro-sync://"));
-        for text in [
-            new.clone(),
-            new.replacen("ro-sync", "RO-SYNC", 1),
-            new.replacen("ro-sync", "zephium-sync", 1),
-            new.replacen("ro-sync", "Zephium-Sync", 1),
-        ] {
+        for text in [new.clone(), new.replacen("ro-sync", "RO-SYNC", 1)] {
             let link = PairingLink::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
             assert_eq!(link.to_link_string().as_str(), new.as_str(), "{text}");
         }
-        for scheme in ["ro-sync", "Ro-Sync", "zephium-sync", "ZEPHIUM-SYNC"] {
+        for scheme in ["ro-sync", "Ro-Sync", "RO-SYNC"] {
             assert!(is_link_scheme(scheme), "{scheme}");
         }
-        for scheme in [
-            "ro",
-            "zephium",
-            "ro-syncx",
-            "ro-applet",
-            "zephium-applet",
-            "",
-        ] {
+        for scheme in ["ro", "ro-syncx", "xro-sync", "ro-applet", "old-sync", ""] {
             assert!(!is_link_scheme(scheme), "{scheme}");
         }
+        assert_eq!(
+            PairingLink::parse(&new.replacen("ro-sync", "old-sync", 1)).err(),
+            Some(LinkError::NotALink),
+            "a link in another scheme is refused, not guessed at"
+        );
     }
 
     #[test]

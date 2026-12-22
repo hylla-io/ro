@@ -20,12 +20,12 @@ const TOKENS: [&str; 2] = ["blocker_bench", "blocker-bench"];
 /// Trees without workspace manifests or sources of ours.
 const SKIPPED: [&str; 6] = ["target", "node_modules", ".git", "vendor", "dist", "gen"];
 const DESKTOP_RELEASE_REFUSAL: &str = concat!(
-    "#[cfg(all(feature=\"adblock-qa\",any(not(any(debug_assertions,zephium_protection_qa_profile)),",
+    "#[cfg(all(feature=\"adblock-qa\",any(not(any(debug_assertions,ro_protection_qa_profile)),",
     "not(any(target_os=\"macos\",target_os=\"windows\")))))]",
     "compile_error!(\"protectionQArequiresamacOSorWindowsdebugorprotection-qabuild\");"
 );
 const ENGINE_RELEASE_REFUSAL: &str = concat!(
-    "#[cfg(all(feature=\"blocker-bench\",not(any(debug_assertions,zephium_protection_qa_profile))))]",
+    "#[cfg(all(feature=\"blocker-bench\",not(any(debug_assertions,ro_protection_qa_profile))))]",
     "compile_error!(\"theblockerbenchmarkdriverisforbiddeninoptimizedbuildsoutsideprotection-qa\");"
 );
 const ENGINE_DRIVER_MODULE: &str = concat!(

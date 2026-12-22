@@ -222,7 +222,7 @@ fn sign(
     if secret.algorithm() != UPDATER_KEY_ALGORITHM {
         return Err("the updater key must be Ed25519");
     }
-    let comment = format!("zephium-updater-v1 version={version} target={TARGET}");
+    let comment = format!("ro-updater-v1 version={version} target={TARGET}");
     let signature = minisign::sign(
         Some(&public),
         &secret,
@@ -376,7 +376,7 @@ mod tests {
         let parsed = minisign::SignatureBox::from_string(&decoded).unwrap();
         assert_eq!(
             parsed.trusted_comment().unwrap(),
-            "zephium-updater-v1 version=1.2.4 target=windows-x86_64-nsis"
+            "ro-updater-v1 version=1.2.4 target=windows-x86_64-nsis"
         );
         let other = minisign::KeyPair::generate_unencrypted_keypair(UPDATER_KEY_ALGORITHM).unwrap();
         assert!(sign(

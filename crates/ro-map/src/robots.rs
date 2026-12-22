@@ -244,7 +244,7 @@ mod tests {
             assert!(!parsed.allows("/"));
             assert!(parsed.sitemaps.is_empty());
         }
-        let prefix = b"User-agent: *\nDisallow: /private\nUser-agent: zeph";
+        let prefix = b"User-agent: *\nDisallow: /private\nUser-agent: r";
         let parsed = Robots::from_sample(prefix, true);
         assert_eq!(parsed.outcome, RobotsOutcome::Parsed);
         assert!(parsed.allows("/") && !parsed.allows("/private"));

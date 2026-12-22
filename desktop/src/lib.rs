@@ -4,7 +4,7 @@
 #[cfg(all(
     feature = "adblock-qa",
     any(
-        not(any(debug_assertions, zephium_protection_qa_profile)),
+        not(any(debug_assertions, ro_protection_qa_profile)),
         not(any(target_os = "macos", target_os = "windows"))
     )
 ))]

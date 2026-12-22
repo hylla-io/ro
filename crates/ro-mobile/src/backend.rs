@@ -711,6 +711,35 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_link_in_a_scheme_this_build_does_not_read_is_simply_not_paired() {
+        // A phone may keep a link in a scheme an earlier build printed.
+        let (dir, backend) = open();
+        backend.record_visit("https://example.com/", "Example Domain", Jar::Main);
+        let files = AppFiles::new(dir.path());
+        let link_file = dir.path().join(LINK_FILE);
+        std::fs::write(&link_file, LINK.replacen("ro-sync", "old-sync", 1)).unwrap();
+
+        assert!(files.link().is_none());
+        let status = sync_status(files.link().as_ref(), true, Some(5), Some("x".into()));
+        assert!(!status.paired && status.enabled);
+        assert_eq!(status.last_sync_at, None);
+        assert_eq!(status.last_error, None);
+        assert_eq!(status.mac_name, None);
+        assert_eq!(backend.page(None, 50).len(), 1, "the history stays");
+        assert!(link_file.is_file(), "nothing is removed on reading");
+
+        // Pairing again replaces the old link and reads as paired.
+        let pending = files.begin_pairing(LINK, 100).unwrap();
+        let scanned = pending.scanned().unwrap();
+        let value = ro_sync::auth::b64(&[2u8; ro_sync::auth::SHARE_BYTES]);
+        files
+            .finish_pairing(&scanned.linked(&pending.share, &value))
+            .unwrap();
+        assert_eq!(files.link().unwrap().device_id, "dev1");
+        assert_eq!(backend.page(None, 50).len(), 1, "the history stays");
+    }
+
+    #[test]
     fn an_unreachable_mac_reads_as_tailscale_off() {
         let (dir, backend) = open();
         // Port 9 on loopback: nothing listens, the connection is refused.

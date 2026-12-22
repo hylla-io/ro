@@ -176,7 +176,7 @@ fn validate_records(fork_source: &str, inventory_source: &str) -> Result<Reviewe
     require_string(
         production,
         "default_features",
-        "not used by Zephium production builds",
+        "not used by ro production builds",
     )?;
     require_string(
         production,
@@ -192,7 +192,7 @@ fn validate_records(fork_source: &str, inventory_source: &str) -> Result<Reviewe
     require_string(
         lock_alignment,
         "policy",
-        "every registry package reachable from the union of Zephium production graphs must have the same version, source, and checksum in the standalone and application lockfiles",
+        "every registry package reachable from the union of ro production graphs must have the same version, source, and checksum in the standalone and application lockfiles",
     )?;
     require_string(
         lock_alignment,
@@ -387,7 +387,7 @@ fn validate_release_gates(gates: &toml::Table) -> Result<(), String> {
         ),
         (
             "adapter_tests",
-            "check, test, and Clippy each runtime-only, runtime-exact, WebKit-only, runtime+WebKit, and runtime-exact+WebKit zephium-blocker graph",
+            "check, test, and Clippy each runtime-only, runtime-exact, WebKit-only, runtime+WebKit, and runtime-exact+WebKit ro-blocker graph",
         ),
         (
             "feature_matrix",

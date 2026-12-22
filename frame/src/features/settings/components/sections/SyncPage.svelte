@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import {
     commands,
+    type SyncAddedFrom,
     type SyncDevice,
     type SyncLinkRequest,
     type SyncOther,
@@ -20,6 +21,7 @@
   import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
   import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
   import Link01Icon from "@hugeicons/core-free-icons/Link01Icon";
+  import RefreshIcon from "@hugeicons/core-free-icons/RefreshIcon";
   import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
   import AccountDialog from "../account/AccountDialog.svelte";
   import * as m from "$shared/i18n/messages";
@@ -46,10 +48,24 @@
   let linking = $state(false);
   let joining = $state(false);
   // A device linked here, or one the household lists elsewhere: removing
-  // that one takes it off every computer.
-  let removing = $state.raw<{ id: string; name: string; everywhere: boolean } | null>(null);
+  // that one takes it off every computer. `added` are the devices added
+  // from it, which go with it unless kept.
+  let removing = $state.raw<{
+    id: string;
+    name: string;
+    everywhere: boolean;
+    added: SyncAddedFrom[];
+  } | null>(null);
   let removePending = $state(false);
   let removeFailed = $state(false);
+  let planning = $state<string | null>(null);
+  /** The devices added from the one being removed, by id: true keeps it. */
+  let keep = $state<Record<string, boolean>>({});
+  let startingOver = $state(false);
+  let startOverPending = $state(false);
+  let startOverFailed = $state(false);
+  /** The computer whose rooms this one follows, when it does; read as Start over opens. */
+  let following = $state<{ keeper: string | null } | null>(null);
   let deciding = $state<string | null>(null);
   let removed = $state.raw<SyncRemoved[]>([]);
   let restoring = $state<string | null>(null);
@@ -127,20 +143,71 @@
     }
   }
 
+  /** Reads what removing a device would do, then asks. A device that was
+   *  here first is never offered for removal. */
+  async function askRemove(id: string, name: string, everywhere: boolean) {
+    if (planning) return;
+    planning = id;
+    const plan = await commands.syncDeviceRemovePlan(id).catch(() => null);
+    planning = null;
+    if (!plan) {
+      notices.show(m.sync_remove_failed());
+      return;
+    }
+    if (!plan.allowed) {
+      notices.show(m.sync_remove_here_first({ name }));
+      void read();
+      return;
+    }
+    removeFailed = false;
+    keep = Object.fromEntries(plan.added.map((device) => [device.id, true]));
+    removing = { id, name, everywhere, added: plan.added };
+  }
+
   async function remove() {
     const device = removing;
     if (!device || removePending) return;
     removePending = true;
     removeFailed = false;
-    const removed = await commands.syncDeviceRemove(device.id).catch(() => false);
+    const kept = device.added.filter((added) => keep[added.id]).map((added) => added.id);
+    const outcome = await commands
+      .syncDeviceRemove(device.id, kept)
+      .catch(() => ({ kind: "failed" }) as const);
     removePending = false;
-    if (!removed) {
+    if (outcome.kind === "failed") {
       removeFailed = true;
       return;
     }
     removing = null;
-    notices.show(m.sync_removed({ name: device.name }));
+    if (outcome.kind === "done") notices.show(m.sync_removed({ name: device.name }));
+    else if (outcome.kind === "here_first")
+      notices.show(m.sync_remove_here_first({ name: outcome.name ?? device.name }));
+    else notices.show(m.sync_remove_unknown());
     void read();
+  }
+
+  async function askStartOver() {
+    if (startingOver) return;
+    const rooms = await commands.syncRooms().catch(() => null);
+    following = rooms?.offered && rooms.on ? { keeper: rooms.keeper } : null;
+    startOverFailed = false;
+    startingOver = true;
+  }
+
+  async function startOver() {
+    if (startOverPending) return;
+    startOverPending = true;
+    startOverFailed = false;
+    const done = await commands.syncStartOver().catch(() => false);
+    startOverPending = false;
+    if (!done) {
+      startOverFailed = true;
+      return;
+    }
+    startingOver = false;
+    notices.show(m.sync_started_over());
+    void read();
+    void readRemoved();
   }
 
   async function approve(request: SyncLinkRequest) {
@@ -223,6 +290,25 @@
   }
 
   const otherName = (other: SyncOther) => other.name ?? m.sync_other_unnamed();
+
+  const addedName = (device: SyncAddedFrom) =>
+    device.name ?? (device.kind ? kindLabel(device.kind) : m.sync_unnamed_device());
+  const addedList = (added: SyncAddedFrom[]) =>
+    new Intl.ListFormat(undefined, { type: "conjunction" }).format(added.map(addedName));
+
+  // Start over leaves the group: offered once this computer has one.
+  const grouped = $derived(
+    !!status && (status.devices.length > 0 || status.others.length > 0 || !!status.keeper),
+  );
+  const startOverText = $derived(
+    !following
+      ? m.sync_start_over_body()
+      : `${m.sync_start_over_body()} ${
+          following.keeper
+            ? m.sync_start_over_rooms({ name: following.keeper })
+            : m.sync_start_over_rooms_unnamed()
+        }`,
+  );
 
   function otherState(other: SyncOther): string {
     const name = otherName(other);
@@ -362,10 +448,8 @@
           size="compact"
           variant="ghost"
           aria-label={m.sync_remove_label({ name: device.name })}
-          onclick={() => {
-            removeFailed = false;
-            removing = { id: device.id, name: device.name, everywhere: false };
-          }}
+          pending={planning === device.id}
+          onclick={() => void askRemove(device.id, device.name, false)}
         >
           {m.sync_remove()}
         </Button>
@@ -380,18 +464,21 @@
         <div class="copy">
           <h3>{name}</h3>
           <p>{words(other.kind ? kindLabel(other.kind) : null, otherState(other))}</p>
+          {#if other.here_first}<p class="here-first">
+              {other.name ? m.sync_here_first({ name: other.name }) : m.sync_here_first_unnamed()}
+            </p>{/if}
         </div>
-        <Button
-          size="compact"
-          variant="ghost"
-          aria-label={m.sync_remove_label({ name })}
-          onclick={() => {
-            removeFailed = false;
-            removing = { id: other.id, name, everywhere: true };
-          }}
-        >
-          {m.sync_remove()}
-        </Button>
+        {#if !other.here_first}
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-label={m.sync_remove_label({ name })}
+            pending={planning === other.id}
+            onclick={() => void askRemove(other.id, name, true)}
+          >
+            {m.sync_remove()}
+          </Button>
+        {/if}
       </div>
     {/each}
     {#if status && !status.devices.length && !status.others.length}
@@ -423,6 +510,20 @@
         {m.sync_join_title()}
       </Button>
     </div>
+    {#if grouped}
+      <div class="device-row device-add" data-setting="sync.start-over">
+        <span class="tile add" aria-hidden="true">
+          <Icon icon={RefreshIcon} size={17} strokeWidth={1.5} />
+        </span>
+        <div class="copy">
+          <h3>{m.sync_start_over()}</h3>
+          <p>{m.sync_start_over_row()}</p>
+        </div>
+        <Button size="compact" variant="ghost" onclick={() => void askStartOver()}>
+          {m.sync_start_over()}
+        </Button>
+      </div>
+    {/if}
   </SettingsGroup>
 
   {#if hosts}
@@ -495,12 +596,54 @@
       void remove();
     }}
   >
+    {#if removing?.added.length}
+      <fieldset class="keep">
+        <legend>
+          {m.sync_remove_added({ name: removing.name, list: addedList(removing.added) })}
+        </legend>
+        {#each removing.added as added (added.id)}
+          <label class="tick">
+            <input type="checkbox" bind:checked={keep[added.id]} disabled={removePending} />
+            <span>{addedName(added)}</span>
+          </label>
+        {/each}
+        <p class="keep-hint">{m.sync_remove_keep_hint()}</p>
+      </fieldset>
+    {/if}
     {#if removeFailed}<p class="sync-error" role="alert">{m.sync_remove_failed()}</p>{/if}
     <footer>
       <Button disabled={removePending} onclick={() => (removing = null)}>
         {m.sync_computer_cancel()}
       </Button>
       <Button type="submit" variant="danger" pending={removePending}>{m.sync_remove()}</Button>
+    </footer>
+  </form>
+</AccountDialog>
+
+<AccountDialog
+  bind:open={
+    () => startingOver,
+    (open) => {
+      if (!open && !startOverPending) startingOver = false;
+    }
+  }
+  title={m.sync_start_over_title()}
+  description={startOverText}
+>
+  <form
+    onsubmit={(event) => {
+      event.preventDefault();
+      void startOver();
+    }}
+  >
+    <p class="sync-error" role="status">{startOverFailed ? m.sync_start_over_failed() : ""}</p>
+    <footer>
+      <Button disabled={startOverPending} onclick={() => (startingOver = false)}>
+        {m.sync_computer_cancel()}
+      </Button>
+      <Button type="submit" variant="danger" pending={startOverPending}>
+        {m.sync_start_over()}
+      </Button>
     </footer>
   </form>
 </AccountDialog>
@@ -517,6 +660,50 @@
     margin: 0;
     color: var(--color-danger);
     font-size: var(--text-body);
+  }
+
+  .keep {
+    display: grid;
+    gap: 10px;
+    margin: 0 0 16px;
+    padding: 0;
+    border: 0;
+  }
+
+  .keep legend {
+    margin-block-end: 10px;
+    padding: 0;
+    color: var(--color-text);
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+
+  .tick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--color-text);
+    font-size: var(--text-body);
+  }
+
+  .tick input {
+    flex: none;
+    inline-size: 16px;
+    block-size: 16px;
+    margin: 0;
+    accent-color: var(--color-lit);
+  }
+
+  .tick input:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 3px;
+  }
+
+  .keep-hint {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    line-height: 1.5;
   }
 
   .sync-warning {

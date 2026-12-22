@@ -117,6 +117,10 @@ pub(crate) struct SyncOther {
     /// The computer it is linked to, for a device this one knows through
     /// another.
     pub(crate) via: Option<String>,
+    /// It was in the group before this computer, so this computer may not
+    /// remove it ([`household::REMOVAL`]). Settings offers no Remove and
+    /// says why.
+    pub(crate) here_first: bool,
 }
 
 /// How another device stands, in words the list says.
@@ -181,6 +185,16 @@ pub(crate) fn view_of(
         None => None,
     };
     let own_rooms = !links.is_empty() && keeper_id.as_deref() != Some(own);
+    let own_id = hushall::DeviceId::new(own).ok();
+    let here_first = |member: Option<&str>| {
+        let target = member.and_then(|id| hushall::DeviceId::new(id).ok());
+        match (&own_id, target) {
+            (Some(own), Some(target)) => {
+                household.is_member(&target) && !household.may_remove(own, &target)
+            }
+            _ => false,
+        }
+    };
     let bound: HashSet<&String> = members.values().collect();
     let via = links
         .iter()
@@ -212,6 +226,7 @@ pub(crate) fn view_of(
             state,
             last_seen: kept.last_ok,
             via: None,
+            here_first: here_first(kept.member.as_deref()),
         });
     }
     for device in household.devices() {
@@ -230,6 +245,7 @@ pub(crate) fn view_of(
             state: SyncOtherState::Through,
             last_seen: None,
             via: via.clone(),
+            here_first: here_first(Some(&device.id.to_string())),
         });
     }
     let computers = members
@@ -461,14 +477,89 @@ pub(crate) async fn sync_join_cancel(caller: WebviewWindow, join_id: String) -> 
     .unwrap_or(false)
 }
 
+/// A device added from the one a removal would take, as the dialog lists
+/// it with a box to keep it.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncAddedFrom {
+    pub(crate) id: String,
+    pub(crate) name: Option<String>,
+    /// What it is ("mac", "iphone"), when it said.
+    pub(crate) kind: Option<String>,
+}
+
+/// What removing a device here would do, read before the dialog shows.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncRemovePlan {
+    /// This computer may remove it; false when it was here first.
+    pub(crate) allowed: bool,
+    /// The devices added from it that go with it unless kept, oldest first.
+    pub(crate) added: Vec<SyncAddedFrom>,
+}
+
+/// What a removal did.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncRemoveOutcome {
+    /// Removed here; the others learn at their next exchange.
+    Done,
+    /// Refused: it was in the group before this computer. Nothing changed.
+    HereFirst { name: Option<String> },
+    /// Nothing by that id is known here any more.
+    Unknown,
+    /// It could not be read or written here.
+    Failed,
+}
+
+/// What removing `id` here would do.
+pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
+    household::remove_plan(sidecar, id).map_or_else(
+        |_| SyncRemovePlan::default(),
+        |plan| SyncRemovePlan {
+            allowed: plan.allowed,
+            added: plan
+                .added
+                .into_iter()
+                .map(|added| SyncAddedFrom {
+                    id: added.id,
+                    name: added.name,
+                    kind: kind_word(added.kind.as_deref()),
+                })
+                .collect(),
+        },
+    )
+}
+
 /// Removes a device from the household on this computer: a device linked
-/// here, or one the household lists. The others learn at their next
-/// exchange.
-pub(crate) fn remove(sidecar: &Sidecar, id: &str) -> bool {
-    let removed =
-        household::remove(sidecar, &me(sidecar), id, &hushall::SystemClock::new()).unwrap_or(false);
+/// here, or one the household lists, keeping the devices in `keep` that
+/// were added from it. The others learn at their next exchange.
+pub(crate) fn remove(sidecar: &Sidecar, id: &str, keep: &[String]) -> SyncRemoveOutcome {
+    let outcome = match household::remove(
+        sidecar,
+        &me(sidecar),
+        id,
+        keep,
+        &hushall::SystemClock::new(),
+    ) {
+        Ok(household::RemoveOutcome::Done) => SyncRemoveOutcome::Done,
+        Ok(household::RemoveOutcome::HereFirst { name }) => SyncRemoveOutcome::HereFirst { name },
+        Ok(household::RemoveOutcome::Unknown) => SyncRemoveOutcome::Unknown,
+        Err(_) => SyncRemoveOutcome::Failed,
+    };
     nudge();
-    removed
+    outcome
+}
+
+/// Starts over on this computer ([`household::start_over`]): a new group
+/// with only this computer in it. Every device linked here must link again.
+/// A computer that followed another's rooms keeps what it last read as its
+/// own.
+pub(crate) fn start_over(sidecar: &Sidecar) -> bool {
+    let done = household::start_over(sidecar, &me(sidecar), &hushall::SystemClock::new()).is_ok();
+    if done {
+        crate::sync_rooms::stop_following();
+    }
+    nudge();
+    done
 }
 
 #[cfg(test)]
@@ -499,6 +590,8 @@ mod tests {
             }),
             signer: None,
             families: ro_sync::household::key_sets::FAMILIES,
+            removal: household::REMOVAL,
+            guarded: household::GUARDED,
         })
     }
 
@@ -556,7 +649,7 @@ mod tests {
             &mut hlc,
             "studio",
             Key::Device(phone.clone(), DeviceField::Joined),
-            json!({"kind": "iPhone", "admits": false}),
+            json!({"key": signer("phone").public(), "kind": "iPhone", "admits": false}),
         );
         put(
             &mut household,
@@ -607,6 +700,7 @@ mod tests {
                         state: expected,
                         last_seen: last_ok,
                         via: None,
+                        here_first: true,
                     },
                     SyncOther {
                         id: "phone".into(),
@@ -615,6 +709,7 @@ mod tests {
                         state: SyncOtherState::Through,
                         last_seen: None,
                         via: Some("Studio".into()),
+                        here_first: false,
                     },
                 ],
                 "{state}"

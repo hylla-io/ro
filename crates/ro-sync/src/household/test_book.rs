@@ -38,6 +38,8 @@ impl Book {
             }),
             signer: None,
             families: crate::household::key_sets::FAMILIES,
+            removal: crate::household::REMOVAL,
+            guarded: crate::household::GUARDED,
         });
         Self {
             household,

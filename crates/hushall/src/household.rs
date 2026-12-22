@@ -4,44 +4,61 @@
 //! Every device keeps a full copy. Copies merge by themselves, with no device
 //! in charge: each [`Record`] sets one [`Key`] and carries its [`Stamp`] and
 //! its writer's signature, and for each key the newest valid record wins.
-//! The merge is commutative, associative and idempotent, so devices that
-//! have seen the same records agree, whatever order the records came in.
+//! Who belongs is a pure function of the records held, never of the order
+//! they came in or of any clock, so devices that have seen the same records
+//! agree.
 //!
 //! The rules:
 //!
-//! - Every record is signed by the device that wrote it ([`crate::sign`]).
-//!   A record counts only when its writer was admitted and the key it was
-//!   admitted with checks the signature. A device that passes records on
-//!   needs no trust.
+//! - Every record is signed by the device that wrote it ([`crate::sign`]),
+//!   over the household's id (its first device's key), so it counts in no
+//!   other household. A record counts only when its writer stands (below)
+//!   and the key it stands with checks the signature. A device that passes
+//!   records on needs no trust.
 //! - Admission is the root of trust. The household's first device admits
-//!   itself; every other device is admitted, with its key and its kind, by
-//!   a device already admitted that may admit others (the computer its
-//!   person clicked Allow on). A device that joins learns the first
-//!   device's key over the link its person allowed ([`Trust::root`]).
+//!   itself and is rank 0. Every other device is admitted, with its key and
+//!   its kind, by a computer that stands (the one its person clicked Allow
+//!   on), and its rank is the stamp of that admission: always after the
+//!   device that admitted it. Rank is a strict order (stamp, then id): a
+//!   device ranked earlier is *senior*.
+//! - A device *stands* when an admission of it counts and no removal of it
+//!   does. An admission counts when its writer stands and may admit. When
+//!   several do, the most senior admitter's wins (its key, its kind, its
+//!   rank) and the rest are ignored: a second key for a device never
+//!   removes it or replaces its key. A key belongs to one device only.
+//! - A removal counts when the device wrote it about itself (it left), or
+//!   when a device that stands and may remove it wrote it, whatever its
+//!   stamp ([`Household::may_remove`], by the policy in [`Trust::removal`]).
+//!   By default only a senior device may remove a junior one, so no device
+//!   but the first can remove the first, and *the first device always
+//!   stands* unless it leaves itself.
+//! - When a device stops standing, every admission it wrote stops counting,
+//!   and so on down: what it admitted is void, unless a device that stands
+//!   admitted it too (it was kept). A void device takes no place in the
+//!   household; its records count for nothing and are not kept.
 //! - A device alone writes its own name, abilities and addresses, and the
-//!   grants it gives; only the device that admitted another labels it. Its
-//!   kind is the kind it was admitted as. A record that breaks a rule does
-//!   not count.
-//! - A record counts only from its writer's admission on (give or take
-//!   [`ADMIT_SLACK_MS`], so the first exchange's own records count).
-//! - Removing a device is for good. A removal counts only when its writer
-//!   was admitted and not removed when it wrote it. Two devices that remove
-//!   each other are both removed. A removed device's key is never admitted
-//!   again; pairing it again gives it a new id and key. Records about a
-//!   removed device are ignored, and so is anything it wrote after it was
-//!   removed.
-//! - No record locks the last device out: when every device that may admit
-//!   others would be removed, the one admitted first stays.
+//!   grants it gives; only the device whose admission of another counts
+//!   labels it. Its kind is the kind it was admitted as. A record that
+//!   breaks a rule does not count.
+//! - The runner of a thing whose kind the application guards
+//!   ([`Trust::guarded`]) is the one named by the most senior device that
+//!   names itself or a device junior to it: a junior device never takes it
+//!   from a senior one.
 //! - A value of the wrong shape is kept and passed on (a later build may
-//!   read it) but never read here: the newest record that reads wins.
-//! - Bounds: [`MAX_MEMBERS`] admissions count; each writer keeps at most
-//!   [`MAX_OTHER_PER_WRITER`] keys this build does not know, and at most
-//!   its family's own bound of keys in a family the application declares
-//!   ([`Family`], [`Trust::families`]); past
-//!   [`MAX_RECORDS`] records in all, each writer's oldest go first, fairly
-//!   (admissions and removals are never dropped).
+//!   read it) but never read here: the newest record that reads wins. A
+//!   value with a number that is not a whole number is refused, so every
+//!   build reads every value alike.
+//! - Bounds: [`MAX_MEMBERS`] devices stand at once. Each writer that
+//!   stands keeps at most [`MAX_PER_WRITER`] records of at most
+//!   [`MAX_BYTES_PER_WRITER`] bytes, its newest first, after the
+//!   admissions and removals that decide who belongs; of those, at most
+//!   [`MAX_OTHER_PER_WRITER`] under keys this build does not know, and at
+//!   most its family's own bound in a family the application declares
+//!   ([`Family`], [`Trust::families`]). No writer's records take another
+//!   writer's place.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -56,21 +73,26 @@ pub const MAX_VALUE_BYTES: usize = 4096;
 pub const MAX_KEY_BYTES: usize = 320;
 /// Characters a kind may take in an admission.
 pub const MAX_KIND_CHARS: usize = 64;
-/// Admissions that count: the household's devices over its whole life,
-/// removed ones included.
+/// Devices that stand at once. Removed and void devices take no place.
 pub const MAX_MEMBERS: usize = 128;
 /// Records under keys this build does not know ([`Key::Other`]) kept from
 /// one writer; its newest win.
 pub const MAX_OTHER_PER_WRITER: usize = 64;
-/// Records kept in all, besides admissions and removals. Past it, the
-/// writer with the most loses its oldest first.
-pub const MAX_RECORDS: usize = 4096;
+/// Records kept from one writer, all keys together: the admissions and
+/// removals that decide who belongs first, then its newest.
+pub const MAX_PER_WRITER: usize = 1024;
+/// Bytes of records, as JSON, kept from one writer.
+pub const MAX_BYTES_PER_WRITER: usize = 360 * 1024;
+/// The most records a copy keeps: every device that may stand, at its
+/// bound.
+pub const MAX_RECORDS: usize = MAX_MEMBERS * MAX_PER_WRITER;
 /// A family of keys an application declares as its own: the [`Key::Other`]
 /// texts that start with `prefix`. Its records are kept up to
 /// `per_writer` from each writer (its newest win), instead of the
 /// [`MAX_OTHER_PER_WRITER`] kept of keys no one declared, and they still
-/// count toward [`MAX_RECORDS`]. The application passes its families in
-/// [`Trust::families`]; a key in no family stays capped as unknown.
+/// count toward the writer's [`MAX_PER_WRITER`]. The application passes its
+/// families in [`Trust::families`]; a key in no family stays capped as
+/// unknown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Family {
     /// The start of every key text in the family.
@@ -79,15 +101,52 @@ pub struct Family {
     pub per_writer: usize,
 }
 
-/// How long before its writer's admission a record may be stamped and
-/// still count: a device's first records are stamped by its own clock just
-/// before the computer it joins admits it.
-pub const ADMIT_SLACK_MS: u64 = 120_000;
+/// Who may remove whom ([`Trust::removal`]). Either way a device may
+/// remove itself, a removal counts only from a device that stands, and
+/// what a removed device admitted is void unless kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Removal {
+    /// A device removes only devices ranked after it: a junior never
+    /// removes a senior, two devices never remove each other, and the
+    /// first device always stands.
+    #[default]
+    OlderRemovesNewer,
+    /// Any device that stands removes any other, in stamp order; two
+    /// devices that remove each other are both removed. A device that lies
+    /// can remove the first device too.
+    AnyRemovesAny,
+}
+
+/// Whether `remover` may remove `target` under `policy`, each given with
+/// its rank (the stamp of the admission that counts for it). The one rule
+/// every reader and writer here asks; [`Household::may_remove`] asks it of
+/// the record.
+pub fn may_remove(
+    policy: Removal,
+    remover: (&DeviceId, &Stamp),
+    target: (&DeviceId, &Stamp),
+) -> bool {
+    if remover.0 == target.0 {
+        return true;
+    }
+    match policy {
+        Removal::OlderRemovesNewer => ranked_before(remover, target),
+        Removal::AnyRemovesAny => true,
+    }
+}
+
+/// Whether a device ranked `a` is senior to one ranked `b`: by the stamp
+/// of the admission that counts for each, then by id.
+fn ranked_before(a: (&DeviceId, &Stamp), b: (&DeviceId, &Stamp)) -> bool {
+    (a.1, a.0) < (b.1, b.0)
+}
+
 /// Records a copy holds in memory while it cannot check them yet (their
-/// writer's admission has not come).
+/// writer's admission has not come), or that count for nothing now.
 const MAX_PENDING: usize = 4096;
-/// Keys one device can be named with, by admissions of it, that are tried.
-const MAX_KEYS_PER_DEVICE: usize = 4;
+/// Admissions and removals kept from one writer about devices that neither
+/// stand nor were removed.
+const MAX_UNDECIDED_PER_WRITER: usize = MAX_MEMBERS;
 
 /// What a device says about itself, or what others say of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -107,7 +166,9 @@ pub enum DeviceField {
     Abilities,
     /// Where it listens, in the application's words. Its own. Value: strings.
     Listen,
-    /// It left the household for good. Value: `true`.
+    /// It no longer belongs: it left (it wrote this about itself), or a
+    /// device that may remove it did ([`Household::may_remove`]). Value:
+    /// `true`.
     Removed,
     /// What another device calls it until it says itself: written only by
     /// the device that admitted it. Value: a [`Label`].
@@ -200,8 +261,8 @@ impl Key {
 
     /// Whether `writer` may write this key, by the rules that need nothing
     /// but the key: a device's own fields only by itself, a grant only by
-    /// its giver, no device removes itself, and only the household's first
-    /// device (`root`) admits itself. Who may admit or label another, and
+    /// its giver, and only the household's first device (`root`) admits
+    /// itself. Who may admit or label another, and
     /// whether the writer belongs, the household decides from its records.
     pub fn writable_by(&self, writer: &DeviceId) -> bool {
         self.writable(writer, None)
@@ -212,7 +273,6 @@ impl Key {
             Self::Device(device, DeviceField::Joined) => {
                 device != writer || root.is_none_or(|root| root == writer)
             }
-            Self::Device(device, DeviceField::Removed) => device != writer,
             Self::Device(device, field) => !field.own() || device == writer,
             Self::Grant { by, .. } => by == writer,
             Self::Runner(_) | Self::Fallback(_) | Self::Usual | Self::Other(_) => true,
@@ -288,7 +348,7 @@ fn label(value: &Value) -> Option<Label> {
 fn admit(value: &Value) -> Option<Admit> {
     let admit: Admit = serde_json::from_value(value.clone()).ok()?;
     let kind_ok = !admit.kind.is_empty() && admit.kind.chars().count() <= MAX_KIND_CHARS;
-    kind_ok.then_some(admit)
+    (kind_ok && admit.key.is_some()).then_some(admit)
 }
 
 fn device_id(value: &Value) -> Option<DeviceId> {
@@ -327,9 +387,9 @@ pub struct Label {
 /// A device's admission, as its [`DeviceField::Joined`] record says it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Admit {
-    /// The public half of the key it signs its records with. None only for
-    /// a device listed before it took part: it can write nothing until the
-    /// device that admitted it admits it again with its key.
+    /// The public half of the key it signs its records with. Every
+    /// admission names one: an admission without (builds from before
+    /// listed phones so) counts for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<PublicKey>,
     /// The application's word for what it is ("mac", "iphone"), fixed here.
@@ -349,9 +409,11 @@ pub struct Admission {
     pub kind: String,
     /// Whether it may admit others.
     pub admits: bool,
-    /// The device that admitted it (itself, for the first device).
+    /// The device whose admission of it counts (itself, for the first
+    /// device).
     pub by: DeviceId,
-    /// When.
+    /// When that admission was written: the device's rank. A device ranked
+    /// earlier is senior ([`Household::senior`]).
     pub at: Stamp,
 }
 
@@ -411,8 +473,8 @@ impl Record {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
     /// The writer may not write this key: another device's own field, a
-    /// grant given in another device's name, a device removing or admitting
-    /// itself, or an admission or label by a device that may not give it.
+    /// grant given in another device's name, a device admitting itself, or
+    /// an admission or label by a device that may not give it.
     #[error("only the device itself writes this")]
     NotYours,
     /// The value is longer than [`MAX_VALUE_BYTES`].
@@ -421,20 +483,24 @@ pub enum Refused {
     /// The value has the wrong shape for its key.
     #[error("the value has the wrong shape")]
     Shape,
+    /// The value holds a number that is not a whole number from -2^63 to
+    /// 2^64 - 1: builds could read it differently.
+    #[error("the value holds a number that is not whole")]
+    Number,
     /// The writer was removed from the household.
     #[error("this device was removed")]
     WriterRemoved,
     /// The edit is about a device that was removed.
     #[error("that device was removed")]
     AboutRemoved,
+    /// A removal of a device this one may not remove: by default, one that
+    /// was here first ([`Household::may_remove`]).
+    #[error("that device was here first")]
+    Senior,
     /// The record carries no signature of the right shape, or this copy
-    /// has no key to sign with.
+    /// has no key to sign with or does not know its household yet.
     #[error("the record is not signed")]
     Unsigned,
-    /// The record is stamped further back than the newest this device has
-    /// from its writer allows ([`crate::MAX_AHEAD_MS`]).
-    #[error("the record is stamped too far back")]
-    Backdated,
 }
 
 /// What a merge did.
@@ -506,21 +572,135 @@ struct Kept {
     signer: PublicKey,
 }
 
-/// Who belongs, read from the admissions and removals in stamp order.
+/// A device that no longer stands because a removal counts: who removed
+/// it, and the admission it had.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Gone {
+    by: DeviceId,
+    admission: Admission,
+}
+
+/// Who belongs: read from the admissions and removals, in rank order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Ledger {
-    /// Every device admitted, removed ones too.
+    /// Every device that stands, with the admission that counts for it.
     admitted: BTreeMap<DeviceId, Admission>,
-    /// Each removed device, with when.
-    removed: BTreeMap<DeviceId, Stamp>,
+    /// Every device a removal counts for.
+    removed: BTreeMap<DeviceId, Gone>,
+    /// The ledger records, by their place in the pool read, that decided,
+    /// each with the key that checked it: the admission that counts for
+    /// each device, and the removal that counts for each removed one.
+    decisive: BTreeMap<usize, PublicKey>,
 }
+
+impl Ledger {
+    /// Whether `a` is senior to `b`, both standing.
+    fn senior(&self, a: &DeviceId, b: &DeviceId) -> bool {
+        match (self.admitted.get(a), self.admitted.get(b)) {
+            (Some(x), Some(y)) => ranked_before((a, &x.at), (b, &y.at)),
+            _ => false,
+        }
+    }
+
+    /// The key `device` was admitted with, standing or removed.
+    fn key_of(&self, device: &DeviceId) -> Option<PublicKey> {
+        self.admitted
+            .get(device)
+            .or_else(|| self.removed.get(device).map(|gone| &gone.admission))
+            .and_then(|admission| admission.key)
+    }
+}
+
+/// A record to go on, with the key already known to check it (one kept
+/// before), if any.
+type Entry = (Record, Option<PublicKey>);
+
+/// Checks signatures once each: a record against a key.
+struct Proof<'a> {
+    label: &'a str,
+    household: Option<PublicKey>,
+    memo: RefCell<HashMap<(usize, PublicKey), bool>>,
+}
+
+impl Proof<'_> {
+    /// Whether `key` signed entry `n`.
+    fn signs(&self, n: usize, entry: &Entry, key: &PublicKey) -> bool {
+        if entry.1 == Some(*key) {
+            return true;
+        }
+        let Some(household) = &self.household else {
+            return false;
+        };
+        *self
+            .memo
+            .borrow_mut()
+            .entry((n, *key))
+            .or_insert_with(|| signed_by(self.label, household, &entry.0, key))
+    }
+}
+
+/// The ledger records, read for the pass: admissions in stamp order, and
+/// removals by the device they name.
+struct Facts<'a> {
+    pool: &'a [Entry],
+    /// (place in the pool, the device, what it says), by stamp.
+    admits: Vec<(usize, &'a DeviceId, Admit)>,
+    /// The places in `admits` of each device's admissions.
+    of: BTreeMap<&'a DeviceId, Vec<usize>>,
+    /// The places in the pool of each device's removals, by stamp.
+    removals: BTreeMap<&'a DeviceId, Vec<usize>>,
+}
+
+impl<'a> Facts<'a> {
+    fn of(pool: &'a [Entry]) -> Self {
+        let mut admits = Vec::new();
+        let mut removals: BTreeMap<&DeviceId, Vec<usize>> = BTreeMap::new();
+        for (n, (record, _)) in pool.iter().enumerate() {
+            match &record.key {
+                Key::Device(device, DeviceField::Joined) => {
+                    if let Some(admit) = admit(&record.value) {
+                        admits.push((n, device, admit));
+                    }
+                }
+                Key::Device(device, DeviceField::Removed) if record.value == Value::Bool(true) => {
+                    removals.entry(device).or_default().push(n);
+                }
+                _ => {}
+            }
+        }
+        let order = |a: &Record, b: &Record| {
+            a.at.cmp(&b.at)
+                .then(a.key.cmp(&b.key))
+                .then(a.sig.cmp(&b.sig))
+        };
+        admits.sort_by(|a, b| order(&pool[a.0].0, &pool[b.0].0));
+        for list in removals.values_mut() {
+            list.sort_by(|a, b| order(&pool[*a].0, &pool[*b].0));
+        }
+        let mut of: BTreeMap<&DeviceId, Vec<usize>> = BTreeMap::new();
+        for (place, (_, device, _)) in admits.iter().enumerate() {
+            of.entry(*device).or_default().push(place);
+        }
+        Self {
+            pool,
+            admits,
+            of,
+            removals,
+        }
+    }
+}
+
+/// Whether a removal (by its place in the pool) counts against a device
+/// with that rank, given who stands so far.
+type Counts<'c> = dyn Fn(&Ledger, usize, &DeviceId, &Stamp) -> bool + 'c;
 
 /// The bounds a copy keeps to; tests shrink them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Caps {
     members: usize,
     other_per_writer: usize,
-    records: usize,
+    per_writer: usize,
+    bytes_per_writer: usize,
     pending: usize,
 }
 
@@ -529,25 +709,46 @@ impl Default for Caps {
         Self {
             members: MAX_MEMBERS,
             other_per_writer: MAX_OTHER_PER_WRITER,
-            records: MAX_RECORDS,
+            per_writer: MAX_PER_WRITER,
+            bytes_per_writer: MAX_BYTES_PER_WRITER,
             pending: MAX_PENDING,
         }
     }
 }
 
+/// What a kept record means for its writer's bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Class {
+    /// It decided who belongs: always kept.
+    Decisive,
+    /// Any other record: kept within the bounds, newest first.
+    Other,
+}
+
 /// The household record. See the module's notes for its rules.
 #[derive(Clone, Debug, Default)]
 pub struct Household {
-    /// For each key, each writer's newest record that counts or may count.
-    /// Keeping every writer's (not only the winner) lets a removal hide
-    /// what the removed device wrote and bring back what was there before.
+    /// For each key, each writer's newest record that counts or decides who
+    /// belongs.
     records: BTreeMap<Key, BTreeMap<DeviceId, Kept>>,
-    /// Records that cannot be checked yet; never saved or passed on, except
-    /// this device's own.
-    pending: Vec<Record>,
+    /// Records that cannot be checked yet, or that count for nothing now,
+    /// with the key that checked each, when one did; never saved or passed
+    /// on, except this device's own.
+    pending: Vec<Entry>,
     trust: Trust,
     ledger: Ledger,
     caps: Caps,
+    /// What each writer's kept records take of its bound.
+    usage: BTreeMap<DeviceId, Usage>,
+}
+
+/// What one writer's kept records take: how many, their bytes, and how many
+/// in each bucket ([`Household::bucket`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Usage {
+    count: usize,
+    bytes: usize,
+    buckets: BTreeMap<usize, usize>,
 }
 
 impl PartialEq for Household {
@@ -575,12 +776,12 @@ impl Household {
     }
 
     #[cfg(test)]
-    fn with_caps(mut self, members: usize, other: usize, records: usize) -> Self {
+    fn with_caps(mut self, members: usize, other: usize, per_writer: usize) -> Self {
         self.caps = Caps {
             members,
             other_per_writer: other,
-            records,
-            pending: MAX_PENDING,
+            per_writer,
+            ..Caps::default()
         };
         self
     }
@@ -600,8 +801,8 @@ impl Household {
 
     /// Takes in records from another device or from storage. Commutative,
     /// associative and idempotent: the order and grouping records arrive in
-    /// never changes the result (while fewer than a few thousand wait for
-    /// an admission that has not come).
+    /// never changes the result (while fewer than a few thousand wait in
+    /// memory).
     pub fn merge(&mut self, incoming: impl IntoIterator<Item = Record>) -> Merged {
         let root = self.trust.root.as_ref().map(|root| root.id.clone());
         let mut merged = Merged::default();
@@ -613,6 +814,8 @@ impl Household {
                 Some(Refused::NotYours)
             } else if record.value.to_string().len() > MAX_VALUE_BYTES {
                 Some(Refused::TooLong)
+            } else if !whole_numbers(&record.value) {
+                Some(Refused::Number)
             } else {
                 None
             };
@@ -623,9 +826,21 @@ impl Household {
         }
         let watch: Vec<Identity> = fresh.iter().map(identity).collect();
         self.settle(fresh, &mut merged);
-        let waiting: BTreeSet<Identity> = self.pending.iter().map(identity).collect();
+        let waiting: BTreeSet<Identity> = self
+            .pending
+            .iter()
+            .map(|(record, _)| identity(record))
+            .collect();
         merged.waiting = watch.iter().filter(|id| waiting.contains(id)).count();
         merged
+    }
+
+    fn proof(&self) -> Proof<'static> {
+        Proof {
+            label: self.trust.label,
+            household: self.trust.root.as_ref().map(|root| root.key),
+            memo: RefCell::new(HashMap::new()),
+        }
     }
 
     /// Works out again what is kept from what was kept, what waited and
@@ -639,7 +854,7 @@ impl Household {
             .collect();
         // Everything there is to go on: kept (already checked), waiting
         // and new.
-        let mut pool: Vec<(Record, Option<PublicKey>)> = self
+        let mut pool: Vec<Entry> = self
             .records
             .values()
             .flat_map(BTreeMap::values)
@@ -647,121 +862,183 @@ impl Household {
             .collect();
         let mut known: BTreeSet<Identity> =
             pool.iter().map(|(record, _)| identity(record)).collect();
-        for record in std::mem::take(&mut self.pending).into_iter().chain(fresh) {
+        let fresh = fresh.into_iter().map(|record| (record, None));
+        for (record, signer) in std::mem::take(&mut self.pending).into_iter().chain(fresh) {
             if known.insert(identity(&record)) {
-                pool.push((record, None));
+                pool.push((record, signer));
             }
         }
-        let label = self.trust.label;
-        let keys = self.candidate_keys(&pool);
-        // Each record with the key that checks it, of those its writer may
-        // have been admitted with.
-        let mut checked: Vec<Kept> = Vec::new();
-        let mut waiting: Vec<Record> = Vec::new();
-        for (record, signer) in pool {
-            let tried = keys.get(&record.at.by).map(Vec::as_slice).unwrap_or(&[]);
-            let found = match signer {
-                Some(signer) if tried.contains(&signer) => Some(signer),
-                _ => tried
-                    .iter()
-                    .copied()
-                    .find(|key| signed_by(label, &record, key)),
-            };
-            match found {
-                Some(signer) => checked.push(Kept { record, signer }),
-                None => waiting.push(record),
-            }
-        }
-        // The ledger, from each writer's newest admission and removal.
-        let (ledger_records, others): (Vec<Kept>, Vec<Kept>) = checked
+        let (ledger_pool, others): (Vec<Entry>, Vec<Entry>) = pool
             .into_iter()
-            .partition(|kept| kept.record.key.ledger());
-        let ledger_slots = newest_per_slot(ledger_records);
-        self.ledger = self.read_ledger(&ledger_slots);
+            .partition(|(record, _)| record.key.ledger());
+        let proof = self.proof();
+        self.ledger = self.read_ledger(&Facts::of(&ledger_pool), &proof, None);
+        let mut waiting: Vec<Entry> = Vec::new();
         let mut records: BTreeMap<Key, BTreeMap<DeviceId, Kept>> = BTreeMap::new();
-        for kept in ledger_slots {
-            let writer = &kept.record.at.by;
-            let fits = self
+        let mut by_writer: BTreeMap<DeviceId, Vec<(Class, Kept)>> = BTreeMap::new();
+        // Admissions and removals: what decided, kept; the rest of what a
+        // writer that stands signed, within its bound.
+        let mut ledger_slots: BTreeMap<(Key, DeviceId), Kept> = BTreeMap::new();
+        for (n, entry) in ledger_pool.iter().enumerate() {
+            let record = &entry.0;
+            let writer = &record.at.by;
+            if let Some(signer) = self.ledger.decisive.get(&n).copied() {
+                {
+                    let kept = Kept {
+                        record: record.clone(),
+                        signer,
+                    };
+                    let removed_itself = matches!(&record.key,
+                        Key::Device(device, DeviceField::Removed) if device == writer);
+                    if removed_itself {
+                        // A device that left: its own word stays, apart
+                        // from any bound, so it stays out.
+                        records
+                            .entry(record.key.clone())
+                            .or_default()
+                            .insert(writer.clone(), kept);
+                    } else {
+                        by_writer
+                            .entry(writer.clone())
+                            .or_default()
+                            .push((Class::Decisive, kept));
+                    }
+                    continue;
+                }
+            }
+            let signer = self
                 .ledger
                 .admitted
                 .get(writer)
-                .is_some_and(|admission| admission.key == Some(kept.signer))
-                && match &kept.record.key {
-                    Key::Device(device, _) => self.ledger.admitted.contains_key(device),
-                    _ => false,
-                };
-            if fits {
-                records
-                    .entry(kept.record.key.clone())
-                    .or_default()
-                    .insert(writer.clone(), kept);
-            } else {
-                waiting.push(kept.record);
-            }
-        }
-        // Everything else: only what its writer's admitted key signed.
-        let mut by_writer: BTreeMap<DeviceId, Vec<Kept>> = BTreeMap::new();
-        for kept in others {
-            let fits = self
-                .ledger
-                .admitted
-                .get(&kept.record.at.by)
-                .is_some_and(|admission| admission.key == Some(kept.signer));
-            if fits {
-                by_writer
-                    .entry(kept.record.at.by.clone())
-                    .or_default()
-                    .push(kept);
-            } else {
-                waiting.push(kept.record);
-            }
-        }
-        let mut lists: Vec<Vec<Kept>> = Vec::new();
-        for (_, list) in by_writer {
-            let mut list = newest_per_slot(list);
-            // Newest first.
-            list.sort_by(|a, b| {
-                b.record
-                    .at
-                    .cmp(&a.record.at)
-                    .then(a.record.key.cmp(&b.record.key))
-            });
-            let mut held: BTreeMap<usize, usize> = BTreeMap::new();
-            let mut capped = Vec::with_capacity(list.len());
-            for kept in list {
-                if let Some(bucket) = self.bucket(&kept.record.key) {
-                    let count = held.entry(bucket).or_default();
-                    *count += 1;
-                    if *count > self.bound(bucket) {
-                        waiting.push(kept.record);
-                        continue;
+                .and_then(|admission| admission.key)
+                .filter(|key| proof.signs(n, entry, key));
+            match signer {
+                Some(signer) => {
+                    let kept = Kept {
+                        record: record.clone(),
+                        signer,
+                    };
+                    let slot = kept.record.slot();
+                    let wins = ledger_slots.get(&slot).is_none_or(|held| {
+                        if matches!(kept.record.key, Key::Device(_, DeviceField::Joined)) {
+                            held.record.beats(&kept.record)
+                        } else {
+                            kept.record.beats(&held.record)
+                        }
+                    });
+                    if wins {
+                        if let Some(lost) = ledger_slots.insert(slot, kept) {
+                            waiting.push((lost.record, Some(lost.signer)));
+                        }
+                    } else {
+                        waiting.push((kept.record, Some(kept.signer)));
                     }
                 }
-                capped.push(kept);
+                None => waiting.push(entry.clone()),
             }
-            lists.push(capped);
         }
-        let share = fair_share(lists.iter().map(Vec::len), self.caps.records);
-        for list in lists {
-            for (n, kept) in list.into_iter().enumerate() {
-                if n < share {
-                    records
-                        .entry(kept.record.key.clone())
-                        .or_default()
-                        .insert(kept.record.at.by.clone(), kept);
-                } else {
-                    waiting.push(kept.record);
+        for kept in ledger_slots.into_values() {
+            by_writer
+                .entry(kept.record.at.by.clone())
+                .or_default()
+                .push((Class::Other, kept));
+        }
+        // Everything else: only what a writer that stands signed with the
+        // key it stands with.
+        let mut ordinary: BTreeMap<DeviceId, Vec<Kept>> = BTreeMap::new();
+        for (record, signer) in others {
+            let key = self
+                .ledger
+                .admitted
+                .get(&record.at.by)
+                .and_then(|admission| admission.key);
+            let checked =
+                key.filter(|key| {
+                    signer == Some(*key)
+                        || self.trust.root.as_ref().is_some_and(|root| {
+                            signed_by(self.trust.label, &root.key, &record, key)
+                        })
+                });
+            match checked {
+                Some(signer) => ordinary
+                    .entry(record.at.by.clone())
+                    .or_default()
+                    .push(Kept { record, signer }),
+                None => waiting.push((record, signer)),
+            }
+        }
+        for (writer, list) in ordinary {
+            let list = newest_per_slot(list);
+            by_writer
+                .entry(writer)
+                .or_default()
+                .extend(list.into_iter().map(|kept| (Class::Other, kept)));
+        }
+        for (_, mut list) in by_writer {
+            // What decided first, then newest first.
+            list.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then(b.1.record.at.cmp(&a.1.record.at))
+                    .then(a.1.record.key.cmp(&b.1.record.key))
+            });
+            let mut held: BTreeMap<usize, usize> = BTreeMap::new();
+            let (mut count, mut bytes, mut undecided) = (0usize, 0usize, 0usize);
+            for (class, kept) in list {
+                let size = record_bytes(&kept.record);
+                if class == Class::Other {
+                    if count >= self.caps.per_writer
+                        || bytes.saturating_add(size) > self.caps.bytes_per_writer
+                    {
+                        waiting.push((kept.record, Some(kept.signer)));
+                        continue;
+                    }
+                    if let Key::Device(device, _) = &kept.record.key {
+                        if kept.record.key.ledger()
+                            && !self.ledger.admitted.contains_key(device)
+                            && !self.ledger.removed.contains_key(device)
+                        {
+                            undecided += 1;
+                            if undecided > MAX_UNDECIDED_PER_WRITER {
+                                waiting.push((kept.record, Some(kept.signer)));
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(bucket) = self.bucket(&kept.record.key) {
+                        let in_bucket = held.entry(bucket).or_default();
+                        *in_bucket += 1;
+                        if *in_bucket > self.bound(bucket) {
+                            waiting.push((kept.record, Some(kept.signer)));
+                            continue;
+                        }
+                    }
                 }
+                // One record per key and writer: what decided holds its
+                // slot, and the writer's later word waits.
+                let slot = records.entry(kept.record.key.clone()).or_default();
+                if slot.contains_key(&kept.record.at.by) {
+                    waiting.push((kept.record, Some(kept.signer)));
+                    continue;
+                }
+                count += 1;
+                bytes = bytes.saturating_add(size);
+                slot.insert(kept.record.at.by.clone(), kept);
             }
         }
         self.records = records;
+        self.usage = BTreeMap::new();
+        let kept: Vec<Record> = self.records().cloned().collect();
+        for record in &kept {
+            self.note_use(record, 1);
+        }
         // What waits: newest first, each once, within the bound.
-        waiting.sort_by(|a, b| {
+        waiting.sort_by(|(a, _), (b, _)| {
             b.at.cmp(&a.at)
                 .then(a.key.cmp(&b.key))
                 .then(a.sig.cmp(&b.sig))
         });
-        waiting.dedup_by(|a, b| a.same(b));
+        waiting.dedup_by(|(a, _), (b, _)| a.same(b));
+        waiting.retain(|(record, _)| !self.holds(record));
         waiting.truncate(self.caps.pending);
         self.pending = waiting;
         for kept in self.records.values().flat_map(BTreeMap::values) {
@@ -782,205 +1059,276 @@ impl Household {
         }
     }
 
-    /// The keys each device may sign with: the root's, then any an
-    /// admission of it names that a key of its writer signed, with no
-    /// regard yet to time or removals (the ledger reads those).
-    fn candidate_keys(
+    /// Reads who belongs from the admissions and removals, by the policy
+    /// this copy trusts. `forced` reads as removed whatever the records
+    /// say: what would stop standing with it.
+    fn read_ledger(
         &self,
-        pool: &[(Record, Option<PublicKey>)],
-    ) -> BTreeMap<DeviceId, Vec<PublicKey>> {
-        let mut keys: BTreeMap<DeviceId, Vec<PublicKey>> = BTreeMap::new();
-        let Some(root) = &self.trust.root else {
-            return keys;
-        };
-        keys.insert(root.id.clone(), vec![root.key]);
-        let mut admits: Vec<(&Record, Option<PublicKey>, DeviceId, PublicKey)> = pool
-            .iter()
-            .filter_map(|(record, signer)| {
-                let Key::Device(device, DeviceField::Joined) = &record.key else {
-                    return None;
+        facts: &Facts<'_>,
+        proof: &Proof<'_>,
+        forced: Option<&DeviceId>,
+    ) -> Ledger {
+        match self.trust.removal {
+            Removal::OlderRemovesNewer => {
+                let counts = |ledger: &Ledger, n: usize, target: &DeviceId, rank: &Stamp| {
+                    let entry = &facts.pool[n];
+                    let by = &entry.0.at.by;
+                    ledger.admitted.get(by).is_some_and(|admission| {
+                        admission.key.is_some_and(|key| proof.signs(n, entry, &key))
+                            && may_remove(
+                                Removal::OlderRemovesNewer,
+                                (by, &admission.at),
+                                (target, rank),
+                            )
+                    })
                 };
-                let key = admit(&record.value)?.key?;
-                Some((record, *signer, device.clone(), key))
-            })
-            .collect();
-        admits.sort_by(|a, b| a.0.at.cmp(&b.0.at).then(a.0.sig.cmp(&b.0.sig)));
-        loop {
-            let mut grew = false;
-            for (record, signer, device, key) in &admits {
-                let held = keys.get(device).map(Vec::len).unwrap_or(0);
-                if held >= MAX_KEYS_PER_DEVICE
-                    || keys.get(device).is_some_and(|held| held.contains(key))
-                {
-                    continue;
-                }
-                let writer_keys = keys.get(&record.at.by).cloned().unwrap_or_default();
-                let checked = match signer {
-                    Some(signer) => writer_keys.contains(signer),
-                    None => writer_keys
-                        .iter()
-                        .any(|writer_key| signed_by(self.trust.label, record, writer_key)),
-                };
-                if checked {
-                    keys.entry(device.clone()).or_default().push(*key);
-                    grew = true;
-                }
+                self.rank_pass(facts, proof, forced, &counts)
             }
-            if !grew {
-                return keys;
-            }
-        }
-    }
-
-    /// Reads who belongs from each writer's newest admission and removal.
-    /// When every device that may admit others would be removed, it reads
-    /// again with the one admitted first kept.
-    fn read_ledger(&self, slots: &[Kept]) -> Ledger {
-        let mut events: Vec<&Kept> = slots.iter().collect();
-        events.sort_by(|a, b| {
-            a.record
-                .at
-                .cmp(&b.record.at)
-                .then(a.record.key.cmp(&b.record.key))
-        });
-        let ledger = self.ledger_pass(&events, None);
-        let stranded = !ledger.admitted.is_empty()
-            && !ledger
-                .admitted
-                .iter()
-                .any(|(id, admission)| admission.admits && !ledger.removed.contains_key(id));
-        if !stranded {
-            return ledger;
-        }
-        let first = ledger
-            .admitted
-            .iter()
-            .filter(|(_, admission)| admission.admits)
-            .min_by(|a, b| a.1.at.cmp(&b.1.at).then(a.0.cmp(b.0)))
-            .map(|(id, _)| id.clone());
-        self.ledger_pass(&events, first.as_ref())
-    }
-
-    fn ledger_pass(&self, events: &[&Kept], kept_in: Option<&DeviceId>) -> Ledger {
-        let root = self.trust.root.as_ref();
-        let mut ledger = Ledger::default();
-        let mut used: BTreeSet<PublicKey> = BTreeSet::new();
-        let mut removed_by: BTreeMap<DeviceId, DeviceId> = BTreeMap::new();
-        // Removals of a device not admitted yet, by a writer that stood:
-        // they count when it is admitted, so an admission made again later
-        // cannot bring a removed device back.
-        let mut early: BTreeMap<DeviceId, DeviceId> = BTreeMap::new();
-        for kept in events {
-            let record = &kept.record;
-            let writer = &record.at.by;
-            let Key::Device(device, field) = &record.key else {
-                continue;
-            };
-            // The writer as admitted by now, signing with that key.
-            let standing = ledger
-                .admitted
-                .get(writer)
-                .filter(|admission| admission.key == Some(kept.signer) && admission.at < record.at);
-            let removed_by_now = ledger.removed.contains_key(writer);
-            match field {
-                DeviceField::Joined => {
-                    let Some(admit) = admit(&record.value) else {
+            Removal::AnyRemovesAny => {
+                // In stamp order, each removal by a device that stands then,
+                // or by one the device it names removed (two that remove
+                // each other both go), of a device that stands then.
+                let mut order: Vec<usize> = facts.removals.values().flatten().copied().collect();
+                order.sort_by(|a, b| {
+                    let (x, y) = (&facts.pool[*a].0, &facts.pool[*b].0);
+                    x.at.cmp(&y.at)
+                        .then(x.key.cmp(&y.key))
+                        .then(x.sig.cmp(&y.sig))
+                });
+                let mut counted: BTreeMap<DeviceId, usize> = BTreeMap::new();
+                let none = |_: &Ledger, _: usize, _: &DeviceId, _: &Stamp| false;
+                let mut ledger = self.rank_pass(facts, proof, forced, &none);
+                // Every record that decided in any pass, so a copy that
+                // takes only what this one keeps reads the same steps.
+                let mut decisive = ledger.decisive.clone();
+                for n in order {
+                    let entry = &facts.pool[n];
+                    let by = &entry.0.at.by;
+                    let Key::Device(target, _) = &entry.0.key else {
                         continue;
                     };
-                    let by_root_itself = device == writer
-                        && root.is_some_and(|root| {
-                            root.id == *writer
-                                && admit.key == Some(root.key)
-                                && kept.signer == root.key
-                        });
-                    let by_admitter = device != writer
-                        && standing.is_some_and(|admission| admission.admits)
-                        && !removed_by_now;
-                    if !(by_root_itself || by_admitter) {
+                    if by == target || counted.contains_key(target) {
                         continue;
                     }
-                    if ledger.removed.contains_key(device) {
+                    let Some(held) = ledger.admitted.get(target) else {
                         continue;
-                    }
-                    if let Some(held) = ledger.admitted.get(device) {
-                        // Another key for a device already admitted: a claim
-                        // on its name, read as its writer removing it.
-                        if admit.key.is_some() && admit.key != held.key {
-                            remove(
-                                &mut ledger,
-                                &mut removed_by,
-                                &mut used,
-                                writer,
-                                device,
-                                &record.at,
-                                kept_in,
-                            );
+                    };
+                    let signs =
+                        |key: Option<PublicKey>| key.is_some_and(|key| proof.signs(n, entry, &key));
+                    let stands = ledger.admitted.get(by).is_some_and(|admission| {
+                        signs(admission.key)
+                            && may_remove(
+                                Removal::AnyRemovesAny,
+                                (by, &admission.at),
+                                (target, &held.at),
+                            )
+                    });
+                    let answers = ledger
+                        .removed
+                        .get(by)
+                        .is_some_and(|gone| gone.by == *target && signs(gone.admission.key));
+                    let signer = if stands {
+                        ledger.admitted.get(by).and_then(|admission| admission.key)
+                    } else {
+                        ledger.removed.get(by).and_then(|gone| gone.admission.key)
+                    };
+                    let Some(signer) = signer.filter(|_| stands || answers) else {
+                        continue;
+                    };
+                    counted.insert(target.clone(), n);
+                    decisive.insert(n, signer);
+                    let counts = |_: &Ledger, m: usize, target: &DeviceId, _: &Stamp| {
+                        counted.get(target) == Some(&m)
+                    };
+                    ledger = self.rank_pass(facts, proof, forced, &counts);
+                    decisive.extend(ledger.decisive.iter().map(|(n, key)| (*n, *key)));
+                }
+                ledger.decisive = decisive;
+                ledger
+            }
+        }
+    }
+
+    /// One pass over the admissions in stamp order. Each device is decided
+    /// once, at the admission that counts for it: by then every device
+    /// senior to it is decided, so whether its admitter stands and which
+    /// removals of it count is known.
+    fn rank_pass(
+        &self,
+        facts: &Facts<'_>,
+        proof: &Proof<'_>,
+        forced: Option<&DeviceId>,
+        counts: &Counts<'_>,
+    ) -> Ledger {
+        let mut ledger = Ledger::default();
+        let mut used: BTreeSet<PublicKey> = BTreeSet::new();
+        let mut decided: BTreeSet<&DeviceId> = BTreeSet::new();
+        for (place, (n, device, admit)) in facts.admits.iter().enumerate() {
+            if decided.contains(device)
+                || !self.counts_admit(&ledger, proof, facts, *n, device, admit)
+            {
+                continue;
+            }
+            let Some(key) = admit.key else {
+                continue;
+            };
+            let writer = &facts.pool[*n].0.at.by;
+            // A device senior to this admitter that stands and admitted it
+            // too (later): that one counts instead.
+            let outranked = facts.of.get(device).into_iter().flatten().any(|other| {
+                let (m, _, other_admit) = &facts.admits[*other];
+                *other != place
+                    && ledger.senior(&facts.pool[*m].0.at.by, writer)
+                    && self.counts_admit(&ledger, proof, facts, *m, device, other_admit)
+            });
+            if outranked || used.contains(&key) || ledger.admitted.len() >= self.caps.members {
+                continue;
+            }
+            decided.insert(device);
+            used.insert(key);
+            let at = facts.pool[*n].0.at.clone();
+            let admission = Admission {
+                key: Some(key),
+                kind: admit.kind.clone(),
+                admits: admit.admits,
+                by: writer.clone(),
+                at,
+            };
+            let signer = if *device == writer {
+                key
+            } else {
+                ledger
+                    .admitted
+                    .get(writer)
+                    .and_then(|admission| admission.key)
+                    .unwrap_or(key)
+            };
+            ledger.decisive.insert(*n, signer);
+            let remover = if forced == Some(*device) {
+                Some((*device).clone())
+            } else {
+                facts
+                    .removals
+                    .get(device)
+                    .into_iter()
+                    .flatten()
+                    .find(|m| {
+                        let entry = &facts.pool[**m];
+                        if entry.0.at.by == **device {
+                            proof.signs(**m, entry, &key)
+                        } else {
+                            counts(&ledger, **m, device, &admission.at)
                         }
-                        continue;
-                    }
-                    if admit.key.is_some_and(|key| used.contains(&key))
-                        || ledger.admitted.len() >= self.caps.members
-                    {
-                        continue;
-                    }
-                    if let Some(key) = admit.key {
-                        used.insert(key);
-                    }
-                    ledger.admitted.insert(
-                        device.clone(),
-                        Admission {
-                            key: admit.key,
-                            kind: admit.kind,
-                            admits: admit.admits,
-                            by: writer.clone(),
-                            at: record.at.clone(),
-                        },
-                    );
-                    if let Some(remover) = early.remove(device) {
-                        remove(
-                            &mut ledger,
-                            &mut removed_by,
-                            &mut used,
-                            &remover,
-                            device,
-                            &record.at,
-                            kept_in,
-                        );
-                    }
+                    })
+                    .map(|m| {
+                        let by = facts.pool[*m].0.at.by.clone();
+                        let signer = if by == **device {
+                            Some(key)
+                        } else {
+                            ledger.key_of(&by)
+                        };
+                        if let Some(signer) = signer {
+                            ledger.decisive.insert(*m, signer);
+                        }
+                        by
+                    })
+            };
+            match remover {
+                Some(by) => {
+                    ledger
+                        .removed
+                        .insert((*device).clone(), Gone { by, admission });
                 }
-                DeviceField::Removed => {
-                    if standing.is_none() || device == writer {
-                        continue;
-                    }
-                    // A device removed before it wrote this counts only
-                    // when it removes the device that removed it.
-                    if removed_by_now && removed_by.get(writer) != Some(device) {
-                        continue;
-                    }
-                    let target_in = ledger
-                        .admitted
-                        .get(device)
-                        .is_some_and(|admission| admission.at < record.at);
-                    if target_in {
-                        remove(
-                            &mut ledger,
-                            &mut removed_by,
-                            &mut used,
-                            writer,
-                            device,
-                            &record.at,
-                            kept_in,
-                        );
-                    } else if !ledger.admitted.contains_key(device) {
-                        early
-                            .entry(device.clone())
-                            .or_insert_with(|| writer.clone());
-                    }
+                None => {
+                    ledger.admitted.insert((*device).clone(), admission);
                 }
-                _ => {}
             }
         }
         ledger
+    }
+
+    /// Whether the admission at pool place `n` of `device` may count, by
+    /// who stands so far: the first device admitting itself with the key
+    /// this copy trusts it with, or a computer that stands, signed with its
+    /// key, after its own admission. No one else admits the first device.
+    fn counts_admit(
+        &self,
+        ledger: &Ledger,
+        proof: &Proof<'_>,
+        facts: &Facts<'_>,
+        n: usize,
+        device: &DeviceId,
+        admit: &Admit,
+    ) -> bool {
+        let entry = &facts.pool[n];
+        let writer = &entry.0.at.by;
+        let Some(key) = admit.key else {
+            return false;
+        };
+        let root = self.trust.root.as_ref();
+        if device == writer {
+            return root.is_some_and(|root| {
+                root.id == *writer && key == root.key && proof.signs(n, entry, &root.key)
+            });
+        }
+        if root.is_some_and(|root| root.id == *device) {
+            return false;
+        }
+        ledger.admitted.get(writer).is_some_and(|admission| {
+            admission.admits
+                && admission.at < entry.0.at
+                && admission.key.is_some_and(|key| proof.signs(n, entry, &key))
+        })
+    }
+
+    /// The ledger records kept, as a pool to read again.
+    fn ledger_pool(&self) -> Vec<Entry> {
+        self.records
+            .iter()
+            .filter(|(key, _)| key.ledger())
+            .flat_map(|(_, slot)| slot.values())
+            .map(|kept| (kept.record.clone(), Some(kept.signer)))
+            .collect()
+    }
+
+    /// Whether `remover` may remove `target` now: it stands, and the rule
+    /// of [`Trust::removal`] lets it ([`may_remove`]). A device that does
+    /// not stand yet may be removed by any that stands: the removal counts
+    /// once it is admitted, if it is ranked after the remover then.
+    pub fn may_remove(&self, remover: &DeviceId, target: &DeviceId) -> bool {
+        let Some(by) = self.ledger.admitted.get(remover) else {
+            return false;
+        };
+        match self.ledger.admitted.get(target) {
+            Some(held) => may_remove(self.trust.removal, (remover, &by.at), (target, &held.at)),
+            None => !self.is_removed(target),
+        }
+    }
+
+    /// Whether `a` is senior to `b`: both stand and `a` is ranked first.
+    pub fn senior(&self, a: &DeviceId, b: &DeviceId) -> bool {
+        self.ledger.senior(a, b)
+    }
+
+    /// The devices that stand now and would not if `device` were removed:
+    /// what it admitted, and so on down, that no device left standing
+    /// admitted too. Oldest first.
+    pub fn hangs_on(&self, device: &DeviceId) -> Vec<DeviceId> {
+        if !self.is_member(device) {
+            return Vec::new();
+        }
+        let pool = self.ledger_pool();
+        let proof = self.proof();
+        let after = self.read_ledger(&Facts::of(&pool), &proof, Some(device));
+        let mut gone: Vec<(&Stamp, &DeviceId)> = self
+            .ledger
+            .admitted
+            .iter()
+            .filter(|(id, _)| *id != device && !after.admitted.contains_key(*id))
+            .map(|(id, admission)| (&admission.at, id))
+            .collect();
+        gone.sort();
+        gone.into_iter().map(|(_, id)| id.clone()).collect()
     }
 
     /// Makes an edit as `me` at wall time `now_ms` and keeps it, signed
@@ -1014,12 +1362,17 @@ impl Household {
         value: Value,
     ) -> Result<Record, Refused> {
         let me = signer.id();
-        let root = self.trust.root.as_ref().map(|root| &root.id);
-        if !key.writable(me, root) {
+        let Some(root) = self.trust.root.clone() else {
+            return Err(Refused::Unsigned);
+        };
+        if !key.writable(me, Some(&root.id)) {
             return Err(Refused::NotYours);
         }
         if !key.reads(&value) {
             return Err(Refused::Shape);
+        }
+        if !whole_numbers(&value) {
+            return Err(Refused::Number);
         }
         if value.to_string().len() > MAX_VALUE_BYTES {
             return Err(Refused::TooLong);
@@ -1037,40 +1390,68 @@ impl Household {
         if about_removed {
             return Err(Refused::AboutRemoved);
         }
-        let may = match &key {
-            Key::Device(device, DeviceField::Joined) if device != me => self
-                .ledger
-                .admitted
-                .get(me)
-                .is_some_and(|admission| admission.admits),
-            Key::Device(device, DeviceField::Label) => self
-                .ledger
-                .admitted
+        let admitted = &self.ledger.admitted;
+        let admits = admitted.get(me).is_some_and(|admission| admission.admits);
+        let labels = |device: &DeviceId| {
+            admitted
                 .get(device)
-                .is_some_and(|admission| admission.by == *me),
-            _ => true,
+                .is_some_and(|admission| admission.by == *me)
         };
-        if !may {
-            return Err(Refused::NotYours);
+        match &key {
+            Key::Device(device, DeviceField::Joined) if device != me && !admits => {
+                return Err(Refused::NotYours);
+            }
+            Key::Device(device, DeviceField::Label) if !labels(device) => {
+                return Err(Refused::NotYours);
+            }
+            Key::Device(device, DeviceField::Removed) if device != me => {
+                if !admitted.contains_key(me) {
+                    return Err(Refused::NotYours);
+                }
+                if !self.may_remove(me, device) {
+                    return Err(Refused::Senior);
+                }
+            }
+            _ => {}
         }
         // Whatever the caller's clock says, this edit beats the last one
         // this device made to the key.
         if let Some(kept) = self.records.get(&key).and_then(|slot| slot.get(me)) {
             hlc.observe(&kept.record.at);
         }
-        for held in self
+        for (held, _) in self
             .pending
             .iter()
-            .filter(|held| held.key == key && held.at.by == *me)
+            .filter(|(held, _)| held.key == key && held.at.by == *me)
         {
             hlc.observe(&held.at);
         }
         let at = hlc.stamp(now_ms, me);
-        let record = signer.sign(self.trust.label, key, value, at);
+        let record = signer.sign(self.trust.label, &root.key, key, value, at);
         if !self.keep_own(&record, signer) {
             self.merge([record.clone()]);
         }
         Ok(record)
+    }
+
+    /// Counts `record` in (or, with `-1`, out of) its writer's usage.
+    fn note_use(&mut self, record: &Record, sign: isize) {
+        let bucket = self.bucket(&record.key);
+        let bytes = record_bytes(record);
+        let usage = self.usage.entry(record.at.by.clone()).or_default();
+        let step = |value: usize, by: usize| {
+            if sign < 0 {
+                value.saturating_sub(by)
+            } else {
+                value.saturating_add(by)
+            }
+        };
+        usage.count = step(usage.count, 1);
+        usage.bytes = step(usage.bytes, bytes);
+        if let Some(bucket) = bucket {
+            let held = usage.buckets.entry(bucket).or_default();
+            *held = step(*held, 1);
+        }
     }
 
     /// Keeps this device's own new record at once, when nothing about who
@@ -1083,28 +1464,30 @@ impl Household {
             .admitted
             .get(me)
             .is_some_and(|admission| admission.key == Some(signer.public()));
-        let kept: usize = self.records.values().map(BTreeMap::len).sum();
+        if !admitted || record.key.ledger() {
+            return false;
+        }
+        let usage = self.usage.get(me).cloned().unwrap_or_default();
         let bucket = self.bucket(&record.key);
-        let in_bucket = |bucket: usize| {
-            self.records
-                .iter()
-                .filter(|(key, slot)| self.bucket(key) == Some(bucket) && slot.contains_key(me))
-                .count()
-        };
-        let simple = admitted
-            && !record.key.ledger()
-            && kept < self.caps.records
-            && bucket.is_none_or(|bucket| in_bucket(bucket) < self.bound(bucket));
+        let simple = usage.count + 1 < self.caps.per_writer
+            && usage.bytes + record_bytes(record) < self.caps.bytes_per_writer
+            && bucket.is_none_or(|bucket| {
+                usage.buckets.get(&bucket).copied().unwrap_or(0) < self.bound(bucket)
+            });
         if !simple {
             return false;
         }
-        self.records.entry(record.key.clone()).or_default().insert(
+        let replaced = self.records.entry(record.key.clone()).or_default().insert(
             me.clone(),
             Kept {
                 record: record.clone(),
                 signer: signer.public(),
             },
         );
+        if let Some(old) = replaced {
+            self.note_use(&old.record, -1);
+        }
+        self.note_use(record, 1);
         true
     }
 
@@ -1161,7 +1544,12 @@ impl Household {
         let me = self.trust.signer.as_ref().map(Signer::id);
         let mut out: Vec<&Record> = self
             .records()
-            .chain(self.pending.iter().filter(|held| Some(&held.at.by) == me))
+            .chain(
+                self.pending
+                    .iter()
+                    .map(|(held, _)| held)
+                    .filter(|held| Some(&held.at.by) == me),
+            )
             .filter(|record| !seen.covers(&record.at))
             .collect();
         out.sort_by(|a, b| a.at.cmp(&b.at).then(a.key.cmp(&b.key)));
@@ -1188,52 +1576,70 @@ impl Household {
             .is_some_and(|kept| kept.record.same(record))
     }
 
-    /// The device admitted as `id` (removed or not), as the ledger reads it.
+    /// The admission that counts for `id`, while it stands.
     pub fn admission(&self, id: &DeviceId) -> Option<&Admission> {
         self.ledger.admitted.get(id)
     }
 
-    /// The record that counts for `key`: the newest one that reads, from
-    /// a writer admitted by then and not removed by then, about no removed
-    /// device, labels only from the device that admitted it.
+    /// The record that counts for `key`: the newest one that reads, from a
+    /// writer that stands, about a device that stands, labels only from the
+    /// device whose admission of it counts, and a guarded runner only as
+    /// handed on ([`Trust::guarded`]).
     fn current(&self, key: &Key) -> Option<&Record> {
-        let removed = &self.ledger.removed;
         if let Key::Device(device, _) = key {
-            if removed.contains_key(device) || !self.ledger.admitted.contains_key(device) {
+            if !self.is_member(device) {
                 return None;
             }
         }
         if key.ledger() {
             return None;
         }
-        self.records
+        let records = self
+            .records
             .get(key)?
             .values()
             .map(|kept| &kept.record)
             .filter(|record| key.reads(&record.value))
-            .filter(|record| self.counts(record))
-            .fold(None, |best: Option<&Record>, record| match best {
-                Some(best) if !record.beats(best) => Some(best),
-                _ => Some(record),
+            .filter(|record| self.counts(record));
+        if let Key::Runner(thing) = key {
+            if self.trust.guarded.contains(&thing.kind()) {
+                return self.handed_on(records.collect());
+            }
+        }
+        records.fold(None, |best: Option<&Record>, record| match best {
+            Some(best) if !record.beats(best) => Some(best),
+            _ => Some(record),
+        })
+    }
+
+    /// A guarded runner: of the claims that count (each writer's newest,
+    /// naming a device that stands, written by that device itself or by a
+    /// device senior to it), the most senior writer's. A junior device
+    /// cannot take the runner from a senior one or hand it to one senior to
+    /// itself; the runner hands it on by writing again; a senior takes it.
+    fn handed_on<'a>(&self, records: Vec<&'a Record>) -> Option<&'a Record> {
+        records
+            .into_iter()
+            .filter(|record| {
+                device_id(&record.value).is_some_and(|named| {
+                    self.is_member(&named)
+                        && (record.at.by == named || self.senior(&record.at.by, &named))
+                })
+            })
+            .reduce(|best, record| {
+                if self.senior(&record.at.by, &best.at.by) {
+                    record
+                } else {
+                    best
+                }
             })
     }
 
-    /// Whether `record`, kept, counts now: its writer was admitted by then
-    /// and not yet removed, and a label comes from the device's admitter.
+    /// Whether `record`, kept, counts now: its writer stands, and a label
+    /// comes from the device whose admission of the device counts.
     fn counts(&self, record: &Record) -> bool {
         let writer = &record.at.by;
-        let Some(admission) = self.ledger.admitted.get(writer) else {
-            return false;
-        };
-        if record.at.wall_ms.saturating_add(ADMIT_SLACK_MS) < admission.at.wall_ms {
-            return false;
-        }
-        if self
-            .ledger
-            .removed
-            .get(writer)
-            .is_some_and(|gone| record.at > *gone)
-        {
+        if !self.ledger.admitted.contains_key(writer) {
             return false;
         }
         match &record.key {
@@ -1246,15 +1652,21 @@ impl Household {
         }
     }
 
-    /// Whether `device` was removed from the household.
+    /// Whether a removal of `device` counts: it left, or a device that may
+    /// remove it did. A device that is void, or not admitted yet, is not
+    /// removed: it just does not belong.
     pub fn is_removed(&self, device: &DeviceId) -> bool {
         self.ledger.removed.contains_key(device)
     }
 
-    /// Whether `device` belongs to the household now: it was admitted and
-    /// not removed.
+    /// The device whose removal of `device` counts (itself, when it left).
+    pub fn removed_by(&self, device: &DeviceId) -> Option<&DeviceId> {
+        self.ledger.removed.get(device).map(|gone| &gone.by)
+    }
+
+    /// Whether `device` belongs to the household now: it stands.
     pub fn is_member(&self, device: &DeviceId) -> bool {
-        self.ledger.admitted.contains_key(device) && !self.is_removed(device)
+        self.ledger.admitted.contains_key(device)
     }
 
     /// The devices that belong to the household now, by id.
@@ -1262,7 +1674,6 @@ impl Household {
         self.ledger
             .admitted
             .iter()
-            .filter(|(id, _)| !self.is_removed(id))
             .map(|(id, admission)| {
                 let field = |field| {
                     self.current(&Key::Device(id.clone(), field))
@@ -1306,24 +1717,43 @@ impl Household {
         })
     }
 
+    /// The device each writer that stands names as the runner of `thing`,
+    /// newest first: what each says, whether or not it counts.
+    pub fn runner_claims(&self, thing: &Thing) -> Vec<(DeviceId, DeviceId)> {
+        let key = Key::Runner(thing.clone());
+        let mut claims: Vec<&Record> = self
+            .records
+            .get(&key)
+            .map(|slot| {
+                slot.values()
+                    .map(|kept| &kept.record)
+                    .filter(|record| self.counts(record))
+                    .collect()
+            })
+            .unwrap_or_default();
+        claims.sort_by(|a, b| b.at.cmp(&a.at));
+        claims
+            .into_iter()
+            .filter_map(|record| Some((record.at.by.clone(), device_id(&record.value)?)))
+            .collect()
+    }
+
     /// The value that counts for `key`, by the rules every reader here
-    /// uses: the newest record that reads, from a writer not removed by
-    /// then, about no removed device. For a key an application adds
+    /// uses: the newest record that reads, from a writer that stands, about
+    /// a device that stands. For a key an application adds
     /// ([`Key::Other`]), this is how it reads its own records back.
     pub fn value(&self, key: &Key) -> Option<&Value> {
         self.current(key).map(|record| &record.value)
     }
 
     /// Every writer's record for `key` that counts now, oldest first: each
-    /// writer's newest, from a writer admitted by then and not removed by
-    /// then, whatever its value's shape. For an application whose rule for
-    /// a key of its own ([`Key::Other`]) is not "the newest wins": it reads
-    /// them all and picks.
+    /// writer's newest, from a writer that stands, whatever its value's
+    /// shape. For an application whose rule for a key of its own
+    /// ([`Key::Other`]) is not "the newest wins": it reads them all and
+    /// picks.
     pub fn counted(&self, key: &Key) -> Vec<&Record> {
         if let Key::Device(device, _) = key {
-            if self.ledger.removed.contains_key(device)
-                || !self.ledger.admitted.contains_key(device)
-            {
+            if !self.is_member(device) {
                 return Vec::new();
             }
         }
@@ -1357,7 +1787,7 @@ impl Household {
         if by == to {
             return true;
         }
-        if self.is_removed(to) || self.is_removed(by) {
+        if !self.is_member(to) || !self.is_member(by) {
             return false;
         }
         self.current(&Key::Grant {
@@ -1366,32 +1796,6 @@ impl Household {
         })
         .is_some_and(|record| record.value == Value::Bool(true))
     }
-}
-
-/// Counts `device` removed by `writer` at `at`, unless it is the device
-/// kept in so the household is never left with no one to admit others.
-#[allow(clippy::too_many_arguments)]
-fn remove(
-    ledger: &mut Ledger,
-    removed_by: &mut BTreeMap<DeviceId, DeviceId>,
-    used: &mut BTreeSet<PublicKey>,
-    writer: &DeviceId,
-    device: &DeviceId,
-    at: &Stamp,
-    kept_in: Option<&DeviceId>,
-) {
-    if kept_in == Some(device) || ledger.removed.contains_key(device) {
-        return;
-    }
-    if let Some(key) = ledger
-        .admitted
-        .get(device)
-        .and_then(|admission| admission.key)
-    {
-        used.insert(key);
-    }
-    ledger.removed.insert(device.clone(), at.clone());
-    removed_by.insert(device.clone(), writer.clone());
 }
 
 /// A record as one, whoever passed it on.
@@ -1403,21 +1807,12 @@ fn identity(record: &Record) -> Identity {
 
 /// For each key and writer, the newest record; the others go: the writer
 /// replaced them.
-///
-/// An admission is the exception: a writer's first admission of a device
-/// with a key stands for good (one without a key gives way to one with),
-/// so writing it again later can neither change the device's key nor bring
-/// it back after a removal.
 fn newest_per_slot(list: Vec<Kept>) -> Vec<Kept> {
     let mut slots: BTreeMap<(Key, DeviceId), Kept> = BTreeMap::new();
     for kept in list {
-        let wins = match slots.get(&kept.record.slot()) {
-            None => true,
-            Some(held) if matches!(kept.record.key, Key::Device(_, DeviceField::Joined)) => {
-                first_admission(&kept.record, &held.record)
-            }
-            Some(held) => kept.record.beats(&held.record),
-        };
+        let wins = slots
+            .get(&kept.record.slot())
+            .is_none_or(|held| kept.record.beats(&held.record));
         if wins {
             slots.insert(kept.record.slot(), kept);
         }
@@ -1425,36 +1820,22 @@ fn newest_per_slot(list: Vec<Kept>) -> Vec<Kept> {
     slots.into_values().collect()
 }
 
-/// Whether admission `a` stands over `b`, of the same device by the same
-/// writer: one with a key over one without, then the earlier.
-fn first_admission(a: &Record, b: &Record) -> bool {
-    let keyed = |record: &Record| admit(&record.value).is_some_and(|admit| admit.key.is_some());
-    match (keyed(a), keyed(b)) {
-        (true, false) => true,
-        (false, true) => false,
-        _ => b.beats(a),
+/// Whether every number in `value` is a whole number that fits 64 bits:
+/// the numbers every build parses and writes back alike.
+fn whole_numbers(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => number.is_i64() || number.is_u64(),
+        Value::Array(items) => items.iter().all(whole_numbers),
+        Value::Object(members) => members.values().all(whole_numbers),
+        Value::Null | Value::Bool(_) | Value::String(_) => true,
     }
 }
 
-/// The most records each writer keeps so that all writers together keep
-/// at most `cap`: every writer with fewer keeps all of its own.
-fn fair_share(counts: impl Iterator<Item = usize>, cap: usize) -> usize {
-    let mut counts: Vec<usize> = counts.collect();
-    if counts.iter().sum::<usize>() <= cap {
-        return usize::MAX;
-    }
-    counts.sort_unstable();
-    let mut left = cap;
-    let mut writers = counts.len();
-    for count in counts {
-        let even = left / writers;
-        if count > even {
-            return even;
-        }
-        left -= count;
-        writers -= 1;
-    }
-    usize::MAX
+/// The bytes `record` takes as JSON.
+fn record_bytes(record: &Record) -> usize {
+    serde_json::to_vec(record)
+        .map(|bytes| bytes.len())
+        .unwrap_or(0)
 }
 
 /// A value as compact JSON text, which orders values that tie on a stamp.

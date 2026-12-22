@@ -290,6 +290,8 @@ fn trust(root: Option<Root>, signer: &Signer) -> Trust {
         root,
         signer: Some(signer.clone()),
         families: &[],
+        removal: hushall::Removal::OlderRemovesNewer,
+        guarded: &[],
     }
 }
 
@@ -1112,6 +1114,13 @@ impl Inner {
     /// ago. They go straight onto the wire; its own copy never holds them.
     fn lie(&self, lie: Lie) -> Result<Value, String> {
         let now = self.household_clock().wall_ms();
+        let house = self
+            .household()
+            .trust()
+            .root
+            .as_ref()
+            .map(|root| root.key)
+            .ok_or_else(|| "no household yet".to_owned())?;
         let records: Vec<Value> = lie
             .records
             .into_iter()
@@ -1122,7 +1131,9 @@ impl Inner {
                     n: 0,
                     by: told.by,
                 };
-                let record = self.signer.sign(SCHEME.record_label, key, told.value, at);
+                let record = self
+                    .signer
+                    .sign(SCHEME.record_label, &house, key, told.value, at);
                 serde_json::to_value(record).map_err(|e| e.to_string())
             })
             .collect::<Result<_, String>>()?;

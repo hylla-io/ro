@@ -8,6 +8,9 @@ import type {
   SyncLinkStart,
   SyncLinkState,
   SyncRemoved,
+  SyncRemoveOutcome,
+  SyncRemovePlan,
+  SyncRooms,
   SyncStatus,
 } from "$shared/ipc/bindings";
 import { devices } from "$domain/devices";
@@ -18,6 +21,18 @@ import SyncPage from "../components/sections/SyncPage.svelte";
 const LINK =
   "ro-sync://pair?v=1&mac=m1&device=dev-ipad&host=mac.tail.ts.net&ips=100.64.0.1&port=47821&secret=s3cr3t";
 
+const noRooms = vi.hoisted(() => (): SyncRooms => ({
+  offered: false,
+  keeper: null,
+  on: false,
+  pending: 0,
+  reach: null,
+  last_ok: null,
+  own: [],
+  claimed: false,
+  claimed_by: null,
+}));
+
 const native = vi.hoisted(() => ({
   status: vi.fn(),
   setEnabled: vi.fn(),
@@ -25,7 +40,12 @@ const native = vi.hoisted(() => ({
   state: vi.fn(),
   cancel: vi.fn(async (_id: string) => true),
   approve: vi.fn(),
-  remove: vi.fn(async (_id: string) => true),
+  remove: vi.fn(async (_id: string, _keep: string[]): Promise<SyncRemoveOutcome> => ({
+    kind: "done",
+  })),
+  plan: vi.fn(async (_id: string): Promise<SyncRemovePlan> => ({ allowed: true, added: [] })),
+  startOver: vi.fn(async () => true),
+  rooms: vi.fn(async (): Promise<SyncRooms> => noRooms()),
   modal: vi.fn(async (_open: boolean) => {}),
   removed: vi.fn(async (): Promise<SyncRemoved[]> => []),
   restore: vi.fn(async (_id: string) => true),
@@ -45,6 +65,8 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncLinkCancel: native.cancel,
     syncLinkApprove: native.approve,
     syncDeviceRemove: native.remove,
+    syncDeviceRemovePlan: native.plan,
+    syncStartOver: native.startOver,
     chromeModal: native.modal,
     syncRemoved: native.removed,
     syncRestore: native.restore,
@@ -53,15 +75,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncJoinState: native.joinState,
     syncJoinCancel: native.joinCancel,
     agentWorkStatus: async () => ({ computers: [], failed: false }),
-    syncRooms: async () => ({
-      offered: false,
-      keeper: null,
-      on: false,
-      pending: 0,
-      reach: null,
-      last_ok: null,
-      own: [],
-    }),
+    syncRooms: native.rooms,
   });
 });
 
@@ -122,6 +136,10 @@ const asks = (overrides: Partial<SyncLinkRequest> = {}): SyncLinkState => ({
 });
 
 beforeEach(() => {
+  native.remove.mockResolvedValue({ kind: "done" });
+  native.plan.mockResolvedValue({ allowed: true, added: [] });
+  native.startOver.mockResolvedValue(true);
+  native.rooms.mockResolvedValue(noRooms());
   native.removed.mockResolvedValue([]);
   native.restore.mockResolvedValue(true);
   native.status.mockResolvedValue(status());
@@ -434,7 +452,8 @@ test("Remove asks first, then unlinks the device", async () => {
   expect(native.remove).not.toHaveBeenCalled();
   native.status.mockResolvedValue(status({ devices: [] }));
   await dialog.getByRole("button", { name: "Remove" }).click();
-  expect(native.remove).toHaveBeenCalledWith("dev-iphone");
+  expect(native.plan).toHaveBeenCalledWith("dev-iphone");
+  expect(native.remove).toHaveBeenCalledWith("dev-iphone", []);
   await expect.element(page.getByText("No device is linked yet.")).toBeVisible();
 });
 
@@ -785,12 +804,53 @@ test("devices linked elsewhere say how they stand, and Remove takes them off eve
           state: "awake",
           last_seen: minutesAgo(1),
           via: null,
+          here_first: false,
         },
-        { id: "o-2", name: "Air", kind: "mac", state: "away", last_seen: minutesAgo(5), via: null },
-        { id: "o-3", name: null, kind: "linux", state: "away", last_seen: null, via: null },
-        { id: "o-4", name: "Den", kind: "windows", state: "refused", last_seen: null, via: null },
-        { id: "o-5", name: "Loft", kind: "mac", state: "sync_off", last_seen: null, via: null },
-        { id: "o-6", name: "Sofa", kind: "ipad", state: "through", last_seen: null, via: "Studio" },
+        {
+          id: "o-2",
+          name: "Air",
+          kind: "mac",
+          state: "away",
+          last_seen: minutesAgo(5),
+          via: null,
+          here_first: false,
+        },
+        {
+          id: "o-3",
+          name: null,
+          kind: "linux",
+          state: "away",
+          last_seen: null,
+          via: null,
+          here_first: false,
+        },
+        {
+          id: "o-4",
+          name: "Den",
+          kind: "windows",
+          state: "refused",
+          last_seen: null,
+          via: null,
+          here_first: false,
+        },
+        {
+          id: "o-5",
+          name: "Loft",
+          kind: "mac",
+          state: "sync_off",
+          last_seen: null,
+          via: null,
+          here_first: false,
+        },
+        {
+          id: "o-6",
+          name: "Sofa",
+          kind: "ipad",
+          state: "through",
+          last_seen: null,
+          via: "Studio",
+          here_first: false,
+        },
       ],
     }),
   );
@@ -814,7 +874,7 @@ test("devices linked elsewhere say how they stand, and Remove takes them off eve
     .element(dialog)
     .toHaveAccessibleDescription(/^It comes off every computer and stops syncing\./u);
   await dialog.getByRole("button", { name: "Remove" }).click();
-  expect(native.remove).toHaveBeenCalledWith("o-4");
+  expect(native.remove).toHaveBeenCalledWith("o-4", []);
   await expect.poll(() => notices.notice()?.text).toBe("Removed Den");
 });
 
@@ -834,6 +894,7 @@ test("a computer that joined another shows only what it can do", async () => {
           state: "awake",
           last_seen: minutesAgo(1),
           via: null,
+          here_first: false,
         },
       ],
     }),
@@ -878,6 +939,7 @@ test("on a computer that joined another, Remove says when the removal takes hold
           state: "awake",
           last_seen: minutesAgo(1),
           via: null,
+          here_first: false,
         },
         {
           id: "o-2",
@@ -886,6 +948,7 @@ test("on a computer that joined another, Remove says when the removal takes hold
           state: "through",
           last_seen: null,
           via: "my-mac",
+          here_first: false,
         },
       ],
     }),
@@ -906,7 +969,17 @@ test("on the computer that keeps the rooms, Remove makes no promise about waitin
   native.status.mockResolvedValue(
     status({
       keeper: "Studio Mac",
-      others: [{ id: "o-2", name: "Air", kind: "mac", state: "away", last_seen: null, via: null }],
+      others: [
+        {
+          id: "o-2",
+          name: "Air",
+          kind: "mac",
+          state: "away",
+          last_seen: null,
+          via: null,
+          here_first: false,
+        },
+      ],
     }),
   );
   await render(SyncPage);
@@ -915,4 +988,218 @@ test("on the computer that keeps the rooms, Remove makes no promise about waitin
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(/^It comes off every computer and stops syncing\. History/u);
+});
+
+const studio = (overrides: Partial<SyncStatus["others"][number]> = {}) => ({
+  id: "o-1",
+  name: "my-studio",
+  kind: "mac",
+  state: "away" as const,
+  last_seen: null,
+  via: null,
+  here_first: false,
+  ...overrides,
+});
+
+test("Remove lists the devices added from it, all kept, and sends only the ones still checked", async () => {
+  native.status.mockResolvedValue(status({ devices: [], others: [studio()] }));
+  native.plan.mockResolvedValue({
+    allowed: true,
+    added: [
+      { id: "a-1", name: "my-air", kind: "mac" },
+      { id: "a-2", name: null, kind: "iphone" },
+      { id: "a-3", name: null, kind: null },
+    ],
+  });
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove my-studio" }).click();
+  expect(native.plan).toHaveBeenCalledWith("o-1");
+  const dialog = page.getByRole("dialog", { name: "Remove my-studio?" });
+  const group = dialog.getByRole("group", {
+    name: "These were added from my-studio: my-air, iPhone, and Unnamed device. Keep them?",
+  });
+  await expect.element(group).toBeVisible();
+  await expect.element(dialog.getByText("Uncheck a device you do not know.")).toBeVisible();
+  const air = group.getByRole("checkbox", { name: "my-air" });
+  const phone = group.getByRole("checkbox", { name: "iPhone" });
+  const unnamed = group.getByRole("checkbox", { name: "Unnamed device" });
+  for (const box of [air, phone, unnamed]) await expect.element(box).toBeChecked();
+  // Real checkboxes, walked and changed from the keyboard.
+  (air.element() as HTMLElement).focus();
+  await pressTab();
+  await expect.element(phone).toHaveFocus();
+  await userEvent.keyboard(" ");
+  await expect.element(phone).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  expect(native.remove).toHaveBeenCalledWith("o-1", ["a-1", "a-3"]);
+  await expect.poll(() => notices.notice()?.text).toBe("Removed my-studio");
+});
+
+test("with nothing added from it, the dialog asks as before and keeps none", async () => {
+  native.status.mockResolvedValue(status({ devices: [], others: [studio()] }));
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove my-studio" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove my-studio?" });
+  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByRole("checkbox")).not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  expect(native.remove).toHaveBeenCalledWith("o-1", []);
+});
+
+test("a device that was here first offers no Remove and says why in words", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [],
+      others: [
+        studio({ here_first: true }),
+        studio({ id: "o-2", name: null, kind: "linux", here_first: true }),
+        studio({ id: "o-3", name: "my-air" }),
+      ],
+    }),
+  );
+  await render(SyncPage);
+  await expect
+    .element(
+      page.getByText(
+        "my-studio was here first. Only it, or a device added before it, can remove it.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "This device was here first. Only it, or a device added before it, can remove it.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Remove my-studio" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Remove Another computer" }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Remove my-air" })).toBeVisible();
+});
+
+test("a plan that says no opens no dialog and says why", async () => {
+  native.status.mockResolvedValue(status({ devices: [], others: [studio()] }));
+  native.plan.mockResolvedValue({ allowed: false, added: [] });
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove my-studio" }).click();
+  await expect
+    .poll(() => notices.notice()?.text)
+    .toBe(
+      "This computer cannot remove my-studio: my-studio was here first. To cut it off, use Start over on a device you still have.",
+    );
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.remove).not.toHaveBeenCalled();
+});
+
+test("each answer to a removal is said in words", async () => {
+  const cases: [SyncRemoveOutcome, string][] = [
+    [
+      { kind: "here_first", name: "my-studio" },
+      "This computer cannot remove my-studio: my-studio was here first. To cut it off, use Start over on a device you still have.",
+    ],
+    [
+      { kind: "here_first", name: null },
+      "This computer cannot remove my-air: my-air was here first. To cut it off, use Start over on a device you still have.",
+    ],
+    [{ kind: "unknown" }, "That device is no longer here."],
+  ];
+  for (const [outcome, words] of cases) {
+    native.status.mockResolvedValue(status({ devices: [], others: [studio({ name: "my-air" })] }));
+    native.remove.mockResolvedValueOnce(outcome);
+    const screen = await render(SyncPage);
+    await page.getByRole("button", { name: "Remove my-air" }).click();
+    const dialog = page.getByRole("dialog", { name: "Remove my-air?" });
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect.poll(() => notices.notice()?.text).toBe(words);
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    screen.unmount();
+  }
+
+  native.status.mockResolvedValue(status({ devices: [], others: [studio({ name: "my-air" })] }));
+  native.remove.mockResolvedValueOnce({ kind: "failed" });
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove my-air" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove my-air?" });
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("The device was not removed. Try again.");
+});
+
+const START_OVER =
+  "Start over makes a new group with only this computer in it. Every other device stops syncing with this computer until you add it again. Your rooms and history stay on this computer.";
+
+test("Start over asks in plain words, then makes a new group and reads the page again", async () => {
+  native.status.mockResolvedValue(status({ others: [studio()] }));
+  await render(SyncPage);
+  const button = page.getByRole("button", { name: "Start over" });
+  (button.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog", { name: "Start over?" });
+  await expect.element(dialog).toHaveAccessibleDescription(START_OVER);
+  // Cancel changes nothing.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(native.startOver).not.toHaveBeenCalled();
+  await expect.element(button).toHaveFocus();
+
+  const reads = native.status.mock.calls.length;
+  native.status.mockResolvedValue(status({ devices: [], others: [] }));
+  await button.click();
+  await page
+    .getByRole("dialog", { name: "Start over?" })
+    .getByRole("button", { name: "Start over" })
+    .click();
+  expect(native.startOver).toHaveBeenCalledTimes(1);
+  await expect
+    .poll(() => notices.notice()?.text)
+    .toBe("Started over. This computer is in a new group on its own.");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.poll(() => native.status.mock.calls.length).toBeGreaterThan(reads);
+  // Alone again: nothing to start over from.
+  await expect.element(page.getByRole("button", { name: "Start over" })).not.toBeInTheDocument();
+});
+
+test("on a computer that follows another's rooms, Start over says the rooms stay", async () => {
+  native.status.mockResolvedValue(status({ hosts: false, keeper: "my-mac", devices: [] }));
+  native.rooms.mockResolvedValue({ ...noRooms(), offered: true, on: true, keeper: "my-mac" });
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "Start over?" }))
+    .toHaveAccessibleDescription(`${START_OVER} The rooms from my-mac stay here as your own.`);
+});
+
+test("a computer that only could follow, or does not, hears no word about rooms", async () => {
+  native.status.mockResolvedValue(status({ hosts: false, keeper: "my-mac", devices: [] }));
+  native.rooms.mockResolvedValue({ ...noRooms(), offered: true, on: false, keeper: "my-mac" });
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "Start over?" }))
+    .toHaveAccessibleDescription(START_OVER);
+});
+
+test("Start over that fails says nothing changed and keeps the dialog", async () => {
+  native.startOver.mockResolvedValue(false);
+  await render(SyncPage);
+  const before = notices.notice();
+  await page.getByRole("button", { name: "Start over" }).click();
+  const dialog = page.getByRole("dialog", { name: "Start over?" });
+  await dialog.getByRole("button", { name: "Start over" }).click();
+  await expect
+    .element(dialog.getByRole("status"))
+    .toHaveTextContent("Could not start over. Nothing changed.");
+  // Nothing new is said as done.
+  expect(notices.notice()).toBe(before);
+});
+
+test("a computer alone shows no Start over", async () => {
+  native.status.mockResolvedValue(status({ devices: [], others: [], keeper: null }));
+  await render(SyncPage);
+  await expect.element(page.getByText("No device is linked yet.")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Start over" })).not.toBeInTheDocument();
 });

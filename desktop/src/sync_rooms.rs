@@ -339,6 +339,11 @@ pub(crate) struct SyncRooms {
     pub(crate) last_ok: Option<i64>,
     /// This computer's own rooms: every room it shows while off.
     pub(crate) own: Vec<SyncOwnRoom>,
+    /// Another computer now says it keeps the rooms, while this one still
+    /// follows `keeper`. This computer never moves to it by itself.
+    pub(crate) claimed: bool,
+    /// That computer's name, when it gave one.
+    pub(crate) claimed_by: Option<String>,
 }
 
 fn pages(space: &ro_sync::library::LibSpace) -> u32 {
@@ -383,6 +388,8 @@ fn view_of(following: &Following, keeper: Option<String>, rooms: Option<&Library
             .map(SyncRoomsReach::from),
         last_ok: following.last_ok,
         own,
+        claimed: false,
+        claimed_by: None,
     }
 }
 
@@ -404,14 +411,59 @@ fn rooms_now() -> SyncRooms {
         // Joined none, or keeps the rooms itself.
         return SyncRooms::default();
     };
-    // Rooms followed on a computer this one no longer joins are not shown
-    // as on.
-    let following = if following.keeper.as_deref() == Some(link.mac_id.as_str()) {
-        following
-    } else {
-        Following::default()
-    };
-    view_of(&following, name, rooms.as_ref())
+    shown(
+        &following,
+        (&link.mac_id, name),
+        |followed| link_name(&sidecar, followed),
+        rooms.as_ref(),
+    )
+}
+
+/// What Settings shows when the household names `claimant` (its link's id
+/// and its name) as the keeper. Another computer that says it keeps the
+/// rooms now, while this one follows the one its person chose: both are
+/// said, and this one keeps following the chosen one. Only its person
+/// moves it (turn off, then on).
+fn shown(
+    following: &Following,
+    claimant: (&str, Option<String>),
+    name_of: impl FnOnce(&str) -> Option<String>,
+    rooms: Option<&Library>,
+) -> SyncRooms {
+    let (claimant, name) = claimant;
+    match following.keeper.as_deref() {
+        Some(followed) if following.on && followed != claimant => SyncRooms {
+            claimed: true,
+            claimed_by: name,
+            ..view_of(following, name_of(followed), rooms)
+        },
+        Some(followed) if followed == claimant => view_of(following, name, rooms),
+        _ => view_of(&Following::default(), name, rooms),
+    }
+}
+
+/// The name of the computer this one keeps link `mac_id` to, as the
+/// household lists it.
+fn link_name(sidecar: &Sidecar, mac_id: &str) -> Option<String> {
+    let household = household::read(sidecar).ok()?;
+    sidecar
+        .kept_links()
+        .ok()?
+        .into_iter()
+        .find(|kept| kept.link.mac_id == mac_id)?
+        .member
+        .and_then(|member| hushall::DeviceId::new(member).ok())
+        .and_then(|member| household.device(&member))
+        .and_then(|device| device.shown_name().map(str::to_owned))
+}
+
+/// Stops following at once, after Start over cut the link: the rooms the
+/// browser shows stay as they are, now this computer's own. What waited
+/// for the keeper is dropped: it can no longer be sent.
+pub(crate) fn stop_following() {
+    *lock(state()) = Following::default();
+    save();
+    nudge();
 }
 
 fn set_on(on: bool) -> SyncRooms {

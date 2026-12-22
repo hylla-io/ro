@@ -4,6 +4,15 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 
 ## Unreleased
 
+- Seniority (breaking). Each device has a fixed place by its admission. `may_remove` and `Removal` (`OlderRemovesNewer`, the default, or `AnyRemovesAny`), set in `Trust::removal`: a removal counts only by the device itself or a senior that stands; the first device is removed only by itself. The old rescue of the last admitting device is gone. `Household::may_remove`, `senior`, `hangs_on`, `removed_by` and `runner_claims` are new. `Refused::Senior` refuses a removal this device may not write.
+- What a removed device admitted is void, recursively, unless a device that stands admitted the same id and key. A second key for a device that stands is ignored; the more senior admitter wins. An admission needs a key. `MAX_MEMBERS` counts devices that stand.
+- The records of a removed or voided writer no longer count. A writer's records count from its admission until it leaves; `ADMIT_SLACK_MS` is gone.
+- `Refused::Backdated` and `MAX_BEHIND_MS` are gone: order of arrival decides nothing now. A record far in the future still waits.
+- Per-writer bounds only: `MAX_PER_WRITER` (1024) and `MAX_BYTES_PER_WRITER` (360 KiB); `MAX_RECORDS` is `MAX_MEMBERS × MAX_PER_WRITER`. The fair share between writers is gone.
+- The signing input (breaking) covers the household's id, the first device's public key: `signing_input`, `Signer::sign` and `signed_by` take it. Vectors updated.
+- `Refused::Number`: a value with a number that is not whole is refused at write and at merge.
+- `Trust::guarded`: runner things whose claim counts only from the device named or one senior to it; the most senior claim wins.
+
 - Signed records. `Record` gains an optional `sig`. `Household::merge` keeps only records signed by their writer's admitted key (`Refused::Unsigned`), and `Household::load` forgets old unsigned rows from the `Store`. A household trusts a `Trust` (its `Root`, the first device and its key, and this device's `Signer`): `Household::trusting`; `Household::new` trusts nothing. `Household::write` signs with the trust's signer; `write_as` signs as a given `Signer`.
 - Admission: `device/<id>/joined` now holds an `Admit` (`{key, kind, admits}`). The first device admits itself; only an admitted device with `admits` admits others; a device's kind comes from its admission; a key used once is never admitted again; at most `MAX_MEMBERS` admissions count. `Household::admission` reads one.
 - Writers: a label only by the device's admitter, a grant only by its giver, an unknown key only by a member and at most `MAX_OTHER_PER_WRITER` per writer. A writer's records count from its admission (`ADMIT_SLACK_MS` of slack) to its removal.

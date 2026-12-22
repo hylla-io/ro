@@ -33,6 +33,8 @@ const rooms = (overrides: Partial<SyncRooms> = {}): SyncRooms => ({
   reach: null,
   last_ok: null,
   own: [desk, garden],
+  claimed: false,
+  claimed_by: null,
   ...overrides,
 });
 
@@ -197,3 +199,37 @@ async function userPress() {
   const { userEvent } = await import("vitest/browser");
   await userEvent.keyboard("{Enter}");
 }
+
+test("another computer that says it keeps the rooms is named, and nothing moves by itself", async () => {
+  native.rooms.mockResolvedValue(
+    rooms({ on: true, reach: "ok", claimed: true, claimed_by: "my-studio" }),
+  );
+  const screen = await render(RoomsGroup);
+  await expect
+    .element(page.getByRole("status"))
+    .toHaveTextContent(
+      "my-studio now says it keeps the rooms. This computer still follows my-mac.",
+    );
+  // Still the keeper's rooms; no button offers the other computer.
+  await expect.element(page.getByText("This computer shows the rooms my-mac keeps.")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Stop using my-mac’s rooms" }))
+    .toBeVisible();
+  expect(native.use).not.toHaveBeenCalled();
+  screen.unmount();
+
+  native.rooms.mockResolvedValue(rooms({ on: true, reach: "ok", claimed: true }));
+  await render(RoomsGroup);
+  await expect
+    .element(page.getByRole("status"))
+    .toHaveTextContent(
+      "Another computer now says it keeps the rooms. This computer still follows my-mac.",
+    );
+});
+
+test("with no claim the status says nothing", async () => {
+  native.rooms.mockResolvedValue(rooms({ on: true, reach: "ok" }));
+  await render(RoomsGroup);
+  await expect.element(page.getByText("This computer shows the rooms my-mac keeps.")).toBeVisible();
+  await expect.element(page.getByRole("status")).toHaveTextContent("");
+});

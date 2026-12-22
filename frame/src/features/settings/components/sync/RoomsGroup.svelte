@@ -30,6 +30,14 @@
   const READ_EVERY_MS = 5000;
 
   const name = $derived(rooms?.keeper ?? m.sync_other_unnamed());
+  // Another computer says it keeps the rooms; this one never moves by itself.
+  const claim = $derived(
+    !rooms?.claimed
+      ? ""
+      : rooms.claimed_by
+        ? m.sync_rooms_claimed({ name: rooms.claimed_by, keeper: name })
+        : m.sync_rooms_claimed_unnamed({ keeper: name }),
+  );
 
   async function read() {
     const at = ++epoch;
@@ -185,6 +193,7 @@
         </Button>
       {/if}
     </div>
+    <p class="claimed" role="status">{claim}</p>
   </SettingsGroup>
 
   {#if rooms.on && rooms.own.length > 0}
@@ -328,6 +337,17 @@
 
   .copy .error {
     color: var(--color-danger);
+  }
+
+  .claimed {
+    margin: 0;
+    color: var(--color-text);
+    font-size: var(--text-label);
+    line-height: 1.5;
+  }
+
+  .claimed:not(:empty) {
+    padding: 0 18px 12px 58px;
   }
 
   .more {

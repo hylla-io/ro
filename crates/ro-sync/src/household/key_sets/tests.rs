@@ -467,6 +467,85 @@ mod edits {
         Household::load(sidecar).unwrap()
     }
 
+    /// Item 1 of the second round: a key typed here is tied to the server
+    /// its set named then. When the set names another server (a lying
+    /// computer's edit, say), the key is not used, and this computer no
+    /// longer says it holds the set, until its person types the key again.
+    #[test]
+    fn a_key_is_used_only_for_the_server_it_was_typed_for() {
+        let (sidecar, _, _) = two();
+        let clock = clock();
+        let set = add(&sidecar, &me(), "Home", &clock).unwrap();
+        let at = |endpoint: &str| SetProvider {
+            provider: "compatible".into(),
+            endpoint: Some(endpoint.into()),
+            models: vec!["m".into()],
+        };
+        set_providers(
+            &sidecar,
+            &me(),
+            &set,
+            vec![at("https://models.example.ts.net/v1")],
+            &clock,
+        )
+        .unwrap();
+        let keys = held(&[(set.as_str(), "compatible")]);
+        let server =
+            |sidecar: &Sidecar| key_server(sidecar, &household(sidecar), &set, "compatible");
+        // Typed before keys were tied to a server: not used.
+        assert_eq!(
+            server(&sidecar),
+            KeyServer::Changed {
+                host: Some("models.example.ts.net".into())
+            }
+        );
+        let read = household(&sidecar);
+        let bound = ForServer {
+            keys: &keys,
+            sidecar: &sidecar,
+            household: &read,
+        };
+        assert!(!bound.holds(&set, "compatible"));
+        // Typed again for this server: used.
+        let now = server_of(&super::set(&read, &set).unwrap(), "compatible").unwrap();
+        sidecar.bind_set_key(&set, "compatible", &now).unwrap();
+        assert_eq!(server(&sidecar), KeyServer::Same);
+        assert!(ForServer {
+            keys: &keys,
+            sidecar: &sidecar,
+            household: &household(&sidecar),
+        }
+        .holds(&set, "compatible"));
+        // The set now names another server: the key is not used, and the
+        // person is told where it points.
+        set_providers(
+            &sidecar,
+            &me(),
+            &set,
+            vec![at("http://100.64.0.1:8080/v1")],
+            &clock,
+        )
+        .unwrap();
+        assert_eq!(
+            server(&sidecar),
+            KeyServer::Changed {
+                host: Some("100.64.0.1".into())
+            }
+        );
+        let read = household(&sidecar);
+        assert!(!ForServer {
+            keys: &keys,
+            sidecar: &sidecar,
+            household: &read,
+        }
+        .holds(&set, "compatible"));
+        // A provider the set does not name: nothing to say.
+        assert_eq!(
+            key_server(&sidecar, &read, &set, "open_ai"),
+            KeyServer::Unknown
+        );
+    }
+
     #[test]
     fn a_lone_computer_keeps_no_key_set_records() {
         let sidecar = Sidecar::in_memory().unwrap();
@@ -773,13 +852,20 @@ mod a_member_that_lies {
     #[test]
     fn once_its_computer_is_removed_others_may_change_it() {
         let mut book = three();
-        book.set("mac", "s1", "On my-mac", mine_only())
+        let on_air = json!({
+            "providers": [{ "provider": "compatible", "endpoint": "http://localhost:11434/v1" }],
+            "local": "air"
+        });
+        // The set is named on my-mac and made local to my-air by my-air.
+        // my-mac (added first) removes my-air; then my-mini may change it.
+        book.put("mac", set_key("s1", "name"), json!("On my-air"))
+            .put("air", set_key("s1", "providers"), on_air)
             .put(
-                "air",
-                Key::Device(id("mac"), DeviceField::Removed),
+                "mac",
+                Key::Device(id("air"), DeviceField::Removed),
                 json!(true),
             )
-            .put("air", set_key("s1", "providers"), openai());
+            .put("mini", set_key("s1", "providers"), openai());
         let read = set(&copy(&book), "s1").unwrap();
         assert_eq!(
             (read.local_to, read.providers[0].provider.as_str()),
@@ -804,8 +890,10 @@ mod a_member_that_lies {
         // Made by hand and sent: refused at merge, signed as itself or
         // stamped as the other.
         let air = book.signer("air");
+        let house = book.household.trust().root.clone().unwrap().key;
         let as_itself = air.sign(
             crate::auth::SCHEME.record_label,
+            &house,
             Key::Device(id("mini"), DeviceField::Abilities),
             json!(["keys:s1"]),
             hushall::Stamp {
@@ -816,6 +904,7 @@ mod a_member_that_lies {
         );
         let as_mini = air.sign(
             crate::auth::SCHEME.record_label,
+            &house,
             Key::Device(id("mini"), DeviceField::Abilities),
             json!(["keys:s1"]),
             hushall::Stamp {

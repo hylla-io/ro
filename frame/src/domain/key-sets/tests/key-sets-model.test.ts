@@ -5,6 +5,7 @@ import {
   inputs,
   onlyText,
   roomsText,
+  serverChangedText,
   standingText,
   withChange,
   withProvider,
@@ -16,12 +17,21 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
     id: "s1",
     name: "Work keys",
     providers: [
-      { provider: "open_ai", endpoint: null, models: ["gpt-x", "gpt-y"], key_here: true },
+      {
+        provider: "open_ai",
+        endpoint: null,
+        models: ["gpt-x", "gpt-y"],
+        key_here: true,
+        server_changed: false,
+        server_now: null,
+      },
       {
         provider: "compatible",
         endpoint: "http://localhost:11434/v1",
         models: [],
         key_here: false,
+        server_changed: false,
+        server_now: null,
       },
     ],
     standing: { kind: "here" },
@@ -51,6 +61,17 @@ describe("key sets in words", () => {
     );
     expect(onlyText(set({ only_on: "my-studio" }))).toBe(
       "It uses a server on my-studio, so only my-studio can use it. Change its providers on my-studio.",
+    );
+  });
+
+  it("says when the server a key was typed for changed", () => {
+    const provider = set().providers[1]!;
+    expect(serverChangedText(set(), provider)).toBeNull();
+    expect(serverChangedText(set(), { server_changed: true, server_now: "example.ts.net" })).toBe(
+      "The server for Work keys changed to example.ts.net. Enter the key again to use it.",
+    );
+    expect(serverChangedText(set(), { server_changed: true, server_now: null })).toBe(
+      "The server for Work keys changed. Enter the key again to use it.",
     );
   });
 

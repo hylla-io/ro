@@ -192,6 +192,11 @@ export const copy = {
   syncNow: "Sync now",
   unpair: "Unpair",
   unpairConfirm: "Unpair this device? History stays on both devices.",
+  startOver: "Start over",
+  startOverConfirm:
+    "Start over unpairs this phone. It stops syncing until you pair it again. Your history stays on this phone.",
+  startedOver: "Started over. This phone is not paired now. Pair it again to sync.",
+  groupChanged: "This phone's computer changed its group. Pair again.",
   unpairConfirmSignIns:
     "Unpair this device? History stays on both devices. Sign-ins on this device that wait for your Mac will be removed.",
   syncedWith: (mac: string) => `Paired with ${mac}`,

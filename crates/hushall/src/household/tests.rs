@@ -261,7 +261,7 @@ fn a_device_is_listed_only_when_a_device_that_may_admit_admitted_it() {
         label: LABEL,
         root: None,
         signer: None,
-        families: &[],
+        ..Trust::default()
     });
     let merged = lost.merge(base());
     assert_eq!((merged.kept.len(), merged.waiting), (0, 4));
@@ -284,105 +284,364 @@ fn a_device_keeps_the_kind_it_was_admitted_as() {
     assert!(!h.admission(&id("phone")).unwrap().admits);
 }
 
-/// The verifier's second finding: a removal stamped before its writer
-/// was admitted does not count, however early.
-#[test]
-fn a_backdated_removal_locks_no_one_out() {
-    let k = kit();
-    let late = |device: &str| k.admit(device, "mac", true, at(1000, 0, "studio"));
-    let h = household([
-        k.founding(1),
-        late("thief"),
-        removed("studio", 1, "thief"),
-        removed("studio", 999, "thief"),
-        removed("air", 1, "thief"),
-    ]);
-    assert!(!h.is_removed(&id("studio")));
-    assert!(h.is_member(&id("studio")));
-    // Its records from well before its admission do not count either.
-    let admitted_at = 1_000_000;
-    let thief = |record| {
-        household([
-            k.founding(1),
-            k.admit("thief", "mac", true, at(admitted_at, 0, "studio")),
-            record,
-        ])
-    };
-    assert_eq!(
-        thief(runner("thief", 500, "thief")).assignment(&work()),
-        None
-    );
-    // Within the slack just before it, they do: its first exchange.
-    let first = thief(runner("thief", admitted_at - ADMIT_SLACK_MS / 2, "thief"));
-    assert_eq!(first.assignment(&work()).unwrap().runner, id("thief"));
+/// Studio founds; air, cloud and phone come in that order (base), and
+/// mini after them all, admitted by air.
+fn ranked() -> Vec<Record> {
+    let mut records = base();
+    records.push(kit().admit("mini", "mac", true, at(3, 0, "air")));
+    records
 }
 
+/// Who may remove whom, under each policy: (remover, target, counts).
 #[test]
-fn two_devices_that_remove_each_other_are_both_removed() {
-    for order in [[0, 1], [1, 0]] {
-        let removals = [removed("air", 10, "studio"), removed("studio", 12, "air")];
-        let h = with_base(order.map(|n| removals[n].clone()));
-        assert!(
-            h.is_removed(&id("air")) && h.is_removed(&id("studio")),
-            "{order:?}"
-        );
-        // Cloud, a computer, is left to admit others.
-        assert!(h.is_member(&id("cloud")));
-        // Stamped the other way round, the same.
-        let reversed = with_base([removed("air", 12, "studio"), removed("studio", 10, "air")]);
-        assert!(reversed.is_removed(&id("air")) && reversed.is_removed(&id("studio")));
-    }
-    // A third device's removal stops the removed one's later removals.
-    let h = with_base([removed("air", 10, "cloud"), removed("phone", 12, "air")]);
-    assert!(h.is_removed(&id("air")) && !h.is_removed(&id("phone")));
-}
-
-#[test]
-fn the_last_device_that_may_admit_is_never_locked_out() {
-    let k = kit();
-    // Two computers that remove each other: the first one admitted stays.
-    let pair = [
-        k.founding(1),
-        k.admit("air", "mac", true, at(2, 0, "studio")),
+fn who_may_remove_whom_follows_rank_and_the_policy() {
+    let cases: [(&str, &str, bool, bool); 8] = [
+        // (remover, target, under OlderRemovesNewer, under AnyRemovesAny)
+        ("studio", "air", true, true),
+        ("air", "studio", false, true),
+        ("air", "cloud", true, true),
+        ("cloud", "air", false, true),
+        ("phone", "air", false, true),
+        ("air", "mini", true, true),
+        ("mini", "air", false, true),
+        ("air", "air", true, true),
     ];
-    for removals in [
-        vec![removed("air", 10, "studio"), removed("studio", 9, "air")],
-        vec![removed("air", 9, "studio"), removed("studio", 10, "air")],
-    ] {
-        let h = household(pair.iter().cloned().chain(removals.clone()));
-        assert!(h.is_member(&id("studio")), "{removals:?}");
-        assert!(h.is_removed(&id("air")), "{removals:?}");
-    }
-    // One removal alone stands: air is left, and may admit.
-    let h = household(pair.iter().cloned().chain([removed("studio", 9, "air")]));
-    assert!(h.is_removed(&id("studio")) && h.is_member(&id("air")));
-    // A phone alone with studio cannot remove it.
-    let h = household([
-        k.founding(1),
-        k.admit("phone", "iphone", false, at(2, 0, "studio")),
-        removed("studio", 3, "phone"),
-    ]);
-    assert!(h.is_member(&id("studio")));
-    // Over random removals, someone who may admit always stays.
-    for seed in 0..300 {
-        let mut rng = Rng::new(seed);
-        let names = ["studio", "air", "cloud", "mini", "phone"];
-        let mut records = base();
-        records.push(k.admit("mini", "mac", true, at(3, 0, "air")));
-        for _ in 0..rng.below(12) {
-            let by = *rng.pick(&names).unwrap();
-            let of = *rng.pick(&names).unwrap();
-            if by != of {
-                records.push(removed(of, rng.below(20) + 1, by));
+    for (by, of, older, any) in cases {
+        for (policy, want) in [
+            (Removal::OlderRemovesNewer, older),
+            (Removal::AnyRemovesAny, any),
+        ] {
+            let k = kit().with_removal(policy);
+            let before = k.with("studio", ranked());
+            assert_eq!(
+                before.may_remove(&id(by), &id(of)),
+                want,
+                "{by} may remove {of} under {policy:?}"
+            );
+            let h = k.with("studio", ranked().into_iter().chain([removed(of, 50, by)]));
+            assert_eq!(
+                h.is_removed(&id(of)),
+                want,
+                "{by} removes {of} under {policy:?}"
+            );
+            if want {
+                assert_eq!(h.removed_by(&id(of)), Some(&id(by)));
             }
         }
-        let h = household(records);
-        let standing = h
-            .devices()
-            .iter()
-            .any(|d| h.admission(&d.id).is_some_and(|a| a.admits));
-        assert!(standing, "seed {seed}");
     }
+}
+
+/// A removal by a device that stands counts whatever its stamp: one
+/// stamped long before, or before the target was admitted, the same.
+#[test]
+fn a_removal_counts_by_rank_whatever_its_stamp() {
+    let k = kit();
+    for wall_ms in [1, 2, 50, 1_000_000] {
+        let h = household(
+            ranked()
+                .into_iter()
+                .chain([removed("mini", wall_ms, "studio")]),
+        );
+        assert!(h.is_removed(&id("mini")), "{wall_ms}");
+        // And by a junior, whatever its stamp, never.
+        let h = household(
+            ranked()
+                .into_iter()
+                .chain([removed("studio", wall_ms, "mini")]),
+        );
+        assert!(h.is_member(&id("studio")), "{wall_ms}");
+    }
+    // Written before the device was admitted at all: it counts once it is.
+    let h = household([
+        k.founding(1),
+        k.admit("cloud", "linux", true, at(2, 0, "studio")),
+        removed("phone", 3, "cloud"),
+        k.admit("phone", "iphone", false, at(9, 0, "studio")),
+    ]);
+    assert!(h.is_removed(&id("phone")));
+}
+
+/// Mutual removal: under the default only the senior's counts; under
+/// AnyRemovesAny both do, in either order.
+#[test]
+fn two_devices_that_remove_each_other() {
+    for stamps in [(10, 12), (12, 10)] {
+        let removals = [
+            removed("air", stamps.0, "studio"),
+            removed("studio", stamps.1, "air"),
+        ];
+        let h = with_base(removals.clone());
+        assert!(
+            h.is_member(&id("studio")) && h.is_removed(&id("air")),
+            "{stamps:?}"
+        );
+        // Under AnyRemovesAny both removals count: studio is removed, and
+        // air with everything studio admitted is void with it.
+        let any = kit().with_removal(Removal::AnyRemovesAny);
+        let h = any.with("studio", base().into_iter().chain(removals));
+        assert!(h.is_removed(&id("studio")), "{stamps:?}");
+        assert!(h.devices().is_empty(), "{stamps:?}");
+    }
+}
+
+/// A device leaves by removing itself; what it admitted goes with it.
+#[test]
+fn a_device_that_leaves_takes_what_it_admitted_with_it() {
+    let h = household(ranked().into_iter().chain([removed("air", 20, "air")]));
+    assert!(h.is_removed(&id("air")) && h.removed_by(&id("air")) == Some(&id("air")));
+    assert!(!h.is_member(&id("mini")) && !h.is_removed(&id("mini")));
+    // Its own word stays kept, so it stays out on every copy.
+    assert!(h
+        .records()
+        .any(|r| r.key == Key::Device(id("air"), DeviceField::Removed)));
+    let relayed = household(h.since(&Seen::default()));
+    assert!(relayed.is_removed(&id("air")));
+}
+
+/// R2: when a device is removed, what it admitted is void, down the line,
+/// unless a device that stands admitted it too; that one is kept.
+#[test]
+fn what_a_removed_device_admitted_is_void_unless_kept() {
+    let k = kit();
+    let mut records = ranked();
+    records.push(k.admit("ipad", "ipad", false, at(4, 0, "mini")));
+    let h = household(records.clone());
+    assert_eq!(h.hangs_on(&id("air")), [id("mini"), id("ipad")]);
+    assert_eq!(h.hangs_on(&id("mini")), [id("ipad")]);
+    assert!(h.hangs_on(&id("phone")).is_empty());
+    // Removed with nothing kept: both go.
+    let gone = household(
+        records
+            .iter()
+            .cloned()
+            .chain([removed("air", 20, "studio")]),
+    );
+    assert_eq!(ids(gone.devices()), ["cloud", "phone", "studio"]);
+    // Kept: studio admits the ipad too, with the same key.
+    let kept = household(records.iter().cloned().chain([
+        removed("air", 20, "studio"),
+        k.admit("ipad", "ipad", false, at(21, 0, "studio")),
+    ]));
+    assert_eq!(ids(kept.devices()), ["cloud", "ipad", "phone", "studio"]);
+    let ipad = kept.admission(&id("ipad")).unwrap();
+    assert_eq!((&ipad.by, ipad.at.wall_ms), (&id("studio"), 21));
+    // A device that does not stand writes nothing that counts, and keeps
+    // no place in the bound.
+    let mini_runner = k.signed(Key::Runner(work()), json!("mini"), at(30, 0, "mini"));
+    let mut later = gone.clone();
+    later.merge([mini_runner]);
+    assert_eq!(later.assignment(&work()), None);
+    assert!(!later.records().any(|r| r.at.by == id("mini")));
+}
+
+/// R3: of two admissions of a device with different keys, the more senior
+/// admitter's counts, whichever came first; the other is ignored and
+/// removes nothing.
+#[test]
+fn a_second_key_for_a_device_is_ignored_and_the_senior_admitters_counts() {
+    let k = kit();
+    let claim = |by: &str, wall_ms| {
+        k.signed(
+            Key::Device(id("phone"), DeviceField::Joined),
+            json!({"key": public(by), "kind": "mac", "admits": true}),
+            at(wall_ms, 0, by),
+        )
+    };
+    for wall_ms in [3, 30] {
+        // Air (junior to studio) claims the phone studio admitted.
+        let h = with_base([claim("air", wall_ms)]);
+        let phone = h.admission(&id("phone")).unwrap();
+        assert_eq!(
+            (phone.key, phone.kind.as_str(), &phone.by),
+            (Some(public("phone")), "iphone", &id("studio")),
+            "{wall_ms}"
+        );
+        assert!(!h.is_removed(&id("phone")));
+    }
+    // Records signed with the claimed key never count as the phone's.
+    let h = with_base([
+        claim("air", 3),
+        k.signed_as(
+            "air",
+            Key::Device(id("phone"), DeviceField::Name),
+            json!("Evil"),
+            at(10, 0, "phone"),
+        ),
+    ]);
+    assert_eq!(h.device(&id("phone")).unwrap().name, None);
+    // A device whose only admission names no key does not belong.
+    let h = household([
+        k.founding(1),
+        k.signed(
+            Key::Device(id("phone"), DeviceField::Joined),
+            json!({"kind": "iphone", "admits": false}),
+            at(2, 0, "studio"),
+        ),
+    ]);
+    assert!(!h.is_member(&id("phone")));
+}
+
+/// A record from a small world of liars at every rank: each device writes
+/// removals, admissions with its own or another's key, and forgeries.
+fn liar_record(rng: &mut Rng) -> Record {
+    let k = kit();
+    let devices = ["studio", "air", "cloud", "mini", "phone", "ghost", "pad"];
+    let writer = *rng.pick(&devices).unwrap();
+    let target = *rng.pick(&devices).unwrap();
+    let stamp = at(rng.below(40) + 1, rng.below(2) as u32, writer);
+    match rng.below(5) {
+        0 | 1 => removed(target, stamp.wall_ms, writer),
+        2 => {
+            let key_of = *rng.pick(&devices).unwrap();
+            k.signed(
+                Key::Device(id(target), DeviceField::Joined),
+                json!({"key": public(key_of), "kind": "mac", "admits": rng.chance(500)}),
+                stamp,
+            )
+        }
+        3 => k.signed(Key::Runner(work()), json!(target), stamp),
+        _ => {
+            let as_ = *rng.pick(&devices).unwrap();
+            k.signed_as(
+                as_,
+                Key::Device(id(target), DeviceField::Removed),
+                json!(true),
+                stamp,
+            )
+        }
+    }
+}
+
+/// The invariant of the default policy, over seeded sets of records from
+/// liars at every rank: every order and grouping gives the same copy, and
+/// the first device always stands. Under AnyRemovesAny the merge laws hold
+/// too, and the first device can fall.
+#[test]
+fn with_liars_at_every_rank_the_first_device_stands_in_any_order() {
+    let mut fell = 0;
+    for policy in [Removal::OlderRemovesNewer, Removal::AnyRemovesAny] {
+        let k = kit().with_removal(policy);
+        let copy = |records: &[Record]| k.with("studio", records.to_vec());
+        for seed in 0..1500 {
+            let mut rng = Rng::new(seed);
+            let mut records = ranked();
+            records.extend((0..rng.below(30) + 1).map(|_| liar_record(&mut rng)));
+            let whole = copy(&records);
+            let mut shuffled = records.clone();
+            rng.shuffle(&mut shuffled);
+            assert_eq!(copy(&shuffled), whole, "{policy:?} order, seed {seed}");
+            let cut = rng.below(shuffled.len() as u64 + 1) as usize;
+            let (left, right) = shuffled.split_at(cut);
+            let mut a = copy(left);
+            let b = copy(right);
+            let mut more = b.since(&Seen::default());
+            more.extend(right.iter().cloned());
+            rng.shuffle(&mut more);
+            a.merge(more);
+            assert_eq!(a, whole, "{policy:?} grouping, seed {seed}");
+            assert_eq!(views(&a), views(&whole), "{policy:?} views, seed {seed}");
+            let relayed = copy(&whole.since(&Seen::default()));
+            assert_eq!(
+                views(&relayed),
+                views(&whole),
+                "{policy:?} relay, seed {seed}"
+            );
+            let removed_itself = records.iter().any(|r| {
+                r.key == Key::Device(id("studio"), DeviceField::Removed)
+                    && r.at.by == id("studio")
+                    && r.sig
+                        == kit()
+                            .signed(r.key.clone(), r.value.clone(), r.at.clone())
+                            .sig
+            });
+            let stands = whole.is_member(&id("studio"));
+            match policy {
+                Removal::OlderRemovesNewer => {
+                    assert!(
+                        stands || removed_itself,
+                        "the first device stands, seed {seed}"
+                    );
+                }
+                Removal::AnyRemovesAny => fell += usize::from(!stands && !removed_itself),
+            }
+        }
+    }
+    assert!(
+        fell > 0,
+        "under AnyRemovesAny a liar can remove the first device"
+    );
+}
+
+/// A guarded runner: the most senior device's word counts, about itself
+/// or a junior.
+#[test]
+fn a_guarded_runner_moves_only_by_its_runner_or_a_senior() {
+    let library = Thing::new("library", "rooms").unwrap();
+    let claim = |runner: &str, wall_ms: u64, by: &str| {
+        kit().signed(
+            Key::Runner(library.clone()),
+            json!(runner),
+            at(wall_ms, 0, by),
+        )
+    };
+    let guarded = |records: Vec<Record>| {
+        let mut trust = kit().trust("studio");
+        trust.guarded = &["library"];
+        let mut h = Household::trusting(trust);
+        h.merge(ranked().into_iter().chain(records));
+        h.assignment(&library).map(|a| a.runner)
+    };
+    let cases: [(&str, Vec<Record>, Option<&str>); 7] = [
+        (
+            "air names itself",
+            vec![claim("air", 5, "air")],
+            Some("air"),
+        ),
+        (
+            "a senior names a junior",
+            vec![claim("mini", 5, "air")],
+            Some("mini"),
+        ),
+        (
+            "a junior names a senior: no",
+            vec![claim("air", 5, "mini")],
+            None,
+        ),
+        (
+            "a junior cannot take it",
+            vec![claim("air", 5, "air"), claim("mini", 9, "mini")],
+            Some("air"),
+        ),
+        (
+            "the runner hands it on",
+            vec![claim("air", 5, "air"), claim("mini", 9, "air")],
+            Some("mini"),
+        ),
+        (
+            "a senior takes it",
+            vec![claim("air", 5, "air"), claim("studio", 9, "studio")],
+            Some("studio"),
+        ),
+        (
+            "a removed runner holds nothing",
+            vec![
+                claim("air", 5, "air"),
+                removed("air", 6, "studio"),
+                claim("cloud", 9, "cloud"),
+            ],
+            Some("cloud"),
+        ),
+    ];
+    for (name, records, want) in cases {
+        assert_eq!(guarded(records), want.map(id), "{name}");
+    }
+    // Unguarded, the newest wins, as for any runner.
+    let h = household(
+        ranked()
+            .into_iter()
+            .chain([claim("air", 5, "air"), claim("mini", 9, "mini")]),
+    );
+    assert_eq!(h.assignment(&library).map(|a| a.runner), Some(id("mini")));
 }
 
 #[test]
@@ -421,26 +680,6 @@ fn a_removed_device_stays_removed_and_its_later_records_do_not_count() {
         k.admit("phone", "iphone", false, at(9, 0, "studio")),
     ]);
     assert!(h.is_removed(&id("phone")));
-}
-
-#[test]
-fn a_second_key_for_a_device_is_a_claim_on_it_and_removes_it() {
-    let k = kit();
-    let claim = k.signed(
-        Key::Device(id("phone"), DeviceField::Joined),
-        json!({"key": public("air"), "kind": "mac", "admits": true}),
-        at(10, 0, "air"),
-    );
-    let h = with_base([claim]);
-    assert!(h.is_removed(&id("phone")));
-    // Records signed with the claimed key never count as the phone's.
-    let h = with_base([k.signed_as(
-        "air",
-        Key::Device(id("phone"), DeviceField::Name),
-        json!("Evil"),
-        at(10, 0, "phone"),
-    )]);
-    assert_eq!(h.device(&id("phone")).unwrap().name, None);
 }
 
 #[test]
@@ -506,9 +745,9 @@ fn the_newest_stamp_wins_and_removals_stay() {
             Some("studio"),
         ),
         (
-            "what a removed device wrote before its removal stays",
+            "what a removed device wrote counts no more",
             vec![runner("cloud", 10, "air"), removed("air", 20, "studio")],
-            Some("cloud"),
+            None,
         ),
         (
             "a value of the wrong shape is not read; the older one is",
@@ -603,10 +842,10 @@ fn writes_are_refused_with_a_reason() {
             Err(Refused::AboutRemoved),
         ),
         (
-            "removing myself",
-            Key::Device(me.clone(), DeviceField::Removed),
-            json!(true),
-            Err(Refused::NotYours),
+            "a number that is not whole",
+            Key::Other("notes".into()),
+            json!({"weight": 0.5}),
+            Err(Refused::Number),
         ),
         (
             "a value too long",
@@ -637,6 +876,36 @@ fn writes_are_refused_with_a_reason() {
         air.write(&id("air"), &mut hlc, 100, Key::Usual, json!([]))
             .map(|_| ()),
         Err(Refused::WriterRemoved)
+    );
+    // A junior may not remove a senior; it may remove itself, and one
+    // admitted after it.
+    let mut cloud = kit().with("cloud", base());
+    let remove = |h: &mut Household, hlc: &mut Hlc, of: &str| {
+        h.write(
+            &id("cloud"),
+            hlc,
+            100,
+            Key::Device(id(of), DeviceField::Removed),
+            json!(true),
+        )
+        .map(|_| ())
+    };
+    assert_eq!(remove(&mut cloud, &mut hlc, "air"), Err(Refused::Senior));
+    assert_eq!(remove(&mut cloud, &mut hlc, "studio"), Err(Refused::Senior));
+    assert_eq!(remove(&mut cloud, &mut hlc, "phone"), Ok(()));
+    assert_eq!(remove(&mut cloud, &mut hlc, "cloud"), Ok(()));
+    // A device that left removes no one: its removal of the phone counts
+    // no more.
+    assert!(cloud.is_removed(&id("cloud")) && cloud.is_member(&id("phone")));
+    // A copy that does not know its household's first device signs nothing.
+    let mut lost = Household::trusting(Trust {
+        root: None,
+        ..kit().trust("studio")
+    });
+    assert_eq!(
+        lost.write(&me, &mut hlc, 100, Key::Usual, json!([]))
+            .map(|_| ()),
+        Err(Refused::Unsigned)
     );
 }
 
@@ -745,35 +1014,38 @@ fn a_device_gets_only_the_records_it_has_not_seen_oldest_first_in_pages() {
     assert_eq!(a.page(&Seen::default(), 10, 1).len(), 1);
 }
 
-/// The verifier's fourth finding: 8192 records sent at once. A copy keeps
-/// the newest [`MAX_RECORDS`] of them, no reply carries more than
-/// [`crate::MAX_PAGE_RECORDS`], and pages bring the whole copy over.
+/// The verifier's fourth finding, and the bound per writer: five writers
+/// send 1100 records each at once. Each keeps its newest
+/// [`MAX_PER_WRITER`] (what decided who belongs first), no reply carries
+/// more than [`crate::MAX_PAGE_RECORDS`], and pages bring the whole copy
+/// over.
 #[test]
-fn eight_thousand_records_are_capped_and_cross_in_pages() {
+fn each_writer_keeps_its_newest_and_a_large_household_crosses_in_pages() {
     let k = kit();
     let mut records = base();
-    for n in 0..8192u32 {
-        records.push(k.signed(
-            Key::Device(id("air"), DeviceField::Listen),
-            json!([format!("100.64.0.{}:1", n % 250)]),
-            at(10 + u64::from(n), 0, "air"),
-        ));
-        // Each a new key, so all are kept.
-        records.pop();
-        records.push(k.signed(
-            Key::Runner(Thing::new("room.agent", format!("r{n}")).unwrap()),
-            json!("air"),
-            at(10 + u64::from(n), 0, "air"),
-        ));
+    records.push(k.admit("mini", "mac", true, at(2, 3, "studio")));
+    let writers = ["studio", "air", "cloud", "phone", "mini"];
+    let runner =
+        |by: &str, n: u64| Key::Runner(Thing::new("room.agent", format!("{by}{n}")).unwrap());
+    for by in writers {
+        for n in 0..1100u64 {
+            records.push(k.signed(runner(by, n), json!(by), at(10 + n, 0, by)));
+        }
     }
     let a = household(records);
-    assert_eq!(a.records().count(), 4 + MAX_RECORDS);
-    let runner = |n: u32| Key::Runner(Thing::new("room.agent", format!("r{n}")).unwrap());
+    for by in writers {
+        let kept = a.records().filter(|r| r.at.by == id(by)).count();
+        assert_eq!(kept, MAX_PER_WRITER, "{by}");
+    }
     assert!(
-        a.records().any(|r| r.key == runner(8191)),
+        a.records().any(|r| r.key == runner("air", 1099)),
         "the newest stay"
     );
-    assert!(!a.records().any(|r| r.key == runner(0)), "the oldest go");
+    assert!(
+        !a.records().any(|r| r.key == runner("air", 0)),
+        "the oldest go"
+    );
+    assert_eq!(a.devices().len(), 5, "what decided who belongs stays");
     let mut b = kit().household("cloud");
     let mut calls = 0;
     loop {
@@ -934,7 +1206,7 @@ fn counted_gives_each_writers_record_that_counts_oldest_first() {
 }
 
 #[test]
-fn past_the_bound_the_writer_with_most_loses_its_oldest_first() {
+fn a_writer_past_its_bound_loses_its_own_oldest_and_no_one_elses() {
     let k = kit();
     let thing = |n: u64| Thing::new("room.agent", format!("r{n}")).unwrap();
     let mut records = base();
@@ -961,10 +1233,10 @@ fn past_the_bound_the_writer_with_most_loses_its_oldest_first() {
             .filter(|r| r.at.by == id(by) && !r.key.ledger())
             .count()
     };
-    // Studio keeps its 3, cloud its 1 (one key), air the rest of 20.
-    assert_eq!((count("studio"), count("cloud"), count("air")), (3, 1, 16));
+    // Studio keeps its 3, cloud its 1 (one key), air its newest 20.
+    assert_eq!((count("studio"), count("cloud"), count("air")), (3, 1, 20));
     assert!(h.assignment(&thing(49)).is_some() && h.assignment(&thing(0)).is_none());
-    // Admissions are never dropped.
+    // What decided who belongs is never dropped.
     assert_eq!(h.devices().len(), 4);
     // In any order, the same.
     let mut shuffled = records;
@@ -1141,12 +1413,12 @@ fn an_applications_own_key_reads_back_by_the_same_rules() {
             Some(json!("kept")),
         ),
         (
-            "what a writer wrote before its removal still counts",
+            "what a removed writer wrote counts no more",
             vec![
                 kit().signed(key.clone(), json!("before"), at(10, 0, "air")),
                 removed("air", 15, "studio"),
             ],
-            Some(json!("before")),
+            None,
         ),
         (
             "another key is not read",
@@ -1216,7 +1488,7 @@ fn a_copy_that_only_reads_signs_nothing() {
         label: LABEL,
         root: Some(kit().root()),
         signer: None,
-        families: &[],
+        ..Trust::default()
     });
     reader.merge(base());
     assert_eq!(reader.devices().len(), 4);
@@ -1234,3 +1506,5 @@ fn a_copy_that_only_reads_signs_nothing() {
     assert!(record.sig.is_some());
     assert_eq!(reader.usual(), [id("air")]);
 }
+
+mod round_two;

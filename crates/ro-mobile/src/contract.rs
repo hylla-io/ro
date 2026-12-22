@@ -193,6 +193,11 @@ pub struct SyncStatus {
     /// Mac from before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub household: Vec<HouseholdDevice>,
+    /// The Mac this device is paired with is now in another group than the
+    /// one this device first learned: pair again. The list keeps what it
+    /// last read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub group_changed: bool,
 }
 
 /// One device as Settings › Your devices lists it.

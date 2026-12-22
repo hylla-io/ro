@@ -2,6 +2,7 @@ import * as m from "$shared/i18n/messages";
 import type {
   KeySetFault,
   KeySetProviderInput,
+  KeySetProviderView,
   KeySetStanding,
   KeySetView,
   WorkModelProvider,
@@ -23,6 +24,18 @@ export function standingText(standing: KeySetStanding): string {
 }
 
 const list = () => new Intl.ListFormat(undefined, { type: "conjunction" });
+
+/** A key typed for another server than the set names now, in a sentence;
+ *  null while the key holds. "The server for Work changed to my-studio." */
+export function serverChangedText(
+  set: Pick<KeySetView, "name">,
+  provider: Pick<KeySetProviderView, "server_changed" | "server_now">,
+): string | null {
+  if (!provider.server_changed) return null;
+  return provider.server_now
+    ? m.key_sets_server_changed({ name: set.name, host: provider.server_now })
+    : m.key_sets_server_changed_own({ name: set.name });
+}
 
 /** The set's own server, where it has one, in a sentence. */
 export function onlyText(set: Pick<KeySetView, "only_on" | "only_here">): string | null {

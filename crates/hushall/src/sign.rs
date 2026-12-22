@@ -6,8 +6,10 @@
 //! one in another device's name.
 //!
 //! The signature covers a fixed encoding of the record ([`signing_input`]),
-//! after a label the application chooses ([`Trust::label`]), so every
-//! platform signs and checks the same bytes.
+//! after a label the application chooses ([`Trust::label`]) and the
+//! household's id (its first device's key, [`Trust::root`]), so every
+//! platform signs and checks the same bytes and a record counts in no other
+//! household.
 
 use std::fmt;
 use std::sync::Arc;
@@ -99,10 +101,20 @@ impl Signer {
         PublicKey(self.key.public())
     }
 
-    /// The record `key` = `value` stamped `at`, signed under `label`. The
-    /// stamp is the caller's: [`crate::Household::write`] makes the right one.
-    pub fn sign(&self, label: &str, key: Key, value: Value, at: Stamp) -> Record {
-        let signature = self.key.sign(&signing_input(label, &key, &value, &at));
+    /// The record `key` = `value` stamped `at`, signed under `label` for
+    /// the household whose first device's key is `household`. The stamp is
+    /// the caller's: [`crate::Household::write`] makes the right one.
+    pub fn sign(
+        &self,
+        label: &str,
+        household: &PublicKey,
+        key: Key,
+        value: Value,
+        at: Stamp,
+    ) -> Record {
+        let signature = self
+            .key
+            .sign(&signing_input(label, household, &key, &value, &at));
         Record {
             key,
             value,
@@ -133,7 +145,8 @@ pub struct Root {
 }
 
 /// What one device trusts, and how it signs: the application's label, the
-/// household's root, and this device's own signer.
+/// household's root, this device's own signer, and the application's rules
+/// for its own keys and things.
 #[derive(Clone, Debug, Default)]
 pub struct Trust {
     /// The label every signature starts with: the application's own
@@ -148,19 +161,32 @@ pub struct Trust {
     /// per-writer bound ([`crate::Family`]). Empty: every key it adds is
     /// capped as unknown.
     pub families: &'static [crate::Family],
+    /// Who may remove whom ([`crate::Removal`]).
+    pub removal: crate::Removal,
+    /// The kinds of thing whose runner a junior device never takes from a
+    /// senior one ([`crate::Household::assignment`]).
+    pub guarded: &'static [&'static str],
 }
 
 /// The bytes a record's signature covers:
 ///
 /// ```text
-/// part(label) part(key text) part(value as canonical JSON)
+/// part(label) part(household: the first device's key, 32 bytes)
+/// part(key text) part(value as canonical JSON)
 /// wall_ms (8 bytes, big-endian) n (4 bytes, big-endian) part(writer id)
 /// part(x) = length of x (4 bytes, big-endian) then x
 /// ```
 ///
 /// Canonical JSON: no spaces, object members by key in byte order, strings
-/// and numbers as serde_json writes them.
-pub fn signing_input(label: &str, key: &Key, value: &Value, at: &Stamp) -> Vec<u8> {
+/// as serde_json writes them, numbers only whole (a record with any other
+/// number is refused, [`crate::Refused::Number`]).
+pub fn signing_input(
+    label: &str,
+    household: &PublicKey,
+    key: &Key,
+    value: &Value,
+    at: &Stamp,
+) -> Vec<u8> {
     let mut out = Vec::new();
     let part = |out: &mut Vec<u8>, bytes: &[u8]| {
         let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
@@ -168,6 +194,7 @@ pub fn signing_input(label: &str, key: &Key, value: &Value, at: &Stamp) -> Vec<u
         out.extend_from_slice(bytes);
     };
     part(&mut out, label.as_bytes());
+    part(&mut out, household.as_bytes());
     part(&mut out, key.to_string().as_bytes());
     let mut canonical = String::new();
     canonical_json(value, &mut canonical);
@@ -215,11 +242,16 @@ pub(crate) fn well_signed(record: &Record) -> bool {
     })
 }
 
-/// Whether `key` signed `record` under `label`.
-pub(crate) fn signed_by(label: &str, record: &Record, key: &PublicKey) -> bool {
+/// Whether `key` signed `record` under `label`, for `household`.
+pub(crate) fn signed_by(
+    label: &str,
+    household: &PublicKey,
+    record: &Record,
+    key: &PublicKey,
+) -> bool {
     record.sig.as_deref().is_some_and(|sig| {
         key.verifies(
-            &signing_input(label, &record.key, &record.value, &record.at),
+            &signing_input(label, household, &record.key, &record.value, &record.at),
             sig,
         )
     })

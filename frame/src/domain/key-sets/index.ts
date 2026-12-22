@@ -3,6 +3,7 @@ export {
   faultText,
   onlyText,
   roomsText,
+  serverChangedText,
   standingText,
   withChange,
   withProvider,

@@ -30,7 +30,16 @@ function workKeys(overrides: Partial<KeySetView> = {}): KeySetView {
   return {
     id: "s1",
     name: "Work keys",
-    providers: [{ provider: "open_ai", endpoint: null, models: ["gpt-x"], key_here: false }],
+    providers: [
+      {
+        provider: "open_ai",
+        endpoint: null,
+        models: ["gpt-x"],
+        key_here: false,
+        server_changed: false,
+        server_now: null,
+      },
+    ],
     standing: { kind: "on", names: ["my-studio"] },
     only_on: null,
     only_here: false,
@@ -129,7 +138,16 @@ test("a key typed for a set goes to native once and never stays on the page", as
     status([
       workKeys({
         standing: { kind: "here" },
-        providers: [{ provider: "open_ai", endpoint: null, models: ["gpt-x"], key_here: true }],
+        providers: [
+          {
+            provider: "open_ai",
+            endpoint: null,
+            models: ["gpt-x"],
+            key_here: true,
+            server_changed: false,
+            server_now: null,
+          },
+        ],
       }),
     ]),
   );
@@ -188,4 +206,63 @@ test("a set on another computer's server and a computer that keeps no keys say s
   await expect
     .element(page.getByRole("button", { name: "Enter the OpenAI key for Work keys" }))
     .not.toBeInTheDocument();
+});
+
+test("a key typed for a server the set no longer names says so, and can be typed again", async () => {
+  const changed = (server_now: string | null) =>
+    workKeys({
+      providers: [
+        {
+          provider: "compatible",
+          endpoint: "http://example.ts.net:11434/v1",
+          models: ["llama"],
+          key_here: false,
+          server_changed: true,
+          server_now,
+        },
+      ],
+    });
+  native.status.mockResolvedValue(status([changed("example.ts.net")]));
+  native.enterKey.mockResolvedValue(status([workKeys()]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  await expect
+    .element(
+      page.getByText(
+        "The server for Work keys changed to example.ts.net. Enter the key again to use it.",
+      ),
+    )
+    .toBeVisible();
+  // Said in words, never as a mark alone; the old key is not called saved.
+  await expect.element(page.getByText("Key saved on this computer")).not.toBeInTheDocument();
+  const enter = page.getByRole("button", { name: /^Enter the .* key for Work keys$/u });
+  await expect.element(enter).toBeEnabled();
+  (enter.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard(`${SECRET}{Enter}`);
+  expect(native.enterKey).toHaveBeenCalledWith("s1", "compatible", SECRET);
+});
+
+test("a key whose set now uses the provider's own service says the server changed", async () => {
+  native.status.mockResolvedValue(
+    status([
+      workKeys({
+        providers: [
+          {
+            provider: "open_ai",
+            endpoint: null,
+            models: ["gpt-x"],
+            key_here: false,
+            server_changed: true,
+            server_now: null,
+          },
+        ],
+      }),
+    ]),
+  );
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  await expect
+    .element(page.getByText("The server for Work keys changed. Enter the key again to use it."))
+    .toBeVisible();
 });

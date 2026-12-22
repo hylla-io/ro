@@ -142,7 +142,7 @@ mod tests {
             joined
                 .iter()
                 .cloned()
-                .chain([kit.remove("studio", at(2_000, 0, "air"))]),
+                .chain([kit.remove("studio", at(2_000, 0, "studio"))]),
         );
         let cases: [(&str, &Household, &DeviceId, Result<(), &str>); 6] = [
             ("a member with a grant", &h, &iphone, Ok(())),

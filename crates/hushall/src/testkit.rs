@@ -5,8 +5,8 @@
 use serde_json::{json, Value};
 
 use crate::{
-    DeviceField, DeviceId, Family, Household, Key, PublicKey, Record, RecordKey, Root, Signer,
-    Stamp, Trust,
+    DeviceField, DeviceId, Family, Household, Key, PublicKey, Record, RecordKey, Removal, Root,
+    Signer, Stamp, Trust,
 };
 
 /// The label kit records are signed under.
@@ -17,6 +17,7 @@ pub const LABEL: &str = "hushall test record v1";
 pub struct Kit {
     root: DeviceId,
     families: &'static [Family],
+    removal: Removal,
 }
 
 /// The id `name` is; panics on a name no id can be.
@@ -60,12 +61,19 @@ impl Kit {
         Self {
             root: id(root),
             families: &[],
+            removal: Removal::default(),
         }
     }
 
     /// The same household, whose application declares `families`.
     pub fn with_families(mut self, families: &'static [Family]) -> Self {
         self.families = families;
+        self
+    }
+
+    /// The same household, removing by `removal`.
+    pub fn with_removal(mut self, removal: Removal) -> Self {
+        self.removal = removal;
         self
     }
 
@@ -84,6 +92,8 @@ impl Kit {
             root: Some(self.root()),
             signer: Some(signer(me)),
             families: self.families,
+            removal: self.removal,
+            guarded: &[],
         }
     }
 
@@ -101,13 +111,13 @@ impl Kit {
 
     /// The record `key` = `value` stamped `at`, signed by its writer.
     pub fn signed(&self, key: Key, value: Value, at: Stamp) -> Record {
-        signer(at.by.as_str()).sign(LABEL, key, value, at)
+        signer(at.by.as_str()).sign(LABEL, &self.root().key, key, value, at)
     }
 
     /// The record `key` = `value` stamped `at`, signed by `as_` whatever
     /// the stamp says: a forgery when they differ.
     pub fn signed_as(&self, as_: &str, key: Key, value: Value, at: Stamp) -> Record {
-        signer(as_).sign(LABEL, key, value, at)
+        signer(as_).sign(LABEL, &self.root().key, key, value, at)
     }
 
     /// The first device admitting itself at `wall_ms`.

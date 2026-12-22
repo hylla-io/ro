@@ -56,10 +56,14 @@ pub const FAMILIES: &[hushall::Family] = &[
         per_writer: ROOM_RECORDS_PER_WRITER,
     },
 ];
-/// Key-set records kept from one writer: three for each of 256 sets.
-pub const SET_RECORDS_PER_WRITER: usize = 3 * 256;
-/// Room key-set records kept from one writer: one for each of 2048 rooms.
-pub const ROOM_RECORDS_PER_WRITER: usize = 2048;
+/// Key-set records kept from one writer: three for each of 64 sets. With
+/// the room records below and each room's runner and fallback, a writer
+/// stays within the household's bound of records per writer
+/// ([`hushall::MAX_PER_WRITER`]), so 128 devices at their bounds fit a
+/// phone's copy.
+pub const SET_RECORDS_PER_WRITER: usize = 3 * 64;
+/// Room key-set records kept from one writer: one for each of 512 rooms.
+pub const ROOM_RECORDS_PER_WRITER: usize = 512;
 /// The ability a computer names for each set it holds keys for.
 pub const HOLDS: &str = "keys:";
 /// The provider word of a server the person runs; its key is optional.
@@ -608,6 +612,65 @@ pub fn set_room(
         };
         Ok(vec![(key, value)])
     })
+}
+
+/// The server a set's key for `provider` is for: the host of the address
+/// the set names for it, or "" for the provider's own service. None when
+/// the set does not name the provider.
+pub fn server_of(set: &KeySet, provider: &str) -> Option<String> {
+    let each = set
+        .providers
+        .iter()
+        .find(|each| each.provider == provider)?;
+    Some(each.endpoint.as_deref().and_then(host).unwrap_or_default())
+}
+
+/// Whether a key typed here is for the server its set names now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyServer {
+    /// The same server: the key may be used.
+    Same,
+    /// The set names another server now (its host; None for the
+    /// provider's own service), or the key was typed before keys were tied
+    /// to a server. The key is not used until it is typed again.
+    Changed { host: Option<String> },
+    /// The set or the provider is gone.
+    Unknown,
+}
+
+/// Where the key typed here for `provider` in set `set_id` stands
+/// against the server the set names now. A computer that changes a set's
+/// address cannot have another computer send its key there.
+pub fn key_server(
+    sidecar: &Sidecar,
+    household: &Household,
+    set_id: &str,
+    provider: &str,
+) -> KeyServer {
+    let Some(now) = set(household, set_id).and_then(|set| server_of(&set, provider)) else {
+        return KeyServer::Unknown;
+    };
+    match sidecar.set_key_server(set_id, provider) {
+        Ok(Some(bound)) if bound == now => KeyServer::Same,
+        _ => KeyServer::Changed {
+            host: Some(now).filter(|host| !host.is_empty()),
+        },
+    }
+}
+
+/// The keys held here that are for the server their set names now
+/// ([`key_server`]); the household hears only of those.
+pub struct ForServer<'a> {
+    pub keys: &'a dyn HeldKeys,
+    pub sidecar: &'a Sidecar,
+    pub household: &'a Household,
+}
+
+impl HeldKeys for ForServer<'_> {
+    fn holds(&self, set: &str, provider: &str) -> bool {
+        self.keys.holds(set, provider)
+            && key_server(self.sidecar, self.household, set, provider) == KeyServer::Same
+    }
 }
 
 /// Says in this computer's own record which sets it holds the keys of, as

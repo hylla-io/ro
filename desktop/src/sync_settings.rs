@@ -691,21 +691,65 @@ pub(crate) async fn sync_link_cancel(caller: WebviewWindow, device_id: String) -
     .unwrap_or(false)
 }
 
-/// Removes a device: one linked here can no longer sync until linked
-/// again, and every computer in the household stops answering it.
+/// What removing a device here would do: whether this computer may, and
+/// the devices added from it that would go with it unless kept.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sync_device_remove(caller: WebviewWindow, device_id: String) -> bool {
+pub(crate) async fn sync_device_remove_plan(
+    caller: WebviewWindow,
+    device_id: String,
+) -> sync_household::SyncRemovePlan {
+    if !authorize(&caller, CallerPolicy::Main, "sync_device_remove_plan") {
+        return sync_household::SyncRemovePlan::default();
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        sidecar()
+            .map(|sidecar| sync_household::remove_plan(&sidecar, &device_id))
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Removes a device: one linked here can no longer sync until linked
+/// again, and every computer in the household stops answering it. The
+/// devices in `keep`, added from it, stay.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_device_remove(
+    caller: WebviewWindow,
+    device_id: String,
+    keep: Vec<String>,
+) -> sync_household::SyncRemoveOutcome {
+    use sync_household::SyncRemoveOutcome;
     if !authorize(&caller, CallerPolicy::Main, "sync_device_remove") {
-        return false;
+        return SyncRemoveOutcome::Failed;
     }
     tauri::async_runtime::spawn_blocking(move || {
         let Some(sidecar) = sidecar() else {
-            return false;
+            return SyncRemoveOutcome::Failed;
         };
-        let removed = sync_household::remove(&sidecar, &device_id);
+        let removed = sync_household::remove(&sidecar, &device_id, &keep);
         rescan();
         removed
+    })
+    .await
+    .unwrap_or(SyncRemoveOutcome::Failed)
+}
+
+/// Starts over: a new group with only this computer in it. Every other
+/// device stops syncing with this computer until it is added again; rooms
+/// and history stay.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_start_over(caller: WebviewWindow) -> bool {
+    if !authorize(&caller, CallerPolicy::Main, "sync_start_over") {
+        return false;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let done = sidecar().is_some_and(|sidecar| sync_household::start_over(&sidecar));
+        rescan();
+        done
     })
     .await
     .unwrap_or(false)

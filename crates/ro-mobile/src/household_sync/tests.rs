@@ -62,6 +62,8 @@ impl HouseholdMac for FakeMac {
             root: Some(root.clone()),
             signer: Some(signer.clone()),
             families: ro_sync::household::key_sets::FAMILIES,
+            removal: ro_sync::household::REMOVAL,
+            guarded: ro_sync::household::GUARDED,
         });
         let mut hlc = Hlc::default();
         for (device, kind) in [("studio", "mac"), ("phone", "iPhone")] {
@@ -197,27 +199,56 @@ fn a_failed_exchange_keeps_the_copy_and_being_turned_away_is_kept() {
     assert!(service.devices("mac_1", "phone", |_| None).is_empty());
 }
 
-/// The verifier's fifth finding: a household at its caps (every record
-/// kept, each as large as a record may be, and every admission and removal
-/// besides) still fits the file, so it never reads back as empty.
+/// A Mac now in another group: the run says the phone must pair again, the
+/// list keeps what it last read, and the next good exchange clears it.
+#[test]
+fn a_mac_in_another_group_is_said_and_the_list_stays() {
+    let service = HouseholdService::in_memory();
+    let mut mac = FakeMac::new(true);
+    let now = Instant::now();
+    service.sync(&mut mac, me(), now).unwrap();
+    assert!(!service.group_changed());
+    let before = service.devices("mac_1", "phone", |_| None);
+    mac.fails = Some(SyncError::GroupChanged);
+    assert!(service.sync(&mut mac, me(), now).is_err());
+    assert!(service.group_changed());
+    assert_eq!(service.devices("mac_1", "phone", |_| None), before);
+    service.sync(&mut mac, me(), now).unwrap();
+    assert!(!service.group_changed());
+}
+
+/// The verifier's fifth finding: a household at its caps (every device
+/// that may stand writing up to its bound of bytes, each record as large as
+/// a record may be, and every admission and removal besides) still fits
+/// the file, so it never reads back as empty.
 #[test]
 fn a_household_at_its_caps_fits_the_file() {
-    use ro_sync::household::hushall::{MAX_KEY_BYTES, MAX_MEMBERS, MAX_RECORDS, MAX_VALUE_BYTES};
-    let writer = "w".repeat(64);
-    let record = |n: usize| {
+    use ro_sync::household::hushall::{
+        MAX_BYTES_PER_WRITER, MAX_KEY_BYTES, MAX_MEMBERS, MAX_VALUE_BYTES,
+    };
+    let record = |writer: usize, n: usize| {
         let key = format!("{n:08}{}", "k".repeat(MAX_KEY_BYTES - 8));
         json!({
             "key": key,
             // A string of quotes: each takes two bytes as JSON.
             "value": "\"".repeat(MAX_VALUE_BYTES / 2 - 1),
-            "at": {"wall_ms": u64::MAX, "n": u32::MAX, "by": writer},
+            "at": {"wall_ms": u64::MAX, "n": u32::MAX, "by": format!("{writer:064}")},
             "sig": "s".repeat(86),
         })
     };
+    let one = serde_json::to_vec(&record(0, 0)).unwrap().len();
+    let per_writer = MAX_BYTES_PER_WRITER / one;
+    let mut records = Vec::new();
+    for writer in 0..MAX_MEMBERS {
+        records.extend((0..per_writer).map(|n| record(writer, n)));
+    }
+    // Every admission and removal, kept whatever the bound.
+    records.extend((0..2 * MAX_MEMBERS).map(|n| record(MAX_MEMBERS, n)));
+    let count = records.len();
     let saved = Saved {
         mac: Some("m".repeat(64)),
         household: PhoneHousehold {
-            records: (0..MAX_RECORDS + 2 * MAX_MEMBERS).map(record).collect(),
+            records,
             ..PhoneHousehold::default()
         },
     };
@@ -231,5 +262,5 @@ fn a_household_at_its_caps_fits_the_file() {
     std::fs::write(dir.path().join(HOUSEHOLD_FILE), &bytes).unwrap();
     let opened = HouseholdService::open(dir.path());
     let records = lock(&opened.inner).saved.household.records.len();
-    assert_eq!(records, MAX_RECORDS + 2 * MAX_MEMBERS);
+    assert_eq!(records, count);
 }

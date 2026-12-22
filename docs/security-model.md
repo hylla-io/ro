@@ -1409,46 +1409,95 @@ an introduction), and a 401 comes before any state is touched.
   the sync file beside the key's name). If the set later names another server, the key is
   not used, this computer no longer says it holds the set, and Settings says "The server
   for Home changed to 100.64.0.1. Enter the key again to use it."
-- *Removal.* `hushall::may_remove` is the one rule. With the default
-  (`OlderRemovesNewer`), a removal counts only when signed by the device itself or by a
-  device that stands and is before it; the first device is removed only by itself. A
-  newer computer that lies removes nobody, and the first device is never locked out:
-  tested over thousands of generated sets of lying records, in every order and grouping.
-  (`AnyRemovesAny` lets any member remove any other, both going when two remove each
-  other; ro does not use it.) When a device goes, what it admitted goes with it, and so
-  on down, unless a device that stands admitted the same device with the same key. The
-  Remove dialog names those devices ("These were added from my-air: iPad. Keep them?"),
-  each with a box, all checked ("Uncheck a device you do not know."); Remove writes the
-  removal and admits each kept one itself, and removes the rest for good. Where a
-  computer may not remove a device, Settings offers no Remove and says why; a removal it
-  could not write says "my-air cannot remove my-studio: my-studio was here first. To cut
-  it off, use Start over on a device you still have." A record stamped far in the future
-  waits until its time; a record stamped in the past is taken like any other, since
-  order of arrival no longer decides anything. Removing a device linked to this computer
-  takes effect here at once; a removal written on another computer takes effect on the
-  computer the device is linked to when that one next hears of it.
+- *Removal.* `hushall::may_remove` is the one rule. Only a device that may add devices
+  removes another: a computer that stands, and is before the device it removes. With the
+  default (`OlderRemovesNewer`) the first device is removed only by itself. A phone
+  removes nobody but itself: its screen has no Remove for others and says "Remove a device
+  on one of your computers." A newer computer that lies removes nobody, and the first
+  device is never locked out. (`AnyRemovesAny` lets any computer that may add devices
+  remove any other, both going when two remove each other, ties broken by stamp, then id,
+  then signature; ro does not use it.)
+- *A removal stays.* A removal written by a device that stood counts for good, even after
+  that device is itself removed: removing my-air does not bring back the old phone my-air
+  had removed. This is a rule each copy computes from the records it keeps, the same in
+  every order of arrival, and not a set of records the remover writes again, because a
+  removal that arrives late, from a computer that is off, must count the same as one that
+  came first. It holds for removals the removed device wrote before it was removed, and
+  for those written by a device that went with it.
+- *What the Remove dialog says.* Removing a device takes with it what it added, and so on
+  down. The dialog names each such device with what it is, who added it and when
+  ("iPhone, added from my-air on 22 December"). A name this computer gave itself (it
+  linked or added the device) is shown plainly; any other name is marked as the device's
+  own ("calls itself “Kitchen”"). Each has a box to keep it, and every box starts
+  unchecked ("Check only a device you know. The rest are removed."). A kept device is
+  admitted by this computer, with the key and kind it had, and may not add devices. The
+  dialog also says what the removed device had removed ("my-air had removed: Old phone.
+  Keep them removed?"); they stay removed unless the person picks "Bring Old phone back".
+  Where this computer may not, the row says "This computer cannot bring Old phone back."
+  Where a computer may not remove a device, Settings offers no Remove and says why; a
+  removal it could not write says "my-air cannot remove my-studio: my-studio was here
+  first. To cut it off, use Start over on a device you still have."
+- *Allow again (the `renewed` record).* `device/<id>/renewed` = `{"admits": bool}` is
+  written by a computer that stands and may add devices. It counts when its writer is the
+  computer that added the device, or one added before that one. With `admits: true` on a
+  computer that stands, the computer may add devices again; only admissions and removals
+  it writes after the renewal count. With `admits: false` on a device whose remover is
+  gone, written by a device before that remover, the removal no longer counts: this is
+  "Bring back". A kept computer shows "my-mini can no longer add devices. Allow it again to
+  change that." with an "Allow again" button, on a computer that may.
+- *What a stolen device can do, and how to recover.* A stolen newer computer can remove
+  only devices added after it, and add devices, until a computer before it removes it;
+  then every device it added goes too, unless kept (and a kept computer may add no one
+  until allowed again), and what it removed stays removed. A stolen phone can read what
+  it synced and remove only itself; remove it on a computer. A stolen older computer can
+  remove the devices after it: remove it from a computer before it, or, if none is left,
+  use Start over on a computer you still have and add your devices again. A stolen first
+  device cannot be removed by anyone: use Start over on each computer you still have,
+  then add them to one another again. Removed devices that a thief's computer removed
+  can be brought back by a computer before it, from the Remove dialog. A record stamped
+  far in the future waits until its time; a record stamped in the past is taken like
+  any other, since order of arrival decides nothing. Removing a device linked to this
+  computer takes effect here at once; a removal written on another computer takes effect
+  on the computer the device is linked to when that one next hears of it.
 - *Start over.* On any computer, Settings › Your devices › Start over makes a new group
   with only that computer: a new first-device key (so a new household id), its household
   records and pair secrets dropped, and every device linked to it unlinked, so an old link
-  secret is refused at once. Rooms and history stay; a computer that followed another's
-  rooms keeps what it showed as its own. On a phone, Start over unpairs it. This is the
-  answer to a stolen first computer: the others start over and add each other again.
+  secret is refused at once. It is one SQLite transaction: a failure on the way leaves
+  everything as it was. While it runs, this computer answers no household request (the
+  caller gets `503 {"error":"busy"}` and tries again at its next round) and makes none.
+  Rooms and history stay; a computer that followed another's rooms keeps what it showed as
+  its own. On a phone, Start over unpairs it. This is the answer to a stolen first
+  computer: the others start over and add each other again.
 - *Bounds.* A reply carries at most 4096 records and 4 MiB, oldest first, and the rest
-  follow in the next exchange. Bounds are per writer only, so one writer's flood never
-  takes another's place: each writer keeps its admissions and removals that decide, then
-  its newest records up to 1024 and 360 KiB (at most 64 of unknown keys). A copy keeps at
-  most 128 × 1024 records. A phone reads a household file of up to 48 MiB, which 128
-  writers at their bounds fit. Records that cannot be checked yet wait, in memory only (at
-  most 4096), until what decides them arrives.
+  follow in the next exchange. Each request and reply also carries, per writer, a digest
+  (count and a sum of signatures) of the records it holds up to what it has seen from
+  that writer. Where the other side's digest differs and it holds no more, the missing
+  records are sent again, at most half a page at a time, so a record stamped back in time,
+  or let go while it waited, still reaches every copy. Bounds are per writer only, so one
+  writer's flood never takes another's place: each writer keeps its admissions and
+  removals that decide, then its newest records up to 1024 and 360 KiB (at most 64 of
+  unknown keys). A copy keeps at most 128 × 1024 records. A phone reads a household file
+  of up to 48 MiB, which 128 writers at their bounds fit. Records that cannot be checked
+  yet wait, in memory only (at most 4096, and at most a quarter of that from any one
+  device that sent them), until what decides them arrives. A record whose signature
+  failed is checked again only when its writer's admitted key changes, not on every merge.
+  Membership is a function of the records a copy keeps: a copy loaded again from its file
+  reads the same.
+- *Rooms with their own key set.* A computer keeps one record per room that names a key
+  set, at most 512. It never loses one without a word: past 512 it first writes again its
+  oldest records that still name a set, so the one that goes names none; when all 512 name
+  a set, the choice is refused and the room editor says "This computer already has 512
+  rooms with their own key set. Remove one first."
 - *Listener.* The listener reads headers within 5 seconds and refuses a body over 16 KiB
   before reading it, unless the request names a linked device on a route that carries
   records or history (`/v1/sync`, `/v1/state`, `/v1/household`), which may send up to
-  8 MiB with the usual per-read wait. The HMAC signature is still checked over the whole
+  8 MiB with the usual per-read wait. Only one such large body is read at a time for each
+  device id and for each peer address; another large one is refused (413) unread, and
+  small ones keep their 16 KiB cap. The HMAC signature is still checked over the whole
   body before anything is acted on. What this costs a stranger: nothing past 16 KiB and
   5 seconds unless it holds a linked device's id (random, sent only inside the tailnet's
-  encrypted links); with one, at most 8 connections of 8 MiB for one request each before
-  the signature fails. Signing the headers alone, so the large read waits for a check,
-  is future work.
+  encrypted links); with one, one 8 MiB body at a time before the signature fails.
+  Signing the headers alone, so the large read waits for a check, is future work.
 - *Introductions (known design).* The computer that introduces two devices makes their
   pair secret and keeps a copy until a side leaves, so it could act as either side. A
   copy of that computer's sync file holds those secrets in plain form. Removing the

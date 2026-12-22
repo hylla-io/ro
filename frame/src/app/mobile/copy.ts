@@ -530,6 +530,8 @@ export const copy = {
   householdThis: "This device",
   householdKeepsRooms: "Keeps your rooms",
   householdNotHeard: "Not heard from yet",
+  /** Under the list: the phone removes no other device. */
+  householdRemoveElsewhere: "Remove a device on one of your computers.",
   /** Under a computer this device was introduced to: it needed no new code. */
   knownThrough: (computer: string) => `Known through ${computer}`,
   /** A device's kind in words, from the word it says. */

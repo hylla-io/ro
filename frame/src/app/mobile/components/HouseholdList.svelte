@@ -41,6 +41,7 @@
     </li>
   {/each}
 </ul>
+<p class="elsewhere">{copy.householdRemoveElsewhere}</p>
 
 <style>
   .household {
@@ -71,6 +72,12 @@
     font-weight: 600;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .elsewhere {
+    margin: 6px 8px 0;
+    color: var(--color-muted);
+    font-size: 0.75rem;
   }
 
   .line {

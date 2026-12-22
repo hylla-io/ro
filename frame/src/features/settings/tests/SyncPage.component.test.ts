@@ -40,10 +40,17 @@ const native = vi.hoisted(() => ({
   state: vi.fn(),
   cancel: vi.fn(async (_id: string) => true),
   approve: vi.fn(),
-  remove: vi.fn(async (_id: string, _keep: string[]): Promise<SyncRemoveOutcome> => ({
-    kind: "done",
+  remove: vi.fn(
+    async (_id: string, _keep: string[], _bringBack: string[]): Promise<SyncRemoveOutcome> => ({
+      kind: "done",
+    }),
+  ),
+  plan: vi.fn(async (_id: string): Promise<SyncRemovePlan> => ({
+    allowed: true,
+    added: [],
+    had_removed: [],
   })),
-  plan: vi.fn(async (_id: string): Promise<SyncRemovePlan> => ({ allowed: true, added: [] })),
+  allow: vi.fn(async (_id: string) => true),
   startOver: vi.fn(async () => true),
   rooms: vi.fn(async (): Promise<SyncRooms> => noRooms()),
   modal: vi.fn(async (_open: boolean) => {}),
@@ -66,6 +73,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncLinkApprove: native.approve,
     syncDeviceRemove: native.remove,
     syncDeviceRemovePlan: native.plan,
+    syncDeviceAllow: native.allow,
     syncStartOver: native.startOver,
     chromeModal: native.modal,
     syncRemoved: native.removed,
@@ -102,6 +110,7 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     keeper: null,
     own_rooms: false,
     others: [],
+    allow_again: [],
     clock_off_minutes: null,
     ...overrides,
   };
@@ -137,7 +146,8 @@ const asks = (overrides: Partial<SyncLinkRequest> = {}): SyncLinkState => ({
 
 beforeEach(() => {
   native.remove.mockResolvedValue({ kind: "done" });
-  native.plan.mockResolvedValue({ allowed: true, added: [] });
+  native.plan.mockResolvedValue({ allowed: true, added: [], had_removed: [] });
+  native.allow.mockResolvedValue(true);
   native.startOver.mockResolvedValue(true);
   native.rooms.mockResolvedValue(noRooms());
   native.removed.mockResolvedValue([]);
@@ -453,7 +463,7 @@ test("Remove asks first, then unlinks the device", async () => {
   native.status.mockResolvedValue(status({ devices: [] }));
   await dialog.getByRole("button", { name: "Remove" }).click();
   expect(native.plan).toHaveBeenCalledWith("dev-iphone");
-  expect(native.remove).toHaveBeenCalledWith("dev-iphone", []);
+  expect(native.remove).toHaveBeenCalledWith("dev-iphone", [], []);
   await expect.element(page.getByText("No device is linked yet.")).toBeVisible();
 });
 
@@ -874,7 +884,7 @@ test("devices linked elsewhere say how they stand, and Remove takes them off eve
     .element(dialog)
     .toHaveAccessibleDescription(/^It comes off every computer and stops syncing\./u);
   await dialog.getByRole("button", { name: "Remove" }).click();
-  expect(native.remove).toHaveBeenCalledWith("o-4", []);
+  expect(native.remove).toHaveBeenCalledWith("o-4", [], []);
   await expect.poll(() => notices.notice()?.text).toBe("Removed Den");
 });
 
@@ -1001,38 +1011,142 @@ const studio = (overrides: Partial<SyncStatus["others"][number]> = {}) => ({
   ...overrides,
 });
 
-test("Remove lists the devices added from it, all kept, and sends only the ones still checked", async () => {
+/** A day in Unix seconds, at noon local time. */
+const day = (year: number, month: number, date: number) =>
+  Math.floor(new Date(year, month - 1, date, 12).getTime() / 1000);
+const dayText = (seconds: number, withYear = false) =>
+  new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "long",
+    ...(withYear ? { year: "numeric" } : {}),
+  }).format(new Date(seconds * 1000));
+
+test("Remove lists the devices added from it, none kept, and sends only the ones checked", async () => {
+  const thisYear = new Date().getFullYear();
+  const lately = day(thisYear, 1, 2);
+  const longAgo = day(thisYear - 1, 3, 3);
   native.status.mockResolvedValue(status({ devices: [], others: [studio()] }));
   native.plan.mockResolvedValue({
     allowed: true,
     added: [
-      { id: "a-1", name: "my-air", kind: "mac" },
-      { id: "a-2", name: null, kind: "iphone" },
-      { id: "a-3", name: null, kind: null },
+      { id: "a-1", name: "my-air", vouched: true, kind: "mac", by: "my-studio", added_at: lately },
+      { id: "a-2", name: "Air", vouched: false, kind: "iphone", by: "my-air", added_at: null },
+      { id: "a-3", name: null, vouched: false, kind: null, by: null, added_at: null },
+      { id: "a-4", name: "my-tab", vouched: true, kind: "ipad", by: null, added_at: longAgo },
     ],
+    had_removed: [],
   });
   await render(SyncPage);
   await page.getByRole("button", { name: "Remove my-studio" }).click();
   expect(native.plan).toHaveBeenCalledWith("o-1");
   const dialog = page.getByRole("dialog", { name: "Remove my-studio?" });
   const group = dialog.getByRole("group", {
-    name: "These were added from my-studio: my-air, iPhone, and Unnamed device. Keep them?",
+    name: "These were added from my-studio: my-air, calls itself “Air”, Unnamed device, and my-tab. Keep them?",
   });
   await expect.element(group).toBeVisible();
-  await expect.element(dialog.getByText("Uncheck a device you do not know.")).toBeVisible();
+  await expect
+    .element(dialog.getByText("Check only a device you know. The rest are removed."))
+    .toBeVisible();
   const air = group.getByRole("checkbox", { name: "my-air" });
-  const phone = group.getByRole("checkbox", { name: "iPhone" });
+  // A name the device gives itself is never shown as a plain name.
+  const phone = group.getByRole("checkbox", { name: "calls itself “Air”" });
   const unnamed = group.getByRole("checkbox", { name: "Unnamed device" });
-  for (const box of [air, phone, unnamed]) await expect.element(box).toBeChecked();
+  const tab = group.getByRole("checkbox", { name: "my-tab" });
+  for (const box of [air, phone, unnamed, tab]) await expect.element(box).not.toBeChecked();
+  // Each says what it is, where it came from and when, leaving out what is not known.
+  await expect
+    .element(air)
+    .toHaveAccessibleDescription(`Mac, added from my-studio on ${dayText(lately)}`);
+  await expect.element(phone).toHaveAccessibleDescription("iPhone, added from my-air");
+  await expect.element(unnamed).toHaveAccessibleDescription("");
+  await expect.element(tab).toHaveAccessibleDescription(`iPad, added on ${dayText(longAgo, true)}`);
+  await expect.element(group.getByText("iPhone, added from my-air")).toBeVisible();
   // Real checkboxes, walked and changed from the keyboard.
   (air.element() as HTMLElement).focus();
   await pressTab();
   await expect.element(phone).toHaveFocus();
   await userEvent.keyboard(" ");
-  await expect.element(phone).not.toBeChecked();
+  await expect.element(phone).toBeChecked();
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
-  expect(native.remove).toHaveBeenCalledWith("o-1", ["a-1", "a-3"]);
+  expect(native.remove).toHaveBeenCalledWith("o-1", ["a-2"], []);
   await expect.poll(() => notices.notice()?.text).toBe("Removed my-studio");
+});
+
+test("what it had removed stays removed unless brought back, and a device this computer cannot bring back says so", async () => {
+  native.status.mockResolvedValue(status({ devices: [], others: [studio()] }));
+  native.plan.mockResolvedValue({
+    allowed: true,
+    added: [{ id: "a-1", name: "my-air", vouched: true, kind: "mac", by: null, added_at: null }],
+    had_removed: [
+      { id: "h-1", name: "my-mini", kind: "mac", by: "my-studio", can_bring_back: true },
+      { id: "h-2", name: null, kind: "iphone", by: "my-studio", can_bring_back: false },
+      { id: "h-3", name: "my-pad", kind: "ipad", by: "my-air", can_bring_back: true },
+    ],
+  });
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove my-studio" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove my-studio?" });
+  const studioGroup = dialog.getByRole("group", {
+    name: "my-studio had removed: my-mini and iPhone. Keep them removed?",
+  });
+  const airGroup = dialog.getByRole("group", {
+    name: "my-air had removed: my-pad. Keep them removed?",
+  });
+  const mini = studioGroup.getByRole("checkbox", { name: "Bring my-mini back" });
+  const pad = airGroup.getByRole("checkbox", { name: "Bring my-pad back" });
+  await expect.element(mini).not.toBeChecked();
+  await expect.element(pad).not.toBeChecked();
+  await expect
+    .element(studioGroup.getByText("This computer cannot bring iPhone back."))
+    .toBeVisible();
+  expect(studioGroup.getByRole("checkbox").elements()).toHaveLength(1);
+  // From the last kept box the keyboard walks on into what was removed.
+  (dialog.getByRole("checkbox", { name: "my-air" }).element() as HTMLElement).focus();
+  await pressTab();
+  await expect.element(mini).toHaveFocus();
+  await pressTab();
+  await expect.element(pad).toHaveFocus();
+  await userEvent.keyboard(" ");
+  await expect.element(pad).toBeChecked();
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  expect(native.remove).toHaveBeenCalledWith("o-1", [], ["h-3"]);
+});
+
+test("a computer that can no longer add devices is offered Allow again, and the answer is said", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [],
+      others: [studio(), studio({ id: "o-2", name: "my-air" })],
+      allow_again: ["o-1"],
+    }),
+  );
+  await render(SyncPage);
+  await expect
+    .element(page.getByText("my-studio can no longer add devices. Allow it again to change that."))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Allow my-air again" }))
+    .not.toBeInTheDocument();
+  // Refused: the row stays as it was, and says so.
+  native.allow.mockResolvedValueOnce(false);
+  const allow = page.getByRole("button", { name: "Allow my-studio again" });
+  await expect.element(allow).toHaveTextContent("Allow again");
+  await allow.click();
+  expect(native.allow).toHaveBeenCalledWith("o-1");
+  await expect
+    .poll(() => notices.notice()?.text)
+    .toBe("This computer could not allow my-studio again.");
+  await expect.element(allow).toBeVisible();
+  // Kept: the status is read again, the line goes, and the focus lands on the row's Remove.
+  native.status.mockResolvedValue(
+    status({ devices: [], others: [studio(), studio({ id: "o-2", name: "my-air" })] }),
+  );
+  const reads = native.status.mock.calls.length;
+  await allow.click();
+  await expect.poll(() => notices.notice()?.text).toBe("my-studio can add devices again.");
+  expect(native.status.mock.calls.length).toBeGreaterThan(reads);
+  await expect.element(allow).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Remove my-studio" })).toHaveFocus();
 });
 
 test("with nothing added from it, the dialog asks as before and keeps none", async () => {
@@ -1043,7 +1157,7 @@ test("with nothing added from it, the dialog asks as before and keeps none", asy
   await expect.element(dialog).toBeVisible();
   await expect.element(dialog.getByRole("checkbox")).not.toBeInTheDocument();
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
-  expect(native.remove).toHaveBeenCalledWith("o-1", []);
+  expect(native.remove).toHaveBeenCalledWith("o-1", [], []);
 });
 
 test("a device that was here first offers no Remove and says why in words", async () => {
@@ -1083,7 +1197,7 @@ test("a device that was here first offers no Remove and says why in words", asyn
 
 test("a plan that says no opens no dialog and says why", async () => {
   native.status.mockResolvedValue(status({ devices: [], others: [studio()] }));
-  native.plan.mockResolvedValue({ allowed: false, added: [] });
+  native.plan.mockResolvedValue({ allowed: false, added: [], had_removed: [] });
   await render(SyncPage);
   await page.getByRole("button", { name: "Remove my-studio" }).click();
   await expect

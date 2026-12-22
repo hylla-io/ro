@@ -318,6 +318,7 @@ fn a_removal_on_any_device_ends_the_introduction_on_every_side() {
             &me("Studio"),
             &home.air_device,
             &[],
+            &[],
             &home.clock
         )
         .unwrap(),
@@ -339,6 +340,7 @@ fn a_removal_on_any_device_ends_the_introduction_on_every_side() {
             &home.air,
             &me("Air"),
             &home.phone.device_id,
+            &[],
             &[],
             &home.clock
         )

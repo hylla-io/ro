@@ -149,6 +149,9 @@ pub(crate) struct HouseholdView {
     pub(crate) others: Vec<SyncOther>,
     /// Linked devices that are household computers: their name and kind.
     pub(crate) computers: HashMap<String, (Option<String>, Option<String>)>,
+    /// Computers that can no longer add devices and that this computer may
+    /// allow again, by the id of their row.
+    pub(crate) allow_again: Vec<String>,
     pub(crate) clock_off_minutes: Option<u32>,
 }
 
@@ -256,11 +259,30 @@ pub(crate) fn view_of(
             household::is_computer(&device).then(|| (device_id.clone(), (device.name, device.kind)))
         })
         .collect();
+    // A linked device's row has the id of its link here.
+    let row_of = |member: &str| {
+        members
+            .iter()
+            .find(|(device_id, bound)| bound.as_str() == member && linked.contains(*device_id))
+            .map_or_else(|| member.to_owned(), |(device_id, _)| device_id.clone())
+    };
+    let allow_again = own_id
+        .as_ref()
+        .map(|own| {
+            household
+                .devices()
+                .into_iter()
+                .filter(|device| household::may_allow_again(household, own, &device.id))
+                .map(|device| row_of(device.id.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
     HouseholdView {
         keeper,
         own_rooms,
         others,
         computers,
+        allow_again,
         clock_off_minutes: None,
     }
 }
@@ -482,9 +504,33 @@ pub(crate) async fn sync_join_cancel(caller: WebviewWindow, join_id: String) -> 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct SyncAddedFrom {
     pub(crate) id: String,
+    /// The name to show: this computer's own name for it when it has one
+    /// (`vouched`), else the name it gives itself.
     pub(crate) name: Option<String>,
-    /// What it is ("mac", "iphone"), when it said.
+    /// The name comes from this computer, not from the device itself.
+    pub(crate) vouched: bool,
+    /// What it is ("mac", "iphone"), as it was added.
     pub(crate) kind: Option<String>,
+    /// The name of the device that added it.
+    pub(crate) by: Option<String>,
+    /// When it was added, in Unix seconds.
+    #[specta(type = Option<f64>)]
+    pub(crate) added_at: Option<i64>,
+}
+
+/// A device the one being removed (or one added from it) had removed: it
+/// stays removed unless this computer brings it back.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncHadRemoved {
+    pub(crate) id: String,
+    pub(crate) name: Option<String>,
+    /// What it is ("mac", "iphone"), as it was added.
+    pub(crate) kind: Option<String>,
+    /// The name of the device that removed it.
+    pub(crate) by: Option<String>,
+    /// This computer can bring it back; false when only a device added before
+    /// this one can.
+    pub(crate) can_bring_back: bool,
 }
 
 /// What removing a device here would do, read before the dialog shows.
@@ -494,6 +540,9 @@ pub(crate) struct SyncRemovePlan {
     pub(crate) allowed: bool,
     /// The devices added from it that go with it unless kept, oldest first.
     pub(crate) added: Vec<SyncAddedFrom>,
+    /// The devices it (or a device added from it) had removed: they stay
+    /// removed unless brought back.
+    pub(crate) had_removed: Vec<SyncHadRemoved>,
 }
 
 /// What a removal did.
@@ -512,7 +561,7 @@ pub(crate) enum SyncRemoveOutcome {
 
 /// What removing `id` here would do.
 pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
-    household::remove_plan(sidecar, id).map_or_else(
+    household::remove_plan(sidecar, id, &hushall::SystemClock::new()).map_or_else(
         |_| SyncRemovePlan::default(),
         |plan| SyncRemovePlan {
             allowed: plan.allowed,
@@ -522,7 +571,23 @@ pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
                 .map(|added| SyncAddedFrom {
                     id: added.id,
                     name: added.name,
+                    vouched: added.vouched,
                     kind: kind_word(added.kind.as_deref()),
+                    by: added.by,
+                    added_at: added
+                        .added_at_ms
+                        .and_then(|ms| i64::try_from(ms / 1000).ok()),
+                })
+                .collect(),
+            had_removed: plan
+                .had_removed
+                .into_iter()
+                .map(|gone| SyncHadRemoved {
+                    id: gone.id,
+                    name: gone.name,
+                    kind: kind_word(gone.kind.as_deref()),
+                    by: gone.by,
+                    can_bring_back: gone.can_bring_back,
                 })
                 .collect(),
         },
@@ -531,13 +596,20 @@ pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
 
 /// Removes a device from the household on this computer: a device linked
 /// here, or one the household lists, keeping the devices in `keep` that
-/// were added from it. The others learn at their next exchange.
-pub(crate) fn remove(sidecar: &Sidecar, id: &str, keep: &[String]) -> SyncRemoveOutcome {
+/// were added from it and bringing back those in `bring_back` it had
+/// removed. The others learn at their next exchange.
+pub(crate) fn remove(
+    sidecar: &Sidecar,
+    id: &str,
+    keep: &[String],
+    bring_back: &[String],
+) -> SyncRemoveOutcome {
     let outcome = match household::remove(
         sidecar,
         &me(sidecar),
         id,
         keep,
+        bring_back,
         &hushall::SystemClock::new(),
     ) {
         Ok(household::RemoveOutcome::Done) => SyncRemoveOutcome::Done,
@@ -547,6 +619,15 @@ pub(crate) fn remove(sidecar: &Sidecar, id: &str, keep: &[String]) -> SyncRemove
     };
     nudge();
     outcome
+}
+
+/// Lets computer `id` add devices again ([`household::allow`]). True when
+/// it was kept.
+pub(crate) fn allow(sidecar: &Sidecar, id: &str) -> bool {
+    let done =
+        household::allow(sidecar, &me(sidecar), id, &hushall::SystemClock::new()).unwrap_or(false);
+    nudge();
+    done
 }
 
 /// Starts over on this computer ([`household::start_over`]): a new group
@@ -763,6 +844,59 @@ mod tests {
         assert_eq!(view.others[0].id, "studio_mac");
         assert_eq!(view.others[0].name, None);
         assert!(view.own_rooms);
+    }
+
+    /// A computer kept with no right to add devices is offered to Allow
+    /// again on a computer that may, under the id of its row here.
+    #[test]
+    fn a_computer_that_can_no_longer_add_devices_is_offered_to_allow_again() {
+        let mut household = household();
+        // Later than every record of `household()`.
+        let mut hlc = Hlc::default();
+        let mini = DeviceId::new("mini").unwrap();
+        household
+            .write_as(
+                &signer("studio"),
+                &mut hlc,
+                1_000,
+                Key::Device(mini.clone(), DeviceField::Joined),
+                json!({"key": signer("mini").public(), "kind": "mac", "admits": false}),
+            )
+            .unwrap();
+        household
+            .write_as(
+                &signer("mini"),
+                &mut hlc,
+                1_000,
+                Key::Device(mini, DeviceField::Name),
+                json!("my-mini"),
+            )
+            .unwrap();
+        let linked: HashSet<String> = ["mini_device".to_owned()].into();
+        let members = HashMap::from([("mini_device".to_owned(), "mini".to_owned())]);
+        let view = view_of(&household, "studio", "Studio", &linked, &members, &[], 1);
+        assert_eq!(view.allow_again, ["mini_device"]);
+        let view = view_of(
+            &household,
+            "studio",
+            "Studio",
+            &HashSet::new(),
+            &HashMap::new(),
+            &[],
+            1,
+        );
+        assert_eq!(view.allow_again, ["mini"]);
+        // Air was added after Studio added my-mini: it may not.
+        let view = view_of(
+            &household,
+            "air",
+            "Air",
+            &HashSet::new(),
+            &HashMap::new(),
+            &[],
+            1,
+        );
+        assert!(view.allow_again.is_empty());
     }
 
     #[test]

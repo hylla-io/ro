@@ -98,6 +98,13 @@ test("Your devices lists every device in words, and the computers it was introdu
   }
   // Nothing in the list takes the focus: it is read, not used.
   expect(list.element().querySelectorAll("button, a, input, [tabindex]")).toHaveLength(0);
+  // The phone removes no other device; it says where that is done.
+  await expect
+    .element(page.getByText("Remove a device on one of your computers.", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: /^Remove (my-mac|Pocket|Air|iPad)$/u }))
+    .not.toBeInTheDocument();
 });
 
 test("a Mac that does not share the list shows none", async () => {

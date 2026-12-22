@@ -683,9 +683,15 @@ export const commands = {
 	/**
 	 *  Removes a device: one linked here can no longer sync until linked
 	 *  again, and every computer in the household stops answering it. The
-	 *  devices in `keep`, added from it, stay.
+	 *  devices in `keep`, added from it, stay; those in `bring_back`, which it
+	 *  had removed, come back.
 	 */
-	syncDeviceRemove: (deviceId: string, keep: string[]) => __TAURI_INVOKE<SyncRemoveOutcome>("sync_device_remove", { deviceId, keep }),
+	syncDeviceRemove: (deviceId: string, keep: string[], bringBack: string[]) => __TAURI_INVOKE<SyncRemoveOutcome>("sync_device_remove", { deviceId, keep, bringBack }),
+	/**
+	 *  Lets a computer that can no longer add devices add them again: this
+	 *  computer allows it afresh. True when it was kept.
+	 */
+	syncDeviceAllow: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_device_allow", { deviceId }),
 	/**
 	 *  What removing a device here would do: whether this computer may, and
 	 *  the devices added from it that would go with it unless kept.
@@ -3371,6 +3377,11 @@ export type RoomAgentWork = {
 	key_set: string | null,
 	/**  The key sets a room may use, with where their keys are. */
 	key_sets: RoomKeySet[],
+	/**
+	 *  The last key set choice was refused: this computer already names a key
+	 *  set for this many rooms, as many as it may.
+	 */
+	rooms_full: number | null,
 };
 
 /**  A set as the room editor offers it. */
@@ -3719,9 +3730,19 @@ export type SwipeScroll = {
  */
 export type SyncAddedFrom = {
 	id: string,
+	/**
+	 *  The name to show: this computer's own name for it when it has one
+	 *  (`vouched`), else the name it gives itself.
+	 */
 	name: string | null,
-	/**  What it is ("mac", "iphone"), when it said. */
+	/**  The name comes from this computer, not from the device itself. */
+	vouched: boolean,
+	/**  What it is ("mac", "iphone"), as it was added. */
 	kind: string | null,
+	/**  The name of the device that added it. */
+	by: string | null,
+	/**  When it was added, in Unix seconds. */
+	added_at: number | null,
 };
 
 export type SyncApproval =
@@ -3788,6 +3809,24 @@ export type SyncDevicesView = {
 	profile: string | null,
 	/**  A change made here that the sidebar offers to undo now. */
 	undo: SyncUndo | null,
+};
+
+/**
+ *  A device the one being removed (or one added from it) had removed: it
+ *  stays removed unless this computer brings it back.
+ */
+export type SyncHadRemoved = {
+	id: string,
+	name: string | null,
+	/**  What it is ("mac", "iphone"), as it was added. */
+	kind: string | null,
+	/**  The name of the device that removed it. */
+	by: string | null,
+	/**
+	 *  This computer can bring it back; false when only a device added before
+	 *  this one can.
+	 */
+	can_bring_back: boolean,
 };
 
 /**  Why this computer did not ask to join. */
@@ -3965,6 +4004,11 @@ export type SyncRemovePlan = {
 	allowed: boolean,
 	/**  The devices added from it that go with it unless kept, oldest first. */
 	added: SyncAddedFrom[],
+	/**
+	 *  The devices it (or a device added from it) had removed: they stay
+	 *  removed unless brought back.
+	 */
+	had_removed: SyncHadRemoved[],
 };
 
 /**  One record of a synced delete, for Settings › Sync. */
@@ -4110,6 +4154,11 @@ export type SyncStatus = {
 	own_rooms: boolean,
 	/**  Devices the household lists that are not linked here. */
 	others: SyncOther[],
+	/**
+	 *  Computers that can no longer add devices and that this computer may
+	 *  allow again, by the id their row has (linked here, or in `others`).
+	 */
+	allow_again: string[],
 	/**  Whole minutes this computer's clock is off by, when more than two. */
 	clock_off_minutes: number | null,
 };

@@ -101,6 +101,20 @@ pub enum HouseholdError {
     /// The device runs a build from before signed records: it sends no key.
     #[error("that device runs an older ro")]
     Outdated,
+    /// This computer is starting over: household requests wait until it is
+    /// done.
+    #[error("this computer is starting over")]
+    Busy,
+}
+
+/// Shares the household gate of `sidecar` for one request: None while
+/// Start over holds it.
+fn share_gate(sidecar: &Sidecar) -> Option<std::sync::RwLockReadGuard<'_, ()>> {
+    match sidecar.household_gate().try_read() {
+        Ok(open) => Some(open),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
 }
 
 /// How the last exchange with a joined computer went, as kept.
@@ -497,6 +511,7 @@ pub fn answer(
     body: &[u8],
     clock: &dyn Clock,
 ) -> Result<Vec<u8>, HouseholdError> {
+    let _open = share_gate(sidecar).ok_or(HouseholdError::Busy)?;
     let request: HouseholdRequest = wire::decode(body).map_err(|_| HouseholdError::Unreadable)?;
     if request.validate().is_err() || request.device_id != device_id {
         return Err(HouseholdError::Unreadable);
@@ -608,8 +623,32 @@ pub enum RemoveOutcome {
 pub struct AddedFrom {
     /// Its id in the household.
     pub id: String,
+    /// The name to show: this computer's own name for it when it has one
+    /// (`vouched`), else the name the device gives itself or was given by
+    /// the device that added it.
+    pub name: Option<String>,
+    /// The name is this computer's own: it linked the device or added it.
+    pub vouched: bool,
+    /// What it is, as it was added.
+    pub kind: Option<String>,
+    /// The name of the device that added it.
+    pub by: Option<String>,
+    /// When it was added, in Unix milliseconds.
+    pub added_at_ms: Option<u64>,
+}
+
+/// A device the one a removal would take (or one added from it) had
+/// removed: it stays removed unless this computer brings it back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HadRemoved {
+    /// Its id in the household.
+    pub id: String,
     pub name: Option<String>,
     pub kind: Option<String>,
+    /// The name of the device that removed it.
+    pub by: Option<String>,
+    /// This computer can bring it back once the removal is done.
+    pub can_bring_back: bool,
 }
 
 /// What removing a device here would do, for the dialog that asks.
@@ -620,6 +659,8 @@ pub struct RemovePlan {
     /// The devices added from it, and so on down, that would go with it,
     /// oldest first.
     pub added: Vec<AddedFrom>,
+    /// The devices it, or one added from it, had removed, oldest first.
+    pub had_removed: Vec<HadRemoved>,
 }
 
 /// The household id `target` names here: the member a device linked here
@@ -631,8 +672,50 @@ fn member_of(members: &HashMap<String, String>, target: &str) -> Result<DeviceId
     }
 }
 
+/// The name this computer gave `device` itself: the one a device linked
+/// here was linked under (or renamed to here), else its own label for a
+/// device it added.
+fn own_name_for(
+    sidecar: &Sidecar,
+    household: &Household,
+    own: &DeviceId,
+    device: &DeviceId,
+) -> Result<Option<String>, SidecarError> {
+    let members = sidecar.household_members()?;
+    let names = sidecar.chosen_names()?;
+    for linked in sidecar.devices()? {
+        let is_it = linked.id == device.as_str()
+            || members
+                .get(&linked.id)
+                .is_some_and(|member| member == device.as_str());
+        if linked.linked() && is_it {
+            return Ok(Some(names.get(&linked.id).unwrap_or(&linked.name).clone()));
+        }
+    }
+    let ours = household
+        .admission(device)
+        .or_else(|| household.removed_admission(device))
+        .is_some_and(|admission| admission.by == *own);
+    Ok(ours
+        .then(|| household.label_of(device).and_then(|label| label.name))
+        .flatten())
+}
+
+/// The name a device shows here, said or not: this computer's own name for
+/// it, else what the household says.
+fn shown_name_of(household: &Household, device: &DeviceId) -> Option<String> {
+    household
+        .device(device)
+        .and_then(|d| d.shown_name().map(str::to_owned))
+        .or_else(|| household.label_of(device).and_then(|label| label.name))
+}
+
 /// What removing `target` (as [`remove`] takes it) would do.
-pub fn remove_plan(sidecar: &Sidecar, target: &str) -> Result<RemovePlan, HouseholdError> {
+pub fn remove_plan(
+    sidecar: &Sidecar,
+    target: &str,
+    clock: &dyn Clock,
+) -> Result<RemovePlan, HouseholdError> {
     let own = id(&sidecar.member_id()?)?;
     let target = member_of(&sidecar.household_members()?, target)?;
     let household = Household::load(sidecar)?;
@@ -640,27 +723,69 @@ pub fn remove_plan(sidecar: &Sidecar, target: &str) -> Result<RemovePlan, Househ
         return Ok(RemovePlan::default());
     }
     let allowed = !household.is_member(&target) || household.may_remove(&own, &target);
-    let added = if allowed {
-        household
-            .hangs_on(&target)
-            .into_iter()
-            .map(|device| {
-                let shown = household.device(&device);
-                AddedFrom {
-                    id: device.to_string(),
-                    name: shown
-                        .as_ref()
-                        .and_then(|d| d.shown_name().map(str::to_owned)),
-                    kind: shown
-                        .as_ref()
-                        .and_then(|d| d.shown_kind().map(str::to_owned)),
-                }
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Ok(RemovePlan { allowed, added })
+    if !allowed {
+        return Ok(RemovePlan::default());
+    }
+    let hanging = household.hangs_on(&target);
+    let mut added = Vec::new();
+    for device in &hanging {
+        let admission = household.admission(device);
+        let own_name = own_name_for(sidecar, &household, &own, device)?;
+        let vouched = own_name.is_some();
+        added.push(AddedFrom {
+            id: device.to_string(),
+            name: own_name.or_else(|| shown_name_of(&household, device)),
+            vouched,
+            kind: admission.map(|admission| admission.kind.clone()),
+            by: admission.and_then(|admission| shown_name_of(&household, &admission.by)),
+            added_at_ms: admission.map(|admission| admission.at.wall_ms),
+        });
+    }
+    // What it, and what goes with it, had removed: it stays removed. Which
+    // of those this computer can bring back, tried on a copy.
+    let mut gone: Vec<(DeviceId, DeviceId)> = Vec::new();
+    for remover in std::iter::once(&target).chain(&hanging) {
+        for device in household.removed_by_device(remover) {
+            if !hanging.contains(&device) && device != target {
+                gone.push((device, remover.clone()));
+            }
+        }
+    }
+    let mut trial = Member::new(own.clone(), household.clone());
+    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
+    let _ = trial.edit(
+        &corrected,
+        Key::Device(target.clone(), DeviceField::Removed),
+        json!(true),
+    );
+    for (device, _) in &gone {
+        let _ = trial.edit(
+            &corrected,
+            Key::Device(device.clone(), DeviceField::Renewed),
+            json!({"admits": false}),
+        );
+    }
+    let had_removed = gone
+        .into_iter()
+        .map(|(device, remover)| {
+            let admission = household.removed_admission(&device);
+            HadRemoved {
+                id: device.to_string(),
+                name: own_name_for(sidecar, &household, &own, &device)
+                    .ok()
+                    .flatten()
+                    .or_else(|| shown_name_of(&household, &device)),
+                kind: admission.map(|admission| admission.kind.clone()),
+                by: shown_name_of(&household, &remover),
+                can_bring_back: trial.household().is_member(&device),
+            }
+        })
+        .collect();
+    Ok(RemovePlan {
+        allowed,
+        added,
+        had_removed,
+    })
 }
 
 /// Removes `target` from the household, as its person asked on this
@@ -670,8 +795,13 @@ pub fn remove_plan(sidecar: &Sidecar, target: &str) -> Result<RemovePlan, Househ
 /// exchange.
 ///
 /// What was added from it goes with it, but for the devices in `keep`:
-/// this computer admits each of those itself, so they stay. The rest are
-/// removed for good, so a link elsewhere cannot bring one back.
+/// this computer admits each of those itself, so they stay, and none of
+/// them may add devices until it is allowed again ([`allow`]). The rest
+/// are removed for good, so a link elsewhere cannot bring one back.
+///
+/// What it (or what goes with it) had removed stays removed, but for the
+/// devices in `bring_back`: this computer renews each of those, so its
+/// removal no longer counts.
 ///
 /// Only a device added after this computer may be removed here
 /// ([`REMOVAL`]); a refusal changes nothing and says why.
@@ -680,6 +810,7 @@ pub fn remove(
     me: &Me,
     target: &str,
     keep: &[String],
+    bring_back: &[String],
     clock: &dyn Clock,
 ) -> Result<RemoveOutcome, HouseholdError> {
     let own = id(&sidecar.member_id()?)?;
@@ -713,6 +844,11 @@ pub fn remove(
             (device, admission)
         })
         .collect();
+    // What it, and what goes with it, had removed: what may come back.
+    let had_removed: Vec<DeviceId> = std::iter::once(&target_id)
+        .chain(added.iter().map(|(device, _)| device))
+        .flat_map(|remover| member.household().removed_by_device(remover))
+        .collect();
     if listed || linked {
         match member.edit(
             &corrected,
@@ -733,13 +869,13 @@ pub fn remove(
         }
     }
     // What was added from it: kept ones admitted here, with the key and
-    // kind they had; the rest removed for good.
+    // kind they had, and none may add devices; the rest removed for good.
     for (device, admission) in added {
         let edit = match admission {
             Some(admission) if keep.iter().any(|id| id == device.as_str()) => member.edit(
                 &corrected,
                 Key::Device(device, DeviceField::Joined),
-                json!({"key": admission.key, "kind": admission.kind, "admits": admission.admits}),
+                json!({"key": admission.key, "kind": admission.kind, "admits": false}),
             ),
             _ => member.edit(
                 &corrected,
@@ -748,6 +884,20 @@ pub fn remove(
             ),
         };
         if let Ok(record) = edit {
+            made.push(record);
+        }
+    }
+    // What it had removed and the person brings back: renewed here, after
+    // the removal, so that removal no longer counts.
+    for device in had_removed {
+        if !bring_back.iter().any(|id| id == device.as_str()) {
+            continue;
+        }
+        if let Ok(record) = member.edit(
+            &corrected,
+            Key::Device(device, DeviceField::Renewed),
+            json!({"admits": false}),
+        ) {
             made.push(record);
         }
     }
@@ -762,6 +912,49 @@ pub fn remove(
     Ok(RemoveOutcome::Done)
 }
 
+/// Lets a computer that can no longer add devices add them again: this
+/// computer renews its admission ([`DeviceField::Renewed`]), as the
+/// computer that added it or one added before that one. True when it did;
+/// false when the device is no such computer or this one may not.
+pub fn allow(
+    sidecar: &Sidecar,
+    me: &Me,
+    target: &str,
+    clock: &dyn Clock,
+) -> Result<bool, HouseholdError> {
+    let own = id(&sidecar.member_id()?)?;
+    let target = member_of(&sidecar.household_members()?, target)?;
+    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
+    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
+    if !may_allow_again(member.household(), &own, &target) {
+        return Ok(false);
+    }
+    let mut made = tend(&mut member, &corrected, me);
+    let Ok(record) = member.edit(
+        &corrected,
+        Key::Device(target, DeviceField::Renewed),
+        json!({"admits": true}),
+    ) else {
+        return Ok(false);
+    };
+    made.push(record);
+    sidecar.keep(&made)?;
+    Ok(true)
+}
+
+/// Whether `own` may let `device` add devices again: it is a computer that
+/// stands and may not, and `own` added it or was added before the one
+/// that did.
+pub fn may_allow_again(household: &Household, own: &DeviceId, device: &DeviceId) -> bool {
+    household
+        .device(device)
+        .is_some_and(|shown| is_computer(&shown))
+        && household
+            .admission(device)
+            .is_some_and(|admission| !admission.admits)
+        && household.may_renew(own, device)
+}
+
 /// Starts over on this computer: a new household with only this computer
 /// in it, under a new id and a new key. Every household record, every
 /// link to a computer it joined, every introduction and every device
@@ -769,7 +962,24 @@ pub fn remove(
 /// here at once. Rooms and history stay. Local authority: no other device
 /// is asked.
 pub fn start_over(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<(), HouseholdError> {
+    start_over_by(sidecar, me, clock, &mut |_| {})
+}
+
+/// [`start_over`], calling `between` once the old group is gone and before
+/// this computer founds the new one (a test asks the household then). No
+/// household request is answered or made until it returns.
+pub(crate) fn start_over_by(
+    sidecar: &Sidecar,
+    me: &Me,
+    clock: &dyn Clock,
+    between: &mut dyn FnMut(&Sidecar),
+) -> Result<(), HouseholdError> {
+    let _alone = sidecar
+        .household_gate()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     sidecar.start_over()?;
+    between(sidecar);
     let own = id(&sidecar.member_id()?)?;
     let mut member = Member::new(own, Household::load(sidecar)?);
     let made = tend(&mut member, clock, me);
@@ -921,6 +1131,9 @@ pub(crate) fn exchange_by(
     clock: &dyn Clock,
     send: &mut Sender<'_>,
 ) -> Result<Reach, HouseholdError> {
+    let Some(_open) = share_gate(sidecar) else {
+        return Ok(Reach::Unreachable);
+    };
     let rooted = Store::trust(sidecar)?.root.is_some();
     let reach = exchange_once(sidecar, me, kept, clock, send)?;
     if reach == Reach::Ok && !rooted && Store::trust(sidecar)?.root.is_some() {

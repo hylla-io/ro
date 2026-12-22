@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Clock, DeviceId, Hlc, Household, Key, Merged, Record, Refused, Seen, Transport, TransportError,
+    Clock, DeviceId, Digests, Hlc, Household, Key, Merged, Record, Refused, Seen, Transport,
+    TransportError,
 };
 
 /// The path an exchange is sent to.
@@ -34,15 +35,29 @@ pub const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Debug, Serialize, Deserialize)]
 struct Message {
     seen: Seen,
+    /// Each writer's digest of the records kept, so the other side sends
+    /// again what `seen` alone would skip. Absent from builds before it;
+    /// without it only `seen` counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    digests: Option<Digests>,
     /// Each record on its own, so one record this build cannot read does
     /// not lose the others.
     records: Vec<Value>,
 }
 
+/// One side's message, read.
+struct Read {
+    seen: Seen,
+    digests: Option<Digests>,
+    records: Vec<Record>,
+    unreadable: usize,
+}
+
 impl Message {
-    fn new(seen: Seen, records: &[Record]) -> Self {
+    fn new(household: &Household, records: &[Record]) -> Self {
         Self {
-            seen,
+            seen: household.seen(),
+            digests: Some(household.digests()),
             records: records
                 .iter()
                 .filter_map(|record| serde_json::to_value(record).ok())
@@ -54,7 +69,7 @@ impl Message {
         serde_json::to_vec(self).unwrap_or_default()
     }
 
-    fn decode(body: &[u8]) -> Result<(Seen, Vec<Record>, usize), ExchangeError> {
+    fn decode(body: &[u8]) -> Result<Read, ExchangeError> {
         let message: Message =
             serde_json::from_slice(body).map_err(|_| ExchangeError::Unreadable)?;
         let total = message.records.len();
@@ -64,7 +79,12 @@ impl Message {
             .filter_map(|value| serde_json::from_value(value).ok())
             .collect();
         let unreadable = total - records.len();
-        Ok((message.seen, records, unreadable))
+        Ok(Read {
+            seen: message.seen,
+            digests: message.digests,
+            records,
+            unreadable,
+        })
     }
 }
 
@@ -119,8 +139,8 @@ pub struct Member {
     me: DeviceId,
     household: Household,
     hlc: Hlc,
-    /// What each other device said it had seen, last time.
-    peers: BTreeMap<DeviceId, Seen>,
+    /// What each other device said it had seen and kept, last time.
+    peers: BTreeMap<DeviceId, (Seen, Option<Digests>)>,
 }
 
 impl Member {
@@ -154,7 +174,13 @@ impl Member {
     /// Merges records, holding back those stamped too far ahead of this
     /// clock: they come again with a later exchange. Nothing else here
     /// depends on the clock or on what this copy held before.
-    fn take_in(&mut self, clock: &dyn Clock, records: Vec<Record>, done: &mut Exchanged) {
+    fn take_in(
+        &mut self,
+        clock: &dyn Clock,
+        from: &DeviceId,
+        records: Vec<Record>,
+        done: &mut Exchanged,
+    ) {
         let limit = clock.wall_ms().saturating_add(MAX_AHEAD_MS);
         let mut now = Vec::new();
         for record in records {
@@ -169,7 +195,7 @@ impl Member {
             refused,
             waiting,
             dropped,
-        } = self.household.merge(now);
+        } = self.household.merge_from(from, now);
         for record in &kept {
             self.hlc.observe(&record.at);
         }
@@ -204,12 +230,15 @@ impl Member {
         if self.household.is_removed(peer) {
             return Err(ExchangeError::Removed);
         }
-        let they_saw = self.peers.get(peer).cloned().unwrap_or_default();
-        let offer = self
-            .household
-            .page(&they_saw, MAX_PAGE_RECORDS, MAX_PAGE_BYTES);
+        let (they_saw, they_keep) = self.peers.get(peer).cloned().unwrap_or_default();
+        let offer = self.household.page_with(
+            &they_saw,
+            they_keep.as_ref(),
+            MAX_PAGE_RECORDS,
+            MAX_PAGE_BYTES,
+        );
         Ok(Offer {
-            body: Message::new(self.household.seen(), &offer).encode(),
+            body: Message::new(&self.household, &offer).encode(),
             records: offer.len(),
         })
     }
@@ -223,14 +252,14 @@ impl Member {
         offer: &Offer,
         answer: &[u8],
     ) -> Result<Exchanged, ExchangeError> {
-        let (seen, records, unreadable) = Message::decode(answer)?;
+        let read = Message::decode(answer)?;
         let mut done = Exchanged {
             sent: offer.records,
-            unreadable,
+            unreadable: read.unreadable,
             ..Exchanged::default()
         };
-        self.take_in(clock, records, &mut done);
-        self.peers.insert(peer.clone(), seen);
+        self.take_in(clock, peer, read.records, &mut done);
+        self.peers.insert(peer.clone(), (read.seen, read.digests));
         Ok(done)
     }
 
@@ -245,18 +274,23 @@ impl Member {
         if self.household.is_removed(from) {
             return Err(ExchangeError::Removed);
         }
-        let (seen, records, unreadable) = Message::decode(body)?;
+        let read = Message::decode(body)?;
         let mut done = Exchanged {
-            unreadable,
+            unreadable: read.unreadable,
             ..Exchanged::default()
         };
-        self.take_in(clock, records, &mut done);
-        let reply = self.household.page(&seen, MAX_PAGE_RECORDS, MAX_PAGE_BYTES);
+        self.take_in(clock, from, read.records, &mut done);
+        let reply = self.household.page_with(
+            &read.seen,
+            read.digests.as_ref(),
+            MAX_PAGE_RECORDS,
+            MAX_PAGE_BYTES,
+        );
         done.sent = reply.len();
         // What it said it had seen, not what this answer brings it: an
         // answer can be lost on the way.
-        self.peers.insert(from.clone(), seen);
-        Ok((Message::new(self.household.seen(), &reply).encode(), done))
+        self.peers.insert(from.clone(), (read.seen, read.digests));
+        Ok((Message::new(&self.household, &reply).encode(), done))
     }
 }
 
@@ -573,6 +607,108 @@ mod tests {
             a.answer(&clock, &id("air"), b"not json").map(|_| ()),
             Err(ExchangeError::Unreadable)
         );
+    }
+
+    /// The verifier's third round, finding 4: a record stamped back in time
+    /// (here a removal a liar wrote after its newer name) reaches a copy
+    /// that saw the newer one already, whichever side calls.
+    #[test]
+    fn a_record_stamped_back_in_time_still_reaches_every_copy() {
+        let clock = Fixed(Cell::new(10_000_000));
+        let k = kit();
+        let base = vec![
+            k.founding(1),
+            k.admit("air", "mac", true, at(2, 0, "studio")),
+            k.admit("keeper", "mac", true, at(3, 0, "studio")),
+            k.admit("x", "iphone", false, at(4, 0, "studio")),
+            k.signed(
+                Key::Device(id("air"), DeviceField::Name),
+                json!("Air"),
+                at(100, 0, "air"),
+            ),
+        ];
+        let backdated = k.remove("x", at(50, 0, "air"));
+        for root_calls in [true, false] {
+            let root = RefCell::new(Member::new(id("studio"), k.with("studio", base.clone())));
+            let keeper = RefCell::new(Member::new(
+                id("keeper"),
+                k.with("keeper", base.iter().cloned().chain([backdated.clone()])),
+            ));
+            assert!(keeper.borrow().household().is_removed(&id("x")));
+            let (caller, callee, me, peer) = if root_calls {
+                (&root, &keeper, id("studio"), id("keeper"))
+            } else {
+                (&keeper, &root, id("keeper"), id("studio"))
+            };
+            let net = Direct {
+                me,
+                other: callee,
+                clock: &clock,
+                lose_answer: false,
+            };
+            for _ in 0..5 {
+                caller
+                    .borrow_mut()
+                    .exchange(&net, &clock, &peer, Duration::from_secs(1))
+                    .unwrap();
+            }
+            assert!(
+                root.borrow().household().is_removed(&id("x")),
+                "root calls: {root_calls}"
+            );
+            assert_eq!(root.borrow().household(), keeper.borrow().household());
+        }
+    }
+
+    /// Finding 4, the other way: an honest record that waited in memory was
+    /// let go in a flood, and its writer's next record moved `seen` past
+    /// it. The copy that kept it sends it again.
+    #[test]
+    fn a_record_let_go_while_it_waited_comes_again() {
+        let clock = Fixed(Cell::new(10_000_000));
+        let k = kit();
+        let admission = k.admit("w", "mac", true, at(2, 0, "studio"));
+        let honest = k.signed(Key::Usual, json!(["w"]), at(500, 0, "w"));
+        let later = k.signed(
+            Key::Device(id("w"), DeviceField::Name),
+            json!("W"),
+            at(600, 0, "w"),
+        );
+        let all = vec![
+            k.founding(1),
+            admission.clone(),
+            honest.clone(),
+            later.clone(),
+        ];
+        let mut lossy = k.with("studio", [k.founding(1)]);
+        lossy.merge([honest.clone()]);
+        let flood: Vec<Record> = (0..4200u64)
+            .map(|n| {
+                k.signed(
+                    Key::Other(format!("junk/{n}")),
+                    json!(n),
+                    at(1_000 + n, 0, "ghost"),
+                )
+            })
+            .collect();
+        lossy.merge(flood);
+        lossy.merge([admission, later]);
+        assert!(!lossy.holds(&honest), "let go in the flood");
+        assert_eq!(lossy.seen().0.get(&id("w")).map(|s| s.wall_ms), Some(600));
+        let keeper = RefCell::new(Member::new(id("keeper"), k.with("keeper", all)));
+        let mut root = Member::new(id("studio"), lossy);
+        let net = Direct {
+            me: id("studio"),
+            other: &keeper,
+            clock: &clock,
+            lose_answer: false,
+        };
+        for _ in 0..3 {
+            root.exchange(&net, &clock, &id("keeper"), Duration::from_secs(1))
+                .unwrap();
+        }
+        assert!(root.household().holds(&honest));
+        assert_eq!(root.household().usual(), [id("w")]);
     }
 
     /// The verifier's fourth finding: an answer never carries more than one

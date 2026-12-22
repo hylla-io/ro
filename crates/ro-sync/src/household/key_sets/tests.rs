@@ -426,7 +426,7 @@ fn phones_read_a_rooms_set_and_who_holds_it_by_name() {
 mod edits {
     use super::*;
 
-    struct Fixed(Cell<u64>);
+    pub(super) struct Fixed(Cell<u64>);
 
     impl Clock for Fixed {
         fn wall_ms(&self) -> u64 {
@@ -438,13 +438,13 @@ mod edits {
         }
     }
 
-    fn clock() -> Fixed {
+    pub(super) fn clock() -> Fixed {
         Fixed(Cell::new(1_800_000_000_000))
     }
 
     /// A sidecar whose household lists this computer, its first device,
     /// and my-air; the book writes as either.
-    fn two() -> (Sidecar, DeviceId, Book) {
+    pub(super) fn two() -> (Sidecar, DeviceId, Book) {
         let sidecar = Sidecar::in_memory().unwrap();
         let own = id(&sidecar.member_id().unwrap());
         let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
@@ -941,6 +941,7 @@ mod a_member_that_lies {
 mod bounds {
     use hushall::{Seen, MAX_OTHER_PER_WRITER};
 
+    use super::edits::{clock as sidecar_clock, two as sidecar_two};
     use super::*;
 
     fn room(n: usize) -> String {
@@ -978,6 +979,41 @@ mod bounds {
         }
     }
 
+    /// The verifier's third round, finding 8: this computer never lets a
+    /// room's set go without a word. Past its bound, the oldest record that
+    /// names no set goes; when all of them name one, the choice is refused,
+    /// and once one room goes back to this computer's keys, it is taken.
+    #[test]
+    fn this_computer_refuses_a_room_past_its_bound_and_loses_none() {
+        let (sidecar, _, _) = sidecar_two();
+        let clock = sidecar_clock();
+        let work = add(&sidecar, &me(), "Work keys", &clock).unwrap();
+        for n in 0..ROOM_RECORDS_PER_WRITER {
+            set_room(&sidecar, &me(), &room(n), Some(&work), &clock).unwrap();
+        }
+        let over = room(ROOM_RECORDS_PER_WRITER);
+        assert!(matches!(
+            set_room(&sidecar, &me(), &over, Some(&work), &clock),
+            Err(KeySetError::RoomsFull(ROOM_RECORDS_PER_WRITER))
+        ));
+        let read = Household::load(&sidecar).unwrap();
+        assert_eq!(rooms_using(&read, &work).len(), ROOM_RECORDS_PER_WRITER);
+        // Room 7 goes back to this computer's keys: one place is free.
+        set_room(&sidecar, &me(), &room(7), None, &clock).unwrap();
+        set_room(&sidecar, &me(), &over, Some(&work), &clock).unwrap();
+        let read = Household::load(&sidecar).unwrap();
+        for n in (0..=ROOM_RECORDS_PER_WRITER).filter(|n| *n != 7) {
+            assert_eq!(
+                room_set(&read, &room(n)).map(|set| set.id),
+                Some(work.clone()),
+                "room {n} keeps its set"
+            );
+        }
+        assert!(room_set(&read, &room(7)).is_none());
+    }
+
+    /// Only a writer that does not refuse (another build, or a liar) goes
+    /// past its own bound; its own oldest go, no one else's.
     #[test]
     fn past_its_own_bound_a_family_keeps_each_writers_newest() {
         let mut book = three();

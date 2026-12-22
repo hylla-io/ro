@@ -198,6 +198,9 @@ pub(crate) struct SyncStatus {
     pub(crate) own_rooms: bool,
     /// Devices the household lists that are not linked here.
     pub(crate) others: Vec<sync_household::SyncOther>,
+    /// Computers that can no longer add devices and that this computer may
+    /// allow again, by the id their row has (linked here, or in `others`).
+    pub(crate) allow_again: Vec<String>,
     /// Whole minutes this computer's clock is off by, when more than two.
     pub(crate) clock_off_minutes: Option<u32>,
 }
@@ -219,6 +222,7 @@ impl SyncStatus {
             keeper: None,
             own_rooms: false,
             others: Vec::new(),
+            allow_again: Vec::new(),
             clock_off_minutes: None,
         }
     }
@@ -301,6 +305,7 @@ fn view(
         keeper: None,
         own_rooms: false,
         others: Vec::new(),
+        allow_again: Vec::new(),
         clock_off_minutes: None,
     }
 }
@@ -333,6 +338,7 @@ fn status_now() -> SyncStatus {
         keeper: household.keeper,
         own_rooms: household.own_rooms,
         others: household.others,
+        allow_again: household.allow_again,
         clock_off_minutes: household.clock_off_minutes,
         careful_deletes: sidecar.careful_deletes().unwrap_or(false),
         computer: Some(computer_of(
@@ -713,13 +719,15 @@ pub(crate) async fn sync_device_remove_plan(
 
 /// Removes a device: one linked here can no longer sync until linked
 /// again, and every computer in the household stops answering it. The
-/// devices in `keep`, added from it, stay.
+/// devices in `keep`, added from it, stay; those in `bring_back`, which it
+/// had removed, come back.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_device_remove(
     caller: WebviewWindow,
     device_id: String,
     keep: Vec<String>,
+    bring_back: Vec<String>,
 ) -> sync_household::SyncRemoveOutcome {
     use sync_household::SyncRemoveOutcome;
     if !authorize(&caller, CallerPolicy::Main, "sync_device_remove") {
@@ -729,12 +737,29 @@ pub(crate) async fn sync_device_remove(
         let Some(sidecar) = sidecar() else {
             return SyncRemoveOutcome::Failed;
         };
-        let removed = sync_household::remove(&sidecar, &device_id, &keep);
+        let removed = sync_household::remove(&sidecar, &device_id, &keep, &bring_back);
         rescan();
         removed
     })
     .await
     .unwrap_or(SyncRemoveOutcome::Failed)
+}
+
+/// Lets a computer that can no longer add devices add them again: this
+/// computer allows it afresh. True when it was kept.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_device_allow(caller: WebviewWindow, device_id: String) -> bool {
+    if !authorize(&caller, CallerPolicy::Main, "sync_device_allow") {
+        return false;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let done = sidecar().is_some_and(|sidecar| sync_household::allow(&sidecar, &device_id));
+        rescan();
+        done
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Starts over: a new group with only this computer in it. Every other

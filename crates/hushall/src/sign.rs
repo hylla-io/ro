@@ -249,12 +249,20 @@ pub(crate) fn signed_by(
     record: &Record,
     key: &PublicKey,
 ) -> bool {
+    #[cfg(test)]
+    CHECKS.with(|checks| checks.set(checks.get() + 1));
     record.sig.as_deref().is_some_and(|sig| {
         key.verifies(
             &signing_input(label, household, &record.key, &record.value, &record.at),
             sig,
         )
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Signatures checked on this thread, for tests that bound the work.
+    pub(crate) static CHECKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

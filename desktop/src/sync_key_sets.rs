@@ -265,7 +265,10 @@ fn fault_of(error: &KeySetError) -> KeySetFault {
         KeySetError::BadName => KeySetFault::BadName,
         KeySetError::BadProviders => KeySetFault::BadProviders,
         KeySetError::NotHere => KeySetFault::NotHere,
-        KeySetError::Edit(_) | KeySetError::NoSuchSet | KeySetError::Full => KeySetFault::Failed,
+        KeySetError::Edit(_)
+        | KeySetError::NoSuchSet
+        | KeySetError::Full
+        | KeySetError::RoomsFull(_) => KeySetFault::Failed,
     }
 }
 
@@ -672,8 +675,19 @@ pub(crate) fn room_keys(
 }
 
 /// Names the set room `space` uses; None: each computer's own keys.
-pub(crate) fn set_room_keys(sidecar: &Sidecar, me: &Me, space: &str, set: Option<&str>) -> bool {
-    key_sets::set_room(sidecar, me, space, set, &hushall_clock()).is_ok()
+/// Names the set room `space` uses. Refused with the bound when this
+/// computer already names a set for as many rooms as it may; refused with
+/// None for any other reason.
+pub(crate) fn set_room_keys(
+    sidecar: &Sidecar,
+    me: &Me,
+    space: &str,
+    set: Option<&str>,
+) -> Result<(), Option<usize>> {
+    key_sets::set_room(sidecar, me, space, set, &hushall_clock()).map_err(|error| match error {
+        KeySetError::RoomsFull(bound) => Some(bound),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

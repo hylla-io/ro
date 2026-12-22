@@ -4,6 +4,14 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 
 ## Unreleased
 
+- `may_remove` (breaking) takes whether the remover may admit: a device that may not admit removes nobody but itself. `Household::may_remove` and `write` follow it (`Refused::NotYours`).
+- A removal stays: a removal that counted when written still counts after its remover is removed or voided, in every order of arrival. `Household::removed_by_device` and `removed_admission` read what a device removed. `Household::label_of` reads a device's label from its admitter.
+- `DeviceField::Renewed` (`device/<id>/renewed` = `{"admits": bool}`): by the admitter of a device or a device senior to it, it gives back the right to admit (`true`), or makes a removal by a device that no longer stands count no more (bring back). `Household::may_renew` says who may write one.
+- Each (device, writer) slot's oldest admission signed by that writer is the one that counts, so membership is a function of the records a copy keeps; a copy loaded again reads the same.
+- Exchange completeness: `Digest`, `Digests` and `Household::digests`; `Household::page_with` sends again what a peer is missing under what it has seen; `Message` gains optional `digests`. `Member` keeps each peer's digests.
+- A record whose signature failed is not checked again until its writer's admitted key changes. Waiting records are bounded per sender (`MAX_PENDING_PER_SENDER`) as well as in all: `Household::merge_from`.
+- `AnyRemovesAny`: two admissions with one stamp are ordered by signature too, so every order counts them alike.
+
 - Seniority (breaking). Each device has a fixed place by its admission. `may_remove` and `Removal` (`OlderRemovesNewer`, the default, or `AnyRemovesAny`), set in `Trust::removal`: a removal counts only by the device itself or a senior that stands; the first device is removed only by itself. The old rescue of the last admitting device is gone. `Household::may_remove`, `senior`, `hangs_on`, `removed_by` and `runner_claims` are new. `Refused::Senior` refuses a removal this device may not write.
 - What a removed device admitted is void, recursively, unless a device that stands admitted the same id and key. A second key for a device that stands is ignored; the more senior admitter wins. An admission needs a key. `MAX_MEMBERS` counts devices that stand.
 - The records of a removed or voided writer no longer count. A writer's records count from its admission until it leaves; `ADMIT_SLACK_MS` is gone.

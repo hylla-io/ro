@@ -6,7 +6,8 @@
 //! Mac relayed. The file is created owner-only (0600).
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use zeroize::Zeroizing;
@@ -418,6 +419,23 @@ pub(crate) enum Origins<'a> {
 
 pub struct Sidecar {
     conn: Connection,
+    /// Shared by every connection to the same file in this process: Start
+    /// over holds it alone, household answers share it.
+    gate: Arc<RwLock<()>>,
+}
+
+/// The household gate of each sidecar file this process opened.
+static GATES: Mutex<Option<HashMap<PathBuf, Arc<RwLock<()>>>>> = Mutex::new(None);
+
+fn gate_of(path: &Path) -> Arc<RwLock<()>> {
+    let mut gates = GATES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    gates
+        .get_or_insert_with(HashMap::new)
+        .entry(path.to_path_buf())
+        .or_default()
+        .clone()
 }
 
 impl Sidecar {
@@ -426,12 +444,18 @@ impl Sidecar {
         let path = dir.join(crate::SIDECAR_FILE);
         create_private(&path)?;
         let conn = Connection::open(&path)?;
-        Self::init(conn)
+        Self::init(conn, gate_of(&path))
     }
 
     #[cfg(test)]
     pub(crate) fn in_memory() -> Result<Self, SidecarError> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, Arc::default())
+    }
+
+    /// The household gate of this file: held alone while Start over runs,
+    /// shared while a household request is answered or made.
+    pub(crate) fn household_gate(&self) -> &RwLock<()> {
+        &self.gate
     }
 
     /// Rows a table holds, for tests that check what is left behind.
@@ -444,7 +468,7 @@ impl Sidecar {
             .unwrap_or(-1)
     }
 
-    fn init(conn: Connection) -> Result<Self, SidecarError> {
+    fn init(conn: Connection, gate: Arc<RwLock<()>>) -> Result<Self, SidecarError> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version > SCHEMA_VERSION {
@@ -501,7 +525,7 @@ impl Sidecar {
             transaction.execute_batch(INTRODUCTION_SCHEMA)?;
             transaction.commit()?;
         }
-        Ok(Self { conn })
+        Ok(Self { conn, gate })
     }
 
     fn meta(&self, key: &str) -> Result<Option<String>, SidecarError> {
@@ -1482,12 +1506,35 @@ impl Sidecar {
 
     /// Starts over: a new household id and key ([`Self::renew_member_id`]),
     /// and every device linked here unlinked, so an old link secret is
-    /// refused here from now on. The rooms, history and settings stay.
+    /// refused here from now on. The rooms, history and settings stay. One
+    /// transaction: a failure on the way leaves everything as it was.
     pub fn start_over(&self) -> Result<String, SidecarError> {
-        self.renew_member_id()?;
+        self.start_over_by(&|_| Ok(()))
+    }
+
+    /// [`Self::start_over`], calling `between` after each step inside the
+    /// transaction (a test's fault, to show a failure leaves all as it was).
+    pub(crate) fn start_over_by(
+        &self,
+        between: &dyn Fn(usize) -> Result<(), SidecarError>,
+    ) -> Result<String, SidecarError> {
         let transaction = self.conn.unchecked_transaction()?;
+        for key in [MEMBER_ID_KEY, RECORD_KEY_KEY, ROOT_KEY] {
+            transaction.execute("DELETE FROM meta WHERE key = ?1", [key])?;
+        }
+        between(1)?;
+        transaction.execute_batch(
+            "DELETE FROM household; DELETE FROM household_links;
+             DELETE FROM introductions; DELETE FROM pair_secrets;",
+        )?;
+        between(2)?;
         transaction.execute_batch("DELETE FROM pending_links; DELETE FROM devices;")?;
         forget_removed_devices(&transaction)?;
+        between(3)?;
+        transaction.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, ?2)",
+            [MEMBER_ID_KEY, auth::new_id()?.as_str()],
+        )?;
         transaction.commit()?;
         self.member_id()
     }
@@ -1882,7 +1929,7 @@ mod tests {
         // A version 3 file gets them too.
         let old = Connection::open_in_memory().unwrap();
         old.execute_batch(VERSION_3_SCHEMA).unwrap();
-        let migrated = Sidecar::init(old).unwrap();
+        let migrated = Sidecar::init(old, Arc::default()).unwrap();
         assert_eq!(migrated.rows("sync_trash"), 0);
     }
 

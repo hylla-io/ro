@@ -115,6 +115,10 @@ pub(crate) struct RoomAgentWork {
     pub(crate) key_set: Option<String>,
     /// The key sets a room may use, with where their keys are.
     pub(crate) key_sets: Vec<sync_key_sets::RoomKeySet>,
+    /// The last key set choice was refused: this computer already names a key
+    /// set for this many rooms, as many as it may.
+    #[specta(type = Option<f64>)]
+    pub(crate) rooms_full: Option<usize>,
 }
 
 impl RoomAgentWork {
@@ -127,6 +131,7 @@ impl RoomAgentWork {
             failed: false,
             key_set: None,
             key_sets: Vec::new(),
+            rooms_full: None,
         }
     }
 }
@@ -209,6 +214,7 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
         failed: false,
         key_set,
         key_sets,
+        rooms_full: None,
     }
 }
 
@@ -367,14 +373,17 @@ pub(crate) async fn room_key_set_set(
         return RoomAgentWork::none();
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let mut rooms_full = None;
         let kept = change(|sidecar, me| {
-            if sync_key_sets::set_room_keys(sidecar, me, &space, set.as_deref()) {
-                Ok(())
-            } else {
-                Err(EditError::Refused)
-            }
+            sync_key_sets::set_room_keys(sidecar, me, &space, set.as_deref()).map_err(|full| {
+                rooms_full = full;
+                EditError::Refused
+            })
         });
-        room_now(&space, !kept)
+        RoomAgentWork {
+            rooms_full,
+            ..room_now(&space, !kept)
+        }
     })
     .await
     .unwrap_or_else(|_| RoomAgentWork::none())

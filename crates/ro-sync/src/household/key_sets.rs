@@ -486,6 +486,11 @@ pub enum KeySetError {
     /// The household holds as many sets as it may.
     #[error("there are too many key sets")]
     Full,
+    /// This computer already names a set for as many rooms as it may
+    /// ([`ROOM_RECORDS_PER_WRITER`]): naming one for another room would
+    /// lose one of those without a word.
+    #[error("this computer already names a key set for {0} rooms")]
+    RoomsFull(usize),
 }
 
 impl From<crate::sidecar::SidecarError> for KeySetError {
@@ -597,6 +602,13 @@ pub fn set_providers(
 }
 
 /// Names the set room `space` uses; None: each computer's own keys.
+///
+/// This computer keeps one record a room, at most
+/// [`ROOM_RECORDS_PER_WRITER`]; a record for one more room lets its oldest
+/// go. So that never loses a room's set without a word, the oldest records
+/// that still name a set are written again first (same value, so nothing
+/// changes), until the oldest is one that names none; and when every one
+/// names a set, the choice is refused ([`KeySetError::RoomsFull`]).
 pub fn set_room(
     sidecar: &Sidecar,
     me: &Me,
@@ -605,13 +617,56 @@ pub fn set_room(
     clock: &dyn Clock,
 ) -> Result<(), KeySetError> {
     let key = room_key(space).ok_or(KeySetError::Edit(EditError::NotARoom))?;
-    agent_work::edit_with(sidecar, me, clock, |household, _, _| {
+    agent_work::edit_with(sidecar, me, clock, |household, own, _| {
         let value = match id {
             Some(id) => json!(set(household, id).ok_or(KeySetError::NoSuchSet)?.id),
             None => json!(""),
         };
-        Ok(vec![(key, value)])
+        let mut writes = make_room(household, own, &key)?;
+        writes.push((key, value));
+        Ok(writes)
     })
+}
+
+/// What to write before this computer names a set for the room under
+/// `key`: nothing while it holds a record for that room or fewer than its
+/// bound; else its oldest records that still name a set, again, so the one
+/// that goes names none.
+fn make_room(
+    household: &Household,
+    own: &DeviceId,
+    key: &Key,
+) -> Result<Vec<(Key, Value)>, KeySetError> {
+    let prefix = format!("{ROOM_KEYS}/");
+    let mut mine: Vec<&hushall::Record> = household
+        .records()
+        .filter(|record| {
+            record.at.by == *own
+                && matches!(&record.key, Key::Other(text) if text.starts_with(&prefix))
+        })
+        .collect();
+    if mine.len() < ROOM_RECORDS_PER_WRITER || mine.iter().any(|record| record.key == *key) {
+        return Ok(Vec::new());
+    }
+    // A record that names a set and is the one that counts for its room.
+    let names_a_set = |record: &hushall::Record| {
+        record.value.as_str().is_some_and(|set| !set.is_empty())
+            && household.value(&record.key) == Some(&record.value)
+    };
+    if mine.iter().all(|record| names_a_set(record)) {
+        return Err(KeySetError::RoomsFull(ROOM_RECORDS_PER_WRITER));
+    }
+    // The order the household lets them go in: oldest first.
+    mine.sort_by(|a, b| {
+        a.at.cmp(&b.at)
+            .then(b.key.cmp(&a.key))
+            .then(b.sig.cmp(&a.sig))
+    });
+    Ok(mine
+        .into_iter()
+        .take_while(|record| names_a_set(record))
+        .map(|record| (record.key.clone(), record.value.clone()))
+        .collect())
 }
 
 /// The server a set's key for `provider` is for: the host of the address

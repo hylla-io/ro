@@ -313,6 +313,11 @@ pub struct Settings {
     /// room that uses the app setting. Off unless turned on.
     #[serde(default)]
     pub https_warning: bool,
+    /// Apple's web engine warns before a site known for scams or malware
+    /// (`WKPreferences.fraudulentWebsiteWarningEnabled`). On unless turned
+    /// off; absent from settings kept before it existed.
+    #[serde(default = "on")]
+    pub fraud_warnings: bool,
 }
 
 impl Settings {
@@ -347,6 +352,7 @@ impl Default for Settings {
             copy_clean_links: true,
             report_after_screenshot: true,
             https_warning: false,
+            fraud_warnings: true,
         }
     }
 }
@@ -609,6 +615,38 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn fraud_warnings_default_on_and_keep_an_explicit_choice() {
+        // (name, stored settings, expected warnings)
+        let cases = [
+            (
+                "kept before the choice existed",
+                r#"{"searchEngine":"google","contentBlocking":true}"#,
+                Some(true),
+            ),
+            (
+                "turned off",
+                r#"{"searchEngine":"google","contentBlocking":true,"fraudWarnings":false}"#,
+                Some(false),
+            ),
+            (
+                "turned on",
+                r#"{"searchEngine":"google","contentBlocking":true,"fraudWarnings":true}"#,
+                Some(true),
+            ),
+            (
+                "not a yes or no",
+                r#"{"searchEngine":"google","contentBlocking":true,"fraudWarnings":"off"}"#,
+                None,
+            ),
+        ];
+        for (name, json, expected) in cases {
+            let parsed: Option<Settings> = serde_json::from_str(json).ok();
+            assert_eq!(parsed.map(|s| s.fraud_warnings), expected, "{name}");
+        }
+        assert!(Settings::default().fraud_warnings);
     }
 
     #[test]

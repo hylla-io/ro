@@ -452,6 +452,7 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     pages::set_page_privacy(
         prefs.settings.global_privacy_control,
         prefs.settings.remove_tracking_codes,
+        prefs.settings.fraud_warnings,
     );
     // The shortcuts go in the menu bar, and the window host takes the
     // chrome, before any page exists; the keyboard focus starts inside it.

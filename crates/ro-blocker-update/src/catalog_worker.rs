@@ -21,17 +21,20 @@ impl CatalogUpdateWorker {
     }
     /// Starts the fixed official HTTPS worker with a validated release fallback.
     /// No request is made until refresh is admitted by the coordinator.
+    /// `wanted` says whether any profile blocks now; while it says no, the
+    /// lists are not fetched, even when a download is due.
     #[cfg(feature = "official-https")]
     pub fn start_official(
         storage: std::path::PathBuf,
         fallback: ActivatedCatalog,
+        wanted: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
         base: ro_update_transport::ClientBase,
     ) -> std::io::Result<Self> {
         crate::official::OfficialWorker::start(
             storage,
             fallback,
             &ro_update_transport::official_filters::OfficialFilter::ALL,
-            crate::official::always_wanted(),
+            wanted,
             base,
         )
         .map(|worker| Self(Worker::Official(worker)))

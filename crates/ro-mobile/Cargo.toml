@@ -78,9 +78,12 @@ objc2-web-kit = { version = "=0.3.2", default-features = false, features = [
   "block2",
   "WKContentRuleList",
   "WKContentRuleListStore",
+  "WKPreferences",
   "WKScriptMessage",
   "WKScriptMessageHandler",
   "WKUserContentController",
+  "WKWebView",
+  "WKWebViewConfiguration",
   "WKWebsiteDataRecord",
   "WKWebsiteDataStore",
 ] }

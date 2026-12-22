@@ -145,6 +145,9 @@ it("offers the tracking choices in search only on a Mac, where they work", async
     expect(model.searchSettings("Global Privacy Control").map((field) => field.target)).toEqual(
       mac ? ["privacy.global-privacy-control"] : [],
     );
+    expect(model.searchSettings("fraudulent").map((field) => field.target)).toEqual(
+      mac ? ["privacy.fraudulent-website-warning"] : [],
+    );
   }
   vi.doUnmock("$shared/platform");
 });

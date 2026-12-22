@@ -112,6 +112,31 @@ pub struct ProfileBlockerConfig {
     pub config: BlockerConfig,
 }
 
+/// What one profile's blocking setting says about the downloaded filter
+/// lists ([`filter_lists_wanted`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfileListUse {
+    /// The profile's saved blocking setting is on.
+    pub blocking_on: bool,
+    /// The profile is gone or going away: it blocks nothing any more.
+    pub retired: bool,
+}
+
+/// Whether ro may download the filter lists now.
+///
+/// Blocking is a setting of each profile (Settings › Privacy & security). A
+/// room has no blocking switch of its own: its cookie-banner choice uses a
+/// list that comes with the app and is never downloaded. Pausing blocking on
+/// one site leaves the profile's other sites blocked. So the lists are wanted
+/// while at least one profile that is still open has blocking on, private
+/// windows' profiles included. With blocking off in every profile, or with
+/// no profile known yet, nothing is downloaded.
+pub fn filter_lists_wanted(profiles: impl IntoIterator<Item = ProfileListUse>) -> bool {
+    profiles
+        .into_iter()
+        .any(|profile| profile.blocking_on && !profile.retired)
+}
+
 /// Stable compiler failure classification.
 ///
 /// These values deliberately contain no parser text, native error string, or
@@ -845,6 +870,43 @@ pub struct ProfileContentPolicyStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filter_lists_are_wanted_only_while_an_open_profile_blocks() {
+        let on = ProfileListUse {
+            blocking_on: true,
+            retired: false,
+        };
+        let off = ProfileListUse {
+            blocking_on: false,
+            retired: false,
+        };
+        let gone = ProfileListUse {
+            blocking_on: true,
+            retired: true,
+        };
+        // (case, each profile's setting, lists wanted)
+        let cases: [(&str, &[ProfileListUse], bool); 7] = [
+            ("no profile known yet", &[], false),
+            ("one profile, blocking on (the default)", &[on], true),
+            ("one profile, blocking off", &[off], false),
+            ("blocking off in every profile", &[off, off, off], false),
+            ("off in one, on in another", &[off, on], true),
+            (
+                "the only blocking profile is going away",
+                &[off, gone],
+                false,
+            ),
+            ("a going profile beside one that blocks", &[gone, on], true),
+        ];
+        for (case, profiles, wanted) in cases {
+            assert_eq!(
+                filter_lists_wanted(profiles.iter().copied()),
+                wanted,
+                "{case}"
+            );
+        }
+    }
 
     #[test]
     fn revisions_and_generations_never_admit_zero_or_wrap() {

@@ -108,6 +108,8 @@ export type Settings = {
   copyCleanLinks: boolean;
   /** After a screenshot, a bar offers a fault report. On unless turned off; absent from an older native. */
   reportAfterScreenshot?: boolean;
+  /** Apple's fraudulent-website warning. On unless turned off; absent from an older native. */
+  fraudWarnings?: boolean;
   /** App setting: rooms that use it warn before a page without https. Off unless turned on; absent from an older native. */
   httpsWarning?: boolean;
 };

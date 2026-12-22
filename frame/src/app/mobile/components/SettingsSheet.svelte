@@ -209,6 +209,14 @@
           onchange={(on) => void app.setHttpsWarning(on)}
         />
       </div>
+      <div class="row">
+        <Switch
+          label={copy.fraudWarnings}
+          description={copy.fraudWarningsHelp}
+          checked={app.state.settings.fraudWarnings ?? true}
+          onchange={(on) => void app.setFraudWarnings(on)}
+        />
+      </div>
     </SettingsGroup>
 
     <SettingsGroup title={copy.sync} description={copy.syncHelp}>

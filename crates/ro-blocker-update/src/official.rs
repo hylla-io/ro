@@ -22,12 +22,13 @@ pub(crate) struct OfficialWorker {
     wanted: Wanted,
 }
 
-/// Whether anyone uses the worker's lists now. The base lists always are; an
-/// optional list only while a person has switched it on, and until then
-/// nothing of it is downloaded.
+/// Whether anyone uses the worker's lists now. The base lists while any
+/// profile blocks; an optional list only while a person has switched it on.
+/// While it says no, nothing is downloaded.
 pub(crate) type Wanted = Arc<dyn Fn() -> bool + Send + Sync>;
 
-/// The base lists, always wanted.
+/// Lists that are always wanted, for tests.
+#[cfg(test)]
 pub(crate) fn always_wanted() -> Wanted {
     Arc::new(|| true)
 }
@@ -1902,6 +1903,35 @@ mod tests {
                 ShutdownOutcome::Complete
             );
         }
+    }
+
+    #[test]
+    fn the_base_lists_wait_while_no_profile_blocks_and_go_at_once_after() {
+        let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let wanted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let asked = wanted.clone();
+        // A bundled copy a day old: its first check is due now.
+        let worker = crate::CatalogUpdateWorker::start_official(
+            dir.path().join("official"),
+            seed(now() - DAY),
+            Arc::new(move || asked.load(std::sync::atomic::Ordering::SeqCst)),
+            ro_update_transport::ClientBase::paused(),
+        )
+        .unwrap();
+        assert!(worker.next_refresh_unix().is_some_and(|due| due <= now()));
+        // Blocking off everywhere: the due download is not attempted.
+        assert_eq!(worker.request_refresh(), RefreshAdmission::Busy);
+        assert_eq!(worker.status().last_refresh_attempt_unix, None);
+        // Blocking on again: the same due download starts at once.
+        wanted.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(
+            worker.request_refresh(),
+            RefreshAdmission::Accepted(_)
+        ));
+        assert_eq!(
+            worker.shutdown(Duration::from_secs(2)),
+            ShutdownOutcome::Complete
+        );
     }
 
     #[test]

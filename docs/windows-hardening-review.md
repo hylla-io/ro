@@ -432,6 +432,15 @@ no claim that blocking has zero cost on every page.
   installer execution outside the hard-exit watchdog. Keep this a separate change.
 - Uninstall: recommend retaining browsing data by default, with an explicit
   owner-approved removal option if desired.
+- SmartScreen (checked 22 December 2026): ro leaves Microsoft Defender
+  SmartScreen at WebView2's default, which is on, so pages and downloads are
+  checked with Microsoft. ro sets it only when a person turns the Windows-only
+  Settings › Privacy switch `privacy.smartscreen` off: then, at the next start,
+  `ICoreWebView2Settings8::SetIsReputationCheckingRequired(false)`
+  (`crates/ro-engine/src/reputation.rs`), read back; Windows or organization
+  policy can keep it on. The privacy page (`docs/privacy.html`) does not
+  cover Windows yet. Decide the default, and write the page's Windows part,
+  before Windows ships.
 
 No migration, installer-scope change, signing implementation, or release-blocker
 change is part of this pass. This change is suitable for draft review of the

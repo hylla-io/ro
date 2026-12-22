@@ -60,3 +60,29 @@ test("the keyboard moves from one switch to the next and Space toggles it", asyn
   await userEvent.keyboard(" ");
   await expect.poll(() => app.state.settings.removeTrackingCodes).toBe(true);
 });
+
+const FRAUD_NAME = "Warn about fraudulent websites";
+
+test("the fraudulent-website warning is on by default and says what Apple and Google get", async () => {
+  const { app } = await phone();
+  const warn = page.getByRole("switch", { name: FRAUD_NAME });
+  await expect.element(warn).toBeChecked();
+  const sheet = page.getByRole("dialog", { name: "Settings" }).element();
+  expect(sheet.textContent).toContain(
+    "it may send Apple and Google a code made from the page's address, not the address itself.",
+  );
+  await warn.click();
+  await expect.poll(() => app.state.settings.fraudWarnings).toBe(false);
+  expect(app.state.settings.globalPrivacyControl).toBe(true);
+});
+
+test("the keyboard reaches the fraudulent-website warning after the https warning", async () => {
+  const { app } = await phone();
+  const https = page.getByRole("switch", { name: "Warn before pages without https" });
+  https.element().focus();
+  await expect.element(https).toHaveFocus();
+  await pressTab();
+  await expect.element(page.getByRole("switch", { name: FRAUD_NAME })).toHaveFocus();
+  await userEvent.keyboard(" ");
+  await expect.poll(() => app.state.settings.fraudWarnings).toBe(false);
+});

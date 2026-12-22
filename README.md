@@ -77,6 +77,10 @@ What is planned and not built yet. No dates.
 - **Sync with no main computer.** Later, any two of your devices sync
   directly: phone and tablet, laptop and desktop.
 - **Sync on Windows and Linux.**
+- **Decide SmartScreen before Windows ships.** On Windows, Microsoft's
+  SmartScreen check is on from the start and asks Microsoft about pages and
+  downloads. A switch in Settings › Privacy turns it off. We will choose the
+  default, and say it on the privacy page, before the Windows release.
 - **Open question: report a fault without a GitHub account.** Today a
   report is a GitHub issue, so it needs an account. GitHub alone offers no
   way to take a report from someone who is not signed in. The ways we know

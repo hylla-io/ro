@@ -392,7 +392,8 @@ pub(crate) fn safari_user_agent() -> &'static str {
 /// (`agent_context`), and a popup's copy of its opener's configuration. It
 /// routes the view's store through the person's proxy and sets the Global
 /// Privacy Control choice as it stands now, so a change applies to tabs
-/// opened after it. Extensions' own views (their pages, popups, background
+/// opened after it. It also sets the fraudulent-website warning the same way.
+/// Extensions' own views (their pages, popups, background
 /// and offscreen documents) use the configuration WebKit gives their context
 /// and never come here: they show the extension, not a website.
 pub(crate) fn prepare_web_page_configuration(
@@ -403,7 +404,22 @@ pub(crate) fn prepare_web_page_configuration(
         configuration,
         crate::page_privacy::current().global_privacy_control,
     );
+    apply_fraud_warnings(configuration, crate::page_privacy::current().fraud_warnings);
     Ok(())
+}
+
+/// Turns Apple's fraudulent-website warning on or off for the views made
+/// from the configuration. Public WebKit API from macOS 10.15
+/// (`WKPreferences.fraudulentWebsiteWarningEnabled`); on is Apple's default.
+/// What the check sends, and where, is up to Apple's system, not ro.
+fn apply_fraud_warnings(configuration: &WKWebViewConfiguration, enabled: bool) {
+    // SAFETY: main thread (every caller builds a view there); a plain
+    // property of the configuration's preferences.
+    unsafe {
+        configuration
+            .preferences()
+            .setFraudulentWebsiteWarningEnabled(enabled)
+    };
 }
 
 /// Sets the Global Privacy Control signal for every page the configuration's
@@ -989,7 +1005,8 @@ mod tests {
     }
 
     /// The choke point routes the view through the proxy and sets the Global
-    /// Privacy Control choice as it stands at the view's making.
+    /// Privacy Control choice and the fraudulent-website warning as they
+    /// stand at the view's making.
     #[test]
     fn the_choke_point_applies_the_proxy_and_the_current_privacy_signal() {
         let source = include_str!("mod.rs");
@@ -1001,6 +1018,9 @@ mod tests {
         assert!(body.contains("proxy::apply(configuration,crate::network::current().as_ref())?;"));
         assert!(body.contains(
             "apply_global_privacy_control(configuration,crate::page_privacy::current().global_privacy_control,);"
+        ));
+        assert!(body.contains(
+            "apply_fraud_warnings(configuration,crate::page_privacy::current().fraud_warnings);"
         ));
     }
 

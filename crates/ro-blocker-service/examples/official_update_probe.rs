@@ -109,6 +109,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A tool outside the app: no proxy setting of ro's applies here.
         ro_blocker_service::ClientBase::for_tools_outside_the_app(),
     )?;
+    // A tool run on purpose: the lists are wanted.
+    service.set_lists_wanted(true);
     println!("refresh_admission={:?}", service.request_refresh());
     let started = Instant::now();
     let mut revision = 0;

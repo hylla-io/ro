@@ -265,6 +265,9 @@ pub(super) struct BlockerCoordinator {
     /// by the sets a session may hold; a deleted set's wait ends with it.
     pub(super) login_set_holds: HashMap<ro_core::ids::LoginSetId, (ProfileId, u64)>,
     next_login_set_hold: u64,
+    /// What the catalog was last told about the filter lists
+    /// ([`ro_core::blocker::filter_lists_wanted`]); `None` before the first.
+    lists_wanted: Option<bool>,
 }
 
 impl BlockerCoordinator {
@@ -295,7 +298,27 @@ impl BlockerCoordinator {
             startup_unprotected_views: 0,
             login_set_holds: HashMap::new(),
             next_login_set_hold: 1,
+            lists_wanted: None,
         }
+    }
+
+    /// Tells the catalog whether any open profile blocks now, so the filter
+    /// lists are downloaded only then. Returns true when they have just
+    /// become wanted: the caller then maintains the catalog, so a download
+    /// that fell due while blocking was off starts at once.
+    fn update_lists_wanted(&mut self) -> bool {
+        let wanted = ro_core::blocker::filter_lists_wanted(self.profiles.values().map(|entry| {
+            ro_core::blocker::ProfileListUse {
+                blocking_on: entry.config.config.enabled,
+                retired: entry.state == BlockerProfileState::Retired,
+            }
+        }));
+        if self.lists_wanted == Some(wanted) {
+            return false;
+        }
+        self.service.set_lists_wanted(wanted);
+        self.lists_wanted = Some(wanted);
+        wanted
     }
 
     /// Enters the external catalog port exactly once during Shell admission.
@@ -304,6 +327,7 @@ impl BlockerCoordinator {
         if self.catalog_initialized {
             return;
         }
+        self.update_lists_wanted();
         let mut catalog = self.service.maintain();
         let catalog_authority = if catalog_snapshot_valid(catalog) {
             CatalogAuthority::from_initial(catalog)
@@ -1237,6 +1261,7 @@ impl Shell {
     }
 
     pub(super) fn maintain_blocker_catalog(&mut self) {
+        self.blocker.update_lists_wanted();
         let observed = self.blocker.service.maintain();
         let current = self.blocker.catalog;
         if observed.revision < current.revision {
@@ -1599,7 +1624,11 @@ impl Shell {
     }
 
     pub(super) fn initialize_blocker_cohort(&mut self, configs: Vec<ProfileBlockerConfig>) -> bool {
-        self.blocker.initialize_cohort(&self.profiles, configs)
+        if !self.blocker.initialize_cohort(&self.profiles, configs) {
+            return false;
+        }
+        self.sync_blocker_lists_wanted();
+        true
     }
 
     pub(super) fn initialize_new_blocker_profile(&mut self, profile: ProfileId) -> bool {
@@ -1607,7 +1636,18 @@ impl Shell {
             return false;
         }
         self.ensure_blocker_statistics(profile, true);
+        self.sync_blocker_lists_wanted();
         true
+    }
+
+    /// After a profile's blocking setting is known or changes: the lists are
+    /// wanted only while a profile blocks, and when they become wanted the
+    /// catalog is maintained at once, so a download that fell due meanwhile
+    /// starts now instead of at the next routine check.
+    fn sync_blocker_lists_wanted(&mut self) {
+        if self.blocker.update_lists_wanted() {
+            self.maintain_blocker_catalog();
+        }
     }
 
     pub(super) fn start_blocker_profile(&mut self, profile: ProfileId) -> bool {
@@ -2006,6 +2046,7 @@ impl Shell {
                 self.consume_blocker_reconciliation_result(profile, result.token, outcome)
             }
         }
+        self.sync_blocker_lists_wanted();
     }
 
     fn consume_blocker_mutation_result(

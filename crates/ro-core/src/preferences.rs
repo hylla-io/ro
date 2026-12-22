@@ -72,6 +72,7 @@ pub const KEYS: &[&str] = &[
     "privacy.smartscreen",
     crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY,
     crate::link_privacy::REMOVE_TRACKING_CODES_KEY,
+    crate::link_privacy::FRAUD_WARNINGS_KEY,
     ROUND_PAGE_SIZE_KEY,
     STRICT_KEY,
     BLOCK_COOKIE_BANNERS_KEY,
@@ -425,6 +426,7 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
         | "privacy.smartscreen"
         | crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY
         | crate::link_privacy::REMOVE_TRACKING_CODES_KEY
+        | crate::link_privacy::FRAUD_WARNINGS_KEY
         | ROUND_PAGE_SIZE_KEY
         | STRICT_KEY
         | BLOCK_COOKIE_BANNERS_KEY
@@ -494,6 +496,7 @@ mod tests {
         for key in [
             crate::link_privacy::GLOBAL_PRIVACY_CONTROL_KEY,
             crate::link_privacy::REMOVE_TRACKING_CODES_KEY,
+            crate::link_privacy::FRAUD_WARNINGS_KEY,
         ] {
             assert!(KEYS.contains(&key));
             assert!(value_allowed(key, "true"));

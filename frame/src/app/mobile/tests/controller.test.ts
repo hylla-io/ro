@@ -320,6 +320,7 @@ describe("MobileController", () => {
           copyCleanLinks: true,
           reportAfterScreenshot: true,
           httpsWarning: false,
+          fraudWarnings: true,
         },
       },
     });
@@ -336,6 +337,7 @@ describe("MobileController", () => {
       copyCleanLinks: true,
       reportAfterScreenshot: true,
       httpsWarning: false,
+      fraudWarnings: true,
     });
   });
 
@@ -363,6 +365,7 @@ describe("MobileController", () => {
           copyCleanLinks: true,
           reportAfterScreenshot: true,
           httpsWarning: false,
+          fraudWarnings: true,
         },
       },
     });
@@ -382,9 +385,24 @@ describe("MobileController", () => {
           copyCleanLinks: false,
           reportAfterScreenshot: true,
           httpsWarning: false,
+          fraudWarnings: true,
         },
       },
     });
+  });
+
+  it("saves the fraudulent-website warning on its own, and can turn it back", async () => {
+    const { app, transport } = await started();
+    expect(app.state.settings.fraudWarnings).toBe(true);
+    await app.setFraudWarnings(false);
+    expect(app.state.settings.fraudWarnings).toBe(false);
+    expect(app.state.settings.globalPrivacyControl).toBe(true);
+    expect(transport.calls.at(-1)).toMatchObject({
+      command: "settings_set",
+      args: { settings: { fraudWarnings: false, globalPrivacyControl: true } },
+    });
+    await app.setFraudWarnings(true);
+    expect(app.state.settings.fraudWarnings).toBe(true);
   });
 
   it("asks native for the address to copy, and copies it as it is when native cannot answer", async () => {

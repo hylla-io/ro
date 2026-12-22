@@ -838,6 +838,10 @@ export class MobileController {
     await this.#saveSettings({ ...this.state.settings, httpsWarning });
   }
 
+  async setFraudWarnings(fraudWarnings: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, fraudWarnings });
+  }
+
   async setCopyCleanLinks(copyCleanLinks: boolean): Promise<void> {
     await this.#saveSettings({ ...this.state.settings, copyCleanLinks });
   }

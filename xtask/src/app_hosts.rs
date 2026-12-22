@@ -160,11 +160,96 @@ pub(crate) fn compare_at_rest(entries: &[Entry], at_rest: &BTreeSet<String>) -> 
     problems
 }
 
+/// Where the cookie-banner list's download address is written.
+const OPTIONAL_LIST_SOURCE: &str = "crates/ro-update-transport/src/official_filters.rs";
+/// The page that must name every host ro contacts by itself or for a switch.
+const PRIVACY_PAGE: &str = "docs/privacy.html";
+/// The apps' composition code: the only places that may start the
+/// cookie-banner list's updater.
+const COMPOSITION_ROOTS: [&str; 2] = ["desktop/src", "crates/ro-mobile/src"];
+
+/// The cookie-banner list's download host, from its fixed address.
+fn optional_list_host(source: &str) -> Option<String> {
+    static ADDRESS: OnceLock<Regex> = OnceLock::new();
+    ADDRESS
+        .get_or_init(|| {
+            Regex::new(r#"Self::EasyListCookie\s*=>\s*"https://([a-z0-9.-]+)/"#)
+                .expect("the address pattern is valid")
+        })
+        .captures(source)
+        .map(|found| found[1].to_owned())
+}
+
+/// Whether `source` starts the cookie-banner list's own updater
+/// (`ManagedBlocker::with_optional_updates`). A comment does not.
+fn starts_optional_updater(source: &str) -> bool {
+    source.lines().any(|line| {
+        let line = line.trim_start();
+        !line.starts_with("//") && line.contains("with_optional_updates(")
+    })
+}
+
+/// The cookie-banner list ships with a download address that nothing uses
+/// today: the app compiles the copy bundled with the release. The day its
+/// updater is started, ro contacts that host after a person switches the
+/// list on, so the privacy page must name it and the host list must say
+/// "on-action". Until then the host list must not say ro contacts it.
+fn optional_list_problems(started: bool, host: &str, page: &str, entries: &[Entry]) -> Vec<String> {
+    let Some(entry) = entries.iter().find(|entry| entry.host == host) else {
+        return vec![format!(
+            "{ALLOW_LIST} does not list {host}, the cookie-banner list's address in {OPTIONAL_LIST_SOURCE}"
+        )];
+    };
+    let mut problems = Vec::new();
+    if started {
+        if !page.contains(host) {
+            problems.push(format!(
+                "the cookie-banner list's updater is started, so ro can contact {host}, but {PRIVACY_PAGE} does not name it"
+            ));
+        }
+        if entry.usage != Use::OnAction {
+            problems.push(format!(
+                "the cookie-banner list's updater is started: {host} must be \"on-action\" in {ALLOW_LIST}"
+            ));
+        }
+    } else if matches!(entry.usage, Use::AtRest | Use::OnAction) {
+        problems.push(format!(
+            "{ALLOW_LIST} says ro contacts {host}, but nothing starts the cookie-banner list's updater; say \"inert\""
+        ));
+    }
+    problems
+}
+
+fn composition_sources(directory: &Path, sources: &mut Vec<String>) -> Result<(), String> {
+    let listing = std::fs::read_dir(directory)
+        .map_err(|error| format!("cannot read {}: {error}", directory.display()))?;
+    for item in listing {
+        let path = item
+            .map_err(|error| format!("cannot read {}: {error}", directory.display()))?
+            .path();
+        if path.is_dir() {
+            composition_sources(&path, sources)?;
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            sources.push(read(&path)?);
+        }
+    }
+    Ok(())
+}
+
 /// The two lists, without a build: run on every change.
 pub(crate) fn check_lists(repository: &Path) -> Result<(), String> {
     let entries = parse(&read(&repository.join(ALLOW_LIST))?)?;
     let at_rest = parse_at_rest(&read(&repository.join(AT_REST_LIST))?)?;
-    let problems = compare_at_rest(&entries, &at_rest);
+    let mut problems = compare_at_rest(&entries, &at_rest);
+    let host = optional_list_host(&read(&repository.join(OPTIONAL_LIST_SOURCE))?)
+        .ok_or_else(|| format!("no cookie-banner list address found in {OPTIONAL_LIST_SOURCE}"))?;
+    let mut sources = Vec::new();
+    for root in COMPOSITION_ROOTS {
+        composition_sources(&repository.join(root), &mut sources)?;
+    }
+    let started = sources.iter().any(|source| starts_optional_updater(source));
+    let page = read(&repository.join(PRIVACY_PAGE))?;
+    problems.extend(optional_list_problems(started, &host, &page, &entries));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -703,6 +788,83 @@ mod tests {
             vec!["../NOTICE"]
         );
         assert!(bundle_resources(r#"{"bundle": {}}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_cookie_list_host_is_named_on_the_page_once_its_updater_runs() {
+        let host = "secure.fanboy.co.nz";
+        let page_naming = "<code>secure.fanboy.co.nz</code>";
+        // (case, updater started, page text, the host's use, problem expected)
+        let cases = [
+            (
+                "today: not started, listed as inert",
+                false,
+                "",
+                Use::Inert,
+                None,
+            ),
+            (
+                "not started, but listed as contacted",
+                false,
+                "",
+                Use::OnAction,
+                Some("nothing starts"),
+            ),
+            (
+                "started, named on the page, on action",
+                true,
+                page_naming,
+                Use::OnAction,
+                None,
+            ),
+            (
+                "started without the page naming it",
+                true,
+                "",
+                Use::OnAction,
+                Some("docs/privacy.html"),
+            ),
+            (
+                "started, named, but still listed as inert",
+                true,
+                page_naming,
+                Use::Inert,
+                Some("on-action"),
+            ),
+        ];
+        for (case, started, page, usage, want) in cases {
+            let problems = optional_list_problems(started, host, page, &[entry(host, usage)]);
+            match want {
+                None => assert!(problems.is_empty(), "{case}: {problems:?}"),
+                Some(want) => assert!(
+                    problems.iter().any(|problem| problem.contains(want)),
+                    "{case}: {problems:?}"
+                ),
+            }
+        }
+        // A host missing from the list is a problem too.
+        assert!(!optional_list_problems(false, host, "", &[]).is_empty());
+    }
+
+    #[test]
+    fn the_cookie_list_host_and_its_updater_are_read_from_the_code() {
+        assert_eq!(
+            optional_list_host(
+                r#"Self::EasyListCookie => "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt","#
+            )
+            .as_deref(),
+            Some("secure.fanboy.co.nz")
+        );
+        assert_eq!(optional_list_host("no address here"), None);
+        assert!(starts_optional_updater(
+            "    let service = ManagedBlocker::with_optional_updates(\n"
+        ));
+        assert!(!starts_optional_updater(
+            "//! (`ManagedBlocker::with_optional_updates`) is not started here yet.\n"
+        ));
+        assert!(!starts_optional_updater(
+            "// ManagedBlocker::with_optional_updates(seed)\n"
+        ));
     }
 
     #[test]

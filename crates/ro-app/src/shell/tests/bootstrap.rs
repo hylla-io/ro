@@ -151,6 +151,31 @@ fn restart_preserves_ids_actives_and_splits() {
 }
 
 #[test]
+fn the_engine_learns_the_fraud_warning_choice_before_any_view_and_whenever_it_changes() {
+    let store = Arc::new(FakeStore::default());
+    store.settings.lock().unwrap().insert(
+        ro_core::link_privacy::FRAUD_WARNINGS_KEY.to_owned(),
+        "false".to_owned(),
+    );
+    let (mut shell, engine, _screen) = setup_with(store);
+    shell.handle(Command::Bootstrap);
+    assert_eq!(
+        engine
+            .page_privacies()
+            .iter()
+            .map(|privacy| privacy.fraud_warnings)
+            .collect::<Vec<_>>(),
+        [false]
+    );
+    shell.handle(Command::SetAppSetting {
+        key: ro_core::link_privacy::FRAUD_WARNINGS_KEY.into(),
+        value: "true".into(),
+    });
+    let last = engine.page_privacies().last().copied().unwrap();
+    assert!(last.fraud_warnings && last.global_privacy_control);
+}
+
+#[test]
 fn the_engine_learns_the_proxy_before_any_view_and_whenever_it_changes() {
     let store = Arc::new(FakeStore::default());
     store.settings.lock().unwrap().extend([

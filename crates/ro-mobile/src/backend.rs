@@ -595,6 +595,7 @@ mod tests {
                 copy_clean_links: false,
                 report_after_screenshot: false,
                 https_warning: true,
+                fraud_warnings: false,
             },
             sync_enabled: false,
             button: ButtonPlaces {

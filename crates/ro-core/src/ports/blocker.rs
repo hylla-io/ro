@@ -261,6 +261,14 @@ pub trait BlockerCatalog {
     /// publishes, such as a finished download, so the caller can `maintain`
     /// at once instead of at its next routine check. It must only queue work.
     fn set_change_waker(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+
+    /// Says whether any open profile blocks now
+    /// ([`crate::blocker::filter_lists_wanted`]). While it says no, the
+    /// filter lists are not downloaded, and a download that falls due waits.
+    /// The caller calls `maintain` after it says yes again, so a download
+    /// that fell due meanwhile starts at once. A catalog that downloads
+    /// nothing ignores it.
+    fn set_lists_wanted(&self, _wanted: bool) {}
 }
 
 /// Bounded asynchronous compiler for browser-maintained filter material.

@@ -353,6 +353,7 @@ pub(crate) fn set_settings(app: &AppHandle, settings: Settings) {
     pages::set_page_privacy(
         settings.global_privacy_control,
         settings.remove_tracking_codes,
+        settings.fraud_warnings,
     );
     // A room that uses the app settings follows them: its rows say so, and
     // its pages get them as they load. Nothing reloads.

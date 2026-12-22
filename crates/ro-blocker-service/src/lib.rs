@@ -103,6 +103,11 @@ pub struct ManagedBlocker {
     /// with this manifest started here; a retry of the same list keeps it.
     page_activity: Arc<PageActivity>,
     candidate_quiet_wait: Mutex<Option<([u8; 32], Instant)>>,
+    /// The base lists' updater reads this before each download: whether any
+    /// profile blocks now (`BlockerCatalog::set_lists_wanted`). Off until
+    /// the owner says a profile blocks. `None` where nothing is downloaded
+    /// or the caller decides itself (the optional lists).
+    lists_wanted: Option<Arc<AtomicBool>>,
 }
 
 const STARTUP_CANDIDATE_YIELD: Duration = Duration::from_secs(10);
@@ -308,6 +313,7 @@ impl ManagedBlocker {
             startup_candidate_yield: None,
             page_activity: PageActivity::shared(),
             candidate_quiet_wait: Mutex::new(None),
+            lists_wanted: None,
         }))
     }
 
@@ -361,11 +367,14 @@ impl ManagedBlocker {
             startup_candidate_yield: None,
             page_activity: PageActivity::shared(),
             candidate_quiet_wait: Mutex::new(None),
+            lists_wanted: None,
         }))
     }
 
     /// Starts official HTTPS updates with a bundled offline fallback and an
     /// exact native validation barrier before durable source activation.
+    /// Nothing is downloaded until the owner says a profile blocks
+    /// (`BlockerCatalog::set_lists_wanted`), and nothing while it says no.
     #[cfg(feature = "official-https")]
     pub fn with_official_updates(
         seed: ReleaseCatalogSeed,
@@ -374,12 +383,19 @@ impl ManagedBlocker {
         validate: NativeRuleValidator,
         base: ClientBase,
     ) -> std::io::Result<Arc<Self>> {
+        let lists_wanted = Arc::new(AtomicBool::new(false));
+        let asked = lists_wanted.clone();
+        let wanted: Arc<dyn Fn() -> bool + Send + Sync> =
+            Arc::new(move || asked.load(Ordering::Acquire));
         Self::with_official_worker(
             seed,
             artifact_cache,
             source_cache,
             validate,
-            move |storage, fallback| CatalogUpdateWorker::start_official(storage, fallback, base),
+            Some(lists_wanted),
+            move |storage, fallback| {
+                CatalogUpdateWorker::start_official(storage, fallback, wanted, base)
+            },
         )
     }
 
@@ -403,6 +419,7 @@ impl ManagedBlocker {
             artifact_cache,
             source_cache,
             validate,
+            None,
             move |storage, fallback| {
                 CatalogUpdateWorker::start_optional(storage, fallback, wanted, base)
             },
@@ -415,6 +432,7 @@ impl ManagedBlocker {
         artifact_cache: CompiledArtifactCacheConfig,
         source_cache: std::path::PathBuf,
         validate: NativeRuleValidator,
+        lists_wanted: Option<Arc<AtomicBool>>,
         start: impl FnOnce(std::path::PathBuf, ActivatedCatalog) -> std::io::Result<CatalogUpdateWorker>,
     ) -> std::io::Result<Arc<Self>> {
         let fallback = ActivatedCatalog {
@@ -497,6 +515,7 @@ impl ManagedBlocker {
             startup_candidate_yield,
             page_activity: PageActivity::shared(),
             candidate_quiet_wait: Mutex::new(None),
+            lists_wanted,
         }))
     }
 
@@ -567,6 +586,7 @@ impl ManagedBlocker {
             startup_candidate_yield: None,
             page_activity: PageActivity::shared(),
             candidate_quiet_wait: Mutex::new(None),
+            lists_wanted: None,
         }))
     }
 
@@ -1868,6 +1888,12 @@ impl BlockerCatalog for ManagedBlocker {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         self.drive_locked(true)
+    }
+
+    fn set_lists_wanted(&self, wanted: bool) {
+        if let Some(lists_wanted) = &self.lists_wanted {
+            lists_wanted.store(wanted, Ordering::Release);
+        }
     }
 
     fn set_change_waker(&self, wake: Arc<dyn Fn() + Send + Sync>) {

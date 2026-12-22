@@ -21,8 +21,13 @@ const hashes = {
 
 // No picomatch release fixes it; the build and test tools that use it read only
 // patterns from this repository's own configuration.
+// domutils is fixed only in 4.0.3, a major version that htmlparser2 9 (under
+// postcss-html, the style linter for Svelte files) does not accept. The linter
+// parses only this repository's own source files.
 const tooling = [
   { advisory: "GHSA-fc5q-39xc-vjpf", module: "picomatch", versions: ["2.3.2", "4.0.5", "4.0.7"], until: "2027-01-31" },
+  { advisory: "GHSA-42h4-gpjh-8xhf", module: "domutils", versions: ["3.2.2"], until: "2027-01-31" },
+  { advisory: "GHSA-67qx-9g9r-35qr", module: "domutils", versions: ["3.2.2"], until: "2027-01-31" },
 ];
 
 function toolingException(finding, now) {

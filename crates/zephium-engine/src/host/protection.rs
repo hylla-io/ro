@@ -22,6 +22,80 @@ impl EngineHost {
     pub(crate) fn set_view_protection(&mut self, id: ItemId, protection: EffectiveProtection) {
         if self.views.contains_key(&id) {
             self.view_protections.insert(id, protection);
+            #[cfg(target_os = "macos")]
+            self.relayout_rounding(id);
+        }
+    }
+}
+
+/// Rounded page size: a page in a room that rounds it shows at a common size,
+/// centred in its pane (`zephium_core::letterbox`). The stage lays it out;
+/// the host tells it which pages round and lays them out again when what
+/// the size depends on changes.
+#[cfg(target_os = "macos")]
+impl EngineHost {
+    /// The pages among `ids` whose room rounds the page size.
+    pub(super) fn rounded_pages(&self, ids: &[ItemId]) -> std::collections::HashSet<ItemId> {
+        ids.iter()
+            .copied()
+            .filter(|id| {
+                self.view_protections
+                    .get(id)
+                    .is_some_and(|protection| protection.round_page_size)
+            })
+            .collect()
+    }
+
+    /// Whether `window` keeps every page at its whole pane: while it shows
+    /// Work.
+    pub(crate) fn hold_page_rounding(&mut self, window: zephium_core::ids::WindowId, held: bool) {
+        let changed = if held {
+            self.page_rounding_held.insert(window)
+        } else {
+            self.page_rounding_held.remove(&window)
+        };
+        // A layout already queued may run before or after this; whichever
+        // comes last places the pages by it.
+        if let Some(stage) = changed.then(|| self.stages.get(&window).cloned()).flatten() {
+            let ids = stage.attached_items().unwrap_or_default();
+            if stage.set_rounding(self.rounded_pages(&ids), held) {
+                stage.relayout();
+            }
+        }
+    }
+
+    /// Whether the pages of `window` keep their whole pane.
+    pub(super) fn page_rounding_held(&self, window: zephium_core::ids::WindowId) -> bool {
+        self.page_rounding_held.contains(&window)
+    }
+
+    /// Lays `id` out again wherever it shows, after its zoom or its room's
+    /// choice changed. No motion: the page takes its new frame at once.
+    pub(super) fn relayout_rounding(&self, id: ItemId) {
+        let stages: Vec<_> = self
+            .stages
+            .iter()
+            .filter(|(_, stage)| stage.has_view(id))
+            .map(|(window, stage)| (*window, stage.clone()))
+            .collect();
+        for (window, stage) in stages {
+            let ids = stage.attached_items().unwrap_or_default();
+            let changed =
+                stage.set_rounding(self.rounded_pages(&ids), self.page_rounding_held(window));
+            if changed || stage.rounds(id) {
+                stage.relayout();
+            }
+        }
+    }
+
+    /// Tells the shell the size `id` now shows at, through the view's own
+    /// permit so a page since replaced tells nothing.
+    pub(super) fn report_page_size(&self, id: ItemId, size: Option<(u32, u32)>) {
+        if let Some(view) = self.views.get(&id) {
+            view.event_permit.emit(
+                &self.sink,
+                zephium_core::ports::engine::EngineEvent::PageSizeRounded { id, size },
+            );
         }
     }
 }

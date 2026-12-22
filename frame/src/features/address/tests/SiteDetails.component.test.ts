@@ -5,6 +5,7 @@ import "$styles/global.css";
 import "$shared/ui/Menu/surface.css";
 import type { SitePermissionKindView, SitePermissionsView } from "$shared/ipc/bindings";
 import { clearRequest } from "$domain/site-data";
+import { pressTab } from "$shared/testing/keyboard";
 import SiteDetails from "../components/SiteDetails.svelte";
 import type { SitePage } from "../lib/address-model";
 
@@ -47,6 +48,7 @@ function pageOf(over: Partial<SitePage> = {}): SitePage {
     privateWindow: false,
     zoom: null,
     standardZoom: 100,
+    roundedSize: null,
     ...over,
   };
 }
@@ -268,6 +270,32 @@ test("a row at the default zoom opens with no zoom row, and one zoomed meanwhile
   await expect.element(zoom).not.toBeInTheDocument();
   await screen.rerender({ page: pageOf({ zoom: 150 }), open: true });
   await expect.element(zoom).toBeVisible();
+});
+
+test("a rounded page says the size it shows at, and a page at its whole pane says nothing", async () => {
+  const line = "Page size rounded for privacy: 1400 × 1000";
+  const screen = await details({ page: pageOf({ roundedSize: { width: 1400, height: 1000 } }) });
+  await expect.element(screen.getByText(line)).toBeVisible();
+  await screen.rerender({ page: pageOf({ roundedSize: null }), open: true });
+  await expect.element(screen.getByText(line)).not.toBeInTheDocument();
+  expect(screen.container.textContent).not.toMatch(/rounded/iu);
+});
+
+test("the size line is read, not pressed: the keyboard goes past it to Clear data", async () => {
+  const screen = await details({ page: pageOf({ roundedSize: { width: 700, height: 1000 } }) });
+  const line = screen.getByText("Page size rounded for privacy: 700 × 1000");
+  await expect.element(line).toBeVisible();
+  await expect.poll(() => native.list.mock.calls.length).toBe(1);
+  const row = line.element().closest(".rounded") as HTMLElement;
+  expect(row.querySelector("button, a, input, [tabindex]")).toBeNull();
+  expect(row.getAttribute("role")).toBeNull();
+  // Its icon is decoration; the words say it all.
+  expect(row.querySelector(".ui-menu-icon")?.getAttribute("aria-hidden")).toBe("true");
+  (document.activeElement as HTMLElement | null)?.blur();
+  await pressTab();
+  await expect
+    .element(screen.getByRole("button", { name: "Clear data for this site…" }))
+    .toHaveFocus();
 });
 
 test("Clear data asks the existing confirmation for this site", async () => {

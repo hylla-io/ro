@@ -602,6 +602,9 @@ pub(crate) struct EngineHost {
     /// What each page's room gives it, as the shell last sent it. A page
     /// opened by another starts with its opener's.
     view_protections: HashMap<ItemId, zephium_core::protection::EffectiveProtection>,
+    /// Windows that keep every page at its whole pane for now (Work).
+    #[cfg(target_os = "macos")]
+    page_rounding_held: HashSet<WindowId>,
     // A ProfileId can never change between disk-backed and ephemeral native
     // storage in one process. Closing, crashing, or erasing a profile does not
     // relax this binding and therefore cannot resurrect a UDF in private mode.

@@ -149,6 +149,7 @@
           privateWindow: tabs.profile()?.kind === "incognito",
           zoom,
           standardZoom,
+          roundedSize: tabs.activeTab()?.rounded_size ?? null,
         }
       : null,
   );

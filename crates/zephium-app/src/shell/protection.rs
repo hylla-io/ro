@@ -17,6 +17,11 @@ pub(super) struct ProtectionState {
     pub(super) defaults: ProtectionDefaults,
     /// What each live view last got, so only a change is sent.
     sent: std::cell::RefCell<HashMap<ItemId, EffectiveProtection>>,
+    /// Whether each window keeps its pages at their whole pane, as last sent.
+    held: std::cell::RefCell<HashMap<WindowId, bool>>,
+    /// The common size each page shows at, in CSS pixels, while its room
+    /// rounds the page size; as the engine reports it.
+    rounded_sizes: std::cell::RefCell<HashMap<ItemId, (u32, u32)>>,
 }
 
 /// The app's settings after `key` was stored as `value`, or None when
@@ -126,6 +131,9 @@ impl Shell {
         };
         let live: HashSet<ItemId> = self.items.view_ids().into_iter().collect();
         sent.retain(|id, _| live.contains(id));
+        if let Ok(mut sizes) = self.protection.rounded_sizes.try_borrow_mut() {
+            sizes.retain(|id, _| live.contains(id));
+        }
         for id in live {
             let now = self.protection_of(id);
             if sent.get(&id) == Some(&now) {
@@ -178,6 +186,43 @@ impl Shell {
             Ok(false) => operation_result(OperationOutcome::NoOp, OperationReason::StateUnchanged),
             Err(_) => operation_result(OperationOutcome::Rejected, OperationReason::InvalidScope),
         }
+    }
+
+    /// Whether the pages of `window` keep their whole pane even where their
+    /// room rounds the page size. Sent only when it changes.
+    pub(super) fn hold_page_rounding(&self, window: WindowId, held: bool) {
+        let Ok(mut sent) = self.protection.held.try_borrow_mut() else {
+            return;
+        };
+        if sent.get(&window) != Some(&held) {
+            sent.insert(window, held);
+            let _ = self.engine.hold_page_rounding(window, held);
+        }
+    }
+
+    /// The engine says page `id` now shows at `size`, or at its whole pane.
+    pub(super) fn on_page_size_rounded(&self, id: ItemId, size: Option<(u32, u32)>) {
+        let Ok(mut sizes) = self.protection.rounded_sizes.try_borrow_mut() else {
+            return;
+        };
+        let before = match size {
+            Some(size) if self.items.tab(id).is_some() => sizes.insert(id, size),
+            _ => sizes.remove(&id),
+        };
+        drop(sizes);
+        if before != size {
+            self.project_tab(id);
+        }
+    }
+
+    /// The site info line for page `id`: the size it is rounded to.
+    pub(super) fn rounded_size_view(&self, id: ItemId) -> Option<zephium_ipc::PageSizeView> {
+        self.protection
+            .rounded_sizes
+            .try_borrow()
+            .ok()?
+            .get(&id)
+            .map(|&(width, height)| zephium_ipc::PageSizeView { width, height })
     }
 
     /// Reloads every open page of a room of the focused profile, and nothing

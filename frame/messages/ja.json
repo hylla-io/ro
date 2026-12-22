@@ -915,6 +915,7 @@
   "site_info_hidden_show": "{name} を再表示",
   "site_info_hidden_show_all": "すべて表示",
   "site_info_zoom": "ページのズーム",
+  "site_info_page_size_rounded": "プライバシー保護のためページサイズを丸めています：{width} × {height}",
   "site_info_clear_data": "このサイトのデータを消去…",
   "privacy_popups_help": "ウェブサイトがポップアップを開くことを許可するかを選びます。",
   "privacy_clipboard_help": "ウェブサイトがクリップボードの内容を読み取ることを許可するかを選びます。",

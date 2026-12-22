@@ -915,6 +915,7 @@
   "site_info_hidden_show": "Mostrar {name} de nuevo",
   "site_info_hidden_show_all": "Mostrar todo",
   "site_info_zoom": "Zoom de página",
+  "site_info_page_size_rounded": "Tamaño de página redondeado por privacidad: {width} × {height}",
   "site_info_clear_data": "Borrar los datos de este sitio…",
   "privacy_popups_help": "Elige si los sitios web pueden abrir ventanas emergentes.",
   "privacy_clipboard_help": "Elige si los sitios web pueden leer el contenido del portapapeles.",

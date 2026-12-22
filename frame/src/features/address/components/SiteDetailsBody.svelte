@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { Add01Icon, CookieIcon, MinusSignIcon, ZoomInAreaIcon } from "@hugeicons/core-free-icons";
+  import {
+    Add01Icon,
+    CookieIcon,
+    MinusSignIcon,
+    ResizeFieldRectangleIcon,
+    ZoomInAreaIcon,
+  } from "@hugeicons/core-free-icons";
   import * as m from "$shared/i18n/messages";
   import { clearRequest, pageSite } from "$domain/site-data";
   import { commands } from "$shared/ipc/bindings";
@@ -59,6 +65,20 @@
     </div>
   {/if}
 
+  {#if page.roundedSize}
+    <p class="rounded">
+      <span class="ui-menu-icon" aria-hidden="true">
+        <Icon icon={ResizeFieldRectangleIcon} size={16} />
+      </span>
+      <span class="label">
+        {m.site_info_page_size_rounded({
+          width: page.roundedSize.width,
+          height: page.roundedSize.height,
+        })}
+      </span>
+    </p>
+  {/if}
+
   {#if !page.privateWindow}
     <button
       type="button"
@@ -92,6 +112,20 @@
     gap: 2px 10px;
     min-block-size: var(--menu-row);
     padding-inline: var(--menu-item-inset);
+  }
+
+  /* What the page is told its size is: a line to read, nothing to press. */
+  .rounded {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-block-size: var(--menu-row);
+    margin: 0;
+    padding-inline: var(--menu-item-inset);
+    color: var(--color-text);
+    font-size: var(--text-body);
+    font-variant-numeric: tabular-nums;
+    font-weight: 450;
   }
 
   output {

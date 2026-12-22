@@ -353,6 +353,8 @@ impl EngineHost {
             }
             return !stage.has_terminal_failure();
         }
+        // The tree's layout just below places each rounded page.
+        stage.set_rounding(self.rounded_pages(&tabs), self.page_rounding_held(window));
         if !stage.set_tree(tree) {
             stage.abort_content_update(update_epoch);
             return false;
@@ -644,6 +646,10 @@ impl EngineHost {
         let sink = self.sink.clone();
         stage.set_on_ratio(Box::new(move |tree| {
             sink.emit(EngineEvent::SplitChanged { window, tree })
+        }));
+        // Called inside a layout: the host takes it once it is free.
+        stage.set_on_page_size(Box::new(move |id, size| {
+            let _ = super::dispatch::try_with(move |host| host.report_page_size(id, size));
         }));
         content.addSubview(&stage);
         stage.cover_pointer();

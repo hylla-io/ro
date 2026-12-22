@@ -117,6 +117,60 @@ export function macChecks(mac) {
   for (const [name, item] of Object.entries(mac.probes?.trackingCodes ?? {})) {
     out.push(check(`codes-${name}`, `Tracking codes: ${item.label}`, item.expected, item.observed, item.pass));
   }
+  out.push(...pageSizeChecks(mac.probes?.pageSize ?? null, mac.cyt?.rounded ?? null, mac.cyt?.normal ?? null));
+  return out;
+}
+
+/** "1400x1000x24" -> [1400, 1000]; null when it names no size. */
+export function cytScreenSize(value) {
+  const match = /^(\d+)x(\d+)/.exec(String(value ?? ''));
+  return match ? [Number(match[1]), Number(match[2])] : null;
+}
+
+const sameSize = (a, b) => Array.isArray(a) && Array.isArray(b) && a[0] === b[0] && a[1] === b[1];
+
+/**
+ * The rounded page size rows: what a page reads about its size and the
+ * screen with rounding off, then on. Values a page cannot be kept from
+ * seeing are judged too, so a leak shows as a failure.
+ */
+export function pageSizeChecks(size, cytRounded = null, cytNormal = null) {
+  const out = [];
+  if (!size) return out;
+  const { off, on } = size;
+  if (off !== undefined) {
+    out.push(check('size-off', 'Rounding off: the page size (recorded)', 'recorded only', off?.inner ? `${sizeText(off.inner)}, screen ${sizeText(off.screen)}, window ${sizeText(size.window)}` : 'not read', null));
+  }
+  if (on === undefined) return out;
+  const read = !!on?.inner;
+  out.push(check('size-on-common', 'Rounding on: the page is at a common size', 'widths in steps of 200 (100 under 1000, 50 under 500), heights of 100 (50 under 300)', sizeText(on?.inner), read ? isCommonSize(on.inner) : false));
+  const visual = on?.visual ? on.visual.slice(0, 2) : null;
+  out.push(check('size-on-visual', 'Rounding on: visualViewport is the page size', sizeText(on?.inner), sizeText(visual), read && sameSize(visual, on.inner)));
+  out.push(check('size-on-media', 'Rounding on: CSS width and height media queries see the page size', 'match', on?.media === true ? 'match' : 'no match', on?.media === true));
+  // A value a page reads gives the unrounded page area away unless it is the
+  // rounded size, or a value the page area does not change (the display's).
+  const kept = (key) => read && sameSize(on[key], off?.[key]) && !sameSize(on[key], off?.inner);
+  // availWidth is the display less the menu bar and Dock, so a window
+  // that fills the display has its size; outerWidth is the window's own.
+  const why = (key, windowIsALeak = false) => {
+    if (!read) return 'not read';
+    if (sameSize(on[key], on.inner)) return `${sizeText(on[key])}: the page size`;
+    if (sameSize(on[key], [0, 0])) return '0 × 0: no size at all';
+    if (windowIsALeak && sameSize(on[key], size.window)) return `${sizeText(on[key])}: the window's own size`;
+    return kept(key) ? `${sizeText(on[key])}: not changed by rounding (the display's)` : `${sizeText(on[key])}: changes with the page area`;
+  };
+  const shown = 'the page size, or a value the page area does not change';
+  out.push(check('size-on-screen', 'Rounding on: screen.width × screen.height gives no unrounded page size away', shown, why('screen'), read && (sameSize(on.screen, on.inner) || kept('screen'))));
+  out.push(check('size-on-avail', 'Rounding on: screen.availWidth × availHeight gives no unrounded page size away', shown, why('avail'), read && (sameSize(on.avail, on.inner) || kept('avail'))));
+  out.push(check('size-on-outer', "Rounding on: outerWidth × outerHeight gives away neither the page area nor the window's size", shown, why('outer', true), read && (sameSize(on.outer, on.inner) || (kept('outer') && !sameSize(on.outer, size.window)))));
+  out.push(check('size-on-dpr', 'Rounding on: devicePixelRatio is unchanged (rounding cannot hide it)', String(off?.dpr ?? 'the value with rounding off'), String(on?.dpr ?? 'not read'), read && on.dpr === off?.dpr));
+  if (cytRounded?.done) {
+    const row = (cyt) => (cyt?.rows ?? []).find((r) => r.name === 'SCREEN SIZE AND COLOR DEPTH') ?? null;
+    const rounded = row(cytRounded);
+    const normal = row(cytNormal);
+    const words = (r) => (r ? `${r.value}, ${r.bits} bits` : 'not read');
+    out.push(check('cyt-rounded-screen', 'EFF: screen size with rounding on is a common size', 'a common size', `${words(rounded)} (rounding off: ${words(normal)})`, isCommonSize(cytScreenSize(rounded?.value))));
+  }
   return out;
 }
 
@@ -296,6 +350,7 @@ export function validate(data, kind = 'results') {
     if (!isNullableString(mac.host?.macos) || !isNullableString(mac.host?.safari)) errors.push('mac.host: needs macos and safari');
     validateCyt(mac.cyt?.normal ?? null, 'mac.cyt.normal', errors);
     validateCyt(mac.cyt?.private ?? null, 'mac.cyt.private', errors);
+    validateCyt(mac.cyt?.rounded ?? null, 'mac.cyt.rounded', errors);
     validateProbeSet(mac.probes?.trackers?.ordinary, 'mac.probes.trackers.ordinary', errors);
     validateProbeSet(mac.probes?.trackers?.private, 'mac.probes.trackers.private', errors);
   }
@@ -320,7 +375,7 @@ export function publicSection(section) {
   delete out.files;
   delete out.udid;
   if (out.cyt) {
-    for (const mode of ['normal', 'private']) {
+    for (const mode of ['normal', 'private', 'rounded']) {
       for (const row of out.cyt[mode]?.rows ?? []) {
         if (PRIVATE_ROWS.includes(row.name)) row.value = HIDDEN;
       }

@@ -1,7 +1,7 @@
 // The report's data: schema checks, the public view, merging, summary and diff.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allChecks, diffPublished, isCommonSize, mergePublished, publicSection, sizeChecks, summarize, trackerOutcome, validate, HIDDEN } from './lib/report.mjs';
+import { allChecks, cytScreenSize, diffPublished, isCommonSize, mergePublished, pageSizeChecks, publicSection, sizeChecks, summarize, trackerOutcome, validate, HIDDEN } from './lib/report.mjs';
 import { cyt, device, results } from './fixtures.mjs';
 
 test('a complete run matches the schema; broken ones say what is wrong', () => {
@@ -135,4 +135,71 @@ test('the page size rows judge rounding on and record the rest', () => {
   assert.deepEqual(validate(run), []);
   run.devices.ipad.sizes = { on: null };
   assert.deepEqual(validate(run), ['devices.ipad.sizes: needs off and on (each may be null)']);
+});
+
+test('a common page size follows the rounding steps', () => {
+  for (const [size, want] of [
+    [[1400, 1000], true],
+    [[1000, 900], true],
+    [[1200, 300], true],
+    [[900, 800], true],
+    [[700, 1000], true],
+    [[450, 800], true],
+    [[300, 250], true],
+    [[1464, 1068], false],
+    [[1100, 1000], false],
+    [[950, 800], false],
+    [[1400, 950], false],
+    [[475, 800], false],
+    [[0, 0], false],
+    [[1400.5, 1000], false],
+    [null, false],
+  ]) {
+    assert.equal(isCommonSize(size), want, JSON.stringify(size));
+  }
+  assert.deepEqual(cytScreenSize('1400x1000x24'), [1400, 1000]);
+  assert.equal(cytScreenSize('N/A'), null);
+});
+
+function measuredSize({ outer = [0, 0], window = [1728, 1084], onInner = [1400, 1000], screen = (inner) => [1728, 1117] } = {}) {
+  const read = (inner, dpr = 2) => ({ inner, outer: typeof outer === 'function' ? outer(inner) : outer, screen: screen(inner), avail: [1728, 1084], dpr, visual: [...inner, 1], media: true });
+  return { off: read([1464, 1068]), on: read(onInner), window, settledAfterMs: 1500 };
+}
+
+test('rounding on: the page is at a common size and no value gives the unrounded area or the window away', () => {
+  const rows = (size, ...cyts) => Object.fromEntries(pageSizeChecks(size, ...cyts).map((c) => [c.id, [c.pass, c.observed]]));
+  // As measured on a Mac: screen is the display, availWidth the display less the menu bar, outerWidth 0.
+  const mac = rows(measuredSize());
+  assert.deepEqual(Object.keys(mac), ['size-off', 'size-on-common', 'size-on-visual', 'size-on-media', 'size-on-screen', 'size-on-avail', 'size-on-outer', 'size-on-dpr']);
+  assert.equal(mac['size-off'][0], null);
+  for (const id of Object.keys(mac).filter((id) => id !== 'size-off')) assert.equal(mac[id][0], true, id);
+  assert.equal(mac['size-on-screen'][1], "1728 × 1117: not changed by rounding (the display's)");
+  assert.equal(mac['size-on-outer'][1], '0 × 0: no size at all');
+  // A screen that reports the page area is the rounded size: fine.
+  assert.deepEqual(rows(measuredSize({ screen: (inner) => inner }))['size-on-screen'], [true, '1400 × 1000: the page size']);
+  // outerWidth as the window's size, or following the page area, gives it away.
+  assert.deepEqual(rows(measuredSize({ outer: [1700, 1050], window: [1700, 1050] }))['size-on-outer'], [false, "1700 × 1050: the window's own size"]);
+  assert.deepEqual(rows(measuredSize({ outer: (inner) => [inner[0] + 64, inner[1] + 52] }))['size-on-outer'], [false, '1464 × 1052: changes with the page area']);
+  assert.equal(rows(measuredSize({ onInner: [1464, 1068] }))['size-on-common'][0], false);
+  const notRead = pageSizeChecks({ off: null, on: null, window: null });
+  assert.ok(notRead.filter((c) => c.id !== 'size-off').every((c) => c.pass === false));
+  assert.deepEqual(pageSizeChecks(null), []);
+
+  const rounded = cyt();
+  rounded.rows.find((r) => r.name === 'SCREEN SIZE AND COLOR DEPTH').value = '1400x1000x24';
+  const eff = rows(measuredSize(), rounded, cyt());
+  assert.deepEqual(eff['cyt-rounded-screen'], [true, '1400x1000x24, 17.27 bits (rounding off: 1464x1068x24, 17.27 bits)']);
+  assert.equal(rows(measuredSize(), cyt(), cyt())['cyt-rounded-screen'][0], false);
+});
+
+test('a run with the rounded page size keeps its rows, checks its EFF run and hides its time zone', () => {
+  const run = results();
+  run.mac.probes.pageSize = measuredSize();
+  run.mac.cyt.rounded = cyt();
+  assert.deepEqual(validate(run), []);
+  assert.ok(allChecks(run).some((c) => c.id === 'size-on-common' && c.pass === true));
+  const zone = publicSection(run.mac).cyt.rounded.rows.find((r) => r.name === 'TIME ZONE');
+  assert.equal(zone.value, HIDDEN);
+  run.mac.cyt.rounded.rows[0].bits = 'many';
+  assert.deepEqual(validate(run), ['mac.cyt.rounded.rows[0]: needs name, value, bits and oneIn']);
 });

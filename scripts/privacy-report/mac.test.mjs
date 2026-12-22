@@ -2,7 +2,7 @@
 // the command line.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planDataCleanup, qaDataFolders } from './lib/mac.mjs';
+import { planDataCleanup, pngSize, qaDataFolders } from './lib/mac.mjs';
 import { checkOutDir, parseArgs } from './run.mjs';
 
 const home = '/Users/someone';
@@ -39,4 +39,11 @@ test('results are never written into docs/', () => {
   assert.throws(() => checkOutDir('/repo', 'docs/run'), /inside docs/);
   assert.equal(checkOutDir('/repo', 'target/privacy-report/x'), '/repo/target/privacy-report/x');
   assert.equal(checkOutDir('/repo', 'docs-old'), '/repo/docs-old');
+});
+
+test('a capture\'s size is read from its PNG header, and anything else is no size', () => {
+  const header = Buffer.from('89504e470d0a1a0a0000000d49484452000005b8000004600806000000', 'hex');
+  assert.deepEqual(pngSize(header), [1464, 1120]);
+  assert.equal(pngSize(Buffer.from('not a png at all, really not')), null);
+  assert.equal(pngSize(Buffer.alloc(3)), null);
 });

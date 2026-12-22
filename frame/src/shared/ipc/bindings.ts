@@ -2660,6 +2660,15 @@ export type PageSiteStylesV1 = {
 	styles: PageStyleV1[],
 };
 
+/**
+ *  A page's size in CSS pixels: what it reads as `innerWidth` and
+ *  `innerHeight`.
+ */
+export type PageSizeView = {
+	width: number,
+	height: number,
+};
+
 export type PageSourceView = {
 	url: string,
 	text: string,
@@ -3772,6 +3781,11 @@ export type TabView = {
 	 *  is the level just asked for until the view reports it applied.
 	 */
 	zoom?: number | null,
+	/**
+	 *  The common size the page shows at while its room rounds the page
+	 *  size; absent when it shows at its whole pane.
+	 */
+	rounded_size?: PageSizeView | null,
 	/**  Present while the page plays sound, and for as long as it is muted. */
 	audio?: TabAudioView | null,
 };

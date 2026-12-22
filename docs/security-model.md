@@ -1169,6 +1169,14 @@ Future application-owned downloads, including maintained filter lists and signed
 metadata, are distinct from browsing traffic. They require purpose-built bounded
 components with explicit source, redirect, proxy, integrity, retention, and shutdown
 policies; they must not restore a generic fetch capability for page-controlled URLs.
+Every such client starts from one builder, `ro_public_fetch::outbound`: with no proxy set
+in ro it is reqwest's own (the system's HTTP proxy, as before); with an HTTP proxy set in
+ro every request goes through it (loopback stays on the device); with a SOCKS proxy set,
+no client is made and the caller gets a typed refusal. A cached client is rebuilt when
+the setting changes. Crates that cannot depend on `ro-public-fetch` (the update
+transport, the MCP client) take the builder from the shell as data. `cargo xtask
+check-outbound-clients` fails on any other client, except the direct-only readers listed
+with their reasons in `xtask/outbound-clients.toml`.
 
 **Native network blocker (release seed active; TUF unprovisioned).** The tree contains a
 bounded authenticated source updater, network-rule compiler, persistent caches,

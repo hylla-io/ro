@@ -82,6 +82,10 @@ impl Request {
         }
     }
 }
+/// This lookup connects directly, to check every address it reaches, so it
+/// never goes around a proxy the person set: it waits until there is none.
+pub(super) const PAUSED_UNDER_PROXY: &str = "Not sent: public GitHub lookups connect directly, so they are paused while a proxy is set in Settings. Use the Browser helper, which follows the proxy.";
+
 pub(super) fn available() -> bool {
     runner::github::available()
 }
@@ -99,6 +103,9 @@ pub(super) fn definitions() -> Vec<WorkModelTool> {
 pub(super) async fn call(host: &dyn ConnectionHost, name: &str, args: &Value) -> ToolReply {
     if !available() {
         return fault(Failure::GitHubUnavailable.note());
+    }
+    if ro_agentic::outbound::Outbound::app().manual() {
+        return fault(PAUSED_UNDER_PROXY);
     }
     call_with_fetch(host, name, args, |request| async move {
         fetch::get(&request).await

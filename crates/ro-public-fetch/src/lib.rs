@@ -9,6 +9,7 @@ mod decode;
 mod fixture;
 pub mod guard;
 mod limits;
+pub mod outbound;
 mod platform;
 mod probe;
 mod reader;

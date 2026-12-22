@@ -54,6 +54,8 @@ pub enum McpError {
     Protocol,
     /// No such tool or resource.
     Unknown,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy is set.
+    ProxyPaused,
 }
 
 /// Where a server lives.

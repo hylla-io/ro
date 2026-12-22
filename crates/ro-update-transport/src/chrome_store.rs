@@ -1,7 +1,8 @@
 //! Direct device-to-Google package transport. A response is untrusted until
 //! the caller verifies its CRX signature, requested ID and archive contents.
 use super::{
-    FixedOriginFetchError as Error, FixedOriginTransport, FixedOriginTransportConfigError,
+    ClientBase, FixedOriginFetchError as Error, FixedOriginTransport,
+    FixedOriginTransportConfigError,
 };
 use reqwest::{
     header::{ACCEPT_ENCODING, LOCATION},
@@ -25,11 +26,16 @@ impl std::fmt::Debug for ChromeStoreTransport {
 impl ChromeStoreTransport {
     /// `selection_version` is the update service's package-selection version,
     /// not a claim that the host implements every API in that Chrome release.
-    pub fn new(selection_version: &str) -> Result<Self, FixedOriginTransportConfigError> {
+    pub fn new(
+        selection_version: &str,
+        base: &ClientBase,
+    ) -> Result<Self, FixedOriginTransportConfigError> {
         if !valid_version(selection_version) {
             return Err(FixedOriginTransportConfigError::InvalidBaseUrl);
         }
-        let client = Client::builder()
+        let client = base
+            .builder()
+            .ok_or(FixedOriginTransportConfigError::ProxyPaused)?
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
             .referer(false)
@@ -171,6 +177,13 @@ fn package_endpoint(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_paused_base_makes_no_client() {
+        assert_eq!(
+            ChromeStoreTransport::new("152.0.4191.66", &ClientBase::paused()).unwrap_err(),
+            FixedOriginTransportConfigError::ProxyPaused
+        );
+    }
     #[test]
     fn store_request_encodes_only_the_selected_item_and_version() {
         let url = request_url(

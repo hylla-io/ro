@@ -25,12 +25,14 @@ impl CatalogUpdateWorker {
     pub fn start_official(
         storage: std::path::PathBuf,
         fallback: ActivatedCatalog,
+        base: ro_update_transport::ClientBase,
     ) -> std::io::Result<Self> {
         crate::official::OfficialWorker::start(
             storage,
             fallback,
             &ro_update_transport::official_filters::OfficialFilter::ALL,
             crate::official::always_wanted(),
+            base,
         )
         .map(|worker| Self(Worker::Official(worker)))
     }
@@ -44,12 +46,14 @@ impl CatalogUpdateWorker {
         storage: std::path::PathBuf,
         fallback: ActivatedCatalog,
         wanted: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+        base: ro_update_transport::ClientBase,
     ) -> std::io::Result<Self> {
         crate::official::OfficialWorker::start(
             storage,
             fallback,
             &ro_update_transport::official_filters::OfficialFilter::OPTIONAL,
             wanted,
+            base,
         )
         .map(|worker| Self(Worker::Official(worker)))
     }

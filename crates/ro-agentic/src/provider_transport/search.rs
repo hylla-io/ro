@@ -275,9 +275,12 @@ impl OpenAiPublicSearch {
     async fn post(&self, body: Vec<u8>) -> Option<(u16, Option<Vec<u8>>)> {
         let credential =
             sensitive_header(AgentProviderKind::OpenAiResponses, &self.credential.secret).ok()?;
+        // None while ro's own requests are paused: nothing is sent.
         let response = self
             .transport
             .client
+            .get()
+            .ok()?
             .post(self.transport.endpoints.openai.clone())
             .header(CONTENT_TYPE, "application/json")
             .header(ACCEPT, "application/json")

@@ -370,9 +370,12 @@ impl<'a> OpenAiStructuredCall<'a> {
         let credential =
             sensitive_header(AgentProviderKind::OpenAiResponses, &self.credential.secret)
                 .map_err(|_| None)?;
+        // None while ro's own requests are paused: nothing is sent.
         let response = self
             .transport
             .client
+            .get()
+            .map_err(|_| None)?
             .post(endpoint)
             .header(CONTENT_TYPE, "application/json")
             .header(ACCEPT, "application/json")

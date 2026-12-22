@@ -4837,6 +4837,7 @@ dependencies = [
  "ro-import",
  "ro-ipc",
  "ro-notes",
+ "ro-public-fetch",
  "ro-store",
  "ro-sync",
  "ro-voice",

@@ -198,6 +198,9 @@ jobs:
       # The permissions, entitlements and privacy manifest the apps declare
       # match xtask/privacy-surface.toml, and the host lists agree.
       - run: cargo xtask check-privacy-surface
+      # ro's own HTTP clients start from the one builder that follows the
+      # person's proxy setting, except the files outbound-clients.toml names.
+      - run: cargo xtask check-outbound-clients
       - run: cargo deny --locked check
 
   # The hushåll crates are meant to leave for repositories of their own, so

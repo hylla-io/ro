@@ -37,6 +37,10 @@ pub use manifest::{
     CatalogManifest, LicenseMetadata, ManifestError, ManifestSource, ManifestSourceFormat,
     CATALOG_MANIFEST_TARGET, CATALOG_MANIFEST_VERSION,
 };
+/// Where every update request starts: the shell's client builder, with the
+/// person's proxy setting applied, or nothing while ro's own requests are paused.
+#[cfg(any(feature = "tuf", feature = "official-https"))]
+pub use ro_update_transport::ClientBase;
 #[cfg(feature = "tuf")]
 pub use storage::GarbageCollectionReport;
 #[cfg(any(feature = "tuf", feature = "official-https"))]

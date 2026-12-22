@@ -27,7 +27,7 @@ pub(super) fn store_client() -> Result<reqwest::Client, String> {
             attempt.follow()
         }
     });
-    reqwest::Client::builder()
+    crate::outbound::builder()?
         .https_only(true)
         .redirect(policy)
         .connect_timeout(Duration::from_secs(10))

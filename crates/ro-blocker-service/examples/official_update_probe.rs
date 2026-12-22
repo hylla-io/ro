@@ -106,6 +106,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         CompiledArtifactCacheConfig::new(root.join("compiled"))?,
         root.join("official"),
         validator,
+        // A tool outside the app: no proxy setting of ro's applies here.
+        ro_blocker_service::ClientBase::for_tools_outside_the_app(),
     )?;
     println!("refresh_admission={:?}", service.request_refresh());
     let started = Instant::now();

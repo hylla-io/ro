@@ -83,6 +83,10 @@ fn client(resolver: Arc<dyn reqwest::dns::Resolve>) -> Result<Client, Failure> {
         .map_err(|_| Failure::Failed)
 }
 pub(super) async fn get(request: &Request) -> Result<Vec<u8>, Failure> {
+    // Direct only: never around a proxy the person set in ro.
+    if ro_agentic::outbound::Outbound::app().manual() {
+        return Err(Failure::Failed);
+    }
     let client = client(Arc::new(Resolver))?;
     receive(
         client

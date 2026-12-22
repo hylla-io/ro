@@ -326,7 +326,9 @@ const fn failure_for(error: WorkModelError) -> AgentProviderFailure {
         WorkModelError::ContextTooLong | WorkModelError::BadRequest => {
             AgentProviderFailureClass::InvalidRequest
         }
-        WorkModelError::Network => AgentProviderFailureClass::Transport,
+        WorkModelError::Network | WorkModelError::ProxyPaused => {
+            AgentProviderFailureClass::Transport
+        }
         WorkModelError::Protocol => AgentProviderFailureClass::Protocol,
         WorkModelError::Cancelled => AgentProviderFailureClass::Cancelled,
         WorkModelError::OverBudget | WorkModelError::PlanLimit => {

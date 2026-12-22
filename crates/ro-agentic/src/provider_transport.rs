@@ -885,30 +885,23 @@ pub enum AgentProviderTransportStateError {
 /// shutdown cancellation root.
 #[derive(Clone)]
 pub struct AgentProviderTransport {
-    client: Client,
+    /// Built again whenever the person's proxy setting changes; none while
+    /// ro's own requests are paused.
+    client: Arc<ro_public_fetch::outbound::OwnClient>,
     config: AgentProviderTransportConfig,
     endpoints: ProviderEndpoints,
     shared: Arc<SharedTransportState>,
 }
 
 impl AgentProviderTransport {
-    /// Builds the production client with two private exact HTTPS endpoints.
-    pub fn try_new(
+    /// The provider client's fixed shape. The proxy comes from the shared builder
+    /// this starts from; loopback fixture endpoints stay on this device.
+    fn client_shape(
+        builder: reqwest::ClientBuilder,
         config: AgentProviderTransportConfig,
-    ) -> Result<Self, AgentProviderTransportConfigError> {
-        Self::try_new_with_endpoints(config, ProviderEndpoints::production()?)
-    }
-
-    fn try_new_with_endpoints(
-        config: AgentProviderTransportConfig,
-        endpoints: ProviderEndpoints,
-    ) -> Result<Self, AgentProviderTransportConfigError> {
-        AgentProviderTransportConfig::try_new(
-            config.request_timeout,
-            config.connect_timeout,
-            config.read_timeout,
-        )?;
-        let builder = Client::builder()
+        endpoints: &ProviderEndpoints,
+    ) -> reqwest::ClientBuilder {
+        let builder = builder
             .https_only(endpoints.https_only)
             .redirect(Policy::none())
             .referer(false)
@@ -930,11 +923,37 @@ impl AgentProviderTransport {
         } else {
             builder.no_proxy()
         };
-        let client = builder
-            .build()
-            .map_err(|_| AgentProviderTransportConfigError::Client)?;
+        builder
+    }
+
+    /// Builds the production client with two private exact HTTPS endpoints.
+    pub fn try_new(
+        config: AgentProviderTransportConfig,
+    ) -> Result<Self, AgentProviderTransportConfigError> {
+        Self::try_new_with_endpoints(config, ProviderEndpoints::production()?)
+    }
+
+    fn try_new_with_endpoints(
+        config: AgentProviderTransportConfig,
+        endpoints: ProviderEndpoints,
+    ) -> Result<Self, AgentProviderTransportConfigError> {
+        AgentProviderTransportConfig::try_new(
+            config.request_timeout,
+            config.connect_timeout,
+            config.read_timeout,
+        )?;
+        let shape = endpoints.clone();
+        let client = ro_public_fetch::outbound::OwnClient::new(
+            ro_public_fetch::outbound::Outbound::app(),
+            move |builder| Self::client_shape(builder, config, &shape),
+        );
+        // Build once now, so a broken TLS setup is a configuration error as
+        // before; a paused route is not, and refuses each call instead.
+        if let Err(ro_public_fetch::outbound::OwnClientError::Build) = client.get() {
+            return Err(AgentProviderTransportConfigError::Client);
+        }
         Ok(Self {
-            client,
+            client: Arc::new(client),
             config,
             endpoints,
             shared: Arc::new(SharedTransportState {
@@ -1184,6 +1203,24 @@ impl AgentProviderTransport {
         credential: Option<AgentProviderAttemptCredential>,
         model: Option<model_client::AgentProviderModelClient>,
     ) -> Result<AgentProviderAttempt, AgentProviderAdmissionError> {
+        // The client for the proxy setting in force: none while ro's own
+        // requests are paused, and then this call is refused unsent.
+        let client = match self.client.get() {
+            Ok(client) => client,
+            Err(error) => {
+                let _outcome = input
+                    .refuse(policy)
+                    .map_err(AgentProviderAdmissionError::Settlement)?;
+                return Err(match error {
+                    ro_public_fetch::outbound::OwnClientError::Paused(_) => {
+                        AgentProviderAdmissionError::ProxyPaused
+                    }
+                    ro_public_fetch::outbound::OwnClientError::Build => {
+                        AgentProviderAdmissionError::State
+                    }
+                });
+            }
+        };
         let has_images = lead::image_fence::provider_body_has_image(input.request().body())
             || policy.has_model_image_history();
         // An optional caller fence can only restrict ordinary requests. Every
@@ -1293,7 +1330,7 @@ impl AgentProviderTransport {
         drop(cancellation_gate);
         Ok(AgentProviderAttempt {
             image_fence,
-            client: self.client.clone(),
+            client,
             endpoint: self.endpoints.endpoint(endpoint).clone(),
             input_token_endpoint: (provider == AgentProviderKind::OpenAiResponses)
                 .then(|| self.endpoints.openai_input_tokens.clone()),
@@ -1479,6 +1516,9 @@ pub enum AgentProviderAdmissionError {
     /// Bounded transport admission state became unavailable.
     #[error("agent provider transport state is unavailable")]
     State,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy is set.
+    #[error("agent provider requests are paused while a SOCKS proxy is set")]
+    ProxyPaused,
     /// One-shot policy or semantic input settlement failed.
     #[error("agent provider input settlement failed")]
     Settlement(#[source] AgentProviderRequestError),

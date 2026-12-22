@@ -310,10 +310,35 @@ impl<'a, 'b> DecisionPolicyGuard<'a, 'b> {
     }
 }
 
+/// The Jev client's fixed shape. The proxy comes from the shared builder this
+/// starts from.
+fn jev_client(
+    builder: reqwest::ClientBuilder,
+    config: AgentProviderTransportConfig,
+) -> reqwest::ClientBuilder {
+    builder
+        .https_only(true)
+        .redirect(Policy::none())
+        .referer(false)
+        .retry(reqwest::retry::never())
+        .connect_timeout(config.connect_timeout.min(JEV_CALL_TIMEOUT))
+        .read_timeout(config.read_timeout.min(JEV_CALL_TIMEOUT))
+        .timeout(config.request_timeout.min(JEV_CALL_TIMEOUT))
+        .http2_initial_stream_window_size(AGENT_PROVIDER_HTTP2_INITIAL_RECEIVE_WINDOW_BYTES)
+        .http2_initial_connection_window_size(AGENT_PROVIDER_HTTP2_INITIAL_RECEIVE_WINDOW_BYTES)
+        .http2_adaptive_window(false)
+        .http2_max_frame_size(MAX_AGENT_PROVIDER_HTTP2_FRAME_BYTES)
+        .http2_max_header_list_size(MAX_AGENT_PROVIDER_RESPONSE_HEADER_BYTES)
+        .pool_max_idle_per_host(2)
+        .pool_idle_timeout(Duration::from_secs(60))
+        .user_agent(HeaderValue::from_static(PRODUCT_USER_AGENT))
+}
+
 /// Persistent HTTP/2 Jev client sharing the existing transport admission limit.
 pub struct JevDecisionClient {
     transport: AgentProviderTransport,
-    client: Client,
+    /// Follows the person's proxy setting; none while ro's own requests are paused.
+    client: ro_public_fetch::outbound::OwnClient,
     endpoint: Url,
     credential: AgentProviderCredential<DecisionCredentialProvider>,
     backend: DecisionBackendKind,
@@ -422,31 +447,24 @@ impl JevDecisionClient {
         backend: DecisionBackendKind,
     ) -> Result<Self, DecisionCallFailure> {
         let config = transport.config;
-        let builder = Client::builder()
-            .https_only(true)
-            .redirect(Policy::none())
-            .referer(false)
-            .retry(reqwest::retry::never())
-            .connect_timeout(config.connect_timeout.min(JEV_CALL_TIMEOUT))
-            .read_timeout(config.read_timeout.min(JEV_CALL_TIMEOUT))
-            .timeout(config.request_timeout.min(JEV_CALL_TIMEOUT))
-            .http2_initial_stream_window_size(AGENT_PROVIDER_HTTP2_INITIAL_RECEIVE_WINDOW_BYTES)
-            .http2_initial_connection_window_size(AGENT_PROVIDER_HTTP2_INITIAL_RECEIVE_WINDOW_BYTES)
-            .http2_adaptive_window(false)
-            .http2_max_frame_size(MAX_AGENT_PROVIDER_HTTP2_FRAME_BYTES)
-            .http2_max_header_list_size(MAX_AGENT_PROVIDER_RESPONSE_HEADER_BYTES)
-            .pool_max_idle_per_host(2)
-            .pool_idle_timeout(Duration::from_secs(60))
-            .user_agent(HeaderValue::from_static(PRODUCT_USER_AGENT));
         #[cfg(test)]
-        let builder = if exact_loopback_url(endpoint.as_str()) {
-            builder.https_only(false).no_proxy()
-        } else {
-            builder
-        };
-        let client = builder
-            .build()
-            .map_err(|_| DecisionCallFailure::Unavailable)?;
+        let loopback = exact_loopback_url(endpoint.as_str());
+        let client = ro_public_fetch::outbound::OwnClient::new(
+            ro_public_fetch::outbound::Outbound::app(),
+            move |builder| {
+                let builder = jev_client(builder, config);
+                #[cfg(test)]
+                let builder = if loopback {
+                    builder.https_only(false).no_proxy()
+                } else {
+                    builder
+                };
+                builder
+            },
+        );
+        if let Err(ro_public_fetch::outbound::OwnClientError::Build) = client.get() {
+            return Err(DecisionCallFailure::Unavailable);
+        }
         Ok(Self {
             transport,
             client,
@@ -532,8 +550,12 @@ impl JevDecisionClient {
                 diagnostic.attempts = Some(diagnostic.attempts.unwrap_or(0) + 1);
                 charged_usage = reserve;
                 cost_micro_usd = jev_cost(reserve.input_tokens);
+                // Paused under a SOCKS proxy: nothing is sent, and the
+                // decision falls back as it does when Jev is unreachable.
                 let response = self
                     .client
+                    .get()
+                    .map_err(|_| DecisionCallFailure::Unavailable)?
                     .post(self.endpoint.clone())
                     .header(CONTENT_TYPE, "application/json")
                     .header(ACCEPT, "application/json")

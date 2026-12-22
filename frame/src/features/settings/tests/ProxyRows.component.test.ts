@@ -55,13 +55,14 @@ test("a saved address is shown and saving needs a change", async () => {
   await expect.element(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 });
 
-// ro's own requests (filter lists, AI calls) do not go through the proxy set
-// here: the setting says so rather than promise more.
-test("the setting says it covers web pages only", async () => {
+// ro's own requests (filter lists, AI calls, suggestions) go through the
+// proxy set here too, or wait; under SOCKS they are paused, and sync over
+// Tailscale never uses it. The setting says each, and promises no more.
+test("the setting says what uses the proxy, what is paused under SOCKS, and what never uses it", async () => {
   const screen = await render(ProxyRows);
-  await expect.element(screen.getByRole("heading", { name: "Proxy for web pages" })).toBeVisible();
-  await expect.element(screen.getByRole("combobox", { name: "Proxy for web pages" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Proxy" })).toBeVisible();
+  await expect.element(screen.getByRole("combobox", { name: "Proxy" })).toBeVisible();
   expect(screen.container.textContent).toContain(
-    "Web pages use the proxy you set here. Some of ro's own requests do not, such as filter list updates and AI calls. Applies to tabs opened from now on",
+    "Web pages and ro's own requests use the proxy you set here; a few, such as site icons, wait until no proxy is set. With a SOCKS proxy, ro's own requests are paused, such as filter list updates, AI calls and search suggestions. Sync over Tailscale never uses a proxy. Applies to tabs opened from now on",
   );
 });

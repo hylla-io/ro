@@ -46,6 +46,7 @@ pub(crate) fn start_with_updates(
         artifact_cache,
         data_dir.join("blocker-official-v1"),
         validate,
+        crate::outbound::client_base(),
     )
 }
 

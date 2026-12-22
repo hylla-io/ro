@@ -110,6 +110,7 @@ mod notes;
 mod onboarding_host;
 #[cfg(target_os = "macos")]
 mod optional_lists;
+mod outbound;
 mod overlay;
 mod page_assist;
 mod page_source;
@@ -7452,6 +7453,9 @@ fn finish_browser_setup(
     for (key, value) in ro_core::preferences::migrations(|key| store.app_setting(key)) {
         let _ = store.set_app_setting(key.into(), value);
     }
+    // Before the first of ro's own requests: the filter lists, update checks
+    // and every later client start from the person's proxy setting.
+    outbound::apply_stored(|key| store.app_setting(key));
     #[cfg(target_os = "windows")]
     windows_privacy::initialize(app, store.clone());
     menu_text::set_language(store.app_setting("ui.language").as_deref());
@@ -8230,20 +8234,27 @@ fn finish_browser_setup(
         return Err(error.into());
     }
     #[cfg(feature = "work-product")]
-    let public_routes = {
-        let routes =
-            ro_agentic::public_asset::RouteSource::new(tauri::async_runtime::handle().inner());
-        let reported = routes.clone();
+    let public_routes =
+        ro_agentic::public_asset::RouteSource::new(tauri::async_runtime::handle().inner());
+    {
+        // One port for every reader of the setting: ro's own clients and,
+        // with Work, the anonymous public reads.
+        #[cfg(feature = "work-product")]
+        let reported = public_routes.clone();
         if !shell.dispatch(Command::AttachAppProxy(ro_app::AppProxyAttachment(
-            Arc::new(move |proxy| reported.set_app_proxy(proxy)),
+            Arc::new(move |proxy| {
+                #[cfg(feature = "work-product")]
+                reported.set_app_proxy(proxy.clone());
+                outbound::report(proxy);
+            }),
         ))) {
             write_diagnostic(format_args!(
-                "public route: the shell refused its proxy port"
+                "outbound route: the shell refused its proxy port"
             ));
         }
-        app.manage(routes.clone());
-        routes
-    };
+    }
+    #[cfg(feature = "work-product")]
+    app.manage(public_routes.clone());
     #[cfg(feature = "work-product")]
     if !work_product::install(
         app,

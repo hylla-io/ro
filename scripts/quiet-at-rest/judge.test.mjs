@@ -105,6 +105,29 @@ test('a host seen once fails, and so does an allowed host on another port', () =
   }
 });
 
+test('with a proxy set in ro, any connection of ro\'s that is not to the proxy fails', () => {
+  const judgeManual = (name) =>
+    judge({ allow, proxyEvents: parseProxyLog(fixture(name, 'proxy.jsonl')), packetsText: fixture(name, 'packets.txt'), appNames: APP_NAMES, proxyPid: 3100, proxyPort: 49152, manualProxy: true });
+  // Everything went to the proxy: the quiet sample passes in this mode too.
+  assert.deepEqual(judgeManual('pass').problems, []);
+  assert.equal(judgeManual('pass').ok, true);
+  // A direct connection, even to a listed host, and a lookup of ro's own fail.
+  const verdict = judgeManual('fail');
+  assert.equal(verdict.ok, false);
+  assert.deepEqual(verdict.problems, [
+    '2606:4700::6810:1:443 (udp (QUIC); seen by packets (ro-desktop)) went around the proxy set in ro',
+    'api.github.com:443 (tls via proxy; seen by proxy) is not on the allow-list',
+    'metrics.example.net (dns A; seen by dns) went around the proxy set in ro',
+    'metrics.example.net:443 (tcp; seen by packets (ro-desktop)) went around the proxy set in ro',
+  ]);
+  const direct = '2026-12-22 03:23:03.000000 (proc ro-desktop:4242, eproc ro-desktop:4242, out) IP 10.1.0.4.50300 > 104.21.0.10.443: Flags [S], seq 9, win 65535, length 0\n';
+  const withDirect = judge({ allow, proxyEvents: parseProxyLog(fixture('pass', 'proxy.jsonl')), packetsText: fixture('pass', 'packets.txt') + direct, appNames: APP_NAMES, proxyPid: 3100, proxyPort: 49152, manualProxy: true });
+  assert.deepEqual(withDirect.problems, ['easylist.to:443 (tls via proxy; seen by proxy, packets (ro-desktop)) went around the proxy set in ro']);
+  const text = summary({ verdict: withDirect, date: 'd', commit: 'c', runner: 'r', minutes: 10, appStatus: '', manualProxy: true });
+  assert.match(text, /an HTTP proxy set in ro/);
+  assert.match(text, /FAIL: ro went around the proxy set in ro/);
+});
+
 test('a capture without process names proves nothing', () => {
   const verdict = verdictOf('no-metadata');
   assert.equal(verdict.ok, false);
@@ -149,8 +172,11 @@ test('the judge command reads recorded logs and exits by the verdict', () => {
 });
 
 test('options are checked before anything starts', () => {
-  assert.deepEqual(parseArguments(['judge', '--dir', 'x']), { command: 'judge', minutes: 10, dir: 'x' });
+  assert.deepEqual(parseArguments(['judge', '--dir', 'x']), { command: 'judge', minutes: 10, manualProxy: false, dir: 'x' });
   assert.equal(parseArguments(['record', '--binary', 'b', '--out', 'o', '--minutes', '2']).minutes, 2);
+  assert.equal(parseArguments(['record', '--binary', 'b', '--out', 'o', '--manual-proxy']).manualProxy, true);
+  assert.equal(parseArguments(['record', '--binary', 'b', '--out', 'o']).manualProxy, false);
+  assert.throws(() => parseArguments(['judge', '--dir', 'x', '--manual-proxy', 'yes']));
   for (const argv of [['judge'], ['record', '--binary', 'b'], ['watch', '--dir', 'x'], ['judge', '--dir'], ['judge', '--dir', 'x', '--minutes', '0'], ['judge', '--dir', 'x', '--size', '1']]) {
     assert.throws(() => parseArguments(argv), argv.join(' '));
   }

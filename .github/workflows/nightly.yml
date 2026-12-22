@@ -275,13 +275,24 @@ jobs:
           sudo killall -HUP mDNSResponder
           node scripts/quiet-at-rest/run.mjs record --binary target/protection-qa/ro-desktop \
             --out "${RUNNER_TEMP}/quiet-at-rest" --minutes 10
+      # The same rest with the recording proxy set as ro's own HTTP proxy, not
+      # in the environment: every connection of ro's must go to it.
+      - name: Leave ro alone for 10 minutes with a proxy set in ro
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          sudo dscacheutil -flushcache
+          sudo killall -HUP mDNSResponder
+          node scripts/quiet-at-rest/run.mjs record --binary target/protection-qa/ro-desktop \
+            --out "${RUNNER_TEMP}/quiet-at-rest-proxy" --minutes 10 --manual-proxy
       - name: Write the summary
         if: ${{ !cancelled() }}
         run: |
-          summary="${RUNNER_TEMP}/quiet-at-rest/summary.md"
-          if [[ -f "${summary}" ]]; then
-            cat "${summary}" >> "${GITHUB_STEP_SUMMARY}"
-          fi
+          for summary in "${RUNNER_TEMP}/quiet-at-rest/summary.md" "${RUNNER_TEMP}/quiet-at-rest-proxy/summary.md"; do
+            if [[ -f "${summary}" ]]; then
+              cat "${summary}" >> "${GITHUB_STEP_SUMMARY}"
+            fi
+          done
       # The connection log (host, port, protocol, which witness saw it; no
       # payloads), the summary the docs quote, and the app's own log.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -293,6 +304,10 @@ jobs:
             ${{ runner.temp }}/quiet-at-rest/connections.jsonl
             ${{ runner.temp }}/quiet-at-rest/proxy.jsonl
             ${{ runner.temp }}/quiet-at-rest/app.log
+            ${{ runner.temp }}/quiet-at-rest-proxy/summary.md
+            ${{ runner.temp }}/quiet-at-rest-proxy/connections.jsonl
+            ${{ runner.temp }}/quiet-at-rest-proxy/proxy.jsonl
+            ${{ runner.temp }}/quiet-at-rest-proxy/app.log
           if-no-files-found: ignore
           retention-days: 90
 

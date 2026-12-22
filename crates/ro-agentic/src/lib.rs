@@ -122,6 +122,9 @@ mod provider_transport;
 pub use provider_transport::lead;
 #[cfg(feature = "provider-transport")]
 pub mod public_asset;
+/// The one way ro builds a client for its own requests; see its module.
+#[cfg(feature = "provider-transport")]
+pub use ro_public_fetch::outbound;
 mod semantic;
 mod semantic_media;
 #[cfg(feature = "probe-harness")]

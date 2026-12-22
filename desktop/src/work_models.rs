@@ -177,7 +177,7 @@ mod product {
 
     pub(super) fn fault(error: WorkModelError) -> WorkModelsFaultV1 {
         match error {
-            WorkModelError::Network => WorkModelsFaultV1::Unreachable,
+            WorkModelError::Network | WorkModelError::ProxyPaused => WorkModelsFaultV1::Unreachable,
             WorkModelError::Overloaded => WorkModelsFaultV1::ProviderDown,
             WorkModelError::RateLimited { .. } => WorkModelsFaultV1::RateLimited,
             WorkModelError::OverBudget => WorkModelsFaultV1::Billing,

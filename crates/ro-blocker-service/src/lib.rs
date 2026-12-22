@@ -43,6 +43,8 @@ pub use release_seed::{
     EmbeddedReleaseAsset, ReleaseCatalogSeed, ReleaseSeedAssetManifest, ReleaseSeedCompression,
     ReleaseSeedError, ReleaseSeedManifest,
 };
+#[cfg(any(feature = "tuf", feature = "official-https"))]
+pub use ro_blocker_update::ClientBase;
 pub use ro_blocker_update::{LicensePolicy, UpdateLimits};
 
 const NORMAL_REFRESH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -370,13 +372,14 @@ impl ManagedBlocker {
         artifact_cache: CompiledArtifactCacheConfig,
         source_cache: std::path::PathBuf,
         validate: NativeRuleValidator,
+        base: ClientBase,
     ) -> std::io::Result<Arc<Self>> {
         Self::with_official_worker(
             seed,
             artifact_cache,
             source_cache,
             validate,
-            CatalogUpdateWorker::start_official,
+            move |storage, fallback| CatalogUpdateWorker::start_official(storage, fallback, base),
         )
     }
 
@@ -393,13 +396,16 @@ impl ManagedBlocker {
         source_cache: std::path::PathBuf,
         validate: NativeRuleValidator,
         wanted: Arc<dyn Fn() -> bool + Send + Sync>,
+        base: ClientBase,
     ) -> std::io::Result<Arc<Self>> {
         Self::with_official_worker(
             seed,
             artifact_cache,
             source_cache,
             validate,
-            move |storage, fallback| CatalogUpdateWorker::start_optional(storage, fallback, wanted),
+            move |storage, fallback| {
+                CatalogUpdateWorker::start_optional(storage, fallback, wanted, base)
+            },
         )
     }
 

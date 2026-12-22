@@ -7,12 +7,16 @@
 //     DIR/packets.txt). Starts nothing and changes nothing; try it with
 //     --dir scripts/quiet-at-rest/fixtures/pass.
 //
-//   node scripts/quiet-at-rest/run.mjs record --binary PATH --out DIR [--minutes 10]
+//   node scripts/quiet-at-rest/run.mjs record --binary PATH --out DIR [--minutes 10] [--manual-proxy]
 //     The nightly run. Only on a GitHub-hosted macOS runner: it refuses
 //     anywhere else, so it never starts an app on a person's Mac. It starts a
 //     recording proxy and a packet capture (sudo tcpdump on PKTAP), starts the
 //     protection QA build of ro with a throwaway profile, waits until it is
 //     ready, leaves it alone for the given minutes, quits it, and judges.
+//     With --manual-proxy, the recording proxy is set as ro's own HTTP proxy
+//     (Settings › General) instead of in the environment: a first start sets
+//     it and quits, unrecorded; the recorded start then reads it from the
+//     profile. Any connection of ro's that is not to the proxy fails the run.
 //
 // Exit codes: 0 pass; 1 ro contacted a host off the list; 2 the run or a
 // witness failed, so nothing was proven.
@@ -34,10 +38,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function parseArguments(argv) {
   const [command, ...rest] = argv;
-  const options = { command, minutes: 10 };
+  const options = { command, minutes: 10, manualProxy: false };
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index];
     const value = rest[index + 1];
+    if (flag === '--manual-proxy') {
+      options.manualProxy = true;
+      continue;
+    }
     if (!['--dir', '--out', '--binary', '--minutes'].includes(flag) || value === undefined || value.startsWith('--')) {
       throw new Error(`unknown or incomplete option ${flag}`);
     }
@@ -67,7 +75,7 @@ function context(minutes, appStatus) {
   };
 }
 
-function judgeFiles(dir, { proxyPid, proxyPort } = {}) {
+function judgeFiles(dir, { proxyPid, proxyPort, manualProxy } = {}) {
   const allow = parseAllowList(readFileSync(ALLOW_LIST, 'utf8'));
   const proxyEvents = parseProxyLog(readFileSync(path.join(dir, 'proxy.jsonl'), 'utf8'));
   const packetsText = readFileSync(path.join(dir, 'packets.txt'), 'utf8');
@@ -78,7 +86,7 @@ function judgeFiles(dir, { proxyPid, proxyPort } = {}) {
       return {};
     }
   })();
-  return judge({ allow, proxyEvents, packetsText, appNames: APP_NAMES, proxyPid: proxyPid ?? meta.proxyPid, proxyPort: proxyPort ?? meta.proxyPort });
+  return judge({ allow, proxyEvents, packetsText, appNames: APP_NAMES, proxyPid: proxyPid ?? meta.proxyPid, proxyPort: proxyPort ?? meta.proxyPort, manualProxy: manualProxy ?? Boolean(meta.manualProxy) });
 }
 
 function writeResults(out, verdict, info) {
@@ -93,6 +101,84 @@ function exitCode(verdict) {
   return verdict.broken.length ? 2 : 0;
 }
 
+/**
+ * Starts the QA build with a throwaway profile named by `label`. Resolves
+ * `ready` with the driver's ready or error message; `exit` when it ends.
+ */
+function launch(binary, label, env, appLog) {
+  const app = spawn(path.resolve(binary), ['--blocker-bench', '--blocker-bench-protection=on', `--blocker-bench-session=${label}`], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const state = { exited: null };
+  const exit = new Promise((resolve) => app.on('exit', (code, signal) => resolve((state.exited = { code, signal }))));
+  const replies = new Map();
+  const ready = new Promise((resolve) => {
+    let buffer = '';
+    app.stdout.on('data', (data) => {
+      appLog.write(data);
+      buffer += data.toString();
+      for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
+        const line = buffer.slice(0, at);
+        buffer = buffer.slice(at + 1);
+        const mark = line.indexOf('@bench ');
+        if (mark < 0) continue;
+        try {
+          const message = JSON.parse(line.slice(mark + 7));
+          if (message.event === 'ready' || message.event === 'error') resolve(message);
+          if (message.id !== undefined && replies.has(message.id)) replies.get(message.id)(message);
+        } catch {
+          // not a protocol line
+        }
+      }
+    });
+    exit.then(() => resolve({ event: 'error', message: 'the app ended before it was ready' }));
+    setTimeout(() => resolve({ event: 'error', message: `not ready within ${READY_MS / 60_000} minutes` }), READY_MS);
+  });
+  app.stderr.on('data', (data) => appLog.write(data));
+  /** Sends one driver command and waits up to 30 s for its reply. */
+  const send = (command) =>
+    new Promise((resolve) => {
+      replies.set(command.id, resolve);
+      app.stdin.write(`${JSON.stringify(command)}\n`);
+      setTimeout(() => resolve({ ok: false, error: 'no reply in 30 s' }), 30_000);
+    });
+  return { app, exit, ready, send, state };
+}
+
+/** Quits the app, or stops it by its own process id after 30 s. */
+async function quit(launched) {
+  if (launched.state.exited) return 'The app ended early.';
+  launched.app.stdin.write(`${JSON.stringify({ op: 'quit', id: 1 })}\n`);
+  await Promise.race([launched.exit, sleep(30_000)]);
+  if (launched.state.exited) return 'The app quit when asked.';
+  // Stopped by its own process id, which this script started.
+  launched.app.kill('SIGKILL');
+  await Promise.race([launched.exit, sleep(5000)]);
+  return 'The app did not quit in 30 s and was stopped.';
+}
+
+/**
+ * The unrecorded first start for --manual-proxy: sets the recording proxy as
+ * ro's own HTTP proxy in the throwaway profile, then quits.
+ */
+async function setManualProxy(binary, label, env, port, appLog) {
+  const launched = launch(binary, label, env, appLog);
+  const started = await launched.ready;
+  if (started.event !== 'ready') {
+    await quit(launched);
+    throw new Error(`the setup start did not get ready: ${started.message}`);
+  }
+  for (const [id, key, value] of [
+    [2, 'network.proxy-address', `127.0.0.1:${port}`],
+    [3, 'network.proxy', 'http'],
+  ]) {
+    const reply = await launched.send({ id, op: 'setting', key, value });
+    if (!reply.ok) {
+      await quit(launched);
+      throw new Error(`the setup start could not set ${key}: ${reply.error ?? 'refused'}`);
+    }
+  }
+  await quit(launched);
+}
+
 async function record(options) {
   if (!mayRecord(process.env, process.platform)) {
     throw new Error('record runs only on a GitHub-hosted macOS runner; here, use judge');
@@ -100,8 +186,33 @@ async function record(options) {
   const out = path.resolve(options.out);
   mkdirSync(out, { recursive: true });
   const proxyLog = createWriteStream(path.join(out, 'proxy.jsonl'));
-  const proxy = await startRecordingProxy((event) => proxyLog.write(`${JSON.stringify(event)}\n`));
-  writeFileSync(path.join(out, 'run.json'), JSON.stringify({ proxyPid: process.pid, proxyPort: proxy.port }));
+  // Only the recorded start counts; the --manual-proxy setup start does not.
+  let recording = !options.manualProxy;
+  const proxy = await startRecordingProxy((event) => {
+    if (recording) proxyLog.write(`${JSON.stringify(event)}\n`);
+  });
+  writeFileSync(path.join(out, 'run.json'), JSON.stringify({ proxyPid: process.pid, proxyPort: proxy.port, manualProxy: options.manualProxy }));
+
+  const proxyUrl = `http://127.0.0.1:${proxy.port}`;
+  // With --manual-proxy the environment names no proxy: ro's own setting
+  // must carry every connection, and one that ignores it goes out directly,
+  // where the packet capture sees it.
+  const env = { ...process.env };
+  for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy']) delete env[name];
+  if (!options.manualProxy) {
+    Object.assign(env, { HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, ALL_PROXY: proxyUrl, all_proxy: proxyUrl });
+  }
+  const label = `quiet-at-rest-${process.env.GITHUB_RUN_ID ?? Date.now()}`.slice(0, 48);
+  const appLog = createWriteStream(path.join(out, 'app.log'));
+  if (options.manualProxy) {
+    try {
+      await setManualProxy(options.binary, label, env, proxy.port, appLog);
+    } catch (error) {
+      await proxy.close();
+      throw error;
+    }
+    recording = true;
+  }
 
   // Headers only: the text tcpdump prints, never written as a capture file.
   const packetsFile = createWriteStream(path.join(out, 'packets.txt'));
@@ -121,62 +232,18 @@ async function record(options) {
     throw new Error('the packet capture did not start');
   }
 
-  const proxyUrl = `http://127.0.0.1:${proxy.port}`;
-  const env = { ...process.env, HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, ALL_PROXY: proxyUrl, all_proxy: proxyUrl };
-  delete env.NO_PROXY;
-  delete env.no_proxy;
-  const label = `quiet-at-rest-${process.env.GITHUB_RUN_ID ?? Date.now()}`.slice(0, 48);
-  const appLog = createWriteStream(path.join(out, 'app.log'));
-  const app = spawn(path.resolve(options.binary), ['--blocker-bench', '--blocker-bench-protection=on', `--blocker-bench-session=${label}`], { env, stdio: ['pipe', 'pipe', 'pipe'] });
-  let exited = null;
-  const exit = new Promise((resolve) => app.on('exit', (code, signal) => resolve((exited = { code, signal }))));
-  const ready = new Promise((resolve) => {
-    let buffer = '';
-    app.stdout.on('data', (data) => {
-      appLog.write(data);
-      buffer += data.toString();
-      for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
-        const line = buffer.slice(0, at);
-        buffer = buffer.slice(at + 1);
-        const mark = line.indexOf('@bench ');
-        if (mark < 0) continue;
-        try {
-          const message = JSON.parse(line.slice(mark + 7));
-          if (message.event === 'ready' || message.event === 'error') resolve(message);
-        } catch {
-          // not a protocol line
-        }
-      }
-    });
-    exit.then(() => resolve({ event: 'error', message: 'the app ended before it was ready' }));
-    setTimeout(() => resolve({ event: 'error', message: `not ready within ${READY_MS / 60_000} minutes` }), READY_MS);
-  });
-  app.stderr.on('data', (data) => appLog.write(data));
-
+  const launched = launch(options.binary, label, env, appLog);
   let appStatus;
-  const started = await ready;
+  const started = await launched.ready;
   if (started.event === 'ready') {
-    console.log(`ro is ready (pid ${app.pid}); leaving it alone for ${options.minutes} minutes`);
-    await Promise.race([sleep(options.minutes * 60_000), exit]);
-    if (exited) {
-      appStatus = `The app ended early (${exited.code ?? exited.signal}).`;
-    } else {
-      app.stdin.write(`${JSON.stringify({ op: 'quit', id: 1 })}\n`);
-      await Promise.race([exit, sleep(30_000)]);
-      if (!exited) {
-        // Stopped by its own process id, which this script started.
-        app.kill('SIGKILL');
-        await Promise.race([exit, sleep(5000)]);
-        appStatus = 'The app did not quit in 30 s and was stopped.';
-      } else {
-        appStatus = 'The app quit when asked.';
-      }
-    }
+    console.log(`ro is ready (pid ${launched.app.pid}); leaving it alone for ${options.minutes} minutes`);
+    await Promise.race([sleep(options.minutes * 60_000), launched.exit]);
+    appStatus = launched.state.exited ? `The app ended early (${launched.state.exited.code ?? launched.state.exited.signal}).` : await quit(launched);
   } else {
     appStatus = `The app did not reach its rest state: ${started.message}.`;
-    if (!exited) {
-      app.kill('SIGKILL');
-      await Promise.race([exit, sleep(5000)]);
+    if (!launched.state.exited) {
+      launched.app.kill('SIGKILL');
+      await Promise.race([launched.exit, sleep(5000)]);
     }
   }
 
@@ -192,12 +259,12 @@ async function record(options) {
   await new Promise((resolve) => proxyLog.end(resolve));
   appLog.end();
 
-  const verdict = judgeFiles(out, { proxyPid: process.pid, proxyPort: proxy.port });
-  if (started.event !== 'ready' || exited?.code) {
+  const verdict = judgeFiles(out, { proxyPid: process.pid, proxyPort: proxy.port, manualProxy: options.manualProxy });
+  if (started.event !== 'ready' || launched.state.exited?.code) {
     verdict.broken.push(appStatus);
     verdict.ok = false;
   }
-  writeResults(out, verdict, context(options.minutes, appStatus));
+  writeResults(out, verdict, { ...context(options.minutes, appStatus), manualProxy: options.manualProxy });
   return verdict;
 }
 

@@ -63,7 +63,7 @@
 <h2>What leaves your device, and when</h2>
 <p>Pages you open talk to their own sites, as in any browser. Beyond that, this is everything ro sends, who gets it, and whether it is on from the start.</p>
 <ul>
-<li><strong>Search suggestions</strong>: off from the start. You can turn them on in Settings › Search. Then what you type in the address bar goes to your search engine before you press Enter. Private windows never send it. Matches from your own history and tabs never leave your device.</li>
+<li><strong>Search suggestions</strong>: off from the start. You can turn them on in Settings › Search. Then what you type in the address bar goes to your search engine before you press Enter. If you start with a shortcut for another engine, it goes to that engine instead. Private windows never send it. Matches from your own history and tabs never leave your device.</li>
 <li><strong>Blocker filter lists</strong> (Mac): on from the start. About once a day, ro downloads nine lists from two sites:
 <ul>
 <li><code>easylist.to</code>: EasyList and EasyPrivacy.</li>
@@ -74,10 +74,10 @@ It checks sooner when a list is about to expire, and tries again later when a do
 <li><strong>Site icons</strong>: ro fetches a site's icon from that site itself, over https, with no cookies and no referrer. On a Mac, the request names the same browser your pages name (Safari's name, never ro's) and sends no list of your languages. On Windows, it names the browser engine ro runs on, Microsoft Edge WebView2. ro fetches icons itself only when no proxy is in use. Behind a proxy, a page you have open shows its own icon through the proxy, and a bookmark or a tab you have not opened shows no new icon until the proxy is gone. ro never uses an icon service, and never fetches icons for private windows.</li>
 <li><strong>Sync</strong>: off until you pair a device. It goes only to your own devices, over your own Tailscale network. See &ldquo;Sync, in detail&rdquo; below.</li>
 <li><strong>Applets</strong>: only applets you pair. An applet keeps a copy on your device and talks only to its own server, over your Tailscale network. It reaches an AI service only if you add a connection with your own key. That key is kept in the Keychain.</li>
-<li><strong>AI and Work</strong>: these do nothing until you add your own key. Then your prompts and page content go to the provider you chose. Hylla runs no AI service, and you can change the prompts. When you use Work, it also searches with your own search engine, reads public web pages, fetches a YouTube link's title and picture from YouTube, and reaches GitHub or MCP servers you connect.</li>
+<li><strong>AI and Work</strong>: no prompt and no page content leaves your device until you add your own key. Then they go to the provider you chose. Hylla runs no AI service, and you can change the prompts. One thing happens even without a key: when you paste a YouTube link into Work, ro fetches its title and picture from YouTube, with no cookies and no referrer. When you use Work with a key, it also searches with your own search engine, reads public web pages, and reaches GitHub or MCP servers you connect.</li>
 <li><strong>Dictation in Work</strong> (Mac): runs on the Mac when the Mac can recognize your language. Audio goes to OpenAI or Groq only if you choose one of them, or if the Mac cannot recognize your language and you have added a key for one of them.</li>
 <li><strong>Fault reports</strong>: ro never sends one. It fills in a GitHub page for you, and you choose whether to send it. See &ldquo;Contact&rdquo; below.</li>
-<li><strong>Safe browsing</strong>: ro has no list of its own. ro leaves the system web engine's fraudulent-website setting at Apple's default. We have not yet checked what that default contacts for ro.</li>
+<li><strong>Safe browsing</strong>: ro has no list of its own. On Mac, iPhone and iPad, ro leaves the system web engine's fraudulent-website warning at Apple's default, which is on. Apple's system decides what that check contacts, and we have not yet measured it for ro.</li>
 </ul>
 <p>ro does not check for updates to itself yet. There is no telemetry, no analytics and no crash upload. There is no account, no purchase and no subscription.</p>
 
@@ -88,7 +88,7 @@ It checks sooner when a list is about to expire, and tries again later when a do
 <li>Every request is signed with a secret made at pairing. The pairing link or code carries that secret, so show it only to your own devices.</li>
 <li>A pairing code lasts 10 minutes, and you approve each new device on your Mac.</li>
 <li>Tailscale encrypts the traffic between your devices. When a direct path is not possible, Tailscale may relay the traffic, still encrypted. ro adds signing on top; it does not add a second layer of encryption.</li>
-<li>What syncs: history, your library (rooms with their privacy choices, Essentials and kept tabs), each device's open tabs, site icons, and the names of your sign-in sets. Your Mac can hand site icons to your phone.</li>
+<li>What syncs: history, your library (rooms with their privacy choices, Essentials and kept tabs), each device's open tabs, site icons, the names of your sign-in sets, and the name of each device, so your devices can show each other by name. Your Mac can hand site icons to your phone.</li>
 <li>Private windows are never shared. Cookies, sign-ins and downloads do not sync. A sign-in set's name syncs, but its sign-ins never do.</li>
 <li>The pairing secret is stored in a private file on each device, not in the Keychain.</li>
 </ul>

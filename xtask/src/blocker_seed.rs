@@ -13,8 +13,10 @@ const ASSET_DIRECTORY: &str = "assets/blocker-seed/v1";
 const CATALOG_FILE: &str = "catalog.json";
 const SEED_FILE: &str = "release-seed.json";
 const QUALITY_FILE: &str = "compile-report.json";
+const OPTIONAL_CATALOG_FILE: &str = "optional-catalog.json";
+const OPTIONAL_SEED_FILE: &str = "optional-release-seed.json";
+const OPTIONAL_QUALITY_FILE: &str = "optional-compile-report.json";
 const NOTICE_FILE: &str = "NOTICE";
-const METADATA_FILES: [&str; 4] = [CATALOG_FILE, NOTICE_FILE, QUALITY_FILE, SEED_FILE];
 const SEED_SCHEMA_VERSION: u32 = 2;
 const QUALITY_SCHEMA_VERSION: u32 = 5;
 const REDISTRIBUTION: &str = "Unmodified upstream subscription; deterministic gzip packaging only";
@@ -70,7 +72,22 @@ const GPL_3: LicenseSpec = LicenseSpec {
     legal_code: ["GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007"],
 };
 
+const CC_BY: LicenseSpec = LicenseSpec {
+    file: "LICENSE-CC-BY-3.0.txt",
+    sha256: "e6bc9e9c474700b708f568bac9e5a8a9bcb2b1dad53442f5ba449fcb848b8e76",
+    expression: "CC-BY-3.0",
+    notice: "License: CC BY 3.0 Unported (CC-BY-3.0)\n",
+    attribution: "The EasyList authors (https://easylist.to/)",
+    terms_header: "License",
+    terms_url: "http://creativecommons.org/licenses/by/3.0/",
+    legal_code: [
+        "Attribution 3.0 Unported",
+        "CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM",
+    ],
+};
+
 const LICENSES: [&LicenseSpec; 2] = [&CC_BY_SA, &GPL_3];
+const OPTIONAL_LICENSES: [&LicenseSpec; 1] = [&CC_BY];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum HeaderFormat {
@@ -78,6 +95,10 @@ enum HeaderFormat {
     Adblock,
     /// Versioned by `Last modified`, with no commit.
     Dated,
+    /// `[Adblock Plus]` first line and a `Checksum`, versioned by a
+    /// `Last modified` such as `2026-12-21 10:35 UTC`, with no version or
+    /// commit, as EasyList's cookie list has.
+    AdblockDated,
 }
 
 /// One bundled list, with the same header rules and bounds the app applies to
@@ -221,6 +242,61 @@ const SOURCES: [SourceSpec; 9] = [
 ];
 
 const UASSETS: &str = "https://github.com/uBlockOrigin/uAssets";
+
+/// Lists the app fetches only while a person has switched them on. They are a
+/// catalog of their own, so the base lists never wait on them.
+const OPTIONAL_SOURCES: [SourceSpec; 1] = [SourceSpec {
+    id: "easylist-cookie",
+    target: "easylist-cookie.txt",
+    title: "Easylist Cookie List",
+    source_url: "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+    homepage: Some("https://easylist.to/"),
+    license: &CC_BY,
+    header: HeaderFormat::AdblockDated,
+    min_bytes: 128 * 1024,
+    min_rules: 1000,
+    follows_expires: false,
+    dates_seed: true,
+}];
+
+/// One catalog the seed carries: its lists and their licenses, and the
+/// files that record it.
+#[derive(Debug)]
+struct SeedSet {
+    sources: &'static [SourceSpec],
+    licenses: &'static [&'static LicenseSpec],
+    catalog_file: &'static str,
+    seed_file: &'static str,
+    quality_file: &'static str,
+    /// Whether these are the optional lists, which compile on their own.
+    optional: bool,
+}
+
+const BASE_SET: SeedSet = SeedSet {
+    sources: &SOURCES,
+    licenses: &LICENSES,
+    catalog_file: CATALOG_FILE,
+    seed_file: SEED_FILE,
+    quality_file: QUALITY_FILE,
+    optional: false,
+};
+
+const OPTIONAL_SET: SeedSet = SeedSet {
+    sources: &OPTIONAL_SOURCES,
+    licenses: &OPTIONAL_LICENSES,
+    catalog_file: OPTIONAL_CATALOG_FILE,
+    seed_file: OPTIONAL_SEED_FILE,
+    quality_file: OPTIONAL_QUALITY_FILE,
+    optional: true,
+};
+
+const SETS: [&SeedSet; 2] = [&BASE_SET, &OPTIONAL_SET];
+
+/// Every license the seed ships, in NOTICE order.
+fn all_licenses() -> impl Iterator<Item = &'static LicenseSpec> {
+    SETS.into_iter()
+        .flat_map(|set| set.licenses.iter().copied())
+}
 
 #[derive(Clone, Debug)]
 struct SourceInput {
@@ -475,11 +551,17 @@ struct WebKitGolden {
 }
 
 pub(crate) fn check(repository: &Path) -> Result<(), String> {
-    check_inner(repository, None)
+    check_inner(repository, None, None)
 }
 
-pub(crate) fn materialize_webkit(repository: &Path, output: &Path) -> Result<(), String> {
-    check_inner(repository, Some(output))
+/// Verifies the whole seed, then writes the base lists' WebKit artifact to
+/// `output` and, when asked, the optional lists' own to `optional_output`.
+pub(crate) fn materialize_webkit(
+    repository: &Path,
+    output: &Path,
+    optional_output: Option<&Path>,
+) -> Result<(), String> {
+    check_inner(repository, Some(output), optional_output)
 }
 
 /// The bundled lists' WebKit artifact with every rule kept, as the pruned
@@ -494,13 +576,14 @@ pub(crate) fn materialize_webkit_unpruned(repository: &Path, output: &Path) -> R
     if seed.catalog_manifest_sha256 != hex_sha256(&catalog_bytes) {
         return Err("blocker seed manifest identities do not match exact bytes".into());
     }
-    let raw_sources = verify_and_inflate_sources(&directory, &catalog, &seed)?;
+    let raw_sources = verify_and_inflate_sources(&directory, &BASE_SET, &catalog, &seed)?;
     let temporary = tempfile::tempdir()
         .map_err(|error| format!("cannot create blocker seed directory: {error}"))?;
-    let source_paths = write_compile_inputs(temporary.path(), &raw_sources)?;
+    let source_paths = write_compile_inputs(temporary.path(), &BASE_SET, &raw_sources)?;
     compile_one(
         repository,
         CompileTarget::Webkit,
+        &BASE_SET,
         &source_paths,
         Some(output),
         true,
@@ -508,28 +591,40 @@ pub(crate) fn materialize_webkit_unpruned(repository: &Path, output: &Path) -> R
     Ok(())
 }
 
+/// Every catalog of the seed, the optional lists' too, must be young enough
+/// to ship: a release would otherwise first use a stale cookie list.
 pub(crate) fn check_release_freshness(repository: &Path, now: u64) -> Result<(), String> {
     let directory = repository.join(ASSET_DIRECTORY);
     validate_closed_file_set(&directory, &expected_files())?;
-    let catalog_bytes = read_regular_file(&directory.join(CATALOG_FILE), 128 * 1024)?;
-    let seed_bytes = read_regular_file(&directory.join(SEED_FILE), 128 * 1024)?;
-    let quality_bytes = read_regular_file(&directory.join(QUALITY_FILE), 256 * 1024)?;
-    let catalog: CatalogManifest = parse_canonical_json(&catalog_bytes, CATALOG_FILE)?;
-    let seed: ReleaseSeedManifest = parse_canonical_json(&seed_bytes, SEED_FILE)?;
-    let quality: QualityManifest = parse_canonical_json(&quality_bytes, QUALITY_FILE)?;
-    let catalog_digest = hex_sha256(&catalog_bytes);
-    if seed.catalog_manifest_sha256 != catalog_digest
-        || quality.catalog_manifest_sha256 != catalog_digest
-        || quality.release_seed_manifest_sha256 != hex_sha256(&seed_bytes)
-        || quality.package_revision != catalog.revision
-    {
-        return Err("blocker seed release manifests do not bind the exact catalog".into());
+    for set in SETS {
+        let catalog_bytes = read_regular_file(&directory.join(set.catalog_file), 128 * 1024)?;
+        let seed_bytes = read_regular_file(&directory.join(set.seed_file), 128 * 1024)?;
+        let quality_bytes = read_regular_file(&directory.join(set.quality_file), 256 * 1024)?;
+        let catalog: CatalogManifest = parse_canonical_json(&catalog_bytes, set.catalog_file)?;
+        let seed: ReleaseSeedManifest = parse_canonical_json(&seed_bytes, set.seed_file)?;
+        let quality: QualityManifest = parse_canonical_json(&quality_bytes, set.quality_file)?;
+        let catalog_digest = hex_sha256(&catalog_bytes);
+        if seed.catalog_manifest_sha256 != catalog_digest
+            || quality.catalog_manifest_sha256 != catalog_digest
+            || quality.release_seed_manifest_sha256 != hex_sha256(&seed_bytes)
+            || quality.package_revision != catalog.revision
+        {
+            return Err(format!(
+                "{} release manifests do not bind the exact catalog",
+                set.catalog_file
+            ));
+        }
+        validate_release_freshness(set, &catalog, now)?;
     }
-    validate_release_freshness(&catalog, now)
+    Ok(())
 }
 
-fn validate_release_freshness(catalog: &CatalogManifest, now: u64) -> Result<(), String> {
-    if catalog.schema_version != 1 || catalog.sources.len() != SOURCES.len() {
+fn validate_release_freshness(
+    set: &SeedSet,
+    catalog: &CatalogManifest,
+    now: u64,
+) -> Result<(), String> {
+    if catalog.schema_version != 1 || catalog.sources.len() != set.sources.len() {
         return Err("blocker seed catalog schema or source count is invalid".into());
     }
     if catalog.created_unix > now {
@@ -548,150 +643,176 @@ fn validate_release_freshness(catalog: &CatalogManifest, now: u64) -> Result<(),
     Ok(())
 }
 
-fn check_inner(repository: &Path, webkit_output: Option<&Path>) -> Result<(), String> {
+fn check_inner(
+    repository: &Path,
+    webkit_output: Option<&Path>,
+    optional_webkit_output: Option<&Path>,
+) -> Result<(), String> {
     let directory = repository.join(ASSET_DIRECTORY);
     validate_closed_file_set(&directory, &expected_files())?;
 
-    for license in LICENSES {
+    for license in all_licenses() {
         validate_license(
             license,
             &read_regular_file(&directory.join(license.file), MAX_LICENSE_BYTES)?,
         )?;
     }
-    let catalog_bytes = read_regular_file(&directory.join(CATALOG_FILE), 128 * 1024)?;
-    let seed_bytes = read_regular_file(&directory.join(SEED_FILE), 128 * 1024)?;
-    let quality_bytes = read_regular_file(&directory.join(QUALITY_FILE), 256 * 1024)?;
-    let catalog: CatalogManifest = parse_canonical_json(&catalog_bytes, CATALOG_FILE)?;
-    let seed: ReleaseSeedManifest = parse_canonical_json(&seed_bytes, SEED_FILE)?;
-    let quality: QualityManifest = parse_canonical_json(&quality_bytes, QUALITY_FILE)?;
+    let mut verified = Vec::with_capacity(SETS.len());
+    for set in SETS {
+        let catalog_bytes = read_regular_file(&directory.join(set.catalog_file), 128 * 1024)?;
+        let seed_bytes = read_regular_file(&directory.join(set.seed_file), 128 * 1024)?;
+        let quality_bytes = read_regular_file(&directory.join(set.quality_file), 256 * 1024)?;
+        let catalog: CatalogManifest = parse_canonical_json(&catalog_bytes, set.catalog_file)?;
+        let seed: ReleaseSeedManifest = parse_canonical_json(&seed_bytes, set.seed_file)?;
+        let quality: QualityManifest = parse_canonical_json(&quality_bytes, set.quality_file)?;
 
-    let catalog_digest = hex_sha256(&catalog_bytes);
-    if seed.catalog_manifest_sha256 != catalog_digest
-        || quality.catalog_manifest_sha256 != catalog_digest
-        || quality.release_seed_manifest_sha256 != hex_sha256(&seed_bytes)
-    {
-        return Err("blocker seed manifest identities do not match exact bytes".into());
-    }
-    if quality.schema_version != QUALITY_SCHEMA_VERSION
-        || quality.package_revision != catalog.revision
-        || quality.licenses != license_records()
-    {
-        return Err("blocker seed quality manifest metadata is invalid".into());
-    }
+        let catalog_digest = hex_sha256(&catalog_bytes);
+        if seed.catalog_manifest_sha256 != catalog_digest
+            || quality.catalog_manifest_sha256 != catalog_digest
+            || quality.release_seed_manifest_sha256 != hex_sha256(&seed_bytes)
+        {
+            return Err(format!(
+                "{} manifest identities do not match exact bytes",
+                set.catalog_file
+            ));
+        }
+        if quality.schema_version != QUALITY_SCHEMA_VERSION
+            || quality.package_revision != catalog.revision
+            || quality.licenses != license_records(set)
+        {
+            return Err(format!(
+                "{} quality manifest metadata is invalid",
+                set.quality_file
+            ));
+        }
 
-    let raw_sources = verify_and_inflate_sources(&directory, &catalog, &seed)?;
-    validate_catalog(&catalog, &raw_sources)?;
+        let raw_sources = verify_and_inflate_sources(&directory, set, &catalog, &seed)?;
+        validate_catalog(&catalog, &raw_sources)?;
+        verified.push((set, catalog, quality, raw_sources));
+    }
     let notice = read_regular_file(&directory.join(NOTICE_FILE), 32 * 1024)?;
-    let expected_notice = build_notice(&raw_sources);
-    if notice != expected_notice.as_bytes() {
+    let all_sources = verified
+        .iter()
+        .flat_map(|(_, _, _, sources)| sources.iter().cloned())
+        .collect::<Vec<_>>();
+    if notice != build_notice(&all_sources).as_bytes() {
         return Err("blocker seed NOTICE is not the exact generated attribution record".into());
     }
 
-    let temporary = tempfile::tempdir()
-        .map_err(|error| format!("cannot create blocker seed verification directory: {error}"))?;
-    let source_paths = write_compile_inputs(temporary.path(), &raw_sources)?;
-    let staged_webkit = webkit_output.map(|_| temporary.path().join("webkit-content-rules.json"));
-    let actual_compilers = compile_all(repository, &source_paths, staged_webkit.as_deref())?;
-    if quality.compilers != actual_compilers {
-        return Err(format!(
-            "blocker seed compiler goldens drifted\nrecorded: {:#?}\nactual: {actual_compilers:#?}",
-            quality.compilers
-        ));
+    for (set, catalog, quality, raw_sources) in verified {
+        let output = if set.optional {
+            optional_webkit_output
+        } else {
+            webkit_output
+        };
+        let temporary = tempfile::tempdir().map_err(|error| {
+            format!("cannot create blocker seed verification directory: {error}")
+        })?;
+        let source_paths = write_compile_inputs(temporary.path(), set, &raw_sources)?;
+        let staged_webkit = output.map(|_| temporary.path().join("webkit-content-rules.json"));
+        let started = std::time::Instant::now();
+        let actual_compilers =
+            compile_all(repository, set, &source_paths, staged_webkit.as_deref())?;
+        if quality.compilers != actual_compilers {
+            return Err(format!(
+                "{} compiler goldens drifted\nrecorded: {:#?}\nactual: {actual_compilers:#?}",
+                set.quality_file, quality.compilers
+            ));
+        }
+        if let (Some(staged), Some(output)) = (staged_webkit.as_deref(), output) {
+            publish_verified_webkit_artifact(staged, output, &actual_compilers)?;
+        }
+        eprintln!(
+            "blocker seed {} {} verified offline in {:.1} s: {} source bytes, Runtime + WebKit goldens exact",
+            set.catalog_file,
+            catalog.revision,
+            started.elapsed().as_secs_f64(),
+            raw_sources
+                .iter()
+                .map(|source| source.raw.len())
+                .sum::<usize>()
+        );
     }
-    if let (Some(staged), Some(output)) = (staged_webkit.as_deref(), webkit_output) {
-        publish_verified_webkit_artifact(staged, output, &actual_compilers)?;
-    }
-    eprintln!(
-        "blocker seed {} verified offline: {} source bytes, Runtime + WebKit goldens exact",
-        catalog.revision,
-        raw_sources
-            .iter()
-            .map(|source| source.raw.len())
-            .sum::<usize>()
-    );
     Ok(())
 }
 
-/// Reads each list from `source_directory` under its bundled file name.
+/// Reads each list, the optional ones too, from `source_directory` under its
+/// bundled file name. `license_paths` are in [`all_licenses`] order.
 pub(crate) fn update(
     repository: &Path,
     source_directory: &Path,
-    license_paths: [&Path; LICENSES.len()],
+    license_paths: [&Path; LICENSES.len() + OPTIONAL_LICENSES.len()],
 ) -> Result<(), String> {
-    let sources = SOURCES
-        .iter()
-        .map(|spec| {
-            let raw = read_regular_file(&source_directory.join(spec.target), MAX_SOURCE_BYTES)?;
-            let header = parse_source_header(&raw, spec)?;
-            Ok(SourceInput { spec, raw, header })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let licenses = LICENSES
-        .iter()
+    let licenses = all_licenses()
         .zip(license_paths)
         .map(|(license, path)| {
             let bytes = read_regular_file(path, MAX_LICENSE_BYTES)?;
             validate_license(license, &bytes)?;
-            Ok(bytes)
+            Ok((license, bytes))
         })
         .collect::<Result<Vec<_>, String>>()?;
-
-    reject_future_sources(
-        &sources,
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| "the system clock is before 1970")?
-            .as_secs(),
-    )?;
-    let previous = repository
-        .join(ASSET_DIRECTORY)
-        .join(CATALOG_FILE)
-        .exists()
-        .then(|| {
-            let bytes = read_regular_file(
-                &repository.join(ASSET_DIRECTORY).join(CATALOG_FILE),
-                128 * 1024,
-            )?;
-            parse_canonical_json::<CatalogManifest>(&bytes, CATALOG_FILE)
-        })
-        .transpose()?;
-    let catalog = build_catalog(&sources, next_revision(&sources, previous.as_ref())?)?;
-    let catalog_bytes = canonical_json(&catalog)?;
-    let compressed = sources
-        .iter()
-        .map(|source| deterministic_gzip(&source.raw))
-        .collect::<Result<Vec<_>, _>>()?;
-    let seed = build_release_seed(&sources, &compressed, &catalog_bytes);
-    let seed_bytes = canonical_json(&seed)?;
-    validate_generation_progression(
-        &repository.join(ASSET_DIRECTORY),
-        &catalog,
-        &catalog_bytes,
-        &seed,
-    )?;
-
-    let compile_directory = tempfile::tempdir()
-        .map_err(|error| format!("cannot create blocker seed compile directory: {error}"))?;
-    let source_paths = write_compile_inputs(compile_directory.path(), &sources)?;
-    let compilers = compile_all(repository, &source_paths, None)?;
-    let quality = QualityManifest {
-        schema_version: QUALITY_SCHEMA_VERSION,
-        package_revision: catalog.revision,
-        catalog_manifest_sha256: hex_sha256(&catalog_bytes),
-        release_seed_manifest_sha256: hex_sha256(&seed_bytes),
-        licenses: license_records(),
-        compilers,
-    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "the system clock is before 1970")?
+        .as_secs();
+    let directory = repository.join(ASSET_DIRECTORY);
+    if directory.exists() {
+        validate_closed_file_set(&directory, &published_files(&directory)?)?;
+    }
 
     let mut files = BTreeMap::<String, Vec<u8>>::new();
-    files.insert(CATALOG_FILE.into(), catalog_bytes);
-    files.insert(SEED_FILE.into(), seed_bytes);
-    files.insert(QUALITY_FILE.into(), canonical_json(&quality)?);
-    files.insert(NOTICE_FILE.into(), build_notice(&sources).into_bytes());
-    for (source, bytes) in sources.iter().zip(compressed) {
-        files.insert(asset_file(source.spec.target), bytes);
+    let mut all_sources = Vec::new();
+    for set in SETS {
+        let sources = set
+            .sources
+            .iter()
+            .map(|spec| {
+                let raw = read_regular_file(&source_directory.join(spec.target), MAX_SOURCE_BYTES)?;
+                let header = parse_source_header(&raw, spec)?;
+                Ok(SourceInput { spec, raw, header })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        reject_future_sources(&sources, now)?;
+        let previous_path = directory.join(set.catalog_file);
+        let previous = previous_path
+            .exists()
+            .then(|| {
+                let bytes = read_regular_file(&previous_path, 128 * 1024)?;
+                parse_canonical_json::<CatalogManifest>(&bytes, set.catalog_file)
+            })
+            .transpose()?;
+        let catalog = build_catalog(&sources, next_revision(&sources, previous.as_ref())?)?;
+        let catalog_bytes = canonical_json(&catalog)?;
+        let compressed = sources
+            .iter()
+            .map(|source| deterministic_gzip(&source.raw))
+            .collect::<Result<Vec<_>, _>>()?;
+        let seed = build_release_seed(&sources, &compressed, &catalog_bytes);
+        let seed_bytes = canonical_json(&seed)?;
+        validate_set_progression(&directory, set, &catalog, &catalog_bytes, &seed)?;
+
+        let compile_directory = tempfile::tempdir()
+            .map_err(|error| format!("cannot create blocker seed compile directory: {error}"))?;
+        let source_paths = write_compile_inputs(compile_directory.path(), set, &sources)?;
+        let compilers = compile_all(repository, set, &source_paths, None)?;
+        let quality = QualityManifest {
+            schema_version: QUALITY_SCHEMA_VERSION,
+            package_revision: catalog.revision,
+            catalog_manifest_sha256: hex_sha256(&catalog_bytes),
+            release_seed_manifest_sha256: hex_sha256(&seed_bytes),
+            licenses: license_records(set),
+            compilers,
+        };
+        files.insert(set.catalog_file.into(), catalog_bytes);
+        files.insert(set.seed_file.into(), seed_bytes);
+        files.insert(set.quality_file.into(), canonical_json(&quality)?);
+        for (source, bytes) in sources.iter().zip(compressed) {
+            files.insert(asset_file(source.spec.target), bytes);
+        }
+        all_sources.extend(sources);
     }
-    for (license, bytes) in LICENSES.iter().zip(licenses) {
+    files.insert(NOTICE_FILE.into(), build_notice(&all_sources).into_bytes());
+    for (license, bytes) in licenses {
         files.insert(license.file.into(), bytes);
     }
     let publication = replace_asset_directory(repository, &files)?;
@@ -704,8 +825,8 @@ pub(crate) fn update(
     publication.commit()
 }
 
-fn license_records() -> Vec<LicenseRecord> {
-    LICENSES
+fn license_records(set: &SeedSet) -> Vec<LicenseRecord> {
+    set.licenses
         .iter()
         .map(|license| LicenseRecord {
             file: license.file.into(),
@@ -718,12 +839,23 @@ fn asset_file(target: &str) -> String {
     format!("{target}.gz")
 }
 
-/// The closed file set of a seed holding these `(target, license)` sources.
+/// The closed file set of a seed of the base lists alone holding these
+/// `(target, license)` sources.
+#[cfg(test)]
 fn file_set<'a>(sources: impl IntoIterator<Item = (&'a str, &'a LicenseSpec)>) -> BTreeSet<String> {
-    let mut files = METADATA_FILES
-        .iter()
-        .map(|name| (*name).to_owned())
-        .collect::<BTreeSet<_>>();
+    set_files(&[&BASE_SET], sources)
+}
+
+/// The closed file set of a seed holding `sets`' records and these
+/// `(target, license)` sources.
+fn set_files<'a>(
+    sets: &[&SeedSet],
+    sources: impl IntoIterator<Item = (&'a str, &'a LicenseSpec)>,
+) -> BTreeSet<String> {
+    let mut files = BTreeSet::from([NOTICE_FILE.to_owned()]);
+    for set in sets {
+        files.extend([set.catalog_file, set.seed_file, set.quality_file].map(str::to_owned));
+    }
     for (target, license) in sources {
         files.insert(asset_file(target));
         files.insert(license.file.into());
@@ -732,35 +864,71 @@ fn file_set<'a>(sources: impl IntoIterator<Item = (&'a str, &'a LicenseSpec)>) -
 }
 
 fn expected_files() -> BTreeSet<String> {
-    file_set(SOURCES.iter().map(|spec| (spec.target, spec.license)))
+    set_files(
+        &SETS,
+        SETS.iter()
+            .flat_map(|set| set.sources.iter().map(|spec| (spec.target, spec.license))),
+    )
 }
 
+/// The files a published seed holds: each catalog it has, with its lists and
+/// their licenses. An older seed has no optional catalog yet.
+fn published_files(directory: &Path) -> Result<BTreeSet<String>, String> {
+    let mut sets = Vec::new();
+    let mut sources = Vec::new();
+    for set in SETS {
+        let path = directory.join(set.catalog_file);
+        if !path.exists() {
+            continue;
+        }
+        let catalog: CatalogManifest =
+            parse_canonical_json(&read_regular_file(&path, 128 * 1024)?, set.catalog_file)?;
+        sets.push(set);
+        for source in catalog.sources {
+            let license = all_licenses()
+                .find(|license| license.expression == source.license.license_expression)
+                .ok_or_else(|| "existing blocker seed names an unknown license".to_owned())?;
+            sources.push((source.target, license));
+        }
+    }
+    Ok(set_files(
+        &sets,
+        sources
+            .iter()
+            .map(|(target, license)| (target.as_str(), *license)),
+    ))
+}
+
+/// The base lists' progression from the seed in `directory`.
+#[cfg(test)]
 fn validate_generation_progression(
     directory: &Path,
     catalog: &CatalogManifest,
     catalog_bytes: &[u8],
     seed: &ReleaseSeedManifest,
 ) -> Result<(), String> {
-    if !directory.exists() {
+    validate_closed_file_set(directory, &published_files(directory)?)?;
+    validate_set_progression(directory, &BASE_SET, catalog, catalog_bytes, seed)
+}
+
+/// `set`'s new catalog against the one the seed in `directory` holds. A
+/// seed may gain the optional catalog, which then has no baseline.
+fn validate_set_progression(
+    directory: &Path,
+    set: &SeedSet,
+    catalog: &CatalogManifest,
+    catalog_bytes: &[u8],
+    seed: &ReleaseSeedManifest,
+) -> Result<(), String> {
+    if !directory.exists() || (set.optional && !directory.join(set.catalog_file).exists()) {
         return Ok(());
     }
-    let previous_catalog_bytes = read_regular_file(&directory.join(CATALOG_FILE), 128 * 1024)?;
-    let previous_seed_bytes = read_regular_file(&directory.join(SEED_FILE), 128 * 1024)?;
+    let previous_catalog_bytes = read_regular_file(&directory.join(set.catalog_file), 128 * 1024)?;
+    let previous_seed_bytes = read_regular_file(&directory.join(set.seed_file), 128 * 1024)?;
     let previous_catalog: CatalogManifest =
-        parse_canonical_json(&previous_catalog_bytes, CATALOG_FILE)?;
-    let previous_seed: ReleaseSeedManifest = parse_canonical_json(&previous_seed_bytes, SEED_FILE)?;
-    let previous_files = previous_catalog
-        .sources
-        .iter()
-        .map(|source| {
-            LICENSES
-                .into_iter()
-                .find(|license| license.expression == source.license.license_expression)
-                .map(|license| (source.target.as_str(), license))
-                .ok_or_else(|| "existing blocker seed names an unknown license".to_owned())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    validate_closed_file_set(directory, &file_set(previous_files))?;
+        parse_canonical_json(&previous_catalog_bytes, set.catalog_file)?;
+    let previous_seed: ReleaseSeedManifest =
+        parse_canonical_json(&previous_seed_bytes, set.seed_file)?;
     // A seed may gain lists, which have no baseline; those it already held keep
     // their order and must not roll back.
     if previous_seed.catalog_manifest_sha256 != hex_sha256(&previous_catalog_bytes)
@@ -812,7 +980,8 @@ fn validate_generation_progression(
         // A list versioned by its modification date can change twice in a
         // minute, but only to a copy modified later within it; one with a
         // published version cannot change under it.
-        let dated = SOURCES
+        let dated = set
+            .sources
             .iter()
             .any(|spec| spec.id == source.id && spec.header == HeaderFormat::Dated);
         let seconds =
@@ -985,18 +1154,23 @@ fn validate_catalog(catalog: &CatalogManifest, sources: &[SourceInput]) -> Resul
 
 fn verify_and_inflate_sources(
     directory: &Path,
+    set: &SeedSet,
     catalog: &CatalogManifest,
     seed: &ReleaseSeedManifest,
 ) -> Result<Vec<SourceInput>, String> {
     if catalog.schema_version != 1
         || seed.schema_version != SEED_SCHEMA_VERSION
-        || catalog.sources.len() != SOURCES.len()
-        || seed.assets.len() != SOURCES.len()
+        || catalog.sources.len() != set.sources.len()
+        || seed.assets.len() != set.sources.len()
     {
-        return Err("blocker seed manifest schema or source count is invalid".into());
+        return Err(format!(
+            "{} schema or source count is invalid",
+            set.catalog_file
+        ));
     }
-    let mut sources = Vec::with_capacity(SOURCES.len());
-    for ((catalog_source, asset), spec) in catalog.sources.iter().zip(&seed.assets).zip(&SOURCES) {
+    let mut sources = Vec::with_capacity(set.sources.len());
+    for ((catalog_source, asset), spec) in catalog.sources.iter().zip(&seed.assets).zip(set.sources)
+    {
         let title = spec.title;
         validate_catalog_source(catalog_source, spec)?;
         if asset.target != spec.target
@@ -1081,7 +1255,12 @@ fn parse_source_header(raw: &[u8], spec: &SourceSpec) -> Result<SourceHeader, St
     let adblock = lines
         .next_if(|line| matches!(*line, "[Adblock Plus 1.1]" | "[Adblock Plus 2.0]"))
         .is_some();
-    if adblock != (spec.header == HeaderFormat::Adblock) {
+    if adblock
+        != matches!(
+            spec.header,
+            HeaderFormat::Adblock | HeaderFormat::AdblockDated
+        )
+    {
         return Err(format!("{expected_title} has an unexpected ABP header"));
     }
     let mut fields = BTreeMap::new();
@@ -1092,6 +1271,7 @@ fn parse_source_header(raw: &[u8], spec: &SourceSpec) -> Result<SourceHeader, St
             "Last modified",
             "Expires",
             "Commit",
+            "Checksum",
             "Homepage",
             spec.license.terms_header,
         ] {
@@ -1144,6 +1324,30 @@ fn parse_source_header(raw: &[u8], spec: &SourceSpec) -> Result<SourceHeader, St
                 expires.clamp(4 * HOUR, ceiling),
             )
         }
+        HeaderFormat::AdblockDated => {
+            let checksum = field("Checksum")?;
+            let modified = field("Last modified")?;
+            let version = utc_minute_version(modified)
+                .ok_or_else(|| format!("{expected_title} has an invalid Last modified header"))?;
+            let expires = expires_seconds(field("Expires")?)
+                .ok_or_else(|| format!("{expected_title} has an invalid Expires header"))?;
+            if fields.contains_key("Version")
+                || fields.contains_key("Commit")
+                || checksum.len() != 22
+                || !checksum
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/')
+            {
+                return Err(format!("{expected_title} header provenance is invalid"));
+            }
+            let ceiling = if spec.follows_expires { DAY } else { 7 * DAY };
+            (
+                version,
+                None,
+                Some(modified.to_owned()),
+                expires.clamp(4 * HOUR, ceiling),
+            )
+        }
     };
     let (modified_unix, formatted) = timestamp_from_version(&version)?;
     if spec.header == HeaderFormat::Adblock && field("Last modified")? != formatted {
@@ -1186,6 +1390,33 @@ fn dated_version(value: &str) -> Option<String> {
             minute_of_day % 60
         )
     })
+}
+
+/// A `Last modified` such as `2026-12-21 10:35 UTC` as the version
+/// `202612211035`, as the app's list updater reads it.
+fn utc_minute_version(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 20
+        || !value.ends_with(" UTC")
+        || !bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b' ',
+            13 => *byte == b':',
+            16.. => true,
+            _ => byte.is_ascii_digit(),
+        })
+    {
+        return None;
+    }
+    let number = |range: std::ops::Range<usize>| value[range].parse::<u32>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute) = (number(11..13)?, number(14..16)?);
+    ((1970..=9999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=days_in_month(year, month)).contains(&day)
+        && hour < 24
+        && minute < 60)
+        .then(|| format!("{year:04}{month:02}{day:02}{hour:02}{minute:02}"))
 }
 
 /// The same date in seconds since the Unix epoch.
@@ -1387,7 +1618,7 @@ fn build_notice(sources: &[SourceInput]) -> String {
          changes only the storage representation by applying deterministic gzip\n\
          compression; the decompressed source bytes are unchanged.\n\n",
     );
-    for license in LICENSES {
+    for license in all_licenses() {
         let titles = sources
             .iter()
             .filter(|source| source.spec.license.expression == license.expression)
@@ -1724,8 +1955,12 @@ fn sync_directory(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn write_compile_inputs(directory: &Path, sources: &[SourceInput]) -> Result<Vec<PathBuf>, String> {
-    if sources.len() != SOURCES.len() {
+fn write_compile_inputs(
+    directory: &Path,
+    set: &SeedSet,
+    sources: &[SourceInput],
+) -> Result<Vec<PathBuf>, String> {
+    if sources.len() != set.sources.len() {
         return Err("blocker seed compiler requires every bundled source".into());
     }
     let mut paths = Vec::with_capacity(sources.len());
@@ -1746,6 +1981,7 @@ fn write_compile_inputs(directory: &Path, sources: &[SourceInput]) -> Result<Vec
 
 fn compile_all(
     repository: &Path,
+    set: &SeedSet,
     paths: &[PathBuf],
     webkit_output: Option<&Path>,
 ) -> Result<Vec<CompileGolden>, String> {
@@ -1755,6 +1991,7 @@ fn compile_all(
             compile_one(
                 repository,
                 target,
+                set,
                 paths,
                 (target == CompileTarget::Webkit)
                     .then_some(webkit_output)
@@ -1768,6 +2005,7 @@ fn compile_all(
 fn compile_one(
     repository: &Path,
     target: CompileTarget,
+    set: &SeedSet,
     paths: &[PathBuf],
     artifact_output: Option<&Path>,
     unpruned: bool,
@@ -1788,6 +2026,9 @@ fn compile_one(
         "__compile-blocker-seed",
         target.argument(),
     ]);
+    if set.optional {
+        command.arg("--optional");
+    }
     command.args(paths);
     if let Some(output) = artifact_output {
         command.arg("--artifact").arg(output);
@@ -1822,6 +2063,7 @@ fn compile_one(
 #[cfg(any(feature = "blocker-seed-runtime", feature = "blocker-seed-webkit"))]
 pub(crate) fn compile_hidden(
     target: &str,
+    optional: bool,
     paths: &[PathBuf],
     artifact_output: Option<&Path>,
     unpruned: bool,
@@ -1845,13 +2087,18 @@ pub(crate) fn compile_hidden(
     if artifact_output.is_some() && expected_target != CompileTarget::Webkit {
         return Err("only the WebKit compiler may materialize a native artifact".into());
     }
-    if paths.len() != SOURCES.len() {
+    let specs: &[SourceSpec] = if optional {
+        &OPTIONAL_SOURCES
+    } else {
+        &SOURCES
+    };
+    if paths.len() != specs.len() {
         return Err(format!(
             "the blocker seed compiler takes exactly {} sources",
-            SOURCES.len()
+            specs.len()
         ));
     }
-    let sources = SOURCES
+    let sources = specs
         .iter()
         .map(|spec| spec.id)
         .zip(paths)
@@ -1867,10 +2114,13 @@ pub(crate) fn compile_hidden(
         })
         .collect::<Result<Vec<_>, String>>()?;
     // Windows holds the badware list's blocks in the navigation check's own
-    // matcher, which the lists' matcher asks about what it allows.
+    // matcher, which the lists' matcher asks about what it allows. The
+    // optional lists compile on their own, without it.
     #[cfg(feature = "blocker-seed-runtime")]
-    let badware = {
-        let path = SOURCES
+    let badware = if optional {
+        None
+    } else {
+        let path = specs
             .iter()
             .zip(paths)
             .find(|(spec, _)| spec.id == "ublock-badware")
@@ -1878,19 +2128,23 @@ pub(crate) fn compile_hidden(
             .ok_or("the seed has no badware list")?;
         let text = String::from_utf8(read_regular_file(path, MAX_SOURCE_BYTES)?)
             .map_err(|_| format!("{} is not UTF-8", path.display()))?;
-        Compiler::default()
-            .compile(
-                zephium_blocker::CompileTarget::Runtime,
-                vec![FilterSource::new(
-                    SourceId::new("ublock-badware").map_err(|error| error.to_string())?,
-                    SourceFormat::Standard,
-                    text,
-                )],
-            )
-            .map_err(|error| format!("{error:?}"))?
+        Some(
+            Compiler::default()
+                .compile(
+                    zephium_blocker::CompileTarget::Runtime,
+                    vec![FilterSource::new(
+                        SourceId::new("ublock-badware").map_err(|error| error.to_string())?,
+                        SourceFormat::Standard,
+                        text,
+                    )],
+                )
+                .map_err(|error| format!("{error:?}"))?,
+        )
     };
     #[cfg(feature = "blocker-seed-runtime")]
-    let badware_blocking_entries = badware.report().native_blocking_rule_entries();
+    let badware_blocking_entries = badware
+        .as_ref()
+        .map_or(0, |badware| badware.report().native_blocking_rule_entries());
     #[cfg(not(feature = "blocker-seed-runtime"))]
     let badware_blocking_entries = 0;
     let native_target = match expected_target {
@@ -1917,10 +2171,13 @@ pub(crate) fn compile_hidden(
     let compiled = compiler
         .compile(native_target, sources)
         .map_err(|error| format!("{error:?}"))?;
+    // The canary's requests are the base lists' to block.
     #[cfg(feature = "blocker-seed-runtime")]
-    compiled
-        .verify_official_canary_with(&badware)
-        .map_err(|error| format!("runtime release seed: {error}"))?;
+    if let Some(badware) = &badware {
+        compiled
+            .verify_official_canary_with(badware)
+            .map_err(|error| format!("runtime release seed: {error}"))?;
+    }
     if let Some(output) = artifact_output {
         let webkit = compiled
             .webkit()
@@ -1972,14 +2229,17 @@ pub(crate) fn compile_hidden(
         badware_shadowed_rules: coverage.badware_shadowed_rules(),
         badware_shadow_work: coverage.badware_shadow_work(),
         badware_shadow_count_truncated: coverage.badware_shadow_count_truncated(),
-        badware_matcher: badware.report().runtime().map(|own| MatcherGolden {
-            regexes: own.regexes(),
-            omitted_regexes: own.omitted_regexes(),
-            pattern_bytes: own.pattern_bytes(),
-            largest_regex_patterns: own.largest_regex_patterns(),
-            largest_regex_pattern_bytes: own.largest_regex_pattern_bytes(),
-            blocking_rule_entries: badware_blocking_entries,
-        }),
+        badware_matcher: badware
+            .as_ref()
+            .and_then(|badware| badware.report().runtime())
+            .map(|own| MatcherGolden {
+                regexes: own.regexes(),
+                omitted_regexes: own.omitted_regexes(),
+                pattern_bytes: own.pattern_bytes(),
+                largest_regex_patterns: own.largest_regex_patterns(),
+                largest_regex_pattern_bytes: own.largest_regex_pattern_bytes(),
+                blocking_rule_entries: badware_blocking_entries,
+            }),
     });
     #[cfg(not(feature = "blocker-seed-runtime"))]
     let runtime = None;
@@ -2246,7 +2506,7 @@ mod tests {
             package_revision: 1,
             catalog_manifest_sha256: "0".repeat(64),
             release_seed_manifest_sha256: "1".repeat(64),
-            licenses: license_records(),
+            licenses: license_records(&BASE_SET),
             compilers: Vec::new(),
         };
         let canonical = canonical_json(&value).unwrap();
@@ -2288,26 +2548,31 @@ mod tests {
             expires_unix: now + 1,
             sources: vec![source; SOURCES.len()],
         };
-        assert!(validate_release_freshness(&catalog, now).is_ok());
+        assert!(validate_release_freshness(&BASE_SET, &catalog, now).is_ok());
 
         catalog.expires_unix = now;
         assert!(
-            validate_release_freshness(&catalog, now).is_ok(),
+            validate_release_freshness(&BASE_SET, &catalog, now).is_ok(),
             "a source past its refresh hint still ships"
         );
-        assert!(
-            validate_release_freshness(&catalog, now + RELEASE_SEED_MAX_AGE_SECONDS - 1).is_ok()
-        );
-        assert!(
-            validate_release_freshness(&catalog, now + RELEASE_SEED_MAX_AGE_SECONDS)
-                .unwrap_err()
-                .contains("older than a release may ship")
-        );
+        assert!(validate_release_freshness(
+            &BASE_SET,
+            &catalog,
+            now + RELEASE_SEED_MAX_AGE_SECONDS - 1
+        )
+        .is_ok());
+        assert!(validate_release_freshness(
+            &BASE_SET,
+            &catalog,
+            now + RELEASE_SEED_MAX_AGE_SECONDS
+        )
+        .unwrap_err()
+        .contains("older than a release may ship"));
 
         catalog.expires_unix = now + 1;
         catalog.created_unix = now + 1;
         assert_eq!(
-            validate_release_freshness(&catalog, now).unwrap_err(),
+            validate_release_freshness(&BASE_SET, &catalog, now).unwrap_err(),
             "blocker seed was created in the future"
         );
     }
@@ -2591,5 +2856,248 @@ mod tests {
             );
             assert_eq!(result.is_ok(), accepted, "{target} {modified}");
         }
+    }
+
+    /// The first lines of EasyList's cookie list as published on
+    /// 21 December 2026, header untouched.
+    const COOKIE_HEAD: &str =
+        include_str!("../../crates/zephium-blocker-update/src/fixtures/easylist-cookie-head.txt");
+
+    fn cookie_list(head: &str) -> String {
+        let mut list = head.to_owned();
+        for rule in 0..12000 {
+            list.push_str(&format!("##.cookie-banner-{rule}\n"));
+        }
+        list
+    }
+
+    #[test]
+    fn the_cookie_list_header_is_read_as_published() {
+        let spec = &OPTIONAL_SOURCES[0];
+        let list = cookie_list(COOKIE_HEAD);
+        let header = parse_source_header(list.as_bytes(), spec).unwrap();
+        assert_eq!(header.title, "Easylist Cookie List");
+        assert_eq!(header.version, "202612211035");
+        assert_eq!(header.commit, None);
+        assert_eq!(header.modified.as_deref(), Some("2026-12-21 10:35 UTC"));
+        assert_eq!(
+            header.modified_unix,
+            timestamp_from_version("202612211035").unwrap().0
+        );
+        // It asks for nine days; a seed counts at most seven.
+        assert_eq!(header.expiry_seconds, 7 * DAY);
+        for (from, to, error) in [
+            (
+                "! Checksum: OiktZMsvMbfX7f4txFWYuA\n",
+                "",
+                "no Checksum header",
+            ),
+            (
+                "! Checksum: OiktZMsvMbfX7f4txFWYuA",
+                "! Checksum: short",
+                "provenance is invalid",
+            ),
+            (
+                "! Checksum: OiktZMsvMbfX7f4txFWYuA\n",
+                "! Checksum: OiktZMsvMbfX7f4txFWYuA\n! Version: 202612211035\n",
+                "provenance is invalid",
+            ),
+            ("[Adblock Plus 2.0]\n", "", "unexpected ABP header"),
+            (
+                "! Last modified: 2026-12-21 10:35 UTC",
+                "! Last modified: Mon, 21 Dec 2026 10:35:21 +0000",
+                "invalid Last modified",
+            ),
+            (
+                "! License: http://creativecommons.org/licenses/by/3.0/",
+                "! License: http://creativecommons.org/licenses/by-sa/3.0/",
+                "provenance is invalid",
+            ),
+            (
+                "Easylist Cookie List",
+                "EasyList Cookie List",
+                "provenance is invalid",
+            ),
+        ] {
+            let changed = list.replacen(from, to, 1);
+            assert_ne!(changed, list, "{from}");
+            let refused = parse_source_header(changed.as_bytes(), spec).unwrap_err();
+            assert!(refused.contains(error), "{from}: {refused}");
+        }
+        // The base lists' formats refuse it.
+        assert!(parse_source_header(list.as_bytes(), &SOURCES[0]).is_err());
+        assert!(parse_source_header(list.as_bytes(), &SOURCES[3]).is_err());
+    }
+
+    #[test]
+    fn the_utc_minute_versions_the_cookie_list() {
+        for (value, version) in [
+            ("2026-12-21 10:35 UTC", Some("202612211035")),
+            ("2028-02-29 00:00 UTC", Some("202802290000")),
+            ("2026-02-29 00:00 UTC", None),
+            ("2026-12-21 24:00 UTC", None),
+            ("2026-12-21 10:35 GMT", None),
+            ("2026-12-21 10:35:21 UTC", None),
+            ("Mon, 21 Dec 2026 10:35:21 +0000", None),
+        ] {
+            assert_eq!(utc_minute_version(value).as_deref(), version, "{value}");
+        }
+    }
+
+    #[test]
+    fn the_bundled_seed_carries_the_cookie_list_apart_under_its_own_license() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(ASSET_DIRECTORY);
+        validate_closed_file_set(&directory, &expected_files()).unwrap();
+        assert_eq!(published_files(&directory).unwrap(), expected_files());
+        for license in all_licenses() {
+            validate_license(
+                license,
+                &read_regular_file(&directory.join(license.file), MAX_LICENSE_BYTES).unwrap(),
+            )
+            .unwrap();
+        }
+        let mut all_sources = Vec::new();
+        for set in SETS {
+            let catalog_bytes =
+                read_regular_file(&directory.join(set.catalog_file), 128 * 1024).unwrap();
+            let catalog: CatalogManifest =
+                parse_canonical_json(&catalog_bytes, set.catalog_file).unwrap();
+            let seed: ReleaseSeedManifest = parse_canonical_json(
+                &read_regular_file(&directory.join(set.seed_file), 128 * 1024).unwrap(),
+                set.seed_file,
+            )
+            .unwrap();
+            assert_eq!(seed.catalog_manifest_sha256, hex_sha256(&catalog_bytes));
+            let sources = verify_and_inflate_sources(&directory, set, &catalog, &seed).unwrap();
+            validate_catalog(&catalog, &sources).unwrap();
+            validate_release_freshness(set, &catalog, catalog.created_unix).unwrap();
+            let quality: QualityManifest = parse_canonical_json(
+                &read_regular_file(&directory.join(set.quality_file), 256 * 1024).unwrap(),
+                set.quality_file,
+            )
+            .unwrap();
+            assert_eq!(quality.licenses, license_records(set));
+            assert_eq!(quality.package_revision, catalog.revision);
+            if set.optional {
+                assert_eq!(catalog.revision, 202_612_211_035);
+                assert_eq!(
+                    catalog
+                        .sources
+                        .iter()
+                        .map(|s| s.id.as_str())
+                        .collect::<Vec<_>>(),
+                    ["easylist-cookie"]
+                );
+                assert_eq!(catalog.sources[0].license.license_expression, "CC-BY-3.0");
+                // The compiled counts the app's own compile must match.
+                let webkit = quality
+                    .compilers
+                    .iter()
+                    .find(|compiler| compiler.target == CompileTarget::Webkit)
+                    .unwrap();
+                assert_eq!(webkit.accepted_rules, 2_105);
+                assert_eq!(webkit.webkit.as_ref().unwrap().emitted_rules, 2_106);
+                assert_eq!(webkit.cosmetics.as_ref().unwrap().accepted_rules, 23_212);
+            } else {
+                // The nine lists' seed is the one shipped before the cookie list.
+                assert_eq!(catalog.revision, 202_611_172_316);
+                assert_eq!(catalog.sources.len(), 9);
+            }
+            all_sources.extend(sources);
+        }
+        let notice =
+            String::from_utf8(read_regular_file(&directory.join(NOTICE_FILE), 32 * 1024).unwrap())
+                .unwrap();
+        assert_eq!(notice, build_notice(&all_sources));
+        assert!(notice.contains(
+            "Easylist Cookie List\n\
+             Attribution: The EasyList authors (https://easylist.to/)\n\
+             License: CC BY 3.0 Unported (CC-BY-3.0)\n\
+             License text: LICENSE-CC-BY-3.0.txt\n"
+        ));
+    }
+
+    #[test]
+    fn a_seed_gains_the_optional_catalog_without_a_baseline() {
+        let directory = tempfile::tempdir().unwrap();
+        let files = file_set([("easylist.txt", &CC_BY_SA)]);
+        for name in &files {
+            std::fs::write(directory.path().join(name), b"fixture").unwrap();
+        }
+        let source = CatalogSource {
+            id: "easylist".into(),
+            format: SourceFormat::Standard,
+            target: "easylist.txt".into(),
+            length: 7,
+            sha256: "0".repeat(64),
+            license: license_metadata(&SOURCES[0]),
+        };
+        let catalog = CatalogManifest {
+            schema_version: 1,
+            revision: 2,
+            created_unix: 2,
+            expires_unix: 3,
+            sources: vec![source],
+        };
+        std::fs::write(
+            directory.path().join(CATALOG_FILE),
+            canonical_json(&catalog).unwrap(),
+        )
+        .unwrap();
+        // An older seed has no optional catalog: its files are the base's.
+        assert_eq!(published_files(directory.path()).unwrap(), files);
+        let optional = CatalogManifest {
+            revision: 202_612_211_035,
+            sources: vec![CatalogSource {
+                id: "easylist-cookie".into(),
+                format: SourceFormat::Standard,
+                target: "easylist-cookie.txt".into(),
+                length: 7,
+                sha256: "0".repeat(64),
+                license: license_metadata(&OPTIONAL_SOURCES[0]),
+            }],
+            ..catalog
+        };
+        let bytes = canonical_json(&optional).unwrap();
+        let seed = ReleaseSeedManifest {
+            schema_version: SEED_SCHEMA_VERSION,
+            catalog_manifest_sha256: hex_sha256(&bytes),
+            assets: Vec::new(),
+        };
+        validate_set_progression(directory.path(), &OPTIONAL_SET, &optional, &bytes, &seed)
+            .unwrap();
+        // Once it has one, the optional catalog may not roll back either.
+        let seed = ReleaseSeedManifest {
+            assets: vec![ReleaseSeedAsset {
+                target: "easylist-cookie.txt".into(),
+                compression: CompressionFormat::Gzip,
+                compressed_length: 7,
+                compressed_sha256: "1".repeat(64),
+                upstream_title: "Easylist Cookie List".into(),
+                upstream_version: "202612211035".into(),
+                upstream_commit: None,
+                upstream_modified: Some("2026-12-21 10:35 UTC".into()),
+            }],
+            ..seed
+        };
+        std::fs::write(directory.path().join(OPTIONAL_CATALOG_FILE), &bytes).unwrap();
+        std::fs::write(
+            directory.path().join(OPTIONAL_SEED_FILE),
+            canonical_json(&seed).unwrap(),
+        )
+        .unwrap();
+        validate_set_progression(directory.path(), &OPTIONAL_SET, &optional, &bytes, &seed)
+            .unwrap();
+        let older = CatalogManifest {
+            revision: 202_612_201_000,
+            ..optional.clone()
+        };
+        let older_bytes = canonical_json(&older).unwrap();
+        let refused =
+            validate_set_progression(directory.path(), &OPTIONAL_SET, &older, &older_bytes, &seed)
+                .unwrap_err();
+        assert!(refused.contains("roll back"), "{refused}");
     }
 }

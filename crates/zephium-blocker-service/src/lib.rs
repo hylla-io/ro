@@ -371,6 +371,46 @@ impl ManagedBlocker {
         source_cache: std::path::PathBuf,
         validate: NativeRuleValidator,
     ) -> std::io::Result<Arc<Self>> {
+        Self::with_official_worker(
+            seed,
+            artifact_cache,
+            source_cache,
+            validate,
+            CatalogUpdateWorker::start_official,
+        )
+    }
+
+    /// Starts the optional official lists, such as the cookie-banner list,
+    /// as a service of their own: their own bundled seed, folder, candidate,
+    /// compiled artifact and cache. A copy of theirs that fails is refused
+    /// here and never holds back the base lists. `wanted` says whether any
+    /// room or the app default uses them now; while it says no, they are not
+    /// fetched. Nothing compiles until a profile asks.
+    #[cfg(feature = "official-https")]
+    pub fn with_optional_updates(
+        seed: ReleaseCatalogSeed,
+        artifact_cache: CompiledArtifactCacheConfig,
+        source_cache: std::path::PathBuf,
+        validate: NativeRuleValidator,
+        wanted: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> std::io::Result<Arc<Self>> {
+        Self::with_official_worker(
+            seed,
+            artifact_cache,
+            source_cache,
+            validate,
+            move |storage, fallback| CatalogUpdateWorker::start_optional(storage, fallback, wanted),
+        )
+    }
+
+    #[cfg(feature = "official-https")]
+    fn with_official_worker(
+        seed: ReleaseCatalogSeed,
+        artifact_cache: CompiledArtifactCacheConfig,
+        source_cache: std::path::PathBuf,
+        validate: NativeRuleValidator,
+        start: impl FnOnce(std::path::PathBuf, ActivatedCatalog) -> std::io::Result<CatalogUpdateWorker>,
+    ) -> std::io::Result<Arc<Self>> {
         let fallback = ActivatedCatalog {
             identity: seed.identity.clone(),
             catalog: seed.catalog.clone(),
@@ -379,7 +419,7 @@ impl ManagedBlocker {
         let compile_marker = source_cache.join(COMPILE_MARKER);
         let crashed_compile = std::fs::read_to_string(&compile_marker).ok();
         let _ = std::fs::remove_file(&compile_marker);
-        let updater = match CatalogUpdateWorker::start_official(source_cache, fallback) {
+        let updater = match start(source_cache, fallback) {
             Ok(updater) => updater,
             Err(_) => {
                 let fallback = Self::with_release_seed(seed, artifact_cache)?;

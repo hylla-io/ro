@@ -18,6 +18,7 @@ mod report;
 mod rules;
 mod scriptlets;
 mod sha256;
+mod variant;
 #[cfg(feature = "webkit")]
 mod webkit;
 #[cfg(feature = "webkit")]
@@ -46,6 +47,7 @@ pub use rules::{
 pub use scriptlets::ScriptletTrust;
 #[doc(hidden)]
 pub use sha256::Sha256;
+pub use variant::CosmeticVariant;
 #[cfg(feature = "webkit")]
 pub use webkit_prune::webkit_rule_digest;
 pub use worker::{

@@ -693,22 +693,76 @@ fn prepare_source(
         runtime_source_kind_approximated_rules,
         dropped: input_counts(input_drops),
     };
+    let trust = scriptlet_trust(&source);
     Ok(PreparedSource {
         id: source.id,
         format: source.format,
-        trust: if source.zephium {
-            crate::ScriptletTrust::Zephium
-        } else if source.trusted {
-            crate::ScriptletTrust::Trusted
-        } else {
-            crate::ScriptletTrust::Plain
-        },
+        trust,
         rules,
         cosmetics,
         #[cfg(feature = "webkit")]
         accepted,
         report,
     })
+}
+
+/// The lines of `source` a compile hands its cosmetic policy, found the same
+/// way without compiling its network rules: hiding and scriptlet rules, and
+/// network rules that turn generic hiding off.
+pub(crate) fn cosmetic_text(
+    source: &FilterSource,
+    limits: CompileLimits,
+) -> Result<String, CompileError> {
+    let options = parse_options(source.format);
+    let mut cosmetics = String::new();
+    let mut conditions = crate::conditions::ListConditions::default();
+    for (line_index, raw_line) in source.contents.split('\n').enumerate() {
+        if line_index >= limits.max_physical_lines() {
+            return Err(CompileError::TooManyPhysicalLines {
+                actual: line_index + 1,
+                limit: limits.max_physical_lines(),
+            });
+        }
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.len() > limits.max_line_bytes() {
+            return Err(CompileError::LineTooLong {
+                id: source.id.clone(),
+                line: line_index + 1,
+                actual: line.len(),
+                limit: limits.max_line_bytes(),
+            });
+        }
+        let line = line.trim();
+        if !matches!(source.format, SourceFormat::Standard)
+            || !conditions.keep(line)
+            || is_ignored_line(source.format, line)
+        {
+            continue;
+        }
+        // A network rule turns generic hiding off only with this option.
+        let generic_hide = !looks_like_cosmetic_rule(line)
+            && (line.contains("generichide") || line.contains("ghide"))
+            && matches!(
+                parse_filter(line, true, options),
+                Ok(ParsedLine::Network(filter)) if filter.is_generic_hide()
+            );
+        if looks_like_cosmetic_rule(line) || generic_hide {
+            cosmetics.push_str(line);
+            cosmetics.push('\n');
+        }
+    }
+    Ok(cosmetics)
+}
+
+/// What scriptlets of `source` may run.
+pub(crate) const fn scriptlet_trust(source: &FilterSource) -> crate::ScriptletTrust {
+    if source.zephium {
+        crate::ScriptletTrust::Zephium
+    } else if source.trusted {
+        crate::ScriptletTrust::Trusted
+    } else {
+        crate::ScriptletTrust::Plain
+    }
 }
 
 enum Admission {

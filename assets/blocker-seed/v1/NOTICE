@@ -18,6 +18,12 @@ terms and without warranty.
 License text: LICENSE-GPL-3.0.txt
 Upstream terms: https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE
 
+Easylist Cookie List
+Attribution: The EasyList authors (https://easylist.to/)
+License: CC BY 3.0 Unported (CC-BY-3.0)
+License text: LICENSE-CC-BY-3.0.txt
+Upstream terms: http://creativecommons.org/licenses/by/3.0/
+
 EasyList
 Source: https://easylist.to/easylist/easylist.txt
 Version: 202611172310
@@ -64,6 +70,11 @@ uBlock filters – Badware risks
 Source: https://ublockorigin.github.io/uAssets/filters/badware.min.txt
 Version: 202611160536
 Raw SHA-256: efdaff62b66704b7e7534c6aaf3debe37f0603770d16b2b88f73e5be9e0d6483
+
+Easylist Cookie List
+Source: https://secure.fanboy.co.nz/fanboy-cookiemonster.txt
+Version: 202612211035
+Raw SHA-256: 443a5a649f2870374f7e889e15c9765ce222155948976aa7d1928542587f794e
 
 The upstream authors do not endorse Zephium. Release engineering must regenerate
 and verify this record with `cargo xtask update-blocker-seed` whenever a

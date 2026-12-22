@@ -91,6 +91,46 @@ fn release_seed_from_embedded(
         .map_err(|error| std::io::Error::other(format!("invalid embedded blocker seed: {error}")))
 }
 
+/// The optional lists' own bundled seed: the cookie-banner list, under its
+/// own license. It is a catalog of its own, so it never changes the nine
+/// lists' seed identity. The app does not start it yet; turning it on per
+/// view is the next piece of work, and until then only tests read it.
+#[cfg(test)]
+const OPTIONAL_SEED_LICENSES: [&str; 1] = ["CC-BY-3.0"];
+#[cfg(test)]
+const OPTIONAL_SEED_CATALOG: &[u8] =
+    include_bytes!("../../assets/blocker-seed/v1/optional-catalog.json");
+#[cfg(test)]
+const OPTIONAL_SEED_ENVELOPE: &[u8] =
+    include_bytes!("../../assets/blocker-seed/v1/optional-release-seed.json");
+#[cfg(test)]
+const OPTIONAL_SEED_EASYLIST_COOKIE: &[u8] =
+    include_bytes!("../../assets/blocker-seed/v1/easylist-cookie.txt.gz");
+
+#[cfg(test)]
+fn bundled_optional_release_seed() -> std::io::Result<ReleaseCatalogSeed> {
+    let limits = UpdateLimits {
+        max_manifest_bytes: RELEASE_SEED_MAX_MANIFEST_BYTES,
+        max_sources: 1,
+        max_source_bytes: RELEASE_SEED_MAX_SOURCE_BYTES,
+        max_total_source_bytes: RELEASE_SEED_MAX_SOURCE_BYTES,
+        ..UpdateLimits::default()
+    };
+    let licenses = LicensePolicy::new(OPTIONAL_SEED_LICENSES)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    ReleaseCatalogSeed::from_embedded_gzip(
+        OPTIONAL_SEED_CATALOG,
+        OPTIONAL_SEED_ENVELOPE,
+        vec![EmbeddedReleaseAsset::new(
+            "easylist-cookie.txt",
+            OPTIONAL_SEED_EASYLIST_COOKIE,
+        )],
+        limits,
+        licenses,
+    )
+    .map_err(|error| std::io::Error::other(format!("invalid embedded optional seed: {error}")))
+}
+
 fn embedded_release_assets() -> Vec<EmbeddedReleaseAsset> {
     vec![
         EmbeddedReleaseAsset::new("easylist.txt", RELEASE_SEED_EASYLIST),
@@ -138,6 +178,81 @@ mod tests {
                 0xcf, 0xb6, 0xad, 0x3d, 0xc9, 0xc7, 0xff, 0x2f, 0xd5, 0x94, 0x21, 0x14, 0x80, 0xd7,
                 0x85, 0x34, 0x74, 0xe4
             ]
+        );
+    }
+
+    #[test]
+    fn exact_optional_release_seed_is_admitted_by_the_runtime_loader() {
+        let seed = bundled_optional_release_seed().unwrap();
+        let identity = seed.identity();
+        assert_eq!(identity.revision, 202_612_211_035);
+        assert_eq!(identity.source_count, 1);
+        assert_eq!(identity.source_bytes, 909_692);
+        assert_eq!(
+            identity.manifest_sha256,
+            [
+                0x79, 0x97, 0xdf, 0x88, 0x00, 0x51, 0xd7, 0xe2, 0xd1, 0x74, 0x7b, 0x93, 0x23, 0x84,
+                0x56, 0x51, 0xf9, 0x65, 0xf3, 0xc8, 0x5a, 0x14, 0x73, 0x0d, 0xf0, 0x68, 0xbc, 0x26,
+                0xd9, 0x71, 0x4b, 0xa5
+            ]
+        );
+        // The nine lists' seed is not changed by it.
+        assert_eq!(bundled_release_seed().unwrap().identity().source_count, 9);
+        // Its license is its own: the nine lists' policy refuses it.
+        let refused = LicensePolicy::new(RELEASE_SEED_LICENSES).unwrap();
+        assert!(ReleaseCatalogSeed::from_embedded_gzip(
+            OPTIONAL_SEED_CATALOG,
+            OPTIONAL_SEED_ENVELOPE,
+            vec![EmbeddedReleaseAsset::new(
+                "easylist-cookie.txt",
+                OPTIONAL_SEED_EASYLIST_COOKIE,
+            )],
+            UpdateLimits::default(),
+            refused,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn exact_optional_release_seed_materializes_through_its_own_worker() {
+        let root = tempfile::tempdir().unwrap();
+        let artifact_cache =
+            CompiledArtifactCacheConfig::new(root.path().join(COMPILED_CACHE_DIRECTORY)).unwrap();
+        let service = ManagedBlocker::with_release_seed(
+            bundled_optional_release_seed().unwrap(),
+            artifact_cache,
+        )
+        .unwrap();
+        let (completed, completion) = std::sync::mpsc::sync_channel(1);
+        assert_eq!(
+            service.compile(
+                ProfileId::from(1),
+                ContentPolicyGeneration::new(1).unwrap(),
+                BlockerConfig { enabled: true },
+                Box::new(move |outcome| completed.send(outcome).unwrap()),
+            ),
+            BlockerDispatch::Scheduled
+        );
+        let outcome = completion
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the bundled cookie list must compile within the bounded test deadline");
+        let BlockerCompileOutcome::Compiled(rules) = outcome else {
+            panic!("the bundled cookie list was rejected by the production loader: {outcome:?}");
+        };
+        assert!(rules.enabled());
+        assert!(rules.coverage().has_blocking_entries());
+        // Zephium's own eight exceptions compile with every catalog where
+        // requests carry their page; on Windows that is the view's main
+        // document.
+        // Its YouTube marker rule is a source rule the network matcher does
+        // not take.
+        let own = 8;
+        let marker = 1;
+        assert_eq!(rules.coverage().source_rules, 25_410 + own + marker);
+        assert_eq!(rules.coverage().accepted_rules, 2_105 + own);
+        assert_eq!(
+            service.shutdown_until(Instant::now() + Duration::from_secs(10)),
+            BlockerShutdownOutcome::Clean
         );
     }
 

@@ -207,7 +207,7 @@ impl PolicyCatalog {
         Ok(catalog.cache_key(target, limits))
     }
 
-    fn load(&self) -> Result<StaticPolicyCatalog, BlockerCompileFailure> {
+    pub(crate) fn load(&self) -> Result<StaticPolicyCatalog, BlockerCompileFailure> {
         let mut source = self
             .source
             .lock()
@@ -282,7 +282,7 @@ impl StaticPolicyCatalog {
         Self::default()
     }
 
-    fn instantiate(&self) -> Vec<FilterSource> {
+    pub(crate) fn instantiate(&self) -> Vec<FilterSource> {
         self.sources.iter().map(PolicySource::instantiate).collect()
     }
 
@@ -1497,12 +1497,12 @@ fn with_own_rules(mut sources: Vec<FilterSource>, target: CompileTarget) -> Vec<
 }
 
 #[cfg(target_os = "windows")]
-const fn native_target() -> CompileTarget {
+pub(crate) const fn native_target() -> CompileTarget {
     CompileTarget::Runtime
 }
 
 #[cfg(not(target_os = "windows"))]
-const fn native_target() -> CompileTarget {
+pub(crate) const fn native_target() -> CompileTarget {
     CompileTarget::WebKit
 }
 

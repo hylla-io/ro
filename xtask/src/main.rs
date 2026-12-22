@@ -133,12 +133,17 @@ fn main() {
             }
         }
         Some("materialize-blocker-seed-webkit")
-            if arguments.len() == 3 && arguments[1] == "--output" =>
+            if (arguments.len() == 3 && arguments[1] == "--output")
+                || (arguments.len() == 5
+                    && arguments[1] == "--output"
+                    && arguments[3] == "--optional-output") =>
         {
             let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-            if let Err(error) =
-                blocker_seed::materialize_webkit(&repository, std::path::Path::new(&arguments[2]))
-            {
+            if let Err(error) = blocker_seed::materialize_webkit(
+                &repository,
+                std::path::Path::new(&arguments[2]),
+                arguments.get(4).map(std::path::Path::new),
+            ) {
                 eprintln!("bundled blocker seed materialization failed: {error}");
                 exit(1);
             }
@@ -159,7 +164,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --zephium PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]>"
+                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --zephium PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]>"
             );
             exit(2);
         }
@@ -167,10 +172,13 @@ fn main() {
 }
 
 const UPDATE_BLOCKER_SEED_USAGE: &str =
-    "update-blocker-seed --sources DIR --license PATH --gpl-license PATH";
+    "update-blocker-seed --sources DIR --license PATH --gpl-license PATH --cc-by-license PATH";
 
+/// DIR holds every list under its bundled name, the optional cookie list's
+/// `easylist-cookie.txt` too. `--license` is CC BY-SA 3.0's legal code,
+/// `--cc-by-license` CC BY 3.0's.
 fn update_blocker_seed(arguments: &[String]) {
-    const FLAGS: [&str; 3] = ["--sources", "--license", "--gpl-license"];
+    const FLAGS: [&str; 4] = ["--sources", "--license", "--gpl-license", "--cc-by-license"];
     let mut paths = [None; FLAGS.len()];
     let complete = arguments.len() == 2 * FLAGS.len()
         && arguments.chunks_exact(2).all(|pair| {
@@ -183,18 +191,22 @@ fn update_blocker_seed(arguments: &[String]) {
                         .is_none()
                 })
         });
-    let (true, [Some(sources), Some(license), Some(gpl_license)]) = (complete, paths) else {
+    let (true, [Some(sources), Some(license), Some(gpl_license), Some(cc_by_license)]) =
+        (complete, paths)
+    else {
         eprintln!("usage: cargo xtask {UPDATE_BLOCKER_SEED_USAGE}");
         exit(2);
     };
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    if let Err(error) = blocker_seed::update(&repository, sources, [license, gpl_license]) {
+    if let Err(error) =
+        blocker_seed::update(&repository, sources, [license, gpl_license, cc_by_license])
+    {
         eprintln!("bundled blocker seed update failed: {error}");
         exit(1);
     }
 }
 
-/// `<target> <source path>... [--artifact PATH [--unpruned]]`
+/// `<target> [--optional] <source path>... [--artifact PATH [--unpruned]]`
 #[cfg(any(feature = "blocker-seed-runtime", feature = "blocker-seed-webkit"))]
 fn compile_blocker_seed(arguments: &[String]) {
     let mut rest = arguments;
@@ -210,8 +222,12 @@ fn compile_blocker_seed(arguments: &[String]) {
         _ => None,
     };
     let [target, sources @ ..] = rest else {
-        eprintln!("usage: __compile-blocker-seed TARGET PATH... [--artifact PATH [--unpruned]]");
+        eprintln!("usage: __compile-blocker-seed TARGET [--optional] PATH... [--artifact PATH [--unpruned]]");
         exit(2);
+    };
+    let (optional, sources) = match sources {
+        [flag, sources @ ..] if flag == "--optional" => (true, sources),
+        sources => (false, sources),
     };
     if sources.is_empty() || (unpruned && artifact.is_none()) {
         eprintln!("usage: __compile-blocker-seed TARGET PATH... [--artifact PATH [--unpruned]]");
@@ -221,7 +237,8 @@ fn compile_blocker_seed(arguments: &[String]) {
         .iter()
         .map(std::path::PathBuf::from)
         .collect::<Vec<_>>();
-    if let Err(error) = blocker_seed::compile_hidden(target, &sources, artifact, unpruned) {
+    if let Err(error) = blocker_seed::compile_hidden(target, optional, &sources, artifact, unpruned)
+    {
         eprintln!("bundled blocker seed compilation failed: {error}");
         exit(1);
     }

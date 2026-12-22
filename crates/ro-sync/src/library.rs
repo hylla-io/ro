@@ -1545,5 +1545,40 @@ impl PhoneLibrary {
     }
 }
 
+impl PhoneLibrary {
+    /// The ids of the edits queued now: the ones an exchange started now
+    /// carries ([`Self::take_answer`]).
+    pub fn queued_ids(&self) -> HashSet<String> {
+        self.queue.iter().map(|queued| queued.id.clone()).collect()
+    }
+
+    /// Takes the answer of an exchange that ran on `answered`, a copy of
+    /// this library made while the edits `sent` were queued: the copy, now
+    /// merged, becomes the library, and the edits made here while the
+    /// exchange ran stay queued after it, naming an item the Mac reloaded
+    /// (`rebound`) by its new id. The exchange runs on the copy so the
+    /// library stays free for edits while the Mac answers.
+    pub fn take_answer(
+        &mut self,
+        mut answered: PhoneLibrary,
+        sent: &HashSet<String>,
+        rebound: &[(String, String)],
+    ) {
+        let made_meanwhile = self
+            .queue
+            .iter()
+            .filter(|queued| !sent.contains(&queued.id))
+            .cloned()
+            .map(|mut queued| {
+                queued.op.rebind(rebound);
+                queued
+            });
+        answered.queue.extend(made_meanwhile);
+        *self = answered;
+    }
+}
+
+pub mod follow;
+
 #[cfg(test)]
 pub(crate) mod tests;

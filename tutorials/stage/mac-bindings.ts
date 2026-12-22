@@ -107,6 +107,9 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   // (desktop/src/sync_agent_work.rs).
   agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false }),
   roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, failed: false }),
+  // The stage's Mac keeps its own rooms and joined no computer: Rooms on this computer shows nothing
+  // (desktop/src/sync_rooms.rs).
+  syncRooms: async () => ({ offered: false, keeper: null, on: false, pending: 0, reach: null, last_ok: null, own: [] }),
   // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).
   tabsBootstrap: world.tabsBootstrap,
   spacesUpdate: world.spacesUpdate,

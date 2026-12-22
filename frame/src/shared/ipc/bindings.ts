@@ -732,6 +732,15 @@ export const commands = {
 	 *  False when the record is gone or the browser could not.
 	 */
 	syncRestore: (id: string) => __TAURI_INVOKE<boolean>("sync_restore", { id }),
+	/**  The keeper's rooms on this computer, and this computer's own. */
+	syncRooms: () => __TAURI_INVOKE<SyncRooms>("sync_rooms"),
+	/**
+	 *  Shows the rooms the computer this one joined keeps, or stops showing
+	 *  them; this computer's own rooms stay either way.
+	 */
+	syncRoomsUse: (on: boolean) => __TAURI_INVOKE<SyncRooms>("sync_rooms_use", { on }),
+	/**  Shares room `room` of this computer into the keeper's rooms. */
+	syncRoomsShare: (room: string) => __TAURI_INVOKE<SyncShare>("sync_rooms_share", { room }),
 	/**  The paired applets. */
 	appletsList: () => __TAURI_INVOKE<AppletSummary[]>("applets_list"),
 	/**
@@ -3789,6 +3798,16 @@ export type SyncOtherState =
 /**  Known through another computer. */
 "through";
 
+/**  One room of this computer's own. */
+export type SyncOwnRoom = {
+	id: string,
+	name: string,
+	/**  Its Essentials and kept tabs. */
+	pages: number,
+	/**  Its last share, when there is one. */
+	share: SyncShareState | null,
+};
+
 /**  One record of a synced delete, for Settings › Sync. */
 export type SyncRemoved = {
 	/**  The record's number, as text; restore names it. */
@@ -3812,6 +3831,72 @@ export type SyncRemovedKind = "space" | "page";
 export type SyncRename =
 /**  Kept: linked devices see the name at their next sync. */
 { kind: "renamed"; computer: SyncComputer } | { kind: "refused"; reason: SyncNameRefusal };
+
+/**
+ *  What Settings shows of the keeper's rooms on a computer that joined
+ *  another.
+ */
+export type SyncRooms = {
+	/**
+	 *  This computer joined a computer that keeps the rooms. False: nothing
+	 *  shows.
+	 */
+	offered: boolean,
+	/**  That computer's name, when it said. */
+	keeper: string | null,
+	/**  This computer shows the keeper's rooms. */
+	on: boolean,
+	/**  Changes made here that wait for the keeper. */
+	pending: number,
+	reach: SyncRoomsReach | null,
+	/**  When the keeper last answered, in Unix seconds. */
+	last_ok: number | null,
+	/**  This computer's own rooms: every room it shows while off. */
+	own: SyncOwnRoom[],
+};
+
+/**
+ *  How the computer that keeps the rooms answered last, in words Settings
+ *  says.
+ */
+export type SyncRoomsReach =
+/**  Not asked yet. */
+"unknown" | "ok" |
+/**  Asleep, off, or off the tailnet: changes wait. */
+"unreachable" |
+/**  It no longer lets this computer in. */
+"refused" |
+/**  Sync is off there. */
+"sync_off" |
+/**  It runs an ro from before shared rooms. */
+"too_old" | "failed";
+
+export type SyncShare =
+/**  Sent: the room stays here until the keeper has the copy. */
+{ kind: "sent"; rooms: SyncRooms } | { kind: "refused"; reason: SyncShareRefusal };
+
+/**  Why a room was not shared. */
+export type SyncShareRefusal =
+/**  This computer does not use the keeper's rooms. */
+"not_on" |
+/**  The room is not one of this computer's own, or is gone. */
+"not_own" |
+/**  It is already on its way. */
+"waiting" |
+/**
+ *  The keeper's rooms cannot take it: too many rooms, or too many
+ *  changes wait.
+ */
+"full" | "failed";
+
+/**  Where sharing one of this computer's rooms stands. */
+export type SyncShareState =
+/**  Sent; the room stays here until the keeper has the copy. */
+"waiting" |
+/**  The keeper has the copy; some pages stayed only here. */
+"shared" |
+/**  The keeper did not take it; the room stays here. */
+"declined";
 
 export type SyncStatus = {
 	/**  False where this build serves no sync, such as off macOS. */

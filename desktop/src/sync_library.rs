@@ -7,6 +7,7 @@ use super::*;
 
 #[cfg(target_os = "macos")]
 mod host;
+pub(crate) mod shape;
 #[cfg(target_os = "macos")]
 pub(crate) use host::ShellLibrary;
 #[cfg(target_os = "macos")]

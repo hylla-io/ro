@@ -1,8 +1,11 @@
 use super::super::{devices_of, SyncDevicesView};
 use super::*;
-use ro_core::ids::{ItemId, ProfileId, SpaceId};
+use ro_app::sync_library::{SyncLoginSet, SyncSpace, SyncTab};
+use ro_core::ids::{ItemId, LoginSetId, ProfileId, SpaceId};
+use ro_core::logins::Jar;
 use ro_core::spaces::SpaceLook;
 use ro_sync::library::Change;
+use ro_sync::library::LibLoginSet;
 
 fn tab(url: &str) -> SyncTab {
     SyncTab {

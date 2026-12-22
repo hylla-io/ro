@@ -23,9 +23,10 @@ export const syncCopy = {
   syncTitle: "Sync history",
   // The switch stops the listener and every exchange (ro-sync's server and
   // the household), so off means nothing syncs. Computers that joined each
-  // other share only the list of devices: each keeps its own rooms.
+  // other share the list of devices; one uses the other's rooms only when
+  // its person chose that on it (Rooms on this computer).
   syncHelp:
-    "While ro is open, the phones and tablets linked here sync history, rooms, Essentials and tabs with this computer. Your computers share only the list of devices, not history or rooms. Off: nothing syncs, and devices stay linked.",
+    "While ro is open, the phones and tablets linked here sync history, rooms, Essentials and tabs with this computer. Your computers share the list of devices, and rooms only where you choose it. Off: nothing syncs, and devices stay linked.",
   carefulTitle: "Keep what other devices remove",
   carefulHelp:
     "Off: removing an Essential, a kept tab or a room on any device removes it on all of them, and any device can bring it back for 30 days from Recently removed. On: what another device removes stays here as an open tab, and a room goes only when it is empty. Every device uses this setting.",

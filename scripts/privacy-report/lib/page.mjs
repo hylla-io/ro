@@ -5,7 +5,7 @@
 // is ever rewritten.
 
 import { escapeHtml as esc, longDate, bitsText, oneInText, thousands } from './format.mjs';
-import { expectedMacUserAgent, isStale, oldestDate, phoneUserAgentMatchesSafari, runtimeVersion, trackerOutcome } from './report.mjs';
+import { expectedMacUserAgent, isStale, oldestDate, phoneUserAgentMatchesSafari, runtimeVersion, safariVersion, trackerOutcome } from './report.mjs';
 
 export const REGIONS = ['updated', 'notice', 'verdicts', 'bits-example', 'detail', 'screen-note', 'phones'];
 
@@ -195,7 +195,7 @@ function nameSitesSee(kind, device) {
   if (!ua) return 'Not measured';
   if (phoneUserAgentMatchesSafari(kind, device.runtime, ua)) {
     return kind === 'iphone'
-      ? `Safari on iPhone, ending <code>Version/${esc(runtimeVersion(device.runtime))} Mobile/15E148 Safari/604.1</code>`
+      ? `Safari on iPhone, ending <code>Version/${esc(safariVersion(device.runtime))} Mobile/15E148 Safari/604.1</code>`
       : "Safari's desktop-class name, as Safari on iPad sends by default";
   }
   return `<code>${esc(ua)}</code>`;
@@ -207,9 +207,53 @@ function gpcSent(device) {
   return gpc.header === '1' && gpc.navigator === true ? 'Yes' : 'No';
 }
 
-function trackersCell(device) {
-  const outcome = trackerOutcome(device.launches?.second?.trackers ?? null);
+/** Whether ro's name is Safari's, letter for letter, as Safari on the same simulator sent it. */
+function sameAsSafari(device) {
+  const ours = device.launches?.second?.userAgent?.header;
+  if (!device.safari || !ours) return 'Not measured';
+  if (!device.safari.userAgent) return 'Could not read Safari';
+  return device.safari.userAgent === ours ? 'Yes' : 'No';
+}
+
+function trackersCell(device, launch = 'second') {
+  const outcome = trackerOutcome(device.launches?.[launch]?.trackers ?? null);
   return { blocked: 'Blocked', 'not blocked': 'Not blocked', 'partly blocked': 'Not all blocked', 'network failed': 'Unclear: the network failed', 'not measured': 'Not measured' }[outcome];
+}
+
+function seconds(ms) {
+  return `${(ms / 1000).toFixed(1)} seconds`;
+}
+
+function joinAnd(parts) {
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
+}
+
+/** The first launch after installing, in plain words, right for both outcomes. */
+function renderFirstLaunch(measured) {
+  const seen = measured.filter(([, , d]) => d.launches?.first);
+  if (!seen.length) return '';
+  const outcome = ([, , d]) => trackerOutcome(d.launches.first.trackers);
+  const blocked = seen.filter((m) => outcome(m) === 'blocked');
+  const failed = seen.filter((m) => ['not blocked', 'partly blocked'].includes(outcome(m)));
+  const unclear = seen.filter((m) => !blocked.includes(m) && !failed.includes(m));
+  const out = [failed.length
+    ? 'On the very first launch after installing, the blocker needs a few seconds to get ready, and ro is meant to hold pages until it is.'
+    : 'On the very first launch after installing, the blocker needs a few seconds to get ready. An earlier test found that pages opened in those seconds were not blocked. Now a page waits until the blocker is ready.'];
+  if (blocked.length) {
+    const timed = blocked.filter(([, , d]) => Number.isFinite(d.launches.first.firstPageMs) && Number.isFinite(d.launches.second?.firstPageMs));
+    if (timed.length) {
+      const where = timed.map(([, label, d]) => `${seconds(d.launches.first.firstPageMs)} after launch on the ${label}`);
+      const later = timed.map(([, , d]) => seconds(d.launches.second.firstPageMs));
+      out.push(`On a fresh install in the simulator, the first page came ${joinAnd(where)}. On the second launch it came after ${joinAnd(later)}.`);
+    }
+    out.push(`Every tracker we tried was blocked on that first page on the ${joinAnd(blocked.map(([, label]) => label))}.`);
+  }
+  if (failed.length) {
+    out.push(`But in this test, trackers we tried loaded on the first page after installing on the ${joinAnd(failed.map(([, label]) => label))}. That is a fault in ro: that first page was not protected.`);
+  }
+  if (unclear.length) out.push(`On the ${joinAnd(unclear.map(([, label]) => label))}, the first page could not be checked: the network test failed.`);
+  out.push('If the blocker cannot start at all, ro opens pages anyway and tells you so.');
+  return `<p>${out.join(' ')}</p>`;
 }
 
 function renderPhones(data) {
@@ -245,18 +289,16 @@ function renderPhones(data) {
   }
   lines.push(
     row('Name sites see', (d) => nameSitesSee(d === devices[0][2] ? 'iphone' : 'ipad', d)),
+    ...(measured.some(([, , d]) => d.safari) ? [row('Same name as Safari on this device, letter for letter', sameAsSafari)] : []),
     row('&ldquo;Do not sell or share&rdquo; signal sent', gpcSent),
-    row('Known trackers we tried ourselves: Google Analytics, DoubleClick, the Facebook pixel', trackersCell),
+    row('Known trackers we tried ourselves: Google Analytics, DoubleClick, the Facebook pixel', (d) => trackersCell(d)),
+    row('The same trackers on the first page after installing', (d) => trackersCell(d, 'first')),
     '</tbody>',
     '</table>',
     '</div>',
   );
-  const faulty = devices.filter(([, , d]) => d?.launches?.first && trackerOutcome(d.launches.first.trackers) !== 'blocked' && trackerOutcome(d.launches.first.trackers) !== 'network failed');
-  if (faulty.length) {
-    const where = faulty.map(([, label]) => label).join(' and ');
-    const laterBlocked = faulty.every(([, , d]) => trackerOutcome(d.launches?.second?.trackers ?? null) === 'blocked');
-    lines.push(`<p>We also found one fault. On the very first launch after installing, the blocker needs a few seconds to get ready. Pages opened in those seconds were not blocked on the ${where} ${faulty.length > 1 ? 'runs' : 'run'}. ${laterBlocked ? 'From the second launch on, everything was blocked.' : 'The second launch was not fully blocked either.'} We are building a fix so that pages wait for the blocker.</p>`);
-  }
+  const firstLaunch = renderFirstLaunch(measured);
+  if (firstLaunch) lines.push(firstLaunch);
   return lines.join('\n');
 }
 

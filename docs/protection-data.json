@@ -5,7 +5,7 @@
     "date": "2026-12-21",
     "ro": {
       "version": "0.0.1",
-      "commit": "5b663fbe0c4b7833a836640a82ef0661c62402a6",
+      "commit": "81663d204edafe020add5a00c37086495e968c0c",
       "dirty": true
     },
     "host": {
@@ -22,9 +22,9 @@
           "trackers": "Yes",
           "fingerprint": "Your browser has a randomized fingerprint"
         },
-        "sampleSize": 316732,
+        "sampleSize": 316798,
         "sampleDays": 45,
-        "totalBits": 15.47,
+        "totalBits": 15.1,
         "rows": [
           {
             "name": "USER AGENT",
@@ -48,19 +48,19 @@
             "name": "TIME ZONE OFFSET",
             "value": "(not published)",
             "bits": 4.43,
-            "oneIn": 21.62
+            "oneIn": 21.61
           },
           {
             "name": "TIME ZONE",
             "value": "(not published)",
-            "bits": 4.47,
-            "oneIn": 22.09
+            "bits": 4.46,
+            "oneIn": 22.08
           },
           {
             "name": "SCREEN SIZE AND COLOR DEPTH",
             "value": "1464x1068x24",
-            "bits": 15.47,
-            "oneIn": 45247.43
+            "bits": 15.1,
+            "oneIn": 35199.78
           },
           {
             "name": "SYSTEM FONTS",
@@ -149,7 +149,7 @@
           {
             "name": "DEVICE MEMORY (GB)",
             "value": "N/A",
-            "bits": 1.01,
+            "bits": 1,
             "oneIn": 2.01
           }
         ]
@@ -163,9 +163,9 @@
           "trackers": "Yes",
           "fingerprint": "Your browser has a randomized fingerprint"
         },
-        "sampleSize": 316735,
+        "sampleSize": 316802,
         "sampleDays": 45,
-        "totalBits": 15.27,
+        "totalBits": 14.95,
         "rows": [
           {
             "name": "USER AGENT",
@@ -194,14 +194,14 @@
           {
             "name": "TIME ZONE",
             "value": "(not published)",
-            "bits": 4.47,
-            "oneIn": 22.09
+            "bits": 4.46,
+            "oneIn": 22.08
           },
           {
             "name": "SCREEN SIZE AND COLOR DEPTH",
             "value": "1464x1068x24",
-            "bits": 15.27,
-            "oneIn": 39591.88
+            "bits": 14.95,
+            "oneIn": 31680.2
           },
           {
             "name": "SYSTEM FONTS",
@@ -290,7 +290,7 @@
           {
             "name": "DEVICE MEMORY (GB)",
             "value": "N/A",
-            "bits": 1.01,
+            "bits": 1,
             "oneIn": 2.01
           }
         ]
@@ -319,13 +319,13 @@
         "settingOff": {
           "header": null,
           "navigator": false,
-          "settledAfterMs": 2128,
+          "settledAfterMs": 2119,
           "accepted": true
         },
         "settingOn": {
           "header": "1",
           "navigator": true,
-          "settledAfterMs": 1047,
+          "settledAfterMs": 1051,
           "accepted": true
         }
       },
@@ -335,25 +335,25 @@
             "kind": "tracker",
             "host": "www.google-analytics.com",
             "result": "error",
-            "ms": 4
+            "ms": 5
           },
           "google-analytics-pixel": {
             "kind": "tracker",
             "host": "www.google-analytics.com",
             "result": "error",
-            "ms": 3
+            "ms": 4
           },
           "doubleclick-ads-script": {
             "kind": "tracker",
             "host": "securepubads.g.doubleclick.net",
             "result": "error",
-            "ms": 3
+            "ms": 4
           },
           "facebook-pixel-script": {
             "kind": "tracker",
             "host": "connect.facebook.net",
             "result": "error",
-            "ms": 3
+            "ms": 4
           },
           "local-control-pixel": {
             "kind": "control",
@@ -365,13 +365,13 @@
             "kind": "control",
             "host": "code.jquery.com",
             "result": "load",
-            "ms": 535
+            "ms": 87
           },
           "wikipedia-control-icon": {
             "kind": "control",
             "host": "www.wikipedia.org",
             "result": "load",
-            "ms": 615
+            "ms": 171
           }
         },
         "private": {
@@ -397,25 +397,25 @@
             "kind": "tracker",
             "host": "connect.facebook.net",
             "result": "error",
-            "ms": 2
+            "ms": 3
           },
           "local-control-pixel": {
             "kind": "control",
             "host": "local",
             "result": "load",
-            "ms": 9
+            "ms": 4
           },
           "jquery-control-script": {
             "kind": "control",
             "host": "code.jquery.com",
             "result": "load",
-            "ms": 321
+            "ms": 75
           },
           "wikipedia-control-icon": {
             "kind": "control",
             "host": "www.wikipedia.org",
             "result": "load",
-            "ms": 806
+            "ms": 205
           }
         }
       },
@@ -459,7 +459,7 @@
       "date": "2026-12-21",
       "ro": {
         "version": "0.0.1",
-        "commit": "5b663fbe0c4b7833a836640a82ef0661c62402a6",
+        "commit": "81663d204edafe020add5a00c37086495e968c0c",
         "dirty": true
       },
       "model": "iPhone 18 Pro",
@@ -479,50 +479,47 @@
             "google-analytics-script": {
               "kind": "tracker",
               "host": "www.google-analytics.com",
-              "result": "load",
-              "ms": 1023
+              "result": "error",
+              "ms": 14
             },
             "google-analytics-pixel": {
               "kind": "tracker",
               "host": "www.google-analytics.com",
-              "result": "load",
-              "ms": 1025
+              "result": "error",
+              "ms": 13
             },
             "doubleclick-ads-script": {
               "kind": "tracker",
               "host": "securepubads.g.doubleclick.net",
-              "result": "load",
-              "ms": 1117
+              "result": "error",
+              "ms": 12
             },
             "facebook-pixel-script": {
               "kind": "tracker",
               "host": "connect.facebook.net",
-              "result": "load",
-              "ms": 1122
+              "result": "error",
+              "ms": 12
             },
             "local-control-pixel": {
               "kind": "control",
               "host": "local",
               "result": "load",
-              "ms": 267
+              "ms": 18
             },
             "jquery-control-script": {
               "kind": "control",
               "host": "code.jquery.com",
               "result": "load",
-              "ms": 1126
+              "ms": 100
             },
             "wikipedia-control-icon": {
               "kind": "control",
               "host": "www.wikipedia.org",
               "result": "load",
-              "ms": 1094
+              "ms": 192
             }
           },
-          "becameBlocked": {
-            "attempt": 7,
-            "afterMs": 12406
-          },
+          "firstPageMs": 10509,
           "screenshot": "iphone-first-launch.png"
         },
         "second": {
@@ -546,7 +543,7 @@
               "kind": "tracker",
               "host": "www.google-analytics.com",
               "result": "error",
-              "ms": 4
+              "ms": 3
             },
             "doubleclick-ads-script": {
               "kind": "tracker",
@@ -564,13 +561,13 @@
               "kind": "control",
               "host": "local",
               "result": "load",
-              "ms": 13
+              "ms": 14
             },
             "jquery-control-script": {
               "kind": "control",
               "host": "code.jquery.com",
               "result": "load",
-              "ms": 13
+              "ms": 8
             },
             "wikipedia-control-icon": {
               "kind": "control",
@@ -579,8 +576,13 @@
               "ms": 13
             }
           },
+          "firstPageMs": 1402,
           "screenshot": "iphone-second-launch.png"
         }
+      },
+      "safari": {
+        "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+        "read": true
       },
       "cyt": {
         "source": "screenshot-only",
@@ -593,7 +595,7 @@
       "date": "2026-12-21",
       "ro": {
         "version": "0.0.1",
-        "commit": "5b663fbe0c4b7833a836640a82ef0661c62402a6",
+        "commit": "81663d204edafe020add5a00c37086495e968c0c",
         "dirty": true
       },
       "model": "iPad Pro 13-inch (M5)",
@@ -613,50 +615,47 @@
             "google-analytics-script": {
               "kind": "tracker",
               "host": "www.google-analytics.com",
-              "result": "load",
-              "ms": 123
+              "result": "error",
+              "ms": 5
             },
             "google-analytics-pixel": {
               "kind": "tracker",
               "host": "www.google-analytics.com",
-              "result": "load",
-              "ms": 119
+              "result": "error",
+              "ms": 3
             },
             "doubleclick-ads-script": {
               "kind": "tracker",
               "host": "securepubads.g.doubleclick.net",
-              "result": "load",
-              "ms": 192
+              "result": "error",
+              "ms": 3
             },
             "facebook-pixel-script": {
               "kind": "tracker",
               "host": "connect.facebook.net",
-              "result": "load",
-              "ms": 173
+              "result": "error",
+              "ms": 3
             },
             "local-control-pixel": {
               "kind": "control",
               "host": "local",
               "result": "load",
-              "ms": 25
+              "ms": 22
             },
             "jquery-control-script": {
               "kind": "control",
               "host": "code.jquery.com",
               "result": "load",
-              "ms": 126
+              "ms": 104
             },
             "wikipedia-control-icon": {
               "kind": "control",
               "host": "www.wikipedia.org",
               "result": "load",
-              "ms": 313
+              "ms": 192
             }
           },
-          "becameBlocked": {
-            "attempt": 4,
-            "afterMs": 7130
-          },
+          "firstPageMs": 10776,
           "screenshot": "ipad-first-launch.png"
         },
         "second": {
@@ -674,47 +673,52 @@
               "kind": "tracker",
               "host": "www.google-analytics.com",
               "result": "error",
-              "ms": 6
+              "ms": 4
             },
             "google-analytics-pixel": {
               "kind": "tracker",
               "host": "www.google-analytics.com",
               "result": "error",
-              "ms": 5
+              "ms": 3
             },
             "doubleclick-ads-script": {
               "kind": "tracker",
               "host": "securepubads.g.doubleclick.net",
               "result": "error",
-              "ms": 4
+              "ms": 3
             },
             "facebook-pixel-script": {
               "kind": "tracker",
               "host": "connect.facebook.net",
               "result": "error",
-              "ms": 4
+              "ms": 2
             },
             "local-control-pixel": {
               "kind": "control",
               "host": "local",
               "result": "load",
-              "ms": 26
+              "ms": 38
             },
             "jquery-control-script": {
               "kind": "control",
               "host": "code.jquery.com",
               "result": "load",
-              "ms": 18
+              "ms": 24
             },
             "wikipedia-control-icon": {
               "kind": "control",
               "host": "www.wikipedia.org",
               "result": "load",
-              "ms": 26
+              "ms": 24
             }
           },
+          "firstPageMs": 1102,
           "screenshot": "ipad-second-launch.png"
         }
+      },
+      "safari": {
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+        "read": true
       },
       "cyt": {
         "source": "screenshot-only",

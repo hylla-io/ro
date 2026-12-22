@@ -96,7 +96,23 @@ test('phones without readable EFF verdicts leave those rows out and say why', ()
   assert.ok(!phones.includes('EFF overall verdict'));
   assert.match(phones, /can only be read from a picture/);
   assert.match(phones, /<tr><th scope="row">Name sites see<\/th><td>Safari on iPhone, ending <code>Version\/27\.3 Mobile\/15E148 Safari\/604\.1<\/code><\/td><td>Safari's desktop-class name, as Safari on iPad sends by default<\/td><\/tr>/);
-  assert.ok(!phones.includes('We also found one fault'));
+  assert.ok(!phones.includes('is a fault in ro'));
+});
+
+test('a first launch with trackers blocked is said plainly, with the seconds to the first page', () => {
+  const { phones } = renderRegions(publishedFrom(results()), { today: '2026-12-21' });
+  assert.match(phones, /<p>On the very first launch after installing, the blocker needs a few seconds to get ready\. An earlier test found that pages opened in those seconds were not blocked\. Now a page waits until the blocker is ready\. On a fresh install in the simulator, the first page came 5\.1 seconds after launch on the iPhone and 5\.1 seconds after launch on the iPad\. On the second launch it came after 1\.3 seconds and 1\.3 seconds\. Every tracker we tried was blocked on that first page on the iPhone and iPad\. If the blocker cannot start at all, ro opens pages anyway and tells you so\.<\/p>/);
+  assert.match(phones, /<tr><th scope="row">The same trackers on the first page after installing<\/th><td>Blocked<\/td><td>Blocked<\/td><\/tr>/);
+  assert.ok(!/fix|being built/i.test(phones), 'no sentence about a fix still to come');
+});
+
+test('the phone table says whether ro sends Safari\'s name letter for letter', () => {
+  const other = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Mobile/15E148 Safari/604.1';
+  const run = results({ devices: { iphone: device('iphone', { safari: other }), ipad: device('ipad', { safari: null }) } });
+  const { phones } = renderRegions(publishedFrom(run), { today: '2026-12-21' });
+  assert.match(phones, /<tr><th scope="row">Same name as Safari on this device, letter for letter<\/th><td>No<\/td><td>Could not read Safari<\/td><\/tr>/);
+  const same = renderRegions(publishedFrom(results()), { today: '2026-12-21' }).phones;
+  assert.match(same, /letter for letter<\/th><td>Yes<\/td><td>Yes<\/td>/);
 });
 
 test('a first launch that lets trackers through is reported as a fault', () => {
@@ -104,5 +120,7 @@ test('a first launch that lets trackers through is reported as a fault', () => {
   const run = results({ devices: { iphone: device('iphone', { first: 'error', verdicts }), ipad: device('ipad', { first: 'load', verdicts }) } });
   const { phones } = renderRegions(publishedFrom(run), { today: '2026-12-21' });
   assert.match(phones, /<tr><th scope="row">EFF overall verdict<\/th>/);
-  assert.match(phones, /were not blocked on the iPad run\. From the second launch on, everything was blocked\./);
+  assert.match(phones, /ro is meant to hold pages until it is\. On a fresh install in the simulator, the first page came 5\.1 seconds after launch on the iPhone\. On the second launch it came after 1\.3 seconds\. Every tracker we tried was blocked on that first page on the iPhone\. But in this test, trackers we tried loaded on the first page after installing on the iPad\. That is a fault in ro: that first page was not protected\./);
+  assert.ok(!phones.includes('Now a page waits'), 'no claim that the wait works when it did not');
+  assert.ok(!/<(strong|b)>/.test(phones), 'no bold');
 });

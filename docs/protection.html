@@ -81,7 +81,7 @@
 <!-- privacy-report:begin detail -->
 <div class="table-box table-wide" role="region" aria-labelledby="detail-caption" tabindex="0">
 <table>
-<caption id="detail-caption"><span>What Cover Your Tracks (coveryourtracks.eff.org) read from an ordinary ro window on 21 December 2026. Mac with macOS 27.2.1 and Safari 27.2 installed; ro 0.0.1 built from that day's source; protection on, default settings. The private window gave the same bits on every row except screen size: 15.27 bits, one in 39,592.</span></caption>
+<caption id="detail-caption"><span>What Cover Your Tracks (coveryourtracks.eff.org) read from an ordinary ro window on 21 December 2026. Mac with macOS 27.2.1 and Safari 27.2 installed; ro 0.0.1 built from that day's source; protection on, default settings. The private window gave the same bits on every row except screen size: 14.95 bits, one in 31,680.</span></caption>
 <thead>
 <tr><th scope="col">What a site reads</th><th scope="col">What it got from ro</th><th scope="col" class="num">Bits</th><th scope="col" class="num">One browser in</th></tr>
 </thead>
@@ -91,8 +91,8 @@
 <tr><th scope="row">WebGL drawing</th><td>Randomized by first party domain</td><td class="num">1.0</td><td class="num">2.0</td></tr>
 <tr><th scope="row">Audio</th><td>Randomized by first party domain</td><td class="num">1.41</td><td class="num">2.65</td></tr>
 <tr><th scope="row">Processor count</th><td>Randomized</td><td class="num">1.88</td><td class="num">3.68</td></tr>
-<tr><th scope="row">Screen size and colour depth</th><td>1464×1068, 24-bit</td><td class="num">15.47</td><td class="num">45,247</td></tr>
-<tr><th scope="row">Time zone</th><td>The Mac's own</td><td class="num">4.47</td><td class="num">22.09</td></tr>
+<tr><th scope="row">Screen size and colour depth</th><td>1464×1068, 24-bit</td><td class="num">15.1</td><td class="num">35,200</td></tr>
+<tr><th scope="row">Time zone</th><td>The Mac's own</td><td class="num">4.46</td><td class="num">22.08</td></tr>
 <tr><th scope="row">System fonts</th><td>27 common fonts, such as Arial, Helvetica and Times</td><td class="num">3.57</td><td class="num">11.84</td></tr>
 <tr><th scope="row">WebGL vendor and renderer</th><td><code>Apple Inc.~Apple GPU</code></td><td class="num">3.02</td><td class="num">8.12</td></tr>
 <tr><th scope="row">Platform</th><td><code>MacIntel</code></td><td class="num">2.94</td><td class="num">7.65</td></tr>
@@ -108,7 +108,7 @@
 <li><strong>Randomized</strong> means each site gets a slightly different answer. A tracker on one site and the same tracker on another see two different drawings, so they cannot match you up.</li>
 <li><strong>Safari's own name</strong> means sites see ordinary Safari. ro does not stand out.</li>
 <!-- privacy-report:begin screen-note -->
-<li><strong>Screen size</strong> is the most telling single fact here. EFF reads the size of the browser window, so the number changes when you resize it. It also moves as EFF's sample changes: the private window, tested right after, gave 15.27 bits.</li>
+<li><strong>Screen size</strong> is the most telling single fact here. EFF reads the size of the browser window, so the number changes when you resize it. It also moves as EFF's sample changes: the private window, tested right after, gave 14.95 bits.</li>
 <!-- privacy-report:end screen-note -->
 </ul>
 
@@ -125,13 +125,33 @@
 </thead>
 <tbody>
 <tr><th scope="row">Name sites see</th><td>Safari on iPhone, ending <code>Version/27.3 Mobile/15E148 Safari/604.1</code></td><td>Safari's desktop-class name, as Safari on iPad sends by default</td></tr>
+<tr><th scope="row">Same name as Safari on this device, letter for letter</th><td>Yes</td><td>Yes</td></tr>
 <tr><th scope="row">&ldquo;Do not sell or share&rdquo; signal sent</th><td>Yes</td><td>Yes</td></tr>
 <tr><th scope="row">Known trackers we tried ourselves: Google Analytics, DoubleClick, the Facebook pixel</th><td>Blocked</td><td>Blocked</td></tr>
+<tr><th scope="row">The same trackers on the first page after installing</th><td>Blocked</td><td>Blocked</td></tr>
 </tbody>
 </table>
 </div>
-<p>We also found one fault. On the very first launch after installing, the blocker needs a few seconds to get ready. Pages opened in those seconds were not blocked on the iPhone and iPad runs. From the second launch on, everything was blocked. We are building a fix so that pages wait for the blocker.</p>
+<p>On the very first launch after installing, the blocker needs a few seconds to get ready. An earlier test found that pages opened in those seconds were not blocked. Now a page waits until the blocker is ready. On a fresh install in the simulator, the first page came 10.5 seconds after launch on the iPhone and 10.8 seconds after launch on the iPad. On the second launch it came after 1.4 seconds and 1.1 seconds. Every tracker we tried was blocked on that first page on the iPhone and iPad. If the blocker cannot start at all, ro opens pages anyway and tells you so.</p>
 <!-- privacy-report:end phones -->
+
+<h2 id="real-devices">On a real iPhone and iPad</h2>
+<p>On 21 December 2026 we also ran Cover Your Tracks by hand in ro on a real iPhone and a real iPad, on iOS and iPadOS 27.2.1, with default settings. For comparison, we ran it in Safari on the same iPhone.</p>
+<div class="table-box" role="region" aria-labelledby="real-devices-caption" tabindex="0">
+<table>
+<caption id="real-devices-caption"><span>EFF's verdicts on a real iPhone and iPad, 21 December 2026.</span></caption>
+<thead>
+<tr><th scope="col">EFF asks</th><th scope="col">ro on iPhone</th><th scope="col">ro on iPad</th><th scope="col">Safari on the same iPhone</th></tr>
+</thead>
+<tbody>
+<tr><th scope="row">Overall</th><td>Strong protection against Web tracking</td><td>Strong protection against Web tracking</td><td>Some protection against Web tracking, but it has some gaps</td></tr>
+<tr><th scope="row">Blocking tracking ads?</th><td>Yes</td><td>Yes</td><td>Partial</td></tr>
+<tr><th scope="row">Blocking invisible trackers?</th><td>Yes</td><td>Yes</td><td>Partial</td></tr>
+<tr><th scope="row">Protecting you from fingerprinting?</th><td>Your browser has a randomized fingerprint</td><td>Your browser has a randomized fingerprint</td><td>Your browser has a randomized fingerprint</td></tr>
+</tbody>
+</table>
+</div>
+<p>This first run on real devices also showed a mistake. ro's Safari name carried a patch number: <code>Version/27.2.1</code>. Safari itself sends <code>Version/27.2</code>. That one number made ro rare: about one browser in 63,000 in EFF's sample. Safari's own name is shared by about one browser in 47. The next build of ro sends <code>Version/27.2</code>, like Safari. A fresh reading on real devices will replace this note.</p>
 
 <h2 id="why">Why ro scores this way</h2>
 <p>Some of this comes from Apple, and some from ro.</p>
@@ -151,9 +171,9 @@
 <ul>
 <li><strong>Your IP address.</strong> Every site you visit sees it. ro does not hide it. Use a VPN or Tor for that. ro is not built for anonymity.</li>
 <li><strong>What a site does on its own servers.</strong> A blocker cannot block that. For example, a shop can set a price from your account or your IP address. That is &ldquo;surveillance pricing&rdquo;, and no browser can stop it on the server. ro limits the tracking across sites that feeds it.</li>
-<li><strong>Some facts still tell.</strong> Screen size, time zone and fonts still tell sites something. See the table above.</li>
+<li><strong>Some facts still tell.</strong> Screen size, time zone and fonts still tell sites something. See the table above. EFF reads the size of the page area, not the screen. On a real iPad, that size was unique in EFF's sample.</li>
 <li><strong>The fingerprint result comes from Apple.</strong> The randomizing is done by Apple's engine, not by ro's own code. It depends on your system version.</li>
-<li><strong>One Mac, one day.</strong> The fingerprint numbers describe one Mac on one day. We measured iPhone and iPad in simulators, and a simulator cannot give fingerprint numbers. We will add a measurement on real devices.</li>
+<li><strong>One Mac, one day.</strong> The fingerprint numbers describe one Mac on one day. A simulator cannot give fingerprint numbers. On a real iPhone and iPad we print only EFF's verdicts, for now.</li>
 </ul>
 
 <h2 id="no-faking">Why we do not fake more values</h2>

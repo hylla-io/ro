@@ -56,13 +56,34 @@ test('the checks name first and second launches as separate rows', () => {
   assert.equal(allChecks(run).find((c) => c.id === 'iphone-cyt').observed, 'see screenshot');
 });
 
+test('the user agent names Safari\'s major.minor only, and is compared with Safari\'s own', () => {
+  const ids = (run, kind = 'iphone') => Object.fromEntries(allChecks(run).filter((c) => c.id.startsWith(`${kind}-ua`)).map((c) => [c.id, [c.observed, c.pass]]));
+  assert.deepEqual(ids(results()), {
+    'iphone-ua-version': ['Version/27.3', true],
+    'iphone-ua': ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1', true],
+    'iphone-ua-safari': ['yes', true],
+  });
+  const patch = results();
+  const ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Mobile/15E148 Safari/604.1';
+  patch.devices.iphone.launches.second.userAgent = { header: ua, navigator: ua };
+  const seen = ids(patch);
+  assert.deepEqual(seen['iphone-ua-version'], ['Version/27.3.1', false]);
+  assert.equal(seen['iphone-ua'][1], false);
+  assert.equal(seen['iphone-ua-safari'][1], false);
+  const runtime = results({ devices: { iphone: { ...device('iphone'), runtime: 'iOS 27.2.1' }, ipad: null } });
+  assert.equal(allChecks(runtime).find((c) => c.id === 'iphone-ua-version').expected, 'Version/27.2');
+  const unread = results({ devices: { iphone: device('iphone', { safari: null }), ipad: null } });
+  assert.deepEqual(ids(unread)['iphone-ua-safari'], ['could not read Safari', null]);
+});
+
 test('the summary says what passed and what failed in plain words', () => {
   const run = results({ devices: { iphone: device('iphone', { first: 'load' }), ipad: null } });
   const lines = summarize(run);
   assert.equal(lines[0], 'Measured on 21 December 2026, ro 0.0.1 at abc.');
-  assert.ok(lines.includes('iPhone (iPhone 18 Pro, iOS 27.3): trackers on first launch not blocked; on second launch blocked.'));
+  assert.ok(lines.includes('iPhone (iPhone 18 Pro, iOS 27.3): trackers on the first page of a fresh install not blocked (first page 5.1 s after launch); on the second launch blocked (first page 1.3 s after launch).'));
+  assert.ok(lines.includes('iPhone, Safari\'s user agent: Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1'));
   assert.ok(lines.includes('iPad: not measured.'));
-  assert.ok(lines.some((l) => l.startsWith('  FAILED  iPhone: known trackers blocked, controls loaded (first launch after install)')));
+  assert.ok(lines.includes('  FAILED  iPhone: first page of a fresh install: trackers blocked: expected yes, got no (not blocked); first page 5.1 s after launch'));
   assert.ok(lines.some((l) => l.startsWith('  NOT READ  iPhone: EFF verdicts (screenshot-only)')));
 });
 

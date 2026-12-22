@@ -48,9 +48,20 @@ On the Mac, in a real ro window:
 
 In each simulator:
 
-- The browser name, the signal and the trackers, on the very first launch
-  after installing and again on the second launch. These are two separate
-  rows.
+- The trackers on the first page of a fresh install, and the seconds from
+  launch to that page. ro holds pages at launch until its blocking rules are
+  ready (at most 20 seconds), so this page should be blocked, and on a fresh
+  install it comes a few seconds later than on the second launch. The run
+  waits up to 90 seconds for it and keeps the app open until it comes.
+- The browser name, the signal and the trackers again on the second launch.
+  The two launches are separate rows.
+- That the browser name's `Version/x.y` has exactly two numbers and they
+  are the simulator system's major and minor version.
+- Safari's own browser name on the same simulator: the run opens a local
+  page in the simulator's Safari with `xcrun simctl openurl` and reads the
+  name Safari sent. ro's name must be the same, letter for letter. If Safari
+  does not load the page (a first-run screen, say), the row says "could not
+  read Safari" and is not counted as a failure.
 - Cover Your Tracks runs too. Its verdicts are kept as screenshots only (see
   the limits).
 
@@ -159,9 +170,10 @@ when it could not run.
   - `date`, `ro`, `model`, `runtime` (such as "iOS 27.3"), `udid`;
   - `launches.first` and `launches.second`: `null` or `userAgent`
     (`header`, `navigator`), `gpc` (`header`, `navigator`), `platform`,
-    `trackers` (a probe set), `screenshot`. On the first launch the page
-    loads itself again every two seconds until the trackers are blocked;
-    `becameBlocked` (`attempt`, `afterMs`) says when, or is `null`;
+    `trackers` (a probe set), `firstPageMs` (from the launch to the page's
+    request, or `null`), `screenshot`;
+  - `safari`: `userAgent` (the name the simulator's own Safari sent, or
+    `null` when it could not be read) and `read`;
   - `cyt`: `source` (`machine`, `read-by-hand`, `screenshot-only` or
     `not-run`), `verdicts` (`null` unless read), `reachedResults`,
     `screenshots`;

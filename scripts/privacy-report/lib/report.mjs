@@ -23,9 +23,23 @@ export function runtimeVersion(runtime) {
   return match ? match[1] : null;
 }
 
+/** Safari's version for a system: its major and minor numbers ("27.2.1" -> "27.2", "27" -> "27.0"). */
+export function safariVersion(runtime) {
+  const version = runtimeVersion(runtime);
+  if (!version) return null;
+  const [major, minor = '0'] = version.split('.');
+  return `${major}.${minor}`;
+}
+
+/** The "Version/x.y" number a user agent names, or null. */
+export function userAgentVersion(userAgent) {
+  const match = /\bVersion\/([^\s]+)/.exec(String(userAgent ?? ''));
+  return match ? match[1] : null;
+}
+
 /** Whether a phone's user agent is the one Safari sends on that device and system. */
 export function phoneUserAgentMatchesSafari(kind, runtime, userAgent) {
-  const version = runtimeVersion(runtime);
+  const version = safariVersion(runtime);
   if (!version || !userAgent) return false;
   const v = version.replace(/\./g, '\\.');
   const pattern = kind === 'iphone'
@@ -111,22 +125,39 @@ function describeGpc(seen) {
   return `${seen.header === null ? 'no Sec-GPC' : `Sec-GPC: ${seen.header}`}, ${String(seen.navigator)}`;
 }
 
+/** "5.1 s", or null when the time is unknown. */
+export function secondsText(ms) {
+  return Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : null;
+}
+
 /** The pass or fail lines for one simulator. */
 export function deviceChecks(kind, device) {
   const out = [];
   if (!device) return out;
   const name = kind === 'iphone' ? 'iPhone' : 'iPad';
-  for (const [launch, label] of [['first', 'first launch after install'], ['second', 'second launch']]) {
-    const seen = device.launches?.[launch];
-    if (seen === undefined) continue;
-    const outcome = trackerOutcome(seen?.trackers ?? null);
-    const later = seen?.becameBlocked ? ` (blocked ${Math.round(seen.becameBlocked.afterMs / 1000)} s later)` : '';
-    out.push(check(`${kind}-trackers-${launch}`, `${name}: known trackers blocked, controls loaded (${label})`, 'blocked', `${outcome}${later}`, seen ? outcome === 'blocked' : null));
+  const first = device.launches?.first;
+  if (first !== undefined) {
+    const outcome = trackerOutcome(first?.trackers ?? null);
+    const time = secondsText(first?.firstPageMs);
+    const observed = first ? `${outcome === 'blocked' ? 'yes' : `no (${outcome})`}${time ? `; first page ${time} after launch` : ''}` : 'no page';
+    out.push(check(`${kind}-trackers-first`, `${name}: first page of a fresh install: trackers blocked`, 'yes', observed, first ? outcome === 'blocked' : null));
+  }
+  const second = device.launches?.second;
+  if (second !== undefined) {
+    const outcome = trackerOutcome(second?.trackers ?? null);
+    out.push(check(`${kind}-trackers-second`, `${name}: known trackers blocked, controls loaded (second launch)`, 'blocked', outcome, second ? outcome === 'blocked' : null));
   }
   const later = device.launches?.second;
   if (later) {
     const ua = later.userAgent ?? {};
+    const want = safariVersion(device.runtime);
+    const got = userAgentVersion(ua.header);
+    out.push(check(`${kind}-ua-version`, `${name}: user agent's Version/ is the system's major.minor`, want ? `Version/${want}` : 'a runtime version', got ? `Version/${got}` : 'none', !!want && got === want && /^\d+\.\d+$/.test(got)));
     out.push(check(`${kind}-ua`, `${name}: user agent is Safari's for ${device.runtime}`, 'Safari\'s form', ua.header, ua.header === ua.navigator && phoneUserAgentMatchesSafari(kind, device.runtime, ua.header)));
+    if (device.safari) {
+      const safari = device.safari.userAgent;
+      out.push(check(`${kind}-ua-safari`, `${name}: same user agent as Safari on this device`, safari ?? 'Safari\'s', safari ? (safari === ua.header ? 'yes' : `no: ro sends ${ua.header}`) : 'could not read Safari', safari ? safari === ua.header : null));
+    }
     out.push(check(`${kind}-gpc`, `${name}: Sec-GPC sent and navigator.globalPrivacyControl true`, 'Sec-GPC: 1, true', describeGpc(later.gpc), later.gpc?.header === '1' && later.gpc?.navigator === true));
   }
   const cyt = device.cyt;
@@ -190,6 +221,7 @@ function validateDevice(device, at, errors) {
     else if (seen !== null) validateProbeSet(seen.trackers, `${at}.launches.${launch}.trackers`, errors);
   }
   if (!['machine', 'read-by-hand', 'screenshot-only', 'not-run'].includes(device.cyt?.source)) errors.push(`${at}.cyt.source: unknown`);
+  if (device.safari !== undefined && (typeof device.safari !== 'object' || !isNullableString(device.safari?.userAgent))) errors.push(`${at}.safari.userAgent: not text or null`);
 }
 
 /** Problems with a results.json or a published data file; empty when it is fine. */
@@ -312,10 +344,17 @@ export function summarize(results) {
       lines.push(`${name}: not measured.`);
       continue;
     }
-    const became = device.launches.first?.becameBlocked;
-    const first = device.launches.first ? `${trackerOutcome(device.launches.first.trackers)}${became ? ` (blocked ${Math.round(became.afterMs / 1000)} s later)` : ''}` : 'not measured';
-    const second = device.launches.second ? trackerOutcome(device.launches.second.trackers) : 'not measured';
-    lines.push(`${name} (${device.model}, ${device.runtime}): trackers on first launch ${first}; on second launch ${second}.`);
+    const at = (launch) => {
+      const time = secondsText(device.launches[launch]?.firstPageMs);
+      return time ? ` (first page ${time} after launch)` : '';
+    };
+    const first = device.launches.first ? `${trackerOutcome(device.launches.first.trackers)}${at('first')}` : 'not measured';
+    const second = device.launches.second ? `${trackerOutcome(device.launches.second.trackers)}${at('second')}` : 'not measured';
+    lines.push(`${name} (${device.model}, ${device.runtime}): trackers on the first page of a fresh install ${first}; on the second launch ${second}.`);
+    if (device.launches.second) {
+      lines.push(`${name}, ro's user agent:    ${device.launches.second.userAgent?.header ?? 'not read'}`);
+      if (device.safari) lines.push(`${name}, Safari's user agent: ${device.safari.userAgent ?? 'could not read Safari'}`);
+    }
   }
   lines.push(failed.length === 0 ? `All ${checks.length - unknown.length} checks passed.` : `${failed.length} of ${checks.length - unknown.length} checks failed:`);
   for (const c of failed) lines.push(`  FAILED  ${c.label}: expected ${c.expected}, got ${c.observed}`);
@@ -382,6 +421,7 @@ export function diffPublished(old, results) {
       changed(section, `trackers, ${launch} launch`, a.launches?.[launch] ? trackerOutcome(a.launches[launch].trackers) : null, b.launches?.[launch] ? trackerOutcome(b.launches[launch].trackers) : null);
     }
     changed(section, 'user agent', a.launches?.second?.userAgent?.header ?? null, b.launches?.second?.userAgent?.header ?? null);
+    changed(section, 'Safari\'s user agent', a.safari?.userAgent ?? null, b.safari?.userAgent ?? null);
     changed(section, 'Sec-GPC', a.launches?.second?.gpc?.header ?? null, b.launches?.second?.gpc?.header ?? null);
     changed(section, 'EFF verdicts', a.cyt?.verdicts ?? null, b.cyt?.verdicts ?? null);
     lines.push(section.length ? `${name} (published ${a.date}, now ${b.date}):` : `${name}: same as published on ${a.date}.`, ...section);

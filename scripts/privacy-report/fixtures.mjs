@@ -32,21 +32,23 @@ const probes = (trackers, controls = 'load') => ({
   'local-control-pixel': { kind: 'control', host: 'local', result: controls, ms: 5 },
 });
 
-export function launch(trackers = 'error', kind = 'iphone', version = '27.3') {
+export function launch(trackers = 'error', kind = 'iphone', version = '27.3', firstPageMs = 1300) {
   const ua = kind === 'iphone'
     ? `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Mobile/15E148 Safari/604.1`
     : `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`;
-  return { userAgent: { header: ua, navigator: ua }, gpc: { header: '1', navigator: true }, platform: kind === 'iphone' ? 'iPhone' : 'MacIntel', trackers: probes(trackers) };
+  return { userAgent: { header: ua, navigator: ua }, gpc: { header: '1', navigator: true }, platform: kind === 'iphone' ? 'iPhone' : 'MacIntel', trackers: probes(trackers), firstPageMs };
 }
 
-export function device(kind, { first = 'error', verdicts = null, date = '2026-12-21' } = {}) {
+export function device(kind, { first = 'error', verdicts = null, date = '2026-12-21', safari = 'same' } = {}) {
+  const ours = launch('error', kind).userAgent.header;
   return {
     date,
     ro: { version: '0.0.1', commit: 'abc' },
     model: kind === 'iphone' ? 'iPhone 18 Pro' : 'iPad Pro 13-inch (M5)',
     runtime: 'iOS 27.3',
     udid: '11111111-2222-3333-4444-555555555555',
-    launches: { first: first ? launch(first, kind) : null, second: launch('error', kind) },
+    launches: { first: first ? launch(first, kind, '27.3', 5100) : null, second: launch('error', kind) },
+    safari: { userAgent: safari === 'same' ? ours : safari, read: safari !== null },
     cyt: verdicts
       ? { source: 'read-by-hand', verdicts, reachedResults: true }
       : { source: 'screenshot-only', verdicts: null, reachedResults: true, screenshots: ['a.png'] },

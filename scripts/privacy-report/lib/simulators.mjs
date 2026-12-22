@@ -5,7 +5,8 @@
 //
 // Pages are opened the way release-smoke.sh opens one: the app's saved tabs
 // (tabs.json) name the page before a launch. The probe page reports to the
-// local server as data. Cover Your Tracks' verdicts can only be seen on the
+// local server as data. Safari's own browser name is read by opening a local
+// page in the simulator's Safari with `simctl openurl`. Cover Your Tracks' verdicts can only be seen on the
 // screen there, so they are kept as screenshots, not read.
 
 import { spawnSync } from 'node:child_process';
@@ -146,28 +147,35 @@ function savedCytPath(support) {
   return seen;
 }
 
-/** The first later try of a repeating probe page whose trackers were blocked, or null after ms. */
-async function firstBlockedTry(server, tag, ms) {
-  const first = server.reportTimes.get(tag) ?? server.now();
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    for (let attempt = 2; server.reports.has(`${tag}-try${attempt}`); attempt += 1) {
-      const key = `${tag}-try${attempt}`;
-      if (trackerOutcome(probeSet(server.reports.get(key))) === 'blocked') {
-        return { attempt, afterMs: server.reportTimes.get(key) - first };
-      }
-    }
-    await sleep(1000);
-  }
-  return null;
-}
-
 function must(result, what) {
   if (result.code !== 0) throw new Error(`${what}: ${result.stderr.trim() || `exit ${result.code}`}`);
   return result.stdout;
 }
 
-/** One simulator: two probe launches (first after install, then a second), then Cover Your Tracks. */
+/** How long a launch may take to show its first page: past the app's 20 s wait for its rules, plus the probes' own 12 s. */
+export const FIRST_PAGE_LIMIT_MS = 90_000;
+/** How long Safari may take to open the page that reads its name. */
+const SAFARI_LIMIT_MS = 45_000;
+const SAFARI = 'com.apple.mobilesafari';
+
+/**
+ * Opens the local page that reads a browser's name in the simulator's own
+ * Safari, with `simctl openurl`, and gives back the User-Agent header it
+ * sent, or null when Safari did not load the page (a first-run screen, say).
+ */
+export async function readSafariUserAgent({ simctl, sim, server, log = () => {} }) {
+  const tag = `${sim.kind}-safari`;
+  const opened = simctl(['openurl', sim.udid, `${server.bases.ip}ua?tag=${tag}`], { timeoutMs: 60_000 });
+  if (opened.code !== 0) {
+    log(`${sim.kind}: could not open Safari: ${opened.stderr.trim() || `exit ${opened.code}`}`);
+    return null;
+  }
+  const request = await server.waitRequest('ua', tag, SAFARI_LIMIT_MS);
+  simctl(['terminate', sim.udid, SAFARI], { timeoutMs: 30_000 });
+  return request?.userAgent ?? null;
+}
+
+/** One simulator: two probe launches (first after install, then a second), Safari's own name, then Cover Your Tracks. */
 export async function measureDevice({ simctl, sim, plan, app, bundleId, server, outDir, ro, today, log }) {
   const device = {
     date: today,
@@ -176,6 +184,7 @@ export async function measureDevice({ simctl, sim, plan, app, bundleId, server, 
     runtime: plan.runtime,
     udid: sim.udid,
     launches: { first: null, second: null },
+    safari: { userAgent: null, read: false },
     cyt: { source: 'not-run', verdicts: null, reachedResults: null, screenshots: [] },
     files: { screenshots: [] },
     errors: [],
@@ -196,34 +205,35 @@ export async function measureDevice({ simctl, sim, plan, app, bundleId, server, 
     const support = path.join(data, 'Library', 'Application Support', bundleId);
     for (const launch of ['first', 'second']) {
       const tag = `${sim.kind}-${launch}`;
-      // The first launch's page loads itself again until the trackers are
-      // blocked, which shows when the blocker became ready, and keeps the app
-      // open long enough to finish its rules before the second launch.
-      seedTabs(support, `${server.bases.ip}probe?tag=${tag}${launch === 'first' ? '&repeat=1' : ''}`, 'ro privacy report');
+      // On the first launch the app makes its blocking rules, and holds
+      // pages until they are ready (at most 20 s). The page is asked for
+      // once; the time from launch to its request is the wait people see.
+      seedTabs(support, `${server.bases.ip}probe?tag=${tag}`, 'ro privacy report');
+      const launchedAt = server.now();
       must(simctl(['launch', sim.udid, bundleId], { timeoutMs: 60_000 }), 'the app did not start');
-      const report = await server.waitReport(tag, 60_000);
+      // The app stays open until its page has reported, or the limit passed.
+      const report = await server.waitReport(tag, FIRST_PAGE_LIMIT_MS);
       const request = server.pageRequest(tag);
       const screenshot = shot(`${sim.kind}-${launch}-launch.png`);
-      let becameBlocked = null;
-      if (launch === 'first' && report && trackerOutcome(probeSet(report)) !== 'blocked') {
-        becameBlocked = await firstBlockedTry(server, tag, 90_000);
-        log(`${sim.kind}, first launch: trackers ${becameBlocked ? `blocked from try ${becameBlocked.attempt}, ${Math.round(becameBlocked.afterMs / 1000)} s after the first page` : 'still not blocked after 90 s'}`);
-        await sleep(5000);
-      }
       simctl(['terminate', sim.udid, bundleId], { timeoutMs: 30_000 });
+      const firstPageMs = request ? Math.max(0, request.t - launchedAt) : null;
       device.launches[launch] = report || request
         ? {
             userAgent: { header: request?.userAgent ?? null, navigator: report?.userAgent ?? null },
             gpc: { header: request?.gpc ?? null, navigator: report?.globalPrivacyControl ?? null },
             platform: report?.platform ?? null,
             trackers: probeSet(report),
-            ...(launch === 'first' ? { becameBlocked } : {}),
+            firstPageMs,
             screenshot,
           }
         : null;
-      log(`${sim.kind}, ${launch} launch: ${report ? 'the probe page reported' : 'no report from the probe page'}`);
+      const outcome = trackerOutcome(probeSet(report));
+      log(`${sim.kind}, ${launch} launch: ${report ? `trackers ${outcome}` : 'no report from the probe page'}${firstPageMs === null ? '' : `; first page ${(firstPageMs / 1000).toFixed(1)} s after launch`}`);
       await sleep(1500);
     }
+    device.safari.userAgent = await readSafariUserAgent({ simctl, sim, server, log });
+    device.safari.read = device.safari.userAgent !== null;
+    log(`${sim.kind}, Safari: ${device.safari.read ? 'its browser name was read' : 'could not read Safari'}`);
     seedTabs(support, CYT_URL, 'Cover Your Tracks');
     must(simctl(['launch', sim.udid, bundleId], { timeoutMs: 60_000 }), 'the app did not start');
     device.cyt.source = 'screenshot-only';

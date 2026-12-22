@@ -57,11 +57,11 @@ export async function startServer({ log = () => {} } = {}) {
     const { ip, name } = bases();
     switch (path) {
       case 'probe':
-        return html(probePage(tag ?? 'untagged', {
-          light: url.searchParams.get('light') === '1',
-          repeat: url.searchParams.get('repeat') === '1',
-          attempt: Math.max(1, Math.min(Number(url.searchParams.get('try')) || 1, 1000)),
-        }));
+        return html(probePage(tag ?? 'untagged', { light: url.searchParams.get('light') === '1' }));
+      case 'ua':
+        // Opened in another browser (Safari in a simulator): only its
+        // request's User-Agent header is wanted, kept in requests.
+        return html(page('ro privacy report: browser name', '<p>Read. This page can be closed.</p>'));
       case 'pixel.gif':
         res.writeHead(200, { 'content-type': 'image/gif', 'cache-control': 'no-store' });
         return res.end(GIF);
@@ -149,6 +149,15 @@ export async function startServer({ log = () => {} } = {}) {
         });
         waiters.set(tag, list);
       });
+    },
+    /** The first request for a path and tag, or null after ms. */
+    async waitRequest(path, tag, ms) {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        const found = requests.find((r) => r.path === path && r.tag === tag);
+        if (found || Date.now() >= deadline) return found ?? null;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
     },
     /** The document request for a probe page tag. */
     pageRequest(tag) {

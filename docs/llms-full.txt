@@ -223,7 +223,7 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 
 - The room has open pages, so ro asks first: they reload, and you may be signed out there.
 - Click Change.
-- Open Edit Room for Work again: under Sign-ins, it now says Work.
+- Edit Room stays open, and under Sign-ins it now says Work.
 
 #### 4. Sites in the Work room keep their own sign-ins, and…
 

@@ -9,6 +9,7 @@ import { revision, spaceFixture, tabFixture } from "$shared/testing/fixtures";
 import { tabs } from "$domain/tabs";
 import { uiCommands } from "$domain/ui-commands";
 import SidebarBody from "../components/SidebarBody.svelte";
+import StoreAskDialog from "../components/StoreAskDialog.svelte";
 import { sidebarTree } from "../lib/sidebar-model";
 import * as requests from "../lib/space-requests.svelte";
 
@@ -24,6 +25,10 @@ const native = vi.hoisted(() => ({
   setEssential: vi.fn(),
   leaveSplit: vi.fn(),
   dragOver: vi.fn(),
+  answer: vi.fn(),
+  protect: vi.fn(),
+  agentRoom: vi.fn(),
+  agentKeys: vi.fn(),
 }));
 
 vi.mock("$shared/ipc/bindings", async () => {
@@ -43,6 +48,12 @@ vi.mock("$shared/ipc/bindings", async () => {
     tabsLeaveSplit: native.leaveSplit.mockImplementation(ok),
     tabDragOver: native.dragOver.mockImplementation(async () => undefined),
     keymapEntries: async () => [],
+    spacesAnswer: native.answer.mockImplementation(ok),
+    spacesSetProtection: native.protect.mockImplementation(ok),
+    chromeModal: async () => {},
+    // One computer, as on most Macs, unless a test names more.
+    roomAgentWork: native.agentRoom,
+    roomKeySetSet: native.agentKeys,
   });
 });
 
@@ -109,6 +120,8 @@ async function editStudio(screen: Awaited<ReturnType<typeof mount>>) {
 }
 
 afterEach(() => {
+  native.agentRoom.mockReset();
+  native.agentKeys.mockReset();
   tabs.dispose();
   uiCommands.dispose();
   vi.clearAllMocks();
@@ -390,6 +403,145 @@ test("deleting asks first and says how many tabs will close", async () => {
   expect(native.remove).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Delete Room" }).click();
   expect(native.remove).toHaveBeenCalledWith("studio");
+});
+
+/** The question native asks before a room's open pages reload in other
+ *  sign-ins. The shell shows it over the window, outside the panel. */
+const CHANGE_ASK = {
+  ask: "9",
+  kind: "change",
+  tab: null,
+  pages: 3,
+  space: "studio",
+  space_name: "Studio",
+} as const;
+const WORK_SIGN_INS = [{ id: "w", name: "Work", spaces: [] }];
+
+test("Change in the question over Edit Room changes the sign-ins and keeps Edit Room open", async () => {
+  const screen = await mount();
+  await render(StoreAskDialog);
+  project({ login_sets: WORK_SIGN_INS });
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
+  await editStudio(screen);
+  const picker = screen.getByRole("combobox", { name: "Sign-ins" });
+  await picker.selectOptions("Work");
+  await expect.poll(() => native.update.mock.calls.at(-1)?.[3]).toEqual({ kind: "set", id: "w" });
+  // Native asks first, since the room has open pages.
+  project({ login_sets: WORK_SIGN_INS, store_ask: CHANGE_ASK });
+  native.answer.mockImplementationOnce(async () => {
+    project({
+      login_sets: WORK_SIGN_INS,
+      spaces: [HOME, { ...STUDIO, login: "w" }],
+      store_ask: null,
+    });
+    return { accepted: true, operation_id: null };
+  });
+  const ask = page.getByRole("alertdialog", { name: "Use other sign-ins in Studio?" });
+  await ask.getByRole("button", { name: "Change" }).click();
+  expect(native.answer).toHaveBeenCalledWith("9", true);
+  await expect.element(ask).not.toBeInTheDocument();
+  // The press on Change was inside a question Edit Room asked for: it stays.
+  await expect
+    .element(screen.getByRole("button", { name: "Rooms — Home" }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+  await expect
+    .poll(() => (picker.element() as HTMLSelectElement).selectedOptions[0]?.text)
+    .toBe("Work");
+});
+
+test("Cancel in the question over Edit Room keeps Edit Room open on the sign-ins it had", async () => {
+  const screen = await mount();
+  await render(StoreAskDialog);
+  project({ login_sets: WORK_SIGN_INS });
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
+  await editStudio(screen);
+  const picker = screen.getByRole("combobox", { name: "Sign-ins" });
+  project({ login_sets: WORK_SIGN_INS, store_ask: CHANGE_ASK });
+  native.answer.mockImplementationOnce(async () => {
+    project({ login_sets: WORK_SIGN_INS, store_ask: null });
+    return { accepted: true, operation_id: null };
+  });
+  const ask = page.getByRole("alertdialog", { name: "Use other sign-ins in Studio?" });
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  expect(native.answer).toHaveBeenCalledWith("9", false);
+  await expect.element(ask).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+  await expect
+    .poll(() => (picker.element() as HTMLSelectElement).selectedOptions[0]?.text)
+    .toBe("Main");
+});
+
+test("Escape in the question over Edit Room answers the question and leaves Edit Room open", async () => {
+  const screen = await mount();
+  await render(StoreAskDialog);
+  project({ login_sets: WORK_SIGN_INS });
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
+  await editStudio(screen);
+  project({ login_sets: WORK_SIGN_INS, store_ask: CHANGE_ASK });
+  native.answer.mockImplementationOnce(async () => {
+    project({ login_sets: WORK_SIGN_INS, store_ask: null });
+    return { accepted: true, operation_id: null };
+  });
+  const ask = page.getByRole("alertdialog", { name: "Use other sign-ins in Studio?" });
+  await expect.element(ask.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => native.answer.mock.calls).toEqual([["9", false]]);
+  await expect.element(ask).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+  expect(native.update).not.toHaveBeenCalled();
+});
+
+test("each question inside Edit Room keeps it open when answered", async () => {
+  const forget = {
+    option: "forget_on_quit",
+    choice: "inherit",
+    app_default: false,
+    on: false,
+    forced_by_strict: false,
+  } as const;
+  const room = {
+    computers: [
+      { id: "mac", name: "my-mac", kind: "mac", state: "this_computer", allowed: false },
+      { id: "studio-mac", name: "my-studio", kind: "mac", state: "awake", allowed: true },
+    ],
+    runner: null,
+    fallback: { kind: "usual" },
+    now: { kind: "here" },
+    failed: false,
+    key_set: null,
+    key_sets: [{ id: "k", name: "Team keys", standing: { kind: "here" } }],
+  } as const;
+  native.agentRoom.mockResolvedValue(room);
+  native.agentKeys.mockResolvedValue({ ...room, key_set: "k" });
+  const screen = await mount();
+  project({ spaces: [HOME, { ...STUDIO, protection: [forget] }] });
+  await screen.getByRole("button", { name: "Rooms — Home" }).click();
+  await editStudio(screen);
+  const chip = screen.getByRole("button", { name: "Rooms — Home" });
+  const stillOpen = async () => {
+    await expect.element(chip).toHaveAttribute("aria-expanded", "true");
+    await expect.element(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
+  };
+
+  // "Forget this room on quit?"
+  await screen.getByRole("switch", { name: "Forget on quit" }).click();
+  const question = screen.getByRole("alertdialog", { name: "Forget this room on quit?" });
+  await question.getByRole("button", { name: "Turn on" }).click();
+  expect(native.protect).toHaveBeenCalledWith("studio", "forget_on_quit", "on");
+  await expect.element(question).not.toBeInTheDocument();
+  await stillOpen();
+
+  // The agent-work and keys groups.
+  await screen.getByRole("radio", { name: "Team keys" }).click();
+  await expect.poll(() => native.agentKeys.mock.calls).toEqual([["studio", "k"]]);
+  await stillOpen();
+
+  // Delete asks inside the panel too.
+  await screen.getByRole("button", { name: "Delete…" }).click();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(native.remove).not.toHaveBeenCalled();
+  await stillOpen();
 });
 
 test("New Space makes one at once, with no icon, and opens it to be named", async () => {

@@ -41,14 +41,22 @@
     });
   });
 
+  // A modal dialog over the window, such as the question before a room's
+  // sign-ins change, is asked on the panel's behalf: what happens in it is
+  // not a press outside the panel, and its Escape is its own.
+  const inModal = (target: EventTarget | null) =>
+    target instanceof Element && target.closest("dialog:modal") !== null;
+
   // Closing on the press, as every panel in the column does: a press anywhere
-  // but the panel and the chip that toggles it, the rest of the bar included.
+  // but the panel, the chip that toggles it and a modal dialog over them, the
+  // rest of the bar included.
   $effect(() => {
     if (!flow.open) return;
     const outside = (event: PointerEvent) => {
       const target = event.target;
-      if (!(target instanceof Node) || !(panel?.contains(target) || chip?.contains(target)))
-        flow.dismiss();
+      if (!(target instanceof Node)) return flow.dismiss();
+      if (panel?.contains(target) || chip?.contains(target) || inModal(target)) return;
+      flow.dismiss();
     };
     const away = () => flow.dismiss();
     // WebKit does not focus a pressed button, so Escape is heard window-wide.
@@ -57,7 +65,8 @@
         event.key !== "Escape" ||
         event.isComposing ||
         event.keyCode === 229 ||
-        event.defaultPrevented
+        event.defaultPrevented ||
+        inModal(event.target)
       )
         return;
       // The panel owns Escape ahead of the selection beneath it, regardless

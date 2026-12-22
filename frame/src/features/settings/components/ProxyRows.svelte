@@ -9,6 +9,15 @@
   import SettingsRow from "$shared/ui/SettingsRow";
 
   let mode = $derived(preferences.value("network.proxy"));
+  // What the proxy covers comes first: web pages, not every request ro makes.
+  // Sentences in Chinese and Japanese run on with no space between them.
+  const join = (first: string, then: string) =>
+    /[。！？]$/.test(first) ? first + then : `${first} ${then}`;
+  const help = $derived(
+    IS_WINDOWS
+      ? join(m.pref_network_proxy_scope_windows(), m.pref_network_proxy_help_windows())
+      : join(m.pref_network_proxy_scope_mac(), m.pref_network_proxy_help_mac()),
+  );
   let saved = $derived(preferences.value("network.proxy-address"));
   let draft = $state(untrack(() => preferences.value("network.proxy-address")));
   let editing = $state(false);
@@ -29,11 +38,7 @@
   }
 </script>
 
-<SettingsRow
-  settingId="network.proxy"
-  title={m.pref_network_proxy()}
-  description={IS_WINDOWS ? m.pref_network_proxy_help_windows() : m.pref_network_proxy_help_mac()}
->
+<SettingsRow settingId="network.proxy" title={m.pref_network_proxy()} description={help}>
   <Select
     label={m.pref_network_proxy()}
     labelHidden

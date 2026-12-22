@@ -50,9 +50,8 @@ export default tutorial({
         },
         { say: "Click Change.", do: async (page, kit) => kit.tap(mac(page).getByRole("alertdialog", { name: "Use other sign-ins in Work?" }).getByRole("button", { name: "Change" })) },
         {
-          say: "Open Edit Room for Work again: under Sign-ins, it now says Work.",
+          say: "Edit Room stays open, and under Sign-ins it now says Work.",
           do: async (page, kit) => {
-            await openEditRoom(page, kit, "Work");
             const picker = editor(page).getByRole("combobox", { name: "Sign-ins" });
             await kit.until("the room uses the Work sign-ins", async () => (await picker.evaluate((e) => (e as HTMLSelectElement).selectedOptions[0]?.text ?? "")) === "Work");
             await kit.see(picker);

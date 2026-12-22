@@ -2,7 +2,10 @@
 // made, whatever step fails, and never names any other simulator.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PREFIX, cleanupSimulators, pickDevice, withTemporarySimulators } from './lib/simulators.mjs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { PREFIX, ROUNDED_SETTINGS, cleanupSimulators, measureSizes, pickDevice, withTemporarySimulators } from './lib/simulators.mjs';
 
 const OTHERS = {
   'AAAAAAAA-0000-0000-0000-000000000001': 'iPhone 17 Pro',
@@ -99,4 +102,26 @@ test('the newest iOS and a Pro model are picked', () => {
   assert.deepEqual(pickDevice(listing, 'iphone'), { kind: 'iphone', deviceTypeId: 'iPhone-18-Pro', model: 'iPhone 18 Pro', runtimeId: 'r-27-3', runtime: 'iOS 27.3' });
   assert.equal(pickDevice(listing, 'ipad').model, 'iPad Pro 13-inch (M5)');
   assert.equal(pickDevice({ runtimes: [] }, 'ipad'), null);
+});
+
+test('the page size is read with rounding off, then on from the saved settings', async () => {
+  const support = path.join(mkdtempSync(path.join(tmpdir(), 'ro-sizes-')), 'support');
+  const settingsAtLaunch = [];
+  const simctl = (args) => {
+    if (args[0] === 'launch') {
+      const file = path.join(support, 'settings.json');
+      settingsAtLaunch.push(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null);
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const seen = { 'ipad-size-off': [1056, 975], 'ipad-size-on': [1000, 900] };
+  const server = { bases: { ip: 'http://127.0.0.1:1/x/' }, waitReport: async (tag) => ({ size: { inner: seen[tag] } }) };
+  try {
+    const sizes = await measureSizes({ simctl, sim: { kind: 'ipad', udid: 'U' }, bundleId: 'b', support, server });
+    assert.deepEqual(sizes, { off: { inner: [1056, 975] }, on: { inner: [1000, 900] } });
+    assert.deepEqual(settingsAtLaunch, [null, ROUNDED_SETTINGS]);
+    assert.match(readFileSync(path.join(support, 'tabs.json'), 'utf8'), /probe\?tag=ipad-size-on&light=1/);
+  } finally {
+    rmSync(path.dirname(support), { recursive: true, force: true });
+  }
 });

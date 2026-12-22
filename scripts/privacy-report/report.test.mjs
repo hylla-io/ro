@@ -1,7 +1,7 @@
 // The report's data: schema checks, the public view, merging, summary and diff.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allChecks, diffPublished, mergePublished, publicSection, summarize, trackerOutcome, validate, HIDDEN } from './lib/report.mjs';
+import { allChecks, diffPublished, isCommonSize, mergePublished, publicSection, sizeChecks, summarize, trackerOutcome, validate, HIDDEN } from './lib/report.mjs';
 import { cyt, device, results } from './fixtures.mjs';
 
 test('a complete run matches the schema; broken ones say what is wrong', () => {
@@ -103,4 +103,36 @@ test('the diff lists only what changed', () => {
     '  trackers, first launch: blocked -> partly blocked',
   ]);
   assert.deepEqual(diffPublished(null, next), ['Nothing is published yet, so there is nothing to compare.']);
+});
+
+test('a common size is one the rounding gives', () => {
+  // [name, size, options, common]
+  const cases = [
+    ['a wide page in steps of 200 and 100', [1000, 900], {}, true],
+    ['wide but off the step', [1100, 900], {}, false],
+    ['middle width in steps of 100', [600, 700], {}, true],
+    ['narrow in steps of 50', [350, 700], {}, true],
+    ['height off the step', [1000, 950], {}, false],
+    ['a short page in steps of 50', [600, 250], {}, true],
+    ['an iPhone keeps the window width', [402, 600], { keptWidth: 402 }, true],
+    ['an odd width that is not the window', [402, 600], { keptWidth: 393 }, false],
+    ['not read', null, {}, false],
+    ['not whole pixels', [1000.5, 900], {}, false],
+  ];
+  for (const [name, size, options, common] of cases) assert.equal(isCommonSize(size, options), common, name);
+});
+
+test('the page size rows judge rounding on and record the rest', () => {
+  const size = (inner, outer = inner) => ({ inner, screen: [402, 874], avail: [402, 874], outer, visual: inner, devicePixelRatio: 3 });
+  const rows = (kind, sizes) => Object.fromEntries(sizeChecks(kind, sizes).map((c) => [c.id, c.pass]));
+  assert.deepEqual(rows('iphone', { off: size([402, 694]), on: size([402, 600]) }), { 'iphone-size-off': true, 'iphone-size-on': true, 'iphone-size-outer': true });
+  assert.deepEqual(rows('ipad', { off: size([1056, 975]), on: size([1056, 975], [1366, 1024]) }), { 'ipad-size-off': true, 'ipad-size-on': false, 'ipad-size-outer': null });
+  assert.deepEqual(rows('ipad', { off: null, on: null }), { 'ipad-size-off': null, 'ipad-size-on': null });
+  assert.deepEqual(sizeChecks('ipad', undefined), []);
+  const run = results();
+  run.devices.ipad.sizes = { off: size([1056, 975]), on: size([1000, 900]) };
+  assert.ok(allChecks(run).some((c) => c.id === 'ipad-size-on' && c.pass === true));
+  assert.deepEqual(validate(run), []);
+  run.devices.ipad.sizes = { on: null };
+  assert.deepEqual(validate(run), ['devices.ipad.sizes: needs off and on (each may be null)']);
 });

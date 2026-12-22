@@ -16,8 +16,17 @@
 //! draws that sheet under the page view, so native cuts the sheet's rect out
 //! of the page and gives every touch to the chrome, where a tap outside the
 //! sheet closes it.
+//!
+//! A room with "Round page size" on shows its pages at a common size
+//! (`Placement::rounded`, `zephium_core::letterbox`): the page view shrinks
+//! to the size and sits centred where it would have gone, and the margin
+//! around it is the chrome under it, like the cut parts above. The rounding
+//! reads only the window's size and the chrome's insets, never the
+//! keyboard, so typing never resizes a page.
 
 use serde::Deserialize;
+use zephium_core::geometry::Rect;
+use zephium_core::letterbox;
 
 /// A rectangle as the chrome reports it, in CSS px.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -137,6 +146,21 @@ pub struct Placement {
     /// An applet fills the window and the floating button takes the person
     /// back to ro.
     pub back: bool,
+}
+
+/// What rounding a page's size reads besides its placement.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    /// The window's safe area, in window points: where no system bar, notch
+    /// or home indicator sits. WebKit lays a page out only in the part of
+    /// its view inside it (unless the page asks for the whole screen), so a
+    /// rounded page goes inside it, whatever the page asks.
+    pub safe: PageRect,
+    /// Device pixels per point.
+    pub scale: f64,
+    /// An iPhone: a page across the whole safe area keeps its width, which
+    /// every phone of the model shares. An iPad rounds both sides.
+    pub phone: bool,
 }
 
 /// Largest inset accepted, in points; bigger than any iPad screen.
@@ -343,6 +367,51 @@ impl Placement {
                 })
                 .collect()
         })
+    }
+
+    /// This placement with its page rounded down to a common size at page
+    /// zoom `zoom` (`zephium_core::letterbox::snap`) and centred in the
+    /// part of its frame inside the safe area: the whole window in the
+    /// whole-screen layout, so the bars coming and going never resize it;
+    /// the page area in the standard layout; a pane's rect in a split. The margin is cut away like any
+    /// part that does not show, so its touches go to the chrome. Unchanged
+    /// when the frame is too small to round.
+    pub fn rounded(&self, fit: Fit, zoom: f64) -> Placement {
+        // Inside the safe area, so WebKit lays the page out at the whole
+        // frame and nothing of it sits under a bar.
+        let area = self.frame.intersect(fit.safe).unwrap_or(self.frame);
+        let keep_full_width = fit.phone && area.width >= fit.safe.width - 0.5;
+        // A page across an iPhone lays out at the device's width
+        // (`width=device-width`) at any page zoom, and WebKit scales it to
+        // the view: its CSS px are then the view's points (measured in the
+        // simulator: 115 % kept innerWidth at the width and innerHeight at
+        // the frame's height). An iPad page lays out at its view's width
+        // divided by the zoom.
+        let zoom = if keep_full_width { 1.0 } else { zoom };
+        let Some(snapped) =
+            letterbox::snap(area.width, area.height, zoom, fit.scale, keep_full_width)
+        else {
+            return self.clone();
+        };
+        let at = letterbox::centred(Rect::new(area.x, area.y, area.width, area.height), snapped);
+        let frame = PageRect {
+            x: at.x,
+            y: at.y,
+            width: at.width,
+            height: at.height,
+        };
+        let visible = self.visible.as_ref().and_then(|parts| {
+            let cut: Vec<PageRect> = parts
+                .iter()
+                .filter_map(|part| part.intersect(frame))
+                .collect();
+            (!(cut.len() == 1 && cut[0] == frame)).then_some(cut)
+        });
+        Placement {
+            frame,
+            visible,
+            ..self.clone()
+        }
     }
 }
 
@@ -793,5 +862,215 @@ mod tests {
             .placement(PHONE.0, PHONE.1);
             assert_eq!(placed, None, "whole {whole}");
         }
+    }
+    /// An iPad window of `w` x `h` with no safe-area insets.
+    fn ipad(w: f64, h: f64) -> Fit {
+        Fit {
+            safe: rect(0.0, 0.0, w, h),
+            scale: 2.0,
+            phone: false,
+        }
+    }
+
+    /// An iPhone 18 Pro, upright: the Dynamic Island and the home
+    /// indicator take 62 and 34 points.
+    fn iphone() -> Fit {
+        Fit {
+            safe: rect(0.0, 62.0, 402.0, 778.0),
+            scale: 3.0,
+            phone: true,
+        }
+    }
+
+    /// The same iPhone turned: 62 points each side, 21 at the bottom.
+    fn iphone_turned() -> Fit {
+        Fit {
+            safe: rect(62.0, 0.0, 750.0, 381.0),
+            ..iphone()
+        }
+    }
+
+    fn whole(top: f64, bottom: f64, navigation: bool) -> Layout {
+        Layout {
+            whole: true,
+            navigation,
+            ..layout(top, 0.0, bottom, 0.0, false)
+        }
+    }
+
+    #[test]
+    fn a_rounded_page_takes_a_common_size_centred_where_it_would_go() {
+        let ipad_area = layout(49.0, 0.0, 0.0, 310.0, false);
+        // (name, layout, window, fit, zoom, frame, visible)
+        let cases = [
+            (
+                "iPad standard: 1056 x 975 rounds to 1000 x 900",
+                ipad_area,
+                (1366.0, 1024.0),
+                ipad(1366.0, 1024.0),
+                1.0,
+                rect(338.0, 86.0, 1000.0, 900.0),
+                None,
+            ),
+            (
+                "iPad at 125 %: 800 x 700 CSS px",
+                ipad_area,
+                (1366.0, 1024.0),
+                ipad(1366.0, 1024.0),
+                1.25,
+                rect(338.0, 99.0, 1000.0, 875.0),
+                None,
+            ),
+            (
+                "iPad whole screen: rounded within the window",
+                whole(0.0, 0.0, false),
+                (1210.0, 834.0),
+                ipad(1210.0, 834.0),
+                1.0,
+                rect(5.0, 17.0, 1200.0, 800.0),
+                None,
+            ),
+            (
+                "iPad whole screen under a status bar: rounded below it",
+                whole(0.0, 0.0, false),
+                (1032.0, 1376.0),
+                Fit {
+                    safe: rect(0.0, 24.0, 1032.0, 1352.0),
+                    ..ipad(1032.0, 1376.0)
+                },
+                1.0,
+                rect(16.0, 50.0, 1000.0, 1300.0),
+                None,
+            ),
+            (
+                "iPhone standard: the width across the window is kept",
+                layout(100.0, 0.0, 80.0, 0.0, false),
+                (402.0, 874.0),
+                iphone(),
+                1.0,
+                rect(0.0, 147.0, 402.0, 600.0),
+                None,
+            ),
+            (
+                "iPhone at 115 %: the page keeps the device's width in CSS px, so the height rounds in points",
+                layout(100.0, 0.0, 80.0, 0.0, false),
+                (402.0, 874.0),
+                iphone(),
+                1.15,
+                rect(0.0, 147.0, 402.0, 600.0),
+                None,
+            ),
+            (
+                "iPhone turned: the width between the notches is kept",
+                layout(60.0, 0.0, 0.0, 0.0, false),
+                (874.0, 402.0),
+                iphone_turned(),
+                1.0,
+                rect(62.0, 70.0, 750.0, 300.0),
+                None,
+            ),
+            (
+                "iPhone page narrower than the window: both sides round",
+                layout(100.0, 0.0, 80.0, 50.0, false),
+                (402.0, 874.0),
+                iphone(),
+                1.0,
+                rect(51.0, 147.0, 350.0, 600.0),
+                None,
+            ),
+            (
+                "iPhone whole screen, no bars: inside the safe area",
+                whole(0.0, 0.0, false),
+                (402.0, 874.0),
+                iphone(),
+                1.0,
+                rect(0.0, 101.0, 402.0, 700.0),
+                None,
+            ),
+            (
+                "iPhone whole screen with bars: the same size, cut to the page area",
+                whole(100.0, 80.0, true),
+                (402.0, 874.0),
+                iphone(),
+                1.0,
+                rect(0.0, 101.0, 402.0, 700.0),
+                Some(vec![rect(0.0, 101.0, 402.0, 693.0)]),
+            ),
+            (
+                "too small to round: unchanged",
+                layout(0.0, 0.0, 0.0, 0.0, false),
+                (300.0, 150.0),
+                ipad(300.0, 150.0),
+                1.0,
+                rect(0.0, 0.0, 300.0, 150.0),
+                None,
+            ),
+        ];
+        for (name, layout, (w, h), fit, zoom, frame, visible) in cases {
+            let placed = layout.placement(w, h).expect(name);
+            let rounded = placed.rounded(fit, zoom);
+            assert_eq!(rounded.frame, frame, "{name}");
+            assert_eq!(rounded.visible, visible, "{name}");
+            assert_eq!(
+                (
+                    rounded.touches,
+                    rounded.dimmed,
+                    rounded.button,
+                    rounded.navigation
+                ),
+                (
+                    placed.touches,
+                    placed.dimmed,
+                    placed.button,
+                    placed.navigation
+                ),
+                "{name}: only where the page goes changes"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bars_never_resize_a_rounded_page_in_the_whole_screen_layout() {
+        let fit = iphone();
+        let bare = whole(0.0, 0.0, false).placement(402.0, 874.0).unwrap();
+        let bars = whole(100.0, 80.0, true).placement(402.0, 874.0).unwrap();
+        assert_eq!(bare.rounded(fit, 1.0).frame, bars.rounded(fit, 1.0).frame);
+    }
+
+    #[test]
+    fn a_touch_in_the_margin_goes_to_the_chrome() {
+        let placed = layout(100.0, 0.0, 80.0, 0.0, false)
+            .placement(402.0, 874.0)
+            .unwrap()
+            .rounded(iphone(), 1.0);
+        // (name, point, the page takes it)
+        let cases = [
+            ("the margin above the page", (200.0, 120.0), false),
+            ("the margin below the page", (200.0, 780.0), false),
+            ("the page", (200.0, 400.0), true),
+        ];
+        for (name, (x, y), takes) in cases {
+            assert_eq!(placed.takes_touch(x, y), takes, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_sheet_over_a_rounded_page_cuts_what_is_left_of_it() {
+        let open = Layout {
+            cover: Some(Cover {
+                x: 1000.0,
+                y: 49.0,
+                width: 366.0,
+                height: 975.0,
+            }),
+            ..layout(49.0, 0.0, 0.0, 310.0, false)
+        };
+        let rounded = open
+            .placement(1366.0, 1024.0)
+            .unwrap()
+            .rounded(ipad(1366.0, 1024.0), 1.0);
+        assert_eq!(rounded.frame, rect(338.0, 86.0, 1000.0, 900.0));
+        assert_eq!(rounded.visible, Some(vec![rect(338.0, 86.0, 662.0, 900.0)]));
+        assert!(!rounded.touches && rounded.dimmed);
     }
 }

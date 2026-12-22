@@ -14141,10 +14141,8 @@ mod tests {
             pub fn run_windows_agentic_semantic_probe(
                 request_id: u64,
                 mode: ro_agentic::WindowsSemanticProbeMode,
-            ) -> Result<
-                ro_agentic::WindowsSemanticProbeEvidence,
-                ro_agentic::WindowsSemanticProbeFailure,
-            > {
+            ) -> Result<ro_agentic::WindowsSemanticProbeEvidence, ro_agentic::WindowsSemanticProbeFailure>
+            {
                 platform::windows::run_agentic_semantic_probe(request_id, mode)
             }
         "#;

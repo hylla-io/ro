@@ -591,6 +591,89 @@ pub struct SpaceView {
     pub previews: Vec<Option<IconRef>>,
     /// The sign-in set its pages use, or null for the profile's own.
     pub login: Option<String>,
+    /// One row per protection option, in the order the editor shows them.
+    /// Empty where this platform keeps no room protection
+    /// ([`ItemsState::protection_available`]).
+    pub protection: Vec<RoomProtectionRowView>,
+}
+
+/// A protection option a room may set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtectionOptionView {
+    RoundPageSize,
+    Strict,
+    TrackingCodes,
+    CookieBanners,
+}
+
+/// What a room chose for one option.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtectionChoiceView {
+    /// Use the app's setting.
+    Inherit,
+    On,
+    Off,
+}
+
+impl From<zephium_core::protection::ProtectionOption> for ProtectionOptionView {
+    fn from(option: zephium_core::protection::ProtectionOption) -> Self {
+        use zephium_core::protection::ProtectionOption as Option;
+        match option {
+            Option::RoundPageSize => Self::RoundPageSize,
+            Option::Strict => Self::Strict,
+            Option::TrackingCodes => Self::TrackingCodes,
+            Option::CookieBanners => Self::CookieBanners,
+        }
+    }
+}
+
+impl From<ProtectionOptionView> for zephium_core::protection::ProtectionOption {
+    fn from(option: ProtectionOptionView) -> Self {
+        match option {
+            ProtectionOptionView::RoundPageSize => Self::RoundPageSize,
+            ProtectionOptionView::Strict => Self::Strict,
+            ProtectionOptionView::TrackingCodes => Self::TrackingCodes,
+            ProtectionOptionView::CookieBanners => Self::CookieBanners,
+        }
+    }
+}
+
+impl From<zephium_core::protection::Choice> for ProtectionChoiceView {
+    fn from(choice: zephium_core::protection::Choice) -> Self {
+        use zephium_core::protection::Choice;
+        match choice {
+            Choice::Inherit => Self::Inherit,
+            Choice::On => Self::On,
+            Choice::Off => Self::Off,
+        }
+    }
+}
+
+impl From<ProtectionChoiceView> for zephium_core::protection::Choice {
+    fn from(choice: ProtectionChoiceView) -> Self {
+        match choice {
+            ProtectionChoiceView::Inherit => Self::Inherit,
+            ProtectionChoiceView::On => Self::On,
+            ProtectionChoiceView::Off => Self::Off,
+        }
+    }
+}
+
+/// One protection option of a room: what the person chose, the app's
+/// setting a room on Inherit uses, and what the room's pages get.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RoomProtectionRowView {
+    pub option: ProtectionOptionView,
+    pub choice: ProtectionChoiceView,
+    /// The app's setting for the option.
+    pub app_default: bool,
+    /// Whether the room's pages get the option.
+    pub on: bool,
+    /// On because the room is strict, whatever `choice` says. The editor
+    /// shows it as on and offers no other choice until strict is off.
+    pub forced_by_strict: bool,
 }
 
 /// A named sign-in set of the focused profile.
@@ -701,6 +784,9 @@ pub struct ItemsState {
     /// Whether this platform gives sign-in sets stores of their own. Where
     /// it does not, the frame offers no sets and the shell refuses them.
     pub login_sets_available: bool,
+    /// Whether this platform keeps room protection. Where it does not, the
+    /// frame offers no protection choices and the shell refuses them.
+    pub protection_available: bool,
     pub store_ask: Option<StoreAskView>,
 }
 
@@ -2209,5 +2295,32 @@ mod history_bounds_tests {
         assert!(reopen(canonical).validate());
         assert!(!reopen(&canonical.to_ascii_lowercase()).validate());
         assert!(!reopen("not-an-id").validate());
+    }
+}
+
+#[cfg(test)]
+mod protection_view_tests {
+    use super::*;
+    use zephium_core::protection::{Choice, ProtectionOption};
+
+    #[test]
+    fn protection_views_carry_the_core_wire_names_both_ways() {
+        for option in ProtectionOption::ALL {
+            let view = ProtectionOptionView::from(option);
+            assert_eq!(ProtectionOption::from(view), option);
+            assert_eq!(
+                serde_json::to_value(view).unwrap(),
+                serde_json::json!(option.as_str())
+            );
+        }
+        for (choice, wire) in [
+            (Choice::Inherit, "inherit"),
+            (Choice::On, "on"),
+            (Choice::Off, "off"),
+        ] {
+            let view = ProtectionChoiceView::from(choice);
+            assert_eq!(Choice::from(view), choice);
+            assert_eq!(serde_json::to_value(view).unwrap(), serde_json::json!(wire));
+        }
     }
 }

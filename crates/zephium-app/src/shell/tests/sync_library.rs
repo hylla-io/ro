@@ -970,3 +970,76 @@ fn a_set_id_naming_a_profiles_work_store_is_refused() {
         assert!(shell.logins.get(id).is_none());
     }
 }
+
+#[test]
+fn a_linked_device_sets_a_rooms_protection_and_a_rename_keeps_it() {
+    use zephium_core::protection::{Choice, ProtectionOption};
+    let store = Arc::new(FakeStore::default());
+    let (mut shell, engine, screen) = setup_with(store);
+    shell.handle(Command::Bootstrap);
+    let home = current(&shell);
+    let front = active_id(&screen);
+    navigate_and_commit(&mut shell, front, "bank.example");
+    let held = read(&mut shell);
+    assert_eq!(
+        held.protection_options.as_deref(),
+        Some(&ProtectionOption::ALL[..])
+    );
+    assert!(held.spaces[0].protection.is_default());
+
+    let calls = engine.calls().len();
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![SyncLibraryEdit::SetProtection {
+                id: home,
+                option: ProtectionOption::Strict,
+                choice: Choice::On,
+            }]
+        ),
+        applied(1, 0)
+    );
+    assert_eq!(read(&mut shell).spaces[0].protection.strict, Choice::On);
+    let sent = engine.set_protection.lock().unwrap().clone();
+    assert_eq!(
+        sent.last().map(|(id, eff)| (*id, eff.strict)),
+        Some((front, true))
+    );
+    assert!(!engine.calls()[calls..]
+        .iter()
+        .any(|call| call.starts_with("reload") || call.starts_with("create")));
+
+    // A rename from a device names no protection and keeps it.
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![SyncLibraryEdit::UpdateSpace {
+                id: home,
+                name: "Money".into(),
+                look: SpaceLook::default(),
+                jar: Jar::Main,
+            }]
+        ),
+        applied(1, 0)
+    );
+    let after = read(&mut shell);
+    assert_eq!(after.spaces[0].name, "Money");
+    assert_eq!(after.spaces[0].protection.strict, Choice::On);
+
+    // A Mac that keeps no protection takes no such edit.
+    engine
+        .no_room_protection
+        .store(true, std::sync::atomic::Ordering::Release);
+    assert_eq!(read(&mut shell).protection_options, None);
+    assert_eq!(
+        apply(
+            &mut shell,
+            vec![SyncLibraryEdit::SetProtection {
+                id: home,
+                option: ProtectionOption::Strict,
+                choice: Choice::Off,
+            }]
+        ),
+        applied(0, 1)
+    );
+}

@@ -14,6 +14,7 @@ use crate::items::Items;
 use crate::logins::{Jar, LoginSet, LoginSets};
 use crate::navigation;
 use crate::profiles::{Profile, ProfileKind, Profiles};
+use crate::protection::RoomProtection;
 use crate::spaces::{Space, SpaceLook, Spaces};
 use crate::split::Pane;
 
@@ -83,6 +84,10 @@ pub struct PersistedSpace {
     /// space on Main sign-ins: both read as `Jar::Main`.
     #[serde(default, skip_serializing_if = "Jar::is_main")]
     pub jar: Jar,
+    /// Absent on snapshots from before room protection, and while every
+    /// option uses the app's setting: both read as the default.
+    #[serde(default, skip_serializing_if = "RoomProtection::is_default")]
+    pub protection: RoomProtection,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -188,6 +193,7 @@ pub fn snapshot_with_recently_closed(
             name: space.name.clone(),
             look: space.look.clone(),
             jar: space.jar,
+            protection: space.protection,
         });
         for placement in space_placements(space.id) {
             collect(items, placement, &mut state.items);
@@ -411,6 +417,7 @@ pub fn restore(state: SessionState) -> Restored {
                 name: bounded_name(&s.name, "Room"),
                 look: s.look.sanitized(),
                 jar,
+                protection: s.protection,
             });
         }
     }
@@ -650,6 +657,7 @@ mod tests {
             name: "Space".into(),
             look: Default::default(),
             jar: Jar::Main,
+            protection: Default::default(),
         });
         (profiles, spaces, Items::default(), profile, space)
     }
@@ -705,6 +713,7 @@ mod tests {
             name: "Second".into(),
             look: Default::default(),
             jar: Jar::Main,
+            protection: Default::default(),
         });
         let (kept_first, open_first, kept_second) =
             (ItemId::from(10), ItemId::from(11), ItemId::from(12));
@@ -928,6 +937,7 @@ mod tests {
             name: "Private".into(),
             look: Default::default(),
             jar: Jar::Main,
+            protection: Default::default(),
         });
         let fav = ItemId::from(20);
         items.insert_tab(
@@ -1080,6 +1090,7 @@ mod tests {
                 name: "S".into(),
                 look: Default::default(),
                 jar: Jar::Main,
+                protection: Default::default(),
             }],
             items: vec![tab(10, Some(1_700_000_000_000)), tab(11, None)],
             ..SessionState::default()
@@ -1116,6 +1127,7 @@ mod tests {
                 name: "Orphan".into(),
                 look: Default::default(),
                 jar: Jar::Main,
+                protection: Default::default(),
             }],
             items: vec![PersistedItem {
                 id: ItemId::from(10),
@@ -1171,6 +1183,7 @@ mod tests {
                     name: "\u{2066}Work\n".into(),
                     look: Default::default(),
                     jar: Jar::Main,
+                    protection: Default::default(),
                 },
                 PersistedSpace {
                     id: private_space,
@@ -1178,6 +1191,7 @@ mod tests {
                     name: "Secret".into(),
                     look: Default::default(),
                     jar: Jar::Main,
+                    protection: Default::default(),
                 },
             ],
             items: vec![
@@ -1265,6 +1279,7 @@ mod tests {
             name: "Sibling".into(),
             look: Default::default(),
             jar: Jar::Main,
+            protection: Default::default(),
         });
         let foreign_profile = ProfileId::from(4);
         let foreign_space = SpaceId::from(5);
@@ -1279,6 +1294,7 @@ mod tests {
             name: "Foreign".into(),
             look: Default::default(),
             jar: Jar::Main,
+            protection: Default::default(),
         });
 
         let local = ItemId::from(10);
@@ -1519,6 +1535,35 @@ mod tests {
         state.erasing_logins.clear();
         let value = serde_json::to_value(canonicalize(state)).unwrap();
         assert!(value.get("erasing_logins").is_none());
+    }
+
+    #[test]
+    fn a_rooms_protection_survives_a_restart_and_is_absent_while_default() {
+        use crate::protection::{Choice, ProtectionOption};
+        let (profiles, mut spaces, items, _, space) = seed();
+        let value =
+            serde_json::to_value(snapshot(&profiles, &spaces, &items, None, None, None)).unwrap();
+        assert!(value["spaces"][0].get("protection").is_none());
+        assert_eq!(
+            spaces.set_protection(space, ProtectionOption::Strict, Choice::On),
+            Ok(true)
+        );
+        assert_eq!(
+            spaces.set_protection(space, ProtectionOption::RoundPageSize, Choice::Off),
+            Ok(true)
+        );
+        let state = snapshot(&profiles, &spaces, &items, None, None, None);
+        let value = serde_json::to_value(&state).unwrap();
+        assert_eq!(
+            value["spaces"][0]["protection"],
+            serde_json::json!({"round_page_size": "off", "strict": "on"})
+        );
+        let back: SessionState = serde_json::from_value(value).unwrap();
+        let restored = restore(back);
+        assert_eq!(
+            restored.spaces.get(space).unwrap().protection,
+            spaces.get(space).unwrap().protection
+        );
     }
 
     #[test]

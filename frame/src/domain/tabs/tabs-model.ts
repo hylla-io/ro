@@ -20,6 +20,8 @@ export function initialItemsState(): ItemsState {
     login_sets: [],
     // Nothing is offered until native says this platform keeps sets.
     login_sets_available: false,
+    // Nor any room protection until native says this platform keeps it.
+    protection_available: false,
     store_ask: null,
   };
 }

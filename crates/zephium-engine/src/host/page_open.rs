@@ -246,6 +246,11 @@ impl EngineHost {
         #[cfg(target_os = "macos")]
         crate::platform::imp::set_background_suspension(&view.view, false);
         self.partitions.insert(child, partition);
+        // Until the shell places it, a page opened by another has its
+        // opener's protection.
+        if let Some(protection) = self.view_protections.get(&source).copied() {
+            self.keep_view_protection(child, protection);
+        }
         self.views.insert(child, view);
         permit.emit(
             &self.sink,

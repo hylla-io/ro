@@ -163,6 +163,7 @@ test("with none kept it stands one gap above the rule, as the profile does below
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   });
   const { query } = await rail();

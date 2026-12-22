@@ -407,6 +407,27 @@ export const fields = {
     description: m.privacy_copy_clean_links_help,
     initial: true,
   },
+  "privacy.block-cookie-banners": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_cookie_banners,
+    description: m.privacy_cookie_banners_help,
+    initial: false,
+  },
+  "privacy.round-page-size": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_round_page_size,
+    description: m.privacy_round_page_size_help,
+    initial: false,
+  },
+  "privacy.strict": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_strict,
+    description: m.privacy_strict_help,
+    initial: false,
+  },
   "privacy.blocking": {
     section: "privacy",
     label: m.pref_privacy_blocking,

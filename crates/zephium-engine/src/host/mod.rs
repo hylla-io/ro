@@ -58,6 +58,7 @@ pub(crate) mod page_reader;
 mod permits;
 mod popup_sites;
 mod profiles;
+mod protection;
 mod resources;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod scriptlet_source;
@@ -127,6 +128,7 @@ pub(crate) use profiles::release_linux_erasure_obligations;
 pub(crate) use profiles::release_macos_erasure_obligation;
 pub(crate) use profiles::LoginSetErasureDone;
 pub(crate) use profiles::PLATFORM_HAS_LOGIN_SET_STORES;
+pub(crate) use protection::PLATFORM_HAS_ROOM_PROTECTION;
 #[cfg(all(target_os = "macos", feature = "agentic-browser-qa"))]
 pub(crate) use scripts::protected_script_specs_for_native_probe;
 
@@ -597,6 +599,9 @@ pub(crate) struct EngineHost {
     native_resource_accounting_failed: bool,
     navigation_snapshots: HashMap<ItemId, NavigationSnapshot>,
     partitions: HashMap<ItemId, Partition>,
+    /// What each page's room gives it, as the shell last sent it. A page
+    /// opened by another starts with its opener's.
+    view_protections: HashMap<ItemId, zephium_core::protection::EffectiveProtection>,
     // A ProfileId can never change between disk-backed and ephemeral native
     // storage in one process. Closing, crashing, or erasing a profile does not
     // relax this binding and therefore cannot resurrect a UDF in private mode.

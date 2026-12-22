@@ -266,6 +266,7 @@ impl EngineHost {
         let removed = self.views.remove(&id);
         self.navigation_snapshots.remove(&id);
         self.partitions.remove(&id);
+        self.view_protections.remove(&id);
         #[cfg(target_os = "windows")]
         {
             self.hidden.remove(&id);
@@ -496,6 +497,7 @@ impl EngineHost {
         self.begin_content_policy_shutdown();
         self.navigation_snapshots.clear();
         self.partitions.clear();
+        self.view_protections.clear();
         self.extension_browser_surfaces.clear();
         // Release native composition roots as part of the shutdown barrier.
         // Popups are separate native windows and macOS' parent view retains

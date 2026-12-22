@@ -95,6 +95,7 @@ impl Shell {
             tabs: self.space_tab_count(space.id),
             previews: self.space_previews(space),
             login: space.jar.set().map(|set| set.to_string()),
+            protection: self.protection_rows_of(space),
         }
     }
 
@@ -613,6 +614,10 @@ impl Shell {
                 }
                 self.spaces_changed()
             }
+            SpaceCommand::SetProtection { id, option, choice } => {
+                self.set_space_protection(profile, id, option, choice)
+            }
+            SpaceCommand::ReloadPages(id) => self.reload_space_pages(profile, id),
         }
     }
 

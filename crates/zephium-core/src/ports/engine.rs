@@ -943,7 +943,31 @@ pub trait Engine {
 
     /// Schedules creation on the native UI thread. `false` means the request
     /// was not admitted at all, so the shell must roll back its live-view bit.
-    fn create_view(&self, id: ItemId, partition: Partition, url: &str, bounds: Rect) -> bool;
+    /// `protection` is what the page's room gives it, resolved against the
+    /// app's settings; the engine keeps it with the view.
+    fn create_view(
+        &self,
+        id: ItemId,
+        partition: Partition,
+        url: &str,
+        bounds: Rect,
+        protection: crate::protection::EffectiveProtection,
+    ) -> bool;
+    /// What the view's room now gives it, after the room, an app setting or
+    /// the tab's room changed. Nothing reloads: each option takes effect as
+    /// the engine applies it, at once or from the next navigation.
+    fn set_view_protection(
+        &self,
+        _id: ItemId,
+        _protection: crate::protection::EffectiveProtection,
+    ) -> NativeDispatch {
+        NativeDispatch::Unsupported
+    }
+    /// Whether this engine keeps room protection for its views. Where it
+    /// does not, the frame offers no protection choices.
+    fn has_room_protection(&self) -> bool {
+        false
+    }
     /// Schedules a navigation on the native UI thread. `false` means the
     /// request was not admitted. An admitted request can still fail before
     /// its identity-bearing native commit, synchronously or asynchronously;

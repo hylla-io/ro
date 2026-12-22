@@ -72,6 +72,7 @@ fn items_projection_is_one_ordered_authoritative_focused_sidebar_snapshot() {
                     name: "Main".into(),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
                 PersistedSpace {
                     id: sibling_space,
@@ -79,6 +80,7 @@ fn items_projection_is_one_ordered_authoritative_focused_sidebar_snapshot() {
                     name: "Research".into(),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
                 PersistedSpace {
                     id: foreign_space,
@@ -86,6 +88,7 @@ fn items_projection_is_one_ordered_authoritative_focused_sidebar_snapshot() {
                     name: "Foreign".into(),
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 },
             ],
             items: vec![

@@ -50,6 +50,7 @@ fn composer_barrier_persists_new_space_before_ack_and_rejects_delayed_save_after
         name: "Just created".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     });
     store.save_session(state);
     let kept = composer(

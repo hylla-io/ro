@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
     tabs: 0,
     previews: [],
     login: null,
+    protection: [],
   },
 }));
 const active: SpaceView = fixture.active;

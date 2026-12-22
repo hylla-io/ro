@@ -391,6 +391,13 @@ pub(crate) struct FakeEngine {
     pub(crate) extension_data_changes:
         Mutex<Vec<(ProfileId, zephium_core::extension_data::ExtensionDataChange)>>,
     hosts_mini_windows: std::sync::atomic::AtomicBool,
+    /// The engine of a platform that keeps no room protection.
+    pub(super) no_room_protection: std::sync::atomic::AtomicBool,
+    /// Each view's protection as it was built, in order.
+    pub(super) created_protection:
+        Mutex<Vec<(ItemId, zephium_core::protection::EffectiveProtection)>>,
+    /// Each later protection sent to a view, in order.
+    pub(super) set_protection: Mutex<Vec<(ItemId, zephium_core::protection::EffectiveProtection)>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -579,6 +586,19 @@ impl Engine for FakeEngine {
             .no_login_set_stores
             .load(std::sync::atomic::Ordering::Acquire)
     }
+    fn set_view_protection(
+        &self,
+        id: ItemId,
+        protection: zephium_core::protection::EffectiveProtection,
+    ) -> NativeDispatch {
+        self.set_protection.lock().unwrap().push((id, protection));
+        NativeDispatch::Scheduled
+    }
+    fn has_room_protection(&self) -> bool {
+        !self
+            .no_room_protection
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
     fn download_call(
         &self,
         partition: Partition,
@@ -693,13 +713,24 @@ impl Engine for FakeEngine {
         *self.runtime_security_advisories.lock().unwrap()
     }
 
-    fn create_view(&self, id: ItemId, partition: Partition, url: &str, _bounds: Rect) -> bool {
+    fn create_view(
+        &self,
+        id: ItemId,
+        partition: Partition,
+        url: &str,
+        _bounds: Rect,
+        protection: zephium_core::protection::EffectiveProtection,
+    ) -> bool {
         if self
             .reject_create_dispatch
             .load(std::sync::atomic::Ordering::Acquire)
         {
             return false;
         }
+        self.created_protection
+            .lock()
+            .unwrap()
+            .push((id, protection));
         let kind = match partition {
             Partition::Default(_) => "default",
             Partition::Persistent(_) => "persistent",
@@ -2472,6 +2503,7 @@ fn setup_with(store: Arc<FakeStore>) -> (Shell, Arc<FakeEngine>, Screen) {
         split_group: None,
         login_sets: Vec::new(),
         login_sets_available: true,
+        protection_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();
@@ -2541,6 +2573,7 @@ fn setup_with_icon_log(store: Arc<FakeStore>) -> (Shell, Arc<FakeEngine>, Screen
         split_group: None,
         login_sets: Vec::new(),
         login_sets_available: true,
+        protection_available: true,
         store_ask: None,
     }));
     let icons: IconLog = Arc::new(Mutex::new(Vec::new()));
@@ -2580,6 +2613,7 @@ fn setup_with_async_chrome() -> (Shell, Arc<FakeEngine>, Arc<AsyncChrome>, Scree
         split_group: None,
         login_sets: Vec::new(),
         login_sets_available: true,
+        protection_available: true,
         store_ask: None,
     }));
     let sink = screen.clone();
@@ -2620,6 +2654,7 @@ pub(super) fn setup_with_operation_log_and_failure(
         split_group: None,
         login_sets: Vec::new(),
         login_sets_available: true,
+        protection_available: true,
         store_ask: None,
     }));
     let operations: OperationLog = Arc::new(Mutex::new(Vec::new()));
@@ -2660,6 +2695,7 @@ fn add_inactive_named_profile(shell: &mut Shell, seed: u128) -> ProfileId {
         name: "Deletable".into(),
         look: Default::default(),
         jar: zephium_core::logins::Jar::Main,
+        protection: Default::default(),
     }));
     profile
 }
@@ -2808,6 +2844,7 @@ mod private;
 mod profile_deletion;
 mod profiles;
 mod projections;
+mod protection;
 mod search;
 mod shutdown;
 mod sidebar_card;

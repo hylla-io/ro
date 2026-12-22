@@ -40,6 +40,7 @@ mod private;
 mod profile_deletion;
 mod profile_roster;
 mod projections;
+mod protection;
 mod recent_tabs;
 mod scope;
 mod search;
@@ -291,6 +292,8 @@ pub struct Shell {
     new_tab_destinations: std::collections::HashMap<ItemId, url::Url>,
     proxy: network::ProxyPreference,
     page_privacy: zephium_core::link_privacy::PagePrivacy,
+    /// The app's protection settings and what each live view last got.
+    protection: protection::ProtectionState,
     presentation: PresentationState,
     zoom: ZoomState,
     /// Tabs gone quiet whose speaker is still held.
@@ -579,6 +582,7 @@ impl Shell {
             new_tab_destinations: Default::default(),
             proxy: network::ProxyPreference::default(),
             page_privacy: zephium_core::link_privacy::PagePrivacy::default(),
+            protection: Default::default(),
             presentation: PresentationState::default(),
             zoom: ZoomState::default(),
             audio_quiet: std::collections::HashSet::new(),
@@ -679,6 +683,10 @@ impl Shell {
                 .app_setting(zephium_core::link_privacy::REMOVE_TRACKING_CODES_KEY)
                 .as_deref(),
         );
+        self.protection.defaults =
+            zephium_core::protection::ProtectionDefaults::from_settings(|key| {
+                self.store.app_setting(key)
+            });
         self.zoom = ZoomState::load(&*self.store);
         self.residency = ResidencyState::load(&*self.store);
         self.blocker.initialize_catalog();

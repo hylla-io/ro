@@ -12,7 +12,9 @@ vi.mock("../lib/settings-model", async (original) => ({
   ...(await original<typeof import("../lib/settings-model")>()),
   showPreviews: false,
 }));
-vi.mock("$domain/tabs", () => ({ tabs: { profile: () => ({ id: "profile" }) } }));
+vi.mock("$domain/tabs", () => ({
+  tabs: { profile: () => ({ id: "profile" }), protectionAvailable: () => true },
+}));
 vi.mock("$domain/permissions", () => ({
   sitePermissions: { list: async () => null, set: vi.fn() },
 }));
@@ -55,6 +57,7 @@ test("the release page offers browsing data that works and none of the previews"
   await expect
     .element(page.getByRole("switch", { name: "Remove tracking codes from links" }))
     .toBeVisible();
+  await expect.element(page.getByRole("switch", { name: "Strict rooms" })).toBeVisible();
   await expect
     .element(
       page.getByRole("switch", {

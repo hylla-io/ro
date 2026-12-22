@@ -178,6 +178,9 @@ impl Shell {
     }
 
     pub(super) fn project_items(&self) {
+        // Whatever moved a tab or changed a room, its pages learn what
+        // their room now gives them.
+        self.reconcile_view_protection();
         if let Some(window) = self.windows.focused() {
             if let Some(profile) = self.profiles.get(window.profile) {
                 (self.emit)(Projection::PanelOwner(zephium_ipc::PanelOwner {
@@ -219,6 +222,7 @@ impl Shell {
                 && offered.split_group == snapshot.split_group
                 && offered.login_sets == snapshot.login_sets
                 && offered.login_sets_available == snapshot.login_sets_available
+                && offered.protection_available == snapshot.protection_available
                 && offered.store_ask == snapshot.store_ask
         });
         if !same {
@@ -346,6 +350,7 @@ impl Shell {
             split_group,
             login_sets: self.login_set_views(profile.id),
             login_sets_available: self.login_sets_available(),
+            protection_available: self.protection_available(),
             store_ask: self.store_ask_view(profile.id),
         })
     }

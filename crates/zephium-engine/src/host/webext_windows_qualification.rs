@@ -298,6 +298,7 @@ fn native_windows_runtime_recovery() {
                 Partition::Persistent(profile),
                 &target,
                 Rect::new(0.0, 0.0, 600.0, 400.0),
+                Default::default(),
                 live_token(),
             );
         });
@@ -391,6 +392,7 @@ fn native_windows_runtime_recovery() {
             Partition::Persistent(profile),
             &target,
             Rect::new(0.0, 0.0, 600.0, 400.0),
+            Default::default(),
             live_token(),
         );
         assert!(h.views.contains_key(&tab));
@@ -407,6 +409,7 @@ fn native_windows_runtime_recovery() {
             Partition::Persistent(profile),
             "about:blank",
             Rect::new(0.0, 0.0, 600.0, 400.0),
+            Default::default(),
             live_token(),
         )
     });
@@ -561,6 +564,7 @@ fn native_windows_runtime_recovery() {
             Partition::Persistent(profile),
             &target,
             Rect::new(0.0, 0.0, 600.0, 400.0),
+            Default::default(),
             live_token(),
         )
     });
@@ -631,6 +635,7 @@ fn native_windows_runtime_recovery() {
             Partition::Persistent(profile),
             &url,
             Rect::new(0.0, 0.0, 600.0, 400.0),
+            Default::default(),
             live_token(),
         );
     });

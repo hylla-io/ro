@@ -87,6 +87,7 @@ async function list(
     split_group: options.split ? { members: options.split } : null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   };
   flushSync(() => emitNativeEvent("itemsChanged", snapshot));

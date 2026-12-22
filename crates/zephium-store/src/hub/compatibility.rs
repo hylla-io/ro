@@ -173,6 +173,7 @@ impl Hub {
                     name,
                     look: Default::default(),
                     jar: zephium_core::logins::Jar::Main,
+                    protection: Default::default(),
                 });
             }
             if spaces.len() != space_count as usize {

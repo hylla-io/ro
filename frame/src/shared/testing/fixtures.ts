@@ -29,6 +29,7 @@ export function spaceFixture(
     tabs: 0,
     previews: [],
     login: null,
+    protection: [],
     ...overrides,
   };
 }

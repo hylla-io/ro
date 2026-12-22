@@ -308,6 +308,7 @@ fn activity_deletion_unblocks_survivor_fifo_without_unrelated_traffic() {
             name: "Work".into(),
             look: Default::default(),
             jar: zephium_core::logins::Jar::Main,
+            protection: Default::default(),
         }],
         active_space: Some(SpaceId::from(4)),
         ..SessionState::default()

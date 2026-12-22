@@ -16,6 +16,7 @@
   import { onMount, untrack } from "svelte";
   import "./space-hue.css";
   import SpaceLookFields from "./SpaceLookFields.svelte";
+  import RoomPrivacy from "./RoomPrivacy.svelte";
 
   let {
     space,
@@ -64,7 +65,10 @@
   // native asks before open pages reload, and the picker shows what native
   // holds, so a question declined puts it back by itself.
   const NEW_SIGN_INS = "new";
-  const signIns = $derived(tabs.spaces().find((entry) => entry.id === id)?.login ?? null);
+  const live = $derived(tabs.spaces().find((entry) => entry.id === id));
+  const signIns = $derived(live?.login ?? null);
+  // Protection is offered only where this platform keeps it.
+  const protection = $derived(tabs.protectionAvailable() ? (live?.protection ?? []) : []);
   const sets = $derived(tabs.loginSets());
   const privateWindow = $derived(tabs.profile()?.kind === "incognito");
   // Sign-ins are offered only where this platform keeps sets.
@@ -391,6 +395,10 @@
             <p id={`${uid}-sign-ins-help`} class="group-help">{m.sign_ins_help()}</p>
           {/if}
         </div>
+      {/if}
+
+      {#if protection.length > 0}
+        <RoomPrivacy space={id} rows={protection} pages={live?.tabs ?? 0} />
       {/if}
 
       {#if failed}<p class="editor-error" role="alert">{m.space_save_failed()}</p>{/if}

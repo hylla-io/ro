@@ -69,6 +69,7 @@ async function rail() {
     split_group: null,
     login_sets: [],
     login_sets_available: true,
+    protection_available: true,
     store_ask: null,
   });
   // The rail a Mac now keeps for Work and the tools, set directly.

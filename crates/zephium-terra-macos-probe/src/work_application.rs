@@ -569,6 +569,7 @@ fn register_public_profile(
                 name: "Public test default".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             },
             PersistedSpace {
                 id: SpaceId::generate(),
@@ -576,6 +577,7 @@ fn register_public_profile(
                 name: "Public Work test".into(),
                 look: Default::default(),
                 jar: zephium_core::logins::Jar::Main,
+                protection: Default::default(),
             },
         ],
         items: vec![],

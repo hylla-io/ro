@@ -21,6 +21,7 @@ fn space(name: &str) -> SyncSpace {
         name: name.into(),
         look: SpaceLook::default(),
         jar: Jar::Main,
+        protection: Default::default(),
         essentials: Vec::new(),
         pinned: Vec::new(),
         open: Vec::new(),
@@ -46,6 +47,7 @@ fn snapshot() -> SyncLibrarySnapshot {
         profile: ProfileId::generate(),
         spaces: vec![work, play],
         logins: Some(Vec::new()),
+        protection_options: Some(zephium_core::protection::ProtectionOption::ALL.to_vec()),
     }
 }
 
@@ -881,5 +883,132 @@ fn a_space_moves_to_a_set_only_the_mac_holds() {
             look: work.look.clone(),
             jar: Jar::Main,
         }]
+    );
+}
+
+/// Work, strict and with rounded page size; Play on the app's settings.
+fn protected() -> SyncLibrarySnapshot {
+    use zephium_core::protection::Choice;
+    let mut held = snapshot();
+    held.spaces[0].protection.strict = Choice::On;
+    held.spaces[0].protection.round_page_size = Choice::On;
+    held
+}
+
+#[test]
+fn the_mac_sends_each_rooms_protection_and_the_options_it_takes() {
+    let held = protected();
+    let (spaces, _) = library_of(&held);
+    assert_eq!(spaces[0].protection, held.spaces[0].protection);
+    assert!(spaces[1].protection.is_default());
+    assert_eq!(
+        protection_options_of(&held),
+        Some(
+            [
+                "round_page_size",
+                "strict",
+                "tracking_codes",
+                "cookie_banners"
+            ]
+            .map(String::from)
+            .to_vec()
+        )
+    );
+    let mut none = held.clone();
+    none.protection_options = None;
+    assert_eq!(protection_options_of(&none), None);
+}
+
+#[test]
+fn a_phone_rename_keeps_the_rooms_protection() {
+    let held = protected();
+    let work = &held.spaces[0];
+    let renamed = Op::SpaceUpdate {
+        id: work.id.to_string(),
+        name: Some(Change {
+            from: "Work".into(),
+            to: "Desk".into(),
+        }),
+        look: None,
+        login: None,
+    };
+    assert_eq!(
+        decide(&held, &renamed, false),
+        (
+            Applied::outcome(Outcome::Applied),
+            vec![SyncLibraryEdit::UpdateSpace {
+                id: work.id,
+                name: "Desk".into(),
+                look: work.look.clone(),
+                jar: Jar::Main,
+            }]
+        )
+    );
+}
+
+#[test]
+fn a_phone_protection_edit_is_one_set_protection() {
+    use zephium_core::protection::{Choice, ProtectionOption};
+    let held = protected();
+    let play = &held.spaces[1];
+    let protect = |option: &str, from: Choice, to: Choice| Op::SpaceProtect {
+        id: play.id.to_string(),
+        option: option.into(),
+        change: Change { from, to },
+    };
+    assert_eq!(
+        decide(
+            &held,
+            &protect("cookie_banners", Choice::Inherit, Choice::On),
+            false
+        ),
+        (
+            Applied::outcome(Outcome::Applied),
+            vec![SyncLibraryEdit::SetProtection {
+                id: play.id,
+                option: ProtectionOption::CookieBanners,
+                choice: Choice::On,
+            }]
+        )
+    );
+    // Work's strict back to the app's setting: only that option.
+    let work = &held.spaces[0];
+    assert_eq!(
+        decide(
+            &held,
+            &Op::SpaceProtect {
+                id: work.id.to_string(),
+                option: "strict".into(),
+                change: Change {
+                    from: Choice::On,
+                    to: Choice::Inherit,
+                },
+            },
+            false,
+        )
+        .1,
+        [SyncLibraryEdit::SetProtection {
+            id: work.id,
+            option: ProtectionOption::Strict,
+            choice: Choice::Inherit,
+        }]
+    );
+    // Stale: the phone saw something else.
+    assert_eq!(
+        decide(&held, &protect("strict", Choice::On, Choice::Off), false),
+        (Applied::outcome(Outcome::Conflict), Vec::new())
+    );
+    // A Mac that keeps no protection takes none.
+    let mut bare = held.clone();
+    bare.protection_options = None;
+    assert_eq!(
+        decide(
+            &bare,
+            &protect("strict", Choice::Inherit, Choice::On),
+            false
+        )
+        .0
+        .outcome,
+        Outcome::Refused
     );
 }

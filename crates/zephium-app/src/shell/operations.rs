@@ -971,6 +971,7 @@ impl Shell {
         if self.page_privacy.apply(&key, &value) {
             self.engine.set_page_privacy(self.page_privacy);
         }
+        self.apply_protection_setting(&key, &value);
         if self.proxy.apply(&key, &value) {
             let server = self.proxy.server();
             let enabled = server.is_some();

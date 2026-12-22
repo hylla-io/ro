@@ -119,6 +119,7 @@ mod tests {
             }),
             login_sets: Vec::new(),
             login_sets_available: true,
+            protection_available: true,
             store_ask: None,
         }
     }

@@ -363,6 +363,7 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     // The spaces, and the space each restored tab was in; tabs from before
     // spaces go to the first space.
     let library = LibraryService::open(&dir);
+    library.set_settings(&prefs.settings);
     {
         let model = shared.model();
         let tabs = model.snapshot().tabs;

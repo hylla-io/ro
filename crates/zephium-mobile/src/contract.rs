@@ -2,6 +2,7 @@
 //! mirrors these by hand; every field is camelCase on the wire.
 
 use serde::{Deserialize, Serialize};
+use zephium_core::protection::ProtectionDefaults;
 
 /// Event that carries the whole [`State`] after every change.
 pub const STATE_EVENT: &str = "mobile://state";
@@ -240,6 +241,31 @@ pub struct Settings {
     /// kept before it existed lack it.
     #[serde(default)]
     pub remove_tracking_codes: bool,
+    /// The app's default for rounding the page size in a room that uses the
+    /// app setting. Off unless turned on.
+    #[serde(default)]
+    pub round_page_size: bool,
+    /// The app's default for strict rooms: a room that uses the app setting
+    /// is strict. Off unless turned on.
+    #[serde(default)]
+    pub strict_rooms: bool,
+    /// The app's default for the cookie-banner list in a room that uses the
+    /// app setting. Off unless turned on.
+    #[serde(default)]
+    pub block_cookie_banners: bool,
+}
+
+impl Settings {
+    /// What a room that uses the app setting gets for each protection
+    /// option. Tracking codes follow [`Self::remove_tracking_codes`].
+    pub fn protection_defaults(&self) -> ProtectionDefaults {
+        ProtectionDefaults {
+            round_page_size: self.round_page_size,
+            strict: self.strict_rooms,
+            tracking_codes: self.remove_tracking_codes,
+            cookie_banners: self.block_cookie_banners,
+        }
+    }
 }
 
 fn on() -> bool {
@@ -254,6 +280,9 @@ impl Default for Settings {
             page_layout: PageLayout::default(),
             global_privacy_control: true,
             remove_tracking_codes: false,
+            round_page_size: false,
+            strict_rooms: false,
+            block_cookie_banners: false,
         }
     }
 }
@@ -427,6 +456,58 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn room_protection_defaults_are_off_unless_turned_on() {
+        // (name, stored settings, expected round, strict, cookie banners)
+        let cases = [
+            (
+                "kept before the defaults existed",
+                r#"{"searchEngine":"google","contentBlocking":true,"removeTrackingCodes":true}"#,
+                Some((false, false, false)),
+            ),
+            (
+                "all three on",
+                r#"{"searchEngine":"google","contentBlocking":true,"roundPageSize":true,"strictRooms":true,"blockCookieBanners":true}"#,
+                Some((true, true, true)),
+            ),
+            (
+                "strict alone",
+                r#"{"searchEngine":"google","contentBlocking":true,"strictRooms":true}"#,
+                Some((false, true, false)),
+            ),
+            (
+                "not a yes or no",
+                r#"{"searchEngine":"google","contentBlocking":true,"roundPageSize":"on"}"#,
+                None,
+            ),
+        ];
+        for (name, json, expected) in cases {
+            let parsed: Option<Settings> = serde_json::from_str(json).ok();
+            assert_eq!(
+                parsed.map(|s| (s.round_page_size, s.strict_rooms, s.block_cookie_banners)),
+                expected,
+                "{name}"
+            );
+        }
+        let settings: Settings = serde_json::from_str(
+            r#"{"searchEngine":"google","contentBlocking":true,"removeTrackingCodes":true,"strictRooms":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.protection_defaults(),
+            ProtectionDefaults {
+                round_page_size: false,
+                strict: true,
+                tracking_codes: true,
+                cookie_banners: false,
+            }
+        );
+        let value = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(value["roundPageSize"], false);
+        assert_eq!(value["strictRooms"], false);
+        assert_eq!(value["blockCookieBanners"], false);
     }
 
     #[test]

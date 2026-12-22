@@ -310,8 +310,18 @@ pub(crate) fn set_settings(app: &AppHandle, settings: Settings) {
         settings.global_privacy_control,
         settings.remove_tracking_codes,
     );
+    // A room that uses the app settings follows them: its rows say so, and
+    // its pages get them as they load. Nothing reloads.
+    let rows_changed = app
+        .state::<Shared>()
+        .library()
+        .is_some_and(|library| library.set_settings(&settings));
+    pages::update_protection(app);
     save_prefs(app);
     emit_state(app);
+    if rows_changed {
+        library::emit_library(app);
+    }
 }
 
 /// Shows or puts away the navigation in the whole-screen layout.

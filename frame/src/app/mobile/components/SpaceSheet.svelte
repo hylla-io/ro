@@ -4,9 +4,10 @@
   import Icon from "$shared/ui/Icon";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
-  import type { SpaceIcon, SpaceLook } from "../ipc";
+  import type { RoomProtection, SpaceIcon, SpaceLook } from "../ipc";
   import { hueOf, loginSetsOf } from "../model/spaces";
   import LookPicker from "./LookPicker.svelte";
+  import RoomPrivacy from "./RoomPrivacy.svelte";
   import Sheet from "./Sheet.svelte";
   import SpaceMark from "./SpaceMark.svelte";
 
@@ -26,6 +27,9 @@
   // svelte-ignore state_referenced_locally
   let icon = $state<SpaceIcon | null>(space?.look.icon ?? null);
   let saving = $state(false);
+  /** The room's privacy picks, sent when it is saved. */
+  // svelte-ignore state_referenced_locally
+  let protection = $state<RoomProtection>({ ...(space?.protection ?? {}) });
   const look = $derived<SpaceLook>({ ...(space?.look ?? {}), icon, color });
   const blank = $derived(name.trim() === "");
 
@@ -78,7 +82,7 @@
     if (blank || saving) return;
     saving = true;
     try {
-      await app.saveSpace(name.trim(), look, offered ? login || null : undefined);
+      await app.saveSpace(name.trim(), look, offered ? login || null : undefined, protection);
     } finally {
       saving = false;
     }
@@ -173,6 +177,8 @@
         </div>
       {/if}
     {/if}
+
+    <RoomPrivacy {app} {space} bind:choices={protection} />
 
     {#if space}
       <div class="manage">

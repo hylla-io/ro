@@ -1,3 +1,4 @@
+use zephium_core::protection::ProtectionDefaults;
 use zephium_sync::library::Op;
 
 use super::*;
@@ -1384,4 +1385,369 @@ fn unpairing_removes_the_sign_ins_kept_for_a_waiting_space() {
     assert!(model.waiting_tabs().is_empty());
     assert!(model.to_saved().held_logins.is_empty());
     assert!(model.release_held_logins().is_empty());
+}
+
+/// A Mac that takes edits of every protection option, with the sample's
+/// spaces.
+fn mac_with_protection() -> FakeMac {
+    let mut mac = FakeMac::sample();
+    mac.library.protection_options = Some(
+        ProtectionOption::ALL
+            .iter()
+            .map(|option| option.as_str().to_owned())
+            .collect(),
+    );
+    mac
+}
+
+fn protect(space: String, option: ProtectionOption, from: Choice, to: Choice) -> Op {
+    Op::SpaceProtect {
+        id: space,
+        option: option.as_str().to_owned(),
+        change: Change { from, to },
+    }
+}
+
+fn space_view(model: &LibraryModel, id: &str) -> SpaceView {
+    model
+        .state()
+        .spaces
+        .into_iter()
+        .find(|space| space.id == id)
+        .expect("the space is shown")
+}
+
+#[test]
+fn protection_is_edited_only_where_the_mac_takes_the_option() {
+    use Choice::{Inherit, Off, On};
+    use ProtectionOption::{CookieBanners, RoundPageSize, Strict};
+    // (options the Mac advertises, option, choice, result: changed or why not)
+    type Case<'a> = (
+        Option<&'a [&'a str]>,
+        ProtectionOption,
+        Choice,
+        Result<bool, LibraryModelError>,
+    );
+    let cases: [Case<'_>; 7] = [
+        // An older Mac: no list at all.
+        (
+            None,
+            Strict,
+            On,
+            Err(LibraryModelError::ProtectionUnsupported),
+        ),
+        (
+            Some(&[]),
+            Strict,
+            On,
+            Err(LibraryModelError::ProtectionUnsupported),
+        ),
+        (
+            Some(&["round_page_size"]),
+            Strict,
+            On,
+            Err(LibraryModelError::ProtectionUnsupported),
+        ),
+        (Some(&["round_page_size"]), RoundPageSize, On, Ok(true)),
+        // Already so: nothing to send.
+        (Some(&["strict"]), Strict, Inherit, Ok(false)),
+        // A newer Mac's option this build does not know is no hindrance.
+        (Some(&["fingerprinting", "strict"]), Strict, Off, Ok(true)),
+        (Some(&["cookie_banners"]), CookieBanners, On, Ok(true)),
+    ];
+    for (at, (advertised, option, choice, want)) in cases.into_iter().enumerate() {
+        let mut mac = FakeMac::sample();
+        mac.library.protection_options =
+            advertised.map(|names| names.iter().map(|name| (*name).to_owned()).collect());
+        let mut model = synced(&mut mac);
+        let got = model
+            .set_space_protection(&work(), option, choice)
+            .map(|edited| edited.changed);
+        assert_eq!(got, want, "case {at}");
+        let queue = &model.phone_library().queue;
+        if want == Ok(true) {
+            assert_eq!(queue.len(), 1, "case {at}");
+            assert_eq!(
+                queue[0].op,
+                protect(work(), option, Inherit, choice),
+                "case {at}"
+            );
+            assert_eq!(space_view(&model, &work()).protection.get(option), choice);
+        } else {
+            assert!(queue.is_empty(), "case {at}: nothing queued");
+        }
+    }
+    let mut mac = mac_with_protection();
+    let mut model = synced(&mut mac);
+    assert_eq!(
+        model.set_space_protection(&fixed_id(77), Strict, On),
+        Err(LibraryModelError::UnknownSpace)
+    );
+}
+
+#[test]
+fn a_device_that_never_linked_has_no_room_rows_and_uses_the_app_settings() {
+    let mut model = LibraryModel::from_saved(SavedLibrary::default());
+    model.sync_tabs(&refs(&[("t1", "https://a.test/", false)]), Some("t1"));
+    let state = model.state();
+    assert!(state.protection_options.is_empty());
+    assert!(state.spaces[0].protection.is_default());
+    assert_eq!(
+        model.set_space_protection(LOCAL_SPACE_ID, ProtectionOption::Strict, Choice::On),
+        Err(LibraryModelError::ProtectionUnsupported)
+    );
+    let settings = Settings {
+        strict_rooms: true,
+        ..Settings::default()
+    };
+    assert!(model.effective_of("t1", &settings).strict);
+    assert_eq!(
+        model.effective_of("t1", &Settings::default()),
+        EffectiveProtection::default()
+    );
+}
+
+#[test]
+fn a_protection_edit_reaches_the_mac_and_stays() {
+    let mut mac = mac_with_protection();
+    let mut model = synced(&mut mac);
+    model
+        .set_space_protection(&work(), ProtectionOption::Strict, Choice::On)
+        .unwrap();
+    let outcome = exchange(&mut model, &mut mac);
+    assert!(outcome.notices.is_empty());
+    assert!(model.phone_library().queue.is_empty());
+    assert_eq!(mac.library.spaces[0].protection.strict, Choice::On);
+    let shown = space_view(&model, &work());
+    assert_eq!(shown.protection.strict, Choice::On);
+    assert!(shown.held.is_empty());
+    assert_eq!(
+        model.state().protection_options,
+        ProtectionOption::ALL.to_vec()
+    );
+}
+
+#[test]
+fn a_protection_edit_the_mac_changed_first_is_declined_with_a_notice() {
+    let mut mac = mac_with_protection();
+    let mut model = synced(&mut mac);
+    model
+        .set_space_protection(&work(), ProtectionOption::Strict, Choice::On)
+        .unwrap();
+    // Meanwhile on the Mac the room turned strict off.
+    mac.edit_on_mac(&protect(
+        work(),
+        ProtectionOption::Strict,
+        Choice::Inherit,
+        Choice::Off,
+    ));
+    let outcome = exchange(&mut model, &mut mac);
+    assert_eq!(
+        outcome.notices,
+        ["1 change was not saved: changed on another device first."]
+    );
+    assert_eq!(mac.library.spaces[0].protection.strict, Choice::Off);
+    assert_eq!(space_view(&model, &work()).protection.strict, Choice::Off);
+}
+
+#[test]
+fn a_mac_that_stops_sending_protection_never_makes_a_room_less_private() {
+    let mut mac = mac_with_protection();
+    mac.edit_on_mac(&protect(
+        work(),
+        ProtectionOption::Strict,
+        Choice::Inherit,
+        Choice::On,
+    ));
+    mac.edit_on_mac(&protect(
+        home(),
+        ProtectionOption::RoundPageSize,
+        Choice::Inherit,
+        Choice::Off,
+    ));
+    let mut model = synced(&mut mac);
+    model.sync_tabs(&refs(&[("t1", "https://a.test/", false)]), Some("t1"));
+    // A choice made here that the Mac has not taken yet counts too.
+    model
+        .set_space_protection(&home(), ProtectionOption::CookieBanners, Choice::On)
+        .unwrap();
+
+    // The Mac went back to an older build: no list, no choices.
+    mac.library.protection_options = None;
+    for space in &mut mac.library.spaces {
+        space.protection = RoomProtection::default();
+    }
+    mac.edit_on_mac(&Op::SetCarefulDeletes { careful: true });
+    let outcome = exchange(&mut model, &mut mac);
+    assert_eq!(outcome.notices, ["Your Mac did not take 1 change."]);
+
+    let state = model.state();
+    assert!(state.protection_options.is_empty(), "no rows to edit");
+    let work_view = space_view(&model, &work());
+    assert_eq!(work_view.protection.strict, Choice::On);
+    assert_eq!(work_view.held, [ProtectionOption::Strict]);
+    assert!(work_view.effective.strict);
+    let home_view = space_view(&model, &home());
+    assert_eq!(home_view.protection.round_page_size, Choice::Off);
+    assert_eq!(home_view.protection.cookie_banners, Choice::On);
+    assert_eq!(
+        home_view.held,
+        [
+            ProtectionOption::RoundPageSize,
+            ProtectionOption::CookieBanners
+        ]
+    );
+    assert!(model.effective_of("t1", &Settings::default()).strict);
+    assert_eq!(
+        model.set_space_protection(&work(), ProtectionOption::Strict, Choice::Off),
+        Err(LibraryModelError::ProtectionUnsupported),
+        "nothing can be sent"
+    );
+
+    // It holds after the app starts again, and through more exchanges.
+    let mut restarted = LibraryModel::from_saved(model.to_saved());
+    restarted.sync_tabs(&refs(&[("t1", "https://a.test/", false)]), Some("t1"));
+    exchange(&mut restarted, &mut mac);
+    assert!(restarted.effective_of("t1", &Settings::default()).strict);
+    assert_eq!(
+        space_view(&restarted, &work()).held,
+        [ProtectionOption::Strict]
+    );
+
+    // A Mac that takes one option again ends the hold of that one only:
+    // its own value counts again.
+    mac.library.protection_options = Some(vec!["strict".to_owned()]);
+    mac.edit_on_mac(&Op::SetCarefulDeletes { careful: false });
+    exchange(&mut restarted, &mut mac);
+    let work_view = space_view(&restarted, &work());
+    assert_eq!(work_view.protection.strict, Choice::Inherit);
+    assert!(work_view.held.is_empty());
+    assert_eq!(
+        space_view(&restarted, &home()).held,
+        [
+            ProtectionOption::RoundPageSize,
+            ProtectionOption::CookieBanners
+        ]
+    );
+    assert_eq!(
+        restarted.state().protection_options,
+        [ProtectionOption::Strict]
+    );
+}
+
+#[test]
+fn held_protection_goes_only_when_the_person_lets_it_go() {
+    let mut mac = mac_with_protection();
+    mac.edit_on_mac(&protect(
+        work(),
+        ProtectionOption::Strict,
+        Choice::Inherit,
+        Choice::On,
+    ));
+    let mut model = synced(&mut mac);
+    model.sync_tabs(&refs(&[("t1", "https://a.test/", false)]), Some("t1"));
+    mac.library.protection_options = None;
+    mac.library.spaces[0].protection = RoomProtection::default();
+    mac.edit_on_mac(&Op::SetCarefulDeletes { careful: true });
+    exchange(&mut model, &mut mac);
+    assert!(model.effective_of("t1", &Settings::default()).strict);
+
+    // A room that holds nothing has nothing to let go.
+    assert_eq!(model.use_app_protection(&home()), Ok(Edited::default()));
+    assert_eq!(
+        model.use_app_protection(&fixed_id(77)),
+        Err(LibraryModelError::UnknownSpace)
+    );
+    assert!(model.use_app_protection(&work()).unwrap().changed);
+    assert!(space_view(&model, &work()).held.is_empty());
+    assert_eq!(
+        model.effective_of("t1", &Settings::default()),
+        EffectiveProtection::default()
+    );
+    assert!(model.to_saved().held_protection.is_empty());
+}
+
+#[test]
+fn a_tabs_protection_is_its_rooms_choice_over_the_app_settings() {
+    let mut mac = mac_with_protection();
+    mac.edit_on_mac(&protect(
+        work(),
+        ProtectionOption::Strict,
+        Choice::Inherit,
+        Choice::On,
+    ));
+    mac.edit_on_mac(&protect(
+        home(),
+        ProtectionOption::RoundPageSize,
+        Choice::Inherit,
+        Choice::Off,
+    ));
+    let mut model = synced(&mut mac);
+    model.select_space(&work()).unwrap();
+    model.sync_tabs(
+        &refs(&[
+            ("t1", "https://a.test/", false),
+            ("t3", "https://c.test/", true),
+        ]),
+        Some("t1"),
+    );
+    model.select_space(&home()).unwrap();
+    model.sync_tabs(
+        &refs(&[
+            ("t1", "https://a.test/", false),
+            ("t3", "https://c.test/", true),
+            ("t2", "https://b.test/", false),
+        ]),
+        Some("t2"),
+    );
+    let off = Settings::default();
+    let round = Settings {
+        round_page_size: true,
+        ..Settings::default()
+    };
+    let strict = Settings {
+        strict_rooms: true,
+        ..Settings::default()
+    };
+    let strict_room = protection::resolve(
+        &RoomProtection {
+            strict: Choice::On,
+            ..RoomProtection::default()
+        },
+        &ProtectionDefaults::default(),
+        None,
+    );
+    // (tab, app settings, what its page gets)
+    let cases = [
+        ("t1", off, strict_room),
+        ("t3", off, strict_room),
+        ("t2", off, EffectiveProtection::default()),
+        // Work inherits the page size; Home turned it off.
+        (
+            "t1",
+            round,
+            EffectiveProtection {
+                round_page_size: true,
+                ..strict_room
+            },
+        ),
+        ("t2", round, EffectiveProtection::default()),
+        // Every room that uses the app setting is strict.
+        ("t2", strict, strict_room),
+        // A tab not in the list yet goes to the room shown: Home.
+        ("t9", off, EffectiveProtection::default()),
+    ];
+    for (tab, settings, want) in cases {
+        assert_eq!(model.effective_of(tab, &settings), want, "{tab}");
+    }
+    let all = model.tab_protections(&round);
+    assert_eq!(all.len(), 3);
+    assert_eq!(all["t2"], EffectiveProtection::default());
+    assert!(all["t1"].round_page_size && all["t1"].strict);
+
+    // The chrome's rows follow the app settings it was last given.
+    assert!(!space_view(&model, &home()).effective.strict);
+    assert!(model.set_protection_defaults(strict.protection_defaults()));
+    assert!(!model.set_protection_defaults(strict.protection_defaults()));
+    assert!(space_view(&model, &home()).effective.strict);
 }

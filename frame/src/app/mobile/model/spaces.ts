@@ -244,7 +244,8 @@ export type Ask =
   | { kind: "moveTab"; tabId: string; ask: ReloadAsk }
   | { kind: "spaceLogin"; id: string; login: string | null; ask: ReloadAsk }
   | { kind: "useMain"; tabId: string; ask: ReloadAsk }
-  | { kind: "deleteLogins"; id: string; name: string };
+  | { kind: "deleteLogins"; id: string; name: string }
+  | { kind: "appProtection"; id: string; name: string };
 
 /** The words of an ask: its title, what it says, its button, and whether that button destroys. */
 export function askWording(ask: Ask): {
@@ -281,6 +282,13 @@ export function askWording(ask: Ask): {
         lines: [copy.deleteSignInsBody, copy.deleteSignInsSpread(ask.name)],
         confirm: copy.delete,
         danger: true,
+      };
+    case "appProtection":
+      return {
+        title: copy.useAppProtectionAskTitle(ask.name),
+        lines: [copy.useAppProtectionAskBody],
+        confirm: copy.useAppProtectionConfirm,
+        danger: false,
       };
   }
 }

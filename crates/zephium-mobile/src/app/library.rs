@@ -59,6 +59,11 @@ pub(crate) fn run(app: &AppHandle, command: LibraryCommand) -> Reply<LibraryRepl
         pages::refresh(app);
     }
     pages::remove_stores(app, handled.removed_stores);
+    if handled.changed {
+        // A room's protection, or the room a tab is in, may have changed:
+        // the pages get it as they load. Nothing reloads.
+        pages::update_protection(app);
+    }
     // A new space shown (picked, or the one shown deleted) brings its own
     // tab forward, or its start page.
     let shown = selects || service.current_space() != before;

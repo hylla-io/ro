@@ -1,0 +1,46 @@
+//! hushåll: the devices of one household, which computer runs each thing,
+//! and who may ask whom. Plain data and pure rules, with no network, no
+//! threads and no system clock: an application brings those in through the
+//! [`Transport`] and [`Clock`] traits.
+//!
+//! - [`Household`]: the record every device keeps a full copy of, and the
+//!   merge that keeps copies alike with no device in charge.
+//! - [`Hlc`] and [`Stamp`]: the hybrid clock that orders edits.
+//! - [`choose`]: which computer serves a thing now, from its runner and its
+//!   fallback order.
+//! - [`Lease`]: how long a runner may go on unheard, sleep included.
+//! - [`Member`]: one device's copy and the exchange between two devices.
+//! - [`run`]: the messages of running work on another computer.
+//! - `sim` (feature `sim`): a seeded simulated network and clock.
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+#![deny(clippy::dbg_macro, clippy::print_stderr, clippy::print_stdout)]
+
+mod choose;
+mod clock;
+mod household;
+mod id;
+mod lease;
+mod member;
+#[cfg(any(test, feature = "sim"))]
+mod rng;
+pub mod run;
+mod stamp;
+mod transport;
+
+#[cfg(feature = "sim")]
+pub mod sim;
+
+pub use choose::{choose, Ask, Chosen, Live, Liveness, NoRunner, Unavailable};
+pub use clock::Clock;
+#[cfg(feature = "system-clock")]
+pub use clock::SystemClock;
+pub use household::{
+    Assignment, Device, DeviceField, Fallback, Household, Key, Merged, Record, Refused, Seen,
+    MAX_KEY_BYTES, MAX_VALUE_BYTES,
+};
+pub use id::{DeviceId, IdError, Thing, MAX_ID_CHARS, MAX_THING_CHARS};
+pub use lease::{takeover_after, Ended, Lease, LeaseState};
+pub use member::{ExchangeError, Exchanged, Member, EXCHANGE_PATH, MAX_AHEAD_MS};
+pub use stamp::{Hlc, Stamp};
+pub use transport::{Transport, TransportError};

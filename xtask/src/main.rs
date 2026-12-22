@@ -12,6 +12,7 @@ mod blocker_bench_boundary;
 mod blocker_prune;
 mod blocker_seed;
 mod foreground_rendering_boundary;
+mod hushall_boundary;
 mod macos_imports;
 mod macos_process_family;
 mod map_bench;
@@ -89,6 +90,7 @@ fn main() {
         Some("check-page-reader-boundary") => check_page_reader_boundary(),
         Some("check-agent-controller-boundary") => check_agent_controller_boundary(),
         Some("check-agent-runtime-boundary") => check_agent_runtime_boundary(),
+        Some("check-hushall-boundary") => check_hushall_boundary(),
         Some("check-advisory-exceptions") => {
             check_advisory_exceptions(strict_flag(&arguments[1..], "check-advisory-exceptions"))
         }
@@ -175,7 +177,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-privacy-surface|check-app-hosts --binary PATH [--report PATH]|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]>"
+                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-hushall-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-privacy-surface|check-app-hosts --binary PATH [--report PATH]|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]>"
             );
             exit(2);
         }
@@ -731,6 +733,7 @@ fn ci() {
     check_page_reader_boundary();
     check_agent_controller_boundary();
     check_agent_runtime_boundary();
+    check_hushall_boundary();
     check_engine_floors(false);
     check_advisory_exceptions(false);
     check_blocker_security_fork();
@@ -998,6 +1001,14 @@ fn check_agent_runtime_boundary() {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     if let Err(error) = agent_runtime_boundary::check(&repository) {
         eprintln!("agent runtime architecture boundary failed: {error}");
+        exit(1);
+    }
+}
+
+fn check_hushall_boundary() {
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if let Err(error) = hushall_boundary::check(&repository) {
+        eprintln!("hushall boundary failed: {error}");
         exit(1);
     }
 }

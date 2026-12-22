@@ -1,146 +1,39 @@
-//! Request signatures. Every request carries its device id, a Unix time, a
-//! random nonce and `HMAC-SHA256(secret, method \n path \n ts \n nonce \n
-//! hex(sha256(body)))`. WireGuard already encrypts the tailnet, so the
-//! signature only proves which paired device is speaking.
+//! Request signatures, in ro's words. Every request carries its device id, a
+//! Unix time, a random nonce and `HMAC-SHA256(secret, method \n path \n ts \n
+//! nonce \n hex(sha256(body)))`. WireGuard already encrypts the tailnet,
+//! so the signature only proves which paired device is speaking.
+//!
+//! The signing itself lives in [`hushall_auth`]; this module names ro's labels
+//! and header names ([`SCHEME`]) and keeps the functions ro has always
+//! called, so nothing a device sends or stores changed when the code moved.
 
-use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine as _;
-use ring::rand::{SecureRandom, SystemRandom};
-use ring::{digest, hmac};
 use zeroize::Zeroizing;
 
-pub const HEADER_DEVICE: &str = "x-zs-device";
-pub const HEADER_TS: &str = "x-zs-ts";
-pub const HEADER_NONCE: &str = "x-zs-nonce";
-pub const HEADER_SIG: &str = "x-zs-sig";
-/// The method a reply signs in place of a request method. A reply signs its
-/// request's path and nonce with its own time, so it answers that request.
-pub const REPLY_METHOD: &str = "REPLY";
+pub use hushall_auth::{
+    b64, new_id, now_unix, random_bytes, sign, spaced_code, timestamp_fresh, unb64, valid_share,
+    verify, RandomError, ReplayGuard, CODE_DIGITS, ID_BYTES, MAX_CLOCK_SKEW_SECS, NONCE_BYTES,
+    REPLY_METHOD, SECRET_BYTES, SHARE_BYTES,
+};
+use hushall_auth::{Headers, Scheme};
 
-/// A request whose time is further than this from the server's is refused.
-pub const MAX_CLOCK_SKEW_SECS: i64 = 120;
-/// Bytes of a device secret.
-pub const SECRET_BYTES: usize = 32;
-/// Bytes of a device or Mac id before encoding.
-pub const ID_BYTES: usize = 16;
-/// Bytes of a request nonce before encoding.
-pub const NONCE_BYTES: usize = 16;
-/// Bytes of the random share a phone adds when it asks to link, and of the
-/// random value the Mac answers with, before encoding.
-pub const SHARE_BYTES: usize = 16;
-/// Digits of the code both screens show while the owner approves a device.
-pub const CODE_DIGITS: usize = 6;
-/// Signatures remembered for replay refusal; past this the oldest go.
-const MAX_REMEMBERED_SIGNATURES: usize = 4096;
+/// ro's wire words. They are part of the wire: keep them, word for word,
+/// when names are changed in bulk, or paired devices stop understanding
+/// each other.
+pub const SCHEME: Scheme = Scheme {
+    code_label: "ro-sync pairing code v1",
+    key_label: "ro-sync device key v1",
+    headers: Headers {
+        device: "x-zs-device",
+        ts: "x-zs-ts",
+        nonce: "x-zs-nonce",
+        sig: "x-zs-sig",
+    },
+};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("the system random source failed")]
-pub struct RandomError;
-
-pub fn random_bytes<const N: usize>() -> Result<[u8; N], RandomError> {
-    let mut bytes = [0u8; N];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| RandomError)?;
-    Ok(bytes)
-}
-
-/// A new random id: 16 bytes in URL-safe base64.
-pub fn new_id() -> Result<String, RandomError> {
-    Ok(b64(&random_bytes::<ID_BYTES>()?))
-}
-
-pub fn b64(bytes: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
-pub fn unb64(text: &str) -> Option<Vec<u8>> {
-    URL_SAFE_NO_PAD.decode(text).ok()
-}
-
-pub fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
-}
-
-fn signing_input(method: &str, path: &str, ts: i64, nonce: &str, body: &[u8]) -> Vec<u8> {
-    let body_hash = digest::digest(&digest::SHA256, body);
-    let mut hex = String::with_capacity(64);
-    for byte in body_hash.as_ref() {
-        hex.push_str(&format!("{byte:02x}"));
-    }
-    format!("{method}\n{path}\n{ts}\n{nonce}\n{hex}").into_bytes()
-}
-
-/// The `x-zs-sig` value for one request.
-pub fn sign(secret: &[u8], method: &str, path: &str, ts: i64, nonce: &str, body: &[u8]) -> String {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
-    b64(hmac::sign(&key, &signing_input(method, path, ts, nonce, body)).as_ref())
-}
-
-/// Checks a signature in constant time.
-pub fn verify(
-    secret: &[u8],
-    method: &str,
-    path: &str,
-    ts: i64,
-    nonce: &str,
-    body: &[u8],
-    signature: &str,
-) -> bool {
-    let Some(tag) = unb64(signature) else {
-        return false;
-    };
-    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
-    hmac::verify(&key, &signing_input(method, path, ts, nonce, body), &tag).is_ok()
-}
-
-pub fn timestamp_fresh(ts: i64, now: i64) -> bool {
-    ts.checked_sub(now)
-        .is_some_and(|skew| skew.abs() <= MAX_CLOCK_SKEW_SECS)
-}
-
-/// Refuses a signature seen inside the clock window, so a captured request
-/// cannot run twice.
-#[derive(Default)]
-pub struct ReplayGuard {
-    seen: HashMap<String, i64>,
-}
-
-impl ReplayGuard {
-    /// True the first time `signature` is seen; it is then remembered until
-    /// its request time leaves the window.
-    pub fn admit(&mut self, signature: &str, ts: i64, now: i64) -> bool {
-        self.seen
-            .retain(|_, seen_ts| now.saturating_sub(*seen_ts) <= 2 * MAX_CLOCK_SKEW_SECS);
-        if self.seen.contains_key(signature) {
-            return false;
-        }
-        if self.seen.len() >= MAX_REMEMBERED_SIGNATURES {
-            if let Some(oldest) = self
-                .seen
-                .iter()
-                .min_by_key(|(_, seen_ts)| **seen_ts)
-                .map(|(key, _)| key.clone())
-            {
-                self.seen.remove(&oldest);
-            }
-        }
-        self.seen.insert(signature.to_owned(), ts);
-        true
-    }
-}
-
-/// What the device key and the pairing code are derived from: a label, the
-/// device id, the phone's share and the Mac's value, each as sent (base64).
-fn pairing_input(label: &str, device_id: &str, share: &str, value: &str) -> Vec<u8> {
-    format!("{label}\n{device_id}\n{share}\n{value}").into_bytes()
-}
+pub const HEADER_DEVICE: &str = SCHEME.headers.device;
+pub const HEADER_TS: &str = SCHEME.headers.ts;
+pub const HEADER_NONCE: &str = SCHEME.headers.nonce;
+pub const HEADER_SIG: &str = SCHEME.headers.sig;
 
 /// The code both sides show while the owner approves a device:
 ///
@@ -152,25 +45,8 @@ fn pairing_input(label: &str, device_id: &str, share: &str, value: &str) -> Vec<
 /// `share` is the phone's random share and `value` the Mac's random value,
 /// both URL-safe base64 as they travel. The phone and the Mac compute it
 /// apart; equal codes show both sides hold the same secret, share and value.
-/// The label is part of the wire: keep it, word for word, when names are
-/// changed in bulk.
 pub fn pairing_code(link_secret: &[u8], device_id: &str, share: &str, value: &str) -> String {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, link_secret);
-    let tag = hmac::sign(
-        &key,
-        &pairing_input("ro-sync pairing code v1", device_id, share, value),
-    );
-    let mut first = [0u8; 4];
-    first.copy_from_slice(&tag.as_ref()[..4]);
-    format!("{:06}", u32::from_be_bytes(first) % 1_000_000)
-}
-
-/// A six-digit code as people read it: `472 915`.
-pub fn spaced_code(code: &str) -> String {
-    match (code.get(..3), code.get(3..)) {
-        (Some(head), Some(tail)) if code.len() == CODE_DIGITS => format!("{head} {tail}"),
-        _ => code.to_owned(),
-    }
+    hushall_auth::pairing_code(&SCHEME, link_secret, device_id, share, value)
 }
 
 /// The secret an approved device signs with from then on:
@@ -183,17 +59,8 @@ pub fn linked_secret(
     share: &str,
     value: &str,
 ) -> Zeroizing<Vec<u8>> {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, link_secret);
-    let tag = hmac::sign(
-        &key,
-        &pairing_input("ro-sync device key v1", device_id, share, value),
-    );
-    Zeroizing::new(tag.as_ref().to_vec())
-}
-
-/// Whether `text` is a share or value as sent: base64 of [`SHARE_BYTES`].
-pub fn valid_share(text: &str) -> bool {
-    text.len() <= 64 && unb64(text).is_some_and(|bytes| bytes.len() == SHARE_BYTES)
+    let secret = hushall_auth::linked_secret(&SCHEME, link_secret, device_id, share, value);
+    Zeroizing::new(secret.to_vec())
 }
 
 #[cfg(test)]
@@ -280,6 +147,64 @@ mod tests {
             b"{}",
             "not base64!"
         ));
+    }
+
+    /// Wire bytes, fixed before the signing code moved to `hushall-auth`
+    /// and computed apart with Python's `hmac` module: the signature, the
+    /// pairing code, the device key and the header names a device sends must
+    /// never change, or paired devices stop understanding each other.
+    #[test]
+    fn the_wire_bytes_match_their_fixed_vectors() {
+        assert_eq!(
+            [
+                HEADER_DEVICE,
+                HEADER_TS,
+                HEADER_NONCE,
+                HEADER_SIG,
+                REPLY_METHOD
+            ],
+            ["x-zs-device", "x-zs-ts", "x-zs-nonce", "x-zs-sig", "REPLY"]
+        );
+        let seven = [7u8; SECRET_BYTES];
+        let counting: [u8; SECRET_BYTES] = std::array::from_fn(|i| i as u8);
+        let signatures: [SignedParts<'_>; 3] = [
+            ("post", &seven, "POST", "/v1/sync", 1000, "n1", b"{}"),
+            (
+                "reply",
+                &seven,
+                REPLY_METHOD,
+                "/v1/state?since=3",
+                1_766_400_000,
+                "AQEBAQEBAQEBAQEBAQEBAQ",
+                "{\"name\":\"Bärbar dator\"}".as_bytes(),
+            ),
+            ("empty", &counting, "GET", "/v1/hello", -5, "", b""),
+        ];
+        let expected = [
+            "zjDsd2ScFXFBuwdps5DfOoKkdDsSelO1nGFe4HyFIak",
+            "6s93VxL2nK_z5MCLinTmsoz7x0VLo6fzDUkAwilIDb0",
+            "EY7asI5bymZTPYme70Mmf2tFTsAHOs0JzUI3uO_3zqY",
+        ];
+        for ((name, secret, method, path, ts, nonce, body), want) in
+            signatures.into_iter().zip(expected)
+        {
+            let sig = sign(secret, method, path, ts, nonce, body);
+            assert_eq!(sig, want, "{name}");
+            assert!(
+                verify(secret, method, path, ts, nonce, body, &sig),
+                "{name}"
+            );
+        }
+        let share = b64(&[0xffu8; SHARE_BYTES]);
+        let value = b64(&[0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        assert_eq!(share, "_____________________w");
+        assert_eq!(value, "AAECAwQFBgcICQoLDA0ODw");
+        let device = "Zm9vYmFyYmF6cXV4MTIzNA";
+        assert_eq!(pairing_code(&counting, device, &share, &value), "135429");
+        assert_eq!(
+            b64(&linked_secret(&counting, device, &share, &value)),
+            "NirzmzgdGykmWjmrBUp7Jh2keIKpLRLsd4rJZktv41g"
+        );
     }
 
     #[test]

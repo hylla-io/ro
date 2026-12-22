@@ -40,6 +40,8 @@ ro-update-transport = { path = "crates/ro-update-transport", version = "=0.1.0",
 ro-app = { path = "crates/ro-app", version = "=0.1.0" }
 ro-work-composition = { path = "crates/ro-work-composition", version = "=0.1.0" }
 ro-page-assist = { path = "crates/ro-page-assist", version = "=0.1.0" }
+hushall = { path = "crates/hushall", version = "=0.1.0" }
+hushall-auth = { path = "crates/hushall-auth", version = "=0.1.0" }
 
 tauri = { version = "=2.11.3", features = ["macos-private-api"] }
 tauri-build = "2"

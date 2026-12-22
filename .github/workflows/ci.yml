@@ -185,12 +185,34 @@ jobs:
           done
       - run: cargo xtask check-security-fork-locks
       - run: cargo xtask check-agentic-probe-boundary
+      # The hushåll crates depend on no ro crate and name no ro type.
+      - run: cargo xtask check-hushall-boundary
       # The old project name stays out, except the lines name-guard.toml keeps.
       - run: cargo xtask check-names
       # The permissions, entitlements and privacy manifest the apps declare
       # match xtask/privacy-surface.toml, and the host lists agree.
       - run: cargo xtask check-privacy-surface
       - run: cargo deny --locked check
+
+  # The hushåll crates are meant to leave for repositories of their own, so
+  # they build and test alone, on Linux, with nothing else of the workspace.
+  hushall:
+    name: Rust (Linux, hushall)
+    needs: changes
+    # Runs when the scope check itself failed, so a broken check never skips a job.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --manifest-path crates/hushall-auth/Cargo.toml
+      - run: cargo test --locked --manifest-path crates/hushall/Cargo.toml --no-default-features
+      - run: cargo test --locked --manifest-path crates/hushall/Cargo.toml --all-features
+      - run: cargo clippy --locked -p hushall-auth -p hushall --all-targets --all-features -- -D warnings
 
   macos:
     name: Rust (macOS)

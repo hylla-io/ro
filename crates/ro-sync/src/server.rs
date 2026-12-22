@@ -29,7 +29,7 @@
 //! is read past the head until the device and its clock check out, and a
 //! panic would end the browser, so no path here unwraps.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufReader, Read};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -215,6 +215,9 @@ struct Shared {
     session: Mutex<Option<(Instant, Vec<u8>)>>,
     connections: AtomicUsize,
     per_peer: Mutex<HashMap<IpAddr, usize>>,
+    /// The devices, and the addresses, whose large body is being read or
+    /// answered now: each may send one at a time.
+    large: Mutex<(HashSet<String>, HashSet<IpAddr>)>,
     /// Peers on loopback are served too: only the fixed test listener,
     /// which binds loopback alone, sets this.
     loopback: bool,
@@ -239,6 +242,7 @@ impl Shared {
             session: Mutex::new(None),
             connections: AtomicUsize::new(0),
             per_peer: Mutex::new(HashMap::new()),
+            large: Mutex::new((HashSet::new(), HashSet::new())),
             loopback: false,
             household: false,
         }
@@ -375,7 +379,39 @@ fn accept_loop(listener: &TcpListener, shared: &Arc<Shared>, stop: &AtomicBool) 
     }
 }
 
+/// A device's one large body at a time, and its address's: let go when
+/// dropped.
+struct LargeBody<'a> {
+    shared: &'a Shared,
+    device: String,
+    peer: IpAddr,
+}
+
+impl Drop for LargeBody<'_> {
+    fn drop(&mut self) {
+        let mut large = lock(&self.shared.large);
+        large.0.remove(&self.device);
+        large.1.remove(&self.peer);
+    }
+}
+
 impl Shared {
+    /// Takes the large-body place of `device` and of `peer`; None when a
+    /// large body from either is already being read or answered.
+    fn take_large(&self, device: &str, peer: IpAddr) -> Option<LargeBody<'_>> {
+        let mut large = lock(&self.large);
+        if large.0.contains(device) || large.1.contains(&peer) {
+            return None;
+        }
+        large.0.insert(device.to_owned());
+        large.1.insert(peer);
+        Some(LargeBody {
+            shared: self,
+            device: device.to_owned(),
+            peer,
+        })
+    }
+
     /// Takes a connection slot for `peer`; false when none is free.
     fn admit(&self, peer: IpAddr) -> bool {
         let mut per_peer = lock(&self.per_peer);
@@ -423,7 +459,7 @@ fn dispatch(stream: TcpStream, peer: IpAddr, shared: &Arc<Shared>) {
     let spawned = std::thread::Builder::new()
         .name("ro-sync-request".into())
         .spawn(move || {
-            serve_connection(&stream, &worker);
+            serve_connection(&stream, peer, &worker);
             worker.release(peer);
         });
     if spawned.is_err() {
@@ -431,7 +467,7 @@ fn dispatch(stream: TcpStream, peer: IpAddr, shared: &Arc<Shared>) {
     }
 }
 
-fn serve_connection(stream: &TcpStream, shared: &Shared) {
+fn serve_connection(stream: &TcpStream, peer: IpAddr, shared: &Shared) {
     let configured = stream
         .set_nonblocking(false)
         .and_then(|()| stream.set_read_timeout(Some(IO_TIMEOUT)))
@@ -442,7 +478,7 @@ fn serve_connection(stream: &TcpStream, shared: &Shared) {
         let head_deadline = Instant::now() + HEAD_WAIT;
         let mut reader =
             BufReader::new(http::DeadlineStream::new(stream, head_deadline, HEAD_WAIT));
-        if let Some(reply) = respond(shared, &mut reader, deadline, auth::now_unix()) {
+        if let Some(reply) = respond(shared, peer, &mut reader, deadline, auth::now_unix()) {
             let mut writer = stream;
             let reply_ts = auth::now_unix();
             let ts = reply_ts.to_string();
@@ -529,6 +565,7 @@ fn claim(head: &Head) -> Option<Claim<'_>> {
 /// ([`http::Lengthen`]); then they last until `deadline`.
 fn respond<R: Read + http::Lengthen>(
     shared: &Shared,
+    peer: IpAddr,
     reader: &mut BufReader<R>,
     deadline: Instant,
     now: i64,
@@ -601,6 +638,17 @@ fn respond<R: Read + http::Lengthen>(
     let length = match head.content_length(cap) {
         Ok(length) => length,
         Err(error) => return http_failure(&error),
+    };
+    // A large body takes memory until it is answered: one at a time for
+    // each device and each address. Another is refused unread, as if the
+    // route carried little; the device sends it again at its next round.
+    let _large = if length > SMALL_BODY_BYTES {
+        match shared.take_large(claim.device, peer) {
+            Some(place) => Some(place),
+            None => return http_failure(&HttpError::TooLarge),
+        }
+    } else {
+        None
     };
     let body = match http::read_body(reader, length, deadline) {
         Ok(body) => body,
@@ -778,6 +826,10 @@ fn respond<R: Read + http::Lengthen>(
                     426,
                     format!(r#"{{"error":"{}"}}"#, wire::UPDATE_REFUSAL).into_bytes(),
                 ),
+                // Start over runs: the caller tries again at its next round.
+                Err(household::HouseholdError::Busy) => {
+                    signed(503, br#"{"error":"busy"}"#.to_vec())
+                }
                 Err(household::HouseholdError::Sidecar(_)) => plain(500, "state"),
             });
         }
@@ -1223,6 +1275,66 @@ mod tests {
         let reply = http::read_head(&mut reader, Instant::now() + Duration::from_secs(30));
         assert!(started.elapsed() < IO_TIMEOUT, "{:?}", started.elapsed());
         assert!(reply.is_err() || reply.unwrap().start[1] == "408");
+    }
+
+    /// The verifier's third round, finding 10: a known device, or its
+    /// address, sends one large body at a time. Two come at once, each
+    /// half sent: one is refused unread at once, the other is read once it
+    /// is whole. Which one is refused depends on which head the server
+    /// reads first; it is always exactly one.
+    #[test]
+    fn a_device_sends_one_large_body_at_a_time() {
+        let fx = fixture();
+        let addr = fx.server.local_addr();
+        let secret = fx.link.secret().to_vec();
+        let now = auth::now_unix();
+        let large = Some(SMALL_BODY_BYTES + 1);
+        let streams: Vec<TcpStream> = ["l1", "l2"]
+            .into_iter()
+            .map(|nonce| {
+                let mut stream = TcpStream::connect(addr).unwrap();
+                stream
+                    .write_all(&signed_request(
+                        &fx.link, &secret, "/v1/sync", now, nonce, b"", large,
+                    ))
+                    .unwrap();
+                stream.write_all(&vec![b' '; SMALL_BODY_BYTES / 2]).unwrap();
+                stream
+            })
+            .collect();
+        // Each answer is awaited at once, for at most three seconds: the
+        // refusal comes at once, the half-sent body is still waited for.
+        let statuses: Vec<String> = std::thread::scope(|scope| {
+            let waits: Vec<_> = streams
+                .iter()
+                .map(|stream| {
+                    scope.spawn(move || {
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(3)))
+                            .unwrap();
+                        let mut reader = BufReader::new(stream);
+                        http::read_head(&mut reader, Instant::now() + Duration::from_secs(5))
+                            .map(|head| head.start[1].clone())
+                            .unwrap_or_default()
+                    })
+                })
+                .collect();
+            waits.into_iter().map(|wait| wait.join().unwrap()).collect()
+        });
+        let refused: Vec<usize> = (0..2).filter(|n| statuses[*n] == "413").collect();
+        assert_eq!(refused.len(), 1, "exactly one refused: {statuses:?}");
+        let read = 1 - refused[0];
+        assert_eq!(statuses[read], "", "the other is still being read");
+        // The one being read ends: it is read (and found unsigned for what
+        // came).
+        streams[read].set_read_timeout(None).unwrap();
+        let mut writer = &streams[read];
+        writer
+            .write_all(&vec![b' '; SMALL_BODY_BYTES / 2 + 1])
+            .unwrap();
+        let mut reader = BufReader::new(&streams[read]);
+        let reply = http::read_head(&mut reader, Instant::now() + Duration::from_secs(10)).unwrap();
+        assert_eq!(reply.start[1], "401");
     }
 
     #[test]

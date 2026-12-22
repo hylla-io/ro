@@ -251,6 +251,12 @@
           </label>
         {/each}
       </fieldset>
+      <!-- Always here, so the refusal is heard when it comes. -->
+      <p class="group-help" aria-live="polite">
+        {room.rooms_full === null
+          ? ""
+          : m.agent_work_rooms_full({ count: String(room.rooms_full) })}
+      </p>
       {#if chosenSet}
         <p class="group-help" aria-live="polite">
           {m.agent_work_keys_line({
@@ -267,7 +273,9 @@
     <p class="agent-now" aria-live="polite">{nowLine(room)}</p>
     {#if later}<p class="group-help">{later}</p>{/if}
     <p class="sr-only" aria-live="polite">{said}</p>
-    {#if failed}<p class="agent-error" role="alert">{m.agent_work_failed()}</p>{/if}
+    {#if failed && room.rooms_full === null}<p class="agent-error" role="alert">
+        {m.agent_work_failed()}
+      </p>{/if}
   </section>
 {/if}
 

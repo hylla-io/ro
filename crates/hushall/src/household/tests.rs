@@ -301,7 +301,8 @@ fn who_may_remove_whom_follows_rank_and_the_policy() {
         ("air", "studio", false, true),
         ("air", "cloud", true, true),
         ("cloud", "air", false, true),
-        ("phone", "air", false, true),
+        // A phone removes no one but itself, under either policy.
+        ("phone", "air", false, false),
         ("air", "mini", true, true),
         ("mini", "air", false, true),
         ("air", "air", true, true),
@@ -894,9 +895,9 @@ fn writes_are_refused_with_a_reason() {
     assert_eq!(remove(&mut cloud, &mut hlc, "studio"), Err(Refused::Senior));
     assert_eq!(remove(&mut cloud, &mut hlc, "phone"), Ok(()));
     assert_eq!(remove(&mut cloud, &mut hlc, "cloud"), Ok(()));
-    // A device that left removes no one: its removal of the phone counts
-    // no more.
-    assert!(cloud.is_removed(&id("cloud")) && cloud.is_member(&id("phone")));
+    // A device that left keeps what it removed removed: its removal of the
+    // phone still counts.
+    assert!(cloud.is_removed(&id("cloud")) && cloud.is_removed(&id("phone")));
     // A copy that does not know its household's first device signs nothing.
     let mut lost = Household::trusting(Trust {
         root: None,
@@ -1507,4 +1508,6 @@ fn a_copy_that_only_reads_signs_nothing() {
     assert_eq!(reader.usual(), [id("air")]);
 }
 
+mod generated;
+mod round_three;
 mod round_two;

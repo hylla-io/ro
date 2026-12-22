@@ -4,6 +4,7 @@
     commands,
     type SyncAddedFrom,
     type SyncDevice,
+    type SyncHadRemoved,
     type SyncLinkRequest,
     type SyncOther,
     type SyncRemoved,
@@ -49,18 +50,26 @@
   let joining = $state(false);
   // A device linked here, or one the household lists elsewhere: removing
   // that one takes it off every computer. `added` are the devices added
-  // from it, which go with it unless kept.
+  // from it, which go with it unless kept; `hadRemoved` are the devices it
+  // (or one added from it) had removed, which stay removed unless brought back.
   let removing = $state.raw<{
     id: string;
     name: string;
     everywhere: boolean;
     added: SyncAddedFrom[];
+    hadRemoved: SyncHadRemoved[];
   } | null>(null);
   let removePending = $state(false);
   let removeFailed = $state(false);
   let planning = $state<string | null>(null);
   /** The devices added from the one being removed, by id: true keeps it. */
   let keep = $state<Record<string, boolean>>({});
+  /** The devices it had removed, by id: true brings it back. */
+  let bringBack = $state<Record<string, boolean>>({});
+  let allowing = $state<string | null>(null);
+  let removeButtons: Record<string, HTMLButtonElement | undefined> = $state({});
+  let allowButtons: Record<string, HTMLButtonElement | undefined> = $state({});
+  let deviceRows: Record<string, HTMLElement | undefined> = $state({});
   let startingOver = $state(false);
   let startOverPending = $state(false);
   let startOverFailed = $state(false);
@@ -73,6 +82,7 @@
   let restoreButtons: Record<string, HTMLButtonElement | undefined> = $state({});
   let removedEmpty = $state<HTMLElement | undefined>();
   let epoch = 0;
+  const uid = $props.id();
   let removedEpoch = 0;
 
   async function readRemoved() {
@@ -160,8 +170,10 @@
       return;
     }
     removeFailed = false;
-    keep = Object.fromEntries(plan.added.map((device) => [device.id, true]));
-    removing = { id, name, everywhere, added: plan.added };
+    // Nothing is kept or brought back unless checked.
+    keep = Object.fromEntries(plan.added.map((device) => [device.id, false]));
+    bringBack = Object.fromEntries(plan.had_removed.map((device) => [device.id, false]));
+    removing = { id, name, everywhere, added: plan.added, hadRemoved: plan.had_removed };
   }
 
   async function remove() {
@@ -170,8 +182,11 @@
     removePending = true;
     removeFailed = false;
     const kept = device.added.filter((added) => keep[added.id]).map((added) => added.id);
+    const back = device.hadRemoved
+      .filter((gone) => gone.can_bring_back && bringBack[gone.id])
+      .map((gone) => gone.id);
     const outcome = await commands
-      .syncDeviceRemove(device.id, kept)
+      .syncDeviceRemove(device.id, kept, back)
       .catch(() => ({ kind: "failed" }) as const);
     removePending = false;
     if (outcome.kind === "failed") {
@@ -184,6 +199,25 @@
       notices.show(m.sync_remove_here_first({ name: outcome.name ?? device.name }));
     else notices.show(m.sync_remove_unknown());
     void read();
+  }
+
+  /** Lets a computer that can no longer add devices add them again. */
+  async function allowAgain(id: string, name: string) {
+    if (allowing) return;
+    allowing = id;
+    const done = await commands.syncDeviceAllow(id).catch(() => false);
+    allowing = null;
+    if (!done) {
+      notices.show(m.sync_allow_again_failed({ name }));
+      await tick();
+      allowButtons[id]?.focus();
+      return;
+    }
+    notices.show(m.sync_allowed_again({ name }));
+    await read();
+    await tick();
+    // The button is gone: the focus goes to the row's Remove, or the row.
+    (removeButtons[id] ?? deviceRows[id])?.focus();
   }
 
   async function askStartOver() {
@@ -291,10 +325,63 @@
 
   const otherName = (other: SyncOther) => other.name ?? m.sync_other_unnamed();
 
+  const kindName = (kind: string | null) => (kind ? kindLabel(kind) : m.sync_unnamed_device());
+  // A name this computer cannot vouch for is said as the device's own claim.
   const addedName = (device: SyncAddedFrom) =>
-    device.name ?? (device.kind ? kindLabel(device.kind) : m.sync_unnamed_device());
-  const addedList = (added: SyncAddedFrom[]) =>
-    new Intl.ListFormat(undefined, { type: "conjunction" }).format(added.map(addedName));
+    device.name === null
+      ? kindName(device.kind)
+      : device.vouched
+        ? device.name
+        : m.sync_calls_itself({ name: device.name });
+  const conjunction = (names: string[]) =>
+    new Intl.ListFormat(undefined, { type: "conjunction" }).format(names);
+  const addedList = (added: SyncAddedFrom[]) => conjunction(added.map(addedName));
+
+  /** A day and month, with the year only when it is not this year. */
+  function dayText(seconds: number): string {
+    const date = new Date(seconds * 1000);
+    const withYear = date.getFullYear() !== new Date().getFullYear();
+    return new Intl.DateTimeFormat(undefined, {
+      day: "numeric",
+      month: "long",
+      ...(withYear ? { year: "numeric" } : {}),
+    }).format(date);
+  }
+
+  /** What it is, where and when it was added; what is not known is left out. */
+  function addedLine(device: SyncAddedFrom): string {
+    // A device with no name already shows its kind as its name.
+    const kind = device.kind && device.name !== null ? kindLabel(device.kind) : null;
+    const by = device.by;
+    const date = device.added_at === null ? null : dayText(device.added_at);
+    if (kind) {
+      if (by && date) return m.sync_added_kind_by_on({ kind, by, date });
+      if (by) return m.sync_added_kind_by({ kind, by });
+      if (date) return m.sync_added_kind_on({ kind, date });
+      return kind;
+    }
+    if (by && date) return m.sync_added_by_on({ by, date });
+    if (by) return m.sync_added_by({ by });
+    if (date) return m.sync_added_on({ date });
+    return "";
+  }
+
+  const goneName = (device: SyncHadRemoved) => device.name ?? kindName(device.kind);
+  /** The devices it had removed, by the device that removed each. */
+  function removedBy(gone: SyncHadRemoved[]): { by: string | null; devices: SyncHadRemoved[] }[] {
+    const groups: { by: string | null; devices: SyncHadRemoved[] }[] = [];
+    for (const device of gone) {
+      const group = groups.find((each) => each.by === device.by);
+      if (group) group.devices.push(device);
+      else groups.push({ by: device.by, devices: [device] });
+    }
+    return groups;
+  }
+  const removedByLegend = (by: string | null, devices: SyncHadRemoved[]) => {
+    const list = conjunction(devices.map(goneName));
+    return by ? m.sync_had_removed({ by, list }) : m.sync_had_removed_unnamed({ list });
+  };
+  const allowsAgain = (id: string) => status?.allow_again.includes(id) ?? false;
 
   // Start over leaves the group: offered once this computer has one.
   const grouped = $derived(
@@ -436,18 +523,25 @@
       <p class="device-note">{m.sync_own_rooms()}</p>
     {/if}
     {#each status?.devices ?? [] as device (device.id)}
-      <div class="device-row">
+      <div class="device-row" tabindex="-1" bind:this={deviceRows[device.id]}>
         <span class="tile" aria-hidden="true">
           <Icon icon={deviceIcon(device.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
           <h3>{device.name}</h3>
           <p>{words(device.kind ? kindLabel(device.kind) : null, deviceState(device))}</p>
+          {#if allowsAgain(device.id)}<p class="allow-again">
+              {m.sync_allow_again_line({ name: device.name })}
+            </p>{/if}
         </div>
+        {#if allowsAgain(device.id)}
+          {@render allowAgainButton(device.id, device.name)}
+        {/if}
         <Button
           size="compact"
           variant="ghost"
           aria-label={m.sync_remove_label({ name: device.name })}
+          bind:ref={removeButtons[device.id]}
           pending={planning === device.id}
           onclick={() => void askRemove(device.id, device.name, false)}
         >
@@ -457,7 +551,12 @@
     {/each}
     {#each status?.others ?? [] as other (other.id)}
       {@const name = otherName(other)}
-      <div class="device-row" data-state={other.state}>
+      <div
+        class="device-row"
+        data-state={other.state}
+        tabindex="-1"
+        bind:this={deviceRows[other.id]}
+      >
         <span class="tile" aria-hidden="true">
           <Icon icon={deviceIcon(other.kind)} size={17} strokeWidth={1.5} />
         </span>
@@ -467,12 +566,19 @@
           {#if other.here_first}<p class="here-first">
               {other.name ? m.sync_here_first({ name: other.name }) : m.sync_here_first_unnamed()}
             </p>{/if}
+          {#if allowsAgain(other.id)}<p class="allow-again">
+              {m.sync_allow_again_line({ name })}
+            </p>{/if}
         </div>
+        {#if allowsAgain(other.id)}
+          {@render allowAgainButton(other.id, name)}
+        {/if}
         {#if !other.here_first}
           <Button
             size="compact"
             variant="ghost"
             aria-label={m.sync_remove_label({ name })}
+            bind:ref={removeButtons[other.id]}
             pending={planning === other.id}
             onclick={() => void askRemove(other.id, name, true)}
           >
@@ -570,6 +676,20 @@
   <RoomsGroup />
 {/if}
 
+{#snippet allowAgainButton(id: string, name: string)}
+  <Button
+    size="compact"
+    variant="ghost"
+    aria-label={m.sync_allow_again_label({ name })}
+    bind:ref={allowButtons[id]}
+    pending={allowing === id}
+    disabled={!!allowing}
+    onclick={() => void allowAgain(id, name)}
+  >
+    {m.sync_allow_again()}
+  </Button>
+{/snippet}
+
 {#if status}
   <LinkDialog
     bind:open={linking}
@@ -602,14 +722,38 @@
           {m.sync_remove_added({ name: removing.name, list: addedList(removing.added) })}
         </legend>
         {#each removing.added as added (added.id)}
-          <label class="tick">
-            <input type="checkbox" bind:checked={keep[added.id]} disabled={removePending} />
-            <span>{addedName(added)}</span>
-          </label>
+          {@const line = addedLine(added)}
+          <div class="tick-row">
+            <label class="tick">
+              <input
+                type="checkbox"
+                bind:checked={keep[added.id]}
+                disabled={removePending}
+                aria-describedby={line ? `${uid}-added-${added.id}` : undefined}
+              />
+              <span>{addedName(added)}</span>
+            </label>
+            {#if line}<p class="tick-line" id={`${uid}-added-${added.id}`}>{line}</p>{/if}
+          </div>
         {/each}
         <p class="keep-hint">{m.sync_remove_keep_hint()}</p>
       </fieldset>
     {/if}
+    {#each removedBy(removing?.hadRemoved ?? []) as group (group.by)}
+      <fieldset class="keep">
+        <legend>{removedByLegend(group.by, group.devices)}</legend>
+        {#each group.devices as gone (gone.id)}
+          {#if gone.can_bring_back}
+            <label class="tick">
+              <input type="checkbox" bind:checked={bringBack[gone.id]} disabled={removePending} />
+              <span>{m.sync_bring_back({ name: goneName(gone) })}</span>
+            </label>
+          {:else}
+            <p class="keep-hint">{m.sync_cannot_bring_back({ name: goneName(gone) })}</p>
+          {/if}
+        {/each}
+      </fieldset>
+    {/each}
     {#if removeFailed}<p class="sync-error" role="alert">{m.sync_remove_failed()}</p>{/if}
     <footer>
       <Button disabled={removePending} onclick={() => (removing = null)}>
@@ -697,6 +841,23 @@
   .tick input:focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 3px;
+  }
+
+  .copy p.allow-again {
+    color: var(--color-text);
+  }
+
+  .tick-row {
+    display: grid;
+    gap: 2px;
+  }
+
+  .tick-line {
+    margin: 0;
+    padding-inline-start: 26px;
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    line-height: 1.5;
   }
 
   .keep-hint {
@@ -824,5 +985,15 @@
     color: var(--color-muted);
     font-size: var(--text-label);
     line-height: 1.5;
+  }
+
+  /* A row takes the focus only when its button goes away. */
+  .device-row:focus {
+    outline: none;
+  }
+
+  .device-row:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
   }
 </style>

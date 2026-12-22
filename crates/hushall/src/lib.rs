@@ -45,9 +45,9 @@ pub use choose::{choose, Ask, Chosen, Live, Liveness, NoRunner, Unavailable};
 pub use clock::SystemClock;
 pub use clock::{correction, minutes_off, Clock, Corrected, OFF_AFTER_MS};
 pub use household::{
-    may_remove, Admission, Admit, Assignment, Device, DeviceField, Fallback, Family, Household,
-    Key, Label, Merged, Record, Refused, Removal, Seen, MAX_BYTES_PER_WRITER, MAX_KEY_BYTES,
-    MAX_KIND_CHARS, MAX_MEMBERS, MAX_OTHER_PER_WRITER, MAX_PER_WRITER, MAX_RECORDS,
+    may_remove, Admission, Admit, Assignment, Device, DeviceField, Digest, Digests, Fallback,
+    Family, Household, Key, Label, Merged, Record, Refused, Removal, Seen, MAX_BYTES_PER_WRITER,
+    MAX_KEY_BYTES, MAX_KIND_CHARS, MAX_MEMBERS, MAX_OTHER_PER_WRITER, MAX_PER_WRITER, MAX_RECORDS,
     MAX_VALUE_BYTES,
 };
 pub use hushall_auth::RecordKey;

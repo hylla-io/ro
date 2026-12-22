@@ -49,6 +49,7 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     failed: false,
     key_set: null,
     key_sets: [],
+    rooms_full: null,
     ...overrides,
   };
 }
@@ -247,4 +248,22 @@ test("keys: a refused change shows what native holds again", async () => {
     .toHaveTextContent("That change was not saved. Try again.");
   await expect.element(keys.getByRole("radio", { name: "This computer's keys" })).toBeChecked();
   await expect.element(keys.getByRole("radio", { name: "Work keys" })).not.toBeChecked();
+});
+
+test("keys: a set refused because too many rooms have their own says so, politely", async () => {
+  const sets = [{ id: "s1", name: "Work keys", standing: { kind: "nobody" as const } }];
+  native.room.mockResolvedValue(room({ key_sets: sets }));
+  native.setRoomKeys.mockResolvedValue(room({ key_sets: sets, failed: true, rooms_full: 8 }));
+  await render(AgentWorkFields, { space: "work" });
+  const keys = page.getByRole("group", { name: "Keys" });
+  await keys.getByRole("radio", { name: "Work keys" }).click();
+  expect(native.setRoomKeys).toHaveBeenCalledWith("work", "s1");
+  const said = page.getByText(
+    "This computer already has 8 rooms with their own key set. Remove one first.",
+  );
+  await expect.element(said).toBeVisible();
+  await expect.element(said).toHaveAttribute("aria-live", "polite");
+  await expect.element(keys.getByRole("radio", { name: "This computer's keys" })).toBeChecked();
+  // The reason is said once, not again as a bare failure.
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
 });

@@ -27,6 +27,7 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     failed: false,
     key_set: null,
     key_sets: [],
+    rooms_full: null,
     ...overrides,
   };
 }

@@ -1,0 +1,30 @@
+[package]
+name = "hushall"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "MPL-2.0"
+description = "The devices of one household: a record that merges by itself, which computer runs each thing, and leases that notice sleep"
+readme = "README.md"
+keywords = ["household", "crdt", "devices"]
+
+[features]
+default = []
+# A seeded simulated network and clock: working Transport and Clock
+# implementations for tests, here and in applications.
+sim = []
+# SystemClock: the system's wall and monotonic clocks.
+system-clock = []
+
+# Every dependency is pinned exactly here, not inherited from a workspace, so
+# this crate builds the same when it leaves for its own repository. The
+# workspace check `check-hushall-boundary` holds the allowed list.
+[dependencies]
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.157"
+thiserror = "=2.0.18"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+required-features = ["sim"]

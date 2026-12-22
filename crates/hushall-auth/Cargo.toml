@@ -1,0 +1,19 @@
+[package]
+name = "hushall-auth"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "MPL-2.0"
+description = "Signed requests and pairing keys for the devices of one household"
+readme = "README.md"
+keywords = ["pairing", "hmac", "household"]
+categories = ["cryptography"]
+
+# Every dependency is pinned exactly here, not inherited from a workspace, so
+# this crate builds the same when it leaves for its own repository. The
+# workspace check `check-hushall-boundary` holds the allowed list.
+[dependencies]
+base64 = "=0.22.1"
+ring = "=0.17.14"
+thiserror = "=2.0.18"
+zeroize = "=1.9.2"

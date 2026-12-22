@@ -153,7 +153,12 @@ test("a room default saved as on shows on", async () => {
 
 test("the keyboard reaches the room defaults after the tracking switches", async () => {
   await render(PagePrivacy);
-  for (const name of [GPC_NAME, CODES_NAME, ...ROOM_DEFAULTS.map(([label]) => label)]) {
+  for (const name of [
+    GPC_NAME,
+    CODES_NAME,
+    "Copy links without tracking codes",
+    ...ROOM_DEFAULTS.map(([label]) => label),
+  ]) {
     await pressTab();
     await expect.element(page.getByRole("switch", { name })).toHaveFocus();
   }

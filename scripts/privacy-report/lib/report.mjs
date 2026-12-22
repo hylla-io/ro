@@ -1,0 +1,390 @@
+// The report's data: its schema, the checks drawn from it, the public view
+// that is published, and the plain-language summary and diff. Pure: no file,
+// process or clock access here.
+
+import { PROBES } from './probes.mjs';
+import { longDate, daysBetween } from './format.mjs';
+
+export const SCHEMA = 'ro-privacy-report/1';
+/** Rows whose values say where the measuring Mac is; the public file hides them. */
+export const PRIVATE_ROWS = ['TIME ZONE', 'TIME ZONE OFFSET'];
+export const HIDDEN = '(not published)';
+export const STALE_AFTER_DAYS = 45;
+
+export function expectedMacUserAgent(safari) {
+  return safari
+    ? `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${safari} Safari/605.1.15`
+    : null;
+}
+
+/** The iOS or iPadOS version of a runtime name: "iOS 27.3" -> "27.3". */
+export function runtimeVersion(runtime) {
+  const match = /(\d+(?:\.\d+)*)/.exec(String(runtime ?? ''));
+  return match ? match[1] : null;
+}
+
+/** Whether a phone's user agent is the one Safari sends on that device and system. */
+export function phoneUserAgentMatchesSafari(kind, runtime, userAgent) {
+  const version = runtimeVersion(runtime);
+  if (!version || !userAgent) return false;
+  const v = version.replace(/\./g, '\\.');
+  const pattern = kind === 'iphone'
+    ? new RegExp(`^Mozilla/5\\.0 \\(iPhone; CPU iPhone OS [\\d_]+ like Mac OS X\\) AppleWebKit/605\\.1\\.15 \\(KHTML, like Gecko\\) Version/${v} Mobile/15E148 Safari/604\\.1$`)
+    : new RegExp(`^Mozilla/5\\.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/605\\.1\\.15 \\(KHTML, like Gecko\\) Version/${v} Safari/605\\.1\\.15$`);
+  return pattern.test(userAgent);
+}
+
+/** A probe report from the page, as the schema's probe set. */
+export function probeSet(report) {
+  if (!report || !report.probes) return null;
+  const set = {};
+  for (const probe of PROBES) {
+    const seen = report.probes[probe.name];
+    set[probe.name] = {
+      kind: probe.kind,
+      host: probe.url.startsWith('https://') ? new URL(probe.url).host : 'local',
+      result: seen ? seen.result : null,
+      ms: seen && Number.isFinite(seen.ms) ? seen.ms : null,
+    };
+  }
+  return set;
+}
+
+/** "blocked" when every tracker failed and every control loaded. */
+export function trackerOutcome(set) {
+  if (!set) return 'not measured';
+  const entries = Object.values(set);
+  if (entries.some((p) => p.kind === 'control' && p.result !== 'load')) return 'network failed';
+  const trackers = entries.filter((p) => p.kind === 'tracker');
+  const loaded = trackers.filter((p) => p.result === 'load').length;
+  if (loaded === 0 && trackers.every((p) => p.result === 'error')) return 'blocked';
+  return loaded === trackers.length ? 'not blocked' : 'partly blocked';
+}
+
+function check(id, label, expected, observed, pass) {
+  return { id, label, expected, observed, pass };
+}
+
+/** The pass or fail lines for the Mac section. */
+export function macChecks(mac) {
+  const out = [];
+  if (!mac) return out;
+  for (const mode of ['normal', 'private']) {
+    const cyt = mac.cyt?.[mode];
+    const where = mode === 'normal' ? 'ordinary window' : 'private window';
+    out.push(check(`cyt-${mode}-finished`, `Cover Your Tracks finished (${where})`, 'results page read', cyt?.done ? 'results page read' : 'not finished', !!cyt?.done));
+    if (cyt?.done) {
+      out.push(check(`cyt-${mode}-ads`, `EFF: blocking tracking ads (${where})`, 'Yes', cyt.verdicts.ads, cyt.verdicts.ads === 'Yes'));
+      out.push(check(`cyt-${mode}-trackers`, `EFF: blocking invisible trackers (${where})`, 'Yes', cyt.verdicts.trackers, cyt.verdicts.trackers === 'Yes'));
+    }
+  }
+  const ua = mac.probes?.userAgent;
+  if (ua) {
+    const expected = ua.expected;
+    out.push(check('ua-header', 'User agent header is Safari\'s', expected, ua.header, !!expected && ua.header === expected));
+    out.push(check('ua-navigator', 'navigator.userAgent is Safari\'s', expected, ua.navigator, !!expected && ua.navigator === expected));
+  }
+  const gpc = mac.probes?.gpc ?? {};
+  for (const [context, label] of [['ordinary', 'ordinary tab'], ['private', 'private window'], ['popup', 'popup'], ['settingOn', 'after turning the setting back on']]) {
+    const seen = gpc[context];
+    if (seen === undefined) continue;
+    out.push(check(`gpc-${context}`, `Sec-GPC sent and navigator.globalPrivacyControl true (${label})`, 'Sec-GPC: 1, true', describeGpc(seen), seen?.header === '1' && seen?.navigator === true));
+  }
+  if (gpc.settingOff !== undefined) {
+    const seen = gpc.settingOff;
+    out.push(check('gpc-setting-off', 'No Sec-GPC and navigator.globalPrivacyControl false (setting off)', 'no Sec-GPC, false', describeGpc(seen), !!seen && seen.header === null && seen.navigator === false));
+  }
+  for (const [context, label] of [['ordinary', 'ordinary tab'], ['private', 'private window']]) {
+    const set = mac.probes?.trackers?.[context];
+    if (set === undefined) continue;
+    const outcome = trackerOutcome(set);
+    out.push(check(`trackers-${context}`, `Known trackers blocked, controls loaded (${label})`, 'blocked', outcome, outcome === 'blocked'));
+  }
+  for (const [name, item] of Object.entries(mac.probes?.trackingCodes ?? {})) {
+    out.push(check(`codes-${name}`, `Tracking codes: ${item.label}`, item.expected, item.observed, item.pass));
+  }
+  return out;
+}
+
+function describeGpc(seen) {
+  if (!seen) return 'not measured';
+  return `${seen.header === null ? 'no Sec-GPC' : `Sec-GPC: ${seen.header}`}, ${String(seen.navigator)}`;
+}
+
+/** The pass or fail lines for one simulator. */
+export function deviceChecks(kind, device) {
+  const out = [];
+  if (!device) return out;
+  const name = kind === 'iphone' ? 'iPhone' : 'iPad';
+  for (const [launch, label] of [['first', 'first launch after install'], ['second', 'second launch']]) {
+    const seen = device.launches?.[launch];
+    if (seen === undefined) continue;
+    const outcome = trackerOutcome(seen?.trackers ?? null);
+    const later = seen?.becameBlocked ? ` (blocked ${Math.round(seen.becameBlocked.afterMs / 1000)} s later)` : '';
+    out.push(check(`${kind}-trackers-${launch}`, `${name}: known trackers blocked, controls loaded (${label})`, 'blocked', `${outcome}${later}`, seen ? outcome === 'blocked' : null));
+  }
+  const later = device.launches?.second;
+  if (later) {
+    const ua = later.userAgent ?? {};
+    out.push(check(`${kind}-ua`, `${name}: user agent is Safari's for ${device.runtime}`, 'Safari\'s form', ua.header, ua.header === ua.navigator && phoneUserAgentMatchesSafari(kind, device.runtime, ua.header)));
+    out.push(check(`${kind}-gpc`, `${name}: Sec-GPC sent and navigator.globalPrivacyControl true`, 'Sec-GPC: 1, true', describeGpc(later.gpc), later.gpc?.header === '1' && later.gpc?.navigator === true));
+  }
+  const cyt = device.cyt;
+  if (cyt) {
+    const observed = cyt.verdicts ? `${cyt.verdicts.overall}; ads ${cyt.verdicts.ads}; trackers ${cyt.verdicts.trackers}` : 'see screenshot';
+    const pass = cyt.verdicts ? cyt.verdicts.ads === 'Yes' && cyt.verdicts.trackers === 'Yes' : null;
+    out.push(check(`${kind}-cyt`, `${name}: EFF verdicts (${cyt.source})`, 'Yes, Yes', observed, pass));
+  }
+  return out;
+}
+
+export function allChecks(results) {
+  return [
+    ...macChecks(results.mac),
+    ...deviceChecks('iphone', results.devices?.iphone ?? null),
+    ...deviceChecks('ipad', results.devices?.ipad ?? null),
+  ];
+}
+
+// ---- validation ----------------------------------------------------------
+
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isString = (v) => typeof v === 'string';
+const isNullableString = (v) => v === null || typeof v === 'string';
+
+function validateCyt(cyt, at, errors) {
+  if (cyt === null) return;
+  if (typeof cyt !== 'object') return errors.push(`${at}: not an object`);
+  if (typeof cyt.done !== 'boolean') errors.push(`${at}.done: not a boolean`);
+  if (!Array.isArray(cyt.rows)) errors.push(`${at}.rows: not a list`);
+  if (cyt.done) {
+    for (const key of ['overall', 'ads', 'trackers', 'fingerprint']) {
+      if (!isNullableString(cyt.verdicts?.[key])) errors.push(`${at}.verdicts.${key}: not text`);
+    }
+    if (!Number.isFinite(cyt.sampleSize)) errors.push(`${at}.sampleSize: not a number`);
+    (cyt.rows ?? []).forEach((row, i) => {
+      if (!isString(row?.name) || !isString(row?.value) || !Number.isFinite(row?.bits) || !Number.isFinite(row?.oneIn)) {
+        errors.push(`${at}.rows[${i}]: needs name, value, bits and oneIn`);
+      }
+    });
+  }
+}
+
+function validateProbeSet(set, at, errors) {
+  if (set === null || set === undefined) return;
+  for (const [name, probe] of Object.entries(set)) {
+    if (!['tracker', 'control'].includes(probe?.kind)) errors.push(`${at}.${name}.kind: not tracker or control`);
+    if (![null, 'load', 'error', 'timeout'].includes(probe?.result)) errors.push(`${at}.${name}.result: unknown`);
+  }
+}
+
+function validateDevice(device, at, errors) {
+  if (device === null) return;
+  if (typeof device !== 'object') return errors.push(`${at}: not an object`);
+  if (!isDay(device.date)) errors.push(`${at}.date: not YYYY-MM-DD`);
+  if (!isString(device.model)) errors.push(`${at}.model: not text`);
+  if (!isString(device.runtime)) errors.push(`${at}.runtime: not text`);
+  for (const launch of ['first', 'second']) {
+    const seen = device.launches?.[launch];
+    if (seen === undefined) errors.push(`${at}.launches.${launch}: missing (use null)`);
+    else if (seen !== null) validateProbeSet(seen.trackers, `${at}.launches.${launch}.trackers`, errors);
+  }
+  if (!['machine', 'read-by-hand', 'screenshot-only', 'not-run'].includes(device.cyt?.source)) errors.push(`${at}.cyt.source: unknown`);
+}
+
+/** Problems with a results.json or a published data file; empty when it is fine. */
+export function validate(data, kind = 'results') {
+  const errors = [];
+  if (!data || typeof data !== 'object') return ['not an object'];
+  if (data.schema !== SCHEMA) errors.push(`schema: expected ${SCHEMA}`);
+  if (kind === 'results') {
+    if (!isDay(data.date)) errors.push('date: not YYYY-MM-DD');
+    if (!isString(data.ro?.commit)) errors.push('ro.commit: not text');
+  } else if (!isDay(data.publishedOn)) {
+    errors.push('publishedOn: not YYYY-MM-DD');
+  }
+  if (data.mac === undefined) errors.push('mac: missing (use null)');
+  const mac = data.mac;
+  if (mac) {
+    if (!isDay(mac.date)) errors.push('mac.date: not YYYY-MM-DD');
+    if (!isString(mac.ro?.version)) errors.push('mac.ro.version: not text');
+    if (!isNullableString(mac.host?.macos) || !isNullableString(mac.host?.safari)) errors.push('mac.host: needs macos and safari');
+    validateCyt(mac.cyt?.normal ?? null, 'mac.cyt.normal', errors);
+    validateCyt(mac.cyt?.private ?? null, 'mac.cyt.private', errors);
+    validateProbeSet(mac.probes?.trackers?.ordinary, 'mac.probes.trackers.ordinary', errors);
+    validateProbeSet(mac.probes?.trackers?.private, 'mac.probes.trackers.private', errors);
+  }
+  for (const kindName of ['iphone', 'ipad']) {
+    if (data.devices?.[kindName] === undefined) errors.push(`devices.${kindName}: missing (use null)`);
+    else validateDevice(data.devices[kindName], `devices.${kindName}`, errors);
+  }
+  if (kind === 'published' && JSON.stringify(data).includes('"udid"')) errors.push('a published file names no simulator id');
+  return errors;
+}
+
+// ---- the published data --------------------------------------------------
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+/** A section as it may be published: no local paths, ids or location. */
+export function publicSection(section) {
+  if (!section) return null;
+  const out = clone(section);
+  delete out.files;
+  delete out.udid;
+  if (out.cyt) {
+    for (const mode of ['normal', 'private']) {
+      for (const row of out.cyt[mode]?.rows ?? []) {
+        if (PRIVATE_ROWS.includes(row.name)) row.value = HIDDEN;
+      }
+    }
+    delete out.cyt.screenshots;
+  }
+  return out;
+}
+
+/** Whether a fresh section is complete enough to replace the published one. */
+export function publishable(kind, section) {
+  if (!section) return false;
+  if (kind === 'mac') return !!section.cyt?.normal?.done;
+  return !!section.launches?.second;
+}
+
+/**
+ * The next published data: each section from this run when it is complete,
+ * else the one already published. Returns the data and what happened to each.
+ */
+export function mergePublished(published, results, today) {
+  const old = published ?? { mac: null, devices: { iphone: null, ipad: null } };
+  const next = { schema: SCHEMA, publishedOn: today, mac: null, devices: { iphone: null, ipad: null } };
+  const notes = [];
+  const take = (label, fresh, previous, ok) => {
+    if (ok) {
+      notes.push(`${label}: new data from ${fresh.date}`);
+      return publicSection(fresh);
+    }
+    notes.push(previous ? `${label}: kept the data from ${previous.date}${fresh ? ' (this run was incomplete)' : ''}` : `${label}: not measured`);
+    return previous ? clone(previous) : null;
+  };
+  next.mac = take('Mac', results.mac, old.mac, publishable('mac', results.mac));
+  for (const kind of ['iphone', 'ipad']) {
+    const fresh = results.devices?.[kind] ?? null;
+    next.devices[kind] = take(kind === 'iphone' ? 'iPhone' : 'iPad', fresh, old.devices?.[kind] ?? null, publishable(kind, fresh));
+  }
+  return { data: next, notes };
+}
+
+/** The oldest measurement date the published data shows. */
+export function oldestDate(data) {
+  return [data.mac?.date, data.devices?.iphone?.date, data.devices?.ipad?.date].filter(Boolean).sort()[0] ?? null;
+}
+
+export function isStale(data, today) {
+  const oldest = oldestDate(data);
+  return !!oldest && daysBetween(oldest, today) > STALE_AFTER_DAYS;
+}
+
+// ---- words for people ----------------------------------------------------
+
+/** A short plain-language summary of one run. */
+export function summarize(results) {
+  const lines = [];
+  const checks = allChecks(results);
+  const failed = checks.filter((c) => c.pass === false);
+  const unknown = checks.filter((c) => c.pass === null);
+  lines.push(`Measured on ${longDate(results.date)}, ro ${results.ro?.version ?? '?'} at ${String(results.ro?.commit ?? '?').slice(0, 9)}${results.ro?.dirty ? ' (with local changes)' : ''}.`);
+  const mac = results.mac;
+  if (mac?.cyt?.normal?.done) {
+    const n = mac.cyt.normal;
+    lines.push(`Mac, EFF: ${n.verdicts.overall}. Ads blocked: ${n.verdicts.ads}. Invisible trackers blocked: ${n.verdicts.trackers}. Fingerprint: ${n.verdicts.fingerprint}.`);
+    lines.push(`Mac, EFF sample: ${n.sampleSize?.toLocaleString('en-US') ?? '?'} browsers; ${n.totalBits ?? '?'} bits in all.`);
+  } else if (mac) {
+    lines.push('Mac, EFF: the test did not finish.');
+  } else {
+    lines.push('Mac: not measured.');
+  }
+  for (const kind of ['iphone', 'ipad']) {
+    const device = results.devices?.[kind];
+    const name = kind === 'iphone' ? 'iPhone' : 'iPad';
+    if (!device) {
+      lines.push(`${name}: not measured.`);
+      continue;
+    }
+    const became = device.launches.first?.becameBlocked;
+    const first = device.launches.first ? `${trackerOutcome(device.launches.first.trackers)}${became ? ` (blocked ${Math.round(became.afterMs / 1000)} s later)` : ''}` : 'not measured';
+    const second = device.launches.second ? trackerOutcome(device.launches.second.trackers) : 'not measured';
+    lines.push(`${name} (${device.model}, ${device.runtime}): trackers on first launch ${first}; on second launch ${second}.`);
+  }
+  lines.push(failed.length === 0 ? `All ${checks.length - unknown.length} checks passed.` : `${failed.length} of ${checks.length - unknown.length} checks failed:`);
+  for (const c of failed) lines.push(`  FAILED  ${c.label}: expected ${c.expected}, got ${c.observed}`);
+  for (const c of unknown) lines.push(`  NOT READ  ${c.label}: ${c.observed}`);
+  return lines;
+}
+
+function rowMap(cyt) {
+  return new Map((cyt?.rows ?? []).map((row) => [row.name, row]));
+}
+
+function changed(lines, label, before, after) {
+  if (JSON.stringify(before) !== JSON.stringify(after)) lines.push(`  ${label}: ${format(before)} -> ${format(after)}`);
+}
+
+function format(value) {
+  if (value === null || value === undefined) return 'none';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/** What differs between the published data and this run, in plain words. */
+export function diffPublished(old, results) {
+  const lines = [];
+  if (!old) return ['Nothing is published yet, so there is nothing to compare.'];
+  const fresh = { mac: publicSection(results.mac), devices: { iphone: publicSection(results.devices?.iphone ?? null), ipad: publicSection(results.devices?.ipad ?? null) } };
+  if (fresh.mac && old.mac) {
+    const section = [];
+    for (const mode of ['normal', 'private']) {
+      const a = old.mac.cyt?.[mode];
+      const b = fresh.mac.cyt?.[mode];
+      const where = mode === 'normal' ? 'ordinary window' : 'private window';
+      for (const key of ['overall', 'ads', 'trackers', 'fingerprint']) changed(section, `EFF ${key} (${where})`, a?.verdicts?.[key] ?? null, b?.verdicts?.[key] ?? null);
+      changed(section, `EFF sample size (${where})`, a?.sampleSize ?? null, b?.sampleSize ?? null);
+      changed(section, `EFF bits in all (${where})`, a?.totalBits ?? null, b?.totalBits ?? null);
+      const before = rowMap(a);
+      const after = rowMap(b);
+      for (const name of new Set([...before.keys(), ...after.keys()])) {
+        const x = before.get(name);
+        const y = after.get(name);
+        changed(section, `${name.toLowerCase()} (${where}) value`, x?.value ?? null, y?.value ?? null);
+        changed(section, `${name.toLowerCase()} (${where}) bits`, x?.bits ?? null, y?.bits ?? null);
+      }
+    }
+    changed(section, 'macOS', old.mac.host?.macos ?? null, fresh.mac.host?.macos ?? null);
+    changed(section, 'Safari', old.mac.host?.safari ?? null, fresh.mac.host?.safari ?? null);
+    changed(section, 'ro version', old.mac.ro?.version ?? null, fresh.mac.ro?.version ?? null);
+    lines.push(section.length ? `Mac (published ${old.mac.date}, now ${fresh.mac.date}):` : `Mac: same as published on ${old.mac.date}.`, ...section);
+  } else if (fresh.mac) {
+    lines.push('Mac: nothing published before.');
+  }
+  for (const kind of ['iphone', 'ipad']) {
+    const a = old.devices?.[kind];
+    const b = fresh.devices[kind];
+    const name = kind === 'iphone' ? 'iPhone' : 'iPad';
+    if (!b) continue;
+    if (!a) {
+      lines.push(`${name}: nothing published before.`);
+      continue;
+    }
+    const section = [];
+    changed(section, 'device', a.model, b.model);
+    changed(section, 'system', a.runtime, b.runtime);
+    for (const launch of ['first', 'second']) {
+      changed(section, `trackers, ${launch} launch`, a.launches?.[launch] ? trackerOutcome(a.launches[launch].trackers) : null, b.launches?.[launch] ? trackerOutcome(b.launches[launch].trackers) : null);
+    }
+    changed(section, 'user agent', a.launches?.second?.userAgent?.header ?? null, b.launches?.second?.userAgent?.header ?? null);
+    changed(section, 'Sec-GPC', a.launches?.second?.gpc?.header ?? null, b.launches?.second?.gpc?.header ?? null);
+    changed(section, 'EFF verdicts', a.cyt?.verdicts ?? null, b.cyt?.verdicts ?? null);
+    lines.push(section.length ? `${name} (published ${a.date}, now ${b.date}):` : `${name}: same as published on ${a.date}.`, ...section);
+  }
+  return lines;
+}

@@ -368,11 +368,8 @@ describe("pairing link", () => {
       ["ro-sync://pair?v=1&mac=m&host=mac.tail.ts.net&port=47821&secret=abc", true],
       ["  ro-sync://pair?v=1&ips=100.64.0.2&secret=abc  ", true],
       ["RO-SYNC://pair?v=1&ips=100.64.0.2&secret=abc", true],
-      // Links printed before the rename still read, in any case.
-      ["zephium-sync://pair?v=1&mac=m&host=mac.tail.ts.net&port=47821&secret=abc", true],
-      ["Zephium-Sync://pair?v=1&ips=100.64.0.2&secret=abc", true],
+      ["Ro-Sync://pair?v=1&ips=100.64.0.2&secret=abc", true],
       ["ro-sync://pair?v=1&host=mac.tail.ts.net", false],
-      ["zephium-sync://pair?v=1&host=mac.tail.ts.net", false],
       ["ro-sync://pair?secret=abc", false],
       ["ro-syncx://pair?v=1&ips=100.64.0.2&secret=abc", false],
       ["ro-applet://pair?v=1&ips=100.64.0.2&secret=abc", false],

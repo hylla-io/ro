@@ -104,7 +104,7 @@ mod tests {
             ("view-source:https://example.com", false),
             ("chrome-extension://abc/page.html", false),
             ("safari-web-extension://abc/page.html", false),
-            ("zephium://settings", false),
+            ("ro://settings", false),
             ("javascript:alert(1)", false),
             ("", false),
         ] {

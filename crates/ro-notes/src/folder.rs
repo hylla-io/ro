@@ -339,7 +339,7 @@ impl Folder {
         // and reserve it atomically rather than treating any stat error as free.
         let mut reserved = None;
         for n in 0..16 {
-            let temporary = directory.join(format!(".{}.{n}.zephium-save", std::process::id()));
+            let temporary = directory.join(format!(".{}.{n}.ro-save", std::process::id()));
             match options.open(&temporary) {
                 Ok(file) => {
                     reserved = Some((temporary, file));
@@ -443,7 +443,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .ends_with("zephium-save")));
+                .ends_with("ro-save")));
     }
 
     #[test]

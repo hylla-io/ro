@@ -359,7 +359,7 @@ impl<'a> OpenAiStructuredCall<'a> {
             if self.retain_public_responses {
                 body["store"] = json!(true);
                 body["metadata"] =
-                    json!({"product":"zephium", "phase":name, "qualification":"unified-work"});
+                    json!({"product":"ro", "phase":name, "qualification":"unified-work"});
             }
             body
         };

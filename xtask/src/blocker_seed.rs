@@ -1746,7 +1746,7 @@ fn publish_verified_webkit_artifact(
         return Err("materialized WebKit blocker artifact is structurally invalid".into());
     }
     let mut digest = Sha256::new();
-    digest.update(b"zephium-webkit-content-rules");
+    digest.update(b"ro-webkit-content-rules");
     digest.update(compiler.webkit_artifact_format_version.to_be_bytes());
     digest.update(&bytes);
     if lower_hex(&digest.finalize()) != expected_digest {

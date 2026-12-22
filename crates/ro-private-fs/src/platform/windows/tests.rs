@@ -504,7 +504,7 @@ mod validation {
 
     #[test]
     fn simultaneous_first_lock_creation_and_terminated_owner_recover_exactly() {
-        const MARKER: &[u8] = b"zephium-private-fs\nlock-format=1\n";
+        const MARKER: &[u8] = b"ro-private-fs\nlock-format=1\n";
         for _ in 0..4 {
             let temp = tempfile::tempdir().unwrap();
             let root = temp.path().join("first-namespace");
@@ -551,7 +551,7 @@ mod validation {
             let before = open_regular(
                 &directory,
                 &root,
-                ".zephium-private-fs-lock-v1",
+                ".ro-private-fs-lock-v1",
                 OpenPurpose::Read,
             )
             .unwrap()
@@ -568,15 +568,15 @@ mod validation {
             recovered.directory().sync().unwrap();
             drop(recovered);
             assert_eq!(
-                std::fs::read(root.join(".zephium-private-fs-lock-v1")).unwrap(),
+                std::fs::read(root.join(".ro-private-fs-lock-v1")).unwrap(),
                 MARKER
             );
-            assert!(!root.join(".zephium-private-fs-lock-staging-v1").exists());
+            assert!(!root.join(".ro-private-fs-lock-staging-v1").exists());
             assert_eq!(
                 open_regular(
                     &directory,
                     &root,
-                    ".zephium-private-fs-lock-v1",
+                    ".ro-private-fs-lock-v1",
                     OpenPurpose::Read
                 )
                 .unwrap()
@@ -589,9 +589,9 @@ mod validation {
 
     #[test]
     fn canonical_and_staging_lock_residue_admit_only_exact_protocol_bytes() {
-        const MARKER: &[u8] = b"zephium-private-fs\nlock-format=1\n";
-        const CANONICAL: &str = ".zephium-private-fs-lock-v1";
-        const STAGING: &str = ".zephium-private-fs-lock-staging-v1";
+        const MARKER: &[u8] = b"ro-private-fs\nlock-format=1\n";
+        const CANONICAL: &str = ".ro-private-fs-lock-v1";
+        const STAGING: &str = ".ro-private-fs-lock-staging-v1";
         let mut payloads: Vec<Vec<u8>> = (0..=MARKER.len())
             .map(|length| MARKER[..length].to_vec())
             .collect();

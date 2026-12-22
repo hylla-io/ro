@@ -60,7 +60,7 @@ impl OpenAiWorkSynthesizer {
             let mut body = body;
             body["store"] = json!(self.retain_public_responses);
             if self.retain_public_responses {
-                body["metadata"] = json!({"product":"zephium", "phase":"work_synthesis", "qualification":"unified-work"});
+                body["metadata"] = json!({"product":"ro", "phase":"work_synthesis", "qualification":"unified-work"});
                 if let Some(trace) = trace {
                     body["metadata"]["work"] = json!(trace.work);
                     body["metadata"]["execution"] = json!(trace.execution);

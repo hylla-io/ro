@@ -1,6 +1,5 @@
 //! A pairing link a page shows: `ro-sync://pair?...` for the Mac's
-//! history sync, `ro-applet://pair?...` for an applet's server (or either
-//! in its old `ro-` scheme). A
+//! history sync, `ro-applet://pair?...` for an applet's server. A
 //! person who taps one in a page goes to the same pairing question as a link
 //! iOS opens or one pasted in Settings; nothing pairs until they confirm.
 //! A page cannot ask on its own: only a link activation in the main frame,
@@ -100,17 +99,12 @@ mod tests {
     fn a_tapped_pairing_link_in_the_main_frame_asks() {
         for url in [SYNC, APPLET] {
             assert_eq!(decide(url, TAP), PageLink::Ask, "{url}");
-            for form in [
-                url.replacen("ro-", "RO-", 1),
-                url.replacen("ro-", "zephium-", 1),
-                url.replacen("ro-", "Zephium-", 1),
-            ] {
+            for form in [url.replacen("ro-", "RO-", 1), url.replacen("ro-", "Ro-", 1)] {
                 assert_eq!(decide(&form, TAP), PageLink::Ask, "{form}");
             }
         }
         // A malformed link still asks: the dialog says why it cannot pair.
         assert_eq!(decide("ro-sync://pair?v=1", TAP), PageLink::Ask);
-        assert_eq!(decide("zephium-sync://pair?v=1", TAP), PageLink::Ask);
         // Right at the edge of the touch window, and with VoiceOver on and
         // no touch at all.
         let edge = Navigation {
@@ -134,8 +128,6 @@ mod tests {
             "applet://notes/",
             "ro-syncx://pair",
             "ro://pair",
-            "zephium-syncx://pair",
-            "zephium://pair",
             "",
             "no scheme",
         ] {

@@ -11,7 +11,7 @@ use thiserror::Error;
 use crate::manifest::{self, Background, Manifest, ManifestError};
 use crate::store::tag_end;
 
-pub const COMPAT_DIR: &str = "__zephium__";
+pub const COMPAT_DIR: &str = "__ro__";
 
 const NAMESPACES: &[&str] = &[
     "runtime",
@@ -180,7 +180,7 @@ pub fn prepare(dir: &Path, compat: &CompatLayer) -> Result<PrepareReport, Prepar
     fs::create_dir(&compat_dir)?;
     fs::write(
         compat_dir.join(name),
-        format!("var __zephiumConfig = {config};\n{}", compat.script),
+        format!("var __roConfig = {config};\n{}", compat.script),
     )?;
 
     let mut report = PrepareReport {
@@ -683,7 +683,7 @@ impl<'a> SpanParser<'a> {
 mod tests {
     use super::*;
 
-    const URL: &str = "/__zephium__/compat.js";
+    const URL: &str = "/__ro__/compat.js";
 
     fn worker(src: &str, module: bool) -> String {
         String::from_utf8(inject_worker(src.as_bytes(), module, URL)).unwrap()
@@ -849,8 +849,8 @@ mod tests {
         assert!(report.manifest_rewritten);
 
         assert_eq!(
-            read(dir, "__zephium__/compat.js"),
-            "var __zephiumConfig = {\"events\":[\"runtime.onInstalled\",\"storage.onChanged\"],\
+            read(dir, "__ro__/compat.js"),
+            "var __roConfig = {\"events\":[\"runtime.onInstalled\",\"storage.onChanged\"],\
              \"manifestVersion\":3};\n/* body */"
         );
         assert!(read(dir, "sw.js").starts_with("'use strict';typeof importScripts"));
@@ -862,7 +862,7 @@ mod tests {
 
         let expected = MV3.replacen(
             "\"js\": [\n        \"isolated.js\"",
-            "\"js\": [\n        \"__zephium__/compat.js\",\n        \"isolated.js\"",
+            "\"js\": [\n        \"__ro__/compat.js\",\n        \"isolated.js\"",
             1,
         );
         assert_eq!(read(dir, "manifest.json"), expected);
@@ -891,7 +891,7 @@ mod tests {
         assert_eq!(
             read(dir, "manifest.json"),
             "{\"manifest_version\": 2, \n \"background\": {\"scripts\": \
-             [\"__zephium__/compat.js\", \"a.js\", \"b.js\"], \"persistent\": false},\n \
+             [\"__ro__/compat.js\", \"a.js\", \"b.js\"], \"persistent\": false},\n \
              \"options_page\": \"options.html\"}"
         );
         assert_eq!(
@@ -943,7 +943,7 @@ mod tests {
         let edit = |manifest: &str, add: &[&str]| {
             let raw: Value = serde_json::from_str(manifest).unwrap();
             let add: Vec<String> = add.iter().map(|p| (*p).to_owned()).collect();
-            let out = edit_manifest(manifest, &raw, "__zephium__/compat.js", &add).unwrap();
+            let out = edit_manifest(manifest, &raw, "__ro__/compat.js", &add).unwrap();
             serde_json::from_str::<Value>(&out).unwrap()["permissions"].clone()
         };
         assert_eq!(

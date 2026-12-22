@@ -287,7 +287,7 @@ impl DecisionRequest {
 
     fn answer_binding(&self, key: &str) -> [u8; 32] {
         let mut digest = Sha256::new();
-        digest.update(b"zephium-decision-answer-v1\0");
+        digest.update(b"ro-decision-answer-v1\0");
         digest.update(self.digest);
         digest.update([0]);
         digest.update(key.as_bytes());

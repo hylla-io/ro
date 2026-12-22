@@ -330,7 +330,7 @@ fn request(
         let mut body = body;
         if config.retain_public_responses {
             body["store"] = serde_json::json!(true);
-            body["metadata"] = serde_json::json!({"product":"zephium","phase":"public_search","qualification":"unified-work"});
+            body["metadata"] = serde_json::json!({"product":"ro","phase":"public_search","qualification":"unified-work"});
             if let Some((work, execution, attempt)) = config.work_trace {
                 body["metadata"]["work"] = serde_json::json!(work);
                 body["metadata"]["execution"] = serde_json::json!(execution);

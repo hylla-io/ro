@@ -1,5 +1,5 @@
 //! Pairing by a link the system opens. The Camera app opens the
-//! `ro-sync://pair?...` link (or one in the old `zephium-sync` scheme) of the QR code the Mac app shows under
+//! `ro-sync://pair?...` link of the QR code the Mac app shows under
 //! Settings > Sync > Link a device. Any web page can open such a link too, so the app pairs only
 //! after the person taps Pair in a dialog that names the Mac. A link holds
 //! the device secret: the words here name the Mac and never repeat the link.
@@ -44,7 +44,7 @@ pub fn read_scanned(text: &str) -> Option<Opened> {
     read_opened([text.trim()])
 }
 
-/// A pairing scheme, `ro-sync` or the old `zephium-sync`, in any letter case.
+/// A pairing scheme `ro_sync::client::is_link_scheme` reads, in any letter case.
 pub fn is_pairing_scheme(scheme: &str) -> bool {
     is_link_scheme(scheme)
 }
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn opened_addresses_are_read_by_scheme() {
         let good = link_text("mac.tail1234.ts.net", "");
-        let cases: [(&str, Vec<String>, Option<&str>); 9] = [
+        let cases: [(&str, Vec<String>, Option<&str>); 6] = [
             ("no address", vec![], None),
             ("another scheme", vec!["https://example.com/".into()], None),
             ("a valid link", vec![good.clone()], Some("pair")),
@@ -136,23 +136,8 @@ mod tests {
                 Some("pair"),
             ),
             (
-                "the old scheme",
-                vec![good.replacen("ro-sync", "zephium-sync", 1)],
-                Some("pair"),
-            ),
-            (
-                "the old scheme in upper case",
-                vec![good.replacen("ro-sync", "ZEPHIUM-SYNC", 1)],
-                Some("pair"),
-            ),
-            (
                 "a malformed link",
                 vec!["ro-sync://pair?v=1&mac=m1".into()],
-                Some("refused"),
-            ),
-            (
-                "a malformed link in the old scheme",
-                vec!["zephium-sync://pair?v=1&mac=m1".into()],
                 Some("refused"),
             ),
             (
@@ -232,12 +217,9 @@ mod tests {
             read_scanned(&format!(" {good}\n")),
             Some(Opened::Pair(_))
         ));
-        let old = good.replacen("ro-sync", "Zephium-Sync", 1);
-        assert!(matches!(read_scanned(&old), Some(Opened::Pair(_))));
-        for malformed in [
-            "ro-sync://pair?v=1&mac=m1",
-            "zephium-sync://pair?v=1&mac=m1",
-        ] {
+        let upper = good.replacen("ro-sync", "Ro-Sync", 1);
+        assert!(matches!(read_scanned(&upper), Some(Opened::Pair(_))));
+        for malformed in ["ro-sync://pair?v=1&mac=m1", "RO-SYNC://pair?v=1&mac=m1"] {
             assert!(
                 matches!(read_scanned(malformed), Some(Opened::Refused(_))),
                 "{malformed}"
@@ -248,7 +230,6 @@ mod tests {
             "WIFI:S:home;;",
             "",
             "ro-syncx://pair",
-            "zephium-syncx://pair",
             "ro-applet://pair?v=1",
         ] {
             assert!(read_scanned(other).is_none(), "{other}");
@@ -260,10 +241,7 @@ mod tests {
         for (scheme, want) in [
             ("ro-sync", true),
             ("RO-Sync", true),
-            ("zephium-sync", true),
-            ("Zephium-Sync", true),
             ("ro", false),
-            ("zephium", false),
             ("ro-applet", false),
             ("https", false),
             ("", false),

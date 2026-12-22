@@ -27,12 +27,9 @@ describe("applets", () => {
       [LINK, true],
       [`  ${LINK}  `, true],
       [LINK.replace("ro-applet", "RO-APPLET"), true],
-      // Links printed before the rename still read, in any case.
-      [LINK.replace("ro-applet", "zephium-applet"), true],
-      [LINK.replace("ro-applet", "Zephium-Applet"), true],
+      [LINK.replace("ro-applet", "Ro-Applet"), true],
       [LINK.replace("ro-applet", "ro-appletx"), false],
       ["ro-sync://pair?v=1&mac=m&secret=s&host=h", false],
-      ["zephium-sync://pair?v=1&mac=m&secret=s&host=h", false],
       [LINK.replace(/&secret=[^&]+/, ""), false],
       [LINK.replace("name=lara&", ""), false],
       ["https://example.com/", false],

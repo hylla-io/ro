@@ -182,7 +182,7 @@ impl RepositoryConfig {
         // v2 binds the project-owned single-segment target-name grammar.
         // Durable TUF state admitted under the former Tough-only grammar must
         // be reauthenticated before it can cross the compiler boundary.
-        hasher.update(b"zephium:blocker-package-admission:v2\0");
+        hasher.update(b"ro:blocker-package-admission:v2\0");
         for value in [
             self.limits.max_manifest_bytes as u64,
             self.limits.max_sources as u64,
@@ -215,8 +215,8 @@ impl RepositoryConfig {
         license_policy: LicensePolicy,
         limits: UpdateLimits,
     ) -> Self {
-        let repository_id = RepositoryId::new("zephium-test-filter-repository-v1")
-            .expect("valid test repository ID");
+        let repository_id =
+            RepositoryId::new("ro-test-filter-repository-v1").expect("valid test repository ID");
         let repository_identity =
             repository_identity(&repository_id, &metadata_base_url, &targets_base_url);
         Self {
@@ -346,7 +346,7 @@ fn repository_identity(
     targets_base_url: &Url,
 ) -> [u8; 32] {
     let mut digest = Sha256::new();
-    digest.update(b"zephium-filter-repository-v1\0");
+    digest.update(b"ro-filter-repository-v1\0");
     digest.update(repository_id.as_str().as_bytes());
     digest.update([0]);
     digest.update(metadata_base_url.as_str().as_bytes());
@@ -698,7 +698,7 @@ mod tests {
 
     #[test]
     fn repository_id_is_a_bounded_stable_namespace() {
-        assert!(RepositoryId::new("zephium-filter-lists-v1").is_ok());
+        assert!(RepositoryId::new("ro-filter-lists-v1").is_ok());
         for invalid in [
             "",
             "-leading",

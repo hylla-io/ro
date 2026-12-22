@@ -298,7 +298,7 @@ impl WorkEvidenceBuilder {
         }
         let run = self.run.ok_or(WorkEvidenceError::Empty)?;
         let mut digest = Sha256::new();
-        digest.update(b"zephium.work-evidence.v1\0");
+        digest.update(b"ro.work-evidence.v1\0");
         digest.update(self.work.bytes());
         digest.update(self.profile.to_string().as_bytes());
         digest.update(run.bytes());

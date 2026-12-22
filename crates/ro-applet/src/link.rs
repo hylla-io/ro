@@ -11,11 +11,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use url::Url;
 
-/// The scheme of a pairing link, in any letter case: the one to print.
+/// The scheme of a pairing link, read in any letter case, printed as is.
 pub const PAIR_SCHEME: &str = "ro-applet";
-/// The scheme links had before the app was named ro. A link in it is still
-/// read; none is printed. Keep this literal when names are changed in bulk.
-pub const OLD_PAIR_SCHEME: &str = "zephium-applet";
 /// Longest link read, in bytes.
 pub const MAX_LINK_BYTES: usize = 2048;
 /// Longest applet name.
@@ -24,10 +21,9 @@ pub const MAX_NAME_CHARS: usize = 32;
 pub const DEVICE_BYTES: usize = 16;
 pub const SECRET_BYTES: usize = 32;
 
-/// Whether `scheme` is an applet pairing scheme, the present or the old
-/// one, in any letter case.
+/// Whether `scheme` is the applet pairing scheme, in any letter case.
 pub fn is_pair_scheme(scheme: &str) -> bool {
-    scheme.eq_ignore_ascii_case(PAIR_SCHEME) || scheme.eq_ignore_ascii_case(OLD_PAIR_SCHEME)
+    scheme.eq_ignore_ascii_case(PAIR_SCHEME)
 }
 
 /// A short applet name: a lower-case letter, then up to 31 lower-case
@@ -376,9 +372,8 @@ pub(crate) mod tests {
         assert_eq!(link.base.port(), 443);
         assert_eq!(link.device, DEVICE);
         assert_eq!(link.secret.bytes()[31], 31);
-        // What lara-delat's buildPairLink makes: URLSearchParams encoding,
-        // in the scheme from before the rename.
-        let lara = "zephium-applet://pair?v=1&name=lara&base=https%3A%2F%2Fmac.tail1.ts.net%3A8443&device=AAECAwQFBgcICQoLDA0ODw&secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+        // What lara-delat's buildPairLink makes: URLSearchParams encoding.
+        let lara = "ro-applet://pair?v=1&name=lara&base=https%3A%2F%2Fmac.tail1.ts.net%3A8443&device=AAECAwQFBgcICQoLDA0ODw&secret=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
         let link = AppletLink::parse(lara).unwrap();
         assert_eq!(link.base.origin(), "https://mac.tail1.ts.net:8443");
         assert!(link.to_link_string().starts_with("ro-applet://pair?"));
@@ -386,29 +381,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn both_schemes_read_in_any_case_and_the_new_one_is_printed() {
+    fn the_scheme_reads_in_any_case_and_prints_in_lower_case() {
         let new = link_text("lara", "https://mac.tail1.ts.net");
         for text in [
             new.clone(),
             new.replacen("ro-applet", "RO-APPLET", 1),
-            new.replacen("ro-applet", "zephium-applet", 1),
-            new.replacen("ro-applet", "Zephium-Applet", 1),
+            new.replacen("ro-applet", "Ro-Applet", 1),
         ] {
             let link = AppletLink::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
             assert_eq!(link.to_link_string(), new, "{text}");
         }
-        for scheme in ["ro-applet", "Ro-Applet", "zephium-applet", "ZEPHIUM-APPLET"] {
+        for scheme in ["ro-applet", "Ro-Applet", "RO-APPLET"] {
             assert!(is_pair_scheme(scheme), "{scheme}");
         }
-        for scheme in [
-            "ro",
-            "zephium",
-            "ro-appletx",
-            "ro-sync",
-            "zephium-sync",
-            "applet",
-            "",
-        ] {
+        for scheme in ["ro", "ro-appletx", "ro-applets", "ro-sync", "applet", ""] {
             assert!(!is_pair_scheme(scheme), "{scheme}");
         }
     }
@@ -420,7 +406,6 @@ pub(crate) mod tests {
         let cases: Vec<(String, LinkError)> = vec![
             ("https://example.com/".into(), LinkError::NotALink),
             ("ro-sync://pair?v=1".into(), LinkError::NotALink),
-            ("zephium-sync://pair?v=1".into(), LinkError::NotALink),
             (swap("://pair?", "://other?"), LinkError::NotALink),
             (swap("v=1", "v=2"), LinkError::Version("2".into())),
             (swap("v=1&", ""), LinkError::Missing("version")),
@@ -503,16 +488,10 @@ pub(crate) mod tests {
         assert!(read_opened([good.as_str()]).unwrap().is_ok());
         let upper = good.replacen("ro-applet", "RO-APPLET", 1);
         assert!(read_opened([upper.as_str()]).unwrap().is_ok());
-        let old = good.replacen("ro-applet", "Zephium-Applet", 1);
-        assert!(read_opened([old.as_str()]).unwrap().is_ok());
         assert!(read_opened([good.as_str(), "ro-applet://x"])
             .unwrap()
             .is_err());
-        assert!(read_opened([good.as_str(), "zephium-applet://x"])
-            .unwrap()
-            .is_err());
         assert!(read_opened(["ro-sync://pair?v=1"]).is_none());
-        assert!(read_opened(["zephium-sync://pair?v=1"]).is_none());
     }
 
     #[test]

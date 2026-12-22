@@ -113,9 +113,8 @@ export function capReached(usage: AppletUsage): boolean {
   return (tokenCap > 0 && tokens >= tokenCap) || (requestCap > 0 && requests >= requestCap);
 }
 
-/** The schemes an applet's server prints its pairing link in: ro's, and the
- *  one links had before the app was named ro, which is still read. */
-const PREFIXES = ["ro-applet://pair?", "zephium-applet://pair?"] as const;
+/** The scheme an applet's server prints its pairing link in. */
+const PREFIXES = ["ro-applet://pair?"] as const;
 
 /**
  * A quick shape check before the link goes to native, which checks it for

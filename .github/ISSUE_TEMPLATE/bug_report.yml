@@ -80,7 +80,7 @@ body:
 
         It holds your version, your system and the recent log. Web addresses, searches, page titles, accounts, keys and file locations are removed before it is copied, and **Show What Is Copied** lets you read all of it first. Nothing is sent anywhere, so skim it before you post.
 
-        If ro will not start on the Mac, attach `zephium.log` from `~/Library/Logs/io.hylla.ro` instead. That file is the raw log and is not redacted, so read it before you attach it.
+        If ro will not start on the Mac, attach `ro.log` from `~/Library/Logs/io.hylla.ro` instead. That file is the raw log and is not redacted, so read it before you attach it.
       render: text
 
   - type: checkboxes

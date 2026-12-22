@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::VaultError;
 
-const SHARED: &str = "zephium";
+const SHARED: &str = "io.hylla.ro";
 const MAX_SECRET_BYTES: usize = 4096;
 
 /// Builds under another identity (QA, probes, benchmarks) keep items of their
@@ -220,12 +220,14 @@ mod tests {
 
     #[test]
     fn only_other_identities_get_items_of_their_own() {
-        assert_eq!(account_for(Some("app.zephium")), "zephium");
-        assert_eq!(account_for(Some("app.zephium.dev")), "zephium");
-        assert_eq!(account_for(None), "zephium");
+        // The shipped app's account is exactly what it was before the
+        // rename: its Keychain items stay where they are.
+        assert_eq!(account_for(Some("io.hylla.ro")), "io.hylla.ro");
+        assert_eq!(account_for(Some("io.hylla.ro.dev")), "io.hylla.ro");
+        assert_eq!(account_for(None), "io.hylla.ro");
         assert_eq!(
-            account_for(Some("app.zephium.webext-qa")),
-            "app.zephium.webext-qa"
+            account_for(Some("io.hylla.ro.webext-qa")),
+            "io.hylla.ro.webext-qa"
         );
     }
 }

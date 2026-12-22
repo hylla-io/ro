@@ -145,7 +145,7 @@ fn pairing_input(label: &str, device_id: &str, share: &str, value: &str) -> Vec<
 /// The code both sides show while the owner approves a device:
 ///
 /// ```text
-/// tag  = HMAC-SHA256(link secret, "zephium-sync pairing code v1\n" device_id "\n" share "\n" value)
+/// tag  = HMAC-SHA256(link secret, "ro-sync pairing code v1\n" device_id "\n" share "\n" value)
 /// code = big-endian u32 of tag[0..4] mod 1_000_000, as six digits
 /// ```
 ///
@@ -158,7 +158,7 @@ pub fn pairing_code(link_secret: &[u8], device_id: &str, share: &str, value: &st
     let key = hmac::Key::new(hmac::HMAC_SHA256, link_secret);
     let tag = hmac::sign(
         &key,
-        &pairing_input("zephium-sync pairing code v1", device_id, share, value),
+        &pairing_input("ro-sync pairing code v1", device_id, share, value),
     );
     let mut first = [0u8; 4];
     first.copy_from_slice(&tag.as_ref()[..4]);
@@ -174,7 +174,7 @@ pub fn spaced_code(code: &str) -> String {
 }
 
 /// The secret an approved device signs with from then on:
-/// `HMAC-SHA256(link secret, "zephium-sync device key v1\n" device_id "\n"
+/// `HMAC-SHA256(link secret, "ro-sync device key v1\n" device_id "\n"
 /// share "\n" value)`. The share crossed the tailnet only, never the QR
 /// code, so a person who saw the code alone cannot sign as the device.
 pub fn linked_secret(
@@ -186,7 +186,7 @@ pub fn linked_secret(
     let key = hmac::Key::new(hmac::HMAC_SHA256, link_secret);
     let tag = hmac::sign(
         &key,
-        &pairing_input("zephium-sync device key v1", device_id, share, value),
+        &pairing_input("ro-sync device key v1", device_id, share, value),
     );
     Zeroizing::new(tag.as_ref().to_vec())
 }
@@ -238,8 +238,8 @@ mod tests {
         assert!(!valid_share("not base64!"));
     }
 
-    const KNOWN_CODE: &str = "048109";
-    const KNOWN_KEY: &str = "BXYcJTAYcSJW4lIlUnQ6N8fxrnTMRpRcar7aX5HDhNM";
+    const KNOWN_CODE: &str = "341293";
+    const KNOWN_KEY: &str = "GKh_xNEpH69UmZpUhxa_Rs-jnuWQlM7icvcDy-AuyvM";
 
     /// A case name, then the secret, method, path, time, nonce and body.
     type SignedParts<'a> = (&'a str, &'a [u8], &'a str, &'a str, i64, &'a str, &'a [u8]);

@@ -10,7 +10,7 @@ beforeEach(() => {
 });
 
 test("an address that is not a web page has no site data to clear", () => {
-  for (const url of ["about:blank", "file:///tmp/a.html", "zephium://settings", "nonsense", ""]) {
+  for (const url of ["about:blank", "file:///tmp/a.html", "ro://settings", "nonsense", ""]) {
     expect(ask(url, "tab")).toBe(false);
   }
   expect(ask(null, "tab")).toBe(false);

@@ -664,10 +664,10 @@ mod tests {
 
     #[test]
     fn inputs_are_bounded_before_the_hub_reads_them() {
-        assert!(check_link("zephium-applet://pair?v=1").is_ok());
+        assert!(check_link("ro-applet://pair?v=1").is_ok());
         assert!(check_link("  ").is_err());
         assert!(check_link(&"a".repeat(MAX_LINK_BYTES + 1)).is_err());
-        assert!(check_link("zephium-applet://pair?v=1\nmore").is_err());
+        assert!(check_link("ro-applet://pair?v=1\nmore").is_err());
 
         for good in ["lara", "a", "lara-2", &"a".repeat(MAX_NAME_BYTES)] {
             assert!(check_name(good).is_ok(), "{good}");
@@ -979,26 +979,21 @@ mod tests {
         for link in [
             "ro-applet://pair?v=1&name=lara",
             "RO-APPLET://pair?v=1",
-            "zephium-applet://pair?v=1&name=lara",
-            "ZEPHIUM-APPLET://pair?v=1",
-            "Zephium-Applet:anything",
+            "Ro-Applet:anything",
         ] {
             assert!(is_pair_link(link), "{link}");
         }
         for url in [
-            "https://example.com/zephium-applet://pair",
-            "zephium-sync://pair?v=1",
+            "https://example.com/ro-applet://pair",
             "ro-sync://pair?v=1",
-            "zephium-applets://pair",
             "ro-applets://pair",
             "ro-applet",
-            "zephium-applet",
             "",
-            "http://zephium-applet:80/",
+            "http://ro-applet:80/",
         ] {
             assert!(!is_pair_link(url), "{url}");
         }
-        let long = format!("zephium-applet://pair?{}", "a".repeat(MAX_LINK_BYTES));
+        let long = format!("ro-applet://pair?{}", "a".repeat(MAX_LINK_BYTES));
         assert!(!is_pair_link(&long));
     }
 
@@ -1016,30 +1011,20 @@ mod tests {
         for scheme in ro_core::navigation::PAIRING_SCHEMES {
             assert!(ro_applet::link::is_pair_scheme(scheme), "{scheme}");
         }
-        for scheme in [
-            ro_applet::link::PAIR_SCHEME,
-            ro_applet::link::OLD_PAIR_SCHEME,
-        ] {
-            assert!(
-                ro_core::navigation::PAIRING_SCHEMES
-                    .iter()
-                    .any(|kept| kept.eq_ignore_ascii_case(scheme)),
-                "{scheme}"
-            );
-        }
+        assert!(ro_core::navigation::PAIRING_SCHEMES
+            .iter()
+            .any(|kept| kept.eq_ignore_ascii_case(ro_applet::link::PAIR_SCHEME)));
         let long = format!("ro-applet://pair?{}", "a".repeat(MAX_LINK_BYTES));
         let at_limit = &long[..MAX_LINK_BYTES];
         for url in [
             "ro-applet://pair?v=1&name=lara",
             "RO-APPLET://pair?v=1",
-            "zephium-applet://pair?v=1&name=lara",
-            "Zephium-Applet:anything",
-            "zephium-sync://pair?v=1",
+            "Ro-Applet:anything",
             "ro-sync://pair?v=1",
             "ro-applets://pair",
             "ro-applet",
             "",
-            "http://zephium-applet:80/",
+            "http://ro-applet:80/",
             "https://example.com/",
             at_limit,
             &long,
@@ -1056,10 +1041,7 @@ mod tests {
     fn opened_links_cannot_keep_pulling_ro_forward() {
         let start = Instant::now();
         let at = |secs: u64| start + Duration::from_secs(secs);
-        let (a, b) = (
-            "zephium-applet://pair?v=1&name=a",
-            "zephium-applet://pair?v=1&name=b",
-        );
+        let (a, b) = ("ro-applet://pair?v=1&name=a", "ro-applet://pair?v=1&name=b");
         let mut gate = OpenedGate::new();
         assert!(gate.admits(a, at(0)));
         gate.asked(a, at(0));

@@ -978,7 +978,7 @@ mod tests {
         let code = SyncLinkCode {
             device_id: "d".into(),
             name: "iPhone".into(),
-            link: "zephium-sync://pair?secret=s3cr3t".into(),
+            link: "ro-sync://pair?secret=s3cr3t".into(),
             qr_size: 21,
             qr_path: "M0 0h1v1h-1z".into(),
             expires_at: 1,

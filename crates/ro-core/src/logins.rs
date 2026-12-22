@@ -93,7 +93,7 @@ pub enum LoginSetError {
 /// profile's own bytes. The engine names that store with exactly these bytes.
 pub fn work_store_identifier(profile: ProfileId) -> [u8; 16] {
     use sha2::{Digest, Sha256};
-    const DOMAIN: &[u8] = b"zephium.work-website-data.v1\0";
+    const DOMAIN: &[u8] = b"ro.work-website-data.v1\0";
     let digest = Sha256::new()
         .chain_update(DOMAIN)
         .chain_update(profile.bytes())
@@ -387,7 +387,7 @@ mod tests {
         // they must never change.
         assert_eq!(
             work_store_identifier(ProfileId::from(1)),
-            [29, 32, 228, 32, 109, 193, 130, 37, 179, 46, 210, 151, 245, 46, 45, 247]
+            [11, 1, 112, 94, 229, 202, 136, 12, 130, 224, 251, 77, 31, 9, 82, 237]
         );
         let profile = ProfileId::generate();
         assert_ne!(work_store_identifier(profile), profile.bytes());

@@ -1,6 +1,6 @@
 {
-  "productName": "app.zephium",
-  "identifier": "app.zephium",
+  "productName": "io.hylla.ro",
+  "identifier": "io.hylla.ro",
   "app": {
     "enableGTKAppId": true,
     "windows": [

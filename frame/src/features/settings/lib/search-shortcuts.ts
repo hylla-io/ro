@@ -7,7 +7,7 @@ const RESERVED_HOSTS = [
   "asset.localhost",
   "ipc.localhost",
   "tauri.localhost",
-  "zephium-onboarding.localhost",
+  "ro-onboarding.localhost",
 ];
 const reservedHost = (hostname: string) => {
   const host = hostname.replace(/\.+$/u, "").toLowerCase();

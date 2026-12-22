@@ -52,7 +52,7 @@ impl PreparedBlockerSites {
                 return None;
             }
             let mut digest = Sha256::new();
-            digest.update(b"zephium-personal-site-policy-v1");
+            digest.update(b"ro-personal-site-policy-v1");
             digest.update(css.as_bytes());
             let fingerprint = super::ContentRuleDigest::from_bytes(digest.finalize().into());
             if output

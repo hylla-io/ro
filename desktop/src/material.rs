@@ -419,7 +419,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_projected_theme_shadows_the_store_and_tints_only_when_asked() {
-        assert!(theme_changed("ui.theme", "zephium"));
+        assert!(theme_changed("ui.theme", "ro"));
         assert!(theme_changed("ui.contrast", "false"));
         assert!(theme_changed("ui.window-tint", "0"));
         assert!(theme_changed("ui.theme-contrast", "50"));
@@ -431,7 +431,7 @@ mod tests {
         let [r, g, b] = ground(false);
         assert_eq!(tint(false), Some((r, g, b, 217)));
         assert_eq!(tint_alpha(40), 87);
-        assert!(theme_changed("ui.theme", "zephium"));
+        assert!(theme_changed("ui.theme", "ro"));
         assert!(theme_changed("ui.window-tint", "0"));
     }
 

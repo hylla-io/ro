@@ -23,14 +23,14 @@ const HEADER: &str = "// ==UserScript==";
 const FOOTER: &str = "// ==/UserScript==";
 
 /// Durable v1 integrity witness: SHA-256 of the fixed
-/// `zephium-userscript-source-v1` domain followed by exact UTF-8 source bytes.
+/// `ro-userscript-source-v1` domain followed by exact UTF-8 source bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UserscriptSourceDigest([u8; 32]);
 
 impl UserscriptSourceDigest {
     pub fn for_source(source: &str) -> Self {
         let mut digest = Sha256::new();
-        digest.update(b"zephium-userscript-source-v1");
+        digest.update(b"ro-userscript-source-v1");
         digest.update(source.as_bytes());
         Self(digest.finalize().into())
     }

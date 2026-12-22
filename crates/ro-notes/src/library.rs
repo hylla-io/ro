@@ -247,7 +247,7 @@ impl Library {
             }
             let name = parts.last().copied().unwrap_or_default();
             // Save temporaries, and hidden files other than the trash, are never notes.
-            if name.ends_with(".zephium-save") || (name.starts_with('.') && path != TRASH) {
+            if name.ends_with(".ro-save") || (name.starts_with('.') && path != TRASH) {
                 return false;
             }
             if !names::valid_path(&path) {

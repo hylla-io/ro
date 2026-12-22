@@ -496,7 +496,7 @@ fn passage_reports_answer_wrong_empty_and_unreadable() {
 #[test]
 fn actual_corpus_synthetic_entity_findings() {
     let root = tempfile::tempdir().unwrap();
-    let evidence = repository().join("../../zephium-audit/impl/search-map");
+    let evidence = repository().join("../../ro-audit/impl/search-map");
     let paths = [
         evidence.join("corpus-v0.toml"),
         evidence.join("corpus-v1.toml"),

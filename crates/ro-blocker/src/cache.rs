@@ -34,9 +34,9 @@ use crate::{
 
 const CACHE_MAGIC: &[u8; 8] = b"ZPHBLK01";
 const CACHE_FORMAT_VERSION: u32 = 5;
-const CACHE_KEY_DOMAIN: &[u8] = b"zephium-compiled-blocker-cache-key";
+const CACHE_KEY_DOMAIN: &[u8] = b"ro-compiled-blocker-cache-key";
 #[cfg(feature = "webkit")]
-const WEBKIT_DIGEST_DOMAIN: &[u8] = b"zephium-webkit-content-rules";
+const WEBKIT_DIGEST_DOMAIN: &[u8] = b"ro-webkit-content-rules";
 const LOCK_FILE: &str = "cache.lock";
 const CURRENT_FILE: &str = "current.bin";
 const PREVIOUS_FILE: &str = "previous.bin";

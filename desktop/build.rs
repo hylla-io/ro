@@ -8,7 +8,7 @@ mod foreground_probe_config;
 mod navigation_probe_config;
 
 const MAIN_LABEL: &str = "main";
-const LINUX_APP_ID: &str = "app.zephium";
+const LINUX_APP_ID: &str = "io.hylla.ro";
 const DEVELOPMENT_IDENTIFIER: &str = "io.hylla.ro.dev";
 const PROTECTION_QA_PROFILE: &str = "protection-qa";
 const LINUX_DESKTOP_TEMPLATE: &str = "linux/ro.desktop.hbs";
@@ -372,7 +372,7 @@ fn validate_linux_desktop_template(path: &Path) -> io::Result<()> {
     // `%U` is how the desktop hands a clicked link to the default browser.
     for exact in [
         "Exec={{exec}} %U",
-        "StartupWMClass=app.zephium",
+        "StartupWMClass=io.hylla.ro",
         "Icon={{icon}}",
         "Name=ro",
         "Terminal=false",

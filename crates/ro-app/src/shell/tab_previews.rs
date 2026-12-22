@@ -166,9 +166,9 @@ impl TabPreviews {
             .iter()
             .find(|p| p.tab == tab && Some(p.url.as_str()) == url)?;
         let prefix = if cfg!(target_os = "windows") {
-            "http://zephium-preview.localhost"
+            "http://ro-preview.localhost"
         } else {
-            "zephium-preview://localhost"
+            "ro-preview://localhost"
         };
         Some(format!("{prefix}/{window}/{tab}?v={}", preview.revision))
     }

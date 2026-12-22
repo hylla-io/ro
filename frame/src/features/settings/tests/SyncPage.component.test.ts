@@ -13,7 +13,7 @@ import { pressTab } from "$shared/testing/keyboard";
 import SyncPage from "../components/sections/SyncPage.svelte";
 
 const LINK =
-  "zephium-sync://pair?v=1&mac=m1&device=dev-ipad&host=mac.tail.ts.net&ips=100.64.0.1&port=47821&secret=s3cr3t";
+  "ro-sync://pair?v=1&mac=m1&device=dev-ipad&host=mac.tail.ts.net&ips=100.64.0.1&port=47821&secret=s3cr3t";
 
 const native = vi.hoisted(() => ({
   status: vi.fn(),

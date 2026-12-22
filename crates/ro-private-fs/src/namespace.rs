@@ -18,9 +18,9 @@ pub use tree_removal::{
 };
 
 const MAX_INVENTORY_ENTRIES: usize = 4_096;
-const LOCK_COMPONENT_NAME: &str = ".zephium-private-fs-lock-v1";
-const LOCK_STAGING_COMPONENT_NAME: &str = ".zephium-private-fs-lock-staging-v1";
-const LOCK_FILE_CONTENT: &[u8] = b"zephium-private-fs\nlock-format=1\n";
+const LOCK_COMPONENT_NAME: &str = ".ro-private-fs-lock-v1";
+const LOCK_STAGING_COMPONENT_NAME: &str = ".ro-private-fs-lock-staging-v1";
+const LOCK_FILE_CONTENT: &[u8] = b"ro-private-fs\nlock-format=1\n";
 
 #[inline]
 fn write_all_private_regular(file: &mut File, bytes: &[u8]) -> Result<(), PrivateFsError> {

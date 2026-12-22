@@ -368,8 +368,8 @@ mod path_budget_tests {
     fn a_long_user_name_still_loads_once_package_names_are_short() {
         let app_data = format!(r"C:\Users\{}\AppData\Roaming", "u".repeat(60));
         let deepest = BITWARDEN_DEEPEST.len();
-        assert!(path_budget(&package_root(&app_data, "app.zephium", &short()), deepest).is_ok());
-        assert!(path_budget(&package_root(&app_data, "app.zephium", &long()), deepest).is_err());
+        assert!(path_budget(&package_root(&app_data, "io.hylla.ro", &short()), deepest).is_ok());
+        assert!(path_budget(&package_root(&app_data, "io.hylla.ro", &long()), deepest).is_err());
     }
 
     #[test]

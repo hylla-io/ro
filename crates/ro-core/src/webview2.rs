@@ -915,11 +915,11 @@ mod tests {
         let temp_root = temp.path().canonicalize().unwrap();
         // `C:\Users\name` → `D:\Users\name`, as in #447.
         let real = temp_root.join("moved").join("name");
-        let real_root = real.join("AppData").join("Roaming").join("app.zephium");
+        let real_root = real.join("AppData").join("Roaming").join("io.hylla.ro");
         std::fs::create_dir_all(&real_root).unwrap();
         let profile = temp_root.join("name");
         junction(&profile, &real);
-        let root = profile.join("AppData").join("Roaming").join("app.zephium");
+        let root = profile.join("AppData").join("Roaming").join("io.hylla.ro");
 
         // The user-data walk still refuses the junction: that is the report.
         assert_eq!(
@@ -944,7 +944,7 @@ mod tests {
 
         // Retargeting the profile junction afterwards changes nothing in use.
         let other = temp_root.join("other").join("name");
-        std::fs::create_dir_all(other.join("AppData").join("Roaming").join("app.zephium")).unwrap();
+        std::fs::create_dir_all(other.join("AppData").join("Roaming").join("io.hylla.ro")).unwrap();
         std::fs::remove_dir(&profile).unwrap();
         junction(&profile, &other);
         assert_eq!(
@@ -973,7 +973,7 @@ mod tests {
         let temp_root = temp.path().canonicalize().unwrap();
         let elsewhere = temp_root.join("elsewhere");
         std::fs::create_dir(&elsewhere).unwrap();
-        let root = temp_root.join("app.zephium");
+        let root = temp_root.join("io.hylla.ro");
         junction(&root, &elsewhere);
         assert_eq!(
             resolve_data_root(&root).unwrap_err().kind(),

@@ -1064,7 +1064,7 @@ pub(crate) mod read {
             assert!(same_site(site, &url("https://shop.example.co.uk/")));
             assert!(!same_site(site, &url("https://other.co.uk/")));
             let context = reader_context().expect("context");
-            for refused in ["about:blank", "file:///etc/hosts", "zephium://settings"] {
+            for refused in ["about:blank", "file:///etc/hosts", "ro://settings"] {
                 assert!(
                     super::invocation(context, refused, 1).is_none(),
                     "{refused}"

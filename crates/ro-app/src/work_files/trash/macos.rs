@@ -369,7 +369,7 @@ mod held_ack_tests {
         );
         assert!(!source.exists());
         let record_root = root
-            .join(".zephium-work-recovery")
+            .join(".ro-work-recovery")
             .join(digest(b"held-native"))
             .join(&id);
         assert_eq!(

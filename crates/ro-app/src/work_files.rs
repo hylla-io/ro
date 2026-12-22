@@ -26,14 +26,12 @@ const MAX_SEARCH_FILES: usize = 2000;
 const MAX_SEARCH_HITS: usize = 64;
 const SEARCH_BUDGET: Duration = Duration::from_millis(200);
 const SKIPPED_DIRS: [&str; 6] = [".git", "node_modules", "target", ".cache", "dist", "build"];
-const DENIED_UNDER_HOME: [&str; 10] = [
+const DENIED_UNDER_HOME: [&str; 8] = [
     ".ssh",
     ".gnupg",
     ".aws",
     ".config/gcloud",
     "Library/Keychains",
-    "Library/Application Support/app.zephium",
-    "Library/Application Support/app.zephium.dev",
     "Library/Application Support/io.hylla.ro",
     "Library/Application Support/io.hylla.ro.dev",
     "Library/Cookies",
@@ -681,7 +679,7 @@ pub(crate) fn protected_path(path: &Path) -> bool {
         let name = folded.to_lowercase();
         name.starts_with(".env")
             || matches!(name.as_str(),
-                ".zephium-work-recovery" | ".ssh" | ".gnupg" | ".aws" | ".azure" | ".kube" | ".config"
+                ".ro-work-recovery" | ".ssh" | ".gnupg" | ".aws" | ".azure" | ".kube" | ".config"
                 | ".git" | ".gitconfig" | ".git-credentials" | ".npmrc" | ".netrc" | "_netrc" | ".pypirc"
                 | ".docker" | ".codex" | ".claude" | ".gem" | ".bundle"
                 | "credentials" | "credentials.json" | "credentials.toml"
@@ -689,7 +687,6 @@ pub(crate) fn protected_path(path: &Path) -> bool {
                 | "auth.json" | "tokens.json" | "keychains" | "appdata"
                 | "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519"
                 | "cookies" | "login data" | "web data" | "key4.db" | "logins.json")
-            || name.starts_with("app.zephium")
             || name.starts_with("io.hylla.ro")
             || [".pem", ".key", ".p12", ".pfx", ".kdbx", ".keychain", ".keychain-db"]
                 .iter().any(|extension| name.ends_with(extension))
@@ -1041,7 +1038,7 @@ fn protected_folders(home: Option<&Path>) -> Vec<PathBuf> {
         };
         if let Some(home) = home {
             folders.push(home.join("AppData"));
-            folders.push(home.join(".zephium-native-v1"));
+            folders.push(home.join(".ro-native-v1"));
         }
         #[cfg(test)]
         let native = !has_test_grant_home();
@@ -1258,7 +1255,7 @@ fn mutation_marker(parent: &std::fs::File, path: &Path) -> Result<std::fs::File,
     if !safe_reparse(parent) || !opened_at(parent, path) {
         return Err(WorkFileError::Denied);
     }
-    let name = format!(".zephium-pin-{}", WorkArtifactId::generate());
+    let name = format!(".ro-pin-{}", WorkArtifactId::generate());
     let marker_file = windows_marker::create(parent, &name)?;
     if !safe_reparse(parent) || !opened_at(&marker_file, &path.join(name)) {
         return Err(WorkFileError::Denied);
@@ -1954,7 +1951,6 @@ mod tests {
             "id_rſa",
             ".ßh",
             ".confıg",
-            "app.zephium",
             "io.hylla.ro",
             "IO.HYLLA.RO.dev",
         ] {
@@ -1971,7 +1967,6 @@ mod tests {
         for profile in [
             "Library/Application Support/io.hylla.ro",
             "Library/Application Support/io.hylla.ro.dev",
-            "Library/Application Support/app.zephium",
         ] {
             let folder = home.path().join(profile);
             std::fs::create_dir_all(&folder).unwrap();
@@ -2147,9 +2142,9 @@ mod tests {
         for protected in [
             ".ssh/keys",
             ".config/gcloud/accounts",
-            "AppData/Roaming/app.zephium",
-            ".zephium-native-v1",
-            ".ZEPHIUM-NATIVE-V1/io.hylla.ro.webext-qa/session",
+            "AppData/Roaming/io.hylla.ro",
+            ".ro-native-v1",
+            ".RO-NATIVE-V1/io.hylla.ro.webext-qa/session",
         ] {
             let folder = home.path().join(protected);
             std::fs::create_dir_all(&folder).unwrap();
@@ -2157,7 +2152,7 @@ mod tests {
             assert!(grant.is_empty(), "{protected}");
             assert_eq!(refused.len(), 1);
         }
-        let sibling = home.path().join(".zephium-native-v1-public");
+        let sibling = home.path().join(".ro-native-v1-public");
         std::fs::create_dir(&sibling).unwrap();
         let (sibling_grant, refused) =
             WorkFileGrant::admit(&[sibling.to_string_lossy().into_owned()]);
@@ -2339,7 +2334,7 @@ mod tests {
             .contains("+one\n+two\n"));
         grant.apply_write(&fresh, "one\ntwo\n").unwrap();
         assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "one\ntwo\n");
-        assert!(!project.join(".notes.txt.zephium-0").exists());
+        assert!(!project.join(".notes.txt.ro-0").exists());
         assert_eq!(
             grant
                 .apply_write(&project.join("../out.txt").to_string_lossy(), "x")

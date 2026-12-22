@@ -15,11 +15,11 @@ export type Preset = {
   ground: Record<Mode, string>;
 };
 
-export const DEFAULT_THEME = "zephium";
+export const DEFAULT_THEME = "ro";
 export const CUSTOM_THEME = "custom";
 export const DEFAULT_CONTRAST = 50;
 const MAX_CUSTOM_BYTES = 320;
-const SHARE_PREFIX = "zephium-theme:v1:";
+const SHARE_PREFIX = "ro-theme:v1:";
 const HEX = /^#[0-9a-f]{6}$/;
 
 export const presets: readonly Preset[] = presetData;

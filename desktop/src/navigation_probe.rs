@@ -66,7 +66,7 @@ const OBSERVER_HANDOFF: Duration = Duration::from_secs(160);
     feature = "macos-work-retained-notion-probe",
     feature = "macos-work-retained-notion-write-probe"
 ))]
-const ENROLLED_PROFILE_MARKER: &[u8] = b"zephium-authenticated-qualification-profile-v1\n";
+const ENROLLED_PROFILE_MARKER: &[u8] = b"ro-authenticated-qualification-profile-v1\n";
 
 #[derive(Default)]
 struct Control {

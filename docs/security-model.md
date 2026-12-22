@@ -185,7 +185,7 @@ Any change that breaks one of these invariants must fail review and release:
 2. `main` and `panel` are constructed at exact `about:blank`, receive all mandatory
    native hardening, and only then navigate to the bundled application origin. Debug
    builds additionally allow the exact local Vite origin. A bundled Windows first run
-   serves onboarding from its own custom-protocol host, `zephium-onboarding.localhost`,
+   serves onboarding from its own custom-protocol host, `ro-onboarding.localhost`,
    which only `main` may load, and only until handover. It serves that exact document and
    the bundle's non-page files, the same bytes `main` already reads from its app origin,
    and no other page. The browser that replaces it is then a cross-site navigation;

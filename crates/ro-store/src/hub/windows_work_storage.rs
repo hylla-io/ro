@@ -30,8 +30,8 @@ impl WindowsWorkStorage {
         qa_session: Option<&str>,
     ) -> Result<Self, PrivateFsError> {
         let application = match identifier {
-            "app.zephium" => NativeApplication::Product,
-            "app.zephium.dev" => NativeApplication::Development,
+            "io.hylla.ro" => NativeApplication::Product,
+            "io.hylla.ro.dev" => NativeApplication::Development,
             "io.hylla.ro.review-qa" => NativeApplication::ReviewQa,
             "io.hylla.ro.webext-qa" => NativeApplication::ExtensionQa,
             "io.hylla.ro.files-integration-qa" => NativeApplication::FilesIntegrationQa,

@@ -96,11 +96,11 @@ const ANTHROPIC_MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 pub(crate) const PRODUCT_USER_AGENT: &str = "ro-Agent-Browser/0.1";
 const OPENAI_CLIENT_REQUEST_ID_HEADER: &str = "x-client-request-id";
-const OPENAI_CLIENT_REQUEST_ID_DOMAIN: &[u8] = b"ZEPHIUM-OPENAI-CLIENT-REQUEST-ID-1\0";
+const OPENAI_CLIENT_REQUEST_ID_DOMAIN: &[u8] = b"RO-OPENAI-CLIENT-REQUEST-ID-1\0";
 
 /// Login-Keychain service holding the development OpenAI provider credential.
 #[cfg(target_os = "macos")]
-pub const MACOS_OPENAI_KEYCHAIN_SERVICE: &str = "app.zephium.agent-provider.openai";
+pub const MACOS_OPENAI_KEYCHAIN_SERVICE: &str = "io.hylla.ro.agent-provider.openai";
 /// Login-Keychain account holding the development OpenAI provider credential.
 #[cfg(target_os = "macos")]
 pub const MACOS_OPENAI_KEYCHAIN_ACCOUNT: &str = "development";
@@ -270,7 +270,7 @@ pub fn load_development_openai_credential(
     {
         load_windows_credential(
             AgentProviderKind::OpenAiResponses,
-            "app.zephium.agent-provider.openai",
+            "io.hylla.ro.agent-provider.openai",
         )
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -290,7 +290,7 @@ pub fn load_development_typesafe_credential(
     {
         load_windows_credential(
             DecisionCredentialProvider::TypeSafe,
-            "app.zephium.agent-provider.typesafe",
+            "io.hylla.ro.agent-provider.typesafe",
         )
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -349,7 +349,7 @@ pub fn load_macos_development_openai_credential(
 
 /// Fixed TypeSafe item in the person's login Keychain.
 #[cfg(target_os = "macos")]
-pub const MACOS_TYPESAFE_KEYCHAIN_SERVICE: &str = "app.zephium.agent-provider.typesafe";
+pub const MACOS_TYPESAFE_KEYCHAIN_SERVICE: &str = "io.hylla.ro.agent-provider.typesafe";
 /// Fixed development account for TypeSafe BYOK.
 #[cfg(target_os = "macos")]
 pub const MACOS_TYPESAFE_KEYCHAIN_ACCOUNT: &str = "development";
@@ -2827,7 +2827,7 @@ fn openai_client_request_id(
     hasher.update([phase.tag()]);
     let digest: [u8; 32] = hasher.finalize().into();
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-    HeaderValue::from_str(&format!("zephium-v1-{encoded}")).ok()
+    HeaderValue::from_str(&format!("ro-v1-{encoded}")).ok()
 }
 
 fn provider_request(
@@ -4578,7 +4578,7 @@ mod tests {
             .headers()
             .get(OPENAI_CLIENT_REQUEST_ID_HEADER)
             .expect("client request id");
-        assert_eq!(request_id.as_bytes().len(), 54);
+        assert_eq!(request_id.as_bytes().len(), 49);
         assert_ne!(
             request_id,
             &openai_client_request_id(call, ProviderRequestPhase::InputTokens)

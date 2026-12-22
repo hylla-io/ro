@@ -132,7 +132,7 @@ impl LayeredStyles {
         extra: Arc<dyn DocumentStyleProvider>,
     ) -> Self {
         let mut hash = Sha256::new();
-        hash.update(b"zephium-layered-style-v1\0");
+        hash.update(b"ro-layered-style-v1\0");
         hash.update(base.fingerprint().as_bytes());
         hash.update(extra.fingerprint().as_bytes());
         Self {

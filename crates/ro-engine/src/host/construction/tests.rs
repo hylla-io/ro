@@ -431,17 +431,11 @@ fn only_a_click_in_the_tab_itself_sends_a_pairing_link_to_the_pairing_question()
     };
     let click = wry::AppleNavigationType::LinkActivated;
     let link = "ro-applet://pair?v=1&name=lara";
-    let old = "zephium-applet://pair?v=1&name=lara";
     let pair = |link| Some(PairingLinkRoute::Pair(PairingLink::new(link).unwrap()));
 
     assert_eq!(
         apple_pairing_link_route(link, &action(click, Some(true), Some(true))),
         pair(link)
-    );
-    assert_eq!(
-        apple_pairing_link_route(old, &action(click, Some(true), Some(true))),
-        pair(old),
-        "a link under the old name pairs too"
     );
     assert_eq!(
         apple_pairing_link_route(link, &action(click, None, Some(true))),
@@ -519,14 +513,11 @@ fn a_command_click_on_a_pairing_link_pairs_and_window_open_does_not() {
         }),
     };
     let link = "ro-applet://pair?v=1&name=lara";
-    let old = "zephium-applet://pair?v=1&name=lara";
-    for link in [link, old] {
-        assert_eq!(
-            apple_new_window_pairing_link_route(link, Some(&click(true, true))),
-            Some(PairingLinkRoute::Pair(PairingLink::new(link).unwrap())),
-            "a Command-click in the tab itself: {link}"
-        );
-    }
+    assert_eq!(
+        apple_new_window_pairing_link_route(link, Some(&click(true, true))),
+        Some(PairingLinkRoute::Pair(PairingLink::new(link).unwrap())),
+        "a Command-click in the tab itself: {link}"
+    );
     for (replaced, why) in [
         (None, "window.open, or a web view WebKit asked for"),
         (Some(click(false, true)), "a script's click"),

@@ -81,7 +81,7 @@ pub fn compiler_policy_fingerprint() -> [u8; 32] {
 pub(crate) fn policy_fingerprint(policy_format_version: u32) -> [u8; 32] {
     let values = CompileLimitValues::default();
     let mut digest = Sha256::new();
-    digest.update(b"zephium-blocker-compiler-policy-v1");
+    digest.update(b"ro-blocker-compiler-policy-v1");
     digest.update(policy_format_version.to_be_bytes());
     digest.update(WEBKIT_ARTIFACT_FORMAT_VERSION.to_be_bytes());
     digest.update(ADBLOCK_ENGINE_VERSION.as_bytes());

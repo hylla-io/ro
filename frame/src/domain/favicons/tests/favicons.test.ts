@@ -79,7 +79,7 @@ describe("a stored page's site", () => {
     await favicons.init();
     deliver([{ origin: "https://example.com", revision: "a", rgba: raster(5) }]);
 
-    for (const url of ["about:blank", "file:///tmp/a.html", "zephium://settings", "nonsense", ""])
+    for (const url of ["about:blank", "file:///tmp/a.html", "ro://settings", "nonsense", ""])
       expect(favicons.forPage(url)).toBeNull();
   });
 });

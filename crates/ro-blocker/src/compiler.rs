@@ -41,9 +41,9 @@ use crate::WEBKIT_ARTIFACT_FORMAT_VERSION;
 use crate::{ADBLOCK_ENGINE_VERSION, POLICY_FORMAT_VERSION};
 
 const MAX_SOURCE_ID_BYTES: usize = 128;
-const DIGEST_DOMAIN: &[u8] = b"zephium-blocker-policy";
+const DIGEST_DOMAIN: &[u8] = b"ro-blocker-policy";
 #[cfg(feature = "webkit")]
-const WEBKIT_ARTIFACT_DIGEST_DOMAIN: &[u8] = b"zephium-webkit-content-rules";
+const WEBKIT_ARTIFACT_DIGEST_DOMAIN: &[u8] = b"ro-webkit-content-rules";
 #[cfg(feature = "webkit")]
 const MAX_WEBKIT_URL_FILTER_BYTES: usize = 8 * 1024;
 /// Its wildcard rules never reach WebKit or its pruning.
@@ -406,7 +406,7 @@ impl Compiler {
         if let Some(cosmetics) = &cosmetics {
             use ro_core::blocker::DocumentStyleProvider;
             let mut combined = Sha256::new();
-            combined.update(b"zephium-network-and-cosmetic-policy-v1");
+            combined.update(b"ro-network-and-cosmetic-policy-v1");
             combined.update(digest.as_bytes());
             combined.update(cosmetics.policy.fingerprint().as_bytes());
             digest = PolicyDigest(combined.finalize());
@@ -423,7 +423,7 @@ impl Compiler {
                                 .any(|source| source.id.as_str() == NAVIGATION_CHECKED_SOURCE);
                         if badware_apart {
                             let mut apart = Sha256::new();
-                            apart.update(b"zephium-runtime-badware-apart-v1");
+                            apart.update(b"ro-runtime-badware-apart-v1");
                             apart.update(digest.as_bytes());
                             digest = PolicyDigest(apart.finalize());
                         }

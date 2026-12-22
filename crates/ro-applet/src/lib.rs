@@ -6,7 +6,7 @@
 //! is in `crates/ro-mobile/src/app/applet_*.rs`, which reaches this crate
 //! as `ro_mobile::applet`.
 //!
-//! - [`link`]: the `zephium-applet://pair?...` link and the words of its dialog.
+//! - [`link`]: the `ro-applet://pair?...` link and the words of its dialog.
 //! - [`registry`]: the paired applets and where each one's files live.
 //! - [`manifest`] and [`copy`]: the applet's files, fetched, checked and
 //!   swapped in whole, then served at `applet://<name>/`.
@@ -56,7 +56,7 @@ pub const APPLET_SCHEME: &str = "applet";
 /// a page from a new server never reads what the old server's page kept.
 pub fn store_id(name: &str, origin: &str) -> [u8; 16] {
     let mut input = Vec::with_capacity(32 + name.len() + origin.len());
-    input.extend_from_slice(b"zephium-applet-store\0");
+    input.extend_from_slice(b"ro-applet-store\0");
     input.extend_from_slice(name.as_bytes());
     input.push(0);
     input.extend_from_slice(origin.as_bytes());
@@ -236,7 +236,6 @@ mod tests {
             ("https://lara/", None),
             ("applet:lara", None),
             ("ro-applet://pair?v=1", None),
-            ("zephium-applet://pair?v=1", None),
         ];
         for (url, want) in cases {
             assert_eq!(applet_name_of(url).as_deref(), want, "{url}");

@@ -172,7 +172,7 @@ launcher chord still opens from the focused main window and closes from the
 focused launcher panel. After permission is restored, verify one activation per
 press, immediate fallback after an authoritative `ShortcutsChanged` removal,
 and no activation after browser shutdown begins. Run this against the packaged
-artifact whose installed entry is exactly `app.zephium.desktop`; raw `cargo`
+artifact whose installed entry is exactly `io.hylla.ro.desktop`; raw `cargo`
 or `tauri dev` execution does not prove portal application identity.
 
 A teardown-only GLib-GIO warning from a sandbox child saying that release of an

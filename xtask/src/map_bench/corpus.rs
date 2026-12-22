@@ -428,8 +428,8 @@ mod tests {
 
     #[test]
     fn actual_corpora_when_available() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../zephium-audit/impl/search-map");
+        let root =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../ro-audit/impl/search-map");
         let paths = [root.join("corpus-v0.toml"), root.join("corpus-v1.toml")];
         if let Some(corpus) = load_external_fixture(&paths).expect("both real corpora") {
             assert_eq!(corpus.hashes.len(), 2);

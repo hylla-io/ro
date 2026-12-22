@@ -182,7 +182,7 @@ describe("theme startup lifecycle", () => {
   it("derives a chosen custom theme even when its seeds are ro's", async () => {
     const theme = await import("../theme");
     const { preset, serializeTheme } = await import("../palette");
-    const ro = preset("zephium")!;
+    const ro = preset("ro")!;
     theme.applyCustomization({
       theme: "custom",
       custom: serializeTheme({ light: ro.light, dark: ro.dark }),

@@ -569,7 +569,7 @@ impl AgentWorkArchivedExtraction {
             .flatten()
             .nth(usize::from(index))?;
         let mut hash = Sha256::new();
-        hash.update(b"zephium-record-media-source-v1\0");
+        hash.update(b"ro-record-media-source-v1\0");
         hash.update(self.descriptor.id());
         hash.update(self.descriptor.digest());
         hash.update(index.to_le_bytes());

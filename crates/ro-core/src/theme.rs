@@ -26,7 +26,7 @@ pub struct Theme {
     pub from: Option<String>,
 }
 
-pub const DEFAULT: &str = "zephium";
+pub const DEFAULT: &str = "ro";
 pub const CUSTOM: &str = "custom";
 pub const DEFAULT_CONTRAST: u8 = 50;
 pub const MAX_CUSTOM_BYTES: usize = 320;
@@ -54,7 +54,7 @@ const fn seeds(bg: u32, fg: u32, accent: u32) -> Seeds {
 
 pub const PRESETS: &[Preset] = &[
     Preset {
-        id: "zephium",
+        id: "ro",
         name: "ro",
         light: seeds(0xf1f1f3, 0x1c1c1f, 0x222226),
         dark: seeds(0x1a1a1d, 0xf4f4f6, 0xededf0),
@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn theme_ids_are_presets_or_custom_and_contrast_is_bounded() {
-        assert!(theme_allowed("zephium"));
+        assert!(theme_allowed("ro"));
         assert!(theme_allowed("rose-pine"));
         assert!(theme_allowed("custom"));
         for invalid in ["", "Nord", "solarised", "custom ", "../nord"] {
@@ -417,18 +417,18 @@ mod tests {
 
     #[test]
     fn the_default_ground_is_unchanged_graphite() {
-        assert_eq!(chrome("zephium", None, D, false, false), [31, 31, 34]);
-        assert_eq!(chrome("zephium", None, D, false, true), [230, 230, 233]);
+        assert_eq!(chrome("ro", None, D, false, false), [31, 31, 34]);
+        assert_eq!(chrome("ro", None, D, false, true), [230, 230, 233]);
         assert_eq!(
             chrome("custom", Some("not json"), D, false, true),
             [230, 230, 233]
         );
-        assert!(is_default("zephium", None, D, false));
-        assert!(!is_default("zephium", None, D, true));
-        assert!(!is_default("zephium", None, 70, false));
+        assert!(is_default("ro", None, D, false));
+        assert!(!is_default("ro", None, D, true));
+        assert!(!is_default("ro", None, 70, false));
         assert!(!is_default("custom", Some(NORD), D, false));
         // Derived from ro's own seeds it lands where graphite is.
-        let derived = chrome("zephium", None, D, true, false);
+        let derived = chrome("ro", None, D, true, false);
         assert!(derived[0].abs_diff(31) <= 5, "{derived:?}");
     }
 
@@ -466,7 +466,7 @@ mod tests {
     fn exported_presets_carry_seeds_and_grounds() {
         let json: serde_json::Value = serde_json::from_str(&presets_json()).unwrap();
         assert_eq!(json.as_array().unwrap().len(), PRESETS.len());
-        assert_eq!(json[0]["id"], "zephium");
+        assert_eq!(json[0]["id"], "ro");
         assert_eq!(json[0]["ground"]["dark"], "#1f1f22");
         assert_eq!(json[4]["dark"]["accent"], "#88c0d0");
     }

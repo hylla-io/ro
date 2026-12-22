@@ -638,9 +638,7 @@ impl CompatibleCredential {
         let stored = blocking(|| vault().load(P::Compatible)).await;
         match stored {
             Some(Ok(secret)) => Ok(secret),
-            Some(Err(keys::LeadKeyError::Missing)) => {
-                LeadSecret::new("zephium".into()).map(Arc::new)
-            }
+            Some(Err(keys::LeadKeyError::Missing)) => LeadSecret::new("ro".into()).map(Arc::new),
             Some(Err(keys::LeadKeyError::AwaitingApproval)) => {
                 record_failure(
                     P::Compatible,

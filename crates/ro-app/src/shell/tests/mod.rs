@@ -318,6 +318,7 @@ pub(crate) struct FakeEngine {
     calls: Mutex<Vec<String>>,
     chrome_raises: Mutex<Vec<ChromeRaise>>,
     proxies: Mutex<Vec<Option<String>>>,
+    page_privacies: Mutex<Vec<ro_core::link_privacy::PagePrivacy>>,
     previews: Mutex<Vec<Option<ro_core::ports::engine::DropPreview>>>,
     extension_browser_surfaces: Mutex<Vec<ExtensionBrowserSurface>>,
     extension_action_requests: Mutex<Vec<(ProfileId, ItemId, ExtensionBrowserSurfaceGeneration)>>,
@@ -414,6 +415,9 @@ impl FakeEngine {
     }
     fn proxies(&self) -> Vec<Option<String>> {
         self.proxies.lock().unwrap().clone()
+    }
+    fn page_privacies(&self) -> Vec<ro_core::link_privacy::PagePrivacy> {
+        self.page_privacies.lock().unwrap().clone()
     }
     fn previews(&self) -> Vec<Option<ro_core::ports::engine::DropPreview>> {
         self.previews.lock().unwrap().clone()
@@ -893,6 +897,10 @@ impl Engine for FakeEngine {
         self.log(format!("reload {id}"));
         self.native_admission()
     }
+    fn set_page_privacy(&self, privacy: ro_core::link_privacy::PagePrivacy) {
+        self.page_privacies.lock().unwrap().push(privacy);
+    }
+
     fn set_proxy(&self, proxy: Option<ro_core::proxy::ProxyServer>) {
         self.proxies
             .lock()

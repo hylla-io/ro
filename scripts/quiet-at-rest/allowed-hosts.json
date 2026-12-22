@@ -6,7 +6,7 @@
       "ports": [
         443
       ],
-      "reason": "Blocker lists EasyList and EasyPrivacy. A fresh profile fetches them at once: the bundled copy is older than its 6-hour first check (crates/ro-blocker-update/src/official.rs, crates/ro-update-transport/src/official_filters.rs)."
+      "reason": "Blocker lists EasyList and EasyPrivacy, fetched only while blocking is on in a profile; it is on from the start. A fresh profile fetches them at once: the bundled copy is older than its 6-hour first check (crates/ro-blocker-update/src/official.rs, crates/ro-update-transport/src/official_filters.rs)."
     },
     {
       "host": "ublockorigin.github.io",

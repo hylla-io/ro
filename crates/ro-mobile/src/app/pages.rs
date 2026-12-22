@@ -94,12 +94,20 @@ struct Pages {
 /// are read: the signal on, tracking-code removal off.
 static GLOBAL_PRIVACY_CONTROL: AtomicBool = AtomicBool::new(true);
 static REMOVE_TRACKING_CODES: AtomicBool = AtomicBool::new(false);
+/// Apple's fraudulent-website warning: on, as Apple ships it, until the
+/// saved settings turn it off.
+static FRAUD_WARNINGS: AtomicBool = AtomicBool::new(true);
 
-/// Global Privacy Control applies to page views made from now on; tracking
-/// codes are checked at each navigation.
-pub(crate) fn set_page_privacy(global_privacy_control: bool, remove_tracking_codes: bool) {
+/// Global Privacy Control and the fraudulent-website warning apply to page
+/// views made from now on; tracking codes are checked at each navigation.
+pub(crate) fn set_page_privacy(
+    global_privacy_control: bool,
+    remove_tracking_codes: bool,
+    fraud_warnings: bool,
+) {
     GLOBAL_PRIVACY_CONTROL.store(global_privacy_control, Ordering::Relaxed);
     REMOVE_TRACKING_CODES.store(remove_tracking_codes, Ordering::Relaxed);
+    FRAUD_WARNINGS.store(fraud_warnings, Ordering::Relaxed);
 }
 
 thread_local! {
@@ -746,6 +754,16 @@ fn create(app: &AppHandle, pages: &mut Pages, shown: &Showing) {
         }
     };
     let web = view.webview();
+    // Apple's fraudulent-website warning, as the person chose it, before the
+    // view's first load. The view's preferences object is the one its
+    // configuration holds, so the setting reaches the page.
+    // SAFETY: public WKWebView and WKPreferences properties, on the main
+    // thread.
+    unsafe {
+        web.configuration()
+            .preferences()
+            .setFraudulentWebsiteWarningEnabled(FRAUD_WARNINGS.load(Ordering::Relaxed))
+    };
     // The page keeps its margins to the window's edges when the window
     // turns; the chrome then reports the new insets.
     web.setAutoresizingMask(UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight);

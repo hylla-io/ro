@@ -407,6 +407,13 @@ export const fields = {
     description: m.privacy_copy_clean_links_help,
     initial: true,
   },
+  "privacy.fraudulent-website-warning": {
+    section: "privacy",
+    macOnly: true,
+    label: m.privacy_fraud_warnings,
+    description: m.privacy_fraud_warnings_help,
+    initial: true,
+  },
   "passwords.next-field": {
     section: "privacy",
     macOnly: true,

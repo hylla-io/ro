@@ -173,3 +173,54 @@ test("a platform without room protection offers no room defaults", async () => {
     expect(page.getByRole("switch", { name }).query()).toBeNull();
   }
 });
+
+const FRAUD_NAME = "Warn about fraudulent websites";
+const FRAUD = "privacy.fraudulent-website-warning";
+
+test("the fraudulent-website warning is a named switch under its own group, on until turned off", async () => {
+  const screen = await render(PagePrivacy);
+  await expect
+    .element(page.getByRole("heading", { name: "Safe browsing", exact: true }))
+    .toBeVisible();
+  const warn = page.getByRole("switch", { name: FRAUD_NAME });
+  await expect.element(warn).toBeChecked();
+  // The help says what Apple and Google receive, and what they do not.
+  expect(screen.container.textContent).toContain(
+    "it may send Apple and Google a code made from the page's address, not the address itself.",
+  );
+  expect(screen.container.textContent).toContain("Google may see your IP address.");
+  await warn.click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith(FRAUD, "false");
+});
+
+test("the fraudulent-website warning shows off only when saved as off", async () => {
+  native.values.set(FRAUD, "false");
+  await render(PagePrivacy);
+  const warn = page.getByRole("switch", { name: FRAUD_NAME });
+  await expect.element(warn).not.toBeChecked();
+  await warn.click();
+  expect(native.set).toHaveBeenCalledExactlyOnceWith(FRAUD, "true");
+});
+
+test("the keyboard reaches the fraudulent-website warning last and Space turns it off", async () => {
+  await render(PagePrivacy);
+  for (const name of [
+    GPC_NAME,
+    CODES_NAME,
+    COPY_NAME,
+    ...ROOM_DEFAULTS.map(([label]) => label),
+    FRAUD_NAME,
+  ]) {
+    await pressTab();
+    await expect.element(page.getByRole("switch", { name })).toHaveFocus();
+  }
+  const { userEvent } = await import("vitest/browser");
+  await userEvent.keyboard(" ");
+  expect(native.set).toHaveBeenCalledExactlyOnceWith(FRAUD, "false");
+});
+
+test("the fraudulent-website warning waits while a choice is being saved", async () => {
+  native.saving = true;
+  await render(PagePrivacy);
+  await expect.element(page.getByRole("switch", { name: FRAUD_NAME })).toBeDisabled();
+});

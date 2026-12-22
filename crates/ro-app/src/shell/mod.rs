@@ -685,6 +685,11 @@ impl Shell {
             self.store
                 .app_setting(ro_core::link_privacy::REMOVE_TRACKING_CODES_KEY)
                 .as_deref(),
+        )
+        .with_fraud_warnings(
+            self.store
+                .app_setting(ro_core::link_privacy::FRAUD_WARNINGS_KEY)
+                .as_deref(),
         );
         self.protection.defaults = ro_core::protection::ProtectionDefaults::from_settings(|key| {
             self.store.app_setting(key)

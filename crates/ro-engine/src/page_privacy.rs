@@ -10,6 +10,9 @@ use ro_core::link_privacy::PagePrivacy;
 static GLOBAL_PRIVACY_CONTROL: AtomicBool = AtomicBool::new(true);
 /// Off until the person's stored choice turns it on.
 static REMOVE_TRACKING_CODES: AtomicBool = AtomicBool::new(false);
+/// Apple's fraudulent-website warning: on, as Apple ships it, until the
+/// person's stored choice turns it off.
+static FRAUD_WARNINGS: AtomicBool = AtomicBool::new(true);
 /// The user agent a page view reported, where the engine reads it from a
 /// built view rather than building it.
 static REPORTED_USER_AGENT: RwLock<Option<String>> = RwLock::new(None);
@@ -19,6 +22,7 @@ const MAX_USER_AGENT_BYTES: usize = 512;
 pub(crate) fn set(privacy: PagePrivacy) {
     GLOBAL_PRIVACY_CONTROL.store(privacy.global_privacy_control, Ordering::Relaxed);
     REMOVE_TRACKING_CODES.store(privacy.remove_tracking_codes, Ordering::Relaxed);
+    FRAUD_WARNINGS.store(privacy.fraud_warnings, Ordering::Relaxed);
 }
 
 /// Read where a page view is built or a navigation is judged, which today is
@@ -28,6 +32,7 @@ pub(crate) fn current() -> PagePrivacy {
     PagePrivacy {
         global_privacy_control: GLOBAL_PRIVACY_CONTROL.load(Ordering::Relaxed),
         remove_tracking_codes: REMOVE_TRACKING_CODES.load(Ordering::Relaxed),
+        fraud_warnings: FRAUD_WARNINGS.load(Ordering::Relaxed),
     }
 }
 
@@ -71,6 +76,7 @@ mod tests {
         let off = PagePrivacy {
             global_privacy_control: false,
             remove_tracking_codes: false,
+            fraud_warnings: false,
         };
         set(off);
         assert_eq!(current(), off);

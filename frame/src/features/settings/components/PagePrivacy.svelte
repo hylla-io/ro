@@ -16,6 +16,8 @@
   const ROUND_PAGE_SIZE = "privacy.round-page-size";
   const STRICT = "privacy.strict";
   const HTTPS_WARNING = "privacy.https-warning";
+  // Apple's fraudulent-website warning: on unless saved as "false".
+  const FRAUD_WARNINGS = "privacy.fraudulent-website-warning";
 
   // Each room can choose for itself; these are what a room on "Use app
   // setting" gets. Offered only where this platform keeps room protection.
@@ -90,4 +92,20 @@
       />
     </SettingsRow>
   {/each}
+</SettingsGroup>
+
+<SettingsGroup title={m.privacy_safe_browsing_group()}>
+  <SettingsRow
+    settingId={FRAUD_WARNINGS}
+    title={m.privacy_fraud_warnings()}
+    description={m.privacy_fraud_warnings_help()}
+  >
+    <Switch
+      label={m.privacy_fraud_warnings()}
+      labelHidden
+      checked={preferences.value(FRAUD_WARNINGS) !== "false"}
+      disabled={preferences.saving()}
+      onchange={(on) => void preferences.set(FRAUD_WARNINGS, String(on))}
+    />
+  </SettingsRow>
 </SettingsGroup>

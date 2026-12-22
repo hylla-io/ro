@@ -140,6 +140,9 @@ struct ControlledCompiler {
     catalog: Mutex<Option<BlockerCatalogSnapshot>>,
     refresh_admissions: Mutex<VecDeque<BlockerCatalogRefreshDispatch>>,
     change_waker: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// What the shell told the catalog, in order: `wanted:true`,
+    /// `wanted:false` and `maintain`.
+    list_log: Mutex<Vec<&'static str>>,
 }
 
 impl ControlledCompiler {
@@ -259,10 +262,19 @@ impl BlockerCatalog for ControlledCompiler {
     }
 
     fn maintain(&self) -> BlockerCatalogSnapshot {
+        self.list_log.lock().unwrap().push("maintain");
         self.catalog
             .lock()
             .unwrap()
             .unwrap_or_else(test_catalog_snapshot)
+    }
+
+    fn set_lists_wanted(&self, wanted: bool) {
+        self.list_log.lock().unwrap().push(if wanted {
+            "wanted:true"
+        } else {
+            "wanted:false"
+        });
     }
 
     fn request_refresh(&self) -> BlockerCatalogRefreshDispatch {
@@ -1880,6 +1892,52 @@ fn startup_deadline_opens_held_views_unprotected_and_counts_them() {
     });
     assert_eq!(created(&engine), 3);
     assert_eq!(shell.blocker.startup_unprotected_views, 2);
+}
+
+/// The last wanted state the shell told the catalog, and whether the
+/// catalog was maintained after it.
+fn lists_wanted(compiler: &ControlledCompiler) -> Option<(bool, bool)> {
+    let log = compiler.list_log.lock().unwrap();
+    let at = log.iter().rposition(|entry| entry.starts_with("wanted:"))?;
+    Some((
+        log[at] == "wanted:true",
+        log[at + 1..].contains(&"maintain"),
+    ))
+}
+
+#[test]
+fn filter_lists_are_wanted_only_while_a_profile_blocks() {
+    // A fresh profile blocks from the start, so the lists are wanted, and
+    // the catalog is maintained right after, so a due download starts.
+    let (mut shell, _engine, compiler, store, _screen) = controlled_shell();
+    store.saved.lock().unwrap().take();
+    store.blocker_configs.lock().unwrap().take();
+    shell.handle(Command::Bootstrap);
+    assert_eq!(lists_wanted(&compiler), Some((true, true)));
+    // Turned off in its only profile: no longer wanted.
+    shell.handle(blocker_operation("off", false));
+    shell.handle(Command::Tick);
+    let profile = shell.windows.focused().unwrap().profile;
+    assert!(!shell.blocker.profiles[&profile].config.config.enabled);
+    assert_eq!(
+        lists_wanted(&compiler).map(|(wanted, _)| wanted),
+        Some(false)
+    );
+
+    // Blocking off in every profile: nothing is wanted, from the first
+    // maintain on.
+    let (mut shell, _engine, compiler, _store, _screen) = controlled_shell();
+    shell.handle(Command::Bootstrap);
+    let log = compiler.list_log.lock().unwrap().clone();
+    assert_eq!(log.first(), Some(&"wanted:false"), "{log:?}");
+    assert!(!log.contains(&"wanted:true"), "{log:?}");
+
+    // Turned back on: wanted, and maintained at once.
+    shell.handle(blocker_operation("on", true));
+    shell.handle(Command::Tick);
+    let profile = shell.windows.focused().unwrap().profile;
+    assert!(shell.blocker.profiles[&profile].config.config.enabled);
+    assert_eq!(lists_wanted(&compiler), Some((true, true)));
 }
 
 #[test]

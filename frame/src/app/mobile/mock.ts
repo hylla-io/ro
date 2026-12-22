@@ -396,6 +396,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       copyCleanLinks: true,
       reportAfterScreenshot: true,
       httpsWarning: false,
+      fraudWarnings: true,
     },
     navigation: false,
     ...(options.device ? { device: options.device, deviceName: options.device } : {}),

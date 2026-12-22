@@ -21,7 +21,7 @@
 [[host]]
 host = "easylist.to"
 use = "at-rest"
-reason = "Blocker lists EasyList and EasyPrivacy. A fresh profile fetches them at once, then on their own schedule (crates/ro-update-transport/src/official_filters.rs). Also named in the bundled list notice."
+reason = "Blocker lists EasyList and EasyPrivacy, fetched only while blocking is on in a profile; it is on from the start. A fresh profile fetches them at once, then on their own schedule (crates/ro-update-transport/src/official_filters.rs, ro_core::blocker::filter_lists_wanted). Also named in the bundled list notice."
 
 [[host]]
 host = "ublockorigin.github.io"
@@ -155,8 +155,8 @@ reason = "A search engine. ro sends what the person types for suggestions only w
 
 [[host]]
 host = "secure.fanboy.co.nz"
-use = "on-action"
-reason = "The cookie-banner list, fetched only while Block cookie banners is on; it is off by default (crates/ro-update-transport/src/official_filters.rs)."
+use = "inert"
+reason = "The cookie-banner list's source address, in its bundled notice and catalog and in crates/ro-update-transport/src/official_filters.rs. ro never fetches it: the app compiles the copy bundled with the release, and nothing starts the list's updater (desktop/src/optional_lists.rs). The day something does, cargo xtask check-privacy-surface fails until this says on-action and docs/privacy.html names the host."
 
 [[host]]
 host = "www.bing.com"

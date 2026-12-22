@@ -79,6 +79,8 @@ const defaults = {
   "privacy.global-privacy-control": "true",
   "privacy.remove-tracking-codes": "false",
   "privacy.copy-clean-links": "true",
+  // Apple's fraudulent-website warning (Mac): on unless set to "false".
+  "privacy.fraudulent-website-warning": "true",
   // What a room on "Use app setting" gets: each off unless set to "true".
   "privacy.block-cookie-banners": "false",
   "privacy.round-page-size": "false",

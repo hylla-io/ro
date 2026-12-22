@@ -103,6 +103,9 @@ export const copy = {
   httpsWarning: "Warn before pages without https",
   httpsWarningHelp:
     "Off until you turn it on. ro tries https first where it can. When a site has no https, ro shows a warning before it opens the page. Pages on your own network and your tailnet get no warning. Rooms that use the app setting get this.",
+  fraudWarnings: "Warn about fraudulent websites",
+  fraudWarningsHelp:
+    "On until you turn it off. Apple's web engine warns you before a site known for scams or malware. To check a page, it may send Apple and Google a code made from the page's address, not the address itself. Google may see your IP address. Applies to tabs opened after a change.",
   copyCleanLinks: "Copy links without tracking codes",
   copyCleanLinksHelp:
     "On until you turn it off. When you copy or share a link in ro, codes that only identify the click, such as utm_source and fbclid, are left out. Copy link with tracking codes keeps them.",

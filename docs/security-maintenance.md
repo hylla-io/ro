@@ -88,6 +88,13 @@ Three checks run by themselves on GitHub. They test what
      host behind a shared address when DNS was not seen; anything on an
      iPhone. The QA build never checks for app updates, and the shipped build
      has no update address yet.
+   - Not measured yet: Apple's fraudulent-website check
+     (`WKPreferences.fraudulentWebsiteWarningEnabled`, on from the start,
+     Settings › Privacy & security, "Warn about fraudulent websites"). It runs
+     when a page loads, and a run at rest loads none, so this job never
+     triggers it. If the system updates its Safe Browsing lists in its own
+     processes, the capture does not count them as ro's. Measuring it needs a
+     run that opens a page with the setting on and off.
 2. **App scan** (`cargo xtask check-privacy-surface` on every Rust change;
    `cargo xtask check-app-hosts` in `nightly.yml`, job App host scan).
    - On every change: the Mac and phone apps' usage-description keys,

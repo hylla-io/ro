@@ -185,8 +185,9 @@ fn is_tracking_parameter_on(name: &str, url: &str) -> bool {
             })
 }
 
-/// The person's two page privacy choices. The signal is on unless turned
-/// off; removing tracking codes is off unless turned on.
+/// The person's page privacy choices. The signal and the fraudulent-website
+/// warning are on unless turned off; removing tracking codes is off unless
+/// turned on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PagePrivacy {
     /// Pages are sent the Global Privacy Control signal (`Sec-GPC: 1` and
@@ -196,6 +197,10 @@ pub struct PagePrivacy {
     /// Off until the person turns it on: its cancel-and-reopen path has not
     /// yet been proven in a running app.
     pub remove_tracking_codes: bool,
+    /// Apple's web engine warns before a site known for scams or malware
+    /// (`WKPreferences.fraudulentWebsiteWarningEnabled`, Apple's default).
+    /// On unless turned off. Read where a Mac page view is made.
+    pub fraud_warnings: bool,
 }
 
 impl Default for PagePrivacy {
@@ -203,6 +208,7 @@ impl Default for PagePrivacy {
         Self {
             global_privacy_control: true,
             remove_tracking_codes: false,
+            fraud_warnings: true,
         }
     }
 }
@@ -211,6 +217,8 @@ impl Default for PagePrivacy {
 pub const GLOBAL_PRIVACY_CONTROL_KEY: &str = "privacy.global-privacy-control";
 /// The preference key of the tracking-code choice.
 pub const REMOVE_TRACKING_CODES_KEY: &str = "privacy.remove-tracking-codes";
+/// The preference key of the fraudulent-website warning.
+pub const FRAUD_WARNINGS_KEY: &str = "privacy.fraudulent-website-warning";
 
 impl PagePrivacy {
     /// Reads both stored values. Only an explicit `"false"` turns the signal
@@ -220,6 +228,16 @@ impl PagePrivacy {
         Self {
             global_privacy_control: gpc != Some("false"),
             remove_tracking_codes: tracking == Some("true"),
+            fraud_warnings: true,
+        }
+    }
+
+    /// With the stored fraudulent-website warning: only an explicit
+    /// `"false"` turns it off.
+    pub fn with_fraud_warnings(self, stored: Option<&str>) -> Self {
+        Self {
+            fraud_warnings: stored != Some("false"),
+            ..self
         }
     }
 
@@ -228,6 +246,7 @@ impl PagePrivacy {
         match key {
             GLOBAL_PRIVACY_CONTROL_KEY => self.global_privacy_control = value != "false",
             REMOVE_TRACKING_CODES_KEY => self.remove_tracking_codes = value == "true",
+            FRAUD_WARNINGS_KEY => self.fraud_warnings = value != "false",
             _ => return false,
         }
         true
@@ -483,6 +502,28 @@ impl TrackingCodeState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fraud_warnings_are_on_unless_turned_off() {
+        // (case, stored value, warnings on)
+        let cases = [
+            ("never stored", None, true),
+            ("stored on", Some("true"), true),
+            ("stored off", Some("false"), false),
+            ("not a yes or no", Some("off"), true),
+        ];
+        for (case, stored, on) in cases {
+            let privacy = PagePrivacy::from_settings(None, None).with_fraud_warnings(stored);
+            assert_eq!(privacy.fraud_warnings, on, "{case}");
+        }
+        assert!(PagePrivacy::default().fraud_warnings);
+        let mut privacy = PagePrivacy::default();
+        assert!(privacy.apply(FRAUD_WARNINGS_KEY, "false"));
+        assert!(!privacy.fraud_warnings);
+        assert!(privacy.global_privacy_control);
+        assert!(privacy.apply(FRAUD_WARNINGS_KEY, "true"));
+        assert!(privacy.fraud_warnings);
+    }
 
     #[test]
     fn the_list_is_exact_documented_and_has_no_generic_names() {
@@ -1058,6 +1099,7 @@ mod tests {
                 PagePrivacy {
                     global_privacy_control: *gpc_on,
                     remove_tracking_codes: *codes_on,
+                    fraud_warnings: true,
                 },
                 "{gpc:?} {codes:?}"
             );

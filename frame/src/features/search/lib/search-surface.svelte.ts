@@ -8,6 +8,7 @@ import type { PanelState, SearchResult, ToolKind } from "$shared/ipc/bindings";
 import { commands } from "$shared/ipc/bindings";
 import { events } from "$shared/ipc/native-events";
 import { settle } from "$domain/operations";
+import { cleanLink } from "$domain/tabs";
 import { createSearchController, type SearchSnapshot } from "./search-controller";
 import { calculate, type Calculation } from "./calculator";
 import {
@@ -413,7 +414,8 @@ export function createSearchSurface(options: {
     // is the previous query's until then.
     if (!settled && row?.result?.kind === "search") return;
     const address = addressOf(row);
-    if (address) await copyText(address, "copied");
+    // An address goes without its tracking codes unless the person said so.
+    if (address) await copyText((await cleanLink(address)).clean, "copied");
   }
 
   async function copyText(text: string, notice: SurfaceNotice) {

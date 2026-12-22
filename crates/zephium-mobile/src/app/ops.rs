@@ -9,7 +9,10 @@ use tauri::Emitter;
 use super::pages::{self, PageAction};
 use super::{approval, emit_state, library, sync, Shared};
 use crate::backend;
-use crate::contract::{ChromeCommand, HistoryEntry, Settings, SyncStatus, COMMAND_EVENT};
+use crate::contract::{
+    ChromeCommand, HistoryEntry, LinkClean, Settings, SyncStatus, COMMAND_EVENT,
+};
+use crate::copy_link;
 use crate::input;
 use crate::model::{Leave, NEW_TAB_URL};
 use crate::nav_button::{Anchor, DeviceClass, Role};
@@ -256,19 +259,36 @@ pub(crate) fn page_action(app: &AppHandle, id: String, action: PageAction) -> Re
     Ok(())
 }
 
-/// Opens the share sheet for the tab's page.
+/// Opens the share sheet for the tab's page, with its address cleaned of
+/// tracking codes unless the person turned that off.
 pub(crate) fn share(app: &AppHandle, id: String) -> Reply<()> {
-    let url = app
-        .state::<Shared>()
-        .model()
-        .tab(&id)
-        .map(|tab| tab.url.clone())
-        .ok_or("unknown tab")?;
-    if url == NEW_TAB_URL {
-        return Err("nothing to share on a new tab".into());
-    }
+    let (url, clean) = {
+        let shared = app.state::<Shared>();
+        let model = shared.model();
+        let url = model
+            .tab(&id)
+            .map(|tab| tab.url.clone())
+            .ok_or("unknown tab")?;
+        (url, model.settings.copy_clean_links)
+    };
+    let url = copy_link::share_address(&url, clean).ok_or("nothing to share on a new tab")?;
     pages::share(app, id, url);
     Ok(())
+}
+
+/// Opens the share sheet for `url` over tab `id`'s page, cleaned as
+/// [`share`] does; from a link's context menu.
+pub(crate) fn share_link(app: &AppHandle, id: String, url: &str) {
+    let clean = app.state::<Shared>().model().settings.copy_clean_links;
+    if let Some(url) = copy_link::share_address(url, clean) {
+        pages::share(app, id, url);
+    }
+}
+
+/// The address to copy for `url`, by the person's setting.
+pub(crate) fn link_clean(app: &AppHandle, url: &str) -> LinkClean {
+    let clean = app.state::<Shared>().model().settings.copy_clean_links;
+    copy_link::link_clean(url, clean)
 }
 
 /// Shows the find bar over the tab's page.

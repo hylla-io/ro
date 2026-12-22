@@ -138,10 +138,12 @@
     return () => observer.disconnect();
   });
 
-  async function copyLink(url: string) {
+  /** Copies `url` without its tracking codes, unless `withCodes` or the
+   *  person's setting keeps them. */
+  async function copyLink(url: string, withCodes = false) {
     app.close();
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(withCodes ? url : (await app.cleanLink(url)).clean);
       app.say(copy.copied);
     } catch {
       app.say(copy.failed);
@@ -236,7 +238,7 @@
   {:else if app.sheet === "devices"}
     <DevicesSheet {app} {wide} />
   {:else if app.sheet === "menu"}
-    <MenuSheet {app} {wide} oncopy={(url) => void copyLink(url)} />
+    <MenuSheet {app} {wide} oncopy={(url, withCodes) => void copyLink(url, withCodes)} />
   {:else if app.sheet === "history"}
     <HistorySheet {app} {transport} {wide} />
   {:else if app.sheet === "settings"}

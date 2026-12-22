@@ -240,6 +240,10 @@ pub struct Settings {
     /// kept before it existed lack it.
     #[serde(default)]
     pub remove_tracking_codes: bool,
+    /// Copy Link and Share hand on addresses without tracking codes. On
+    /// unless turned off; absent from settings kept before it existed.
+    #[serde(default = "on")]
+    pub copy_clean_links: bool,
 }
 
 fn on() -> bool {
@@ -254,8 +258,17 @@ impl Default for Settings {
             page_layout: PageLayout::default(),
             global_privacy_control: true,
             remove_tracking_codes: false,
+            copy_clean_links: true,
         }
     }
+}
+
+/// The address to copy or share, and whether tracking codes were taken out
+/// of it (`crate::copy_link::link_clean`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkClean {
+    pub clean: String,
+    pub changed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -271,6 +284,44 @@ pub struct HistoryEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_clean_links_is_on_unless_saved_off() {
+        let cases = [
+            (
+                "kept before it existed",
+                r#"{"searchEngine":"google","contentBlocking":true}"#,
+                Some(true),
+            ),
+            (
+                "turned off",
+                r#"{"searchEngine":"google","contentBlocking":true,"copyCleanLinks":false}"#,
+                Some(false),
+            ),
+            (
+                "on",
+                r#"{"searchEngine":"google","contentBlocking":true,"copyCleanLinks":true}"#,
+                Some(true),
+            ),
+            (
+                "not a yes or no",
+                r#"{"searchEngine":"google","contentBlocking":true,"copyCleanLinks":"off"}"#,
+                None,
+            ),
+        ];
+        for (name, json, expected) in cases {
+            let parsed: Option<Settings> = serde_json::from_str(json).ok();
+            assert_eq!(parsed.map(|s| s.copy_clean_links), expected, "{name}");
+        }
+        assert_eq!(
+            serde_json::to_value(LinkClean {
+                clean: "https://shop.example/b?id=7".into(),
+                changed: true,
+            })
+            .unwrap(),
+            serde_json::json!({"clean": "https://shop.example/b?id=7", "changed": true})
+        );
+    }
 
     #[test]
     fn state_uses_the_camel_case_wire_names() {
@@ -328,6 +379,7 @@ mod tests {
         assert_eq!(value["settings"]["pageLayout"], "whole");
         assert_eq!(value["settings"]["globalPrivacyControl"], true);
         assert_eq!(value["settings"]["removeTrackingCodes"], false);
+        assert_eq!(value["settings"]["copyCleanLinks"], true);
         assert_eq!(value["navigation"], false);
         assert_eq!(value["blocker"], "preparing");
         assert_eq!(value["sync"]["paired"], false);

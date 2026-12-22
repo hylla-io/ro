@@ -190,6 +190,7 @@ pub fn run() {
             commands::sync_devices_watch,
             commands::sync_set_enabled,
             commands::settings_set,
+            commands::link_clean,
             commands::pencil_test_open,
             commands::keyboard_test_open,
             commands::report_device,

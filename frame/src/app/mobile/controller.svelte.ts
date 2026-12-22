@@ -11,6 +11,7 @@ import type {
   LibraryCommand,
   LibraryReply,
   LibraryState,
+  LinkClean,
   PageLayoutMode,
   Reply,
   SearchEngine,
@@ -85,6 +86,7 @@ const initial = (): State => ({
     pageLayout: "whole",
     globalPrivacyControl: true,
     removeTrackingCodes: false,
+    copyCleanLinks: true,
   },
   navigation: false,
 });
@@ -651,6 +653,16 @@ export class MobileController {
     if (tab) await this.#attempt(() => this.#call("tab_share", { id: tab.id }));
   }
 
+  /** The address to copy for `url`, as native's rule and the person's setting
+   *  say; the address as it is when native cannot answer. */
+  async cleanLink(url: string): Promise<LinkClean> {
+    try {
+      return await this.#call("link_clean", { url });
+    } catch {
+      return { clean: url, changed: false };
+    }
+  }
+
   /** Shows the find bar over the current page. */
   async findInPage(): Promise<void> {
     const tab = this.activeTab;
@@ -728,6 +740,10 @@ export class MobileController {
 
   async setRemoveTrackingCodes(removeTrackingCodes: boolean): Promise<void> {
     await this.#saveSettings({ ...this.state.settings, removeTrackingCodes });
+  }
+
+  async setCopyCleanLinks(copyCleanLinks: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, copyCleanLinks });
   }
 
   /** False, with nothing sent, when the text is not a pairing link. */

@@ -12,6 +12,7 @@ pub mod backend;
 pub mod blocker_gate;
 pub mod camera;
 pub mod contract;
+pub mod copy_link;
 pub mod data_store;
 pub mod input;
 pub mod layout;

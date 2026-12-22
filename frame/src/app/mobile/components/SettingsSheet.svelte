@@ -132,6 +132,14 @@
           onchange={(on) => void app.setRemoveTrackingCodes(on)}
         />
       </div>
+      <div class="row">
+        <Switch
+          label={copy.copyCleanLinks}
+          description={copy.copyCleanLinksHelp}
+          checked={app.state.settings.copyCleanLinks}
+          onchange={(on) => void app.setCopyCleanLinks(on)}
+        />
+      </div>
     </SettingsGroup>
 
     <SettingsGroup title={copy.sync} description={copy.syncHelp}>

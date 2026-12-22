@@ -520,6 +520,7 @@ mod tests {
                 page_layout: crate::contract::PageLayout::Standard,
                 global_privacy_control: false,
                 remove_tracking_codes: false,
+                copy_clean_links: false,
             },
             sync_enabled: false,
             button: ButtonPlaces {

@@ -74,9 +74,11 @@ const defaults = {
   "zoom.default": "100",
   "privacy.smartscreen": "true",
   // Global Privacy Control: on unless set to "false". Tracking-code removal:
-  // off unless set to "true".
+  // off unless set to "true". Copying links without tracking codes: on unless
+  // set to "false".
   "privacy.global-privacy-control": "true",
   "privacy.remove-tracking-codes": "false",
+  "privacy.copy-clean-links": "true",
   // "allowed" or "refused"; empty until the person was asked.
   "extensions.update-checks": "",
 } as const;

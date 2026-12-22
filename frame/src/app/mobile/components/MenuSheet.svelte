@@ -21,9 +21,28 @@
     app,
     wide,
     oncopy,
-  }: { app: MobileController; wide: boolean; oncopy: (url: string) => void } = $props();
+  }: {
+    app: MobileController;
+    wide: boolean;
+    oncopy: (url: string, withCodes?: boolean) => void;
+  } = $props();
 
   type Item = { label: string; icon: IconSvgElement; run: () => void };
+
+  // Copy link takes tracking codes out; when it would, the menu also offers
+  // the address with them. Native says which, once per address.
+  let codesIn = $state<string | null>(null);
+  $effect(() => {
+    const url = app.activeTab?.url;
+    if (!url || isBlank(url)) return;
+    let live = true;
+    void app.cleanLink(url).then(({ changed }) => {
+      if (live) codesIn = changed ? url : null;
+    });
+    return () => {
+      live = false;
+    };
+  });
 
   const items = $derived.by(() => {
     const list: Item[] = [
@@ -34,6 +53,12 @@
     if (tab && !isBlank(tab.url)) {
       list.push({ label: copy.share, icon: Share01Icon, run: () => void app.share() });
       list.push({ label: copy.copyLink, icon: Copy01Icon, run: () => oncopy(tab.url) });
+      if (codesIn === tab.url)
+        list.push({
+          label: copy.copyLinkWithCodes,
+          icon: Copy01Icon,
+          run: () => oncopy(tab.url, true),
+        });
       if (!tab.error)
         list.push({ label: copy.findInPage, icon: Search01Icon, run: () => void app.findInPage() });
       if (!tab.private && !app.library.tabItems[tab.id])

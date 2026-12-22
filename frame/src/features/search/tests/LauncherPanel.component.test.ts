@@ -22,6 +22,7 @@ const native = vi.hoisted(() => ({
   search: vi.fn(async (_query: string, _request: string) => true),
   run: vi.fn(async (..._args: unknown[]) => ({ accepted: true, operation_id: null })),
   layout: vi.fn(async (_layout: PanelLayout) => {}),
+  clean: vi.fn(async (url: string) => ({ clean: url, changed: false })),
 }));
 vi.mock("$shared/ipc/bindings", async () => {
   const { mockBindings } = await import("$shared/testing/bindings");
@@ -42,6 +43,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     launcherSearch: native.search,
     launcherRun: native.run,
     panelLayout: native.layout,
+    linkClean: native.clean,
   });
 });
 afterEach(() => {
@@ -1073,4 +1075,29 @@ test("Enter keeps the line as a task from the capture row before the answer arri
   await reply("call anna", [search("call anna")]);
   await tick();
   expect(native.run).not.toHaveBeenCalled();
+});
+
+test("Copy Link copies the address without its tracking codes", async () => {
+  const written: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void written.push(text) },
+  });
+  const tracked = "https://shop.example/b?utm_source=x&id=7";
+  native.clean.mockImplementation(async (url: string) =>
+    url === tracked
+      ? { clean: "https://shop.example/b?id=7", changed: true }
+      : { clean: url, changed: false },
+  );
+  const screen = await render(LauncherPanel, { props: { context, destinations } });
+  await screen.getByRole("combobox").fill("shop");
+  await reply("shop", [search("shop"), visit("Shop", tracked)]);
+  await userEvent.keyboard(`{ArrowDown}{${primary}>}k{/${primary}}`);
+  await screen
+    .getByRole("menu")
+    .getByRole("menuitem", { name: /Copy Link/u })
+    .click();
+  await vi.waitFor(() => expect(written).toEqual(["https://shop.example/b?id=7"]));
+  expect(native.clean).toHaveBeenCalledWith(tracked);
+  native.clean.mockImplementation(async (url: string) => ({ clean: url, changed: false }));
 });

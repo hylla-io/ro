@@ -12,7 +12,7 @@
   import { settle } from "$domain/operations";
   import { extensions } from "$domain/extensions";
   import { webext } from "$domain/webext";
-  import { tabs } from "$domain/tabs";
+  import { cleanLink, tabs } from "$domain/tabs";
   import { surface } from "$domain/surface";
   import { uiCommands as ui } from "$domain/ui-commands";
   import { commands } from "$shared/ipc/bindings";
@@ -236,6 +236,35 @@
     }
   }
 
+  // Copying the whole address, untouched, copies it without tracking codes,
+  // as Copy Link does. Native answers once per address, while the field is
+  // being edited, so the copy itself stays synchronous. A partial selection
+  // copies what it selects.
+  let cleaned = $state.raw<{ url: string; clean: string; changed: boolean } | null>(null);
+  $effect(() => {
+    const url = editing ? (failedUrl ?? activeUrl) : "";
+    if (!url) return;
+    let live = true;
+    void cleanLink(url).then((answer) => {
+      if (live) cleaned = { url, ...answer };
+    });
+    return () => {
+      live = false;
+    };
+  });
+
+  function copyAddress(event: ClipboardEvent) {
+    const url = failedUrl ?? activeUrl;
+    const whole =
+      editing &&
+      draft === editingAddress(url) &&
+      input.selectionStart === 0 &&
+      input.selectionEnd === draft.length;
+    if (!whole || cleaned?.url !== url || !cleaned.changed || !event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", cleaned.clean);
+  }
+
   function handleInput(event: Event) {
     const target = event.currentTarget;
     if (!(target instanceof HTMLInputElement)) return;
@@ -388,6 +417,7 @@
         spellcheck="false"
         {value}
         oninput={handleInput}
+        oncopy={copyAddress}
         oncompositionstart={() => (composing = true)}
         oncompositionend={() => (composing = false)}
         onkeydown={(event) => {

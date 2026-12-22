@@ -369,6 +369,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       pageLayout: "whole",
       globalPrivacyControl: true,
       removeTrackingCodes: false,
+      copyCleanLinks: true,
     },
     navigation: false,
     ...(options.device ? { device: options.device } : {}),
@@ -913,6 +914,12 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       emit();
     },
     tab_share: ({ id }) => void find(id),
+    // Stands in for native's rule with one code, enough to show both menus.
+    link_clean: ({ url }) => {
+      const clean = state.settings.copyCleanLinks ? url.replace(/[?&]utm_source=[^&#]*/u, "") : url;
+      const fixed = clean.includes("?") || !clean.includes("&") ? clean : clean.replace("&", "?");
+      return { clean: fixed, changed: fixed !== url };
+    },
     tab_find: ({ id }) => void find(id),
     chrome_set_layout: ({ layout }) => {
       if (layout.overlay && !covered) capture(state.activeId);

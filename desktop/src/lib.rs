@@ -89,6 +89,7 @@ mod history_menu;
 mod intro_sound;
 mod keymap;
 mod launcher_trigger;
+mod link_clean;
 #[cfg(target_os = "linux")]
 mod linux_global_shortcuts;
 #[cfg(any(target_os = "linux", test))]
@@ -2227,6 +2228,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             applet::applet_connection_save,
             applet::applet_connection_remove,
             haptics::haptic,
+            link_clean::link_clean,
             bookmark_call,
             time_call,
             zoom_call,
@@ -4493,10 +4495,14 @@ fn execute_tab_menu_action(
     let Some((id, capture)) = target.take() else {
         return rejected_operation();
     };
-    if action == "copyLink" {
+    if let Some(command) = match action {
+        "copyLink" => Some(TAB_MENU_COPY_LINK_COMMAND),
+        "copyLinkWithCodes" => Some(TAB_MENU_COPY_LINK_WITH_CODES_COMMAND),
+        _ => None,
+    } {
         // The clipboard write stays in privileged chrome, which already holds
         // the authoritative URL for this tab. Native never handles page text.
-        return if try_emit_to_privileged(app, MAIN_LABEL, EVENT_UI, &TAB_MENU_COPY_LINK_COMMAND) {
+        return if try_emit_to_privileged(app, MAIN_LABEL, EVENT_UI, &command) {
             accepted_ui_operation()
         } else {
             rejected_operation()
@@ -6718,6 +6724,8 @@ fn build_add_menu(
 /// Delivered to privileged chrome, which holds the authoritative URL for the
 /// armed tab. Native code never handles page-derived text for the clipboard.
 const TAB_MENU_COPY_LINK_COMMAND: &str = "tab.copyLink";
+/// The same, with the tracking codes Copy Link takes out left in.
+const TAB_MENU_COPY_LINK_WITH_CODES_COMMAND: &str = "tab.copyLinkWithCodes";
 const TAB_MENU_CLEAR_SITE_DATA_COMMAND: &str = "tab.clearSiteData";
 
 /// Registry command delivered to the frame, which owns sidebar presentation.
@@ -6744,7 +6752,7 @@ const BOOKMARK_MENU_ACTION_IDS: [&str; 6] = [
     "bookmarkmenu.removeFolder",
 ];
 
-const TAB_MENU_ACTION_IDS: [&str; 14] = [
+const TAB_MENU_ACTION_IDS: [&str; 15] = [
     "tabmenu.reload",
     "tabmenu.duplicate",
     "tabmenu.copyLink",
@@ -6759,8 +6767,10 @@ const TAB_MENU_ACTION_IDS: [&str; 14] = [
     "tabmenu.unmute",
     "tabmenu.stopCapture",
     "tabmenu.clearSiteData",
+    "tabmenu.copyLinkWithCodes",
 ];
 const TAB_MENU_CLEAR_SITE_DATA: usize = 13;
+const TAB_MENU_COPY_LINK_WITH_CODES: usize = 14;
 
 /// What the tab menu can offer for the tab it opens on, as the sidebar sees
 /// it. Only availability: the shell checks every action again.
@@ -6781,6 +6791,9 @@ struct TabMenuContext {
     /// Only what acts on the page's camera, microphone and sound, for the
     /// in-use indicator.
     media_only: bool,
+    /// Copy Link takes tracking codes out of this tab's address, so the menu
+    /// also offers to copy it with them.
+    has_codes: bool,
 }
 
 /// The collapsed rail puts navigation first, with Home when it has a page.
@@ -6959,6 +6972,15 @@ fn build_tab_menu(
     let reload = item(0, "Refresh", true)?;
     let duplicate = item(1, "Duplicate Tab", context.page)?;
     let copy_link = item(2, "Copy Link", context.page)?;
+    let copy_with_codes = if context.page && context.has_codes {
+        Some(item(
+            TAB_MENU_COPY_LINK_WITH_CODES,
+            "Copy Link with Tracking Codes",
+            true,
+        )?)
+    } else {
+        None
+    };
     let bookmark = item(3, "Bookmark Tab", context.page)?;
     let clear_site_data = item(
         TAB_MENU_CLEAR_SITE_DATA,
@@ -6996,16 +7018,18 @@ fn build_tab_menu(
     let others = item(8, "Close Other Tabs", context.others)?;
     let below = item(9, "Close Tabs Below", context.below)?;
     let move_to = spaces::tab_menu_section(handle, &format!("tabmenu.{}", spaces::TAB_MENU_MOVE))?;
-    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![
-        &reload,
-        &duplicate,
-        &copy_link,
-        &bookmark,
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
+        vec![&reload, &duplicate, &copy_link];
+    if let Some(copy_with_codes) = &copy_with_codes {
+        items.push(copy_with_codes);
+    }
+    items.extend([
+        &bookmark as &dyn tauri::menu::IsMenuItem<tauri::Wry>,
         &clear_site_data,
         &first,
         &keep,
         &split,
-    ];
+    ]);
     if let Some(move_to) = &move_to {
         items.push(move_to);
     }
@@ -9731,12 +9755,17 @@ mod tests {
                 "tabmenu.mute",
                 "tabmenu.unmute",
                 "tabmenu.stopCapture",
-                "tabmenu.clearSiteData"
+                "tabmenu.clearSiteData",
+                "tabmenu.copyLinkWithCodes"
             ]
         );
         assert_eq!(
             super::TAB_MENU_ACTION_IDS[super::TAB_MENU_CLEAR_SITE_DATA],
             "tabmenu.clearSiteData"
+        );
+        assert_eq!(
+            super::TAB_MENU_ACTION_IDS[super::TAB_MENU_COPY_LINK_WITH_CODES],
+            "tabmenu.copyLinkWithCodes"
         );
         // Context-menu actions carry their own target and must never collide
         // with the registry ids the launcher and the keymap may run directly.
@@ -9746,6 +9775,36 @@ mod tests {
                 "tab-menu action shadows a registered command: {id}"
             );
         }
+    }
+
+    #[test]
+    fn tab_menu_offers_the_link_with_tracking_codes_only_when_copy_link_takes_some_out() {
+        let source = include_str!("lib.rs");
+        let menu = source
+            .split("fn build_tab_menu(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("tab menu");
+        assert!(menu.contains("if context.page && context.has_codes {"));
+        assert!(menu.contains("TAB_MENU_COPY_LINK_WITH_CODES,"));
+        let action = source
+            .split("fn execute_tab_menu_action(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("tab menu action");
+        assert!(
+            action.contains("\"copyLinkWithCodes\" => Some(TAB_MENU_COPY_LINK_WITH_CODES_COMMAND)")
+        );
+        let english: std::collections::HashMap<String, String> =
+            serde_json::from_str(include_str!("../../frame/messages/en.json")).unwrap();
+        let label = "Copy Link with Tracking Codes";
+        assert!(menu.contains(&format!("\"{label}\"")));
+        assert_eq!(
+            english
+                .get(&crate::menu_text::key(label))
+                .map(String::as_str),
+            Some(label)
+        );
     }
 
     #[test]
@@ -10049,7 +10108,12 @@ mod tests {
         // stay native and must carry the exact tab it was opened for.
         assert!(list.contains("event.preventDefault()"));
         assert!(list.contains("tabs.openTabMenu(tab.id, event.clientX, event.clientY)"));
-        assert!(state.contains("commands.tabMenuPopup(id, x, y, tabMenuContext(id))"));
+        // The popup waits only for native's answer on tracking codes, and
+        // opens for the same tab or not at all.
+        assert!(state.contains(
+            "commands.tabMenuPopup(id, x, y, tabMenuContext(id, false, answer?.changed ?? false))"
+        ));
+        assert!(state.contains("if (menuTarget !== id) return;"));
     }
 
     #[test]

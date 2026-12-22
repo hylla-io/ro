@@ -45,6 +45,8 @@ extern "C" {
     static UIMenuTextSize: &'static NSString;
     // UITextField.h, iOS 2.
     static UITextFieldTextDidEndEditingNotification: &'static NSString;
+    // UIApplication.h, iOS 7: public, and it carries no picture.
+    static UIApplicationUserDidTakeScreenshotNotification: &'static NSString;
 }
 
 /// The identifiers of the menus this app adds to the menu bar, under the
@@ -132,6 +134,14 @@ define_class!(
             ensure_focus(&self.ivars().app);
         }
 
+        /// The person took a screenshot while ro was in front. ro is not
+        /// given the picture: the chrome only offers a report, where the
+        /// person picks it from Photos themselves.
+        #[unsafe(method(screenshotTaken:))]
+        fn screenshot_taken(&self, _note: Option<&AnyObject>) {
+            ops::chrome_command(&self.ivars().app, ChromeCommand::Screenshot);
+        }
+
         /// Reached only when the focus is inside the host; see [`ensure_focus`].
         #[unsafe(method(roProbe:))]
         fn probe(&self, _sender: Option<&AnyObject>) {
@@ -195,7 +205,8 @@ pub(crate) fn window_host(
     host.into_super()
 }
 
-/// `host` hears when a native text field ends editing.
+/// `host` hears when a native text field ends editing, and when the
+/// person takes a screenshot.
 fn observe_fields(host: &WindowHost) {
     let Some(center_class) = AnyClass::get(c"NSNotificationCenter") else {
         return;
@@ -205,13 +216,21 @@ fn observe_fields(host: &WindowHost) {
     // takes the notification; the host lives as long as the window.
     unsafe {
         let center: Retained<AnyObject> = msg_send![center_class, defaultCenter];
-        let () = msg_send![
-            &*center,
-            addObserver: host,
-            selector: sel!(fieldEnded:),
-            name: UITextFieldTextDidEndEditingNotification,
-            object: null_mut::<AnyObject>()
-        ];
+        for (selector, name) in [
+            (sel!(fieldEnded:), UITextFieldTextDidEndEditingNotification),
+            (
+                sel!(screenshotTaken:),
+                UIApplicationUserDidTakeScreenshotNotification,
+            ),
+        ] {
+            let () = msg_send![
+                &*center,
+                addObserver: host,
+                selector: selector,
+                name: name,
+                object: null_mut::<AnyObject>()
+            ];
+        }
     }
 }
 

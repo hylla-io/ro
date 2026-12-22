@@ -484,6 +484,23 @@ pub const REGISTRY: &[CommandSpec] = &[
         Keys::NONE,
         Group::Help,
     ),
+    // The frame's report sheet. Nothing is sent from it: the person reads
+    // every character, then opens GitHub themselves. Control-Command is the
+    // layer pages and macOS leave free (the system's are F, Q, D, Space and
+    // the screenshot keys), R is for Report, and letters sit on every
+    // layout. Other systems get no default: Ctrl+Alt is AltGr there.
+    command(
+        "report.fault",
+        "Report a fault…",
+        mac_only("Ctrl+Cmd+R"),
+        Group::Help,
+    ),
+    command(
+        "report.feature",
+        "Ask for a feature…",
+        Keys::NONE,
+        Group::Help,
+    ),
     command(
         "settings.clearData",
         "Clear Browsing Data…",
@@ -1076,6 +1093,24 @@ mod tests {
         let command = get("sidebar.toggleCompact").expect("sidebar toggle command");
         assert_eq!(command.title, "Toggle Sidebar");
         assert_eq!(command.group, Group::View);
+    }
+
+    #[test]
+    fn the_report_commands_sit_in_help_and_only_the_mac_has_a_default_key() {
+        let fault = get("report.fault").expect("fault report command");
+        assert_eq!(fault.group, Group::Help);
+        assert_eq!(fault.keys.on(Platform::Mac), Some("Ctrl+Cmd+R"));
+        assert_eq!(fault.keys.on(Platform::Other), None);
+        assert!(fault.customizable());
+        let keys = Accelerator::parse("Ctrl+Cmd+R", Platform::Mac).expect("parses");
+        assert!(keys.bindable(Platform::Mac).is_ok());
+        let feature = get("report.feature").expect("feature request command");
+        assert_eq!(feature.group, Group::Help);
+        assert_eq!(feature.keys, Keys::NONE);
+        assert!(feature.customizable());
+        // Neither belongs to a feature switch: both are always offered.
+        assert_eq!(feature_of("report.fault"), None);
+        assert_eq!(feature_of("report.feature"), None);
     }
 
     #[test]

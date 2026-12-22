@@ -14,17 +14,19 @@ pub(crate) const ABOUT: &str = "settings.about";
 pub(crate) const MENU: &str = "help.menu";
 /// Opens About, where the diagnostics for a bug report are copied.
 pub(crate) const DIAGNOSTICS: &str = "help.diagnostics";
-/// Opens the frame's sheet for a fault report. Nothing is sent from it: the
-/// person reads every character, then opens GitHub themselves.
-pub(crate) const REPORT_FAULT: &str = "help.reportFault";
-/// Opens the same sheet for a feature suggestion.
-pub(crate) const SUGGEST_FEATURE: &str = "help.suggestFeature";
+/// The registry command that opens the frame's sheet for a fault report,
+/// from Help, its keys or the launcher. Nothing is sent from it: the person
+/// reads every character, then opens GitHub themselves.
+pub(crate) const REPORT_FAULT: &str = "report.fault";
+/// The same sheet for a feature request.
+pub(crate) const ASK_FEATURE: &str = "report.feature";
 
-/// The frame's command for a Help entry that opens the report sheet.
+/// The frame's command for a command that opens the report sheet: the
+/// command's own id, which the frame reads.
 pub(crate) fn report_sheet(id: &str) -> Option<&'static str> {
     match id {
-        REPORT_FAULT => Some("report.fault"),
-        SUGGEST_FEATURE => Some("report.feature"),
+        REPORT_FAULT => Some(REPORT_FAULT),
+        ASK_FEATURE => Some(ASK_FEATURE),
         _ => None,
     }
 }
@@ -37,19 +39,22 @@ pub(crate) fn url(_id: &str) -> Option<&'static str> {
 
 type Entries = Vec<Box<dyn IsMenuItem<tauri::Wry>>>;
 
-fn entries(handle: &tauri::AppHandle, shortcuts: &MenuItem<tauri::Wry>) -> tauri::Result<Entries> {
+/// The registry's entries Help holds, built with their current keys.
+pub(crate) struct Commands<'a> {
+    pub(crate) shortcuts: &'a MenuItem<tauri::Wry>,
+    pub(crate) fault: &'a MenuItem<tauri::Wry>,
+    pub(crate) feature: &'a MenuItem<tauri::Wry>,
+}
+
+fn entries(handle: &tauri::AppHandle, commands: &Commands<'_>) -> tauri::Result<Entries> {
     let diagnostics =
         MenuItemBuilder::with_id(DIAGNOSTICS, menu_text::label("Diagnostics…")).build(handle)?;
-    let fault = MenuItemBuilder::with_id(REPORT_FAULT, menu_text::label("Report a fault…"))
-        .build(handle)?;
-    let feature = MenuItemBuilder::with_id(SUGGEST_FEATURE, menu_text::label("Suggest a feature…"))
-        .build(handle)?;
     #[cfg_attr(target_os = "macos", allow(unused_mut))]
     let mut entries: Entries = vec![
-        Box::new(shortcuts.clone()),
+        Box::new(commands.shortcuts.clone()),
         Box::new(PredefinedMenuItem::separator(handle)?),
-        Box::new(fault),
-        Box::new(feature),
+        Box::new(commands.fault.clone()),
+        Box::new(commands.feature.clone()),
         Box::new(PredefinedMenuItem::separator(handle)?),
         Box::new(diagnostics),
     ];
@@ -66,9 +71,9 @@ fn entries(handle: &tauri::AppHandle, shortcuts: &MenuItem<tauri::Wry>) -> tauri
 /// With the macOS help-menu id, the system adds its menu search to it.
 pub(crate) fn build_menu(
     handle: &tauri::AppHandle,
-    shortcuts: &MenuItem<tauri::Wry>,
+    commands: &Commands<'_>,
 ) -> tauri::Result<Submenu<tauri::Wry>> {
-    let entries = entries(handle, shortcuts)?;
+    let entries = entries(handle, commands)?;
     let refs: Vec<&dyn IsMenuItem<tauri::Wry>> = entries.iter().map(|item| item.as_ref()).collect();
     SubmenuBuilder::with_id(handle, HELP_SUBMENU_ID, menu_text::label("Help"))
         .items(&refs)
@@ -78,9 +83,9 @@ pub(crate) fn build_menu(
 /// The same entries where there is no menu bar to hold them.
 pub(crate) fn build_popup(
     handle: &tauri::AppHandle,
-    shortcuts: &MenuItem<tauri::Wry>,
+    commands: &Commands<'_>,
 ) -> tauri::Result<Menu<tauri::Wry>> {
-    let entries = entries(handle, shortcuts)?;
+    let entries = entries(handle, commands)?;
     let refs: Vec<&dyn IsMenuItem<tauri::Wry>> = entries.iter().map(|item| item.as_ref()).collect();
     Menu::with_items(handle, &refs)
 }
@@ -98,7 +103,7 @@ mod tests {
             ABOUT,
             DIAGNOSTICS,
             REPORT_FAULT,
-            SUGGEST_FEATURE,
+            ASK_FEATURE,
             MENU,
             "browser.settings",
         ] {
@@ -107,11 +112,26 @@ mod tests {
     }
 
     #[test]
-    fn the_report_entries_open_the_frame_sheet_and_nothing_else() {
+    fn the_report_commands_open_the_frame_sheet_and_nothing_else() {
         assert_eq!(report_sheet(REPORT_FAULT), Some("report.fault"));
-        assert_eq!(report_sheet(SUGGEST_FEATURE), Some("report.feature"));
-        for id in [DIAGNOSTICS, MENU, ABOUT, "report.fault", "help.issues"] {
+        assert_eq!(report_sheet(ASK_FEATURE), Some("report.feature"));
+        for id in [
+            DIAGNOSTICS,
+            MENU,
+            ABOUT,
+            "help.reportFault",
+            "help.suggestFeature",
+            "help.issues",
+        ] {
             assert_eq!(report_sheet(id), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn the_report_commands_are_registry_commands_help_holds() {
+        for id in [REPORT_FAULT, ASK_FEATURE] {
+            let command = ro_core::commands::get(id).expect("registered");
+            assert_eq!(command.group, ro_core::commands::Group::Help, "{id}");
         }
     }
 }

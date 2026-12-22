@@ -11,6 +11,7 @@
   import PaneBoxes from "./components/PaneBoxes.svelte";
   import PhoneBar from "./components/PhoneBar.svelte";
   import ReportSheet from "./components/ReportSheet.svelte";
+  import ScreenshotBar from "./components/ScreenshotBar.svelte";
   import SettingsSheet from "./components/SettingsSheet.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import SpaceSheet from "./components/SpaceSheet.svelte";
@@ -41,6 +42,8 @@
   // A tab whose space's sign-ins this device lacks shows why, never its page.
   const waiting = $derived(app.activeTab ? waitsForSignIns(app.library, app.activeTab.id) : false);
   const bars = $derived(app.navigationShown);
+  /** The screenshot bar, never over a sheet. */
+  const offering = $derived(app.offer.kind !== "hidden" && app.sheet === null);
 
   /** The open sheet's panel, which native cuts out of the page, or null. */
   function sheetPanel() {
@@ -160,7 +163,14 @@
       <button type="button" class="notice" onclick={() => app.dismissNotice()}>{app.notice}</button>
     {/if}
   </div>
+  {#if offering && !app.notice}
+    <div class="notice-host" data-at={at}><ScreenshotBar {app} /></div>
+  {/if}
 {/snippet}
+
+<!-- Always here, so the bar's words are heard when it comes: a live region
+     made with its words is not. -->
+<p class="sr-only" role="status" aria-live="polite">{offering ? copy.screenshotOffer : ""}</p>
 
 <!-- In the whole-screen layout the bars come and go (`app.navigationShown`);
      the page view then covers the window, and native's floating button

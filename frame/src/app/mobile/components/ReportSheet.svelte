@@ -1,10 +1,11 @@
 <!--
-  Report a fault or suggest a feature, from Settings. The form loads when
+  Report a fault or ask for a feature, from Settings or the bar a screenshot
+  brings. The form loads when
   the sheet opens; the device facts are read here and sent nowhere. Cancel
   or Done goes back to Settings and keeps nothing.
 -->
 <script lang="ts">
-  import { deviceText, loadReportForm, type ReportKind } from "$features/report/mobile";
+  import { loadReportForm, type DeviceFacts, type ReportKind } from "$features/report/mobile";
   import type { MobileController } from "../controller.svelte";
   import { copy } from "../copy";
   import Sheet from "./Sheet.svelte";
@@ -14,7 +15,7 @@
   type Form = Awaited<ReturnType<typeof loadReportForm>>["default"];
   let Form = $state.raw<Form | null>(null);
   let failed = $state(false);
-  let device = $state<string | null | undefined>(undefined);
+  let device = $state<DeviceFacts | null | undefined>(undefined);
 
   $effect(() => {
     let live = true;
@@ -27,7 +28,7 @@
       },
     );
     void app.reportDevice().then((facts) => {
-      if (live) device = facts ? deviceText(facts) : null;
+      if (live) device = facts ?? null;
     });
     return () => {
       live = false;
@@ -48,7 +49,8 @@
         {device}
         touch
         autofocus
-        onopen={(url: string) => void app.sendReport(url)}
+        pictureFirst={app.reportPictureFirst}
+        onopen={(url: string, stay: boolean) => void app.sendReport(url, stay)}
         oncancel={() => app.close()}
       />
     {:else if failed}

@@ -316,6 +316,7 @@ describe("MobileController", () => {
           strictRooms: false,
           blockCookieBanners: false,
           copyCleanLinks: true,
+          reportAfterScreenshot: true,
         },
       },
     });
@@ -330,6 +331,7 @@ describe("MobileController", () => {
       strictRooms: false,
       blockCookieBanners: false,
       copyCleanLinks: true,
+      reportAfterScreenshot: true,
     });
   });
 
@@ -355,6 +357,7 @@ describe("MobileController", () => {
           strictRooms: false,
           blockCookieBanners: false,
           copyCleanLinks: true,
+          reportAfterScreenshot: true,
         },
       },
     });
@@ -372,6 +375,7 @@ describe("MobileController", () => {
           strictRooms: false,
           blockCookieBanners: false,
           copyCleanLinks: false,
+          reportAfterScreenshot: true,
         },
       },
     });

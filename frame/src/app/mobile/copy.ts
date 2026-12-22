@@ -313,9 +313,16 @@ export const copy = {
   feedbackHelp:
     "Write it here and read every word first. Nothing is sent until you open GitHub, and your report there is public.",
   reportFault: "Report a fault…",
-  suggestFeature: "Suggest a feature…",
+  suggestFeature: "Ask for a feature…",
   reportFaultTitle: "Report a fault",
-  suggestFeatureTitle: "Suggest a feature",
+  suggestFeatureTitle: "Ask for a feature",
+  reportAfterScreenshot: "Offer a report after a screenshot",
+  reportAfterScreenshotHelp:
+    "After you take a screenshot in ro, a small bar asks if you want to report a fault. ro does not see the screenshot: you pick it yourself.",
+  /** The bar a screenshot brings, when the setting above is on. */
+  screenshotOffer: "Report a fault with this picture?",
+  screenshotReport: "Report a fault",
+  screenshotClose: "Close",
   /** The report form's words, as the Mac's English catalog has them, but for touch. */
   report: {
     questions: {
@@ -332,15 +339,38 @@ export const copy = {
     deviceUnavailable: "The device info is not available.",
     addCrash: "Add the crash note",
     crashText: "The crash note that would be added",
-    pictures: "You can add a screenshot on the GitHub page after it opens.",
+    picture: "Picture",
+    pictureAdd: "Add a picture…",
+    pictureHint: "Pick a screenshot from Photos, or paste one here.",
+    pictureAlt: "The picture you added",
+    pictureRemove: "Remove picture",
+    pictureAdded: "Picture added.",
+    pictureRemoved: "Picture removed.",
+    pictureNote:
+      "When you open GitHub, ro copies this picture. You paste it into the page there. ro does not upload it.",
+    pictureUnreadable: "ro could not read this picture. Try another one.",
+    pictureTooBig:
+      "This picture is too big for GitHub, which takes up to 10 MB. Try a smaller one.",
     preview: "This is what will be sent",
     previewTitle: "Title, as sent",
     previewBody: "Text, as sent",
     crashShortened: "The crash note was shortened to fit in a link.",
-    tooLong: "This is too long to fit in a link. Make your answers shorter to open GitHub.",
+    tooLong:
+      "This is too long for a link. When you open GitHub, ro copies your words, and you paste them into the page there.",
     githubNote: "This opens GitHub. You need a GitHub account. Your report will be public.",
     cancel: "Cancel",
     open: "Open GitHub",
+    pasteTitle: "Now paste it on GitHub",
+    pastePicture: "Your picture is copied. Paste it into the page that opens.",
+    pasteWords:
+      "Your words are too long for a link, so ro copied them. Paste them into the page that opens.",
+    pasteBoth:
+      "Your words are too long for a link, so ro copied them. Paste them into the page that opens. Then add your picture on that page.",
+    copyFailed: "ro could not copy it. Press the button again to try once more.",
+    copyPicture: "Copy picture again",
+    copyWords: "Copy words again",
+    copied: "Copied.",
+    done: "Done",
   } satisfies ReportWords,
   pencil: "Apple Pencil",
   pencilHelp: "Pages hear a double-tap or squeeze of Apple Pencil. Try it on a test page.",

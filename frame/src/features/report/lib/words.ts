@@ -19,14 +19,35 @@ export type ReportWords = {
   deviceUnavailable: string;
   addCrash: string;
   crashText: string;
-  /** How a screenshot joins the report on this device. */
-  pictures: string;
+  /** The picture's group, and how a picture joins it on this device. */
+  picture: string;
+  pictureAdd: string;
+  pictureHint: string;
+  pictureAlt: string;
+  pictureRemove: string;
+  pictureAdded: string;
+  pictureRemoved: string;
+  /** What happens to the picture: copied on Open GitHub, never uploaded. */
+  pictureNote: string;
+  pictureUnreadable: string;
+  pictureTooBig: string;
   preview: string;
   previewTitle: string;
   previewBody: string;
   crashShortened: string;
+  /** The words do not fit in a link: they are copied instead. */
   tooLong: string;
   githubNote: string;
   cancel: string;
   open: string;
+  /** After Open GitHub, while something waits to be pasted there. */
+  pasteTitle: string;
+  pastePicture: string;
+  pasteWords: string;
+  pasteBoth: string;
+  copyFailed: string;
+  copyPicture: string;
+  copyWords: string;
+  copied: string;
+  done: string;
 };

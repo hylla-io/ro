@@ -76,6 +76,8 @@ export type Settings = {
   blockCookieBanners?: boolean;
   /** Copy link and Share hand on addresses without tracking codes; on unless turned off. */
   copyCleanLinks: boolean;
+  /** After a screenshot, a bar offers a fault report. On unless turned off; absent from an older native. */
+  reportAfterScreenshot?: boolean;
 };
 
 /** The address to copy or share, and whether tracking codes were taken out of it. */
@@ -563,7 +565,9 @@ export type ChromeCommand =
   | "tabs"
   | "history"
   | "settings"
-  | "closeSheet";
+  | "closeSheet"
+  /** The person took a screenshot while ro was in front; ro is not given the picture. */
+  | "screenshot";
 
 /** The native event that carries a {@link ChromeCommand}. */
 const COMMAND_EVENT = "mobile://command";

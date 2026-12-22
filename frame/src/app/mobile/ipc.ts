@@ -22,6 +22,9 @@ export type Tab = {
   private: boolean;
   /** Why the last load failed; native hides the page view while it is set. */
   error?: string | null;
+  /** A page without https its room warns about, which the tab did not open:
+   *  its address. Native hides the page view while it is set. */
+  notPrivate?: string | null;
 };
 
 /**
@@ -78,6 +81,8 @@ export type Settings = {
   copyCleanLinks: boolean;
   /** After a screenshot, a bar offers a fault report. On unless turned off; absent from an older native. */
   reportAfterScreenshot?: boolean;
+  /** App setting: rooms that use it warn before a page without https. Off unless turned on; absent from an older native. */
+  httpsWarning?: boolean;
 };
 
 /** The address to copy or share, and whether tracking codes were taken out of it. */
@@ -177,7 +182,8 @@ export type ItemView = {
 };
 
 /** A protection option a room may set, by its name in the sync document. */
-export type ProtectionOption = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners";
+export type ProtectionOption =
+  "round_page_size" | "strict" | "tracking_codes" | "cookie_banners" | "https_warning";
 
 /** A room's choice for one option: the app setting, or its own. */
 export type ProtectionChoice = "inherit" | "on" | "off";
@@ -466,6 +472,10 @@ type Commands = {
   tab_reload: [{ id: string }, void];
   tab_stop: [{ id: string }, void];
   tab_share: [{ id: string }, void];
+  /** "Go back" on the notice before a page without https. */
+  tab_leave_not_private: [{ id: string }, void];
+  /** "Open anyway" on that notice: the host opens in the tab's room until the app closes. */
+  tab_open_not_private: [{ id: string }, void];
   /** The address to copy: without tracking codes unless the person turned that off. */
   link_clean: [{ url: string }, LinkClean];
   tab_find: [{ id: string }, void];

@@ -231,6 +231,7 @@ pub(crate) fn navigate(app: &AppHandle, id: String, text: &str) -> Reply<()> {
         tab.loading = true;
         tab.progress = 0.0;
         tab.error = None;
+        tab.not_private = None;
         url
     };
     pages::navigate(app, id, url);
@@ -243,7 +244,10 @@ pub(crate) fn page_action(app: &AppHandle, id: String, action: PageAction) -> Re
         let shared = app.state::<Shared>();
         let mut model = shared.model();
         let tab = model.tab_mut(&id).map_err(|e| e.to_string())?;
-        tab.error.take().map(|_| tab.url.clone())
+        // A reload on the notice before a page without https asks for that
+        // page again; anything else leaves it.
+        let refused = tab.not_private.take();
+        tab.error.take().map(|_| tab.url.clone()).or(refused)
     };
     match (failed, action) {
         // A reload after a failure tries the failed address again; the view
@@ -256,6 +260,26 @@ pub(crate) fn page_action(app: &AppHandle, id: String, action: PageAction) -> Re
         (None, _) => {}
     }
     pages::act(app, id, action);
+    Ok(())
+}
+
+/// "Go back" on the notice before a page without https: the page under it
+/// shows again, or the start page when there is none.
+pub(crate) fn leave_not_private(app: &AppHandle, id: String) -> Reply<()> {
+    pages::leave_not_private(app, id);
+    Ok(())
+}
+
+/// "Open anyway" on the notice before a page without https: its host opens
+/// in the tab's room until the app quits, and the page loads.
+pub(crate) fn open_not_private(app: &AppHandle, id: String) -> Reply<()> {
+    let url = {
+        let shared = app.state::<Shared>();
+        let model = shared.model();
+        let tab = model.tab(&id).ok_or("unknown tab")?;
+        tab.not_private.clone().ok_or("no page to open")?
+    };
+    pages::open_not_private(app, id, url);
     Ok(())
 }
 

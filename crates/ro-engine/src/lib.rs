@@ -3157,6 +3157,10 @@ impl Engine for WebviewEngine {
         self.run_for_active_item(item, move |host| host.allow_blocked_navigation(item, &url))
     }
 
+    fn set_insecure_hosts(&self, item: ItemId, hosts: Vec<String>) -> NativeDispatch {
+        self.run_for_active_item(item, move |host| host.set_insecure_hosts(item, hosts))
+    }
+
     fn allow_tracking_codes_once(&self, item: ItemId, url: String) -> NativeDispatch {
         #[cfg(target_os = "macos")]
         {

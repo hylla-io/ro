@@ -265,7 +265,13 @@ function linkedLibrary(now: number): LibraryState {
     sync: { pendingEdits: 0, macSupported: true, lastExchangeAt: now - 30 },
     takesLogins: true,
     logins: [{ id: "logins-bank", name: "Bank", spaceIds: [] }],
-    protectionOptions: ["round_page_size", "strict", "tracking_codes", "cookie_banners"],
+    protectionOptions: [
+      "round_page_size",
+      "strict",
+      "tracking_codes",
+      "cookie_banners",
+      "https_warning",
+    ],
   };
 }
 
@@ -376,6 +382,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       blockCookieBanners: false,
       copyCleanLinks: true,
       reportAfterScreenshot: true,
+      httpsWarning: false,
     },
     navigation: false,
     ...(options.device ? { device: options.device, deviceName: options.device } : {}),
@@ -402,6 +409,20 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         .reverse();
 
   const spaceOf = (id: string) => library.tabSpaces[id] ?? library.currentSpaceId ?? "";
+  /** Hosts opened anyway, by room, as native keeps them until the app closes. */
+  const openedAnyway = new Set<string>();
+  /** The page each tab showed before its notice, to go back to. */
+  const shownBefore = new Map<string, string>();
+  /** A rough stand-in for native's rule: plain http to a public name. */
+  const warnsWithoutHttps = (id: string, url: string) => {
+    if (!url.startsWith("http://")) return false;
+    const host = hostOf(url);
+    if (/^(localhost|127\.|10\.|192\.168\.|100\.)|\.(local|ts\.net)$|^[^.]+$/u.test(host))
+      return false;
+    if (openedAnyway.has(`${spaceOf(id)} ${host}`)) return false;
+    const room = library.spaces.find((space) => space.id === spaceOf(id));
+    return room?.effective?.https_warning ?? state.settings.httpsWarning ?? false;
+  };
   const findItem = (id: string) => {
     for (const space of library.spaces)
       for (const shelf of ["essentials", "pinned"] as const) {
@@ -443,6 +464,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
         strict,
         tracking_codes: on("tracking_codes"),
         cookie_banners: on("cookie_banners"),
+        https_warning: on("https_warning"),
         referrer_cut: strict,
         gpc_forced: strict,
       };
@@ -927,8 +949,19 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     },
     tab_navigate: ({ id, input }) => {
       const target = find(id);
+      if (!target.notPrivate) shownBefore.set(id, target.url);
       target.url = resolve(input);
       target.title = hostOf(target.url);
+      target.notPrivate = null;
+      // As native, with no https try: a page without https where the tab's
+      // room warns shows the notice in place of the page.
+      if (warnsWithoutHttps(id, target.url)) {
+        target.notPrivate = target.url;
+        target.loading = false;
+        target.progress = 1;
+        emit();
+        return;
+      }
       target.loading = true;
       target.progress = 0.3;
       target.canGoBack = true;
@@ -962,6 +995,23 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       emit();
     },
     tab_share: ({ id }) => void find(id),
+    tab_leave_not_private: ({ id }) => {
+      const target = find(id);
+      target.notPrivate = null;
+      target.url = shownBefore.get(id) ?? "about:blank";
+      emit();
+    },
+    tab_open_not_private: ({ id }) => {
+      const target = find(id);
+      const url = target.notPrivate;
+      if (!url) throw new Error("no page to open");
+      openedAnyway.add(`${spaceOf(id)} ${hostOf(url)}`);
+      target.notPrivate = null;
+      target.url = url;
+      target.loading = true;
+      emit();
+      settle(target);
+    },
     // Stands in for native's rule with one code, enough to show both menus.
     link_clean: ({ url }) => {
       const clean = state.settings.copyCleanLinks ? url.replace(/[?&]utm_source=[^&#]*/u, "") : url;

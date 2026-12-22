@@ -61,3 +61,6 @@ pub mod theme;
 
 /// Durable user-authored resources shared by Browse and Work.
 pub mod resources;
+
+/// The warning before a page without https: which pages, and what follows.
+pub mod https_warning;

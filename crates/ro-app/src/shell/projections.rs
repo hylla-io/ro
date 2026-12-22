@@ -838,6 +838,9 @@ fn tab_view(id: ItemId, tab: &TabState, icon: Option<ro_ipc::IconRef>, revision:
                     Reason::Blocked(ro_core::ports::engine::NavigationBlockReason::FilterLists) => {
                         Some(ro_ipc::TabBlockReason::FilterLists)
                     }
+                    Reason::Blocked(ro_core::ports::engine::NavigationBlockReason::NotPrivate) => {
+                        Some(ro_ipc::TabBlockReason::NotPrivate)
+                    }
                     _ => None,
                 },
                 covers_page: failure.covers_page,

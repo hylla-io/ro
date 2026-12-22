@@ -190,6 +190,9 @@ export class MobileController {
   blank = $derived(!this.activeTab || isBlank(this.activeTab.url));
   /** Why the current page did not load, shown in its place. */
   failure = $derived(this.blank ? null : (this.activeTab?.error ?? null));
+  /** A page without https the current tab's room warns about: its address,
+   *  shown as ro's notice in place of the page. */
+  notPrivate = $derived(this.activeTab?.notPrivate ?? null);
   /**
    * The page in front waits for the blocker's rule list: native holds its
    * load, and its view, until the list is attached.
@@ -198,7 +201,8 @@ export class MobileController {
     this.state.blocker === "preparing" &&
       this.state.settings.contentBlocking &&
       !this.blank &&
-      this.failure === null,
+      this.failure === null &&
+      this.notPrivate === null,
   );
   whole = $derived(this.state.settings.pageLayout === "whole");
   /** The panes show now: each draws in its own part of the page area. */
@@ -210,7 +214,7 @@ export class MobileController {
    * or the applet did not load (its failure shows with the bars).
    */
   frontApplet = $derived(
-    this.ready && this.activeTab && !this.failure && !this.panesShown
+    this.ready && this.activeTab && !this.failure && !this.notPrivate && !this.panesShown
       ? appletNameOf(this.activeTab.url)
       : null,
   );
@@ -228,7 +232,7 @@ export class MobileController {
     this.frontApplet === null &&
       showsNavigation(this.state.settings.pageLayout, this.state.navigation, {
         blank: !this.ready || this.blank,
-        failed: this.failure !== null || this.blockerWait,
+        failed: this.failure !== null || this.notPrivate !== null || this.blockerWait,
         sheet: this.sheet !== null,
         notice: this.notice !== null || offerShown(this.offer),
       }),
@@ -668,6 +672,16 @@ export class MobileController {
     await this.#attempt(() => this.#call(tab.loading ? "tab_stop" : "tab_reload", { id: tab.id }));
   }
 
+  /** "Go back" on the notice before a page without https. */
+  async leaveNotPrivate(id: string): Promise<void> {
+    await this.#attempt(() => this.#call("tab_leave_not_private", { id }));
+  }
+
+  /** "Open anyway" on that notice: its host opens in this room until ro closes. */
+  async openNotPrivate(id: string): Promise<void> {
+    await this.#attempt(() => this.#call("tab_open_not_private", { id }));
+  }
+
   /** Opens the system share sheet for the current page. */
   async share(): Promise<void> {
     const tab = this.activeTab;
@@ -817,6 +831,11 @@ export class MobileController {
   /** The app setting for the cookie-banner list, in rooms that use it. */
   async setBlockCookieBanners(blockCookieBanners: boolean): Promise<void> {
     await this.#saveSettings({ ...this.state.settings, blockCookieBanners });
+  }
+
+  /** The app setting for the warning before a page without https, in rooms that use it. */
+  async setHttpsWarning(httpsWarning: boolean): Promise<void> {
+    await this.#saveSettings({ ...this.state.settings, httpsWarning });
   }
 
   async setCopyCleanLinks(copyCleanLinks: boolean): Promise<void> {

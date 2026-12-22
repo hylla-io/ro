@@ -2848,7 +2848,7 @@ export type ProtectionChoiceView =
 "inherit" | "on" | "off";
 
 /**  A protection option a room may set. */
-export type ProtectionOptionView = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners";
+export type ProtectionOptionView = "round_page_size" | "strict" | "tracking_codes" | "cookie_banners" | "https_warning";
 
 /**  Why a recorded shortcut was not taken. */
 export type Rejection = "invalid" |
@@ -3680,7 +3680,9 @@ export type TabBlockReason =
 /**  A known scam or malware site, from uBlock Origin's badware list. */
 "badware" |
 /**  A known ad or tracking redirect. */
-"filter_lists";
+"filter_lists" |
+/**  A page without https, where the tab's room warns first. */
+"not_private";
 
 export type TabCertificateProblem =
 /**  Expired, or not valid yet. */

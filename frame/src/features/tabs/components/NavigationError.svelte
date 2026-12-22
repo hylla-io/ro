@@ -10,6 +10,7 @@
   import { commands } from "$shared/ipc/bindings";
   import { settle } from "$domain/operations";
   import Button from "$shared/ui/Button";
+  import NotPrivate from "./NotPrivate.svelte";
 
   let { tab, failure }: { tab: TabView; failure: TabFailure } = $props();
   let details = $state(false);
@@ -40,6 +41,7 @@
   const blocked: Record<TabBlockReason, () => string> = {
     badware: m.navigation_blocked_badware,
     filter_lists: m.navigation_blocked_filter_lists,
+    not_private: m.navigation_not_private_body,
   };
 
   const certificate: Record<TabCertificateProblem, () => string> = {
@@ -87,7 +89,10 @@
   way past, behind details and a warning. A profile only a restart can trust
   again offers that instead of the address.
 -->
-{#if failure.reason === "blocked"}
+{#if failure.reason === "blocked" && failure.blocked === "not_private"}
+  <!-- A page without https, where the tab's room warns first. -->
+  <NotPrivate {tab} {failure} />
+{:else if failure.reason === "blocked"}
   <!--
     The filter lists refused this page before anything was requested. Going
     back is the way out; opening it anyway stays quiet and lasts until quit,

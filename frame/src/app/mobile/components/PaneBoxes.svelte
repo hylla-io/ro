@@ -6,6 +6,7 @@
   import { appletNameOf } from "../model/applets";
   import { hostOf, isBlank, titleOf } from "../model/format";
   import { waitsForSignIns } from "../model/spaces";
+  import NotPrivate from "./NotPrivate.svelte";
   import StartPage from "./StartPage.svelte";
   import LiveText from "$shared/ui/LiveText";
 
@@ -58,15 +59,29 @@
       // it says why instead.
       const waiting = !blank && waitsForSignIns(app.library, tab.id);
       const failure = blank || waiting ? null : (tab.error ?? null);
+      // A page without https its room warns about: native hides its view,
+      // and the pane shows ro's notice.
+      const notPrivate = waiting ? null : (tab.notPrivate ?? null);
       // A page that waits for ad and tracker blocking has its view hidden
       // by native: the pane says why instead.
-      const held = !blank && !waiting && failure === null && blockerPreparing;
-      if (!blank && !waiting && failure === null && !held) return [];
+      const held =
+        !blank && !waiting && failure === null && notPrivate === null && blockerPreparing;
+      if (!blank && !waiting && failure === null && notPrivate === null && !held) return [];
       const name = blank
         ? copy.newTabPane
         : (appletNameOf(tab.url) ?? titleOf(tab, hostOf(tab.url)));
       return [
-        { rect, tab, blank, waiting, held, failure, name, focused: tab.id === app.state.activeId },
+        {
+          rect,
+          tab,
+          blank,
+          waiting,
+          held,
+          failure,
+          notPrivate,
+          name,
+          focused: tab.id === app.state.activeId,
+        },
       ];
     });
   });
@@ -105,7 +120,9 @@
       style:width="{box.rect.width}px"
       style:height="{box.rect.height}px"
     >
-      {#if box.focused && box.blank}
+      {#if box.focused && box.notPrivate}
+        <NotPrivate {app} id={box.tab.id} url={box.notPrivate} />
+      {:else if box.focused && box.blank}
         <StartPage {app} {transport} />
       {:else if box.focused && box.waiting}
         <div class="failure">
@@ -136,15 +153,19 @@
       {:else}
         <div class="idle">
           <h2>
-            {box.blank
-              ? copy.newTabPane
-              : box.waiting
-                ? copy.signInsWaitingTitle
-                : box.held
-                  ? box.name
-                  : copy.loadFailed}
+            {box.notPrivate
+              ? copy.notPrivateTitle
+              : box.blank
+                ? copy.newTabPane
+                : box.waiting
+                  ? copy.signInsWaitingTitle
+                  : box.held
+                    ? box.name
+                    : copy.loadFailed}
           </h2>
-          {#if box.waiting}
+          {#if box.notPrivate}
+            <p class="failed-host">{hostOf(box.notPrivate)}</p>
+          {:else if box.waiting}
             <p>{copy.signInsWaiting}</p>
           {:else if box.held}
             <p>{copy.blockerPreparing}</p>

@@ -267,6 +267,8 @@ pub enum TabBlockReason {
     Badware,
     /// A known ad or tracking redirect.
     FilterLists,
+    /// A page without https, where the tab's room warns first.
+    NotPrivate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -623,6 +625,7 @@ pub enum ProtectionOptionView {
     Strict,
     TrackingCodes,
     CookieBanners,
+    HttpsWarning,
 }
 
 /// What a room chose for one option.
@@ -643,6 +646,7 @@ impl From<ro_core::protection::ProtectionOption> for ProtectionOptionView {
             Option::Strict => Self::Strict,
             Option::TrackingCodes => Self::TrackingCodes,
             Option::CookieBanners => Self::CookieBanners,
+            Option::HttpsWarning => Self::HttpsWarning,
         }
     }
 }
@@ -654,6 +658,7 @@ impl From<ProtectionOptionView> for ro_core::protection::ProtectionOption {
             ProtectionOptionView::Strict => Self::Strict,
             ProtectionOptionView::TrackingCodes => Self::TrackingCodes,
             ProtectionOptionView::CookieBanners => Self::CookieBanners,
+            ProtectionOptionView::HttpsWarning => Self::HttpsWarning,
         }
     }
 }

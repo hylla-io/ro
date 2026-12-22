@@ -230,6 +230,11 @@ impl LibraryService {
             .set_protection_defaults(settings.protection_defaults())
     }
 
+    /// The room tab `tab_id`'s page is in ([`LibraryModel::room_of`]).
+    pub fn room_of(&self, tab_id: &str) -> Option<String> {
+        lock(&self.inner).model.room_of(tab_id)
+    }
+
     /// What tab `tab_id`'s page gets ([`LibraryModel::effective_of`]).
     pub fn effective_of(&self, tab_id: &str, settings: &Settings) -> EffectiveProtection {
         lock(&self.inner).model.effective_of(tab_id, settings)

@@ -130,6 +130,7 @@ const ROOM_DEFAULTS = [
   ["Block cookie banners", "privacy.block-cookie-banners"],
   ["Round the page size", "privacy.round-page-size"],
   ["Strict rooms", "privacy.strict"],
+  ["Warn before pages without https", "privacy.https-warning"],
 ] as const;
 
 test("the room defaults are named switches, off until turned on, each writing its own key", async () => {
@@ -140,7 +141,7 @@ test("the room defaults are named switches, off until turned on, each writing it
     await toggle.click();
     expect(native.set).toHaveBeenLastCalledWith(key, "true");
   }
-  expect(native.set).toHaveBeenCalledTimes(3);
+  expect(native.set).toHaveBeenCalledTimes(ROOM_DEFAULTS.length);
   expect(screen.container.textContent).toContain("Each room can choose for itself.");
 });
 

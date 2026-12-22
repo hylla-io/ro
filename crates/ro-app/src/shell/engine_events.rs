@@ -603,6 +603,11 @@ impl Shell {
                             replaced_page && navigation::is_browser_target(url)
                         }
                     });
+                // A try in place of a page without https that failed shows
+                // the notice instead.
+                if self.warned_try_failed(id) {
+                    return;
+                }
                 // An https try that failed loads over http next; its error
                 // never shows.
                 match self.https_first_failed(id) {

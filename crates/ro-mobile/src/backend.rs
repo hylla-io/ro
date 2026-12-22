@@ -541,6 +541,7 @@ mod tests {
                 block_cookie_banners: true,
                 copy_clean_links: false,
                 report_after_screenshot: false,
+                https_warning: true,
             },
             sync_enabled: false,
             button: ButtonPlaces {

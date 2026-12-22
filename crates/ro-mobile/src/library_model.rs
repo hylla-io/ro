@@ -1059,6 +1059,12 @@ impl LibraryModel {
         })
     }
 
+    /// The room tab `tab_id`'s page is in, as its protection reads it.
+    pub fn room_of(&self, tab_id: &str) -> Option<String> {
+        let view = self.view();
+        self.space_for(&view, tab_id)
+    }
+
     /// What tab `tab_id`'s page gets: its room's choices over the app
     /// `settings`. A tab the list has not shown yet is placed as
     /// [`Self::store_of`] places it.

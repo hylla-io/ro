@@ -100,6 +100,7 @@ It checks sooner when a list is about to expire, and tries again later when a do
 <li><strong>Which page you came from</strong> (Mac, iPhone and iPad): when a link takes you to another site, that site is told the site you came from, such as <code>https://bank.example/</code>, but not the whole page address. In a strict room, a link to another site sends nothing at all. A form sent to another site from a strict room sends an empty referrer, but the next page can still read where you came from in its script.</li>
 <li><strong>The size of the page</strong> (Mac, iPhone and iPad): pages can read it, as in any browser. In a room with Round page size on, they read a common size, such as 1400×1000. See <a href="protection.html#rooms">Choices for each room</a>.</li>
 <li><strong>Which browser you use</strong> (Mac, iPhone and iPad): pages see the browser name Safari sends on the same device, so you look like many other people. On iPad this holds when a page shows its desktop version, as it does by default.</li>
+<li><strong>Pages without https</strong> (Mac, iPhone and iPad): off until you turn it on. With it on, ro asks a site over https before it opens a plain http address there, and warns you when the site has no https. The sites you open anyway are kept in memory until you quit ro. They are not stored or synced. See <a href="protection.html#https-warning">Warn before pages without https</a>.</li>
 </ul>
 <p>An outside test of this, with its results and limits, is on <a href="protection.html">How ro protects you from tracking</a>.</p>
 

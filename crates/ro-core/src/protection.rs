@@ -5,7 +5,8 @@
 //! each [`ProtectionOption`]. [`resolve`] turns it, with the app's
 //! [`ProtectionDefaults`], into the [`EffectiveProtection`] a page uses.
 //! Strict covers the rest: it forces tracking codes, the cookie-banner list,
-//! the referrer cut and the Global Privacy Control signal on.
+//! the warning before a page without https, the referrer cut and the Global
+//! Privacy Control signal on.
 //!
 //! The sync document carries [`RoomProtection`] as is, so it reads
 //! leniently: an unknown value is [`Choice::Inherit`] and an unknown option
@@ -64,14 +65,17 @@ pub enum ProtectionOption {
     TrackingCodes,
     /// The cookie-banner list blocks consent pop-ups.
     CookieBanners,
+    /// A page without https shows a warning first ([`crate::https_warning`]).
+    HttpsWarning,
 }
 
 impl ProtectionOption {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::RoundPageSize,
         Self::Strict,
         Self::TrackingCodes,
         Self::CookieBanners,
+        Self::HttpsWarning,
     ];
 
     /// The option's name in the sync document and its edits.
@@ -81,6 +85,7 @@ impl ProtectionOption {
             Self::Strict => "strict",
             Self::TrackingCodes => "tracking_codes",
             Self::CookieBanners => "cookie_banners",
+            Self::HttpsWarning => "https_warning",
         }
     }
 
@@ -101,6 +106,8 @@ pub struct RoomProtection {
     pub tracking_codes: Choice,
     #[serde(default, skip_serializing_if = "Choice::is_inherit")]
     pub cookie_banners: Choice,
+    #[serde(default, skip_serializing_if = "Choice::is_inherit")]
+    pub https_warning: Choice,
 }
 
 impl RoomProtection {
@@ -115,6 +122,7 @@ impl RoomProtection {
             ProtectionOption::Strict => self.strict,
             ProtectionOption::TrackingCodes => self.tracking_codes,
             ProtectionOption::CookieBanners => self.cookie_banners,
+            ProtectionOption::HttpsWarning => self.https_warning,
         }
     }
 
@@ -124,6 +132,7 @@ impl RoomProtection {
             ProtectionOption::Strict => &mut self.strict,
             ProtectionOption::TrackingCodes => &mut self.tracking_codes,
             ProtectionOption::CookieBanners => &mut self.cookie_banners,
+            ProtectionOption::HttpsWarning => &mut self.https_warning,
         };
         *field = choice;
     }
@@ -136,6 +145,7 @@ pub struct ProtectionDefaults {
     pub strict: bool,
     pub tracking_codes: bool,
     pub cookie_banners: bool,
+    pub https_warning: bool,
 }
 
 impl ProtectionDefaults {
@@ -152,6 +162,7 @@ impl ProtectionDefaults {
                 crate::link_privacy::PagePrivacy::from_settings(None, value).remove_tracking_codes
             }),
             cookie_banners: read(prefs::BLOCK_COOKIE_BANNERS_KEY, prefs::block_cookie_banners),
+            https_warning: read(prefs::HTTPS_WARNING_KEY, prefs::https_warning),
         }
     }
 }
@@ -168,6 +179,10 @@ pub struct EffectiveProtection {
     /// The Global Privacy Control signal is sent even when the app's own
     /// choice is off; strict only.
     pub gpc_forced: bool,
+    /// A page without https shows a warning first. Absent where an older
+    /// build wrote it: off.
+    #[serde(default)]
+    pub https_warning: bool,
 }
 
 impl EffectiveProtection {
@@ -178,6 +193,7 @@ impl EffectiveProtection {
             ProtectionOption::Strict => self.strict,
             ProtectionOption::TrackingCodes => self.tracking_codes,
             ProtectionOption::CookieBanners => self.cookie_banners,
+            ProtectionOption::HttpsWarning => self.https_warning,
         }
     }
 }
@@ -186,7 +202,8 @@ impl EffectiveProtection {
 /// app's default. `floor` is what a locked room may never go below: an On
 /// there is on whatever the room chose (its Off and Inherit change
 /// nothing). Strict, from any of the three, forces tracking codes, the
-/// cookie-banner list, the referrer cut and the signal on.
+/// cookie-banner list, the warning before a page without https, the
+/// referrer cut and the signal on.
 pub fn resolve(
     room: &RoomProtection,
     defaults: &ProtectionDefaults,
@@ -203,6 +220,7 @@ pub fn resolve(
         cookie_banners: strict || pick(ProtectionOption::CookieBanners, defaults.cookie_banners),
         referrer_cut: strict,
         gpc_forced: strict,
+        https_warning: strict || pick(ProtectionOption::HttpsWarning, defaults.https_warning),
     }
 }
 
@@ -310,11 +328,13 @@ mod tests {
             strict,
             tracking_codes: codes,
             cookie_banners: cookies,
+            ..RoomProtection::default()
         }
     }
 
-    fn eff(flags: [bool; 6]) -> EffectiveProtection {
-        let [round_page_size, strict, tracking_codes, cookie_banners, referrer_cut, gpc_forced] =
+    /// The flags in field order, the https warning last.
+    fn eff(flags: [bool; 7]) -> EffectiveProtection {
+        let [round_page_size, strict, tracking_codes, cookie_banners, referrer_cut, gpc_forced, https_warning] =
             flags;
         EffectiveProtection {
             round_page_size,
@@ -323,6 +343,7 @@ mod tests {
             cookie_banners,
             referrer_cut,
             gpc_forced,
+            https_warning,
         }
     }
 
@@ -331,12 +352,14 @@ mod tests {
         strict: false,
         tracking_codes: false,
         cookie_banners: false,
+        https_warning: false,
     };
     const ALL_ON: ProtectionDefaults = ProtectionDefaults {
         round_page_size: true,
         strict: true,
         tracking_codes: true,
         cookie_banners: true,
+        https_warning: true,
     };
 
     #[test]
@@ -374,20 +397,23 @@ mod tests {
     fn the_resolve_table() {
         let cases = [
             // Nothing set, everything off.
-            (RoomProtection::default(), ALL_OFF, None, eff([false; 6])),
-            // Strict on in the room forces the four it covers, not the page size.
+            (RoomProtection::default(), ALL_OFF, None, eff([false; 7])),
+            // Strict on in the room forces the five it covers, not the page size.
             (
                 room(Inherit, On, Inherit, Inherit),
                 ALL_OFF,
                 None,
-                eff([false, true, true, true, true, true]),
+                eff([false, true, true, true, true, true, true]),
             ),
             // Strict forces even what the room turned off.
             (
-                room(Off, On, Off, Off),
+                RoomProtection {
+                    https_warning: Off,
+                    ..room(Off, On, Off, Off)
+                },
                 ALL_OFF,
                 None,
-                eff([false, true, true, true, true, true]),
+                eff([false, true, true, true, true, true, true]),
             ),
             // Strict from the app default.
             (
@@ -397,7 +423,7 @@ mod tests {
                     ..ALL_OFF
                 },
                 None,
-                eff([false, true, true, true, true, true]),
+                eff([false, true, true, true, true, true, true]),
             ),
             // A room turns strict off against an app default of on.
             (
@@ -407,35 +433,84 @@ mod tests {
                     ..ALL_OFF
                 },
                 None,
-                eff([false; 6]),
+                eff([false; 7]),
             ),
             // The room's Off beats the app's On; the rest inherit.
             (
                 room(Off, Off, Inherit, Off),
                 ALL_ON,
                 None,
-                eff([false, false, true, false, false, false]),
+                eff([false, false, true, false, false, false, true]),
+            ),
+            // The warning alone, from the room or the app, forces nothing else.
+            (
+                RoomProtection {
+                    https_warning: On,
+                    ..RoomProtection::default()
+                },
+                ALL_OFF,
+                None,
+                eff([false, false, false, false, false, false, true]),
+            ),
+            (
+                RoomProtection::default(),
+                ProtectionDefaults {
+                    https_warning: true,
+                    ..ALL_OFF
+                },
+                None,
+                eff([false, false, false, false, false, false, true]),
+            ),
+            (
+                RoomProtection {
+                    https_warning: Off,
+                    ..RoomProtection::default()
+                },
+                ProtectionDefaults {
+                    https_warning: true,
+                    ..ALL_OFF
+                },
+                None,
+                eff([false; 7]),
             ),
             // A floor's On wins over the room's Off.
             (
                 room(Off, Off, Off, Off),
                 ALL_OFF,
                 Some(room(On, Inherit, Inherit, On)),
-                eff([true, false, false, true, false, false]),
+                eff([true, false, false, true, false, false, false]),
+            ),
+            (
+                RoomProtection {
+                    https_warning: Off,
+                    ..room(Off, Off, Off, Off)
+                },
+                ALL_OFF,
+                Some(RoomProtection {
+                    https_warning: On,
+                    ..RoomProtection::default()
+                }),
+                eff([false, false, false, false, false, false, true]),
             ),
             // A floor's strict forces what strict covers.
             (
                 room(Off, Off, Off, Off),
                 ALL_OFF,
                 Some(room(Inherit, On, Inherit, Inherit)),
-                eff([false, true, true, true, true, true]),
+                eff([false, true, true, true, true, true, true]),
             ),
             // A floor's Off and Inherit never turn anything off.
             (
-                room(On, On, On, On),
+                RoomProtection {
+                    https_warning: On,
+                    ..room(On, On, On, On)
+                },
                 ALL_OFF,
-                Some(room(Off, Off, Off, Off)),
-                eff([true; 6]),
+                Some(RoomProtection {
+                    https_warning: Off,
+                    ..room(Off, Off, Off, Off)
+                }),
+                eff([true; 7]),
             ),
         ];
         for (at, (room, defaults, floor, want)) in cases.into_iter().enumerate() {
@@ -495,6 +570,30 @@ mod tests {
     }
 
     #[test]
+    fn what_a_page_gets_reads_without_the_warning_as_off() {
+        // Written by a build before the warning existed.
+        let old = serde_json::json!({
+            "round_page_size": false,
+            "strict": true,
+            "tracking_codes": true,
+            "cookie_banners": true,
+            "referrer_cut": true,
+            "gpc_forced": true
+        });
+        assert_eq!(
+            serde_json::from_value::<EffectiveProtection>(old).unwrap(),
+            eff([false, true, true, true, true, true, false])
+        );
+        let now = eff([false, false, false, false, false, false, true]);
+        let text = serde_json::to_value(now).unwrap();
+        assert_eq!(text["https_warning"], serde_json::json!(true));
+        assert_eq!(
+            serde_json::from_value::<EffectiveProtection>(text).unwrap(),
+            now
+        );
+    }
+
+    #[test]
     fn options_have_stable_wire_names() {
         let names: Vec<&str> = ProtectionOption::ALL.iter().map(|o| o.as_str()).collect();
         assert_eq!(
@@ -503,7 +602,8 @@ mod tests {
                 "round_page_size",
                 "strict",
                 "tracking_codes",
-                "cookie_banners"
+                "cookie_banners",
+                "https_warning"
             ]
         );
         for option in ProtectionOption::ALL {
@@ -537,6 +637,7 @@ mod tests {
                 crate::preferences::STRICT_KEY,
                 crate::preferences::BLOCK_COOKIE_BANNERS_KEY,
                 crate::link_privacy::REMOVE_TRACKING_CODES_KEY,
+                crate::preferences::HTTPS_WARNING_KEY,
             ]
             .contains(&key)
             .then(|| "true".to_owned())
@@ -548,7 +649,7 @@ mod tests {
 
     #[test]
     fn the_referrer_is_cut_only_across_sites_in_a_strict_room() {
-        let strict = eff([false, true, true, true, true, true]);
+        let strict = eff([false, true, true, true, true, true, true]);
         let ordinary = EffectiveProtection::default();
         for (source, target, eff, want) in [
             (

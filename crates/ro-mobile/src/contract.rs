@@ -143,6 +143,11 @@ pub struct Tab {
     /// is hidden while it is set, and the chrome shows it with a retry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// A page without https its room warns about, which the tab did not
+    /// open: its address. The page view is hidden while it is set, and the
+    /// chrome shows the notice. Never kept across a relaunch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_private: Option<String>,
 }
 
 /// One site's icon, as the desktop's favicon entry: the fixed 32x32 RGBA
@@ -268,6 +273,10 @@ pub struct Settings {
     /// off; absent from settings kept before it existed.
     #[serde(default = "on")]
     pub report_after_screenshot: bool,
+    /// The app's default for the warning before a page without https in a
+    /// room that uses the app setting. Off unless turned on.
+    #[serde(default)]
+    pub https_warning: bool,
 }
 
 impl Settings {
@@ -279,6 +288,7 @@ impl Settings {
             strict: self.strict_rooms,
             tracking_codes: self.remove_tracking_codes,
             cookie_banners: self.block_cookie_banners,
+            https_warning: self.https_warning,
         }
     }
 }
@@ -300,6 +310,7 @@ impl Default for Settings {
             block_cookie_banners: false,
             copy_clean_links: true,
             report_after_screenshot: true,
+            https_warning: false,
         }
     }
 }
@@ -416,6 +427,7 @@ mod tests {
                 can_go_forward: false,
                 private: false,
                 error: None,
+                not_private: None,
             }],
             active_id: Some("t1".into()),
             sync: SyncStatus::default(),
@@ -607,12 +619,19 @@ mod tests {
                 strict: true,
                 tracking_codes: true,
                 cookie_banners: false,
+                https_warning: false,
             }
         );
         let value = serde_json::to_value(Settings::default()).unwrap();
         assert_eq!(value["roundPageSize"], false);
         assert_eq!(value["strictRooms"], false);
         assert_eq!(value["blockCookieBanners"], false);
+        assert_eq!(value["httpsWarning"], false);
+        let warned: Settings = serde_json::from_str(
+            r#"{"searchEngine":"duckduckgo","contentBlocking":true,"httpsWarning":true}"#,
+        )
+        .unwrap();
+        assert!(warned.protection_defaults().https_warning);
     }
 
     #[test]

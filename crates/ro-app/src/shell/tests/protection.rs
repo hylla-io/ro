@@ -12,6 +12,7 @@ const STRICT: EffectiveProtection = EffectiveProtection {
     cookie_banners: true,
     referrer_cut: true,
     gpc_forced: true,
+    https_warning: true,
 };
 
 const ROUNDED: EffectiveProtection = EffectiveProtection {
@@ -21,6 +22,7 @@ const ROUNDED: EffectiveProtection = EffectiveProtection {
     cookie_banners: false,
     referrer_cut: false,
     gpc_forced: false,
+    https_warning: false,
 };
 
 fn browsed() -> (Shell, Arc<FakeEngine>, Screen, Arc<FakeStore>) {

@@ -78,6 +78,7 @@ pub const KEYS: &[&str] = &[
     COPY_CLEAN_LINKS_KEY,
     EXTENSION_UPDATE_CHECKS,
     AUTOFILL_NEXT_FIELD_KEY,
+    HTTPS_WARNING_KEY,
 ];
 
 /// The app's default for rounding a page's size down to a common one, in
@@ -91,6 +92,10 @@ pub const BLOCK_COOKIE_BANNERS_KEY: &str = "privacy.block-cookie-banners";
 /// stored as "false".
 pub const COPY_CLEAN_LINKS_KEY: &str = "privacy.copy-clean-links";
 
+/// The app's default for the warning before a page without https. Off unless
+/// stored as "true" ([`crate::https_warning`]).
+pub const HTTPS_WARNING_KEY: &str = "privacy.https-warning";
+
 /// The stored [`ROUND_PAGE_SIZE_KEY`]: off unless explicitly "true".
 pub fn round_page_size(value: Option<&str>) -> bool {
     value == Some("true")
@@ -103,6 +108,11 @@ pub fn strict(value: Option<&str>) -> bool {
 
 /// The stored [`BLOCK_COOKIE_BANNERS_KEY`]: off unless explicitly "true".
 pub fn block_cookie_banners(value: Option<&str>) -> bool {
+    value == Some("true")
+}
+
+/// The stored [`HTTPS_WARNING_KEY`]: off unless explicitly "true".
+pub fn https_warning(value: Option<&str>) -> bool {
     value == Some("true")
 }
 
@@ -414,6 +424,7 @@ pub fn value_allowed(key: &str, value: &str) -> bool {
         | BLOCK_COOKIE_BANNERS_KEY
         | COPY_CLEAN_LINKS_KEY
         | AUTOFILL_NEXT_FIELD_KEY
+        | HTTPS_WARNING_KEY
         | "focus.breaks" => {
             matches!(value, "true" | "false")
         }
@@ -526,6 +537,21 @@ mod tests {
             assert!(copy_clean_links(value), "{value:?}");
         }
         assert!(!copy_clean_links(Some("false")));
+    }
+
+    #[test]
+    fn the_https_warning_is_a_known_key_off_unless_saved_true() {
+        assert_eq!(HTTPS_WARNING_KEY, "privacy.https-warning");
+        assert!(KEYS.contains(&HTTPS_WARNING_KEY));
+        assert!(value_allowed(HTTPS_WARNING_KEY, "true"));
+        assert!(value_allowed(HTTPS_WARNING_KEY, "false"));
+        for refused in ["", "on", "off", "1", "TRUE", " true"] {
+            assert!(!value_allowed(HTTPS_WARNING_KEY, refused), "{refused:?}");
+        }
+        for value in [None, Some("false"), Some("on"), Some("")] {
+            assert!(!https_warning(value), "{value:?}");
+        }
+        assert!(https_warning(Some("true")));
     }
 
     #[test]

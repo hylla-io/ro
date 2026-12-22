@@ -211,6 +211,8 @@ pub fn run() {
             applet_host::applet_connections_list,
             applet_host::applet_connection_save,
             applet_host::applet_connection_remove,
+            commands::tab_leave_not_private,
+            commands::tab_open_not_private,
         ])
         .setup(|app| setup(app.handle()).map_err(|error| error.into()))
         .build(tauri::generate_context!());

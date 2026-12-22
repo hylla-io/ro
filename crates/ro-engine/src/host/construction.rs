@@ -203,6 +203,27 @@ impl EngineHost {
             }
             first
         };
+        // A first page without https in a room that warns first is named the
+        // same way, and the view starts on a blank page: the shell tries
+        // https in it or shows its notice (`ro_core::https_warning`). A new
+        // view knows no host opened anyway; the shell tells it and opens such
+        // a page again.
+        #[cfg(target_os = "macos")]
+        let url = if ro_core::https_warning::stops(url, true, protection.https_warning, |_| false) {
+            self.sink.emit_for(
+                event_token.clone(),
+                EngineEvent::NavigationBlocked {
+                    id,
+                    url: url.to_owned(),
+                    reason: ro_core::ports::engine::NavigationBlockReason::NotPrivate,
+                    request: None,
+                    can_continue: true,
+                },
+            );
+            "about:blank"
+        } else {
+            url
+        };
         #[cfg(any(not(all(unix, not(target_os = "macos"))), test))]
         if let Some(mut spare) = self.spare.take_if(|s| s.partition == partition) {
             if let Err(error) = spare
@@ -1426,6 +1447,47 @@ impl EngineHost {
         #[cfg(target_os = "macos")]
         let view_protection: Rc<Cell<Option<ro_core::protection::EffectiveProtection>>> =
             Rc::new(Cell::new(None));
+        // Hosts this view opens without https although its room warns first:
+        // those the person opened anyway in that room
+        // (`EngineHost::set_insecure_hosts`).
+        #[cfg(target_os = "macos")]
+        let insecure_hosts: Rc<std::cell::RefCell<Vec<String>>> =
+            Rc::new(std::cell::RefCell::new(Vec::new()));
+        // Where its room warns first, a top-level page without https stops
+        // before anything is requested, a redirect too; the shell tries https
+        // or shows its notice (`ro_core::https_warning`).
+        #[cfg(target_os = "macos")]
+        let insecure_stops = {
+            let protection = view_protection.clone();
+            let hosts = insecure_hosts.clone();
+            let permit = event_permit.clone();
+            let sink = self.sink.clone();
+            let item = id.clone();
+            let refused_navigation = navigation.clone();
+            move |target: &str| {
+                let on = protection
+                    .get()
+                    .is_some_and(|protection| protection.https_warning);
+                let stops = ro_core::https_warning::stops(target, true, on, |host| {
+                    hosts
+                        .try_borrow()
+                        .is_ok_and(|hosts| hosts.iter().any(|known| known == host))
+                });
+                if stops {
+                    permit.emit(
+                        &sink,
+                        EngineEvent::NavigationBlocked {
+                            id: item.get(),
+                            url: target.to_owned(),
+                            reason: ro_core::ports::engine::NavigationBlockReason::NotPrivate,
+                            request: refused_navigation.refused_request(target),
+                            can_continue: true,
+                        },
+                    );
+                }
+                stops
+            }
+        };
         // A strict room's navigations: no Referer to another site, and the
         // Global Privacy Control signal on whatever the app's choice
         // (`WKWebpagePreferences`, public WebKit API from macOS 27).
@@ -1459,6 +1521,7 @@ impl EngineHost {
             let strip_tab = id.clone();
             let strip_state = tracking_codes.clone();
             let strip_protection = view_protection.clone();
+            let action_insecure = insecure_stops;
             builder = builder.with_apple_navigation_action_handler(move |target, action| {
                 // Wry calls only this handler when it is set, for every frame.
                 ro_core::blocker::PageActivity::shared().note_navigation();
@@ -1525,6 +1588,10 @@ impl EngineHost {
                 if admitted
                     && action.target_is_main_frame.is_some()
                     && action_refused(&target, action.target_is_main_frame == Some(false))
+                {
+                    return false;
+                }
+                if admitted && action.target_is_main_frame == Some(true) && action_insecure(&target)
                 {
                     return false;
                 }
@@ -3116,6 +3183,8 @@ impl EngineHost {
             tracking_codes,
             #[cfg(target_os = "macos")]
             protection: view_protection,
+            #[cfg(target_os = "macos")]
+            insecure_hosts,
             #[cfg(target_os = "macos")]
             popup_policy,
             content_styles: Arc::new(super::content_styles::DocumentStyleState::default()),

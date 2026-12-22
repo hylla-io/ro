@@ -40,6 +40,7 @@ pub(super) fn defaults_after(
         prefs::ROUND_PAGE_SIZE_KEY => next.round_page_size = read.round_page_size,
         prefs::STRICT_KEY => next.strict = read.strict,
         prefs::BLOCK_COOKIE_BANNERS_KEY => next.cookie_banners = read.cookie_banners,
+        prefs::HTTPS_WARNING_KEY => next.https_warning = read.https_warning,
         ro_core::link_privacy::REMOVE_TRACKING_CODES_KEY => {
             next.tracking_codes = read.tracking_codes
         }
@@ -62,6 +63,7 @@ pub(super) fn protection_rows(
                 ProtectionOption::Strict => defaults.strict,
                 ProtectionOption::TrackingCodes => defaults.tracking_codes,
                 ProtectionOption::CookieBanners => defaults.cookie_banners,
+                ProtectionOption::HttpsWarning => defaults.https_warning,
             };
             RoomProtectionRowView {
                 option: option.into(),
@@ -71,7 +73,9 @@ pub(super) fn protection_rows(
                 forced_by_strict: effective.strict
                     && matches!(
                         option,
-                        ProtectionOption::TrackingCodes | ProtectionOption::CookieBanners
+                        ProtectionOption::TrackingCodes
+                            | ProtectionOption::CookieBanners
+                            | ProtectionOption::HttpsWarning
                     ),
             }
         })
@@ -155,6 +159,8 @@ impl Shell {
             let _ = self.engine.set_view_protection(id, now);
             sent.insert(id, now);
         }
+        drop(sent);
+        self.reconcile_insecure_hosts();
     }
 
     /// An app setting was stored. A protection default that changed reaches
@@ -262,7 +268,9 @@ impl Shell {
 mod tests {
     use super::*;
     use ro_core::link_privacy::REMOVE_TRACKING_CODES_KEY;
-    use ro_core::preferences::{BLOCK_COOKIE_BANNERS_KEY, ROUND_PAGE_SIZE_KEY, STRICT_KEY};
+    use ro_core::preferences::{
+        BLOCK_COOKIE_BANNERS_KEY, HTTPS_WARNING_KEY, ROUND_PAGE_SIZE_KEY, STRICT_KEY,
+    };
     use ro_ipc::{ProtectionChoiceView, ProtectionOptionView};
 
     #[test]
@@ -290,6 +298,12 @@ mod tests {
                 "true",
                 Some(on(|d| d.tracking_codes = true)),
             ),
+            (
+                HTTPS_WARNING_KEY,
+                "true",
+                Some(on(|d| d.https_warning = true)),
+            ),
+            (HTTPS_WARNING_KEY, "on", Some(none)),
             (STRICT_KEY, "false", Some(none)),
             // Anything but "true" is off.
             (STRICT_KEY, "yes", Some(none)),
@@ -303,6 +317,7 @@ mod tests {
             strict: true,
             tracking_codes: true,
             cookie_banners: true,
+            https_warning: true,
         };
         assert_eq!(
             defaults_after(all, STRICT_KEY, "false"),
@@ -335,6 +350,7 @@ mod tests {
                 row(O::Strict, C::Inherit, false, false, false),
                 row(O::TrackingCodes, C::Inherit, false, false, false),
                 row(O::CookieBanners, C::Inherit, true, true, false),
+                row(O::HttpsWarning, C::Inherit, false, false, false),
             ]
         );
         let bank = RoomProtection {
@@ -350,7 +366,16 @@ mod tests {
                 row(O::Strict, C::On, false, true, false),
                 row(O::TrackingCodes, C::Inherit, false, true, true),
                 row(O::CookieBanners, C::Off, true, true, true),
+                row(O::HttpsWarning, C::Inherit, false, true, true),
             ]
+        );
+        let warned = RoomProtection {
+            https_warning: Choice::On,
+            ..RoomProtection::default()
+        };
+        assert_eq!(
+            protection_rows(&warned, &defaults)[4],
+            row(O::HttpsWarning, C::On, false, true, false)
         );
     }
 }

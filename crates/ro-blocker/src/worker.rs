@@ -31,7 +31,7 @@ use crate::{
     NetworkRequest, RequestMethod, ResourceType, SourceFormat, SourceId,
 };
 
-const ALLOW_ALL_DIGEST_DOMAIN: &[u8] = b"zephium-explicit-allow-all-v1";
+const ALLOW_ALL_DIGEST_DOMAIN: &[u8] = b"ro-explicit-allow-all-v1";
 const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(1);
 
 /// Reusable, immutable filter source supplied by an already-authenticated

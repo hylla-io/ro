@@ -39,7 +39,7 @@ impl PrunedRules {
             .filter_map(decode)
             .collect();
         let mut fingerprint = Sha256::new();
-        fingerprint.update(b"zephium-webkit-pruned-rules-v1");
+        fingerprint.update(b"ro-webkit-pruned-rules-v1");
         fingerprint.update(text);
         Self {
             digests,

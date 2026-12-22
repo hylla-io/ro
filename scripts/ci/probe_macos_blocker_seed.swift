@@ -7,11 +7,11 @@ private let maximumArtifactBytes: Int64 = 32 * 1024 * 1024
 private let nativeDeadlineSeconds: TimeInterval = 170
 private let productionColdCompileBudgetSeconds: TimeInterval = 15
 private let duplicateCallbackDrainSeconds: TimeInterval = 0.25
-private let identifierPrefix = "app.zephium.rules.v1."
-private let artifactDigestDomain = Data("zephium-webkit-content-rules".utf8)
+private let identifierPrefix = "io.hylla.ro.rules.v1."
+private let artifactDigestDomain = Data("ro-webkit-content-rules".utf8)
 private let artifactFormatVersion: UInt32 = 4
 private let expectedReleaseArtifactDigest =
-    "620bbf5ffb295455702ed5bf22bb58de747c682c4209e1399bd57f097933aa16"
+    "be195fa9e50b835a3d353b0bbc9ff843a27e044e29866e5f94dd516273ab3e9a"
 
 private enum ProbeFailure: Error, CustomStringConvertible {
     case message(String)

@@ -170,7 +170,7 @@ impl DeclarativeArtifactDigest {
             DeclarativeRuleFormat::WebKitContentBlockerV1 => WEBKIT_ARTIFACT_FORMAT_VERSION,
         };
         let mut digest = Sha256::new();
-        digest.update(b"zephium-webkit-content-rules");
+        digest.update(b"ro-webkit-content-rules");
         digest.update(format_version.to_be_bytes());
         digest.update(encoded.as_bytes());
         Self(digest.finalize().into())

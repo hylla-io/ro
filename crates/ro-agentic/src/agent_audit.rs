@@ -772,7 +772,7 @@ fn delivery_proof(
     let last = events.last().ok_or(AgentAuditError::DeliveryMissing)?.id();
     let count = u8::try_from(events.len()).map_err(|_| AgentAuditError::DeliverySize)?;
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-AGENT-AUDIT-DELIVERY-1\0");
+    hasher.update(b"RO-AGENT-AUDIT-DELIVERY-1\0");
     hasher.update(manifest_guard);
     hasher.update(supervisor.get().to_be_bytes());
     hasher.update(id.get().to_be_bytes());
@@ -806,7 +806,7 @@ fn event_record_v1(
 
 fn event_guard(manifest_guard: [u8; 32], record: AgentAuditRecordV1) -> [u8; 32] {
     let mut hasher = Sha256::new();
-    hasher.update(b"ZEPHIUM-AGENT-AUDIT-EVENT-1\0");
+    hasher.update(b"RO-AGENT-AUDIT-EVENT-1\0");
     hasher.update(manifest_guard);
     hasher.update(record.as_bytes());
     hasher.finalize().into()

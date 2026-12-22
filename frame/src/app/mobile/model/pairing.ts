@@ -1,9 +1,5 @@
-/**
- * The starts of a sync pairing link: ro-sync, the one the Mac prints now,
- * and zephium-sync, from before the rename (keep it when names are changed
- * in bulk). Either is read, in any letter case.
- */
-const PREFIXES = ["ro-sync://pair?", "zephium-sync://pair?"] as const;
+/** The start of a sync pairing link the Mac prints, read in any letter case. */
+const PREFIXES = ["ro-sync://pair?"] as const;
 
 /**
  * A quick shape check before the link goes to native, which validates it

@@ -16,7 +16,7 @@ const nord = resolveTheme("nord", "").spec;
 
 describe("theme storage", () => {
   it("names every preset once, ro first", () => {
-    expect(presets[0]!.id).toBe("zephium");
+    expect(presets[0]!.id).toBe("ro");
     expect(new Set(presets.map((entry) => entry.id)).size).toBe(presets.length);
   });
 
@@ -49,19 +49,19 @@ describe("theme storage", () => {
   });
 
   it("resolves a broken or unknown choice to ro", () => {
-    expect(resolveTheme("custom", "{").id).toBe("zephium");
-    expect(resolveTheme("monokai", "").id).toBe("zephium");
+    expect(resolveTheme("custom", "{").id).toBe("ro");
+    expect(resolveTheme("monokai", "").id).toBe("ro");
     expect(resolveTheme("custom", serializeTheme(nord))).toMatchObject({ custom: true });
   });
 
   it("decides the graphite default as core resolves it", () => {
     const ro = serializeTheme({
-      light: preset("zephium")!.light,
-      dark: preset("zephium")!.dark,
+      light: preset("ro")!.light,
+      dark: preset("ro")!.dark,
     });
-    expect(isDefaultTheme("zephium", "", 50, false)).toBe(true);
-    expect(isDefaultTheme("zephium", "", 70, false)).toBe(false);
-    expect(isDefaultTheme("zephium", "", 50, true)).toBe(false);
+    expect(isDefaultTheme("ro", "", 50, false)).toBe(true);
+    expect(isDefaultTheme("ro", "", 70, false)).toBe(false);
+    expect(isDefaultTheme("ro", "", 50, true)).toBe(false);
     expect(isDefaultTheme("nord", "", 50, false)).toBe(false);
     expect(isDefaultTheme("monokai", "", 70, false)).toBe(true);
     expect(isDefaultTheme("custom", ro, 50, false)).toBe(false);
@@ -70,17 +70,17 @@ describe("theme storage", () => {
 
   it("shares a theme as one pasteable string", () => {
     const shared = encodeShare({ spec: nord, contrast: 64 });
-    expect(shared).toMatch(/^zephium-theme:v1:[A-Za-z0-9_-]+$/);
+    expect(shared).toMatch(/^ro-theme:v1:[A-Za-z0-9_-]+$/);
     expect(decodeShare(`  ${shared}\n`)).toEqual({ spec: nord, contrast: 64 });
-    const share = (body: string) => `zephium-theme:v1:${btoa(body)}`;
+    const share = (body: string) => `ro-theme:v1:${btoa(body)}`;
     expect(decodeShare(share(serializeTheme(nord)))).toBeNull();
     for (const contrast of ["101", "6.5", '"50"'])
       expect(
         decodeShare(share(serializeTheme(nord).replace(/}$/, `,"contrast":${contrast}}`))),
       ).toBeNull();
-    for (const invalid of ["", "zephium-theme:v1:", "ro-theme:v2:abc", shared + "!"])
+    for (const invalid of ["", "ro-theme:v1:", "ro-theme:v2:abc", shared + "!"])
       expect(decodeShare(invalid)).toBeNull();
-    expect(decodeShare(`zephium-theme:v1:${btoa('{"light":1}')}`)).toBeNull();
+    expect(decodeShare(`ro-theme:v1:${btoa('{"light":1}')}`)).toBeNull();
   });
 
   it("reads a stored contrast strictly", () => {

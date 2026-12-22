@@ -135,7 +135,7 @@ fn rendering_probe_cannot_use_real_application_identity_or_a_development_server(
         serde_json::from_str(include_str!("../tauri.work-rendering-probe.conf.json")).unwrap();
     contract::validate(&valid).unwrap();
     for (pointer, value) in [
-        ("/identifier", serde_json::json!("app.zephium")),
+        ("/identifier", serde_json::json!("io.hylla.ro")),
         ("/productName", serde_json::json!("ro")),
         ("/app/windows/0/title", serde_json::json!("ro")),
         ("/identifier", serde_json::json!("io.hylla.ro")),

@@ -104,7 +104,7 @@ pub async fn transcribe(
     if wav.is_empty() {
         return Err(WorkModelError::BadRequest);
     }
-    let boundary = format!("zephium-{}", ulid::Ulid::new());
+    let boundary = format!("ro-{}", ulid::Ulid::new());
     let body = multipart(
         &boundary,
         &target.model,
@@ -221,7 +221,7 @@ mod tests {
         let lower = request.to_ascii_lowercase();
         assert!(request.starts_with("POST /v1/audio/transcriptions "));
         assert!(lower.contains("authorization: bearer sk-test"));
-        assert!(lower.contains("content-type: multipart/form-data; boundary=zephium-"));
+        assert!(lower.contains("content-type: multipart/form-data; boundary=ro-"));
         assert!(!lower.contains("idempotency-key"));
         assert!(request.contains("name=\"model\"\r\n\r\ngpt-4o-transcribe\r\n"));
         assert!(request.contains("name=\"language\"\r\n\r\nen\r\n"));

@@ -396,8 +396,7 @@ mod tests {
     fn staged_record() -> DownloadRecord {
         let mut record = record();
         record.id = DownloadId::from(1);
-        record.staging =
-            Some(std::env::temp_dir().join(format!(".zephium-download-{}", record.id)));
+        record.staging = Some(std::env::temp_dir().join(format!(".ro-download-{}", record.id)));
         record.staging_identity = Some(FileIdentity {
             file_high: 0,
             volume: 4,

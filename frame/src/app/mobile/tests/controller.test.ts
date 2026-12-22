@@ -272,8 +272,7 @@ describe("MobileController", () => {
 
   it("pairs, syncs and unpairs", async () => {
     const { app, transport } = await started({ now: () => 1_700_000_000 });
-    // A link printed before the rename still pairs.
-    expect(await app.pair("zephium-sync://pair?v=1&host=mac.ts.net&secret=s3")).toBe(true);
+    expect(await app.pair("ro-sync://pair?v=1&host=mac.ts.net&secret=s3")).toBe(true);
     transport.approve();
     await settle();
     expect(app.state.sync.paired).toBe(true);

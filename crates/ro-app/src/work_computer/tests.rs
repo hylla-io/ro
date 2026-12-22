@@ -605,7 +605,7 @@ fn recovery_tools_require_approval_and_restore_without_overwrite() {
         blocker.await.unwrap();
         tokio::task::spawn_blocking(|| ()).await.unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "approved text");
-        assert!(!storage.path().join(".zephium-work-recovery").exists());
+        assert!(!storage.path().join(".ro-work-recovery").exists());
 
         let restored = root
             .join("restored-fixture.txt")

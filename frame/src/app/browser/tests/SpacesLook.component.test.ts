@@ -221,7 +221,7 @@ afterEach(() => {
   surface.dispose();
   tabs.dispose();
   preferences.dispose();
-  themed("zephium");
+  themed("ro");
   document.getElementById("wallpaper")?.remove();
 });
 

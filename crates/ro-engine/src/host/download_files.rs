@@ -51,8 +51,8 @@ impl Destination {
                 return Err(DownloadError::Destination);
             }
         }
-        let stage_name = CString::new(format!(".zephium-download-{id}"))
-            .map_err(|_| DownloadError::Destination)?;
+        let stage_name =
+            CString::new(format!(".ro-download-{id}")).map_err(|_| DownloadError::Destination)?;
         let staging_path = parent_path.join(
             stage_name
                 .to_str()
@@ -254,7 +254,7 @@ pub(super) fn recover_staging(
     if record.writer.is_some()
         || !record.state.terminal()
         || path.file_name().and_then(|name| name.to_str())
-            != Some(format!(".zephium-download-{}", record.id).as_str())
+            != Some(format!(".ro-download-{}", record.id).as_str())
     {
         return Err(DownloadError::Invalid);
     }
@@ -285,8 +285,8 @@ pub(super) fn recover_staging(
     if observed.dev() != metadata.dev() || observed.ino() != metadata.ino() || !observed.is_dir() {
         return Err(DownloadError::ChangedFile);
     }
-    let name = CString::new(format!(".zephium-download-{}", record.id))
-        .map_err(|_| DownloadError::Invalid)?;
+    let name =
+        CString::new(format!(".ro-download-{}", record.id)).map_err(|_| DownloadError::Invalid)?;
     let removed = unsafe { libc::unlinkat(directory.as_raw_fd(), c"payload".as_ptr(), 0) };
     if removed != 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::NotFound {
         return Err(DownloadError::Destination);
@@ -416,7 +416,7 @@ mod tests {
         use ro_core::downloads::{DownloadRecord, DownloadState};
         let root = tempfile::tempdir().unwrap();
         let id = DownloadId::generate();
-        let path = root.path().join(format!(".zephium-download-{id}"));
+        let path = root.path().join(format!(".ro-download-{id}"));
         fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
         let staging_identity = identity(&fs::metadata(&path).unwrap());
         // Pin the original inode for the substitution assertion, without

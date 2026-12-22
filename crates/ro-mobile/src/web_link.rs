@@ -17,9 +17,9 @@ pub const MAX_LINK_BYTES: usize = MAX_INPUT;
 /// Where an address the system opened goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
-    /// A history-sync pairing link (`ro-sync`, `zephium-sync`).
+    /// A history-sync pairing link (`ro-sync`).
     Pairing,
-    /// An applet pairing link (`ro-applet`, `zephium-applet`).
+    /// An applet pairing link (`ro-applet`).
     AppletPairing,
     /// An `http` or `https` address: a new tab.
     Web,
@@ -131,9 +131,9 @@ mod tests {
             ("Http://example.com/", Route::Web),
             ("https://user:pass@example.com/", Route::Web),
             (SYNC, Route::Pairing),
-            ("ZEPHIUM-SYNC://pair", Route::Pairing),
+            ("RO-SYNC://pair", Route::Pairing),
             (APPLET, Route::AppletPairing),
-            ("zephium-applet://pair", Route::AppletPairing),
+            ("RO-APPLET://pair", Route::AppletPairing),
             ("file:///etc/passwd", Route::Other),
             ("javascript:alert(1)", Route::Other),
             ("JavaScript:alert(1)", Route::Other),

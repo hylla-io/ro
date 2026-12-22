@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn the_list_is_bounded_refuses_unusable_schemes_and_an_unknown_profile() {
         let (mut hub, profile) = registered_hub();
-        for scheme in ["https", "file", "javascript", "zephium", "", "Zoom", "a b"] {
+        for scheme in ["https", "file", "javascript", "ro", "", "Zoom", "a b"] {
             assert!(
                 !hub.set_app_link_site(profile, &origin("https://a.example"), scheme, true),
                 "{scheme}"

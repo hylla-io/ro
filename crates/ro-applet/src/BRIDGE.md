@@ -9,10 +9,9 @@ This file is the contract; change it with the code.
 
 An applet's server prints its pairing link as
 `ro-applet://pair?v=1&name=<name>&base=<https .ts.net origin>&device=<16 bytes>&secret=<32 bytes>`
-(`link.rs`). Print `ro-applet://` from now on. The app also reads the old
-`zephium-applet://` form, so links and QR codes made before the rename keep working. Both
-schemes are read in any letter case, wherever the link comes from: opened by the system, tapped
-in a page, scanned or pasted. The app makes links only in the `ro-applet` form.
+(`link.rs`). The scheme is read in any letter case, wherever the link comes from: opened by
+the system, tapped in a page, scanned or pasted. The app makes links only in the `ro-applet`
+form.
 
 Every member returns a promise. A refused call rejects with an `Error` whose `message` is one of
 the strings given here (or, for a call that does not parse, `bad arguments: <serde's words>`).

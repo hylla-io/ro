@@ -10,7 +10,7 @@ use url::Url;
 use crate::types::{CatalogIdentity, LicensePolicy, UpdateLimits};
 
 /// Exact TUF target containing the package catalog.
-pub const CATALOG_MANIFEST_TARGET: &str = "zephium-filter-catalog-v1.json";
+pub const CATALOG_MANIFEST_TARGET: &str = "ro-filter-catalog-v1.json";
 /// Current canonical package-manifest schema.
 pub const CATALOG_MANIFEST_VERSION: u32 = 1;
 const MAX_LICENSE_FIELD_BYTES: usize = 2 * 1024;
@@ -425,7 +425,7 @@ mod tests {
             "../list.txt",
             "list%2etxt",
             "white space.txt",
-            "zephium-filter-catalog-v1.json",
+            "ro-filter-catalog-v1.json",
         ] {
             assert!(validate_target_name(invalid).is_err(), "{invalid}");
         }

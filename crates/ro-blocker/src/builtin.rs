@@ -6,7 +6,7 @@ use crate::sha256::Sha256;
 use crate::{CompileTarget, FilterSource, SourceFormat, SourceId};
 
 /// Reserved: no catalog source may use it.
-pub(crate) const ID: &str = "zephium";
+pub(crate) const ID: &str = "ro";
 #[cfg(not(feature = "qa-test-hosts"))]
 const RULES: &str = include_str!("ro_rules.txt");
 #[cfg(feature = "qa-test-hosts")]
@@ -53,7 +53,7 @@ pub(crate) const fn byte_len() -> usize {
 /// not reused.
 pub(crate) fn fingerprint() -> [u8; 32] {
     let mut digest = Sha256::new();
-    digest.update(b"zephium-builtin-rules-v1");
+    digest.update(b"ro-builtin-rules-v1");
     digest.update(RULES);
     #[cfg(feature = "qa-test-hosts")]
     digest.update(QA_BADWARE_RULES);

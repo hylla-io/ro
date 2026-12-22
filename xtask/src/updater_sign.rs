@@ -47,12 +47,12 @@ fn check_assets(
     repository: &str,
     public: &str,
 ) -> Result<(), &'static str> {
-    const MAC: &str = "Zephium-macOS-arm64.app.tar.gz";
-    const WINDOWS: &str = "Zephium-Windows-x64-setup.exe";
+    const MAC: &str = "ro-macOS-arm64.app.tar.gz";
+    const WINDOWS: &str = "ro-Windows-x64-setup.exe";
     let expected = std::collections::BTreeSet::from([
         "SHA256SUMS".to_owned(),
         "latest.json".to_owned(),
-        "Zephium-macOS-arm64.dmg".to_owned(),
+        "ro-macOS-arm64.dmg".to_owned(),
         MAC.to_owned(),
         format!("{MAC}.sig"),
         WINDOWS.to_owned(),
@@ -258,11 +258,11 @@ mod tests {
         let mut platforms = serde_json::Map::new();
         for (asset, keys) in [
             (
-                "Zephium-macOS-arm64.app.tar.gz",
+                "ro-macOS-arm64.app.tar.gz",
                 ["darwin-aarch64", "darwin-aarch64-app"],
             ),
             (
-                "Zephium-Windows-x64-setup.exe",
+                "ro-Windows-x64-setup.exe",
                 ["windows-x86_64", "windows-x86_64-nsis"],
             ),
         ] {
@@ -283,7 +283,7 @@ mod tests {
             check_assets(directory, "v1.2.4", "example/repo", &public)
         };
         std::fs::write(directory.join("SHA256SUMS"), "fixture checksums").unwrap();
-        std::fs::write(directory.join("Zephium-macOS-arm64.dmg"), "fixture DMG").unwrap();
+        std::fs::write(directory.join("ro-macOS-arm64.dmg"), "fixture DMG").unwrap();
         assert_eq!(check(&good), Ok(()));
         for date in [
             serde_json::Value::Null,
@@ -316,9 +316,9 @@ mod tests {
             bad["platforms"].as_object_mut().unwrap().remove(key);
             assert!(check(&bad).is_err(), "missing platform {key}");
             for url in [
-                "https://github.com/example/repo/releases/download/v1.2.3/Zephium-Windows-x64-setup.exe",
-                "https://example.com/Zephium-Windows-x64-setup.exe",
-                "https://github.com/example/repo/releases/download/v1.2.4/../Zephium-Windows-x64-setup.exe",
+                "https://github.com/example/repo/releases/download/v1.2.3/ro-Windows-x64-setup.exe",
+                "https://example.com/ro-Windows-x64-setup.exe",
+                "https://github.com/example/repo/releases/download/v1.2.4/../ro-Windows-x64-setup.exe",
             ] {
                 let mut bad = good.clone();
                 bad["platforms"][key]["url"] = url.into();
@@ -343,10 +343,7 @@ mod tests {
             std::fs::write(&asset, bytes).unwrap();
         }
         // Keep each original signature while changing only its downloaded bytes.
-        for asset in [
-            "Zephium-macOS-arm64.app.tar.gz",
-            "Zephium-Windows-x64-setup.exe",
-        ] {
+        for asset in ["ro-macOS-arm64.app.tar.gz", "ro-Windows-x64-setup.exe"] {
             let path = directory.join(asset);
             let bytes = std::fs::read(&path).unwrap();
             std::fs::write(&path, "tampered").unwrap();

@@ -13,7 +13,7 @@ import AppletsPage from "../components/sections/AppletsPage.svelte";
 import { pressTab } from "$shared/testing/keyboard";
 
 const LINK =
-  "zephium-applet://pair?v=1&name=notes&base=https%3A%2F%2Fnotes.tail.ts.net&device=d&secret=s3cr3t";
+  "ro-applet://pair?v=1&name=notes&base=https%3A%2F%2Fnotes.tail.ts.net&device=d&secret=s3cr3t";
 
 const native = vi.hoisted(() => ({
   list: vi.fn(async (): Promise<AppletSummary[]> => []),

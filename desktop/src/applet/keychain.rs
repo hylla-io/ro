@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn each_identity_keeps_keys_of_its_own() {
-        assert_eq!(service_for("app.zephium"), "app.zephium.applet-connection");
-        assert_ne!(service_for("app.zephium"), service_for("app.zephium.dev"));
+        assert_eq!(service_for("io.hylla.ro"), "io.hylla.ro.applet-connection");
+        assert_ne!(service_for("io.hylla.ro"), service_for("io.hylla.ro.dev"));
     }
 }

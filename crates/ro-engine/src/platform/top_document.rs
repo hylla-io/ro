@@ -48,7 +48,7 @@ mod tests {
         for other in [
             "about:blank",
             "file:///C:/page.html",
-            "zephium://settings",
+            "ro://settings",
             "data:,x",
         ] {
             top.committed(other);

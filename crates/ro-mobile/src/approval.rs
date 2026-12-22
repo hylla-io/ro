@@ -37,7 +37,7 @@ pub const ASKING: &str = "Asking your Mac…";
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingPairing {
-    /// The scanned `zephium-sync://pair?...` link.
+    /// The scanned `ro-sync://pair?...` link.
     pub link: String,
     /// This phone's random share ([`client::new_share`]).
     pub share: String,
@@ -369,7 +369,7 @@ mod tests {
         let mut known = pending();
         known.value = Some(auth::b64(&[2u8; auth::SHARE_BYTES]));
         assert_eq!(known.share, "AQEBAQEBAQEBAQEBAQEBAQ");
-        assert_eq!(known.code().as_deref(), Some("048 109"));
+        assert_eq!(known.code().as_deref(), Some("341 293"));
         assert_eq!(
             auth::pairing_code(
                 &[7u8; 32],
@@ -377,7 +377,7 @@ mod tests {
                 &known.share,
                 "AgICAgICAgICAgICAgICAg"
             ),
-            "048109"
+            "341293"
         );
     }
 
@@ -401,7 +401,7 @@ mod tests {
         else {
             panic!("not waiting with a code");
         };
-        assert_eq!(code, "048 109");
+        assert_eq!(code, "341 293");
         assert_eq!(kept.value.as_deref(), Some(value.as_str()));
         assert_eq!(kept.expires_at, Some(1_700));
         let shown = status(
@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(shown.stage, PairingStage::Waiting);
         assert_eq!(
             shown.message,
-            "Check that your Mac shows 048 109, then click Approve on the Mac."
+            "Check that your Mac shows 341 293, then click Approve on the Mac."
         );
 
         assert!(matches!(

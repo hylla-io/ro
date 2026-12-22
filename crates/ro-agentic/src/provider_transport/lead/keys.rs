@@ -15,16 +15,16 @@ const ACCOUNT: &str = "development";
 /// The Keychain service holding `provider`'s key, if it takes one.
 pub fn service(provider: WorkModelProvider) -> Option<&'static str> {
     Some(match provider {
-        WorkModelProvider::OpenAi => "app.zephium.agent-provider.openai",
-        WorkModelProvider::Anthropic => "app.zephium.agent-provider.anthropic",
-        WorkModelProvider::Google => "app.zephium.agent-provider.google",
-        WorkModelProvider::DeepSeek => "app.zephium.agent-provider.deepseek",
-        WorkModelProvider::OpenRouter => "app.zephium.agent-provider.openrouter",
-        WorkModelProvider::XAi => "app.zephium.agent-provider.xai",
-        WorkModelProvider::Mistral => "app.zephium.agent-provider.mistral",
-        WorkModelProvider::Groq => "app.zephium.agent-provider.groq",
-        WorkModelProvider::Cerebras => "app.zephium.agent-provider.cerebras",
-        WorkModelProvider::Compatible => "app.zephium.agent-provider.compatible",
+        WorkModelProvider::OpenAi => "io.hylla.ro.agent-provider.openai",
+        WorkModelProvider::Anthropic => "io.hylla.ro.agent-provider.anthropic",
+        WorkModelProvider::Google => "io.hylla.ro.agent-provider.google",
+        WorkModelProvider::DeepSeek => "io.hylla.ro.agent-provider.deepseek",
+        WorkModelProvider::OpenRouter => "io.hylla.ro.agent-provider.openrouter",
+        WorkModelProvider::XAi => "io.hylla.ro.agent-provider.xai",
+        WorkModelProvider::Mistral => "io.hylla.ro.agent-provider.mistral",
+        WorkModelProvider::Groq => "io.hylla.ro.agent-provider.groq",
+        WorkModelProvider::Cerebras => "io.hylla.ro.agent-provider.cerebras",
+        WorkModelProvider::Compatible => "io.hylla.ro.agent-provider.compatible",
     })
 }
 
@@ -134,13 +134,13 @@ pub fn store_typesafe(secret: LeadSecret) -> Result<(), LeadKeyError> {
     if secret.expose().len() > crate::MAX_AGENT_PROVIDER_CREDENTIAL_BYTES {
         return Err(LeadKeyError::Invalid);
     }
-    platform::write("app.zephium.agent-provider.typesafe", &secret)
+    platform::write("io.hylla.ro.agent-provider.typesafe", &secret)
 }
 
 /// Removes only the fixed TypeSafe/Jev decision credential. Missing succeeds.
 /// Blocking; no secret is read back to perform removal.
 pub fn clear_typesafe() -> Result<(), LeadKeyError> {
-    platform::delete("app.zephium.agent-provider.typesafe")
+    platform::delete("io.hylla.ro.agent-provider.typesafe")
 }
 
 /// Reads the provider's Keychain key once per process, again after a refusal.
@@ -345,7 +345,7 @@ mod tests {
         // This separate target does not alter the closed LLM provider mapping.
         assert_eq!(
             service(WorkModelProvider::OpenAi),
-            Some("app.zephium.agent-provider.openai")
+            Some("io.hylla.ro.agent-provider.openai")
         );
     }
 }

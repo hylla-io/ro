@@ -57,7 +57,7 @@ impl DocumentStylePlan {
     /// Exact subscription content identity without rehashing the shared index.
     pub fn fingerprint(&self) -> ContentRuleDigest {
         let mut hash = Sha256::new();
-        hash.update(b"zephium-document-style-v2\0");
+        hash.update(b"ro-document-style-v2\0");
         hash.update((self.css.len() as u64).to_le_bytes());
         hash.update(self.css.as_bytes());
         hash.update(self.generic_index_digest.as_bytes());

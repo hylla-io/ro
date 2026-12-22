@@ -1557,7 +1557,7 @@ async fn seed_tasks(
 }
 
 /// Where the probe's throwaway folders live under home. Work refuses any
-/// folder named `app.zephium…` as the app's own data, so the name avoids it.
+/// folder named `io.hylla.ro…` as the app's own data, so the name avoids it.
 pub(super) const PROBE_FOLDERS: &str = "Library/Caches/ro-work-probe";
 
 /// A small throwaway repository under the home folder: a web app with a

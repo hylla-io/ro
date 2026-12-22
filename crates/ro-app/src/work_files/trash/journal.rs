@@ -55,7 +55,7 @@ pub(super) struct Record {
 }
 impl Journal {
     pub fn open(root: &Path, profile: &str, create: bool) -> Result<Option<Self>, Failure> {
-        let path = root.join(".zephium-work-recovery");
+        let path = root.join(".ro-work-recovery");
         let namespace = match if create {
             LockedPrivateNamespace::open_or_create(path)
         } else {

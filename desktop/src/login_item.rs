@@ -97,7 +97,7 @@ mod windows {
         RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
     };
 
-    const NAME: &str = "Zephium";
+    const NAME: &str = "ro";
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const APPROVED: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";

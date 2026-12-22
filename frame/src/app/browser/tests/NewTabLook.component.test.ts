@@ -97,7 +97,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
 });
 afterEach(() => {
-  themed("zephium");
+  themed("ro");
   vi.useRealTimers();
   preferences.dispose();
   delete document.documentElement.dataset.theme;
@@ -282,7 +282,7 @@ test("a narrow pane keeps the field inside the page", async () => {
   await capture(screen, "narrow");
 });
 
-test.each(["zephium", "paper", "nord", "dracula", "catppuccin"])(
+test.each(["ro", "paper", "nord", "dracula", "catppuccin"])(
   "the new tab in both modes with %s",
   async (id) => {
     const screen = await setup({ "ui.newtab-clock-format": "12h" });

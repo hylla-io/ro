@@ -16,8 +16,8 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{FOLDERID_Profile, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
-const ANCHOR: &str = ".zephium-native-v1";
-const LEASE: &str = ".zephium-native-anchor-lock-v1";
+const ANCHOR: &str = ".ro-native-v1";
+const LEASE: &str = ".ro-native-anchor-lock-v1";
 
 mod work;
 pub use work::{NativeWorkStorageAnchor, NativeWorkStorageFile};
@@ -54,8 +54,8 @@ pub enum NativeApplication {
 impl NativeApplication {
     fn component(self) -> &'static str {
         match self {
-            Self::Product => "app.zephium",
-            Self::Development => "app.zephium.dev",
+            Self::Product => "io.hylla.ro",
+            Self::Development => "io.hylla.ro.dev",
             Self::ReviewQa => "io.hylla.ro.review-qa",
             Self::ExtensionQa => "io.hylla.ro.webext-qa",
             Self::FilesIntegrationQa => "io.hylla.ro.files-integration-qa",

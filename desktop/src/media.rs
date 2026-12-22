@@ -11,7 +11,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-pub(crate) const SCHEME: &str = "zephium-media";
+pub(crate) const SCHEME: &str = "ro-media";
 
 /// Blob paths for the custom scheme; bytes are admitted only through the
 /// store actor.
@@ -292,7 +292,7 @@ fn respond(
         .unwrap_or_else(|_| tauri::http::Response::new(Cow::Borrowed(b"" as &[u8])))
 }
 
-/// `zephium-media://localhost/<profile>/<digest>[?w=<px>]` from privileged main
+/// `ro-media://localhost/<profile>/<digest>[?w=<px>]` from privileged main
 /// chrome only. Serves admitted image blobs, scaled down to `w` when the
 /// picture is wider and one is asked for; every other request is 404. Work
 /// happens off the main thread.

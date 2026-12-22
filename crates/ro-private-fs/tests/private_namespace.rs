@@ -16,11 +16,11 @@ use ro_private_fs::{
 use ro_private_fs::{LockedPrivateNamespace, PrivateFsError};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-const LOCK_NAME: &str = ".zephium-private-fs-lock-v1";
+const LOCK_NAME: &str = ".ro-private-fs-lock-v1";
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-const LOCK_STAGING_NAME: &str = ".zephium-private-fs-lock-staging-v1";
+const LOCK_STAGING_NAME: &str = ".ro-private-fs-lock-staging-v1";
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-const LOCK_MARKER: &[u8] = b"zephium-private-fs\nlock-format=1\n";
+const LOCK_MARKER: &[u8] = b"ro-private-fs\nlock-format=1\n";
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn component(value: &str) -> PrivateComponent {

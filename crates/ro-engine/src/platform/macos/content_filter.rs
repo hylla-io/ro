@@ -110,7 +110,7 @@ impl ContentPolicyCacheMaintenanceCancellation {
 
 const MAX_CACHE_IDENTIFIERS_PER_PAGE: usize = 128;
 const MAX_CACHE_IDENTIFIER_CURSOR: usize = 4_096;
-const MAX_CACHE_IDENTIFIER_BYTES: usize = "app.zephium.rules.v1.".len() + 64;
+const MAX_CACHE_IDENTIFIER_BYTES: usize = "io.hylla.ro.rules.v1.".len() + 64;
 
 #[cfg(feature = "agentic-browser")]
 pub(crate) fn install_on_view(
@@ -769,7 +769,7 @@ fn rule_identifier(digest: [u8; 32]) -> String {
     use std::fmt::Write as _;
 
     let mut identifier = String::with_capacity(20 + 64);
-    identifier.push_str("app.zephium.rules.v1.");
+    identifier.push_str("io.hylla.ro.rules.v1.");
     for byte in digest {
         let _ = write!(identifier, "{byte:02x}");
     }
@@ -792,7 +792,7 @@ mod tests {
     fn rule_identifiers_are_namespaced_and_digest_exact() {
         let left = rule_identifier([0; 32]);
         let right = rule_identifier([1; 32]);
-        assert_eq!(left.len(), "app.zephium.rules.v1.".len() + 64);
+        assert_eq!(left.len(), "io.hylla.ro.rules.v1.".len() + 64);
         assert_ne!(left, right);
         assert!(left
             .bytes()

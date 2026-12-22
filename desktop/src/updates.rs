@@ -709,8 +709,6 @@ mod tests {
         assert!(supported_identity(true, "io.hylla.ro", true));
         for identifier in [
             "io.hylla.ro.dev",
-            "app.zephium",
-            "app.zephium.dev",
             "io.hylla.ro.protection-qa",
             "io.hylla.ro.files-qa",
             "io.hylla.ro.webext-qa",

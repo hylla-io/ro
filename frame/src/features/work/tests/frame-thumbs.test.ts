@@ -3,8 +3,7 @@ import { mockBindings } from "$shared/testing/bindings";
 
 vi.mock("$shared/ipc/bindings", () => mockBindings({ workReleaseMemory: vi.fn(async () => true) }));
 
-const frame = (generation: number) =>
-  `http://zephium-media.localhost/frame/attempt/step/${generation}`;
+const frame = (generation: number) => `http://ro-media.localhost/frame/attempt/step/${generation}`;
 const pending = new Map<string, Promise<void>>();
 let bitmaps: Array<{ width: number; height: number; close: ReturnType<typeof vi.fn> }>;
 let images: string[];
@@ -65,12 +64,12 @@ afterEach(() => {
 
 test("only ordinary media pictures request a width; native frames retain their PNG address", async () => {
   const { thumbSrc } = await import("../lib/frame-thumbs");
-  const media = "zephium-media://localhost/01M3CTWDG20GFZPACD7905RSRJ/" + "b".repeat(64);
+  const media = "ro-media://localhost/01M3CTWDG20GFZPACD7905RSRJ/" + "b".repeat(64);
   expect(thumbSrc(media, 224)).toBe(`${media}?w=224`);
   expect(thumbSrc(`${media}?v=2`, 224)).toBe(`${media}?v=2&w=224`);
   expect(thumbSrc(frame(1), 288)).toBe(frame(1));
-  expect(thumbSrc("zephium-media://localhost/frame/a/b/1", 288)).toBe(
-    "zephium-media://localhost/frame/a/b/1",
+  expect(thumbSrc("ro-media://localhost/frame/a/b/1", 288)).toBe(
+    "ro-media://localhost/frame/a/b/1",
   );
   expect(thumbSrc("data:image/png;base64,AAAA", 224)).toBe("data:image/png;base64,AAAA");
   expect(thumbSrc("https://example.com/a.png", 224)).toBe("https://example.com/a.png");
@@ -78,7 +77,7 @@ test("only ordinary media pictures request a width; native frames retain their P
 
 test("a width the address already asks for is replaced by the size shown, not appended behind it", async () => {
   const { thumbSrc } = await import("../lib/frame-thumbs");
-  const media = "zephium-media://localhost/01M3CTWDG20GFZPACD7905RSRJ/" + "b".repeat(64);
+  const media = "ro-media://localhost/01M3CTWDG20GFZPACD7905RSRJ/" + "b".repeat(64);
   // mediaUrl writes the first width; native reads the first `w`, so a second one
   // would leave the picture at the old size however small the card draws it.
   expect(thumbSrc(`${media}?w=720`, 224)).toBe(`${media}?w=224`);
@@ -107,7 +106,7 @@ test("a native generation decodes once across display widths, without scratch or
   await settle();
   expect(sharp.width).toBe(640);
   expect(bitmaps).toHaveLength(1);
-  expect(thumbSrc("http://zephium-media.localhost/photo", 360)).toMatch(/\?w=720$/u);
+  expect(thumbSrc("http://ro-media.localhost/photo", 360)).toMatch(/\?w=720$/u);
 });
 
 test("a late older generation cannot draw over the newest page pixels", async () => {

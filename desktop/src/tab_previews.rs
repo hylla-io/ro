@@ -1,7 +1,7 @@
 use ro_core::ids::{ItemId, WindowId};
 use tauri::Manager;
 
-pub(crate) const SCHEME: &str = "zephium-preview";
+pub(crate) const SCHEME: &str = "ro-preview";
 
 fn request_key(
     label: &str,

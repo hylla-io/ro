@@ -16,7 +16,7 @@ also follow [AGENTS.md](AGENTS.md).
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev     # the Mac app, in the development identity app.zephium.dev
+pnpm dev     # the Mac app, in the development identity io.hylla.ro.dev
 pnpm build   # packages the Mac app; not a check
 ```
 

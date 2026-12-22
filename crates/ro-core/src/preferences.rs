@@ -437,7 +437,7 @@ mod tests {
             "https://example.com/image.jpg",
             "../image",
             "/tmp/image",
-            "zephium-media://localhost/image",
+            "ro-media://localhost/image",
             &"A".repeat(64),
             &"g".repeat(64),
             &"a".repeat(63),
@@ -869,7 +869,7 @@ mod tests {
         let theme = crate::theme::parse_custom(&writes[1].1).expect("a valid custom theme");
         assert_eq!(theme.light.accent, [0x3b, 0x82, 0xe6]);
         assert_eq!(theme.dark.accent, [0x7f, 0xb3, 0xf5]);
-        assert_eq!(theme.from.as_deref(), Some("zephium"));
+        assert_eq!(theme.from.as_deref(), Some("ro"));
         assert_eq!(writes[2], ("ui.accent", "graphite".to_owned()));
 
         let writes = carried(&[

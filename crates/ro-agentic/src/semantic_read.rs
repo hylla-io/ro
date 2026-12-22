@@ -919,7 +919,7 @@ impl<'a> SemanticReadResult<'a> {
                 (priority, association.area)
             })?;
         let mut hash = Sha256::new();
-        hash.update(b"zephium-record-media-v1");
+        hash.update(b"ro-record-media-v1");
         hash.update(guard);
         hash.update(record.to_be_bytes());
         hash.update(association.invocation.get().to_be_bytes());

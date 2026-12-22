@@ -1,4 +1,4 @@
-//! The pairing dialog for a `zephium-sync://pair?...` link that iOS opens
+//! The pairing dialog for a `ro-sync://pair?...` link that iOS opens
 //! the app with, as the Camera app does from the Mac's QR code. The words
 //! and checks are in [`crate::pairing`]. Nothing is kept until the person
 //! taps Pair; the link is never logged. Everything here runs on the main

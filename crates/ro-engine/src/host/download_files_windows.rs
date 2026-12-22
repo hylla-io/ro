@@ -388,7 +388,7 @@ impl Destination {
         }) {
             return Err(DownloadError::ChangedFile);
         }
-        let staging_path = parent.join(format!(".zephium-download-{id}"));
+        let staging_path = parent.join(format!(".ro-download-{id}"));
         create_private_directory(&staging_path)?;
         let staging = open_directory(&staging_path, true)?;
         verify_private_directory(&staging)?;
@@ -664,7 +664,7 @@ pub(super) fn recover_staging(record: &DownloadRecord) -> Result<(), DownloadErr
     };
     if !record.state.terminal()
         || path.file_name().and_then(|s| s.to_str())
-            != Some(format!(".zephium-download-{}", record.id).as_str())
+            != Some(format!(".ro-download-{}", record.id).as_str())
     {
         return Err(DownloadError::Invalid);
     }
@@ -834,7 +834,7 @@ mod tests {
                     .unwrap()
                     .to_str()
                     .unwrap()
-                    .trim_start_matches(".zephium-download-"),
+                    .trim_start_matches(".ro-download-"),
             )
             .unwrap(),
             session: DownloadId::generate(),

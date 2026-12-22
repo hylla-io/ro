@@ -379,7 +379,7 @@ fn paste_and_add(link: &str) -> String {
     let link = serde_json::to_string(link).unwrap_or_default();
     format!(
         r#"(() => {{
-  const field = document.querySelector('input[placeholder^="zephium-applet://"]');
+  const field = document.querySelector('input[placeholder^="ro-applet://"]');
   if (!field) {{ document.title = "applet-qa: no link field"; return; }}
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
   set.call(field, {link});
@@ -569,7 +569,7 @@ fn check_opened_while_running(
         before.len() == after.len() && after.iter().any(|applet| applet.name == name)
     ));
     step("a broken pairing link opened while ro runs");
-    let _ = super::opened::take(app, ["zephium-applet://pair?v=1&name=lara".to_owned()]);
+    let _ = super::opened::take(app, ["ro-applet://pair?v=1&name=lara".to_owned()]);
     let words = answer_question(app, "OK", &out.join("9-refused.png"))
         .map_err(|last| format!("no word for the broken link: {last}"))?;
     step(format!("the broken link said: {words:?}; pressed OK"));

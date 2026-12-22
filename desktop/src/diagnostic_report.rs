@@ -16,8 +16,8 @@ use crate::webext::WebExtensions;
 use crate::{authorize, CallerPolicy};
 use redact::Redactor;
 
-const LOG: &str = "zephium.log";
-const OLDER_LOG: &str = "zephium.1.log";
+const LOG: &str = "ro.log";
+const OLDER_LOG: &str = "ro.1.log";
 const CRASH: &str = "last-crash.txt";
 /// Which crash note the after-a-crash notice last stood for, so each crash
 /// is told once.
@@ -655,7 +655,7 @@ mod tests {
         let log = [
             "ts_ms=1792627200000 session=1792627200000-4242 startup: WebView2 runtime selected at launch: 156.0.4314.42",
             "ts_ms=1792627200100 session=1792627200000-4242 updates: error sending request for url (https://updates.example.org/v1/latest.json?token=abc123)",
-            "ts_ms=1792627200200 session=1792627200000-4242 store: cannot open /Users/jane/Library/Application Support/app.zephium/zephium.db for jane@example.com",
+            "ts_ms=1792627200200 session=1792627200000-4242 store: cannot open /Users/jane/Library/Application Support/io.hylla.ro/ro.db for jane@example.com",
             "ts_ms=1792627200300 session=1792627200000-4242 work: phase=lead title=\"My bank statement\" query=cats and dogs content=redacted",
             "ts_ms=1792627200400 session=1792627200000-4242 account: Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl",
             "ts_ms=1792627200500 session=1792627200000-4242 extensions: could not update abcdefghijklmnopabcdefghijklmnop: HTTP 500 from update.googleapis.com",
@@ -675,7 +675,7 @@ mod tests {
         assert!(text.contains("\nApp: ro 1.0.3, build 882c92d8f1a2\n"));
         assert!(text.contains("\nLog, last 7 lines"));
         assert!(text.contains("WebView2 runtime selected at launch: 156.0.4314.42"));
-        assert!(text.contains("zephium.db for <email>"));
+        assert!(text.contains("ro.db for <email>"));
         for private in [
             "updates.example.org",
             "abc123",

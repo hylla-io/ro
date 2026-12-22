@@ -314,7 +314,7 @@ state and `{"op": "zoom", "scale": 2}` zooms it.
    point the Camera app at the code and tap the ro banner). ro
    asks "Pair with your Mac?", naming the Mac. Tap Pair. Nothing is kept
    before that tap, because any web page can open a `ro-sync://` link
-   (or an older `zephium-sync://` one) too; a page inside ro cannot open one at all. The scanner says
+   too; a page inside ro cannot open one at all. The scanner says
    "This is not a pairing code for ro" for any other code, and a plain
    message where there is no camera (the simulator) or the camera is off
    for ro in Settings.
@@ -334,7 +334,7 @@ state and `{"op": "zoom", "scale": 2}` zooms it.
    request from the device with a signed refusal, and no history goes
    either way.
 
-The code is `HMAC-SHA256(code secret, "zephium-sync pairing code v1\n"
+The code is `HMAC-SHA256(code secret, "ro-sync pairing code v1\n"
 device "\n" share "\n" value)`, its first four bytes as a big-endian number
 mod 1 000 000; `share` is the device's random value and `value` the Mac's.
 Once approved, the device signs with a key derived the same way

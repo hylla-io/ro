@@ -61,13 +61,13 @@ fn service(profile: &str, server: &str) -> String {
         let encode =
             |value: &str| -> String { value.bytes().map(|byte| format!("{byte:02x}")).collect() };
         format!(
-            "app.zephium.connection.{}.{}",
+            "io.hylla.ro.connection.{}.{}",
             encode(profile),
             encode(server)
         )
     }
     #[cfg(not(target_os = "windows"))]
-    format!("app.zephium.connection.{profile}.{server}")
+    format!("io.hylla.ro.connection.{profile}.{server}")
 }
 
 /// Reads one secret. Blocking.

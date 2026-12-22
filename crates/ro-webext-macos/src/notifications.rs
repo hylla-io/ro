@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use crate::events;
 use crate::runtime::Shared;
 
-const PREFIX: &str = "app.zephium.webext.";
+const PREFIX: &str = "io.hylla.ro.webext.";
 const MAX_PER_EXTENSION: usize = 32;
 const MAX_CATEGORIES: usize = 32;
 const MAX_TEXT: usize = 400;

@@ -20,14 +20,14 @@ use winreg::RegKey;
 use crate::ids::ProfileId;
 
 const REGISTRY_PARENT: &str = r"Software\ro";
-const LEASE_FILE: &str = ".zephium-lifecycle.lock";
-const GENERATION_MARKER: &str = ".zephium-webview2-generation-v1";
-const MARKER_PREFIX: &str = "zephium-webview2-runtime-generation-v1\n";
+const LEASE_FILE: &str = ".ro-lifecycle.lock";
+const GENERATION_MARKER: &str = ".ro-webview2-generation-v1";
+const MARKER_PREFIX: &str = "ro-webview2-runtime-generation-v1\n";
 const MAX_MARKER_BYTES: u64 = 128;
 // The browser processes a generation started, one `pid creation-time` line
 // each. Versioned by name: a generation older than this file has none and
 // keeps the reboot-only rule.
-const PROCESS_RECORD: &str = ".zephium-webview2-processes-v1";
+const PROCESS_RECORD: &str = ".ro-webview2-processes-v1";
 const MAX_RECORDED_PROCESSES: usize = 8;
 const MAX_RECORD_BYTES: u64 = 512;
 

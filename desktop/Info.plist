@@ -57,7 +57,6 @@
       <key>CFBundleURLSchemes</key>
       <array>
         <string>ro-applet</string>
-        <string>zephium-applet</string>
       </array>
     </dict>
   </array>

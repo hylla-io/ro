@@ -20,11 +20,11 @@ use objc2_web_kit::{
 
 use crate::runtime::describe;
 
-const ID: &str = "zephium-page-script";
+const ID: &str = "ro-page-script";
 const PROGRAM: &str = "program.js";
 const MANIFEST: &str = r#"{
   "manifest_version": 3,
-  "name": "Zephium",
+  "name": "ro",
   "version": "1.0",
   "host_permissions": ["<all_urls>"],
   "content_scripts": [{

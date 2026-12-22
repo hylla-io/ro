@@ -427,6 +427,6 @@ mod tests {
             Journal::open(&root_path, "profile", true),
             Err(Failure::Storage)
         ));
-        assert!(!root_path.join(".zephium-work-recovery").exists());
+        assert!(!root_path.join(".ro-work-recovery").exists());
     }
 }

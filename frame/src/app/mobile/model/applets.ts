@@ -1,11 +1,7 @@
 import type { AppletInfo, ConnectionUsage, SpaceLook } from "../ipc";
 
-/**
- * The starts of an applet pairing link: ro-applet, the one servers print
- * now, and zephium-applet, from before the rename (keep it when names are
- * changed in bulk). Either is read, in any letter case.
- */
-const PREFIXES = ["ro-applet://pair?", "zephium-applet://pair?"] as const;
+/** The start of an applet pairing link, read in any letter case. */
+const PREFIXES = ["ro-applet://pair?"] as const;
 
 /**
  * A quick shape check before the link goes to native, which checks it for

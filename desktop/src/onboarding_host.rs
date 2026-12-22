@@ -15,8 +15,8 @@ use std::borrow::Cow;
 
 use tauri::http::{header, HeaderValue, Method, Request, Response};
 
-pub(crate) const SCHEME: &str = "zephium-onboarding";
-pub(crate) const URL: &str = "http://zephium-onboarding.localhost/onboarding.html";
+pub(crate) const SCHEME: &str = "ro-onboarding";
+pub(crate) const URL: &str = "http://ro-onboarding.localhost/onboarding.html";
 const DOCUMENT: &str = "/onboarding.html";
 
 pub(crate) fn serve(

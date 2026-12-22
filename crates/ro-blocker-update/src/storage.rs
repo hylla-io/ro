@@ -32,7 +32,7 @@ const MAX_RECOVERY_JOURNALS: usize = 1024;
 const MAX_TUF_FILES: usize = HARD_MAX_TUF_OBJECTS;
 const MAX_TUF_STAGE_ENTRIES: usize = MAX_TUF_FILES * 2;
 const MAX_CLOCK_UNIX: u64 = 7_258_118_400;
-const DURABILITY_PROBE_BYTES: &[u8] = b"zephium-blocker-cache-durability-v1";
+const DURABILITY_PROBE_BYTES: &[u8] = b"ro-blocker-cache-durability-v1";
 const TUF_FILE_NAMES: [&str; MAX_TUF_FILES] = [
     "root.json",
     "timestamp.json",

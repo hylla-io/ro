@@ -54,15 +54,12 @@ targets:
         # Link a device); the Camera app opens it here. The app pairs only
         # after the person confirms in a dialog.
         CFBundleURLTypes:
-          # ro-sync is printed now; zephium-sync links from before the
-          # rename still open the app.
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).pairing
-            CFBundleURLSchemes: [ro-sync, zephium-sync]
-          # An applet's server (such as Lära) prints a ro-applet:// link, or
-          # an older zephium-applet:// one; the app adds the applet only after
-          # the person confirms.
+            CFBundleURLSchemes: [ro-sync]
+          # An applet's server (such as Lära) prints a ro-applet:// link; the
+          # app adds the applet only after the person confirms.
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).applet-pairing
-            CFBundleURLSchemes: [ro-applet, zephium-applet]
+            CFBundleURLSchemes: [ro-applet]
           # Web links: a browser must name http and https for iOS to offer
           # it as the default browser. Each opens in a new tab.
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).web

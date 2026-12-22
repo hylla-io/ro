@@ -17,12 +17,12 @@
 //! rules, which only the Mac applies.
 
 /// The cookie-banner list's identifier in WebKit's rule list store, as
-/// `zephium-opt-cookie-<digest16>`.
-pub const COOKIE_PREFIX: &str = "zephium-opt-cookie-";
+/// `ro-opt-cookie-<digest16>`.
+pub const COOKIE_PREFIX: &str = "ro-opt-cookie-";
 /// Every optional list's identifiers start with this.
-pub const OPTIONAL_PREFIX: &str = "zephium-opt-";
+pub const OPTIONAL_PREFIX: &str = "ro-opt-";
 /// The bundled ad and tracker list's identifiers start with this.
-pub const SEED_PREFIX: &str = "zephium-seed-";
+pub const SEED_PREFIX: &str = "ro-seed-";
 
 /// Where an optional list stands in this run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -209,12 +209,9 @@ mod tests {
         for (file, want) in [
             (
                 "0123456789abcdef0123456789abcdef\n",
-                Some("zephium-opt-cookie-0123456789abcdef"),
+                Some("ro-opt-cookie-0123456789abcdef"),
             ),
-            (
-                "0123456789ABCDEF",
-                Some("zephium-opt-cookie-0123456789ABCDEF"),
-            ),
+            ("0123456789ABCDEF", Some("ro-opt-cookie-0123456789ABCDEF")),
             ("0123", None),
             ("0123456789abcdeg0000", None),
             ("", None),
@@ -225,17 +222,17 @@ mod tests {
 
     #[test]
     fn only_lists_an_older_build_left_are_stale() {
-        let seed = "zephium-seed-1111111111111111";
-        let cookie = Some("zephium-opt-cookie-2222222222222222");
+        let seed = "ro-seed-1111111111111111";
+        let cookie = Some("ro-opt-cookie-2222222222222222");
         for (identifier, cookie, stale) in [
-            ("zephium-seed-1111111111111111", cookie, false),
-            ("zephium-seed-0000000000000000", cookie, true),
-            ("zephium-opt-cookie-2222222222222222", cookie, false),
-            ("zephium-opt-cookie-0000000000000000", cookie, true),
+            ("ro-seed-1111111111111111", cookie, false),
+            ("ro-seed-0000000000000000", cookie, true),
+            ("ro-opt-cookie-2222222222222222", cookie, false),
+            ("ro-opt-cookie-0000000000000000", cookie, true),
             // A build with no cookie list keeps no old one.
-            ("zephium-opt-cookie-2222222222222222", None, true),
+            ("ro-opt-cookie-2222222222222222", None, true),
             // An optional list of a kind this build does not know stays.
-            ("zephium-opt-other-3333333333333333", cookie, false),
+            ("ro-opt-other-3333333333333333", cookie, false),
             ("someone-else", cookie, false),
         ] {
             assert_eq!(is_stale(identifier, seed, cookie), stale, "{identifier}");

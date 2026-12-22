@@ -47,7 +47,7 @@ fn discovery_does_not_create_storage_and_filters_profile_and_grants() {
     assert!(recoveries_at(&fixture.storage, &fixture.grant, "profile-a")
         .unwrap()
         .is_empty());
-    assert!(!fixture.storage.join(".zephium-work-recovery").exists());
+    assert!(!fixture.storage.join(".ro-work-recovery").exists());
     let journal = journal::Journal::open(&fixture.storage, "profile-a", true)
         .unwrap()
         .unwrap();
@@ -133,7 +133,7 @@ fn recovery_storage_and_aliases_are_protected_from_computer_reads() {
     let record = journal
         .prepare(fixture.receipt("private saved copy"), b"private saved copy")
         .unwrap();
-    let storage = fixture.storage.join(".zephium-work-recovery");
+    let storage = fixture.storage.join(".ro-work-recovery");
     let grant = WorkFileGrant {
         roots: vec![fixture.storage.clone()],
         written: vec![fixture.storage.clone()],
@@ -143,9 +143,9 @@ fn recovery_storage_and_aliases_are_protected_from_computer_reads() {
         Err(WorkFileError::Denied)
     );
     for component in [
-        ".ZEPHIUM-WORK-RECOVERY",
-        ".zephium-work-recovery",
-        ".zephium-work-recovery.",
+        ".RO-WORK-RECOVERY",
+        ".ro-work-recovery",
+        ".ro-work-recovery.",
     ] {
         assert!(super::super::protected_path(
             &fixture.storage.join(component)
@@ -338,7 +338,7 @@ fn cancellation_before_worker_admission_does_not_create_recovery_or_move_source(
         Failure::Stopped
     );
     assert_eq!(fs::read_to_string(source).unwrap(), "approved");
-    assert!(!fixture.storage.join(".zephium-work-recovery").exists());
+    assert!(!fixture.storage.join(".ro-work-recovery").exists());
 }
 #[test]
 fn every_admitted_saved_copy_fits_the_durable_restore_step() {
@@ -418,7 +418,7 @@ fn move_preparation_rejects_protected_outside_alias_and_existing_targets() {
         assert!(prepare(&to).is_err());
     }
     assert_eq!(fs::read_to_string(&source).unwrap(), "saved");
-    assert!(!f.storage.join(".zephium-work-recovery").exists());
+    assert!(!f.storage.join(".ro-work-recovery").exists());
     assert!(prepare(&f.files.join("new.txt")).is_ok());
 }
 #[test]

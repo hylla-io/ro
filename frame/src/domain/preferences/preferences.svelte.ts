@@ -57,7 +57,7 @@ const defaults = {
   "performance.memory": "balanced",
   "performance.exceptions": "",
   "updates.auto-check": "true",
-  "ui.theme": "zephium",
+  "ui.theme": "ro",
   "ui.theme-custom": "",
   "ui.window-tint": "0",
   "ui.font": "system",

@@ -158,7 +158,7 @@ impl OpenAiWorkAgent {
             let mut body = body;
             body["store"] = json!(self.retain_public_responses);
             if self.retain_public_responses {
-                body["metadata"] = json!({"product":"zephium", "phase":"work_agent_turn", "qualification":"unified-work"});
+                body["metadata"] = json!({"product":"ro", "phase":"work_agent_turn", "qualification":"unified-work"});
                 body["metadata"]["work"] = json!(trace.work);
                 body["metadata"]["execution"] = json!(trace.execution);
                 body["metadata"]["attempt"] = json!(trace.attempt);

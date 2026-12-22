@@ -42,7 +42,7 @@ unsafe extern "system" {
 
 pub(super) fn create(parent: &File, name: &str) -> Result<File, WorkFileError> {
     // Only the generated, single-component marker name is accepted.
-    if !name.starts_with(".zephium-pin-")
+    if !name.starts_with(".ro-pin-")
         || name.len() > 128
         || !name
             .bytes()
@@ -118,9 +118,9 @@ mod tests {
             .unwrap();
         std::fs::rename(&original, &moved).unwrap();
         std::fs::create_dir(&original).unwrap();
-        let marker = create(&parent, ".zephium-pin-fixture").unwrap();
+        let marker = create(&parent, ".ro-pin-fixture").unwrap();
         assert_eq!(std::fs::read_dir(&original).unwrap().count(), 0);
-        assert!(moved.join(".zephium-pin-fixture").exists());
+        assert!(moved.join(".ro-pin-fixture").exists());
         drop(marker);
         assert_eq!(std::fs::read_dir(&moved).unwrap().count(), 0);
         assert_eq!(std::fs::read_dir(&original).unwrap().count(), 0);

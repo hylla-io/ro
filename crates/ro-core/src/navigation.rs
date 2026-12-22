@@ -9,7 +9,7 @@ const RESERVED_HOSTS: &[&str] = &[
     "asset.localhost",
     "ipc.localhost",
     "tauri.localhost",
-    "zephium-onboarding.localhost",
+    "ro-onboarding.localhost",
 ];
 
 fn is_reserved_host(host: &str) -> bool {
@@ -126,10 +126,15 @@ const EXPLICIT_APP_SCHEMES: &[&str] = &[
     "vscode",
 ];
 
+/// This browser's own schemes, exactly. None of them is ever a search or
+/// handed to another application. An exact list: a scheme that merely
+/// starts with "ro", such as `roblox` or `rocketchat`, is someone else's.
+const OWN_SCHEMES: &[&str] = &["ro", "ro-media", "ro-onboarding", "ro-preview"];
+
 fn explicit_non_search_scheme(scheme: &str) -> bool {
     NOT_FOR_APPS.contains(&scheme)
         || EXPLICIT_APP_SCHEMES.contains(&scheme)
-        || scheme.starts_with("zephium")
+        || OWN_SCHEMES.contains(&scheme)
 }
 
 const PROSE_SEARCH_PREFIXES: &[&str] = &[
@@ -361,6 +366,7 @@ const NOT_FOR_APPS: &[&str] = &[
     "nfs",
     "nntp",
     "res",
+    "ro",
     "safari-web-extension",
     "search",
     "search-ms",
@@ -375,7 +381,6 @@ const NOT_FOR_APPS: &[&str] = &[
     "wss",
     "x-apple-systempreferences",
     "x-apple.systempreferences",
-    "zephium",
 ];
 
 /// Application link grants one profile keeps.
@@ -393,7 +398,7 @@ pub fn app_link_scheme(scheme: &str) -> bool {
             b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')
         })
         && !NOT_FOR_APPS.contains(&scheme)
-        && !scheme.starts_with("zephium")
+        && !OWN_SCHEMES.contains(&scheme)
         && !kept_pairing_scheme(scheme)
 }
 
@@ -428,24 +433,23 @@ pub fn external_app_link(target: &str) -> Option<Url> {
     let scheme = url.scheme();
     (scheme.len() <= 64
         && !NOT_FOR_APPS.contains(&scheme)
-        && !scheme.starts_with("zephium")
+        && !OWN_SCHEMES.contains(&scheme)
         && !kept_pairing_scheme(scheme)
         && url.username().is_empty()
         && url.password().is_none())
     .then_some(url)
 }
 
-/// The schemes of this browser's own applet pairing links, the current
-/// name first. `ro_applet::link` is where they are read; a desktop test
-/// holds the two lists, and the two length limits, the same.
-pub const PAIRING_SCHEMES: [&str; 2] = ["ro-applet", "zephium-applet"];
+/// The scheme of this browser's own applet pairing links.
+/// `ro_applet::link` is where they are read; a desktop test holds the two
+/// lists, and the two length limits, the same.
+pub const PAIRING_SCHEMES: [&str; 1] = ["ro-applet"];
 
 /// Whether a link in `scheme` stays with this browser and never goes to
 /// another application. Only the Mac app pairs applets: it takes such a
 /// link to its pairing question. Elsewhere a `ro-applet` link is an
 /// application link as any other, and the person is asked, or told no app
-/// opens it; a `zephium-applet` link never goes out, as no `zephium`
-/// scheme does.
+/// opens it.
 fn kept_pairing_scheme(scheme: &str) -> bool {
     cfg!(target_os = "macos") && PAIRING_SCHEMES.contains(&scheme)
 }
@@ -832,7 +836,7 @@ mod tests {
             "ms-msdt:/id PCWDiagnostic",
             "search-ms:query=x",
             "smb://host/share",
-            "zephium://settings",
+            "ro://settings",
             "chrome-extension://abc/page.html",
             "mailto://user:secret@example.com",
             "not a url",
@@ -840,40 +844,40 @@ mod tests {
             assert!(super::external_app_link(link).is_none(), "{link}");
         }
         // The Mac takes a pairing link to its own pairing question; where
-        // applets are not paired it is what it was before: `ro-applet` an
-        // application link, and the old name, a `zephium` scheme of this
-        // browser's own, still never handed to another application.
+        // applets are not paired `ro-applet` is an application link. This
+        // browser's own schemes never go out; others that only start with
+        // "ro" are someone else's.
         for (link, kept) in [
             ("ro-applet://pair?v=1", cfg!(target_os = "macos")),
             ("RO-APPLET://pair?v=1", cfg!(target_os = "macos")),
-            ("zephium-applet://pair?v=1", true),
-            ("ZEPHIUM-APPLET://pair?v=1", true),
+            ("ro://settings", true),
+            ("ro-media://localhost/avatar/a", true),
+            ("ro-preview://localhost/x", true),
+            ("ro-onboarding://localhost/onboarding.html", true),
+            ("roblox://placeId=1", false),
+            ("rocketchat://room", false),
+            ("ro-sync://pair?v=1", false),
         ] {
             assert_eq!(super::external_app_link(link).is_none(), kept, "{link}");
         }
     }
 
     #[test]
-    fn pairing_links_are_known_by_either_name_in_any_case() {
+    fn pairing_links_are_known_in_any_case() {
         for link in [
             "ro-applet://pair?v=1&name=lara",
             "RO-APPLET://pair?v=1",
-            "zephium-applet://pair?v=1&name=lara",
-            "ZEPHIUM-APPLET://pair?v=1",
-            "Zephium-Applet:anything",
+            "Ro-Applet:anything",
         ] {
             assert!(super::is_pairing_link(link), "{link}");
         }
         for url in [
-            "https://example.com/zephium-applet://pair",
-            "zephium-sync://pair?v=1",
+            "https://example.com/ro-applet://pair",
             "ro-sync://pair?v=1",
-            "zephium-applets://pair",
             "ro-applets://pair",
             "ro-applet",
-            "zephium-applet",
             "",
-            "http://zephium-applet:80/",
+            "http://ro-applet:80/",
             "zoommtg://zoom.us/join",
         ] {
             assert!(!super::is_pairing_link(url), "{url}");
@@ -886,28 +890,28 @@ mod tests {
         assert!(super::is_pairing_link(&at_limit));
         assert!(!super::is_pairing_link(&format!("{at_limit}a")));
         // On the Mac no kept answer can hand one to another application;
-        // elsewhere only the current name can be, as before pairing links
-        // were known: the old name is a `zephium` scheme, never kept.
+        // elsewhere it is an application link as any other. This browser's
+        // own schemes are never kept for another application; a scheme
+        // that only starts with "ro" is.
         assert_eq!(
             super::app_link_scheme("ro-applet"),
             !cfg!(target_os = "macos")
         );
-        assert!(!super::app_link_scheme("zephium-applet"));
+        for own in ["ro", "ro-media", "ro-onboarding", "ro-preview"] {
+            assert!(!super::app_link_scheme(own), "{own}");
+        }
+        for other in ["roblox", "rocketchat", "ro-sync", "rome"] {
+            assert!(super::app_link_scheme(other), "{other}");
+        }
     }
 
     #[test]
     fn only_a_click_in_the_tab_itself_starts_pairing() {
         use super::{pairing_link_route, PairingLink, PairingLinkRoute};
         let link = "ro-applet://pair?v=1&name=lara";
-        let old = "zephium-applet://pair?v=1&name=lara";
         assert_eq!(
             pairing_link_route(link, true, true),
             Some(PairingLinkRoute::Pair(PairingLink::new(link).unwrap()))
-        );
-        assert_eq!(
-            pairing_link_route(old, true, true),
-            Some(PairingLinkRoute::Pair(PairingLink::new(old).unwrap())),
-            "a link under the old name is not dropped"
         );
         for (gesture, main_frame) in [(false, true), (true, false), (false, false)] {
             assert_eq!(
@@ -928,7 +932,6 @@ mod tests {
             "https://example.com/",
             "zoommtg://zoom.us/join",
             "ro-sync://pair?v=1",
-            "zephium-sync://pair?v=1",
         ] {
             assert_eq!(pairing_link_route(other, true, true), None, "{other}");
         }
@@ -1055,7 +1058,7 @@ mod tests {
             "HTTP://TAURI.LOCALHOST./index.html",
             "http://ipc.localhost./",
             "https://asset.localhost./app.js",
-            "http://zephium-onboarding.localhost./onboarding.html",
+            "http://ro-onboarding.localhost./onboarding.html",
         ] {
             assert!(!is_allowed(&Url::parse(reserved).unwrap()), "{reserved}");
             assert!(!is_allowed_str(reserved), "{reserved}");
@@ -1080,8 +1083,8 @@ mod tests {
             "tauri.localhost./index.html",
             "ipc.localhost./",
             "asset.localhost./",
-            "zephium-onboarding.localhost/onboarding.html",
-            "zephium-onboarding.localhost./onboarding.html",
+            "ro-onboarding.localhost/onboarding.html",
+            "ro-onboarding.localhost./onboarding.html",
             "compare http://tauri.localhost./index.html with docs",
             "https://user:secret@example.com/",
             "https://",
@@ -1145,7 +1148,7 @@ mod tests {
             "data:text/html,hi",
             "file:///etc/passwd",
             "about:blank",
-            "zephium://settings",
+            "ro://settings",
             "https://user:pass@example.com/",
             "/Applications/ro.app",
             "--flag",

@@ -363,7 +363,10 @@ fn schema_manifest(conn: &Connection) -> rusqlite::Result<Vec<SchemaObject>> {
 
 /// SQLite preserves much of the original DDL formatting. Compare semantics
 /// across harmless keyword whitespace/case changes while preserving quoted
-/// identifier and string-literal bytes exactly.
+/// identifier and string-literal bytes exactly. A `--` comment on a line of
+/// its own is a note, not schema: it is dropped, so a released table's notes
+/// can change without failing the manifest of every database that has them.
+/// A comment after SQL on its line, and all text inside a literal, stay.
 fn normalize_schema_sql(sql: &str) -> String {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Mode {
@@ -373,6 +376,7 @@ fn normalize_schema_sql(sql: &str) -> String {
         Backtick,
         Bracket,
         LineComment,
+        WholeLineComment,
         BlockComment,
     }
 
@@ -380,6 +384,9 @@ fn normalize_schema_sql(sql: &str) -> String {
     let mut chars = sql.chars().peekable();
     let mut mode = Mode::Normal;
     let mut pending_space = false;
+    // Only whitespace since the start or the last line break, outside any
+    // literal or comment.
+    let mut line_start = true;
     while let Some(character) = chars.next() {
         match mode {
             Mode::Single => {
@@ -422,6 +429,14 @@ fn normalize_schema_sql(sql: &str) -> String {
                 normalized.push(character);
                 if matches!(character, '\n' | '\r') {
                     mode = Mode::Normal;
+                    line_start = true;
+                }
+            }
+            Mode::WholeLineComment => {
+                if matches!(character, '\n' | '\r') {
+                    mode = Mode::Normal;
+                    pending_space = true;
+                    line_start = true;
                 }
             }
             Mode::BlockComment => {
@@ -431,8 +446,15 @@ fn normalize_schema_sql(sql: &str) -> String {
                     mode = Mode::Normal;
                 }
             }
-            Mode::Normal if character.is_whitespace() => pending_space = true,
+            Mode::Normal if character.is_whitespace() => {
+                pending_space = true;
+                line_start |= matches!(character, '\n' | '\r');
+            }
+            Mode::Normal if line_start && character == '-' && chars.peek() == Some(&'-') => {
+                mode = Mode::WholeLineComment;
+            }
             Mode::Normal => {
+                line_start = false;
                 if pending_space && !normalized.is_empty() {
                     normalized.push(' ');
                 }
@@ -2103,6 +2125,9 @@ pub static PROFILE: &[Migration] = &[
                 // matches, grants and compatibility status are derived by
                 // the bounded core parser on every load, avoiding a second
                 // representation that could drift across runtime upgrades.
+                // `source_sha256_v1` is SHA-256("ro-userscript-source-v1" ||
+                // UTF-8 source); the versioned name keeps a future digest
+                // change from silently reinterpreting durable bytes.
                 "CREATE TABLE userscript_catalog (
                      id INTEGER PRIMARY KEY CHECK (id = 1),
                      revision INTEGER NOT NULL
@@ -2121,9 +2146,6 @@ pub static PROFILE: &[Migration] = &[
                      source TEXT NOT NULL
                          CHECK (length(CAST(source AS BLOB)) BETWEEN 1 AND 2097152
                                 AND instr(CAST(source AS BLOB), X'00') = 0),
-                     -- SHA-256(\"zephium-userscript-source-v1\" || UTF-8 source).
-                     -- The versioned name prevents a future digest change
-                     -- from silently reinterpreting durable bytes.
                      source_sha256_v1 BLOB NOT NULL
                          CHECK (length(source_sha256_v1) = 32)
                  ) STRICT;",
@@ -2835,15 +2857,16 @@ mod tests {
     use super::*;
 
     /// Beta authority bytes as the previous extension stack derived them, so
-    /// its shipped v19/v20 constraints stay exercised.
+    /// its shipped v19/v20 constraints stay exercised: the two macOS values
+    /// the v19 migration names (`MAC`), by channel.
     fn beta_authority(channel: &str, target: &str) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
-        let mut hash = Sha256::new();
-        hash.update(b"zephium:beta-source-authority:v1\0");
-        hash.update(channel.as_bytes());
-        hash.update(b"\0");
-        hash.update(target.as_bytes());
-        hash.finalize().into()
+        assert_eq!(target, "macos.wkwebextension.v1");
+        let hex = match channel {
+            "stable" => "e3da979db873ec00b4f1b8be4496b5428f961db187b5c4588f3d5b30d60426da",
+            "staging" => "4e86c0e24ae61e3cc7078300975eaff4a296bcf1192df0285140e21715fc9239",
+            other => panic!("no shipped beta authority for {other}"),
+        };
+        std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
     }
 
     /// Fingerprint of the schema each shipped version produces.
@@ -2893,42 +2916,42 @@ mod tests {
         (4, 0xfa38_77ec_ded0_391e),
         (5, 0xfa38_77ec_ded0_391e),
         (6, 0x6133_6034_2097_64ef),
-        (7, 0xc545_b0e1_65b2_9c87),
-        (8, 0x441d_75af_3edb_d1fb),
-        (9, 0x52da_c9e7_ce8a_4d9b),
-        (10, 0x163b_4df0_050f_285e),
-        (11, 0x1831_eb77_6cbd_8ea1),
-        (12, 0x0d0b_cc00_2fd0_8fc9),
-        (13, 0x128f_f07d_8b37_6bc9),
-        (14, 0x0bb9_e89a_39c2_fb9f),
-        (15, 0x2f78_2c71_a646_acaf),
-        (16, 0x119a_472e_4564_25df),
-        (17, 0x8b55_d4bb_445e_7756),
-        (18, 0xa412_5523_e2ac_aef7),
-        (19, 0x321a_2e79_d8d2_77da),
-        (20, 0x4b37_b9cf_91e8_b507),
-        (21, 0x3483_1796_92c9_33a6),
-        (22, 0xd5d5_eec8_ddc1_ca18),
-        (23, 0xfa14_edb0_3a39_f586),
-        (24, 0x7f905292c3b461b8),
-        (25, 0x030c3ec9027a4538),
-        (26, 0xb9c104121d4d71db),
-        (27, 0x6289d36e7af61775),
-        (28, 0xa326a261b19a6901),
-        (29, 0xf08b7bd4e9b17709),
-        (30, 0x6f827893a13c3ccb),
-        (31, 0x55b58f4944aa33b6),
-        (32, 0x6323d1c7efd84e2c),
-        (33, 0x101002bc7ceb482a),
-        (34, 0x1a93a832df64a4a1),
-        (35, 0x3c4c67becd54e02a),
-        (36, 0xa35d00504cb31a89),
-        (37, 0xf0c5b1fc2e38c27c),
-        (38, 0xdd557da59b6d8285),
-        (39, 0xd1ea23938fb85e46),
-        (40, 0x7ff9aa66128d00ab),
-        (41, 0x98234ca2f9d7e6bb),
-        (42, 0xb05d4c3952afc27e),
+        (7, 0x8a69_5daa_0118_f8f0),
+        (8, 0xb12e_e761_dbb1_a47c),
+        (9, 0xead4_0500_6158_b39c),
+        (10, 0x4fb7_6026_d705_da91),
+        (11, 0xa9e8_2138_7eb3_f1ea),
+        (12, 0xa2f6_1809_83a5_a652),
+        (13, 0x79a2_7c01_3bfe_35da),
+        (14, 0x5f96_fd29_baf8_1752),
+        (15, 0x74b7_1979_1807_208a),
+        (16, 0xbf19_2d63_f87a_061a),
+        (17, 0x72e0_c047_e6c9_bf0f),
+        (18, 0xa607_26d4_f33b_9732),
+        (19, 0xe185_03a9_abd6_7b3b),
+        (20, 0x410b_63e0_109c_4216),
+        (21, 0xda81_30ac_4e42_8dbb),
+        (22, 0xfb40_06e0_7f86_3c2b),
+        (23, 0xa931_5558_52a9_d69b),
+        (24, 0x38c06eeb9fe3a275),
+        (25, 0xebeea0467de05df1),
+        (26, 0x34250a455f99b0ac),
+        (27, 0x2173833d6b605618),
+        (28, 0x751a2b02e00a442e),
+        (29, 0xc77d4a1ebc9ff59a),
+        (30, 0xab9411d5276e95ca),
+        (31, 0xa10fc80ceb07b773),
+        (32, 0xbb4da881b5e6af75),
+        (33, 0x904dbcbd08e024f3),
+        (34, 0xa858148722f5088c),
+        (35, 0x5f352c449beef8ab),
+        (36, 0x5e04b06ab6a96c34),
+        (37, 0x8814c6708aa3f90d),
+        (38, 0xf794fa3cfa8c7478),
+        (39, 0x87ef834336bfc8df),
+        (40, 0x61c57d7993ade07e),
+        (41, 0xb96967871f17b9ae),
+        (42, 0xef02ae46ad472b77),
     ];
 
     #[test]
@@ -3223,7 +3246,7 @@ mod tests {
         apply(&mut conn, &PROFILE[..36]).unwrap();
         conn.execute(
             "INSERT INTO favicons(origin, content_type, icon, fetched_at)
-             VALUES ('https://example.com', 'application/x-zephium-rgba32', zeroblob(4096), 7)",
+             VALUES ('https://example.com', 'application/x-ro-rgba32', zeroblob(4096), 7)",
             [],
         )
         .unwrap();
@@ -5596,6 +5619,90 @@ mod tests {
             normalize_schema_sql("CREATE TABLE x(a INT /* Keep Case */)"),
             normalize_schema_sql("CREATE TABLE x(a INT /* keep case */)")
         );
+    }
+
+    #[test]
+    fn a_comment_on_a_line_of_its_own_is_not_schema() {
+        let plain = "CREATE TABLE x (\n  a INT,\n  b INT\n)";
+        for noted in [
+            "CREATE TABLE x (\n  a INT,\n  -- a note\n  b INT\n)",
+            "CREATE TABLE x (\n  a INT,\n  -- one\n  -- two \"quoted\" || 'words.\n  b INT\n)",
+            "-- before\nCREATE TABLE x (\n  a INT,\n  b INT\n)",
+            "CREATE TABLE x (\r\n  a INT,\r\n\t-- a note\r\n  b INT\r\n)",
+        ] {
+            assert_eq!(
+                normalize_schema_sql(noted),
+                normalize_schema_sql(plain),
+                "{noted}"
+            );
+        }
+        // A comment after SQL on its line, and text inside a literal, stay.
+        assert_ne!(
+            normalize_schema_sql("CREATE TABLE x (\n  a INT, -- a note\n  b INT\n)"),
+            normalize_schema_sql(plain)
+        );
+        assert_ne!(
+            normalize_schema_sql("CREATE TABLE x (a CHECK (a = '\n-- kept\n'))"),
+            normalize_schema_sql("CREATE TABLE x (a CHECK (a = '\n'))")
+        );
+        assert_ne!(
+            normalize_schema_sql("CREATE TABLE x (\"a\n-- kept\" INT)"),
+            normalize_schema_sql("CREATE TABLE x (\"a\n\" INT)")
+        );
+        assert_ne!(
+            normalize_schema_sql("CREATE TABLE x (\n  a INT /* x\n-- kept */\n)"),
+            normalize_schema_sql("CREATE TABLE x (\n  a INT /* x\n */\n)")
+        );
+    }
+
+    /// Profiles made before the rename keep the userscripts table with three
+    /// comment lines in it (SQLite stores CREATE text verbatim); one of them
+    /// named the old product. Such a profile opens, and is left as it is.
+    #[test]
+    fn a_profile_whose_userscripts_table_kept_its_old_comment_still_opens() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        apply(&mut conn, PROFILE).unwrap();
+        let stored = |conn: &Connection| -> String {
+            conn.query_row(
+                "SELECT sql FROM sqlite_schema WHERE name = 'userscripts'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let anchor = "                     source_sha256_v1 BLOB NOT NULL";
+        let sql = stored(&conn);
+        assert_eq!(sql.matches(anchor).count(), 1, "{sql}");
+        let note = [
+            "-- SHA-256(\"previous-userscript-source-v1\" || UTF-8 source).",
+            "-- The versioned name prevents a future digest change",
+            "-- from silently reinterpreting durable bytes.",
+        ]
+        .map(|line| format!("{:21}{line}\n", ""))
+        .concat();
+        let rewrite = |conn: &Connection, sql: &str| {
+            conn.execute_batch("PRAGMA writable_schema = ON").unwrap();
+            conn.execute(
+                "UPDATE sqlite_schema SET sql = ?1 WHERE name = 'userscripts'",
+                [sql],
+            )
+            .unwrap();
+            let version: i64 = conn
+                .query_row("PRAGMA schema_version", [], |row| row.get(0))
+                .unwrap();
+            conn.pragma_update(None, "schema_version", version + 1)
+                .unwrap();
+            conn.execute_batch("PRAGMA writable_schema = OFF").unwrap();
+        };
+        let old = sql.replacen(anchor, &format!("{note}{anchor}"), 1);
+        rewrite(&conn, &old);
+        let latest = PROFILE.last().unwrap().version;
+        assert_eq!(validate_current(&conn, PROFILE).unwrap(), latest);
+        apply(&mut conn, PROFILE).unwrap();
+        assert_eq!(stored(&conn), old, "nothing rewrites a profile");
+        // A change to the schema itself still fails.
+        rewrite(&conn, &old.replacen("BLOB NOT NULL", "BLOB NULL", 1));
+        assert!(validate_current(&conn, PROFILE).is_err());
     }
 
     #[test]

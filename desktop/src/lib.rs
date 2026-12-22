@@ -10702,7 +10702,7 @@ mod tests {
             config
                 .get("productName")
                 .and_then(serde_json::Value::as_str),
-            Some("app.zephium")
+            Some("io.hylla.ro")
         );
         for pointer in [
             "/bundle/linux/deb/desktopTemplate",
@@ -10716,7 +10716,7 @@ mod tests {
         let template = include_str!("../linux/ro.desktop.hbs");
         for exact in [
             "Name=ro",
-            "StartupWMClass=app.zephium",
+            "StartupWMClass=io.hylla.ro",
             "Exec={{exec}} %U",
             "Icon={{icon}}",
         ] {
@@ -11286,9 +11286,9 @@ mod tests {
         let gate = super::UiStartupGate::onboarding_first(onboarding.clone(), browser.clone());
         assert!(gate.permits_navigation(&onboarding));
         for stranger in [
-            "http://zephium-onboarding.localhost/browser.html",
-            "http://user@zephium-onboarding.localhost/onboarding.html",
-            "http://zephium-onboarding.localhost:8080/onboarding.html",
+            "http://ro-onboarding.localhost/browser.html",
+            "http://user@ro-onboarding.localhost/onboarding.html",
+            "http://ro-onboarding.localhost:8080/onboarding.html",
         ] {
             assert!(
                 !gate.permits_navigation(&Url::parse(stranger).unwrap()),
@@ -11449,7 +11449,7 @@ mod tests {
         assert_eq!(directive("style-src"), "'self' 'unsafe-inline'");
         assert_eq!(
             directive("img-src"),
-            "'self' data: zephium-media: http://zephium-media.localhost zephium-preview: http://zephium-preview.localhost"
+            "'self' data: ro-media: http://ro-media.localhost ro-preview: http://ro-preview.localhost"
         );
         assert_eq!(directive("font-src"), "'self' data:");
         // Same-origin workers only: the diagram layout engine runs off the page thread.

@@ -413,7 +413,7 @@ mod tests {
         assert!(!f.target.exists());
         let record_root = f
             .root
-            .join(".zephium-work-recovery")
+            .join(".ro-work-recovery")
             .join(digest(b"move-held"))
             .join(&id);
         assert_eq!(

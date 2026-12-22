@@ -56,7 +56,7 @@ impl ElementSelection {
     pub fn fingerprint(&self) -> super::ContentRuleDigest {
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new();
-        digest.update(b"zephium-element-selection-v1");
+        digest.update(b"ro-element-selection-v1");
         for text in [&self.selector, &self.label] {
             digest.update((text.len() as u64).to_le_bytes());
             digest.update(text.as_bytes());

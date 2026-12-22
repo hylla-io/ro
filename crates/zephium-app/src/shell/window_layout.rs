@@ -210,6 +210,8 @@ impl Shell {
                     })
             })
         });
+        // Work and a page filling the window keep the whole pane.
+        self.hold_page_rounding(win.id, browser_page_active || filling.is_some());
         let applied = self.engine.set_content(win.id, tree, l.content, active);
         self.reconcile_page_permission_placement();
         applied

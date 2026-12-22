@@ -60,10 +60,23 @@ pub struct TabView {
     #[serde(default)]
     #[specta(optional)]
     pub zoom: Option<u16>,
+    /// The common size the page shows at while its room rounds the page
+    /// size; absent when it shows at its whole pane.
+    #[serde(default)]
+    #[specta(optional)]
+    pub rounded_size: Option<PageSizeView>,
     /// Present while the page plays sound, and for as long as it is muted.
     #[serde(default)]
     #[specta(optional)]
     pub audio: Option<TabAudioView>,
+}
+
+/// A page's size in CSS pixels: what it reads as `innerWidth` and
+/// `innerHeight`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PageSizeView {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// The sidebar's player: the media of the tab that most recently started

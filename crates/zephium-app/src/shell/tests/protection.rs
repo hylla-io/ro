@@ -277,3 +277,78 @@ fn a_platform_without_room_protection_offers_and_takes_none() {
     assert_eq!(refused.outcome, OperationOutcome::Rejected);
     assert!(shell.spaces.get(bank).unwrap().protection.is_default());
 }
+
+fn rounded_size(screen: &Screen, id: ItemId) -> Option<zephium_ipc::PageSizeView> {
+    last(screen)
+        .tabs
+        .into_iter()
+        .find(|tab| tab.id == id.to_string())
+        .and_then(|tab| tab.rounded_size)
+}
+
+#[test]
+fn the_size_a_page_is_rounded_to_reaches_its_site_info_until_it_shows_whole_again() {
+    let (mut shell, _engine, screen, _store) = browsed();
+    let tab = active_id(&screen);
+    navigate_and_commit(&mut shell, tab, "shop.example");
+    assert_eq!(rounded_size(&screen, tab), None);
+
+    let rounded = |size| Command::Engine(EngineEvent::PageSizeRounded { id: tab, size });
+    shell.handle(rounded(Some((1400, 1000))));
+    assert_eq!(
+        rounded_size(&screen, tab),
+        Some(zephium_ipc::PageSizeView {
+            width: 1400,
+            height: 1000
+        })
+    );
+    shell.handle(rounded(Some((1200, 900))));
+    assert_eq!(
+        rounded_size(&screen, tab).map(|size| (size.width, size.height)),
+        Some((1200, 900))
+    );
+    shell.handle(rounded(None));
+    assert_eq!(rounded_size(&screen, tab), None);
+
+    // A page the shell does not know keeps nothing.
+    let stranger = ItemId::from(987_654_321);
+    shell.handle(Command::Engine(EngineEvent::PageSizeRounded {
+        id: stranger,
+        size: Some((800, 600)),
+    }));
+    assert!(shell.rounded_size_view(stranger).is_none());
+
+    // A closed page's size is forgotten with it.
+    shell.handle(rounded(Some((1400, 1000))));
+    shell.handle(Command::Close(tab));
+    shell.project_items();
+    assert!(shell.rounded_size_view(tab).is_none());
+}
+
+#[test]
+fn work_keeps_its_page_whole_and_browse_rounds_again() {
+    let (mut shell, engine, screen, _store) = browsed();
+    let tab = active_id(&screen);
+    navigate_and_commit(&mut shell, tab, "work-rounded.example");
+    let window = shell.windows.focused().unwrap().id;
+    let held = |engine: &FakeEngine| engine.held_rounding.lock().unwrap().clone();
+    assert_eq!(
+        held(&engine),
+        [(window, false)],
+        "sent once, then only a change"
+    );
+
+    shell.handle_operation(Command::ShowBrowserPage(Some(crate::BrowserPage::Work)));
+    assert_eq!(shell.active_browser_page(), Some(crate::BrowserPage::Work));
+    assert_eq!(held(&engine).last(), Some(&(window, true)));
+    let sent = held(&engine).len();
+    let _ = shell.relayout();
+    assert_eq!(
+        held(&engine).len(),
+        sent,
+        "an unchanged hold is not sent again"
+    );
+
+    shell.handle_operation(Command::ShowBrowserPage(None));
+    assert_eq!(held(&engine).last(), Some(&(window, false)));
+}

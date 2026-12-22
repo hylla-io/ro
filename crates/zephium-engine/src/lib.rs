@@ -1199,6 +1199,7 @@ impl RetirementGate {
             | event @ EngineEvent::NativeNavigationRefused { id, .. }
             | event @ EngineEvent::ZoomSettled { id, .. }
             | event @ EngineEvent::ZoomGesture { id, .. }
+            | event @ EngineEvent::PageSizeRounded { id, .. }
             | event @ EngineEvent::NativeActionFailed { id, .. }
             | event @ EngineEvent::LoadingChanged { id, .. }
             | event @ EngineEvent::ContentProtectionChanged { id, .. }
@@ -3472,6 +3473,22 @@ impl Engine for WebviewEngine {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(window, motion);
         NativeDispatch::Scheduled
+    }
+
+    fn hold_page_rounding(&self, window: WindowId, held: bool) -> NativeDispatch {
+        #[cfg(target_os = "macos")]
+        {
+            // Queued ahead of the layout that follows it, so that layout
+            // already places the pages by it.
+            NativeDispatch::from_scheduled(self.run(move || {
+                let _ = host::try_with(move |host| host.hold_page_rounding(window, held));
+            }))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (window, held);
+            NativeDispatch::Unsupported
+        }
     }
 
     fn set_drop_indicator(

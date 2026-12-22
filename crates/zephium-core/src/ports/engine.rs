@@ -1068,6 +1068,13 @@ pub trait Engine {
     fn hint_stage_motion(&self, _window: WindowId, _motion: StageMotion) -> NativeDispatch {
         NativeDispatch::Unsupported
     }
+    /// Whether the pages `window` shows keep their whole pane even in a room
+    /// that rounds the page size: true while the window shows Work, whose
+    /// pane the person and its agents size on purpose. Applies from the
+    /// next content layout of `window`.
+    fn hold_page_rounding(&self, _window: WindowId, _held: bool) -> NativeDispatch {
+        NativeDispatch::Unsupported
+    }
     /// Requests an exact page zoom for the current native-view generation.
     /// Queue admission is not application: the authoritative native scale
     /// arrives as [`EngineEvent::ZoomSettled`] carrying the same `request`.
@@ -1896,6 +1903,14 @@ pub enum EngineEvent {
     ZoomGesture {
         id: ItemId,
         scale: f64,
+    },
+    /// The page shows at a common size because its room rounds the page
+    /// size: `size` is its width and height in CSS pixels, what the page
+    /// reads as `innerWidth` and `innerHeight`. None when the page shows at
+    /// its whole pane again. Sent only when it changes.
+    PageSizeRounded {
+        id: ItemId,
+        size: Option<(u32, u32)>,
     },
     /// A reload/history platform call returned an error. An `Ok` call is only
     /// native invocation success, never a claim that navigation completed.

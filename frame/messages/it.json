@@ -915,6 +915,7 @@
   "site_info_hidden_show": "Mostra di nuovo {name}",
   "site_info_hidden_show_all": "Mostra tutto",
   "site_info_zoom": "Zoom pagina",
+  "site_info_page_size_rounded": "Dimensioni della pagina arrotondate per la privacy: {width} × {height}",
   "site_info_clear_data": "Cancella i dati di questo sito…",
   "privacy_popups_help": "Scegli se i siti web possono aprire pop-up.",
   "privacy_clipboard_help": "Scegli se i siti web possono leggere il contenuto degli appunti.",

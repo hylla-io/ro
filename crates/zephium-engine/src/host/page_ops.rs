@@ -44,6 +44,9 @@ impl EngineHost {
         if !succeeded {
             eprintln!("engine: native zoom invocation failed");
         }
+        // A rounded page's size is counted in CSS pixels at its zoom.
+        #[cfg(target_os = "macos")]
+        self.relayout_rounding(id);
         permit.emit(
             &self.sink,
             EngineEvent::ZoomSettled {

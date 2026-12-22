@@ -4,10 +4,10 @@
 // the data folders it made are removed at the end.
 
 import { spawn } from 'node:child_process';
-import { createWriteStream, existsSync, rmSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { CYT_URL, READ_JS, parseCytRead } from './cyt.mjs';
-import { expectedMacUserAgent, probeSet } from './report.mjs';
+import { expectedMacUserAgent, isCommonSize, probeSet } from './report.mjs';
 
 const QA_IDENTIFIER = 'app.zephium.protection-qa';
 const EXECUTABLE = 'zephium-desktop';
@@ -349,8 +349,66 @@ async function trackingCodes(app, server, log) {
   return out;
 }
 
+/** What a page reads about its own size and the screen. */
+export const SIZE_JS = "const v = window.visualViewport; return { inner: [innerWidth, innerHeight], outer: [outerWidth, outerHeight], screen: [screen.width, screen.height], avail: [screen.availWidth, screen.availHeight], dpr: devicePixelRatio, visual: v ? [v.width, v.height, v.scale] : null, media: matchMedia('(width: ' + innerWidth + 'px) and (height: ' + innerHeight + 'px)').matches };";
+
+/** A PNG's width and height in pixels, from its header; null if it is not one. */
+export function pngSize(bytes) {
+  if (!bytes || bytes.length < 24 || bytes.readUInt32BE(12) !== 0x49484452) return null;
+  return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+}
+
+async function readSize(app, server, tag) {
+  const opened = await app.send({ op: 'open', url: `${server.bases.ip}probe?tag=${tag}&light=1`, timeoutMs: 20_000 }, 25_000);
+  if (!opened.tab) return { error: opened.error ?? 'no tab' };
+  const size = await app.eval(opened.tab, SIZE_JS);
+  return { ...size, tab: opened.tab };
+}
+
+/**
+ * The page size a page reads with rounding off, then on through the app
+ * setting (every room left on the app setting follows it), and the window's
+ * own size from a capture, to tell whether outerWidth gives it away. With
+ * rounding still on, `whileOn` runs (the Cover Your Tracks run); then the
+ * setting goes back off.
+ */
+export async function pageSize(app, server, outDir, log, whileOn) {
+  const out = { off: null, on: null, window: null, settledAfterMs: null };
+  const off = await readSize(app, server, 'mac-size-off');
+  if (off.tab) await app.send({ op: 'close', tab: off.tab }, 10_000);
+  out.off = off.error ? null : { ...off, tab: undefined };
+  const started = Date.now();
+  const accepted = await app.send({ op: 'setting', key: 'privacy.round-page-size', value: 'true', timeoutMs: 10_000 }, 15_000);
+  if (!accepted.ok) log(`the page size setting was refused: ${accepted.error}`);
+  // The app applies the setting a few seconds after it accepts it.
+  for (let attempt = 1; attempt <= 10; attempt += 1) {
+    await sleep(1000);
+    const on = await readSize(app, server, `mac-size-on-${attempt}`);
+    if (on.error) continue;
+    if (isCommonSize(on.inner) || attempt === 10) {
+      out.on = { ...on, tab: undefined };
+      out.settledAfterMs = Date.now() - started;
+      const file = 'page-size-rounded.png';
+      const shot = await app.send({ op: 'capture', path: path.join(outDir, file) }, 15_000);
+      if (shot.ok) {
+        out.screenshot = file;
+        const pixels = pngSize(readFileSync(path.join(outDir, file)));
+        const scale = Number.isFinite(on.dpr) && on.dpr > 0 ? on.dpr : 1;
+        if (pixels) out.window = [Math.round(pixels[0] / scale), Math.round(pixels[1] / scale)];
+      }
+      await app.send({ op: 'close', tab: on.tab }, 10_000);
+      break;
+    }
+    await app.send({ op: 'close', tab: on.tab }, 10_000);
+  }
+  if (whileOn) out.whileOn = await whileOn();
+  await app.send({ op: 'setting', key: 'privacy.round-page-size', value: 'false', timeoutMs: 10_000 }, 15_000);
+  log(`checked the rounded page size: ${out.on?.inner?.join(' × ') ?? 'not read'} (off: ${out.off?.inner?.join(' × ') ?? 'not read'})`);
+  return out;
+}
+
 /** One Cover Your Tracks run in an ordinary or a private window. */
-async function coverYourTracks(app, mode, outDir, log) {
+export async function coverYourTracks(app, mode, outDir, log) {
   const started = Date.now();
   const opened = await app.send({ op: 'open', url: CYT_URL, private: mode === 'private', timeoutMs: 60_000 }, 75_000);
   if (!opened.tab) {
@@ -392,7 +450,7 @@ export async function measureMac({ binary, root, server, outDir, label, host, ro
     ro,
     host,
     cyt: { normal: null, private: null, repeatSameVerdicts: null },
-    probes: { userAgent: null, gpc: {}, trackers: { ordinary: null, private: null }, trackingCodes: {} },
+    probes: { userAgent: null, gpc: {}, trackers: { ordinary: null, private: null }, trackingCodes: {}, pageSize: null },
     files: { screenshots: [], log: 'mac-app.log' },
     errors: [],
   };
@@ -444,6 +502,13 @@ export async function measureMac({ binary, root, server, outDir, label, host, ro
     section.files.screenshots = [...section.cyt.normal.screenshots, ...section.cyt.private.screenshots];
     delete section.cyt.normal.screenshots;
     delete section.cyt.private.screenshots;
+
+    const size = await pageSize(app, server, outDir, log, () => coverYourTracks(app, 'rounded', outDir, log));
+    section.cyt.rounded = size.whileOn;
+    delete size.whileOn;
+    section.probes.pageSize = size;
+    section.files.screenshots.push(...section.cyt.rounded.screenshots, ...(size.screenshot ? [size.screenshot] : []));
+    delete section.cyt.rounded.screenshots;
   } catch (error) {
     section.errors.push(timedOut ? 'stopped at the time limit' : String(error.message ?? error));
     log(`Mac part failed: ${error.message ?? error}`);

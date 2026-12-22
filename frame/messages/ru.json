@@ -915,6 +915,7 @@
   "site_info_hidden_show": "Показать {name} снова",
   "site_info_hidden_show_all": "Показать все",
   "site_info_zoom": "Масштаб страницы",
+  "site_info_page_size_rounded": "Размер страницы округлён для конфиденциальности: {width} × {height}",
   "site_info_clear_data": "Очистить данные этого сайта…",
   "privacy_popups_help": "Выберите, могут ли сайты открывать всплывающие окна.",
   "privacy_clipboard_help": "Выберите, могут ли сайты читать содержимое буфера обмена.",

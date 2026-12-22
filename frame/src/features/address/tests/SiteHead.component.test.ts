@@ -15,6 +15,7 @@ function pageOf(over: Partial<SitePage> = {}): SitePage {
     privateWindow: false,
     zoom: null,
     standardZoom: 100,
+    roundedSize: null,
     ...over,
   };
 }

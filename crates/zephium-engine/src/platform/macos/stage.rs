@@ -47,6 +47,10 @@ fn slide((x, y): (f64, f64)) -> (f64, f64) {
 /// How long the pointer rests on a drop target before the page makes room.
 const DROP_DWELL: Duration = Duration::from_millis(450);
 type RatioCallback = Rc<dyn Fn(Pane)>;
+/// Told each page's rounded size in CSS pixels when it changes; None when
+/// the page shows at its whole pane again.
+type PageSizeReport = dyn Fn(ItemId, Option<(u32, u32)>);
+type PageSizeCallback = Rc<PageSizeReport>;
 type StageFailureCallback = Rc<dyn Fn(usize)>;
 const MAX_ASYNC_STAGE_RETRIES: u8 = 4;
 /// How long a concealed page stays in the window. While it is in a window,
@@ -411,6 +415,13 @@ pub struct StageIvars {
     displaced: RefCell<Option<Box<Displaced>>>,
     preview_generation: Cell<u64>,
     on_ratio: RefCell<Option<RatioCallback>>,
+    /// The pages whose room rounds the page size, and whether this window
+    /// keeps every page at its whole pane for now (it shows Work).
+    rounded: RefCell<HashSet<ItemId>>,
+    rounding_held: Cell<bool>,
+    /// The size each rounded page last showed at, as last reported.
+    page_sizes: RefCell<HashMap<ItemId, (u32, u32)>>,
+    on_page_size: RefCell<Option<PageSizeCallback>>,
     on_stage_failure: RefCell<Option<StageFailureCallback>>,
     /// A slide that keeps the wider, older frame until it arrives, and the
     /// frame it then takes. The generation retires a completion whose slide
@@ -507,6 +518,13 @@ define_class!(
             // SAFETY: NSView parent-window access is main-thread confined.
             if self.window().is_none() { self.cancel_split_drag(false); }
         }
+
+        // The stage's own surface (split gaps, a rounded page's margin) does
+        // nothing when pressed; only a divider can be dragged.
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, _event: &NSEvent) {}
+        #[unsafe(method(otherMouseDown:))]
+        fn other_mouse_down(&self, _event: &NSEvent) {}
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
@@ -915,6 +933,77 @@ impl ContentStage {
         }
         if let Ok(mut callback) = self.ivars().on_ratio.try_borrow_mut() {
             *callback = Some(Rc::from(f));
+        }
+    }
+
+    /// Tells `f` each page's rounded size when it changes.
+    pub fn set_on_page_size(&self, f: Box<PageSizeReport>) {
+        if let Ok(mut callback) = self.ivars().on_page_size.try_borrow_mut() {
+            *callback = Some(Rc::from(f));
+        }
+    }
+
+    /// Which pages round their size, and whether the window holds them all
+    /// at their whole pane (Work). Lays nothing out: the next layout uses it.
+    /// True when it changed.
+    pub fn set_rounding(&self, rounded: HashSet<ItemId>, held: bool) -> bool {
+        let Ok(mut current) = self.ivars().rounded.try_borrow_mut() else {
+            return false;
+        };
+        if *current == rounded && self.ivars().rounding_held.get() == held {
+            return false;
+        }
+        *current = rounded;
+        drop(current);
+        self.ivars().rounding_held.set(held);
+        self.bump_layout_epoch();
+        true
+    }
+
+    /// Lays the pages out again where they are, without motion: after a
+    /// rounded page's zoom or its room's choice changed.
+    pub fn relayout(&self) {
+        if self.ivars().stage_retry_terminal.get() {
+            return;
+        }
+        self.bump_layout_epoch();
+        if self.position_panes() && self.ivars().paintable_changed.replace(false) {
+            let _ = self.sync_visibility();
+        }
+    }
+
+    /// Whether `id` is a page this stage rounds now.
+    pub fn rounds(&self, id: ItemId) -> bool {
+        !self.ivars().rounding_held.get()
+            && self
+                .ivars()
+                .rounded
+                .try_borrow()
+                .is_ok_and(|rounded| rounded.contains(&id))
+    }
+
+    /// Reports each page whose rounded size changed since the last layout.
+    fn report_page_sizes(&self, sizes: HashMap<ItemId, (u32, u32)>) {
+        let Ok(mut last) = self.ivars().page_sizes.try_borrow_mut() else {
+            return;
+        };
+        let changes = size_changes(&last, &sizes);
+        *last = sizes;
+        drop(last);
+        if changes.is_empty() {
+            return;
+        }
+        let callback = self
+            .ivars()
+            .on_page_size
+            .try_borrow()
+            .ok()
+            .and_then(|callback| callback.clone());
+        if let Some(callback) = callback {
+            // Called with no guard held: it may re-enter the stage.
+            for (id, size) in changes {
+                callback(id, size);
+            }
         }
     }
 
@@ -2132,6 +2221,8 @@ impl ContentStage {
                 paintable.clear();
                 ivars.paintable_changed.set(changed);
                 ivars.geometry_pending.set(false);
+                drop(paintable);
+                self.report_page_sizes(HashMap::new());
                 return true;
             };
             let gap = ivars.gap.get();
@@ -2141,15 +2232,24 @@ impl ContentStage {
             }
             let region = Rect::new(0.0, 0.0, bounds.size.width, bounds.size.height);
             let mut paintable = HashSet::new();
+            // A page in a room that rounds its size takes a common size,
+            // centred in its pane; the stage's own surface shows around it.
+            let rounded = if ivars.rounding_held.get() {
+                HashSet::new()
+            } else {
+                ivars
+                    .rounded
+                    .try_borrow()
+                    .map(|rounded| rounded.clone())
+                    .unwrap_or_default()
+            };
+            let backing_scale = self.convertSizeToBacking(NSSize::new(1.0, 1.0)).width;
+            let mut sizes = HashMap::new();
             for (id, r) in split::layout(&tree, region, gap) {
                 if let Some(view) = views.get(&id) {
                     if !self.layout_epoch_is_current(epoch) {
                         continue 'attempt;
                     }
-                    let frame = NSRect::new(
-                        NSPoint::new(r.x, bounds.size.height - r.y - r.height),
-                        NSSize::new(r.width, r.height),
-                    );
                     let backing = self.convertSizeToBacking(NSSize::new(r.width, r.height));
                     if rounded_native_size(backing.width, backing.height, 1.0).is_some() {
                         paintable.insert(id);
@@ -2157,6 +2257,19 @@ impl ContentStage {
                     if self.webkit_owns(&view.view) {
                         continue;
                     }
+                    let rounding = rounded
+                        .contains(&id)
+                        .then(|| page_zoom(&view.view))
+                        .flatten()
+                        .map(|zoom| (zoom, backing_scale));
+                    let (page, size) = page_rect(r, rounding);
+                    if let Some(size) = size {
+                        sizes.insert(id, size);
+                    }
+                    let frame = NSRect::new(
+                        NSPoint::new(page.x, bounds.size.height - page.y - page.height),
+                        NSSize::new(page.width, page.height),
+                    );
                     let current = view.view.frame();
                     if !self.layout_epoch_is_current(epoch) {
                         continue 'attempt;
@@ -2198,6 +2311,7 @@ impl ContentStage {
                 if !self.layout_epoch_is_current(epoch) {
                     continue 'attempt;
                 }
+                self.report_page_sizes(sizes);
                 return true;
             }
         }
@@ -3148,6 +3262,50 @@ fn feedback_rect(divider: &Divider, dragging: bool) -> Rect {
     }
 }
 
+/// The page's zoom (1.0 is 100 %), what its CSS pixels are counted in.
+fn page_zoom(view: &NSView) -> Option<f64> {
+    let page = view.downcast_ref::<objc2_web_kit::WKWebView>()?;
+    // SAFETY: a main-thread read of a public WKWebView property.
+    Some(unsafe { page.pageZoom() })
+}
+
+/// Where a page goes in its pane `pane` (top-left origin) and, when it is
+/// rounded, its size in CSS pixels. `rounding` is the page's zoom and the
+/// screen's backing scale when its room rounds the page size; a pane too
+/// small to round, or none, keeps the whole pane.
+fn page_rect(pane: Rect, rounding: Option<(f64, f64)>) -> (Rect, Option<(u32, u32)>) {
+    rounding
+        .and_then(|(zoom, backing)| {
+            zephium_core::letterbox::snap(pane.width, pane.height, zoom, backing, false)
+        })
+        .map_or((pane, None), |snapped| {
+            (
+                zephium_core::letterbox::centred(pane, snapped),
+                Some(snapped.css),
+            )
+        })
+}
+
+/// The pages whose rounded size went from `last` to `now`: a new size, or
+/// None for a page no longer rounded. In id order, so a report is stable.
+fn size_changes(
+    last: &HashMap<ItemId, (u32, u32)>,
+    now: &HashMap<ItemId, (u32, u32)>,
+) -> Vec<(ItemId, Option<(u32, u32)>)> {
+    let mut changes: Vec<_> = last
+        .keys()
+        .filter(|id| !now.contains_key(id))
+        .map(|id| (*id, None))
+        .chain(
+            now.iter()
+                .filter(|(id, size)| last.get(id) != Some(size))
+                .map(|(id, size)| (*id, Some(*size))),
+        )
+        .collect();
+    changes.sort_by_key(|(id, _)| *id);
+    changes
+}
+
 fn same_rect(left: NSRect, right: NSRect) -> bool {
     left.origin.x == right.origin.x
         && left.origin.y == right.origin.y
@@ -3447,5 +3605,86 @@ mod tests {
                 < 1e-12
         );
         assert_eq!(split::layout(&original, region, 8.0), real_layout);
+    }
+
+    #[test]
+    fn a_rounded_page_sits_centred_in_its_pane() {
+        let whole = Rect::new(0.0, 0.0, 1464.0, 1068.0);
+        let mut split_tree = Pane::leaf(ItemId::from(1));
+        split_tree.split(ItemId::from(1), ItemId::from(2), split::Axis::Row, false);
+        let panes = split::layout(&split_tree, whole, 8.0);
+        let (left, right) = (panes[0].1, panes[1].1);
+        assert_eq!((left.width, right.x), (728.0, 736.0));
+        for (name, pane, rounding, want, css) in [
+            (
+                "the measured page area",
+                whole,
+                Some((1.0, 2.0)),
+                Rect::new(32.0, 34.0, 1400.0, 1000.0),
+                Some((1400, 1000)),
+            ),
+            (
+                "a pane in a window that does not start at the origin",
+                Rect::new(100.0, 50.0, 1464.0, 1068.0),
+                Some((1.0, 1.0)),
+                Rect::new(132.0, 84.0, 1400.0, 1000.0),
+                Some((1400, 1000)),
+            ),
+            (
+                "the left of two panes",
+                left,
+                Some((1.0, 2.0)),
+                Rect::new(14.0, 34.0, 700.0, 1000.0),
+                Some((700, 1000)),
+            ),
+            (
+                "the right of two panes keeps the gap",
+                right,
+                Some((1.0, 2.0)),
+                Rect::new(750.0, 34.0, 700.0, 1000.0),
+                Some((700, 1000)),
+            ),
+            (
+                "zoomed to 110 %",
+                whole,
+                Some((1.1, 2.0)),
+                Rect::new(72.0, 39.0, 1320.0, 990.0),
+                Some((1200, 900)),
+            ),
+            ("a room that does not round", whole, None, whole, None),
+            (
+                "a pane too small to round",
+                Rect::new(0.0, 0.0, 300.0, 150.0),
+                Some((1.0, 2.0)),
+                Rect::new(0.0, 0.0, 300.0, 150.0),
+                None,
+            ),
+            (
+                "a zoom that is no number",
+                whole,
+                Some((f64::NAN, 2.0)),
+                whole,
+                None,
+            ),
+        ] {
+            assert_eq!(page_rect(pane, rounding), (want, css), "{name}");
+            // The page never leaves its pane.
+            assert!(want.x >= pane.x && want.y >= pane.y, "{name}");
+            assert!(want.x + want.width <= pane.x + pane.width, "{name}");
+            assert!(want.y + want.height <= pane.y + pane.height, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_a_page_whose_rounded_size_changed_is_reported() {
+        let (a, b, c) = (ItemId::from(1), ItemId::from(2), ItemId::from(3));
+        let sizes = |list: &[(ItemId, (u32, u32))]| list.iter().copied().collect::<HashMap<_, _>>();
+        let last = sizes(&[(a, (1400, 1000)), (b, (700, 1000))]);
+        assert!(size_changes(&last, &last).is_empty(), "nothing moved");
+        assert_eq!(
+            size_changes(&last, &sizes(&[(a, (1200, 1000)), (c, (450, 800))])),
+            [(a, Some((1200, 1000))), (b, None), (c, Some((450, 800)))]
+        );
+        assert_eq!(size_changes(&last, &HashMap::new()), [(a, None), (b, None)]);
     }
 }

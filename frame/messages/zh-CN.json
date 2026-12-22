@@ -915,6 +915,7 @@
   "site_info_hidden_show": "重新显示 {name}",
   "site_info_hidden_show_all": "显示全部",
   "site_info_zoom": "页面缩放",
+  "site_info_page_size_rounded": "为保护隐私已取整页面尺寸：{width} × {height}",
   "site_info_clear_data": "清除此网站的数据…",
   "privacy_popups_help": "选择网站是否可以打开弹出式窗口。",
   "privacy_clipboard_help": "选择网站是否可以读取剪贴板内容。",

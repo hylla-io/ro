@@ -398,6 +398,8 @@ pub(crate) struct FakeEngine {
         Mutex<Vec<(ItemId, zephium_core::protection::EffectiveProtection)>>,
     /// Each later protection sent to a view, in order.
     pub(super) set_protection: Mutex<Vec<(ItemId, zephium_core::protection::EffectiveProtection)>>,
+    /// Each window told whether its pages keep their whole pane, in order.
+    pub(super) held_rounding: Mutex<Vec<(WindowId, bool)>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -592,6 +594,10 @@ impl Engine for FakeEngine {
         protection: zephium_core::protection::EffectiveProtection,
     ) -> NativeDispatch {
         self.set_protection.lock().unwrap().push((id, protection));
+        NativeDispatch::Scheduled
+    }
+    fn hold_page_rounding(&self, window: WindowId, held: bool) -> NativeDispatch {
+        self.held_rounding.lock().unwrap().push((window, held));
         NativeDispatch::Scheduled
     }
     fn has_room_protection(&self) -> bool {

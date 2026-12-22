@@ -641,6 +641,7 @@ impl Shell {
                 succeeded,
             } => self.on_zoom_settled(id, request, applied_scale, succeeded),
             EngineEvent::ZoomGesture { id, scale } => self.on_zoom_gesture(id, scale),
+            EngineEvent::PageSizeRounded { id, size } => self.on_page_size_rounded(id, size),
             EngineEvent::NativeActionFailed { id, action } => {
                 if self.items.tab(id).is_some_and(TabState::has_view) {
                     let action = match action {
@@ -890,6 +891,7 @@ impl Shell {
             | EngineEvent::NavigationFailureReported { id, .. }
             | EngineEvent::ZoomSettled { id, .. }
             | EngineEvent::ZoomGesture { id, .. }
+            | EngineEvent::PageSizeRounded { id, .. }
             | EngineEvent::NativeActionFailed { id, .. }
             | EngineEvent::LoadingChanged { id, .. }
             | EngineEvent::ContentProtectionChanged { id, .. }

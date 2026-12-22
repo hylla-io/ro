@@ -61,4 +61,7 @@ export type SitePage = {
   /** The page's own zoom, once it has one, and what pages show at otherwise. */
   zoom: number | null;
   standardZoom: number;
+  /** The common size the page shows at while its room rounds the page size,
+   *  in CSS pixels; null when it shows at its whole pane. */
+  roundedSize: { width: number; height: number } | null;
 };

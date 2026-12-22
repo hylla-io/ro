@@ -915,6 +915,7 @@
   "site_info_hidden_show": "{name} 다시 표시",
   "site_info_hidden_show_all": "모두 보기",
   "site_info_zoom": "페이지 확대/축소",
+  "site_info_page_size_rounded": "개인정보 보호를 위해 페이지 크기를 반올림함: {width} × {height}",
   "site_info_clear_data": "이 사이트의 데이터 지우기…",
   "privacy_popups_help": "웹사이트가 팝업을 열 수 있을지 고르세요.",
   "privacy_clipboard_help": "웹사이트가 클립보드 내용을 읽을 수 있을지 고르세요.",

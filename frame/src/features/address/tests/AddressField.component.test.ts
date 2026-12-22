@@ -292,6 +292,7 @@ test("the trailing controls are told about a secure web page, with nothing wrong
     privateWindow: false,
     zoom: null,
     standardZoom: 100,
+    roundedSize: null,
   });
 });
 
@@ -316,6 +317,17 @@ test("the page's zoom is passed on with what pages show at by default", async ()
   const { screen } = await trailed({ zoom: 125 });
   await expect.poll(() => told(screen).zoom).toBe(125);
   expect(told(screen).standardZoom).toBe(110);
+});
+
+test("the size a rounded page shows at is passed on, and taken back when it shows whole", async () => {
+  const { screen } = await trailed({ rounded_size: { width: 1400, height: 1000 } });
+  await expect.poll(() => told(screen).roundedSize).toEqual({ width: 1400, height: 1000 });
+  emitNativeEvent("tabChanged", {
+    ...tabs.activeTab()!,
+    projection_revision: stamp(),
+    rounded_size: undefined,
+  });
+  await expect.poll(() => told(screen).roundedSize).toBeNull();
 });
 
 test("a camera in use is told too", async () => {

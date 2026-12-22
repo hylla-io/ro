@@ -915,6 +915,7 @@
   "site_info_hidden_show": "Afficher {name} de nouveau",
   "site_info_hidden_show_all": "Tout afficher",
   "site_info_zoom": "Zoom de la page",
+  "site_info_page_size_rounded": "Taille de la page arrondie pour la confidentialité : {width} × {height}",
   "site_info_clear_data": "Effacer les données de ce site…",
   "privacy_popups_help": "Choisissez si les sites Web peuvent ouvrir des fenêtres contextuelles.",
   "privacy_clipboard_help": "Choisissez si les sites Web peuvent lire le contenu du presse-papiers.",

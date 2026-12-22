@@ -95,6 +95,15 @@ pub struct Exchanged {
     pub unreadable: usize,
 }
 
+/// What one exchange sends, from [`Member::offer`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// The bytes to send.
+    pub body: Vec<u8>,
+    /// How many records they carry.
+    pub records: usize,
+}
+
 /// One device's part in the household.
 #[derive(Clone, Debug)]
 pub struct Member {
@@ -156,6 +165,17 @@ impl Member {
         peer: &DeviceId,
         timeout: Duration,
     ) -> Result<Exchanged, ExchangeError> {
+        let offer = self.offer(peer)?;
+        let answer = net.call(peer, EXCHANGE_PATH, &offer.body, timeout)?;
+        self.take_answer(clock, peer, &offer, &answer)
+    }
+
+    /// The first half of [`Member::exchange`]: what to send `peer`. Send
+    /// [`Offer::body`] to [`EXCHANGE_PATH`] on `peer`, then hand the answer
+    /// to [`Member::take_answer`]. Split this way, an application that
+    /// shares its member between threads holds no lock while the network
+    /// works; edits and answers made in between are kept.
+    pub fn offer(&self, peer: &DeviceId) -> Result<Offer, ExchangeError> {
         if *peer == self.me {
             return Err(ExchangeError::Itself);
         }
@@ -164,11 +184,24 @@ impl Member {
         }
         let they_saw = self.peers.get(peer).cloned().unwrap_or_default();
         let offer = self.household.since(&they_saw);
-        let body = Message::new(self.household.seen(), &offer).encode();
-        let answer = net.call(peer, EXCHANGE_PATH, &body, timeout)?;
-        let (seen, records, unreadable) = Message::decode(&answer)?;
+        Ok(Offer {
+            body: Message::new(self.household.seen(), &offer).encode(),
+            records: offer.len(),
+        })
+    }
+
+    /// The second half of [`Member::exchange`]: takes in `peer`'s answer
+    /// to `offer`.
+    pub fn take_answer(
+        &mut self,
+        clock: &dyn Clock,
+        peer: &DeviceId,
+        offer: &Offer,
+        answer: &[u8],
+    ) -> Result<Exchanged, ExchangeError> {
+        let (seen, records, unreadable) = Message::decode(answer)?;
         let mut done = Exchanged {
-            sent: offer.len(),
+            sent: offer.records,
             unreadable,
             ..Exchanged::default()
         };
@@ -314,6 +347,42 @@ mod tests {
             a.exchange(&net, &clock, &studio, Duration::from_secs(1)),
             Err(ExchangeError::Itself)
         );
+    }
+
+    #[test]
+    fn an_exchange_split_in_two_keeps_what_came_in_between() {
+        let clock = Fixed(Cell::new(1_000_000));
+        let (studio, air) = (id("studio"), id("air"));
+        let mut a = Member::new(studio.clone(), Household::new());
+        let mut b = Member::new(air.clone(), Household::new());
+        a.edit(&clock, Key::Usual, json!(["studio"])).unwrap();
+        b.edit(
+            &clock,
+            Key::Device(air.clone(), DeviceField::Name),
+            json!("Air"),
+        )
+        .unwrap();
+        let offer = a.offer(&air).unwrap();
+        assert_eq!(offer.records, 1);
+        // While the call is out, Studio makes another edit.
+        clock.0.set(1_000_001);
+        a.edit(
+            &clock,
+            Key::Device(studio.clone(), DeviceField::Name),
+            json!("Studio"),
+        )
+        .unwrap();
+        let (answer, _) = b.answer(&clock, &studio, &offer.body).unwrap();
+        let done = a.take_answer(&clock, &air, &offer, &answer).unwrap();
+        assert_eq!((done.sent, done.kept.len()), (1, 1));
+        assert_eq!(
+            a.household().records().count(),
+            3,
+            "the edit in between stays"
+        );
+        assert_eq!(a.offer(&studio), Err(ExchangeError::Itself));
+        // The next offer carries only the edit Air has not seen.
+        assert_eq!(a.offer(&air).unwrap().records, 1);
     }
 
     #[test]

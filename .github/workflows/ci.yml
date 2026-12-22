@@ -213,6 +213,10 @@ jobs:
       - run: cargo test --locked --manifest-path crates/hushall/Cargo.toml --no-default-features
       - run: cargo test --locked --manifest-path crates/hushall/Cargo.toml --all-features
       - run: cargo clippy --locked -p hushall-auth -p hushall --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --manifest-path crates/hushall-http/Cargo.toml
+      # The household bench's first level: six nodes as processes on loopback.
+      - run: cargo test --locked --manifest-path crates/hushall-node/Cargo.toml
+      - run: cargo clippy --locked -p hushall-http -p hushall-node --all-targets -- -D warnings
 
   macos:
     name: Rust (macOS)

@@ -15,7 +15,25 @@ use toml::Value;
 const CRATES: &[(&str, &[&str])] = &[
     ("hushall-auth", &["base64", "ring", "thiserror", "zeroize"]),
     ("hushall", &["serde", "serde_json", "thiserror"]),
+    (
+        "hushall-http",
+        &["hushall", "hushall-auth", "serde_json", "zeroize"],
+    ),
+    (
+        "hushall-node",
+        &[
+            "hushall",
+            "hushall-auth",
+            "hushall-http",
+            "serde",
+            "serde_json",
+            "zeroize",
+        ],
+    ),
 ];
+
+/// The bench node: a test program that no application may build in or ship.
+const NODE: &str = "hushall-node";
 
 const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 
@@ -65,6 +83,96 @@ pub(crate) fn check(repository: &Path) -> Result<(), String> {
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
             validate_source(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    node_never_ships(repository)
+}
+
+/// hushall-node is never published, no other manifest depends on it, and
+/// no app bundle names it.
+fn node_never_ships(repository: &Path) -> Result<(), String> {
+    let manifest = std::fs::read_to_string(repository.join("crates").join(NODE).join("Cargo.toml"))
+        .map_err(|e| format!("cannot read crates/{NODE}/Cargo.toml: {e}"))?;
+    validate_node_unpublished(&manifest)?;
+    let mut manifests = vec![
+        repository.join("Cargo.toml"),
+        repository.join("desktop/Cargo.toml"),
+        repository.join("xtask/Cargo.toml"),
+    ];
+    for entry in std::fs::read_dir(repository.join("crates"))
+        .map_err(|e| format!("cannot read crates: {e}"))?
+    {
+        let entry = entry.map_err(|e| format!("cannot read crates: {e}"))?;
+        if !entry.file_name().to_string_lossy().starts_with("hushall") {
+            manifests.push(entry.path().join("Cargo.toml"));
+        }
+    }
+    for path in manifests.iter().filter(|path| path.is_file()) {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        validate_not_depending_on_node(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    for entry in std::fs::read_dir(repository.join("desktop"))
+        .map_err(|e| format!("cannot read desktop: {e}"))?
+    {
+        let path = entry
+            .map_err(|e| format!("cannot read desktop: {e}"))?
+            .path();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.starts_with("tauri") && name.ends_with(".json") {
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            if text.contains(NODE) {
+                return Err(format!(
+                    "{} bundles {NODE}, a bench program",
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_node_unpublished(source: &str) -> Result<(), String> {
+    let manifest: Value = toml::from_str(source)
+        .map_err(|e| format!("crates/{NODE}/Cargo.toml is not valid TOML: {e}"))?;
+    match manifest.get("package").and_then(|p| p.get("publish")) {
+        Some(Value::Boolean(false)) => Ok(()),
+        _ => Err(format!("crates/{NODE} must say publish = false")),
+    }
+}
+
+fn validate_not_depending_on_node(source: &str) -> Result<(), String> {
+    let manifest: Value = toml::from_str(source).map_err(|e| format!("not valid TOML: {e}"))?;
+    fn collect<'a>(holder: &'a Value, tables: &mut Vec<&'a toml::Table>) {
+        for table in DEPENDENCY_TABLES {
+            if let Some(deps) = holder.get(table).and_then(Value::as_table) {
+                tables.push(deps);
+            }
+        }
+    }
+    let mut tables: Vec<&toml::Table> = Vec::new();
+    collect(&manifest, &mut tables);
+    if let Some(workspace) = manifest.get("workspace") {
+        collect(workspace, &mut tables);
+    }
+    if let Some(targets) = manifest.get("target").and_then(Value::as_table) {
+        for target in targets.values() {
+            collect(target, &mut tables);
+        }
+    }
+    for deps in tables {
+        for (key, spec) in deps {
+            let package = spec
+                .get("package")
+                .and_then(Value::as_str)
+                .unwrap_or(key.as_str());
+            if key == NODE || package == NODE {
+                return Err(format!("depends on {NODE}, a bench program"));
+            }
         }
     }
     Ok(())
@@ -193,6 +301,8 @@ mod tests {
 
     const AUTH: &str = include_str!("../../crates/hushall-auth/Cargo.toml");
     const CORE: &str = include_str!("../../crates/hushall/Cargo.toml");
+    const HTTP: &str = include_str!("../../crates/hushall-http/Cargo.toml");
+    const NODE_MANIFEST: &str = include_str!("../../crates/hushall-node/Cargo.toml");
 
     fn allowed(name: &str) -> &'static [&'static str] {
         CRATES.iter().find(|(n, _)| *n == name).unwrap().1
@@ -208,6 +318,11 @@ mod tests {
     fn a_manifest_that_reaches_outside_is_refused() {
         validate_manifest("hushall", allowed("hushall"), CORE).unwrap();
         validate_manifest("hushall-auth", allowed("hushall-auth"), AUTH).unwrap();
+        validate_manifest("hushall-http", allowed("hushall-http"), HTTP).unwrap();
+        validate_manifest("hushall-node", allowed("hushall-node"), NODE_MANIFEST).unwrap();
+        let outside = HTTP.replace("path = \"../hushall\",", "path = \"../ro-sync\",");
+        assert_ne!(outside, HTTP);
+        assert!(validate_manifest("hushall-http", allowed("hushall-http"), &outside).is_err());
         let deps = "[dependencies]\n";
         let json = "serde_json = \"=1.0.157\"";
         let cases = [
@@ -231,6 +346,29 @@ mod tests {
                 validate_manifest("hushall", allowed("hushall"), &manifest).is_err(),
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn the_bench_node_is_never_published_built_in_or_bundled() {
+        validate_node_unpublished(NODE_MANIFEST).unwrap();
+        assert!(
+            validate_node_unpublished(&NODE_MANIFEST.replace("publish = false\n", "")).is_err()
+        );
+        assert!(validate_node_unpublished(
+            &NODE_MANIFEST.replace("publish = false", "publish = true")
+        )
+        .is_err());
+        let app = "[package]\nname = \"app\"\n[dependencies]\nhushall-http = \"=0.1.0\"\n";
+        validate_not_depending_on_node(app).unwrap();
+        for manifest in [
+            format!("{app}hushall-node = {{ path = \"../hushall-node\" }}\n"),
+            format!("{app}node = {{ package = \"hushall-node\", version = \"=0.1.0\" }}\n"),
+            format!("{app}[dev-dependencies]\nhushall-node = \"=0.1.0\"\n"),
+            format!("{app}[target.'cfg(unix)'.dependencies]\nhushall-node = \"=0.1.0\"\n"),
+            "[workspace]\n[workspace.dependencies]\nhushall-node = { path = \"crates/hushall-node\" }\n".to_owned(),
+        ] {
+            assert!(validate_not_depending_on_node(&manifest).is_err(), "{manifest}");
         }
     }
 

@@ -1,0 +1,52 @@
+# hushall-node
+
+A headless member of a hushåll household, and the bench that runs several of them on one computer.
+It is a test program: it is never published (`publish = false`) and never shipped in an application.
+The workspace check `cargo xtask check-hushall-boundary` refuses any other manifest that depends on it, and any app bundle that names it.
+
+## The node
+
+`hushall-node` is one device: its household on disk (a JSON file, written then renamed), a household listener (hushall-http), and two threads.
+One thread exchanges with each peer it knows, every tick.
+The other follows the runs this device asked for, and starts the next attempt on the next computer when a runner stops or goes silent past the takeover time.
+Its runner is a counting runner: it counts to a number, one step at a time, and checks its lease before each step.
+Before it starts anyone's work, it reads the device list: a removed device, a device that never joined, or one with no grant gets no work.
+
+```text
+hushall-node --id ID --control ADDR --state DIR [--listen ADDR] [--loopback]
+             [--clock-offset-ms N] [--lease-ms N] [--step-ms N] [--tick-ms N]
+             [--call-timeout-ms N] [--probe-timeout-ms N]
+             [--ability WORD]... [--peer ID=HOST:PORT]...
+hushall-node ctl --state DIR PATH     (body on stdin, answer on stdout)
+```
+
+A node without `--listen` only calls, as a phone does.
+The control listener binds loopback only, and every control call is signed with a key the node writes to its state folder.
+Closing the lid (`/control/lid`) stops the node's monotonic clock, as sleep does on macOS and Linux; a process stopped by a signal, or a paused container, keeps it running otherwise.
+
+## The bench
+
+One list of scenarios, two kinds of machines:
+
+```sh
+cargo xtask hushall-bench loopback   # processes on 127.0.0.1, ports the system picks; about 5 s
+cargo xtask hushall-bench docker     # Linux containers on one Docker network; under a minute warm
+```
+
+The devices: Studio, Air and Cloud (computers), an iPhone (calls only), Late (clock 10 minutes slow) and Fast (clock 10 minutes fast).
+
+1. Join and converge: the devices whose clocks agree hold the same household.
+2. The runner sleeps: Studio's lid closes and its process stops (SIGSTOP to the bench's own child, or `docker pause`). The iPhone starts the run again on Air, the next computer in the order, and says Studio was down.
+3. The woken runner stops as slept before another step: no step of Studio's attempt comes after its lease ended, or after Air's first step.
+4. A partition heals to one winner: Cloud goes offline (its listener closes, or `docker network disconnect`), two devices set the same runner apart, and after the cut heals every device keeps the later edit.
+5. A clock ten minutes off is heard: its signed calls get the other's time and go through. A slow clock holds back what it cannot place, and catches up once set right. What a fast clock wrote waits until the other clocks come within two minutes of it.
+6. A removal spreads: the iPhone removes Cloud; every other device learns it; Cloud's exchange is refused, and Studio will not start work for it.
+
+Every wait is a bound on polling a node's own report, never a sleep that hopes.
+The loopback level also runs as the integration test `tests/it/loopback.rs` (Unix only: it needs SIGSTOP).
+The Docker level builds the node inside the image (`bench/Dockerfile`, base images pinned by digest), so no cross toolchain is needed. The network's addresses lie in Tailscale's range, so the nodes keep the product's tailnet rule.
+Everything the bench starts, it removes: processes by their exact id, and the containers, network and image by name.
+
+## Licence
+
+MPL-2.0, as the repository.

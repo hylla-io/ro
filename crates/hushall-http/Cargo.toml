@@ -1,0 +1,21 @@
+[package]
+name = "hushall-http"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "MPL-2.0"
+description = "The devices of one household over plain HTTP/1.1: signed calls, a small listener, bounds on every size and wait"
+readme = "README.md"
+keywords = ["household", "http", "devices"]
+
+# Every dependency is pinned exactly here, not inherited from a workspace, so
+# this crate builds the same when it leaves for its own repository. The
+# workspace check `check-hushall-boundary` holds the allowed list.
+[dependencies]
+hushall = { path = "../hushall", version = "=0.1.0" }
+hushall-auth = { path = "../hushall-auth", version = "=0.1.0" }
+serde_json = "=1.0.157"
+zeroize = "=1.9.2"
+
+[dev-dependencies]
+hushall = { path = "../hushall", version = "=0.1.0", features = ["system-clock"] }

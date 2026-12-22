@@ -1,0 +1,8 @@
+# The build context is the repository root; only these go in.
+*
+!Cargo.lock
+!crates/hushall-auth
+!crates/hushall
+!crates/hushall-http
+!crates/hushall-node
+**/target

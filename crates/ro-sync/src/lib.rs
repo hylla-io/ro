@@ -17,6 +17,8 @@
 //! - [`client`]: the phone side: pairing links, one sync run, deletions.
 //! - [`link`]: linking a new device by a code that waits for it.
 //! - [`identity`]: a device's lasting id, chosen name, kind and role.
+//! - [`household`]: the computers that joined each other, their devices, and
+//!   which computer keeps the rooms.
 //! - [`qr`]: the QR code a link is shown as, drawn here with no network.
 //! - `server` (macOS): the listener on the Mac's tailnet addresses.
 //!
@@ -37,6 +39,7 @@ use ro_core::ports::store::Store;
 pub mod auth;
 pub mod client;
 mod history;
+pub mod household;
 mod http;
 pub mod hub;
 pub mod identity;

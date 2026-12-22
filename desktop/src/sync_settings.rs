@@ -27,6 +27,15 @@ pub(crate) fn start(app: tauri::AppHandle, store: ro_sync::SharedStore, data_dir
     let _ = DATA_DIR.set(data_dir.to_path_buf());
     let library = sync_library::ShellLibrary::install(app);
     ro_sync::server::start_with_library(store, data_dir, Some(library));
+    sync_household::start();
+}
+
+/// Where no hub runs, keeps the sync state for `data_dir` all the same, so
+/// this computer can join a Mac and list the household. It never listens.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn start_joiner(data_dir: &Path) {
+    let _ = DATA_DIR.set(data_dir.to_path_buf());
+    sync_household::start();
 }
 
 pub(crate) fn sidecar() -> Option<Sidecar> {
@@ -72,7 +81,6 @@ pub(crate) fn system_name() -> String {
 
 /// The name this computer shows its devices: the one its person chose, or
 /// its system name.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn this_computer_name(sidecar: &Sidecar) -> String {
     identity::shown_name(sidecar.own_name().ok().flatten().as_deref(), &system_name())
 }
@@ -179,6 +187,19 @@ pub(crate) struct SyncStatus {
     /// another device becomes an unloaded open tab here, and a space goes
     /// only when it is empty. Off by default: deletes sync.
     pub(crate) careful_deletes: bool,
+    /// Devices can link to this computer: it listens (a Mac). Elsewhere it
+    /// can only join a Mac.
+    pub(crate) hosts: bool,
+    /// The computer that keeps your rooms, by name; None while no computer
+    /// does for another device.
+    pub(crate) keeper: Option<String>,
+    /// This computer joined another and keeps its own rooms: rooms are not
+    /// shared between computers yet.
+    pub(crate) own_rooms: bool,
+    /// Devices the household lists that are not linked here.
+    pub(crate) others: Vec<sync_household::SyncOther>,
+    /// Whole minutes this computer's clock is off by, when more than two.
+    pub(crate) clock_off_minutes: Option<u32>,
 }
 
 impl SyncStatus {
@@ -194,6 +215,11 @@ impl SyncStatus {
             suggested_name: String::new(),
             full: false,
             careful_deletes: false,
+            hosts: false,
+            keeper: None,
+            own_rooms: false,
+            others: Vec::new(),
+            clock_off_minutes: None,
         }
     }
 }
@@ -271,6 +297,11 @@ fn view(
         suggested_name: ro_sync::link::suggest_name(names),
         full: devices.len() >= ro_sync::sidecar::MAX_DEVICES,
         careful_deletes: false,
+        hosts: cfg!(target_os = "macos"),
+        keeper: None,
+        own_rooms: false,
+        others: Vec::new(),
+        clock_off_minutes: None,
     }
 }
 
@@ -282,18 +313,33 @@ fn status_now() -> SyncStatus {
     let (Ok(enabled), Ok(devices)) = (sidecar.enabled(), sidecar.devices()) else {
         return SyncStatus::unavailable();
     };
+    let linked: std::collections::HashSet<String> = devices
+        .iter()
+        .filter(|device| device.linked())
+        .map(|device| device.id.clone())
+        .collect();
+    let household = sync_household::view(&sidecar, &linked);
+    let mut known = Known::read(&sidecar);
+    // A computer that joined says its own name and kind.
+    for (id, (name, kind)) in &household.computers {
+        if let Some(name) = name {
+            known.names.insert(id.clone(), name.clone());
+        }
+        if let Some(kind) = kind {
+            known.kinds.insert(id.clone(), kind.clone());
+        }
+    }
     SyncStatus {
+        keeper: household.keeper,
+        own_rooms: household.own_rooms,
+        others: household.others,
+        clock_off_minutes: household.clock_off_minutes,
         careful_deletes: sidecar.careful_deletes().unwrap_or(false),
         computer: Some(computer_of(
             sidecar.own_name().ok().flatten(),
             &system_name(),
         )),
-        ..view(
-            enabled,
-            &devices,
-            &Known::read(&sidecar),
-            &tailnet::status(),
-        )
+        ..view(enabled, &devices, &known, &tailnet::status())
     }
 }
 
@@ -645,7 +691,8 @@ pub(crate) async fn sync_link_cancel(caller: WebviewWindow, device_id: String) -
     .unwrap_or(false)
 }
 
-/// Unlinks a device: it can no longer sync until linked again.
+/// Removes a device: one linked here can no longer sync until linked
+/// again, and every computer in the household stops answering it.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_device_remove(caller: WebviewWindow, device_id: String) -> bool {
@@ -656,10 +703,7 @@ pub(crate) async fn sync_device_remove(caller: WebviewWindow, device_id: String)
         let Some(sidecar) = sidecar() else {
             return false;
         };
-        let known = sidecar
-            .devices()
-            .is_ok_and(|devices| devices.iter().any(|device| device.id == device_id));
-        let removed = known && sidecar.revoke(&device_id).unwrap_or(0) > 0;
+        let removed = sync_household::remove(&sidecar, &device_id);
         rescan();
         removed
     })

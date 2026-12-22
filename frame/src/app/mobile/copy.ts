@@ -160,12 +160,12 @@ export const copy = {
   connectionCapReached: "A daily cap is reached. Requests start again at midnight.",
   connectionRemoveConfirm: (name: string, applet: string) =>
     `Remove ${name}? ${applet} can no longer use it, and its key is deleted from this device.`,
-  sync: "Sync with your Mac",
+  sync: "Your devices",
   syncHelp:
     "History, rooms and open tabs sync with ro on your Mac over Tailscale. Nothing goes through a cloud.",
   pairTitle: "Pair with your Mac",
   pairScan:
-    "On your Mac: ro → Settings → Sync → Link a device. Then scan the code it shows, here or with the Camera app.",
+    "On your Mac: ro → Settings → Your devices → Add a device. Then scan the code it shows, here or with the Camera app.",
   scanCode: "Scan code",
   pairingWith: (mac: string) => `Pairing with ${mac}`,
   codeLabel: (code: string) => `Code ${[...code.replace(/\s/gu, "")].join(" ")}`,
@@ -233,6 +233,9 @@ export const copy = {
   devices: "Devices",
   showDevice: (name: string) => `${name}`,
   seen: (when: string) => `Seen ${when}`,
+  /** A device's kind and how it stands, in words: "Mac · Seen 5 min ago". */
+  deviceLine: (kind: string, state: string) => (kind ? `${kind} · ${state}` : state),
+  keepsRooms: (mac: string) => `${mac} keeps your rooms.`,
   noTabsOpen: "No tabs open.",
   otherSpace: "Other",
   spaceOnDevice: (space: string, device: string) => `${space} on ${device}`,
@@ -264,7 +267,7 @@ export const copy = {
   cannotDelete: (name: string) => `“${name}” cannot be deleted`,
   lastSpace: "It is your only room. Every device keeps at least one.",
   notEmpty: (items: number, tabs: number) =>
-    `Careful deletes is on, so only an empty room can be deleted. This one still has ${count(items, "kept page", "kept pages")} and ${count(tabs, "tab", "tabs")} here. Remove them first, or turn careful deletes off in Settings › Sync.`,
+    `Careful deletes is on, so only an empty room can be deleted. This one still has ${count(items, "kept page", "kept pages")} and ${count(tabs, "tab", "tabs")} here. Remove them first, or turn careful deletes off in Settings › Your devices.`,
   spreadsTo: (devices: readonly string[]) =>
     devices.length
       ? `It is removed on all your linked devices: ${devices.join(", ")}.`
@@ -279,7 +282,7 @@ export const copy = {
       .replace(/^./u, (first) => first.toUpperCase())
       .replace(/.$/u, (last) => `${last}.`),
   restoreHint: (days: number) =>
-    `You can restore it for ${days} days from Settings › Sync › Recently removed.`,
+    `You can restore it for ${days} days from Settings › Your devices › Recently removed.`,
   careful: "Careful deletes",
   carefulHelp:
     "On: a page or room removed on another device stays here as an open tab, and only an empty room can be deleted. Off: a delete on any device removes it everywhere, after a warning. Every linked device shares this setting.",

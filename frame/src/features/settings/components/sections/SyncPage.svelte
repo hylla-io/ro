@@ -4,6 +4,7 @@
     commands,
     type SyncDevice,
     type SyncLinkRequest,
+    type SyncOther,
     type SyncRemoved,
     type SyncStatus,
   } from "$shared/ipc/bindings";
@@ -14,14 +15,25 @@
   import SettingsGroup from "$shared/ui/SettingsGroup";
   import SettingsRow from "$shared/ui/SettingsRow";
   import Switch from "$shared/ui/Switch";
+  import Add01Icon from "@hugeicons/core-free-icons/Add01Icon";
+  import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
+  import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
   import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
   import Link01Icon from "@hugeicons/core-free-icons/Link01Icon";
   import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
   import AccountDialog from "../account/AccountDialog.svelte";
   import * as m from "$shared/i18n/messages";
   import ComputerName from "../sync/ComputerName.svelte";
+  import JoinDialog from "../sync/JoinDialog.svelte";
   import LinkDialog from "../sync/LinkDialog.svelte";
-  import { ago, kindLabel, syncCopy as copy } from "../../lib/sync";
+  import {
+    AWAKE_SECONDS,
+    ago,
+    agoIn,
+    isComputer,
+    kindLabel,
+    syncCopy as copy,
+  } from "../../lib/sync";
 
   // Tailscale can change behind ro's back: read on open, when the
   // window comes back, and on Check again; never on a timer.
@@ -30,7 +42,10 @@
   let switching = $state(false);
   let carefulSwitching = $state(false);
   let linking = $state(false);
-  let removing = $state.raw<SyncDevice | null>(null);
+  let joining = $state(false);
+  // A device linked here, or one the household lists elsewhere: removing
+  // that one takes it off every computer.
+  let removing = $state.raw<{ id: string; name: string; everywhere: boolean } | null>(null);
   let removePending = $state(false);
   let removeFailed = $state(false);
   let deciding = $state<string | null>(null);
@@ -131,7 +146,12 @@
     deciding = request.id;
     const result = await commands.syncLinkApprove(request.id).catch(() => "gone" as const);
     deciding = null;
-    if (result === "approved") notices.show(copy.approved(request.name));
+    if (result === "approved")
+      notices.show(
+        isComputer(request.model)
+          ? m.sync_allowed({ name: request.name })
+          : copy.approved(request.name),
+      );
     else if (result === "contested") notices.show(copy.contested);
     else notices.show(copy.requestGone);
     void read();
@@ -142,7 +162,13 @@
     deciding = request.id;
     const rejected = await commands.syncLinkCancel(request.id).catch(() => false);
     deciding = null;
-    notices.show(rejected ? copy.rejected(request.name) : copy.requestGone);
+    notices.show(
+      !rejected
+        ? copy.requestGone
+        : isComputer(request.model)
+          ? m.sync_not_allowed({ name: request.name })
+          : copy.rejected(request.name),
+    );
     void read();
   }
 
@@ -184,11 +210,50 @@
     void status;
     return Math.floor(Date.now() / 1000);
   });
+  // Only the computer that keeps the rooms takes devices and holds what
+  // synced deletes removed; one that joined it shows neither.
+  const hosts = $derived(status?.hosts ?? true);
+
+  const deviceIcon = (kind: string | null) => (isComputer(kind) ? ComputerIcon : SmartPhone01Icon);
+
+  function deviceState(device: SyncDevice): string {
+    if (!device.last_seen) return copy.notHeardFrom;
+    if (now - device.last_seen < AWAKE_SECONDS) return m.sync_awake();
+    return copy.lastSynced(ago(device.last_seen, now));
+  }
+
+  const otherName = (other: SyncOther) => other.name ?? m.sync_other_unnamed();
+
+  function otherState(other: SyncOther): string {
+    const name = otherName(other);
+    switch (other.state) {
+      case "awake":
+        return m.sync_awake();
+      case "away":
+        return other.last_seen
+          ? m.sync_other_last_seen({ when: agoIn(other.last_seen, now) })
+          : m.sync_other_not_heard();
+      case "refused":
+        return m.sync_other_refused({ name });
+      case "sync_off":
+        return m.sync_other_sync_off({ name });
+      case "through":
+        return other.via ? m.sync_other_through({ via: other.via }) : m.sync_other_not_heard();
+    }
+  }
+
+  const words = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
 </script>
 
 {#if status && !status.available}
   <p class="sync-note" role="alert">{copy.refusal.unavailable}</p>
 {:else}
+  {#if status?.clock_off_minutes}
+    <p class="sync-warning">
+      <Icon icon={Alert02Icon} size={16} strokeWidth={1.5} />
+      <span>{m.sync_clock_off({ minutes: status.clock_off_minutes })}</span>
+    </p>
+  {/if}
   <SettingsGroup title={m.sync_computer_title()} description={copy.macNote}>
     {#if status?.computer}
       <ComputerName
@@ -215,54 +280,66 @@
         onchange={(value) => void setEnabled(value)}
       />
     </SettingsRow>
-    <SettingsRow
-      settingId="sync.careful-deletes"
-      title={copy.carefulTitle}
-      description={copy.carefulHelp}
-    >
-      <Switch
-        label={copy.carefulTitle}
-        labelHidden
-        checked={status?.careful_deletes ?? false}
-        disabled={!status || carefulSwitching}
-        onchange={(value) => void setCareful(value)}
-      />
-    </SettingsRow>
+    {#if hosts}
+      <SettingsRow
+        settingId="sync.careful-deletes"
+        title={copy.carefulTitle}
+        description={copy.carefulHelp}
+      >
+        <Switch
+          label={copy.carefulTitle}
+          labelHidden
+          checked={status?.careful_deletes ?? false}
+          disabled={!status || carefulSwitching}
+          onchange={(value) => void setCareful(value)}
+        />
+      </SettingsRow>
+    {/if}
   </SettingsGroup>
 
-  {#if status?.requests.length}
+  {#if hosts && status?.requests.length}
     <SettingsGroup title={copy.requestsGroup} description={copy.requestsNote}>
       {#each status.requests as request (request.id)}
+        {@const computer = isComputer(request.model)}
         <div class="device-row request">
           <span class="tile" aria-hidden="true">
-            <Icon icon={SmartPhone01Icon} size={17} strokeWidth={1.5} />
+            <Icon icon={deviceIcon(request.model)} size={17} strokeWidth={1.5} />
           </span>
           <div class="copy">
             <h3>{request.name}</h3>
             <p>
-              {copy.requestRow(request.code)}
-              {#if request.model}{copy.model(request.model)}{/if}
+              {#if computer}
+                {m.sync_request_computer({ name: request.name, model: request.model ?? "" })}
+                {m.sync_request_check({ code: request.code })}
+              {:else}
+                {copy.requestRow(request.code)}
+                {#if request.model}{copy.model(request.model)}{/if}
+              {/if}
             </p>
             {#if request.contested}<p class="sync-error" role="alert">{copy.contested}</p>{/if}
           </div>
           <Button
             size="compact"
             variant="ghost"
-            aria-label={copy.rejectLabel(request.name)}
+            aria-label={computer
+              ? m.sync_dont_allow_label({ name: request.name })
+              : copy.rejectLabel(request.name)}
             pending={deciding === request.id}
             disabled={!!deciding}
             onclick={() => void reject(request)}
           >
-            {copy.reject}
+            {computer ? m.sync_dont_allow() : copy.reject}
           </Button>
           <Button
             size="compact"
             variant="primary"
-            aria-label={copy.approveLabel(request.name)}
+            aria-label={computer
+              ? m.sync_allow_label({ name: request.name })
+              : copy.approveLabel(request.name)}
             disabled={!!deciding || request.contested}
             onclick={() => void approve(request)}
           >
-            {copy.approve}
+            {computer ? m.sync_allow() : copy.approve}
           </Button>
         </div>
       {/each}
@@ -270,21 +347,19 @@
   {/if}
 
   <SettingsGroup title={copy.devicesGroup} description={copy.devicesNote}>
+    {#if status?.keeper}
+      <p class="device-note">{m.sync_keeper({ name: status.keeper })}</p>
+    {:else if status?.own_rooms}
+      <p class="device-note">{m.sync_own_rooms()}</p>
+    {/if}
     {#each status?.devices ?? [] as device (device.id)}
       <div class="device-row">
         <span class="tile" aria-hidden="true">
-          <Icon icon={SmartPhone01Icon} size={17} strokeWidth={1.5} />
+          <Icon icon={deviceIcon(device.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
           <h3>{device.name}</h3>
-          <p>
-            {[
-              device.kind ? kindLabel(device.kind) : null,
-              device.last_seen ? copy.lastSynced(ago(device.last_seen, now)) : copy.notHeardFrom,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+          <p>{words(device.kind ? kindLabel(device.kind) : null, deviceState(device))}</p>
         </div>
         <Button
           size="compact"
@@ -292,66 +367,106 @@
           aria-label={copy.removeLabel(device.name)}
           onclick={() => {
             removeFailed = false;
-            removing = device;
+            removing = { id: device.id, name: device.name, everywhere: false };
           }}
         >
           {copy.remove}
         </Button>
       </div>
-    {:else}
-      {#if status}<p class="device-empty">{copy.noDevices}</p>{/if}
     {/each}
-    <div class="device-row device-add" data-setting="sync.link">
+    {#each status?.others ?? [] as other (other.id)}
+      {@const name = otherName(other)}
+      <div class="device-row" data-state={other.state}>
+        <span class="tile" aria-hidden="true">
+          <Icon icon={deviceIcon(other.kind)} size={17} strokeWidth={1.5} />
+        </span>
+        <div class="copy">
+          <h3>{name}</h3>
+          <p>{words(other.kind ? kindLabel(other.kind) : null, otherState(other))}</p>
+        </div>
+        <Button
+          size="compact"
+          variant="ghost"
+          aria-label={copy.removeLabel(name)}
+          onclick={() => {
+            removeFailed = false;
+            removing = { id: other.id, name, everywhere: true };
+          }}
+        >
+          {copy.remove}
+        </Button>
+      </div>
+    {/each}
+    {#if status && !status.devices.length && !status.others.length}
+      <p class="device-empty">{copy.noDevices}</p>
+    {/if}
+    {#if hosts}
+      <div class="device-row device-add" data-setting="sync.link">
+        <span class="tile add" aria-hidden="true">
+          <Icon icon={Add01Icon} size={17} strokeWidth={1.5} />
+        </span>
+        <div class="copy">
+          <h3>{m.sync_add_title()}</h3>
+          <p>{linkBlocked ?? m.sync_add_description()}</p>
+        </div>
+        <Button size="compact" disabled={!status || !!linkBlocked} onclick={() => (linking = true)}>
+          {m.sync_add_title()}
+        </Button>
+      </div>
+    {/if}
+    <div class="device-row device-add" data-setting="sync.join">
       <span class="tile add" aria-hidden="true">
         <Icon icon={Link01Icon} size={17} strokeWidth={1.5} />
       </span>
       <div class="copy">
-        <h3>{copy.linkTitle}</h3>
-        <p>{linkBlocked ?? copy.linkDescription}</p>
+        <h3>{m.sync_join_title()}</h3>
+        <p>{m.sync_join_row()}</p>
       </div>
-      <Button size="compact" disabled={!status || !!linkBlocked} onclick={() => (linking = true)}>
-        {copy.linkTitle}
+      <Button size="compact" disabled={!status} onclick={() => (joining = true)}>
+        {m.sync_join_title()}
       </Button>
     </div>
   </SettingsGroup>
 
-  <SettingsGroup title={copy.removedGroup} description={copy.removedNote}>
-    {#if removed.length}
-      <ul class="removed-list" aria-label={copy.removedGroup}>
-        {#each removed as entry (entry.id)}
-          <li class="device-row">
-            <span class="tile" aria-hidden="true">
-              <Icon
-                icon={entry.kind === "space" ? Delete02Icon : Link01Icon}
-                size={17}
-                strokeWidth={1.5}
-              />
-            </span>
-            <div class="copy">
-              <h3>{entry.name}</h3>
-              <p>{copy.removedRow(entry, ago(entry.removed_at ?? 0, now))}</p>
-              {#if restoreFailed === entry.id}<p class="sync-error" role="alert">
-                  {copy.restoreFailed}
-                </p>{/if}
-            </div>
-            <Button
-              size="compact"
-              variant="ghost"
-              bind:ref={restoreButtons[entry.id]}
-              aria-label={copy.restoreLabel(entry.name)}
-              pending={restoring === entry.id}
-              disabled={!!restoring}
-              onclick={() => void restore(entry)}
-            >
-              {copy.restore}
-            </Button>
-          </li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="device-empty" tabindex="-1" bind:this={removedEmpty}>{copy.removedEmpty}</p>
-    {/if}
-  </SettingsGroup>
+  {#if hosts}
+    <SettingsGroup title={copy.removedGroup} description={copy.removedNote}>
+      {#if removed.length}
+        <ul class="removed-list" aria-label={copy.removedGroup}>
+          {#each removed as entry (entry.id)}
+            <li class="device-row">
+              <span class="tile" aria-hidden="true">
+                <Icon
+                  icon={entry.kind === "space" ? Delete02Icon : Link01Icon}
+                  size={17}
+                  strokeWidth={1.5}
+                />
+              </span>
+              <div class="copy">
+                <h3>{entry.name}</h3>
+                <p>{copy.removedRow(entry, ago(entry.removed_at ?? 0, now))}</p>
+                {#if restoreFailed === entry.id}<p class="sync-error" role="alert">
+                    {copy.restoreFailed}
+                  </p>{/if}
+              </div>
+              <Button
+                size="compact"
+                variant="ghost"
+                bind:ref={restoreButtons[entry.id]}
+                aria-label={copy.restoreLabel(entry.name)}
+                pending={restoring === entry.id}
+                disabled={!!restoring}
+                onclick={() => void restore(entry)}
+              >
+                {copy.restore}
+              </Button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="device-empty" tabindex="-1" bind:this={removedEmpty}>{copy.removedEmpty}</p>
+      {/if}
+    </SettingsGroup>
+  {/if}
 {/if}
 
 {#if status}
@@ -361,6 +476,7 @@
     taken={status.devices.map((device) => device.name)}
     onchange={() => void read()}
   />
+  <JoinDialog bind:open={joining} onjoined={() => void read()} />
 {/if}
 
 <AccountDialog
@@ -371,7 +487,7 @@
     }
   }
   title={removing ? copy.removeTitle(removing.name) : ""}
-  description={copy.removeBody}
+  description={removing?.everywhere ? m.sync_remove_everywhere() : copy.removeBody}
 >
   <form
     onsubmit={(event) => {
@@ -399,6 +515,33 @@
     margin: 0;
     color: var(--color-danger);
     font-size: var(--text-body);
+  }
+
+  .sync-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 0 20px;
+    padding: 12px 16px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-card);
+    color: var(--color-text);
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+
+  .sync-warning :global(svg) {
+    flex: none;
+    margin-block-start: 2px;
+    color: var(--color-warning);
+  }
+
+  .device-note {
+    margin: 0;
+    padding: 12px 18px 4px;
+    color: var(--color-text);
+    font-size: var(--text-label);
+    line-height: 1.5;
   }
 
   .tailscale {

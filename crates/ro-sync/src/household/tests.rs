@@ -1,0 +1,618 @@
+use std::cell::Cell;
+
+use super::*;
+use crate::presence::Presence;
+
+/// A wall clock that reads what it is told; monotonic time never moves.
+struct Fixed(Cell<u64>);
+
+impl Clock for Fixed {
+    fn wall_ms(&self) -> u64 {
+        self.0.get()
+    }
+    fn mono(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+const NOW_MS: u64 = 1_800_000_000_000;
+const NOW: i64 = 1_800_000_000;
+
+fn me(name: &str) -> Me {
+    Me {
+        name: name.into(),
+        kind: "mac".into(),
+    }
+}
+
+/// Studio, which Air joined: its sidecar and Air's link to it.
+struct Pair {
+    studio: Sidecar,
+    air: Sidecar,
+    /// The device id Air was linked under on Studio.
+    air_device: String,
+    studio_clock: Fixed,
+    air_clock: Fixed,
+}
+
+fn pair() -> Pair {
+    let studio = Sidecar::in_memory().unwrap();
+    let air = Sidecar::in_memory().unwrap();
+    let linked = studio.add_device("Air", 1).unwrap();
+    let link = PairingLink::new(
+        studio.mac_id().unwrap(),
+        linked.id.clone(),
+        None,
+        vec!["100.64.0.1".parse().unwrap()],
+        crate::DEFAULT_PORT,
+        &linked.secret,
+    )
+    .unwrap();
+    air.keep_link(&link, NOW).unwrap();
+    Pair {
+        studio,
+        air,
+        air_device: linked.id,
+        studio_clock: Fixed(Cell::new(NOW_MS)),
+        air_clock: Fixed(Cell::new(NOW_MS)),
+    }
+}
+
+impl Pair {
+    /// Air exchanges with Studio in process, answered as the listener does:
+    /// a device no longer linked gets a plain 401, a request stamped more
+    /// than two minutes off gets Studio's time.
+    fn exchange(&self) -> Reach {
+        let kept = self.air.kept_links().unwrap().remove(0);
+        exchange_by(
+            &self.air,
+            &me("Air"),
+            &kept,
+            &self.air_clock,
+            &mut |body, offset| {
+                let studio_now = i64::try_from(self.studio_clock.wall_ms() / 1000).unwrap();
+                let air_now = i64::try_from(self.air_clock.wall_ms() / 1000).unwrap();
+                if self
+                    .studio
+                    .link_state(&self.air_device, studio_now)
+                    .unwrap()
+                    != crate::sidecar::LinkState::Linked
+                {
+                    return Err(SyncError::Unauthorized);
+                }
+                if !auth::timestamp_fresh(air_now + offset, studio_now) {
+                    return Err(SyncError::Clock { now: studio_now });
+                }
+                answer(
+                    &self.studio,
+                    &me("Studio"),
+                    &self.air_device,
+                    body,
+                    &self.studio_clock,
+                )
+                .map_err(|error| match error {
+                    HouseholdError::Removed => SyncError::MacFailed(410),
+                    _ => SyncError::MacFailed(400),
+                })
+            },
+        )
+        .unwrap()
+    }
+
+    fn studio_id(&self) -> DeviceId {
+        DeviceId::new(self.studio.member_id().unwrap()).unwrap()
+    }
+
+    fn air_id(&self) -> DeviceId {
+        DeviceId::new(self.air.member_id().unwrap()).unwrap()
+    }
+}
+
+use crate::auth;
+
+fn names(household: &Household) -> Vec<(String, Option<String>)> {
+    household
+        .devices()
+        .into_iter()
+        .map(|device| {
+            (
+                device.shown_name().unwrap_or("?").to_owned(),
+                device.shown_kind().map(str::to_owned),
+            )
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn two_computers_list_each_other_and_the_first_keeps_the_rooms() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let studio = read(&pair.studio).unwrap();
+    let air = read(&pair.air).unwrap();
+    assert_eq!(studio, air, "one exchange and both hold the same record");
+    assert_eq!(
+        names(&air),
+        [
+            ("Air".to_owned(), Some("mac".to_owned())),
+            ("Studio".to_owned(), Some("mac".to_owned()))
+        ]
+    );
+    let runner = air.assignment(&library().unwrap()).unwrap().runner;
+    assert_eq!(runner, pair.studio_id(), "Studio keeps the rooms");
+    assert_eq!(
+        pair.studio
+            .household_members()
+            .unwrap()
+            .get(&pair.air_device),
+        Some(&pair.air_id().to_string())
+    );
+    let kept = pair.air.kept_links().unwrap().remove(0);
+    assert_eq!(kept.member, Some(pair.studio_id().to_string()));
+    assert_eq!((kept.state.as_str(), kept.last_ok), ("ok", Some(NOW)));
+    // Phones linked to Studio see Air as the computer it says it is.
+    let views = pair.studio.linked_presence("nobody").unwrap();
+    assert_eq!(
+        views
+            .iter()
+            .map(|view| (view.name.as_str(), view.kind.as_str()))
+            .collect::<Vec<_>>(),
+        [("Air", "Mac")]
+    );
+    // Nothing new: the record stays as it is.
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert_eq!(read(&pair.studio).unwrap(), studio);
+}
+
+#[test]
+fn a_phone_the_keeper_linked_is_listed_on_the_other_computer() {
+    let pair = pair();
+    let phone = pair.studio.add_device("iPhone", 2).unwrap().id;
+    let quiet = pair.studio.add_device("iPad", 3).unwrap().id;
+    pair.studio
+        .save_presence(&phone, Some("iPhone"), &Presence::default(), NOW)
+        .unwrap();
+    pair.studio.set_chosen_name(&phone, "Pocket").unwrap();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let air = read(&pair.air).unwrap();
+    let listed = air.device(&DeviceId::new(phone.as_str()).unwrap()).unwrap();
+    assert_eq!(
+        (listed.shown_name(), listed.shown_kind()),
+        (Some("Pocket"), Some("iPhone"))
+    );
+    assert_eq!(
+        air.device(&DeviceId::new(quiet.as_str()).unwrap()),
+        None,
+        "a phone that never said what it is waits"
+    );
+    // Studio's own credential for Air is no phone.
+    assert_eq!(
+        air.device(&DeviceId::new(pair.air_device.as_str()).unwrap()),
+        None
+    );
+}
+
+#[test]
+fn a_removal_on_either_computer_spreads_and_stops_answering() {
+    let pair = pair();
+    let phone = pair.studio.add_device("iPhone", 2).unwrap().id;
+    pair.studio
+        .save_presence(&phone, Some("iPhone"), &Presence::default(), NOW)
+        .unwrap();
+    assert_eq!(pair.exchange(), Reach::Ok);
+
+    // Removed on Air: Studio stops answering the phone at the next exchange.
+    assert!(remove(&pair.air, &me("Air"), &phone, &pair.air_clock).unwrap());
+    assert!(pair.studio.devices().unwrap().iter().any(|d| d.id == phone));
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert!(
+        !pair.studio.devices().unwrap().iter().any(|d| d.id == phone),
+        "the phone's link is revoked on Studio"
+    );
+    assert!(read(&pair.studio)
+        .unwrap()
+        .is_removed(&DeviceId::new(phone.as_str()).unwrap()));
+
+    // Removed on Studio, by the id Air was linked under: Air is refused.
+    assert!(remove(
+        &pair.studio,
+        &me("Studio"),
+        &pair.air_device,
+        &pair.studio_clock
+    )
+    .unwrap());
+    assert!(read(&pair.studio).unwrap().is_removed(&pair.air_id()));
+    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.air.kept_links().unwrap()[0].state, "refused");
+
+    // Nothing to remove twice, and never this computer.
+    assert!(!remove(
+        &pair.studio,
+        &me("Studio"),
+        &pair.air_device,
+        &pair.studio_clock
+    )
+    .unwrap());
+    assert!(!remove(
+        &pair.studio,
+        &me("Studio"),
+        pair.studio_id().as_str(),
+        &pair.studio_clock
+    )
+    .unwrap());
+}
+
+#[test]
+fn removing_the_computer_it_joined_stops_calling_it() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let studio = pair.studio_id();
+    assert!(remove(&pair.air, &me("Air"), studio.as_str(), &pair.air_clock).unwrap());
+    assert!(pair.air.kept_links().unwrap().is_empty());
+    assert!(read(&pair.air).unwrap().is_removed(&studio));
+    assert!(exchange_all(&pair.air, &me("Air"), &pair.air_clock)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_device_speaks_only_as_the_member_it_first_said() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let other = pair.studio.add_device("Mini", 2).unwrap().id;
+    let request = |device: &str, member: &str| {
+        serde_json::to_vec(&json!({
+            "wire": 1, "device_id": device, "member": member, "seen": {}, "records": []
+        }))
+        .unwrap()
+    };
+    let answered = |device: &str, body: Vec<u8>| {
+        answer(
+            &pair.studio,
+            &me("Studio"),
+            device,
+            &body,
+            &pair.studio_clock,
+        )
+        .map(|_| ())
+    };
+    let cases = [
+        (
+            "another device claims Air",
+            other.as_str(),
+            request(&other, pair.air_id().as_str()),
+        ),
+        (
+            "Air claims to be someone new",
+            pair.air_device.as_str(),
+            request(&pair.air_device, "someone"),
+        ),
+        (
+            "a device claims Studio",
+            other.as_str(),
+            request(&other, pair.studio_id().as_str()),
+        ),
+    ];
+    for (name, device, body) in cases {
+        assert!(
+            matches!(answered(device, body), Err(HouseholdError::NotThatMember)),
+            "{name}"
+        );
+    }
+    for (name, body) in [
+        ("sent for another device", request(&other, "mini")),
+        ("not json", b"{".to_vec()),
+        (
+            "another wire version",
+            serde_json::to_vec(&json!({
+                "wire": 2, "device_id": pair.air_device, "member": "x", "seen": {}, "records": []
+            }))
+            .unwrap(),
+        ),
+    ] {
+        assert!(
+            matches!(
+                answered(&pair.air_device, body),
+                Err(HouseholdError::Unreadable)
+            ),
+            "{name}"
+        );
+    }
+    assert!(
+        answered(&other, request(&other, "mini")).is_ok(),
+        "a new member"
+    );
+}
+
+#[test]
+fn a_fast_clock_learns_the_others_time_and_its_edits_are_taken_at_once() {
+    let pair = pair();
+    // Air's clock is ten minutes fast.
+    pair.air_clock.0.set(NOW_MS + 600_000);
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let kept = pair.air.kept_links().unwrap().remove(0);
+    assert_eq!(kept.offset_secs, -600);
+    assert_eq!(clock_off_minutes(&pair.air).unwrap(), Some(10));
+    let studio = read(&pair.studio).unwrap();
+    let air_on_studio = studio.device(&pair.air_id()).unwrap();
+    assert_eq!(
+        air_on_studio.name.as_deref(),
+        Some("Air"),
+        "stamped by Studio's time, so not held back"
+    );
+    assert!(studio
+        .records()
+        .all(|record| record.at.wall_ms <= NOW_MS + 1_000));
+
+    // Its clock is set right: the next try learns that, and the notice goes.
+    pair.air_clock.0.set(NOW_MS + 30_000);
+    pair.studio_clock.0.set(NOW_MS + 30_000);
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert_eq!(pair.air.kept_links().unwrap()[0].offset_secs, 0);
+    assert_eq!(clock_off_minutes(&pair.air).unwrap(), None);
+}
+
+#[test]
+fn a_clock_still_off_after_its_answer_reads_as_clock() {
+    let pair = pair();
+    let kept = pair.air.kept_links().unwrap().remove(0);
+    let reach = exchange_by(
+        &pair.air,
+        &me("Air"),
+        &kept,
+        &pair.air_clock,
+        &mut |_, _| Err(SyncError::Clock { now: 1 }),
+    )
+    .unwrap();
+    assert_eq!(reach, Reach::Clock);
+    assert!(
+        read(&pair.air).unwrap().records().next().is_none(),
+        "nothing kept"
+    );
+    for (error, reach) in [
+        (SyncError::Unreachable, Reach::Unreachable),
+        (SyncError::MacSyncOff, Reach::SyncOff),
+        (SyncError::Unauthorized, Reach::Refused),
+        (SyncError::MacFailed(410), Reach::Refused),
+        (SyncError::MacFailed(500), Reach::Unreachable),
+    ] {
+        let mut error = Some(error);
+        let got = exchange_by(
+            &pair.air,
+            &me("Air"),
+            &kept,
+            &pair.air_clock,
+            &mut |_, _| Err(error.take().unwrap()),
+        )
+        .unwrap();
+        assert_eq!(got, reach);
+        assert_eq!(pair.air.kept_links().unwrap()[0].state, reach.as_str());
+    }
+}
+
+#[test]
+fn states_and_model_words_read_back() {
+    for reach in [
+        Reach::Ok,
+        Reach::Unreachable,
+        Reach::Refused,
+        Reach::SyncOff,
+        Reach::Clock,
+    ] {
+        assert_eq!(Reach::parse(reach.as_str()), reach);
+    }
+    assert_eq!(Reach::parse("later"), Reach::Unreachable);
+    for (kind, word) in [("mac", "Mac"), ("windows", "Windows"), ("linux", "Linux")] {
+        assert_eq!(model_word(kind), word);
+        assert!(is_computer_model(word));
+    }
+    assert!(!is_computer_model("iPhone") && !is_computer_model("iPad"));
+}
+
+/// Two real listeners on loopback: one computer joins another the way a
+/// person does it, and a phone linked before keeps syncing.
+#[cfg(target_os = "macos")]
+mod loopback {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::client::Introduction;
+    use crate::library::LibraryHost;
+    use crate::server::{serve_fixed_household, serve_fixed_with_library, FixedServer};
+    use crate::test_support::{store_with_profile, MemoryHost};
+
+    struct Computer {
+        _dir: tempfile::TempDir,
+        sidecar: Sidecar,
+        server: FixedServer,
+    }
+
+    fn computer(household: bool) -> Computer {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = store_with_profile();
+        let host = Arc::new(MemoryHost::new(
+            crate::library::tests::library(),
+            Vec::new(),
+        ));
+        let serve = if household {
+            serve_fixed_household
+        } else {
+            serve_fixed_with_library
+        };
+        let server = serve(
+            store,
+            dir.path(),
+            "127.0.0.1:0".parse().unwrap(),
+            Some(host as Arc<dyn LibraryHost>),
+        )
+        .unwrap();
+        Computer {
+            sidecar: Sidecar::open(dir.path()).unwrap(),
+            _dir: dir,
+            server,
+        }
+    }
+
+    fn link_for(computer: &Computer, id: &str, secret: &[u8]) -> PairingLink {
+        PairingLink::new(
+            computer.sidecar.mac_id().unwrap(),
+            id.to_owned(),
+            None,
+            vec![computer.server.local_addr().ip()],
+            computer.server.local_addr().port(),
+            secret,
+        )
+        .unwrap()
+    }
+
+    /// Air asks to join with a link Studio made; both screens show one code.
+    fn ask(studio: &Computer, name: &str) -> (String, PairingLink) {
+        let made = studio
+            .sidecar
+            .add_pending_device(name, auth::now_unix())
+            .unwrap();
+        let link = link_for(studio, &made.id, &made.secret);
+        let share = client::new_share().unwrap();
+        let asked = client::ask_to_link(&link, &share, Some(model_word("mac"))).unwrap();
+        let shown_here = link.pairing_code(&share, &asked.value);
+        let crate::sidecar::LinkState::Asking(asking) = studio
+            .sidecar
+            .link_state(&made.id, auth::now_unix())
+            .unwrap()
+        else {
+            panic!("Studio sees no request");
+        };
+        assert_eq!(asking.code, shown_here, "one code on both screens");
+        assert_eq!(asking.model.as_deref(), Some("Mac"));
+        assert!(is_computer_model("Mac"));
+        (made.id, link.linked(&share, &asked.value))
+    }
+
+    #[test]
+    fn a_computer_joins_another_and_a_phone_linked_before_keeps_syncing() {
+        let studio = computer(true);
+        let phone = studio.sidecar.add_device("iPhone", 1).unwrap();
+        let phone_link = link_for(&studio, &phone.id, &phone.secret);
+        assert_eq!(
+            client::hello(&phone_link).unwrap().features,
+            [wire::FEATURE_STATE, wire::FEATURE_HOUSEHOLD]
+        );
+        let mut library = crate::library::PhoneLibrary::default();
+        let synced = client::sync_state(
+            &phone_link,
+            &mut library,
+            Some(Presence::default()),
+            Introduction {
+                kind: Some("iPhone"),
+                name: None,
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(matches!(synced, client::StateSync::Synced { .. }));
+
+        let air_dir = tempfile::tempdir().unwrap();
+        let air = Sidecar::open(air_dir.path()).unwrap();
+        let (air_device, linked) = ask(&studio, "Air");
+        assert_eq!(
+            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            JoinCheck::Waiting
+        );
+        assert!(air.kept_links().unwrap().is_empty(), "nothing kept before");
+        studio
+            .sidecar
+            .approve(&air_device, auth::now_unix())
+            .unwrap();
+        assert_eq!(
+            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            JoinCheck::Joined {
+                name: Some("Studio Mac".into())
+            }
+        );
+        let clock = hushall::SystemClock::new();
+        let done = exchange_all(&air, &me("Air"), &clock).unwrap();
+        assert_eq!(done, [(studio.sidecar.mac_id().unwrap(), Reach::Ok)]);
+        let on_air = read(&air).unwrap();
+        let on_studio = read(&studio.sidecar).unwrap();
+        assert_eq!(on_air, on_studio);
+        assert_eq!(names(&on_air).len(), 3, "Studio, Air and the phone");
+
+        // The phone goes on as before, and now lists Air as a Mac.
+        let client::StateSync::Synced { devices, .. } = client::sync_state(
+            &phone_link,
+            &mut library,
+            None,
+            Introduction::default(),
+            &[],
+        )
+        .unwrap() else {
+            panic!("the library still syncs");
+        };
+        assert!(devices
+            .iter()
+            .any(|device| device.name == "Air" && device.kind == "Mac"));
+
+        // Removed on Studio: Air is refused from then on.
+        assert!(remove(&studio.sidecar, &me("Studio"), &air_device, &clock).unwrap());
+        assert_eq!(
+            exchange_all(&air, &me("Air"), &clock).unwrap()[0].1,
+            Reach::Refused
+        );
+    }
+
+    #[test]
+    fn a_computer_without_the_household_is_named_too_old_and_nothing_is_kept() {
+        let old = computer(false);
+        let air_dir = tempfile::tempdir().unwrap();
+        let air = Sidecar::open(air_dir.path()).unwrap();
+        let (air_device, linked) = ask(&old, "Air");
+        old.sidecar.approve(&air_device, auth::now_unix()).unwrap();
+        assert!(matches!(
+            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            JoinCheck::OldVersion { .. }
+        ));
+        assert!(air.kept_links().unwrap().is_empty());
+        // A rejected request reads as refused.
+        let studio = computer(true);
+        let (refused, linked) = ask(&studio, "Mini");
+        studio.sidecar.cancel_link(&refused).unwrap();
+        assert_eq!(
+            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            JoinCheck::Refused
+        );
+    }
+
+    #[test]
+    fn a_request_stamped_ten_minutes_off_gets_the_listeners_time_signed() {
+        let studio = computer(true);
+        let device = studio.sidecar.add_device("Air", 1).unwrap();
+        let link = link_for(&studio, &device.id, &device.secret);
+        let mut late = Connection::by_their_clock(&link, -600);
+        let before = auth::now_unix();
+        let Err(SyncError::Clock { now }) = late.exchange("POST", HOUSEHOLD_PATH, b"{}") else {
+            panic!("no clock answer");
+        };
+        assert!((before..=before + 5).contains(&now));
+        // Read as before by every other call: a plain refusal.
+        let mut phone_like = Connection::stamped_off(&link, -600);
+        assert!(matches!(
+            phone_like.exchange("GET", "/v1/hello", &[]),
+            Err(SyncError::Unauthorized)
+        ));
+        // A long body stamped off is refused unread.
+        let long = vec![b' '; wire::MAX_CLOCK_ANSWERED_BYTES + 1];
+        assert!(matches!(
+            Connection::by_their_clock(&link, -600).exchange("POST", HOUSEHOLD_PATH, &long),
+            Err(SyncError::Unauthorized)
+        ));
+        // A listener without the household answers its path as unknown.
+        let old = computer(false);
+        let device = old.sidecar.add_device("Air", 1).unwrap();
+        let link = link_for(&old, &device.id, &device.secret);
+        assert!(matches!(
+            Connection::by_their_clock(&link, 0).exchange("POST", HOUSEHOLD_PATH, b"{}"),
+            Err(SyncError::MacFailed(404))
+        ));
+    }
+}

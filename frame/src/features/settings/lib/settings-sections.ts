@@ -2,7 +2,6 @@ import * as m from "$shared/i18n/messages";
 import { preferences } from "$domain/preferences";
 import { tabs } from "$domain/tabs";
 import { IS_MAC } from "$shared/platform";
-import { syncCopy } from "./sync";
 import { appletsCopy } from "./applets";
 import {
   PuzzleIcon,
@@ -160,8 +159,8 @@ const allSections = [
   {
     id: "sync",
     group: "app",
-    title: () => syncCopy.section,
-    description: () => syncCopy.sectionDescription,
+    title: m.sync_section_title,
+    description: m.sync_section_description,
     icon: LaptopPhoneSyncIcon,
   },
   {
@@ -197,7 +196,6 @@ const featureSections: Partial<Record<SettingsSection, () => boolean>> = {
   memory: preferences.aiEnabled,
   sites: preferences.aiEnabled,
   mcp: preferences.aiEnabled,
-  sync: () => IS_MAC,
   applets: () => IS_MAC,
   // Only where this platform keeps sign-in sets at all.
   signins: tabs.loginSetsAvailable,

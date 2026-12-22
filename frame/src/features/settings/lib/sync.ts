@@ -1,12 +1,11 @@
 import type { SyncLinkRefusal, SyncRemoved, SyncTailscale } from "$shared/ipc/bindings";
+import { formatLocale } from "$shared/lib/format-locale";
 
 /*
  * Settings › Sync, in words. English only for now, like the phone app's
  * chrome: these move to the message catalogs when sync is translated.
  */
 export const syncCopy = {
-  section: "Sync",
-  sectionDescription: "Sync history with ro on your iPhone and iPad.",
   macNote: "Sync runs over Tailscale, between your own devices. Nothing goes through a cloud.",
   tailscale: "Tailscale",
   checking: "Checking Tailscale…",
@@ -64,8 +63,6 @@ export const syncCopy = {
     "It stops syncing with this Mac. History already synced stays on both. To sync it again, link it again.",
   removed: (name: string) => `Removed ${name}`,
   removeFailed: "The device was not removed. Try again.",
-  linkTitle: "Link a device",
-  linkDescription: "Link an iPhone or iPad with its Camera, then approve it here.",
   linkNeedsTailscale: "Connect Tailscale on this Mac to link a device.",
   linkNeedsSync: "Turn on sync to link a device.",
   linkFull: "16 devices are linked. Remove one to link another.",
@@ -138,6 +135,34 @@ export function kindLabel(kind: string): string {
     ipad: "iPad",
   };
   return labels[kind] ?? kind;
+}
+
+/** Kinds that are computers: they join with a link, not a camera. */
+const COMPUTERS = new Set(["mac", "windows", "linux"]);
+
+/** Whether a kind ("mac") or a model ("Mac") is a computer. */
+export function isComputer(kind: string | null | undefined): boolean {
+  return !!kind && COMPUTERS.has(kind.toLowerCase());
+}
+
+/** A device heard from this recently reads as awake. */
+export const AWAKE_SECONDS = 180;
+
+/** `base`, or `base 2`, `base 3`… when a device already has it. */
+export function freeName(base: string, taken: readonly string[]): string {
+  for (let n = 1; ; n += 1) {
+    const name = n === 1 ? base : `${base} ${n}`;
+    if (!nameProblem(name, taken)) return name;
+  }
+}
+
+/** How long ago `then` was, in Unix seconds, in the interface language. */
+export function agoIn(then: number, now: number, locale: string = formatLocale()): string {
+  const seconds = Math.max(0, now - then);
+  const words = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  if (seconds < 3600) return words.format(-Math.max(1, Math.floor(seconds / 60)), "minute");
+  if (seconds < 86_400) return words.format(-Math.floor(seconds / 3600), "hour");
+  return words.format(-Math.floor(seconds / 86_400), "day");
 }
 
 /** Seconds as m:ss, never below zero. */

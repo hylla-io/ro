@@ -5,6 +5,13 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 ## Unreleased
 
 - `Member::offer` and `Member::take_answer`: an exchange in two halves, so an application that shares its member between threads holds no lock while the network works. `Member::exchange` is now made of them and behaves as before.
+- `Corrected`: a clock whose wall time is moved by a learned correction; its monotonic time, which leases read, is left alone.
+- `correction`: the correction for this device's wall clock from what other devices' signed clocks said: the middle offset, the smaller move between two middles, and 0 with none.
+- `minutes_off`: how many whole minutes a clock is off, once it is off by more than `OFF_AFTER_MS`.
+- `OFF_AFTER_MS`: how far a clock may be off (two minutes, the signing window) before a person is told.
+- `Store` trait: where an application keeps its copy of the household, one record per key and writer; `Household::load` reads a household back from one.
+- `DeviceField::Label` and `Label`: what the device that paired another calls it (a name, a kind), until that device names itself.
+- `Device::label`, `Device::shown_name` and `Device::shown_kind`: a device's own name and kind, else the ones it was paired under.
 
 ## 0.1.0
 

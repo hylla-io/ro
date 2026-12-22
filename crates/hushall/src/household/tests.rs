@@ -66,6 +66,10 @@ fn keys_read_and_write_one_text_each() {
         ),
         ("runner/room.agent/work", Key::Runner(work())),
         ("fallback/room.agent/work", Key::Fallback(work())),
+        (
+            "device/phone/label",
+            Key::Device(id("phone"), DeviceField::Label),
+        ),
         ("usual", Key::Usual),
         (
             "grant/air/phone",
@@ -425,6 +429,7 @@ fn the_household_reads_devices_assignments_and_the_usual_order() {
             kind: Some("mac".into()),
             abilities: ["agent".to_owned(), "key.openai".to_owned()].into(),
             listen: vec!["100.64.0.2:47821".into()],
+            label: None,
         })
     );
     assert_eq!(h.device(&id("studio")).unwrap().name, None);
@@ -576,4 +581,96 @@ fn the_merge_is_commutative_associative_and_idempotent() {
         assert_eq!(again, whole, "idempotent, seed {seed}");
         assert_eq!(views(&a), views(&whole), "views, seed {seed}");
     }
+}
+
+#[test]
+fn a_label_names_a_device_until_it_names_itself() {
+    let label = |device: &str, value: Value, wall_ms: u64, by: &str| {
+        rec(
+            Key::Device(id(device), DeviceField::Label),
+            value,
+            at(wall_ms, 0, by),
+        )
+    };
+    let own = |field, value: &str, wall_ms: u64| {
+        rec(
+            Key::Device(id("phone"), field),
+            json!(value),
+            at(wall_ms, 0, "phone"),
+        )
+    };
+    // (records, shown name, shown kind)
+    let cases: [(Vec<Record>, Option<&str>, Option<&str>); 6] = [
+        (vec![], None, None),
+        (
+            vec![label(
+                "phone",
+                json!({"name": "iPhone", "kind": "iPhone"}),
+                2,
+                "studio",
+            )],
+            Some("iPhone"),
+            Some("iPhone"),
+        ),
+        (
+            vec![
+                label(
+                    "phone",
+                    json!({"name": "iPhone", "kind": "iPhone"}),
+                    2,
+                    "studio",
+                ),
+                own(DeviceField::Name, "Pocket", 1),
+            ],
+            Some("Pocket"),
+            Some("iPhone"),
+        ),
+        (
+            vec![
+                label("phone", json!({"name": "iPhone"}), 2, "studio"),
+                label("phone", json!({"name": "Old"}), 1, "air"),
+            ],
+            Some("iPhone"),
+            None,
+        ),
+        // A label with nothing in it, or of the wrong shape, is never read.
+        (vec![label("phone", json!({}), 2, "studio")], None, None),
+        (
+            vec![label("phone", json!("iPhone"), 2, "studio")],
+            None,
+            None,
+        ),
+    ];
+    for (n, (records, name, kind)) in cases.into_iter().enumerate() {
+        let h = household(records.into_iter().chain([joined("phone", 1, "studio")]));
+        let device = h.device(&id("phone")).unwrap();
+        assert_eq!(
+            (device.shown_name(), device.shown_kind()),
+            (name, kind),
+            "case {n}"
+        );
+    }
+    // Any device may label another; a removed device's label goes with it.
+    let mut hlc = Hlc::default();
+    let mut h = household([joined("phone", 1, "studio")]);
+    h.write(
+        &id("air"),
+        &mut hlc,
+        5,
+        Key::Device(id("phone"), DeviceField::Label),
+        json!({"name": "iPhone"}),
+    )
+    .unwrap();
+    assert_eq!(
+        h.write(
+            &id("air"),
+            &mut hlc,
+            6,
+            Key::Device(id("phone"), DeviceField::Label),
+            json!({"colour": 1}),
+        ),
+        Err(Refused::Shape)
+    );
+    h.merge([removed("phone", 7, "studio")]);
+    assert_eq!(h.device(&id("phone")), None);
 }

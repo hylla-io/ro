@@ -135,6 +135,7 @@ mod startup_recovery;
 #[cfg(feature = "work-development-traces")]
 mod startup_styles;
 mod swipe;
+mod sync_household;
 mod sync_library;
 mod sync_settings;
 mod system_time;
@@ -2219,6 +2220,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_settings::sync_device_remove,
             sync_settings::sync_set_careful_deletes,
             sync_settings::sync_set_name,
+            sync_household::sync_join_start,
+            sync_household::sync_join_state,
+            sync_household::sync_join_cancel,
             sync_library::sync_devices,
             sync_library::sync_undo,
             sync_library::sync_removed,
@@ -8887,6 +8891,8 @@ pub fn run() {
                 })?;
                 #[cfg(target_os = "macos")]
                 sync_settings::start(app.handle().clone(), store.clone(), &data_dir);
+                #[cfg(not(target_os = "macos"))]
+                sync_settings::start_joiner(&data_dir);
                 #[cfg(target_os = "macos")]
                 applet::start(app.handle(), &data_dir);
                 let startup = startup_recovery::begin(&data_dir);

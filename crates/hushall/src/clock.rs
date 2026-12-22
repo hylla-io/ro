@@ -64,6 +64,145 @@ impl Clock for SystemClock {
     }
 }
 
+/// A clock set right by what other devices' signed clocks said: the wall
+/// clock moved by a learned correction, the monotonic clock untouched.
+///
+/// A device whose wall clock is ten minutes fast would stamp its edits ten
+/// minutes ahead, and every other device would hold them back
+/// ([`crate::MAX_AHEAD_MS`]) even after its clock was set right. Stamping
+/// with the time the others keep avoids that. Leases go on reading the
+/// device's own clocks: a correction must never stretch or shorten one.
+#[derive(Clone, Copy, Debug)]
+pub struct Corrected<C> {
+    clock: C,
+    offset_ms: i64,
+}
+
+impl<C: Clock> Corrected<C> {
+    /// `clock`, its wall time moved by `offset_ms`.
+    pub fn new(clock: C, offset_ms: i64) -> Self {
+        Self { clock, offset_ms }
+    }
+
+    /// The milliseconds added to the wall clock.
+    pub fn offset_ms(&self) -> i64 {
+        self.offset_ms
+    }
+}
+
+impl<C: Clock> Clock for Corrected<C> {
+    fn wall_ms(&self) -> u64 {
+        self.clock.wall_ms().saturating_add_signed(self.offset_ms)
+    }
+    fn mono(&self) -> Duration {
+        self.clock.mono()
+    }
+}
+
+/// The correction for this device's wall clock, from what other devices'
+/// signed clocks said: for each, its time minus this one's, in
+/// milliseconds. The middle value, so one device with a wrong clock cannot
+/// move it; between two middle values, the smaller move. 0 with none.
+pub fn correction(offsets: impl IntoIterator<Item = i64>) -> i64 {
+    let mut offsets: Vec<i64> = offsets.into_iter().collect();
+    if offsets.is_empty() {
+        return 0;
+    }
+    offsets.sort_unstable();
+    let high = offsets.len() / 2;
+    if offsets.len() % 2 == 1 {
+        return offsets[high];
+    }
+    let low = offsets[high - 1];
+    if low.unsigned_abs() <= offsets[high].unsigned_abs() {
+        low
+    } else {
+        offsets[high]
+    }
+}
+
+/// How far a wall clock may be off before a person is told: the window a
+/// signed request is allowed.
+pub const OFF_AFTER_MS: u64 = 120_000;
+
+/// The whole minutes, rounded, that a clock `offset_ms` away from the
+/// others is off by; None while within [`OFF_AFTER_MS`].
+pub fn minutes_off(offset_ms: i64) -> Option<u64> {
+    let off = offset_ms.unsigned_abs();
+    (off > OFF_AFTER_MS).then(|| (off + 30_000) / 60_000)
+}
+
+#[cfg(test)]
+mod correction_tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    struct Fixed(Cell<u64>);
+
+    impl Clock for Fixed {
+        fn wall_ms(&self) -> u64 {
+            self.0.get()
+        }
+        fn mono(&self) -> Duration {
+            Duration::from_secs(7)
+        }
+    }
+
+    #[test]
+    fn the_correction_is_the_middle_offset_and_the_smaller_move_between_two() {
+        let cases: [(&[i64], i64); 8] = [
+            (&[], 0),
+            (&[-600_000], -600_000),
+            (&[-600_000, 0], 0),
+            (&[0, 600_000], 0),
+            (&[-600_000, -590_000], -590_000),
+            (&[-600_000, -599_000, 500_000], -599_000),
+            (&[5, -600_000, -601_000, -599_500], -599_500),
+            (&[i64::MIN, i64::MAX, 0], 0),
+        ];
+        for (offsets, expected) in cases {
+            assert_eq!(correction(offsets.iter().copied()), expected, "{offsets:?}");
+        }
+    }
+
+    #[test]
+    fn a_corrected_clock_moves_wall_time_only() {
+        let fast = Fixed(Cell::new(1_000_600_000));
+        let corrected = Corrected::new(&fast, -600_000);
+        assert_eq!(corrected.wall_ms(), 1_000_000_000);
+        assert_eq!(
+            corrected.mono(),
+            Duration::from_secs(7),
+            "leases read their own clock"
+        );
+        assert_eq!(corrected.offset_ms(), -600_000);
+        assert_eq!(
+            Corrected::new(Fixed(Cell::new(5)), -10).wall_ms(),
+            0,
+            "never below zero"
+        );
+    }
+
+    #[test]
+    fn a_clock_reads_as_off_past_two_minutes_in_rounded_minutes() {
+        let cases = [
+            (0, None),
+            (120_000, None),
+            (-120_000, None),
+            (120_001, Some(2)),
+            (-150_000, Some(3)),
+            (-600_000, Some(10)),
+            (629_999, Some(10)),
+            (630_000, Some(11)),
+            (i64::MIN, Some(153_722_867_280_913)),
+        ];
+        for (offset, expected) in cases {
+            assert_eq!(minutes_off(offset), expected, "{offset}");
+        }
+    }
+}
+
 #[cfg(all(test, feature = "system-clock"))]
 mod tests {
     use super::*;

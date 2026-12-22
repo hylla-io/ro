@@ -1,0 +1,675 @@
+//! Settings › Your devices: this computer's part in the household. It joins
+//! another computer by that computer's link and code, exchanges the
+//! household with every computer it joined about once a minute, and reads
+//! the record for the list: every device, which computer keeps the rooms,
+//! and whether this computer's clock is off. The rules live in
+//! `ro_sync::household`; this is the glue.
+//!
+//! Every target runs it: a computer that joins another needs no listener of
+//! its own, so a Windows or Linux computer joins as a Mac does. Only a Mac
+//! listens, so only a Mac can be joined.
+//!
+//! A pending join holds the link's key in memory until it ends; nothing
+//! here logs it.
+
+use super::*;
+use ro_sync::client::{self, PairingLink, SyncError};
+use ro_sync::household::hushall;
+use ro_sync::household::{self, JoinCheck, Me, Reach};
+use ro_sync::identity::DeviceKind;
+use ro_sync::sidecar::{KeptLink, Sidecar};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Condvar, Mutex};
+
+/// Wakes the joiner before its next round.
+static NUDGE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+/// Joins that wait for the other computer, by join id.
+static JOINS: Mutex<Option<HashMap<String, PendingJoin>>> = Mutex::new(None);
+/// A computer heard from this recently reads as awake.
+const AWAKE_SECS: i64 = 3 * 60;
+
+struct PendingJoin {
+    /// The link signed with the key the request made: it carries that key.
+    linked: PairingLink,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// This computer's kind as the household records it.
+fn own_kind() -> &'static str {
+    DeviceKind::this_computer()
+        .unwrap_or(DeviceKind::Mac)
+        .as_str()
+}
+
+/// This computer as it names itself to the household.
+pub(crate) fn me(sidecar: &Sidecar) -> Me {
+    Me {
+        name: sync_settings::this_computer_name(sidecar),
+        kind: own_kind().to_owned(),
+    }
+}
+
+/// Starts the round of household exchanges with the computers this one
+/// joined. Returns at once; the thread runs until exit.
+pub(crate) fn start() {
+    let spawned = std::thread::Builder::new()
+        .name("ro-household".into())
+        .spawn(|| loop {
+            exchange_now();
+            wait(household::EXCHANGE_EVERY);
+        });
+    if spawned.is_err() {
+        eprintln!("sync: the household thread could not start");
+    }
+}
+
+/// Has the joiner exchange now rather than at its next round.
+pub(crate) fn nudge() {
+    *lock(&NUDGE.0) = true;
+    NUDGE.1.notify_all();
+}
+
+fn wait(timeout: std::time::Duration) {
+    let mut woken = lock(&NUDGE.0);
+    let deadline = std::time::Instant::now() + timeout;
+    while !*woken {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        woken = NUDGE
+            .1
+            .wait_timeout(woken, left)
+            .map_or_else(|poisoned| poisoned.into_inner().0, |(guard, _)| guard);
+    }
+    *woken = false;
+}
+
+fn exchange_now() {
+    let Some(sidecar) = sync_settings::sidecar() else {
+        return;
+    };
+    if !sidecar.enabled().unwrap_or(false) {
+        return;
+    }
+    let _ = household::exchange_all(&sidecar, &me(&sidecar), &hushall::SystemClock::new());
+}
+
+/// Another device as the household lists it, not linked here.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncOther {
+    /// Its id in the household; removing it takes this id.
+    pub(crate) id: String,
+    /// The name it shows; None for a computer not heard from yet.
+    pub(crate) name: Option<String>,
+    /// What it is ("mac", "iphone"), when it said.
+    pub(crate) kind: Option<String>,
+    pub(crate) state: SyncOtherState,
+    /// When this computer last heard from it, in Unix seconds.
+    #[specta(type = Option<f64>)]
+    pub(crate) last_seen: Option<i64>,
+    /// The computer it is linked to, for a device this one knows through
+    /// another.
+    pub(crate) via: Option<String>,
+}
+
+/// How another device stands, in words the list says.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncOtherState {
+    /// A computer this one joined answered in the last few minutes.
+    Awake,
+    /// A computer this one joined has not answered lately.
+    Away,
+    /// A computer this one joined no longer accepts it.
+    Refused,
+    /// A computer this one joined has sync turned off.
+    SyncOff,
+    /// Known through another computer.
+    Through,
+}
+
+/// What Settings shows of the household.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct HouseholdView {
+    /// The computer that keeps your rooms, by name.
+    pub(crate) keeper: Option<String>,
+    /// This computer joined another and keeps its own rooms.
+    pub(crate) own_rooms: bool,
+    pub(crate) others: Vec<SyncOther>,
+    /// Linked devices that are household computers: their name and kind.
+    pub(crate) computers: HashMap<String, (Option<String>, Option<String>)>,
+    pub(crate) clock_off_minutes: Option<u32>,
+}
+
+fn kind_word(kind: Option<&str>) -> Option<String> {
+    kind.and_then(DeviceKind::parse)
+        .map(|kind| kind.as_str().to_owned())
+}
+
+/// The list from this computer's copy of the household. `linked` are the
+/// ids of the devices linked here, which Settings lists on their own.
+pub(crate) fn view_of(
+    household: &hushall::Household,
+    own: &str,
+    own_name: &str,
+    linked: &HashSet<String>,
+    members: &HashMap<String, String>,
+    links: &[KeptLink],
+    now: i64,
+) -> HouseholdView {
+    let device_name = |id: &str| {
+        hushall::DeviceId::new(id)
+            .ok()
+            .and_then(|id| household.device(&id))
+            .and_then(|device| device.shown_name().map(str::to_owned))
+    };
+    let keeper_id = household::library()
+        .and_then(|library| household.assignment(&library))
+        .map(|assignment| assignment.runner.to_string())
+        .filter(|id| id == own || device_name(id).is_some());
+    let keeper = match keeper_id.as_deref() {
+        Some(id) if id == own => Some(own_name.to_owned()),
+        Some(id) => device_name(id),
+        None if !linked.is_empty() => Some(own_name.to_owned()),
+        None => None,
+    };
+    let own_rooms = !links.is_empty() && keeper_id.as_deref() != Some(own);
+    let bound: HashSet<&String> = members.values().collect();
+    let via = links
+        .iter()
+        .find_map(|kept| kept.member.as_deref().and_then(device_name));
+    let mut others = Vec::new();
+    for kept in links {
+        let state = match Reach::parse(&kept.state) {
+            Reach::Refused => SyncOtherState::Refused,
+            Reach::SyncOff => SyncOtherState::SyncOff,
+            Reach::Ok if kept.last_ok.is_some_and(|at| now - at < AWAKE_SECS) => {
+                SyncOtherState::Awake
+            }
+            Reach::Ok | Reach::Unreachable | Reach::Clock => SyncOtherState::Away,
+        };
+        let device = kept
+            .member
+            .as_deref()
+            .and_then(|id| hushall::DeviceId::new(id).ok())
+            .and_then(|id| household.device(&id));
+        others.push(SyncOther {
+            id: kept
+                .member
+                .clone()
+                .unwrap_or_else(|| kept.link.mac_id.clone()),
+            name: device
+                .as_ref()
+                .and_then(|device| device.shown_name().map(str::to_owned)),
+            kind: kind_word(device.as_ref().and_then(|device| device.shown_kind())),
+            state,
+            last_seen: kept.last_ok,
+            via: None,
+        });
+    }
+    for device in household.devices() {
+        let id = device.id.to_string();
+        let listed = id == own
+            || linked.contains(&id)
+            || bound.contains(&id)
+            || others.iter().any(|other| other.id == id);
+        if listed {
+            continue;
+        }
+        others.push(SyncOther {
+            name: device.shown_name().map(str::to_owned),
+            kind: kind_word(device.shown_kind()),
+            id,
+            state: SyncOtherState::Through,
+            last_seen: None,
+            via: via.clone(),
+        });
+    }
+    let computers = members
+        .iter()
+        .filter_map(|(device_id, member)| {
+            let device = household.device(&hushall::DeviceId::new(member.as_str()).ok()?)?;
+            Some((device_id.clone(), (device.name, device.kind)))
+        })
+        .collect();
+    HouseholdView {
+        keeper,
+        own_rooms,
+        others,
+        computers,
+        clock_off_minutes: None,
+    }
+}
+
+/// The household view of the sidecar now.
+pub(crate) fn view(sidecar: &Sidecar, linked: &HashSet<String>) -> HouseholdView {
+    let (Ok(household), Ok(own), Ok(members), Ok(links)) = (
+        household::read(sidecar),
+        sidecar.member_id(),
+        sidecar.household_members(),
+        sidecar.kept_links(),
+    ) else {
+        return HouseholdView::default();
+    };
+    HouseholdView {
+        clock_off_minutes: household::clock_off_minutes(sidecar)
+            .ok()
+            .flatten()
+            .map(|minutes| u32::try_from(minutes).unwrap_or(u32::MAX)),
+        ..view_of(
+            &household,
+            &own,
+            &sync_settings::this_computer_name(sidecar),
+            linked,
+            &members,
+            &links,
+            ro_sync::auth::now_unix(),
+        )
+    }
+}
+
+/// Why this computer did not ask to join.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncJoinRefusal {
+    /// The text is not a link from ro.
+    NotALink,
+    /// The link is from another version of ro.
+    Version,
+    /// The link was made on this computer.
+    ThisComputer,
+    /// The other computer did not answer.
+    Unreachable,
+    /// Another device already used the link.
+    Used,
+    /// The link is gone: past its ten minutes, or withdrawn.
+    Expired,
+    /// The other computer has sync turned off.
+    SyncOff,
+    /// Sync is off here.
+    SyncOffHere,
+    /// This build keeps no sync state.
+    Unavailable,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncJoinStart {
+    /// Asked: both screens show `code` until the other computer allows it.
+    Asked {
+        join_id: String,
+        /// The six digits, spaced: "472 915".
+        code: String,
+        /// When the request stops waiting, in Unix seconds.
+        #[specta(type = Option<f64>)]
+        expires_at: Option<i64>,
+    },
+    Refused {
+        reason: SyncJoinRefusal,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(crate) enum SyncJoinState {
+    /// The other computer has not allowed it yet.
+    Waiting,
+    /// Allowed: the computers exchange from now on.
+    Joined { name: Option<String> },
+    /// Allowed, but the other computer runs an older ro; nothing was kept.
+    OldVersion { name: Option<String> },
+    /// Not allowed, or past its time.
+    Refused,
+    /// No such join: cancelled or ended.
+    Gone,
+}
+
+fn refusal_of(error: &SyncError) -> SyncJoinRefusal {
+    match error {
+        SyncError::Unreachable => SyncJoinRefusal::Unreachable,
+        SyncError::CodeUsed => SyncJoinRefusal::Used,
+        SyncError::Unauthorized => SyncJoinRefusal::Expired,
+        SyncError::MacSyncOff => SyncJoinRefusal::SyncOff,
+        _ => SyncJoinRefusal::Failed,
+    }
+}
+
+fn start_join(text: &str) -> SyncJoinStart {
+    let refused = |reason| SyncJoinStart::Refused { reason };
+    let Some(sidecar) = sync_settings::sidecar() else {
+        return refused(SyncJoinRefusal::Unavailable);
+    };
+    match sidecar.enabled() {
+        Ok(true) => {}
+        Ok(false) => return refused(SyncJoinRefusal::SyncOffHere),
+        Err(_) => return refused(SyncJoinRefusal::Failed),
+    }
+    let link = match PairingLink::parse(text) {
+        Ok(link) => link,
+        Err(client::LinkError::Version) => return refused(SyncJoinRefusal::Version),
+        Err(_) => return refused(SyncJoinRefusal::NotALink),
+    };
+    if sidecar.mac_id().is_ok_and(|own| own == link.mac_id) {
+        return refused(SyncJoinRefusal::ThisComputer);
+    }
+    let (Ok(share), Ok(join_id)) = (client::new_share(), ro_sync::auth::new_id()) else {
+        return refused(SyncJoinRefusal::Failed);
+    };
+    let asked = match client::ask_to_link(&link, &share, Some(household::model_word(own_kind()))) {
+        Ok(asked) => asked,
+        Err(error) => return refused(refusal_of(&error)),
+    };
+    let code = ro_sync::auth::spaced_code(&link.pairing_code(&share, &asked.value));
+    let linked = link.linked(&share, &asked.value);
+    lock(&JOINS)
+        .get_or_insert_with(HashMap::new)
+        .insert(join_id.clone(), PendingJoin { linked });
+    SyncJoinStart::Asked {
+        join_id,
+        code,
+        expires_at: asked.expires_at,
+    }
+}
+
+fn pending(join_id: &str) -> Option<PairingLink> {
+    lock(&JOINS)
+        .as_ref()
+        .and_then(|joins| joins.get(join_id))
+        .map(|join| join.linked.clone())
+}
+
+fn end(join_id: &str) -> Option<PairingLink> {
+    lock(&JOINS)
+        .as_mut()
+        .and_then(|joins| joins.remove(join_id))
+        .map(|join| join.linked)
+}
+
+fn join_state(join_id: &str) -> SyncJoinState {
+    let (Some(linked), Some(sidecar)) = (pending(join_id), sync_settings::sidecar()) else {
+        return SyncJoinState::Gone;
+    };
+    match household::check_join(&sidecar, &linked, ro_sync::auth::now_unix()) {
+        Ok(JoinCheck::Waiting | JoinCheck::Unreachable) => SyncJoinState::Waiting,
+        Ok(JoinCheck::Joined { name }) => {
+            end(join_id);
+            nudge();
+            SyncJoinState::Joined { name }
+        }
+        Ok(JoinCheck::OldVersion { name }) => {
+            end(join_id);
+            SyncJoinState::OldVersion { name }
+        }
+        Ok(JoinCheck::Refused) | Err(_) => {
+            end(join_id);
+            SyncJoinState::Refused
+        }
+    }
+}
+
+/// Asks the computer a link names to let this computer join it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_join_start(caller: WebviewWindow, link: String) -> SyncJoinStart {
+    if !authorize(&caller, CallerPolicy::Main, "sync_join_start") {
+        return SyncJoinStart::Refused {
+            reason: SyncJoinRefusal::Unavailable,
+        };
+    }
+    tauri::async_runtime::spawn_blocking(move || start_join(&link))
+        .await
+        .unwrap_or(SyncJoinStart::Refused {
+            reason: SyncJoinRefusal::Failed,
+        })
+}
+
+/// Where a join stands; the dialog asks while it shows.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_join_state(caller: WebviewWindow, join_id: String) -> SyncJoinState {
+    if !authorize(&caller, CallerPolicy::Main, "sync_join_state") {
+        return SyncJoinState::Gone;
+    }
+    tauri::async_runtime::spawn_blocking(move || join_state(&join_id))
+        .await
+        .unwrap_or(SyncJoinState::Gone)
+}
+
+/// Stops asking to join, so the other computer cannot allow it any more.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_join_cancel(caller: WebviewWindow, join_id: String) -> bool {
+    if !authorize(&caller, CallerPolicy::Main, "sync_join_cancel") {
+        return false;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        end(&join_id).is_some_and(|linked| {
+            let _ = client::withdraw_link(&linked);
+            true
+        })
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// Removes a device from the household on this computer: a device linked
+/// here, or one the household lists. The others learn at their next
+/// exchange.
+pub(crate) fn remove(sidecar: &Sidecar, id: &str) -> bool {
+    let removed =
+        household::remove(sidecar, &me(sidecar), id, &hushall::SystemClock::new()).unwrap_or(false);
+    nudge();
+    removed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hushall::{DeviceField, DeviceId, Hlc, Household, Key};
+    use serde_json::json;
+
+    fn put(household: &mut Household, hlc: &mut Hlc, by: &str, key: Key, value: serde_json::Value) {
+        household
+            .write(&DeviceId::new(by).unwrap(), hlc, 5, key, value)
+            .unwrap();
+    }
+
+    fn named(household: &mut Household, hlc: &mut Hlc, id: &str, name: &str, kind: &str) {
+        let device = DeviceId::new(id).unwrap();
+        put(
+            household,
+            hlc,
+            id,
+            Key::Device(device.clone(), DeviceField::Joined),
+            json!(true),
+        );
+        put(
+            household,
+            hlc,
+            id,
+            Key::Device(device.clone(), DeviceField::Name),
+            json!(name),
+        );
+        put(
+            household,
+            hlc,
+            id,
+            Key::Device(device, DeviceField::Kind),
+            json!(kind),
+        );
+    }
+
+    fn kept(member: Option<&str>, state: &str, last_ok: Option<i64>) -> KeptLink {
+        KeptLink {
+            member: member.map(str::to_owned),
+            link: PairingLink::new(
+                "studio_mac".into(),
+                "air_device".into(),
+                None,
+                vec!["100.64.0.1".parse().unwrap()],
+                ro_sync::DEFAULT_PORT,
+                &[7u8; 32],
+            )
+            .unwrap(),
+            joined_at: 1,
+            last_ok,
+            offset_secs: 0,
+            state: state.into(),
+        }
+    }
+
+    /// Studio keeps the rooms; Air joined it; Studio linked a phone.
+    fn household() -> Household {
+        let mut household = Household::new();
+        let mut hlc = Hlc::default();
+        named(&mut household, &mut hlc, "studio", "Studio", "mac");
+        named(&mut household, &mut hlc, "air", "Air", "mac");
+        let phone = DeviceId::new("phone").unwrap();
+        put(
+            &mut household,
+            &mut hlc,
+            "studio",
+            Key::Device(phone.clone(), DeviceField::Joined),
+            json!(true),
+        );
+        put(
+            &mut household,
+            &mut hlc,
+            "studio",
+            Key::Device(phone, DeviceField::Label),
+            json!({"name": "iPhone", "kind": "iPhone"}),
+        );
+        put(
+            &mut household,
+            &mut hlc,
+            "studio",
+            Key::Runner(household::library().unwrap()),
+            json!("studio"),
+        );
+        household
+    }
+
+    #[test]
+    fn the_computer_that_joined_lists_the_keeper_and_its_devices_in_words() {
+        let now = 10_000;
+        let cases = [
+            ("ok", Some(now - 60), SyncOtherState::Awake),
+            ("ok", Some(now - AWAKE_SECS), SyncOtherState::Away),
+            ("unreachable", Some(now - 60), SyncOtherState::Away),
+            ("refused", None, SyncOtherState::Refused),
+            ("sync_off", None, SyncOtherState::SyncOff),
+        ];
+        for (state, last_ok, expected) in cases {
+            let view = view_of(
+                &household(),
+                "air",
+                "Air",
+                &HashSet::new(),
+                &HashMap::new(),
+                &[kept(Some("studio"), state, last_ok)],
+                now,
+            );
+            assert_eq!(view.keeper.as_deref(), Some("Studio"));
+            assert!(view.own_rooms, "Air keeps its own rooms");
+            assert_eq!(
+                view.others,
+                [
+                    SyncOther {
+                        id: "studio".into(),
+                        name: Some("Studio".into()),
+                        kind: Some("mac".into()),
+                        state: expected,
+                        last_seen: last_ok,
+                        via: None,
+                    },
+                    SyncOther {
+                        id: "phone".into(),
+                        name: Some("iPhone".into()),
+                        kind: Some("iphone".into()),
+                        state: SyncOtherState::Through,
+                        last_seen: None,
+                        via: Some("Studio".into()),
+                    },
+                ],
+                "{state}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_keeper_lists_only_what_is_not_linked_here_and_names_itself() {
+        let linked: HashSet<String> = ["air_device".to_owned(), "phone".to_owned()].into();
+        let members = HashMap::from([("air_device".to_owned(), "air".to_owned())]);
+        let view = view_of(&household(), "studio", "Studio", &linked, &members, &[], 1);
+        assert_eq!(view.keeper.as_deref(), Some("Studio"));
+        assert!(!view.own_rooms);
+        assert!(view.others.is_empty(), "every device is linked here");
+        assert_eq!(
+            view.computers.get("air_device"),
+            Some(&(Some("Air".to_owned()), Some("mac".to_owned())))
+        );
+        // A lone computer with phones keeps their rooms; one with none
+        // names nobody.
+        let lone = Household::new();
+        let phones: HashSet<String> = ["phone".to_owned()].into();
+        let view = view_of(&lone, "studio", "Studio", &phones, &HashMap::new(), &[], 1);
+        assert_eq!(view.keeper.as_deref(), Some("Studio"));
+        let view = view_of(
+            &lone,
+            "studio",
+            "Studio",
+            &HashSet::new(),
+            &HashMap::new(),
+            &[],
+            1,
+        );
+        assert_eq!(view, HouseholdView::default());
+        // A computer joined but not heard from yet is listed by its link.
+        let view = view_of(
+            &lone,
+            "air",
+            "Air",
+            &HashSet::new(),
+            &HashMap::new(),
+            &[kept(None, "unreachable", None)],
+            1,
+        );
+        assert_eq!(view.others[0].id, "studio_mac");
+        assert_eq!(view.others[0].name, None);
+        assert!(view.own_rooms);
+    }
+
+    #[test]
+    fn join_refusals_say_what_the_person_can_fix() {
+        let cases = [
+            (SyncError::Unreachable, SyncJoinRefusal::Unreachable),
+            (SyncError::CodeUsed, SyncJoinRefusal::Used),
+            (SyncError::Unauthorized, SyncJoinRefusal::Expired),
+            (SyncError::MacSyncOff, SyncJoinRefusal::SyncOff),
+            (SyncError::Protocol, SyncJoinRefusal::Failed),
+        ];
+        for (error, refusal) in cases {
+            assert_eq!(refusal_of(&error), refusal);
+        }
+    }
+
+    #[test]
+    fn without_sync_state_a_join_is_unavailable_and_unknown_joins_are_gone() {
+        // Tests never start sync, so no data folder is set.
+        assert_eq!(
+            start_join("ro-sync://pair?v=1"),
+            SyncJoinStart::Refused {
+                reason: SyncJoinRefusal::Unavailable
+            }
+        );
+        assert_eq!(join_state("nobody"), SyncJoinState::Gone);
+        assert!(end("nobody").is_none());
+    }
+}

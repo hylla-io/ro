@@ -6,10 +6,14 @@
     type SyncLinkRefusal,
     type SyncLinkRequest,
   } from "$shared/ipc/bindings";
+  import * as m from "$shared/i18n/messages";
   import Button from "$shared/ui/Button";
   import Field from "$shared/ui/Field";
+  import SegmentedControl from "$shared/ui/SegmentedControl";
+  import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
+  import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
   import AccountDialog from "../account/AccountDialog.svelte";
-  import { countdown, nameProblem, syncCopy as copy } from "../../lib/sync";
+  import { countdown, freeName, isComputer, nameProblem, syncCopy as copy } from "../../lib/sync";
   import QrCode from "./QrCode.svelte";
 
   let {
@@ -29,7 +33,11 @@
   // name → code (waiting for the device to scan) → asking (the owner
   // compares the code and approves or rejects) → linked or rejected.
   type Step = "name" | "code" | "asking" | "linked" | "rejected" | "expired";
+  // A phone scans a QR code; a computer has no easy camera, so it is
+  // given the link as text to paste under Join with a link.
+  type Kind = "phone" | "computer";
   let step = $state<Step>("name");
+  let kind = $state<Kind>("phone");
   let name = $state("");
   let touched = $state(false);
   let starting = $state(false);
@@ -45,12 +53,25 @@
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   const problem = $derived(nameProblem(name, taken));
+  const kinds = $derived([
+    { value: "phone", label: m.sync_add_phone(), icon: SmartPhone01Icon },
+    { value: "computer", label: m.sync_add_computer(), icon: ComputerIcon },
+  ]);
+  const suggestion = (of: Kind) => (of === "computer" ? freeName("Mac", taken) : suggested);
+  // What asks: the device says what it is; until it does, what was chosen.
+  const computer = $derived(request?.model ? isComputer(request.model) : kind === "computer");
+  const model = $derived(request?.model ?? "Mac");
   const left = $derived(code ? (code.expires_at ?? 0) - now : 0);
   const status = $derived.by(() => {
-    if (step === "code") return copy.waiting;
-    if (step === "asking" && request) return copy.asksStatus(request.name);
-    if (step === "linked" && code) return copy.approvedStatus(code.name);
-    if (step === "rejected" && code) return copy.rejectedStatus(code.name);
+    if (step === "code") return computer ? m.sync_waiting_computer() : copy.waiting;
+    if (step === "asking" && request)
+      return computer
+        ? m.sync_request_computer({ name: request.name, model })
+        : copy.asksStatus(request.name);
+    if (step === "linked" && code)
+      return computer ? m.sync_allowed({ name: code.name }) : copy.approvedStatus(code.name);
+    if (step === "rejected" && code)
+      return computer ? m.sync_not_allowed({ name: code.name }) : copy.rejectedStatus(code.name);
     return "";
   });
 
@@ -63,6 +84,7 @@
 
   function opened() {
     step = "name";
+    kind = "phone";
     name = suggested;
     touched = false;
     refused = null;
@@ -204,6 +226,13 @@
     return () => clearInterval(timer);
   });
 
+  /** A name the person has not changed follows the kind chosen. */
+  function choose(next: string) {
+    const to: Kind = next === "computer" ? "computer" : "phone";
+    if (name.trim() === suggestion(kind)) name = suggestion(to);
+    kind = to;
+  }
+
   async function copyLink() {
     if (!code) return;
     copied = await navigator.clipboard.writeText(code.link).then(
@@ -215,7 +244,7 @@
 
 <AccountDialog
   bind:open
-  title={copy.linkTitle}
+  title={m.sync_add_title()}
   description={step === "name" ? copy.nameDescription : undefined}
   width={440}
 >
@@ -226,6 +255,15 @@
         void start();
       }}
     >
+      <div class="kind">
+        <SegmentedControl
+          label={m.sync_add_kind()}
+          options={kinds}
+          value={kind}
+          full
+          onchange={choose}
+        />
+      </div>
       <Field
         label={copy.nameLabel}
         bind:value={name}
@@ -242,6 +280,24 @@
         </Button>
       </footer>
     </form>
+  {:else if step === "code" && code && kind === "computer"}
+    <div class="computer">
+      <p class="scan">{m.sync_add_computer_steps()}</p>
+      <div class="link">
+        <Field
+          label={m.sync_add_computer_link()}
+          readonly
+          value={code.link}
+          spellcheck="false"
+          class="link-text"
+        />
+        <Button size="compact" onclick={() => void copyLink()}>{m.sync_copy_link()}</Button>
+      </div>
+      <p class="quiet">{m.sync_add_computer_help()}</p>
+      {#if copied}<p class="quiet" role="status">
+          {copied === "copied" ? m.sync_link_copied() : m.sync_copy_failed()}
+        </p>{/if}
+    </div>
   {:else if step === "code" && code}
     <div class="code">
       <p class="scan">{copy.scan}</p>
@@ -250,8 +306,12 @@
     </div>
   {:else if step === "asking" && request}
     <div class="ask">
-      <p class="scan">{copy.asks(request.name)}</p>
-      {#if request.model}<p class="quiet">{copy.model(request.model)}</p>{/if}
+      {#if computer}
+        <p class="scan">{m.sync_request_computer({ name: request.name, model })}</p>
+      {:else}
+        <p class="scan">{copy.asks(request.name)}</p>
+        {#if request.model}<p class="quiet">{copy.model(request.model)}</p>{/if}
+      {/if}
       <p>{copy.checkCode}</p>
       <p class="digits" aria-label={copy.codeLabel(request.code)}>{request.code}</p>
       {#if request.contested}<p class="error" role="alert">{copy.contested}</p>{/if}
@@ -264,26 +324,26 @@
   <p class="state" class:linked={step === "linked"} role="status">{status}</p>
   {#if step === "code" && code}
     <p class="quiet expiry">{copy.expiresIn(countdown(left))}</p>
-    <details class="instead" bind:open={showLink}>
-      <summary>{copy.showLink}</summary>
-      {#if showLink}
-        <p class="quiet help">{copy.linkHelp}</p>
-        <div class="link">
-          <Field
-            label={copy.linkField}
-            labelHidden
-            readonly
-            value={code.link}
-            spellcheck="false"
-            class="link-text"
-          />
-          <Button size="compact" onclick={() => void copyLink()}>{copy.copyLink}</Button>
-        </div>
-        {#if copied}<p class="quiet help" role="status">
-            {copied === "copied" ? copy.copied : copy.copyFailed}
-          </p>{/if}
-      {/if}
-    </details>
+    {#if kind === "phone"}<details class="instead" bind:open={showLink}>
+        <summary>{copy.showLink}</summary>
+        {#if showLink}
+          <p class="quiet help">{copy.linkHelp}</p>
+          <div class="link">
+            <Field
+              label={copy.linkField}
+              labelHidden
+              readonly
+              value={code.link}
+              spellcheck="false"
+              class="link-text"
+            />
+            <Button size="compact" onclick={() => void copyLink()}>{copy.copyLink}</Button>
+          </div>
+          {#if copied}<p class="quiet help" role="status">
+              {copied === "copied" ? copy.copied : copy.copyFailed}
+            </p>{/if}
+        {/if}
+      </details>{/if}
     <footer>
       <Button onclick={() => (open = false)}>{copy.cancel}</Button>
     </footer>
@@ -295,7 +355,7 @@
         disabled={!!deciding && deciding !== "reject"}
         onclick={() => void reject()}
       >
-        {copy.reject}
+        {computer ? m.sync_dont_allow() : copy.reject}
       </Button>
       <Button
         variant="primary"
@@ -303,7 +363,7 @@
         disabled={request.contested || gone || (!!deciding && deciding !== "approve")}
         onclick={() => void approve()}
       >
-        {copy.approve}
+        {computer ? m.sync_allow() : copy.approve}
       </Button>
     </footer>
   {:else if step === "linked" || step === "rejected"}
@@ -336,6 +396,16 @@
     font-variant-numeric: tabular-nums;
     font-weight: 600;
     letter-spacing: 0.08em;
+  }
+
+  .kind {
+    display: grid;
+    margin-block-end: 14px;
+  }
+
+  .computer {
+    display: grid;
+    gap: 10px;
   }
 
   .code {

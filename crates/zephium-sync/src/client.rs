@@ -552,6 +552,16 @@ pub enum StateSync {
     },
 }
 
+/// What a device says of itself in each state exchange.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Introduction<'a> {
+    /// What it is, as UIKit names it ("iPhone", "iPad").
+    pub kind: Option<&'a str>,
+    /// The name its person chose for it; None when they chose none, and the
+    /// Mac keeps the name it was linked under.
+    pub name: Option<&'a str>,
+}
+
 /// One library and presence request and its reply; None when the Mac does
 /// not serve the library.
 pub(crate) trait StateTransport {
@@ -561,12 +571,12 @@ pub(crate) trait StateTransport {
 /// Sends this device's queued library edits and open tabs (None keeps what
 /// the Mac has; never pass a private tab) and merges the Mac's answer into
 /// `library`. Run it after [`sync_once`]; the caller saves `library`
-/// after. `kind` says what this device is, such as "iPad".
+/// after. `me` says what this device is and the name its person chose.
 pub fn sync_state(
     link: &PairingLink,
     library: &mut PhoneLibrary,
     presence: Option<Presence>,
-    kind: Option<&str>,
+    me: Introduction<'_>,
     icons_wanted: &[String],
 ) -> Result<StateSync, SyncError> {
     let mut transport = HttpTransport {
@@ -577,7 +587,7 @@ pub fn sync_state(
         &link.device_id,
         library,
         presence,
-        kind,
+        me,
         icons_wanted,
         &mut transport,
     )
@@ -588,7 +598,7 @@ pub(crate) fn run_state(
     device_id: &str,
     library: &mut PhoneLibrary,
     presence: Option<Presence>,
-    kind: Option<&str>,
+    me: Introduction<'_>,
     icons_wanted: &[String],
     transport: &mut dyn StateTransport,
 ) -> Result<StateSync, SyncError> {
@@ -601,7 +611,12 @@ pub(crate) fn run_state(
         have: library.version.clone(),
         ops: library.outgoing(),
         presence,
-        kind: kind.map(str::to_owned),
+        kind: me.kind.map(str::to_owned),
+        // A name this build would not keep is not sent: the Mac keeps the
+        // name the device was linked under.
+        name: me
+            .name
+            .and_then(|name| crate::identity::chosen_name(name).ok()),
         icons_wanted: icons_wanted.to_vec(),
     };
     request.validate()?;
@@ -928,9 +943,16 @@ mod tests {
         ];
         let mut mac = Generous(Vec::new());
         let mut lib = PhoneLibrary::default();
-        let StateSync::Synced { icons, .. } =
-            run_state("mac_1", "device_1", &mut lib, None, None, &wanted, &mut mac).unwrap()
-        else {
+        let StateSync::Synced { icons, .. } = run_state(
+            "mac_1",
+            "device_1",
+            &mut lib,
+            None,
+            Introduction::default(),
+            &wanted,
+            &mut mac,
+        )
+        .unwrap() else {
             panic!("the Mac serves the library");
         };
         assert_eq!(mac.0, wanted);
@@ -965,7 +987,10 @@ mod tests {
                 device,
                 lib,
                 None,
-                Some("iPhone"),
+                Introduction {
+                    kind: Some("iPhone"),
+                    name: None,
+                },
                 &[],
                 &mut transport,
             )
@@ -1012,7 +1037,7 @@ mod tests {
             &iphone,
             &mut phone_lib,
             None,
-            None,
+            Introduction::default(),
             &[],
             &mut transport,
         )
@@ -1027,7 +1052,7 @@ mod tests {
             &ipad,
             &mut pad_lib,
             None,
-            None,
+            Introduction::default(),
             &[],
             &mut transport,
         )
@@ -1042,7 +1067,7 @@ mod tests {
             &iphone,
             &mut phone_lib,
             None,
-            None,
+            Introduction::default(),
             &[],
             &mut transport,
         )
@@ -1079,10 +1104,55 @@ mod tests {
         })
         .unwrap();
         let kept = lib.queue.clone();
-        let outcome =
-            run_state("mac_1", "device_1", &mut lib, None, None, &[], &mut OldMac).unwrap();
+        let outcome = run_state(
+            "mac_1",
+            "device_1",
+            &mut lib,
+            None,
+            Introduction::default(),
+            &[],
+            &mut OldMac,
+        )
+        .unwrap();
         assert_eq!(outcome, StateSync::Unsupported);
         assert_eq!(lib.queue, kept, "nothing lost");
+    }
+
+    #[test]
+    fn a_phone_sends_the_name_its_person_chose_and_only_a_good_one() {
+        /// Keeps what it was sent; serves no library.
+        #[derive(Default)]
+        struct Listening(Vec<Option<String>>);
+        impl StateTransport for Listening {
+            fn state(&mut self, sent: &StateRequest) -> Result<Option<StateResponse>, SyncError> {
+                self.0.push(sent.name.clone());
+                Ok(None)
+            }
+        }
+        let mut mac = Listening::default();
+        let too_long = "a".repeat(crate::identity::MAX_NAME_CHARS + 1);
+        for name in [
+            None,
+            Some("  Sofa  "),
+            Some("So\nfa"),
+            Some(too_long.as_str()),
+        ] {
+            let mut lib = PhoneLibrary::default();
+            run_state(
+                "mac_1",
+                "device_1",
+                &mut lib,
+                None,
+                Introduction {
+                    kind: Some("iPad"),
+                    name,
+                },
+                &[],
+                &mut mac,
+            )
+            .unwrap();
+        }
+        assert_eq!(mac.0, [None, Some("Sofa".into()), None, None]);
     }
 
     #[test]
@@ -1106,7 +1176,15 @@ mod tests {
             ..PhoneLibrary::default()
         };
         assert!(matches!(
-            run_state("mac_1", "device_1", &mut lib, None, None, &[], &mut Wrong),
+            run_state(
+                "mac_1",
+                "device_1",
+                &mut lib,
+                None,
+                Introduction::default(),
+                &[],
+                &mut Wrong
+            ),
             Err(SyncError::Protocol)
         ));
         assert_eq!(lib.version.as_deref(), Some("v1"), "untouched");

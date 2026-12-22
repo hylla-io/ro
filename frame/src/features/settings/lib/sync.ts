@@ -7,7 +7,6 @@ import type { SyncLinkRefusal, SyncRemoved, SyncTailscale } from "$shared/ipc/bi
 export const syncCopy = {
   section: "Sync",
   sectionDescription: "Sync history with ro on your iPhone and iPad.",
-  macGroup: "This Mac",
   macNote: "Sync runs over Tailscale, between your own devices. Nothing goes through a cloud.",
   tailscale: "Tailscale",
   checking: "Checking Tailscale…",
@@ -125,6 +124,20 @@ export function nameProblem(name: string, taken: readonly string[]): string | nu
   const lower = name.trim().toLowerCase();
   if (taken.some((other) => other.trim().toLowerCase() === lower)) return syncCopy.nameTaken;
   return null;
+}
+
+/** A device's kind ("iphone") as the person reads it. A product name, so
+ *  the same in every language; a kind this build does not know shows as
+ *  sent. */
+export function kindLabel(kind: string): string {
+  const labels: Record<string, string> = {
+    mac: "Mac",
+    windows: "Windows",
+    linux: "Linux",
+    iphone: "iPhone",
+    ipad: "iPad",
+  };
+  return labels[kind] ?? kind;
 }
 
 /** Seconds as m:ss, never below zero. */

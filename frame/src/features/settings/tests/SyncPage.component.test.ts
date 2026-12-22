@@ -9,6 +9,7 @@ import type {
   SyncStatus,
 } from "$shared/ipc/bindings";
 import { devices } from "$domain/devices";
+import { pressTab } from "$shared/testing/keyboard";
 import SyncPage from "../components/sections/SyncPage.svelte";
 
 const LINK =
@@ -25,6 +26,7 @@ const native = vi.hoisted(() => ({
   modal: vi.fn(async (_open: boolean) => {}),
   removed: vi.fn(async (): Promise<SyncRemoved[]> => []),
   restore: vi.fn(async (_id: string) => true),
+  rename: vi.fn(),
 }));
 
 vi.mock("$shared/ipc/bindings", async () => {
@@ -40,16 +42,25 @@ vi.mock("$shared/ipc/bindings", async () => {
     chromeModal: native.modal,
     syncRemoved: native.removed,
     syncRestore: native.restore,
+    syncSetName: native.rename,
   });
 });
 
 function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
   return {
     available: true,
+    computer: { name: "Studio Mac", chosen: false, kind: "mac" },
     enabled: true,
     tailscale: "connected",
     mac_name: "mac.tail.ts.net",
-    devices: [{ id: "dev-iphone", name: "iPhone", last_seen: Math.floor(Date.now() / 1000) - 300 }],
+    devices: [
+      {
+        id: "dev-iphone",
+        name: "iPhone",
+        kind: null,
+        last_seen: Math.floor(Date.now() / 1000) - 300,
+      },
+    ],
     requests: [],
     suggested_name: "iPad",
     full: false,
@@ -171,7 +182,9 @@ test("a device that asks shows its code in the dialog, and Approve links it", as
   await expect.element(dialog.getByText("Show link instead")).not.toBeInTheDocument();
 
   native.status.mockResolvedValue(
-    status({ devices: [...status().devices, { id: "dev-ipad", name: "iPad", last_seen: null }] }),
+    status({
+      devices: [...status().devices, { id: "dev-ipad", name: "iPad", kind: null, last_seen: null }],
+    }),
   );
   await dialog.getByRole("button", { name: "Approve" }).click();
   expect(native.approve).toHaveBeenCalledWith("dev-ipad");
@@ -271,7 +284,7 @@ test("the page lists each device that asks, with Approve and Reject", async () =
 
   native.status.mockResolvedValue(
     status({
-      devices: [...status().devices, { id: "dev-ipad", name: "iPad", last_seen: null }],
+      devices: [...status().devices, { id: "dev-ipad", name: "iPad", kind: null, last_seen: null }],
       requests: [asking({ id: "dev-other", name: "Work iPad", code: "118 204", contested: true })],
     }),
   );
@@ -280,7 +293,9 @@ test("the page lists each device that asks, with Approve and Reject", async () =
   await expect.element(page.getByRole("button", { name: "Remove iPad" })).toBeVisible();
 
   native.status.mockResolvedValue(
-    status({ devices: [...status().devices, { id: "dev-ipad", name: "iPad", last_seen: null }] }),
+    status({
+      devices: [...status().devices, { id: "dev-ipad", name: "iPad", kind: null, last_seen: null }],
+    }),
   );
   await page.getByRole("button", { name: "Reject Work iPad" }).click();
   expect(native.cancel).toHaveBeenCalledWith("dev-other");
@@ -397,4 +412,71 @@ test("a restore that fails says so in its row, and an empty list says nothing wa
   native.removed.mockResolvedValue([]);
   window.dispatchEvent(new CustomEvent(devices.DEVICES_CHANGED, { detail: true }));
   await expect.element(page.getByText("Nothing was removed in the last 30 days.")).toBeVisible();
+});
+
+test("this computer shows its name, and the keyboard renames it and hears the result", async () => {
+  native.rename.mockResolvedValue({
+    kind: "renamed",
+    computer: { name: "Kitchen", chosen: true, kind: "mac" },
+  });
+  await render(SyncPage);
+  await expect.element(page.getByRole("heading", { name: "This computer" })).toBeVisible();
+  await expect.element(page.getByText("Studio Mac")).toBeVisible();
+  const rename = page.getByRole("button", { name: "Rename this computer" });
+  // The name comes first on the page, so it is the first stop.
+  await pressTab();
+  await expect.element(rename).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  const field = page.getByRole("textbox", { name: "Computer name" });
+  await expect.element(field).toHaveFocus();
+  await expect.element(field).toHaveValue("Studio Mac");
+  // The whole name is selected, so typing replaces it.
+  await userEvent.keyboard("Kitchen{Enter}");
+  expect(native.rename).toHaveBeenCalledExactlyOnceWith("Kitchen");
+  await expect.element(field).not.toBeInTheDocument();
+  await expect.element(page.getByText("Kitchen", { exact: true })).toBeVisible();
+  await expect.element(rename).toHaveFocus();
+  await expect
+    .element(page.getByRole("status").filter({ hasText: "This computer is now called Kitchen." }))
+    .toBeInTheDocument();
+});
+
+test("a name Rust refuses says why at the field, and Escape leaves the name as it was", async () => {
+  native.rename.mockResolvedValue({ kind: "refused", reason: "too_long" });
+  await render(SyncPage);
+  const rename = page.getByRole("button", { name: "Rename this computer" });
+  await rename.click();
+  const field = page.getByRole("textbox", { name: "Computer name" });
+  await field.fill("A name far longer than forty characters for sure");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect.element(field).toHaveAttribute("aria-invalid", "true");
+  await expect.element(field).toHaveAccessibleDescription("Use 40 characters or fewer.");
+  // Typing again clears the complaint until the next save.
+  (field.element() as HTMLElement).focus();
+  await userEvent.keyboard("x");
+  await expect.element(field).not.toHaveAttribute("aria-invalid");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(field).not.toBeInTheDocument();
+  await expect.element(rename).toHaveFocus();
+  await expect.element(page.getByText("Studio Mac")).toBeVisible();
+});
+
+test("linked devices show the names their people chose, with their kind", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [
+        {
+          id: "dev-ipad",
+          name: "Sofa",
+          kind: "ipad",
+          last_seen: Math.floor(Date.now() / 1000) - 300,
+        },
+        { id: "dev-iphone", name: "Sofa", kind: "iphone", last_seen: null },
+      ],
+    }),
+  );
+  await render(SyncPage);
+  // Two devices may share a name; the kind tells them apart.
+  await expect.element(page.getByText("iPad · Last synced 5 min ago")).toBeVisible();
+  await expect.element(page.getByText("iPhone · Approved, waiting for the device")).toBeVisible();
 });

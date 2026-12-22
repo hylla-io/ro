@@ -104,6 +104,7 @@ impl Shared {
             settings: model.settings,
             sync_enabled: model.sync.enabled,
             button: model.button,
+            device_name: model.device_name.clone(),
         }
     }
 
@@ -185,6 +186,7 @@ pub fn run() {
             commands::sync_pairing_cancel,
             commands::sync_scan,
             commands::sync_unpair,
+            commands::device_rename,
             commands::sync_now,
             commands::blocker_retry,
             commands::sync_devices_watch,
@@ -354,6 +356,7 @@ fn setup(app: &AppHandle) -> Result<(), String> {
         model.settings = prefs.settings;
         model.button = prefs.button;
         model.device = device_model();
+        model.device_name = prefs.chosen_name();
         model.sync = backend::sync_status(link.as_ref(), prefs.sync_enabled, None, None);
         model.restore(saved.clone());
         if model.active_id().is_none() {
@@ -380,6 +383,13 @@ fn setup(app: &AppHandle) -> Result<(), String> {
         library.restore_tabs(&refs, model.active_id());
     }
     library.follow_active();
+    // The Mac as it last named itself, until the next exchange says again.
+    if let Some(name) = link
+        .as_ref()
+        .and_then(|link| library.mac_name(&link.mac_id))
+    {
+        shared.model().sync.mac_name = Some(name);
+    }
     let _ = shared.library.set(library);
     // A page waits for its space to be known, so it opens with the right
     // sign-ins: now it is.

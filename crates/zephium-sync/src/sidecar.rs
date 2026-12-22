@@ -34,6 +34,10 @@ pub const LINK_TTL_SECS: i64 = 10 * 60;
 /// Tombstones kept; past this the oldest go, and a visit they covered could
 /// come back from a device that was offline the whole time.
 pub const MAX_TOMBSTONES: i64 = 10_000;
+/// The meta key of the name this computer's person chose for it.
+const OWN_NAME_KEY: &str = "name";
+/// The meta key, before a device id, of the name that device's person chose.
+const DEVICE_NAME_PREFIX: &str = "device_name:";
 /// The origin of a phone's own tombstones.
 pub(crate) const LOCAL_ORIGIN: &str = "local";
 /// The origin of tombstones a phone received from its Mac.
@@ -442,6 +446,76 @@ impl Sidecar {
         self.set_meta("enabled", if enabled { "1" } else { "0" })
     }
 
+    /// The name this computer's person chose for it; None while they chose
+    /// none, and it shows its system name, read at the time.
+    pub fn own_name(&self) -> Result<Option<String>, SidecarError> {
+        Ok(self
+            .meta(OWN_NAME_KEY)?
+            .filter(|name| crate::identity::chosen_name(name).is_ok()))
+    }
+
+    /// Keeps the name this computer's person chose, by the rules of
+    /// [`crate::identity::chosen_name`], and answers it as kept.
+    pub fn set_own_name(&self, name: &str) -> Result<String, SidecarError> {
+        let name = crate::identity::chosen_name(name)
+            .map_err(|_| SidecarError::Invalid("a name has 1 to 40 characters on one line"))?;
+        self.set_meta(OWN_NAME_KEY, &name)?;
+        Ok(name)
+    }
+
+    /// The names linked devices' people chose for them, by device id. A
+    /// device that sent none is listed by the name it was linked under.
+    pub fn chosen_names(&self) -> Result<HashMap<String, String>, SidecarError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT key, value FROM meta WHERE substr(key, 1, 12) = 'device_name:'")?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(key, name)| {
+                let id = key.strip_prefix(DEVICE_NAME_PREFIX)?;
+                crate::identity::readable_name(&name).then(|| (id.to_owned(), name))
+            })
+            .collect())
+    }
+
+    /// What each device that sent its open tabs said it is ("iPhone",
+    /// "iPad"), by device id.
+    pub fn device_kinds(&self) -> Result<HashMap<String, String>, SidecarError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT device_id, kind FROM presence WHERE kind IS NOT NULL")?;
+        let kinds = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(kinds)
+    }
+
+    /// Keeps the name device `id` says its person chose; true when it
+    /// changed. A device not paired here keeps nothing.
+    pub fn set_chosen_name(&self, id: &str, name: &str) -> Result<bool, SidecarError> {
+        if !crate::identity::readable_name(name) {
+            return Err(SidecarError::Invalid(
+                "a device sent a name that cannot be shown",
+            ));
+        }
+        let key = format!("{DEVICE_NAME_PREFIX}{id}");
+        if self.meta(&key)?.as_deref() == Some(name) {
+            return Ok(false);
+        }
+        let kept = self.conn.execute(
+            "INSERT INTO meta(key, value)
+             SELECT ?1, ?2 WHERE EXISTS(SELECT 1 FROM devices WHERE id = ?3)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, name, id],
+        )?;
+        Ok(kept > 0)
+    }
+
     /// Pairs a new device under a unique name, linked at once. Pairings a
     /// person makes go through [`Self::add_pending_device`].
     pub fn add_device(&self, name: &str, now: i64) -> Result<NewDevice, SidecarError> {
@@ -761,17 +835,19 @@ impl Sidecar {
         let mut held: HashMap<String, (Option<String>, String)> = statement
             .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
             .collect::<rusqlite::Result<_>>()?;
+        let mut chosen = self.chosen_names()?;
         let mut views = Vec::new();
         for device in self.devices()? {
             if !device.linked() || device.id == except {
                 continue;
             }
             let (kind, tabs) = held.remove(&device.id).unwrap_or_default();
+            let name = chosen.remove(&device.id).unwrap_or(device.name);
             // A row that no longer reads as tabs shows none.
             let tabs: Vec<PresenceTab> = serde_json::from_str(&tabs).unwrap_or_default();
             views.push(DeviceView {
                 id: device.id,
-                name: device.name,
+                name,
                 kind: kind.unwrap_or_else(|| DEFAULT_KIND.to_owned()),
                 last_seen: device.last_seen,
                 tabs,
@@ -1111,11 +1187,14 @@ impl Sidecar {
     }
 }
 
-/// Drops the open tabs and the answered edits of devices that are gone.
+/// Drops the open tabs, the answered edits and the chosen names of devices
+/// that are gone.
 fn forget_removed_devices(conn: &Connection) -> Result<(), SidecarError> {
     conn.execute_batch(
         "DELETE FROM presence WHERE device_id NOT IN (SELECT id FROM devices);
-         DELETE FROM applied_ops WHERE device_id NOT IN (SELECT id FROM devices);",
+         DELETE FROM applied_ops WHERE device_id NOT IN (SELECT id FROM devices);
+         DELETE FROM meta WHERE substr(key, 1, 12) = 'device_name:'
+             AND substr(key, 13) NOT IN (SELECT id FROM devices);",
     )?;
     Ok(())
 }
@@ -1649,6 +1728,88 @@ mod tests {
         );
         assert!(again.devices().unwrap()[0].linked());
         again.add_pending_device("ipad", 20).unwrap();
+    }
+
+    #[test]
+    fn a_computer_keeps_the_name_its_person_chose_and_its_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Sidecar::open(dir.path()).unwrap();
+        let id = first.mac_id().unwrap();
+        assert_eq!(
+            first.own_name().unwrap(),
+            None,
+            "no name until one is chosen"
+        );
+        assert_eq!(first.set_own_name("  Studio  ").unwrap(), "Studio");
+        for bad in [
+            "",
+            "   ",
+            "Stu\ndio",
+            &"a".repeat(crate::identity::MAX_NAME_CHARS + 1),
+        ] {
+            assert!(first.set_own_name(bad).is_err(), "{bad:?}");
+        }
+        drop(first);
+        let again = Sidecar::open(dir.path()).unwrap();
+        assert_eq!(again.own_name().unwrap().as_deref(), Some("Studio"));
+        assert_eq!(again.mac_id().unwrap(), id, "a name leaves the id alone");
+        again.set_own_name("Kitchen").unwrap();
+        assert_eq!(again.own_name().unwrap().as_deref(), Some("Kitchen"));
+    }
+
+    #[test]
+    fn a_name_a_device_chose_is_kept_beside_the_one_it_was_linked_under() {
+        let sidecar = Sidecar::in_memory().unwrap();
+        let phone = sidecar.add_device("iPhone", 1).unwrap().id;
+        let pad = sidecar.add_device("iPad", 2).unwrap().id;
+        assert!(sidecar.chosen_names().unwrap().is_empty());
+        assert!(sidecar.set_chosen_name(&phone, "Pocket").unwrap());
+        assert!(
+            !sidecar.set_chosen_name(&phone, "Pocket").unwrap(),
+            "unchanged"
+        );
+        // Two devices may share a name; the linked-under names stay unique.
+        assert!(sidecar.set_chosen_name(&pad, "Pocket").unwrap());
+        assert!(
+            !sidecar.set_chosen_name("nobody", "Ghost").unwrap(),
+            "not paired here"
+        );
+        assert!(sidecar.set_chosen_name(&pad, "Po\ncket").is_err());
+        let names = sidecar.chosen_names().unwrap();
+        assert_eq!(names.len(), 2);
+        assert_eq!(names[&phone], "Pocket");
+        let listed: Vec<String> = sidecar
+            .devices()
+            .unwrap()
+            .into_iter()
+            .map(|device| device.name)
+            .collect();
+        assert_eq!(listed, ["iPhone", "iPad"]);
+        // Other devices see the chosen name, with the kind the device sent.
+        sidecar
+            .save_presence(&phone, Some("iPhone"), &Presence::default(), 5)
+            .unwrap();
+        let views = sidecar.linked_presence(&pad).unwrap();
+        assert_eq!(
+            views
+                .iter()
+                .map(|view| (view.name.as_str(), view.kind.as_str()))
+                .collect::<Vec<_>>(),
+            [("Pocket", "iPhone")]
+        );
+        assert_eq!(sidecar.device_kinds().unwrap()[&phone], "iPhone");
+        // A removed device's name goes with it; the computer's own stays.
+        sidecar.set_own_name("Studio").unwrap();
+        sidecar.revoke(&phone).unwrap();
+        assert_eq!(
+            sidecar
+                .chosen_names()
+                .unwrap()
+                .into_keys()
+                .collect::<Vec<_>>(),
+            std::slice::from_ref(&pad)
+        );
+        assert_eq!(sidecar.own_name().unwrap().as_deref(), Some("Studio"));
     }
 
     #[test]

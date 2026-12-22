@@ -461,6 +461,12 @@ pub struct HostError;
 pub trait LibraryHost: Send + Sync {
     /// The spaces of the synced profile and this Mac's open tabs.
     fn read(&self) -> Result<HostView, HostError>;
+    /// This computer's name as its system has it, for a device that greets
+    /// it; None where the host cannot say. Read from memory, never from the
+    /// browser's state.
+    fn system_name(&self) -> Option<String> {
+        None
+    }
     /// Applies one edit a linked device sent, by the rules of [`apply`];
     /// `careful` is the owner's careful mode. The hub handles
     /// [`Op::SetCarefulDeletes`] and [`Op::TrashRestore`] itself.

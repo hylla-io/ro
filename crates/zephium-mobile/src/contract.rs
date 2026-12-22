@@ -55,6 +55,10 @@ pub struct State {
     /// What this device is ("iPhone", "iPad"), as the system says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// The name this device shows: the one its person chose, or else what
+    /// it is. Other devices see a chosen name after the next sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
     /// Up to four tabs sharing the page area on an iPad, while there are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<SplitView>,
@@ -371,12 +375,14 @@ mod tests {
             settings: Settings::default(),
             navigation: false,
             device: Some("iPad".into()),
+            device_name: Some("Sofa".into()),
             split: None,
             split_room: SplitRoom::default(),
             blocker: BlockerStatus::Preparing,
         };
         let value = serde_json::to_value(&state).unwrap();
         assert!(value.get("split").is_none());
+        assert_eq!(value["deviceName"], "Sofa");
         let split = serde_json::to_value(State {
             split: Some(SplitView {
                 panes: vec!["t1".into(), "t2".into()],

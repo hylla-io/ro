@@ -377,7 +377,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       copyCleanLinks: true,
     },
     navigation: false,
-    ...(options.device ? { device: options.device } : {}),
+    ...(options.device ? { device: options.device, deviceName: options.device } : {}),
     ...(options.blocker ? { blocker: options.blocker } : {}),
   };
   state.activeId = state.tabs[0]?.id ?? null;
@@ -1033,6 +1033,16 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       return copyOf(state.sync);
     },
     sync_devices_watch: () => undefined,
+    // Native keeps the rules (zephium_sync::identity); this stands in for them.
+    device_rename: ({ name }) => {
+      const kept = name.trim();
+      // eslint-disable-next-line no-control-regex
+      if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(kept)) throw "hidden";
+      if (!kept) throw "empty";
+      if ([...kept].length > 40) throw "too_long";
+      state.deviceName = kept;
+      emit();
+    },
     sync_set_enabled: ({ enabled }) => {
       if (!state.sync.paired) throw new Error("not paired");
       state.sync = { ...state.sync, enabled };

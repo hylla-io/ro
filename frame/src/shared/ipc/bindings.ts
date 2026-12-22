@@ -672,6 +672,11 @@ export const commands = {
 	 *  then reports what the sidecar holds. Devices take it at their next sync.
 	 */
 	syncSetCarefulDeletes: (careful: boolean) => __TAURI_INVOKE<SyncStatus>("sync_set_careful_deletes", { careful }),
+	/**
+	 *  Names this computer as its person chose; linked devices see the name at
+	 *  their next sync. Two devices may share a name.
+	 */
+	syncSetName: (name: string) => __TAURI_INVOKE<SyncRename>("sync_set_name", { name }),
 	/**  The other linked devices and the tabs each has open. */
 	syncDevices: () => __TAURI_INVOKE<SyncDevicesView>("sync_devices"),
 	/**
@@ -3454,9 +3459,25 @@ export type SyncApproval =
 /**  Nothing waits for approval: not asked, expired, rejected or removed. */
 "gone";
 
+/**  This computer as its devices know it. */
+export type SyncComputer = {
+	/**  The name its person chose, or else its system name. */
+	name: string,
+	/**  The person chose the name; false while the system's shows. */
+	chosen: boolean,
+	/**  What it is: "mac", "windows" or "linux". */
+	kind: string,
+};
+
 export type SyncDevice = {
 	id: string,
+	/**
+	 *  The name the device's person chose on it, or else the one it was
+	 *  linked under.
+	 */
 	name: string,
+	/**  What it is ("iphone", "ipad"); absent until it says so. */
+	kind: string | null,
 	/**  When it last synced, in Unix seconds. */
 	last_seen: number | null,
 };
@@ -3555,6 +3576,17 @@ export type SyncLinkState =
 /**  Cancelled, rejected, removed or unknown. */
 { state: "gone" };
 
+/**  Why a new name for this computer was not kept. */
+export type SyncNameRefusal =
+/**  Nothing but spaces. */
+"empty" |
+/**  More than 40 characters. */
+"too_long" |
+/**  A line break or another character that does not show. */
+"hidden" |
+/**  This build serves no sync. */
+"unavailable" | "failed";
+
 /**  One record of a synced delete, for Settings › Sync. */
 export type SyncRemoved = {
 	/**  The record's number, as text; restore names it. */
@@ -3575,9 +3607,18 @@ export type SyncRemoved = {
 /**  What a record of a synced delete held. */
 export type SyncRemovedKind = "space" | "page";
 
+export type SyncRename =
+/**  Kept: linked devices see the name at their next sync. */
+{ kind: "renamed"; computer: SyncComputer } | { kind: "refused"; reason: SyncNameRefusal };
+
 export type SyncStatus = {
 	/**  False where this build serves no sync, such as off macOS. */
 	available: boolean,
+	/**
+	 *  This computer, as its devices know it; None where sync is not
+	 *  available.
+	 */
+	computer: SyncComputer | null,
 	enabled: boolean,
 	tailscale: SyncTailscale,
 	/**  This Mac as devices reach it: its MagicDNS name, or an address. */

@@ -12,6 +12,7 @@
   import { relativeTime } from "../model/format";
   import { isPairingLink } from "../model/pairing";
   import AppletsGroup from "./AppletsGroup.svelte";
+  import DeviceName from "./DeviceName.svelte";
   import LoginSets from "./LoginSets.svelte";
   import Sheet from "./Sheet.svelte";
   import SpacesSync from "./SpacesSync.svelte";
@@ -168,6 +169,7 @@
     </SettingsGroup>
 
     <SettingsGroup title={copy.sync} description={copy.syncHelp}>
+      <DeviceName {app} />
       {#if asking}
         <!-- Not paired while this shows: the Mac approves first. -->
         <div class="row pairing" data-stage={asking.stage}>

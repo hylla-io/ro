@@ -2,6 +2,7 @@ import type { ReportKind } from "$features/report/mobile";
 import { copy } from "./copy";
 import * as pageIcons from "./icons.svelte";
 import type {
+  DeviceNameRefusal,
   AppletIconChoice,
   AppletInfo,
   Args,
@@ -784,6 +785,20 @@ export class MobileController {
 
   async unpair(): Promise<void> {
     await this.#attempt(() => this.#call("sync_unpair", {}));
+  }
+
+  /**
+   * Names this device. Null once native kept the name, else the rule it
+   * broke, or "failed" when it could not be kept.
+   */
+  async renameDevice(name: string): Promise<DeviceNameRefusal | "failed" | null> {
+    try {
+      await this.#call("device_rename", { name });
+      return null;
+    } catch (error) {
+      const said = typeof error === "string" ? error : error instanceof Error ? error.message : "";
+      return said === "empty" || said === "too_long" || said === "hidden" ? said : "failed";
+    }
   }
 
   async setSyncEnabled(enabled: boolean): Promise<void> {

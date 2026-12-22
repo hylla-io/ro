@@ -1235,6 +1235,19 @@ impl LibraryModel {
         Ok(Edited::of(outcome))
     }
 
+    /// The Mac's name as it last listed itself, while this library is the
+    /// copy of Mac `mac_id`'s: the name its person chose, or its system name.
+    pub fn mac_name(&self, mac_id: &str) -> Option<String> {
+        if self.library.mac_id.as_deref() != Some(mac_id) {
+            return None;
+        }
+        self.devices
+            .iter()
+            .find(|device| device.id == mac_id)
+            .map(|device| device.name.clone())
+            .filter(|name| !name.is_empty())
+    }
+
     fn linked_names(&self) -> Vec<String> {
         self.devices
             .iter()

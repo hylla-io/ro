@@ -50,7 +50,7 @@ pub enum BackendError {
 }
 
 /// Settings kept on the phone, with the sync switch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prefs {
     #[serde(flatten)]
@@ -61,10 +61,24 @@ pub struct Prefs {
     /// Where the floating navigation button rests, per kind of device.
     #[serde(default)]
     pub button: ButtonPlaces,
+    /// The name the person chose for this device; absent while they chose
+    /// none, and it shows what it is ("iPhone"). Older builds ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
 }
 
 fn default_true() -> bool {
     true
+}
+
+impl Prefs {
+    /// The kept name, when it still holds the rules; a hand-edited file
+    /// with a broken one shows the default.
+    pub fn chosen_name(&self) -> Option<String> {
+        self.device_name
+            .as_deref()
+            .and_then(|name| zephium_sync::identity::chosen_name(name).ok())
+    }
 }
 
 impl Default for Prefs {
@@ -73,6 +87,7 @@ impl Default for Prefs {
             settings: Settings::default(),
             sync_enabled: true,
             button: ButtonPlaces::default(),
+            device_name: None,
         }
     }
 }
@@ -533,9 +548,11 @@ mod tests {
                 pad_back: Some(crate::nav_button::Anchor::Top),
                 ..ButtonPlaces::default()
             },
+            device_name: Some("Sofa".into()),
         };
         backend.save_prefs(&prefs).unwrap();
         assert_eq!(backend.load_prefs(), prefs);
+        assert_eq!(backend.load_prefs().chosen_name().as_deref(), Some("Sofa"));
         let tabs = SavedTabs {
             tabs: vec![crate::model::SavedTab {
                 url: "https://a.test/".into(),
@@ -597,6 +614,38 @@ mod tests {
         );
         assert!(prefs.settings.global_privacy_control && !prefs.settings.remove_tracking_codes);
         assert_eq!(prefs.button, ButtonPlaces::default());
+        assert_eq!(
+            prefs.device_name, None,
+            "no name until the person chooses one"
+        );
+    }
+
+    #[test]
+    fn a_device_name_is_kept_beside_the_settings_and_only_a_good_one_shows() {
+        let (dir, backend) = files();
+        // Settings with no name write as before: older builds read them.
+        backend.save_prefs(&Prefs::default()).unwrap();
+        let written = std::fs::read_to_string(dir.path().join(PREFS_FILE)).unwrap();
+        assert!(!written.contains("deviceName"), "{written}");
+        // An older build's file, read by a build from before names, keeps
+        // reading when a name is in it: unknown keys are ignored.
+        backend
+            .save_prefs(&Prefs {
+                device_name: Some("Sofa".into()),
+                ..Prefs::default()
+            })
+            .unwrap();
+        let written = std::fs::read_to_string(dir.path().join(PREFS_FILE)).unwrap();
+        assert!(written.contains(r#""deviceName":"Sofa""#), "{written}");
+        // A hand-edited name that breaks the rules shows the default.
+        std::fs::write(
+            dir.path().join(PREFS_FILE),
+            r#"{"searchEngine":"google","contentBlocking":true,"deviceName":"So\nfa"}"#,
+        )
+        .unwrap();
+        let prefs = backend.load_prefs();
+        assert_eq!(prefs.device_name.as_deref(), Some("So\nfa"));
+        assert_eq!(prefs.chosen_name(), None);
     }
 
     #[cfg(unix)]

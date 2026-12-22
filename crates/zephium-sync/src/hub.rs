@@ -11,6 +11,7 @@ use zephium_core::ports::store::{SessionLoad, Store};
 use zephium_core::session::{PersistedKind, SessionState};
 
 use crate::history::{self, ProfileError};
+use crate::identity::{DeviceKind, DeviceRole};
 use crate::library::{
     Library, LibraryHost, LibrarySettings, Op, OpResult, Outcome, TrashEntry, LIBRARY_BYTES_BUDGET,
     MAX_TRASH_IN_DOCUMENT, TRASH_BYTES_BUDGET,
@@ -59,19 +60,33 @@ impl HubError {
     }
 }
 
-/// The Mac's greeting. `library`: this Mac answers [`STATE_PATH`](crate::wire::STATE_PATH).
-pub fn hello(store: &dyn Store, sidecar: &Sidecar, library: bool) -> Result<Hello, HubError> {
+/// The Mac's greeting. `library`: this Mac answers [`STATE_PATH`](crate::wire::STATE_PATH)
+/// through this host, which also knows the Mac's system name.
+pub fn hello(
+    store: &dyn Store,
+    sidecar: &Sidecar,
+    library: Option<&dyn LibraryHost>,
+) -> Result<Hello, HubError> {
+    let name = match sidecar.own_name()? {
+        Some(name) => Some(name),
+        None => library
+            .and_then(LibraryHost::system_name)
+            .filter(|name| crate::identity::readable_name(name)),
+    };
     Ok(Hello {
         wire: WIRE_VERSION,
         mac_id: sidecar.mac_id()?,
         profile: history::primary_profile(store)
             .ok()
             .map(|profile| profile.to_string()),
-        features: if library {
+        features: if library.is_some() {
             vec![FEATURE_STATE.to_owned()]
         } else {
             Vec::new()
         },
+        name,
+        kind: DeviceKind::this_computer().map(|kind| kind.as_str().to_owned()),
+        role: Some(DeviceRole::Main.as_str().to_owned()),
     })
 }
 
@@ -124,6 +139,9 @@ pub fn handle_state(
     if let Some(presence) = &request.presence {
         changed |= sidecar.save_presence(device_id, request.kind.as_deref(), presence, now)?;
     }
+    if let Some(name) = &request.name {
+        changed |= sidecar.set_chosen_name(device_id, name)?;
+    }
     sidecar.record_contact(device_id, now, None)?;
 
     let view = host.read().map_err(|_| HubError::Library)?;
@@ -142,10 +160,10 @@ pub fn handle_state(
     }
     let version = library_version(&library)?;
     let library = (request.have.as_deref() != Some(version.as_str())).then_some(library);
+    let own_name = sidecar.own_name()?;
     let mut devices = vec![DeviceView {
         id: sidecar.mac_id()?,
-        name: view
-            .name
+        name: crate::identity::shown_name(own_name.as_deref(), &view.name)
             .chars()
             .filter(|c| !c.is_control())
             .take(crate::sidecar::MAX_DEVICE_NAME_CHARS)
@@ -526,6 +544,7 @@ mod tests {
             ops,
             presence: None,
             kind: None,
+            name: None,
             icons_wanted: Vec::new(),
         }
     }
@@ -1280,13 +1299,112 @@ mod tests {
     fn the_hello_names_the_library_only_when_served() {
         let (store, _) = crate::test_support::store_with_profile();
         let mac = Sidecar::in_memory().unwrap();
-        assert!(hello(store.as_ref(), &mac, false)
+        let host = fixture().host;
+        assert!(hello(store.as_ref(), &mac, None)
             .unwrap()
             .features
             .is_empty());
         assert_eq!(
-            hello(store.as_ref(), &mac, true).unwrap().features,
+            hello(store.as_ref(), &mac, Some(&host)).unwrap().features,
             [FEATURE_STATE]
+        );
+    }
+
+    #[test]
+    fn the_hello_names_the_computer_by_its_persons_name_or_its_system_name() {
+        let (store, _) = crate::test_support::store_with_profile();
+        let mac = Sidecar::in_memory().unwrap();
+        let host = fixture().host;
+        let greeted = hello(store.as_ref(), &mac, Some(&host)).unwrap();
+        assert_eq!(greeted.name.as_deref(), Some("Studio Mac"), "the system's");
+        assert_eq!(
+            greeted.kind.as_deref(),
+            crate::identity::DeviceKind::this_computer().map(|kind| kind.as_str())
+        );
+        assert_eq!(
+            greeted.role.as_deref(),
+            Some("main"),
+            "every hub is the main"
+        );
+        assert_eq!(greeted.validate(), Ok(()));
+        // A hub with no browser knows no system name.
+        assert_eq!(hello(store.as_ref(), &mac, None).unwrap().name, None);
+        mac.set_own_name("Studio").unwrap();
+        for host in [Some(&host as &dyn LibraryHost), None] {
+            assert_eq!(
+                hello(store.as_ref(), &mac, host).unwrap().name.as_deref(),
+                Some("Studio")
+            );
+        }
+    }
+
+    #[test]
+    fn names_people_chose_reach_every_device_through_the_mac() {
+        let fx = fixture();
+        let named = |device: &str, name: Option<&str>| StateRequest {
+            name: name.map(str::to_owned),
+            presence: Some(Presence::default()),
+            kind: Some("iPad".into()),
+            ..request(device, None, vec![])
+        };
+        // Before anyone chose: the Mac by its system name, the iPad by the
+        // name it was linked under.
+        exchange(&fx, &fx.pad, named(&fx.pad, None));
+        let seen = exchange(&fx, &fx.phone, request(&fx.phone, None, vec![]));
+        let names = |response: &StateResponse| -> Vec<(String, String)> {
+            response
+                .devices
+                .iter()
+                .map(|device| (device.name.clone(), device.kind.clone()))
+                .collect()
+        };
+        assert_eq!(
+            names(&seen),
+            [
+                ("Studio Mac".into(), "Mac".into()),
+                ("iPad".into(), "iPad".into())
+            ]
+        );
+        // The iPad renames itself; the Mac's person renames the Mac.
+        let renamed = handle_state(
+            &fx.host,
+            &fx.mac,
+            &fx.pad,
+            named(&fx.pad, Some("Sofa")),
+            NOW,
+        )
+        .unwrap();
+        assert!(renamed.changed, "Settings shows the new name");
+        fx.mac.set_own_name("Studio").unwrap();
+        let seen = exchange(&fx, &fx.phone, request(&fx.phone, None, vec![]));
+        assert_eq!(
+            names(&seen),
+            [
+                ("Studio".into(), "Mac".into()),
+                ("Sofa".into(), "iPad".into())
+            ]
+        );
+        // A request that names none keeps the name: only an edit changes it.
+        exchange(&fx, &fx.pad, named(&fx.pad, None));
+        assert_eq!(fx.mac.chosen_names().unwrap()[&fx.pad], "Sofa");
+        let same = handle_state(
+            &fx.host,
+            &fx.mac,
+            &fx.pad,
+            named(&fx.pad, Some("Sofa")),
+            NOW,
+        )
+        .unwrap();
+        assert!(!same.changed);
+        // The linked-under names stay as the owner gave them.
+        assert_eq!(
+            fx.mac
+                .devices()
+                .unwrap()
+                .iter()
+                .map(|device| device.name.as_str())
+                .collect::<Vec<_>>(),
+            ["iPhone", "iPad"]
         );
     }
 }

@@ -624,7 +624,7 @@ fn respond<R: Read>(
         ("GET", "/v1/hello") => sidecar
             .record_contact(claim.device, now, None)
             .map_err(HubError::from)
-            .and_then(|()| hub::hello(shared.store.as_ref(), &sidecar, shared.library.is_some()))
+            .and_then(|()| hub::hello(shared.store.as_ref(), &sidecar, shared.library.as_deref()))
             .and_then(|hello| encode(&hello)),
         ("POST", "/v1/sync") => wire::decode::<SyncRequest>(&body)
             .map_err(HubError::from)
@@ -701,7 +701,7 @@ fn session(shared: &Shared) -> Result<Vec<u8>, HubError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::{self, PairingLink, SyncError};
+    use crate::client::{self, Introduction, PairingLink, SyncError};
     use crate::test_support::{add, set, store_with_profile, visits};
     use std::io::Write;
 
@@ -851,8 +851,17 @@ mod tests {
             space: Some(id(2)),
             active: true,
         }]);
-        let outcome =
-            client::sync_state(&link, &mut lib, Some(presence), Some("iPad"), &[]).unwrap();
+        let outcome = client::sync_state(
+            &link,
+            &mut lib,
+            Some(presence),
+            Introduction {
+                kind: Some("iPad"),
+                name: None,
+            },
+            &[],
+        )
+        .unwrap();
         let client::StateSync::Synced { devices, .. } = outcome else {
             panic!("this Mac serves the library");
         };
@@ -870,14 +879,14 @@ mod tests {
             folder: None,
         });
         assert_eq!(added, Ok(crate::library::Outcome::Applied));
-        client::sync_state(&link, &mut lib, None, None, &[]).unwrap();
+        client::sync_state(&link, &mut lib, None, Introduction::default(), &[]).unwrap();
         assert!(lib.queue.is_empty());
         assert_eq!(host.library().spaces[1].essentials.len(), 2);
         assert_eq!(lib.view().spaces, host.library().spaces);
         assert_eq!(host.changes(), 2);
         // Nothing changed: no document comes back.
         let version = lib.version.clone();
-        client::sync_state(&link, &mut lib, None, None, &[]).unwrap();
+        client::sync_state(&link, &mut lib, None, Introduction::default(), &[]).unwrap();
         assert_eq!(lib.version, version);
     }
 
@@ -889,7 +898,7 @@ mod tests {
         assert!(client::hello(&fx.link).unwrap().features.is_empty());
         let mut lib = crate::library::PhoneLibrary::default();
         assert_eq!(
-            client::sync_state(&fx.link, &mut lib, None, None, &[]).unwrap(),
+            client::sync_state(&fx.link, &mut lib, None, Introduction::default(), &[]).unwrap(),
             client::StateSync::Unsupported
         );
         let report = client::sync_once(phone_store, phone_dir.path(), &fx.link).unwrap();
@@ -926,7 +935,7 @@ mod tests {
         .unwrap();
         let mut lib = crate::library::PhoneLibrary::default();
         assert!(matches!(
-            client::sync_state(&link, &mut lib, None, None, &[]),
+            client::sync_state(&link, &mut lib, None, Introduction::default(), &[]),
             Err(SyncError::NotApproved { .. })
         ));
         assert_eq!(lib.version, None);

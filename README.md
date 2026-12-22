@@ -52,6 +52,20 @@ app is in TestFlight, by invitation.
 Report a fault or ask for a feature in
 [GitHub issues](https://github.com/hylla-io/ro/issues).
 
+## Roadmap
+
+What is planned and not built yet. No dates.
+
+- **Windows and Linux.** A Windows build exists and is behind the Mac app; a
+  Linux build is next. Android comes later.
+- **The same protection on every desktop.** The "do not sell or share"
+  signal and the removal of tracking codes from links work on Mac, iPhone
+  and iPad today. Windows and Linux will get both.
+- **Sync on Windows and Linux,** and between two computers. Today one Mac is
+  the hub for your phones and tablets.
+- **Report a fault by email, without an account.** An email becomes a GitHub
+  issue, with nothing in it but what you wrote.
+
 ## Build and check
 
 You need the Rust toolchain in [`rust-toolchain.toml`](rust-toolchain.toml)

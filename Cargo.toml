@@ -88,6 +88,12 @@ wry = { path = "vendor/wry" }
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
 
+# Every household record is signed and checked (Ed25519 in ring's C code).
+# Unoptimized, one signature takes about a millisecond, and the household
+# tests check tens of thousands. Only ring is optimized; our code is not.
+[profile.dev.package.ring]
+opt-level = 3
+
 [profile.release]
 # Browser chrome should fail terminally on an invariant violation instead of
 # attempting to unwind through native WebView/Objective-C/COM callbacks.

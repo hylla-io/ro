@@ -24,6 +24,18 @@ pub const EXCHANGE_PATH: &str = "/v1/household";
 /// a clock set far ahead cannot make its edits win for days. The same
 /// window a signed request is allowed.
 pub const MAX_AHEAD_MS: u64 = 120_000;
+/// How far behind the newest record a device holds from a writer another
+/// record of that writer's may be stamped and still be taken. An honest
+/// device sends a writer's records oldest first and never ones the other
+/// side has covered, so only a writer that backdates (or a device passing
+/// on one) sends older; such a record is refused, so a device cannot slip
+/// an old-looking removal in after it was heard from.
+pub const MAX_BEHIND_MS: u64 = MAX_AHEAD_MS;
+/// Records one exchange message carries at most.
+pub const MAX_PAGE_RECORDS: usize = 4096;
+/// Bytes of records, as JSON, one exchange message carries at most (one
+/// record more when a single record is larger).
+pub const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
 
 /// One side of an exchange as it travels.
 #[derive(Debug, Serialize, Deserialize)]
@@ -93,6 +105,10 @@ pub struct Exchanged {
     pub held_back: usize,
     /// Records this build could not read.
     pub unreadable: usize,
+    /// Records that wait for their writer's admission.
+    pub waiting: usize,
+    /// Records kept before that are no longer kept: forget them.
+    pub dropped: Vec<(Key, DeviceId)>,
 }
 
 /// What one exchange sends, from [`Member::offer`].
@@ -142,19 +158,40 @@ impl Member {
             .write(&self.me, &mut self.hlc, clock.wall_ms(), key, value)
     }
 
-    /// Merges records, holding back those stamped too far ahead.
+    /// Merges records, holding back those stamped too far ahead and
+    /// refusing those stamped too far behind what this device holds from
+    /// their writer.
     fn take_in(&mut self, clock: &dyn Clock, records: Vec<Record>, done: &mut Exchanged) {
         let limit = clock.wall_ms().saturating_add(MAX_AHEAD_MS);
-        let (now, later): (Vec<Record>, Vec<Record>) = records
-            .into_iter()
-            .partition(|record| record.at.wall_ms <= limit);
-        done.held_back += later.len();
-        let Merged { kept, refused } = self.household.merge(now);
+        let held = self.household.seen();
+        let mut now = Vec::new();
+        for record in records {
+            let behind = held.0.get(&record.at.by).is_some_and(|newest| {
+                record.at.wall_ms.saturating_add(MAX_BEHIND_MS) < newest.wall_ms
+            });
+            if record.at.wall_ms > limit {
+                done.held_back += 1;
+            } else if behind && self.household.holds(&record) {
+                // Already held: nothing to take.
+            } else if behind {
+                done.refused.push((record, Refused::Backdated));
+            } else {
+                now.push(record);
+            }
+        }
+        let Merged {
+            kept,
+            refused,
+            waiting,
+            dropped,
+        } = self.household.merge(now);
         for record in &kept {
             self.hlc.observe(&record.at);
         }
         done.kept.extend(kept);
         done.refused.extend(refused);
+        done.waiting += waiting;
+        done.dropped.extend(dropped);
     }
 
     /// One exchange with `peer` over `net`.
@@ -183,7 +220,9 @@ impl Member {
             return Err(ExchangeError::Removed);
         }
         let they_saw = self.peers.get(peer).cloned().unwrap_or_default();
-        let offer = self.household.since(&they_saw);
+        let offer = self
+            .household
+            .page(&they_saw, MAX_PAGE_RECORDS, MAX_PAGE_BYTES);
         Ok(Offer {
             body: Message::new(self.household.seen(), &offer).encode(),
             records: offer.len(),
@@ -227,7 +266,7 @@ impl Member {
             ..Exchanged::default()
         };
         self.take_in(clock, records, &mut done);
-        let reply = self.household.since(&seen);
+        let reply = self.household.page(&seen, MAX_PAGE_RECORDS, MAX_PAGE_BYTES);
         done.sent = reply.len();
         // What it said it had seen, not what this answer brings it: an
         // answer can be lost on the way.
@@ -243,6 +282,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::testkit::{at, id, public, Kit};
     use crate::{DeviceField, Thing};
 
     struct Fixed(Cell<u64>);
@@ -285,29 +325,40 @@ mod tests {
         }
     }
 
-    fn id(text: &str) -> DeviceId {
-        DeviceId::new(text).unwrap()
+    fn kit() -> Kit {
+        Kit::new("studio")
+    }
+
+    fn member(me: &str) -> Member {
+        Member::new(id(me), kit().household(me))
+    }
+
+    fn admission(device: &str) -> Value {
+        json!({"key": public(device), "kind": "mac", "admits": true})
+    }
+
+    /// Studio, founded and with Air admitted, at `clock`.
+    fn founded(clock: &Fixed) -> Member {
+        let mut studio = member("studio");
+        for device in ["studio", "air"] {
+            studio
+                .edit(
+                    clock,
+                    Key::Device(id(device), DeviceField::Joined),
+                    admission(device),
+                )
+                .unwrap();
+        }
+        studio
     }
 
     #[test]
     fn two_members_end_alike_and_a_lost_answer_costs_only_a_repeat() {
         let clock = Fixed(Cell::new(1_000_000));
         let (studio, air) = (id("studio"), id("air"));
-        let mut a = Member::new(studio.clone(), Household::new());
-        let b = RefCell::new(Member::new(air.clone(), Household::new()));
+        let mut a = founded(&clock);
+        let b = RefCell::new(member("air"));
         let work = Thing::new("room.agent", "work").unwrap();
-        a.edit(
-            &clock,
-            Key::Device(studio.clone(), DeviceField::Joined),
-            json!(true),
-        )
-        .unwrap();
-        a.edit(
-            &clock,
-            Key::Device(air.clone(), DeviceField::Joined),
-            json!(true),
-        )
-        .unwrap();
         a.edit(&clock, Key::Runner(work.clone()), json!("studio"))
             .unwrap();
         b.borrow_mut()
@@ -327,7 +378,8 @@ mod tests {
             a.exchange(&lossy, &clock, &air, Duration::from_secs(1)),
             Err(ExchangeError::Transport(TransportError::TimedOut))
         );
-        // Air has Studio's three records; Studio has nothing of Air's yet.
+        // Air has Studio's three records, and its own name, which counts now
+        // that its admission came.
         assert_eq!(b.borrow().household().records().count(), 4);
         let net = Direct {
             lose_answer: false,
@@ -338,6 +390,10 @@ mod tests {
             .unwrap();
         assert_eq!((done.sent, done.kept.len()), (3, 1));
         assert_eq!(a.household(), b.borrow().household());
+        assert_eq!(
+            a.household().device(&air).unwrap().name.as_deref(),
+            Some("Air")
+        );
         // Nothing new: nothing goes.
         let again = a
             .exchange(&net, &clock, &air, Duration::from_secs(1))
@@ -353,9 +409,11 @@ mod tests {
     fn an_exchange_split_in_two_keeps_what_came_in_between() {
         let clock = Fixed(Cell::new(1_000_000));
         let (studio, air) = (id("studio"), id("air"));
-        let mut a = Member::new(studio.clone(), Household::new());
-        let mut b = Member::new(air.clone(), Household::new());
-        a.edit(&clock, Key::Usual, json!(["studio"])).unwrap();
+        let mut a = founded(&clock);
+        let mut b = Member::new(
+            air.clone(),
+            kit().with("air", a.household().records().cloned()),
+        );
         b.edit(
             &clock,
             Key::Device(air.clone(), DeviceField::Name),
@@ -363,7 +421,7 @@ mod tests {
         )
         .unwrap();
         let offer = a.offer(&air).unwrap();
-        assert_eq!(offer.records, 1);
+        assert_eq!(offer.records, 2);
         // While the call is out, Studio makes another edit.
         clock.0.set(1_000_001);
         a.edit(
@@ -374,10 +432,10 @@ mod tests {
         .unwrap();
         let (answer, _) = b.answer(&clock, &studio, &offer.body).unwrap();
         let done = a.take_answer(&clock, &air, &offer, &answer).unwrap();
-        assert_eq!((done.sent, done.kept.len()), (1, 1));
+        assert_eq!(done.kept.len(), 1);
         assert_eq!(
             a.household().records().count(),
-            3,
+            4,
             "the edit in between stays"
         );
         assert_eq!(a.offer(&studio), Err(ExchangeError::Itself));
@@ -390,8 +448,11 @@ mod tests {
         let clock = Fixed(Cell::new(1_000_000));
         let ahead = Fixed(Cell::new(1_000_000 + MAX_AHEAD_MS + 1));
         let (studio, air) = (id("studio"), id("air"));
-        let a = RefCell::new(Member::new(studio.clone(), Household::new()));
-        let mut b = Member::new(air.clone(), Household::new());
+        let a = RefCell::new(founded(&clock));
+        let mut b = Member::new(
+            air.clone(),
+            kit().with("air", a.borrow().household().records().cloned()),
+        );
         b.edit(&ahead, Key::Usual, json!(["air"])).unwrap();
         let net = Direct {
             me: air.clone(),
@@ -408,11 +469,44 @@ mod tests {
         assert_eq!(a.borrow().household().usual(), [air]);
     }
 
+    /// A writer heard from lately cannot slip in a record stamped long
+    /// before: the backdated removal of the verifier's second finding,
+    /// even within the writer's admission.
+    #[test]
+    fn a_record_stamped_far_behind_its_writers_newest_is_refused() {
+        let clock = Fixed(Cell::new(10_000_000));
+        let k = kit();
+        let mut studio = founded(&clock);
+        let air_name = k.signed(
+            Key::Device(id("air"), DeviceField::Name),
+            json!("Air"),
+            at(9_000_000, 0, "air"),
+        );
+        let early = k.remove("studio", at(9_000_000 - MAX_BEHIND_MS - 1, 0, "air"));
+        let body = |records: Vec<Record>| {
+            json!({"seen": {}, "records": records})
+                .to_string()
+                .into_bytes()
+        };
+        let (_, done) = studio
+            .answer(&clock, &id("air"), &body(vec![air_name]))
+            .unwrap();
+        assert_eq!(done.kept.len(), 1);
+        let (_, done) = studio
+            .answer(&clock, &id("air"), &body(vec![early]))
+            .unwrap();
+        assert_eq!(
+            done.refused.iter().map(|(_, why)| *why).collect::<Vec<_>>(),
+            [Refused::Backdated]
+        );
+        assert!(!studio.household().is_removed(&id("studio")));
+    }
+
     #[test]
     fn a_removed_device_gets_no_exchange() {
         let clock = Fixed(Cell::new(1_000_000));
         let (studio, air) = (id("studio"), id("air"));
-        let mut a = Member::new(studio.clone(), Household::new());
+        let mut a = founded(&clock);
         a.edit(
             &clock,
             Key::Device(air.clone(), DeviceField::Removed),
@@ -423,7 +517,7 @@ mod tests {
             a.answer(&clock, &air, b"{}").map(|_| ()),
             Err(ExchangeError::Removed)
         );
-        let b = RefCell::new(Member::new(air.clone(), Household::new()));
+        let b = RefCell::new(member("air"));
         let net = Direct {
             me: studio,
             other: &b,
@@ -439,14 +533,21 @@ mod tests {
     #[test]
     fn unreadable_records_are_counted_and_the_rest_kept() {
         let clock = Fixed(Cell::new(1_000_000));
-        let mut a = Member::new(id("studio"), Household::new());
+        let mut a = founded(&clock);
+        let k = kit();
+        let good = k.signed(Key::Usual, json!(["air"]), at(1_000_000, 5, "air"));
+        let later = k.signed(
+            Key::Other("later/thing".into()),
+            json!({"new": 1}),
+            at(1_000_000, 6, "air"),
+        );
         let body = json!({
             "seen": {},
             "records": [
-                {"key": "usual", "value": ["air"], "at": {"wall_ms": 5, "n": 0, "by": "air"}},
+                good,
                 {"key": "", "value": 1, "at": {"wall_ms": 5, "n": 0, "by": "air"}},
                 {"key": "usual"},
-                {"key": "later/thing", "value": {"new": 1}, "at": {"wall_ms": 6, "n": 0, "by": "air"}}
+                later
             ]
         });
         let (_, done) = a
@@ -457,5 +558,38 @@ mod tests {
             a.answer(&clock, &id("air"), b"not json").map(|_| ()),
             Err(ExchangeError::Unreadable)
         );
+    }
+
+    /// The verifier's fourth finding: an answer never carries more than one
+    /// message may, and the caller catches up over several exchanges.
+    #[test]
+    fn a_large_household_crosses_in_pages() {
+        let clock = Fixed(Cell::new(1_000_000_000));
+        let mut a = founded(&clock);
+        for n in 0..(MAX_PAGE_RECORDS + 10) {
+            let thing = Thing::new("room.agent", format!("r{n}")).unwrap();
+            a.edit(&clock, Key::Runner(thing), json!("studio")).unwrap();
+        }
+        let b = RefCell::new(a);
+        let mut c = member("air");
+        let net = Direct {
+            me: id("air"),
+            other: &b,
+            clock: &clock,
+            lose_answer: false,
+        };
+        let mut calls = 0;
+        loop {
+            let done = c
+                .exchange(&net, &clock, &id("studio"), Duration::from_secs(1))
+                .unwrap();
+            if done.kept.is_empty() {
+                break;
+            }
+            assert!(done.kept.len() <= MAX_PAGE_RECORDS);
+            calls += 1;
+        }
+        assert_eq!(calls, 2);
+        assert_eq!(c.household(), b.borrow().household());
     }
 }

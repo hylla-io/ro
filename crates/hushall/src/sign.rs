@@ -1,0 +1,229 @@
+//! Who wrote a record, proven: every record is signed by the device that
+//! wrote it, with its own key ([`hushall_auth::RecordKey`]), and a device
+//! takes a record only when the writer's key, as the household admitted
+//! it, checks the signature. A device that passes records on therefore
+//! needs no trust: it can drop a record, but it cannot change one or make
+//! one in another device's name.
+//!
+//! The signature covers a fixed encoding of the record ([`signing_input`]),
+//! after a label the application chooses ([`Trust::label`]), so every
+//! platform signs and checks the same bytes.
+
+use std::fmt;
+use std::sync::Arc;
+
+use hushall_auth::{RecordKey, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{DeviceId, Key, Record, Stamp};
+
+/// The public half of a device's record key, as it travels: URL-safe
+/// base64 of [`PUBLIC_KEY_BYTES`] bytes.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PublicKey([u8; PUBLIC_KEY_BYTES]);
+
+impl PublicKey {
+    /// The key these bytes are; None when they are not [`PUBLIC_KEY_BYTES`].
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        Some(Self(bytes.try_into().ok()?))
+    }
+
+    /// The key a text names; None when it is no key.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::from_bytes(&hushall_auth::unb64(text)?)
+    }
+
+    /// Its bytes.
+    pub fn as_bytes(&self) -> &[u8; PUBLIC_KEY_BYTES] {
+        &self.0
+    }
+
+    /// Whether `signature` (base64) is this key's signature of `message`.
+    pub fn verifies(&self, message: &[u8], signature: &str) -> bool {
+        hushall_auth::unb64(signature)
+            .is_some_and(|signature| hushall_auth::verify_record(&self.0, message, &signature))
+    }
+}
+
+impl fmt::Display for PublicKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&hushall_auth::b64(&self.0))
+    }
+}
+
+impl fmt::Debug for PublicKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PublicKey({self})")
+    }
+}
+
+impl Serialize for PublicKey {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for PublicKey {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        Self::parse(&text).ok_or_else(|| serde::de::Error::custom("a key is 32 bytes in base64"))
+    }
+}
+
+/// This device's identity in the household: its id and its record key. It
+/// signs every record this device writes. Cheap to clone; the key's seed is
+/// wiped when the last clone goes.
+#[derive(Clone)]
+pub struct Signer {
+    id: DeviceId,
+    key: Arc<RecordKey>,
+}
+
+impl Signer {
+    /// Device `id`, signing with `key`.
+    pub fn new(id: DeviceId, key: RecordKey) -> Self {
+        Self {
+            id,
+            key: Arc::new(key),
+        }
+    }
+
+    /// The device.
+    pub fn id(&self) -> &DeviceId {
+        &self.id
+    }
+
+    /// The public half of its key.
+    pub fn public(&self) -> PublicKey {
+        PublicKey(self.key.public())
+    }
+
+    /// The record `key` = `value` stamped `at`, signed under `label`. The
+    /// stamp is the caller's: [`crate::Household::write`] makes the right one.
+    pub fn sign(&self, label: &str, key: Key, value: Value, at: Stamp) -> Record {
+        let signature = self.key.sign(&signing_input(label, &key, &value, &at));
+        Record {
+            key,
+            value,
+            at,
+            sig: Some(hushall_auth::b64(&signature)),
+        }
+    }
+}
+
+impl fmt::Debug for Signer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Signer")
+            .field("id", &self.id)
+            .field("public", &self.public())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The device every admission leads back to: the household's first
+/// device, which admitted itself. A device learns it when it joins, over
+/// the link the person allowed, and keeps it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Root {
+    /// Its id.
+    pub id: DeviceId,
+    /// Its record key.
+    pub key: PublicKey,
+}
+
+/// What one device trusts, and how it signs: the application's label, the
+/// household's root, and this device's own signer.
+#[derive(Clone, Debug, Default)]
+pub struct Trust {
+    /// The label every signature starts with: the application's own
+    /// (`hushall_auth::Scheme::record_label`).
+    pub label: &'static str,
+    /// The household's first device. None while a device that joined has
+    /// not learned it yet: then it takes no record.
+    pub root: Option<Root>,
+    /// This device's signer; None for a copy that only reads.
+    pub signer: Option<Signer>,
+    /// The key families the application declares, each with its own
+    /// per-writer bound ([`crate::Family`]). Empty: every key it adds is
+    /// capped as unknown.
+    pub families: &'static [crate::Family],
+}
+
+/// The bytes a record's signature covers:
+///
+/// ```text
+/// part(label) part(key text) part(value as canonical JSON)
+/// wall_ms (8 bytes, big-endian) n (4 bytes, big-endian) part(writer id)
+/// part(x) = length of x (4 bytes, big-endian) then x
+/// ```
+///
+/// Canonical JSON: no spaces, object members by key in byte order, strings
+/// and numbers as serde_json writes them.
+pub fn signing_input(label: &str, key: &Key, value: &Value, at: &Stamp) -> Vec<u8> {
+    let mut out = Vec::new();
+    let part = |out: &mut Vec<u8>, bytes: &[u8]| {
+        let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+        out.extend_from_slice(&length.to_be_bytes());
+        out.extend_from_slice(bytes);
+    };
+    part(&mut out, label.as_bytes());
+    part(&mut out, key.to_string().as_bytes());
+    let mut canonical = String::new();
+    canonical_json(value, &mut canonical);
+    part(&mut out, canonical.as_bytes());
+    out.extend_from_slice(&at.wall_ms.to_be_bytes());
+    out.extend_from_slice(&at.n.to_be_bytes());
+    part(&mut out, at.by.as_str().as_bytes());
+    out
+}
+
+fn canonical_json(value: &Value, out: &mut String) {
+    match value {
+        Value::Array(items) => {
+            out.push('[');
+            for (n, item) in items.iter().enumerate() {
+                if n > 0 {
+                    out.push(',');
+                }
+                canonical_json(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(members) => {
+            let mut sorted: Vec<(&String, &Value)> = members.iter().collect();
+            sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+            out.push('{');
+            for (n, (name, item)) in sorted.into_iter().enumerate() {
+                if n > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(name.clone()).to_string());
+                out.push(':');
+                canonical_json(item, out);
+            }
+            out.push('}');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+/// Whether `record` carries a signature of the right shape.
+pub(crate) fn well_signed(record: &Record) -> bool {
+    record.sig.as_deref().is_some_and(|sig| {
+        hushall_auth::unb64(sig).is_some_and(|bytes| bytes.len() == SIGNATURE_BYTES)
+    })
+}
+
+/// Whether `key` signed `record` under `label`.
+pub(crate) fn signed_by(label: &str, record: &Record, key: &PublicKey) -> bool {
+    record.sig.as_deref().is_some_and(|sig| {
+        key.verifies(
+            &signing_input(label, &record.key, &record.value, &record.at),
+            sig,
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests;

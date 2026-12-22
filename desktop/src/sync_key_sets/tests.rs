@@ -1,5 +1,5 @@
 use super::*;
-use ro_sync::household::hushall::{Clock, DeviceField, Hlc, Key, Store};
+use ro_sync::household::hushall::{Clock, DeviceField, Hlc, Key, RecordKey, Signer, Store};
 use serde_json::json;
 use std::cell::Cell;
 use std::time::Duration;
@@ -70,37 +70,50 @@ fn me() -> Me {
     }
 }
 
-/// A sync folder whose household lists this computer and my-air.
+/// my-air's record key, fixed for these tests.
+fn air() -> Signer {
+    Signer::new(
+        DeviceId::new("air").unwrap(),
+        RecordKey::from_seed(&[7u8; 32]).unwrap(),
+    )
+}
+
+/// Writes `key` = `value` as `signer`, signed by it, into the sync file,
+/// through a copy that trusts what the sync file trusts.
+fn put_as(sidecar: &Sidecar, signer: &Signer, wall_ms: u64, key: Key, value: serde_json::Value) {
+    let mut household = Household::load(sidecar).unwrap();
+    let record = household
+        .write_as(signer, &mut Hlc::default(), wall_ms, key, value)
+        .unwrap();
+    sidecar.keep(&[record]).unwrap();
+}
+
+/// A sync folder whose household lists this computer, its first device,
+/// and my-air, which it admitted.
 fn two() -> (tempfile::TempDir, Sidecar, DeviceId) {
     let dir = tempfile::tempdir().unwrap();
     let sidecar = Sidecar::open(dir.path()).unwrap();
     let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
-    let mut household = Household::new();
-    let mut hlc = Hlc::default();
-    let mut put = |by: &DeviceId, key: Key, value: serde_json::Value| {
-        household.write(by, &mut hlc, 1_000, key, value).unwrap();
-    };
-    let air = DeviceId::new("air").unwrap();
-    for (who, name) in [(&air, "my-air"), (&own, "my-mac")] {
-        put(
-            who,
+    let me = Signer::new(own.clone(), sidecar.record_key().unwrap());
+    let air = air();
+    for (n, (who, signer)) in [(&own, &me), (air.id(), &air)].into_iter().enumerate() {
+        put_as(
+            &sidecar,
+            &me,
+            1_000 + n as u64,
             Key::Device(who.clone(), DeviceField::Joined),
-            json!(true),
-        );
-        put(
-            who,
-            Key::Device(who.clone(), DeviceField::Name),
-            json!(name),
-        );
-        put(
-            who,
-            Key::Device(who.clone(), DeviceField::Kind),
-            json!("mac"),
+            json!({"key": signer.public(), "kind": "mac", "admits": true}),
         );
     }
-    sidecar
-        .keep(&household.records().cloned().collect::<Vec<_>>())
-        .unwrap();
+    for (signer, name) in [(&me, "my-mac"), (&air, "my-air")] {
+        put_as(
+            &sidecar,
+            signer,
+            1_002,
+            Key::Device(signer.id().clone(), DeviceField::Name),
+            json!(name),
+        );
+    }
     (dir, sidecar, own)
 }
 
@@ -188,6 +201,15 @@ fn a_key_typed_here_stays_in_the_vault_and_the_household_says_only_that_it_is_he
     for (n, text) in texts.iter().enumerate() {
         assert!(!text.contains("MARKER"), "item {n} carries the key");
     }
+    // This computer's own record key stays in the sync file: no record and
+    // nothing the frame reads carries it.
+    let key = sidecar.record_key().unwrap();
+    let hex: String = key.seed().iter().map(|b| format!("{b:02x}")).collect();
+    for form in [ro_sync::auth::b64(key.seed()), hex] {
+        for (n, text) in texts[..3].iter().enumerate() {
+            assert!(!text.contains(&form), "item {n} carries the record key");
+        }
+    }
     assert!(texts[0].contains(&format!("keys:{id}")));
     assert_eq!(room.0.as_deref(), Some(id.as_str()));
 }
@@ -250,30 +272,20 @@ fn a_key_is_kept_only_for_a_provider_of_the_set_and_where_it_can_be_used() {
     assert!(lock(&vault.keys).is_empty());
 
     // A set on my-air's own server: this computer keeps no key for it.
-    let mut household = Household::new();
-    let mut hlc = Hlc::default();
-    let air = DeviceId::new("air").unwrap();
-    household
-        .write(
-            &air,
-            &mut hlc,
-            1_900_000_000_000,
-            Key::Other("keyset/airs/name".into()),
-            json!("On my-air"),
-        )
-        .unwrap();
-    household
-        .write(
-            &air,
-            &mut hlc,
-            1_900_000_000_000,
-            Key::Other("keyset/airs/providers".into()),
-            json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
-        )
-        .unwrap();
-    sidecar
-        .keep(&household.records().cloned().collect::<Vec<_>>())
-        .unwrap();
+    put_as(
+        &sidecar,
+        &air(),
+        1_900_000_000_000,
+        Key::Other("keyset/airs/name".into()),
+        json!("On my-air"),
+    );
+    put_as(
+        &sidecar,
+        &air(),
+        1_900_000_000_000,
+        Key::Other("keyset/airs/providers".into()),
+        json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
+    );
     assert_eq!(
         enter_key(
             &sidecar,
@@ -326,20 +338,13 @@ fn a_set_removed_on_another_computer_loses_its_keys_here_at_the_next_round() {
     let id = key_sets::add(&sidecar, &me(), "Gone soon", &clock).unwrap();
     set_providers(&sidecar, &me(), &vault, &id, vec![openai()]).unwrap();
     enter_key(&sidecar, &vault, &id, WorkModelProvider::OpenAi, "k".into()).unwrap();
-    let mut household = Household::new();
-    let mut hlc = Hlc::default();
-    household
-        .write(
-            &DeviceId::new("air").unwrap(),
-            &mut hlc,
-            1_900_000_000_000,
-            Key::Other(format!("keyset/{id}/removed")),
-            json!(true),
-        )
-        .unwrap();
-    sidecar
-        .keep(&household.records().cloned().collect::<Vec<_>>())
-        .unwrap();
+    put_as(
+        &sidecar,
+        &air(),
+        1_900_000_000_000,
+        Key::Other(format!("keyset/{id}/removed")),
+        json!(true),
+    );
     tend_with(&sidecar, &me(), &vault, &clock);
     assert!(lock(&vault.keys).is_empty());
 }

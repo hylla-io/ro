@@ -180,6 +180,7 @@
   "sync_other_sync_off": "Auf {name} ist die Synchronisierung aus.",
   "sync_other_through": "Verbunden mit {via}.",
   "sync_remove_everywhere": "Es verschwindet von jedem Computer und synchronisiert nicht mehr. Bereits synchronisierter Verlauf bleibt. Um es wieder zu synchronisieren, verbinde es erneut.",
+  "sync_remove_everywhere_later": "Es verschwindet von jedem Computer und synchronisiert nicht mehr. {name} lässt es nicht mehr herein, sobald {name} davon erfährt. Dazu müssen beide Computer wach sein. Bereits synchronisierter Verlauf bleibt.",
   "sync_add_title": "Gerät hinzufügen",
   "sync_add_description": "Ein Telefon oder Tablet scannt einen Code und tippt auf „Pair“. Ein anderer Computer nutzt „Mit Link beitreten“. Dann wählst du hier „Erlauben“.",
   "sync_add_kind": "Was möchtest du hinzufügen?",

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use hushall::run::{RunEvent, RunState, Stop};
 use hushall::sim::{Rng, SimClock, SimNet};
+use hushall::testkit::{public, signer, Kit};
 use hushall::{
     choose, takeover_after, Ask, Clock, DeviceField, DeviceId, Ended, Hlc, Household, Key, Lease,
     Live, Thing,
@@ -22,16 +23,17 @@ fn id(text: &str) -> DeviceId {
 }
 
 fn household(work: &Thing) -> Household {
-    let mut h = Household::new();
+    let mut h = Kit::new("studio").household("studio");
     let mut hlc = Hlc::default();
     let mut put = |me: &str, key: Key, value| {
-        h.write(&id(me), &mut hlc, START_MS, key, value).unwrap();
+        h.write_as(&signer(me), &mut hlc, START_MS, key, value)
+            .unwrap();
     };
     for device in ["studio", "air", "iphone"] {
         put(
             "studio",
             Key::Device(id(device), DeviceField::Joined),
-            json!(true),
+            json!({"key": public(device), "kind": "mac", "admits": device != "iphone"}),
         );
     }
     put(

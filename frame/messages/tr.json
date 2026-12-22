@@ -180,6 +180,7 @@
   "sync_other_sync_off": "{name} üzerinde eşzamanlama kapalı.",
   "sync_other_through": "{via} ile bağlı.",
   "sync_remove_everywhere": "Tüm bilgisayarlardan kaldırılır ve eşzamanlama durur. Önceden eşzamanlanan geçmiş kalır. Yeniden eşzamanlamak için tekrar bağlayın.",
+  "sync_remove_everywhere_later": "Tüm bilgisayarlardan kaldırılır ve eşzamanlama durur. {name} bunu duyar duymaz onu artık kabul etmez. Bunun için iki bilgisayarın da uyanık olması gerekir. Önceden eşzamanlanan geçmiş kalır.",
   "sync_add_title": "Cihaz ekle",
   "sync_add_description": "Bir telefon ya da tablet bir kodu tarar ve “Pair”e dokunur. Başka bir bilgisayar “Bağlantıyla katıl”ı kullanır. Sonra burada “İzin ver”i seçersiniz.",
   "sync_add_kind": "Ne eklemek istiyorsunuz?",

@@ -13,8 +13,8 @@ use hushall::introduce::{self, Introduction};
 use hushall::run::{RunEvent, RunRequest, RunState, Stop};
 use hushall::{
     choose, takeover_after, Ask, Chosen, Clock, Corrected, DeviceField, DeviceId, ExchangeError,
-    Household, Key, Live, Member, NoRunner, Thing, Transport, TransportError, Unavailable,
-    EXCHANGE_PATH,
+    Household, Key, Live, Member, NoRunner, Root, Seen, Signer, Stamp, Thing, Transport,
+    TransportError, Trust, Unavailable, EXCHANGE_PATH,
 };
 use hushall_http::{Handler, HttpTransport, Limits, Listener, PeerRule, Refusal, Secrets, Wire};
 use serde::Deserialize;
@@ -144,6 +144,8 @@ struct Inner {
     /// Itself, for the listener it binds again after going offline.
     this: Weak<Inner>,
     config: Config,
+    /// What it signs its records with.
+    signer: Signer,
     clock: Arc<NodeClock>,
     member: Mutex<Member>,
     store: FileStore,
@@ -177,7 +179,8 @@ impl Node {
     /// its threads. The control key is written to its state folder.
     pub fn start(config: Config) -> std::io::Result<Self> {
         let store = FileStore::open(&config.state)?;
-        let household = store.load()?;
+        let signer = Signer::new(config.id.clone(), store.record_key()?);
+        let household = store.load(trust(store.root()?, &signer))?;
         let clock = Arc::new(NodeClock::new(config.clock_offset_ms));
         let secrets = Arc::new(PairSecrets::default());
         let transport = HttpTransport::new(
@@ -196,6 +199,7 @@ impl Node {
             let bound = listener.as_ref().map(Listener::local_addr);
             Inner {
                 this: weak.clone(),
+                signer,
                 member: Mutex::new(Member::new(config.id.clone(), household)),
                 config: config.clone(),
                 clock: Arc::clone(&clock),
@@ -278,7 +282,18 @@ pub fn bench_id() -> DeviceId {
     DeviceId::new(BENCH_ID).unwrap_or_else(|_| unreachable!("a fixed valid id"))
 }
 
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// What a node trusts: the household's first device, once the bench told
+/// it, and its own key to sign with.
+fn trust(root: Option<Root>, signer: &Signer) -> Trust {
+    Trust {
+        label: SCHEME.record_label,
+        root,
+        signer: Some(signer.clone()),
+        families: &[],
+    }
+}
+
+pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -360,6 +375,23 @@ struct EventsAsk {
     run_id: String,
     attempt: u32,
     after: u64,
+}
+
+/// Records a lying member sends: each stamped `by` whoever it names,
+/// `shift_ms` from now, and signed with the liar's own key.
+#[derive(Deserialize)]
+struct Lie {
+    peer: DeviceId,
+    records: Vec<Told>,
+}
+
+#[derive(Deserialize)]
+struct Told {
+    key: String,
+    value: Value,
+    by: DeviceId,
+    #[serde(default)]
+    shift_ms: i64,
 }
 
 #[derive(Deserialize)]
@@ -966,6 +998,27 @@ impl Inner {
                 self.save(&member);
                 ok(&json!({ "at": record.at }))
             }
+            "/control/trust" => {
+                #[derive(Deserialize)]
+                struct Told {
+                    root: Root,
+                }
+                let told: Told = parse(body)?;
+                self.store
+                    .set_root(&told.root)
+                    .map_err(|e| fail(e.to_string()))?;
+                let mut member = lock(&self.member);
+                let records = member.household().since(&Seen::default());
+                let mut household = Household::trusting(trust(Some(told.root), &self.signer));
+                household.merge(records);
+                *member = Member::new(self.me().clone(), household);
+                self.save(&member);
+                ok(&json!({}))
+            }
+            "/control/lie" => {
+                let lie: Lie = parse(body)?;
+                self.lie(lie).map_err(fail).and_then(|value| ok(&value))
+            }
             "/control/peer" => {
                 #[derive(Deserialize)]
                 struct Peer {
@@ -1054,6 +1107,38 @@ impl Inner {
         }
     }
 
+    /// Sends `peer` records this node signs with its own key but stamps as
+    /// it likes, as a member that lies would: in another's name, or long
+    /// ago. They go straight onto the wire; its own copy never holds them.
+    fn lie(&self, lie: Lie) -> Result<Value, String> {
+        let now = self.household_clock().wall_ms();
+        let records: Vec<Value> = lie
+            .records
+            .into_iter()
+            .map(|told| {
+                let key = Key::parse(&told.key).ok_or_else(|| "no such key".to_owned())?;
+                let at = Stamp {
+                    wall_ms: now.saturating_add_signed(told.shift_ms),
+                    n: 0,
+                    by: told.by,
+                };
+                let record = self.signer.sign(SCHEME.record_label, key, told.value, at);
+                serde_json::to_value(record).map_err(|e| e.to_string())
+            })
+            .collect::<Result<_, String>>()?;
+        let seen = self.household().seen();
+        let body = json!({ "seen": seen, "records": records }).to_string();
+        self.transport
+            .call(
+                &lie.peer,
+                EXCHANGE_PATH,
+                body.as_bytes(),
+                self.config.call_timeout,
+            )
+            .map_err(|e| transport_error(&e))?;
+        Ok(json!({ "sent": records.len() }))
+    }
+
     /// What the bench reads of this node.
     fn state(&self) -> Value {
         let household = self.household();
@@ -1111,9 +1196,19 @@ impl Inner {
             .iter()
             .map(|(with, (_, by))| (with.clone(), by.clone()))
             .collect();
+        let grants: Vec<(&DeviceId, &DeviceId)> = household
+            .records()
+            .filter_map(|record| match &record.key {
+                Key::Grant { by, to } if household.granted(by, to) => Some((by, to)),
+                _ => None,
+            })
+            .collect();
         let stats = lock(&self.stats);
         json!({
             "id": self.me(),
+            "key": self.signer.public(),
+            "admitted": household.admission(self.me()).is_some(),
+            "grants": grants,
             "digest": digest(&household),
             "records": household.records().count(),
             "devices": devices,
@@ -1147,8 +1242,19 @@ mod tests {
         let (fast_id, studio_id) = (id("fast"), id("studio"));
         let fast_clock = NodeClock::new(600_000);
         let right_clock = NodeClock::new(0);
-        let mut fast = Member::new(fast_id.clone(), Household::new());
-        let mut studio = Member::new(studio_id.clone(), Household::new());
+        let kit = hushall::testkit::Kit::new("studio");
+        let start = right_clock.wall_ms() - 60_000;
+        let joined = [
+            kit.founding(start),
+            kit.admit(
+                "fast",
+                "mac",
+                true,
+                hushall::testkit::at(start + 1, 0, "studio"),
+            ),
+        ];
+        let mut fast = Member::new(fast_id.clone(), kit.with("fast", joined.clone()));
+        let mut studio = Member::new(studio_id.clone(), kit.with("studio", joined));
         // Three peers' signed clocks said they read ten minutes behind it
         // (one a second off); a fourth, far off, is outvoted.
         let clock = household_clock(&fast_clock, [-600, -601, -600, -1_200]);
@@ -1168,7 +1274,7 @@ mod tests {
         let (_, done) = studio.answer(&right_clock, &fast_id, &offer.body).unwrap();
         assert_eq!(done.held_back, 0);
         assert_eq!(done.kept, vec![record]);
-        assert_eq!(studio.household().records().count(), 1);
+        assert_eq!(studio.household().records().count(), 3);
     }
 
     #[test]

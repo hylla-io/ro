@@ -180,6 +180,7 @@
   "sync_other_sync_off": "Sync is off on {name}.",
   "sync_other_through": "Linked to {via}.",
   "sync_remove_everywhere": "It comes off every computer and stops syncing. History already synced stays. To sync it again, link it again.",
+  "sync_remove_everywhere_later": "It comes off every computer and stops syncing. {name} stops letting it in as soon as {name} hears of this. That needs both computers awake. History already synced stays.",
   "sync_add_title": "Add a device",
   "sync_add_description": "A phone or tablet scans a code and taps Pair. Another computer uses Join with a link. Then you choose Allow here.",
   "sync_add_kind": "What do you want to add?",

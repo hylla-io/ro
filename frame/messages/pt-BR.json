@@ -180,6 +180,7 @@
   "sync_other_sync_off": "A sincronização está desligada em {name}.",
   "sync_other_through": "Vinculado a {via}.",
   "sync_remove_everywhere": "Ele sai de todos os computadores e para de sincronizar. O histórico já sincronizado fica. Para sincronizar de novo, vincule-o outra vez.",
+  "sync_remove_everywhere_later": "Ele sai de todos os computadores e para de sincronizar. {name} deixa de deixá-lo entrar assim que {name} souber disso. Para isso, os dois computadores precisam estar acordados. O histórico já sincronizado fica.",
   "sync_add_title": "Adicionar um dispositivo",
   "sync_add_description": "Um celular ou tablet lê um código e toca em “Pair”. Outro computador usa “Entrar com um link”. Depois, você escolhe “Permitir” aqui.",
   "sync_add_kind": "O que você quer adicionar?",

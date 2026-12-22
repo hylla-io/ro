@@ -1,4 +1,6 @@
-use ro_sync::household::hushall::{DeviceField, DeviceId, Hlc, Household, Key};
+use ro_sync::household::hushall::{
+    DeviceField, DeviceId, Hlc, Household, Key, RecordKey, Root, Signer, Trust,
+};
 use serde_json::json;
 
 use super::*;
@@ -47,18 +49,35 @@ impl HouseholdMac for FakeMac {
             }
             return Err(error);
         }
-        let mut household = Household::new();
+        // Studio signs, as the household's first device; the phone's key
+        // is one Studio learned from it.
         let studio = DeviceId::new("studio").unwrap();
+        let signer = Signer::new(studio.clone(), RecordKey::generate().unwrap());
+        let root = Root {
+            id: studio.clone(),
+            key: signer.public(),
+        };
+        let mut household = Household::trusting(Trust {
+            label: ro_sync::auth::SCHEME.record_label,
+            root: Some(root.clone()),
+            signer: Some(signer.clone()),
+            families: ro_sync::household::key_sets::FAMILIES,
+        });
         let mut hlc = Hlc::default();
         for (device, kind) in [("studio", "mac"), ("phone", "iPhone")] {
             let id = DeviceId::new(device).unwrap();
+            let key = if device == "studio" {
+                signer.public()
+            } else {
+                Signer::new(id.clone(), RecordKey::generate().unwrap()).public()
+            };
             household
                 .write(
                     &studio,
                     &mut hlc,
                     5,
                     Key::Device(id.clone(), DeviceField::Joined),
-                    json!(true),
+                    json!({"key": key, "kind": kind, "admits": device == "studio"}),
                 )
                 .unwrap();
             household
@@ -75,6 +94,7 @@ impl HouseholdMac for FakeMac {
             .records()
             .map(|record| serde_json::to_value(record).unwrap())
             .collect();
+        kept.root = Some(root);
         Ok(PhoneExchanged {
             kept: 4,
             introduced: 0,
@@ -175,4 +195,41 @@ fn a_failed_exchange_keeps_the_copy_and_being_turned_away_is_kept() {
     assert_eq!(service.devices("mac_1", "phone", |_| None), before);
     service.forget();
     assert!(service.devices("mac_1", "phone", |_| None).is_empty());
+}
+
+/// The verifier's fifth finding: a household at its caps (every record
+/// kept, each as large as a record may be, and every admission and removal
+/// besides) still fits the file, so it never reads back as empty.
+#[test]
+fn a_household_at_its_caps_fits_the_file() {
+    use ro_sync::household::hushall::{MAX_KEY_BYTES, MAX_MEMBERS, MAX_RECORDS, MAX_VALUE_BYTES};
+    let writer = "w".repeat(64);
+    let record = |n: usize| {
+        let key = format!("{n:08}{}", "k".repeat(MAX_KEY_BYTES - 8));
+        json!({
+            "key": key,
+            // A string of quotes: each takes two bytes as JSON.
+            "value": "\"".repeat(MAX_VALUE_BYTES / 2 - 1),
+            "at": {"wall_ms": u64::MAX, "n": u32::MAX, "by": writer},
+            "sig": "s".repeat(86),
+        })
+    };
+    let saved = Saved {
+        mac: Some("m".repeat(64)),
+        household: PhoneHousehold {
+            records: (0..MAX_RECORDS + 2 * MAX_MEMBERS).map(record).collect(),
+            ..PhoneHousehold::default()
+        },
+    };
+    let bytes = serde_json::to_vec(&saved).unwrap();
+    assert!(
+        (bytes.len() as u64) < MAX_FILE_BYTES,
+        "{} bytes",
+        bytes.len()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(HOUSEHOLD_FILE), &bytes).unwrap();
+    let opened = HouseholdService::open(dir.path());
+    let records = lock(&opened.inner).saved.household.records.len();
+    assert_eq!(records, MAX_RECORDS + 2 * MAX_MEMBERS);
 }

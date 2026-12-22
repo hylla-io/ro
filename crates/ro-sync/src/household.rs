@@ -35,15 +35,18 @@ use std::time::Duration;
 
 use hushall::introduce::{self, Introduction, Pair};
 use hushall::{
-    Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member, Record,
-    Store, Thing,
+    Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member,
+    PublicKey, Record, Seen, Signer, Store, Thing, Trust,
 };
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use crate::client::{self, Connection, PairingLink, SyncError};
 use crate::sidecar::{KeptLink, Sidecar, SidecarError};
-use crate::wire::{self, HouseholdRequest, HouseholdResponse, FEATURE_HOUSEHOLD, HOUSEHOLD_PATH};
+use crate::wire::{
+    self, HouseholdRequest, HouseholdResponse, FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_SIGNED,
+    HOUSEHOLD_PATH,
+};
 
 pub mod phone;
 
@@ -52,6 +55,8 @@ pub use hushall;
 
 pub mod agent_work;
 pub mod key_sets;
+#[cfg(test)]
+mod test_book;
 
 /// How often a computer that joined another exchanges with it.
 pub const EXCHANGE_EVERY: Duration = Duration::from_secs(60);
@@ -85,6 +90,9 @@ pub enum HouseholdError {
     /// The device was removed from the household.
     #[error("that device was removed")]
     Removed,
+    /// The device runs a build from before signed records: it sends no key.
+    #[error("that device runs an older ro")]
+    Outdated,
 }
 
 /// How the last exchange with a joined computer went, as kept.
@@ -166,7 +174,8 @@ pub fn clock_off_minutes(sidecar: &Sidecar) -> Result<Option<u64>, SidecarError>
 }
 
 /// Writes this computer's own facts where its copy lacks them or has them
-/// otherwise; returns the records to keep.
+/// otherwise; returns the records to keep. The household's first device
+/// admits itself; any other computer is admitted by the one it joined.
 fn tend(member: &mut Member, clock: &dyn Clock, me: &Me) -> Vec<Record> {
     let own = member.me().clone();
     let mut made = Vec::new();
@@ -175,17 +184,66 @@ fn tend(member: &mut Member, clock: &dyn Clock, me: &Me) -> Vec<Record> {
             made.push(record);
         }
     };
-    if !member.household().is_member(&own) {
-        put(member, DeviceField::Joined, json!(true));
+    let trust = member.household().trust();
+    let first = trust.root.as_ref().is_some_and(|root| root.id == own);
+    let key = trust.signer.as_ref().map(Signer::public);
+    if let (true, Some(key)) = (first, key) {
+        if member.household().admission(&own).is_none() {
+            put(
+                member,
+                DeviceField::Joined,
+                json!({"key": key, "kind": me.kind, "admits": true}),
+            );
+        }
     }
     let device = member.household().device(&own);
     if device.as_ref().and_then(|d| d.name.as_deref()) != Some(me.name.as_str()) {
         put(member, DeviceField::Name, json!(me.name));
     }
-    if device.as_ref().and_then(|d| d.kind.as_deref()) != Some(me.kind.as_str()) {
-        put(member, DeviceField::Kind, json!(me.kind));
-    }
     made
+}
+
+/// The kind a computer linked here as `device_id` asked to link as ("mac"),
+/// kept when its person allowed it.
+fn computer_kind(sidecar: &Sidecar, device_id: &str) -> Result<Option<String>, SidecarError> {
+    Ok(sidecar
+        .device_model(device_id)?
+        .and_then(|model| crate::identity::DeviceKind::parse(&model))
+        .filter(|kind| !kind.is_handheld())
+        .map(|kind| kind.as_str().to_owned()))
+}
+
+/// Whether the device linked here as `device_id` joins as a computer: it
+/// asked to link as one. A computer allowed before the model was kept is
+/// known by the member id it took that is not its device id.
+fn linked_as_computer(
+    sidecar: &Sidecar,
+    device_id: &str,
+    members: &HashMap<String, String>,
+) -> Result<bool, SidecarError> {
+    if sidecar.device_model(device_id)?.is_some() {
+        return Ok(computer_kind(sidecar, device_id)?.is_some());
+    }
+    Ok(members
+        .get(device_id)
+        .is_some_and(|member| member != device_id))
+}
+
+/// What a phone linked here is, as it asked to link ("iPhone") or as its
+/// open tabs said; None while neither said a phone's kind.
+fn phone_kind(
+    sidecar: &Sidecar,
+    device_id: &str,
+    presence: Option<&String>,
+) -> Result<Option<String>, SidecarError> {
+    let handheld = |text: &String| {
+        crate::identity::DeviceKind::parse(text)
+            .is_some_and(crate::identity::DeviceKind::is_handheld)
+    };
+    Ok(sidecar
+        .device_model(device_id)?
+        .filter(handheld)
+        .or_else(|| presence.filter(|kind| handheld(kind)).cloned()))
 }
 
 /// What a computer that others joined adds: itself as the runner of the
@@ -214,12 +272,13 @@ fn tend_keeper(
     let names = sidecar.chosen_names()?;
     for device in sidecar.devices()? {
         // A computer speaks for itself; a phone that never said its kind is
-        // listed once it does. A phone that takes part is the member it was
-        // linked as, and keeps its label until it names itself.
-        let computer = members
-            .get(&device.id)
-            .is_some_and(|member| *member != device.id);
-        let (true, false, Some(kind)) = (device.linked(), computer, kinds.get(&device.id)) else {
+        // listed once it does. A phone is the member it was linked as. Until
+        // it takes part it is admitted with no key (listed, writing nothing);
+        // it keeps its label until it names itself.
+        if !device.linked() || linked_as_computer(sidecar, &device.id, &members)? {
+            continue;
+        }
+        let Some(kind) = phone_kind(sidecar, &device.id, kinds.get(&device.id))? else {
             continue;
         };
         let Ok(phone) = DeviceId::new(device.id.as_str()) else {
@@ -228,11 +287,11 @@ fn tend_keeper(
         if member.household().is_removed(&phone) {
             continue;
         }
-        if !member.household().is_member(&phone) {
+        if member.household().admission(&phone).is_none() {
             if let Ok(record) = member.edit(
                 clock,
                 Key::Device(phone.clone(), DeviceField::Joined),
-                json!(true),
+                json!({"kind": kind, "admits": false}),
             ) {
                 made.push(record);
             }
@@ -423,9 +482,29 @@ pub fn answer(
     if request.validate().is_err() || request.device_id != device_id {
         return Err(HouseholdError::Unreadable);
     }
+    // A build from before signed records: nothing it sends would count.
+    let Some(key) = request.key.as_deref().and_then(PublicKey::parse) else {
+        return Err(HouseholdError::Outdated);
+    };
     let own = id(&sidecar.member_id()?)?;
     let from = id(&request.member)?;
-    if from == own || !sidecar.bind_member(device_id, from.as_str())? {
+    // Who it is was fixed when its person allowed it: a phone is the id it
+    // was linked under; a computer names its own id once, and never one
+    // another device here holds.
+    let members = sidecar.household_members()?;
+    let computer = linked_as_computer(sidecar, device_id, &members)?;
+    let squats = || -> Result<bool, SidecarError> {
+        Ok(sidecar
+            .devices()?
+            .iter()
+            .any(|device| device.id != device_id && device.id == from.as_str()))
+    };
+    let named_right = if computer {
+        from.as_str() != device_id && !squats()?
+    } else {
+        from.as_str() == device_id
+    };
+    if from == own || !named_right || !sidecar.bind_member(device_id, from.as_str())? {
         return Err(HouseholdError::NotThatMember);
     }
     let mut member = Member::new(own.clone(), Household::load(sidecar)?);
@@ -436,12 +515,28 @@ pub fn answer(
         apply_removals(sidecar, member.household())?;
         return Err(HouseholdError::Removed);
     }
-    // This computer linked it: it joins.
-    if !member.household().is_member(&from) {
+    // This computer linked it: it admits it, under the key it sent over
+    // this link, as what it was allowed as. A key that differs from the one
+    // it was admitted with is not this device.
+    let held = member.household().admission(&from).cloned();
+    let admit = match held {
+        None => true,
+        Some(held) if held.key == Some(key) => false,
+        Some(held) if held.key.is_none() && held.by == own => true,
+        Some(_) => return Err(HouseholdError::NotThatMember),
+    };
+    if admit {
+        let kind = if computer {
+            computer_kind(sidecar, device_id)?.unwrap_or_else(|| "mac".to_owned())
+        } else {
+            let kinds = sidecar.device_kinds()?;
+            phone_kind(sidecar, device_id, kinds.get(device_id))?
+                .unwrap_or_else(|| "iPhone".to_owned())
+        };
         if let Ok(record) = member.edit(
             clock,
             Key::Device(from.clone(), DeviceField::Joined),
-            json!(true),
+            json!({"key": key, "kind": kind, "admits": computer}),
         ) {
             made.push(record);
         }
@@ -454,6 +549,7 @@ pub fn answer(
         })?;
     sidecar.keep(&made)?;
     sidecar.keep(&exchanged.kept)?;
+    sidecar.forget(&exchanged.dropped)?;
     apply_removals(sidecar, member.household())?;
     introduce_pairs(sidecar, member.household(), &own, clock_secs(clock))?;
     let key = sidecar
@@ -469,6 +565,9 @@ pub fn answer(
     fields.insert("member".into(), json!(own.as_str()));
     if !introductions.is_empty() {
         fields.insert("introductions".into(), json!(introductions));
+    }
+    if let Some(root) = &member.household().trust().root {
+        fields.insert("root".into(), json!(root));
     }
     serde_json::to_vec(&reply).map_err(|_| HouseholdError::Unreadable)
 }
@@ -553,11 +652,8 @@ pub fn check_join(
         Err(SyncError::Unauthorized | SyncError::CodeUsed) => return Ok(JoinCheck::Refused),
         Err(_) => return Ok(JoinCheck::Unreachable),
     };
-    if !hello
-        .features
-        .iter()
-        .any(|feature| feature == FEATURE_HOUSEHOLD)
-    {
+    let offers = |word: &str| hello.features.iter().any(|feature| feature == word);
+    if !offers(FEATURE_HOUSEHOLD) || !offers(FEATURE_HOUSEHOLD_SIGNED) {
         return Ok(JoinCheck::OldVersion { name: hello.name });
     }
     let own = id(&sidecar.member_id()?)?;
@@ -630,6 +726,9 @@ fn prepare(
     fields.insert("wire".into(), json!(wire::WIRE_VERSION));
     fields.insert("device_id".into(), json!(kept.link.device_id));
     fields.insert("member".into(), json!(own.as_str()));
+    if let Some(signer) = &member.household().trust().signer {
+        fields.insert("key".into(), json!(signer.public()));
+    }
     let introduced: Vec<String> = sidecar
         .pair_secrets()?
         .into_iter()
@@ -695,7 +794,7 @@ pub(crate) fn exchange_by(
         return Ok(reach);
     };
     let Prepared {
-        mut member,
+        member,
         offer,
         made,
         ..
@@ -706,6 +805,17 @@ pub(crate) fn exchange_by(
         .validate()
         .map_err(|_| HouseholdError::Unreadable)?;
     let keeper = id(&response.member)?;
+    // The household's first device, as the computer this one joined says
+    // it over the link its person allowed: learned once, the same after.
+    match (sidecar.household_root()?, &response.root) {
+        (None, Some(root)) => sidecar.set_household_root(root)?,
+        (Some(held), Some(root)) if held != *root => {
+            sidecar.note_link(mac_id, None, Reach::Refused.as_str(), None, offset)?;
+            return Ok(Reach::Refused);
+        }
+        _ => {}
+    }
+    let member = retrust(member, Store::trust(sidecar)?);
     sidecar.keep(&made)?;
     sidecar.note_link(
         mac_id,
@@ -715,10 +825,12 @@ pub(crate) fn exchange_by(
         offset,
     )?;
     let corrected = Corrected::new(clock, correction_ms(sidecar)?);
+    let mut member = member;
     let exchanged = member
         .take_answer(&corrected, &keeper, &offer, &reply)
         .map_err(|_| HouseholdError::Unreadable)?;
     sidecar.keep(&exchanged.kept)?;
+    sidecar.forget(&exchanged.dropped)?;
     apply_removals(sidecar, member.household())?;
     let own = member.me().clone();
     for introduction in &response.introductions {
@@ -739,6 +851,17 @@ pub(crate) fn exchange_by(
         }
     }
     Ok(Reach::Ok)
+}
+
+/// `member` again, trusting `trust`: what it kept and its own records
+/// that wait, taken in afresh, as when it learns the household's first
+/// device.
+pub(crate) fn retrust(member: Member, trust: Trust) -> Member {
+    let own = member.me().clone();
+    let records = member.household().since(&Seen::default());
+    let mut household = Household::trusting(trust);
+    household.merge(records);
+    Member::new(own, household)
 }
 
 /// A clock's wall time in Unix seconds.

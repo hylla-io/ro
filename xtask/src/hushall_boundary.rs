@@ -14,7 +14,10 @@ use toml::Value;
 /// crates/hushall* fails the check until it is listed here.
 const CRATES: &[(&str, &[&str])] = &[
     ("hushall-auth", &["base64", "ring", "thiserror", "zeroize"]),
-    ("hushall", &["serde", "serde_json", "thiserror"]),
+    (
+        "hushall",
+        &["hushall-auth", "serde", "serde_json", "thiserror"],
+    ),
     (
         "hushall-http",
         &["hushall", "hushall-auth", "serde_json", "zeroize"],

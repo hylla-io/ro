@@ -862,3 +862,57 @@ test("a computer that joined another shows only what it can do", async () => {
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("dialog", { name: "Join with a link" })).toBeVisible();
 });
+
+test("on a computer that joined another, Remove says when the removal takes hold", async () => {
+  native.status.mockResolvedValue(
+    status({
+      hosts: false,
+      computer: { name: "Air", chosen: true, kind: "mac" },
+      devices: [],
+      keeper: "my-mac",
+      others: [
+        {
+          id: "o-1",
+          name: "my-mac",
+          kind: "mac",
+          state: "awake",
+          last_seen: minutesAgo(1),
+          via: null,
+        },
+        {
+          id: "o-2",
+          name: "Pocket",
+          kind: "iphone",
+          state: "through",
+          last_seen: null,
+          via: "my-mac",
+        },
+      ],
+    }),
+  );
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove Pocket" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove Pocket?" });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      "It comes off every computer and stops syncing. my-mac stops letting it in as soon as my-mac hears of this. That needs both computers awake. History already synced stays.",
+    );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(native.remove).not.toHaveBeenCalled();
+});
+
+test("on the computer that keeps the rooms, Remove makes no promise about waiting", async () => {
+  native.status.mockResolvedValue(
+    status({
+      keeper: "Studio Mac",
+      others: [{ id: "o-2", name: "Air", kind: "mac", state: "away", last_seen: null, via: null }],
+    }),
+  );
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove Air" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove Air?" });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(/^It comes off every computer and stops syncing\. History/u);
+});

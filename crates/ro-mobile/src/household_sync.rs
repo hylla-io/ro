@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use ro_sync::client::{self, PairingLink, SyncError};
 use ro_sync::household::hushall::SystemClock;
 use ro_sync::household::phone::{self, PhoneExchanged, PhoneHousehold, PhoneMe};
-use ro_sync::wire::FEATURE_HOUSEHOLD;
+use ro_sync::wire::{FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_SIGNED};
 use serde::{Deserialize, Serialize};
 
 use crate::backend::HOUSEHOLD_FILE;
@@ -24,8 +24,11 @@ use crate::files;
 /// How long a Mac's answer that it has no household holds before its hello
 /// is read again: it may have been updated since.
 pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
-/// The largest household file read.
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+/// The largest household file read: a household at every bound
+/// ([`ro_sync::household::hushall::MAX_RECORDS`] records of up to 4 KiB, and
+/// every admission and removal) fits, so a household within them never
+/// reads as empty.
+pub(crate) const MAX_FILE_BYTES: u64 = 48 * 1024 * 1024;
 
 /// The household calls to one Mac.
 pub trait HouseholdMac {
@@ -51,11 +54,12 @@ impl HouseholdMac for LinkHousehold<'_> {
         &self.link.mac_id
     }
 
+    /// A Mac whose household records are not signed runs a build from
+    /// before: this phone does not exchange with it.
     fn offers_household(&mut self) -> Result<bool, SyncError> {
-        Ok(client::hello(self.link)?
-            .features
-            .iter()
-            .any(|feature| feature == FEATURE_HOUSEHOLD))
+        let features = client::hello(self.link)?.features;
+        let offers = |word: &str| features.iter().any(|feature| feature == word);
+        Ok(offers(FEATURE_HOUSEHOLD) && offers(FEATURE_HOUSEHOLD_SIGNED))
     }
 
     fn exchange(

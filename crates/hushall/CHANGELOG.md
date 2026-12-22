@@ -4,6 +4,16 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 
 ## Unreleased
 
+- Signed records. `Record` gains an optional `sig`. `Household::merge` keeps only records signed by their writer's admitted key (`Refused::Unsigned`), and `Household::load` forgets old unsigned rows from the `Store`. A household trusts a `Trust` (its `Root`, the first device and its key, and this device's `Signer`): `Household::trusting`; `Household::new` trusts nothing. `Household::write` signs with the trust's signer; `write_as` signs as a given `Signer`.
+- Admission: `device/<id>/joined` now holds an `Admit` (`{key, kind, admits}`). The first device admits itself; only an admitted device with `admits` admits others; a device's kind comes from its admission; a key used once is never admitted again; at most `MAX_MEMBERS` admissions count. `Household::admission` reads one.
+- Writers: a label only by the device's admitter, a grant only by its giver, an unknown key only by a member and at most `MAX_OTHER_PER_WRITER` per writer. A writer's records count from its admission (`ADMIT_SLACK_MS` of slack) to its removal.
+- Removals: only from a writer admitted and not removed then; mutual removals remove both; the last admitting device is never locked out. `Member` refuses a record stamped more than `MAX_BEHIND_MS` behind the newest it holds from that writer (`Refused::Backdated`).
+- Bounds: `Household::page` and `MAX_PAGE_RECORDS`/`MAX_PAGE_BYTES` for each exchange message, oldest first; a copy keeps at most `MAX_RECORDS` ordinary records, the oldest dropped first. `Merged` and `Exchanged` gain `waiting` and `dropped`.
+- `Store` gains `trust` (required) and `forget` (default: nothing).
+- Key families: `Family` (a key-text prefix and a per-writer bound) and `Trust::families`. An application declares the keys it adds; a writer keeps up to its family's bound of them, newest first, instead of `MAX_OTHER_PER_WRITER`. Keys in no family stay capped as unknown, and every family still counts toward `MAX_RECORDS`.
+- `Household::counted`: every writer's record for a key that counts now, oldest first, for an application whose rule for its own key is not "the newest wins".
+- `signing_input`, `PublicKey`, `Signer`, `Root`, `Trust`; `RecordKey` from hushall-auth. Feature `sim` adds `testkit`.
+
 - `Member::offer` and `Member::take_answer`: an exchange in two halves, so an application that shares its member between threads holds no lock while the network works. `Member::exchange` is now made of them and behaves as before.
 - `Corrected`: a clock whose wall time is moved by a learned correction; its monotonic time, which leases read, is left alone.
 - `correction`: the correction for this device's wall clock from what other devices' signed clocks said: the middle offset, the smaller move between two middles, and 0 with none.

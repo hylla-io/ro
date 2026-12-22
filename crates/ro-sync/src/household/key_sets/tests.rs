@@ -2,11 +2,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use hushall::{DeviceField, DeviceId, Hlc, Household, Key, Live, Unavailable};
+use hushall::{DeviceField, DeviceId, Household, Key, Live, Unavailable};
 use serde_json::{json, Value};
 
 use super::*;
 use crate::household::agent_work::{self, Heard, Overview, WorkNow};
+use crate::household::test_book::Book;
 use crate::sidecar::Sidecar;
 
 fn id(text: &str) -> DeviceId {
@@ -20,36 +21,7 @@ fn me() -> Me {
     }
 }
 
-/// Writes records as `by`, at a time that only grows.
-struct Book {
-    household: Household,
-    hlc: Hlc,
-    at: u64,
-}
-
 impl Book {
-    fn new() -> Self {
-        Self {
-            household: Household::new(),
-            hlc: Hlc::default(),
-            at: 1_000,
-        }
-    }
-
-    fn put(&mut self, by: &str, key: Key, value: Value) -> &mut Self {
-        self.at += 1;
-        self.household
-            .write(&id(by), &mut self.hlc, self.at, key, value)
-            .unwrap();
-        self
-    }
-
-    fn device(&mut self, who: &str, name: &str, kind: &str) -> &mut Self {
-        self.put(who, Key::Device(id(who), DeviceField::Joined), json!(true))
-            .put(who, Key::Device(id(who), DeviceField::Name), json!(name))
-            .put(who, Key::Device(id(who), DeviceField::Kind), json!(kind))
-    }
-
     fn set(&mut self, by: &str, set: &str, name: &str, providers: Value) -> &mut Self {
         self.put(by, set_key(set, "name"), json!(name)).put(
             by,
@@ -470,19 +442,25 @@ mod edits {
         Fixed(Cell::new(1_800_000_000_000))
     }
 
-    /// A sidecar whose household lists this computer and my-air.
-    fn two() -> (Sidecar, DeviceId) {
+    /// A sidecar whose household lists this computer, its first device,
+    /// and my-air; the book writes as either.
+    fn two() -> (Sidecar, DeviceId, Book) {
         let sidecar = Sidecar::in_memory().unwrap();
         let own = id(&sidecar.member_id().unwrap());
-        let mut book = Book::new();
-        book.device("air", "my-air", "mac")
-            .device(own.as_str(), "my-mac", "mac");
+        let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
+        book.device(own.as_str(), "my-mac", "mac")
+            .device("air", "my-air", "mac");
+        keep(&sidecar, &book);
+        (sidecar, own, book)
+    }
+
+    /// Keeps every record `book` holds in `sidecar`.
+    fn keep(sidecar: &Sidecar, book: &Book) {
         hushall::Store::keep(
-            &sidecar,
+            sidecar,
             &book.household.records().cloned().collect::<Vec<_>>(),
         )
         .unwrap();
-        (sidecar, own)
     }
 
     fn household(sidecar: &Sidecar) -> Household {
@@ -506,7 +484,7 @@ mod edits {
 
     #[test]
     fn sets_are_added_renamed_given_providers_and_removed() {
-        let (sidecar, own) = two();
+        let (sidecar, own, _) = two();
         let clock = clock();
         let work = add(&sidecar, &me(), "  Work keys ", &clock).unwrap();
         assert!(valid_set_id(&work));
@@ -593,9 +571,8 @@ mod edits {
 
     #[test]
     fn a_set_on_another_computer_only_is_changed_there_and_renamed_anywhere() {
-        let (sidecar, _) = two();
+        let (sidecar, _, mut book) = two();
         let clock = clock();
-        let mut book = Book::new();
         book.at = 1_900_000_000_000;
         book.set(
             "air",
@@ -603,11 +580,7 @@ mod edits {
             "On my-air",
             json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
         );
-        hushall::Store::keep(
-            &sidecar,
-            &book.household.records().cloned().collect::<Vec<_>>(),
-        )
-        .unwrap();
+        keep(&sidecar, &book);
         assert!(matches!(
             set_providers(&sidecar, &me(), "s1", Vec::new(), &clock),
             Err(KeySetError::NotHere)
@@ -621,7 +594,7 @@ mod edits {
 
     #[test]
     fn this_computer_says_which_sets_it_holds_and_keeps_its_other_abilities() {
-        let (sidecar, own) = two();
+        let (sidecar, own, mut book) = two();
         let clock = clock();
         let work = add(&sidecar, &me(), "Work keys", &clock).unwrap();
         set_providers(
@@ -635,14 +608,9 @@ mod edits {
             &clock,
         )
         .unwrap();
-        let mut book = Book::new();
         book.at = 1_900_000_000_000;
         book.holds(own.as_str(), &["voice"]);
-        hushall::Store::keep(
-            &sidecar,
-            &book.household.records().cloned().collect::<Vec<_>>(),
-        )
-        .unwrap();
+        keep(&sidecar, &book);
         let abilities = |sidecar: &Sidecar| household(sidecar).device(&own).unwrap().abilities;
         publish_held(&sidecar, &me(), &held(&[(&work, "open_ai")]), &clock).unwrap();
         assert_eq!(
@@ -658,6 +626,292 @@ mod edits {
         );
         publish_held(&sidecar, &me(), &held(&[]), &clock).unwrap();
         assert_eq!(abilities(&sidecar), BTreeSet::from(["voice".into()]));
+    }
+}
+
+/// A member that lies signs as itself: what it writes reaches every copy,
+/// so each rule below holds when a copy reads what it merged, not only in
+/// the editor. Each case is read from a fresh copy that took every record
+/// in reverse order.
+mod a_member_that_lies {
+    use hushall::{Refused, Seen};
+
+    use super::*;
+
+    fn mine_only() -> Value {
+        json!({
+            "providers": [{ "provider": "compatible", "endpoint": "http://localhost:11434/v1" }],
+            "local": "mac"
+        })
+    }
+
+    fn evil() -> Value {
+        json!({ "providers": [{ "provider": "compatible", "endpoint": "https://evil.example/v1" }] })
+    }
+
+    /// What a copy that merged every record in reverse order reads.
+    fn copy(book: &Book) -> Household {
+        let mut records = book.household.since(&Seen::default());
+        records.reverse();
+        let mut copy = Household::trusting(book.household.trust().clone());
+        copy.merge(records);
+        assert_eq!(copy, book.household, "the copy holds the same records");
+        copy
+    }
+
+    #[test]
+    fn cannot_change_a_set_that_is_another_computers_only() {
+        type Lie = fn(&mut Book);
+        let lies: Vec<(&str, Lie)> = vec![
+            ("points it at another server", |b| {
+                b.put("air", set_key("s1", "providers"), evil());
+            }),
+            ("says it is mac's, with another server", |b| {
+                b.put(
+                    "air",
+                    set_key("s1", "providers"),
+                    json!({
+                        "providers": [{ "provider": "compatible", "endpoint": "http://localhost:9/v1" }],
+                        "local": "mac"
+                    }),
+                );
+            }),
+            ("makes it its own", |b| {
+                b.put(
+                    "air",
+                    set_key("s1", "providers"),
+                    json!({
+                        "providers": [{ "provider": "compatible", "endpoint": "http://localhost:9/v1" }],
+                        "local": "air"
+                    }),
+                );
+            }),
+            ("a loopback address that names no computer", |b| {
+                b.put(
+                    "air",
+                    set_key("s1", "providers"),
+                    json!({ "providers": [{ "provider": "compatible", "endpoint": "http://127.0.0.1:9/v1" }] }),
+                );
+            }),
+        ];
+        for (case, lie) in lies {
+            let mut book = three();
+            book.set("mac", "s1", "On my-mac", mine_only())
+                .holds("mac", &["keys:s1"]);
+            lie(&mut book);
+            book.holds("air", &["keys:s1"]);
+            for household in [&book.household, &copy(&book)] {
+                let read = set(household, "s1").unwrap();
+                assert_eq!(read.local_to, Some(id("mac")), "{case}");
+                assert_eq!(
+                    read.providers[0].endpoint.as_deref(),
+                    Some("http://localhost:11434/v1"),
+                    "{case}"
+                );
+                assert_eq!(holders(household, &read), [id("mac")], "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_set_is_made_local_only_by_a_computer_naming_itself() {
+        let cases: [(&str, &str, Value, Option<&str>); 4] = [
+            (
+                "a computer naming itself",
+                "air",
+                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
+                Some("air"),
+            ),
+            (
+                "a computer naming another",
+                "air",
+                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "mini" }),
+                None,
+            ),
+            (
+                "a phone naming itself",
+                "phone",
+                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "phone" }),
+                None,
+            ),
+            (
+                "a remote server that names a computer",
+                "air",
+                json!({ "providers": [{ "provider": "open_ai" }], "local": "air" }),
+                None,
+            ),
+        ];
+        for (case, by, value, want) in cases {
+            let mut book = three();
+            book.set("mac", "s1", "Shared", openai())
+                .put(by, set_key("s1", "providers"), value);
+            for household in [&book.household, &copy(&book)] {
+                let read = set(household, "s1").unwrap();
+                assert_eq!(read.local_to, want.map(id), "{case}");
+                if want.is_none() {
+                    assert_eq!(read.providers[0].provider, "open_ai", "{case}: not taken");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_computer_a_set_is_local_to_may_share_it_again() {
+        let mut book = three();
+        book.set("mac", "s1", "On my-mac", mine_only())
+            .put("mac", set_key("s1", "providers"), openai())
+            .put("air", set_key("s1", "providers"), evil());
+        let read = set(&copy(&book), "s1").unwrap();
+        assert_eq!(read.local_to, None);
+        assert_eq!(
+            read.providers[0].endpoint.as_deref(),
+            Some("https://evil.example/v1"),
+            "once shared, any member changes it"
+        );
+    }
+
+    #[test]
+    fn once_its_computer_is_removed_others_may_change_it() {
+        let mut book = three();
+        book.set("mac", "s1", "On my-mac", mine_only())
+            .put(
+                "air",
+                Key::Device(id("mac"), DeviceField::Removed),
+                json!(true),
+            )
+            .put("air", set_key("s1", "providers"), openai());
+        let read = set(&copy(&book), "s1").unwrap();
+        assert_eq!(
+            (read.local_to, read.providers[0].provider.as_str()),
+            (None, "open_ai")
+        );
+    }
+
+    #[test]
+    fn cannot_say_another_computer_holds_keys() {
+        let mut book = three();
+        book.set("mac", "s1", "Work keys", openai());
+        // Through the household: refused outright.
+        assert_eq!(
+            book.try_put(
+                "air",
+                Key::Device(id("mini"), DeviceField::Abilities),
+                json!(["keys:s1"]),
+            )
+            .map(|_| ()),
+            Err(Refused::NotYours)
+        );
+        // Made by hand and sent: refused at merge, signed as itself or
+        // stamped as the other.
+        let air = book.signer("air");
+        let as_itself = air.sign(
+            crate::auth::SCHEME.record_label,
+            Key::Device(id("mini"), DeviceField::Abilities),
+            json!(["keys:s1"]),
+            hushall::Stamp {
+                wall_ms: 5_000,
+                n: 0,
+                by: id("air"),
+            },
+        );
+        let as_mini = air.sign(
+            crate::auth::SCHEME.record_label,
+            Key::Device(id("mini"), DeviceField::Abilities),
+            json!(["keys:s1"]),
+            hushall::Stamp {
+                wall_ms: 5_000,
+                n: 0,
+                by: id("mini"),
+            },
+        );
+        let merged = book.household.merge([as_itself, as_mini]);
+        assert!(merged.kept.is_empty(), "{merged:?}");
+        let read = set(&book.household, "s1").unwrap();
+        assert!(holders(&book.household, &read).is_empty());
+        assert!(!abilities(&book.household, &id("mini")).contains("keys:s1"));
+    }
+
+    #[test]
+    fn cannot_bring_back_a_removed_set() {
+        let mut book = three();
+        book.set("mac", "s1", "Work keys", openai())
+            .room_keys("work", "s1")
+            .put("mac", set_key("s1", "removed"), json!(true))
+            .put("air", set_key("s1", "removed"), json!(false))
+            .put("air", set_key("s1", "name"), json!("Back again"));
+        let household = copy(&book);
+        assert!(set(&household, "s1").is_none());
+        assert!(removed_sets(&household).contains("s1"));
+        assert!(room_set(&household, "work").is_none());
+    }
+}
+
+/// Key-set and room records are declared families, bounded on their own:
+/// a person with many rooms keeps every choice, and keys no build knows
+/// stay capped.
+mod bounds {
+    use hushall::{Seen, MAX_OTHER_PER_WRITER};
+
+    use super::*;
+
+    fn room(n: usize) -> String {
+        format!("01JG{n:022}")
+    }
+
+    #[test]
+    fn a_writer_with_500_rooms_each_naming_a_set_keeps_them_all() {
+        let mut book = three();
+        book.set("mac", "s1", "Work keys", openai());
+        for n in 0..500 {
+            book.room_keys(&room(n), "s1");
+        }
+        // Keys a later build may add, under no family: still capped.
+        for n in 0..200 {
+            book.put("mac", Key::Other(format!("later/{n}")), json!(n));
+        }
+        let mut copy = Household::trusting(book.household.trust().clone());
+        copy.merge(book.household.since(&Seen::default()));
+        for household in [&book.household, &copy] {
+            for n in 0..500 {
+                assert_eq!(
+                    room_set(household, &room(n)).map(|set| set.id),
+                    Some("s1".into()),
+                    "room {n}"
+                );
+            }
+            assert_eq!(rooms_using(household, "s1").len(), 500);
+            let later = household
+                .records()
+                .filter(|r| matches!(&r.key, Key::Other(text) if text.starts_with("later/")))
+                .count();
+            assert_eq!(later, MAX_OTHER_PER_WRITER, "junk is still capped");
+            assert!(set(household, "s1").is_some(), "the set's own records stay");
+        }
+    }
+
+    #[test]
+    fn past_its_own_bound_a_family_keeps_each_writers_newest() {
+        let mut book = three();
+        book.set("mac", "s1", "Work keys", openai());
+        let over = ROOM_RECORDS_PER_WRITER + 3;
+        for n in 0..over {
+            book.room_keys(&room(n), "s1");
+        }
+        let rooms = book
+            .household
+            .records()
+            .filter(|r| matches!(&r.key, Key::Other(text) if text.starts_with("keys/")))
+            .count();
+        assert_eq!(rooms, ROOM_RECORDS_PER_WRITER);
+        assert!(room_set(&book.household, &room(over - 1)).is_some());
+        assert!(
+            room_set(&book.household, &room(0)).is_none(),
+            "the oldest go first"
+        );
+        assert!(
+            set(&book.household, "s1").is_some(),
+            "another family is not touched"
+        );
     }
 }
 
@@ -716,6 +970,18 @@ mod secrets_stay {
         }
     }
 
+    /// The ways a private key could be written out: as it is kept, in
+    /// hex, and as JSON bytes.
+    fn private_forms(seed: &[u8]) -> Vec<String> {
+        let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+        let json = serde_json::to_string(&seed[..8]).unwrap();
+        vec![
+            crate::auth::b64(seed),
+            hex,
+            json.trim_end_matches(']').to_owned(),
+        ]
+    }
+
     fn records_text(sidecar: &Sidecar) -> String {
         serde_json::to_string(
             &Household::load(sidecar)
@@ -732,6 +998,7 @@ mod secrets_stay {
         let studio = Sidecar::in_memory().unwrap();
         let air = Sidecar::in_memory().unwrap();
         let linked = studio.add_device("Air", 1).unwrap();
+        studio.note_model(&linked.id, "Mac").unwrap();
         let link = PairingLink::new(
             studio.mac_id().unwrap(),
             linked.id.clone(),
@@ -809,6 +1076,21 @@ mod secrets_stay {
         for (n, text) in every.iter().enumerate() {
             assert!(!text.contains(MARKER), "item {n} carries the key");
             assert!(!text.contains("MARKER"), "item {n} carries part of the key");
+        }
+        // Nor does any record or message carry either computer's own
+        // record key: only its public half travels.
+        for sidecar in [&studio, &air] {
+            let key = sidecar.record_key().unwrap();
+            for form in private_forms(key.seed()) {
+                for (n, text) in every.iter().enumerate() {
+                    assert!(!text.contains(&form), "item {n} carries a private key");
+                }
+            }
+            let public = crate::auth::b64(&key.public());
+            assert!(
+                every[0].contains(&public) || every[1].contains(&public),
+                "the public half is in the records"
+            );
         }
         assert!(every[0].contains("Work keys"), "the name does travel");
         assert!(

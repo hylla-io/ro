@@ -4,6 +4,7 @@ use super::*;
 const TEST: Scheme = Scheme {
     code_label: "test code v1",
     key_label: "test key v1",
+    record_label: "test record v1",
     headers: Headers {
         device: "x-test-device",
         ts: "x-test-ts",
@@ -228,4 +229,41 @@ fn a_sealed_box_opens_only_with_its_key_and_label() {
             .map(Vec::len),
         Some(0)
     );
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// RFC 8032, section 7.1, test 1: a record key from a known seed makes the
+/// known public half and signature, so every platform signs alike.
+#[test]
+fn a_record_key_matches_the_rfc_8032_known_answer() {
+    let seed = unhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+    let public = unhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+    let want = unhex(
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+    );
+    let key = RecordKey::from_seed(&seed).unwrap();
+    assert_eq!(key.public().as_slice(), public.as_slice());
+    assert_eq!(key.seed(), seed.as_slice());
+    let signature = key.sign(b"");
+    assert_eq!(signature.as_slice(), want.as_slice());
+    assert!(verify_record(&public, b"", &signature));
+    // Another message, another key, a changed byte or a short input: no.
+    assert!(!verify_record(&public, b"x", &signature));
+    let other = RecordKey::generate().unwrap();
+    assert!(!verify_record(&other.public(), b"", &signature));
+    let mut changed = signature;
+    changed[0] ^= 1;
+    assert!(!verify_record(&public, b"", &changed));
+    assert!(!verify_record(&public[..31], b"", &signature));
+    assert!(!verify_record(&public, b"", &signature[..63]));
+    assert!(RecordKey::from_seed(&seed[..31]).is_none());
+    // Its Debug shows the public half only.
+    let shown = format!("{key:?}");
+    assert!(shown.contains(&b64(&public)) && !shown.contains(&b64(&seed)));
 }

@@ -35,14 +35,16 @@ cargo xtask hushall-bench docker     # Linux containers on one Docker network; u
 ```
 
 The devices: Studio, Air and Cloud (computers), an iPhone (calls only), Late (clock 10 minutes slow) and Fast (clock 10 minutes fast). Every two share a secret from the start, but the iPhone and Late: they meet in scenario 7.
+Each node signs its records with its own key (`record.key` in its state folder, made once); the bench tells every node the first device, Studio, and its key (`/control/trust`), as a joining computer learns it.
 
-1. Join and converge: the devices whose clocks agree hold the same household.
+1. Join and converge: Studio admits every device with its key and kind; each names itself once it holds its admission; the devices whose clocks agree hold the same household.
 2. The runner sleeps: Studio's lid closes and its process stops (SIGSTOP to the bench's own child, or `docker pause`). The iPhone starts the run again on Air, the next computer in the order, and says Studio was down.
 3. The woken runner stops as slept before another step: no step of Studio's attempt comes after its lease ended, or after Air's first step.
 4. A partition heals to one winner: Cloud goes offline (its listener closes, or `docker network disconnect`), two devices set the same runner apart, and after the cut heals every device keeps the later edit.
 5. A clock ten minutes off is heard: its signed calls get the other's time and go through. Each off computer learns how far off it is (the middle of what its peers' signed clocks said) and stamps its edits by the others' time; the computers whose clocks agree are moved by nothing. Fast names itself only now, and every device takes the edit in at once; the slow one takes in new records too. Once both clocks are set right, each learns it is off by nothing, and what they write is taken in at once.
 6. A removal spreads: the iPhone removes Cloud; every other device learns it; Cloud's exchange is refused, and Studio will not start work for it.
 7. An introduction: the iPhone cannot speak to Late. Late's lid closes; Studio introduces the two (`/control/introduce`), each half sealed with the secret that side shares with Studio. The iPhone takes its half at once, Late when it wakes, and nothing comes twice. The iPhone then exchanges with Late directly. Studio removes the iPhone: Late learns it, forgets the secret, and refuses the iPhone.
+8. A member that lies is ignored and can be removed: Air sends Studio, signed with its own key, a grant and a name in Studio's name, an admission of a ghost in Studio's name, and a removal of Studio stamped ten minutes ago (`/control/lie`). No honest device takes any of them, and Studio counts the refusal. Studio removes Air; the others learn it, and Air is refused.
 
 Every wait is a bound on polling a node's own report, never a sleep that hopes.
 The loopback level also runs as the integration test `tests/it/loopback.rs` (Unix only: it needs SIGSTOP).

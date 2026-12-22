@@ -43,6 +43,16 @@ const DEVICE_NAME_PREFIX: &str = "device_name:";
 /// The meta key of the rooms this computer follows on another computer
 /// (`crate::library::follow`), as JSON.
 const FOLLOWED_KEY: &str = "followed_rooms";
+/// The meta key, before a device id, of the model a device asked to link as
+/// ("Mac", "iPhone"), kept when its person allowed it: it fixes whether it
+/// joins the household as a computer or a phone.
+const DEVICE_MODEL_PREFIX: &str = "device_model:";
+/// The meta key of the seed of this computer's household record key. It is
+/// never sent, synced or logged.
+const RECORD_KEY_KEY: &str = "household_key";
+/// The meta key of the household's first device ([`hushall::Root`]), as the
+/// computer this one joined said it; absent on a computer that joined none.
+const ROOT_KEY: &str = "household_root";
 /// The origin of a phone's own tombstones.
 pub(crate) const LOCAL_ORIGIN: &str = "local";
 /// The origin of tombstones a phone received from its Mac.
@@ -813,6 +823,13 @@ impl Sidecar {
             "UPDATE devices SET secret = ?2 WHERE id = ?1",
             params![id, key.as_slice()],
         )?;
+        if let Some(model) = &pending.model {
+            transaction.execute(
+                "INSERT INTO meta(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![format!("{DEVICE_MODEL_PREFIX}{id}"), model],
+            )?;
+        }
         transaction.execute("DELETE FROM pending_links WHERE device_id = ?1", [id])?;
         transaction.commit()?;
         Ok(ApproveOutcome::Approved)
@@ -1394,6 +1411,10 @@ impl Sidecar {
         now: i64,
     ) -> Result<(), SidecarError> {
         let text = link.to_link_string();
+        // A computer that joins another takes that one's household: its
+        // first device comes with the next answer.
+        self.conn
+            .execute("DELETE FROM meta WHERE key = ?1", [ROOT_KEY])?;
         self.conn.execute(
             "INSERT INTO household_links(mac_id, link, joined_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(mac_id) DO UPDATE SET link = excluded.link, member = NULL,
@@ -1448,13 +1469,64 @@ impl Sidecar {
     /// is for good, so it joins as a new member.
     pub fn renew_member_id(&self) -> Result<String, SidecarError> {
         let transaction = self.conn.unchecked_transaction()?;
-        transaction.execute("DELETE FROM meta WHERE key = ?1", [MEMBER_ID_KEY])?;
+        for key in [MEMBER_ID_KEY, RECORD_KEY_KEY, ROOT_KEY] {
+            transaction.execute("DELETE FROM meta WHERE key = ?1", [key])?;
+        }
         transaction.execute_batch(
             "DELETE FROM household; DELETE FROM household_links;
              DELETE FROM introductions; DELETE FROM pair_secrets;",
         )?;
         transaction.commit()?;
         self.member_id()
+    }
+
+    /// Notes the model device `id` was allowed as, as [`Self::approve`] does
+    /// (tests that link a device without asking).
+    #[cfg(test)]
+    pub(crate) fn note_model(&self, id: &str, model: &str) -> Result<(), SidecarError> {
+        self.set_meta(&format!("{DEVICE_MODEL_PREFIX}{id}"), model)
+    }
+
+    /// The model device `id` asked to link as, kept when it was allowed;
+    /// None for a device allowed before this was kept.
+    pub fn device_model(&self, id: &str) -> Result<Option<String>, SidecarError> {
+        self.meta(&format!("{DEVICE_MODEL_PREFIX}{id}"))
+    }
+
+    /// This computer's household record key, made once. Its seed stays in
+    /// this file.
+    pub fn record_key(&self) -> Result<hushall::RecordKey, SidecarError> {
+        if let Some(seed) = self.meta(RECORD_KEY_KEY)? {
+            let seed = Zeroizing::new(seed);
+            return auth::unb64(&seed)
+                .map(Zeroizing::new)
+                .and_then(|bytes| hushall::RecordKey::from_seed(&bytes))
+                .ok_or(SidecarError::Invalid("the household key was not kept"));
+        }
+        let key = hushall::RecordKey::generate()?;
+        let seed = Zeroizing::new(auth::b64(key.seed()));
+        self.conn.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES (?1, ?2)",
+            params![RECORD_KEY_KEY, seed.as_str()],
+        )?;
+        // Another thread may have made one first: use the one kept.
+        self.record_key()
+    }
+
+    /// The household's first device as the computer this one joined said
+    /// it; None when none said yet.
+    pub fn household_root(&self) -> Result<Option<hushall::Root>, SidecarError> {
+        Ok(self
+            .meta(ROOT_KEY)?
+            .and_then(|text| serde_json::from_str(&text).ok()))
+    }
+
+    /// Keeps the household's first device, as the computer this one joined
+    /// said it.
+    pub fn set_household_root(&self, root: &hushall::Root) -> Result<(), SidecarError> {
+        let text = serde_json::to_string(root)
+            .map_err(|_| SidecarError::Invalid("the household root could not be kept"))?;
+        self.set_meta(ROOT_KEY, &text)
     }
 }
 
@@ -1579,6 +1651,42 @@ impl Sidecar {
 impl hushall::Store for Sidecar {
     type Error = SidecarError;
 
+    /// ro's record label, the household's first device (this computer when
+    /// it joined none; the one the computer it joined named otherwise), and
+    /// this computer's own key.
+    fn trust(&self) -> Result<hushall::Trust, SidecarError> {
+        let me = hushall::DeviceId::new(self.member_id()?)
+            .map_err(|_| SidecarError::Invalid("the household id is no id"))?;
+        let signer = hushall::Signer::new(me.clone(), self.record_key()?);
+        let root = match self.household_root()? {
+            Some(root) => Some(root),
+            None if self.kept_links()?.is_empty() => Some(hushall::Root {
+                id: me,
+                key: signer.public(),
+            }),
+            None => None,
+        };
+        Ok(hushall::Trust {
+            label: auth::SCHEME.record_label,
+            root,
+            signer: Some(signer),
+            families: crate::household::key_sets::FAMILIES,
+        })
+    }
+
+    fn forget(&self, slots: &[(hushall::Key, hushall::DeviceId)]) -> Result<(), SidecarError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        {
+            let mut statement = transaction
+                .prepare_cached("DELETE FROM household WHERE key = ?1 AND writer = ?2")?;
+            for (key, writer) in slots {
+                statement.execute(params![key.to_string(), writer.as_str()])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     fn load(&self) -> Result<Vec<hushall::Record>, SidecarError> {
         let mut statement = self.conn.prepare("SELECT record FROM household")?;
         let rows: Vec<String> = statement
@@ -1616,7 +1724,9 @@ fn forget_removed_devices(conn: &Connection) -> Result<(), SidecarError> {
          DELETE FROM applied_ops WHERE device_id NOT IN (SELECT id FROM devices);
          DELETE FROM household_members WHERE device_id NOT IN (SELECT id FROM devices);
          DELETE FROM meta WHERE substr(key, 1, 12) = 'device_name:'
-             AND substr(key, 13) NOT IN (SELECT id FROM devices);",
+             AND substr(key, 13) NOT IN (SELECT id FROM devices);
+         DELETE FROM meta WHERE substr(key, 1, 13) = 'device_model:'
+             AND substr(key, 14) NOT IN (SELECT id FROM devices);",
     )?;
     Ok(())
 }
@@ -2353,10 +2463,26 @@ mod tests {
         assert_eq!(sidecar.member_id().unwrap(), member, "the id stays");
         assert_eq!(sidecar.devices().unwrap().len(), 1);
 
-        // Records are kept one per key and writer, and read back.
-        let mut household = hushall::Household::new();
+        // Records are kept one per key and writer, and read back. This
+        // computer joined none: it is the household's first device.
+        let mut household = hushall::Household::load(&sidecar).unwrap();
         let mut hlc = hushall::Hlc::default();
         let me = hushall::DeviceId::new(member.as_str()).unwrap();
+        let key = hushall::Store::trust(&sidecar)
+            .unwrap()
+            .signer
+            .unwrap()
+            .public();
+        let founding = household
+            .write(
+                &me,
+                &mut hlc,
+                4,
+                hushall::Key::Device(me.clone(), hushall::DeviceField::Joined),
+                serde_json::json!({"key": key, "kind": "mac", "admits": true}),
+            )
+            .unwrap();
+        sidecar.keep(&[founding]).unwrap();
         for name in ["Studio", "Kitchen"] {
             let record = household
                 .write(
@@ -2369,7 +2495,7 @@ mod tests {
                 .unwrap();
             sidecar.keep(&[record]).unwrap();
         }
-        assert_eq!(sidecar.rows("household"), 1);
+        assert_eq!(sidecar.rows("household"), 2);
         assert_eq!(hushall::Household::load(&sidecar).unwrap(), household);
         // A row a later build wrote that this one cannot read is skipped.
         sidecar
@@ -2379,7 +2505,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        assert_eq!(sidecar.load().unwrap().len(), 1);
+        assert_eq!(sidecar.load().unwrap().len(), 2);
 
         // Joining again after a removal starts afresh.
         let renewed = sidecar.renew_member_id().unwrap();

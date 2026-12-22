@@ -1,9 +1,12 @@
 use std::collections::BTreeSet;
 
-use hushall::{DeviceField, DeviceId, Fallback, Hlc, Household, Key, Live, Unavailable};
+use std::collections::BTreeMap;
+
+use hushall::{DeviceField, DeviceId, Fallback, Household, Key, Live, Unavailable};
 use serde_json::{json, Value};
 
 use super::*;
+use crate::household::test_book::Book;
 
 fn id(text: &str) -> DeviceId {
     DeviceId::new(text).unwrap()
@@ -16,37 +19,7 @@ fn me() -> Me {
     }
 }
 
-/// Writes records as `by`, at a time that only grows.
-struct Book {
-    household: Household,
-    hlc: Hlc,
-    at: u64,
-}
-
 impl Book {
-    fn new() -> Self {
-        Self {
-            household: Household::new(),
-            hlc: Hlc::default(),
-            at: 1_000,
-        }
-    }
-
-    fn put(&mut self, by: &str, key: Key, value: Value) -> &mut Self {
-        self.at += 1;
-        self.household
-            .write(&id(by), &mut self.hlc, self.at, key, value)
-            .unwrap();
-        self
-    }
-
-    /// A device that joined and named itself.
-    fn device(&mut self, who: &str, name: &str, kind: &str) -> &mut Self {
-        self.put(who, Key::Device(id(who), DeviceField::Joined), json!(true))
-            .put(who, Key::Device(id(who), DeviceField::Name), json!(name))
-            .put(who, Key::Device(id(who), DeviceField::Kind), json!(kind))
-    }
-
     fn grant(&mut self, by: &str, to: &str) -> &mut Self {
         self.put(
             by,
@@ -355,9 +328,9 @@ mod edits {
     fn two() -> (Sidecar, DeviceId) {
         let sidecar = Sidecar::in_memory().unwrap();
         let own = id(&sidecar.member_id().unwrap());
-        let mut book = Book::new();
-        book.device("air", "my-air", "mac")
-            .device(own.as_str(), "my-mac", "mac");
+        let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
+        book.device(own.as_str(), "my-mac", "mac")
+            .device("air", "my-air", "mac");
         hushall::Store::keep(
             &sidecar,
             &book.household.records().cloned().collect::<Vec<_>>(),

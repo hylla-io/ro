@@ -227,11 +227,21 @@ const MAX_FEATURES: usize = 16;
 /// The feature a computer that answers [`HOUSEHOLD_PATH`] names in its
 /// [`Hello`]. A computer without it runs an older ro and cannot be joined.
 pub const FEATURE_HOUSEHOLD: &str = "household";
+/// The feature a computer names beside [`FEATURE_HOUSEHOLD`] when every
+/// household record it keeps and sends is signed by its writer
+/// ([`hushall::Record::sig`]). A computer without it keeps unsigned
+/// records, which this build does not take: it is too old to join, and a
+/// phone does not exchange with it.
+pub const FEATURE_HOUSEHOLD_SIGNED: &str = "household-signed";
 /// `POST` here: a household exchange ([`HouseholdRequest`]), sent by a
 /// computer that joined this one.
 pub const HOUSEHOLD_PATH: &str = hushall::EXCHANGE_PATH;
-/// Household records one exchange carries at most.
-pub const MAX_HOUSEHOLD_RECORDS: usize = 4096;
+/// Household records one exchange carries at most: one page
+/// ([`hushall::MAX_PAGE_RECORDS`]).
+pub const MAX_HOUSEHOLD_RECORDS: usize = hushall::MAX_PAGE_RECORDS;
+/// The `error` of a refusal (HTTP 426) to a household exchange from a
+/// build before signed records: it sends no key ([`HouseholdRequest::key`]).
+pub const UPDATE_REFUSAL: &str = "update";
 /// Characters one sealed secret in an introduction takes at most, as
 /// base64: far above a sealed 32-byte secret.
 pub const MAX_SEALED_CHARS: usize = 256;
@@ -261,6 +271,13 @@ pub struct HouseholdRequest {
     /// builds before introductions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub introduced: Vec<String>,
+    /// The public half of the key the sender signs its household records
+    /// with. The computer it calls admits it under this key the first time,
+    /// over this link its person allowed; ever after, only this key counts
+    /// as the sender. Absent from builds before signed records, which are
+    /// refused with [`UPDATE_REFUSAL`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// `POST /v1/household` reply: the other side of the exchange.
@@ -277,6 +294,12 @@ pub struct HouseholdResponse {
     /// reads past it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub introductions: Vec<hushall::introduce::Introduction>,
+    /// The household's first device, whose key every admission leads back
+    /// to. The caller learns it here, over the link its person allowed.
+    /// Absent from builds before signed records, and while the answering
+    /// computer has not learned it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<hushall::Root>,
 }
 
 impl HouseholdRequest {
@@ -290,6 +313,10 @@ impl HouseholdRequest {
             || self.records.len() > MAX_HOUSEHOLD_RECORDS
             || self.introduced.len() > hushall::introduce::MAX_INTRODUCTIONS
             || !self.introduced.iter().all(|id| valid_id(id))
+            || self
+                .key
+                .as_deref()
+                .is_some_and(|key| hushall::PublicKey::parse(key).is_none())
         {
             return Err(WireError::Invalid);
         }

@@ -180,6 +180,7 @@
   "sync_other_sync_off": "{name} 上的同步已关闭。",
   "sync_other_through": "已关联到 {via}。",
   "sync_remove_everywhere": "它会从每台电脑上移除并停止同步。已同步的历史记录会保留。要再次同步，请重新关联。",
+  "sync_remove_everywhere_later": "它会从每台电脑上移除并停止同步。{name} 一得知此事，就不再允许它加入。这需要两台电脑都处于唤醒状态。已同步的历史记录会保留。",
   "sync_add_title": "添加设备",
   "sync_add_description": "手机或平板电脑扫描代码，然后轻点“Pair”。另一台电脑使用“用链接加入”。然后你在这里选择“允许”。",
   "sync_add_kind": "你想添加什么？",

@@ -72,8 +72,7 @@ impl Attempt {
 #[cfg(test)]
 mod tests {
     use hushall::sim::SimClock;
-    use hushall::{DeviceField, Hlc, Key};
-    use serde_json::json;
+    use hushall::testkit::{at, Kit};
 
     use super::*;
 
@@ -116,46 +115,35 @@ mod tests {
         let id = |text: &str| DeviceId::new(text).unwrap();
         let (studio, iphone, air, stranger) =
             (id("studio"), id("iphone"), id("air"), id("stranger"));
-        let mut h = Household::new();
-        let mut hlc = Hlc::default();
-        let mut put = |by: &DeviceId, key, value| {
-            h.write(by, &mut hlc, 1_000, key, value).unwrap();
-        };
-        for device in [&studio, &iphone, &air] {
-            put(
-                &studio,
-                Key::Device(device.clone(), DeviceField::Joined),
-                json!(true),
-            );
-        }
-        put(
-            &studio,
-            Key::Grant {
-                by: studio.clone(),
-                to: iphone.clone(),
-            },
-            json!(true),
+        let kit = Kit::new("studio");
+        let joined = vec![
+            kit.founding(1_000),
+            kit.admit("iphone", "iphone", false, at(1_001, 0, "studio")),
+            kit.admit("air", "mac", true, at(1_002, 0, "studio")),
+            kit.signed(
+                hushall::Key::Grant {
+                    by: studio.clone(),
+                    to: iphone.clone(),
+                },
+                serde_json::json!(true),
+                at(1_003, 0, "studio"),
+            ),
+        ];
+        let h = kit.with("studio", joined.clone());
+        let removed = kit.with(
+            "studio",
+            joined
+                .iter()
+                .cloned()
+                .chain([kit.remove("iphone", at(2_000, 0, "studio"))]),
         );
-        let mut removed = h.clone();
-        removed
-            .write(
-                &iphone,
-                &mut hlc,
-                2_000,
-                Key::Device(iphone.clone(), DeviceField::Removed),
-                json!(true),
-            )
-            .unwrap();
-        let mut studio_gone = h.clone();
-        studio_gone
-            .write(
-                &air,
-                &mut hlc,
-                2_000,
-                Key::Device(studio.clone(), DeviceField::Removed),
-                json!(true),
-            )
-            .unwrap();
+        let studio_gone = kit.with(
+            "studio",
+            joined
+                .iter()
+                .cloned()
+                .chain([kit.remove("studio", at(2_000, 0, "air"))]),
+        );
         let cases: [(&str, &Household, &DeviceId, Result<(), &str>); 6] = [
             ("a member with a grant", &h, &iphone, Ok(())),
             ("itself", &h, &studio, Ok(())),

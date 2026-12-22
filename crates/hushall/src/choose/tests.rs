@@ -3,7 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Value};
 
 use super::*;
+use crate::testkit::{public, signer, Kit};
 use crate::{DeviceField, Hlc, Key};
+
+/// The admission of `device` by studio: the iPhone a phone, the rest
+/// computers.
+fn admit(device: &str) -> Value {
+    let phone = device == "iphone";
+    json!({"key": public(device), "kind": if phone { "iphone" } else { "mac" }, "admits": !phone})
+}
 
 fn id(text: &str) -> DeviceId {
     DeviceId::new(text).unwrap()
@@ -18,17 +26,17 @@ fn work() -> Thing {
 /// Cloud does not. The usual order is Studio, Air, Cloud. "work" runs on
 /// Studio and uses the usual order. Each row then makes its own edits.
 fn base() -> (Household, Hlc) {
-    let mut h = Household::new();
+    let mut h = Kit::new("studio").household("studio");
     let mut hlc = Hlc::default();
     let mut put = |h: &mut Household, me: &str, key: Key, value: Value| {
-        h.write(&id(me), &mut hlc, 1000, key, value).unwrap();
+        h.write_as(&signer(me), &mut hlc, 1000, key, value).unwrap();
     };
     for device in ["studio", "air", "cloud", "iphone"] {
         put(
             &mut h,
             "studio",
             Key::Device(id(device), DeviceField::Joined),
-            json!(true),
+            admit(device),
         );
     }
     for computer in ["studio", "air"] {
@@ -79,9 +87,11 @@ fn fallback(value: Value) -> Edit {
     ("iphone", Key::Fallback(work()), value)
 }
 
+/// A removal: by studio, or by air when it is studio that goes (no
+/// device removes itself).
 fn remove(device: &str) -> Edit {
     (
-        "studio",
+        if device == "studio" { "air" } else { "studio" },
         Key::Device(id(device), DeviceField::Removed),
         json!(true),
     )
@@ -337,7 +347,8 @@ fn choose_follows_its_decision_table() {
     for row in rows {
         let (mut h, mut hlc) = base();
         for (writer, key, value) in row.edits {
-            h.write(&id(writer), &mut hlc, 2000, key, value).unwrap();
+            h.write_as(&signer(writer), &mut hlc, 2000, key, value)
+                .unwrap();
         }
         let thing = if row.name == "the thing has no runner" {
             Thing::new("applet", "lists").unwrap()

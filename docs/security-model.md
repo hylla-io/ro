@@ -1340,6 +1340,80 @@ exception must be removed. The allowlist is accepted debt tied to the GTK4/WebKi
 and upstream-dependency release gates, not a declaration that those dependencies are
 safe.
 
+**Device sync: the household record.** Computers and phones that sync share one small
+record (`crates/hushall`): which devices belong, their names, labels and kinds, which
+computer keeps the rooms, and who may start work where. Every request between two devices
+is first signed with an HMAC key the two share (the link secret, or a pair secret made by
+an introduction), and a 401 comes before any state is touched.
+
+- *Every record is signed by its writer.* Each device makes one Ed25519 key (`ring`) the
+  first time it needs it. A computer keeps the 32-byte seed in its sync file
+  (`sync.sqlite`, meta `household_key`), a phone in its private `household.json`,
+  beside the link secret; the seed is never sent or logged, is held in `Zeroizing`, and
+  its `Debug` shows only the public half. The signature covers a length-prefixed
+  encoding of a fixed label (`ro-sync household record v1`), the key, the value as
+  canonical JSON (members sorted by bytes), and the whole stamp, writer included. Fixed
+  vectors pin the encoding (`crates/hushall/src/sign/tests.rs`). A record without a
+  signature, with a wrong one, or signed by any key but its writer's admitted key is not
+  kept. Records from builds before signing are dropped when a device loads its copy; each
+  device writes its own records again, and the keeper re-admits the devices it linked.
+- *Admission is the root of trust.* The household's first computer admits itself
+  (`device/<id>/joined` = `{key, kind, admits}`). A device that joins learns that first
+  computer and its key in the reply to its first `/v1/household` exchange, which the
+  link secret authenticates; it keeps it and refuses a reply that names another. The
+  keeper binds a joiner's public key at that first authenticated exchange: the joiner
+  sends the key in the HMAC-signed request, and the keeper writes the admission. What
+  binds the key to the device is therefore the link secret that the six-digit code
+  confirmed at Allow, not the code itself. A phone's member id is its link device id; a
+  computer names its member id once and may not take an id another linked device holds.
+  The kind is fixed in the admission from what the device was allowed as; a phone that
+  calls itself a computer stays a phone. Only an admitted computer (`admits`) admits
+  others; a key once used is never admitted again, and at most 128 admissions count.
+- *Who writes what.* A device's name, kind, abilities and listen addresses: only that
+  device. Its label: only the device that admitted it. A grant: only its giver. Runner,
+  fallback and the usual order: any admitted, unremoved member. Unknown keys: only a
+  member, at most 64 per writer. A writer's records count only from its admission
+  (with 2 minutes of slack) until its removal.
+- *Key sets.* A key set's name, providers and removal, and the set a room uses, are
+  shared choices: any admitted, unremoved member writes them. These keys are declared
+  families with their own bounds per writer (768 key-set records, 2048 room records), so a
+  person with many rooms loses none; keys a later build adds stay capped at 64. Two rules
+  hold when each copy reads what it merged, not only in the editor: a set whose server is
+  on the computer itself names that computer, a computer naming itself, and while it does,
+  only that computer's provider records count; and only a device itself says which sets
+  it holds keys for. A removed set stays removed. No record carries a key: each computer
+  keeps its own in its own vault, and its household signing key stays in its sync file.
+- *Removal.* A removal counts only from a writer admitted and not removed at that time.
+  A record stamped more than 2 minutes behind the newest one this device already holds
+  from the same writer is refused, so a removal cannot be slipped in as if it came
+  first. When two devices remove each other, both are removed. A removed device never
+  comes back with the same key or id. The household can never lock out its last
+  admitting device: if every one would be removed, the earliest admitted stays. Removing
+  a device linked to this computer takes effect here at once; a removal written on
+  another computer takes effect on the computer the device is linked to when that one
+  next hears of it, which needs both awake.
+- *Bounds.* A reply carries at most 4096 records and 4 MiB, oldest first, and the rest
+  follow in the next exchange. A copy keeps at most 4096 ordinary records, shared fairly
+  between writers; the oldest go first, never an admission or a removal. A phone reads a
+  household file of up to 48 MiB. Records signed by a key not known yet wait, in memory
+  only (at most 4096), until their writer's admission arrives.
+- *Listener.* The listener reads headers within 5 seconds and refuses a body over 16 KiB
+  before reading it, unless the request names a linked device on a route that carries
+  records or history (`/v1/sync`, `/v1/state`, `/v1/household`), which may send up to
+  8 MiB with the usual per-read wait. The HMAC signature is still checked over the whole
+  body before anything is acted on.
+- *Introductions (known design).* The computer that introduces two devices makes their
+  pair secret and keeps a copy until a side leaves, so it could act as either side. A
+  copy of that computer's sync file holds those secrets in plain form. Removing the
+  introducer voids every pair secret it made. Deriving the secret from both sides, so the
+  introducer never knows it, is future work.
+- *Known limit.* The signature on a reply covers its body, path and the request's nonce,
+  but not the HTTP status. Only someone able to rewrite traffic inside WireGuard could
+  use that; it will be covered when the wire version next changes.
+- *Older builds.* A computer or phone that does not send a record key gets a signed
+  `426 {"error":"update"}` and nothing is kept; a phone talks household only to a
+  computer whose hello offers both `household` and `household-signed`.
+
 ## Inherited engine properties and non-guarantees
 
 Same-Origin Policy, CORS, CSP enforcement, cookie semantics, certificate validation,

@@ -35,6 +35,31 @@ use crate::sidecar::Sidecar;
 pub const SET: &str = "keyset";
 /// The first part of a room's key-set record: `keys/room.agent/<room>`.
 pub const ROOM_KEYS: &str = "keys";
+/// The key families of this file's records, each with its own bound of
+/// records kept from one writer (`hushall::Family`). Without them they
+/// would be capped as keys no build knows, 64 a writer, and a person with
+/// many rooms would lose some without a word. Keys of a later build that
+/// fit no family stay capped.
+///
+/// - `keyset/`: three records a set, for every set a writer touched over
+///   time, removed ones too ([`MAX_SETS`] live at once).
+/// - `keys/`: one record a room.
+///
+/// Both still count toward the household's bound of records in all.
+pub const FAMILIES: &[hushall::Family] = &[
+    hushall::Family {
+        prefix: "keyset/",
+        per_writer: SET_RECORDS_PER_WRITER,
+    },
+    hushall::Family {
+        prefix: "keys/",
+        per_writer: ROOM_RECORDS_PER_WRITER,
+    },
+];
+/// Key-set records kept from one writer: three for each of 256 sets.
+pub const SET_RECORDS_PER_WRITER: usize = 3 * 256;
+/// Room key-set records kept from one writer: one for each of 2048 rooms.
+pub const ROOM_RECORDS_PER_WRITER: usize = 2048;
 /// The ability a computer names for each set it holds keys for.
 pub const HOLDS: &str = "keys:";
 /// The provider word of a server the person runs; its key is optional.
@@ -194,19 +219,70 @@ fn set_id_of(key: &Key) -> Option<&str> {
     valid_set_id(id).then_some(id)
 }
 
+/// Whether set `id` was removed: by any member's record that counts. A
+/// later record cannot bring it back.
+fn is_removed(household: &Household, id: &str) -> bool {
+    household
+        .counted(&set_key(id, "removed"))
+        .iter()
+        .any(|record| record.value == json!(true))
+}
+
+/// The providers that count for set `id`, read from every member's
+/// newest record in stamp order. Any member may change them, except:
+///
+/// - a set made local (an address on the computer itself) names the
+///   computer that wrote it, a computer; a record that names another, or
+///   has such an address and names none, does not count;
+/// - while it is local, only that computer's records count, until it is
+///   no longer a member.
+///
+/// So a member that lies, signing as itself, cannot take over or change a
+/// set that is another computer's only, whatever the merge order.
+fn providers_of(household: &Household, id: &str) -> Providers {
+    let mut local: Option<DeviceId> = None;
+    let mut read = Providers::default();
+    for record in household.counted(&set_key(id, "providers")) {
+        let writer = &record.at.by;
+        if local
+            .as_ref()
+            .is_some_and(|local| local != writer && household.is_member(local))
+        {
+            continue;
+        }
+        let Ok(said) = serde_json::from_value::<Providers>(record.value.clone()) else {
+            continue;
+        };
+        let loopback = said
+            .providers
+            .iter()
+            .any(|each| each.endpoint.as_deref().is_some_and(is_loopback));
+        let fits = match said.local.as_deref() {
+            None => !loopback,
+            Some(named) => {
+                loopback
+                    && named == writer.as_str()
+                    && is_computer(household.admission(writer).map(|a| a.kind.as_str()))
+            }
+        };
+        if fits {
+            local = said.local.is_some().then(|| writer.clone());
+            read = said;
+        }
+    }
+    read
+}
+
 /// Set `id`, unless it was removed or never named.
 pub fn set(household: &Household, id: &str) -> Option<KeySet> {
-    if !valid_set_id(id) || household.value(&set_key(id, "removed")) == Some(&json!(true)) {
+    if !valid_set_id(id) || is_removed(household, id) {
         return None;
     }
     let name = household.value(&set_key(id, "name"))?.as_str()?;
     if !valid_name(name) {
         return None;
     }
-    let held: Providers = household
-        .value(&set_key(id, "providers"))
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-        .unwrap_or_default();
+    let held = providers_of(household, id);
     let mut seen = BTreeSet::new();
     let providers = held
         .providers
@@ -242,7 +318,7 @@ pub fn removed_sets(household: &Household) -> BTreeSet<String> {
     household
         .records()
         .filter_map(|record| set_id_of(&record.key))
-        .filter(|id| household.value(&set_key(id, "removed")) == Some(&json!(true)))
+        .filter(|id| is_removed(household, id))
         .map(str::to_owned)
         .collect()
 }

@@ -132,6 +132,18 @@ pub(crate) fn store_with_profile() -> (SharedStore, ProfileId) {
         ..SessionState::default()
     });
     assert!(store.flush(), "the session was not saved");
+    // Open the profile's database now, under the import's long bound. Its
+    // first open checks each schema step against references that
+    // ro-store builds once per process and shares (`EXPECTED_MANIFESTS`).
+    // Without this, whichever test reads first pays for building them
+    // inside a 2-second read, and fails when many tests build them at once
+    // (as when only the server tests run): its outcome would hang on which
+    // tests ran before it.
+    assert_eq!(
+        store.import_history(profile, Vec::new()),
+        Some(0),
+        "the profile's database did not open"
+    );
     (Arc::new(store), profile)
 }
 

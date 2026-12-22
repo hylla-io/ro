@@ -111,6 +111,7 @@
 <li><strong>Screen size</strong> is the most telling single fact here. EFF reads the size of the browser window, so the number changes when you resize it. It also moves as EFF's sample changes: the private window, tested right after, gave 14.44 bits.</li>
 <!-- privacy-report:end screen-note -->
 </ul>
+<p>The table above is with default settings. With <a href="#round-page-size">Round page size</a> on, the same test on the same day read a page of 1400×1000, not 1464×1068. That was 12.54 bits, about one browser in 5,972, in place of 14.54 bits and one in 23,888.</p>
 
 <h2 id="phones">iPhone and iPad</h2>
 <!-- privacy-report:begin phones -->
@@ -157,27 +158,114 @@
 <p>Some of this comes from Apple, and some from ro.</p>
 <h3>From Apple's WebKit</h3>
 <p>ro shows pages with the system's own WebKit, the engine Safari uses. WebKit's tracking prevention limits cookies across sites. On macOS 27, WebKit also randomizes canvas, WebGL, audio and processor-count readings for each site. ro gets all of this from the system. ro's own code does not do it.</p>
-<h3>What ro adds</h3>
+<h3 id="what-ro-adds">What ro adds</h3>
 <ul>
-<li><strong>A blocker, on from the start.</strong> It uses nine lists: EasyList, EasyPrivacy and seven uBlock Origin lists. Trackers on those lists never load. EFF's test found both its tracking ads and its invisible trackers blocked. On a Mac, the lists update about once a day. On iPhone and iPad, the lists come with the app.</li>
+<li><strong>A blocker, on from the start.</strong> It uses nine lists: EasyList, EasyPrivacy and seven uBlock Origin lists. Trackers on those lists never load. EFF's test found both its tracking ads and its invisible trackers blocked. On a Mac, the lists update about once a day. On iPhone and iPad, the lists come with the app. A tenth list, against cookie banners, is off until you turn it on: see <a href="#cookie-banners">Block cookie banners</a>.</li>
 <li><strong>Safari's own name.</strong> On a Mac, and now on iPhone and iPad, pages see the browser name Safari sends on the same device. So you look like many other people.</li>
 <li><strong>&ldquo;Do not sell or share my data.&rdquo;</strong> ro sends sites the Global Privacy Control signal. It is on from the start. It needs macOS 27, iOS 27 or iPadOS 27, or later. Turn it off in Settings › Privacy &amp; security › Tracking on a Mac, or Settings › Privacy on iPhone and iPad. We checked it in a real window: an ordinary tab, a private window and a popup all sent <code>Sec-GPC: 1</code>, and pages read <code>navigator.globalPrivacyControl</code> as true.</li>
-<li><strong>Tracking codes taken out of links.</strong> Off until you turn it on, next to the signal above. When it is on, a link to another site loses the codes that only say who clicked. For example, <code>…/b?utm_source=x&amp;id=7&amp;fbclid=y</code> arrives as <code>…/b?id=7</code>: one request, one history entry. Links within one site keep their codes. If a site keeps putting codes back, ro lets it through after three tries, so the page cannot loop. ro removes every name that starts with <code>utm_</code>, and these 17: <code>gclid</code>, <code>dclid</code>, <code>gbraid</code>, <code>wbraid</code>, <code>srsltid</code>, <code>fbclid</code>, <code>igshid</code>, <code>msclkid</code>, <code>twclid</code>, <code>ref_src</code>, <code>ttclid</code>, <code>li_fat_id</code>, <code>yclid</code>, <code>mc_cid</code>, <code>mc_eid</code>, <code>_hsenc</code>, <code>_hsmi</code>.</li>
+<li><strong>Tracking codes taken out of links.</strong> Off until you turn it on, next to the signal above, or for one room (see <a href="#rooms">Choices for each room</a>). When it is on, a link to another site loses the codes that only say who clicked. For example, <code>…/b?utm_source=x&amp;id=7&amp;fbclid=y</code> arrives as <code>…/b?id=7</code>: one request, one history entry. Links within one site keep their codes. If a site keeps putting codes back, ro lets it through after three tries, so the page cannot loop. ro removes every name that starts with <code>utm_</code>, and these 17: <code>gclid</code>, <code>dclid</code>, <code>gbraid</code>, <code>wbraid</code>, <code>srsltid</code>, <code>fbclid</code>, <code>igshid</code>, <code>msclkid</code>, <code>twclid</code>, <code>ref_src</code>, <code>ttclid</code>, <code>li_fat_id</code>, <code>yclid</code>, <code>mc_cid</code>, <code>mc_eid</code>, <code>_hsenc</code>, <code>_hsmi</code>.</li>
+<li><strong>Links you copy leave out tracking codes.</strong> On from the start. When you copy a link with ro's own Copy Link, ro leaves out the same codes. For example, <code>…/b?utm_source=x&amp;id=7</code> is copied as <code>…/b?id=7</code>. See <a href="#copy-links">Copy links without tracking codes</a>.</li>
 <li><strong>Private windows forget.</strong> They keep site data in memory only. Nothing is left on disk after they close.</li>
 <li><strong>Quiet site icons.</strong> ro fetches a site's icon from that site, with no cookies and no referrer. On a Mac the request names Safari, like the page itself. See <a href="privacy.html">Privacy</a> for the details.</li>
 </ul>
 
+<h2 id="rooms">Choices for each room</h2>
+<p>Each room can choose its own privacy. For example, keep a room for your bank strict, and leave a room for reading as it is.</p>
+<p>Each choice has an app setting. Each room then picks &ldquo;Use app setting&rdquo;, On or Off. A room you never touched uses the app settings.</p>
+<ul>
+<li><strong>On a Mac:</strong> the app settings are in Settings › Privacy &amp; security, under Tracking. A room's own choices are in Edit Room, under Privacy.</li>
+<li><strong>On iPhone and iPad:</strong> the app settings are in Settings › Privacy. A room's own choices are in the room's sheet, under Privacy. They show only when ro on your paired Mac offers them. Without that, every room uses the app settings.</li>
+<li><strong>Not on Windows</strong> yet.</li>
+</ul>
+<p>Nothing reloads when you change a choice. Most choices apply to the next page that loads. The cookie-banner list and the page size also change on pages already open. On a Mac, Edit Room offers &ldquo;Reload this room's pages&rdquo;.</p>
+<div class="table-box" role="region" aria-labelledby="rooms-caption" tabindex="0">
+<table>
+<caption id="rooms-caption"><span>The privacy choices, and the app setting each one starts with.</span></caption>
+<thead>
+<tr><th scope="col">Choice</th><th scope="col">App setting at first</th><th scope="col">What it does</th></tr>
+</thead>
+<tbody>
+<tr><th scope="row"><a href="#what-ro-adds">Remove tracking codes</a></th><td>Off</td><td>A link to another site loses codes such as <code>utm_source</code>.</td></tr>
+<tr><th scope="row"><a href="#cookie-banners">Block cookie banners</a></th><td>Off</td><td>Stops listed cookie consent scripts.</td></tr>
+<tr><th scope="row"><a href="#round-page-size">Round page size</a></th><td>Off</td><td>Shows pages at a common size.</td></tr>
+<tr><th scope="row"><a href="#strict">Strict</a></th><td>Off</td><td>Sends no referrer to other sites. Turns on Remove tracking codes, Block cookie banners and the &ldquo;do not sell or share&rdquo; signal.</td></tr>
+<tr><th scope="row"><a href="#copy-links">Copy links without tracking codes</a></th><td>On</td><td>Leaves tracking codes out of links you copy. One setting for all rooms.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3 id="copy-links">Copy links without tracking codes</h3>
+<p>This one is on from the start. When you copy a link with ro, ro leaves out the codes that only say who clicked.</p>
+<ul>
+<li><strong>Where:</strong> Copy Link in ro's own menus, the launcher, a bookmark's menu, and Command-C on the whole address in the address field. On iPhone and iPad, Copy link and Share.</li>
+<li><strong>With the codes:</strong> when ro left codes out, the tab's menu on a Mac and the page menu on iPhone and iPad also offer Copy Link with Tracking Codes.</li>
+<li><strong>Not covered:</strong> on a Mac, Copy Link in the menu you get by right-clicking a link inside a page is WebKit's own, and it keeps the codes. So does text you select in a page, a site's own share button, and a link you drag out of a page.</li>
+<li><strong>To undo:</strong> turn off Copy links without tracking codes in Settings.</li>
+</ul>
+
+<h3 id="cookie-banners">Block cookie banners</h3>
+<p>Off until you turn it on. It uses one more list, the EasyList Cookie List by the EasyList authors, under the CC BY 3.0 licence.</p>
+<ul>
+<li><strong>On a Mac:</strong> it stops the consent scripts on the list, and hides the banners on the list.</li>
+<li><strong>On iPhone and iPad:</strong> it stops the consent scripts only. A banner a site draws itself can still show.</li>
+<li><strong>It needs the blocker.</strong> It works only while ad and tracker blocking is on.</li>
+<li><strong>The list comes with the app.</strong> ro downloads nothing for it. On a Mac it does not update yet, so it is as new as your copy of ro. While no open page wants it, ro does not even prepare it.</li>
+<li><strong>What breaks:</strong> some sites wait for your answer to their consent question. With the question gone, such a page can stay empty or locked. That is why this is off at first.</li>
+<li><strong>To undo:</strong> set the room's Block cookie banners to Off. Open pages change without a reload. On a Mac, pausing protection for a site also drops this list there.</li>
+</ul>
+<p>We checked it on one Mac on 21 December 2026. Cookiebot's consent script loaded with the list off, and was blocked with it on.</p>
+
+<h3 id="round-page-size">Round page size</h3>
+<p>Off until you turn it on. Your window's exact size is rare, and sites can read it. With this on, ro shows the page at a common size, centred, with a margin around it.</p>
+<ul>
+<li><strong>The sizes:</strong> ro rounds down. A width of 1000 or more goes to a step of 200. From 500 it goes to a step of 100, and below that to a step of 50. A height goes to a step of 100, or 50 under 300. A page smaller than 320×200 keeps its size.</li>
+<li><strong>Example, on a Mac:</strong> a page area of 1464×1068 is shown at 1400×1000. At 110 % zoom it is 1200×900.</li>
+<li><strong>On iPhone:</strong> the page keeps the full width, because every iPhone of one model has that width. Only the height is rounded. In the simulator, 402×778 became 402×700.</li>
+<li><strong>On iPad:</strong> both are rounded. In the simulator, 1032×1356 became 1000×1300.</li>
+<li><strong>Strict does not turn this on.</strong> Turn it on yourself where you want it.</li>
+</ul>
+<p>What it does not hide:</p>
+<ul>
+<li><strong>The screen.</strong> On a Mac, an ordinary page script still reads your display's size: 1728×1117 on the Mac we tested, with rounding on or off. On iPhone and iPad, a page reads the device's screen, which is the same for every device of that model.</li>
+<li><strong>Zoom.</strong> A page can still read your zoom. On the Mac, <code>devicePixelRatio</code> went from 2 to 2.2 at 110 %. On iPad at 115 % zoom, <code>outerWidth</code> and <code>outerHeight</code> read 690×1265, which is not a common size.</li>
+<li><strong>Full screen.</strong> On a Mac, a page or video in full screen is not rounded.</li>
+</ul>
+<p><strong>To undo:</strong> set the room's Round page size to Off. The page fills its area again, with no reload.</p>
+
+<h3 id="strict">Strict</h3>
+<p>Off until you turn it on. It is meant for a room you keep locked or private.</p>
+<ul>
+<li><strong>No referrer to other sites.</strong> When a link takes you to another site, that site is not told which page you came from. For example, a link from your bank to a shop arrives with no <code>Referer</code>, and the shop's page reads an empty <code>document.referrer</code>. A link within one site keeps its referrer.</li>
+<li><strong>It turns three things on:</strong> the &ldquo;do not sell or share&rdquo; signal, Remove tracking codes and Block cookie banners. In a strict room they stay on, even when their own setting is off.</li>
+<li><strong>It does not round the page size.</strong></li>
+</ul>
+<p>Its limits:</p>
+<ul>
+<li><strong>A form sent to another site</strong> carries an empty referrer, but the page you land on can still read where you came from in its script.</li>
+<li><strong>Back, forward and reload</strong> work as WebKit has them, with no cut.</li>
+<li><strong>The new page's own requests</strong> send its referrer as usual. That tells nothing about the page you came from.</li>
+</ul>
+<p>What breaks:</p>
+<ul>
+<li>Some card payment checks (3-D Secure) and some sign-in hand-offs between sites.</li>
+<li>Embedded videos, such as YouTube, that refuse to play without a referrer.</li>
+<li>Images a site serves only to its own pages.</li>
+<li>Right after a form sent to another site, a few sites refuse the next request from the page you land on.</li>
+</ul>
+<p><strong>To undo:</strong> on a Mac, open the site information panel and choose &ldquo;Turn off strict for this room&rdquo;. On iPhone and iPad, the same button is in the page menu, when your Mac offers room choices. It sets the room's own Strict choice to Off; you can also do that in the room's own choices. Nothing reloads. The next page you open is not strict.</p>
+
 <h2 id="limits">What ro does not stop</h2>
 <ul>
-<li><strong>Your IP address.</strong> Every site you visit sees it. ro does not hide it. Use a VPN or Tor for that. ro is not built for anonymity.</li>
+<li><strong>Your IP address.</strong> Every site you visit sees it. ro does not hide it. If that matters to you, use a VPN you trust. ro is not built for anonymity, and it does not protect you the way Tor Browser does.</li>
+<li><strong>A determined fingerprinter.</strong> ro makes you look like ordinary Safari, and blocks known fingerprinting scripts by list. It does not make you anonymous. Round page size and Strict narrow what a site sees, but a determined site can still tell devices apart.</li>
 <li><strong>What a site does on its own servers.</strong> A blocker cannot block that. For example, a shop can set a price from your account or your IP address. That is &ldquo;surveillance pricing&rdquo;, and no browser can stop it on the server. ro limits the tracking across sites that feeds it.</li>
-<li><strong>Some facts still tell.</strong> Screen size, time zone and fonts still tell sites something. See the table above. EFF reads the size of the page area, not the screen. On a real iPad, that size was unique in EFF's sample.</li>
+<li><strong>Some facts still tell.</strong> Screen size, time zone and fonts still tell sites something. See the table above. Round page size makes the page size common, but not the rest. EFF reads the size of the page area, not the screen. On a real iPad, that size was unique in EFF's sample.</li>
 <li><strong>The fingerprint result comes from Apple.</strong> The randomizing is done by Apple's engine, not by ro's own code. It depends on your system version.</li>
 <li><strong>One Mac, one day.</strong> The fingerprint numbers describe one Mac on one day. A simulator cannot give fingerprint numbers. On a real iPhone and iPad we print only EFF's verdicts, for now.</li>
 </ul>
 
 <h2 id="no-faking">Why we do not fake more values</h2>
-<p>We could make ro lie about more things, such as its screen size or fonts, to push the numbers down. We do not. A rare browser that lies about itself stands out more, not less. ro aims to look like ordinary Safari, and to block trackers.</p>
+<p>We could make ro lie about more things, such as its screen size or fonts, to push the numbers down. We do not. A rare browser that lies about itself stands out more, not less. ro aims to look like ordinary Safari, and to block trackers. Round page size is not a lie: the page really is shown at the size it reports.</p>
 
 <h2 id="check">Check it yourself</h2>
 <ol>

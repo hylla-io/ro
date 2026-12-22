@@ -45,6 +45,17 @@ On the Mac, in a real ro window:
   a popup, and with the setting off and on again.
 - That known trackers are blocked while ordinary sites still load.
 - That tracking codes are taken out of links when that setting is on.
+- The cookie-banner list: a consent script on that list loads with the list
+  off and is blocked with it on.
+- The referrer: a link to another site from an ordinary room sends the site's
+  address only; from a strict room it sends none. What the new page's own
+  picture sends is recorded, not judged.
+- The page size with Round page size off and on: the page area, `screen`,
+  `screen.avail…`, `outer…`, `visualViewport`, `devicePixelRatio` and
+  CSS media queries. With rounding on, the page must be a common size, and no
+  value may give the unrounded size away.
+- Cover Your Tracks a third time, with Round page size on, for its screen
+  size row.
 
 In each simulator:
 
@@ -64,6 +75,8 @@ In each simulator:
   read Safari" and is not counted as a failure.
 - Cover Your Tracks runs too. Its verdicts are kept as screenshots only (see
   the limits).
+- The page size with Round page size off and then on, in two more short
+  launches: the page area, the screen and `outer…`.
 
 ## What it contacts outside this Mac
 
@@ -78,6 +91,10 @@ The run prints this list before it starts.
   securepubads.g.doubleclick.net and connect.facebook.net. The test page asks
   for them. If ro fails to block one, that tracker is really contacted. That
   is the fault the test looks for.
+- One consent script, https://consent.cookiebot.com/uc.js, for the
+  cookie-banner check on the Mac. It is really contacted while the list is
+  off; with the list on, ro must block it. The list of sites the run prints
+  before it starts does not name this one yet.
 
 Everything else stays on this Mac. The test pages come from a small server on
 the Mac's own loopback address. It uses a random port and a random path.
@@ -140,6 +157,10 @@ when it could not run.
   macOS and Safari versions.
 - EFF's sample moves. EFF compares you with the browsers it saw in the past
   45 days, so the bits change a little from day to day.
+- The page shows none of the page size, cookie list or referrer rows yet.
+  They are in `docs/protection-data.json`. The hand-written text of
+  `docs/protection.html` quotes some of them, with their date; a new run
+  does not change that text.
 - The page has no script. It cannot know today's date, so the "These numbers
   are from …" line appears only when the page is made again (`--docs-only
   --write-docs`, or a new run with `--write-docs`).
@@ -165,6 +186,15 @@ when it could not run.
   - `probes.trackers.ordinary` and `.private`: a probe set (below);
   - `probes.trackingCodes`: each case's `label`, `expected`, `observed`,
     `pass`;
+  - `cyt.rounded`: the third Cover Your Tracks run, with Round page size on,
+    in the same form as `cyt.normal`;
+  - `probes.cookieList`: `off` and `on` (`load` or `error`),
+    `settledAfterMs`, `accepted`;
+  - `probes.referrer`: `ordinary`, `strict` and `strictSubresource`, each
+    `label`, `expected`, `observed`, `pass`;
+  - `probes.pageSize`: `off` and `on`, each `inner`, `screen`, `avail`,
+    `outer`, `visual`, `dpr` and `media`; plus `window`,
+    `settledAfterMs` and `screenshot`;
   - `files`, `errors`.
 - `devices.iphone` and `devices.ipad`: `null` or
   - `date`, `ro`, `model`, `runtime` (such as "iOS 27.3"), `udid`;
@@ -172,6 +202,8 @@ when it could not run.
     (`header`, `navigator`), `gpc` (`header`, `navigator`), `platform`,
     `trackers` (a probe set), `firstPageMs` (from the launch to the page's
     request, or `null`), `screenshot`;
+  - `sizes`: `off` and `on`, each `inner`, `screen`, `avail`, `outer`,
+    `visual` and `devicePixelRatio`;
   - `safari`: `userAgent` (the name the simulator's own Safari sent, or
     `null` when it could not be read) and `read`;
   - `cyt`: `source` (`machine`, `read-by-hand`, `screenshot-only` or

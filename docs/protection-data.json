@@ -1,0 +1,731 @@
+{
+  "schema": "ro-privacy-report/1",
+  "publishedOn": "2026-12-21",
+  "mac": {
+    "date": "2026-12-21",
+    "ro": {
+      "version": "0.0.1",
+      "commit": "81663d204edafe020add5a00c37086495e968c0c",
+      "dirty": true
+    },
+    "host": {
+      "macos": "27.2.1",
+      "safari": "27.2"
+    },
+    "cyt": {
+      "normal": {
+        "done": true,
+        "summary": "you have strong protection against Web tracking.",
+        "verdicts": {
+          "overall": "Strong protection against Web tracking",
+          "ads": "Yes",
+          "trackers": "Yes",
+          "fingerprint": "Your browser has a randomized fingerprint"
+        },
+        "sampleSize": 316798,
+        "sampleDays": 45,
+        "totalBits": 15.1,
+        "rows": [
+          {
+            "name": "USER AGENT",
+            "value": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+            "bits": 5.86,
+            "oneIn": 58.09
+          },
+          {
+            "name": "HTTP_ACCEPT HEADERS",
+            "value": "text/html, */*; q=0.01 gzip, deflate, br, zstd en-US,en;q=0.9",
+            "bits": 1.38,
+            "oneIn": 2.6
+          },
+          {
+            "name": "BROWSER PLUGIN DETAILS",
+            "value": "Plugin 0: Chrome PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 1: Chromium PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 2: Microsoft Edge PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 3: PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 4: WebKit built-in PDF; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf).",
+            "bits": 0.64,
+            "oneIn": 1.55
+          },
+          {
+            "name": "TIME ZONE OFFSET",
+            "value": "(not published)",
+            "bits": 4.43,
+            "oneIn": 21.61
+          },
+          {
+            "name": "TIME ZONE",
+            "value": "(not published)",
+            "bits": 4.46,
+            "oneIn": 22.08
+          },
+          {
+            "name": "SCREEN SIZE AND COLOR DEPTH",
+            "value": "1464x1068x24",
+            "bits": 15.1,
+            "oneIn": 35199.78
+          },
+          {
+            "name": "SYSTEM FONTS",
+            "value": "Andale Mono, Arial, Arial Black, Arial Hebrew, Arial Narrow, Arial Rounded MT Bold, Arial Unicode MS, Comic Sans MS, Courier, Courier New, Geneva, Georgia, Helvetica, Helvetica Neue, Impact, LUCIDA GRANDE, Microsoft Sans Serif, Monaco, Palatino, Tahoma, Times, Times New Roman, Trebuchet MS, Verdana, Wingdings, Wingdings 2, Wingdings 3 (via javascript)",
+            "bits": 3.57,
+            "oneIn": 11.84
+          },
+          {
+            "name": "ARE COOKIES ENABLED?",
+            "value": "Yes",
+            "bits": 0.08,
+            "oneIn": 1.06
+          },
+          {
+            "name": "LIMITED SUPERCOOKIE TEST",
+            "value": "DOM localStorage: Yes, DOM sessionStorage: Yes, IE userData: No, openDatabase: false, indexed db: true",
+            "bits": 0.17,
+            "oneIn": 1.12
+          },
+          {
+            "name": "HASH OF CANVAS FINGERPRINT",
+            "value": "randomized by first party domain",
+            "bits": 0.92,
+            "oneIn": 1.9
+          },
+          {
+            "name": "HASH OF WEBGL FINGERPRINT",
+            "value": "randomized by first party domain",
+            "bits": 1,
+            "oneIn": 2
+          },
+          {
+            "name": "WEBGL VENDOR & RENDERER",
+            "value": "Apple Inc.~Apple GPU",
+            "bits": 3.02,
+            "oneIn": 8.12
+          },
+          {
+            "name": "DNT HEADER ENABLED?",
+            "value": "False",
+            "bits": 0.39,
+            "oneIn": 1.31
+          },
+          {
+            "name": "LANGUAGE",
+            "value": "en-US",
+            "bits": 0.94,
+            "oneIn": 1.92
+          },
+          {
+            "name": "PLATFORM",
+            "value": "MacIntel",
+            "bits": 2.94,
+            "oneIn": 7.65
+          },
+          {
+            "name": "TOUCH SUPPORT",
+            "value": "Max touchpoints: 0; TouchEvent supported: false; onTouchStart supported: false",
+            "bits": 1.04,
+            "oneIn": 2.05
+          },
+          {
+            "name": "AD BLOCKER USED",
+            "value": "no javascript",
+            "bits": 0,
+            "oneIn": 1
+          },
+          {
+            "name": "AUDIOCONTEXT FINGERPRINT",
+            "value": "randomized by first party domain",
+            "bits": 1.41,
+            "oneIn": 2.65
+          },
+          {
+            "name": "CPU CLASS",
+            "value": "N/A",
+            "bits": 0.08,
+            "oneIn": 1.06
+          },
+          {
+            "name": "HARDWARE CONCURRENCY",
+            "value": "randomized",
+            "bits": 1.88,
+            "oneIn": 3.68
+          },
+          {
+            "name": "DEVICE MEMORY (GB)",
+            "value": "N/A",
+            "bits": 1,
+            "oneIn": 2.01
+          }
+        ]
+      },
+      "private": {
+        "done": true,
+        "summary": "you have strong protection against Web tracking.",
+        "verdicts": {
+          "overall": "Strong protection against Web tracking",
+          "ads": "Yes",
+          "trackers": "Yes",
+          "fingerprint": "Your browser has a randomized fingerprint"
+        },
+        "sampleSize": 316802,
+        "sampleDays": 45,
+        "totalBits": 14.95,
+        "rows": [
+          {
+            "name": "USER AGENT",
+            "value": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+            "bits": 5.86,
+            "oneIn": 58.08
+          },
+          {
+            "name": "HTTP_ACCEPT HEADERS",
+            "value": "text/html, */*; q=0.01 gzip, deflate, br, zstd en-US,en;q=0.9",
+            "bits": 1.38,
+            "oneIn": 2.6
+          },
+          {
+            "name": "BROWSER PLUGIN DETAILS",
+            "value": "Plugin 0: Chrome PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 1: Chromium PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 2: Microsoft Edge PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 3: PDF Viewer; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf). Plugin 4: WebKit built-in PDF; Portable Document Format; internal-pdf-viewer; (Portable Document Format; application/pdf; pdf) (Portable Document Format; text/pdf; pdf).",
+            "bits": 0.64,
+            "oneIn": 1.55
+          },
+          {
+            "name": "TIME ZONE OFFSET",
+            "value": "(not published)",
+            "bits": 4.43,
+            "oneIn": 21.61
+          },
+          {
+            "name": "TIME ZONE",
+            "value": "(not published)",
+            "bits": 4.46,
+            "oneIn": 22.08
+          },
+          {
+            "name": "SCREEN SIZE AND COLOR DEPTH",
+            "value": "1464x1068x24",
+            "bits": 14.95,
+            "oneIn": 31680.2
+          },
+          {
+            "name": "SYSTEM FONTS",
+            "value": "Andale Mono, Arial, Arial Black, Arial Hebrew, Arial Narrow, Arial Rounded MT Bold, Arial Unicode MS, Comic Sans MS, Courier, Courier New, Geneva, Georgia, Helvetica, Helvetica Neue, Impact, LUCIDA GRANDE, Microsoft Sans Serif, Monaco, Palatino, Tahoma, Times, Times New Roman, Trebuchet MS, Verdana, Wingdings, Wingdings 2, Wingdings 3 (via javascript)",
+            "bits": 3.57,
+            "oneIn": 11.84
+          },
+          {
+            "name": "ARE COOKIES ENABLED?",
+            "value": "Yes",
+            "bits": 0.08,
+            "oneIn": 1.06
+          },
+          {
+            "name": "LIMITED SUPERCOOKIE TEST",
+            "value": "DOM localStorage: Yes, DOM sessionStorage: Yes, IE userData: No, openDatabase: false, indexed db: true",
+            "bits": 0.17,
+            "oneIn": 1.12
+          },
+          {
+            "name": "HASH OF CANVAS FINGERPRINT",
+            "value": "randomized by first party domain",
+            "bits": 0.92,
+            "oneIn": 1.9
+          },
+          {
+            "name": "HASH OF WEBGL FINGERPRINT",
+            "value": "randomized by first party domain",
+            "bits": 1,
+            "oneIn": 2
+          },
+          {
+            "name": "WEBGL VENDOR & RENDERER",
+            "value": "Apple Inc.~Apple GPU",
+            "bits": 3.02,
+            "oneIn": 8.12
+          },
+          {
+            "name": "DNT HEADER ENABLED?",
+            "value": "False",
+            "bits": 0.39,
+            "oneIn": 1.31
+          },
+          {
+            "name": "LANGUAGE",
+            "value": "en-US",
+            "bits": 0.94,
+            "oneIn": 1.92
+          },
+          {
+            "name": "PLATFORM",
+            "value": "MacIntel",
+            "bits": 2.94,
+            "oneIn": 7.65
+          },
+          {
+            "name": "TOUCH SUPPORT",
+            "value": "Max touchpoints: 0; TouchEvent supported: false; onTouchStart supported: false",
+            "bits": 1.04,
+            "oneIn": 2.05
+          },
+          {
+            "name": "AD BLOCKER USED",
+            "value": "no javascript",
+            "bits": 0,
+            "oneIn": 1
+          },
+          {
+            "name": "AUDIOCONTEXT FINGERPRINT",
+            "value": "randomized by first party domain",
+            "bits": 1.41,
+            "oneIn": 2.65
+          },
+          {
+            "name": "CPU CLASS",
+            "value": "N/A",
+            "bits": 0.08,
+            "oneIn": 1.06
+          },
+          {
+            "name": "HARDWARE CONCURRENCY",
+            "value": "randomized",
+            "bits": 1.88,
+            "oneIn": 3.68
+          },
+          {
+            "name": "DEVICE MEMORY (GB)",
+            "value": "N/A",
+            "bits": 1,
+            "oneIn": 2.01
+          }
+        ]
+      },
+      "repeatSameVerdicts": null
+    },
+    "probes": {
+      "userAgent": {
+        "header": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+        "navigator": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+        "expected": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
+      },
+      "gpc": {
+        "ordinary": {
+          "header": "1",
+          "navigator": true
+        },
+        "private": {
+          "header": "1",
+          "navigator": true
+        },
+        "popup": {
+          "header": "1",
+          "navigator": true
+        },
+        "settingOff": {
+          "header": null,
+          "navigator": false,
+          "settledAfterMs": 2119,
+          "accepted": true
+        },
+        "settingOn": {
+          "header": "1",
+          "navigator": true,
+          "settledAfterMs": 1051,
+          "accepted": true
+        }
+      },
+      "trackers": {
+        "ordinary": {
+          "google-analytics-script": {
+            "kind": "tracker",
+            "host": "www.google-analytics.com",
+            "result": "error",
+            "ms": 5
+          },
+          "google-analytics-pixel": {
+            "kind": "tracker",
+            "host": "www.google-analytics.com",
+            "result": "error",
+            "ms": 4
+          },
+          "doubleclick-ads-script": {
+            "kind": "tracker",
+            "host": "securepubads.g.doubleclick.net",
+            "result": "error",
+            "ms": 4
+          },
+          "facebook-pixel-script": {
+            "kind": "tracker",
+            "host": "connect.facebook.net",
+            "result": "error",
+            "ms": 4
+          },
+          "local-control-pixel": {
+            "kind": "control",
+            "host": "local",
+            "result": "load",
+            "ms": 5
+          },
+          "jquery-control-script": {
+            "kind": "control",
+            "host": "code.jquery.com",
+            "result": "load",
+            "ms": 87
+          },
+          "wikipedia-control-icon": {
+            "kind": "control",
+            "host": "www.wikipedia.org",
+            "result": "load",
+            "ms": 171
+          }
+        },
+        "private": {
+          "google-analytics-script": {
+            "kind": "tracker",
+            "host": "www.google-analytics.com",
+            "result": "error",
+            "ms": 4
+          },
+          "google-analytics-pixel": {
+            "kind": "tracker",
+            "host": "www.google-analytics.com",
+            "result": "error",
+            "ms": 3
+          },
+          "doubleclick-ads-script": {
+            "kind": "tracker",
+            "host": "securepubads.g.doubleclick.net",
+            "result": "error",
+            "ms": 3
+          },
+          "facebook-pixel-script": {
+            "kind": "tracker",
+            "host": "connect.facebook.net",
+            "result": "error",
+            "ms": 3
+          },
+          "local-control-pixel": {
+            "kind": "control",
+            "host": "local",
+            "result": "load",
+            "ms": 4
+          },
+          "jquery-control-script": {
+            "kind": "control",
+            "host": "code.jquery.com",
+            "result": "load",
+            "ms": 75
+          },
+          "wikipedia-control-icon": {
+            "kind": "control",
+            "host": "www.wikipedia.org",
+            "result": "load",
+            "ms": 205
+          }
+        }
+      },
+      "trackingCodes": {
+        "offCrossSite": {
+          "label": "setting off, link to another site keeps its codes",
+          "expected": "?utm_source=x&id=7&fbclid=y",
+          "observed": "?utm_source=x&id=7&fbclid=y",
+          "pass": true
+        },
+        "onCrossSite": {
+          "label": "setting on, link to another site loses its codes in one request and one history entry",
+          "expected": "?id=7, 1 request, one step back is the page before",
+          "observed": "?id=7, 1 request, one step back is the page before",
+          "pass": true
+        },
+        "onSameSite": {
+          "label": "setting on, link within one site keeps its codes",
+          "expected": "?utm_source=x&id=1",
+          "observed": "?utm_source=x&id=1",
+          "pass": true
+        },
+        "onSemicolon": {
+          "label": "setting on, a query joined with \";\" (recorded, not judged)",
+          "expected": "recorded only",
+          "observed": "?utm_source=x;id=2",
+          "pass": null
+        },
+        "onReAdding": {
+          "label": "setting on, a site that keeps adding codes back is let through after three tries",
+          "expected": "3 cleaned loads, then the codes",
+          "observed": "3 cleaned loads, final ?id=7&utm_source=x",
+          "pass": true
+        }
+      }
+    },
+    "errors": []
+  },
+  "devices": {
+    "iphone": {
+      "date": "2026-12-21",
+      "ro": {
+        "version": "0.0.1",
+        "commit": "81663d204edafe020add5a00c37086495e968c0c",
+        "dirty": true
+      },
+      "model": "iPhone 18 Pro",
+      "runtime": "iOS 27.3",
+      "launches": {
+        "first": {
+          "userAgent": {
+            "header": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+            "navigator": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
+          },
+          "gpc": {
+            "header": "1",
+            "navigator": true
+          },
+          "platform": "iPhone",
+          "trackers": {
+            "google-analytics-script": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 14
+            },
+            "google-analytics-pixel": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 13
+            },
+            "doubleclick-ads-script": {
+              "kind": "tracker",
+              "host": "securepubads.g.doubleclick.net",
+              "result": "error",
+              "ms": 12
+            },
+            "facebook-pixel-script": {
+              "kind": "tracker",
+              "host": "connect.facebook.net",
+              "result": "error",
+              "ms": 12
+            },
+            "local-control-pixel": {
+              "kind": "control",
+              "host": "local",
+              "result": "load",
+              "ms": 18
+            },
+            "jquery-control-script": {
+              "kind": "control",
+              "host": "code.jquery.com",
+              "result": "load",
+              "ms": 100
+            },
+            "wikipedia-control-icon": {
+              "kind": "control",
+              "host": "www.wikipedia.org",
+              "result": "load",
+              "ms": 192
+            }
+          },
+          "firstPageMs": 10509,
+          "screenshot": "iphone-first-launch.png"
+        },
+        "second": {
+          "userAgent": {
+            "header": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+            "navigator": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
+          },
+          "gpc": {
+            "header": "1",
+            "navigator": true
+          },
+          "platform": "iPhone",
+          "trackers": {
+            "google-analytics-script": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 5
+            },
+            "google-analytics-pixel": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 3
+            },
+            "doubleclick-ads-script": {
+              "kind": "tracker",
+              "host": "securepubads.g.doubleclick.net",
+              "result": "error",
+              "ms": 3
+            },
+            "facebook-pixel-script": {
+              "kind": "tracker",
+              "host": "connect.facebook.net",
+              "result": "error",
+              "ms": 3
+            },
+            "local-control-pixel": {
+              "kind": "control",
+              "host": "local",
+              "result": "load",
+              "ms": 14
+            },
+            "jquery-control-script": {
+              "kind": "control",
+              "host": "code.jquery.com",
+              "result": "load",
+              "ms": 8
+            },
+            "wikipedia-control-icon": {
+              "kind": "control",
+              "host": "www.wikipedia.org",
+              "result": "load",
+              "ms": 13
+            }
+          },
+          "firstPageMs": 1402,
+          "screenshot": "iphone-second-launch.png"
+        }
+      },
+      "safari": {
+        "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+        "read": true
+      },
+      "cyt": {
+        "source": "screenshot-only",
+        "verdicts": null,
+        "reachedResults": true
+      },
+      "errors": []
+    },
+    "ipad": {
+      "date": "2026-12-21",
+      "ro": {
+        "version": "0.0.1",
+        "commit": "81663d204edafe020add5a00c37086495e968c0c",
+        "dirty": true
+      },
+      "model": "iPad Pro 13-inch (M5)",
+      "runtime": "iOS 27.3",
+      "launches": {
+        "first": {
+          "userAgent": {
+            "header": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+            "navigator": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15"
+          },
+          "gpc": {
+            "header": "1",
+            "navigator": true
+          },
+          "platform": "MacIntel",
+          "trackers": {
+            "google-analytics-script": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 5
+            },
+            "google-analytics-pixel": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 3
+            },
+            "doubleclick-ads-script": {
+              "kind": "tracker",
+              "host": "securepubads.g.doubleclick.net",
+              "result": "error",
+              "ms": 3
+            },
+            "facebook-pixel-script": {
+              "kind": "tracker",
+              "host": "connect.facebook.net",
+              "result": "error",
+              "ms": 3
+            },
+            "local-control-pixel": {
+              "kind": "control",
+              "host": "local",
+              "result": "load",
+              "ms": 22
+            },
+            "jquery-control-script": {
+              "kind": "control",
+              "host": "code.jquery.com",
+              "result": "load",
+              "ms": 104
+            },
+            "wikipedia-control-icon": {
+              "kind": "control",
+              "host": "www.wikipedia.org",
+              "result": "load",
+              "ms": 192
+            }
+          },
+          "firstPageMs": 10776,
+          "screenshot": "ipad-first-launch.png"
+        },
+        "second": {
+          "userAgent": {
+            "header": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+            "navigator": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15"
+          },
+          "gpc": {
+            "header": "1",
+            "navigator": true
+          },
+          "platform": "MacIntel",
+          "trackers": {
+            "google-analytics-script": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 4
+            },
+            "google-analytics-pixel": {
+              "kind": "tracker",
+              "host": "www.google-analytics.com",
+              "result": "error",
+              "ms": 3
+            },
+            "doubleclick-ads-script": {
+              "kind": "tracker",
+              "host": "securepubads.g.doubleclick.net",
+              "result": "error",
+              "ms": 3
+            },
+            "facebook-pixel-script": {
+              "kind": "tracker",
+              "host": "connect.facebook.net",
+              "result": "error",
+              "ms": 2
+            },
+            "local-control-pixel": {
+              "kind": "control",
+              "host": "local",
+              "result": "load",
+              "ms": 38
+            },
+            "jquery-control-script": {
+              "kind": "control",
+              "host": "code.jquery.com",
+              "result": "load",
+              "ms": 24
+            },
+            "wikipedia-control-icon": {
+              "kind": "control",
+              "host": "www.wikipedia.org",
+              "result": "load",
+              "ms": 24
+            }
+          },
+          "firstPageMs": 1102,
+          "screenshot": "ipad-second-launch.png"
+        }
+      },
+      "safari": {
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+        "read": true
+      },
+      "cyt": {
+        "source": "screenshot-only",
+        "verdicts": null,
+        "reachedResults": true
+      },
+      "errors": []
+    }
+  }
+}

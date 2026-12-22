@@ -118,6 +118,9 @@ jobs:
       # are in scope.
       - run: node --test scripts/ci/audit-dependencies.test.mjs
       - run: node scripts/ci/audit-dependencies.mjs
+      # The privacy report's page generator, data checks and simulator
+      # clean-up rules, as plain data: no app, no simulator, no network.
+      - run: node --test 'scripts/privacy-report/*.test.mjs'
       - name: Typecheck, lint and unit tests
         run: pnpm --dir frame run check
       - name: Windows semantic input guards

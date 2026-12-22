@@ -107,8 +107,13 @@ Settings › Page layout: **Whole screen** (the default) or **Standard**.
   it is left out of the spaces' tab lists, the tab grid and its count, and
   the switcher lists it under Applets, after the spaces. While an applet is
   in front it fills the window whatever the page layout is, the bars never
-  show, and the button is the Back button (`chevron.backward`, "Back to
-  ro"): a press goes back to what was in front before the applet. A
+  show, and the button is the Back button: the ro mark on the logo's navy
+  tile (`src/ro_mark.rs`), so it reads as ro's way out and not as a part of
+  the applet, saying "Back to ro". It starts at the bottom left in every
+  language, inside the safe area, and keeps its own place apart from the
+  browsing button's: dragged, it stays where it was put (a place the
+  browsing button was dragged to before the Back button had its own stays
+  its place too). A press goes back to what was in front before the applet. A
   long press, VoiceOver's "Show rooms and applets" action and
   Option-Command-T open the tab grid with the switcher; Option-Command-B
   leaves the applet (the Mac's Back to Browser takes the same keys). A hidden applet's view is never dropped, so it is as

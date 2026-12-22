@@ -3646,9 +3646,6 @@ fn apple_app_link_source(
     }
 }
 
-/// What WebKit says about a navigation, as the tracking-code decision reads
-/// it.
-#[cfg(target_os = "macos")]
 /// The preferences one admitted navigation of a view loads with: what
 /// `protection`, its room's, asks of it (`navigation_choices`). A view
 /// given no protection keeps the view's defaults.
@@ -3680,6 +3677,9 @@ fn navigation_preferences(
     }
 }
 
+/// What WebKit says about a navigation, as the tracking-code decision reads
+/// it.
+#[cfg(target_os = "macos")]
 fn apple_navigation_facts<'a>(
     target: &'a str,
     action: &'a wry::AppleNavigationAction,

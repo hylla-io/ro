@@ -1,0 +1,38 @@
+[package]
+name = "hushall-node"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "MPL-2.0"
+description = "A headless household member for benches: hushåll over HTTP between processes and containers. Never shipped."
+readme = "README.md"
+publish = false
+
+# Every dependency is pinned exactly here, not inherited from a workspace, so
+# this crate builds the same when it leaves for its own repository. The
+# workspace check `check-hushall-boundary` holds the allowed list, and
+# refuses any application crate or bundle that names this one.
+[dependencies]
+hushall = { path = "../hushall", version = "=0.1.0", features = ["system-clock"] }
+hushall-auth = { path = "../hushall-auth", version = "=0.1.0" }
+hushall-http = { path = "../hushall-http", version = "=0.1.0" }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.157"
+zeroize = "=1.9.2"
+
+# "sim" here also turns on hushall's simulation tests (its `it` program needs
+# it) whenever the whole workspace is tested, on every runner.
+[dev-dependencies]
+hushall = { path = "../hushall", version = "=0.1.0", features = ["sim", "system-clock"] }
+
+[[bin]]
+name = "hushall-node"
+path = "src/main.rs"
+
+[[bin]]
+name = "hushall-bench"
+path = "src/bin/hushall-bench.rs"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

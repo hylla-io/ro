@@ -2230,6 +2230,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "hushall-http"
+version = "0.1.0"
+dependencies = [
+ "hushall",
+ "hushall-auth",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "hushall-node"
+version = "0.1.0"
+dependencies = [
+ "hushall",
+ "hushall-auth",
+ "hushall-http",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

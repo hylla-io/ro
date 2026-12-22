@@ -12,6 +12,7 @@ mod blocker_bench_boundary;
 mod blocker_prune;
 mod blocker_seed;
 mod foreground_rendering_boundary;
+mod hushall_bench;
 mod hushall_boundary;
 mod macos_imports;
 mod macos_process_family;
@@ -91,6 +92,12 @@ fn main() {
         Some("check-agent-controller-boundary") => check_agent_controller_boundary(),
         Some("check-agent-runtime-boundary") => check_agent_runtime_boundary(),
         Some("check-hushall-boundary") => check_hushall_boundary(),
+        Some("hushall-bench") => {
+            if let Err(error) = hushall_bench::run(&arguments[1..]) {
+                eprintln!("hushall bench: {error}");
+                exit(1);
+            }
+        }
         Some("check-advisory-exceptions") => {
             check_advisory_exceptions(strict_flag(&arguments[1..], "check-advisory-exceptions"))
         }
@@ -177,7 +184,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-hushall-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-privacy-surface|check-app-hosts --binary PATH [--report PATH]|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]>"
+                "usage: cargo xtask <ci|webext-suite [--only NAME,...] [--soak]|blocker-bench --ro PATH [--browsers LIST] [--runs N] [--only SITES] [--settle-ms N] [--youtube|--startup N] [--label NAME] [--compare RESULTS]|map-bench <record|replay|report> ...|map <query> --site HOST [--site HOST] [--private]|privacy-report [--mac-only] [--out DIR] [--write-docs] [--yes] [--no-build] [--from DIR] [--docs-only]|check-frame-styles|check-macos-imports <binary>|check-engine-floors [--strict]|check-release-engine-security|check-release-assets <directory> <tag> <owner/repo>|check-agentic-probe-boundary|check-hushall-boundary|check-advisory-exceptions [--strict]|check-security-fork-locks|check-native-adapter-locks|check-names|check-privacy-surface|check-app-hosts --binary PATH [--report PATH]|check-blocker-security-fork|measure-macos-process-family --bundle-id ID --duration-seconds N [--interval-millis N] [--label LABEL]|serve-password-manager-webauthn-qa [--port PORT]|check-blocker-seed|materialize-blocker-seed-webkit --output PATH [--optional-output PATH]|{UPDATE_BLOCKER_SEED_USAGE}|blocker-prune <materialize|notify|hosts|build> ...|check-webview2-floor [--strict]|hushall-bench <loopback|docker> [--keep-image]>"
             );
             exit(2);
         }

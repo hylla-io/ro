@@ -1,0 +1,76 @@
+# The Docker bench: each device a container, the containers separate
+# computers on one network. The bench driver (`cargo xtask hushall-bench
+# docker`) starts them, closes a lid with `docker pause`, takes one offline
+# with `docker network disconnect`, and removes all of it when it ends.
+#
+# The network's addresses lie in Tailscale's range (100.64.0.0/10), so the
+# nodes keep the product's own rule: they serve and call tailnet addresses
+# only. The control port listens on loopback inside each container and is
+# reached with `docker exec`; nothing is published to the host.
+#
+# The devices, offsets, lease, step and tick match NODES and common_flags()
+# in crates/hushall-node/src/bench.rs.
+
+name: hushall-bench
+
+x-node: &node
+  image: hushall-node:bench
+  pull_policy: never
+  init: true
+  networks: [household]
+  entrypoint:
+    - hushall-node
+    - --state
+    - /state
+    - --control
+    - 127.0.0.1:7701
+    - --lease-ms
+    - "2000"
+    - --step-ms
+    - "100"
+    - --tick-ms
+    - "150"
+    - --call-timeout-ms
+    - "1000"
+    - --probe-timeout-ms
+    - "1000"
+
+services:
+  studio:
+    <<: *node
+    container_name: hushall-bench-studio
+    hostname: studio
+    command: [--id, studio, --listen, "0.0.0.0:7700"]
+  air:
+    <<: *node
+    container_name: hushall-bench-air
+    hostname: air
+    command: [--id, air, --listen, "0.0.0.0:7700"]
+  cloud:
+    <<: *node
+    container_name: hushall-bench-cloud
+    hostname: cloud
+    command: [--id, cloud, --listen, "0.0.0.0:7700"]
+  iphone:
+    <<: *node
+    container_name: hushall-bench-iphone
+    hostname: iphone
+    # A phone serves nothing: it only calls.
+    command: [--id, iphone]
+  late:
+    <<: *node
+    container_name: hushall-bench-late
+    hostname: late
+    command: [--id, late, --listen, "0.0.0.0:7700", --clock-offset-ms, "-600000"]
+  fast:
+    <<: *node
+    container_name: hushall-bench-fast
+    hostname: fast
+    command: [--id, fast, --listen, "0.0.0.0:7700", --clock-offset-ms, "600000"]
+
+networks:
+  household:
+    name: hushall-bench-household
+    ipam:
+      config:
+        - subnet: 100.100.77.0/24

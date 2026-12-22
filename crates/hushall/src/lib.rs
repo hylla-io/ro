@@ -41,6 +41,6 @@ pub use household::{
 };
 pub use id::{DeviceId, IdError, Thing, MAX_ID_CHARS, MAX_THING_CHARS};
 pub use lease::{takeover_after, Ended, Lease, LeaseState};
-pub use member::{ExchangeError, Exchanged, Member, EXCHANGE_PATH, MAX_AHEAD_MS};
+pub use member::{ExchangeError, Exchanged, Member, Offer, EXCHANGE_PATH, MAX_AHEAD_MS};
 pub use stamp::{Hlc, Stamp};
 pub use transport::{Transport, TransportError};

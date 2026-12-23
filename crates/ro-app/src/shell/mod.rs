@@ -1620,6 +1620,7 @@ impl Shell {
                         return;
                     }
                 }
+                self.retry_proxy_read();
                 self.maintain_blocker_statistics();
                 self.flush_visit_titles();
                 self.flush_time(None);

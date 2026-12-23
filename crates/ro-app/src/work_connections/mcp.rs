@@ -248,6 +248,7 @@ pub async fn check_endpoint(
                 McpError::Spawn => WorkServerOutcomeV1::NotFound,
                 McpError::Unauthorized => WorkServerOutcomeV1::SignIn,
                 McpError::Timeout => WorkServerOutcomeV1::Timeout,
+                McpError::ProxyPaused => WorkServerOutcomeV1::ProxyPaused,
                 _ => WorkServerOutcomeV1::Failed,
             }
         }
@@ -546,6 +547,33 @@ mod tests {
         );
         assert_eq!(category("delete_page"), WorkConfirmCategoryV1::Destructive);
         assert_eq!(category("create_issue"), WorkConfirmCategoryV1::Save);
+    }
+
+    #[test]
+    fn a_paused_proxy_is_its_own_outcome() {
+        // Settings must say a SOCKS proxy paused the test, not that the
+        // server failed.
+        let server = WorkServerV1 {
+            id: "remote".into(),
+            name: "Remote".into(),
+            enabled: true,
+            transport: WorkServerTransportV1::Stdio {
+                command: "unused".into(),
+                args: vec![],
+                env: vec![],
+            },
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (check, tools) = runtime.block_on(check_endpoint(
+            "profile",
+            &server,
+            Err(McpError::ProxyPaused),
+        ));
+        assert!(tools.is_none());
+        assert_ne!(check.outcome, WorkServerOutcomeV1::Failed);
+        assert_eq!(check.outcome, WorkServerOutcomeV1::ProxyPaused);
     }
 }
 

@@ -799,7 +799,7 @@ impl Shell {
         if !fetchable.is_empty()
             && !self.incognito_profile(profile)
             && self.page_prober_attached()
-            && self.proxy.server().is_none()
+            && self.proxy.direct()
         {
             // A later report ranking another address first replaces an icon
             // already found; anything else only adds addresses to try.

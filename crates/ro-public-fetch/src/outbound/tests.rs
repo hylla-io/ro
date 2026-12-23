@@ -235,12 +235,41 @@ fn loopback_is_only_this_device() {
 #[test]
 fn a_change_bumps_the_generation_and_the_same_value_does_not() {
     let outbound = Outbound::new();
-    let first = outbound.read().1;
+    let first = outbound.read().generation;
     outbound.set_app_proxy(None);
-    assert_eq!(outbound.read().1, first);
+    assert_eq!(outbound.read().generation, first);
     let proxy = ro_core::proxy::from_settings("http", "proxy.example.com:3128");
     outbound.set_app_proxy(proxy.clone());
-    assert_eq!(outbound.read().1, first + 1);
+    assert_eq!(outbound.read().generation, first + 1);
     outbound.set_app_proxy(proxy);
-    assert_eq!(outbound.read().1, first + 1);
+    assert_eq!(outbound.read().generation, first + 1);
+}
+
+#[test]
+fn an_unread_setting_pauses_every_client_until_it_is_read() {
+    let outbound = Outbound::new();
+    let own = OwnClient::new(outbound.clone(), |builder| builder);
+    assert!(own.get().is_ok());
+    outbound.set_app_proxy_unread();
+    assert!(outbound.manual());
+    assert_eq!(outbound.builder().err(), Some(Paused::SettingUnread));
+    assert_eq!(outbound.manual_http_url(), Err(Paused::SettingUnread));
+    let site = url::Url::parse("https://example.com/").unwrap();
+    assert_eq!(
+        outbound.builder_for(&site).err(),
+        Some(Paused::SettingUnread)
+    );
+    // The client cached before is never handed out again.
+    assert_eq!(
+        own.get().err(),
+        Some(OwnClientError::Paused(Paused::SettingUnread))
+    );
+    // This device is never paused: nothing leaves it.
+    let local = url::Url::parse("http://127.0.0.1:11434/").unwrap();
+    assert!(outbound.builder_for(&local).is_ok());
+    // Read at last: no proxy set in ro.
+    outbound.set_app_proxy(None);
+    assert!(!outbound.manual());
+    assert!(outbound.builder().is_ok());
+    assert!(own.get().is_ok());
 }

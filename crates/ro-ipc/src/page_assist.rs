@@ -112,6 +112,11 @@ pub enum PageAssistFaultV1 {
     Model {
         fault: WorkModelFaultV1,
         retry_after_ms: Option<u32>,
+        /// Nothing was sent: ro's own requests are paused while a SOCKS
+        /// proxy is set in Settings. `fault` stays `unreachable`, so a stored
+        /// reply still reads in a build without this field.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        proxy_paused: bool,
     },
     Unavailable,
 }
@@ -689,12 +694,47 @@ mod tests {
         let fault = serde_json::to_value(PageAssistFaultV1::Model {
             fault: WorkModelFaultV1::RateLimited,
             retry_after_ms: None,
+            proxy_paused: false,
         })
         .unwrap();
         assert_eq!(fault["reason"], "model");
         assert_eq!(fault["fault"], "rate_limited");
+        assert!(fault.get("proxy_paused").is_none());
         let state =
             serde_json::to_value(PageAssistHandoffStateV1::Started { work: "w".into() }).unwrap();
         assert_eq!(state["state"], "started");
+    }
+
+    #[test]
+    fn a_proxy_paused_reply_is_stored_so_both_old_and_new_builds_read_it() {
+        let paused = PageAssistFaultV1::Model {
+            fault: WorkModelFaultV1::Unreachable,
+            retry_after_ms: None,
+            proxy_paused: true,
+        };
+        let stored = serde_json::to_value(paused).unwrap();
+        assert_eq!(
+            stored,
+            serde_json::json!({
+                "reason": "model", "fault": "unreachable",
+                "retry_after_ms": null, "proxy_paused": true
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<PageAssistFaultV1>(stored).unwrap(),
+            paused
+        );
+        // A reply stored before the field existed reads as not paused.
+        let older = serde_json::json!({
+            "reason": "model", "fault": "unreachable", "retry_after_ms": null
+        });
+        assert_eq!(
+            serde_json::from_value::<PageAssistFaultV1>(older).unwrap(),
+            PageAssistFaultV1::Model {
+                fault: WorkModelFaultV1::Unreachable,
+                retry_after_ms: None,
+                proxy_paused: false,
+            }
+        );
     }
 }

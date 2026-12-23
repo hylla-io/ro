@@ -2310,6 +2310,7 @@ fn map_unavailable(reason: UnavailableReason) -> BlockerCatalogUnavailable {
 fn map_failure(failure: FailureKind) -> BlockerCatalogFailure {
     match failure {
         FailureKind::Transport => BlockerCatalogFailure::Transport,
+        FailureKind::ProxyPaused => BlockerCatalogFailure::ProxyPaused,
         FailureKind::Metadata => BlockerCatalogFailure::Metadata,
         FailureKind::Clock => BlockerCatalogFailure::Clock,
         FailureKind::Manifest => BlockerCatalogFailure::Manifest,
@@ -2388,6 +2389,18 @@ mod tests {
     /// A candidate compiles at background priority, which a busy Windows
     /// runner can starve for seconds; a prompt compile still answers at once.
     const CANDIDATE_COMPILED: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn a_list_paused_by_the_proxy_keeps_that_reason() {
+        assert_eq!(
+            map_failure(FailureKind::ProxyPaused),
+            BlockerCatalogFailure::ProxyPaused
+        );
+        assert_eq!(
+            map_failure(FailureKind::Transport),
+            BlockerCatalogFailure::Transport
+        );
+    }
 
     #[test]
     fn a_startup_candidate_waits_for_the_first_profile_policy_or_the_yield() {

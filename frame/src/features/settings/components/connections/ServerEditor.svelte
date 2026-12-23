@@ -271,7 +271,9 @@
         ? m.connections_sign_in_cancelled()
         : preview?.outcome === "sign_in"
           ? m.connections_sign_in_needed()
-          : m.connections_preview_failed()}
+          : preview?.outcome === "proxy_paused"
+            ? m.proxy_own_requests_paused()
+            : m.connections_preview_failed()}
     </p>
   {/if}
   <div class="buttons">

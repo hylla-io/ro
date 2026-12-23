@@ -1585,6 +1585,8 @@ pub enum OperationReason {
     ContentPolicySourceRefreshPending,
     ContentPolicySourceRefreshFailed,
     ContentPolicySourcesRefreshed,
+    /// Blocking is off in every profile, so ro downloads no filter lists.
+    ContentPolicySourcesNotWanted,
     ProfileDeletionPolicyRejected,
     ProfileDeletionInProgress,
     ProfileDeletionCompleted,
@@ -1749,6 +1751,9 @@ pub enum BlockerSourceProvenance {
 #[serde(rename_all = "snake_case")]
 pub enum BlockerSourceFailure {
     Transport,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy
+    /// is set in Settings.
+    ProxyPaused,
     Metadata,
     Clock,
     Manifest,

@@ -37,6 +37,8 @@ export function voiceProblem(
       return { message: m.voice_problem_busy({ engine: name }), remedy: "retry" };
     case "offline":
       return { message: m.voice_problem_offline({ engine: name }), remedy: "retry" };
+    case "proxy_paused":
+      return { message: m.proxy_own_requests_paused(), remedy: "retry" };
     case "too_long":
       return { message: m.voice_problem_too_long(), remedy: "retry" };
     case "nothing_heard":

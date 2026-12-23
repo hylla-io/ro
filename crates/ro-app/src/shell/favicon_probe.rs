@@ -280,7 +280,7 @@ impl Shell {
 
     fn queue_favicon_probes(&mut self, profile: ProfileId, origins: Vec<String>) {
         let probe = &mut self.favicons.probe;
-        if self.proxy.server().is_some() {
+        if !self.proxy.direct() {
             for origin in origins {
                 probe.wanted.remove(&(profile, origin));
             }
@@ -421,7 +421,7 @@ impl Shell {
             self.publish_icons();
         } else {
             self.favicons.probe.wanted.remove(&key);
-            if !cancelled && self.proxy.server().is_none() {
+            if !cancelled && self.proxy.direct() {
                 self.remember_failed_probe(key);
             }
         }

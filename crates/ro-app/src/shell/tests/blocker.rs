@@ -791,6 +791,29 @@ fn failed_candidate_stops_internal_poll_until_explicit_retry_is_accepted() {
 }
 
 #[test]
+fn checking_for_lists_with_blocking_off_everywhere_says_so() {
+    // The worker answers Busy while no profile blocks; the person must read
+    // that blocking is off, not that a refresh is pending.
+    let (mut shell, _engine, compiler, _store, operations) = controlled_shell_with_operation_log();
+    shell.handle(Command::Bootstrap);
+    assert_eq!(
+        lists_wanted(&compiler).map(|(wanted, _)| wanted),
+        Some(false)
+    );
+    compiler.admit_refresh(BlockerCatalogRefreshDispatch::Busy);
+    shell.handle(blocker_refresh_operation("lists-off"));
+    let operations = operations.lock().unwrap();
+    let last = operations.last().expect("the refresh settles at once");
+    assert_eq!(last.operation_id, "lists-off");
+    assert_eq!(last.outcome, OperationOutcome::Rejected);
+    assert_ne!(
+        last.reason,
+        OperationReason::ContentPolicySourceRefreshPending
+    );
+    assert_eq!(last.reason, OperationReason::ContentPolicySourcesNotWanted);
+}
+
+#[test]
 fn duplicate_and_failed_source_refreshes_have_exact_terminal_dispositions() {
     let (mut shell, _engine, compiler, _store, operations) = controlled_shell_with_operation_log();
     compiler.admit_refresh(BlockerCatalogRefreshDispatch::Accepted { operation: 9 });
@@ -994,6 +1017,20 @@ fn initial_uncommitted_candidate_is_not_reported_as_current() {
     );
     assert!(status.source_installed_revision.is_none());
     assert!(status.source_activation_pending);
+}
+
+#[test]
+fn a_refresh_paused_by_the_proxy_names_the_proxy() {
+    let mut paused = catalog_revision(1, 1);
+    paused.phase =
+        BlockerCatalogPhase::Failed(ro_core::ports::blocker::BlockerCatalogFailure::ProxyPaused);
+    let (shell, _compiler) = shell_with_initial_catalog(paused);
+    let status = shell.focused_blocker_status_view();
+    assert_eq!(status.source_phase, BlockerSourcePhase::Failed);
+    assert_eq!(
+        status.source_failure,
+        Some(BlockerSourceFailure::ProxyPaused)
+    );
 }
 
 #[test]

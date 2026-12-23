@@ -67,6 +67,8 @@
         };
       case "timeout":
         return { tone: "bad", text: m.connections_timeout() };
+      case "proxy_paused":
+        return { tone: "bad", text: m.proxy_own_requests_paused() };
       default:
         return { tone: "bad", text: m.connections_failed() };
     }

@@ -7459,7 +7459,7 @@ fn finish_browser_setup(
     }
     // Before the first of ro's own requests: the filter lists, update checks
     // and every later client start from the person's proxy setting.
-    outbound::apply_stored(|key| store.app_setting(key));
+    outbound::apply_stored(&*store);
     #[cfg(target_os = "windows")]
     windows_privacy::initialize(app, store.clone());
     menu_text::set_language(store.app_setting("ui.language").as_deref());
@@ -8246,10 +8246,13 @@ fn finish_browser_setup(
         #[cfg(feature = "work-product")]
         let reported = public_routes.clone();
         if !shell.dispatch(Command::AttachAppProxy(ro_app::AppProxyAttachment(
-            Arc::new(move |proxy| {
+            Arc::new(move |reading| {
+                // Unread: the public reads stay unsettled, so they wait.
                 #[cfg(feature = "work-product")]
-                reported.set_app_proxy(proxy.clone());
-                outbound::report(proxy);
+                if let ro_app::AppProxyReading::Read(proxy) = &reading {
+                    reported.set_app_proxy(proxy.clone());
+                }
+                outbound::report(reading);
             }),
         ))) {
             write_diagnostic(format_args!(

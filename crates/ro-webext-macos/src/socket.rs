@@ -8,6 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak as RcWeak};
+use std::sync::Mutex;
 
 use base64::Engine as _;
 use block2::RcBlock;
@@ -15,11 +16,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, ProtocolObject};
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass, Message};
 use objc2_foundation::{
-    NSData, NSError, NSMutableURLRequest, NSObjectProtocol, NSOperationQueue, NSString,
-    NSURLSession, NSURLSessionConfiguration, NSURLSessionDelegate, NSURLSessionTask,
-    NSURLSessionTaskDelegate, NSURLSessionWebSocketCloseCode, NSURLSessionWebSocketDelegate,
-    NSURLSessionWebSocketMessage, NSURLSessionWebSocketMessageType, NSURLSessionWebSocketTask,
-    NSURL,
+    ns_string, NSArray, NSData, NSDictionary, NSError, NSMutableURLRequest, NSNumber,
+    NSObjectProtocol, NSOperationQueue, NSString, NSURLSession, NSURLSessionConfiguration,
+    NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate,
+    NSURLSessionWebSocketCloseCode, NSURLSessionWebSocketDelegate, NSURLSessionWebSocketMessage,
+    NSURLSessionWebSocketMessageType, NSURLSessionWebSocketTask, NSURL,
 };
 use objc2_web_kit::{WKWebExtensionContext, WKWebExtensionMessagePort};
 use serde_json::{json, Value};
@@ -28,6 +29,35 @@ use crate::runtime::Shared;
 use crate::{json, LogLevel};
 
 pub(crate) const APPLICATION: &str = "io.hylla.ro.socket";
+
+/// How the bridge's connections follow the proxy set in ro. The shell sets
+/// it before any extension runs, and again on every change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SocketRoute {
+    /// No proxy set in ro: the system's proxy settings apply, as before.
+    System,
+    /// Through this HTTP proxy, as ro's own requests go. Loopback stays on
+    /// this device.
+    Http { host: String, port: u16 },
+    /// Refused before anything is sent, with the words the extension sees:
+    /// a SOCKS proxy is set, or the setting could not be read.
+    Refused(&'static str),
+}
+
+static ROUTE: Mutex<SocketRoute> = Mutex::new(SocketRoute::System);
+
+/// Sets the route for every WebSocket an extension opens from now on.
+/// Sockets already open keep the route they opened on.
+pub fn set_socket_route(route: SocketRoute) {
+    *ROUTE.lock().unwrap_or_else(|poison| poison.into_inner()) = route;
+}
+
+fn socket_route() -> SocketRoute {
+    ROUTE
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+}
 
 thread_local! {
     static SOCKETS: RefCell<HashMap<usize, Rc<Socket>>> = RefCell::new(HashMap::new());
@@ -116,6 +146,20 @@ impl Socket {
             self.post(json!({ "op": "error", "message": "invalid WebSocket URL" }));
             return self.shut(Some((1006, "")));
         };
+        let configuration = match network_configuration(&socket_route()) {
+            Ok(configuration) => configuration,
+            Err(words) => {
+                if let Some(shared) = shared.upgrade() {
+                    shared.host().log(
+                        &self.extension,
+                        LogLevel::Info,
+                        &format!("worker WebSocket to {} not opened: {words}", url_text(&url)),
+                    );
+                }
+                self.post(json!({ "op": "error", "message": words }));
+                return self.shut(Some((1006, "")));
+            }
+        };
         let request = NSMutableURLRequest::requestWithURL(&url);
         let origin = format!("{}://{}", crate::runtime::SCHEME, self.extension);
         request.setValue_forHTTPHeaderField(
@@ -141,7 +185,6 @@ impl Socket {
         }
 
         let delegate = SessionDelegate::new(self.key);
-        let configuration = network_configuration();
         let session = unsafe {
             NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
                 &configuration,
@@ -349,8 +392,11 @@ impl SessionDelegate {
     }
 }
 
-/// Configuration for one broker socket.
-fn network_configuration() -> Retained<NSURLSessionConfiguration> {
+/// Configuration for one broker socket on `route`, or the words for why
+/// it may not open.
+fn network_configuration(
+    route: &SocketRoute,
+) -> Result<Retained<NSURLSessionConfiguration>, &'static str> {
     // The compatibility bridge has no profile cookie or credential API.
     // Do not borrow Foundation's process-wide persistent network state. Each
     // socket is stateless even relative to another extension in this profile.
@@ -359,7 +405,45 @@ fn network_configuration() -> Retained<NSURLSessionConfiguration> {
     configuration.setHTTPCookieStorage(None);
     configuration.setURLCredentialStorage(None);
     configuration.setURLCache(None);
-    configuration
+    match route {
+        SocketRoute::System => {}
+        SocketRoute::Http { host, port } => {
+            let proxies = proxy_dictionary(host, *port);
+            // SAFETY: the dictionary holds string keys and the value types
+            // the documented proxy keys take.
+            unsafe { configuration.setConnectionProxyDictionary(Some(&proxies)) };
+        }
+        SocketRoute::Refused(words) => return Err(words),
+    }
+    Ok(configuration)
+}
+
+/// The session's own proxy settings: everything through the HTTP proxy at
+/// `host:port`, the system's proxies ignored, loopback direct. The keys are
+/// the values of CFNetwork's public `kCFNetworkProxiesHTTP*`,
+/// `kCFNetworkProxiesHTTPS*` and `kCFNetworkProxiesExceptionsList`.
+fn proxy_dictionary(host: &str, port: u16) -> Retained<NSDictionary> {
+    let on = NSNumber::new_i32(1);
+    let port = NSNumber::new_i32(i32::from(port));
+    let host = NSString::from_str(host);
+    let local = NSArray::from_retained_slice(&[
+        NSString::from_str("localhost"),
+        NSString::from_str("127.0.0.1"),
+        NSString::from_str("::1"),
+    ]);
+    let keys = [
+        ns_string!("HTTPEnable"),
+        ns_string!("HTTPProxy"),
+        ns_string!("HTTPPort"),
+        ns_string!("HTTPSEnable"),
+        ns_string!("HTTPSProxy"),
+        ns_string!("HTTPSPort"),
+        ns_string!("ExceptionsList"),
+    ];
+    let values: [&AnyObject; 7] = [&on, &host, &port, &on, &host, &port, &local];
+    let proxies = NSDictionary::<NSString, AnyObject>::from_slices(&keys, &values);
+    // SAFETY: an NSDictionary of any keys and values is an NSDictionary.
+    unsafe { Retained::cast_unchecked(proxies) }
 }
 
 #[cfg(test)]
@@ -373,11 +457,72 @@ mod tests {
             "profile-b/extension-a",
             "profile-a/extension-b",
         ] {
-            let configuration = network_configuration();
+            let configuration = network_configuration(&SocketRoute::System).unwrap();
             assert!(!configuration.HTTPShouldSetCookies());
             assert!(configuration.HTTPCookieStorage().is_none());
             assert!(configuration.URLCredentialStorage().is_none());
             assert!(configuration.URLCache().is_none());
         }
+    }
+
+    fn text(proxies: &NSDictionary, key: &NSString) -> String {
+        proxies
+            .objectForKey(key)
+            .and_then(|value| value.downcast::<NSString>().ok())
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+    }
+
+    fn number(proxies: &NSDictionary, key: &NSString) -> i32 {
+        proxies
+            .objectForKey(key)
+            .and_then(|value| value.downcast::<NSNumber>().ok())
+            .map_or(0, |value| value.as_i32())
+    }
+
+    #[test]
+    fn the_bridge_follows_the_proxy_set_in_ro() {
+        // No proxy set in ro: the system's settings, as before.
+        let system = network_configuration(&SocketRoute::System).unwrap();
+        assert!(system.connectionProxyDictionary().is_none());
+
+        // An HTTP proxy in ro carries ws and wss alike; loopback stays here.
+        let proxied = network_configuration(&SocketRoute::Http {
+            host: "proxy.example".into(),
+            port: 3128,
+        })
+        .unwrap();
+        let proxies = proxied.connectionProxyDictionary().unwrap();
+        for (enable, host, port) in [
+            ("HTTPEnable", "HTTPProxy", "HTTPPort"),
+            ("HTTPSEnable", "HTTPSProxy", "HTTPSPort"),
+        ] {
+            assert_eq!(number(&proxies, &NSString::from_str(enable)), 1);
+            assert_eq!(text(&proxies, &NSString::from_str(host)), "proxy.example");
+            assert_eq!(number(&proxies, &NSString::from_str(port)), 3128);
+        }
+        let local = proxies
+            .objectForKey(ns_string!("ExceptionsList"))
+            .and_then(|value| value.downcast::<NSArray>().ok())
+            .unwrap();
+        assert_eq!(local.count(), 3);
+        // The cookie and credential stores stay off behind a proxy too.
+        assert!(proxied.HTTPCookieStorage().is_none());
+        assert!(proxied.URLCredentialStorage().is_none());
+
+        // A SOCKS proxy, or an unread setting: refused with words the
+        // extension sees.
+        assert_eq!(
+            network_configuration(&SocketRoute::Refused("paused")).err(),
+            Some("paused")
+        );
+    }
+
+    #[test]
+    fn the_route_in_force_is_the_last_one_set() {
+        set_socket_route(SocketRoute::Refused("paused"));
+        assert_eq!(socket_route(), SocketRoute::Refused("paused"));
+        set_socket_route(SocketRoute::System);
+        assert_eq!(socket_route(), SocketRoute::System);
     }
 }

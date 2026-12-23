@@ -32,6 +32,8 @@ const noRooms = vi.hoisted(() => (): SyncRooms => ({
   own: [],
   claimed: false,
   claimed_by: null,
+  pages_only_here: 0,
+  phones: 0,
 }));
 
 const native = vi.hoisted(() => ({

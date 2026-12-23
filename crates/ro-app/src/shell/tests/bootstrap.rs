@@ -226,7 +226,10 @@ fn anonymous_readers_learn_the_proxy_when_attached_and_whenever_it_changes() {
     let reported = Arc::new(Mutex::new(Vec::new()));
     let attach = |reported: &Arc<Mutex<Vec<Option<ro_core::proxy::ProxyServer>>>>| {
         let sink = reported.clone();
-        Command::AttachAppProxy(crate::AppProxyAttachment(Arc::new(move |server| {
+        Command::AttachAppProxy(crate::AppProxyAttachment(Arc::new(move |reading| {
+            let crate::AppProxyReading::Read(server) = reading else {
+                panic!("a readable store reports what it read");
+            };
             sink.lock().unwrap().push(server)
         })))
     };
@@ -267,6 +270,51 @@ fn anonymous_readers_learn_the_proxy_when_attached_and_whenever_it_changes() {
             None,
             None,
         ]
+    );
+}
+
+#[test]
+fn an_unreadable_proxy_setting_pauses_ro_own_requests_until_it_reads() {
+    // A store that cannot answer must not read as "no proxy": ro's own
+    // requests would then go out directly while a proxy is set.
+    let store = Arc::new(FakeStore::default());
+    store.settings.lock().unwrap().extend([
+        ("network.proxy".to_owned(), "socks5".to_owned()),
+        (
+            "network.proxy-address".to_owned(),
+            "127.0.0.1:9050".to_owned(),
+        ),
+    ]);
+    store
+        .proxy_unreadable
+        .store(true, std::sync::atomic::Ordering::Release);
+    let (mut shell, _engine, _screen) = setup_with(store.clone());
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let sink = reported.clone();
+    shell.handle(Command::AttachAppProxy(crate::AppProxyAttachment(
+        Arc::new(move |reading| sink.lock().unwrap().push(reading)),
+    )));
+    assert_ne!(
+        reported.lock().unwrap().as_slice(),
+        [crate::AppProxyReading::Read(None)]
+    );
+    assert_eq!(
+        reported.lock().unwrap().as_slice(),
+        [crate::AppProxyReading::Unread]
+    );
+    // Still unreadable: still paused, and nothing new is reported.
+    shell.handle(Command::Tick);
+    assert_eq!(reported.lock().unwrap().len(), 1);
+    // The store answers again: the next tick reads and reports it.
+    store
+        .proxy_unreadable
+        .store(false, std::sync::atomic::Ordering::Release);
+    shell.handle(Command::Tick);
+    assert_eq!(
+        reported.lock().unwrap().last(),
+        Some(&crate::AppProxyReading::Read(
+            ro_core::proxy::from_settings("socks5", "127.0.0.1:9050")
+        ))
     );
 }
 

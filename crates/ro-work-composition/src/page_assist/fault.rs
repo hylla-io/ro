@@ -19,7 +19,7 @@ pub(crate) fn model_fault(error: WorkModelError) -> PageAssistFaultV1 {
         WorkModelError::RateLimited { .. } => WorkModelFaultV1::RateLimited,
         WorkModelError::Overloaded => WorkModelFaultV1::ProviderDown,
         // Under a SOCKS proxy ro's own requests are not sent, so the model
-        // is not reached; Settings says why under the proxy setting.
+        // is not reached; `proxy_paused` says why.
         WorkModelError::Network | WorkModelError::ProxyPaused => WorkModelFaultV1::Unreachable,
         WorkModelError::ContextTooLong => WorkModelFaultV1::TooLarge,
         WorkModelError::BadRequest | WorkModelError::Protocol | WorkModelError::Cancelled => {
@@ -29,6 +29,7 @@ pub(crate) fn model_fault(error: WorkModelError) -> PageAssistFaultV1 {
     PageAssistFaultV1::Model {
         fault,
         retry_after_ms,
+        proxy_paused: error == WorkModelError::ProxyPaused,
     }
 }
 
@@ -123,14 +124,16 @@ mod tests {
             }),
             PageAssistFaultV1::Model {
                 fault: WorkModelFaultV1::RateLimited,
-                retry_after_ms: Some(7_000)
+                retry_after_ms: Some(7_000),
+                proxy_paused: false,
             }
         );
         assert_eq!(
             model_fault(WorkModelError::MissingKey),
             PageAssistFaultV1::Model {
                 fault: WorkModelFaultV1::MissingKey,
-                retry_after_ms: None
+                retry_after_ms: None,
+                proxy_paused: false,
             }
         );
         assert_eq!(
@@ -139,12 +142,31 @@ mod tests {
             }),
             PageAssistFaultV1::Model {
                 fault: WorkModelFaultV1::RateLimited,
-                retry_after_ms: Some(u32::MAX)
+                retry_after_ms: Some(u32::MAX),
+                proxy_paused: false,
             }
         );
         assert_eq!(
             model_fault(WorkModelError::Protocol),
             PageAssistFaultV1::Unavailable
+        );
+    }
+
+    #[test]
+    fn a_paused_proxy_is_not_called_a_lost_connection() {
+        // Under a SOCKS proxy nothing is sent: the panel must say why, not
+        // "check your connection".
+        assert_ne!(
+            model_fault(WorkModelError::ProxyPaused),
+            model_fault(WorkModelError::Network)
+        );
+        assert_eq!(
+            model_fault(WorkModelError::ProxyPaused),
+            PageAssistFaultV1::Model {
+                fault: WorkModelFaultV1::Unreachable,
+                retry_after_ms: None,
+                proxy_paused: true,
+            }
         );
     }
 }

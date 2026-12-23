@@ -10,6 +10,8 @@
 //!   device; they never leave it, so they never reach a proxy either.
 //! - A SOCKS proxy set in ro: this client cannot carry SOCKS, so no client is
 //!   made and nothing is sent. The caller gets [`Paused`] and says so.
+//! - The stored setting could not be read: any proxy may be set, so nothing
+//!   is sent until it is read ([`Outbound::set_app_proxy_unread`]).
 //!
 //! Clients that must connect directly because they check every address they
 //! reach (the public reader, site icons, public pictures) do not use this;
@@ -25,12 +27,18 @@ use ro_core::proxy::{ProxyKind, ProxyServer};
 pub enum Paused {
     /// The person set a SOCKS proxy, which ro's own requests cannot use yet.
     SocksProxy,
+    /// The stored proxy setting could not be read yet, so ro cannot tell
+    /// which route the person chose.
+    SettingUnread,
 }
 
 impl fmt::Display for Paused {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Paused::SocksProxy => formatter.write_str("paused while a SOCKS proxy is set"),
+            Paused::SettingUnread => {
+                formatter.write_str("paused until the proxy setting can be read")
+            }
         }
     }
 }
@@ -40,6 +48,8 @@ impl std::error::Error for Paused {}
 #[derive(Default)]
 struct State {
     manual: Option<ProxyServer>,
+    /// The stored setting could not be read; nothing is sent until it is.
+    unread: bool,
     generation: u64,
 }
 
@@ -82,36 +92,61 @@ impl Outbound {
             .state
             .write()
             .unwrap_or_else(|poison| poison.into_inner());
-        if state.manual != proxy {
+        if state.manual != proxy || state.unread {
             state.manual = proxy;
+            state.unread = false;
             state.generation = state.generation.wrapping_add(1);
         }
     }
 
-    /// Whether the person set a proxy in ro, of any kind.
-    pub fn manual(&self) -> bool {
-        self.read().0.is_some()
+    /// The stored setting could not be read: ro's own requests stay paused
+    /// until [`Outbound::set_app_proxy`] reports what it says.
+    pub fn set_app_proxy_unread(&self) {
+        let mut state = self
+            .state
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if !state.unread {
+            state.manual = None;
+            state.unread = true;
+            state.generation = state.generation.wrapping_add(1);
+        }
     }
 
-    fn read(&self) -> (Option<ProxyServer>, u64) {
+    /// Whether a proxy may be in use through ro: one is set, of any kind, or
+    /// the setting is not read yet.
+    pub fn manual(&self) -> bool {
+        let state = self.read();
+        state.unread || state.manual.is_some()
+    }
+
+    fn read(&self) -> Route {
         let state = self
             .state
             .read()
             .unwrap_or_else(|poison| poison.into_inner());
-        (state.manual.clone(), state.generation)
+        Route {
+            manual: state.manual.clone(),
+            unread: state.unread,
+            generation: state.generation,
+        }
     }
 
     /// A client builder for one of ro's own requests, with the person's
     /// proxy applied, or [`Paused`] when it cannot be honoured.
     pub fn builder(&self) -> Result<reqwest::ClientBuilder, Paused> {
-        builder_for(self.read().0.as_ref())
+        self.read().builder()
     }
 
     /// The person's HTTP proxy as a URL, for a client made by a library
     /// that takes a proxy URL: `None` when no proxy is set in ro (the
     /// library's own system proxy rules apply), [`Paused`] for SOCKS.
     pub fn manual_http_url(&self) -> Result<Option<String>, Paused> {
-        match self.read().0 {
+        let route = self.read();
+        if route.unread {
+            return Err(Paused::SettingUnread);
+        }
+        match route.manual {
             None => Ok(None),
             Some(server) if server.kind == ProxyKind::Http => Ok(Some(proxy_url(&server))),
             Some(_) => Err(Paused::SocksProxy),
@@ -133,6 +168,22 @@ impl Outbound {
         } else {
             self.builder()
         }
+    }
+}
+
+/// The setting as one reader saw it.
+struct Route {
+    manual: Option<ProxyServer>,
+    unread: bool,
+    generation: u64,
+}
+
+impl Route {
+    fn builder(&self) -> Result<reqwest::ClientBuilder, Paused> {
+        if self.unread {
+            return Err(Paused::SettingUnread);
+        }
+        builder_for(self.manual.as_ref())
     }
 }
 
@@ -228,7 +279,8 @@ impl OwnClient {
 
     /// The client for the setting in force now.
     pub fn get(&self) -> Result<reqwest::Client, OwnClientError> {
-        let (manual, generation) = self.outbound.read();
+        let route = self.outbound.read();
+        let generation = route.generation;
         let mut cached = self
             .cached
             .lock()
@@ -240,7 +292,7 @@ impl OwnClient {
         }
         // Drop the old client first: it must not be used again.
         *cached = None;
-        let client = (self.configure)(builder_for(manual.as_ref())?)
+        let client = (self.configure)(route.builder()?)
             .build()
             .map_err(|_| OwnClientError::Build)?;
         *cached = Some((generation, client.clone()));

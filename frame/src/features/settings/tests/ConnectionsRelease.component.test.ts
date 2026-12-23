@@ -91,6 +91,34 @@ test("cancelled OAuth is recoverable and failure is never shown connected", asyn
   session.dispose();
 });
 
+test("a test a SOCKS proxy paused says why, in the row and in the editor", async () => {
+  const session = new ConnectionsSession(profile);
+  session.checks = { notes: { ...check, outcome: "proxy_paused", tools: [] } };
+  const screen = await render(ServerRow, { session, row: { ...row, signed_in: true }, taken: [] });
+  await expect
+    .element(
+      screen.getByText("ro's own requests are paused while a SOCKS proxy is set in Settings."),
+    )
+    .toBeVisible();
+  await screen.unmount();
+  session.dispose();
+
+  const editor = await render(ServerEditor, {
+    editing: row,
+    taken: [],
+    saving: false,
+    onpreview: async () => ({ ...check, outcome: "proxy_paused" as const, tools: [] }),
+    onsave: vi.fn(),
+    oncancel: vi.fn(),
+  });
+  await editor.getByRole("button", { name: "Check connection" }).click();
+  await expect
+    .element(
+      editor.getByText("ro's own requests are paused while a SOCKS proxy is set in Settings."),
+    )
+    .toBeVisible();
+});
+
 test("a detected CLI shows its version and exact path; missing tools offer installation", async () => {
   const found = await render(CliRow, {
     id: "git",

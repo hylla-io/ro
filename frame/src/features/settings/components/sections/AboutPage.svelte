@@ -68,6 +68,8 @@
         return m.update_installing();
       case "failed":
         return m.update_status_failed();
+      case "proxyPaused":
+        return m.proxy_own_requests_paused();
     }
   });
   let restart = $derived(
@@ -184,7 +186,7 @@
       >
         {m.update_install_manual()}
       </Button>
-    {:else if update.state === "failed"}
+    {:else if update.state === "failed" || update.state === "proxyPaused"}
       <div class="actions">
         <Button size="compact" onclick={() => void updates.check()}>{m.update_check_now()}</Button>
       </div>

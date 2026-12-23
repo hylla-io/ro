@@ -66,3 +66,15 @@ test("a model timeout names stalled or overlong progress, not provider failure",
   expect(view.message).toMatch(/stopped responding|too long/u);
   expect(view.message).not.toBe(model("provider_down").message);
 });
+
+test("a model call a SOCKS proxy paused says why, not to check the connection", () => {
+  const view = faultView({
+    reason: "model",
+    fault: "unreachable",
+    retry_after_ms: null,
+    proxy_paused: true,
+  });
+  expect(view.message).toBe("ro's own requests are paused while a SOCKS proxy is set in Settings.");
+  expect(view.message).not.toBe(model("unreachable").message);
+  expect(view.fix).toBeNull();
+});

@@ -13,3 +13,11 @@ test("a refused key names its engine and points at settings", () => {
     remedy: "settings",
   });
 });
+
+test("a take a SOCKS proxy paused says why, not that the engine is offline", () => {
+  const problem = voiceProblem("proxy_paused", "open_ai");
+  expect(problem.message).toBe(
+    "ro's own requests are paused while a SOCKS proxy is set in Settings.",
+  );
+  expect(problem.message).not.toBe(voiceProblem("offline", "open_ai").message);
+});

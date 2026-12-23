@@ -34,6 +34,9 @@ pub(crate) enum WorkModelsFaultV1 {
     Invalid,
     /// Models are unavailable in this build or profile.
     Unavailable,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy
+    /// is set in Settings.
+    ProxyPaused,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type)]
@@ -150,7 +153,7 @@ mod product {
         }
     }
 
-    fn provider_fault(fault: models::WorkKeyFault) -> WorkModelsFaultV1 {
+    pub(super) fn provider_fault(fault: models::WorkKeyFault) -> WorkModelsFaultV1 {
         match fault {
             models::WorkKeyFault::WrongKey => WorkModelsFaultV1::KeyRefused,
             models::WorkKeyFault::Billing => WorkModelsFaultV1::Billing,
@@ -160,6 +163,7 @@ mod product {
             models::WorkKeyFault::Keychain => WorkModelsFaultV1::Keychain,
             models::WorkKeyFault::KeychainWaiting => WorkModelsFaultV1::KeychainWaiting,
             models::WorkKeyFault::Request => WorkModelsFaultV1::Request,
+            models::WorkKeyFault::ProxyPaused => WorkModelsFaultV1::ProxyPaused,
         }
     }
 
@@ -177,7 +181,8 @@ mod product {
 
     pub(super) fn fault(error: WorkModelError) -> WorkModelsFaultV1 {
         match error {
-            WorkModelError::Network | WorkModelError::ProxyPaused => WorkModelsFaultV1::Unreachable,
+            WorkModelError::Network => WorkModelsFaultV1::Unreachable,
+            WorkModelError::ProxyPaused => WorkModelsFaultV1::ProxyPaused,
             WorkModelError::Overloaded => WorkModelsFaultV1::ProviderDown,
             WorkModelError::RateLimited { .. } => WorkModelsFaultV1::RateLimited,
             WorkModelError::OverBudget => WorkModelsFaultV1::Billing,
@@ -619,5 +624,27 @@ mod release_tests {
         let value = serde_json::to_value(provider).unwrap();
         assert_eq!(value["key"], "valid");
         assert_eq!(value["fault"], "billing");
+    }
+
+    #[cfg(feature = "work-product")]
+    #[test]
+    fn a_paused_proxy_is_not_called_unreachable() {
+        use ro_core::work::model::WorkModelError;
+        assert_ne!(
+            product::fault(WorkModelError::ProxyPaused),
+            product::fault(WorkModelError::Network)
+        );
+        assert_eq!(
+            product::fault(WorkModelError::ProxyPaused),
+            WorkModelsFaultV1::ProxyPaused
+        );
+        assert_eq!(
+            product::provider_fault(ro_app::work_models::WorkKeyFault::ProxyPaused),
+            WorkModelsFaultV1::ProxyPaused
+        );
+        assert_eq!(
+            serde_json::to_value(WorkModelsFaultV1::ProxyPaused).unwrap(),
+            "proxy_paused"
+        );
     }
 }

@@ -126,6 +126,9 @@ pub enum WorkKeyFault {
     /// The Keychain is showing the person a prompt for an earlier call.
     KeychainWaiting,
     Request,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy
+    /// is set in Settings.
+    ProxyPaused,
 }
 
 fn failure(error: WorkModelError) -> Option<WorkKeyFault> {
@@ -134,7 +137,8 @@ fn failure(error: WorkModelError) -> Option<WorkKeyFault> {
         WorkModelError::OverBudget => WorkKeyFault::Billing,
         WorkModelError::RateLimited { .. } => WorkKeyFault::RateLimited,
         WorkModelError::Overloaded => WorkKeyFault::ProviderDown,
-        WorkModelError::Network | WorkModelError::ProxyPaused => WorkKeyFault::Offline,
+        WorkModelError::Network => WorkKeyFault::Offline,
+        WorkModelError::ProxyPaused => WorkKeyFault::ProxyPaused,
         WorkModelError::BadRequest | WorkModelError::Protocol => WorkKeyFault::Request,
         _ => return None,
     })
@@ -1117,6 +1121,20 @@ pub fn static_credential(secret: LeadSecret) -> Arc<dyn LeadCredential> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paused_proxy_is_not_called_offline() {
+        // The key row must say a SOCKS proxy paused the check, not "check
+        // your connection".
+        assert_ne!(
+            failure(WorkModelError::ProxyPaused),
+            failure(WorkModelError::Network)
+        );
+        assert_eq!(
+            failure(WorkModelError::ProxyPaused),
+            Some(WorkKeyFault::ProxyPaused)
+        );
+    }
 
     #[test]
     fn local_pricing_preserves_explicit_rates_and_defaults_only_unknown_prices() {

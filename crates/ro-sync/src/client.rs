@@ -601,6 +601,30 @@ pub fn sync_state(
     )
 }
 
+/// [`sync_state`] stamped by the other computer's clock, `offset_secs`
+/// from this one, reading its signed clock refusal as [`SyncError::Clock`].
+/// A computer that uses another computer's rooms asks with it, as the
+/// household exchange does: a phone never does.
+pub(crate) fn sync_state_by_their_clock(
+    link: &PairingLink,
+    offset_secs: i64,
+    library: &mut PhoneLibrary,
+    me: Introduction<'_>,
+) -> Result<StateSync, SyncError> {
+    let mut transport = HttpTransport {
+        connection: Connection::by_their_clock(link, offset_secs),
+    };
+    run_state(
+        &link.mac_id,
+        &link.device_id,
+        library,
+        None,
+        me,
+        &[],
+        &mut transport,
+    )
+}
+
 pub(crate) fn run_state(
     mac_id: &str,
     device_id: &str,

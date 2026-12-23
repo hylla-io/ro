@@ -117,9 +117,9 @@ export const commands = {
 	 *  The assistant for a Space with `tab` in front: availability, the page chip and
 	 *  the whole conversation.
 	 */
-	pageAssistStatus: (space: string, tab: string | null) => __TAURI_INVOKE<PageAssistStatusV1>("page_assist_status", { space, tab }),
+	pageAssistStatus: (space: string, tab: string | null) => __TAURI_INVOKE<PageAssistStatusV1_Serialize>("page_assist_status", { space, tab }),
 	/**  Sends a message. Admission only; the reply arrives as events. */
-	pageAssistAsk: (request: PageAssistAskV1) => __TAURI_INVOKE<PageAssistAskResponseV1>("page_assist_ask", { request }),
+	pageAssistAsk: (request: PageAssistAskV1) => __TAURI_INVOKE<PageAssistAskResponseV1_Serialize>("page_assist_ask", { request }),
 	/**  Stops the Space's running reply; nothing more is sent or applied. */
 	pageAssistStop: (space: string) => __TAURI_INVOKE<boolean>("page_assist_stop", { space }),
 	/**  Brings cite `n` of a reply into view on its page. */
@@ -131,7 +131,7 @@ export const commands = {
 	/**  Continues a paused reply after the person used the page; it reads again. */
 	pageAssistResume: (conversation: string, reply: number) => __TAURI_INVOKE<boolean>("page_assist_resume", { conversation, reply }),
 	/**  Starts the Work a reply offered. */
-	pageAssistContinue: (conversation: string, reply: number, block: number) => __TAURI_INVOKE<PageAssistContinueV1>("page_assist_continue", { conversation, reply, block }),
+	pageAssistContinue: (conversation: string, reply: number, block: number) => __TAURI_INVOKE<PageAssistContinueV1_Serialize>("page_assist_continue", { conversation, reply, block }),
 	/**  Starts a new conversation in the Space; the old one stays in history. */
 	pageAssistNew: (space: string) => __TAURI_INVOKE<boolean>("page_assist_new", { space }),
 	/**  Past conversations of the Space's profile, newest first. */
@@ -141,7 +141,7 @@ export const commands = {
 	/**  Deletes a conversation. */
 	pageAssistDelete: (space: string, conversation: string) => __TAURI_INVOKE<boolean>("page_assist_delete", { space, conversation }),
 	/**  The person picks an element on the tab; resolves when they pick or cancel. */
-	pageAssistPick: (space: string, tab: string) => __TAURI_INVOKE<PageAssistPickResponseV1>("page_assist_pick", { space, tab }),
+	pageAssistPick: (space: string, tab: string) => __TAURI_INVOKE<PageAssistPickResponseV1_Serialize>("page_assist_pick", { space, tab }),
 	/**  Ends a pick in progress. */
 	pageAssistPickCancel: (tab: string) => __TAURI_INVOKE<boolean>("page_assist_pick_cancel", { tab }),
 	/**  Detaches a picked element and removes its outline. */
@@ -600,12 +600,22 @@ export const commands = {
 	 *  its language's own hour cycle.
 	 */
 	systemClock24h: () => __TAURI_INVOKE<boolean | null>("system_clock_24h"),
-	updateStatus: () => __TAURI_INVOKE<({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason?: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never } | null>("update_status"),
+	updateStatus: () => __TAURI_INVOKE<({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason?: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never } |
+/**
+ *  The check was not sent: ro's own requests are paused while a SOCKS
+ *  proxy is set in Settings.
+ */
+({ state: "proxyPaused" }) & { retry_reason?: never; version?: never } | null>("update_status"),
 	/**
 	 *  Checks for a newer release and downloads it. Returns the resulting status;
 	 *  a check already in flight, or an update already waiting, is reported as is.
 	 */
-	updateCheck: () => __TAURI_INVOKE<({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason?: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never } | null>("update_check"),
+	updateCheck: () => __TAURI_INVOKE<({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason?: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never } |
+/**
+ *  The check was not sent: ro's own requests are paused while a SOCKS
+ *  proxy is set in Settings.
+ */
+({ state: "proxyPaused" }) & { retry_reason?: never; version?: never } | null>("update_check"),
 	/**  Installs the parked update and relaunches through the orderly shutdown. */
 	updateRelaunch: () => __TAURI_INVOKE<boolean>("update_relaunch"),
 	/**  Closes ro as a quit does, then starts it again. */
@@ -937,7 +947,7 @@ export const events = {
 	resourceChanged: makeEvent<ResourceChanged>("resource-changed"),
 	roImportProgress: makeEvent<ImportJobView>("ro:import-progress"),
 	roKeymapChanged: makeEvent<KeymapChanged>("ro:keymap-changed"),
-	roPageAssistChanged: makeEvent<PageAssistChanged>("ro:page-assist-changed"),
+	roPageAssistChanged: makeEvent<PageAssistChanged_Deserialize>("ro:page-assist-changed"),
 	roSwipe: makeEvent<SwipeScroll>("ro:swipe"),
 	roVoiceChanged: makeEvent<VoiceChanged>("ro:voice-changed"),
 	roVoiceLevels: makeEvent<VoiceLevels>("ro:voice-levels"),
@@ -1301,7 +1311,12 @@ export type BlockerSiteView = {
  *  Stable package-refresh failure category. Endpoint, parser, and native
  *  strings are intentionally never forwarded to privileged JavaScript.
  */
-export type BlockerSourceFailure = "transport" | "metadata" | "clock" | "manifest" | "target" | "license" | "rollback" | "storage" | "catalog" | "internal";
+export type BlockerSourceFailure = "transport" |
+/**
+ *  Nothing was sent: ro's own requests are paused while a SOCKS proxy
+ *  is set in Settings.
+ */
+"proxy_paused" | "metadata" | "clock" | "manifest" | "target" | "license" | "rollback" | "storage" | "catalog" | "internal";
 
 /**
  *  Exact authenticated identities for source-package transition diagnostics.
@@ -2419,7 +2434,9 @@ export type OperationProcessed = OperationDisposition;
  */
 export type OperationReason = "mutation_applied" |
 /**  The address went to a mini window, so the main window stays behind. */
-"opened_in_mini" | "state_unchanged" | "invalid_scope" | "no_focused_window" | "item_limit_reached" | "invalid_input" | "history_unavailable" | "layout_unavailable" | "unsupported_command" | "native_dispatch_rejected" | "native_work_pending" | "discard_completion_pending" | "store_work_pending" | "store_admission_rejected" | "store_conflict" | "store_outcome_unknown" | "store_reconciliation_failed" | "content_policy_apply_failed" | "content_policy_source_unavailable" | "content_policy_source_refresh_pending" | "content_policy_source_refresh_failed" | "content_policy_sources_refreshed" | "profile_deletion_policy_rejected" | "profile_deletion_in_progress" | "profile_deletion_completed" |
+"opened_in_mini" | "state_unchanged" | "invalid_scope" | "no_focused_window" | "item_limit_reached" | "invalid_input" | "history_unavailable" | "layout_unavailable" | "unsupported_command" | "native_dispatch_rejected" | "native_work_pending" | "discard_completion_pending" | "store_work_pending" | "store_admission_rejected" | "store_conflict" | "store_outcome_unknown" | "store_reconciliation_failed" | "content_policy_apply_failed" | "content_policy_source_unavailable" | "content_policy_source_refresh_pending" | "content_policy_source_refresh_failed" | "content_policy_sources_refreshed" |
+/**  Blocking is off in every profile, so ro downloads no filter lists. */
+"content_policy_sources_not_wanted" | "profile_deletion_policy_rejected" | "profile_deletion_in_progress" | "profile_deletion_completed" |
 /**  Work and AI features are switched off. */
 "feature_disabled";
 
@@ -2433,9 +2450,18 @@ export type OperationReason = "mutation_applied" |
 export type OperationStatus = { state: "unknown" } | { state: "pending" } | { state: "processed"; disposition: OperationDisposition };
 
 /**  Admission only: the reply arrives as events. */
-export type PageAssistAskResponseV1 = {
+export type PageAssistAskResponseV1 = PageAssistAskResponseV1_Serialize | PageAssistAskResponseV1_Deserialize;
+
+/**  Admission only: the reply arrives as events. */
+export type PageAssistAskResponseV1_Deserialize = {
 	reply: number | null,
-	fault: PageAssistFaultV1 | null,
+	fault: PageAssistFaultV1_Deserialize | null,
+};
+
+/**  Admission only: the reply arrives as events. */
+export type PageAssistAskResponseV1_Serialize = {
+	reply: number | null,
+	fault: PageAssistFaultV1_Serialize | null,
 };
 
 export type PageAssistAskV1 = {
@@ -2483,14 +2509,27 @@ export type PageAssistAvailabilityV1 = "ready" |
 "unavailable";
 
 /**  One block of a reply, in order. */
-export type PageAssistBlockV1 =
+export type PageAssistBlockV1 = PageAssistBlockV1_Serialize | PageAssistBlockV1_Deserialize;
+
+/**  One block of a reply, in order. */
+export type PageAssistBlockV1_Deserialize =
 /**
  *  Markdown (paragraphs, emphasis, lists, inline code, http links) with
  *  cite marks; grows through `text` events while the reply streams.
  */
-{ kind: "text"; text: string; cites: PageAssistCiteV1[] } |
+({ kind: "text"; text: string; cites: PageAssistCiteV1[] }) & { destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tab?: never; tabs?: never } |
 /**  Item cards; `tab` is the page their marks are on. */
-{ kind: "items"; tab: string; items: PageAssistItemV1[] } | { kind: "opened"; tabs: PageAssistOpenedV1[] } | { kind: "steps"; steps: PageAssistStepV1[] } | { kind: "search"; destination: string; query: string; state: PageAssistStepStateV1 } | { kind: "paused"; reason: PageAssistPauseV1 } | { kind: "style"; style: PageStyleProposalV1 } | { kind: "handoff"; handoff: PageAssistHandoffV1 };
+({ kind: "items"; tab: string; items: PageAssistItemV1[] }) & { cites?: never; destination?: never; handoff?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tabs?: never; text?: never } | ({ kind: "opened"; tabs: PageAssistOpenedV1[] }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tab?: never; text?: never } | ({ kind: "steps"; steps: PageAssistStepV1[] }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; style?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "search"; destination: string; query: string; state: PageAssistStepStateV1 }) & { cites?: never; handoff?: never; items?: never; reason?: never; steps?: never; style?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "paused"; reason: PageAssistPauseV1 }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; state?: never; steps?: never; style?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "style"; style: PageStyleProposalV1 }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "handoff"; handoff: PageAssistHandoffV1_Deserialize }) & { cites?: never; destination?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tab?: never; tabs?: never; text?: never };
+
+/**  One block of a reply, in order. */
+export type PageAssistBlockV1_Serialize =
+/**
+ *  Markdown (paragraphs, emphasis, lists, inline code, http links) with
+ *  cite marks; grows through `text` events while the reply streams.
+ */
+({ kind: "text"; text: string; cites: PageAssistCiteV1[] }) & { destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tab?: never; tabs?: never } |
+/**  Item cards; `tab` is the page their marks are on. */
+({ kind: "items"; tab: string; items: PageAssistItemV1[] }) & { cites?: never; destination?: never; handoff?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tabs?: never; text?: never } | ({ kind: "opened"; tabs: PageAssistOpenedV1[] }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tab?: never; text?: never } | ({ kind: "steps"; steps: PageAssistStepV1[] }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; style?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "search"; destination: string; query: string; state: PageAssistStepStateV1 }) & { cites?: never; handoff?: never; items?: never; reason?: never; steps?: never; style?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "paused"; reason: PageAssistPauseV1 }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; state?: never; steps?: never; style?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "style"; style: PageStyleProposalV1 }) & { cites?: never; destination?: never; handoff?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; tab?: never; tabs?: never; text?: never } | ({ kind: "handoff"; handoff: PageAssistHandoffV1_Serialize }) & { cites?: never; destination?: never; items?: never; query?: never; reason?: never; state?: never; steps?: never; style?: never; tab?: never; tabs?: never; text?: never };
 
 /**  What a Work handoff brings along. */
 export type PageAssistBringKindV1 = "task" | "note" | "tab" | "repository" | "folder" |
@@ -2514,17 +2553,36 @@ export type PageAssistBringV1 = {
 };
 
 /**  One change to an assistant conversation. */
-export type PageAssistChanged = PageAssistChangedV1;
+export type PageAssistChanged = PageAssistChanged_Serialize | PageAssistChanged_Deserialize;
 
 /**  Payload of `ro:page-assist-changed`. */
-export type PageAssistChangedV1 = {
+export type PageAssistChangedV1 = PageAssistChangedV1_Serialize | PageAssistChangedV1_Deserialize;
+
+/**  Payload of `ro:page-assist-changed`. */
+export type PageAssistChangedV1_Deserialize = {
 	space: string,
 	conversation: string,
 	/**  The message the event belongs to; 0 for conversation-wide events. */
 	reply: number,
 	seq: number,
-	kind: PageAssistEventV1,
+	kind: PageAssistEventV1_Deserialize,
 };
+
+/**  Payload of `ro:page-assist-changed`. */
+export type PageAssistChangedV1_Serialize = {
+	space: string,
+	conversation: string,
+	/**  The message the event belongs to; 0 for conversation-wide events. */
+	reply: number,
+	seq: number,
+	kind: PageAssistEventV1_Serialize,
+};
+
+/**  One change to an assistant conversation. */
+export type PageAssistChanged_Deserialize = PageAssistChangedV1_Deserialize;
+
+/**  One change to an assistant conversation. */
+export type PageAssistChanged_Serialize = PageAssistChangedV1_Serialize;
 
 /**
  *  One numbered source on a page. `excerpt` is the page's own words
@@ -2543,16 +2601,36 @@ export type PageAssistCiteV1 = {
 };
 
 /**  "Continue in Work" result: the new Work's id, or why it did not start. */
-export type PageAssistContinueV1 = {
+export type PageAssistContinueV1 = PageAssistContinueV1_Serialize | PageAssistContinueV1_Deserialize;
+
+/**  "Continue in Work" result: the new Work's id, or why it did not start. */
+export type PageAssistContinueV1_Deserialize = {
 	work: string | null,
-	fault: PageAssistFaultV1 | null,
+	fault: PageAssistFaultV1_Deserialize | null,
 };
 
-export type PageAssistConversationV1 = {
+/**  "Continue in Work" result: the new Work's id, or why it did not start. */
+export type PageAssistContinueV1_Serialize = {
+	work: string | null,
+	fault: PageAssistFaultV1_Serialize | null,
+};
+
+export type PageAssistConversationV1 = PageAssistConversationV1_Serialize | PageAssistConversationV1_Deserialize;
+
+export type PageAssistConversationV1_Deserialize = {
 	id: string,
 	/**  Named from its first message; null until then. */
 	title: string | null,
-	messages: PageAssistMessageV1[],
+	messages: PageAssistMessageV1_Deserialize[],
+	/**  The last event sequence folded into this snapshot. */
+	seq: number,
+};
+
+export type PageAssistConversationV1_Serialize = {
+	id: string,
+	/**  Named from its first message; null until then. */
+	title: string | null,
+	messages: PageAssistMessageV1_Serialize[],
 	/**  The last event sequence folded into this snapshot. */
 	seq: number,
 };
@@ -2573,72 +2651,173 @@ export type PageAssistDecisionV1 = "approve" | "decline";
  *  One change to a conversation, in `seq` order. On `invalidated`, read
  *  `page_assist_status` again.
  */
-export type PageAssistEventV1 =
+export type PageAssistEventV1 = PageAssistEventV1_Serialize | PageAssistEventV1_Deserialize;
+
+/**
+ *  One change to a conversation, in `seq` order. On `invalidated`, read
+ *  `page_assist_status` again.
+ */
+export type PageAssistEventV1_Deserialize =
 /**
  *  A message joined the conversation: the person's, then the reply's
  *  starting snapshot.
  */
-{ type: "message"; message: PageAssistMessageV1 } | { type: "phase"; phase: PageAssistPhaseV1 | null } |
+({ type: "message"; message: PageAssistMessageV1_Deserialize }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "phase"; phase: PageAssistPhaseV1 | null }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; state?: never; title?: never; value?: never } |
 /**  Appends to the text block at `block`, creating it when it is next. */
-{ type: "text"; block: number; delta: string } |
+({ type: "text"; block: number; delta: string }) & { cites?: never; cost?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
 /**  The text block's cites so far. */
-{ type: "cites"; block: number; cites: PageAssistCiteV1[] } |
+({ type: "cites"; block: number; cites: PageAssistCiteV1[] }) & { cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
 /**  Sets the block at `block`: replaces it, or appends it when it is next. */
-{ type: "block"; block: number; value: PageAssistBlockV1 } | { type: "state"; state: PageAssistReplyStateV1 } |
+({ type: "block"; block: number; value: PageAssistBlockV1_Deserialize }) & { cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never } | ({ type: "state"; state: PageAssistReplyStateV1 }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; title?: never; value?: never } |
 /**
  *  The reply finished. `cost` may still be confirming; a later `cost`
  *  event replaces it.
  */
-{ type: "done"; cost: PageAssistCostV1 | null } | { type: "cost"; cost: PageAssistCostV1 } | { type: "failed"; fault: PageAssistFaultV1 } | { type: "cancelled" } |
+({ type: "done"; cost: PageAssistCostV1 | null }) & { block?: never; cites?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "cost"; cost: PageAssistCostV1 }) & { block?: never; cites?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "failed"; fault: PageAssistFaultV1_Deserialize }) & { block?: never; cites?: never; cost?: never; delta?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "cancelled" }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
 /**  Replies up to and including `reply` no longer jump to their pages. */
-{ type: "inert" } |
+({ type: "inert" }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
 /**  The conversation was titled from its first message. */
-{ type: "titled"; title: string } |
+({ type: "titled"; title: string }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; value?: never } |
 /**  The conversation changed shape (new, opened, deleted, AI off). */
-{ type: "invalidated" };
+({ type: "invalidated" }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never };
+
+/**
+ *  One change to a conversation, in `seq` order. On `invalidated`, read
+ *  `page_assist_status` again.
+ */
+export type PageAssistEventV1_Serialize =
+/**
+ *  A message joined the conversation: the person's, then the reply's
+ *  starting snapshot.
+ */
+({ type: "message"; message: PageAssistMessageV1_Serialize }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "phase"; phase: PageAssistPhaseV1 | null }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; state?: never; title?: never; value?: never } |
+/**  Appends to the text block at `block`, creating it when it is next. */
+({ type: "text"; block: number; delta: string }) & { cites?: never; cost?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
+/**  The text block's cites so far. */
+({ type: "cites"; block: number; cites: PageAssistCiteV1[] }) & { cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
+/**  Sets the block at `block`: replaces it, or appends it when it is next. */
+({ type: "block"; block: number; value: PageAssistBlockV1_Serialize }) & { cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never } | ({ type: "state"; state: PageAssistReplyStateV1 }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; title?: never; value?: never } |
+/**
+ *  The reply finished. `cost` may still be confirming; a later `cost`
+ *  event replaces it.
+ */
+({ type: "done"; cost: PageAssistCostV1 | null }) & { block?: never; cites?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "cost"; cost: PageAssistCostV1 }) & { block?: never; cites?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "failed"; fault: PageAssistFaultV1_Serialize }) & { block?: never; cites?: never; cost?: never; delta?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } | ({ type: "cancelled" }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
+/**  Replies up to and including `reply` no longer jump to their pages. */
+({ type: "inert" }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never } |
+/**  The conversation was titled from its first message. */
+({ type: "titled"; title: string }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; value?: never } |
+/**  The conversation changed shape (new, opened, deleted, AI off). */
+({ type: "invalidated" }) & { block?: never; cites?: never; cost?: never; delta?: never; fault?: never; message?: never; phase?: never; state?: never; title?: never; value?: never };
 
 /**  Why a message could not start or finish. Closed; never provider or page text. */
-export type PageAssistFaultV1 = { reason: "ai_off" } | { reason: "private" } | { reason: "not_web" } | { reason: "sensitive" } | { reason: "no_model" } | { reason: "loading" } | { reason: "unsupported" } |
+export type PageAssistFaultV1 = PageAssistFaultV1_Serialize | PageAssistFaultV1_Deserialize;
+
+/**  Why a message could not start or finish. Closed; never provider or page text. */
+export type PageAssistFaultV1_Deserialize = ({ reason: "ai_off" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "private" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "not_web" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "sensitive" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "no_model" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "loading" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "unsupported" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  The conversation is still answering. */
-{ reason: "busy" } |
+({ reason: "busy" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  The message is empty, too long, or names something that is gone. */
-{ reason: "invalid" } |
+({ reason: "invalid" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  Nothing is selected on the page. */
-{ reason: "no_selection" } |
+({ reason: "no_selection" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  The page could not be read. */
-{ reason: "unreadable" } |
+({ reason: "unreadable" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  The page navigated or closed while the reply needed it. */
-{ reason: "page_changed" } |
+({ reason: "page_changed" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  The model answered with nothing usable. */
-{ reason: "no_answer" } |
+({ reason: "no_answer" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  A page step did not take effect as expected. */
-{ reason: "step_failed" } |
+({ reason: "step_failed" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  The reply reached its limit of steps or time. */
-{ reason: "too_long" } |
+({ reason: "too_long" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**  The model stopped making progress or exceeded the call's overall cap. */
-{ reason: "timed_out" } |
+({ reason: "timed_out" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
 /**
  *  The model call failed. `retry_after_ms` is set for `rate_limited`
  *  when the provider said when to retry.
  */
-{ reason: "model"; fault: WorkModelFaultV1; retry_after_ms: number | null } | { reason: "unavailable" };
+{ reason: "model"; fault: WorkModelFaultV1; retry_after_ms: number | null;
+/**
+ *  Nothing was sent: ro's own requests are paused while a SOCKS
+ *  proxy is set in Settings. `fault` stays `unreachable`, so a stored
+ *  reply still reads in a build without this field.
+ */
+proxy_paused?: boolean } | ({ reason: "unavailable" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never };
 
-export type PageAssistHandoffStateV1 =
+/**  Why a message could not start or finish. Closed; never provider or page text. */
+export type PageAssistFaultV1_Serialize = ({ reason: "ai_off" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "private" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "not_web" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "sensitive" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "no_model" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "loading" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } | ({ reason: "unsupported" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  The conversation is still answering. */
+({ reason: "busy" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  The message is empty, too long, or names something that is gone. */
+({ reason: "invalid" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  Nothing is selected on the page. */
+({ reason: "no_selection" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  The page could not be read. */
+({ reason: "unreadable" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  The page navigated or closed while the reply needed it. */
+({ reason: "page_changed" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  The model answered with nothing usable. */
+({ reason: "no_answer" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  A page step did not take effect as expected. */
+({ reason: "step_failed" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  The reply reached its limit of steps or time. */
+({ reason: "too_long" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**  The model stopped making progress or exceeded the call's overall cap. */
+({ reason: "timed_out" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never } |
+/**
+ *  The model call failed. `retry_after_ms` is set for `rate_limited`
+ *  when the provider said when to retry.
+ */
+{ reason: "model"; fault: WorkModelFaultV1; retry_after_ms: number | null;
+/**
+ *  Nothing was sent: ro's own requests are paused while a SOCKS
+ *  proxy is set in Settings. `fault` stays `unreachable`, so a stored
+ *  reply still reads in a build without this field.
+ */
+proxy_paused?: boolean } | ({ reason: "unavailable" }) & { fault?: never; proxy_paused?: never; retry_after_ms?: never };
+
+export type PageAssistHandoffStateV1 = PageAssistHandoffStateV1_Serialize | PageAssistHandoffStateV1_Deserialize;
+
+export type PageAssistHandoffStateV1_Deserialize =
 /**  Waits for Continue in Work. */
-{ state: "offered" } | { state: "starting" } |
+({ state: "offered" }) & { fault?: never; work?: never } | ({ state: "starting" }) & { fault?: never; work?: never } |
 /**  Work is running; `work` opens it. */
-{ state: "started"; work: string } | { state: "dismissed" } | { state: "failed"; fault: PageAssistFaultV1 };
+({ state: "started"; work: string }) & { fault?: never } | ({ state: "dismissed" }) & { fault?: never; work?: never } | ({ state: "failed"; fault: PageAssistFaultV1_Deserialize }) & { work?: never };
+
+export type PageAssistHandoffStateV1_Serialize =
+/**  Waits for Continue in Work. */
+({ state: "offered" }) & { fault?: never; work?: never } | ({ state: "starting" }) & { fault?: never; work?: never } |
+/**  Work is running; `work` opens it. */
+({ state: "started"; work: string }) & { fault?: never } | ({ state: "dismissed" }) & { fault?: never; work?: never } | ({ state: "failed"; fault: PageAssistFaultV1_Serialize }) & { work?: never };
 
 /**
  *  A task better done in Work, as the reply proposes it. Nothing runs before
  *  the person continues.
  */
-export type PageAssistHandoffV1 = {
+export type PageAssistHandoffV1 = PageAssistHandoffV1_Serialize | PageAssistHandoffV1_Deserialize;
+
+/**
+ *  A task better done in Work, as the reply proposes it. Nothing runs before
+ *  the person continues.
+ */
+export type PageAssistHandoffV1_Deserialize = {
 	title: string,
 	/**  One line on what Work will do. */
 	summary: string,
 	brings: PageAssistBringV1[],
-	state: PageAssistHandoffStateV1,
+	state: PageAssistHandoffStateV1_Deserialize,
+};
+
+/**
+ *  A task better done in Work, as the reply proposes it. Nothing runs before
+ *  the person continues.
+ */
+export type PageAssistHandoffV1_Serialize = {
+	title: string,
+	/**  One line on what Work will do. */
+	summary: string,
+	brings: PageAssistBringV1[],
+	state: PageAssistHandoffStateV1_Serialize,
 };
 
 export type PageAssistHistoryV1 = {
@@ -2664,9 +2843,17 @@ export type PageAssistItemV1 = {
 };
 
 /**  One message of a conversation. */
-export type PageAssistMessageV1 = { kind: "person"; id: number; text: string; suggestion: PageAssistSuggestionV1 | null; attachments: PageAssistAttachmentV1[] } | { kind: "reply"; id: number; state: PageAssistReplyStateV1; phase: PageAssistPhaseV1 | null; blocks: PageAssistBlockV1[]; cost: PageAssistCostV1 | null; fault: PageAssistFaultV1 | null;
+export type PageAssistMessageV1 = PageAssistMessageV1_Serialize | PageAssistMessageV1_Deserialize;
+
+/**  One message of a conversation. */
+export type PageAssistMessageV1_Deserialize = ({ kind: "person"; id: number; text: string; suggestion: PageAssistSuggestionV1 | null; attachments: PageAssistAttachmentV1[] }) & { blocks?: never; cost?: never; fault?: never; inert?: never; phase?: never; state?: never } | ({ kind: "reply"; id: number; state: PageAssistReplyStateV1; phase: PageAssistPhaseV1 | null; blocks: PageAssistBlockV1_Deserialize[]; cost: PageAssistCostV1 | null; fault: PageAssistFaultV1_Deserialize | null;
 /**  The pages it read changed since; its cites no longer jump. */
-inert: boolean };
+inert: boolean }) & { attachments?: never; suggestion?: never; text?: never };
+
+/**  One message of a conversation. */
+export type PageAssistMessageV1_Serialize = ({ kind: "person"; id: number; text: string; suggestion: PageAssistSuggestionV1 | null; attachments: PageAssistAttachmentV1[] }) & { blocks?: never; cost?: never; fault?: never; inert?: never; phase?: never; state?: never } | ({ kind: "reply"; id: number; state: PageAssistReplyStateV1; phase: PageAssistPhaseV1 | null; blocks: PageAssistBlockV1_Serialize[]; cost: PageAssistCostV1 | null; fault: PageAssistFaultV1_Serialize | null;
+/**  The pages it read changed since; its cites no longer jump. */
+inert: boolean }) & { attachments?: never; suggestion?: never; text?: never };
 
 /**  The model the conversation uses, as the composer names it. */
 export type PageAssistModelV1 = {
@@ -2726,9 +2913,24 @@ export type PageAssistPhaseV1 =
  *  `page_assist_pick` result: the picked element, or none when the person
  *  cancelled (`fault` null) or picking could not start.
  */
-export type PageAssistPickResponseV1 = {
+export type PageAssistPickResponseV1 = PageAssistPickResponseV1_Serialize | PageAssistPickResponseV1_Deserialize;
+
+/**
+ *  `page_assist_pick` result: the picked element, or none when the person
+ *  cancelled (`fault` null) or picking could not start.
+ */
+export type PageAssistPickResponseV1_Deserialize = {
 	pick: PageAssistPickV1 | null,
-	fault: PageAssistFaultV1 | null,
+	fault: PageAssistFaultV1_Deserialize | null,
+};
+
+/**
+ *  `page_assist_pick` result: the picked element, or none when the person
+ *  cancelled (`fault` null) or picking could not start.
+ */
+export type PageAssistPickResponseV1_Serialize = {
+	pick: PageAssistPickV1 | null,
+	fault: PageAssistFaultV1_Serialize | null,
 };
 
 /**
@@ -2751,7 +2953,13 @@ export type PageAssistReplyStateV1 = "working" |
  *  Everything the panel needs for a Space and the tab in front. Read on
  *  open, on tab or Space switch, and after `invalidated`.
  */
-export type PageAssistStatusV1 = {
+export type PageAssistStatusV1 = PageAssistStatusV1_Serialize | PageAssistStatusV1_Deserialize;
+
+/**
+ *  Everything the panel needs for a Space and the tab in front. Read on
+ *  open, on tab or Space switch, and after `invalidated`.
+ */
+export type PageAssistStatusV1_Deserialize = {
 	version: number,
 	space: string,
 	tab: string | null,
@@ -2766,7 +2974,29 @@ export type PageAssistStatusV1 = {
 	can_pick: boolean,
 	/**  At least one of this site's page styles is on. */
 	styled: boolean,
-	conversation: PageAssistConversationV1,
+	conversation: PageAssistConversationV1_Deserialize,
+};
+
+/**
+ *  Everything the panel needs for a Space and the tab in front. Read on
+ *  open, on tab or Space switch, and after `invalidated`.
+ */
+export type PageAssistStatusV1_Serialize = {
+	version: number,
+	space: string,
+	tab: string | null,
+	/**  Whether the tab in front can be attached. */
+	availability: PageAssistAvailabilityV1,
+	page: PageAssistPageV1 | null,
+	model: PageAssistModelV1 | null,
+	suggestions: PageAssistSuggestionV1[],
+	/**  The start of what is selected on the page, when anything is. */
+	selection: string | null,
+	/**  Elements can be picked on this page. */
+	can_pick: boolean,
+	/**  At least one of this site's page styles is on. */
+	styled: boolean,
+	conversation: PageAssistConversationV1_Serialize,
 };
 
 /**  Why a step did not run or did not take. */
@@ -4033,6 +4263,11 @@ export type SyncOwnRoom = {
 	pages: number,
 	/**  Its last share, when there is one. */
 	share: SyncShareState | null,
+	/**
+	 *  The name of the sign-in set it uses, when it uses one. A share
+	 *  makes a new set of that name, signed out: sign-ins never sync.
+	 */
+	sign_ins: string | null,
 };
 
 /**  What a removal did. */
@@ -4111,6 +4346,16 @@ export type SyncRooms = {
 	claimed: boolean,
 	/**  That computer's name, when it gave one. */
 	claimed_by: string | null,
+	/**
+	 *  Pages in the keeper's rooms here that its rooms cannot hold, such
+	 *  as a file: they stay only on this computer.
+	 */
+	pages_only_here: number,
+	/**
+	 *  Phones and tablets linked to this computer: they show the rooms this
+	 *  computer shows, the keeper's too while it uses them.
+	 */
+	phones: number,
 };
 
 /**
@@ -4553,9 +4798,19 @@ export type UpdateRetryReason = "previousInstallIncomplete" | "workNotSaved" | "
 
 export type UpdateStatus = UpdateStatus_Serialize | UpdateStatus_Deserialize;
 
-export type UpdateStatus_Deserialize = ({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never };
+export type UpdateStatus_Deserialize = ({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never } |
+/**
+ *  The check was not sent: ro's own requests are paused while a SOCKS
+ *  proxy is set in Settings.
+ */
+({ state: "proxyPaused" }) & { retry_reason?: never; version?: never };
 
-export type UpdateStatus_Serialize = ({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason?: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never };
+export type UpdateStatus_Serialize = ({ state: "unavailable" }) & { retry_reason?: never; version?: never } | ({ state: "idle" }) & { retry_reason?: never; version?: never } | ({ state: "checking" }) & { retry_reason?: never; version?: never } | ({ state: "upToDate" }) & { retry_reason?: never; version?: never } | ({ state: "downloading" }) & { retry_reason?: never; version?: never } | { state: "ready"; version: string; retry_reason?: UpdateRetryReason | null } | ({ state: "manualInstall"; version: string }) & { retry_reason?: never } | ({ state: "installing" }) & { retry_reason?: never; version?: never } | ({ state: "failed" }) & { retry_reason?: never; version?: never } |
+/**
+ *  The check was not sent: ro's own requests are paused while a SOCKS
+ *  proxy is set in Settings.
+ */
+({ state: "proxyPaused" }) & { retry_reason?: never; version?: never };
 
 /**  A take moved on. `text` is set once, when it is done. */
 export type VoiceChanged = {
@@ -4579,7 +4834,12 @@ export type VoiceFaultV1 = "microphone_denied" | "recognition_denied" | "no_micr
  */
 "dictation_off" |
 /**  No engine can run: nothing on this device and no key. */
-"no_engine" | "key_refused" | "out_of_credit" | "rate_limited" | "offline" | "provider_down" | "too_long" | "busy" | "unavailable";
+"no_engine" | "key_refused" | "out_of_credit" | "rate_limited" | "offline" | "provider_down" | "too_long" | "busy" | "unavailable" |
+/**
+ *  Nothing was sent: ro's own requests are paused while a SOCKS proxy
+ *  is set in Settings.
+ */
+"proxy_paused";
 
 /**
  *  Input levels in percent, one per 40 ms of audio, oldest first; they
@@ -6931,7 +7191,12 @@ export type WorkModelsFaultV1 =
 /**  The request was malformed (an unknown model, a bad address). */
 "invalid" |
 /**  Models are unavailable in this build or profile. */
-"unavailable";
+"unavailable" |
+/**
+ *  Nothing was sent: ro's own requests are paused while a SOCKS proxy
+ *  is set in Settings.
+ */
+"proxy_paused";
 
 /**  A narrow readiness contract for the Work composer. Only a missing lead blocks. */
 export type WorkModelsReadyV1 = {
@@ -8172,7 +8437,12 @@ export type WorkServerOutcomeV1 = "ready" |
 /**  It did not answer in time. */
 "timeout" |
 /**  It answered outside the protocol or closed. */
-"failed";
+"failed" |
+/**
+ *  Nothing was sent: ro's own requests are paused while a SOCKS proxy
+ *  is set in Settings.
+ */
+"proxy_paused";
 
 export type WorkServerRowV1 = {
 	server: WorkServerV1,

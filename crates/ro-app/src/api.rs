@@ -1124,9 +1124,19 @@ impl fmt::Debug for FaviconProberAttachment {
     }
 }
 
-/// Told the proxy chosen in ro, or `None` for the system's: when
-/// attached, then on every change.
-pub type AppProxyReport = Arc<dyn Fn(Option<ro_core::proxy::ProxyServer>) + Send + Sync>;
+/// What the shell knows of the proxy chosen in ro.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AppProxyReading {
+    /// The stored setting: the proxy chosen in ro, or `None` for the
+    /// system's.
+    Read(Option<ro_core::proxy::ProxyServer>),
+    /// The stored setting could not be read yet. Any proxy may be set, so
+    /// ro's own requests wait until it is read.
+    Unread,
+}
+
+/// Told the proxy setting: when attached, then on every change.
+pub type AppProxyReport = Arc<dyn Fn(AppProxyReading) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct AppProxyAttachment(pub AppProxyReport);

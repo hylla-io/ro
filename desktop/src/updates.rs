@@ -34,6 +34,9 @@ pub(crate) enum UpdateStatus {
     },
     Installing,
     Failed,
+    /// The check was not sent: ro's own requests are paused while a SOCKS
+    /// proxy is set in Settings.
+    ProxyPaused,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
@@ -119,6 +122,7 @@ impl Updates {
             UpdateStatus::Idle
             | UpdateStatus::UpToDate
             | UpdateStatus::Failed
+            | UpdateStatus::ProxyPaused
             | UpdateStatus::ManualInstall { .. } => {
                 *state = Some(UpdateStatus::Checking);
                 Ok(())
@@ -171,11 +175,21 @@ async fn run_check(app: &tauri::AppHandle) -> UpdateStatus {
         Ok(status) => status,
         Err(error) => {
             write_diagnostic(format_args!("updates: {error}"));
-            UpdateStatus::Failed
+            check_failed(&error)
         }
     };
     updates.set(next.clone());
     next
+}
+
+/// What a failed check shows: the proxy when it paused the check, so the
+/// person reads why, else the plain failure.
+fn check_failed(error: &str) -> UpdateStatus {
+    if outbound::is_paused(error) {
+        UpdateStatus::ProxyPaused
+    } else {
+        UpdateStatus::Failed
+    }
 }
 
 /// Checks on native's own schedule, unless the person turned automatic
@@ -531,7 +545,7 @@ pub(crate) fn restore(app: &tauri::AppHandle, directory: &std::path::Path) {
                 write_diagnostic(format_args!(
                     "updates: recovery release check failed: {error}"
                 ));
-                updates.set(UpdateStatus::Failed);
+                updates.set(check_failed(&error));
             }
         }
     });
@@ -829,6 +843,21 @@ mod tests {
         }
         updates.set(UpdateStatus::Failed);
         assert_eq!(updates.begin_check(true), Ok(()));
+        updates.set(UpdateStatus::ProxyPaused);
+        assert_eq!(updates.begin_check(true), Ok(()));
         assert_eq!(updates.begin_check(false), Err(UpdateStatus::Unavailable));
+    }
+
+    #[test]
+    fn a_check_the_proxy_paused_names_the_proxy() {
+        assert_eq!(
+            check_failed(outbound::PAUSED_MESSAGE),
+            UpdateStatus::ProxyPaused
+        );
+        assert_eq!(check_failed("error sending request"), UpdateStatus::Failed);
+        assert_eq!(
+            serde_json::to_value(UpdateStatus::ProxyPaused).unwrap(),
+            serde_json::json!({ "state": "proxyPaused" })
+        );
     }
 }

@@ -45,7 +45,7 @@ export async function refresh(): Promise<void> {
 }
 
 function idle(state: UpdateStatus["state"]) {
-  return state === "idle" || state === "upToDate" || state === "failed";
+  return state === "idle" || state === "upToDate" || state === "failed" || state === "proxyPaused";
 }
 
 async function settleCheck(read: number) {

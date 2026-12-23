@@ -18,6 +18,9 @@ const models = (label: string): FaultFix => ({ label, command: "settings.ai" });
 /** Every way a reply can end early, said as the person can act on it. */
 export function faultView(reason: PageAssistFaultV1): FaultView {
   if (reason.reason !== "model") return pageFault(reason.reason);
+  // Nothing was sent; it goes once the proxy setting changes.
+  if (reason.proxy_paused)
+    return { message: m.proxy_own_requests_paused(), fix: null, retry: "now" };
   const view = modelFault(reason.fault);
   return reason.retry_after_ms === null
     ? view

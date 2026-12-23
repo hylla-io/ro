@@ -133,6 +133,9 @@ pub enum WorkServerOutcomeV1 {
     Timeout,
     /// It answered outside the protocol or closed.
     Failed,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy
+    /// is set in Settings.
+    ProxyPaused,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq, Type)]

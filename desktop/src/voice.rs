@@ -69,6 +69,9 @@ pub(crate) enum VoiceFaultV1 {
     TooLong,
     Busy,
     Unavailable,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy
+    /// is set in Settings.
+    ProxyPaused,
 }
 
 /// A take moved on. `text` is set once, when it is done.
@@ -207,7 +210,8 @@ mod product {
             WorkModelError::Unauthorized | WorkModelError::MissingKey => VoiceFaultV1::KeyRefused,
             WorkModelError::OverBudget => VoiceFaultV1::OutOfCredit,
             WorkModelError::RateLimited { .. } => VoiceFaultV1::RateLimited,
-            WorkModelError::Network | WorkModelError::ProxyPaused => VoiceFaultV1::Offline,
+            WorkModelError::Network => VoiceFaultV1::Offline,
+            WorkModelError::ProxyPaused => VoiceFaultV1::ProxyPaused,
             WorkModelError::Overloaded => VoiceFaultV1::ProviderDown,
             WorkModelError::ContextTooLong => VoiceFaultV1::TooLong,
             _ => VoiceFaultV1::Unavailable,
@@ -959,6 +963,15 @@ mod tests {
             VoiceFaultV1::RateLimited
         );
         assert_eq!(fault(WorkModelError::BadRequest), VoiceFaultV1::Unavailable);
+        // Under a SOCKS proxy nothing was sent: not "check your connection".
+        assert_ne!(
+            fault(WorkModelError::ProxyPaused),
+            fault(WorkModelError::Network)
+        );
+        assert_eq!(
+            fault(WorkModelError::ProxyPaused),
+            VoiceFaultV1::ProxyPaused
+        );
         for engine in [
             VoiceEngineV1::OnDevice,
             VoiceEngineV1::OpenAi,

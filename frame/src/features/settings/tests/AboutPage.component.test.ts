@@ -118,6 +118,19 @@ test("a failed check says so and can be tried again", async () => {
   await expect.element(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
 });
 
+test("a check a SOCKS proxy paused says why and can be tried again", async () => {
+  native.status = { state: "idle" };
+  native.check.mockResolvedValueOnce({ state: "proxyPaused" });
+  const screen = await render(AboutPage);
+  await screen.getByRole("button", { name: "Check now" }).click();
+  await expect
+    .element(
+      screen.getByText("ro's own requests are paused while a SOCKS proxy is set in Settings."),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
+});
+
 test("a development build only says that updates are off", async () => {
   native.status = { state: "unavailable" };
   const screen = await render(AboutPage);

@@ -47,6 +47,7 @@ pub use auth::{AuthAnswer, AuthDetails};
 pub use downloads::{DownloadAnswer, DownloadItem, DownloadRequest};
 pub use page_script::PageScript;
 pub use runtime::{ExtensionSpec, Grants, LoadedExtension, Runtime};
+pub use socket::{set_socket_route, SocketRoute};
 
 /// WebKit's extension runtime requires macOS 15.4 or later.
 pub fn supported() -> bool {

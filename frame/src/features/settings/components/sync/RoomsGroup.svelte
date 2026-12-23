@@ -16,7 +16,9 @@
    * another; the keeper itself never sees it.
    */
   let rooms = $state.raw<SyncRooms | null>(null);
-  let asking = $state<"use" | "stop" | null>(null);
+  let asking = $state<"use" | "stop" | "share" | null>(null);
+  /** The room a share is asked about: one that uses a sign-in set. */
+  let askedRoom = $state.raw<SyncOwnRoom | null>(null);
   let answering = $state(false);
   let sharing = $state<string | null>(null);
   let refused = $state<{ id: string; text: string } | null>(null);
@@ -97,6 +99,27 @@
     (rooms?.on ? stopButton : useButton)?.focus();
   }
 
+  /**
+   * Shares at once, but for a room that uses a sign-in set: its sign-ins
+   * never go, so that is said first and the person chooses.
+   */
+  function askToShare(room: SyncOwnRoom) {
+    if (sharing) return;
+    if (!room.sign_ins) {
+      void share(room);
+      return;
+    }
+    askedRoom = room;
+    asking = "share";
+  }
+
+  async function confirmShare() {
+    const room = askedRoom;
+    asking = null;
+    askedRoom = null;
+    if (room) await share(room);
+  }
+
   async function share(room: SyncOwnRoom) {
     if (sharing) return;
     sharing = room.id;
@@ -162,6 +185,50 @@
     count === 1
       ? m.sync_rooms_use_body_one({ name })
       : m.sync_rooms_use_body({ name, count: String(count) });
+
+  /** Phones linked here show what this computer shows: the keeper's rooms too. */
+  const phonesLine = (count: number) =>
+    count === 1
+      ? m.sync_rooms_use_phones_one({ name })
+      : m.sync_rooms_use_phones({ name, count: String(count) });
+
+  const onlyHere = (count: number) =>
+    count === 1
+      ? m.sync_rooms_only_here_one({ name })
+      : m.sync_rooms_only_here({ name, count: String(count) });
+
+  /** With no room of its own left, the keeper's rooms stay here as its own. */
+  const noneOwn = $derived(!!rooms?.on && rooms.own.length === 0);
+
+  const waitingLine = (count: number) => {
+    if (noneOwn)
+      return count === 1
+        ? m.sync_rooms_stop_none_waiting_one({ name })
+        : m.sync_rooms_stop_none_waiting({ name, count: String(count) });
+    return count === 1
+      ? m.sync_rooms_stop_waiting_one({ name })
+      : m.sync_rooms_stop_waiting({ name, count: String(count) });
+  };
+
+  const dialogTitle = $derived(
+    asking === "stop"
+      ? m.sync_rooms_stop_title({ name })
+      : asking === "share" && askedRoom
+        ? m.sync_rooms_share_title({ room: askedRoom.name, name })
+        : m.sync_rooms_use_title({ name }),
+  );
+
+  const dialogBody = $derived.by(() => {
+    if (asking === "stop")
+      return noneOwn ? m.sync_rooms_stop_body_none({ name }) : m.sync_rooms_stop_body({ name });
+    if (asking === "share" && askedRoom)
+      return m.sync_rooms_share_sign_ins({
+        room: askedRoom.name,
+        set: askedRoom.sign_ins ?? "",
+        name,
+      });
+    return useBody(rooms?.own.length ?? 0);
+  });
 </script>
 
 {#if rooms?.offered}
@@ -194,6 +261,9 @@
       {/if}
     </div>
     <p class="claimed" role="status">{claim}</p>
+    {#if rooms.on && rooms.pages_only_here > 0}
+      <p class="only-here">{onlyHere(rooms.pages_only_here)}</p>
+    {/if}
   </SettingsGroup>
 
   {#if rooms.on && rooms.own.length > 0}
@@ -216,7 +286,7 @@
                 aria-label={m.sync_rooms_share_label({ room: room.name, name })}
                 pending={sharing === room.id}
                 disabled={!!sharing}
-                onclick={() => void share(room)}
+                onclick={() => askToShare(room)}
               >
                 {m.sync_rooms_share()}
               </Button>
@@ -232,33 +302,47 @@
     bind:open={
       () => asking !== null,
       (open) => {
-        if (!open && !answering) asking = null;
+        if (!open && !answering) {
+          asking = null;
+          askedRoom = null;
+        }
       }
     }
-    title={asking === "stop" ? m.sync_rooms_stop_title({ name }) : m.sync_rooms_use_title({ name })}
-    description={asking === "stop" ? m.sync_rooms_stop_body({ name }) : useBody(rooms.own.length)}
+    title={dialogTitle}
+    description={dialogBody}
   >
     <form
       onsubmit={(event) => {
         event.preventDefault();
-        void setOn(asking === "use");
+        if (asking === "share") void confirmShare();
+        else void setOn(asking === "use");
       }}
     >
       {#if asking === "use"}
         <p class="more">{m.sync_rooms_use_more({ name })}</p>
-      {:else if rooms.pending > 0}
-        <p class="more">
-          {rooms.pending === 1
-            ? m.sync_rooms_stop_waiting_one({ name })
-            : m.sync_rooms_stop_waiting({ name, count: String(rooms.pending) })}
-        </p>
+        {#if rooms.phones > 0}<p class="more">{phonesLine(rooms.phones)}</p>{/if}
+      {:else if asking === "stop"}
+        {#if rooms.pending > 0}<p class="more">{waitingLine(rooms.pending)}</p>{/if}
+        {#if rooms.pages_only_here > 0 && !noneOwn}
+          <p class="more">{m.sync_rooms_stop_pages_here()}</p>
+        {/if}
       {/if}
       <footer>
-        <Button disabled={answering} onclick={() => (asking = null)}>
+        <Button
+          disabled={answering}
+          onclick={() => {
+            asking = null;
+            askedRoom = null;
+          }}
+        >
           {m.sync_computer_cancel()}
         </Button>
         <Button type="submit" variant="primary" pending={answering}>
-          {asking === "stop" ? m.sync_rooms_stop_confirm() : m.sync_rooms_use_confirm({ name })}
+          {asking === "stop"
+            ? m.sync_rooms_stop_confirm()
+            : asking === "share"
+              ? m.sync_rooms_share()
+              : m.sync_rooms_use_confirm({ name })}
         </Button>
       </footer>
     </form>
@@ -348,6 +432,14 @@
 
   .claimed:not(:empty) {
     padding: 0 18px 12px 58px;
+  }
+
+  .only-here {
+    margin: 0;
+    padding: 0 18px 12px 58px;
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    line-height: 1.5;
   }
 
   .more {

@@ -22,8 +22,8 @@ vi.mock("$shared/ipc/bindings", async () => {
   });
 });
 
-const desk: SyncOwnRoom = { id: "desk", name: "Desk", pages: 3, share: null };
-const garden: SyncOwnRoom = { id: "garden", name: "Garden", pages: 1, share: null };
+const desk: SyncOwnRoom = { id: "desk", name: "Desk", pages: 3, share: null, sign_ins: null };
+const garden: SyncOwnRoom = { id: "garden", name: "Garden", pages: 1, share: null, sign_ins: null };
 
 const rooms = (overrides: Partial<SyncRooms> = {}): SyncRooms => ({
   offered: true,
@@ -35,6 +35,8 @@ const rooms = (overrides: Partial<SyncRooms> = {}): SyncRooms => ({
   own: [desk, garden],
   claimed: false,
   claimed_by: null,
+  pages_only_here: 0,
+  phones: 0,
   ...overrides,
 });
 
@@ -232,4 +234,119 @@ test("with no claim the status says nothing", async () => {
   await render(RoomsGroup);
   await expect.element(page.getByText("This computer shows the rooms my-mac keeps.")).toBeVisible();
   await expect.element(page.getByRole("status")).toHaveTextContent("");
+});
+
+test("turning it on says that the phones linked here show the keeper's rooms too", async () => {
+  native.rooms.mockResolvedValue(rooms({ phones: 2 }));
+  const screen = await render(RoomsGroup);
+  await page.getByRole("button", { name: "Use my-mac’s rooms on this computer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Use my-mac’s rooms on this computer?" });
+  await expect
+    .element(
+      dialog.getByText(
+        "The 2 phones and tablets linked to this computer then show my-mac’s rooms too.",
+      ),
+    )
+    .toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  screen.unmount();
+
+  native.rooms.mockResolvedValue(rooms({ phones: 1 }));
+  const one = await render(RoomsGroup);
+  await page.getByRole("button", { name: "Use my-mac’s rooms on this computer" }).click();
+  await expect
+    .element(
+      page.getByText("The phone or tablet linked to this computer then shows my-mac’s rooms too."),
+    )
+    .toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  one.unmount();
+
+  // No phone here: nothing is said of phones.
+  native.rooms.mockResolvedValue(rooms());
+  await render(RoomsGroup);
+  await page.getByRole("button", { name: "Use my-mac’s rooms on this computer" }).click();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.element(page.getByText(/linked to this computer/u)).not.toBeInTheDocument();
+});
+
+test("a room that uses a sign-in set says what happens to its sign-ins before it is shared", async () => {
+  const work = { ...desk, sign_ins: "Work" };
+  native.rooms.mockResolvedValue(rooms({ on: true, reach: "ok", own: [work, garden] }));
+  await render(RoomsGroup);
+  const shareDesk = page.getByRole("button", { name: "Share Desk with my-mac" });
+  await pressTab();
+  await pressTab();
+  await expect.element(shareDesk).toHaveFocus();
+  await userPress();
+  const dialog = page.getByRole("dialog", { name: "Share Desk with my-mac?" });
+  await expect
+    .element(
+      dialog.getByText(
+        "Desk uses the sign-ins “Work”. Sign-ins never leave a computer. The shared room gets a new set named “Work”, so it starts signed out, here and on my-mac.",
+      ),
+    )
+    .toBeVisible();
+  expect(native.share).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(native.share).not.toHaveBeenCalled();
+  await expect.element(shareDesk).toHaveFocus();
+
+  native.share.mockResolvedValueOnce({
+    kind: "sent",
+    rooms: rooms({ on: true, reach: "ok", own: [{ ...work, share: "waiting" }, garden] }),
+  });
+  await userPress();
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  expect(native.share).toHaveBeenCalledWith("desk");
+  await expect.element(page.getByText("Sharing Desk with my-mac.")).toBeInTheDocument();
+
+  // A room with no set is shared at once, as before.
+  native.share.mockResolvedValueOnce({ kind: "refused", reason: "failed" });
+  await page.getByRole("button", { name: "Share Garden with my-mac" }).click();
+  expect(native.share).toHaveBeenLastCalledWith("garden");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("stopping with no room of its own says the keeper's rooms stay here as its own", async () => {
+  native.rooms.mockResolvedValue(rooms({ on: true, reach: "unreachable", pending: 2, own: [] }));
+  await render(RoomsGroup);
+  await page.getByRole("button", { name: "Stop using my-mac’s rooms" }).click();
+  const dialog = page.getByRole("dialog", { name: "Stop using my-mac’s rooms?" });
+  await expect
+    .element(
+      dialog.getByText(
+        "This computer has no rooms of its own, so my-mac’s rooms stay here as its own. Changes to them no longer go to my-mac. If you use its rooms again, you get them as my-mac keeps them.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(
+      dialog.getByText("2 changes have not reached my-mac. They stay only on this computer."),
+    )
+    .toBeVisible();
+  await expect.element(dialog.getByText(/move to your first room/u)).not.toBeInTheDocument();
+  native.use.mockResolvedValueOnce(rooms({ on: false, own: [desk] }));
+  await dialog.getByRole("button", { name: "Stop using" }).click();
+  expect(native.use).toHaveBeenCalledWith(false);
+});
+
+test("pages only this computer keeps in the keeper's rooms are named, and where they go", async () => {
+  native.rooms.mockResolvedValue(rooms({ on: true, reach: "ok", pages_only_here: 2 }));
+  await render(RoomsGroup);
+  await expect
+    .element(
+      page.getByText(
+        "2 pages stay only on this computer. Only web pages can be kept in a room that my-mac keeps.",
+      ),
+    )
+    .toBeVisible();
+  await page.getByRole("button", { name: "Stop using my-mac’s rooms" }).click();
+  await expect
+    .element(
+      page
+        .getByRole("dialog")
+        .getByText("Pages that only this computer keeps open in your first room here."),
+    )
+    .toBeVisible();
 });

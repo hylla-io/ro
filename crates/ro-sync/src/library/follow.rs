@@ -96,6 +96,9 @@ impl Reach {
                 Self::Refused
             }
             SyncError::MacSyncOff => Self::SyncOff,
+            // Two clocks far apart (`SyncError::Clock`) read as this too:
+            // the keeper still lets this computer in, and Settings says
+            // which clock is off.
             _ => Self::Failed,
         }
     }
@@ -152,6 +155,49 @@ pub struct Following {
     pub last_ok: Option<i64>,
 }
 
+/// Whether the keeper's rooms can hold `page`: a web page. Another, such
+/// as a file on this computer, stays only here.
+fn holds(page: &LibItem) -> bool {
+    super::valid_web_url(&page.url)
+}
+
+/// `space` without the pages the keeper's rooms cannot hold.
+fn held(space: &LibSpace) -> LibSpace {
+    LibSpace {
+        essentials: space
+            .essentials
+            .iter()
+            .filter(|p| holds(p))
+            .cloned()
+            .collect(),
+        pinned: space.pinned.iter().filter(|p| holds(p)).cloned().collect(),
+        ..space.clone()
+    }
+}
+
+/// `list` from the keeper with the pages of `here` (the same list as the
+/// browser shows it) that only this computer keeps, each after the page it
+/// followed here.
+fn with_pages_here(mut list: Vec<LibItem>, here: &[LibItem]) -> Vec<LibItem> {
+    let mut after: Option<&str> = None;
+    for page in here {
+        if holds(page) {
+            after = Some(page.id.as_str());
+            continue;
+        }
+        let at = match after {
+            None => 0,
+            Some(id) => list
+                .iter()
+                .position(|held| held.id == id)
+                .map_or(list.len(), |at| at + 1),
+        };
+        list.insert(at, page.clone());
+        after = Some(page.id.as_str());
+    }
+    list
+}
+
 fn ids<'a>(spaces: impl IntoIterator<Item = &'a LibSpace>) -> HashSet<String> {
     spaces.into_iter().map(|space| space.id.clone()).collect()
 }
@@ -186,6 +232,27 @@ impl Following {
     /// The edits that wait for the keeper.
     pub fn pending(&self) -> usize {
         self.library.queue.len()
+    }
+
+    /// Pages in the keeper's rooms here that its rooms cannot hold, such as
+    /// a file on this computer: they stay only on this computer.
+    pub fn pages_only_here(&self, rooms: &Library) -> usize {
+        if !self.on {
+            return 0;
+        }
+        self.keepers_spaces(rooms)
+            .flat_map(|space| space.essentials.iter().chain(&space.pinned))
+            .filter(|page| !holds(page))
+            .count()
+    }
+
+    /// The rooms in `rooms` that are the keeper's: every one but this
+    /// computer's own.
+    fn keepers_spaces<'a>(&'a self, rooms: &'a Library) -> impl Iterator<Item = &'a LibSpace> {
+        rooms
+            .spaces
+            .iter()
+            .filter(|space| !self.own_rooms.contains(&space.id))
     }
 
     /// Starts showing the rooms of `keeper`. `rooms` is what the browser
@@ -225,7 +292,10 @@ impl Following {
     /// person's last edits are queued first, and the queue stays for the
     /// next time. The keeper's rooms leave; their open tabs go to this
     /// computer's first room, and sign-in sets stay, so nothing signs out.
-    /// With no room of its own left, the browser keeps what it shows.
+    /// A page only this computer keeps in them opens in that room too.
+    /// With no room of its own left, the browser keeps what it shows, now
+    /// this computer's own, as after Start over: the keeper is forgotten
+    /// here, with what waited for it, which can no longer be sent.
     pub fn stop(&mut self, rooms: &Library, open: &[OpenTab]) -> (Library, Vec<OpenTab>) {
         if self.on {
             self.note(rooms, open);
@@ -240,8 +310,22 @@ impl Following {
             .cloned()
             .collect();
         let Some(home) = spaces.first().map(|space| space.id.clone()) else {
+            *self = Self::default();
             return (rooms.clone(), open.to_vec());
         };
+        let pages_here = rooms
+            .spaces
+            .iter()
+            .filter(|space| !own.contains(space.id.as_str()))
+            .flat_map(|space| space.essentials.iter().chain(&space.pinned))
+            .filter(|page| !holds(page))
+            .map(|page| OpenTab {
+                space: home.clone(),
+                item: LibItem {
+                    folder: None,
+                    ..page.clone()
+                },
+            });
         let open = open
             .iter()
             .map(|tab| OpenTab {
@@ -252,6 +336,7 @@ impl Following {
                 },
                 item: tab.item.clone(),
             })
+            .chain(pages_here)
             .collect();
         (
             Library {
@@ -273,7 +358,7 @@ impl Following {
                 .spaces
                 .iter()
                 .filter(|space| !own.contains(space.id.as_str()))
-                .cloned()
+                .map(held)
                 .collect(),
             logins: rooms.logins.as_ref().map(|sets| {
                 sets.iter()
@@ -330,6 +415,17 @@ impl Following {
         self.own_rooms.retain(|id| here.contains(id));
         let view = self.library.view();
         let in_view = ids(&view.spaces);
+        // A room the keeper holds is its own, never this computer's too: a
+        // computer that kept the keeper's rooms as its own (Start over, or
+        // off with no room of its own) shows each once when it follows again.
+        self.own_rooms.retain(|id| !in_view.contains(id));
+        let view_sets: HashSet<&str> = view
+            .login_sets()
+            .iter()
+            .map(|set| set.id.as_str())
+            .collect();
+        self.own_sets.retain(|id| !view_sets.contains(id.as_str()));
+        let own_before: HashSet<String> = self.own_rooms.iter().cloned().collect();
         let waiting: HashSet<&str> = self
             .shares
             .iter()
@@ -344,11 +440,25 @@ impl Following {
             })
             .map(|share| (share.room.clone(), share.copy.clone()))
             .collect();
+        // A page the keeper's rooms cannot hold stays here, where its person
+        // put it: the browser holds it, and nothing else does.
+        let here: HashMap<&str, &LibSpace> = rooms
+            .spaces
+            .iter()
+            .map(|space| (space.id.as_str(), space))
+            .collect();
         let keeper: Vec<LibSpace> = view
             .spaces
             .iter()
             .filter(|space| !waiting.contains(space.id.as_str()))
-            .cloned()
+            .map(|space| match here.get(space.id.as_str()) {
+                Some(shown) if !own_before.contains(space.id.as_str()) => LibSpace {
+                    essentials: with_pages_here(space.essentials.clone(), &shown.essentials),
+                    pinned: with_pages_here(space.pinned.clone(), &shown.pinned),
+                    ..space.clone()
+                },
+                _ => space.clone(),
+            })
             .collect();
         let own: HashSet<&str> = self.own_rooms.iter().map(String::as_str).collect();
         let mut spaces = Vec::new();
@@ -824,7 +934,10 @@ pub fn stop(state: &Arc<Mutex<Following>>, host: &dyn FollowHost) -> Result<(), 
     // Off all the same. A browser that could not take every room out
     // keeps them; turning this on again finds them the keeper's, by their
     // ids.
-    lock(state).stop(&Library::default(), &[]);
+    let mut following = lock(state);
+    following.on = false;
+    following.shown = None;
+    drop(following);
     shown.map(|_| ())
 }
 
@@ -843,23 +956,33 @@ pub fn share(
 
 /// One exchange with the keeper over its link, on a copy of the library,
 /// so edits made meanwhile wait for the next one. `kind` is what this
-/// computer is ("Mac").
+/// computer is ("Mac"). The request is stamped by the keeper's clock:
+/// `offset_secs` from this one, as the household last learned it
+/// ([`crate::sidecar::KeptLink::offset_secs`]).
 pub fn exchange(
     state: &Arc<Mutex<Following>>,
     link: &PairingLink,
+    offset_secs: i64,
     kind: Option<&str>,
     now: i64,
 ) -> Result<(), SyncError> {
-    exchange_by(state, now, |library| {
-        client::sync_state(link, library, None, Introduction { kind, name: None }, &[])
+    exchange_by(state, now, offset_secs, |library, offset_secs| {
+        client::sync_state_by_their_clock(
+            link,
+            offset_secs,
+            library,
+            Introduction { kind, name: None },
+        )
     })
 }
 
-/// [`exchange`] by any way of reaching the keeper.
+/// [`exchange`] by any way of reaching the keeper: `call` asks it with
+/// the library and the seconds to add to this clock.
 pub(crate) fn exchange_by(
     state: &Arc<Mutex<Following>>,
     now: i64,
-    call: impl FnOnce(&mut PhoneLibrary) -> Result<StateSync, SyncError>,
+    offset_secs: i64,
+    mut call: impl FnMut(&mut PhoneLibrary, i64) -> Result<StateSync, SyncError>,
 ) -> Result<(), SyncError> {
     let (mut copy, sent) = {
         let following = lock(state);
@@ -868,7 +991,12 @@ pub(crate) fn exchange_by(
         }
         (following.library.clone(), following.library.queued_ids())
     };
-    let answer = call(&mut copy);
+    let mut answer = call(&mut copy, offset_secs);
+    // Its time came signed by it: stamp by it and ask once more, as the
+    // household exchange does. The refused request changed nothing there.
+    if let Err(SyncError::Clock { now: theirs }) = answer {
+        answer = call(&mut copy, theirs.saturating_sub(now));
+    }
     let mut following = lock(state);
     match answer {
         Ok(StateSync::Synced { report, .. }) => {
@@ -894,6 +1022,7 @@ pub fn round(
     state: &Arc<Mutex<Following>>,
     host: &dyn FollowHost,
     link: &PairingLink,
+    offset_secs: i64,
     kind: Option<&str>,
     now: i64,
 ) -> Result<(), SyncError> {
@@ -902,7 +1031,7 @@ pub fn round(
     }
     // A browser not up yet shows nothing to settle; the exchange still goes.
     let _ = settle(state, host);
-    let exchanged = exchange(state, link, kind, now);
+    let exchanged = exchange(state, link, offset_secs, kind, now);
     let _ = settle(state, host);
     exchanged
 }

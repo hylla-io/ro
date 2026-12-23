@@ -147,23 +147,30 @@ fn tick(asked: &mut Option<Instant>) {
     let due =
         since.is_none_or(|since| since >= every) || (edits_wait && reach != Reach::Unreachable);
     if due {
-        if let Some(link) = keeper.and_then(|keeper| link_to(&sidecar, &keeper)) {
+        if let Some((link, offset_secs)) = keeper.and_then(|keeper| link_to(&sidecar, &keeper)) {
             *asked = Some(Instant::now());
-            let _ = follow::exchange(state, &link, Some(own_model()), ro_sync::auth::now_unix());
+            let _ = follow::exchange(
+                state,
+                &link,
+                offset_secs,
+                Some(own_model()),
+                ro_sync::auth::now_unix(),
+            );
             let _ = follow::settle(state, &host);
         }
     }
     save();
 }
 
-/// The link this computer keeps to computer `keeper` (its link's id).
-fn link_to(sidecar: &Sidecar, keeper: &str) -> Option<PairingLink> {
+/// The link this computer keeps to computer `keeper` (its link's id), and
+/// the seconds its clock is ahead of this one, as the household learned.
+fn link_to(sidecar: &Sidecar, keeper: &str) -> Option<(PairingLink, i64)> {
     sidecar
         .kept_links()
         .ok()?
         .into_iter()
         .find(|kept| kept.link.mac_id == keeper)
-        .map(|kept| kept.link)
+        .map(|kept| (kept.link, kept.offset_secs))
 }
 
 /// The computer that keeps the rooms, when this one joined it: its link and
@@ -318,6 +325,9 @@ pub(crate) struct SyncOwnRoom {
     pub(crate) pages: u32,
     /// Its last share, when there is one.
     pub(crate) share: Option<SyncShareState>,
+    /// The name of the sign-in set it uses, when it uses one. A share
+    /// makes a new set of that name, signed out: sign-ins never sync.
+    pub(crate) sign_ins: Option<String>,
 }
 
 /// What Settings shows of the keeper's rooms on a computer that joined
@@ -344,6 +354,12 @@ pub(crate) struct SyncRooms {
     pub(crate) claimed: bool,
     /// That computer's name, when it gave one.
     pub(crate) claimed_by: Option<String>,
+    /// Pages in the keeper's rooms here that its rooms cannot hold, such
+    /// as a file: they stay only on this computer.
+    pub(crate) pages_only_here: u32,
+    /// Phones and tablets linked to this computer: they show the rooms this
+    /// computer shows, the keeper's too while it uses them.
+    pub(crate) phones: u32,
 }
 
 fn pages(space: &ro_sync::library::LibSpace) -> u32 {
@@ -362,6 +378,13 @@ fn view_of(following: &Following, keeper: Option<String>, rooms: Option<&Library
                     id: space.id.clone(),
                     name: space.name.clone(),
                     pages: pages(space),
+                    sign_ins: space.login.as_ref().and_then(|set| {
+                        rooms
+                            .login_sets()
+                            .iter()
+                            .find(|held| held.id == *set)
+                            .map(|held| held.name.clone())
+                    }),
                     share: following
                         .shares
                         .iter()
@@ -390,7 +413,33 @@ fn view_of(following: &Following, keeper: Option<String>, rooms: Option<&Library
         own,
         claimed: false,
         claimed_by: None,
+        pages_only_here: rooms
+            .map(|rooms| following.pages_only_here(rooms))
+            .map_or(0, |count| u32::try_from(count).unwrap_or(u32::MAX)),
+        phones: 0,
     }
+}
+
+/// How many of the `linked` devices are phones or tablets: every one that
+/// is no computer.
+fn phones_of(linked: &[String], is_computer: impl Fn(&str) -> bool) -> u32 {
+    let phones = linked.iter().filter(|id| !is_computer(id)).count();
+    u32::try_from(phones).unwrap_or(u32::MAX)
+}
+
+/// The phones and tablets linked to this computer.
+fn phones_here(sidecar: &Sidecar) -> u32 {
+    let Ok(devices) = sidecar.devices() else {
+        return 0;
+    };
+    let linked: Vec<String> = devices
+        .into_iter()
+        .filter(|device| device.linked())
+        .map(|device| device.id)
+        .collect();
+    let set: std::collections::HashSet<String> = linked.iter().cloned().collect();
+    let computers = sync_household::view(sidecar, &set).computers;
+    phones_of(&linked, |id| computers.contains_key(id))
 }
 
 fn rooms_now() -> SyncRooms {
@@ -411,12 +460,15 @@ fn rooms_now() -> SyncRooms {
         // Joined none, or keeps the rooms itself.
         return SyncRooms::default();
     };
-    shown(
-        &following,
-        (&link.mac_id, name),
-        |followed| link_name(&sidecar, followed),
-        rooms.as_ref(),
-    )
+    SyncRooms {
+        phones: phones_here(&sidecar),
+        ..shown(
+            &following,
+            (&link.mac_id, name),
+            |followed| link_name(&sidecar, followed),
+            rooms.as_ref(),
+        )
+    }
 }
 
 /// What Settings shows when the household names `claimant` (its link's id

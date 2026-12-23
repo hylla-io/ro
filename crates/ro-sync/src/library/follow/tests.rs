@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use ro_core::protection::{Choice, ProtectionOption, RoomProtection};
@@ -323,24 +324,27 @@ impl Keeper {
     }
 
     fn exchange(&self, state: &Arc<Mutex<Following>>) -> Result<(), SyncError> {
-        exchange_by(state, NOW, |library| {
-            if self.asleep {
-                return Err(SyncError::Unreachable);
-            }
-            let mut transport = InProcess { keeper: self };
-            client::run_state(
-                &self.sidecar.mac_id().unwrap(),
-                &self.device,
-                library,
-                None,
-                Introduction {
-                    kind: Some("Mac"),
-                    name: None,
-                },
-                &[],
-                &mut transport,
-            )
-        })
+        exchange_by(state, NOW, 0, |library, _| self.answer(library))
+    }
+
+    /// The keeper's answer to one state request, in process.
+    fn answer(&self, library: &mut PhoneLibrary) -> Result<StateSync, SyncError> {
+        if self.asleep {
+            return Err(SyncError::Unreachable);
+        }
+        let mut transport = InProcess { keeper: self };
+        client::run_state(
+            &self.sidecar.mac_id().unwrap(),
+            &self.device,
+            library,
+            None,
+            Introduction {
+                kind: Some("Mac"),
+                name: None,
+            },
+            &[],
+            &mut transport,
+        )
     }
 
     fn round(&self, state: &Arc<Mutex<Following>>, browser: &Browser) -> Result<(), SyncError> {
@@ -619,6 +623,135 @@ fn turning_it_off_returns_to_this_computers_rooms_with_nothing_lost() {
 }
 
 #[test]
+fn a_keeper_whose_clock_is_off_is_asked_again_by_its_signed_time() {
+    let keeper = Keeper::new();
+    let browser = Browser::new(own_rooms(), Vec::new());
+    let state = following(&keeper, &browser);
+    // The keeper's clock is ten minutes ahead: it refuses the first request
+    // with its time, signed, and takes the one stamped by it.
+    let mut stamped = Vec::new();
+    exchange_by(&state, NOW, 0, |library, offset| {
+        stamped.push(offset);
+        if offset == 600 {
+            keeper.answer(library)
+        } else {
+            Err(SyncError::Clock { now: NOW + 600 })
+        }
+    })
+    .unwrap();
+    assert_eq!(stamped, [0, 600]);
+    assert_eq!(state.lock().unwrap().reach, Reach::Ok);
+    settle(&state, &browser).unwrap();
+    assert_eq!(names(&browser.rooms()), ["Work", "Home", "Desk", "Garden"]);
+
+    // Refused twice: the clock is the matter, not this computer. It never
+    // reads as "no longer lets this computer in".
+    let mut asked = 0;
+    let answer = exchange_by(&state, NOW, 0, |_, _| {
+        asked += 1;
+        Err(SyncError::Clock { now: NOW + 600 })
+    });
+    assert!(matches!(answer, Err(SyncError::Clock { .. })));
+    assert_eq!(asked, 2, "asked once more, then not again");
+    assert_eq!(state.lock().unwrap().reach, Reach::Failed);
+}
+
+#[test]
+fn a_page_the_keepers_rooms_cannot_hold_stays_only_on_this_computer() {
+    let keeper = Keeper::new();
+    let browser = Browser::new(own_rooms(), Vec::new());
+    let state = following(&keeper, &browser);
+    keeper.round(&state, &browser).unwrap();
+    // The person keeps a file of this computer as an Essential in Work,
+    // between Mail and Docs, and a web page after it.
+    let file = item(70, "file:///Users/me/notes.html");
+    browser.change(|rooms| {
+        rooms.spaces[0].essentials.insert(1, file.clone());
+        rooms.spaces[0]
+            .essentials
+            .push(item(71, "https://later.example/"));
+    });
+    keeper.round(&state, &browser).unwrap();
+    let work = |library: &Library| {
+        library.spaces[0]
+            .essentials
+            .iter()
+            .map(|page| page.url.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        work(&browser.rooms()),
+        [
+            "https://mail.example/",
+            "file:///Users/me/notes.html",
+            "https://docs.example/",
+            "https://later.example/"
+        ],
+        "it stays where the person put it"
+    );
+    assert_eq!(
+        work(&keeper.host.library()),
+        [
+            "https://mail.example/",
+            "https://docs.example/",
+            "https://later.example/"
+        ],
+        "the web page goes; the file never does"
+    );
+    assert_eq!(state.lock().unwrap().pending(), 0, "nothing waits for it");
+    assert_eq!(state.lock().unwrap().pages_only_here(&browser.rooms()), 1);
+
+    // The keeper changes the room: the page here stays.
+    keeper.host.state.lock().unwrap().0.spaces[0].name = "Job".into();
+    keeper.round(&state, &browser).unwrap();
+    assert_eq!(names(&browser.rooms())[0], "Job");
+    assert!(browser.rooms().spaces[0].essentials.contains(&file));
+
+    // Off: the keeper's rooms leave, and the page is not lost: it is open
+    // in this computer's first room.
+    stop(&state, &browser).unwrap();
+    assert_eq!(names(&browser.rooms()), ["Desk", "Garden"]);
+    assert!(browser
+        .open()
+        .iter()
+        .any(|tab| tab.space == id(50) && tab.item == file));
+}
+
+#[test]
+fn turning_it_off_with_no_room_of_its_own_keeps_the_rooms_as_its_own() {
+    let keeper = Keeper::new();
+    let browser = Browser::new(
+        Library {
+            logins: Some(Vec::new()),
+            ..Library::default()
+        },
+        Vec::new(),
+    );
+    let state = following(&keeper, &browser);
+    keeper.round(&state, &browser).unwrap();
+    browser.change(|rooms| rooms.spaces[1].name = "House".into());
+    let mut keeper = keeper;
+    keeper.asleep = true;
+    let _ = keeper.round(&state, &browser);
+    assert_eq!(state.lock().unwrap().pending(), 1);
+
+    // As Start over does: what shows stays, now this computer's own, and
+    // the keeper is forgotten here, with what waited for it.
+    stop(&state, &browser).unwrap();
+    assert_eq!(names(&browser.rooms()), ["Work", "House"]);
+    assert_eq!(*state.lock().unwrap(), Following::default());
+
+    // On again later: each room shows once, never twice under one id.
+    keeper.asleep = false;
+    start(&state, &browser, &keeper.sidecar.mac_id().unwrap()).unwrap();
+    keeper.round(&state, &browser).unwrap();
+    let shown = browser.rooms();
+    assert_eq!(names(&shown), ["Work", "Home"], "the keeper's rooms");
+    let ids: HashSet<&str> = shown.spaces.iter().map(|space| space.id.as_str()).collect();
+    assert_eq!(ids.len(), shown.spaces.len());
+}
+
+#[test]
 fn what_is_kept_reads_back_and_a_file_that_does_not_read_starts_over() {
     let mut following = Following {
         on: true,
@@ -740,7 +873,38 @@ mod loopback {
         browser: &Browser,
         link: &PairingLink,
     ) -> Result<(), SyncError> {
-        super::super::round(state, browser, link, Some("Mac"), crate::auth::now_unix())
+        super::super::round(
+            state,
+            browser,
+            link,
+            0,
+            Some("Mac"),
+            crate::auth::now_unix(),
+        )
+    }
+
+    #[test]
+    fn a_computer_whose_clock_is_ten_minutes_off_still_uses_the_keepers_rooms() {
+        let studio = Studio::new();
+        let server = studio.listen();
+        let air_dir = tempfile::tempdir().unwrap();
+        let air = Sidecar::open(air_dir.path()).unwrap();
+        let kept = join(&studio, &server, &air);
+        let browser = Browser::new(own_rooms(), Vec::new());
+        let state = Arc::new(Mutex::new(Following::default()));
+        start(&state, &browser, &kept.mac_id).unwrap();
+        // Air stamps ten minutes behind Studio and has not learned it yet.
+        super::super::round(
+            &state,
+            &browser,
+            &kept,
+            -600,
+            Some("Mac"),
+            crate::auth::now_unix(),
+        )
+        .unwrap();
+        assert_eq!(state.lock().unwrap().reach, Reach::Ok);
+        assert_eq!(names(&browser.rooms()), ["Work", "Home", "Desk", "Garden"]);
     }
 
     #[test]

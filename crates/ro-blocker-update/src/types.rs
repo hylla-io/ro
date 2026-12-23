@@ -416,6 +416,9 @@ pub enum UnavailableReason {
 pub enum FailureKind {
     /// Fixed-origin transport failed or rejected a response.
     Transport,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy
+    /// is set in Settings.
+    ProxyPaused,
     /// TUF metadata failed authentication, rollback, size, or expiry checks.
     Metadata,
     /// The wall clock moved backward or outside the updater's admitted range.

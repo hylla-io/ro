@@ -889,7 +889,7 @@ where
             return Err((FailureKind::Internal, None));
         }
         let response = tokio::select! {
-            result=fetch(filter,if attempt==0 {validators.clone()}else{None})=>result.map_err(|e|(FailureKind::Transport,e.retry_after_seconds))?,
+            result=fetch(filter,if attempt==0 {validators.clone()}else{None})=>result.map_err(transport_failure)?,
             _=cancelled.changed()=>return Err((FailureKind::Internal,None)),
         };
         match response {
@@ -1009,6 +1009,19 @@ fn back_off(next: &mut Record, retry: Option<u64>, now: u64) {
         );
     }
     next.due = next_due(next);
+}
+
+/// A list that could not be fetched, and when to try again. A request the
+/// proxy setting paused is named as such, so the status can say why.
+fn transport_failure(
+    failure: ro_update_transport::official_filters::FilterFetchFailure,
+) -> (FailureKind, Option<u64>) {
+    let kind = if failure.proxy_paused {
+        FailureKind::ProxyPaused
+    } else {
+        FailureKind::Transport
+    };
+    (kind, failure.retry_after_seconds)
 }
 
 fn failed_refresh(
@@ -1393,6 +1406,30 @@ mod tests {
         assert_eq!(next.schedule[3].due, at + 8 * 3600);
         assert_eq!(next.schedule[0].due, at + DAY + next.jitter);
         assert_eq!(next.due, at + 7200);
+    }
+
+    #[test]
+    fn a_list_paused_by_a_socks_proxy_says_so() {
+        // Nothing was sent, so the status must name the proxy rather than
+        // a failed connection.
+        let (_dir, store, _package) = fixture();
+        let (_sender, mut cancelled) = watch::channel(false);
+        let mut fetch = |filter, _: Option<FilterValidators>| {
+            std::future::ready(if filter == OfficialFilter::UblockFilters {
+                Err(FilterFetchFailure {
+                    proxy_paused: true,
+                    retry_after_seconds: None,
+                })
+            } else {
+                Ok(FilterResponse::NotModified)
+            })
+        };
+        let result = runtime()
+            .block_on(fetch_sources(&store, &mut fetch, &mut cancelled, false))
+            .unwrap();
+        assert_eq!(result.failed.len(), 1);
+        assert_ne!(result.failed[0].1 .0, FailureKind::Transport);
+        assert_eq!(result.failed, [(2, (FailureKind::ProxyPaused, None))]);
     }
 
     #[test]

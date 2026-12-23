@@ -195,6 +195,20 @@ test("testing a stored key reports what the provider said", async () => {
     .toBeVisible();
 });
 
+test("a key test a SOCKS proxy paused says why", async () => {
+  await page.viewport(1100, 1200);
+  native.read.mockResolvedValue(models({ keys: { open_ai: "set" } }));
+  native.test.mockResolvedValue({ ...models({ keys: { open_ai: "set" } }), fault: "proxy_paused" });
+  const screen = await render(AiPage);
+  await screen.getByRole("button", { name: "Test" }).click();
+  await expect
+    .element(
+      screen.getByText("ro's own requests are paused while a SOCKS proxy is set in Settings."),
+    )
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("Check your connection");
+});
+
 test("a role follows Automatic until the person chooses a model", async () => {
   await page.viewport(1100, 1200);
   native.read.mockResolvedValue(

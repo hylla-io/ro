@@ -125,3 +125,38 @@ test.each(["pending", "unavailable"] as const)(
       );
   },
 );
+
+test("filter lists a SOCKS proxy paused say why", async () => {
+  const base = blocker.status();
+  vi.mocked(blocker.status).mockReturnValue({
+    ...base,
+    source_phase: "failed",
+    source_failure: "proxy_paused",
+  });
+  try {
+    const screen = await render(ProtectionControls);
+    await expect
+      .element(
+        screen.getByText("ro's own requests are paused while a SOCKS proxy is set in Settings."),
+      )
+      .toBeVisible();
+  } finally {
+    vi.mocked(blocker.status).mockReturnValue(base);
+  }
+});
+
+test("checking for lists with blocking off everywhere says that ro downloads none", async () => {
+  vi.mocked(blocker.refreshSources).mockResolvedValueOnce({
+    state: "processed",
+    disposition: {
+      operation_id: "refresh",
+      outcome: "rejected",
+      reason: "content_policy_sources_not_wanted",
+    },
+  });
+  const screen = await render(ProtectionControls);
+  await screen.getByRole("button", { name: "Check for updates" }).click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Blocking is off, so ro does not download lists.");
+});

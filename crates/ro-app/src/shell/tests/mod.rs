@@ -1356,6 +1356,8 @@ pub(crate) struct FakeStore {
     icon_ages: Mutex<std::collections::HashMap<String, i64>>,
     icons: Mutex<Vec<(String, Vec<u8>)>>,
     pub(super) reject_settings: std::sync::atomic::AtomicBool,
+    /// The proxy setting cannot be read, as a store that timed out.
+    pub(super) proxy_unreadable: std::sync::atomic::AtomicBool,
     settings: Mutex<std::collections::HashMap<String, String>>,
     work_disabled: std::sync::atomic::AtomicBool,
     pending_deletions: Mutex<Vec<PendingProfileDeletion>>,
@@ -1927,7 +1929,30 @@ impl Store for FakeStore {
         {
             return Some("false".into());
         }
+        if key.starts_with("network.proxy")
+            && self
+                .proxy_unreadable
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return None;
+        }
         self.settings.lock().unwrap().get(key).cloned()
+    }
+    /// Exact reads for the proxy setting only; every other key keeps the
+    /// port's default, so tests that rely on an unproven read are unchanged.
+    fn app_setting_readback(&self, key: &str) -> ro_core::ports::store::AppSettingReadback {
+        use ro_core::ports::store::AppSettingReadback as Readback;
+        if !key.starts_with("network.proxy")
+            || self
+                .proxy_unreadable
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Readback::Unavailable;
+        }
+        match self.settings.lock().unwrap().get(key) {
+            Some(value) => Readback::Value(value.clone()),
+            None => Readback::Missing,
+        }
     }
     fn set_app_setting(&self, key: String, value: String) -> bool {
         if self

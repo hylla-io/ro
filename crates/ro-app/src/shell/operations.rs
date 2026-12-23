@@ -969,13 +969,7 @@ impl Shell {
         }
         self.apply_protection_setting(&key, &value);
         if self.proxy.apply(&key, &value) {
-            let server = self.proxy.server();
-            let enabled = server.is_some();
-            self.engine.set_proxy(server);
-            self.proxy.report();
-            if enabled {
-                self.stop_network_favicon_probes();
-            }
+            self.proxy_in_force_changed();
         }
         if key == "tabs.automatic-pip" && value == "false" {
             self.engine.cancel_automatic_pip();

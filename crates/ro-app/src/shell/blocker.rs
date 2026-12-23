@@ -1375,6 +1375,14 @@ impl Shell {
                 self.schedule_pending_blocker_catalog_poll();
                 None
             }
+            // While no profile blocks, the worker downloads nothing and
+            // answers Busy; say so rather than that a refresh is pending.
+            BlockerCatalogRefreshDispatch::Busy if self.blocker.lists_wanted == Some(false) => {
+                Some(operation_result(
+                    OperationOutcome::Rejected,
+                    OperationReason::ContentPolicySourcesNotWanted,
+                ))
+            }
             BlockerCatalogRefreshDispatch::Busy => Some(operation_result(
                 OperationOutcome::Rejected,
                 OperationReason::ContentPolicySourceRefreshPending,
@@ -3618,6 +3626,7 @@ fn apply_catalog_status(view: &mut BlockerStatusView, catalog: BlockerCatalogSna
             BlockerSourcePhase::Failed,
             Some(match failure {
                 BlockerCatalogFailure::Transport => BlockerSourceFailure::Transport,
+                BlockerCatalogFailure::ProxyPaused => BlockerSourceFailure::ProxyPaused,
                 BlockerCatalogFailure::Metadata => BlockerSourceFailure::Metadata,
                 BlockerCatalogFailure::Clock => BlockerSourceFailure::Clock,
                 BlockerCatalogFailure::Manifest => BlockerSourceFailure::Manifest,

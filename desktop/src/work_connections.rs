@@ -767,6 +767,7 @@ pub(crate) async fn work_sign_in_connection(
                     outcome: match error {
                         McpError::Cancelled | McpError::Timeout => WorkServerOutcomeV1::Cancelled,
                         McpError::Unauthorized => WorkServerOutcomeV1::SignIn,
+                        McpError::ProxyPaused => WorkServerOutcomeV1::ProxyPaused,
                         _ => WorkServerOutcomeV1::Failed,
                     },
                 },

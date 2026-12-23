@@ -1728,7 +1728,8 @@ async fn model_faults_end_the_reply_with_their_reason() {
         fault,
         Some(PageAssistFaultV1::Model {
             fault: WorkModelFaultV1::RateLimited,
-            retry_after_ms: Some(3_000)
+            retry_after_ms: Some(3_000),
+            proxy_paused: false,
         })
     );
 }

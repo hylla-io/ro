@@ -10,6 +10,10 @@
   let status = $derived(blocker.status());
   let busy = $state(false);
   let message = $state("");
+  // Nothing was sent: ro's own requests wait while a SOCKS proxy is set.
+  let listsPaused = $derived(
+    status.source_phase === "failed" && status.source_failure === "proxy_paused",
+  );
   let standing = $derived(
     status.protection === "pending"
       ? m.settings_protection_starting()
@@ -29,6 +33,11 @@
     try {
       const result = await action();
       if (result.state === "pending") message = m.settings_protection_change_pending();
+      else if (
+        result.state === "processed" &&
+        result.disposition.reason === "content_policy_sources_not_wanted"
+      )
+        message = m.settings_protection_lists_off();
       else if (
         result.state !== "processed" ||
         !["applied", "no_op"].includes(result.disposition.outcome)
@@ -59,7 +68,9 @@
   </SettingsRow>
   <SettingsRow
     title={m.settings_protection_lists()}
-    description={m.settings_protection_lists_help()}
+    description={listsPaused
+      ? `${m.settings_protection_lists_help()} ${m.proxy_own_requests_paused()}`
+      : m.settings_protection_lists_help()}
   >
     <Button
       disabled={busy || !status.can_refresh_sources}

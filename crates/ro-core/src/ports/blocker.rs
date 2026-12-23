@@ -70,6 +70,9 @@ pub enum BlockerCatalogUnavailable {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockerCatalogFailure {
     Transport,
+    /// Nothing was sent: ro's own requests are paused while a SOCKS proxy
+    /// is set in Settings.
+    ProxyPaused,
     Metadata,
     Clock,
     Manifest,

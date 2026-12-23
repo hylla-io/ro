@@ -178,6 +178,56 @@ fn settings_lists_every_room_while_off_and_only_this_computers_own_while_on() {
 }
 
 #[test]
+fn a_room_that_uses_a_named_set_names_it_before_it_is_shared() {
+    let mut rooms = rooms();
+    rooms.logins = Some(vec![ro_sync::library::LibLoginSet {
+        id: "set_work".into(),
+        name: "Work".into(),
+    }]);
+    rooms.spaces[0].login = Some("set_work".into());
+    let view = view_of(&Following::default(), Some("my-mac".into()), Some(&rooms));
+    assert_eq!(
+        view.own
+            .iter()
+            .map(|room| (room.name.as_str(), room.sign_ins.as_deref()))
+            .collect::<Vec<_>>(),
+        [("Desk", Some("Work")), ("Garden", None)]
+    );
+}
+
+#[test]
+fn pages_only_this_computer_keeps_in_the_keepers_rooms_are_counted() {
+    let mut rooms = rooms();
+    rooms.spaces[0].essentials.push(LibItem {
+        id: ItemId::generate().to_string(),
+        url: "file:///Users/me/notes.html".into(),
+        title: "Notes".into(),
+        folder: None,
+    });
+    let following = Following {
+        on: true,
+        keeper: Some("studio".into()),
+        own_rooms: vec![rooms.spaces[1].id.clone()],
+        ..Following::default()
+    };
+    // Desk is the keeper's: its file stays only here.
+    let view = view_of(&following, Some("my-mac".into()), Some(&rooms));
+    assert_eq!(view.pages_only_here, 1);
+    // Off, every room is this computer's own: nothing to say.
+    let off = view_of(&Following::default(), Some("my-mac".into()), Some(&rooms));
+    assert_eq!(off.pages_only_here, 0);
+}
+
+#[test]
+fn phones_are_the_linked_devices_that_are_no_computer() {
+    let linked: Vec<String> = ["iphone", "ipad", "air"].map(String::from).to_vec();
+    let computers = |id: &str| id == "air";
+    assert_eq!(phones_of(&linked, computers), 2);
+    assert_eq!(phones_of(&[], computers), 0);
+    assert_eq!(phones_of(&["air".to_owned()], computers), 0);
+}
+
+#[test]
 fn every_answer_of_the_keeper_has_its_words() {
     let cases = [
         (Reach::Unknown, SyncRoomsReach::Unknown),

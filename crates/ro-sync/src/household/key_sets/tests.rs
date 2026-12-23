@@ -10,8 +10,9 @@ use crate::household::agent_work::{self, Heard, Overview, WorkNow};
 use crate::household::test_book::Book;
 use crate::sidecar::Sidecar;
 
-fn id(text: &str) -> DeviceId {
-    DeviceId::new(text).unwrap()
+/// The id of the device a test names: its key, made from the name.
+fn id(name: &str) -> DeviceId {
+    hushall::testkit::id(name)
 }
 
 fn me() -> Me {
@@ -31,9 +32,10 @@ impl Book {
     }
 
     fn holds(&mut self, who: &str, words: &[&str]) -> &mut Self {
+        let device = self.id(who);
         self.put(
             who,
-            Key::Device(id(who), DeviceField::Abilities),
+            Key::Device(device, DeviceField::Abilities),
             json!(words),
         )
     }
@@ -234,7 +236,7 @@ fn where_a_sets_keys_are_from_what_each_computer_says() {
             |b| {
                 b.set("air", "s1", "Work keys", json!({
                     "providers": [{ "provider": "compatible", "endpoint": "http://localhost:11434/v1" }],
-                    "local": "air"
+                    "local": id("air").as_str()
                 }))
                 .holds("mac", &["keys:s1"])
                 .holds("air", &["keys:s1"]);
@@ -248,8 +250,17 @@ fn where_a_sets_keys_are_from_what_each_computer_says() {
         book.set("mac", "s1", "Work keys", openai());
         setup(&mut book);
         let set = set(&book.household, "s1").unwrap();
+        // Holders come in id order, as the household lists its devices.
+        let want = match want {
+            Standing::On(mut on) => {
+                on.sort();
+                Standing::On(on)
+            }
+            other => other,
+        };
         assert_eq!(standing(&book.household, &id("mac"), &set), want, "{case}");
-        let holding: Vec<DeviceId> = holding.into_iter().map(id).collect();
+        let mut holding: Vec<DeviceId> = holding.into_iter().map(id).collect();
+        holding.sort();
         assert_eq!(holders(&book.household, &set), holding, "{case}");
     }
 }
@@ -264,7 +275,7 @@ fn a_computer_claims_only_sets_it_can_use() {
             "air",
             "s3",
             "Air's own",
-            json!({ "providers": [{ "provider": "compatible", "endpoint": "http://127.0.0.1:1234/v1" }], "local": "air" }),
+            json!({ "providers": [{ "provider": "compatible", "endpoint": "http://127.0.0.1:1234/v1" }], "local": id("air").as_str() }),
         )
         .holds("mac", &["keys:s1", "keys:s2", "keys:s3", "keys:nope", "voice"]);
     assert_eq!(
@@ -311,7 +322,7 @@ fn this_computer_holds_a_set_when_each_provider_has_its_key_here() {
         "air",
         "airs",
         "On my-air",
-        json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
+        json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": id("air").as_str() }),
     );
     let cases = [
         (
@@ -345,9 +356,13 @@ fn a_rooms_set_is_a_need_and_a_computer_without_its_keys_is_passed_over() {
     let mut book = three();
     let thing = agent_work::room_work("work").unwrap();
     book.set("mac", "s1", "Work keys", openai())
-        .put("mac", Key::Runner(thing.clone()), json!("air"))
+        .put("mac", Key::Runner(thing.clone()), json!(id("air").as_str()))
         .put("mac", Key::Fallback(thing), json!("usual"))
-        .put("mac", Key::Usual, json!(["air", "mac"]))
+        .put(
+            "mac",
+            Key::Usual,
+            json!([id("air").as_str(), id("mac").as_str()]),
+        )
         .put(
             "air",
             Key::Grant {
@@ -411,7 +426,7 @@ fn phones_read_a_rooms_set_and_who_holds_it_by_name() {
     let mut book = three();
     let thing = agent_work::room_work("work").unwrap();
     book.set("mac", "s1", "Work keys", openai())
-        .put("mac", Key::Runner(thing.clone()), json!("air"))
+        .put("mac", Key::Runner(thing.clone()), json!(id("air").as_str()))
         .put("mac", Key::Fallback(thing), json!("none"))
         .room_keys("work", "s1")
         .holds("air", &["keys:s1"]);
@@ -446,7 +461,7 @@ mod edits {
     /// and my-air; the book writes as either.
     pub(super) fn two() -> (Sidecar, DeviceId, Book) {
         let sidecar = Sidecar::in_memory().unwrap();
-        let own = id(&sidecar.member_id().unwrap());
+        let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
         let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
         book.device(own.as_str(), "my-mac", "mac")
             .device("air", "my-air", "mac");
@@ -657,7 +672,7 @@ mod edits {
             "air",
             "s1",
             "On my-air",
-            json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
+            json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": id("air").as_str() }),
         );
         keep(&sidecar, &book);
         assert!(matches!(
@@ -720,7 +735,7 @@ mod a_member_that_lies {
     fn mine_only() -> Value {
         json!({
             "providers": [{ "provider": "compatible", "endpoint": "http://localhost:11434/v1" }],
-            "local": "mac"
+            "local": id("mac").as_str()
         })
     }
 
@@ -751,7 +766,7 @@ mod a_member_that_lies {
                     set_key("s1", "providers"),
                     json!({
                         "providers": [{ "provider": "compatible", "endpoint": "http://localhost:9/v1" }],
-                        "local": "mac"
+                        "local": id("mac").as_str()
                     }),
                 );
             }),
@@ -761,7 +776,7 @@ mod a_member_that_lies {
                     set_key("s1", "providers"),
                     json!({
                         "providers": [{ "provider": "compatible", "endpoint": "http://localhost:9/v1" }],
-                        "local": "air"
+                        "local": id("air").as_str()
                     }),
                 );
             }),
@@ -798,25 +813,25 @@ mod a_member_that_lies {
             (
                 "a computer naming itself",
                 "air",
-                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
+                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": id("air").as_str() }),
                 Some("air"),
             ),
             (
                 "a computer naming another",
                 "air",
-                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "mini" }),
+                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": id("mini").as_str() }),
                 None,
             ),
             (
                 "a phone naming itself",
                 "phone",
-                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "phone" }),
+                json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": id("phone").as_str() }),
                 None,
             ),
             (
                 "a remote server that names a computer",
                 "air",
-                json!({ "providers": [{ "provider": "open_ai" }], "local": "air" }),
+                json!({ "providers": [{ "provider": "open_ai" }], "local": id("air").as_str() }),
                 None,
             ),
         ];
@@ -854,7 +869,7 @@ mod a_member_that_lies {
         let mut book = three();
         let on_air = json!({
             "providers": [{ "provider": "compatible", "endpoint": "http://localhost:11434/v1" }],
-            "local": "air"
+            "local": id("air").as_str()
         });
         // The set is named on my-mac and made local to my-air by my-air.
         // my-mac (added first) removes my-air; then my-mini may change it.

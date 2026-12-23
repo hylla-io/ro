@@ -53,7 +53,7 @@ test("Start over asks first, then unpairs and says so", async () => {
   (button.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
   expect(copy.startOverConfirm).toBe(
-    "Start over unpairs this phone. It stops syncing until you pair it again. Your history stays on this phone.",
+    "Start over takes this phone out of your group for good. It stops syncing until you pair it again. Your history stays on this phone.",
   );
   await expect.element(page.getByText(copy.startOverConfirm)).toBeVisible();
   const confirm = page.getByRole("button", { name: copy.startOver, exact: true });

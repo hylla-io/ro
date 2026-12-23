@@ -20,12 +20,15 @@
     open = $bindable(false),
     suggested,
     taken,
+    firstName = null,
     onchange,
   }: {
     open?: boolean;
     suggested: string;
     /** Names already in use, linked or waiting. */
     taken: readonly string[];
+    /** The first computer's name, where devices are added, on any other computer. */
+    firstName?: string | null;
     /** A device asked, was approved or was rejected: the page should read it. */
     onchange: () => void;
   } = $props();
@@ -64,6 +67,9 @@
     full: m.sync_link_full,
     offline: m.sync_link_refusal_offline,
     sync_off: m.sync_link_needs_sync,
+    not_first: () =>
+      firstName ? m.sync_first_adds({ name: firstName }) : m.sync_first_adds_unnamed(),
+    group_full: m.sync_group_full,
     unavailable: m.sync_join_refusal_unavailable,
     failed: m.sync_link_refusal_failed,
   };

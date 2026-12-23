@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use hushall::run::{RunEvent, RunState, Stop};
 use hushall::sim::{Rng, SimClock, SimNet};
-use hushall::testkit::{public, signer, Kit};
+use hushall::testkit::{id, name_of, signer, Kit};
 use hushall::{
     choose, takeover_after, Ask, Clock, DeviceField, DeviceId, Ended, Hlc, Household, Key, Lease,
     Live, Thing,
@@ -17,10 +17,6 @@ use serde_json::json;
 
 const START_MS: u64 = 1_766_400_000_000;
 const LEASE: Duration = Duration::from_secs(60);
-
-fn id(text: &str) -> DeviceId {
-    DeviceId::new(text).unwrap()
-}
 
 fn household(work: &Thing) -> Household {
     let mut h = Kit::new("studio").household("studio");
@@ -33,7 +29,7 @@ fn household(work: &Thing) -> Household {
         put(
             "studio",
             Key::Device(id(device), DeviceField::Joined),
-            json!({"key": public(device), "kind": "mac", "admits": device != "iphone"}),
+            json!({"kind": if device == "iphone" { "iphone" } else { "mac" }}),
         );
     }
     put(
@@ -52,11 +48,15 @@ fn household(work: &Thing) -> Household {
         },
         json!(true),
     );
-    put("iphone", Key::Runner(work.clone()), json!("studio"));
+    put(
+        "iphone",
+        Key::Runner(work.clone()),
+        json!(id("studio").as_str()),
+    );
     put(
         "iphone",
         Key::Fallback(work.clone()),
-        json!({"order": ["air"]}),
+        json!({"order": [id("air").as_str()]}),
     );
     h
 }
@@ -202,7 +202,7 @@ fn run(seed: u64) -> Vec<(String, Vec<u64>, Option<Stop>)> {
     }
     attempts
         .into_iter()
-        .map(|a| (a.on.to_string(), a.steps, a.stopped))
+        .map(|a| (name_of(&a.on).unwrap_or_default(), a.steps, a.stopped))
         .collect()
 }
 

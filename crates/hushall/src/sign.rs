@@ -1,13 +1,14 @@
 //! Who wrote a record, proven: every record is signed by the device that
 //! wrote it, with its own key ([`hushall_auth::RecordKey`]), and a device
-//! takes a record only when the writer's key, as the household admitted
-//! it, checks the signature. A device that passes records on therefore
+//! takes a record only when the writer's key checks the signature. The
+//! writer's id is its key ([`crate::DeviceId::of_key`]), so no lookup and no
+//! admission is needed to check it. A device that passes records on therefore
 //! needs no trust: it can drop a record, but it cannot change one or make
 //! one in another device's name.
 //!
 //! The signature covers a fixed encoding of the record ([`signing_input`]),
 //! after a label the application chooses ([`Trust::label`]) and the
-//! household's id (its first device's key, [`Trust::root`]), so every
+//! household's id (its first computer's key, [`Trust::root`]), so every
 //! platform signs and checks the same bytes and a record counts in no other
 //! household.
 
@@ -91,6 +92,13 @@ impl Signer {
         }
     }
 
+    /// The device whose id is `key`'s public half, signing with `key`:
+    /// how every device signs, since its id is its key.
+    pub fn of(key: RecordKey) -> Self {
+        let id = DeviceId::of_key(&PublicKey(key.public()));
+        Self::new(id, key)
+    }
+
     /// The device.
     pub fn id(&self) -> &DeviceId {
         &self.id
@@ -133,15 +141,31 @@ impl fmt::Debug for Signer {
     }
 }
 
-/// The device every admission leads back to: the household's first
-/// device, which admitted itself. A device learns it when it joins, over
-/// the link the person allowed, and keeps it.
+/// The household's first computer: the only device that writes who
+/// belongs. Its id is its key, and the household's id. A device learns it
+/// when it joins, over the link the person allowed, and keeps it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Root {
-    /// Its id.
+    /// Its id: its key, as [`DeviceId::of_key`] writes it.
     pub id: DeviceId,
     /// Its record key.
     pub key: PublicKey,
+}
+
+impl Root {
+    /// The first computer that signs with `key`.
+    pub fn of(key: PublicKey) -> Self {
+        Self {
+            id: DeviceId::of_key(&key),
+            key,
+        }
+    }
+
+    /// Whether its id is its key. A root whose id is not (a build from
+    /// before ids were keys) is trusted for nothing.
+    pub fn whole(&self) -> bool {
+        self.id.key() == Some(self.key)
+    }
 }
 
 /// What one device trusts, and how it signs: the application's label, the
@@ -152,7 +176,7 @@ pub struct Trust {
     /// The label every signature starts with: the application's own
     /// (`hushall_auth::Scheme::record_label`).
     pub label: &'static str,
-    /// The household's first device. None while a device that joined has
+    /// The household's first computer. None while a device that joined has
     /// not learned it yet: then it takes no record.
     pub root: Option<Root>,
     /// This device's signer; None for a copy that only reads.
@@ -161,10 +185,8 @@ pub struct Trust {
     /// per-writer bound ([`crate::Family`]). Empty: every key it adds is
     /// capped as unknown.
     pub families: &'static [crate::Family],
-    /// Who may remove whom ([`crate::Removal`]).
-    pub removal: crate::Removal,
-    /// The kinds of thing whose runner a junior device never takes from a
-    /// senior one ([`crate::Household::assignment`]).
+    /// The kinds of thing whose runner only the first computer, or the
+    /// computer that names itself, names ([`crate::Household::assignment`]).
     pub guarded: &'static [&'static str],
 }
 

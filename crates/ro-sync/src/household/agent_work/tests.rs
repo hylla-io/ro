@@ -8,8 +8,17 @@ use serde_json::{json, Value};
 use super::*;
 use crate::household::test_book::Book;
 
-fn id(text: &str) -> DeviceId {
-    DeviceId::new(text).unwrap()
+/// The id of the device a test names: its key, made from the name.
+fn id(name: &str) -> DeviceId {
+    hushall::testkit::id(name)
+}
+
+/// The ids of the devices a test names, as a value lists them.
+fn ids(names: &[&str]) -> Value {
+    json!(names
+        .iter()
+        .map(|name| id(name).to_string())
+        .collect::<Vec<_>>())
 }
 
 fn me() -> Me {
@@ -33,8 +42,12 @@ impl Book {
 
     fn room(&mut self, runner: &str, fallback: Value) -> &mut Self {
         let thing = room_work("work").unwrap();
-        self.put("mac", Key::Runner(thing.clone()), json!(runner))
-            .put("mac", Key::Fallback(thing), fallback)
+        self.put(
+            "mac",
+            Key::Runner(thing.clone()),
+            json!(id(runner).as_str()),
+        )
+        .put("mac", Key::Fallback(thing), fallback)
     }
 }
 
@@ -48,8 +61,8 @@ fn three() -> Book {
     book
 }
 
-fn order(ids: &[&str]) -> Value {
-    json!({ "order": ids })
+fn order(names: &[&str]) -> Value {
+    json!({ "order": ids(names) })
 }
 
 fn up() -> Option<Live> {
@@ -92,7 +105,7 @@ fn who_runs_a_rooms_agent_work_now_and_why_not_the_others() {
             "another computer named, off: the usual order",
             |b| {
                 b.grant("air", "mac")
-                    .put("mac", Key::Usual, json!(["air", "mac", "mini"]))
+                    .put("mac", Key::Usual, ids(&["air", "mac", "mini"]))
                     .room("air", json!("usual"));
             },
             Some(Live::Down),
@@ -237,7 +250,7 @@ fn the_computers_follow_the_usual_order_then_this_one_then_by_name() {
         ],
         "a phone is no computer"
     );
-    book.put("air", Key::Usual, json!(["mini", "air"]));
+    book.put("air", Key::Usual, ids(&["mini", "air"]));
     assert_eq!(
         names(&book)
             .into_iter()
@@ -268,7 +281,7 @@ fn phones_read_where_rooms_run_by_name_and_nothing_with_one_computer() {
     assert!(runs_on(&alone.household, &id("mac"), &me(), &spaces).is_empty());
 
     let mut book = three();
-    book.room("air", json!({ "order": ["mini", "mac"] }));
+    book.room("air", order(&["mini", "mac"]));
     assert_eq!(
         runs_on(&book.household, &id("mac"), &me(), &spaces),
         [crate::wire::RoomRunsOn {
@@ -327,7 +340,7 @@ mod edits {
     /// A sidecar whose household lists this computer and my-air.
     fn two() -> (Sidecar, DeviceId) {
         let sidecar = Sidecar::in_memory().unwrap();
-        let own = id(&sidecar.member_id().unwrap());
+        let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
         let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
         book.device(own.as_str(), "my-mac", "mac")
             .device("air", "my-air", "mac");
@@ -364,17 +377,19 @@ mod edits {
         let (sidecar, own) = two();
         let clock = clock();
         let mac = own.as_str();
+        let air = id("air").to_string();
+        let air = air.as_str();
         set_room(
             &sidecar,
             &me(),
             "work",
-            "air",
+            air,
             Fallback::Order(vec![own.clone()]),
             &clock,
         )
         .unwrap();
-        set_usual(&sidecar, &me(), &["air".into(), mac.into()], &clock).unwrap();
-        set_allowed(&sidecar, &me(), "air", true, &clock).unwrap();
+        set_usual(&sidecar, &me(), &[air.into(), mac.into()], &clock).unwrap();
+        set_allowed(&sidecar, &me(), air, true, &clock).unwrap();
         let overview = overview(&sidecar, &me(), 1).unwrap();
         let (assignment, _) = overview.room("work");
         let assignment = assignment.unwrap();
@@ -382,7 +397,7 @@ mod edits {
         assert_eq!(assignment.fallback, Fallback::Order(vec![own.clone()]));
         assert_eq!(overview.household.usual(), [id("air"), own.clone()]);
         assert_eq!(overview.allowed, BTreeSet::from([id("air")]));
-        set_allowed(&sidecar, &me(), "air", false, &clock).unwrap();
+        set_allowed(&sidecar, &me(), air, false, &clock).unwrap();
         assert!(
             overview_now(&sidecar).allowed.is_empty(),
             "once allowed, it can be taken back"
@@ -390,21 +405,21 @@ mod edits {
 
         let refused = [
             set_room(&sidecar, &me(), "work", "nobody", Fallback::Usual, &clock),
-            set_room(&sidecar, &me(), "work", "phone", Fallback::Usual, &clock),
             set_room(
                 &sidecar,
                 &me(),
-                "not a room",
-                "air",
+                "work",
+                id("phone").as_str(),
                 Fallback::Usual,
                 &clock,
             ),
+            set_room(&sidecar, &me(), "not a room", air, Fallback::Usual, &clock),
             // The order never names the runner, nor a computer twice.
             set_room(
                 &sidecar,
                 &me(),
                 "work",
-                "air",
+                air,
                 Fallback::Order(vec![id("air")]),
                 &clock,
             ),
@@ -412,13 +427,13 @@ mod edits {
                 &sidecar,
                 &me(),
                 "work",
-                "air",
+                air,
                 Fallback::Order(vec![own.clone(), own.clone()]),
                 &clock,
             ),
             // The usual order names every computer once.
-            set_usual(&sidecar, &me(), &["air".into()], &clock),
-            set_usual(&sidecar, &me(), &["air".into(), "air".into()], &clock),
+            set_usual(&sidecar, &me(), &[air.into()], &clock),
+            set_usual(&sidecar, &me(), &[air.into(), air.into()], &clock),
             // A grant is for another computer.
             set_allowed(&sidecar, &me(), mac, true, &clock),
             set_allowed(&sidecar, &me(), "nobody", true, &clock),

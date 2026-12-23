@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Clock, DeviceId, Digests, Hlc, Holds, Household, Key, Merged, Record, Refused, Seen, Transport,
-    TransportError,
+    Clock, DeviceId, Digests, Hlc, Holds, Household, Key, Merged, Part, Record, Refused, Seen,
+    Transport, TransportError, MAX_LEDGER_BYTES, MAX_MEMBERS, MAX_VALUE_BYTES,
 };
 
 /// The path an exchange is sent to.
@@ -30,6 +30,16 @@ pub const MAX_PAGE_RECORDS: usize = 4096;
 /// Bytes of records, as JSON, one exchange message carries at most (one
 /// record more when a single record is larger).
 pub const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
+/// Bytes one exchange message takes at most, whatever any device wrote:
+/// who belongs ([`MAX_LEDGER_BYTES`]), a page of data ([`MAX_PAGE_BYTES`],
+/// one record more), and `seen`, digests and holds for at most
+/// [`MAX_MEMBERS`] writers that stand.
+pub const MAX_MESSAGE_BYTES: usize = MAX_PAGE_BYTES
+    + MAX_LEDGER_BYTES
+    + 2 * MAX_VALUE_BYTES
+    + MAX_MEMBERS * 512
+    + crate::MAX_HOLDS * 24
+    + 64 * 1024;
 
 /// One side of an exchange as it travels.
 #[derive(Debug, Serialize, Deserialize)]
@@ -46,6 +56,11 @@ struct Message {
     /// differs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     holds: Option<Holds>,
+    /// The part of who belongs this side keeps
+    /// ([`Household::ledger_digest`]): the other side sends who belongs,
+    /// whole, only when its own differs. Absent from builds before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ledger: Option<Part>,
     /// Each record on its own, so one record this build cannot read does
     /// not lose the others.
     records: Vec<Value>,
@@ -56,6 +71,7 @@ struct Read {
     seen: Seen,
     digests: Option<Digests>,
     holds: Option<Holds>,
+    ledger: Option<Part>,
     records: Vec<Record>,
     unreadable: usize,
 }
@@ -75,6 +91,9 @@ pub struct Peer {
     /// What it said it held, when it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holds: Option<Holds>,
+    /// The part of who belongs it said it keeps, when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ledger: Option<Part>,
 }
 
 impl Message {
@@ -83,6 +102,7 @@ impl Message {
             seen: household.seen(),
             digests: Some(household.digests()),
             holds,
+            ledger: Some(household.ledger_digest()),
             records: records
                 .iter()
                 .filter_map(|record| serde_json::to_value(record).ok())
@@ -108,6 +128,7 @@ impl Message {
             seen: message.seen,
             digests: message.digests,
             holds: message.holds,
+            ledger: message.ledger,
             records,
             unreadable,
         })
@@ -211,13 +232,7 @@ impl Member {
     /// Merges records, holding back those stamped too far ahead of this
     /// clock: they come again with a later exchange. Nothing else here
     /// depends on the clock or on what this copy held before.
-    fn take_in(
-        &mut self,
-        clock: &dyn Clock,
-        from: &DeviceId,
-        records: Vec<Record>,
-        done: &mut Exchanged,
-    ) {
+    fn take_in(&mut self, clock: &dyn Clock, records: Vec<Record>, done: &mut Exchanged) {
         let limit = clock.wall_ms().saturating_add(MAX_AHEAD_MS);
         let mut now = Vec::new();
         for record in records {
@@ -232,7 +247,7 @@ impl Member {
             refused,
             waiting,
             dropped,
-        } = self.household.merge_from(from, now);
+        } = self.household.merge(now);
         for record in &kept {
             self.hlc.observe(&record.at);
         }
@@ -271,6 +286,7 @@ impl Member {
         let offer = self.household.page_with(
             &known.seen,
             known.digests.as_ref(),
+            known.ledger.as_ref(),
             known.holds.as_ref(),
             MAX_PAGE_RECORDS,
             MAX_PAGE_BYTES,
@@ -297,13 +313,14 @@ impl Member {
             unreadable: read.unreadable,
             ..Exchanged::default()
         };
-        self.take_in(clock, peer, read.records, &mut done);
+        self.take_in(clock, read.records, &mut done);
         self.peers.insert(
             peer.clone(),
             Peer {
                 seen: read.seen,
                 digests: read.digests,
                 holds: read.holds,
+                ledger: read.ledger,
             },
         );
         Ok(done)
@@ -325,10 +342,11 @@ impl Member {
             unreadable: read.unreadable,
             ..Exchanged::default()
         };
-        self.take_in(clock, from, read.records, &mut done);
+        self.take_in(clock, read.records, &mut done);
         let reply = self.household.page_with(
             &read.seen,
             read.digests.as_ref(),
+            read.ledger.as_ref(),
             read.holds.as_ref(),
             MAX_PAGE_RECORDS,
             MAX_PAGE_BYTES,
@@ -343,6 +361,7 @@ impl Member {
                 seen: read.seen,
                 digests: read.digests,
                 holds: read.holds,
+                ledger: read.ledger,
             },
         );
         Ok((Message::new(&self.household, &reply, holds).encode(), done))
@@ -356,7 +375,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::testkit::{at, id, public, Kit};
+    use crate::rng::Rng;
+    use crate::testkit::{at, id, Kit};
     use crate::{DeviceField, Thing};
     use crate::{Household, Peer};
 
@@ -408,11 +428,8 @@ mod tests {
         Member::new(id(me), kit().household(me))
     }
 
-    fn admission(device: &str) -> Value {
-        json!({"key": public(device), "kind": "mac", "admits": true})
-    }
-
-    /// Studio, founded and with Air admitted, at `clock`.
+    /// Studio, the first computer, with itself and Air admitted, at
+    /// `clock`.
     fn founded(clock: &Fixed) -> Member {
         let mut studio = member("studio");
         for device in ["studio", "air"] {
@@ -420,7 +437,7 @@ mod tests {
                 .edit(
                     clock,
                     Key::Device(id(device), DeviceField::Joined),
-                    admission(device),
+                    json!({"kind": "mac"}),
                 )
                 .unwrap();
         }
@@ -434,7 +451,7 @@ mod tests {
         let mut a = founded(&clock);
         let b = RefCell::new(member("air"));
         let work = Thing::new("room.agent", "work").unwrap();
-        a.edit(&clock, Key::Runner(work.clone()), json!("studio"))
+        a.edit(&clock, Key::Runner(work.clone()), json!(studio.as_str()))
             .unwrap();
         b.borrow_mut()
             .edit(
@@ -469,7 +486,7 @@ mod tests {
             a.household().device(&air).unwrap().name.as_deref(),
             Some("Air")
         );
-        // Nothing new: nothing goes.
+        // Nothing new: nothing goes, either way.
         let again = a
             .exchange(&net, &clock, &air, Duration::from_secs(1))
             .unwrap();
@@ -496,7 +513,7 @@ mod tests {
         )
         .unwrap();
         let offer = a.offer(&air).unwrap();
-        assert_eq!(offer.records, 2);
+        assert_eq!(offer.records, 2, "who belongs, whole, to a peer not known");
         // While the call is out, Studio makes another edit.
         clock.0.set(1_000_001);
         a.edit(
@@ -528,7 +545,7 @@ mod tests {
             air.clone(),
             kit().with("air", a.borrow().household().records().cloned()),
         );
-        b.edit(&ahead, Key::Usual, json!(["air"])).unwrap();
+        b.edit(&ahead, Key::Usual, json!([air.as_str()])).unwrap();
         let net = Direct {
             me: air.clone(),
             other: &a,
@@ -544,11 +561,9 @@ mod tests {
         assert_eq!(a.borrow().household().usual(), [air]);
     }
 
-    /// The verifier's second round, finding 4: two copies that got the
-    /// same records in other orders end alike after full exchanges. A
-    /// removal stamped long before its writer's newest record counts the
-    /// same everywhere: here by rank, as Studio (the first device) wrote
-    /// it.
+    /// Two copies that got the same records in other orders end alike
+    /// after full exchanges; a removal stamped long before its writer's
+    /// newest record counts the same everywhere.
     #[test]
     fn copies_that_got_records_in_other_orders_end_alike() {
         let clock = Fixed(Cell::new(10_000_000));
@@ -557,8 +572,8 @@ mod tests {
             let mut member = Member::new(id(me), kit().household(me));
             let body = json!({"seen": {}, "records": [
                 k.founding(1_000),
-                k.admit("air", "mac", true, at(2_000, 0, "studio")),
-                k.admit("phone", "iphone", false, at(3_000, 0, "studio")),
+                k.admit("air", "mac", at(2_000, 0, "studio")),
+                k.admit("phone", "iphone", at(3_000, 0, "studio")),
             ]})
             .to_string()
             .into_bytes();
@@ -640,7 +655,7 @@ mod tests {
         let clock = Fixed(Cell::new(1_000_000));
         let mut a = founded(&clock);
         let k = kit();
-        let good = k.signed(Key::Usual, json!(["air"]), at(1_000_000, 5, "air"));
+        let good = k.signed(Key::Usual, json!([]), at(1_000_000, 5, "air"));
         let later = k.signed(
             Key::Other("later/thing".into()),
             json!({"new": 1}),
@@ -665,32 +680,30 @@ mod tests {
         );
     }
 
-    /// The verifier's third round, finding 4: a record stamped back in time
-    /// (here a removal a liar wrote after its newer name) reaches a copy
-    /// that saw the newer one already, whichever side calls.
+    /// A record stamped back in time (here one Air wrote after its newer
+    /// name) reaches a copy that saw the newer one already, whichever side
+    /// calls.
     #[test]
     fn a_record_stamped_back_in_time_still_reaches_every_copy() {
         let clock = Fixed(Cell::new(10_000_000));
         let k = kit();
         let base = vec![
             k.founding(1),
-            k.admit("air", "mac", true, at(2, 0, "studio")),
-            k.admit("keeper", "mac", true, at(3, 0, "studio")),
-            k.admit("x", "iphone", false, at(4, 0, "studio")),
+            k.admit("air", "mac", at(2, 0, "studio")),
+            k.admit("keeper", "mac", at(3, 0, "studio")),
             k.signed(
                 Key::Device(id("air"), DeviceField::Name),
                 json!("Air"),
                 at(100, 0, "air"),
             ),
         ];
-        let backdated = k.remove("x", at(50, 0, "air"));
+        let backdated = k.signed(Key::Usual, json!([id("air").as_str()]), at(50, 0, "air"));
         for root_calls in [true, false] {
             let root = RefCell::new(Member::new(id("studio"), k.with("studio", base.clone())));
             let keeper = RefCell::new(Member::new(
                 id("keeper"),
                 k.with("keeper", base.iter().cloned().chain([backdated.clone()])),
             ));
-            assert!(keeper.borrow().household().is_removed(&id("x")));
             let (caller, callee, me, peer) = if root_calls {
                 (&root, &keeper, id("studio"), id("keeper"))
             } else {
@@ -709,22 +722,22 @@ mod tests {
                     .unwrap();
             }
             assert!(
-                root.borrow().household().is_removed(&id("x")),
+                root.borrow().household().holds(&backdated),
                 "root calls: {root_calls}"
             );
             assert_eq!(root.borrow().household(), keeper.borrow().household());
         }
     }
 
-    /// Finding 4, the other way: an honest record that waited in memory was
-    /// let go in a flood, and its writer's next record moved `seen` past
-    /// it. The copy that kept it sends it again.
+    /// An honest record that waited in memory was let go in a flood of
+    /// records from keys no one admitted, and its writer's next record
+    /// moved `seen` past it. The copy that kept it sends it again.
     #[test]
     fn a_record_let_go_while_it_waited_comes_again() {
         let clock = Fixed(Cell::new(10_000_000));
         let k = kit();
-        let admission = k.admit("w", "mac", true, at(2, 0, "studio"));
-        let honest = k.signed(Key::Usual, json!(["w"]), at(500, 0, "w"));
+        let admission = k.admit("w", "mac", at(2, 0, "studio"));
+        let honest = k.signed(Key::Usual, json!([id("w").as_str()]), at(500, 0, "w"));
         let later = k.signed(
             Key::Device(id("w"), DeviceField::Name),
             json!("W"),
@@ -743,7 +756,7 @@ mod tests {
                 k.signed(
                     Key::Other(format!("junk/{n}")),
                     json!(n),
-                    at(1_000 + n, 0, "ghost"),
+                    at(1_000 + n, 0, &format!("ghost{}", n % 200)),
                 )
             })
             .collect();
@@ -767,22 +780,28 @@ mod tests {
         assert_eq!(root.household().usual(), [id("w")]);
     }
 
-    /// The verifier's fourth finding: an answer never carries more than one
-    /// message may, and the caller catches up over several exchanges. Five
-    /// writers each keep their bound, more than one message holds.
+    /// An answer never carries more than one message may, and the caller
+    /// catches up over several exchanges. Nine writers each keep their
+    /// bound, more than one message holds.
     #[test]
     fn a_large_household_crosses_in_pages() {
         let clock = Fixed(Cell::new(1_000_000_000));
         let k = kit();
-        let writers = ["studio", "air", "cloud", "mini", "pad"];
+        let writers = [
+            "studio", "air", "cloud", "mini", "pad", "w5", "w6", "w7", "w8",
+        ];
         let mut records = vec![k.founding(1)];
         for (n, device) in writers.iter().enumerate().skip(1) {
-            records.push(k.admit(device, "mac", true, at(2, n as u32, "studio")));
+            records.push(k.admit(device, "mac", at(2, n as u32, "studio")));
         }
         for device in writers {
             for n in 0..crate::MAX_PER_WRITER as u64 {
                 let thing = Thing::new("room.agent", format!("{device}{n}")).unwrap();
-                records.push(k.signed(Key::Runner(thing), json!(device), at(10 + n, 0, device)));
+                records.push(k.signed(
+                    Key::Runner(thing),
+                    json!(id(device).as_str()),
+                    at(10 + n, 0, device),
+                ));
             }
         }
         let b = RefCell::new(Member::new(id("studio"), k.with("studio", records)));
@@ -809,11 +828,12 @@ mod tests {
         assert_eq!(c.household(), b.borrow().household());
     }
 
-    /// The flood of the verifier's fourth round, finding 3: a liar's
-    /// removal of X reaches computer A only, stamped back in time; five
-    /// puppets the liar added fill the oldest records; the liar gives the
-    /// root many small records and A large ones that fill A's bound for it.
-    /// Each side makes a new member for every exchange, as an application that keeps nothing between calls does.
+    /// A liar that stands floods both copies with other records at its
+    /// bound, stamped back in time, so the oldest records fill each page.
+    /// The first computer's removal of X, written on the root alone and
+    /// stamped back in time too, still reaches A in the first exchange,
+    /// and the copies end alike in a few, after which an exchange costs
+    /// almost nothing. Each side makes a new member for every exchange.
     struct Flood {
         a: Household,
         root: Household,
@@ -822,57 +842,38 @@ mod tests {
 
     fn flood() -> Flood {
         let k = kit();
-        let mut base = vec![
+        let base = vec![
             k.founding(1),
-            k.admit("liar", "mac", true, at(2, 0, "studio")),
-            k.admit("a", "mac", true, at(3, 0, "studio")),
-            k.admit("x", "iphone", false, at(4, 0, "studio")),
+            k.admit("liar", "mac", at(2, 0, "studio")),
+            k.admit("a", "mac", at(3, 0, "studio")),
+            k.admit("x", "iphone", at(4, 0, "studio")),
         ];
-        let mut puppets = Vec::new();
-        for p in 0..5u32 {
-            let name = format!("pup{p}");
-            puppets.push(k.admit(&name, "mac", false, at(5, p, "liar")));
-            for n in 0..1000u32 {
-                let thing = Thing::new("room.agent", format!("p{p}n{n}")).unwrap();
-                puppets.push(k.signed(
-                    Key::Runner(thing),
-                    json!(name),
-                    at(5 + u64::from(p), n + 1, &name),
-                ));
-            }
-        }
-        base.extend(
-            puppets
-                .iter()
-                .filter(|r| matches!(r.key, Key::Device(_, DeviceField::Joined)))
-                .cloned(),
-        );
-        let removal = k.remove("x", at(10, 0, "liar"));
+        let removal = k.remove("x", at(5, 0, "studio"));
         let big: Vec<Record> = (0..112u64)
             .map(|n| {
                 let thing = Thing::new("room.agent", format!("big{n}")).unwrap();
                 k.signed(
-                    Key::Runner(thing),
-                    json!("b".repeat(3200)),
-                    at(2_000 + n, 0, "liar"),
+                    Key::Fallback(thing),
+                    json!({ "order": vec![id("liar").as_str(); 70] }),
+                    at(6 + n, 0, "liar"),
                 )
             })
             .collect();
         let small: Vec<Record> = (0..1006u64)
             .map(|n| {
                 let thing = Thing::new("room.agent", format!("small{n}")).unwrap();
-                k.signed(Key::Runner(thing), json!("s"), at(20 + n, 0, "liar"))
+                k.signed(
+                    Key::Runner(thing),
+                    json!(id("a").as_str()),
+                    at(6 + n, 1, "liar"),
+                )
             })
             .collect();
-        let a = k.with(
-            "a",
-            base.iter()
-                .cloned()
-                .chain(puppets)
-                .chain([removal.clone()])
-                .chain(big),
+        let a = k.with("a", base.iter().cloned().chain(big));
+        let root = k.with(
+            "studio",
+            base.into_iter().chain([removal.clone()]).chain(small),
         );
-        let root = k.with("studio", base.into_iter().chain(small));
         Flood { a, root, removal }
     }
 
@@ -902,20 +903,24 @@ mod tests {
     }
 
     #[test]
-    fn a_removal_held_back_by_a_flood_reaches_every_copy() {
+    fn a_removal_reaches_every_copy_through_a_flood_and_idle_costs_nothing() {
         let clock = Fixed(Cell::new(10_000_000));
         let Flood {
             mut a,
             mut root,
             removal,
         } = flood();
-        assert!(a.is_removed(&id("x")) && !root.is_removed(&id("x")));
+        assert!(!a.is_removed(&id("x")) && root.is_removed(&id("x")));
         let mut known = None;
         let mut rounds = 0;
         loop {
             let (done, answered, bytes, peer) = call(&clock, &mut a, &mut root, known);
             known = peer;
             rounds += 1;
+            if rounds == 1 {
+                assert!(a.holds(&removal), "who belongs goes first");
+                assert!(a.is_removed(&id("x")));
+            }
             let quiet = done.kept.is_empty() && answered.kept.is_empty();
             if quiet || rounds > 12 {
                 // Nothing changed: what is sent again is near nothing.
@@ -929,11 +934,92 @@ mod tests {
                 break;
             }
         }
-        assert!(rounds <= 8, "{rounds} rounds");
-        assert!(root.holds(&removal), "the root holds the removal");
-        assert!(root.is_removed(&id("x")));
-        assert_eq!(root.removed_by_device(&id("liar")), [id("x")]);
+        assert!(rounds <= 6, "{rounds} rounds");
         assert_eq!(a.digests(), root.digests(), "the copies agree");
         assert_eq!(a, root);
+    }
+
+    /// Whatever devices other than the first computer write, a message is
+    /// never larger than MAX_MESSAGE_BYTES: liars that stand fill their
+    /// bounds with the largest records, keys from outside flood, and who
+    /// belongs is as large as it may be.
+    #[test]
+    fn a_message_never_passes_its_bound_whatever_liars_write() {
+        // An application's body bound of 8 MiB leaves room for it.
+        const_assert_fits();
+        let clock = Fixed(Cell::new(1_000_000_000));
+        for seed in 0..3u64 {
+            let mut rng = Rng::new(seed);
+            let k = kit();
+            let liars = 1 + rng.below(3) as usize;
+            let mut records = vec![k.founding(1)];
+            // Who belongs, at its largest: every admission there may be,
+            // the liars among them.
+            for n in 0..crate::MAX_ADMITTED {
+                let name = format!("d{n}");
+                records.push(k.admit(
+                    &name,
+                    &"k".repeat(crate::MAX_KIND_CHARS),
+                    at(2, n as u32, "studio"),
+                ));
+                if n >= 14 {
+                    records.push(k.remove(&name, at(3, n as u32, "studio")));
+                    records.push(k.leave(&name, 4));
+                    records.push(k.signed(
+                        Key::Device(id(&name), DeviceField::Name),
+                        json!("n".repeat(150)),
+                        at(5, 0, &name),
+                    ));
+                }
+            }
+            let order: Vec<String> = (0..85)
+                .map(|n| id(&format!("d{}", n % 3)).to_string())
+                .collect();
+            // The liars, and as many honest devices as fill a page, write
+            // the largest records they may, at their bounds.
+            let writers = liars.max(14);
+            for liar in 0..writers {
+                let name = format!("d{liar}");
+                for n in 0..(100 + rng.below(50)) {
+                    let thing = Thing::new("room", format!("{name}-{n}")).unwrap();
+                    records.push(k.signed(
+                        Key::Fallback(thing),
+                        json!({ "order": order }),
+                        at(10 + rng.below(1_000_000), 0, &name),
+                    ));
+                }
+            }
+            for n in 0..(500 + rng.below(1_000)) {
+                records.push(k.signed(
+                    Key::Other(format!("x/{n}")),
+                    json!("o".repeat(4_000)),
+                    at(n, 0, &format!("out{}", n % 40)),
+                ));
+            }
+            let mut root = Member::new(id("studio"), k.with("studio", records));
+            let offer = root.offer(&id("air")).unwrap();
+            assert!(
+                offer.body.len() <= MAX_MESSAGE_BYTES,
+                "seed {seed}: {}",
+                offer.body.len()
+            );
+            let fresh = Member::new(id("air"), k.household("air"));
+            let ask = fresh.offer(&id("studio")).unwrap();
+            let (answer, _) = root.answer(&clock, &id("d0"), &ask.body).unwrap();
+            assert!(
+                answer.len() <= MAX_MESSAGE_BYTES,
+                "seed {seed}: {}",
+                answer.len()
+            );
+            assert!(
+                answer.len() > MAX_PAGE_BYTES / 2,
+                "seed {seed}: the bound was reached"
+            );
+        }
+    }
+
+    /// The bound a message keeps to fits an 8 MiB body bound.
+    fn const_assert_fits() {
+        const { assert!(MAX_MESSAGE_BYTES < 8 * 1024 * 1024) };
     }
 }

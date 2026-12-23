@@ -1,8 +1,8 @@
 //! Settings › Your devices: this computer's part in the household. It joins
-//! another computer by that computer's link and code, exchanges the
-//! household with every computer it joined about once a minute, and reads
-//! the record for the list: every device, which computer keeps the rooms,
-//! and whether this computer's clock is off. The rules live in
+//! the first computer by that computer's link and code, exchanges the
+//! household with it about once a minute, and reads the record for the
+//! list: every device, which computer keeps the rooms, who adds and removes
+//! devices (the first computer), and whether this computer's clock is off. The rules live in
 //! `ro_sync::household`; this is the glue.
 //!
 //! Every target runs it: a computer that joins another needs no listener of
@@ -117,10 +117,8 @@ pub(crate) struct SyncOther {
     /// The computer it is linked to, for a device this one knows through
     /// another.
     pub(crate) via: Option<String>,
-    /// It was in the group before this computer, so this computer may not
-    /// remove it ([`household::REMOVAL`]). Settings offers no Remove and
-    /// says why.
-    pub(crate) here_first: bool,
+    /// It is the first computer, which adds and removes devices.
+    pub(crate) first: bool,
 }
 
 /// How another device stands, in words the list says.
@@ -135,6 +133,8 @@ pub(crate) enum SyncOtherState {
     Refused,
     /// A computer this one joined has sync turned off.
     SyncOff,
+    /// A computer this one joined runs an older ro.
+    Outdated,
     /// Known through another computer.
     Through,
 }
@@ -149,9 +149,16 @@ pub(crate) struct HouseholdView {
     pub(crate) others: Vec<SyncOther>,
     /// Linked devices that are household computers: their name and kind.
     pub(crate) computers: HashMap<String, (Option<String>, Option<String>)>,
-    /// Computers that can no longer add devices and that this computer may
-    /// allow again, by the id of their row.
-    pub(crate) allow_again: Vec<String>,
+    /// This computer is the first computer: it adds and removes devices.
+    pub(crate) first: bool,
+    /// The first computer's name, on every other computer.
+    pub(crate) first_name: Option<String>,
+    /// Devices linked here that are no member: linked to this computer
+    /// only, by the id of their link. Only a computer that is not the first
+    /// has them.
+    pub(crate) local_only: Vec<String>,
+    /// The group has admitted as many devices as it ever may.
+    pub(crate) group_full: bool,
     pub(crate) clock_off_minutes: Option<u32>,
 }
 
@@ -188,16 +195,9 @@ pub(crate) fn view_of(
         None => None,
     };
     let own_rooms = !links.is_empty() && keeper_id.as_deref() != Some(own);
-    let own_id = hushall::DeviceId::new(own).ok();
-    let here_first = |member: Option<&str>| {
-        let target = member.and_then(|id| hushall::DeviceId::new(id).ok());
-        match (&own_id, target) {
-            (Some(own), Some(target)) => {
-                household.is_member(&target) && !household.may_remove(own, &target)
-            }
-            _ => false,
-        }
-    };
+    let first_id = household.first().map(ToString::to_string);
+    let first = first_id.as_deref() == Some(own);
+    let is_first = |id: &str| first_id.as_deref() == Some(id);
     let bound: HashSet<&String> = members.values().collect();
     let via = links
         .iter()
@@ -207,6 +207,7 @@ pub(crate) fn view_of(
         let state = match Reach::parse(&kept.state) {
             Reach::Refused => SyncOtherState::Refused,
             Reach::SyncOff => SyncOtherState::SyncOff,
+            Reach::Outdated => SyncOtherState::Outdated,
             Reach::Ok if kept.last_ok.is_some_and(|at| now - at < AWAKE_SECS) => {
                 SyncOtherState::Awake
             }
@@ -229,7 +230,7 @@ pub(crate) fn view_of(
             state,
             last_seen: kept.last_ok,
             via: None,
-            here_first: here_first(kept.member.as_deref()),
+            first: kept.member.as_deref().is_some_and(is_first),
         });
     }
     for device in household.devices() {
@@ -244,11 +245,11 @@ pub(crate) fn view_of(
         others.push(SyncOther {
             name: device.shown_name().map(str::to_owned),
             kind: kind_word(device.shown_kind()),
+            first: is_first(&id),
             id,
             state: SyncOtherState::Through,
             last_seen: None,
             via: via.clone(),
-            here_first: here_first(Some(&device.id.to_string())),
         });
     }
     let computers = members
@@ -259,30 +260,34 @@ pub(crate) fn view_of(
             household::is_computer(&device).then(|| (device_id.clone(), (device.name, device.kind)))
         })
         .collect();
-    // A linked device's row has the id of its link here.
-    let row_of = |member: &str| {
-        members
+    let mut local_only: Vec<String> = if first {
+        Vec::new()
+    } else {
+        linked
             .iter()
-            .find(|(device_id, bound)| bound.as_str() == member && linked.contains(*device_id))
-            .map_or_else(|| member.to_owned(), |(device_id, _)| device_id.clone())
+            .filter(|device_id| {
+                !members
+                    .get(*device_id)
+                    .and_then(|member| hushall::DeviceId::new(member.as_str()).ok())
+                    .is_some_and(|member| household.is_member(&member))
+            })
+            .cloned()
+            .collect()
     };
-    let allow_again = own_id
-        .as_ref()
-        .map(|own| {
-            household
-                .devices()
-                .into_iter()
-                .filter(|device| household::may_allow_again(household, own, &device.id))
-                .map(|device| row_of(device.id.as_str()))
-                .collect()
-        })
-        .unwrap_or_default();
+    local_only.sort();
     HouseholdView {
         keeper,
         own_rooms,
         others,
         computers,
-        allow_again,
+        first_name: if first {
+            None
+        } else {
+            first_id.as_deref().and_then(device_name)
+        },
+        first,
+        local_only,
+        group_full: first && household.admitted_count() >= hushall::MAX_ADMITTED,
         clock_off_minutes: None,
     }
 }
@@ -499,143 +504,38 @@ pub(crate) async fn sync_join_cancel(caller: WebviewWindow, join_id: String) -> 
     .unwrap_or(false)
 }
 
-/// A device added from the one a removal would take, as the dialog lists
-/// it with a box to keep it.
+/// A device that left or was removed, as Your devices lists it, with no
+/// buttons: to add it again, its person links it again.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
-pub(crate) struct SyncAddedFrom {
+pub(crate) struct SyncGone {
     pub(crate) id: String,
-    /// The name to show: this computer's own name for it when it has one
-    /// (`vouched`), else the name it gives itself.
+    /// The name it was last known by.
     pub(crate) name: Option<String>,
-    /// The name comes from this computer, not from the device itself.
+    /// This computer gave the name; else the device calls itself so.
     pub(crate) vouched: bool,
-    /// What it is ("mac", "iphone"), as it was added.
+    /// What it is ("mac", "iphone"), when it is a kind this build knows.
     pub(crate) kind: Option<String>,
-    /// The name of the device that added it.
-    pub(crate) by: Option<String>,
-    /// That name comes from this computer.
-    pub(crate) by_vouched: bool,
-    /// When it was added, in Unix seconds.
-    #[specta(type = Option<f64>)]
-    pub(crate) added_at: Option<i64>,
+    /// It left by itself; else the first computer removed it.
+    pub(crate) left: bool,
+    /// When, in Unix seconds.
+    #[specta(type = f64)]
+    pub(crate) at: i64,
 }
 
-/// A device the one being removed (or one added from it) had removed: it
-/// comes back once that one goes, unless this computer keeps it removed.
-#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
-pub(crate) struct SyncHadRemoved {
-    pub(crate) id: String,
-    pub(crate) name: Option<String>,
-    /// The name comes from this computer, not from the device itself.
-    pub(crate) vouched: bool,
-    /// What it is ("mac", "iphone"), as it was added.
-    pub(crate) kind: Option<String>,
-    /// The name of the device that removed it.
-    pub(crate) by: Option<String>,
-    /// That name comes from this computer.
-    pub(crate) by_vouched: bool,
-    /// This computer can keep it removed, with a removal of its own.
-    pub(crate) can_keep_removed: bool,
-}
-
-/// A device named in the list, and whether this computer gave the name.
-#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
-pub(crate) struct SyncNamed {
-    pub(crate) id: String,
-    pub(crate) name: Option<String>,
-    /// The name comes from this computer, not from the device itself.
-    pub(crate) vouched: bool,
-}
-
-/// Why a device that had a place does not stand.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum SyncAwayWhy {
-    /// It removed itself.
-    Left,
-    /// A device that stands removed it.
-    Removed,
-    /// The device that added it no longer stands.
-    AdderGone,
-    /// Another device uses the key it was added with.
-    KeyHeld,
-}
-
-/// A device that left or was removed, or that went with the device that
-/// added it, as Your devices lists it.
-#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
-pub(crate) struct SyncAway {
-    pub(crate) device: SyncNamed,
-    /// What it is ("mac", "iphone"), as it was added.
-    pub(crate) kind: Option<String>,
-    pub(crate) why: SyncAwayWhy,
-    /// The device that removed it, added it, or uses its key.
-    pub(crate) by: Option<SyncNamed>,
-    /// Why that device does not stand, when it does not.
-    pub(crate) by_away: Option<SyncAwayWhy>,
-    /// When it left or was removed, in Unix seconds, as the remover said.
-    #[specta(type = Option<f64>)]
-    pub(crate) at: Option<i64>,
-    /// This computer can bring it back ([`bring_back`]).
-    pub(crate) can_bring_back: bool,
-    /// The devices it had removed; that removal counts no more.
-    pub(crate) had_removed: Vec<SyncNamed>,
-}
-
-fn away_why(why: household::AwayWhy) -> SyncAwayWhy {
-    match why {
-        household::AwayWhy::Left => SyncAwayWhy::Left,
-        household::AwayWhy::Removed => SyncAwayWhy::Removed,
-        household::AwayWhy::AdderGone => SyncAwayWhy::AdderGone,
-        household::AwayWhy::KeyHeld => SyncAwayWhy::KeyHeld,
-    }
-}
-
-fn named(named: household::Named) -> SyncNamed {
-    SyncNamed {
-        id: named.id,
-        name: named.name,
-        vouched: named.vouched,
-    }
-}
-
-/// Every device that had a place and does not stand now, with why.
-pub(crate) fn away(sidecar: &Sidecar) -> Vec<SyncAway> {
-    household::away(sidecar)
+/// Every device that left or was removed, oldest first.
+pub(crate) fn gone(sidecar: &Sidecar) -> Vec<SyncGone> {
+    household::gone(sidecar)
         .unwrap_or_default()
         .into_iter()
-        .map(|away| SyncAway {
-            device: named(away.device),
-            kind: kind_word(away.kind.as_deref()),
-            why: away_why(away.why),
-            by: away.by.map(named),
-            by_away: away.by_away.map(away_why),
-            at: away.at_ms.and_then(|ms| i64::try_from(ms / 1000).ok()),
-            can_bring_back: away.can_bring_back,
-            had_removed: away.had_removed.into_iter().map(named).collect(),
+        .map(|gone| SyncGone {
+            id: gone.id,
+            name: gone.name,
+            vouched: gone.vouched,
+            kind: gone.kind,
+            left: gone.left,
+            at: i64::try_from(gone.at_ms / 1000).unwrap_or(i64::MAX),
         })
         .collect()
-}
-
-/// Brings back device `id`, added from a device that no longer stands
-/// ([`household::bring_back`]). True when it stands again.
-pub(crate) fn bring_back(sidecar: &Sidecar, id: &str) -> bool {
-    let done = household::bring_back(sidecar, &me(sidecar), id, &hushall::SystemClock::new())
-        .unwrap_or(false);
-    nudge();
-    done
-}
-
-/// What removing a device here would do, read before the dialog shows.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
-pub(crate) struct SyncRemovePlan {
-    /// This computer may remove it; false when it was here first.
-    pub(crate) allowed: bool,
-    /// The devices added from it that go with it unless kept, oldest first.
-    pub(crate) added: Vec<SyncAddedFrom>,
-    /// The devices it (or a device added from it) had removed: they come
-    /// back once it is removed, unless kept removed.
-    pub(crate) had_removed: Vec<SyncHadRemoved>,
 }
 
 /// What a removal did.
@@ -644,72 +544,21 @@ pub(crate) struct SyncRemovePlan {
 pub(crate) enum SyncRemoveOutcome {
     /// Removed here; the others learn at their next exchange.
     Done,
-    /// Refused: it was in the group before this computer. Nothing changed.
-    HereFirst { name: Option<String> },
+    /// Only the first computer removes devices; this is another one.
+    NotFirst,
     /// Nothing by that id is known here any more.
     Unknown,
     /// It could not be read or written here.
     Failed,
 }
 
-/// What removing `id` here would do.
-pub(crate) fn remove_plan(sidecar: &Sidecar, id: &str) -> SyncRemovePlan {
-    household::remove_plan(sidecar, id, &hushall::SystemClock::new()).map_or_else(
-        |_| SyncRemovePlan::default(),
-        |plan| SyncRemovePlan {
-            allowed: plan.allowed,
-            added: plan
-                .added
-                .into_iter()
-                .map(|added| SyncAddedFrom {
-                    id: added.id,
-                    name: added.name,
-                    vouched: added.vouched,
-                    kind: kind_word(added.kind.as_deref()),
-                    by: added.by,
-                    by_vouched: added.by_vouched,
-                    added_at: added
-                        .added_at_ms
-                        .and_then(|ms| i64::try_from(ms / 1000).ok()),
-                })
-                .collect(),
-            had_removed: plan
-                .had_removed
-                .into_iter()
-                .map(|gone| SyncHadRemoved {
-                    id: gone.id,
-                    name: gone.name,
-                    vouched: gone.vouched,
-                    kind: kind_word(gone.kind.as_deref()),
-                    by: gone.by,
-                    by_vouched: gone.by_vouched,
-                    can_keep_removed: gone.can_keep_removed,
-                })
-                .collect(),
-        },
-    )
-}
-
-/// Removes a device from the household on this computer: a device linked
-/// here, or one the household lists, keeping the devices in `keep` that
-/// were added from it and keeping removed those in `keep_removed` it had
-/// removed. The others learn at their next exchange.
-pub(crate) fn remove(
-    sidecar: &Sidecar,
-    id: &str,
-    keep: &[String],
-    keep_removed: &[String],
-) -> SyncRemoveOutcome {
-    let outcome = match household::remove(
-        sidecar,
-        &me(sidecar),
-        id,
-        keep,
-        keep_removed,
-        &hushall::SystemClock::new(),
-    ) {
+/// Removes a device from the household, on the first computer: a device
+/// linked here, or one the household lists. For good: to add it again,
+/// its person links it again. The others learn at their next exchange.
+pub(crate) fn remove(sidecar: &Sidecar, id: &str) -> SyncRemoveOutcome {
+    let outcome = match household::remove(sidecar, &me(sidecar), id, &hushall::SystemClock::new()) {
         Ok(household::RemoveOutcome::Done) => SyncRemoveOutcome::Done,
-        Ok(household::RemoveOutcome::HereFirst { name }) => SyncRemoveOutcome::HereFirst { name },
+        Ok(household::RemoveOutcome::NotFirst) => SyncRemoveOutcome::NotFirst,
         Ok(household::RemoveOutcome::Unknown) => SyncRemoveOutcome::Unknown,
         Err(_) => SyncRemoveOutcome::Failed,
     };
@@ -717,19 +566,32 @@ pub(crate) fn remove(
     outcome
 }
 
-/// Lets computer `id` add devices again ([`household::allow`]). True when
-/// it was kept.
-pub(crate) fn allow(sidecar: &Sidecar, id: &str) -> bool {
+/// Leaves the group, on a computer that is not the first
+/// ([`household::leave`]). True when the leave was written; it goes to the
+/// first computer at once.
+pub(crate) fn leave(sidecar: &Sidecar) -> bool {
     let done =
-        household::allow(sidecar, &me(sidecar), id, &hushall::SystemClock::new()).unwrap_or(false);
+        household::leave(sidecar, &me(sidecar), &hushall::SystemClock::new()).unwrap_or(false);
     nudge();
     done
 }
 
+/// Whether this computer wrote its leave and the first computer has not
+/// taken it yet.
+pub(crate) fn leaving(sidecar: &Sidecar) -> bool {
+    household::leaving(sidecar).unwrap_or(false)
+}
+
+/// Stops syncing with device `id` here, at once, on a computer that is not
+/// the first ([`household::stop_here`]). True when a link went.
+pub(crate) fn stop_here(sidecar: &Sidecar, id: &str) -> bool {
+    household::stop_here(sidecar, id).unwrap_or(false)
+}
+
 /// Starts over on this computer ([`household::start_over`]): a new group
-/// with only this computer in it. Every device linked here must link again.
-/// A computer that followed another's rooms keeps what it last read as its
-/// own.
+/// with only this computer in it, as its first computer. Every device
+/// linked here must link again. A computer that followed another's rooms
+/// keeps what it last read as its own.
 pub(crate) fn start_over(sidecar: &Sidecar) -> bool {
     let done = household::start_over(sidecar, &me(sidecar), &hushall::SystemClock::new()).is_ok();
     if done {
@@ -751,23 +613,25 @@ mod tests {
         for (n, byte) in name.bytes().enumerate() {
             seed[n % 32] ^= byte;
         }
-        Signer::new(
-            DeviceId::new(name).unwrap(),
-            RecordKey::from_seed(&seed).unwrap(),
-        )
+        Signer::of(RecordKey::from_seed(&seed).unwrap())
     }
 
-    /// An empty household whose first device is Studio.
+    /// The household id of `name`: its key.
+    fn id(name: &str) -> String {
+        signer(name).id().to_string()
+    }
+
+    fn device(name: &str) -> DeviceId {
+        signer(name).id().clone()
+    }
+
+    /// An empty household whose first computer is my-mac.
     fn trusted() -> Household {
         Household::trusting(Trust {
             label: ro_sync::auth::SCHEME.record_label,
-            root: Some(Root {
-                id: DeviceId::new("studio").unwrap(),
-                key: signer("studio").public(),
-            }),
+            root: Some(Root::of(signer("my-mac").public())),
             signer: None,
             families: ro_sync::household::key_sets::FAMILIES,
-            removal: household::REMOVAL,
             guarded: household::GUARDED,
         })
     }
@@ -776,21 +640,20 @@ mod tests {
         household.write_as(&signer(by), hlc, 5, key, value).unwrap();
     }
 
-    /// A computer Studio admitted (or Studio itself), that named itself.
-    fn named(household: &mut Household, hlc: &mut Hlc, id: &str, name: &str, kind: &str) {
-        let device = DeviceId::new(id).unwrap();
+    /// A device my-mac admitted (or my-mac itself), that named itself.
+    fn named(household: &mut Household, hlc: &mut Hlc, who: &str, name: &str, kind: &str) {
         put(
             household,
             hlc,
-            "studio",
-            Key::Device(device.clone(), DeviceField::Joined),
-            json!({"key": signer(id).public(), "kind": kind, "admits": true}),
+            "my-mac",
+            Key::Device(device(who), DeviceField::Joined),
+            json!({ "kind": kind }),
         );
         put(
             household,
             hlc,
-            id,
-            Key::Device(device, DeviceField::Name),
+            who,
+            Key::Device(device(who), DeviceField::Name),
             json!(name),
         );
     }
@@ -799,7 +662,7 @@ mod tests {
         KeptLink {
             member: member.map(str::to_owned),
             link: PairingLink::new(
-                "studio_mac".into(),
+                "mac_link".into(),
                 "air_device".into(),
                 None,
                 vec!["100.64.0.1".parse().unwrap()],
@@ -814,39 +677,39 @@ mod tests {
         }
     }
 
-    /// Studio keeps the rooms; Air joined it; Studio linked a phone.
+    /// my-mac is the first computer and keeps the rooms; my-air joined it;
+    /// my-mac linked a phone.
     fn household() -> Household {
         let mut household = trusted();
         let mut hlc = Hlc::default();
-        named(&mut household, &mut hlc, "studio", "Studio", "mac");
-        named(&mut household, &mut hlc, "air", "Air", "mac");
-        let phone = DeviceId::new("phone").unwrap();
+        named(&mut household, &mut hlc, "my-mac", "my-mac", "mac");
+        named(&mut household, &mut hlc, "my-air", "my-air", "mac");
         put(
             &mut household,
             &mut hlc,
-            "studio",
-            Key::Device(phone.clone(), DeviceField::Joined),
-            json!({"key": signer("phone").public(), "kind": "iPhone", "admits": false}),
+            "my-mac",
+            Key::Device(device("phone"), DeviceField::Joined),
+            json!({ "kind": "iPhone" }),
         );
         put(
             &mut household,
             &mut hlc,
-            "studio",
-            Key::Device(phone, DeviceField::Label),
-            json!({"name": "iPhone", "kind": "iPhone"}),
+            "my-mac",
+            Key::Device(device("phone"), DeviceField::Label),
+            json!({"name": "my-phone", "kind": "iPhone"}),
         );
         put(
             &mut household,
             &mut hlc,
-            "studio",
+            "my-mac",
             Key::Runner(household::library().unwrap()),
-            json!("studio"),
+            json!(id("my-mac")),
         );
         household
     }
 
     #[test]
-    fn the_computer_that_joined_lists_the_keeper_and_its_devices_in_words() {
+    fn a_computer_that_is_not_first_names_the_first_and_its_devices_in_words() {
         let now = 10_000;
         let cases = [
             ("ok", Some(now - 60), SyncOtherState::Awake),
@@ -854,39 +717,42 @@ mod tests {
             ("unreachable", Some(now - 60), SyncOtherState::Away),
             ("refused", None, SyncOtherState::Refused),
             ("sync_off", None, SyncOtherState::SyncOff),
+            ("outdated", None, SyncOtherState::Outdated),
         ];
         for (state, last_ok, expected) in cases {
             let view = view_of(
                 &household(),
-                "air",
-                "Air",
+                &id("my-air"),
+                "my-air",
                 &HashSet::new(),
                 &HashMap::new(),
-                &[kept(Some("studio"), state, last_ok)],
+                &[kept(Some(&id("my-mac")), state, last_ok)],
                 now,
             );
-            assert_eq!(view.keeper.as_deref(), Some("Studio"));
-            assert!(view.own_rooms, "Air keeps its own rooms");
+            assert_eq!(view.keeper.as_deref(), Some("my-mac"));
+            assert!(view.own_rooms, "my-air keeps its own rooms");
+            assert!(!view.first);
+            assert_eq!(view.first_name.as_deref(), Some("my-mac"));
             assert_eq!(
                 view.others,
                 [
                     SyncOther {
-                        id: "studio".into(),
-                        name: Some("Studio".into()),
+                        id: id("my-mac"),
+                        name: Some("my-mac".into()),
                         kind: Some("mac".into()),
                         state: expected,
                         last_seen: last_ok,
                         via: None,
-                        here_first: true,
+                        first: true,
                     },
                     SyncOther {
-                        id: "phone".into(),
-                        name: Some("iPhone".into()),
+                        id: id("phone"),
+                        name: Some("my-phone".into()),
                         kind: Some("iphone".into()),
                         state: SyncOtherState::Through,
                         last_seen: None,
-                        via: Some("Studio".into()),
-                        here_first: false,
+                        via: Some("my-mac".into()),
+                        first: false,
                     },
                 ],
                 "{state}"
@@ -895,32 +761,49 @@ mod tests {
     }
 
     #[test]
-    fn the_keeper_lists_only_what_is_not_linked_here_and_names_itself() {
-        let linked: HashSet<String> = ["air_device".to_owned(), "phone".to_owned()].into();
-        // The phone takes part itself, as the member it was linked as.
+    fn the_first_computer_lists_only_what_is_not_linked_here_and_names_itself() {
+        let linked: HashSet<String> = ["air_device".to_owned(), "phone_device".to_owned()].into();
         let members = HashMap::from([
-            ("air_device".to_owned(), "air".to_owned()),
-            ("phone".to_owned(), "phone".to_owned()),
+            ("air_device".to_owned(), id("my-air")),
+            ("phone_device".to_owned(), id("phone")),
         ]);
-        let view = view_of(&household(), "studio", "Studio", &linked, &members, &[], 1);
-        assert_eq!(view.keeper.as_deref(), Some("Studio"));
-        assert_eq!(view.computers.get("phone"), None, "a phone is no computer");
+        let view = view_of(
+            &household(),
+            &id("my-mac"),
+            "my-mac",
+            &linked,
+            &members,
+            &[],
+            1,
+        );
+        assert_eq!(view.keeper.as_deref(), Some("my-mac"));
+        assert!(view.first && view.first_name.is_none());
+        assert_eq!(
+            view.computers.get("phone_device"),
+            None,
+            "a phone is no computer"
+        );
         assert!(!view.own_rooms);
         assert!(view.others.is_empty(), "every device is linked here");
+        assert!(
+            view.local_only.is_empty(),
+            "the first computer links members"
+        );
+        assert!(!view.group_full);
         assert_eq!(
             view.computers.get("air_device"),
-            Some(&(Some("Air".to_owned()), Some("mac".to_owned())))
+            Some(&(Some("my-air".to_owned()), Some("mac".to_owned())))
         );
         // A lone computer with phones keeps their rooms; one with none
         // names nobody.
         let lone = Household::new();
-        let phones: HashSet<String> = ["phone".to_owned()].into();
-        let view = view_of(&lone, "studio", "Studio", &phones, &HashMap::new(), &[], 1);
-        assert_eq!(view.keeper.as_deref(), Some("Studio"));
+        let phones: HashSet<String> = ["phone_device".to_owned()].into();
+        let view = view_of(&lone, "my-mac", "my-mac", &phones, &HashMap::new(), &[], 1);
+        assert_eq!(view.keeper.as_deref(), Some("my-mac"));
         let view = view_of(
             &lone,
-            "studio",
-            "Studio",
+            "my-mac",
+            "my-mac",
             &HashSet::new(),
             &HashMap::new(),
             &[],
@@ -930,69 +813,46 @@ mod tests {
         // A computer joined but not heard from yet is listed by its link.
         let view = view_of(
             &lone,
-            "air",
-            "Air",
+            "my-air",
+            "my-air",
             &HashSet::new(),
             &HashMap::new(),
             &[kept(None, "unreachable", None)],
             1,
         );
-        assert_eq!(view.others[0].id, "studio_mac");
+        assert_eq!(view.others[0].id, "mac_link");
         assert_eq!(view.others[0].name, None);
         assert!(view.own_rooms);
     }
 
-    /// A computer kept with no right to add devices is offered to Allow
-    /// again on a computer that may, under the id of its row here.
+    /// A phone linked to a computer that is not the first is no member:
+    /// that computer marks it as linked to it only.
     #[test]
-    fn a_computer_that_can_no_longer_add_devices_is_offered_to_allow_again() {
-        let mut household = household();
-        // Later than every record of `household()`.
-        let mut hlc = Hlc::default();
-        let mini = DeviceId::new("mini").unwrap();
-        household
-            .write_as(
-                &signer("studio"),
-                &mut hlc,
-                1_000,
-                Key::Device(mini.clone(), DeviceField::Joined),
-                json!({"key": signer("mini").public(), "kind": "mac", "admits": false}),
-            )
-            .unwrap();
-        household
-            .write_as(
-                &signer("mini"),
-                &mut hlc,
-                1_000,
-                Key::Device(mini, DeviceField::Name),
-                json!("my-mini"),
-            )
-            .unwrap();
-        let linked: HashSet<String> = ["mini_device".to_owned()].into();
-        let members = HashMap::from([("mini_device".to_owned(), "mini".to_owned())]);
-        let view = view_of(&household, "studio", "Studio", &linked, &members, &[], 1);
-        assert_eq!(view.allow_again, ["mini_device"]);
+    fn a_phone_linked_to_another_computer_is_marked_as_linked_there_only() {
+        let linked: HashSet<String> = ["pad_device".to_owned()].into();
+        let members = HashMap::from([("pad_device".to_owned(), id("my-pad"))]);
         let view = view_of(
-            &household,
-            "studio",
-            "Studio",
-            &HashSet::new(),
-            &HashMap::new(),
+            &household(),
+            &id("my-air"),
+            "my-air",
+            &linked,
+            &members,
+            &[kept(Some(&id("my-mac")), "ok", Some(1))],
+            1,
+        );
+        assert_eq!(view.local_only, ["pad_device"]);
+        // A device linked here that the first computer admitted is no such.
+        let members = HashMap::from([("pad_device".to_owned(), id("phone"))]);
+        let view = view_of(
+            &household(),
+            &id("my-air"),
+            "my-air",
+            &linked,
+            &members,
             &[],
             1,
         );
-        assert_eq!(view.allow_again, ["mini"]);
-        // Air was added after Studio added my-mini: it may not.
-        let view = view_of(
-            &household,
-            "air",
-            "Air",
-            &HashSet::new(),
-            &HashMap::new(),
-            &[],
-            1,
-        );
-        assert!(view.allow_again.is_empty());
+        assert!(view.local_only.is_empty());
     }
 
     #[test]

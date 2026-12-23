@@ -2,12 +2,9 @@
   import { onMount, tick } from "svelte";
   import {
     commands,
-    type SyncAddedFrom,
-    type SyncAway,
     type SyncDevice,
-    type SyncHadRemoved,
+    type SyncGone,
     type SyncLinkRequest,
-    type SyncNamed,
     type SyncOther,
     type SyncRemoved,
     type SyncStatus,
@@ -41,7 +38,6 @@
     kindLabel,
     syncCopy as copy,
   } from "../../lib/sync";
-  import { formatLocale } from "$shared/lib/format-locale";
 
   // Tailscale can change behind ro's back: read on open, when the
   // window comes back, and on Check again; never on a timer.
@@ -51,31 +47,19 @@
   let carefulSwitching = $state(false);
   let linking = $state(false);
   let joining = $state(false);
-  // A device linked here, or one the household lists elsewhere: removing
-  // that one takes it off every computer. `added` are the devices added
-  // from it, which go with it unless kept; `hadRemoved` are the devices it
-  // (or one added from it) had removed, which come back unless kept removed.
-  let removing = $state.raw<{
-    id: string;
-    name: string;
-    everywhere: boolean;
-    added: SyncAddedFrom[];
-    hadRemoved: SyncHadRemoved[];
-  } | null>(null);
+  // Only the first computer removes a device, linked here or listed
+  // elsewhere: it stops syncing with every device of the group.
+  let removing = $state.raw<{ id: string; name: string } | null>(null);
   let removePending = $state(false);
   let removeFailed = $state(false);
-  let planning = $state<string | null>(null);
-  /** The devices added from the one being removed, by id: true keeps it. */
-  let keep = $state<Record<string, boolean>>({});
-  /** The devices it had removed, by id: true keeps it removed. */
-  let keepRemoved = $state<Record<string, boolean>>({});
-  let allowing = $state<string | null>(null);
-  let bringing = $state<string | null>(null);
-  let bringButtons: Record<string, HTMLButtonElement | undefined> = $state({});
-  let awayRows: Record<string, HTMLElement | undefined> = $state({});
-  let removeButtons: Record<string, HTMLButtonElement | undefined> = $state({});
-  let allowButtons: Record<string, HTMLButtonElement | undefined> = $state({});
-  let deviceRows: Record<string, HTMLElement | undefined> = $state({});
+  // On any other computer, a device linked here can stop syncing here.
+  let stopping = $state.raw<{ id: string; name: string; localOnly: boolean } | null>(null);
+  let stopPending = $state(false);
+  let stopFailed = $state(false);
+  // On any other computer, this computer can leave the group.
+  let leavingAsked = $state(false);
+  let leavePending = $state(false);
+  let leaveFailed = $state(false);
   let startingOver = $state(false);
   let startOverPending = $state(false);
   let startOverFailed = $state(false);
@@ -88,7 +72,6 @@
   let restoreButtons: Record<string, HTMLButtonElement | undefined> = $state({});
   let removedEmpty = $state<HTMLElement | undefined>();
   let epoch = 0;
-  const uid = $props.id();
   let removedEpoch = 0;
 
   async function readRemoved() {
@@ -159,40 +142,13 @@
     }
   }
 
-  /** Reads what removing a device would do, then asks. A device that was
-   *  here first is never offered for removal. */
-  async function askRemove(id: string, name: string, everywhere: boolean) {
-    if (planning) return;
-    planning = id;
-    const plan = await commands.syncDeviceRemovePlan(id).catch(() => null);
-    planning = null;
-    if (!plan) {
-      notices.show(m.sync_remove_failed());
-      return;
-    }
-    if (!plan.allowed) {
-      notices.show(m.sync_remove_here_first({ name }));
-      void read();
-      return;
-    }
-    removeFailed = false;
-    // Nothing is kept, or kept removed, unless the person checks it.
-    keep = Object.fromEntries(plan.added.map((device) => [device.id, false]));
-    keepRemoved = Object.fromEntries(plan.had_removed.map((device) => [device.id, false]));
-    removing = { id, name, everywhere, added: plan.added, hadRemoved: plan.had_removed };
-  }
-
   async function remove() {
     const device = removing;
     if (!device || removePending) return;
     removePending = true;
     removeFailed = false;
-    const kept = device.added.filter((added) => keep[added.id]).map((added) => added.id);
-    const stay = device.hadRemoved
-      .filter((gone) => gone.can_keep_removed && keepRemoved[gone.id])
-      .map((gone) => gone.id);
     const outcome = await commands
-      .syncDeviceRemove(device.id, kept, stay)
+      .syncDeviceRemove(device.id)
       .catch(() => ({ kind: "failed" }) as const);
     removePending = false;
     if (outcome.kind === "failed") {
@@ -201,59 +157,57 @@
     }
     removing = null;
     if (outcome.kind === "done") notices.show(m.sync_removed({ name: device.name }));
-    else if (outcome.kind === "here_first")
-      notices.show(m.sync_remove_here_first({ name: outcome.name ?? device.name }));
+    else if (outcome.kind === "not_first") notices.show(removeOnFirst());
     else notices.show(m.sync_remove_unknown());
     void read();
   }
 
-  /** Lets a computer that can no longer add devices add them again. */
-  async function allowAgain(id: string, name: string) {
-    if (allowing) return;
-    allowing = id;
-    const done = await commands.syncDeviceAllow(id).catch(() => false);
-    allowing = null;
-    if (!done) {
-      notices.show(m.sync_allow_again_failed({ name }));
-      await tick();
-      allowButtons[id]?.focus();
-      return;
-    }
-    notices.show(m.sync_allowed_again({ name }));
-    await read();
-    await tick();
-    // The button is gone: the focus goes to the row's Remove, or the row.
-    (removeButtons[id] ?? deviceRows[id])?.focus();
+  function askRemove(id: string, name: string) {
+    removeFailed = false;
+    removing = { id, name };
   }
 
-  /** Brings back a device that left, was removed or went with its adder. */
-  async function bringBack(away: SyncAway) {
-    if (bringing) return;
-    const id = away.device.id;
-    const name = namedIn(away.device, away.kind);
-    const list = status?.away ?? [];
-    const at = list.findIndex((each) => each.device.id === id);
-    const next = list[at + 1] ?? list[at - 1];
-    bringing = id;
-    const done = await commands.syncDeviceBringBack(id).catch(() => false);
-    bringing = null;
-    if (!done) {
-      notices.show(lead(m.sync_away_back_failed({ name }), away.device));
-      await tick();
-      bringButtons[id]?.focus();
+  function askStop(device: SyncDevice) {
+    stopFailed = false;
+    stopping = { id: device.id, name: device.name, localOnly: device.local_only };
+  }
+
+  /** Cuts the link here at once; the device keeps its place in the group. */
+  async function stopHere() {
+    const device = stopping;
+    if (!device || stopPending) return;
+    stopPending = true;
+    stopFailed = false;
+    const done = await commands.syncDeviceStopHere(device.id).catch(() => null);
+    stopPending = false;
+    if (done === null) {
+      stopFailed = true;
       return;
     }
-    notices.show(lead(m.sync_away_back({ name }), away.device));
-    await read();
-    await tick();
-    // The row has moved up to the devices that sync: the focus follows it,
-    // or else goes to the row that took its place.
-    const nextId = next?.device.id;
-    (
-      removeButtons[id] ??
-      deviceRows[id] ??
-      (nextId ? (bringButtons[nextId] ?? awayRows[nextId]) : undefined)
-    )?.focus();
+    stopping = null;
+    notices.show(done ? m.sync_stopped_here({ name: device.name }) : m.sync_remove_unknown());
+    void read();
+  }
+
+  function askLeave() {
+    leaveFailed = false;
+    leavingAsked = true;
+  }
+
+  /** Writes this computer's leave; the first computer takes it at the next exchange. */
+  async function leave() {
+    if (leavePending) return;
+    leavePending = true;
+    leaveFailed = false;
+    const done = await commands.syncLeave().catch(() => false);
+    leavePending = false;
+    if (!done) {
+      leaveFailed = true;
+      return;
+    }
+    leavingAsked = false;
+    notices.show(leavingText());
+    void read();
   }
 
   async function askStartOver() {
@@ -328,28 +282,37 @@
       ? null
       : !status.enabled
         ? m.sync_link_needs_sync()
-        : !connected
-          ? m.sync_link_needs_tailscale()
-          : status.full
-            ? m.sync_link_full()
-            : null,
+        : status.group_full
+          ? m.sync_group_full()
+          : !connected
+            ? m.sync_link_needs_tailscale()
+            : status.full
+              ? m.sync_link_full()
+              : null,
   );
   const now = $derived.by(() => {
     void status;
     return Math.floor(Date.now() / 1000);
   });
-  // Only the computer that keeps the rooms takes devices and holds what
-  // synced deletes removed; one that joined it shows neither.
+  // Only the computer that keeps the rooms holds what synced deletes
+  // removed; one that joined it does not.
   const hosts = $derived(status?.hosts ?? true);
-  // On a computer that joined another, a removal from every computer takes
-  // hold on the computer that keeps the rooms only once it hears of it.
-  const removeDescription = $derived(
-    !removing?.everywhere
-      ? m.sync_remove_body()
-      : !hosts && status?.keeper
-        ? m.sync_remove_everywhere_later({ name: status.keeper })
-        : m.sync_remove_everywhere(),
+  // Only the first computer adds and removes devices. Every other computer
+  // says where that is done.
+  const first = $derived(status?.first ?? true);
+  const firstName = $derived(status?.first_name ?? null);
+  const firstAdds = () =>
+    firstName ? m.sync_first_adds({ name: firstName }) : m.sync_first_adds_unnamed();
+  const removeOnFirst = () =>
+    firstName ? m.sync_remove_on_first({ name: firstName }) : m.sync_remove_on_first_unnamed();
+  const localOnly = () =>
+    firstName ? m.sync_local_only({ name: firstName }) : m.sync_local_only_unnamed();
+  const leavingText = () =>
+    firstName ? m.sync_leaving({ name: firstName }) : m.sync_leaving_unnamed();
+  const leaveBody = $derived(
+    firstName ? m.sync_leave_body({ name: firstName }) : m.sync_leave_body_unnamed(),
   );
+  const ownName = $derived(status?.computer?.name ?? m.sync_computer_title());
 
   const deviceIcon = (kind: string | null) => (isComputer(kind) ? ComputerIcon : SmartPhone01Icon);
 
@@ -360,36 +323,6 @@
   }
 
   const otherName = (other: SyncOther) => other.name ?? m.sync_other_unnamed();
-
-  const kindName = (kind: string | null) => (kind ? kindLabel(kind) : m.sync_unnamed_device());
-  // A name this computer cannot vouch for is said as the device's own claim:
-  // on its own ("calls itself …"), or inside a sentence ("a device that
-  // calls itself …").
-  const ownName = (named: { name: string | null; vouched: boolean }, kind: string | null) =>
-    named.name === null
-      ? kindName(kind)
-      : named.vouched
-        ? named.name
-        : m.sync_calls_itself({ name: named.name });
-  const addedName = (device: SyncAddedFrom) => ownName(device, device.kind);
-  const nameIn = (name: string, vouched: boolean) =>
-    vouched ? name : m.sync_names_itself({ name });
-  const namedIn = (named: SyncNamed | SyncHadRemoved, kind: string | null) =>
-    named.name === null ? kindName(kind) : nameIn(named.name, named.vouched);
-  /** The name of a "by" device inside a sentence, or null when it has none. */
-  const byIn = (by: SyncNamed | null) => (by?.name ? nameIn(by.name, by.vouched) : null);
-  /** A sentence that starts with a device's own words ("a device that calls
-   *  itself …") starts with a capital; a name this computer gave is left as
-   *  it is, so `named` counts only when it is not vouched for. */
-  function lead(text: string, named: { name: string | null; vouched: boolean } | null): string {
-    if (!named?.name || named.vouched) return text;
-    if (!text.startsWith(m.sync_names_itself({ name: named.name }))) return text;
-    const [first = ""] = text;
-    return first.toLocaleUpperCase(formatLocale()) + text.slice(first.length);
-  }
-  const conjunction = (names: string[]) =>
-    new Intl.ListFormat(undefined, { type: "conjunction" }).format(names);
-  const addedList = (added: SyncAddedFrom[]) => conjunction(added.map(addedName));
 
   /** A day and month, with the year only when it is not this year. */
   function dayText(seconds: number): string {
@@ -402,101 +335,45 @@
     }).format(date);
   }
 
-  /** What it is, where and when it was added; what is not known is left out. */
-  function addedLine(device: SyncAddedFrom): string {
-    // A device with no name already shows its kind as its name.
-    const kind = device.kind && device.name !== null ? kindLabel(device.kind) : null;
-    const by = device.by === null ? null : nameIn(device.by, device.by_vouched);
-    const date = device.added_at === null ? null : dayText(device.added_at);
-    if (kind) {
-      if (by && date) return m.sync_added_kind_by_on({ kind, by, date });
-      if (by) return m.sync_added_kind_by({ kind, by });
-      if (date) return m.sync_added_kind_on({ kind, date });
-      return kind;
-    }
-    if (by && date) return m.sync_added_by_on({ by, date });
-    if (by) return m.sync_added_by({ by });
-    if (date) return m.sync_added_on({ date });
-    return "";
+  // A name this computer did not give is said as the device's own claim.
+  function goneName(gone: SyncGone): string {
+    if (gone.name === null) return gone.kind ? kindLabel(gone.kind) : m.sync_unnamed_device();
+    return gone.vouched ? gone.name : m.sync_calls_itself({ name: gone.name });
   }
 
-  const goneName = (device: SyncHadRemoved) => namedIn(device, device.kind);
-  type RemovedGroup = {
-    key: string;
-    by: { name: string | null; vouched: boolean };
-    devices: SyncHadRemoved[];
-  };
-  /** The devices it had removed, by the device that removed each. */
-  function removedBy(gone: SyncHadRemoved[]): RemovedGroup[] {
-    const groups: RemovedGroup[] = [];
-    for (const device of gone) {
-      const by = { name: device.by, vouched: device.by_vouched };
-      const key = `${device.by_vouched}:${device.by ?? ""}`;
-      const group = groups.find((each) => each.key === key);
-      if (group) group.devices.push(device);
-      else groups.push({ key, by, devices: [device] });
-    }
-    return groups;
+  /** Its kind, unless the name already says it, and when it left or was removed. */
+  function goneLine(gone: SyncGone): string {
+    const kind =
+      gone.name === null && gone.kind
+        ? null
+        : gone.kind
+          ? kindLabel(gone.kind)
+          : m.sync_gone_kind_unknown();
+    const date = gone.at === null ? null : dayText(gone.at);
+    const when = gone.left
+      ? date
+        ? m.sync_gone_left_on({ date })
+        : m.sync_gone_left()
+      : date
+        ? m.sync_gone_removed_on({ date })
+        : m.sync_gone_removed();
+    return words(kind, when);
   }
-  const removedByLegend = (group: RemovedGroup, name: string) => {
-    const list = conjunction(group.devices.map(goneName));
-    const by = group.by.name;
-    return by
-      ? lead(m.sync_had_removed_list({ by: nameIn(by, group.by.vouched), list, name }), group.by)
-      : m.sync_had_removed_list_unnamed({ list, name });
-  };
-
-  /** Why a device is away, in words: who removed it and when, or why the
-   *  device that added it, or uses its key, keeps it out. */
-  function awayReason(away: SyncAway): string {
-    const by = byIn(away.by);
-    const date = away.at === null ? null : dayText(away.at);
-    switch (away.why) {
-      case "left":
-        return date ? m.sync_away_left_on({ date }) : m.sync_away_left();
-      case "removed":
-        if (by && date) return m.sync_away_removed_by_on({ by, date });
-        if (by) return m.sync_away_removed_by({ by });
-        return date ? m.sync_away_removed_on({ date }) : m.sync_away_removed();
-      case "adder_gone":
-        if (!by) return m.sync_away_adder_unnamed();
-        if (away.by_away === "removed") return m.sync_away_adder_removed({ by });
-        if (away.by_away === "left") return m.sync_away_adder_left({ by });
-        return m.sync_away_adder_gone({ by });
-      case "key_held":
-        return by ? lead(m.sync_away_key_held({ by }), away.by) : m.sync_away_key_held_unnamed();
-    }
-  }
-
-  /** Why this computer offers no Bring back, and what would. */
-  function awayHow(away: SyncAway): string {
-    const by = byIn(away.by);
-    switch (away.why) {
-      case "left":
-        return m.sync_away_left_how();
-      case "removed":
-        return m.sync_away_removed_how();
-      case "adder_gone":
-        return by ? m.sync_away_adder_only({ by }) : m.sync_away_cannot();
-      case "key_held":
-        return by ? m.sync_away_key_how({ by }) : m.sync_away_cannot();
-    }
-  }
-  const allowsAgain = (id: string) => status?.allow_again.includes(id) ?? false;
 
   // Start over leaves the group: offered once this computer has one.
   const grouped = $derived(
-    !!status && (status.devices.length > 0 || status.others.length > 0 || !!status.keeper),
+    !!status &&
+      (!status.first || status.devices.length > 0 || status.others.length > 0 || !!status.keeper),
   );
-  const startOverText = $derived(
-    !following
-      ? m.sync_start_over_body()
-      : `${m.sync_start_over_body()} ${
-          following.keeper
-            ? m.sync_start_over_rooms({ name: following.keeper })
-            : m.sync_start_over_rooms_unnamed()
-        }`,
-  );
+  const startOverText = $derived.by(() => {
+    const body = first ? m.sync_start_over_body() : m.sync_start_over_body_other();
+    if (!following) return body;
+    return `${body} ${
+      following.keeper
+        ? m.sync_start_over_rooms({ name: following.keeper })
+        : m.sync_start_over_rooms_unnamed()
+    }`;
+  });
 
   function otherState(other: SyncOther): string {
     const name = otherName(other);
@@ -511,6 +388,8 @@
         return m.sync_other_refused({ name });
       case "sync_off":
         return m.sync_other_sync_off({ name });
+      case "outdated":
+        return m.sync_other_outdated({ name });
       case "through":
         return other.via ? m.sync_other_through({ via: other.via }) : m.sync_other_not_heard();
     }
@@ -571,7 +450,7 @@
     {/if}
   </SettingsGroup>
 
-  {#if hosts && status?.requests.length}
+  {#if (first || hosts) && status?.requests.length}
     <SettingsGroup title={m.sync_requests_title()} description={m.sync_requests_note()}>
       {#each status.requests as request (request.id)}
         {@const computer = isComputer(request.model)}
@@ -623,65 +502,83 @@
     {:else if status?.own_rooms}
       <p class="device-note">{m.sync_own_rooms()}</p>
     {/if}
+    {#if status && !first}
+      <p class="device-note">{firstAdds()}</p>
+      <div class="device-row" data-setting="sync.leave">
+        <span class="tile" aria-hidden="true">
+          <Icon icon={ComputerIcon} size={17} strokeWidth={1.5} />
+        </span>
+        <div class="copy">
+          <h3>{ownName}</h3>
+          <p>{m.sync_computer_title()}</p>
+          {#if status.leaving}<p class="how" role="status">{leavingText()}</p>{/if}
+        </div>
+        {#if !status.leaving}
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-label={m.sync_leave_label()}
+            onclick={askLeave}
+          >
+            {m.sync_leave()}
+          </Button>
+        {/if}
+      </div>
+    {/if}
     {#each status?.devices ?? [] as device (device.id)}
-      <div class="device-row" tabindex="-1" bind:this={deviceRows[device.id]}>
+      <div class="device-row">
         <span class="tile" aria-hidden="true">
           <Icon icon={deviceIcon(device.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
           <h3>{device.name}</h3>
           <p>{words(device.kind ? kindLabel(device.kind) : null, deviceState(device))}</p>
-          {#if allowsAgain(device.id)}<p class="allow-again">
-              {m.sync_allow_again_line({ name: device.name })}
-            </p>{/if}
+          {#if !first}<p class="how">{device.local_only ? localOnly() : removeOnFirst()}</p>{/if}
         </div>
-        {#if allowsAgain(device.id)}
-          {@render allowAgainButton(device.id, device.name)}
+        {#if first}
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-label={m.sync_remove_label({ name: device.name })}
+            onclick={() => askRemove(device.id, device.name)}
+          >
+            {m.sync_remove()}
+          </Button>
+        {:else}
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-label={m.sync_stop_here_label({ name: device.name })}
+            onclick={() => askStop(device)}
+          >
+            {m.sync_stop_here()}
+          </Button>
         {/if}
-        <Button
-          size="compact"
-          variant="ghost"
-          aria-label={m.sync_remove_label({ name: device.name })}
-          bind:ref={removeButtons[device.id]}
-          pending={planning === device.id}
-          onclick={() => void askRemove(device.id, device.name, false)}
-        >
-          {m.sync_remove()}
-        </Button>
       </div>
     {/each}
     {#each status?.others ?? [] as other (other.id)}
       {@const name = otherName(other)}
-      <div
-        class="device-row"
-        data-state={other.state}
-        tabindex="-1"
-        bind:this={deviceRows[other.id]}
-      >
+      <div class="device-row" data-state={other.state}>
         <span class="tile" aria-hidden="true">
           <Icon icon={deviceIcon(other.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
           <h3>{name}</h3>
-          <p>{words(other.kind ? kindLabel(other.kind) : null, otherState(other))}</p>
-          {#if other.here_first}<p class="here-first">
-              {other.name ? m.sync_here_first({ name: other.name }) : m.sync_here_first_unnamed()}
-            </p>{/if}
-          {#if allowsAgain(other.id)}<p class="allow-again">
-              {m.sync_allow_again_line({ name })}
-            </p>{/if}
+          <p>
+            {words(
+              other.kind ? kindLabel(other.kind) : null,
+              other.first ? m.sync_first_computer() : null,
+              otherState(other),
+            )}
+          </p>
+          {#if !first && !other.first}<p class="how">{removeOnFirst()}</p>{/if}
         </div>
-        {#if allowsAgain(other.id)}
-          {@render allowAgainButton(other.id, name)}
-        {/if}
-        {#if !other.here_first}
+        {#if first}
           <Button
             size="compact"
             variant="ghost"
             aria-label={m.sync_remove_label({ name })}
-            bind:ref={removeButtons[other.id]}
-            pending={planning === other.id}
-            onclick={() => void askRemove(other.id, name, true)}
+            onclick={() => askRemove(other.id, name)}
           >
             {m.sync_remove()}
           </Button>
@@ -691,7 +588,7 @@
     {#if status && !status.devices.length && !status.others.length}
       <p class="device-empty">{m.sync_no_devices()}</p>
     {/if}
-    {#if hosts}
+    {#if first}
       <div class="device-row device-add" data-setting="sync.link">
         <span class="tile add" aria-hidden="true">
           <Icon icon={Add01Icon} size={17} strokeWidth={1.5} />
@@ -724,7 +621,7 @@
         </span>
         <div class="copy">
           <h3>{m.sync_start_over()}</h3>
-          <p>{m.sync_start_over_row()}</p>
+          <p>{first ? m.sync_start_over_row() : m.sync_start_over_row_other()}</p>
         </div>
         <Button size="compact" variant="ghost" onclick={() => void askStartOver()}>
           {m.sync_start_over()}
@@ -733,42 +630,22 @@
     {/if}
   </SettingsGroup>
 
-  {#if status?.away.length}
-    <SettingsGroup title={m.sync_away_title()}>
-      <ul class="removed-list">
-        {#each status.away as away (away.device.id)}
-          {@const name = namedIn(away.device, away.kind)}
-          {@const kind = away.kind && away.device.name !== null ? kindLabel(away.kind) : null}
-          <li class="device-row" tabindex="-1" bind:this={awayRows[away.device.id]}>
+  {#if status?.gone.length}
+    <SettingsGroup title={m.sync_gone_title()}>
+      <ul class="removed-list" aria-label={m.sync_gone_title()}>
+        {#each status.gone as gone (gone.id)}
+          <li class="device-row">
             <span class="tile" aria-hidden="true">
-              <Icon icon={deviceIcon(away.kind)} size={17} strokeWidth={1.5} />
+              <Icon icon={deviceIcon(gone.kind)} size={17} strokeWidth={1.5} />
             </span>
             <div class="copy">
-              <h3>{ownName(away.device, away.kind)}</h3>
-              <p>{words(kind, awayReason(away))}</p>
-              {#if away.had_removed.length}<p>
-                  {m.sync_away_had_removed({
-                    list: conjunction(away.had_removed.map((gone) => namedIn(gone, null))),
-                  })}
-                </p>{/if}
-              {#if !away.can_bring_back}<p class="away-how">{awayHow(away)}</p>{/if}
+              <h3>{goneName(gone)}</h3>
+              <p>{goneLine(gone)}</p>
             </div>
-            {#if away.can_bring_back}
-              <Button
-                size="compact"
-                variant="ghost"
-                aria-label={m.sync_away_bring_back_label({ name })}
-                bind:ref={bringButtons[away.device.id]}
-                pending={bringing === away.device.id}
-                disabled={!!bringing}
-                onclick={() => void bringBack(away)}
-              >
-                {m.sync_away_bring_back()}
-              </Button>
-            {/if}
           </li>
         {/each}
       </ul>
+      <p class="device-note gone-how">{m.sync_gone_how()}</p>
     </SettingsGroup>
   {/if}
 
@@ -816,24 +693,11 @@
   <RoomsGroup />
 {/if}
 
-{#snippet allowAgainButton(id: string, name: string)}
-  <Button
-    size="compact"
-    variant="ghost"
-    aria-label={m.sync_allow_again_label({ name })}
-    bind:ref={allowButtons[id]}
-    pending={allowing === id}
-    disabled={!!allowing}
-    onclick={() => void allowAgain(id, name)}
-  >
-    {m.sync_allow_again()}
-  </Button>
-{/snippet}
-
 {#if status}
   <LinkDialog
     bind:open={linking}
     suggested={status.suggested_name}
+    {firstName}
     taken={status.devices.map((device) => device.name)}
     onchange={() => void read()}
   />
@@ -848,7 +712,7 @@
     }
   }
   title={removing ? m.sync_remove_title({ name: removing.name }) : ""}
-  description={removeDescription}
+  description={removing ? m.sync_remove_body({ name: removing.name }) : ""}
 >
   <form
     onsubmit={(event) => {
@@ -856,52 +720,68 @@
       void remove();
     }}
   >
-    {#if removing?.added.length}
-      <fieldset class="keep">
-        <legend>
-          {m.sync_remove_added({ name: removing.name, list: addedList(removing.added) })}
-        </legend>
-        {#each removing.added as added (added.id)}
-          {@const line = addedLine(added)}
-          <div class="tick-row">
-            <label class="tick">
-              <input
-                type="checkbox"
-                bind:checked={keep[added.id]}
-                disabled={removePending}
-                aria-describedby={line ? `${uid}-added-${added.id}` : undefined}
-              />
-              <span>{addedName(added)}</span>
-            </label>
-            {#if line}<p class="tick-line" id={`${uid}-added-${added.id}`}>{line}</p>{/if}
-          </div>
-        {/each}
-        <p class="keep-hint">{m.sync_remove_keep_hint()}</p>
-      </fieldset>
-    {/if}
-    {#each removedBy(removing?.hadRemoved ?? []) as group (group.key)}
-      <fieldset class="keep">
-        <legend>{removedByLegend(group, removing?.name ?? "")}</legend>
-        {#each group.devices as gone (gone.id)}
-          {#if gone.can_keep_removed}
-            <label class="tick">
-              <input type="checkbox" bind:checked={keepRemoved[gone.id]} disabled={removePending} />
-              <span>{m.sync_keep_removed({ name: goneName(gone) })}</span>
-            </label>
-          {:else}
-            <p class="keep-hint">
-              {lead(m.sync_comes_back_first({ name: goneName(gone) }), gone)}
-            </p>
-          {/if}
-        {/each}
-      </fieldset>
-    {/each}
     {#if removeFailed}<p class="sync-error" role="alert">{m.sync_remove_failed()}</p>{/if}
     <footer>
       <Button disabled={removePending} onclick={() => (removing = null)}>
         {m.sync_computer_cancel()}
       </Button>
       <Button type="submit" variant="danger" pending={removePending}>{m.sync_remove()}</Button>
+    </footer>
+  </form>
+</AccountDialog>
+
+<AccountDialog
+  bind:open={
+    () => stopping !== null,
+    (open) => {
+      if (!open && !stopPending) stopping = null;
+    }
+  }
+  title={stopping ? m.sync_stop_here_title({ name: stopping.name }) : ""}
+  description={stopping
+    ? stopping.localOnly
+      ? m.sync_stop_here_body_local({ name: stopping.name })
+      : m.sync_stop_here_body({ name: stopping.name })
+    : ""}
+>
+  <form
+    onsubmit={(event) => {
+      event.preventDefault();
+      void stopHere();
+    }}
+  >
+    {#if stopFailed}<p class="sync-error" role="alert">{m.sync_stop_here_failed()}</p>{/if}
+    <footer>
+      <Button disabled={stopPending} onclick={() => (stopping = null)}>
+        {m.sync_computer_cancel()}
+      </Button>
+      <Button type="submit" variant="danger" pending={stopPending}>{m.sync_stop_here()}</Button>
+    </footer>
+  </form>
+</AccountDialog>
+
+<AccountDialog
+  bind:open={
+    () => leavingAsked,
+    (open) => {
+      if (!open && !leavePending) leavingAsked = false;
+    }
+  }
+  title={m.sync_leave_title()}
+  description={leaveBody}
+>
+  <form
+    onsubmit={(event) => {
+      event.preventDefault();
+      void leave();
+    }}
+  >
+    {#if leaveFailed}<p class="sync-error" role="alert">{m.sync_leave_failed()}</p>{/if}
+    <footer>
+      <Button disabled={leavePending} onclick={() => (leavingAsked = false)}>
+        {m.sync_computer_cancel()}
+      </Button>
+      <Button type="submit" variant="danger" pending={leavePending}>{m.sync_leave()}</Button>
     </footer>
   </form>
 </AccountDialog>
@@ -948,66 +828,12 @@
     font-size: var(--text-body);
   }
 
-  .keep {
-    display: grid;
-    gap: 10px;
-    margin: 0 0 16px;
-    padding: 0;
-    border: 0;
-  }
-
-  .keep legend {
-    margin-block-end: 10px;
-    padding: 0;
-    color: var(--color-text);
-    font-size: var(--text-body);
-    line-height: 1.5;
-  }
-
-  .tick {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--color-text);
-    font-size: var(--text-body);
-  }
-
-  .tick input {
-    flex: none;
-    inline-size: 16px;
-    block-size: 16px;
-    margin: 0;
-    accent-color: var(--color-lit);
-  }
-
-  .tick input:focus-visible {
-    outline: 2px solid var(--color-ring);
-    outline-offset: 3px;
-  }
-
-  .copy p.allow-again,
-  .copy p.away-how {
+  .copy p.how {
     color: var(--color-text);
   }
 
-  .tick-row {
-    display: grid;
-    gap: 2px;
-  }
-
-  .tick-line {
-    margin: 0;
-    padding-inline-start: 26px;
-    color: var(--color-muted);
-    font-size: var(--text-label);
-    line-height: 1.5;
-  }
-
-  .keep-hint {
-    margin: 0;
-    color: var(--color-muted);
-    font-size: var(--text-label);
-    line-height: 1.5;
+  .gone-how {
+    padding-block-end: 14px;
   }
 
   .sync-warning {
@@ -1128,15 +954,5 @@
     color: var(--color-muted);
     font-size: var(--text-label);
     line-height: 1.5;
-  }
-
-  /* A row takes the focus only when its button goes away. */
-  .device-row:focus {
-    outline: none;
-  }
-
-  .device-row:focus-visible {
-    outline: 2px solid var(--color-ring);
-    outline-offset: -2px;
   }
 </style>

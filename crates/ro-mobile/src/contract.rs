@@ -224,6 +224,10 @@ pub struct HouseholdDevice {
     /// The name of the computer that introduced this device to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_through: Option<String>,
+    /// It is the group's first computer: devices are added and removed
+    /// there.
+    #[serde(default)]
+    pub first: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

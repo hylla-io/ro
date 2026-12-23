@@ -1,0 +1,370 @@
+//! The one property, over generated worlds: whatever devices other than
+//! the first computer sign, who stands is exactly what the first
+//! computer's records and the leaves of devices it admitted say, in any
+//! order, grouping or repetition, and after a restart; and no device that
+//! stands changes but one that left by itself.
+//!
+//! Each world has the first computer, 2 to 6 honest devices, 1 to 3 liars
+//! the first computer admitted (stolen devices: they hold keys that stand)
+//! and up to 6 keys from outside. Liars and outsiders write anything: each
+//! other's and the first computer's membership, forgeries in any name,
+//! records from another group, labels, names and runners of others,
+//! floods, any stamp, copies of real records, and their own leave.
+
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::rng::Rng;
+
+const ROOT: &str = "root";
+const KINDS: [&str; 4] = ["mac", "iphone", "ipad", "linux"];
+
+/// A generated world.
+struct World {
+    /// Every record, the liars' among them, in the order made.
+    all: Vec<Record>,
+    /// The first computer's and the honest devices' records alone.
+    honest: Vec<Record>,
+    /// Who stands, as the rule says, worked out apart from the code.
+    expected: BTreeSet<DeviceId>,
+    /// The liars that left by themselves.
+    liars_left: BTreeSet<DeviceId>,
+    /// The honest devices.
+    honest_devices: Vec<String>,
+}
+
+fn world(seed: u64) -> World {
+    let mut rng = Rng::new(seed);
+    let k = Kit::new(ROOT);
+    let other = Kit::new("their-root");
+    let n_honest = 2 + rng.below(5) as usize;
+    let n_liars = 1 + rng.below(3) as usize;
+    let n_out = rng.below(7) as usize;
+    let honest: Vec<String> = (0..n_honest).map(|n| format!("h{n}")).collect();
+    let liars: Vec<String> = (0..n_liars).map(|n| format!("l{n}")).collect();
+    let outsiders: Vec<String> = (0..n_out).map(|n| format!("o{n}")).collect();
+    let stamp = |rng: &mut Rng| match rng.below(4) {
+        0 => rng.below(50),
+        1 => 10_000_000_000_000 + rng.below(1_000),
+        _ => rng.below(30_000),
+    };
+    let mut root = vec![k.founding(1)];
+    let mut admitted = BTreeSet::new();
+    let mut removed = BTreeSet::new();
+    for name in honest.iter().chain(&liars) {
+        let kind = *rng.pick(&KINDS).unwrap();
+        root.push(k.admit(
+            name,
+            kind,
+            at(10 + rng.below(10_000), rng.below(3) as u32, ROOT),
+        ));
+        admitted.insert(id(name));
+        let chance = if name.starts_with('l') { 300 } else { 200 };
+        if rng.chance(chance) {
+            root.push(k.remove(name, at(stamp(&mut rng), 0, ROOT)));
+            removed.insert(id(name));
+        }
+    }
+    let mut left = BTreeSet::new();
+    let mut honest_records = root.clone();
+    for name in &honest {
+        for n in 0..rng.below(4) {
+            let key = match rng.below(3) {
+                0 => Key::Device(id(name), DeviceField::Name),
+                1 => Key::Other(format!("keys/{name}/{n}")),
+                _ => Key::Runner(Thing::new("room.agent", format!("{name}{n}")).unwrap()),
+            };
+            let value = match &key {
+                Key::Runner(_) => json!(id(name).as_str()),
+                _ => json!(format!("{name}-{n}")),
+            };
+            honest_records.push(k.signed(
+                key,
+                value,
+                at(20_000 + rng.below(1_000), n as u32, name),
+            ));
+        }
+        if rng.chance(150) {
+            honest_records.push(k.leave(name, stamp(&mut rng)));
+            left.insert(id(name));
+        }
+    }
+    let everyone: Vec<String> = std::iter::once(ROOT.to_owned())
+        .chain(honest.iter().cloned())
+        .chain(liars.iter().cloned())
+        .chain(outsiders.iter().cloned())
+        .collect();
+    let mut lies: Vec<Record> = Vec::new();
+    let mut liars_left = BTreeSet::new();
+    for me in liars.iter().chain(&outsiders) {
+        let count = 3 + rng.below(25);
+        for n in 0..count {
+            let target = rng.pick(&everyone).unwrap().clone();
+            let t = stamp(&mut rng);
+            let c = rng.below(4) as u32;
+            let kind = *rng.pick(&KINDS).unwrap();
+            let pick = rng.below(12);
+            // A removal "of another" that names itself, signed by itself,
+            // is its own leave.
+            if matches!(pick, 1 | 4) && target == *me && liars.contains(me) {
+                liars_left.insert(id(me));
+            }
+            let record = match pick {
+                0 => k.signed(
+                    Key::Device(id(&target), DeviceField::Joined),
+                    json!({ "kind": kind }),
+                    at(t, c, me),
+                ),
+                1 => k.signed(
+                    Key::Device(id(&target), DeviceField::Removed),
+                    json!(true),
+                    at(t, c, me),
+                ),
+                2 => {
+                    if liars.contains(me) && admitted.contains(&id(me)) {
+                        liars_left.insert(id(me));
+                    }
+                    k.leave(me, t)
+                }
+                3 => k.signed_as(
+                    me,
+                    Key::Device(
+                        id(&target),
+                        if rng.chance(500) {
+                            DeviceField::Joined
+                        } else {
+                            DeviceField::Removed
+                        },
+                    ),
+                    if rng.chance(500) {
+                        json!({ "kind": kind })
+                    } else {
+                        json!(true)
+                    },
+                    at(t, c, ROOT),
+                ),
+                4 => k.signed_as(
+                    me,
+                    Key::Device(id(&target), DeviceField::Removed),
+                    json!(true),
+                    at(t, c, &target),
+                ),
+                5 => other.signed_as(
+                    ROOT,
+                    Key::Device(id(me), DeviceField::Joined),
+                    json!({ "kind": "mac" }),
+                    at(t, c, ROOT),
+                ),
+                6 => k.signed(
+                    Key::Device(id(&target), DeviceField::Label),
+                    json!({"name": me, "kind": "mac"}),
+                    at(t, c, me),
+                ),
+                7 => k.signed(
+                    Key::Other(format!("flood/{n}")),
+                    json!("x".repeat(rng.below(300) as usize)),
+                    at(t, c, me),
+                ),
+                8 => k.signed(
+                    Key::Device(id(&target), DeviceField::Name),
+                    json!(me),
+                    at(t, c, me),
+                ),
+                9 => match lies.get(rng.below(lies.len() as u64 + 1) as usize) {
+                    Some(copy) => copy.clone(),
+                    None => k.signed(Key::Usual, json!([]), at(t, c, me)),
+                },
+                10 => k.signed(
+                    Key::Runner(Thing::new("library", "rooms").unwrap()),
+                    json!(id(&target).as_str()),
+                    at(t, c, me),
+                ),
+                _ => honest_records[rng.below(honest_records.len() as u64) as usize].clone(),
+            };
+            lies.push(record);
+        }
+    }
+    let mut expected: BTreeSet<DeviceId> = admitted
+        .iter()
+        .filter(|d| !removed.contains(*d) && !left.contains(*d) && !liars_left.contains(*d))
+        .cloned()
+        .collect();
+    expected.insert(id(ROOT));
+    let mut all = honest_records.clone();
+    all.extend(lies);
+    rng.shuffle(&mut all);
+    World {
+        all,
+        honest: honest_records,
+        expected,
+        liars_left,
+        honest_devices: honest,
+    }
+}
+
+/// The data records kept from `writers`.
+fn data_of(household: &Household, writers: &BTreeSet<DeviceId>) -> Vec<Record> {
+    let mut out: Vec<Record> = household
+        .records()
+        .filter(|r| writers.contains(&r.at.by) && !r.key.membership())
+        .cloned()
+        .collect();
+    out.sort_by(|a, b| (&a.key, &a.at).cmp(&(&b.key, &b.at)));
+    out
+}
+
+fn check(seed: u64) {
+    let w = world(seed);
+    let k = Kit::new(ROOT).with_guarded(&["library"]);
+    let mut rng = Rng::new(seed ^ 0x5eed);
+    let whole = k.with(ROOT, w.all.clone());
+    assert_eq!(standing(&whole), w.expected, "seed {seed}: whole");
+    // No device that stands changes but a liar that left by itself.
+    let honest_only = k.with(ROOT, w.honest.clone());
+    let changed: BTreeSet<DeviceId> = standing(&honest_only)
+        .symmetric_difference(&standing(&whole))
+        .cloned()
+        .collect();
+    assert!(changed.is_subset(&w.liars_left), "seed {seed}: {changed:?}");
+    let honest_writers: BTreeSet<DeviceId> = w
+        .honest_devices
+        .iter()
+        .map(|name| id(name))
+        .chain([id(ROOT)])
+        .filter(|d| whole.is_member(d))
+        .collect();
+    let honest_data = data_of(&whole, &honest_writers);
+    assert_eq!(
+        honest_data,
+        data_of(&honest_only, &honest_writers),
+        "seed {seed}: honest data"
+    );
+    // Any order, grouping or repetition; any device's copy.
+    let mut orders: Vec<(&str, Vec<Vec<Record>>)> = Vec::new();
+    orders.push((
+        "one at a time",
+        w.all.iter().cloned().map(|r| vec![r]).collect(),
+    ));
+    let mut reversed = w.all.clone();
+    reversed.reverse();
+    orders.push(("reversed", reversed.into_iter().map(|r| vec![r]).collect()));
+    let mut shuffled = w.all.clone();
+    rng.shuffle(&mut shuffled);
+    shuffled.extend(w.all.iter().take(rng.below(20) as usize).cloned());
+    let mut chunks = Vec::new();
+    while !shuffled.is_empty() {
+        let take = (1 + rng.below(30) as usize).min(shuffled.len());
+        chunks.push(shuffled.drain(..take).collect());
+    }
+    orders.push(("chunks with copies", chunks));
+    for (order, groups) in orders {
+        let me = if order == "reversed" {
+            w.honest_devices[0].as_str()
+        } else {
+            ROOT
+        };
+        let mut copy = k.household(me);
+        for group in groups {
+            copy.merge(group);
+        }
+        assert_eq!(standing(&copy), w.expected, "seed {seed}: {order}");
+        assert_eq!(
+            data_of(&copy, &honest_writers),
+            honest_data,
+            "seed {seed}: {order}"
+        );
+        let named = |h: &Household| -> Vec<String> {
+            h.ledger()
+                .iter()
+                .map(|r| {
+                    format!(
+                        "{} by {}",
+                        r.key,
+                        crate::testkit::name_of(&r.at.by).unwrap_or_default()
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(named(&copy), named(&whole), "seed {seed}: {order}");
+        assert_eq!(
+            copy.ledger_digest(),
+            whole.ledger_digest(),
+            "seed {seed}: {order}"
+        );
+    }
+    // Merging everything again changes nothing.
+    let mut again = whole.clone();
+    let merged = again.merge(w.all.clone());
+    assert!(
+        merged.kept.is_empty() && merged.dropped.is_empty(),
+        "seed {seed}: again"
+    );
+    // A restart reads what was kept and gives the same view.
+    let restarted = k.with(ROOT, whole.records().cloned());
+    assert_eq!(restarted, whole, "seed {seed}: restart");
+    assert_eq!(standing(&restarted), w.expected, "seed {seed}: restart");
+    assert_eq!(restarted.gone(), whole.gone(), "seed {seed}: restart");
+    assert_eq!(
+        restarted.ledger_digest(),
+        whole.ledger_digest(),
+        "seed {seed}: restart"
+    );
+    assert_eq!(restarted.digests(), whole.digests(), "seed {seed}: restart");
+    let library = Thing::new("library", "rooms").unwrap();
+    assert_eq!(
+        restarted.assignment(&library),
+        whole.assignment(&library),
+        "seed {seed}"
+    );
+}
+
+/// Seeds once found to break an earlier design, kept.
+const FIXED: [u64; 8] = [5319, 11213, 17817, 22025, 3585, 4645, 7983, 9608];
+
+#[test]
+fn three_hundred_generated_worlds_hold() {
+    for seed in (0..300).chain(FIXED) {
+        check(seed);
+    }
+}
+
+/// The long run: `cargo test -p hushall --release -- --ignored`.
+#[test]
+#[ignore = "30,000 worlds: run in release with --ignored"]
+fn thirty_thousand_generated_worlds_hold() {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|scope| {
+        for part in 0..threads as u64 {
+            scope.spawn(move || {
+                let mut seed = part;
+                while seed < 30_000 {
+                    check(seed);
+                    seed += threads as u64;
+                }
+            });
+        }
+    });
+}
+
+/// The world's checks see what they should: liars wrote records that
+/// were refused, and some worlds have liars that left.
+#[test]
+fn the_generated_lies_are_refused_and_the_leaves_counted() {
+    let mut refused: BTreeMap<String, usize> = BTreeMap::new();
+    let mut liars_left = 0;
+    for seed in 0..60 {
+        let w = world(seed);
+        liars_left += w.liars_left.len();
+        let mut household = Kit::new(ROOT).household(ROOT);
+        for (_, why) in household.merge(w.all).refused {
+            *refused.entry(format!("{why:?}")).or_default() += 1;
+        }
+    }
+    for why in ["NotYours", "Forged"] {
+        assert!(
+            refused.get(why).copied().unwrap_or(0) > 20,
+            "{why}: {refused:?}"
+        );
+    }
+    assert!(liars_left > 3, "{liars_left}");
+}

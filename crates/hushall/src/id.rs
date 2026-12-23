@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::PublicKey;
+
 /// Characters a device id holds at most.
 pub const MAX_ID_CHARS: usize = 64;
 /// Characters a thing's kind or id holds at most.
@@ -24,8 +26,11 @@ pub enum IdError {
 }
 
 /// A device's lasting id: 1 to [`MAX_ID_CHARS`] of `A-Z a-z 0-9 - _`, the
-/// alphabet of URL-safe base64, so the random ids devices already carry fit.
-/// The id never changes; pairing a removed device again gives it a new one.
+/// alphabet of URL-safe base64. A device that belongs to a household is its
+/// public key ([`DeviceId::of_key`], 43 characters), so its id never has
+/// another key and its signature checks against the id itself. The id
+/// never changes; linking a removed device again gives it a new key and so
+/// a new id.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct DeviceId(String);
@@ -43,6 +48,18 @@ impl DeviceId {
     /// The id as text.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// The id of the device that signs with `key`: the key in URL-safe
+    /// base64 without padding.
+    pub fn of_key(key: &PublicKey) -> Self {
+        Self(key.to_string())
+    }
+
+    /// The key this id is: None for an id that is not a key written the one
+    /// way [`DeviceId::of_key`] writes it.
+    pub fn key(&self) -> Option<PublicKey> {
+        PublicKey::parse(&self.0).filter(|key| key.to_string() == self.0)
     }
 }
 
@@ -156,6 +173,25 @@ mod tests {
         assert_eq!(id.as_str(), "studio");
         assert_eq!(serde_json::to_string(&id).unwrap(), "\"studio\"");
         assert!(serde_json::from_str::<DeviceId>("\"a/b\"").is_err());
+    }
+
+    #[test]
+    fn a_device_id_is_its_key_written_one_way() {
+        let key = crate::testkit::public("my-mac");
+        let id = DeviceId::of_key(&key);
+        assert_eq!(id.as_str().len(), 43);
+        assert_eq!(DeviceId::new(id.as_str()), Ok(id.clone()));
+        assert_eq!(id.key(), Some(key));
+        // Another last character spells other bytes, or the same bytes
+        // with spare bits set: never this key.
+        for spare in ['A', 'B', 'C', 'D'] {
+            let mut other = id.as_str().to_owned();
+            other.pop();
+            other.push(spare);
+            let other = DeviceId::new(other).unwrap();
+            assert!(other == id || other.key() != Some(key), "{other}");
+        }
+        assert_eq!(DeviceId::new("studio").unwrap().key(), None);
     }
 
     #[test]

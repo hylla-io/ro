@@ -1,4 +1,5 @@
-//! The bench's first level: six devices as processes of this computer.
+//! The bench's first level: six devices, and a seventh in the last
+//! scenario, as processes of this computer.
 //! It needs SIGSTOP, so it runs where processes take signals.
 #![cfg(unix)]
 

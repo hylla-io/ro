@@ -8,7 +8,7 @@
 # only. The control port listens on loopback inside each container and is
 # reached with `docker exec`; nothing is published to the host.
 #
-# The devices, offsets, lease, step and tick match NODES and common_flags()
+# The devices, offsets, lease, step and tick match NODES, NEWCOMER and common_flags()
 # in crates/hushall-node/src/bench.rs.
 
 name: hushall-bench
@@ -67,6 +67,13 @@ services:
     container_name: hushall-bench-fast
     hostname: fast
     command: [--id, fast, --listen, "0.0.0.0:7700", --clock-offset-ms, "600000"]
+  ipad:
+    <<: *node
+    container_name: hushall-bench-ipad
+    hostname: ipad
+    # NEWCOMER: started only in the last scenario, to join the group a
+    # computer starts over. A phone: it only calls.
+    command: [--id, ipad]
 
 networks:
   household:

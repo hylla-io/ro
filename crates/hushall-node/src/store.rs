@@ -58,13 +58,18 @@ impl FileStore {
             Ok(text) => hushall_auth::unb64(text.trim())
                 .and_then(|seed| RecordKey::from_seed(&seed))
                 .ok_or_else(|| invalid("an unreadable record key")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let key = RecordKey::generate().map_err(|_| invalid("no random numbers"))?;
-                crate::node::write_private(&path, hushall_auth::b64(key.seed()).as_bytes())?;
-                Ok(key)
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.new_record_key(),
             Err(error) => Err(error),
         }
+    }
+
+    /// A new record key in place of the old one, which is lost: the node
+    /// starts over as a new device.
+    pub fn new_record_key(&self) -> std::io::Result<RecordKey> {
+        let key = RecordKey::generate().map_err(|_| invalid("no random numbers"))?;
+        let path = self.folder().join(RECORD_KEY_FILE);
+        crate::node::write_private(&path, hushall_auth::b64(key.seed()).as_bytes())?;
+        Ok(key)
     }
 
     /// The household's first device, as the bench told it; None before.
@@ -100,7 +105,7 @@ impl FileStore {
 #[cfg(test)]
 mod tests {
     use hushall::testkit::{self, Kit};
-    use hushall::{DeviceField, DeviceId, Hlc, Key};
+    use hushall::{DeviceField, Hlc, Key};
     use serde_json::json;
 
     use super::*;
@@ -122,13 +127,13 @@ mod tests {
             Household::new(),
             "nothing yet"
         );
-        let studio = DeviceId::new("studio").unwrap();
+        let studio = testkit::id("studio");
         let mut household = kit.household("studio");
         let mut hlc = Hlc::default();
         for (key, value) in [
             (
                 Key::Device(studio.clone(), DeviceField::Joined),
-                json!({"key": testkit::public("studio"), "kind": "mac", "admits": true}),
+                json!({"kind": "mac"}),
             ),
             (
                 Key::Device(studio.clone(), DeviceField::Name),
@@ -148,7 +153,7 @@ mod tests {
         values.as_array_mut().unwrap().push(json!({"key": "usual"}));
         // A record with no signature, as a build before signing kept it.
         values.as_array_mut().unwrap().push(
-            json!({"key": "device/studio/name", "value": "Old", "at": {"wall_ms": 2_000, "n": 0, "by": "studio"}}),
+            json!({"key": format!("device/{studio}/name"), "value": "Old", "at": {"wall_ms": 2_000, "n": 0, "by": studio}}),
         );
         std::fs::write(dir.join("household.json"), values.to_string()).unwrap();
         assert_eq!(store.load(kit.trust("studio")).unwrap(), household);
@@ -169,6 +174,9 @@ mod tests {
         let root = Kit::new("studio").root();
         store.set_root(&root).unwrap();
         assert_eq!(store.root().unwrap(), Some(root));
+        let again = store.new_record_key().unwrap();
+        assert_ne!(again.public(), key.public(), "a new key");
+        assert_eq!(store.record_key().unwrap().public(), again.public(), "kept");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

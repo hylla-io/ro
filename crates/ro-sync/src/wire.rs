@@ -233,6 +233,11 @@ pub const FEATURE_HOUSEHOLD: &str = "household";
 /// records, which this build does not take: it is too old to join, and a
 /// phone does not exchange with it.
 pub const FEATURE_HOUSEHOLD_SIGNED: &str = "household-signed";
+/// The feature a computer names beside [`FEATURE_HOUSEHOLD_SIGNED`] when a
+/// device's household id is its record key and only the household's first
+/// computer admits and removes devices. A computer without it runs a build
+/// from before: it cannot be joined, and a phone does not exchange with it.
+pub const FEATURE_HOUSEHOLD_FIRST: &str = "household-first";
 /// `POST` here: a household exchange ([`HouseholdRequest`]), sent by a
 /// computer that joined this one.
 pub const HOUSEHOLD_PATH: &str = hushall::EXCHANGE_PATH;
@@ -240,7 +245,8 @@ pub const HOUSEHOLD_PATH: &str = hushall::EXCHANGE_PATH;
 /// ([`hushall::MAX_PAGE_RECORDS`]).
 pub const MAX_HOUSEHOLD_RECORDS: usize = hushall::MAX_PAGE_RECORDS;
 /// The `error` of a refusal (HTTP 426) to a household exchange from a
-/// build before signed records: it sends no key ([`HouseholdRequest::key`]).
+/// build from before a device's household id was its key: it sends no key
+/// ([`HouseholdRequest::key`]), or a member id that is not that key.
 pub const UPDATE_REFUSAL: &str = "update";
 /// Characters one sealed secret in an introduction takes at most, as
 /// base64: far above a sealed 32-byte secret.
@@ -262,7 +268,8 @@ pub struct HouseholdRequest {
     pub wire: u32,
     /// The device id the sender was linked under.
     pub device_id: String,
-    /// The sender's own lasting id: its member id in the household.
+    /// The sender's own lasting id: its member id in the household, which is
+    /// [`HouseholdRequest::key`] written as text.
     pub member: String,
     pub seen: serde_json::Value,
     pub records: Vec<serde_json::Value>,
@@ -272,10 +279,9 @@ pub struct HouseholdRequest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub introduced: Vec<String>,
     /// The public half of the key the sender signs its household records
-    /// with. The computer it calls admits it under this key the first time,
-    /// over this link its person allowed; ever after, only this key counts
-    /// as the sender. Absent from builds before signed records, which are
-    /// refused with [`UPDATE_REFUSAL`].
+    /// with, which is its id. The first call over a link binds the link to
+    /// it for good; the first computer admits it then. Absent from builds
+    /// before signed records, which are refused with [`UPDATE_REFUSAL`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 }
@@ -294,8 +300,9 @@ pub struct HouseholdResponse {
     /// reads past it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub introductions: Vec<hushall::introduce::Introduction>,
-    /// The household's first device, whose key every admission leads back
-    /// to. The caller learns it here, over the link its person allowed.
+    /// The household's first computer, whose key is its id and the
+    /// household's, and who alone admits and removes devices. The caller
+    /// learns it here, over the link its person allowed.
     /// Absent from builds before signed records, and while the answering
     /// computer has not learned it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1365,6 +1372,22 @@ mod tests {
         let mut response = response;
         response.member = "a/b".into();
         assert_eq!(response.validate(), Err(WireError::Invalid));
+    }
+
+    /// The words a computer names when a device's id is its key, and the
+    /// word a build from before is refused with: part of the wire.
+    #[test]
+    fn the_household_first_words_are_fixed_and_a_key_must_be_a_key() {
+        assert_eq!(FEATURE_HOUSEHOLD_FIRST, "household-first");
+        assert_eq!(UPDATE_REFUSAL, "update");
+        let mut request: HouseholdRequest = decode(HOUSEHOLD_REQUEST).unwrap();
+        request.key = Some(hushall::testkit::public("my-air").to_string());
+        request.validate().unwrap();
+        request.key = Some("AAAA".into());
+        assert_eq!(request.validate(), Err(WireError::Invalid));
+        // No key reads: the household answers it as a build from before.
+        request.key = None;
+        request.validate().unwrap();
     }
 
     #[test]

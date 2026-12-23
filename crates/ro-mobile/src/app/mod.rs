@@ -143,7 +143,7 @@ pub(crate) fn household_devices(shared: &Shared, link: &PairingLink) -> Vec<Hous
         .library()
         .map(|library| library.state().devices)
         .unwrap_or_default();
-    service.devices(&link.mac_id, &link.device_id, |id| {
+    service.devices(&link.mac_id, |id| {
         heard
             .iter()
             .find(|device| device.id == id)

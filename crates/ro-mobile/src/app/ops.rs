@@ -620,6 +620,22 @@ pub(crate) fn cancel_pairing(app: &AppHandle) -> Reply<()> {
 pub(crate) fn unpair(app: &AppHandle) -> Reply<()> {
     approval::cancel(app)?;
     let shared = app.state::<Shared>();
+    // Unpairing leaves the group: the leave goes first, best effort, while
+    // the link still opens the Mac. Leaving is for good.
+    if let (Some(household), Some(link)) = (
+        shared.household(),
+        shared.files().and_then(|files| files.link()),
+    ) {
+        let kind = super::device_model();
+        let name = shared.model().device_name.clone();
+        let _ = household.leave(
+            &mut crate::household_sync::LinkHousehold { link: &link },
+            ro_sync::household::phone::PhoneMe {
+                kind: kind.as_deref(),
+                name: name.as_deref(),
+            },
+        );
+    }
     if let Some(files) = shared.files() {
         files.unpair().map_err(|error| error.to_string())?;
     }

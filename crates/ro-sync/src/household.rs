@@ -1,42 +1,40 @@
-//! The household (hushåll) in ro: each computer's copy of which devices
-//! belong together, what each is called, and which computer keeps the
-//! rooms.
+//! The household (hushåll) in ro: which devices belong together, what each
+//! is called, and which computer keeps the rooms.
 //!
-//! A computer joins another with the other's link and code, as a phone
-//! links, and the person allows it on the other computer. From then on the
-//! computer that joined calls the other one ([`exchange`]) about once a
-//! minute: one signed [`HOUSEHOLD_PATH`] request carries what it has and
-//! brings back what it lacks. The computer that was joined answers
-//! ([`answer`]) on its sync listener. Only the computer that joined calls,
-//! so it needs no listener of its own, and a computer joined by several
-//! passes each one's records on to the rest.
+//! One rule decides who belongs. The household's first computer, whose id
+//! is the household's id, admits each device and removes it; a device may
+//! leave by itself; nothing else changes who belongs ([`hushall::Household`]).
+//! A device's id is its record key, so a device that left or was removed
+//! comes back only with a new key: linked again, as a new device.
 //!
-//! What the record holds here: every device (a computer by its household
-//! id, a phone by the id it was linked under, labelled by the computer that
-//! linked it), names and kinds, removals, and the runner of the library,
-//! which people read as "keeps your rooms". Rooms do not move: each computer
-//! keeps its own.
+//! Devices are added on the first computer only, with today's link and code.
+//! A computer linked there calls it ([`exchange`]) about once a minute: one
+//! signed [`HOUSEHOLD_PATH`] request carries what it has and brings back
+//! what it lacks. The first computer answers ([`answer`]) on its sync
+//! listener and, at a device's first call over the link its person
+//! allowed, admits the key that call names. A phone linked to another
+//! computer before this rule syncs with that computer as before; it is no
+//! member, and is listed only there.
 //!
-//! A removal made on any computer spreads with the next exchange. A
-//! computer that learns of one stops answering that device at once
+//! What the record holds here: every device by its key, names and kinds,
+//! removals and leaves, the runner of the library ("keeps your rooms"),
+//! and the shared choices each room's agent work reads. A device that
+//! learns of a removal or a leave stops answering that device at once
 //! ([`apply_removals`]).
 //!
-//! Phones take part too ([`phone`]): a phone that sees the feature in the
-//! hello exchanges with the computer it is paired with, names itself, and
-//! reads the whole record. That computer introduces each phone that takes
-//! part to each other computer that does ([`hushall::introduce`]): it makes
-//! a secret for the two and hands it to each, sealed with the key that side
-//! signs with, in the answer to its next exchange. Neither side is asked
-//! again; a removal of either side, or of the computer that introduced
-//! them, ends it.
+//! Phones take part too ([`phone`]). The first computer introduces each
+//! phone that takes part to each other computer that does
+//! ([`hushall::introduce`]): it makes a secret for the two and hands it to
+//! each, sealed with the link secret that side signs with, in the answer
+//! to its next exchange. A removal or a leave of either side ends it.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use hushall::introduce::{self, Introduction, Pair};
 use hushall::{
-    Absence, Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member,
-    Peer, PublicKey, Record, Seen, Signer, Store, Thing, Trust,
+    Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member, Peer,
+    PublicKey, Record, Seen, Store, Thing, Trust, Why,
 };
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
@@ -44,8 +42,8 @@ use zeroize::Zeroizing;
 use crate::client::{self, Connection, PairingLink, SyncError};
 use crate::sidecar::{KeptLink, Sidecar, SidecarError};
 use crate::wire::{
-    self, HouseholdRequest, HouseholdResponse, FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_SIGNED,
-    HOUSEHOLD_PATH,
+    self, HouseholdRequest, HouseholdResponse, FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_FIRST,
+    FEATURE_HOUSEHOLD_SIGNED, HOUSEHOLD_PATH,
 };
 
 pub mod phone;
@@ -58,17 +56,12 @@ pub mod key_sets;
 #[cfg(test)]
 mod test_book;
 
-/// How often a computer that joined another exchanges with it.
+/// How often a computer linked to the first computer exchanges with it.
 pub const EXCHANGE_EVERY: Duration = Duration::from_secs(60);
 /// The kind and id of the thing whose runner keeps the rooms.
 pub const LIBRARY: (&str, &str) = ("library", "rooms");
-/// Who may remove whom: a device added earlier removes one added later,
-/// never the other way round, so the first computer always stands. The
-/// other policy, [`hushall::Removal::AnyRemovesAny`], is the owner's to
-/// choose; it is one word here.
-pub const REMOVAL: hushall::Removal = hushall::Removal::OlderRemovesNewer;
-/// The things whose runner a device added later never takes from one
-/// added earlier: which computer keeps the rooms.
+/// The things whose runner only the first computer names, or a computer
+/// that names itself: which computer keeps the rooms.
 pub const GUARDED: &[&str] = &[LIBRARY.0];
 
 /// The thing "library": the rooms, Essentials and kept tabs one computer
@@ -95,10 +88,10 @@ pub enum HouseholdError {
     /// The device is linked as another member, or names this computer.
     #[error("that device is another member of the household")]
     NotThatMember,
-    /// The device was removed from the household.
+    /// The device was removed from the household, or left it.
     #[error("that device was removed")]
     Removed,
-    /// The device runs a build from before signed records: it sends no key.
+    /// The device runs a build from before a device's id was its key.
     #[error("that device runs an older ro")]
     Outdated,
     /// This computer is starting over: household requests wait until it is
@@ -117,7 +110,7 @@ fn share_gate(sidecar: &Sidecar) -> Option<std::sync::RwLockReadGuard<'_, ()>> {
     }
 }
 
-/// How the last exchange with a joined computer went, as kept.
+/// How the last exchange with the first computer went, as kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
     /// It answered.
@@ -130,6 +123,8 @@ pub enum Reach {
     SyncOff,
     /// Its clock and this one disagree even by its own signed time.
     Clock,
+    /// It runs an older ro, from before a device's id was its key.
+    Outdated,
 }
 
 impl Reach {
@@ -140,6 +135,7 @@ impl Reach {
             Self::Refused => "refused",
             Self::SyncOff => "sync_off",
             Self::Clock => "clock",
+            Self::Outdated => "outdated",
         }
     }
 
@@ -150,6 +146,7 @@ impl Reach {
             "refused" => Self::Refused,
             "sync_off" => Self::SyncOff,
             "clock" => Self::Clock,
+            "outdated" => Self::Outdated,
             _ => Self::Unreachable,
         }
     }
@@ -196,8 +193,9 @@ pub fn clock_off_minutes(sidecar: &Sidecar) -> Result<Option<u64>, SidecarError>
 }
 
 /// Writes this computer's own facts where its copy lacks them or has them
-/// otherwise; returns the records to keep. The household's first device
-/// admits itself; any other computer is admitted by the one it joined.
+/// otherwise; returns the records to keep. The first computer admits
+/// itself; any other computer is admitted by the first one. A computer
+/// that left says nothing more.
 fn tend(member: &mut Member, clock: &dyn Clock, me: &Me) -> Vec<Record> {
     let own = member.me().clone();
     let mut made = Vec::new();
@@ -206,17 +204,11 @@ fn tend(member: &mut Member, clock: &dyn Clock, me: &Me) -> Vec<Record> {
             made.push(record);
         }
     };
-    let trust = member.household().trust();
-    let first = trust.root.as_ref().is_some_and(|root| root.id == own);
-    let key = trust.signer.as_ref().map(Signer::public);
-    if let (true, Some(key)) = (first, key) {
-        if member.household().admission(&own).is_none() {
-            put(
-                member,
-                DeviceField::Joined,
-                json!({"key": key, "kind": me.kind, "admits": true}),
-            );
-        }
+    if member.household().is_removed(&own) {
+        return made;
+    }
+    if member.household().is_first(&own) && member.household().admission(&own).is_none() {
+        put(member, DeviceField::Joined, json!({"kind": me.kind}));
     }
     let device = member.household().device(&own);
     if device.as_ref().and_then(|d| d.name.as_deref()) != Some(me.name.as_str()) {
@@ -233,22 +225,6 @@ fn computer_kind(sidecar: &Sidecar, device_id: &str) -> Result<Option<String>, S
         .and_then(|model| crate::identity::DeviceKind::parse(&model))
         .filter(|kind| !kind.is_handheld())
         .map(|kind| kind.as_str().to_owned()))
-}
-
-/// Whether the device linked here as `device_id` joins as a computer: it
-/// asked to link as one. A computer allowed before the model was kept is
-/// known by the member id it took that is not its device id.
-fn linked_as_computer(
-    sidecar: &Sidecar,
-    device_id: &str,
-    members: &HashMap<String, String>,
-) -> Result<bool, SidecarError> {
-    if sidecar.device_model(device_id)?.is_some() {
-        return Ok(computer_kind(sidecar, device_id)?.is_some());
-    }
-    Ok(members
-        .get(device_id)
-        .is_some_and(|member| member != device_id))
 }
 
 /// What a phone linked here is, as it asked to link ("iPhone") or as its
@@ -268,16 +244,30 @@ fn phone_kind(
         .or_else(|| presence.filter(|kind| handheld(kind)).cloned()))
 }
 
-/// What a computer that others joined adds: itself as the runner of the
-/// library while none is named, and a label for each phone it admitted:
-/// the name it was linked under and the kind it said.
-fn tend_keeper(
+/// What the device linked here as `device_id` is admitted as: the kind it
+/// asked to link as, else the phone kind its open tabs said, else a Mac.
+/// Fixed in its admission: what it says of itself later changes nothing.
+fn admitted_kind(sidecar: &Sidecar, device_id: &str) -> Result<String, SidecarError> {
+    if let Some(kind) = computer_kind(sidecar, device_id)? {
+        return Ok(kind);
+    }
+    let kinds = sidecar.device_kinds()?;
+    Ok(phone_kind(sidecar, device_id, kinds.get(device_id))?.unwrap_or_else(|| "mac".to_owned()))
+}
+
+/// What the first computer adds: itself as the runner of the library while
+/// none that stands is named, and a label for each phone linked here: the
+/// name it was linked under and the kind it said.
+fn tend_first(
     member: &mut Member,
     clock: &dyn Clock,
     sidecar: &Sidecar,
 ) -> Result<Vec<Record>, SidecarError> {
     let own = member.me().clone();
     let mut made = Vec::new();
+    if !member.household().is_first(&own) {
+        return Ok(made);
+    }
     if let Some(library) = library() {
         let named = member
             .household()
@@ -293,26 +283,21 @@ fn tend_keeper(
     let kinds = sidecar.device_kinds()?;
     let names = sidecar.chosen_names()?;
     for device in sidecar.devices()? {
-        // A computer speaks for itself; a phone that never said its kind is
-        // listed once it does. A phone is the member it was linked as; it
-        // keeps its label until it names itself.
-        if !device.linked() || linked_as_computer(sidecar, &device.id, &members)? {
+        // A computer speaks for itself; a phone keeps its label until it
+        // names itself.
+        if !device.linked() || computer_kind(sidecar, &device.id)?.is_some() {
             continue;
         }
         let Some(kind) = phone_kind(sidecar, &device.id, kinds.get(&device.id))? else {
             continue;
         };
-        let Ok(phone) = DeviceId::new(device.id.as_str()) else {
+        let Some(phone) = members
+            .get(&device.id)
+            .and_then(|member| DeviceId::new(member.as_str()).ok())
+        else {
             continue;
         };
-        // A phone that has not sent its key yet is not in the record at
-        // all: this computer lists it from its own links until it does.
-        // Only the computer whose admission of it counts labels it.
-        let admitted_here = member
-            .household()
-            .admission(&phone)
-            .is_some_and(|admission| admission.by == own);
-        if !admitted_here {
+        if !member.household().is_member(&phone) {
             continue;
         }
         let label = Label {
@@ -333,32 +318,18 @@ fn tend_keeper(
     Ok(made)
 }
 
-/// Stops answering every device the household says was removed: its link
-/// here is revoked, and a computer this one joined is no longer called.
-/// Returns how many went.
+/// Stops answering every device the household says was removed or left:
+/// its link here is revoked, a computer this one joined is no longer
+/// called, and every introduction with it ends. Returns how many went.
 pub fn apply_removals(sidecar: &Sidecar, household: &Household) -> Result<usize, SidecarError> {
-    // Removed, or out of the household with a removal written by a device
-    // that stands: what was added from a removed device and not kept.
-    let cut: BTreeSet<&DeviceId> = household
-        .records()
-        .filter(|record| household.is_member(&record.at.by))
-        .filter_map(|record| match &record.key {
-            Key::Device(device, DeviceField::Removed) if !household.is_member(device) => {
-                Some(device)
-            }
-            _ => None,
-        })
-        .collect();
-    let removed = |text: &str| {
-        DeviceId::new(text).is_ok_and(|d| household.is_removed(&d) || cut.contains(&d))
-    };
+    let removed = |text: &str| DeviceId::new(text).is_ok_and(|d| household.is_removed(&d));
     let members = sidecar.household_members()?;
     let mut gone = 0;
     for device in sidecar.devices()? {
         let as_member = members
             .get(&device.id)
             .is_some_and(|member| removed(member));
-        if as_member || removed(&device.id) {
+        if as_member {
             gone += sidecar.revoke(&device.id)?;
         }
     }
@@ -384,15 +355,14 @@ pub fn apply_removals(sidecar: &Sidecar, household: &Household) -> Result<usize,
     Ok(gone)
 }
 
-/// Whether a device in the household is a computer, by the kind it says
-/// or was linked as. Only a computer and a phone are introduced.
+/// Whether a device in the household is a computer, by the kind it was
+/// admitted as. Only a computer and a phone are introduced.
 pub fn is_computer(device: &hushall::Device) -> bool {
     device
         .shown_kind()
         .and_then(crate::identity::DeviceKind::parse)
         .is_some_and(|kind| !kind.is_handheld())
 }
-
 /// The devices linked here that take part in the household themselves
 /// (each has exchanged it once), by member id.
 fn taking_part(sidecar: &Sidecar) -> Result<BTreeSet<DeviceId>, SidecarError> {
@@ -504,6 +474,12 @@ pub(crate) fn opened(
 
 /// Answers a household exchange from linked device `device_id`, whose
 /// signature the caller checked. Returns the body to send back.
+///
+/// The key the call names is the device: its id is that key, and the first
+/// call over this link binds the link to it for good
+/// ([`Sidecar::bind_member`]). On the first computer, a device not admitted
+/// yet is admitted then, as what it was allowed as; no other computer
+/// admits anyone.
 pub fn answer(
     sidecar: &Sidecar,
     me: &Me,
@@ -516,60 +492,34 @@ pub fn answer(
     if request.validate().is_err() || request.device_id != device_id {
         return Err(HouseholdError::Unreadable);
     }
-    // A build from before signed records: nothing it sends would count.
+    // A build from before: it sends no key, or names itself otherwise.
     let Some(key) = request.key.as_deref().and_then(PublicKey::parse) else {
         return Err(HouseholdError::Outdated);
     };
-    let own = id(&sidecar.member_id()?)?;
     let from = id(&request.member)?;
-    // Who it is was fixed when its person allowed it: a phone is the id it
-    // was linked under; a computer names its own id once, and never one
-    // another device here holds.
-    let members = sidecar.household_members()?;
-    let computer = linked_as_computer(sidecar, device_id, &members)?;
-    let squats = || -> Result<bool, SidecarError> {
-        Ok(sidecar
-            .devices()?
-            .iter()
-            .any(|device| device.id != device_id && device.id == from.as_str()))
-    };
-    let named_right = if computer {
-        from.as_str() != device_id && !squats()?
-    } else {
-        from.as_str() == device_id
-    };
-    if from == own || !named_right || !sidecar.bind_member(device_id, from.as_str())? {
+    if from != DeviceId::of_key(&key) {
+        return Err(HouseholdError::Outdated);
+    }
+    let own = id(&sidecar.member_id()?)?;
+    if from == own || !sidecar.bind_member(device_id, from.as_str())? {
         return Err(HouseholdError::NotThatMember);
     }
     let mut member = Member::new(own.clone(), Household::load(sidecar)?);
     let mut made = tend(&mut member, clock, me);
-    made.extend(tend_keeper(&mut member, clock, sidecar)?);
+    made.extend(tend_first(&mut member, clock, sidecar)?);
     if member.household().is_removed(&from) {
         sidecar.keep(&made)?;
         apply_removals(sidecar, member.household())?;
         return Err(HouseholdError::Removed);
     }
-    // This computer linked it: it admits it, under the key it sent over
-    // this link, as what it was allowed as. A key that differs from the one
-    // it was admitted with is not this device.
-    let held = member.household().admission(&from).cloned();
-    let admit = match held {
-        None => true,
-        Some(held) if held.key == Some(key) => false,
-        Some(_) => return Err(HouseholdError::NotThatMember),
-    };
-    if admit {
-        let kind = if computer {
-            computer_kind(sidecar, device_id)?.unwrap_or_else(|| "mac".to_owned())
-        } else {
-            let kinds = sidecar.device_kinds()?;
-            phone_kind(sidecar, device_id, kinds.get(device_id))?
-                .unwrap_or_else(|| "iPhone".to_owned())
-        };
+    if member.household().is_first(&own) && !member.household().was_admitted(&from) {
+        let kind = admitted_kind(sidecar, device_id)?;
+        // Past the most a group admits, it is not admitted: it syncs with
+        // this computer and is listed here as linked to it only.
         if let Ok(record) = member.edit(
             clock,
             Key::Device(from.clone(), DeviceField::Joined),
-            json!({"key": key, "kind": kind, "admits": computer}),
+            json!({ "kind": kind }),
         ) {
             made.push(record);
         }
@@ -580,14 +530,16 @@ pub fn answer(
             ExchangeError::Removed => HouseholdError::Removed,
             _ => HouseholdError::Unreadable,
         })?;
+    // Read before what this call carried is applied: a device whose own
+    // leave this call carries still gets its answer, and its link goes after.
+    let key = sidecar
+        .device_secret(device_id)?
+        .ok_or(HouseholdError::NotThatMember)?;
     sidecar.keep(&made)?;
     sidecar.keep(&exchanged.kept)?;
     sidecar.forget(&exchanged.dropped)?;
     apply_removals(sidecar, member.household())?;
     introduce_pairs(sidecar, member.household(), &own, clock_secs(clock))?;
-    let key = sidecar
-        .device_secret(device_id)?
-        .ok_or(HouseholdError::NotThatMember)?;
     let introductions = introductions_for(sidecar, &own, &from, &key, &request.introduced)?;
     let mut reply: Value =
         serde_json::from_slice(&reply).map_err(|_| HouseholdError::Unreadable)?;
@@ -608,68 +560,13 @@ pub fn answer(
 /// What removing a device here did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RemoveOutcome {
-    /// It is removed here at once; the others learn at their next exchange.
+    /// It is removed: this computer stops answering it at once, and the
+    /// others at their next exchange.
     Done,
-    /// The rule forbids it ([`REMOVAL`]): it was here before this
-    /// computer. Nothing changed. Its name, when it said one.
-    HereFirst { name: Option<String> },
+    /// Only the first computer removes devices; this is another one.
+    NotFirst,
     /// Nothing by that id is known here, or it is this computer.
     Unknown,
-}
-
-/// A device added from the one a removal would take: it goes too, unless
-/// it is kept.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AddedFrom {
-    /// Its id in the household.
-    pub id: String,
-    /// The name to show: this computer's own name for it when it has one
-    /// (`vouched`), else the name the device gives itself or was given by
-    /// the device that added it.
-    pub name: Option<String>,
-    /// The name is this computer's own: it linked the device or added it.
-    pub vouched: bool,
-    /// What it is, as it was added.
-    pub kind: Option<String>,
-    /// The name of the device that added it.
-    pub by: Option<String>,
-    /// That name is this computer's own.
-    pub by_vouched: bool,
-    /// When it was added, in Unix milliseconds.
-    pub added_at_ms: Option<u64>,
-}
-
-/// A device the one a removal would take (or one added from it) had
-/// removed, whose removal stops counting with it: it comes back unless
-/// this computer keeps it removed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HadRemoved {
-    /// Its id in the household.
-    pub id: String,
-    pub name: Option<String>,
-    /// The name is this computer's own.
-    pub vouched: bool,
-    pub kind: Option<String>,
-    /// The name of the device that removed it.
-    pub by: Option<String>,
-    /// That name is this computer's own.
-    pub by_vouched: bool,
-    /// This computer can keep it removed, with its own removal.
-    pub can_keep_removed: bool,
-}
-
-/// What removing a device here would do, for the dialog that asks.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RemovePlan {
-    /// This computer may remove it.
-    pub allowed: bool,
-    /// The devices added from it, and so on down, that would go with it,
-    /// oldest first.
-    pub added: Vec<AddedFrom>,
-    /// The devices it, or one added from it, had removed that would come
-    /// back once it is removed, as a copy with the removal written reads,
-    /// oldest first.
-    pub had_removed: Vec<HadRemoved>,
 }
 
 /// The household id `target` names here: the member a device linked here
@@ -682,253 +579,80 @@ fn member_of(members: &HashMap<String, String>, target: &str) -> Result<DeviceId
 }
 
 /// The name this computer gave `device` itself: the one a device linked
-/// here was linked under (or renamed to here), else its own label for a
-/// device it added.
-fn own_name_for(
-    sidecar: &Sidecar,
-    household: &Household,
-    own: &DeviceId,
-    device: &DeviceId,
-) -> Result<Option<String>, SidecarError> {
+/// here was linked under (or renamed to here).
+fn own_name_for(sidecar: &Sidecar, device: &DeviceId) -> Result<Option<String>, SidecarError> {
     let members = sidecar.household_members()?;
     let names = sidecar.chosen_names()?;
     for linked in sidecar.devices()? {
-        let is_it = linked.id == device.as_str()
-            || members
-                .get(&linked.id)
-                .is_some_and(|member| member == device.as_str());
+        let is_it = members
+            .get(&linked.id)
+            .is_some_and(|member| member == device.as_str());
         if linked.linked() && is_it {
             return Ok(Some(names.get(&linked.id).unwrap_or(&linked.name).clone()));
         }
     }
-    let ours = household
-        .admission(device)
-        .or_else(|| household.removed_admission(device))
-        .is_some_and(|admission| admission.by == *own);
-    Ok(ours
-        .then(|| household.label_of(device).and_then(|label| label.name))
-        .flatten())
+    Ok(None)
 }
 
-/// The name a device shows here, said or not: this computer's own name for
-/// it, else what the household says, else, for a device that no longer
-/// stands, what it last called itself.
-fn shown_name_of(household: &Household, device: &DeviceId) -> Option<String> {
-    household
-        .device(device)
-        .and_then(|d| d.shown_name().map(str::to_owned))
-        .or_else(|| household.label_of(device).and_then(|label| label.name))
-        .or_else(|| household.said_name(device))
-}
-
-/// The name a device shows here and whether it is this computer's own:
-/// this computer's name for itself, or for a device it linked or added;
-/// else what the device calls itself, or its label, which it is not.
-fn named(
+/// The name a device shows here and whether this computer gave it: its
+/// own name for itself, its name for a device linked here, or (on the
+/// first computer) its label for a phone; else what the device calls
+/// itself, which it did not give.
+pub fn named(
     sidecar: &Sidecar,
     household: &Household,
     own: &DeviceId,
     device: &DeviceId,
 ) -> (Option<String>, bool) {
+    let shown = || {
+        household
+            .device(device)
+            .and_then(|d| d.name)
+            .or_else(|| household.said_name(device))
+    };
     if device == own {
-        return (shown_name_of(household, device), true);
+        return (shown(), true);
     }
-    match own_name_for(sidecar, household, own, device).ok().flatten() {
-        Some(name) => (Some(name), true),
-        None => (shown_name_of(household, device), false),
+    if let Some(name) = own_name_for(sidecar, device).ok().flatten() {
+        return (Some(name), true);
+    }
+    let label = household.label_of(device).and_then(|label| label.name);
+    match (household.device(device).and_then(|d| d.name), label) {
+        (Some(name), _) => (Some(name), false),
+        (None, Some(label)) => (Some(label), household.is_first(own)),
+        (None, None) => (household.said_name(device), false),
     }
 }
 
-/// The devices `household` reads as removed by another device that a copy
-/// with one more removal (`after`) no longer does: what that removal
-/// brings back, by id with its remover.
-fn coming_back(household: &Household, after: &Household) -> Vec<(DeviceId, DeviceId)> {
-    household
-        .absent()
-        .into_iter()
-        .filter_map(|absent| match absent.why {
-            Absence::Removed { by, .. } if after.removed_by(&absent.id) != Some(&by) => {
-                Some((absent.id, by))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// What removing `target` (as [`remove`] takes it) would do.
-pub fn remove_plan(
-    sidecar: &Sidecar,
-    target: &str,
-    clock: &dyn Clock,
-) -> Result<RemovePlan, HouseholdError> {
-    let own = id(&sidecar.member_id()?)?;
-    let target = member_of(&sidecar.household_members()?, target)?;
-    let household = Household::load(sidecar)?;
-    if target == own {
-        return Ok(RemovePlan::default());
-    }
-    let allowed = !household.is_member(&target) || household.may_remove(&own, &target);
-    if !allowed {
-        return Ok(RemovePlan::default());
-    }
-    let hanging = household.hangs_on(&target);
-    let mut added = Vec::new();
-    for device in &hanging {
-        let admission = household.admission(device);
-        let (name, vouched) = named(sidecar, &household, &own, device);
-        let (by, by_vouched) = admission
-            .map(|admission| named(sidecar, &household, &own, &admission.by))
-            .unwrap_or((None, false));
-        added.push(AddedFrom {
-            id: device.to_string(),
-            name,
-            vouched,
-            kind: admission.map(|admission| admission.kind.clone()),
-            by,
-            by_vouched,
-            added_at_ms: admission.map(|admission| admission.at.wall_ms),
-        });
-    }
-    // What it, and what goes with it, had removed that comes back: read
-    // from a copy with the removal written, as it will be.
-    let mut trial = Member::new(own.clone(), household.clone());
-    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
-    let _ = trial.edit(
-        &corrected,
-        Key::Device(target.clone(), DeviceField::Removed),
-        json!(true),
-    );
-    let had_removed = coming_back(&household, trial.household())
-        .into_iter()
-        .filter(|(device, _)| *device != target && !hanging.contains(device))
-        .map(|(device, remover)| {
-            let admission = household.removed_admission(&device);
-            let (name, vouched) = named(sidecar, &household, &own, &device);
-            let (by, by_vouched) = named(sidecar, &household, &own, &remover);
-            HadRemoved {
-                id: device.to_string(),
-                name,
-                vouched,
-                kind: admission.map(|admission| admission.kind.clone()),
-                by,
-                by_vouched,
-                can_keep_removed: trial.household().may_remove(&own, &device),
-            }
-        })
-        .collect();
-    Ok(RemovePlan {
-        allowed,
-        added,
-        had_removed,
-    })
-}
-
-/// Removes `target` from the household, as its person asked on this
-/// computer: a phone or computer linked here (by the id it was linked
-/// under), or any device the household lists (by its household id). This
-/// computer stops answering it at once; the others learn at their next
-/// exchange.
-///
-/// What was added from it goes with it, but for the devices in `keep`:
-/// this computer admits each of those itself, so they stay, and none of
-/// them may add devices until it is allowed again ([`allow`]). The rest
-/// are removed for good, so a link elsewhere cannot bring one back.
-///
-/// What it (or what goes with it) had removed comes back once it goes (a
-/// device that does not stand removes no one), but for the devices in
-/// `keep_removed`: this computer writes its own removal of each of those
-/// ([`remove_plan`] lists them).
-///
-/// Only a device added after this computer may be removed here
-/// ([`REMOVAL`]); a refusal changes nothing and says why.
+/// Removes `target` from the household, as its person asked on the first
+/// computer: a device linked here (by the id it was linked under) or any
+/// device the household lists (by its household id). For good: to add it
+/// again, its person links it again, as a new device. This computer stops
+/// answering it at once; the others learn at their next exchange.
 pub fn remove(
     sidecar: &Sidecar,
     me: &Me,
     target: &str,
-    keep: &[String],
-    keep_removed: &[String],
     clock: &dyn Clock,
 ) -> Result<RemoveOutcome, HouseholdError> {
     let _open = share_gate(sidecar).ok_or(HouseholdError::Busy)?;
     let own = id(&sidecar.member_id()?)?;
     let members = sidecar.household_members()?;
-    let linked = sidecar.devices()?.iter().any(|device| device.id == target);
-    let kept = sidecar
-        .kept_links()?
-        .into_iter()
-        .find(|kept| kept.member.as_deref() == Some(target) || kept.link.mac_id == target);
-    let target_id = member_of(&members, target)?;
-    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
     let mut member = Member::new(own.clone(), Household::load(sidecar)?);
+    if !member.household().is_first(&own) {
+        return Ok(RemoveOutcome::NotFirst);
+    }
+    let linked = sidecar.devices()?.iter().any(|device| device.id == target);
+    let target_id = member_of(&members, target)?;
     let listed = member.household().is_member(&target_id);
-    if target_id == own || !(linked || listed || kept.is_some()) {
+    if target_id == own || !(linked || listed) {
         return Ok(RemoveOutcome::Unknown);
     }
-    if listed && !member.household().may_remove(&own, &target_id) {
-        let name = member
-            .household()
-            .device(&target_id)
-            .and_then(|device| device.shown_name().map(str::to_owned));
-        return Ok(RemoveOutcome::HereFirst { name });
-    }
-    let mut made = tend(&mut member, &corrected, me);
-    let added: Vec<(DeviceId, Option<hushall::Admission>)> = member
-        .household()
-        .hangs_on(&target_id)
-        .into_iter()
-        .map(|device| {
-            let admission = member.household().admission(&device).cloned();
-            (device, admission)
-        })
-        .collect();
-    let before = member.household().clone();
-    if listed || linked {
-        match member.edit(
-            &corrected,
-            Key::Device(target_id.clone(), DeviceField::Removed),
-            json!(true),
-        ) {
-            Ok(record) => made.push(record),
-            Err(hushall::Refused::Senior) => {
-                let name = member
-                    .household()
-                    .device(&target_id)
-                    .and_then(|device| device.shown_name().map(str::to_owned));
-                return Ok(RemoveOutcome::HereFirst { name });
-            }
-            // Not in the record (a phone that never sent its key): its
-            // link here goes all the same.
-            Err(_) => {}
-        }
-    }
-    // What was added from it: kept ones admitted here, with the key and
-    // kind they had, and none may add devices; the rest removed for good.
-    for (device, admission) in added {
-        let edit = match admission {
-            Some(admission) if keep.iter().any(|id| id == device.as_str()) => member.edit(
-                &corrected,
-                Key::Device(device, DeviceField::Joined),
-                json!({"key": admission.key, "kind": admission.kind, "admits": false}),
-            ),
-            _ => member.edit(
-                &corrected,
-                Key::Device(device, DeviceField::Removed),
-                json!(true),
-            ),
-        };
-        if let Ok(record) = edit {
-            made.push(record);
-        }
-    }
-    // What it had removed that comes back now, and the person keeps
-    // removed: removed here, by this computer, which stands.
-    for (device, _) in coming_back(&before, member.household()) {
-        if !keep_removed.iter().any(|id| id == device.as_str()) {
-            continue;
-        }
+    let mut made = tend(&mut member, clock, me);
+    if listed {
         if let Ok(record) = member.edit(
-            &corrected,
-            Key::Device(device, DeviceField::Removed),
+            clock,
+            Key::Device(target_id.clone(), DeviceField::Removed),
             json!(true),
         ) {
             made.push(record);
@@ -938,208 +662,114 @@ pub fn remove(
     if linked {
         sidecar.revoke(target)?;
     }
-    if let Some(kept) = kept {
-        sidecar.forget_link(&kept.link.mac_id)?;
-    }
     apply_removals(sidecar, member.household())?;
     Ok(RemoveOutcome::Done)
 }
 
-/// Lets a computer that can no longer add devices add them again: this
-/// computer renews its admission ([`DeviceField::Renewed`]), as the
-/// computer that added it or one added before that one. True when it did;
-/// false when the device is no such computer or this one may not.
-pub fn allow(
-    sidecar: &Sidecar,
-    me: &Me,
-    target: &str,
-    clock: &dyn Clock,
-) -> Result<bool, HouseholdError> {
+/// Leaves the household, as this computer's person asked here: it writes
+/// its own leave, which goes to the first computer with the next exchange.
+/// Once that one has it, this computer takes a new key and forgets the
+/// household ([`exchange`]); devices linked here stay linked. False on the
+/// first computer, which does not leave (Start over is its way out), and on
+/// a computer that left already.
+pub fn leave(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<bool, HouseholdError> {
     let _open = share_gate(sidecar).ok_or(HouseholdError::Busy)?;
     let own = id(&sidecar.member_id()?)?;
-    let target = member_of(&sidecar.household_members()?, target)?;
     let corrected = Corrected::new(clock, correction_ms(sidecar)?);
     let mut member = Member::new(own.clone(), Household::load(sidecar)?);
-    if !may_allow_again(member.household(), &own, &target) {
+    let household = member.household();
+    if household.is_first(&own) || household.is_removed(&own) || sidecar.kept_links()?.is_empty() {
         return Ok(false);
     }
     let mut made = tend(&mut member, &corrected, me);
-    let Ok(record) = member.edit(
+    match member.edit(
         &corrected,
-        Key::Device(target, DeviceField::Renewed),
-        json!({"admits": true}),
-    ) else {
-        return Ok(false);
-    };
-    made.push(record);
+        Key::Device(own, DeviceField::Removed),
+        json!(true),
+    ) {
+        Ok(record) => made.push(record),
+        Err(_) => return Ok(false),
+    }
     sidecar.keep(&made)?;
     Ok(true)
 }
 
-/// Whether `own` may let `device` add devices again: it is a computer that
-/// stands and may not, and `own` added it or was added before the one
-/// that did.
-pub fn may_allow_again(household: &Household, own: &DeviceId, device: &DeviceId) -> bool {
-    household
-        .device(device)
-        .is_some_and(|shown| is_computer(&shown))
-        && household
-            .admission(device)
-            .is_some_and(|admission| !admission.admits)
-        && household.may_renew(own, device)
-}
-
-/// Brings back `target`, a device added from one that no longer stands:
-/// this computer renews it, as a computer added before the one that added
-/// it ([`Household::may_renew`]), with the right to add devices its own
-/// admission gave it. It stands again with its own rank and key, and what
-/// it had added stands again unless removed. True when it did.
-pub fn bring_back(
-    sidecar: &Sidecar,
-    me: &Me,
-    target: &str,
-    clock: &dyn Clock,
-) -> Result<bool, HouseholdError> {
-    let _open = share_gate(sidecar).ok_or(HouseholdError::Busy)?;
+/// Whether this computer wrote its leave and the first computer has not
+/// taken it yet.
+pub fn leaving(sidecar: &Sidecar) -> Result<bool, HouseholdError> {
     let own = id(&sidecar.member_id()?)?;
-    let target = member_of(&sidecar.household_members()?, target)?;
-    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
-    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
-    if member.household().is_member(&target) || !member.household().may_renew(&own, &target) {
-        return Ok(false);
-    }
-    let Some(admits) = member
-        .household()
-        .absent()
-        .into_iter()
-        .find(|absent| absent.id == target)
-        .map(|absent| absent.admission.admits)
-    else {
-        return Ok(false);
-    };
-    let mut made = tend(&mut member, &corrected, me);
-    let Ok(record) = member.edit(
-        &corrected,
-        Key::Device(target.clone(), DeviceField::Renewed),
-        json!({ "admits": admits }),
-    ) else {
-        return Ok(false);
-    };
-    made.push(record);
-    sidecar.keep(&made)?;
-    Ok(member.household().is_member(&target))
+    Ok(Household::load(sidecar)?.is_removed(&own))
 }
 
-/// Why a device that had a place does not stand, in the list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AwayWhy {
-    /// It removed itself.
-    Left,
-    /// A device that stands removed it.
-    Removed,
-    /// The device that added it no longer stands.
-    AdderGone,
-    /// Another device holds the key it was added with.
-    KeyHeld,
-}
-
-/// A name in the list, and whether it is this computer's own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Named {
-    /// Its id in the household.
-    pub id: String,
-    pub name: Option<String>,
-    /// The name is this computer's own: it is this computer, or it linked
-    /// or added the device.
-    pub vouched: bool,
-}
-
-/// A device that had a place and does not stand now, as Your devices
-/// lists it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Away {
-    pub device: Named,
-    /// What it is, as it was added.
-    pub kind: Option<String>,
-    pub why: AwayWhy,
-    /// The device that removed it, added it, or holds its key.
-    pub by: Option<Named>,
-    /// Why that one does not stand, when it does not.
-    pub by_away: Option<AwayWhy>,
-    /// When it left or was removed, in Unix milliseconds, as the remover
-    /// stamped it.
-    pub at_ms: Option<u64>,
-    /// This computer may bring it back ([`bring_back`]).
-    pub can_bring_back: bool,
-    /// The devices it had removed, whose removal no longer counts.
-    pub had_removed: Vec<Named>,
-}
-
-fn away_why(why: &Absence) -> AwayWhy {
-    match why {
-        Absence::Left { .. } => AwayWhy::Left,
-        Absence::Removed { .. } => AwayWhy::Removed,
-        Absence::AdderGone { .. } => AwayWhy::AdderGone,
-        Absence::KeyHeld { .. } => AwayWhy::KeyHeld,
-    }
-}
-
-/// Every device that had a place in the household and does not stand now,
-/// with why, oldest first: removed (by whom and when), left, added from a
-/// device that no longer stands, or kept out by a device that holds its
-/// key. What this computer may bring back says so.
-pub fn away(sidecar: &Sidecar) -> Result<Vec<Away>, HouseholdError> {
-    let own = id(&sidecar.member_id()?)?;
-    let household = Household::load(sidecar)?;
-    let absent = household.absent();
-    let named_id = |device: &DeviceId| {
-        let (name, vouched) = named(sidecar, &household, &own, device);
-        Named {
-            id: device.to_string(),
-            name,
-            vouched,
+/// Stops syncing with `target` here, on a computer that is not the first:
+/// its link here is revoked at once, and any secret an introduction gave
+/// for it is forgotten. Its place in the household does not change: only
+/// the first computer removes it. True when something went.
+pub fn stop_here(sidecar: &Sidecar, target: &str) -> Result<bool, HouseholdError> {
+    let members = sidecar.household_members()?;
+    let target_id = member_of(&members, target)?;
+    let mut gone = 0;
+    for device in sidecar.devices()? {
+        let is_it = device.id == target
+            || members
+                .get(&device.id)
+                .is_some_and(|member| member == target_id.as_str());
+        if is_it {
+            gone += sidecar.revoke(&device.id)?;
         }
-    };
-    Ok(absent
-        .iter()
-        .map(|each| {
-            let (by, at_ms) = match &each.why {
-                Absence::Left { at } => (None, Some(at.wall_ms)),
-                Absence::Removed { by, at } => (Some(by), Some(at.wall_ms)),
-                Absence::AdderGone { by } | Absence::KeyHeld { by } => (Some(by), None),
+    }
+    if sidecar.forget_pair_secret(target_id.as_str())? {
+        gone += 1;
+    }
+    Ok(gone > 0)
+}
+
+/// A device that left or was removed, as the plain list names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoneDevice {
+    /// Its id in the household, which no device takes again.
+    pub id: String,
+    /// The name it shows: this computer's own for it (`vouched`), else the
+    /// last name it gave itself.
+    pub name: Option<String>,
+    /// This computer gave the name.
+    pub vouched: bool,
+    /// What it was admitted as, when that is a kind this build knows.
+    pub kind: Option<String>,
+    /// It left by itself; else the first computer removed it.
+    pub left: bool,
+    /// When, in Unix milliseconds, as its writer stamped it.
+    pub at_ms: u64,
+}
+
+/// Every device that left or was removed, oldest first.
+pub fn gone(sidecar: &Sidecar) -> Result<Vec<GoneDevice>, HouseholdError> {
+    let household = Household::load(sidecar)?;
+    let mut list: Vec<GoneDevice> = household
+        .gone()
+        .into_iter()
+        .map(|gone| {
+            let (name, vouched) = match own_name_for(sidecar, &gone.id).ok().flatten() {
+                Some(name) => (Some(name), true),
+                None => (gone.name.clone(), false),
             };
-            let by_away = by.and_then(|by| {
-                absent
-                    .iter()
-                    .find(|other| other.id == *by)
-                    .map(|other| away_why(&other.why))
-            });
-            let had_removed = if matches!(each.why, Absence::Left { .. } | Absence::Removed { .. })
-            {
-                household
-                    .removals_by(&each.id)
-                    .iter()
-                    .map(named_id)
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            Away {
-                device: named_id(&each.id),
-                kind: Some(each.admission.kind.clone()),
-                why: away_why(&each.why),
-                by: by.map(named_id),
-                by_away,
-                at_ms,
-                can_bring_back: household.may_renew(&own, &each.id),
-                had_removed,
+            GoneDevice {
+                id: gone.id.to_string(),
+                name,
+                vouched,
+                kind: crate::identity::DeviceKind::parse(&gone.kind)
+                    .map(|kind| kind.as_str().to_owned()),
+                left: gone.why == Why::Left,
+                at_ms: gone.at.wall_ms,
             }
         })
-        .collect())
+        .collect();
+    list.sort_by(|x, y| (x.at_ms, &x.id).cmp(&(y.at_ms, &y.id)));
+    Ok(list)
 }
 
 /// Starts over on this computer: a new household with only this computer
-/// in it, under a new id and a new key. Every household record, every
+/// in it, as its first computer, under a new key, so a new id. Every household record, every
 /// link to a computer it joined, every introduction and every device
 /// linked here goes, so a device that held an old link secret is refused
 /// here at once. Rooms and history stay. Local authority: no other device
@@ -1188,8 +818,9 @@ pub enum JoinCheck {
 
 /// Whether the computer `linked` names has allowed this one, signed with
 /// the key the request to join made ([`PairingLink::linked`]). Once it has,
-/// the link is kept. A computer that joins after it was removed joins as a
-/// new member ([`Sidecar::renew_member_id`]).
+/// the link is kept. A computer that joins after it was removed, or left,
+/// joins under a new key, as a new device ([`Sidecar::renew_member_id`]).
+/// Only a computer that keeps devices by their keys can be joined.
 pub fn check_join(
     sidecar: &Sidecar,
     linked: &PairingLink,
@@ -1202,7 +833,10 @@ pub fn check_join(
         Err(_) => return Ok(JoinCheck::Unreachable),
     };
     let offers = |word: &str| hello.features.iter().any(|feature| feature == word);
-    if !offers(FEATURE_HOUSEHOLD) || !offers(FEATURE_HOUSEHOLD_SIGNED) {
+    if !offers(FEATURE_HOUSEHOLD)
+        || !offers(FEATURE_HOUSEHOLD_SIGNED)
+        || !offers(FEATURE_HOUSEHOLD_FIRST)
+    {
         return Ok(JoinCheck::OldVersion { name: hello.name });
     }
     let own = id(&sidecar.member_id()?)?;
@@ -1369,6 +1003,7 @@ fn exchange_once(
             }
             Err(SyncError::Clock { .. }) => Reach::Clock,
             Err(SyncError::Unauthorized | SyncError::MacFailed(410)) => Reach::Refused,
+            Err(SyncError::MacFailed(426)) => Reach::Outdated,
             Err(SyncError::MacSyncOff) => Reach::SyncOff,
             Err(_) => Reach::Unreachable,
         };
@@ -1387,6 +1022,11 @@ fn exchange_once(
         .validate()
         .map_err(|_| HouseholdError::Unreadable)?;
     let keeper = id(&response.member)?;
+    // A first device whose id is not its key comes from a build before.
+    if response.root.as_ref().is_some_and(|root| !root.whole()) {
+        sidecar.note_link(mac_id, None, Reach::Outdated.as_str(), None, offset)?;
+        return Ok(Reach::Outdated);
+    }
     // The household's first device, as the computer this one joined says
     // it over the link its person allowed: learned once, the same after.
     match (sidecar.household_root()?, &response.root) {
@@ -1421,6 +1061,12 @@ fn exchange_once(
     }
     apply_removals(sidecar, member.household())?;
     let own = member.me().clone();
+    // It left, and the first computer has the leave now: a new key, and
+    // the household forgotten. Devices linked here stay.
+    if member.household().is_removed(&own) {
+        sidecar.renew_member_id()?;
+        return Ok(Reach::Refused);
+    }
     for introduction in &response.introductions {
         if let Some(secret) = opened(
             member.household(),

@@ -134,6 +134,9 @@ pub(crate) struct SyncDevice {
     /// When it last synced, in Unix seconds.
     #[specta(type = Option<f64>)]
     pub(crate) last_seen: Option<i64>,
+    /// It is linked to this computer only, which is not the first: it syncs
+    /// here and is no member of the group.
+    pub(crate) local_only: bool,
 }
 
 /// A device that asks to link and waits for the owner.
@@ -198,12 +201,19 @@ pub(crate) struct SyncStatus {
     pub(crate) own_rooms: bool,
     /// Devices the household lists that are not linked here.
     pub(crate) others: Vec<sync_household::SyncOther>,
-    /// Computers that can no longer add devices and that this computer may
-    /// allow again, by the id their row has (linked here, or in `others`).
-    pub(crate) allow_again: Vec<String>,
-    /// Devices that left or were removed, or went with the device that
-    /// added them, oldest first, each with why.
-    pub(crate) away: Vec<sync_household::SyncAway>,
+    /// This computer is the group's first computer: it alone adds and
+    /// removes devices. True for a computer that joined none.
+    pub(crate) first: bool,
+    /// The first computer's name, on every other computer.
+    pub(crate) first_name: Option<String>,
+    /// This computer wrote its leave; the first computer has not taken it
+    /// yet.
+    pub(crate) leaving: bool,
+    /// The group has admitted as many devices as it ever may: none can be
+    /// added until it starts over.
+    pub(crate) group_full: bool,
+    /// Devices that left or were removed, oldest first.
+    pub(crate) gone: Vec<sync_household::SyncGone>,
     /// Whole minutes this computer's clock is off by, when more than two.
     pub(crate) clock_off_minutes: Option<u32>,
 }
@@ -225,8 +235,11 @@ impl SyncStatus {
             keeper: None,
             own_rooms: false,
             others: Vec::new(),
-            allow_again: Vec::new(),
-            away: Vec::new(),
+            first: false,
+            first_name: None,
+            leaving: false,
+            group_full: false,
+            gone: Vec::new(),
             clock_off_minutes: None,
         }
     }
@@ -293,6 +306,7 @@ fn view(
                     .and_then(|kind| DeviceKind::parse(kind))
                     .map(|kind| kind.as_str().to_owned()),
                 last_seen: device.last_seen,
+                local_only: false,
             })
             .collect(),
         requests: devices
@@ -309,8 +323,11 @@ fn view(
         keeper: None,
         own_rooms: false,
         others: Vec::new(),
-        allow_again: Vec::new(),
-        away: Vec::new(),
+        first: true,
+        first_name: None,
+        leaving: false,
+        group_full: false,
+        gone: Vec::new(),
         clock_off_minutes: None,
     }
 }
@@ -339,12 +356,15 @@ fn status_now() -> SyncStatus {
             known.kinds.insert(id.clone(), kind.clone());
         }
     }
-    SyncStatus {
+    let mut status = SyncStatus {
         keeper: household.keeper,
         own_rooms: household.own_rooms,
         others: household.others,
-        allow_again: household.allow_again,
-        away: sync_household::away(&sidecar),
+        first: household.first,
+        first_name: household.first_name,
+        leaving: sync_household::leaving(&sidecar),
+        group_full: household.group_full,
+        gone: sync_household::gone(&sidecar),
         clock_off_minutes: household.clock_off_minutes,
         careful_deletes: sidecar.careful_deletes().unwrap_or(false),
         computer: Some(computer_of(
@@ -352,7 +372,11 @@ fn status_now() -> SyncStatus {
             &system_name(),
         )),
         ..view(enabled, &devices, &known, &tailnet::status())
+    };
+    for device in &mut status.devices {
+        device.local_only = household.local_only.contains(&device.id);
     }
+    status
 }
 
 /// Why a new name for this computer was not kept.
@@ -506,6 +530,11 @@ pub(crate) enum SyncLinkRefusal {
     Offline,
     /// Sync is off.
     SyncOff,
+    /// This computer is not the group's first computer: devices are added
+    /// there.
+    NotFirst,
+    /// The group has admitted as many devices as it ever may.
+    GroupFull,
     /// This build serves no sync.
     Unavailable,
     Failed,
@@ -537,6 +566,19 @@ fn start_link(name: &str) -> SyncLinkStart {
         Ok(true) => {}
         Ok(false) => return refused(SyncLinkRefusal::SyncOff),
         Err(_) => return refused(SyncLinkRefusal::Failed),
+    }
+    // Devices are added on the first computer only: it admits each.
+    if let Ok(household) = ro_sync::household::read(&sidecar) {
+        let own = sidecar
+            .member_id()
+            .ok()
+            .and_then(|own| ro_sync::household::hushall::DeviceId::new(own).ok());
+        if own.is_some_and(|own| !household.is_first(&own)) {
+            return refused(SyncLinkRefusal::NotFirst);
+        }
+        if household.admitted_count() >= ro_sync::household::hushall::MAX_ADMITTED {
+            return refused(SyncLinkRefusal::GroupFull);
+        }
     }
     let tailscale = tailnet::status();
     if tailscale.presence != Presence::Connected {
@@ -703,37 +745,14 @@ pub(crate) async fn sync_link_cancel(caller: WebviewWindow, device_id: String) -
     .unwrap_or(false)
 }
 
-/// What removing a device here would do: whether this computer may, and
-/// the devices added from it that would go with it unless kept.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn sync_device_remove_plan(
-    caller: WebviewWindow,
-    device_id: String,
-) -> sync_household::SyncRemovePlan {
-    if !authorize(&caller, CallerPolicy::Main, "sync_device_remove_plan") {
-        return sync_household::SyncRemovePlan::default();
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        sidecar()
-            .map(|sidecar| sync_household::remove_plan(&sidecar, &device_id))
-            .unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default()
-}
-
-/// Removes a device: one linked here can no longer sync until linked
-/// again, and every computer in the household stops answering it. The
-/// devices in `keep`, added from it, stay; those in `keep_removed`, which
-/// it had removed, stay removed (the others come back).
+/// Removes a device, on the first computer: one linked here can no
+/// longer sync, and every device of the group stops syncing with it. For
+/// good: to add it again, its person links it again.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_device_remove(
     caller: WebviewWindow,
     device_id: String,
-    keep: Vec<String>,
-    keep_removed: Vec<String>,
 ) -> sync_household::SyncRemoveOutcome {
     use sync_household::SyncRemoveOutcome;
     if !authorize(&caller, CallerPolicy::Main, "sync_device_remove") {
@@ -743,7 +762,7 @@ pub(crate) async fn sync_device_remove(
         let Some(sidecar) = sidecar() else {
             return SyncRemoveOutcome::Failed;
         };
-        let removed = sync_household::remove(&sidecar, &device_id, &keep, &keep_removed);
+        let removed = sync_household::remove(&sidecar, &device_id);
         rescan();
         removed
     })
@@ -751,16 +770,17 @@ pub(crate) async fn sync_device_remove(
     .unwrap_or(SyncRemoveOutcome::Failed)
 }
 
-/// Lets a computer that can no longer add devices add them again: this
-/// computer allows it afresh. True when it was kept.
+/// Stops syncing with a device linked here, at once, on a computer that is
+/// not the first. Its place in the group does not change. True when its
+/// link went.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sync_device_allow(caller: WebviewWindow, device_id: String) -> bool {
-    if !authorize(&caller, CallerPolicy::Main, "sync_device_allow") {
+pub(crate) async fn sync_device_stop_here(caller: WebviewWindow, device_id: String) -> bool {
+    if !authorize(&caller, CallerPolicy::Main, "sync_device_stop_here") {
         return false;
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let done = sidecar().is_some_and(|sidecar| sync_household::allow(&sidecar, &device_id));
+        let done = sidecar().is_some_and(|sidecar| sync_household::stop_here(&sidecar, &device_id));
         rescan();
         done
     })
@@ -768,17 +788,17 @@ pub(crate) async fn sync_device_allow(caller: WebviewWindow, device_id: String) 
     .unwrap_or(false)
 }
 
-/// Brings back a device added from one that no longer stands: this
-/// computer renews it. True when it stands again.
+/// Leaves the group, on a computer that is not the first. For good: to
+/// come back, it is linked again on the first computer. True when the
+/// leave was written.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sync_device_bring_back(caller: WebviewWindow, device_id: String) -> bool {
-    if !authorize(&caller, CallerPolicy::Main, "sync_device_bring_back") {
+pub(crate) async fn sync_leave(caller: WebviewWindow) -> bool {
+    if !authorize(&caller, CallerPolicy::Main, "sync_leave") {
         return false;
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let done =
-            sidecar().is_some_and(|sidecar| sync_household::bring_back(&sidecar, &device_id));
+        let done = sidecar().is_some_and(|sidecar| sync_household::leave(&sidecar));
         rescan();
         done
     })
@@ -1052,6 +1072,7 @@ mod tests {
                 name: "iPhone".into(),
                 kind: None,
                 last_seen: Some(50),
+                local_only: false,
             }],
             "a code still waiting is not a linked device"
         );

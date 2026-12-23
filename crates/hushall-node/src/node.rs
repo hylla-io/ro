@@ -12,9 +12,9 @@ use std::time::Duration;
 use hushall::introduce::{self, Introduction};
 use hushall::run::{RunEvent, RunRequest, RunState, Stop};
 use hushall::{
-    choose, takeover_after, Ask, Chosen, Clock, Corrected, DeviceField, DeviceId, ExchangeError,
-    Household, Key, Live, Member, NoRunner, Root, Seen, Signer, Stamp, Thing, Transport,
-    TransportError, Trust, Unavailable, EXCHANGE_PATH,
+    choose, takeover_after, Ask, Chosen, Clock, Corrected, DeviceId, ExchangeError, Household, Key,
+    Live, Member, NoRunner, PublicKey, RecordKey, Root, Seen, Signer, Stamp, Thing, Transport,
+    TransportError, Trust, Unavailable, Why, EXCHANGE_PATH, MAX_MESSAGE_BYTES,
 };
 use hushall_http::{Handler, HttpTransport, Limits, Listener, PeerRule, Refusal, Secrets, Wire};
 use serde::Deserialize;
@@ -29,8 +29,9 @@ use crate::{BENCH_ID, INTRODUCTIONS_PATH, PING_PATH, RUN_EVENTS_PATH, RUN_START_
 /// How a node runs.
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// This device.
-    pub id: DeviceId,
+    /// Its name, for the bench's logs. Its id in the household is its
+    /// record key ([`DeviceId::of_key`]), never this.
+    pub name: String,
     /// Where it serves the household; None for a device that only calls
     /// (a phone).
     pub listen: Option<SocketAddr>,
@@ -72,6 +73,16 @@ impl PairSecrets {
     pub fn remove(&self, device: &DeviceId) {
         lock(&self.0).remove(device);
     }
+
+    /// Forgets every secret.
+    pub fn clear(&self) {
+        lock(&self.0).clear();
+    }
+
+    /// The devices it shares a secret with.
+    pub fn devices(&self) -> Vec<DeviceId> {
+        lock(&self.0).keys().cloned().collect()
+    }
 }
 
 impl Secrets for PairSecrets {
@@ -87,12 +98,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The wire of a node: the bench's scheme, with connections enough for
-/// every node of a bench on one address.
+/// every node of a bench on one address, and room for the largest exchange
+/// message.
 pub fn wire(rule: PeerRule) -> Wire {
     Wire {
         scheme: SCHEME,
         rule,
         limits: Limits {
+            max_body: MAX_MESSAGE_BYTES,
             io_timeout: Duration::from_secs(5),
             deadline: Duration::from_secs(10),
             max_connections: 64,
@@ -138,19 +151,38 @@ struct Stats {
     refused: usize,
     unreadable: usize,
     exchanges: BTreeMap<DeviceId, String>,
+    /// Refused records by why, as the core words it.
+    refused_why: BTreeMap<String, usize>,
+}
+
+impl Stats {
+    fn count(&mut self, done: &hushall::Exchanged) {
+        self.held_back += done.held_back;
+        self.refused += done.refused.len();
+        self.unreadable += done.unreadable;
+        for (_, why) in &done.refused {
+            *self.refused_why.entry(format!("{why:?}")).or_default() += 1;
+        }
+    }
+}
+
+/// Who a node is now: its id, which is its key, what it signs with, and
+/// the transport that speaks as it. Starting over makes all three new.
+struct Identity {
+    me: DeviceId,
+    signer: Signer,
+    transport: Arc<HttpTransport>,
 }
 
 struct Inner {
     /// Itself, for the listener it binds again after going offline.
     this: Weak<Inner>,
     config: Config,
-    /// What it signs its records with.
-    signer: Signer,
+    identity: Mutex<Identity>,
     clock: Arc<NodeClock>,
     member: Mutex<Member>,
     store: FileStore,
     secrets: Arc<PairSecrets>,
-    transport: HttpTransport,
     offline: AtomicBool,
     listener: Mutex<Option<Listener>>,
     bound: Option<SocketAddr>,
@@ -179,16 +211,12 @@ impl Node {
     /// its threads. The control key is written to its state folder.
     pub fn start(config: Config) -> std::io::Result<Self> {
         let store = FileStore::open(&config.state)?;
-        let signer = Signer::new(config.id.clone(), store.record_key()?);
+        let signer = signer_of(store.record_key()?)?;
+        let me = signer.id().clone();
         let household = store.load(trust(store.root()?, &signer))?;
         let clock = Arc::new(NodeClock::new(config.clock_offset_ms));
         let secrets = Arc::new(PairSecrets::default());
-        let transport = HttpTransport::new(
-            config.id.clone(),
-            wire(config.rule),
-            Arc::clone(&secrets) as Arc<dyn Secrets>,
-            Arc::clone(&clock) as hushall_http::SharedClock,
-        );
+        let transport = Arc::new(transport_of(me.clone(), config.rule, &secrets, &clock));
         for (peer, address) in &config.peers {
             transport.set_addresses(peer.clone(), vec![address.clone()]);
         }
@@ -199,13 +227,16 @@ impl Node {
             let bound = listener.as_ref().map(Listener::local_addr);
             Inner {
                 this: weak.clone(),
-                signer,
-                member: Mutex::new(Member::new(config.id.clone(), household)),
+                identity: Mutex::new(Identity {
+                    me: me.clone(),
+                    signer,
+                    transport,
+                }),
+                member: Mutex::new(Member::new(me, household)),
                 config: config.clone(),
                 clock: Arc::clone(&clock),
                 store,
                 secrets: Arc::clone(&secrets),
-                transport,
                 offline: AtomicBool::new(false),
                 listener: Mutex::new(listener),
                 bound,
@@ -282,7 +313,29 @@ pub fn bench_id() -> DeviceId {
     DeviceId::new(BENCH_ID).unwrap_or_else(|_| unreachable!("a fixed valid id"))
 }
 
-/// What a node trusts: the household's first device, once the bench told
+/// The signer of a record key: its id is the key itself.
+pub fn signer_of(key: RecordKey) -> std::io::Result<Signer> {
+    let public = PublicKey::from_bytes(&key.public())
+        .ok_or_else(|| std::io::Error::other("a record key of the wrong length"))?;
+    Ok(Signer::new(DeviceId::of_key(&public), key))
+}
+
+/// The transport that speaks as `me`.
+fn transport_of(
+    me: DeviceId,
+    rule: PeerRule,
+    secrets: &Arc<PairSecrets>,
+    clock: &Arc<NodeClock>,
+) -> HttpTransport {
+    HttpTransport::new(
+        me,
+        wire(rule),
+        Arc::clone(secrets) as Arc<dyn Secrets>,
+        Arc::clone(clock) as hushall_http::SharedClock,
+    )
+}
+
+/// What a node trusts: the household's first computer, once the bench told
 /// it, and its own key to sign with.
 fn trust(root: Option<Root>, signer: &Signer) -> Trust {
     Trust {
@@ -290,7 +343,6 @@ fn trust(root: Option<Root>, signer: &Signer) -> Trust {
         root,
         signer: Some(signer.clone()),
         families: &[],
-        removal: hushall::Removal::OlderRemovesNewer,
         guarded: &[],
     }
 }
@@ -436,17 +488,26 @@ pub fn digest(household: &Household) -> String {
 }
 
 impl Inner {
-    fn me(&self) -> &DeviceId {
-        &self.config.id
+    fn me(&self) -> DeviceId {
+        lock(&self.identity).me.clone()
+    }
+
+    fn signer(&self) -> Signer {
+        lock(&self.identity).signer.clone()
+    }
+
+    fn transport(&self) -> Arc<HttpTransport> {
+        Arc::clone(&lock(&self.identity).transport)
     }
 
     /// The clock its household records are stamped and taken in by:
     /// corrected by what the peers it heard from said.
     fn household_clock(&self) -> Corrected<&NodeClock> {
         let heard: Vec<DeviceId> = lock(&self.stats).heard.iter().cloned().collect();
+        let transport = self.transport();
         household_clock(
             &*self.clock,
-            heard.iter().map(|peer| self.transport.clock_offset(peer)),
+            heard.iter().map(|peer| transport.clock_offset(peer)),
         )
     }
 
@@ -458,17 +519,18 @@ impl Inner {
         if let Err(error) = self.store.save(member.household()) {
             lock(&self.stats)
                 .exchanges
-                .insert(self.me().clone(), format!("cannot save: {error}"));
+                .insert(self.me(), format!("cannot save: {error}"));
         }
-        // An introduction ends with either side, or with its introducer.
+        // A device gone for good (removed, or left) loses every link: its
+        // secret, its address, the introductions made to it or of it.
         let household = member.household();
-        lock(&self.introduced).retain(|with, (_, by)| {
-            let gone = household.is_removed(with) || household.is_removed(by);
-            if gone {
-                self.secrets.remove(with);
-            }
-            !gone
-        });
+        let transport = self.transport();
+        for gone in household.gone() {
+            self.secrets.remove(&gone.id);
+            transport.set_addresses(gone.id, Vec::new());
+        }
+        lock(&self.introduced)
+            .retain(|with, (_, by)| !household.is_removed(with) && !household.is_removed(by));
         lock(&self.outbox).retain(|to, waiting| {
             waiting.retain(|introduction| !household.is_removed(&introduction.with));
             !household.is_removed(to)
@@ -478,7 +540,8 @@ impl Inner {
     /// Introduces `a` and `b`, which both share a secret with this device:
     /// a new secret for the two, sealed for each, waits for each to collect.
     fn introduce(&self, a: &DeviceId, b: &DeviceId) -> Result<String, String> {
-        if a == b || a == self.me() || b == self.me() {
+        let me = self.me();
+        if a == b || *a == me || *b == me {
             return Err("an introduction is of two other devices".into());
         }
         let id = hushall_auth::new_id().map_err(|e| e.to_string())?;
@@ -497,7 +560,7 @@ impl Inner {
                 Introduction {
                     id: id.clone(),
                     with: with.clone(),
-                    by: self.me().clone(),
+                    by: me.clone(),
                     sealed: hushall_auth::b64(&sealed),
                 },
             ));
@@ -528,12 +591,13 @@ impl Inner {
             .secret(from)
             .ok_or_else(|| format!("no secret shared with {from}"))?;
         let household = self.household();
+        let me = self.me();
         let mut taken = 0;
         for introduction in waiting.iter().take(introduce::MAX_INTRODUCTIONS) {
-            if introduce::check(&household, self.me(), from, introduction).is_err() {
+            if introduce::check(&household, &me, from, introduction).is_err() {
                 continue;
             }
-            let label = introduce::seal_label(&introduction.id, self.me(), &introduction.with);
+            let label = introduce::seal_label(&introduction.id, &me, &introduction.with);
             let Some(secret) = hushall_auth::unb64(&introduction.sealed)
                 .and_then(|sealed| hushall_auth::open(&key, &label, &sealed))
             else {
@@ -560,7 +624,7 @@ impl Inner {
         if self.offline.load(Ordering::Acquire) {
             return Err(TransportError::Unreachable);
         }
-        let answer = self.transport.call(to, path, body, timeout)?;
+        let answer = self.transport().call(to, path, body, timeout)?;
         lock(&self.stats).heard.insert(to.clone());
         Ok(answer)
     }
@@ -580,10 +644,7 @@ impl Inner {
                         if !done.kept.is_empty() {
                             self.save(&member);
                         }
-                        let mut stats = lock(&self.stats);
-                        stats.held_back += done.held_back;
-                        stats.refused += done.refused.len();
-                        stats.unreadable += done.unreadable;
+                        lock(&self.stats).count(&done);
                         Ok(answer)
                     }
                     Err(ExchangeError::Removed) => {
@@ -640,7 +701,7 @@ impl Inner {
 
     /// Starts an attempt here, after the device list says `from` may.
     fn start_run(&self, from: &DeviceId, request: RunRequest) -> Result<(), String> {
-        may_start(&self.household(), self.me(), from).map_err(str::to_owned)?;
+        may_start(&self.household(), &self.me(), from).map_err(str::to_owned)?;
         let count = request
             .body
             .get("count")
@@ -713,11 +774,12 @@ impl Inner {
     /// What each computer is now, as this one can tell: it asks each in
     /// turn at once, each for at most the probe time.
     fn liveness(&self, household: &Household) -> BTreeMap<DeviceId, Live> {
+        let me = self.me();
         let others: Vec<DeviceId> = household
             .devices()
             .into_iter()
             .map(|device| device.id)
-            .filter(|id| id != self.me())
+            .filter(|id| *id != me)
             .collect();
         let mut live: BTreeMap<DeviceId, Live> = std::thread::scope(|scope| {
             let probes: Vec<_> = others
@@ -742,7 +804,7 @@ impl Inner {
                 .collect()
         });
         live.insert(
-            self.me().clone(),
+            me,
             Live::Up(self.config.abilities.iter().cloned().collect()),
         );
         live
@@ -752,11 +814,12 @@ impl Inner {
     fn choose_for(&self, thing: &Thing, needs: &BTreeSet<String>) -> Result<Chosen, String> {
         let household = self.household();
         let live = self.liveness(&household);
+        let me = self.me();
         choose(
             &household,
             Ask {
                 thing,
-                asker: self.me(),
+                asker: &me,
                 needs,
             },
             &live,
@@ -766,8 +829,9 @@ impl Inner {
 
     /// Asks `on` to start an attempt.
     fn start_on(&self, on: &DeviceId, request: RunRequest) -> Result<(), String> {
-        if on == self.me() {
-            return self.start_run(&self.config.id, request);
+        let me = self.me();
+        if *on == me {
+            return self.start_run(&me, request);
         }
         let body = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
         self.call(on, RUN_START_PATH, &body, self.config.call_timeout)
@@ -841,7 +905,7 @@ impl Inner {
             if done {
                 continue;
             }
-            let heard = if on == *self.me() {
+            let heard = if on == self.me() {
                 Ok(self.events(&run_id, attempt, after))
             } else {
                 let body =
@@ -920,7 +984,7 @@ impl Inner {
 
     /// One exchange with each peer it knows an address for.
     fn exchange_all(&self) {
-        for peer in self.transport.known() {
+        for peer in self.transport().known() {
             self.exchange_with(&peer).ok();
         }
     }
@@ -940,10 +1004,7 @@ impl Inner {
                 self.save(&member);
             }
             drop(member);
-            let mut stats = lock(&self.stats);
-            stats.held_back += done.held_back;
-            stats.refused += done.refused.len();
-            stats.unreadable += done.unreadable;
+            lock(&self.stats).count(&done);
             Ok(done.kept.len())
         });
         let word = match &result {
@@ -1011,11 +1072,15 @@ impl Inner {
                     .map_err(|e| fail(e.to_string()))?;
                 let mut member = lock(&self.member);
                 let records = member.household().since(&Seen::default());
-                let mut household = Household::trusting(trust(Some(told.root), &self.signer));
+                let mut household = Household::trusting(trust(Some(told.root), &self.signer()));
                 household.merge(records);
-                *member = Member::new(self.me().clone(), household);
+                *member = Member::new(self.me(), household);
                 self.save(&member);
                 ok(&json!({}))
+            }
+            "/control/start-over" => {
+                let id = self.start_over().map_err(|e| fail(e.to_string()))?;
+                ok(&json!({ "id": id }))
             }
             "/control/lie" => {
                 let lie: Lie = parse(body)?;
@@ -1028,7 +1093,7 @@ impl Inner {
                     address: String,
                 }
                 let peer: Peer = parse(body)?;
-                self.transport.set_addresses(peer.id, vec![peer.address]);
+                self.transport().set_addresses(peer.id, vec![peer.address]);
                 ok(&json!({}))
             }
             "/control/secret" => {
@@ -1109,11 +1174,43 @@ impl Inner {
         }
     }
 
+    /// Starts over, as a computer does when the household's first computer
+    /// is lost for good: a new record key, so a new id, an empty household
+    /// whose first computer is itself, and no links, introductions, runs or
+    /// peers from before. Returns the new id.
+    fn start_over(&self) -> std::io::Result<DeviceId> {
+        let signer = signer_of(self.store.new_record_key()?)?;
+        let me = signer.id().clone();
+        let root = Root::of(signer.public());
+        self.store.set_root(&root)?;
+        let mut member = lock(&self.member);
+        *member = Member::new(me.clone(), Household::trusting(trust(Some(root), &signer)));
+        self.store.save(member.household())?;
+        self.secrets.clear();
+        *lock(&self.identity) = Identity {
+            me: me.clone(),
+            signer,
+            transport: Arc::new(transport_of(
+                me.clone(),
+                self.config.rule,
+                &self.secrets,
+                &self.clock,
+            )),
+        };
+        *lock(&self.stats) = Stats::default();
+        lock(&self.outbox).clear();
+        lock(&self.introduced).clear();
+        lock(&self.asks).clear();
+        lock(&self.runs).clear();
+        Ok(me)
+    }
+
     /// Sends `peer` records this node signs with its own key but stamps as
     /// it likes, as a member that lies would: in another's name, or long
     /// ago. They go straight onto the wire; its own copy never holds them.
     fn lie(&self, lie: Lie) -> Result<Value, String> {
         let now = self.household_clock().wall_ms();
+        let signer = self.signer();
         let house = self
             .household()
             .trust()
@@ -1131,15 +1228,13 @@ impl Inner {
                     n: 0,
                     by: told.by,
                 };
-                let record = self
-                    .signer
-                    .sign(SCHEME.record_label, &house, key, told.value, at);
+                let record = signer.sign(SCHEME.record_label, &house, key, told.value, at);
                 serde_json::to_value(record).map_err(|e| e.to_string())
             })
             .collect::<Result<_, String>>()?;
         let seen = self.household().seen();
         let body = json!({ "seen": seen, "records": records }).to_string();
-        self.transport
+        self.transport()
             .call(
                 &lie.peer,
                 EXCHANGE_PATH,
@@ -1153,14 +1248,17 @@ impl Inner {
     /// What the bench reads of this node.
     fn state(&self) -> Value {
         let household = self.household();
-        let removed: Vec<&DeviceId> = household
-            .records()
-            .filter_map(|record| match &record.key {
-                Key::Device(id, DeviceField::Removed) if household.is_removed(id) => Some(id),
-                _ => None,
-            })
-            .collect::<BTreeSet<_>>()
+        let me = self.me();
+        let gone: Vec<Value> = household
+            .gone()
             .into_iter()
+            .map(|gone| {
+                let why = match gone.why {
+                    Why::Removed => "removed",
+                    Why::Left => "left",
+                };
+                json!({ "id": gone.id, "why": why })
+            })
             .collect();
         let runners: BTreeMap<String, DeviceId> = household
             .records()
@@ -1174,7 +1272,7 @@ impl Inner {
         let devices: Vec<Value> = household
             .devices()
             .into_iter()
-            .map(|device| json!({ "id": device.id, "name": device.name }))
+            .map(|device| json!({ "id": device.id, "name": device.name, "label": device.label }))
             .collect();
         let runs: Vec<Value> = lock(&self.runs)
             .iter()
@@ -1214,20 +1312,31 @@ impl Inner {
                 _ => None,
             })
             .collect();
+        let outbox: BTreeMap<DeviceId, usize> = lock(&self.outbox)
+            .iter()
+            .map(|(to, waiting)| (to.clone(), waiting.len()))
+            .collect();
+        let links = self.secrets.devices();
         let stats = lock(&self.stats);
         json!({
-            "id": self.me(),
-            "key": self.signer.public(),
-            "admitted": household.admission(self.me()).is_some(),
+            "id": me,
+            "name": self.config.name,
+            "key": self.signer().public(),
+            "first": household.first(),
+            "admitted": household.admission(&me).is_some(),
+            "member": household.is_member(&me),
             "grants": grants,
             "digest": digest(&household),
             "records": household.records().count(),
             "devices": devices,
-            "removed": removed,
+            "gone": gone,
+            "links": links,
+            "outbox": outbox,
             "runners": runners,
             "clock_correction_ms": correction_ms,
             "held_back": stats.held_back,
             "refused": stats.refused,
+            "refused_why": stats.refused_why,
             "unreadable": stats.unreadable,
             "exchanges": stats.exchanges,
             "lid_closed_real_ms": self.clock.closed_real_ms(),
@@ -1244,8 +1353,15 @@ mod tests {
 
     use super::*;
 
-    fn id(text: &str) -> DeviceId {
-        DeviceId::new(text).unwrap()
+    use hushall::testkit::id;
+    use hushall::DeviceField;
+
+    #[test]
+    fn a_node_signs_as_its_key() {
+        let key = hushall::testkit::key("air");
+        let signer = signer_of(key).unwrap();
+        assert_eq!(*signer.id(), id("air"));
+        assert_eq!(signer.id().key(), Some(signer.public()));
     }
 
     #[test]
@@ -1257,12 +1373,7 @@ mod tests {
         let start = right_clock.wall_ms() - 60_000;
         let joined = [
             kit.founding(start),
-            kit.admit(
-                "fast",
-                "mac",
-                true,
-                hushall::testkit::at(start + 1, 0, "studio"),
-            ),
+            kit.admit("fast", "mac", hushall::testkit::at(start + 1, 0, "studio")),
         ];
         let mut fast = Member::new(fast_id.clone(), kit.with("fast", joined.clone()));
         let mut studio = Member::new(studio_id.clone(), kit.with("studio", joined));

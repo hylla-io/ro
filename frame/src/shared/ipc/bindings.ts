@@ -681,27 +681,23 @@ export const commands = {
 	 */
 	syncLinkCancel: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_link_cancel", { deviceId }),
 	/**
-	 *  Removes a device: one linked here can no longer sync until linked
-	 *  again, and every computer in the household stops answering it. The
-	 *  devices in `keep`, added from it, stay; those in `keep_removed`, which
-	 *  it had removed, stay removed (the others come back).
+	 *  Removes a device, on the first computer: one linked here can no
+	 *  longer sync, and every device of the group stops syncing with it. For
+	 *  good: to add it again, its person links it again.
 	 */
-	syncDeviceRemove: (deviceId: string, keep: string[], keepRemoved: string[]) => __TAURI_INVOKE<SyncRemoveOutcome>("sync_device_remove", { deviceId, keep, keepRemoved }),
+	syncDeviceRemove: (deviceId: string) => __TAURI_INVOKE<SyncRemoveOutcome>("sync_device_remove", { deviceId }),
 	/**
-	 *  Lets a computer that can no longer add devices add them again: this
-	 *  computer allows it afresh. True when it was kept.
+	 *  Stops syncing with a device linked here, at once, on a computer that is
+	 *  not the first. Its place in the group does not change. True when its
+	 *  link went.
 	 */
-	syncDeviceAllow: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_device_allow", { deviceId }),
+	syncDeviceStopHere: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_device_stop_here", { deviceId }),
 	/**
-	 *  Brings back a device added from one that no longer stands: this
-	 *  computer renews it. True when it stands again.
+	 *  Leaves the group, on a computer that is not the first. For good: to
+	 *  come back, it is linked again on the first computer. True when the
+	 *  leave was written.
 	 */
-	syncDeviceBringBack: (deviceId: string) => __TAURI_INVOKE<boolean>("sync_device_bring_back", { deviceId }),
-	/**
-	 *  What removing a device here would do: whether this computer may, and
-	 *  the devices added from it that would go with it unless kept.
-	 */
-	syncDeviceRemovePlan: (deviceId: string) => __TAURI_INVOKE<SyncRemovePlan>("sync_device_remove_plan", { deviceId }),
+	syncLeave: () => __TAURI_INVOKE<boolean>("sync_leave"),
 	/**
 	 *  Starts over: a new group with only this computer in it. Every other
 	 *  device stops syncing with this computer until it is added again; rooms
@@ -3729,29 +3725,6 @@ export type SwipeScroll = {
 	time: number | null,
 };
 
-/**
- *  A device added from the one a removal would take, as the dialog lists
- *  it with a box to keep it.
- */
-export type SyncAddedFrom = {
-	id: string,
-	/**
-	 *  The name to show: this computer's own name for it when it has one
-	 *  (`vouched`), else the name it gives itself.
-	 */
-	name: string | null,
-	/**  The name comes from this computer, not from the device itself. */
-	vouched: boolean,
-	/**  What it is ("mac", "iphone"), as it was added. */
-	kind: string | null,
-	/**  The name of the device that added it. */
-	by: string | null,
-	/**  That name comes from this computer. */
-	by_vouched: boolean,
-	/**  When it was added, in Unix seconds. */
-	added_at: number | null,
-};
-
 export type SyncApproval =
 /**  Linked: the device syncs from now on. */
 "approved" |
@@ -3759,38 +3732,6 @@ export type SyncApproval =
 "contested" |
 /**  Nothing waits for approval: not asked, expired, rejected or removed. */
 "gone";
-
-/**
- *  A device that left or was removed, or that went with the device that
- *  added it, as Your devices lists it.
- */
-export type SyncAway = {
-	device: SyncNamed,
-	/**  What it is ("mac", "iphone"), as it was added. */
-	kind: string | null,
-	why: SyncAwayWhy,
-	/**  The device that removed it, added it, or uses its key. */
-	by: SyncNamed | null,
-	/**  Why that device does not stand, when it does not. */
-	by_away: SyncAwayWhy | null,
-	/**  When it left or was removed, in Unix seconds, as the remover said. */
-	at: number | null,
-	/**  This computer can bring it back ([`bring_back`]). */
-	can_bring_back: boolean,
-	/**  The devices it had removed; that removal counts no more. */
-	had_removed: SyncNamed[],
-};
-
-/**  Why a device that had a place does not stand. */
-export type SyncAwayWhy =
-/**  It removed itself. */
-"left" |
-/**  A device that stands removed it. */
-"removed" |
-/**  The device that added it no longer stands. */
-"adder_gone" |
-/**  Another device uses the key it was added with. */
-"key_held";
 
 /**  This computer as its devices know it. */
 export type SyncComputer = {
@@ -3813,6 +3754,11 @@ export type SyncDevice = {
 	kind: string | null,
 	/**  When it last synced, in Unix seconds. */
 	last_seen: number | null,
+	/**
+	 *  It is linked to this computer only, which is not the first: it syncs
+	 *  here and is no member of the group.
+	 */
+	local_only: boolean,
 };
 
 /**  One open tab of another device. */
@@ -3851,22 +3797,21 @@ export type SyncDevicesView = {
 };
 
 /**
- *  A device the one being removed (or one added from it) had removed: it
- *  comes back once that one goes, unless this computer keeps it removed.
+ *  A device that left or was removed, as Your devices lists it, with no
+ *  buttons: to add it again, its person links it again.
  */
-export type SyncHadRemoved = {
+export type SyncGone = {
 	id: string,
+	/**  The name it was last known by. */
 	name: string | null,
-	/**  The name comes from this computer, not from the device itself. */
+	/**  This computer gave the name; else the device calls itself so. */
 	vouched: boolean,
-	/**  What it is ("mac", "iphone"), as it was added. */
+	/**  What it is ("mac", "iphone"), when it is a kind this build knows. */
 	kind: string | null,
-	/**  The name of the device that removed it. */
-	by: string | null,
-	/**  That name comes from this computer. */
-	by_vouched: boolean,
-	/**  This computer can keep it removed, with a removal of its own. */
-	can_keep_removed: boolean,
+	/**  It left by itself; else the first computer removed it. */
+	left: boolean,
+	/**  When, in Unix seconds. */
+	at: number | null,
 };
 
 /**  Why this computer did not ask to join. */
@@ -3938,6 +3883,13 @@ export type SyncLinkRefusal =
 "offline" |
 /**  Sync is off. */
 "sync_off" |
+/**
+ *  This computer is not the group's first computer: devices are added
+ *  there.
+ */
+"not_first" |
+/**  The group has admitted as many devices as it ever may. */
+"group_full" |
 /**  This build serves no sync. */
 "unavailable" | "failed";
 
@@ -3980,14 +3932,6 @@ export type SyncNameRefusal =
 /**  This build serves no sync. */
 "unavailable" | "failed";
 
-/**  A device named in the list, and whether this computer gave the name. */
-export type SyncNamed = {
-	id: string,
-	name: string | null,
-	/**  The name comes from this computer, not from the device itself. */
-	vouched: boolean,
-};
-
 /**  Another device as the household lists it, not linked here. */
 export type SyncOther = {
 	/**  Its id in the household; removing it takes this id. */
@@ -4004,12 +3948,8 @@ export type SyncOther = {
 	 *  another.
 	 */
 	via: string | null,
-	/**
-	 *  It was in the group before this computer, so this computer may not
-	 *  remove it ([`household::REMOVAL`]). Settings offers no Remove and
-	 *  says why.
-	 */
-	here_first: boolean,
+	/**  It is the first computer, which adds and removes devices. */
+	first: boolean,
 };
 
 /**  How another device stands, in words the list says. */
@@ -4022,6 +3962,8 @@ export type SyncOtherState =
 "refused" |
 /**  A computer this one joined has sync turned off. */
 "sync_off" |
+/**  A computer this one joined runs an older ro. */
+"outdated" |
 /**  Known through another computer. */
 "through";
 
@@ -4039,25 +3981,12 @@ export type SyncOwnRoom = {
 export type SyncRemoveOutcome =
 /**  Removed here; the others learn at their next exchange. */
 { kind: "done" } |
-/**  Refused: it was in the group before this computer. Nothing changed. */
-{ kind: "here_first"; name: string | null } |
+/**  Only the first computer removes devices; this is another one. */
+{ kind: "not_first" } |
 /**  Nothing by that id is known here any more. */
 { kind: "unknown" } |
 /**  It could not be read or written here. */
 { kind: "failed" };
-
-/**  What removing a device here would do, read before the dialog shows. */
-export type SyncRemovePlan = {
-	/**  This computer may remove it; false when it was here first. */
-	allowed: boolean,
-	/**  The devices added from it that go with it unless kept, oldest first. */
-	added: SyncAddedFrom[],
-	/**
-	 *  The devices it (or a device added from it) had removed: they come
-	 *  back once it is removed, unless kept removed.
-	 */
-	had_removed: SyncHadRemoved[],
-};
 
 /**  One record of a synced delete, for Settings › Sync. */
 export type SyncRemoved = {
@@ -4203,15 +4132,24 @@ export type SyncStatus = {
 	/**  Devices the household lists that are not linked here. */
 	others: SyncOther[],
 	/**
-	 *  Computers that can no longer add devices and that this computer may
-	 *  allow again, by the id their row has (linked here, or in `others`).
+	 *  This computer is the group's first computer: it alone adds and
+	 *  removes devices. True for a computer that joined none.
 	 */
-	allow_again: string[],
+	first: boolean,
+	/**  The first computer's name, on every other computer. */
+	first_name: string | null,
 	/**
-	 *  Devices that left or were removed, or went with the device that
-	 *  added them, oldest first, each with why.
+	 *  This computer wrote its leave; the first computer has not taken it
+	 *  yet.
 	 */
-	away: SyncAway[],
+	leaving: boolean,
+	/**
+	 *  The group has admitted as many devices as it ever may: none can be
+	 *  added until it starts over.
+	 */
+	group_full: boolean,
+	/**  Devices that left or were removed, oldest first. */
+	gone: SyncGone[],
 	/**  Whole minutes this computer's clock is off by, when more than two. */
 	clock_off_minutes: number | null,
 };

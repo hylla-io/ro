@@ -84,6 +84,8 @@ export type HouseholdDevice = {
   lastSeen?: number | null;
   /** The name of the computer that introduced this device to it. */
   knownThrough?: string | null;
+  /** It is the group's first computer: devices are added and removed there. */
+  first: boolean;
 };
 
 /** How a page shares the screen with the navigation. */

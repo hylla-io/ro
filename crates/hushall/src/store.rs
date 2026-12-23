@@ -1,6 +1,6 @@
 //! Where a device keeps its copy of the household between runs.
 
-use crate::{DeviceId, Household, Key, Record, Refused, Trust};
+use crate::{DeviceId, Household, Key, Record, Trust};
 
 /// A device's kept copy of the household, as an application stores it: in
 /// its own database, a file, or memory. The core never touches storage
@@ -31,21 +31,26 @@ pub trait Store {
 
 impl Household {
     /// The household as `store` keeps it, trusting what it says. A kept
-    /// record that can never count (unsigned, from a build before
-    /// signatures, or breaking a rule) is forgotten.
+    /// row that is not kept now (it can never count, its writer no longer
+    /// belongs, or a bound let it go) is forgotten; this device's own rows
+    /// that wait for its admission stay.
     pub fn load<S: Store + ?Sized>(store: &S) -> Result<Self, S::Error> {
         let mut household = Self::trusting(store.trust()?);
-        let merged = household.merge(store.load()?);
-        let gone: Vec<(Key, DeviceId)> = merged
-            .refused
+        let rows = store.load()?;
+        if household.first().is_none() {
+            household.merge(rows);
+            return Ok(household);
+        }
+        let me = household
+            .trust()
+            .signer
+            .as_ref()
+            .map(|signer| signer.id().clone());
+        household.merge(rows.iter().cloned());
+        let gone: Vec<(Key, DeviceId)> = rows
             .iter()
-            .filter(|(_, why)| {
-                matches!(
-                    why,
-                    Refused::Unsigned | Refused::NotYours | Refused::TooLong
-                )
-            })
-            .map(|(record, _)| (record.key.clone(), record.at.by.clone()))
+            .filter(|row| !household.holds(row) && Some(&row.at.by) != me.as_ref())
+            .map(|row| (row.key.clone(), row.at.by.clone()))
             .collect();
         if !gone.is_empty() {
             store.forget(&gone)?;
@@ -62,7 +67,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{DeviceField, DeviceId, Hlc, Key};
+    use crate::{DeviceField, Hlc, Key};
 
     /// A store in memory: one record per key and writer.
     #[derive(Default)]
@@ -95,7 +100,7 @@ mod tests {
 
     #[test]
     fn what_a_merge_keeps_loads_back_as_the_same_household() {
-        let studio = DeviceId::new("studio").unwrap();
+        let studio = crate::testkit::id("studio");
         let mut hlc = Hlc::default();
         let store = Memory::default();
         let mut household = Household::trusting(store.trust().unwrap());
@@ -105,7 +110,7 @@ mod tests {
                 &mut hlc,
                 999,
                 Key::Device(studio.clone(), DeviceField::Joined),
-                json!({"key": crate::testkit::public("studio"), "kind": "mac", "admits": true}),
+                json!({"kind": "mac"}),
             )
             .unwrap();
         store.keep(&[founding]).unwrap();

@@ -3,17 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use hushall::{
-    DeviceField, DeviceId, Hlc, Household, Key, Record, RecordKey, Refused, Root, Signer, Trust,
-};
+use hushall::testkit::key;
+use hushall::{DeviceField, Hlc, Household, Key, Record, RecordKey, Refused, Root, Signer, Trust};
 use serde_json::{json, Value};
 
-fn id(text: &str) -> DeviceId {
-    DeviceId::new(text).unwrap()
-}
-
 /// Writes records as `by`, each signed with its own key, at a time that
-/// only grows. "mac" is the household's first device.
+/// only grows. "mac" is the household's first computer. A name stands for
+/// the device whose key the name makes ([`hushall::testkit::id`]); a
+/// sidecar's own name is its id.
 pub(crate) struct Book {
     pub(crate) household: Household,
     pub(crate) hlc: Hlc,
@@ -24,21 +21,17 @@ pub(crate) struct Book {
 
 impl Book {
     pub(crate) fn new() -> Self {
-        Self::rooted("mac", RecordKey::generate().unwrap())
+        Self::rooted("mac", key("mac"))
     }
 
-    /// A book whose first device is `root`, signing with `key`.
+    /// A book whose first computer is `root`, signing with `key`.
     pub(crate) fn rooted(root: &str, key: RecordKey) -> Self {
-        let first = Signer::new(id(root), key);
+        let first = Signer::of(key);
         let household = Household::trusting(Trust {
             label: crate::auth::SCHEME.record_label,
-            root: Some(Root {
-                id: id(root),
-                key: first.public(),
-            }),
+            root: Some(Root::of(first.public())),
             signer: None,
             families: crate::household::key_sets::FAMILIES,
-            removal: crate::household::REMOVAL,
             guarded: crate::household::GUARDED,
         });
         Self {
@@ -53,8 +46,13 @@ impl Book {
     pub(crate) fn signer(&mut self, by: &str) -> Signer {
         self.signers
             .entry(by.to_owned())
-            .or_insert_with(|| Signer::new(id(by), RecordKey::generate().unwrap()))
+            .or_insert_with(|| Signer::of(key(by)))
             .clone()
+    }
+
+    /// The id of the device `who` names here.
+    pub(crate) fn id(&mut self, who: &str) -> hushall::DeviceId {
+        self.signer(who).id().clone()
     }
 
     pub(crate) fn put(&mut self, by: &str, key: Key, value: Value) -> &mut Self {
@@ -71,17 +69,16 @@ impl Book {
             .write_as(&signer, &mut self.hlc, self.at, key, value)
     }
 
-    /// A device the first device admitted (or the first device itself),
-    /// that named itself.
+    /// A device the first computer admitted (or the first computer
+    /// itself), that named itself.
     pub(crate) fn device(&mut self, who: &str, name: &str, kind: &str) -> &mut Self {
-        let key = self.signer(who).public();
-        let admits = !matches!(kind, "iphone" | "ipad");
+        let device = self.id(who);
         let root = self.root.clone();
         self.put(
             &root,
-            Key::Device(id(who), DeviceField::Joined),
-            json!({"key": key, "kind": kind, "admits": admits}),
+            Key::Device(device.clone(), DeviceField::Joined),
+            json!({ "kind": kind }),
         )
-        .put(who, Key::Device(id(who), DeviceField::Name), json!(name))
+        .put(who, Key::Device(device, DeviceField::Name), json!(name))
     }
 }

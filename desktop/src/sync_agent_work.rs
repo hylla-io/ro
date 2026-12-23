@@ -403,17 +403,30 @@ mod tests {
     use ro_sync::household::Me;
     use serde_json::{json, Value};
 
-    fn id(text: &str) -> DeviceId {
-        DeviceId::new(text).unwrap()
-    }
-
     /// The signer of `name`, its key made from its name (tests only).
     fn signer(name: &str) -> Signer {
         let mut seed = [9u8; 32];
         for (n, byte) in name.bytes().enumerate() {
             seed[n % 32] ^= byte;
         }
-        Signer::new(id(name), RecordKey::from_seed(&seed).unwrap())
+        Signer::of(RecordKey::from_seed(&seed).unwrap())
+    }
+
+    /// The id of `name`: its key.
+    fn id(name: &str) -> DeviceId {
+        signer(name).id().clone()
+    }
+
+    fn s(name: &str) -> String {
+        id(name).to_string()
+    }
+
+    /// The name an id stands for here.
+    fn name_of(text: &str) -> &'static str {
+        ["mac", "air", "mini"]
+            .into_iter()
+            .find(|name| s(name) == text)
+            .unwrap_or("?")
     }
 
     fn put(household: &mut Household, hlc: &mut Hlc, by: &str, key: Key, value: Value) {
@@ -425,13 +438,9 @@ mod tests {
         // my-mac is the household's first device and admits the others.
         let mut household = Household::trusting(Trust {
             label: ro_sync::auth::SCHEME.record_label,
-            root: Some(Root {
-                id: id("mac"),
-                key: signer("mac").public(),
-            }),
+            root: Some(Root::of(signer("mac").public())),
             signer: None,
             families: ro_sync::household::key_sets::FAMILIES,
-            removal: ro_sync::household::REMOVAL,
             guarded: ro_sync::household::GUARDED,
         });
         let mut hlc = Hlc::default();
@@ -441,7 +450,7 @@ mod tests {
                 &mut hlc,
                 "mac",
                 Key::Device(id(who), DeviceField::Joined),
-                json!({"key": signer(who).public(), "kind": "mac", "admits": true}),
+                json!({ "kind": "mac" }),
             );
             put(
                 &mut household,
@@ -478,7 +487,7 @@ mod tests {
                 &mut hlc,
                 "mac",
                 Key::Runner(thing.clone()),
-                json!(runner),
+                json!(s(runner)),
             );
             put(
                 &mut household,
@@ -509,7 +518,7 @@ mod tests {
         let computers = computers_of(&overview(household(None)));
         let rows: Vec<_> = computers
             .iter()
-            .map(|c| (c.id.as_str(), c.name.as_deref(), c.state, c.allowed))
+            .map(|c| (name_of(&c.id), c.name.as_deref(), c.state, c.allowed))
             .collect();
         assert_eq!(
             rows,
@@ -535,20 +544,20 @@ mod tests {
                 Some("air"),
                 AgentFallback::None,
                 AgentWorkNow::On {
-                    device: "air".into(),
+                    device: s("air"),
                     passed: vec![],
                 },
             ),
             (
-                Some(("mini", json!({ "order": ["air"] }))),
+                Some(("mini", json!({ "order": [s("air")] }))),
                 Some("mini"),
                 AgentFallback::Order {
-                    order: vec!["air".into()],
+                    order: vec![s("air")],
                 },
                 AgentWorkNow::On {
-                    device: "air".into(),
+                    device: s("air"),
                     passed: vec![AgentPassed {
-                        device: "mini".into(),
+                        device: s("mini"),
                         why: AgentPassedWhy::NotAllowed,
                     }],
                 },
@@ -559,7 +568,7 @@ mod tests {
                 AgentFallback::None,
                 AgentWorkNow::Nobody {
                     tried: vec![AgentPassed {
-                        device: "mini".into(),
+                        device: s("mini"),
                         why: AgentPassedWhy::NotAllowed,
                     }],
                     waits: true,
@@ -568,7 +577,7 @@ mod tests {
         ];
         for (room, runner, fallback, now) in cases {
             let read = room_of(&overview(household(room.clone())), "work");
-            assert_eq!(read.runner.as_deref(), runner, "{room:?}");
+            assert_eq!(read.runner.as_deref().map(name_of), runner, "{room:?}");
             assert_eq!(read.fallback, fallback, "{room:?}");
             assert_eq!(read.now, now, "{room:?}");
             assert_eq!(read.computers.len(), 3);
@@ -593,7 +602,7 @@ mod tests {
         assert_eq!(fallback_from(AgentFallback::None), Some(Fallback::None));
         assert_eq!(
             fallback_from(AgentFallback::Order {
-                order: vec!["air".into()]
+                order: vec![s("air")]
             }),
             Some(Fallback::Order(vec![id("air")]))
         );

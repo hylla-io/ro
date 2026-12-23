@@ -70,12 +70,9 @@ fn me() -> Me {
     }
 }
 
-/// my-air's record key, fixed for these tests.
+/// my-air's record key, fixed for these tests; its id is that key.
 fn air() -> Signer {
-    Signer::new(
-        DeviceId::new("air").unwrap(),
-        RecordKey::from_seed(&[7u8; 32]).unwrap(),
-    )
+    Signer::of(RecordKey::from_seed(&[7u8; 32]).unwrap())
 }
 
 /// Writes `key` = `value` as `signer`, signed by it, into the sync file,
@@ -94,15 +91,15 @@ fn two() -> (tempfile::TempDir, Sidecar, DeviceId) {
     let dir = tempfile::tempdir().unwrap();
     let sidecar = Sidecar::open(dir.path()).unwrap();
     let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
-    let me = Signer::new(own.clone(), sidecar.record_key().unwrap());
+    let me = Signer::of(sidecar.record_key().unwrap());
     let air = air();
-    for (n, (who, signer)) in [(&own, &me), (air.id(), &air)].into_iter().enumerate() {
+    for (n, who) in [&own, air.id()].into_iter().enumerate() {
         put_as(
             &sidecar,
             &me,
             1_000 + n as u64,
             Key::Device(who.clone(), DeviceField::Joined),
-            json!({"key": signer.public(), "kind": "mac", "admits": true}),
+            json!({ "kind": "mac" }),
         );
     }
     for (signer, name) in [(&me, "my-mac"), (&air, "my-air")] {
@@ -284,7 +281,7 @@ fn a_key_is_kept_only_for_a_provider_of_the_set_and_where_it_can_be_used() {
         &air(),
         1_900_000_000_000,
         Key::Other("keyset/airs/providers".into()),
-        json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": "air" }),
+        json!({ "providers": [{ "provider": "compatible", "endpoint": "http://localhost:1/v1" }], "local": air().id().as_str() }),
     );
     assert_eq!(
         enter_key(

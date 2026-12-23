@@ -72,7 +72,7 @@ impl Attempt {
 #[cfg(test)]
 mod tests {
     use hushall::sim::SimClock;
-    use hushall::testkit::{at, Kit};
+    use hushall::testkit::{at, id, Kit};
 
     use super::*;
 
@@ -112,14 +112,13 @@ mod tests {
 
     #[test]
     fn work_starts_only_for_a_member_that_holds_a_grant() {
-        let id = |text: &str| DeviceId::new(text).unwrap();
         let (studio, iphone, air, stranger) =
             (id("studio"), id("iphone"), id("air"), id("stranger"));
         let kit = Kit::new("studio");
         let joined = vec![
             kit.founding(1_000),
-            kit.admit("iphone", "iphone", false, at(1_001, 0, "studio")),
-            kit.admit("air", "mac", true, at(1_002, 0, "studio")),
+            kit.admit("iphone", "iphone", at(1_001, 0, "studio")),
+            kit.admit("air", "mac", at(1_002, 0, "studio")),
             kit.signed(
                 hushall::Key::Grant {
                     by: studio.clone(),
@@ -128,52 +127,69 @@ mod tests {
                 serde_json::json!(true),
                 at(1_003, 0, "studio"),
             ),
+            kit.signed(
+                hushall::Key::Grant {
+                    by: air.clone(),
+                    to: iphone.clone(),
+                },
+                serde_json::json!(true),
+                at(1_004, 0, "air"),
+            ),
         ];
         let h = kit.with("studio", joined.clone());
-        let removed = kit.with(
-            "studio",
-            joined
-                .iter()
-                .cloned()
-                .chain([kit.remove("iphone", at(2_000, 0, "studio"))]),
+        let with = |more: hushall::Record| kit.with("studio", joined.iter().cloned().chain([more]));
+        let removed = with(kit.remove("iphone", at(2_000, 0, "studio")));
+        let left = with(kit.leave("iphone", 2_000));
+        let air_gone = with(kit.remove("air", at(2_000, 0, "studio")));
+        type Case<'a> = (
+            &'a str,
+            &'a Household,
+            &'a DeviceId,
+            &'a DeviceId,
+            Result<(), &'a str>,
         );
-        let studio_gone = kit.with(
-            "studio",
-            joined
-                .iter()
-                .cloned()
-                .chain([kit.remove("studio", at(2_000, 0, "studio"))]),
-        );
-        let cases: [(&str, &Household, &DeviceId, Result<(), &str>); 6] = [
-            ("a member with a grant", &h, &iphone, Ok(())),
-            ("itself", &h, &studio, Ok(())),
+        let cases: [Case<'_>; 8] = [
+            ("a member with a grant", &h, &studio, &iphone, Ok(())),
+            ("itself", &h, &studio, &studio, Ok(())),
             (
                 "a member with no grant",
                 &h,
+                &studio,
                 &air,
                 Err("that device may not start work here"),
             ),
             (
                 "a device that never joined",
                 &h,
+                &studio,
                 &stranger,
                 Err("that device is not in the household"),
             ),
             (
                 "a removed device",
                 &removed,
+                &studio,
                 &iphone,
                 Err("that device was removed"),
             ),
             (
+                "a device that left",
+                &left,
+                &studio,
+                &iphone,
+                Err("that device was removed"),
+            ),
+            ("another computer, with a grant", &h, &air, &iphone, Ok(())),
+            (
                 "this computer was removed",
-                &studio_gone,
+                &air_gone,
+                &air,
                 &iphone,
                 Err("this computer was removed"),
             ),
         ];
-        for (name, household, from, expected) in cases {
-            assert_eq!(may_start(household, &studio, from), expected, "{name}");
+        for (name, household, me, from, expected) in cases {
+            assert_eq!(may_start(household, me, from), expected, "{name}");
         }
     }
 }

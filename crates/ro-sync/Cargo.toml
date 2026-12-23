@@ -28,4 +28,5 @@ zeroize = "=1.9.2"
 libc = "=0.2.191"
 
 [dev-dependencies]
+hushall = { workspace = true, features = ["system-clock", "sim"] }
 tempfile.workspace = true

@@ -815,6 +815,9 @@ fn respond<R: Read + http::Lengthen>(
                     hello
                         .features
                         .push(wire::FEATURE_HOUSEHOLD_SIGNED.to_owned());
+                    hello
+                        .features
+                        .push(wire::FEATURE_HOUSEHOLD_FIRST.to_owned());
                 }
                 hello
             })
@@ -870,8 +873,8 @@ fn respond<R: Read + http::Lengthen>(
                 Err(household::HouseholdError::Unreadable) => {
                     signed(400, br#"{"error":"refused"}"#.to_vec())
                 }
-                // A build before signed records: it is told to update, and
-                // nothing it sent is kept.
+                // A build from before a device's id was its key: it is told
+                // to update, and nothing it sent is kept.
                 Err(household::HouseholdError::Outdated) => signed(
                     426,
                     format!(r#"{{"error":"{}"}}"#, wire::UPDATE_REFUSAL).into_bytes(),
@@ -2056,6 +2059,72 @@ mod tests {
             let ip: IpAddr = peer.parse().unwrap();
             assert_eq!(peer_allowed(ip, loopback), expected, "{peer} {loopback}");
         }
+    }
+
+    /// A build from before a device's id was its key calls the household
+    /// path with no key, or naming a member that is not its key: the
+    /// listener answers a signed 426 whose body says to update, and keeps
+    /// nothing it sent.
+    #[test]
+    fn a_household_call_from_a_build_before_gets_a_signed_426_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = store_with_profile();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let device = sidecar.add_device("my-phone", 1).unwrap();
+        let server =
+            serve_fixed_household(store, dir.path(), "127.0.0.1:0".parse().unwrap(), None).unwrap();
+        let link = PairingLink::new(
+            sidecar.mac_id().unwrap(),
+            device.id.clone(),
+            None,
+            vec![server.local_addr().ip()],
+            server.local_addr().port(),
+            &device.secret,
+        )
+        .unwrap();
+        let other = hushall::testkit::signer("my-air");
+        let bodies = [
+            serde_json::json!({
+                "wire": 1, "device_id": device.id, "member": device.id,
+                "seen": {}, "records": []
+            }),
+            serde_json::json!({
+                "wire": 1, "device_id": device.id, "member": device.id,
+                "key": other.public(), "seen": {}, "records": []
+            }),
+        ];
+        for (n, body) in bodies.iter().enumerate() {
+            let body = serde_json::to_vec(body).unwrap();
+            let request = signed_request(
+                &link,
+                &device.secret,
+                wire::HOUSEHOLD_PATH,
+                auth::now_unix(),
+                &format!("n{n}"),
+                &body,
+                None,
+            );
+            let stream = TcpStream::connect(server.local_addr()).unwrap();
+            (&stream).write_all(&request).unwrap();
+            let mut reader = BufReader::new(&stream);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let head = http::read_head(&mut reader, deadline).unwrap();
+            assert_eq!(head.start[1], "426", "body {n}");
+            assert!(head.header(auth::HEADER_SIG).is_some(), "signed");
+            let length = head.content_length(1024).unwrap();
+            let reply = http::read_body(&mut reader, length, deadline).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&reply).unwrap(),
+                serde_json::json!({ "error": wire::UPDATE_REFUSAL })
+            );
+        }
+        assert_eq!(wire::UPDATE_REFUSAL, "update");
+        assert!(sidecar.household_members().unwrap().is_empty());
+        assert!(crate::household::read(&sidecar)
+            .unwrap()
+            .records()
+            .next()
+            .is_none());
     }
 
     /// A connection accepted on loopback, handed to `dispatch` as if it came

@@ -34,6 +34,8 @@
   let scanButton = $state<HTMLButtonElement>();
   const sync = $derived(app.state.sync);
   const asking = $derived(sync.pairing ?? null);
+  /** The Mac lists this device in the group: its row holds Leave. */
+  const ownRow = $derived(!!sync.household?.some((device) => device.thisDevice));
   const blocker = $derived(app.state.blocker ?? "ready");
   /** Where blocking stands, while it is switched on and not ready. */
   const blockerNote = $derived(
@@ -248,7 +250,11 @@
           <span class:error={problem} role="status">{status}</span>
         </div>
         {#if sync.household?.length}
-          <HouseholdList devices={sync.household} />
+          <HouseholdList
+            devices={sync.household}
+            signIns={app.library.holdsSignIns}
+            onleave={() => void app.unpair()}
+          />
         {/if}
         <div class="row buttons">
           {#if startingOver}
@@ -284,23 +290,31 @@
           >
             {copy.syncNow}
           </Button>
-          {#if confirming}
-            <span class="confirm" id={`${uid}-unpair`}>
-              {app.library.holdsSignIns ? copy.unpairConfirmSignIns : copy.unpairConfirm}
+          <!-- Leave sits in this device's own row when the Mac lists the group. -->
+          {#if !ownRow && confirming}
+            <span class="confirm" id={`${uid}-leave`}>
+              {app.library.holdsSignIns ? copy.leaveConfirmSignIns : copy.leaveConfirm}
             </span>
             <Button
               variant="danger"
-              aria-describedby={`${uid}-unpair`}
+              aria-label={copy.leaveLabel}
+              aria-describedby={`${uid}-leave`}
               onclick={() => {
                 confirming = false;
                 void app.unpair();
               }}
             >
-              {copy.unpair}
+              {copy.leave}
             </Button>
             <Button variant="ghost" onclick={() => (confirming = false)}>{copy.cancel}</Button>
-          {:else}
-            <Button variant="ghost" onclick={() => (confirming = true)}>{copy.unpair}</Button>
+          {:else if !ownRow}
+            <Button
+              variant="ghost"
+              aria-label={copy.leaveLabel}
+              onclick={() => (confirming = true)}
+            >
+              {copy.leave}
+            </Button>
           {/if}
         </div>
       {:else if !asking || asking.stage === "ended"}

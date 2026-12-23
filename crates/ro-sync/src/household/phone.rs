@@ -3,8 +3,12 @@
 //! introductions that computer makes for it ([`super`]).
 //!
 //! A phone calls [`exchange`] only when that computer's hello names
-//! [`FEATURE_HOUSEHOLD`](crate::wire::FEATURE_HOUSEHOLD): a computer from
-//! before never sees the call. The phone keeps its copy in one file of its
+//! [`FEATURE_HOUSEHOLD_FIRST`](crate::wire::FEATURE_HOUSEHOLD_FIRST): a
+//! computer from before never sees the call. The phone's id in the
+//! household is its record key; the first computer admits it at its first
+//! call. A phone paired with another computer syncs with it as before, and
+//! is no member. Leaving ([`leave`]) is for good: to come back, the phone
+//! pairs again, with a new key. The phone keeps its copy in one file of its
 //! own ([`PhoneHousehold`]); its pairing file is not touched. Which computer
 //! keeps the rooms does not change here: the phone still syncs rooms and
 //! tabs with the computer it is paired with.
@@ -45,7 +49,7 @@ pub struct PhoneHousehold {
     /// made at its first exchange. It stays in this file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<Seed>,
-    /// The household's first device, as the computer it is paired with
+    /// The household's first computer, as the computer it is paired with
     /// says it in each answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<Root>,
@@ -128,7 +132,7 @@ pub struct PhoneExchanged {
 /// One device as the phone lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnownDevice {
-    /// Its member id: for a phone, the id it was linked under.
+    /// Its id in the household: its key.
     pub id: String,
     /// The name it says, or the one it was linked under.
     pub name: Option<String>,
@@ -140,24 +144,24 @@ pub struct KnownDevice {
     pub keeps_rooms: bool,
     /// The name of the computer that introduced this phone to it.
     pub known_through: Option<String>,
+    /// It is the group's first computer, where devices are added and
+    /// removed.
+    pub first: bool,
 }
 
 impl PhoneHousehold {
-    /// The household as kept, trusting the first device its computer named.
-    /// `me`, the id this phone was linked under, signs with its key.
-    pub fn household_as(&self, me: &str) -> Household {
-        let signer = self
-            .key
-            .as_ref()
-            .and_then(Seed::key)
-            .zip(DeviceId::new(me).ok())
-            .map(|(key, id)| Signer::new(id, key));
+    /// The household as kept, trusting the first computer its computer
+    /// named, and signing with this phone's key.
+    pub fn household_signing(&self) -> Household {
+        self.household_with(self.key.as_ref().and_then(Seed::key).map(Signer::of))
+    }
+
+    fn household_with(&self, signer: Option<Signer>) -> Household {
         let mut household = Household::trusting(Trust {
             label: crate::auth::SCHEME.record_label,
-            root: self.root.clone(),
+            root: self.root.clone().filter(Root::whole),
             signer,
             families: super::key_sets::FAMILIES,
-            removal: super::REMOVAL,
             guarded: super::GUARDED,
         });
         household.merge(
@@ -170,7 +174,35 @@ impl PhoneHousehold {
 
     /// The household as kept, read only.
     pub fn household(&self) -> Household {
-        self.household_as("")
+        self.household_with(None)
+    }
+
+    /// This phone's id in the household, its key made now when none was.
+    pub fn made_id(&mut self) -> Result<DeviceId, SyncError> {
+        Ok(Signer::of(self.key()?).id().clone())
+    }
+
+    /// This phone's id in the household: its key; None before its first
+    /// exchange made one.
+    pub fn own_id(&self) -> Option<DeviceId> {
+        self.key
+            .as_ref()
+            .and_then(Seed::key)
+            .map(|key| Signer::of(key).id().clone())
+    }
+
+    /// Whether this phone is a member: the first computer admitted it, and
+    /// it did not leave and was not removed.
+    pub fn is_member(&self) -> bool {
+        self.own_id()
+            .is_some_and(|own| self.household().is_member(&own))
+    }
+
+    /// Whether this phone wrote its leave and the computer it is paired with
+    /// has not taken it yet.
+    pub fn leaving(&self) -> bool {
+        self.own_id()
+            .is_some_and(|own| self.household().is_removed(&own))
     }
 
     /// This phone's record key, made once and kept here.
@@ -184,10 +216,10 @@ impl PhoneHousehold {
     }
 
     /// Every device of the household, the one that keeps the rooms first,
-    /// then this phone, then the rest by name. `me` is the id this phone
-    /// was linked under.
-    pub fn devices(&self, me: &str) -> Vec<KnownDevice> {
+    /// then this phone, then the rest by name.
+    pub fn devices(&self) -> Vec<KnownDevice> {
         let household = self.household();
+        let me = self.own_id();
         let keeper = library()
             .and_then(|library| household.assignment(&library))
             .map(|assignment| assignment.runner);
@@ -207,7 +239,8 @@ impl PhoneHousehold {
                     .find(|known| known.device == device.id.as_str())
                     .and_then(|known| name_of(&known.by));
                 KnownDevice {
-                    this_device: device.id.as_str() == me,
+                    first: household.is_first(&device.id),
+                    this_device: me.as_ref() == Some(&device.id),
                     keeps_rooms: keeper.as_ref() == Some(&device.id),
                     name: device.shown_name().map(str::to_owned),
                     kind: device.shown_kind().map(str::to_owned),
@@ -235,7 +268,7 @@ impl PhoneHousehold {
 }
 
 /// One household exchange with the computer `link` names. Call it only when
-/// that computer's hello names the household feature.
+/// that computer's hello names [`FEATURE_HOUSEHOLD_FIRST`](crate::wire::FEATURE_HOUSEHOLD_FIRST).
 pub fn exchange(
     link: &PairingLink,
     kept: &mut PhoneHousehold,
@@ -277,8 +310,19 @@ fn exchange_once(
     clock: &dyn Clock,
     send: &mut super::Sender<'_>,
 ) -> Result<PhoneExchanged, SyncError> {
-    let own = DeviceId::new(link.device_id.as_str()).map_err(|_| SyncError::Protocol)?;
-    let public = Signer::new(own.clone(), kept.key()?).public();
+    // A file from before a device's id was its key: its first device, its
+    // records, what it knew of its computer and its introductions name old
+    // ids. Dropped, so the first computer named now is taken with no new
+    // pairing. Nothing is converted.
+    if kept.root.as_ref().is_some_and(|root| !root.whole()) {
+        kept.root = None;
+        kept.records.clear();
+        kept.known.clear();
+        kept.peer = None;
+        kept.keeper = None;
+    }
+    let signer = Signer::of(kept.key()?);
+    let (own, public) = (signer.id().clone(), signer.public());
     let peer = kept
         .keeper
         .as_deref()
@@ -289,7 +333,7 @@ fn exchange_once(
     let mut asked_clock = false;
     let (mut member, offer, corrected, reply) = loop {
         let corrected = Corrected::new(clock, offset.saturating_mul(1000));
-        let mut member = Member::new(own.clone(), kept.household_as(own.as_str()));
+        let mut member = Member::new(own.clone(), kept.household_signing());
         if let Some(known) = kept.peer.clone() {
             member = member.knowing(peer.clone(), known);
         }
@@ -319,13 +363,17 @@ fn exchange_once(
     let response: HouseholdResponse = wire::decode(&reply)?;
     response.validate()?;
     let keeper = DeviceId::new(response.member.as_str()).map_err(|_| SyncError::Protocol)?;
+    // A first device whose id is not its key comes from a build before.
+    if response.root.as_ref().is_some_and(|root| !root.whole()) {
+        return Err(SyncError::Protocol);
+    }
     // The household's first device as the computer it is paired with names
     // it, over the link its person allowed: learned once. A computer that
     // names another one later is not taken: the phone must pair again.
     match (&kept.root, &response.root) {
         (None, Some(root)) => {
             kept.root = Some(root.clone());
-            member = retrust(member, kept.household_as(own.as_str()).trust().clone());
+            member = retrust(member, kept.household_signing().trust().clone());
         }
         (Some(held), Some(root)) if held != root => return Err(SyncError::GroupChanged),
         _ => {}
@@ -380,6 +428,50 @@ fn exchange_once(
     })
 }
 
+/// Leaves the household from this phone, as its person asked: it writes
+/// its own leave and sends it to the computer it is paired with in one
+/// exchange. The caller unpairs after, whatever this returns: the leave is
+/// for good, and a phone that comes back pairs again, with a new key. A
+/// phone that is no member (paired with a computer that is not the first)
+/// writes nothing.
+pub fn leave(
+    link: &PairingLink,
+    kept: &mut PhoneHousehold,
+    me: PhoneMe<'_>,
+    clock: &dyn Clock,
+) -> Result<(), SyncError> {
+    leave_by(link, kept, me, clock, &mut |body, offset_secs| {
+        Connection::by_their_clock(link, offset_secs).exchange("POST", HOUSEHOLD_PATH, body)
+    })
+}
+
+/// [`leave`] with the request sent by `send`.
+pub(crate) fn leave_by(
+    link: &PairingLink,
+    kept: &mut PhoneHousehold,
+    me: PhoneMe<'_>,
+    clock: &dyn Clock,
+    send: &mut super::Sender<'_>,
+) -> Result<(), SyncError> {
+    if !kept.is_member() {
+        return Ok(());
+    }
+    let signer = Signer::of(kept.key()?);
+    let own = signer.id().clone();
+    let corrected = Corrected::new(clock, kept.offset_secs.saturating_mul(1000));
+    let mut member = Member::new(own.clone(), kept.household_signing());
+    let record = member
+        .edit(
+            &corrected,
+            Key::Device(own, DeviceField::Removed),
+            json!(true),
+        )
+        .map_err(|_| SyncError::Protocol)?;
+    kept.records
+        .push(serde_json::to_value(&record).map_err(|_| SyncError::Protocol)?);
+    exchange_once(link, kept, me, clock, send).map(|_| ())
+}
+
 /// The request body: hushåll's offer, with who sends it and what it holds.
 fn request(
     offer: &[u8],
@@ -412,10 +504,14 @@ fn request(
 /// otherwise. Its name goes only when its person chose one: until then the
 /// computer's label for it shows.
 ///
-/// The computer it is paired with admits it, under the key it sends; what
-/// it is stays what it asked to link as, whatever kind it says here.
+/// The first computer admits it, under the key it sends; what it is stays
+/// what it asked to link as, whatever kind it says here. A phone that is no
+/// member, or left, writes nothing.
 fn tend(member: &mut Member, clock: &dyn Clock, me: PhoneMe<'_>) {
     let own = member.me().clone();
+    if !member.household().is_member(&own) {
+        return;
+    }
     let device = member.household().device(&own);
     let name = me
         .name

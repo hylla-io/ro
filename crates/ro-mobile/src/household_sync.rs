@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use ro_sync::client::{self, PairingLink, SyncError};
 use ro_sync::household::hushall::SystemClock;
 use ro_sync::household::phone::{self, PhoneExchanged, PhoneHousehold, PhoneMe};
-use ro_sync::wire::{FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_SIGNED};
+use ro_sync::wire::{FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_FIRST, FEATURE_HOUSEHOLD_SIGNED};
 use serde::{Deserialize, Serialize};
 
 use crate::backend::HOUSEHOLD_FILE;
@@ -43,6 +43,8 @@ pub trait HouseholdMac {
         kept: &mut PhoneHousehold,
         me: PhoneMe<'_>,
     ) -> Result<PhoneExchanged, SyncError>;
+    /// This phone's leave, sent in one exchange ([`phone::leave`]).
+    fn leave(&mut self, kept: &mut PhoneHousehold, me: PhoneMe<'_>) -> Result<(), SyncError>;
 }
 
 /// The real calls, over the pairing's tailnet path.
@@ -55,12 +57,14 @@ impl HouseholdMac for LinkHousehold<'_> {
         &self.link.mac_id
     }
 
-    /// A Mac whose household records are not signed runs a build from
+    /// A Mac from before a device's id was its key runs a build from
     /// before: this phone does not exchange with it.
     fn offers_household(&mut self) -> Result<bool, SyncError> {
         let features = client::hello(self.link)?.features;
         let offers = |word: &str| features.iter().any(|feature| feature == word);
-        Ok(offers(FEATURE_HOUSEHOLD) && offers(FEATURE_HOUSEHOLD_SIGNED))
+        Ok(offers(FEATURE_HOUSEHOLD)
+            && offers(FEATURE_HOUSEHOLD_SIGNED)
+            && offers(FEATURE_HOUSEHOLD_FIRST))
     }
 
     fn exchange(
@@ -69,6 +73,10 @@ impl HouseholdMac for LinkHousehold<'_> {
         me: PhoneMe<'_>,
     ) -> Result<PhoneExchanged, SyncError> {
         phone::exchange(self.link, kept, me, &SystemClock::new())
+    }
+
+    fn leave(&mut self, kept: &mut PhoneHousehold, me: PhoneMe<'_>) -> Result<(), SyncError> {
+        phone::leave(self.link, kept, me, &SystemClock::new())
     }
 }
 
@@ -207,12 +215,11 @@ impl HouseholdService {
     }
 
     /// Every device of the household while this device is paired with Mac
-    /// `mac_id` as device `me`, for Settings; `last_seen` says when the
-    /// Mac last heard from a device, where it said.
+    /// `mac_id`, for Settings; `last_seen` says when the Mac last heard
+    /// from a device, where it said.
     pub fn devices(
         &self,
         mac_id: &str,
-        me: &str,
         last_seen: impl Fn(&str) -> Option<i64>,
     ) -> Vec<HouseholdDevice> {
         let inner = lock(&self.inner);
@@ -222,7 +229,7 @@ impl HouseholdService {
         inner
             .saved
             .household
-            .devices(me)
+            .devices()
             .into_iter()
             .map(|device| HouseholdDevice {
                 last_seen: last_seen(&device.id),
@@ -232,8 +239,25 @@ impl HouseholdService {
                 this_device: device.this_device,
                 keeps_rooms: device.keeps_rooms,
                 known_through: device.known_through,
+                first: device.first,
             })
             .collect()
+    }
+
+    /// Leaves the group from this phone, as its person unpairs it: its
+    /// leave goes to `mac` in one exchange, when this phone is a member
+    /// there. Best effort: the phone unpairs whatever this returns, and the
+    /// first computer can remove it all the same.
+    pub fn leave(&self, mac: &mut dyn HouseholdMac, me: PhoneMe<'_>) -> Result<(), SyncError> {
+        let _one = lock(&self.exchanging);
+        let mut household = {
+            let inner = lock(&self.inner);
+            if inner.saved.mac.as_deref() != Some(mac.mac_id()) {
+                return Ok(());
+            }
+            inner.saved.household.clone()
+        };
+        mac.leave(&mut household, me)
     }
 
     /// Forgets the copy, as the person unpairs this device.

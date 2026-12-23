@@ -505,8 +505,8 @@ fn stopping_frees_the_address() {
 #[test]
 fn two_members_keep_one_household_over_http() {
     let system: SharedClock = Arc::new(SystemClock::new());
-    let (studio_id, air_id) = (id("studio"), id("air"));
-    // Air is the first device here, so it may remove Studio.
+    let (studio_id, air_id) = (hushall::testkit::id("studio"), hushall::testkit::id("air"));
+    // Air is the first computer here, so it may remove Studio.
     let kit = hushall::testkit::Kit::new("air");
     let air_member = Arc::new(Mutex::new(Member::new(
         air_id.clone(),
@@ -527,7 +527,7 @@ fn two_members_keep_one_household_over_http() {
     let listener = Listener::bind(
         loopback(),
         wire(PeerRule::TailnetOrLoopback),
-        keys(&[("studio", SECRET)]),
+        keys(&[(studio_id.as_str(), SECRET)]),
         Arc::clone(&system),
         handler,
     )
@@ -535,7 +535,7 @@ fn two_members_keep_one_household_over_http() {
     let transport = HttpTransport::new(
         studio_id.clone(),
         wire(PeerRule::TailnetOrLoopback),
-        keys(&[("air", SECRET)]),
+        keys(&[(air_id.as_str(), SECRET)]),
         Arc::clone(&system),
     );
     transport.set_addresses(air_id.clone(), vec![listener.local_addr().to_string()]);
@@ -547,7 +547,7 @@ fn two_members_keep_one_household_over_http() {
             air.edit(
                 &*system,
                 Key::Device(device.clone(), DeviceField::Joined),
-                json!({"key": hushall::testkit::public(device.as_str()), "kind": "mac", "admits": true}),
+                json!({ "kind": "mac" }),
             )
             .unwrap();
         }

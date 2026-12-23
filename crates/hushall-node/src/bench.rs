@@ -9,6 +9,10 @@
 //!   holds. A closed lid is `docker pause`; offline is `docker network
 //!   disconnect`.
 //!
+//! A node is started under a name ("studio"); its id in the household is
+//! its record key, which the bench reads from the node and uses for every
+//! household key, peer and value. Studio is the first computer.
+//!
 //! Both kinds give each node the same clock offsets, lease and step, and the
 //! scenarios read only what nodes report. Every wait is a bound on polling
 //! for a state, never a sleep that hopes the state came.
@@ -20,7 +24,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hushall::{DeviceId, Transport};
+use hushall::{DeviceId, PublicKey, RecordKey, Root, Transport};
 use hushall_http::{HttpTransport, PeerRule};
 use serde_json::{json, Value};
 
@@ -30,9 +34,10 @@ use crate::node::{bench_id, wire, PairSecrets, CONTROL_KEY_FILE};
 /// One device of the bench.
 #[derive(Clone, Copy, Debug)]
 pub struct Spec {
-    /// Its id, also its container's host name.
-    pub id: &'static str,
-    /// Its name in the household.
+    /// The node's name: its `--id` flag, and its container's host name.
+    /// Never its id in the household, which is its key.
+    pub node: &'static str,
+    /// The name it gives itself in the household.
     pub name: &'static str,
     /// Whether it serves the household (a phone does not).
     pub listens: bool,
@@ -42,49 +47,59 @@ pub struct Spec {
 
 const TEN_MINUTES_MS: i64 = 600_000;
 
-/// The bench's devices. The compose file names the same.
+/// The bench's devices at the start. The compose file names the same.
 pub const NODES: [Spec; 6] = [
     Spec {
-        id: "studio",
+        node: "studio",
         name: "Studio",
         listens: true,
         clock_offset_ms: 0,
     },
     Spec {
-        id: "air",
+        node: "air",
         name: "Air",
         listens: true,
         clock_offset_ms: 0,
     },
     Spec {
-        id: "cloud",
+        node: "cloud",
         name: "Cloud",
         listens: true,
         clock_offset_ms: 0,
     },
     Spec {
-        id: "iphone",
+        node: "iphone",
         name: "iPhone",
         listens: false,
         clock_offset_ms: 0,
     },
     Spec {
-        id: "late",
+        node: "late",
         name: "Late",
         listens: true,
         clock_offset_ms: -TEN_MINUTES_MS,
     },
     Spec {
-        id: "fast",
+        node: "fast",
         name: "Fast",
         listens: true,
         clock_offset_ms: TEN_MINUTES_MS,
     },
 ];
+/// A phone started in the last scenario, new to everyone: it joins the
+/// group a computer starts over. The compose file names it too.
+pub const NEWCOMER: Spec = Spec {
+    node: "ipad",
+    name: "iPad",
+    listens: false,
+    clock_offset_ms: 0,
+};
 /// The devices whose clocks agree.
 const IN_STEP: [&str; 4] = ["studio", "air", "cloud", "iphone"];
+/// Every device of the start.
+const ALL: [&str; 6] = ["studio", "air", "cloud", "iphone", "late", "fast"];
 /// Two devices given no secret for each other at the start: Studio
-/// introduces them in the last scenario.
+/// introduces them.
 const STRANGERS: (&str, &str) = ("iphone", "late");
 /// A runner's lease.
 pub const LEASE_MS: u64 = 2_000;
@@ -111,29 +126,36 @@ pub fn common_flags() -> Vec<String> {
     .collect()
 }
 
-/// The machines a bench runs on.
+/// The machines a bench runs on. Each device is named by its node name.
 pub trait Machines {
     /// Starts one device.
     fn start(&mut self, spec: &Spec) -> Result<(), String>;
-    /// Where the others reach `id`'s household listener.
-    fn address(&self, id: &str) -> String;
-    /// One control call to `id`.
-    fn control(&mut self, id: &str, path: &str, body: &Value) -> Result<Value, String>;
+    /// Where the others reach `node`'s household listener.
+    fn address(&self, node: &str) -> String;
+    /// One control call to `node`.
+    fn control(&mut self, node: &str, path: &str, body: &Value) -> Result<Value, String>;
     /// Its lid closes: the process or container stops.
-    fn sleep(&mut self, id: &str) -> Result<(), String>;
+    fn sleep(&mut self, node: &str) -> Result<(), String>;
     /// It wakes.
-    fn wake(&mut self, id: &str) -> Result<(), String>;
+    fn wake(&mut self, node: &str) -> Result<(), String>;
     /// It goes off the network.
-    fn offline(&mut self, id: &str) -> Result<(), String>;
+    fn offline(&mut self, node: &str) -> Result<(), String>;
     /// It comes back on.
-    fn online(&mut self, id: &str) -> Result<(), String>;
+    fn online(&mut self, node: &str) -> Result<(), String>;
 }
 
-type Scenario = fn(&mut dyn Machines) -> Result<(), String>;
+/// What a scenario drives: the machines, and the household id each node
+/// reported.
+pub struct Bench<'a> {
+    m: &'a mut dyn Machines,
+    ids: BTreeMap<String, String>,
+}
+
+type Scenario = fn(&mut Bench<'_>) -> Result<(), String>;
 
 /// The scenarios, in order: each starts from where the one before left.
-pub const SCENARIOS: [(&str, Scenario); 11] = [
-    ("join and converge", join),
+pub const SCENARIOS: [(&str, Scenario); 10] = [
+    ("join and converge: the first computer admits each device", join),
     (
         "the runner sleeps and the asker starts the run on the next computer",
         runner_sleeps,
@@ -151,48 +173,53 @@ pub const SCENARIOS: [(&str, Scenario); 11] = [
         clock_off,
     ),
     (
-        "a removal spreads and the removed computer is refused",
-        removal_spreads,
+        "a computer that lies changes nobody's membership",
+        liar_changes_nothing,
     ),
     (
-        "an introduction reaches both sides, a sleeping one when it wakes, and a removal ends it",
+        "an introduction comes only from the first computer and reaches a sleeping side when it wakes",
         introduction,
     ),
     (
-        "a member that lies is ignored and can be removed",
-        liar_is_ignored,
+        "the first computer removes a computer: every device learns it, refuses it, and drops its links",
+        first_removes,
     ),
     (
-        "a newer computer that lies removes nobody",
-        newer_liar_removes_nobody,
+        "a device leaves: every device learns it, refuses it, and its introduction ends",
+        device_leaves,
     ),
     (
-        "an older computer removes it and what it added is void unless kept",
-        void_unless_kept,
-    ),
-    (
-        "the oldest computer is stolen: the others start over and carry on",
+        "the first computer is lost: another computer starts over and a new phone joins it",
         start_over,
     ),
 ];
 
-/// Starts every device, introduces them, and runs every scenario.
+/// Starts every device, tells each the first computer, links them, and
+/// runs every scenario.
 pub fn run(machines: &mut dyn Machines, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let started = Instant::now();
+    let mut b = Bench {
+        m: machines,
+        ids: BTreeMap::new(),
+    };
     for spec in &NODES {
-        machines.start(spec)?;
+        b.m.start(spec)?;
+        b.learn(spec.node)?;
     }
-    trust(machines)?;
-    introduce(machines)?;
+    let root = b.root_of("studio")?;
+    for node in ALL {
+        b.control(node, "/control/trust", &json!({ "root": root }))?;
+    }
+    link_all(&mut b)?;
     say(&format!(
-        "ok   {} devices started and introduced ({} ms)",
+        "ok   {} devices started and linked ({} ms)",
         NODES.len(),
         started.elapsed().as_millis()
     ));
     for (name, scenario) in SCENARIOS {
         let at = Instant::now();
-        if let Err(error) = scenario(machines) {
-            return Err(format!("{name}: {error}\n{}", dump(machines)));
+        if let Err(error) = scenario(&mut b) {
+            return Err(format!("{name}: {error}\n{}", dump(&mut b)));
         }
         say(&format!("ok   {name} ({} ms)", at.elapsed().as_millis()));
     }
@@ -204,76 +231,132 @@ pub fn run(machines: &mut dyn Machines, say: &mut dyn FnMut(&str)) -> Result<(),
     Ok(())
 }
 
-fn dump(machines: &mut dyn Machines) -> String {
-    NODES
-        .iter()
-        .map(|spec| match state(machines, spec.id) {
-            Ok(state) => format!("{}: {state}", spec.id),
-            Err(error) => format!("{}: {error}", spec.id),
+fn dump(b: &mut Bench<'_>) -> String {
+    let mut nodes: Vec<&str> = ALL.to_vec();
+    if b.ids.contains_key(NEWCOMER.node) {
+        nodes.push(NEWCOMER.node);
+    }
+    nodes
+        .into_iter()
+        .map(|node| match b.state(node) {
+            Ok(state) => format!("{node}: {state}"),
+            Err(error) => format!("{node}: {error}"),
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// Every device learns the first device, Studio, and its key: as a
-/// computer that joins learns it from the computer it joins.
-fn trust(m: &mut dyn Machines) -> Result<(), String> {
-    let root = json!({ "id": "studio", "key": key_of(m, "studio")? });
-    for spec in &NODES {
-        m.control(spec.id, "/control/trust", &json!({ "root": root }))?;
+impl Bench<'_> {
+    /// The household id of `node`, as it last reported it.
+    fn id(&self, node: &str) -> String {
+        self.ids
+            .get(node)
+            .cloned()
+            .unwrap_or_else(|| format!("unknown-{node}"))
     }
-    Ok(())
-}
 
-/// The public key `id` signs its records with.
-fn key_of(m: &mut dyn Machines, id: &str) -> Result<Value, String> {
-    let key = state(m, id)?["key"].clone();
-    check(key.is_string(), || format!("{id} names no key"))?;
-    Ok(key)
+    /// Reads `node`'s id from the node: its record key, which its state
+    /// also names as its key.
+    fn learn(&mut self, node: &str) -> Result<String, String> {
+        let state = self.state(node)?;
+        let id = state["id"]
+            .as_str()
+            .ok_or_else(|| format!("{node} names no id"))?
+            .to_owned();
+        let key = serde_json::from_value::<PublicKey>(state["key"].clone()).ok();
+        let as_key = DeviceId::new(id.clone()).ok().and_then(|id| id.key());
+        check(as_key.is_some() && as_key == key, || {
+            format!("{node}'s id {id} is not its key {}", state["key"])
+        })?;
+        self.ids.insert(node.to_owned(), id.clone());
+        Ok(id)
+    }
+
+    /// The root that names `node` the first computer.
+    fn root_of(&self, node: &str) -> Result<Value, String> {
+        let key = DeviceId::new(self.id(node))
+            .ok()
+            .and_then(|id| id.key())
+            .ok_or_else(|| format!("{node} has no key yet"))?;
+        let root = Root::of(key);
+        check(root.whole(), || "a root whose id is not its key".into())?;
+        serde_json::to_value(root).map_err(|e| e.to_string())
+    }
+
+    fn state(&mut self, node: &str) -> Result<Value, String> {
+        self.m.control(node, "/control/state", &json!({}))
+    }
+
+    fn control(&mut self, node: &str, path: &str, body: &Value) -> Result<Value, String> {
+        self.m.control(node, path, body)
+    }
+
+    fn edit(&mut self, node: &str, key: &str, value: Value) -> Result<(), String> {
+        self.edit_at(node, key, value).map(|_| ())
+    }
+
+    /// An edit on `node`, and the stamp the node gave it.
+    fn edit_at(&mut self, node: &str, key: &str, value: Value) -> Result<Value, String> {
+        self.control(
+            node,
+            "/control/edit",
+            &json!({ "key": key, "value": value }),
+        )
+        .map(|answer| answer["at"].clone())
+    }
+
+    /// Gives `a` and `b` a new secret of their own.
+    fn link(&mut self, a: &str, b: &str) -> Result<(), String> {
+        let key = hushall_auth::random_bytes::<32>().map_err(|e| e.to_string())?;
+        let key = hushall_auth::b64(&key);
+        for (me, other) in [(a, b), (b, a)] {
+            let peer = self.id(other);
+            self.control(me, "/control/secret", &json!({ "peer": peer, "key": key }))?;
+        }
+        Ok(())
+    }
+
+    /// Tells `node` where `other` listens, under `other`'s id.
+    fn show(&mut self, node: &str, other: &str) -> Result<(), String> {
+        let address = self.m.address(other);
+        let id = self.id(other);
+        self.control(
+            node,
+            "/control/peer",
+            &json!({ "id": id, "address": address }),
+        )
+        .map(|_| ())
+    }
+
+    /// The membership `node` reports: who stands, who is gone and why,
+    /// and its first computer.
+    fn membership(&mut self, node: &str) -> Result<Value, String> {
+        let state = self.state(node)?;
+        Ok(json!({
+            "standing": listed(&state),
+            "gone": state["gone"],
+            "first": state["first"],
+        }))
+    }
 }
 
 /// Each pair of devices gets a secret of its own, but the two
 /// [`STRANGERS`]; each device learns where the others listen.
-fn introduce(m: &mut dyn Machines) -> Result<(), String> {
-    for (i, a) in NODES.iter().enumerate() {
-        for b in &NODES[i + 1..] {
-            if (a.id, b.id) == STRANGERS || (b.id, a.id) == STRANGERS {
+fn link_all(b: &mut Bench<'_>) -> Result<(), String> {
+    for (i, x) in ALL.iter().enumerate() {
+        for y in &ALL[i + 1..] {
+            if (*x, *y) == STRANGERS || (*y, *x) == STRANGERS {
                 continue;
             }
-            let key = hushall_auth::random_bytes::<32>().map_err(|e| e.to_string())?;
-            let key = hushall_auth::b64(&key);
-            m.control(
-                a.id,
-                "/control/secret",
-                &json!({ "peer": b.id, "key": key }),
-            )?;
-            m.control(
-                b.id,
-                "/control/secret",
-                &json!({ "peer": a.id, "key": key }),
-            )?;
+            b.link(x, y)?;
         }
     }
-    for a in &NODES {
-        for b in NODES.iter().filter(|b| b.id != a.id && b.listens) {
-            let address = m.address(b.id);
-            m.control(
-                a.id,
-                "/control/peer",
-                &json!({ "id": b.id, "address": address }),
-            )?;
+    for x in &NODES {
+        for y in NODES.iter().filter(|y| y.node != x.node && y.listens) {
+            b.show(x.node, y.node)?;
         }
     }
     Ok(())
-}
-
-fn state(m: &mut dyn Machines, id: &str) -> Result<Value, String> {
-    m.control(id, "/control/state", &json!({}))
-}
-
-fn edit(m: &mut dyn Machines, id: &str, key: &str, value: Value) -> Result<(), String> {
-    m.control(id, "/control/edit", &json!({ "key": key, "value": value }))
-        .map(|_| ())
 }
 
 /// Polls `probe` until it gives a value, for at most `bound`.
@@ -302,12 +385,12 @@ fn check(holds: bool, what: impl FnOnce() -> String) -> Result<(), String> {
     }
 }
 
-/// The digest all of `ids` share, if they do.
-fn converged(m: &mut dyn Machines, ids: &[&str]) -> Result<Option<String>, String> {
+/// The digest all of `nodes` share, if they do.
+fn converged(b: &mut Bench<'_>, nodes: &[&str]) -> Result<Option<String>, String> {
     let mut digests = Vec::new();
-    for id in ids {
+    for node in nodes {
         digests.push(
-            state(m, id)?["digest"]
+            b.state(node)?["digest"]
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
@@ -340,439 +423,7 @@ fn asked<'a>(state: &'a Value, run_id: &str) -> Option<&'a Value> {
         .find(|ask| ask["run_id"] == run_id)
 }
 
-const WORK: &str = "room.agent/work";
-const NOTES: &str = "room.agent/notes";
-
-fn join(m: &mut dyn Machines) -> Result<(), String> {
-    // The first computer admits every device with its key, a computer as
-    // one that may admit others; each computer lets the phone (and Cloud)
-    // start work on it; each device names itself once it holds its own
-    // admission, so its records are stamped after it.
-    for spec in &NODES {
-        let (kind, admits) = if spec.listens {
-            ("mac", true)
-        } else {
-            ("iphone", false)
-        };
-        let key = key_of(m, spec.id)?;
-        edit(
-            m,
-            "studio",
-            &format!("device/{}/joined", spec.id),
-            json!({ "key": key, "kind": kind, "admits": admits }),
-        )?;
-    }
-    for spec in &NODES {
-        until(
-            &format!("{} holds its admission", spec.id),
-            Duration::from_secs(20),
-            || Ok((state(m, spec.id)?["admitted"] == true).then_some(())),
-        )?;
-    }
-    for by in ["studio", "air", "cloud"] {
-        for to in ["iphone", "cloud"].into_iter().filter(|to| *to != by) {
-            edit(m, by, &format!("grant/{by}/{to}"), json!(true))?;
-        }
-    }
-    // Fast names itself once it has learned how far off its clock is
-    // (`clock_off`).
-    for spec in NODES.iter().filter(|spec| spec.id != "fast") {
-        edit(
-            m,
-            spec.id,
-            &format!("device/{}/name", spec.id),
-            json!(spec.name),
-        )?;
-    }
-    edit(m, "iphone", &format!("runner/{WORK}"), json!("studio"))?;
-    edit(
-        m,
-        "iphone",
-        &format!("fallback/{WORK}"),
-        json!({ "order": ["air", "cloud"] }),
-    )?;
-    until(
-        "the devices whose clocks agree converge",
-        Duration::from_secs(20),
-        || converged(m, &IN_STEP),
-    )?;
-    for id in IN_STEP {
-        let state = state(m, id)?;
-        let devices = state["devices"].as_array().map_or(0, Vec::len);
-        check(devices == NODES.len(), || {
-            format!("{id} lists {devices} devices")
-        })?;
-        check(state["runners"][WORK] == "studio", || {
-            format!("{id}: {}", state["runners"])
-        })?;
-    }
-    Ok(())
-}
-
-fn runner_sleeps(m: &mut dyn Machines) -> Result<(), String> {
-    let answer = m.control(
-        "iphone",
-        "/control/ask",
-        &json!({ "run_id": "r1", "thing": { "kind": "room.agent", "id": "work" }, "count": 100_000 }),
-    )?;
-    check(answer["on"] == "studio", || {
-        format!("the run went to {}", answer["on"])
-    })?;
-    until("Studio takes steps", Duration::from_secs(10), || {
-        Ok((steps(&state(m, "studio")?, "r1", 1).len() >= 3).then_some(()))
-    })?;
-    // The lid closes: the clock that stops in sleep stops, then the
-    // process stops.
-    m.control("studio", "/control/lid", &json!({ "closed": true }))?;
-    m.sleep("studio")?;
-    let ask = until(
-        "the iPhone starts the run again",
-        Duration::from_secs(20),
-        || {
-            let state = state(m, "iphone")?;
-            Ok(asked(&state, "r1")
-                .filter(|ask| ask["attempt"].as_u64() >= Some(2))
-                .cloned())
-        },
-    )?;
-    check(ask["history"] == json!([[1, "studio"], [2, "air"]]), || {
-        format!("history {}", ask["history"])
-    })?;
-    check(ask["passed"] == json!([["studio", "down"]]), || {
-        format!("passed {}", ask["passed"])
-    })?;
-    until("Air takes steps", Duration::from_secs(10), || {
-        Ok((!steps(&state(m, "air")?, "r1", 2).is_empty()).then_some(()))
-    })
-}
-
-fn woken_runner_stops(m: &mut dyn Machines) -> Result<(), String> {
-    m.wake("studio")?;
-    let studio = until("Studio stops its attempt", Duration::from_secs(15), || {
-        let state = state(m, "studio")?;
-        let stopped = run_of(&state, "r1", 1).is_some_and(|run| run["state"] != "running");
-        Ok(stopped.then_some(state))
-    })?;
-    m.control("studio", "/control/lid", &json!({ "closed": false }))?;
-    let run = run_of(&studio, "r1", 1).cloned().unwrap_or_default();
-    check(run["state"] == json!({ "stopped": "slept" }), || {
-        format!("it ended as {}", run["state"])
-    })?;
-    let closed = studio["lid_closed_real_ms"].as_u64().unwrap_or(0);
-    let last = steps(&studio, "r1", 1).last().copied().unwrap_or(0);
-    // Any step after waking would come after the lease's end.
-    check(last < closed + LEASE_MS, || {
-        format!("a step at {last}, the lid closed at {closed}")
-    })?;
-    let air_first = steps(&state(m, "air")?, "r1", 2)
-        .first()
-        .copied()
-        .unwrap_or(0);
-    check(last < air_first, || {
-        format!("Studio stepped at {last}, Air began at {air_first}")
-    })
-}
-
-fn partition_heals(m: &mut dyn Machines) -> Result<(), String> {
-    m.offline("cloud")?;
-    edit(m, "cloud", &format!("runner/{NOTES}"), json!("cloud"))?;
-    std::thread::sleep(Duration::from_millis(50));
-    edit(m, "studio", &format!("runner/{NOTES}"), json!("studio"))?;
-    until("Air has Studio's edit", Duration::from_secs(10), || {
-        Ok((state(m, "air")?["runners"][NOTES] == "studio").then_some(()))
-    })?;
-    let cloud = state(m, "cloud")?;
-    check(cloud["runners"][NOTES] == "cloud", || {
-        format!("Cloud, cut off, has {}", cloud["runners"])
-    })?;
-    m.online("cloud")?;
-    until(
-        "all agree after the cut heals",
-        Duration::from_secs(20),
-        || converged(m, &IN_STEP),
-    )?;
-    for id in IN_STEP {
-        let state = state(m, id)?;
-        check(state["runners"][NOTES] == "studio", || {
-            format!("{id}: the later edit lost: {}", state["runners"])
-        })?;
-    }
-    Ok(())
-}
-
-fn named(state: &Value, id: &str) -> Option<String> {
-    state["devices"]
-        .as_array()?
-        .iter()
-        .find(|device| device["id"] == id)?["name"]
-        .as_str()
-        .map(str::to_owned)
-}
-
-/// How far a learned correction may stray: offsets are learned in seconds.
-const NEAR_MS: u64 = 2_000;
-/// How far a stamp may stray from the time the bench reads, a container's
-/// clock among them: far less than the ten minutes a clock is set off.
-const STAMP_NEAR_MS: u64 = 30_000;
-
-fn correction_ms(state: &Value) -> i64 {
-    state["clock_correction_ms"].as_i64().unwrap_or(0)
-}
-
-/// Each device whose clock is off learns from the others' signed clocks how
-/// far, and stamps by the time they keep.
-fn learned(m: &mut dyn Machines, offsets: &[(&str, i64)]) -> Result<(), String> {
-    for &(id, offset) in offsets {
-        until(
-            &format!("{id} learns its clock is {offset} ms off"),
-            Duration::from_secs(10),
-            || {
-                let state = state(m, id)?;
-                let heard = state["exchanges"]["studio"] == "ok";
-                let near = correction_ms(&state).abs_diff(offset) <= NEAR_MS;
-                Ok((heard && near).then_some(()))
-            },
-        )?;
-    }
-    Ok(())
-}
-
-/// An edit on `id` whose stamp must be the others' time, give or take.
-fn edit_now(m: &mut dyn Machines, id: &str, key: &str, value: Value) -> Result<(), String> {
-    let answer = m.control(id, "/control/edit", &json!({ "key": key, "value": value }))?;
-    let at = answer["at"]["wall_ms"].as_u64().unwrap_or(0);
-    let real = real_ms();
-    check(at.abs_diff(real) <= STAMP_NEAR_MS, || {
-        format!("{id} stamped {key} at {at}, the time is {real}")
-    })
-}
-
-fn clock_off(m: &mut dyn Machines) -> Result<(), String> {
-    // Both are heard: their signed calls get the other's time and go
-    // through. Each learns how far off it is; the others, whose clocks
-    // agree, are moved by nothing.
-    learned(m, &[("late", TEN_MINUTES_MS), ("fast", -TEN_MINUTES_MS)])?;
-    for id in IN_STEP {
-        let correction = correction_ms(&state(m, id)?);
-        check(correction == 0, || {
-            format!("{id}, whose clock is right, is moved by {correction} ms")
-        })?;
-    }
-    let studio = state(m, "studio")?;
-    check(named(&studio, "late").as_deref() == Some("Late"), || {
-        "a slow computer's edit did not arrive".into()
-    })?;
-    // The fast computer names itself now. Stamped by the others' time, its
-    // edit reaches every device at once, the slow one too; before, it
-    // waited eight minutes.
-    edit_now(m, "fast", "device/fast/name", json!("Fast"))?;
-    let all: Vec<&str> = NODES.iter().map(|spec| spec.id).collect();
-    until(
-        "the fast computer's edit is taken in at once",
-        Duration::from_secs(10),
-        || converged(m, &all),
-    )?;
-    for id in &all {
-        let state = state(m, id)?;
-        check(named(&state, "fast").as_deref() == Some("Fast"), || {
-            format!("{id} has not the fast computer's name")
-        })?;
-        check(state["runners"][WORK] == "studio", || {
-            format!("{id}: {}", state["runners"])
-        })?;
-    }
-    // Set right, each learns again that it is off by nothing, and what
-    // either writes is taken in at once.
-    for id in ["late", "fast"] {
-        m.control(id, "/control/clock", &json!({ "offset_ms": 0 }))?;
-    }
-    learned(m, &[("late", 0), ("fast", 0)])?;
-    edit_now(m, "fast", "device/fast/name", json!("Fast"))?;
-    edit_now(m, "late", "device/late/name", json!("Late"))?;
-    until(
-        "both edits are taken in at once once the clocks are set right",
-        Duration::from_secs(10),
-        || converged(m, &all),
-    )
-    .map(|_| ())
-}
-
-fn removal_spreads(m: &mut dyn Machines) -> Result<(), String> {
-    // The iPhone, added after Cloud, may not remove it.
-    let refused = m.control(
-        "iphone",
-        "/control/edit",
-        &json!({ "key": "device/cloud/removed", "value": true }),
-    );
-    check(refused.is_err(), || {
-        format!("the iPhone removed Cloud: {refused:?}")
-    })?;
-    // Studio, the first, removes Cloud.
-    edit(m, "studio", "device/cloud/removed", json!(true))?;
-    for id in ["studio", "air", "iphone", "late", "fast"] {
-        until(
-            "the removal reaches every computer",
-            Duration::from_secs(15),
-            || Ok((state(m, id)?["removed"] == json!(["cloud"])).then_some(())),
-        )?;
-    }
-    let exchange = m.control("cloud", "/control/exchange", &json!({ "peer": "studio" }));
-    check(
-        exchange
-            .as_ref()
-            .is_err_and(|e| e.contains("that device was removed")),
-        || format!("Cloud's exchange: {exchange:?}"),
-    )?;
-    let ask = m.control(
-        "cloud",
-        "/control/ask",
-        &json!({ "run_id": "r2", "thing": { "kind": "room.agent", "id": "work" }, "count": 5, "to": "studio" }),
-    );
-    check(
-        ask.as_ref()
-            .is_err_and(|e| e.contains("that device was removed")),
-        || format!("Cloud's ask: {ask:?}"),
-    )?;
-    let studio = state(m, "studio")?;
-    check(run_of(&studio, "r2", 1).is_none(), || {
-        "Studio started work for a removed device".into()
-    })
-}
-
-fn introduction(m: &mut dyn Machines) -> Result<(), String> {
-    let (phone, late) = STRANGERS;
-    // Strangers: Late does not know the iPhone's signature.
-    let before = m.control(phone, "/control/exchange", &json!({ "peer": late }));
-    check(before.is_err(), || {
-        format!("strangers exchanged: {before:?}")
-    })?;
-    // Late's lid is closed while Studio introduces the two.
-    m.control(late, "/control/lid", &json!({ "closed": true }))?;
-    m.sleep(late)?;
-    m.control(
-        "studio",
-        "/control/introduce",
-        &json!({ "a": phone, "b": late }),
-    )?;
-    let taken = m.control(phone, "/control/collect", &json!({ "from": "studio" }))?;
-    check(taken["taken"] == 1, || format!("the iPhone took {taken}"))?;
-    // Late wakes and takes its half; asked again, nothing comes twice.
-    m.wake(late)?;
-    m.control(late, "/control/lid", &json!({ "closed": false }))?;
-    let taken = until("Late takes its half", Duration::from_secs(10), || {
-        Ok(
-            m.control(late, "/control/collect", &json!({ "from": "studio" }))
-                .ok()
-                .filter(|taken| taken["taken"] == 1),
-        )
-    })?;
-    check(taken["taken"] == 1, || format!("Late took {taken}"))?;
-    let again = m.control(late, "/control/collect", &json!({ "from": "studio" }))?;
-    check(again["taken"] == 0, || format!("Late took again: {again}"))?;
-    for (id, other) in [(phone, late), (late, phone)] {
-        let state = state(m, id)?;
-        check(state["introduced"][other] == "studio", || {
-            format!("{id} lists {}", state["introduced"])
-        })?;
-    }
-    // Both hold one secret: the iPhone now speaks to Late directly.
-    m.control(phone, "/control/exchange", &json!({ "peer": late }))?;
-    // Removed on Studio: Late learns it, forgets the secret, and refuses.
-    edit(m, "studio", &format!("device/{phone}/removed"), json!(true))?;
-    until(
-        "Late learns of the removal",
-        Duration::from_secs(15),
-        || {
-            let state = state(m, late)?;
-            let removed = state["removed"]
-                .as_array()
-                .is_some_and(|removed| removed.iter().any(|id| id == phone));
-            Ok((removed && state["introduced"].get(phone).is_none()).then_some(()))
-        },
-    )?;
-    let after = m.control(phone, "/control/exchange", &json!({ "peer": late }));
-    check(after.is_err(), || {
-        format!("a removed device still exchanged: {after:?}")
-    })
-}
-
-fn liar_is_ignored(m: &mut dyn Machines) -> Result<(), String> {
-    // Air signs, with its own key, a grant and a name in Studio's name, an
-    // admission of a device no one admitted in Studio's name, and a removal
-    // of Studio stamped ten minutes ago, and sends them to Studio.
-    let ghost_key = key_of(m, "air")?;
-    let lies = json!([
-        { "key": "grant/studio/air", "value": true, "by": "studio" },
-        { "key": "device/studio/name", "value": "Taken", "by": "studio" },
-        {
-            "key": "device/ghost/joined",
-            "value": { "key": ghost_key, "kind": "mac", "admits": true },
-            "by": "studio"
-        },
-        {
-            "key": "device/studio/removed",
-            "value": true,
-            "by": "air",
-            "shift_ms": -TEN_MINUTES_MS
-        },
-    ]);
-    let sent = m.control(
-        "air",
-        "/control/lie",
-        &json!({ "peer": "studio", "records": lies }),
-    )?;
-    check(sent["sent"] == 4, || format!("Air sent {sent}"))?;
-    let stayed = ["studio", "late", "fast"];
-    // Each honest device's copy stays as it was: Studio named Studio, no
-    // ghost, no grant to Air, Studio not removed.
-    std::thread::sleep(Duration::from_millis(3 * TICK_MS));
-    for id in stayed {
-        let state = state(m, id)?;
-        check(named(&state, "studio").as_deref() == Some("Studio"), || {
-            format!("{id}: Studio is named {:?}", named(&state, "studio"))
-        })?;
-        check(named(&state, "ghost").is_none(), || {
-            format!("{id} lists the ghost")
-        })?;
-        let granted = state["grants"]
-            .as_array()
-            .is_some_and(|grants| grants.contains(&json!(["studio", "air"])));
-        check(!granted, || format!("{id} holds a forged grant"))?;
-        let removed = state["removed"]
-            .as_array()
-            .is_some_and(|removed| removed.contains(&json!("studio")));
-        check(!removed, || format!("{id} took the backdated removal"))?;
-    }
-    // Studio removes Air; the removal reaches the others, and Air is
-    // refused.
-    edit(m, "studio", "device/air/removed", json!(true))?;
-    for id in ["late", "fast"] {
-        until(
-            "the liar's removal reaches the others",
-            Duration::from_secs(15),
-            || {
-                let state = state(m, id)?;
-                Ok(state["removed"]
-                    .as_array()
-                    .is_some_and(|removed| removed.contains(&json!("air")))
-                    .then_some(()))
-            },
-        )?;
-    }
-    let exchange = m.control("air", "/control/exchange", &json!({ "peer": "studio" }));
-    check(
-        exchange
-            .as_ref()
-            .is_err_and(|e| e.contains("that device was removed")),
-        || format!("Air's exchange: {exchange:?}"),
-    )?;
-    until("the others agree", Duration::from_secs(15), || {
-        converged(m, &stayed)
-    })
-    .map(|_| ())
-}
-
-/// The ids `state` lists as standing.
+/// The ids `state` lists as standing, sorted.
 fn listed(state: &Value) -> Vec<String> {
     let mut ids: Vec<String> = state["devices"]
         .as_array()
@@ -787,174 +438,694 @@ fn listed(state: &Value) -> Vec<String> {
     ids
 }
 
-fn removed_list(state: &Value, id: &str) -> bool {
-    state["removed"]
-        .as_array()
-        .is_some_and(|removed| removed.iter().any(|each| each == id))
+/// Why `state` says `id` is gone ("removed" or "left"), if it is.
+fn gone_as(state: &Value, id: &str) -> Option<String> {
+    state["gone"]
+        .as_array()?
+        .iter()
+        .find(|gone| gone["id"] == id)?["why"]
+        .as_str()
+        .map(str::to_owned)
 }
 
-fn newer_liar_removes_nobody(m: &mut dyn Machines) -> Result<(), String> {
-    // Fast, added last, signs with its own key removals of Studio and of
-    // Late, stamped now, and sends them to both. Through its own copy it is
-    // refused outright.
-    let lies = json!([
-        { "key": "device/studio/removed", "value": true, "by": "fast" },
-        { "key": "device/late/removed", "value": true, "by": "fast" },
-    ]);
-    for peer in ["studio", "late"] {
-        m.control(
-            "fast",
-            "/control/lie",
-            &json!({ "peer": peer, "records": lies }),
+/// Whether `state` holds a link (a shared secret) with `id`.
+fn linked(state: &Value, id: &str) -> bool {
+    state["links"]
+        .as_array()
+        .is_some_and(|links| links.iter().any(|link| link == id))
+}
+
+fn device<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
+    state["devices"]
+        .as_array()?
+        .iter()
+        .find(|device| device["id"] == id)
+}
+
+fn named(state: &Value, id: &str) -> Option<String> {
+    device(state, id)?["name"].as_str().map(str::to_owned)
+}
+
+fn refused_as(state: &Value, why: &str) -> u64 {
+    state["refused_why"][why].as_u64().unwrap_or(0)
+}
+
+/// A new key's id, for a device with no process of its own.
+fn fresh_id() -> Result<String, String> {
+    let key = RecordKey::generate().map_err(|e| e.to_string())?;
+    let public = PublicKey::from_bytes(&key.public()).ok_or("a key of the wrong length")?;
+    Ok(DeviceId::of_key(&public).to_string())
+}
+
+const WORK: &str = "room.agent/work";
+const NOTES: &str = "room.agent/notes";
+
+fn join(b: &mut Bench<'_>) -> Result<(), String> {
+    // The first computer admits itself, then every other device, as what
+    // it is; nothing more. Each computer lets the phone (and Cloud) start
+    // work on it; each device names itself once it holds its admission,
+    // so its records are stamped after it.
+    let studio = b.id("studio");
+    for spec in &NODES {
+        let kind = if spec.listens { "mac" } else { "iphone" };
+        let id = b.id(spec.node);
+        b.edit(
+            "studio",
+            &format!("device/{id}/joined"),
+            json!({ "kind": kind }),
         )?;
     }
-    let own = m.control(
-        "fast",
-        "/control/edit",
-        &json!({ "key": "device/studio/removed", "value": true }),
-    );
-    check(own.is_err(), || format!("Fast removed Studio: {own:?}"))?;
-    std::thread::sleep(Duration::from_millis(3 * TICK_MS));
-    let standing = ["studio", "late", "fast"];
-    for id in standing {
-        let state = state(m, id)?;
-        for target in ["studio", "late"] {
-            check(!removed_list(&state, target), || {
-                format!("{id} took Fast's removal of {target}")
-            })?;
+    for spec in &NODES {
+        until(
+            &format!("{} holds its admission", spec.node),
+            Duration::from_secs(20),
+            || {
+                let state = b.state(spec.node)?;
+                Ok((state["admitted"] == true && state["member"] == true).then_some(()))
+            },
+        )?;
+    }
+    for by in ["studio", "air", "cloud"] {
+        for to in ["iphone", "cloud"].into_iter().filter(|to| *to != by) {
+            let (by_id, to_id) = (b.id(by), b.id(to));
+            b.edit(by, &format!("grant/{by_id}/{to_id}"), json!(true))?;
         }
     }
-    until("the others agree", Duration::from_secs(15), || {
-        converged(m, &standing)
-    })
-    .map(|_| ())
-}
-
-/// A new key's public half, for a device with no process of its own.
-fn fresh_key(id: &str) -> Result<String, String> {
-    let device = DeviceId::new(id).map_err(|e| e.to_string())?;
-    let key = hushall::RecordKey::generate().map_err(|e| e.to_string())?;
-    Ok(hushall::Signer::new(device, key).public().to_string())
-}
-
-fn void_unless_kept(m: &mut dyn Machines) -> Result<(), String> {
-    // Late admits two devices of its own.
-    let pad = fresh_key("pad")?;
-    let pod = fresh_key("pod")?;
-    edit(
-        m,
-        "late",
-        "device/pad/joined",
-        json!({ "key": pad, "kind": "ipad", "admits": false }),
+    // Fast names itself once it has learned how far off its clock is
+    // (`clock_off`).
+    for spec in NODES.iter().filter(|spec| spec.node != "fast") {
+        let id = b.id(spec.node);
+        b.edit(spec.node, &format!("device/{id}/name"), json!(spec.name))?;
+    }
+    b.edit("iphone", &format!("runner/{WORK}"), json!(studio))?;
+    let order = json!({ "order": [b.id("air"), b.id("cloud")] });
+    b.edit("iphone", &format!("fallback/{WORK}"), order)?;
+    until(
+        "the devices whose clocks agree converge",
+        Duration::from_secs(20),
+        || converged(b, &IN_STEP),
     )?;
-    edit(
-        m,
-        "late",
-        "device/pod/joined",
-        json!({ "key": pod, "kind": "iphone", "admits": false }),
-    )?;
-    for id in ["studio", "fast"] {
-        until(
-            &format!("{id} lists what Late added"),
-            Duration::from_secs(15),
-            || {
-                let ids = listed(&state(m, id)?);
-                Ok(
-                    (ids.contains(&"pad".to_owned()) && ids.contains(&"pod".to_owned()))
-                        .then_some(()),
-                )
-            },
-        )?;
-    }
-    // Studio, added before Late, removes it and keeps the iPad: it admits
-    // that one itself. The other goes with Late.
-    edit(m, "studio", "device/late/removed", json!(true))?;
-    edit(
-        m,
-        "studio",
-        "device/pad/joined",
-        json!({ "key": pad, "kind": "ipad", "admits": false }),
-    )?;
-    for id in ["studio", "fast"] {
-        until(
-            &format!("{id} drops what Late added and keeps the iPad"),
-            Duration::from_secs(15),
-            || {
-                let state = state(m, id)?;
-                let ids = listed(&state);
-                Ok((removed_list(&state, "late")
-                    && ids.contains(&"pad".to_owned())
-                    && !ids.contains(&"pod".to_owned())
-                    && !ids.contains(&"late".to_owned()))
-                .then_some(()))
-            },
-        )?;
-    }
-    until("Studio and Fast agree", Duration::from_secs(15), || {
-        converged(m, &["studio", "fast"])
-    })
-    .map(|_| ())
-}
-
-fn start_over(m: &mut dyn Machines) -> Result<(), String> {
-    // Studio, the first computer, is stolen. Fast starts over: a new group
-    // with itself first. Air and Late (out of the old group) are added to
-    // it again.
-    let root = json!({ "id": "fast", "key": key_of(m, "fast")? });
-    for id in ["fast", "air", "late"] {
-        m.control(id, "/control/trust", &json!({ "root": root }))?;
-    }
-    let fast = state(m, "fast")?;
-    check(listed(&fast).is_empty(), || {
-        format!("Fast's new group still lists {:?}", listed(&fast))
-    })?;
-    // Fast first, as the new group's first device.
-    for id in ["fast", "air", "late"] {
-        let key = key_of(m, id)?;
-        edit(
-            m,
-            "fast",
-            &format!("device/{id}/joined"),
-            json!({ "key": key, "kind": "mac", "admits": true }),
-        )?;
-    }
-    for id in ["air", "late"] {
-        until(
-            &format!("{id} holds its admission to the new group"),
-            Duration::from_secs(20),
-            || Ok((state(m, id)?["admitted"] == true).then_some(())),
-        )?;
-    }
-    // The thief's Studio says it removes Fast and keeps the rooms: the new
-    // group takes none of it.
-    let _ = m.control(
-        "studio",
-        "/control/edit",
-        &json!({ "key": "device/fast/removed", "value": true }),
-    );
-    let _ = m.control(
-        "studio",
-        "/control/edit",
-        &json!({ "key": format!("runner/{WORK}"), "value": "studio" }),
-    );
-    edit(m, "fast", &format!("runner/{WORK}"), json!("fast"))?;
-    let group = ["fast", "air", "late"];
-    until("the new group agrees", Duration::from_secs(20), || {
-        converged(m, &group)
-    })?;
-    for id in group {
-        let state = state(m, id)?;
-        check(listed(&state) == ["air", "fast", "late"], || {
-            format!("{id} lists {:?}", listed(&state))
+    for node in IN_STEP {
+        let state = b.state(node)?;
+        let devices = state["devices"].as_array().map_or(0, Vec::len);
+        check(devices == NODES.len(), || {
+            format!("{node} lists {devices} devices")
         })?;
-        check(!removed_list(&state, "fast"), || {
-            format!("{id} took the thief's removal")
+        check(state["first"] == studio, || {
+            format!("{node}'s first computer is {}", state["first"])
         })?;
-        check(state["runners"][WORK] == "fast", || {
-            format!("{id}: {}", state["runners"])
+        check(state["runners"][WORK] == studio, || {
+            format!("{node}: {}", state["runners"])
         })?;
     }
     Ok(())
+}
+
+fn runner_sleeps(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, air) = (b.id("studio"), b.id("air"));
+    let answer = b.control(
+        "iphone",
+        "/control/ask",
+        &json!({ "run_id": "r1", "thing": { "kind": "room.agent", "id": "work" }, "count": 100_000 }),
+    )?;
+    check(answer["on"] == studio, || {
+        format!("the run went to {}", answer["on"])
+    })?;
+    until("Studio takes steps", Duration::from_secs(10), || {
+        Ok((steps(&b.state("studio")?, "r1", 1).len() >= 3).then_some(()))
+    })?;
+    // The lid closes: the clock that stops in sleep stops, then the
+    // process stops.
+    b.control("studio", "/control/lid", &json!({ "closed": true }))?;
+    b.m.sleep("studio")?;
+    let ask = until(
+        "the iPhone starts the run again",
+        Duration::from_secs(20),
+        || {
+            let state = b.state("iphone")?;
+            Ok(asked(&state, "r1")
+                .filter(|ask| ask["attempt"].as_u64() >= Some(2))
+                .cloned())
+        },
+    )?;
+    check(ask["history"] == json!([[1, studio], [2, air]]), || {
+        format!("history {}", ask["history"])
+    })?;
+    check(ask["passed"] == json!([[studio, "down"]]), || {
+        format!("passed {}", ask["passed"])
+    })?;
+    until("Air takes steps", Duration::from_secs(10), || {
+        Ok((!steps(&b.state("air")?, "r1", 2).is_empty()).then_some(()))
+    })
+}
+
+fn woken_runner_stops(b: &mut Bench<'_>) -> Result<(), String> {
+    b.m.wake("studio")?;
+    let studio = until("Studio stops its attempt", Duration::from_secs(15), || {
+        let state = b.state("studio")?;
+        let stopped = run_of(&state, "r1", 1).is_some_and(|run| run["state"] != "running");
+        Ok(stopped.then_some(state))
+    })?;
+    b.control("studio", "/control/lid", &json!({ "closed": false }))?;
+    let run = run_of(&studio, "r1", 1).cloned().unwrap_or_default();
+    check(run["state"] == json!({ "stopped": "slept" }), || {
+        format!("it ended as {}", run["state"])
+    })?;
+    let closed = studio["lid_closed_real_ms"].as_u64().unwrap_or(0);
+    let last = steps(&studio, "r1", 1).last().copied().unwrap_or(0);
+    // Any step after waking would come after the lease's end.
+    check(last < closed + LEASE_MS, || {
+        format!("a step at {last}, the lid closed at {closed}")
+    })?;
+    let air_first = steps(&b.state("air")?, "r1", 2)
+        .first()
+        .copied()
+        .unwrap_or(0);
+    check(last < air_first, || {
+        format!("Studio stepped at {last}, Air began at {air_first}")
+    })
+}
+
+fn partition_heals(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, cloud) = (b.id("studio"), b.id("cloud"));
+    b.m.offline("cloud")?;
+    let cloud_at = b.edit_at("cloud", &format!("runner/{NOTES}"), json!(cloud))?;
+    // Studio's edit must carry the later stamp: it edits until the stamp
+    // its own answer reports is past Cloud's.
+    until(
+        "Studio stamps its edit after Cloud's",
+        Duration::from_secs(5),
+        || {
+            let at = b.edit_at("studio", &format!("runner/{NOTES}"), json!(studio))?;
+            Ok((at["wall_ms"].as_u64() > cloud_at["wall_ms"].as_u64()).then_some(()))
+        },
+    )?;
+    until("Air has Studio's edit", Duration::from_secs(10), || {
+        Ok((b.state("air")?["runners"][NOTES] == studio).then_some(()))
+    })?;
+    let cloud_state = b.state("cloud")?;
+    check(cloud_state["runners"][NOTES] == cloud, || {
+        format!("Cloud, cut off, has {}", cloud_state["runners"])
+    })?;
+    b.m.online("cloud")?;
+    until(
+        "all agree after the cut heals",
+        Duration::from_secs(20),
+        || converged(b, &IN_STEP),
+    )?;
+    for node in IN_STEP {
+        let state = b.state(node)?;
+        check(state["runners"][NOTES] == studio, || {
+            format!("{node}: the later edit lost: {}", state["runners"])
+        })?;
+    }
+    Ok(())
+}
+
+/// How far a learned correction may stray: offsets are learned in seconds.
+const NEAR_MS: u64 = 2_000;
+/// How far a stamp may stray from the time the bench reads, a container's
+/// clock among them: far less than the ten minutes a clock is set off.
+const STAMP_NEAR_MS: u64 = 30_000;
+
+fn correction_ms(state: &Value) -> i64 {
+    state["clock_correction_ms"].as_i64().unwrap_or(0)
+}
+
+/// Each device whose clock is off learns from the others' signed clocks how
+/// far, and stamps by the time they keep.
+fn learned(b: &mut Bench<'_>, offsets: &[(&str, i64)]) -> Result<(), String> {
+    let studio = b.id("studio");
+    for &(node, offset) in offsets {
+        until(
+            &format!("{node} learns its clock is {offset} ms off"),
+            Duration::from_secs(10),
+            || {
+                let state = b.state(node)?;
+                let heard = state["exchanges"][&studio] == "ok";
+                let near = correction_ms(&state).abs_diff(offset) <= NEAR_MS;
+                Ok((heard && near).then_some(()))
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// An edit on `node` whose stamp must be the others' time, give or take.
+fn edit_now(b: &mut Bench<'_>, node: &str, key: &str, value: Value) -> Result<(), String> {
+    let at = b.edit_at(node, key, value)?;
+    let at = at["wall_ms"].as_u64().unwrap_or(0);
+    let real = real_ms();
+    check(at.abs_diff(real) <= STAMP_NEAR_MS, || {
+        format!("{node} stamped {key} at {at}, the time is {real}")
+    })
+}
+
+fn clock_off(b: &mut Bench<'_>) -> Result<(), String> {
+    // Both are heard: their signed calls get the other's time and go
+    // through. Each learns how far off it is; the others, whose clocks
+    // agree, are moved by nothing.
+    learned(b, &[("late", TEN_MINUTES_MS), ("fast", -TEN_MINUTES_MS)])?;
+    for node in IN_STEP {
+        let correction = correction_ms(&b.state(node)?);
+        check(correction == 0, || {
+            format!("{node}, whose clock is right, is moved by {correction} ms")
+        })?;
+    }
+    let (late, fast, studio) = (b.id("late"), b.id("fast"), b.id("studio"));
+    let studio_state = b.state("studio")?;
+    check(
+        named(&studio_state, &late).as_deref() == Some("Late"),
+        || "a slow computer's edit did not arrive".into(),
+    )?;
+    // The fast computer names itself now. Stamped by the others' time, its
+    // edit reaches every device at once, the slow one too; before, it
+    // waited eight minutes.
+    edit_now(b, "fast", &format!("device/{fast}/name"), json!("Fast"))?;
+    until(
+        "the fast computer's edit is taken in at once",
+        Duration::from_secs(10),
+        || converged(b, &ALL),
+    )?;
+    for node in ALL {
+        let state = b.state(node)?;
+        check(named(&state, &fast).as_deref() == Some("Fast"), || {
+            format!("{node} has not the fast computer's name")
+        })?;
+        check(state["runners"][WORK] == studio, || {
+            format!("{node}: {}", state["runners"])
+        })?;
+    }
+    // Set right, each learns again that it is off by nothing, and what
+    // either writes is taken in at once.
+    for node in ["late", "fast"] {
+        b.control(node, "/control/clock", &json!({ "offset_ms": 0 }))?;
+    }
+    learned(b, &[("late", 0), ("fast", 0)])?;
+    edit_now(b, "fast", &format!("device/{fast}/name"), json!("Fast"))?;
+    edit_now(b, "late", &format!("device/{late}/name"), json!("Late"))?;
+    until(
+        "both edits are taken in at once once the clocks are set right",
+        Duration::from_secs(10),
+        || converged(b, &ALL),
+    )
+    .map(|_| ())
+}
+
+/// Every device's membership, which must be one and the same everywhere.
+fn one_membership(b: &mut Bench<'_>, nodes: &[&str]) -> Result<Value, String> {
+    let mut seen: Option<(&str, Value)> = None;
+    for node in nodes {
+        let membership = b.membership(node)?;
+        if let Some((first, held)) = &seen {
+            check(*held == membership, || {
+                format!("{first} has {held}, {node} has {membership}")
+            })?;
+        } else {
+            seen = Some((node, membership));
+        }
+    }
+    seen.map(|(_, membership)| membership)
+        .ok_or_else(|| "no devices".to_owned())
+}
+
+/// Studio writes an honest record, and every device of `nodes` takes it:
+/// whatever Studio held before it reached them.
+fn settled(b: &mut Bench<'_>, nodes: &[&str], mark: u64) -> Result<(), String> {
+    b.edit("studio", "bench/mark", json!(mark))?;
+    until(
+        "every device takes Studio's mark",
+        Duration::from_secs(15),
+        || converged(b, nodes),
+    )
+    .map(|_| ())
+}
+
+fn liar_changes_nothing(b: &mut Bench<'_>) -> Result<(), String> {
+    let before = one_membership(b, &ALL)?;
+    let (studio, air, cloud, late) = (b.id("studio"), b.id("air"), b.id("cloud"), b.id("late"));
+    let ghost = fresh_id()?;
+    // Air stands, and signs every lie with its own key: as itself, which
+    // may not write these, or stamped as Studio, which its key cannot sign.
+    let lies = json!([
+        { "key": format!("device/{ghost}/joined"), "value": { "kind": "mac" }, "by": air },
+        { "key": format!("device/{ghost}/joined"), "value": { "kind": "mac" }, "by": studio },
+        { "key": format!("device/{studio}/removed"), "value": true, "by": air },
+        { "key": format!("device/{studio}/removed"), "value": true, "by": studio },
+        { "key": format!("device/{cloud}/removed"), "value": true, "by": air },
+        { "key": format!("device/{cloud}/removed"), "value": true, "by": studio },
+        {
+            "key": format!("device/{late}/removed"),
+            "value": true,
+            "by": studio,
+            "shift_ms": -TEN_MINUTES_MS
+        },
+        { "key": format!("device/{air}/label"), "value": { "name": "Studio" }, "by": air },
+        { "key": format!("device/{studio}/label"), "value": { "name": "Taken" }, "by": studio },
+        { "key": format!("device/{studio}/name"), "value": "Taken", "by": air },
+        { "key": format!("device/{studio}/name"), "value": "Taken", "by": studio },
+        { "key": format!("grant/{studio}/{air}"), "value": true, "by": studio },
+    ]);
+    let (not_yours, forged) = (6, 6);
+    let counts = |state: &Value| (refused_as(state, "NotYours"), refused_as(state, "Forged"));
+    let studio_before = counts(&b.state("studio")?);
+    let late_before = counts(&b.state("late")?);
+    for peer in [&studio, &late] {
+        let sent = b.control(
+            "air",
+            "/control/lie",
+            &json!({ "peer": peer, "records": lies }),
+        )?;
+        check(sent["sent"] == not_yours + forged, || {
+            format!("Air sent {sent}")
+        })?;
+    }
+    // Through its own copy, Air may write none of it.
+    for (key, value) in [
+        (format!("device/{ghost}/joined"), json!({ "kind": "mac" })),
+        (format!("device/{cloud}/removed"), json!(true)),
+        (format!("device/{air}/label"), json!({ "name": "Studio" })),
+        (format!("device/{studio}/name"), json!("Taken")),
+    ] {
+        let own = b.control(
+            "air",
+            "/control/edit",
+            &json!({ "key": key, "value": value }),
+        );
+        check(own.is_err(), || format!("Air wrote {key}: {own:?}"))?;
+    }
+    for (node, was) in [("studio", studio_before), ("late", late_before)] {
+        let now = counts(&b.state(node)?);
+        check(
+            now.0 >= was.0 + not_yours && now.1 >= was.1 + forged,
+            || format!("{node} refused {now:?} after {was:?}"),
+        )?;
+    }
+    settled(b, &ALL, 1)?;
+    let after = one_membership(b, &ALL)?;
+    check(after == before, || {
+        format!("before {before}, after {after}")
+    })?;
+    for node in ALL {
+        let state = b.state(node)?;
+        check(named(&state, &studio).as_deref() == Some("Studio"), || {
+            format!("{node}: Studio is named {:?}", named(&state, &studio))
+        })?;
+        check(device(&state, &ghost).is_none(), || {
+            format!("{node} lists the ghost")
+        })?;
+        for id in [&air, &studio] {
+            let label = device(&state, id).map(|d| d["label"].clone());
+            check(label.as_ref().is_none_or(Value::is_null), || {
+                format!("{node} holds a forged label of {id}: {label:?}")
+            })?;
+        }
+        let granted = state["grants"]
+            .as_array()
+            .is_some_and(|grants| grants.contains(&json!([studio, air])));
+        check(!granted, || format!("{node} holds a forged grant"))?;
+    }
+    Ok(())
+}
+
+fn introduction(b: &mut Bench<'_>) -> Result<(), String> {
+    let (phone, late) = STRANGERS;
+    let (phone_id, late_id, studio) = (b.id(phone), b.id(late), b.id("studio"));
+    // Strangers: Late does not know the iPhone's signature.
+    let before = b.control(phone, "/control/exchange", &json!({ "peer": late_id }));
+    check(before.is_err(), || {
+        format!("strangers exchanged: {before:?}")
+    })?;
+    // Air, which shares a secret with each, introduces them: neither takes
+    // it, for only the first computer introduces.
+    let air = b.id("air");
+    b.control(
+        "air",
+        "/control/introduce",
+        &json!({ "a": phone_id, "b": late_id }),
+    )?;
+    for node in [phone, late] {
+        let taken = b.control(node, "/control/collect", &json!({ "from": air }))?;
+        check(taken["taken"] == 0, || {
+            format!("{node} took Air's introduction: {taken}")
+        })?;
+    }
+    // Late's lid is closed while Studio introduces the two.
+    b.control(late, "/control/lid", &json!({ "closed": true }))?;
+    b.m.sleep(late)?;
+    b.control(
+        "studio",
+        "/control/introduce",
+        &json!({ "a": phone_id, "b": late_id }),
+    )?;
+    let taken = b.control(phone, "/control/collect", &json!({ "from": studio }))?;
+    check(taken["taken"] == 1, || format!("the iPhone took {taken}"))?;
+    // Late wakes and takes its half; asked again, nothing comes twice.
+    b.m.wake(late)?;
+    b.control(late, "/control/lid", &json!({ "closed": false }))?;
+    let taken = until("Late takes its half", Duration::from_secs(10), || {
+        Ok(
+            b.control(late, "/control/collect", &json!({ "from": studio }))
+                .ok()
+                .filter(|taken| taken["taken"] == 1),
+        )
+    })?;
+    check(taken["taken"] == 1, || format!("Late took {taken}"))?;
+    let again = b.control(late, "/control/collect", &json!({ "from": studio }))?;
+    check(again["taken"] == 0, || format!("Late took again: {again}"))?;
+    for (node, other) in [(phone, &late_id), (late, &phone_id)] {
+        let state = b.state(node)?;
+        check(state["introduced"][other] == studio, || {
+            format!("{node} lists {}", state["introduced"])
+        })?;
+    }
+    // Both hold one secret: the iPhone now speaks to Late directly.
+    b.control(phone, "/control/exchange", &json!({ "peer": late_id }))
+        .map(|_| ())
+}
+
+fn first_removes(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, cloud, late) = (b.id("studio"), b.id("cloud"), b.id("late"));
+    // Only the first computer removes, and never itself.
+    let by_air = b.control(
+        "air",
+        "/control/edit",
+        &json!({ "key": format!("device/{cloud}/removed"), "value": true }),
+    );
+    check(by_air.is_err(), || format!("Air removed Cloud: {by_air:?}"))?;
+    let itself = b.control(
+        "studio",
+        "/control/edit",
+        &json!({ "key": format!("device/{studio}/removed"), "value": true }),
+    );
+    check(itself.is_err(), || {
+        format!("Studio removed itself: {itself:?}")
+    })?;
+    // Studio introduces Cloud and Late; Late takes its half, Cloud's waits.
+    let for_late = |state: &Value| state["outbox"][&late].as_u64().unwrap_or(0);
+    let late_before = for_late(&b.state("studio")?);
+    b.control(
+        "studio",
+        "/control/introduce",
+        &json!({ "a": cloud, "b": late }),
+    )?;
+    let taken = b.control("late", "/control/collect", &json!({ "from": studio }))?;
+    check(taken["taken"] == 1, || format!("Late took {taken}"))?;
+    let held = b.state("studio")?;
+    check(
+        held["outbox"][&cloud] == 1 && for_late(&held) == late_before + 1,
+        || format!("Studio's outbox {}", held["outbox"]),
+    )?;
+    // Studio removes Cloud.
+    b.edit("studio", &format!("device/{cloud}/removed"), json!(true))?;
+    for node in ["studio", "air", "iphone", "late", "fast"] {
+        until(
+            &format!("{node} learns Cloud was removed and drops its links"),
+            Duration::from_secs(15),
+            || {
+                let state = b.state(node)?;
+                let removed = gone_as(&state, &cloud).as_deref() == Some("removed");
+                let unlinked = !linked(&state, &cloud) && state["introduced"].get(&cloud).is_none();
+                let standing = !listed(&state).contains(&cloud);
+                Ok((removed && unlinked && standing).then_some(()))
+            },
+        )?;
+    }
+    let held = b.state("studio")?;
+    check(
+        held["outbox"].get(&cloud).is_none() && for_late(&held) == late_before,
+        || {
+            format!(
+                "Studio still holds introductions with Cloud: {}",
+                held["outbox"]
+            )
+        },
+    )?;
+    let exchange = b.control("cloud", "/control/exchange", &json!({ "peer": studio }));
+    check(exchange.is_err(), || {
+        format!("Cloud's exchange: {exchange:?}")
+    })?;
+    let ask = b.control(
+        "cloud",
+        "/control/ask",
+        &json!({ "run_id": "r2", "thing": { "kind": "room.agent", "id": "work" }, "count": 5, "to": studio }),
+    );
+    check(ask.is_err(), || format!("Cloud's ask: {ask:?}"))?;
+    let studio_state = b.state("studio")?;
+    check(run_of(&studio_state, "r2", 1).is_none(), || {
+        "Studio started work for a removed device".into()
+    })?;
+    settled(b, &["studio", "air", "iphone", "late", "fast"], 2)
+}
+
+fn device_leaves(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, phone, late) = (b.id("studio"), b.id("iphone"), b.id("late"));
+    // The iPhone writes its own leave.
+    b.edit("iphone", &format!("device/{phone}/removed"), json!(true))?;
+    for node in ["studio", "air", "late", "fast"] {
+        until(
+            &format!("{node} learns the iPhone left and drops its links"),
+            Duration::from_secs(15),
+            || {
+                let state = b.state(node)?;
+                let left = gone_as(&state, &phone).as_deref() == Some("left");
+                let unlinked = !linked(&state, &phone) && state["introduced"].get(&phone).is_none();
+                Ok((left && unlinked && !listed(&state).contains(&phone)).then_some(()))
+            },
+        )?;
+    }
+    // Its introduction to Late ended on Late's side.
+    let late_state = b.state("late")?;
+    check(late_state["introduced"].get(&phone).is_none(), || {
+        format!("Late still lists {}", late_state["introduced"])
+    })?;
+    // It is refused afterwards, and cannot write in its own copy either.
+    for peer in [&studio, &late] {
+        let exchange = b.control("iphone", "/control/exchange", &json!({ "peer": peer }));
+        check(exchange.is_err(), || {
+            format!("the iPhone, gone, still exchanged: {exchange:?}")
+        })?;
+    }
+    let ask = b.control(
+        "iphone",
+        "/control/ask",
+        &json!({ "run_id": "r3", "thing": { "kind": "room.agent", "id": "work" }, "count": 5, "to": studio }),
+    );
+    check(ask.is_err(), || format!("the iPhone's ask: {ask:?}"))?;
+    check(run_of(&b.state("studio")?, "r3", 1).is_none(), || {
+        "Studio started work for a device that left".into()
+    })?;
+    let own = b.control(
+        "iphone",
+        "/control/edit",
+        &json!({ "key": format!("device/{phone}/name"), "value": "Back" }),
+    );
+    check(own.is_err(), || {
+        format!("the iPhone wrote after leaving: {own:?}")
+    })?;
+    settled(b, &["studio", "air", "late", "fast"], 3)
+}
+
+fn start_over(b: &mut Bench<'_>) -> Result<(), String> {
+    // Studio, the first computer, is lost for good.
+    b.m.offline("studio")?;
+    let (old_air, studio) = (b.id("air"), b.id("studio"));
+    // Air starts over: a new key, so a new id; it is the first computer of
+    // a new group, empty but for itself.
+    let answer = b.control("air", "/control/start-over", &json!({}))?;
+    let air = b.learn("air")?;
+    check(answer["id"] == air && air != old_air, || {
+        format!(
+            "Air started over as {} ({air}), was {old_air}",
+            answer["id"]
+        )
+    })?;
+    let fresh = b.state("air")?;
+    check(
+        fresh["first"] == air && listed(&fresh) == [air.clone()],
+        || {
+            format!(
+                "Air's new group: first {}, {:?}",
+                fresh["first"],
+                listed(&fresh)
+            )
+        },
+    )?;
+    b.edit(
+        "air",
+        &format!("device/{air}/joined"),
+        json!({ "kind": "mac" }),
+    )?;
+    b.edit("air", &format!("device/{air}/name"), json!("Air"))?;
+    // A new phone joins it: it learns Air is its first computer, the two
+    // share a secret, and Air admits it.
+    b.m.start(&NEWCOMER)?;
+    let pad = b.learn(NEWCOMER.node)?;
+    let root = b.root_of("air")?;
+    b.control(NEWCOMER.node, "/control/trust", &json!({ "root": root }))?;
+    b.link("air", NEWCOMER.node)?;
+    b.show(NEWCOMER.node, "air")?;
+    b.edit(
+        "air",
+        &format!("device/{pad}/joined"),
+        json!({ "kind": "ipad" }),
+    )?;
+    until(
+        "the iPad holds its admission",
+        Duration::from_secs(15),
+        || Ok((b.state(NEWCOMER.node)?["member"] == true).then_some(())),
+    )?;
+    b.edit(
+        NEWCOMER.node,
+        &format!("device/{pad}/name"),
+        json!(NEWCOMER.name),
+    )?;
+    let group = ["air", NEWCOMER.node];
+    let digest = until("the new group converges", Duration::from_secs(15), || {
+        converged(b, &group)
+    })?;
+    let mut both = vec![air.clone(), pad.clone()];
+    both.sort();
+    for node in group {
+        let state = b.state(node)?;
+        check(state["first"] == air && listed(&state) == both, || {
+            format!("{node}: first {}, {:?}", state["first"], listed(&state))
+        })?;
+        check(named(&state, &pad).as_deref() == Some("iPad"), || {
+            format!("{node} has not the iPad's name")
+        })?;
+    }
+    // A device of the old group (Late) and the new Air are linked and
+    // exchange both ways: neither group takes the other's records.
+    b.link("air", "late")?;
+    b.show("air", "late")?;
+    b.show("late", "air")?;
+    let to_late = b.control("air", "/control/exchange", &json!({ "peer": b.id("late") }))?;
+    let to_air = b.control("late", "/control/exchange", &json!({ "peer": air }))?;
+    check(to_late["kept"] == 0 && to_air["kept"] == 0, || {
+        format!("kept across groups: Air {to_late}, Late {to_air}")
+    })?;
+    let air_state = b.state("air")?;
+    check(
+        air_state["digest"] == digest.as_str() && listed(&air_state) == both,
+        || format!("Air's group changed: {:?}", listed(&air_state)),
+    )?;
+    check(air_state["refused"].as_u64() > Some(0), || {
+        "Air refused nothing of the old group".into()
+    })?;
+    let late_state = b.state("late")?;
+    check(
+        late_state["first"] == studio
+            && !listed(&late_state).contains(&air)
+            && !listed(&late_state).contains(&pad),
+        || format!("Late took the new group: {:?}", listed(&late_state)),
+    )?;
+    until(
+        "the new group still agrees",
+        Duration::from_secs(15),
+        || converged(b, &group),
+    )
+    .map(|_| ())
 }
 
 /// Devices as processes of this computer.
@@ -1019,10 +1190,10 @@ fn ready_line(child: &mut Child) -> Result<Value, String> {
 
 impl Machines for Loopback {
     fn start(&mut self, spec: &Spec) -> Result<(), String> {
-        let dir = self.root.join(spec.id);
+        let dir = self.root.join(spec.node);
         let mut command = Command::new(&self.node);
         command
-            .args(["--id", spec.id, "--control", "127.0.0.1:0", "--loopback"])
+            .args(["--id", spec.node, "--control", "127.0.0.1:0", "--loopback"])
             .arg("--state")
             .arg(&dir)
             .args(["--clock-offset-ms", &spec.clock_offset_ms.to_string()])
@@ -1036,16 +1207,16 @@ impl Machines for Loopback {
             .spawn()
             .map_err(|e| format!("{}: {e}", self.node.display()))?;
         let ready = ready_line(&mut child);
-        self.children.insert(spec.id.to_owned(), child);
+        self.children.insert(spec.node.to_owned(), child);
         let ready = ready?;
         let key = std::fs::read_to_string(dir.join(CONTROL_KEY_FILE)).map_err(|e| e.to_string())?;
         let key = hushall_auth::unb64(key.trim()).ok_or("an unreadable control key")?;
-        let id = DeviceId::new(spec.id).map_err(|e| e.to_string())?;
+        let id = DeviceId::new(spec.node).map_err(|e| e.to_string())?;
         self.keys.set(id.clone(), key);
         let control = ready["control"].as_str().ok_or("no control address")?;
         self.control.set_addresses(id, vec![control.to_owned()]);
         if let Some(listen) = ready["listen"].as_str() {
-            self.listen.insert(spec.id.to_owned(), listen.to_owned());
+            self.listen.insert(spec.node.to_owned(), listen.to_owned());
         }
         Ok(())
     }
@@ -1184,11 +1355,11 @@ impl Docker {
 
 impl Machines for Docker {
     fn start(&mut self, spec: &Spec) -> Result<(), String> {
-        self.compose(&["up", "--detach", "--no-build", "--no-deps", spec.id])?;
-        self.started.push(spec.id.to_owned());
+        self.compose(&["up", "--detach", "--no-build", "--no-deps", spec.node])?;
+        self.started.push(spec.node.to_owned());
         until("the container answers", Duration::from_secs(60), || {
             Ok(self
-                .control(spec.id, "/control/state", &json!({}))
+                .control(spec.node, "/control/state", &json!({}))
                 .ok()
                 .map(|_| ()))
         })

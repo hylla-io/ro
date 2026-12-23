@@ -6,7 +6,8 @@
 //! pair, and hands it to each side sealed for that side alone
 //! ([`Introduction`], sealed under [`seal_label`]). A side that is away
 //! gets it the next time it calls: the introducer keeps what it made until
-//! a side of the pair leaves. A side takes an introduction only when
+//! a side of the pair leaves. Only the household's first computer
+//! introduces. A side takes an introduction only when
 //! [`check`] says so. Removing either device, on any device, ends the pair
 //! everywhere the removal reaches.
 //!
@@ -70,16 +71,21 @@ impl Pair {
     }
 }
 
-/// The pairs `me` introduces: every two devices among `direct` (the
-/// devices `me` holds a secret with) that are members of the household now,
-/// neither of them `me`, which the application finds `worth` introducing
-/// (a phone and a computer, say).
+/// The pairs `me` introduces: none unless `me` is the first computer;
+/// then every two devices among `direct` (the devices `me` holds a secret
+/// with) that belong to the household now, neither of them `me`, which the
+/// application finds `worth` introducing (a phone and a computer, say). A
+/// device removed or gone never belongs again, so it is never introduced
+/// again.
 pub fn wanted(
     household: &Household,
     me: &DeviceId,
     direct: &BTreeSet<DeviceId>,
     worth: impl Fn(&Device, &Device) -> bool,
 ) -> BTreeSet<Pair> {
+    if !household.is_first(me) {
+        return BTreeSet::new();
+    }
     let members: Vec<Device> = direct
         .iter()
         .filter(|id| *id != me)
@@ -129,6 +135,9 @@ pub enum Declined {
     /// It names an introducer other than the device it came from.
     #[error("the introduction came from another device than its introducer")]
     NotFromIntroducer,
+    /// It came from a device other than the household's first computer.
+    #[error("only the first computer introduces devices")]
+    NotFirst,
     /// It introduces the device to itself.
     #[error("a device is not introduced to itself")]
     ToItself,
@@ -141,7 +150,8 @@ pub enum Declined {
 }
 
 /// Whether `me` takes `introduction`, which came from `from` over a
-/// link `me` trusts. Check it after merging the household records the same
+/// link `me` trusts: `from` is the first computer, and the other side
+/// belongs. Check it after merging the household records the same
 /// answer brought, so a device that joined in that answer is known.
 pub fn check(
     household: &Household,
@@ -154,6 +164,9 @@ pub fn check(
     }
     if introduction.by != *from {
         return Err(Declined::NotFromIntroducer);
+    }
+    if !household.is_first(from) {
+        return Err(Declined::NotFirst);
     }
     if introduction.with == *me {
         return Err(Declined::ToItself);

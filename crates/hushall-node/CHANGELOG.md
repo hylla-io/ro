@@ -4,6 +4,13 @@ This crate is never published. It follows semantic versioning all the same.
 
 ## Unreleased
 
+- Ids are keys: a node's id in the household is its record key (`DeviceId::of_key`). `--id` is now only its name. `/control/state` reports `id` (the key), `name`, `first`, `member`, `gone` (each with `removed` or `left`), `links`, `outbox` and `refused_why`; it no longer reports `removed`. `Config::id` is now `Config::name`.
+- New membership rule: only the first computer admits (`{"kind": …}`) and removes; a device may leave by itself. `Trust` lost its removal field.
+- A node forgets the secret, the address and the introductions of a device that was removed or left.
+- `/control/start-over`: a new record key, so a new id, an empty household whose first computer is the node itself, and no links, introductions or runs from before. `FileStore::new_record_key`.
+- The node's wire takes messages up to `hushall::MAX_MESSAGE_BYTES`.
+- Bench: ten scenarios. A computer that lies changes nobody's membership; an introduction comes only from the first computer; the first computer removes a computer; a device leaves; the first computer is lost and another computer starts over with a new phone (`ipad`, a new service in `compose.yaml`). The removal, liar, "void unless kept" and old start-over scenarios are gone. Every wait polls a node's own report; the fixed sleeps are gone.
+
 - Signed records: a node makes its record key once (`record.key`, owner-only) and signs every record with it. `/control/trust` tells it the household's first device and key (kept in `root.json`); `/control/state` reports its `key`, whether it is `admitted`, and the `grants` it holds. `/control/lie` sends a peer records signed with the node's own key but stamped as it likes, for the bench. `FileStore::load` takes the `Trust`; `FileStore::record_key`, `root` and `set_root`. No new flag.
 - Bench: Studio admits every device with its key and kind; the new last scenario has a member that lies ignored and then removed.
 

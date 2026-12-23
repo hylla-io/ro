@@ -3,18 +3,31 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::testkit::{public, signer, Kit};
+use crate::testkit::{id, signer, Kit};
 use crate::{DeviceField, Hlc, Key};
 
-/// The admission of `device` by studio: the iPhone a phone, the rest
-/// computers.
+/// The admission of `device` by the first computer: the iPhone a phone,
+/// the rest computers.
 fn admit(device: &str) -> Value {
     let phone = device == "iphone";
-    json!({"key": public(device), "kind": if phone { "iphone" } else { "mac" }, "admits": !phone})
+    json!({"kind": if phone { "iphone" } else { "mac" }})
 }
 
-fn id(text: &str) -> DeviceId {
-    DeviceId::new(text).unwrap()
+/// `value` with each device's name, where it names one, its id.
+fn ids(value: Value) -> Value {
+    match value {
+        Value::String(text) => match text.as_str() {
+            "root" | "studio" | "air" | "cloud" | "iphone" | "ghost" => {
+                Value::String(id(&text).to_string())
+            }
+            _ => Value::String(text),
+        },
+        Value::Array(items) => Value::Array(items.into_iter().map(ids).collect()),
+        Value::Object(members) => {
+            Value::Object(members.into_iter().map(|(k, v)| (k, ids(v))).collect())
+        }
+        other => other,
+    }
 }
 
 fn work() -> Thing {
@@ -31,7 +44,8 @@ fn base() -> (Household, Hlc) {
     let mut h = Kit::new("root").household("studio");
     let mut hlc = Hlc::default();
     let mut put = |h: &mut Household, me: &str, key: Key, value: Value| {
-        h.write_as(&signer(me), &mut hlc, 1000, key, value).unwrap();
+        h.write_as(&signer(me), &mut hlc, 1000, key, ids(value))
+            .unwrap();
     };
     for device in ["root", "studio", "air", "cloud", "iphone"] {
         put(
@@ -350,7 +364,7 @@ fn choose_follows_its_decision_table() {
     for row in rows {
         let (mut h, mut hlc) = base();
         for (writer, key, value) in row.edits {
-            h.write_as(&signer(writer), &mut hlc, 2000, key, value)
+            h.write_as(&signer(writer), &mut hlc, 2000, key, ids(value))
                 .unwrap();
         }
         let thing = if row.name == "the thing has no runner" {

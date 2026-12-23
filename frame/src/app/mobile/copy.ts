@@ -193,15 +193,18 @@ export const copy = {
   pairInvalid: "That is not a pairing link for ro.",
   syncEnabled: "Sync history",
   syncNow: "Sync now",
-  unpair: "Unpair",
-  unpairConfirm: "Unpair this device? History stays on both devices.",
   startOver: "Start over",
   startOverConfirm:
-    "Start over unpairs this phone. It stops syncing until you pair it again. Your history stays on this phone.",
+    "Start over takes this phone out of your group for good. It stops syncing until you pair it again. Your history stays on this phone.",
   startedOver: "Started over. This phone is not paired now. Pair it again to sync.",
   groupChanged: "This phone's computer changed its group. Pair again.",
-  unpairConfirmSignIns:
-    "Unpair this device? History stays on both devices. Sign-ins on this device that wait for your Mac will be removed.",
+  /** This device's own row: unpairing leaves the group, for good. */
+  leave: "Leave",
+  leaveLabel: "Leave the group",
+  leaveConfirm:
+    "Leave the group? This device stops syncing and leaves for good. To come back, pair it again. History stays on this device.",
+  leaveConfirmSignIns:
+    "Leave the group? This device stops syncing and leaves for good. To come back, pair it again. History stays on this device. Sign-ins on this device that wait for your Mac will be removed.",
   syncedWith: (mac: string) => `Paired with ${mac}`,
   deviceNameHelp: "Your Mac and your other devices show this name.",
   deviceNameLabel: "Name",
@@ -533,8 +536,10 @@ export const copy = {
   householdThis: "This device",
   householdKeepsRooms: "Keeps your rooms",
   householdNotHeard: "Not heard from yet",
-  /** Under the list: the phone removes no other device. */
-  householdRemoveElsewhere: "Remove a device on one of your computers.",
+  householdFirst: "First computer",
+  /** Under another device: only the first computer removes it. */
+  removeOnFirst: (computer: string | null | undefined) =>
+    computer ? `Remove it on ${computer}.` : "Remove it on your first computer.",
   /** Under a computer this device was introduced to: it needed no new code. */
   knownThrough: (computer: string) => `Known through ${computer}`,
   /** A device's kind in words, from the word it says. */

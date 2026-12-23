@@ -102,6 +102,7 @@ fn answered_by(
     }
     answer(studio, &me("Studio"), device, body, clock).map_err(|error| match error {
         HouseholdError::Removed => SyncError::MacFailed(410),
+        HouseholdError::Outdated => SyncError::MacFailed(426),
         _ => SyncError::MacFailed(400),
     })
 }
@@ -144,9 +145,14 @@ impl Home {
         self.air.member_id().unwrap()
     }
 
+    /// The phone's id in the household: its key.
+    fn phone_id(&self) -> DeviceId {
+        self.kept.own_id().expect("the phone has exchanged")
+    }
+
     fn listed(&self) -> Vec<Row> {
         self.kept
-            .devices(&self.phone.device_id)
+            .devices()
             .into_iter()
             .map(|d| {
                 (
@@ -180,7 +186,7 @@ fn a_phone_names_itself_and_lists_every_device_with_the_keeper_first() {
         ]
     );
     // Studio now hears the phone's own words, and keeps them.
-    let phone = DeviceId::new(home.phone.device_id.as_str()).unwrap();
+    let phone = home.phone_id();
     let on_studio = read(&home.studio).unwrap().device(&phone).unwrap();
     assert_eq!(
         (on_studio.name.as_deref(), on_studio.kind.as_deref()),
@@ -191,9 +197,11 @@ fn a_phone_names_itself_and_lists_every_device_with_the_keeper_first() {
             .household_members()
             .unwrap()
             .get(&home.phone.device_id),
-        Some(&home.phone.device_id),
-        "a phone is the member it was linked as"
+        Some(&phone.to_string()),
+        "a phone is the member its key names"
     );
+    assert!(home.kept.is_member());
+    assert!(home.kept.devices()[0].first, "Studio is the first computer");
     // A name it never chose stays the computer's label.
     let mut plain = self::home();
     plain.phone_exchange(None).unwrap();
@@ -217,7 +225,7 @@ fn the_keeper_introduces_the_phone_to_the_other_computer_with_one_sealed_secret(
     assert_eq!(home.air_exchange(), Reach::Ok);
     let on_air = home.air.pair_secrets().unwrap();
     assert_eq!(on_air.len(), 1);
-    assert_eq!(on_air[0].device, home.phone.device_id);
+    assert_eq!(on_air[0].device, home.phone_id().as_str());
     assert_eq!(on_air[0].introduced_by, home.studio.member_id().unwrap());
     let on_phone = home.kept.known[0].clone();
     assert_eq!(on_phone.device, home.air_id());
@@ -241,6 +249,7 @@ fn the_keeper_introduces_the_phone_to_the_other_computer_with_one_sealed_secret(
     assert_eq!(home.studio.introductions().unwrap().len(), 1);
     // No phone is ever introduced to another phone, nor to Studio itself.
     let ipad = home.studio.add_device("iPad", 3).unwrap();
+    home.studio.note_model(&ipad.id, "iPad").unwrap();
     let mut ipad_kept = PhoneHousehold::default();
     let ipad_link = link_to(&home.studio, &ipad.id, &ipad.secret);
     exchange_by(
@@ -283,16 +292,12 @@ fn a_phone_takes_the_first_device_once_and_a_change_is_refused() {
         read(&home.studio).unwrap().trust().root.as_ref()
     );
     // Learned in the first answer, so its own records went at once.
-    assert!(read(&home.studio)
-        .unwrap()
-        .is_member(&hushall::DeviceId::new(&home.phone.device_id).unwrap()));
+    assert!(read(&home.studio).unwrap().is_member(&home.phone_id()));
+    assert!(held.whole());
 
     // As if Studio now named another first device.
-    let other = hushall::Signer::new(held.id.clone(), hushall::RecordKey::generate().unwrap());
-    home.kept.root = Some(hushall::Root {
-        id: held.id.clone(),
-        key: other.public(),
-    });
+    let other = hushall::Signer::of(hushall::RecordKey::generate().unwrap());
+    home.kept.root = Some(hushall::Root::of(other.public()));
     let before = home.kept.records.clone();
     assert!(matches!(
         home.phone_exchange(None),
@@ -306,22 +311,14 @@ fn a_phone_takes_the_first_device_once_and_a_change_is_refused() {
 }
 
 #[test]
-fn a_removal_on_any_device_ends_the_introduction_on_every_side() {
+fn a_removal_by_the_first_computer_ends_the_introduction_on_every_side() {
     // Air is removed on Studio: the phone forgets it at its next exchange.
     let mut home = home();
     home.air_exchange();
     home.phone_exchange(None).unwrap();
     home.air_exchange();
     assert_eq!(
-        remove(
-            &home.studio,
-            &me("Studio"),
-            &home.air_device,
-            &[],
-            &[],
-            &home.clock
-        )
-        .unwrap(),
+        remove(&home.studio, &me("Studio"), &home.air_device, &home.clock).unwrap(),
         RemoveOutcome::Done
     );
     assert!(home.studio.introductions().unwrap().is_empty());
@@ -329,27 +326,33 @@ fn a_removal_on_any_device_ends_the_introduction_on_every_side() {
     assert!(home.kept.known.is_empty());
     assert!(!home.listed().iter().any(|d| d.0 == text("Air")));
 
-    // The phone is removed on Air: Air forgets it at once, Studio at Air's
-    // next exchange, and the phone when Studio turns it away.
+    // The phone is removed on Studio: Studio forgets it at once, Air at its
+    // next exchange, and the phone when Studio turns it away. Air, which
+    // is not the first computer, removes no one.
     let mut home = self::home();
     home.air_exchange();
     home.phone_exchange(None).unwrap();
     home.air_exchange();
+    assert_eq!(home.air.pair_secrets().unwrap().len(), 1);
+    let phone = home.phone_id();
+    assert_eq!(
+        remove(&home.air, &me("Air"), phone.as_str(), &home.clock).unwrap(),
+        RemoveOutcome::NotFirst
+    );
     assert_eq!(
         remove(
-            &home.air,
-            &me("Air"),
+            &home.studio,
+            &me("Studio"),
             &home.phone.device_id,
-            &[],
-            &[],
             &home.clock
         )
         .unwrap(),
         RemoveOutcome::Done
     );
-    assert!(home.air.pair_secrets().unwrap().is_empty());
-    assert_eq!(home.air_exchange(), Reach::Ok);
     assert!(home.studio.introductions().unwrap().is_empty());
+    assert_eq!(home.air_exchange(), Reach::Ok);
+    assert!(home.air.pair_secrets().unwrap().is_empty());
+    assert!(read(&home.air).unwrap().is_removed(&phone));
     assert!(matches!(
         home.phone_exchange(None),
         Err(SyncError::Unauthorized)
@@ -363,7 +366,7 @@ fn an_introduction_opens_only_for_its_side_from_its_introducer() {
     home.air_exchange();
     home.phone_exchange(None).unwrap();
     let household = home.kept.household();
-    let own = DeviceId::new(home.phone.device_id.as_str()).unwrap();
+    let own = home.phone_id();
     let studio = DeviceId::new(home.studio.member_id().unwrap()).unwrap();
     let air = DeviceId::new(home.air_id()).unwrap();
     let made = home.studio.introductions().unwrap().remove(0);
@@ -427,7 +430,7 @@ fn a_phone_with_its_clock_off_learns_the_time_and_is_heard() {
     home.phone_clock.0.set(NOW_MS + 600_000);
     home.phone_exchange(Some("Pocket")).unwrap();
     assert_eq!(home.kept.offset_secs, -600);
-    let phone = DeviceId::new(home.phone.device_id.as_str()).unwrap();
+    let phone = home.phone_id();
     assert_eq!(
         read(&home.studio)
             .unwrap()
@@ -449,10 +452,8 @@ fn a_kept_file_reads_back_and_a_file_from_before_reads_as_empty() {
     let text = serde_json::to_string(&home.kept).unwrap();
     let back: PhoneHousehold = serde_json::from_str(&text).unwrap();
     assert_eq!(back, home.kept);
-    assert_eq!(
-        back.devices(&home.phone.device_id),
-        home.kept.devices(&home.phone.device_id)
-    );
+    assert_eq!(back.devices(), home.kept.devices());
+    assert_eq!(back.own_id(), home.kept.own_id());
     assert_eq!(
         serde_json::from_str::<PhoneHousehold>("{}").unwrap(),
         PhoneHousehold::default()
@@ -489,11 +490,70 @@ fn a_phone_paired_before_the_computer_was_updated_joins_with_no_new_pairing() {
         &mut |body, _| answered_by(&studio, &clock, &paired.id, NOW, body),
     )
     .unwrap();
-    let listed = kept.devices(&paired.id);
+    let listed = kept.devices();
     assert_eq!(listed.len(), 2, "{listed:?}");
-    assert!(listed[0].keeps_rooms && listed[1].this_device);
+    assert!(listed[0].keeps_rooms && listed[0].first && listed[1].this_device);
     assert_eq!(listed[1].name.as_deref(), Some("Pocket"));
+    assert!(
+        kept.is_member(),
+        "admitted at its first call, no new pairing"
+    );
+    assert_eq!(
+        studio.household_members().unwrap().get(&paired.id),
+        Some(&kept.own_id().unwrap().to_string())
+    );
     assert_eq!(household::linked_computers(&studio).unwrap().len(), 0);
+}
+
+/// A phone that took part before a device's id was its key holds a first
+/// device named the old way (an id that is not its key), records of the old
+/// kind and introductions by old ids. Its computer, updated, names its first
+/// computer the new way: the phone takes it with no new pairing, and what
+/// it held from before is dropped.
+#[test]
+fn a_phone_file_from_before_takes_the_new_first_computer_with_no_new_pairing() {
+    let studio = Sidecar::in_memory().unwrap();
+    let paired = studio.add_device("iPhone", 1).unwrap();
+    studio
+        .save_presence(&paired.id, Some("iPhone"), &Presence::default(), NOW)
+        .unwrap();
+    let link = link_to(&studio, &paired.id, &paired.secret);
+    let clock = Fixed(Cell::new(NOW_MS));
+    let old_key = hushall::Signer::of(hushall::RecordKey::generate().unwrap()).public();
+    let mut kept = PhoneHousehold {
+        root: Some(hushall::Root {
+            id: hushall::DeviceId::new("old-random-id").unwrap(),
+            key: old_key,
+        }),
+        records: vec![
+            json!({"key": "device/old-random-id/joined", "value": {"key": "x", "kind": "mac", "admits": true}}),
+        ],
+        ..PhoneHousehold::default()
+    };
+    kept.known.push(Known {
+        device: "old-mac-id".into(),
+        id: "intro-1".into(),
+        by: "old-random-id".into(),
+        secret: "c2VjcmV0".into(),
+        at: NOW,
+    });
+    exchange_by(
+        &link,
+        &mut kept,
+        PhoneMe {
+            kind: Some("iPhone"),
+            name: Some("Pocket"),
+        },
+        &clock,
+        &mut |body, _| answered_by(&studio, &clock, &paired.id, NOW, body),
+    )
+    .unwrap();
+    assert!(kept.root.as_ref().is_some_and(hushall::Root::whole));
+    assert!(kept.is_member(), "admitted, no new pairing");
+    assert!(
+        kept.known.is_empty(),
+        "introductions by old ids are dropped"
+    );
 }
 
 /// The verifier's third finding, second half: a phone that says it is a
@@ -504,9 +564,9 @@ fn a_phone_that_calls_itself_a_mac_stays_a_phone() {
     let mut home = home();
     assert_eq!(home.air_exchange(), Reach::Ok);
     home.phone_exchange(None).unwrap();
-    let phone = DeviceId::new(home.phone.device_id.as_str()).unwrap();
+    let phone = home.phone_id();
     // It signs a kind of its own, with its own key.
-    let mut own = home.kept.household_as(phone.as_str());
+    let mut own = home.kept.household_signing();
     let mut hlc = hushall::Hlc::after(own.records().map(|r| &r.at));
     let said = own
         .write(
@@ -530,4 +590,121 @@ fn a_phone_that_calls_itself_a_mac_stays_a_phone() {
     assert!(!household::linked_computers(&home.studio)
         .unwrap()
         .contains_key(&home.phone.device_id));
+}
+
+/// A phone leaves by itself: it writes its own leave and sends it in one
+/// exchange. The first computer lists it as gone, by its own choice, and
+/// turns its link away; it is never a member again.
+#[test]
+fn a_phone_that_leaves_is_listed_as_gone_by_the_first_computer() {
+    let mut home = home();
+    home.air_exchange();
+    home.phone_exchange(Some("Pocket")).unwrap();
+    home.air_exchange();
+    let phone = home.phone_id();
+    assert!(home.kept.is_member() && !home.kept.leaving());
+    let (studio, clock, phone_clock) = (&home.studio, &home.clock, &home.phone_clock);
+    let device = home.phone.device_id.clone();
+    leave_by(
+        &home.phone,
+        &mut home.kept,
+        PhoneMe::default(),
+        phone_clock,
+        &mut |body, offset| {
+            let now = i64::try_from(phone_clock.wall_ms() / 1000).unwrap() + offset;
+            answered_by(studio, clock, &device, now, body)
+        },
+    )
+    .unwrap();
+    assert!(home.kept.leaving() && !home.kept.is_member());
+    let on_studio = read(&home.studio).unwrap();
+    assert!(on_studio.is_removed(&phone) && !on_studio.is_member(&phone));
+    let gone = household::gone(&home.studio).unwrap();
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0].id, phone.as_str());
+    assert!(gone[0].left, "it left by itself");
+    assert_eq!(
+        gone[0].kind.as_deref(),
+        Some("iphone"),
+        "a kind this build knows"
+    );
+    assert_eq!(gone[0].name.as_deref(), Some("Pocket"));
+    assert!(
+        !home
+            .studio
+            .devices()
+            .unwrap()
+            .iter()
+            .any(|d| d.id == home.phone.device_id),
+        "Studio no longer answers it"
+    );
+    assert!(home.studio.introductions().unwrap().is_empty());
+    // Air learns it at its next exchange and drops the secret it held.
+    assert_eq!(home.air_exchange(), Reach::Ok);
+    assert!(read(&home.air).unwrap().is_removed(&phone));
+    assert!(home.air.pair_secrets().unwrap().is_empty());
+    // It leaves once: a second leave writes nothing.
+    let before = home.kept.records.clone();
+    leave_by(
+        &home.phone,
+        &mut home.kept,
+        PhoneMe::default(),
+        &home.phone_clock,
+        &mut |_, _| panic!("a phone that left calls no one to leave again"),
+    )
+    .unwrap();
+    assert_eq!(home.kept.records, before);
+}
+
+/// A phone paired with a computer that is not the first one syncs with it
+/// as before, and is no member: nothing admits it, it writes nothing, and
+/// a leave sends nothing.
+#[test]
+fn a_phone_paired_with_a_computer_that_is_not_first_is_no_member_and_writes_nothing() {
+    let home = home();
+    assert_eq!(home.air_exchange(), Reach::Ok);
+    let paired = home.air.add_device("iPhone", 3).unwrap();
+    home.air.note_model(&paired.id, "iPhone").unwrap();
+    let link = link_to(&home.air, &paired.id, &paired.secret);
+    let mut kept = PhoneHousehold::default();
+    let air_clock = &home.clock;
+    let mut send = |body: &[u8], _: i64| {
+        answer(&home.air, &me("Air"), &paired.id, body, air_clock).map_err(|error| match error {
+            HouseholdError::Removed => SyncError::MacFailed(410),
+            _ => SyncError::MacFailed(400),
+        })
+    };
+    exchange_by(
+        &link,
+        &mut kept,
+        PhoneMe {
+            kind: Some("iPhone"),
+            name: Some("Pocket"),
+        },
+        air_clock,
+        &mut send,
+    )
+    .unwrap();
+    let own = kept.own_id().unwrap();
+    assert!(!kept.is_member() && !kept.leaving());
+    assert!(kept.root.as_ref().is_some_and(hushall::Root::whole));
+    let on_air = read(&home.air).unwrap();
+    assert!(!on_air.was_admitted(&own), "Air admits no one");
+    assert!(
+        !on_air.records().any(|record| record.at.by == own),
+        "the phone wrote nothing"
+    );
+    assert!(home.air.introductions().unwrap().is_empty());
+    // The phone lists the household as Air holds it, not itself.
+    assert!(!kept.devices().iter().any(|d| d.this_device));
+    let before = kept.records.clone();
+    leave_by(
+        &link,
+        &mut kept,
+        PhoneMe::default(),
+        air_clock,
+        &mut |_, _| panic!("a phone that is no member sends no leave"),
+    )
+    .unwrap();
+    assert_eq!(kept.records, before, "nothing written");
 }

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use hushall::sim::{Rng, SimClock, SimLink, SimNet};
-use hushall::testkit::{public, Kit};
+use hushall::testkit::{id, Kit};
 use hushall::{DeviceField, DeviceId, Household, Key, Member, Thing, EXCHANGE_PATH};
 use serde_json::{json, Value};
 
@@ -19,10 +19,6 @@ struct Device {
     clock: Rc<SimClock>,
     link: SimLink,
     computer: bool,
-}
-
-fn id(text: &str) -> DeviceId {
-    DeviceId::new(text).unwrap()
 }
 
 fn things() -> [Thing; 2] {
@@ -156,9 +152,7 @@ fn run(seed: u64) -> String {
                 &*studio.clock,
                 Key::Device(device.clone(), DeviceField::Joined),
                 json!({
-                    "key": public(device.as_str()),
-                    "kind": if device.as_str() == "iphone" { "iphone" } else { "mac" },
-                    "admits": device.as_str() != "iphone",
+                    "kind": if *device == id("iphone") { "iphone" } else { "mac" },
                 }),
             )
             .unwrap();

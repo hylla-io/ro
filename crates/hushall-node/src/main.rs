@@ -1,12 +1,15 @@
 //! `hushall-node`: one household member, for benches. Never shipped.
 //!
 //! ```text
-//! hushall-node --id ID --control ADDR --state DIR [--listen ADDR] [--loopback]
+//! hushall-node --id NAME --control ADDR --state DIR [--listen ADDR] [--loopback]
 //!              [--clock-offset-ms N] [--lease-ms N] [--step-ms N] [--tick-ms N]
 //!              [--call-timeout-ms N] [--probe-timeout-ms N]
-//!              [--ability WORD]... [--peer ID=HOST:PORT]...
+//!              [--ability WORD]... [--peer KEY-ID=HOST:PORT]...
 //! hushall-node ctl --state DIR PATH        (the body on stdin; the answer on stdout)
 //! ```
+//!
+//! `--id` is the node's name, for the bench's logs; its id in the household
+//! is its record key, made in its folder. A peer is named by that id.
 //!
 //! Once listening it prints one line of JSON, `{"listen":…,"control":…}`,
 //! and runs until it is stopped.
@@ -52,7 +55,7 @@ fn number<T: std::str::FromStr>(text: &str, flag: &str) -> Result<T, String> {
 fn parse(args: &[String]) -> Result<Config, String> {
     let ms = Duration::from_millis;
     let mut config = Config {
-        id: DeviceId::new("node").map_err(|e| e.to_string())?,
+        name: String::new(),
         listen: None,
         control: SocketAddr::from(([127, 0, 0, 1], 0)),
         state: PathBuf::new(),
@@ -72,7 +75,9 @@ fn parse(args: &[String]) -> Result<Config, String> {
         let flag = args[i].as_str();
         match flag {
             "--id" => {
-                config.id = DeviceId::new(value(args, &mut i, flag)?).map_err(|e| e.to_string())?;
+                let name = value(args, &mut i, flag)?;
+                DeviceId::new(name).map_err(|e| format!("--id {name}: {e}"))?;
+                config.name = name.to_owned();
                 id = true;
             }
             "--listen" => config.listen = Some(number(value(args, &mut i, flag)?, flag)?),
@@ -177,7 +182,7 @@ mod tests {
             "--id air --state /s --listen 127.0.0.1:0 --loopback --clock-offset-ms -600000 --lease-ms 2000 --peer studio=studio:7700 --ability gpu",
         ))
         .unwrap();
-        assert_eq!(config.id.as_str(), "air");
+        assert_eq!(config.name, "air");
         assert_eq!(config.clock_offset_ms, -600_000);
         assert_eq!(config.lease, Duration::from_secs(2));
         assert_eq!(config.rule, PeerRule::TailnetOrLoopback);

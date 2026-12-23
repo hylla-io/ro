@@ -1,5 +1,5 @@
 use ro_sync::household::hushall::{
-    DeviceField, DeviceId, Hlc, Household, Key, RecordKey, Root, Signer, Trust,
+    DeviceField, Hlc, Household, Key, RecordKey, Root, Signer, Trust,
 };
 use serde_json::json;
 
@@ -12,6 +12,7 @@ struct FakeMac {
     offers: bool,
     hellos: usize,
     exchanges: usize,
+    leaves: usize,
     fails: Option<SyncError>,
 }
 
@@ -22,6 +23,7 @@ impl FakeMac {
             offers,
             hellos: 0,
             exchanges: 0,
+            leaves: 0,
             fails: None,
         }
     }
@@ -49,37 +51,31 @@ impl HouseholdMac for FakeMac {
             }
             return Err(error);
         }
-        // Studio signs, as the household's first device; the phone's key
-        // is one Studio learned from it.
-        let studio = DeviceId::new("studio").unwrap();
-        let signer = Signer::new(studio.clone(), RecordKey::generate().unwrap());
-        let root = Root {
-            id: studio.clone(),
-            key: signer.public(),
-        };
+        // my-mac signs, as the group's first computer, and admits the
+        // phone by the key it sent: its id.
+        let signer = Signer::of(RecordKey::generate().unwrap());
+        let studio = signer.id().clone();
+        let root = Root::of(signer.public());
         let mut household = Household::trusting(Trust {
             label: ro_sync::auth::SCHEME.record_label,
             root: Some(root.clone()),
             signer: Some(signer.clone()),
             families: ro_sync::household::key_sets::FAMILIES,
-            removal: ro_sync::household::REMOVAL,
             guarded: ro_sync::household::GUARDED,
         });
         let mut hlc = Hlc::default();
-        for (device, kind) in [("studio", "mac"), ("phone", "iPhone")] {
-            let id = DeviceId::new(device).unwrap();
-            let key = if device == "studio" {
-                signer.public()
-            } else {
-                Signer::new(id.clone(), RecordKey::generate().unwrap()).public()
-            };
+        let phone = kept.made_id()?;
+        for (id, device, kind) in [
+            (studio.clone(), "my-mac", "mac"),
+            (phone, "my-phone", "iPhone"),
+        ] {
             household
                 .write(
                     &studio,
                     &mut hlc,
                     5,
                     Key::Device(id.clone(), DeviceField::Joined),
-                    json!({"key": key, "kind": kind, "admits": device == "studio"}),
+                    json!({ "kind": kind }),
                 )
                 .unwrap();
             household
@@ -101,6 +97,11 @@ impl HouseholdMac for FakeMac {
             kept: 4,
             introduced: 0,
         })
+    }
+
+    fn leave(&mut self, _: &mut PhoneHousehold, _: PhoneMe<'_>) -> Result<(), SyncError> {
+        self.leaves += 1;
+        Ok(())
     }
 }
 
@@ -127,7 +128,7 @@ fn an_old_mac_is_never_sent_a_household_call_and_its_hello_is_read_again_hourly(
     let later = start + RECHECK_AFTER + Duration::from_secs(1);
     assert!(service.sync(&mut mac, me(), later).unwrap().is_some());
     assert_eq!((mac.hellos, mac.exchanges), (2, 1));
-    assert!(service.devices("mac_1", "phone", |_| None).len() == 2);
+    assert!(service.devices("mac_1", |_| None).len() == 2);
 }
 
 #[test]
@@ -143,9 +144,10 @@ fn a_new_mac_is_asked_each_run_and_the_copy_survives_a_restart() {
         (1, 2),
         "the hello is read once"
     );
-    let seen = |id: &str| (id == "phone").then_some(1_800_000_000);
-    let listed = service.devices("mac_1", "phone", seen);
-    let again = HouseholdService::open(dir.path()).devices("mac_1", "phone", seen);
+    let phone = lock(&service.inner).saved.household.own_id().unwrap();
+    let seen = |id: &str| (id == phone.as_str()).then_some(1_800_000_000);
+    let listed = service.devices("mac_1", seen);
+    let again = HouseholdService::open(dir.path()).devices("mac_1", seen);
     assert_eq!(listed, again);
     assert_eq!(
         listed
@@ -158,12 +160,17 @@ fn a_new_mac_is_asked_each_run_and_the_copy_survives_a_restart() {
             ))
             .collect::<Vec<_>>(),
         [
-            (Some("phone"), Some("iPhone"), true, Some(1_800_000_000)),
-            (Some("studio"), Some("mac"), false, None),
+            (Some("my-phone"), Some("iPhone"), true, Some(1_800_000_000)),
+            (Some("my-mac"), Some("mac"), false, None),
         ]
     );
+    assert_eq!(
+        listed.iter().map(|d| d.first).collect::<Vec<_>>(),
+        [false, true],
+        "my-mac is the first computer"
+    );
     // Paired with another Mac now: the old copy is not shown, nor used.
-    assert!(service.devices("mac_2", "phone", seen).is_empty());
+    assert!(service.devices("mac_2", seen).is_empty());
 }
 
 #[test]
@@ -188,15 +195,15 @@ fn a_failed_exchange_keeps_the_copy_and_being_turned_away_is_kept() {
     let mut mac = FakeMac::new(true);
     let now = Instant::now();
     service.sync(&mut mac, me(), now).unwrap();
-    let before = service.devices("mac_1", "phone", |_| None);
+    let before = service.devices("mac_1", |_| None);
     mac.fails = Some(SyncError::Unreachable);
     assert!(service.sync(&mut mac, me(), now).is_err());
-    assert_eq!(service.devices("mac_1", "phone", |_| None), before);
+    assert_eq!(service.devices("mac_1", |_| None), before);
     mac.fails = Some(SyncError::Unauthorized);
     assert!(service.sync(&mut mac, me(), now).is_err());
-    assert_eq!(service.devices("mac_1", "phone", |_| None), before);
+    assert_eq!(service.devices("mac_1", |_| None), before);
     service.forget();
-    assert!(service.devices("mac_1", "phone", |_| None).is_empty());
+    assert!(service.devices("mac_1", |_| None).is_empty());
 }
 
 /// A Mac now in another group: the run says the phone must pair again, the
@@ -208,13 +215,30 @@ fn a_mac_in_another_group_is_said_and_the_list_stays() {
     let now = Instant::now();
     service.sync(&mut mac, me(), now).unwrap();
     assert!(!service.group_changed());
-    let before = service.devices("mac_1", "phone", |_| None);
+    let before = service.devices("mac_1", |_| None);
     mac.fails = Some(SyncError::GroupChanged);
     assert!(service.sync(&mut mac, me(), now).is_err());
     assert!(service.group_changed());
-    assert_eq!(service.devices("mac_1", "phone", |_| None), before);
+    assert_eq!(service.devices("mac_1", |_| None), before);
     service.sync(&mut mac, me(), now).unwrap();
     assert!(!service.group_changed());
+}
+
+/// Unpairing leaves the group first, with the Mac whose copy this phone
+/// holds; a phone that never took part with that Mac sends nothing.
+#[test]
+fn unpairing_sends_the_leave_to_the_mac_the_copy_came_from() {
+    let service = HouseholdService::in_memory();
+    let mut mac = FakeMac::new(true);
+    service.leave(&mut mac, me()).unwrap();
+    assert_eq!(mac.leaves, 0, "no copy yet");
+    service.sync(&mut mac, me(), Instant::now()).unwrap();
+    let mut other = FakeMac::new(true);
+    other.id = "mac_2";
+    service.leave(&mut other, me()).unwrap();
+    assert_eq!(other.leaves, 0, "another Mac");
+    service.leave(&mut mac, me()).unwrap();
+    assert_eq!(mac.leaves, 1);
 }
 
 /// The verifier's fifth finding: a household at its caps (every device
@@ -224,7 +248,7 @@ fn a_mac_in_another_group_is_said_and_the_list_stays() {
 #[test]
 fn a_household_at_its_caps_fits_the_file() {
     use ro_sync::household::hushall::{
-        MAX_BYTES_PER_WRITER, MAX_KEY_BYTES, MAX_MEMBERS, MAX_VALUE_BYTES,
+        MAX_BYTES_PER_WRITER, MAX_KEY_BYTES, MAX_LEDGER_RECORDS, MAX_MEMBERS, MAX_VALUE_BYTES,
     };
     let record = |writer: usize, n: usize| {
         let key = format!("{n:08}{}", "k".repeat(MAX_KEY_BYTES - 8));
@@ -242,8 +266,9 @@ fn a_household_at_its_caps_fits_the_file() {
     for writer in 0..MAX_MEMBERS {
         records.extend((0..per_writer).map(|n| record(writer, n)));
     }
-    // Every admission and removal, kept whatever the bound.
-    records.extend((0..2 * MAX_MEMBERS).map(|n| record(MAX_MEMBERS, n)));
+    // Who belongs, kept whatever the bound: every admission, removal and
+    // leave, and the last name of each device gone.
+    records.extend((0..MAX_LEDGER_RECORDS).map(|n| record(MAX_MEMBERS, n)));
     let count = records.len();
     let saved = Saved {
         mac: Some("m".repeat(64)),

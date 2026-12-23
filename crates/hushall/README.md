@@ -11,18 +11,17 @@ An application brings the network and the time in through two small traits, `Tra
 - `Household`: the record every device keeps a full copy of.
   Each `Record` sets one `Key` and carries a `Stamp` from a hybrid clock (`Hlc`).
   For each key the newest valid record wins, so copies merge in any order and end alike.
-  Every record is signed (Ed25519) by its writer; a copy keeps only records signed with the key their writer was admitted with.
-  Admission is the root of trust: the first device admits itself, and an admitted computer admits the others, each with its key and kind (`Admit`, `Trust`, `Root`, `Signer`).
-  A device alone writes its own name, kind, abilities and addresses; only its admitter writes its label; only the giver writes a grant.
-  Each device has a fixed place by its admission (the first device first, then by admission stamp; one admitted by another is always after it).
-  One rule, `may_remove`, decides removals under a policy the application sets in its `Trust` (`Removal`): only a device that may admit removes another (anyone may remove itself); with `OlderRemovesNewer` (the default) a removal counts only from the device itself or from a device that stands and is before it, so the first device is removed only by itself and is never locked out; with `AnyRemovesAny` any device that may admit removes any other.
-  A removal counts only while its remover stands, whatever the order records arrive in and whatever its stamp; to keep a device removed after its remover goes, a senior writes its own removal. A key belongs to one standing device. A `renewed` record gives a kept computer back the right to admit, or, from a device senior to a gone adder, brings back what that adder had added; `absent` lists every device that does not stand, with why.
-  What a removed device admitted goes with it, and so on down, unless a device that stands admitted the same device with the same key; `hangs_on` lists them so an application can ask its person which to keep.
-  A removed device stays removed, and its key is never admitted again; what a removed or voided writer wrote no longer counts.
-  Each exchange carries a digest per writer, so a copy missing a record under what it has seen gets it again.
-  The signature covers the household's id (the first device's key), so a record from another group counts for nothing; a value with a number that is not whole is refused.
-  A guarded runner (`Trust::guarded`) moves only by the device it names or one before that.
-  Copies are bounded per writer only: each writer's deciding admissions and removals, then its newest records up to `MAX_PER_WRITER` and `MAX_BYTES_PER_WRITER`; one writer's flood takes no one else's place.
+  Every record is signed (Ed25519) by its writer, and a device's id is its public key, so a signature checks against the id itself (`Signer::of`, `DeviceId::of_key`).
+  The household's id is its first computer's id (`Root`); every signature covers it, so a record from another group counts for nothing.
+  One rule decides who belongs: the first computer admits each device (`Admit`, with its kind) and removes it; a device may leave by itself; nothing else changes who belongs.
+  Who stands is the first computer and every device it admitted that was not removed and did not leave: a pure function of the records a copy holds, in any order.
+  Removing and leaving are for good: a device comes back only under a new key, as a new device. The first computer is never removed; when it is lost, the others start over.
+  At most `MAX_ADMITTED` devices are ever admitted.
+  A device alone writes its own name, abilities and addresses; only the first computer writes a label; only the giver writes a grant; any member writes the shared choices.
+  A guarded runner (`Trust::guarded`) is named only by the first computer or by the computer it names.
+  Records from a device that does not stand count for nothing: from a key no admission names they wait in a small bounded room, from a device gone they are dropped. `gone` lists the devices that left or were removed, with the last name each gave itself.
+  Copies are bounded per writer that stands: its newest records up to `MAX_PER_WRITER` and `MAX_BYTES_PER_WRITER`; one writer's flood takes no one else's place.
+  Each exchange carries who belongs first and whole when it differs (`ledger`, at most `MAX_LEDGER_BYTES`), then a digest per writer, so a copy missing a record under what it has seen gets it again; no message passes `MAX_MESSAGE_BYTES`.
 - `Thing`: something a computer runs, as `{kind, id}`. The kind is the application's word.
 - An assignment: each thing's runner, and where it goes when the runner is away (`Fallback`: the usual order, none, or an order of its own).
 - Grants: whether one computer lets another device start work on it.
@@ -52,7 +51,7 @@ cargo test --manifest-path crates/hushall/Cargo.toml --no-default-features
 cargo test --manifest-path crates/hushall/Cargo.toml --all-features
 ```
 
-The first runs the unit tests: the merge laws over 1,000 seeds with forged, admitting and removing writers, the attacks on the record (forged writer, forged grant, relabel, ghost device, removals by newer devices, mutual removals, replay, floods, records from another group), the first device standing over 1,500 generated sets of lying records under each removal policy, a generated world of 4 to 5 devices with liars at every rank under both policies (300 seeds by default plus fixed seeds, 30,000 in the ignored `thirty_thousand_generated_worlds_hold`, run with `--release -- --ignored`), with removed and voided devices that keep writing removals, self-removal, key squatting, bring back and late arrival through a relay, the signing vectors, the decision table of `choose`, the lease cases.
+The first runs the unit tests: who stands as a table; only the first computer writes membership; forged and replayed records, records from another group, kind lying, the authority of each data record, a member's flood, keys from outside waiting bounded, the size of who belongs; the property that, for any set of records signed by keys other than the first computer's, who stands is what the first computer's records and valid leaves say, and no device that stands changes but one that left (300 generated worlds by default plus fixed seeds, 30,000 in the ignored `thirty_thousand_generated_worlds_hold`, run with `--release -- --ignored`; liars hold one to three keys that stand and any number from outside, flood, stamp anywhere, copy, reorder, regroup and restart); a message never passing its bound under a flooding liar; two copies converging in a few rounds with an idle exchange near nothing; the signing vectors; the decision table of `choose`; the lease cases.
 The second adds the simulation: three computers and a phone that converge after partitions, over 200 seeds, and a run that starts again on the next computer while its runner sleeps.
 Each takes a few seconds, most of it compiling.
 

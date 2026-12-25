@@ -3,9 +3,13 @@
 //! [`choose`] is a total function of plain data: the household record, what
 //! the asking device knows of each computer right now ([`Liveness`]) and what
 //! the work needs. It tries the thing's runner, then its fallback order, and
-//! takes the first computer that is a member, is awake, has what the work
-//! needs and lets the asker start work on it. Every computer it passed over
-//! comes back with the reason, so the person can be told.
+//! takes the first computer that is a member, lets the asker start work on
+//! it, is one the asker lets its work go to, is awake and has what the work
+//! needs. Only then are its abilities weighed: what a computer says it can
+//! do never makes it chosen on its own. The runner and the order are the
+//! asker's own, or the first computer's ([`Household::assignment_for`]).
+//! Every computer it passed over comes back with the reason, so the person
+//! can be told.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,6 +50,8 @@ pub enum Unavailable {
     NotHeard,
     /// It does not let the asker start work on it.
     NotAllowed,
+    /// The asker does not let its work go to it ([`crate::Key::Send`]).
+    NotSent,
     /// It lacks something the work needs (the first one missing).
     Missing(String),
 }
@@ -99,8 +105,9 @@ pub struct Ask<'a> {
 }
 
 /// The computer that serves `ask` now: the runner, else the first good
-/// computer in the fallback order (the thing's own, or the person's usual
-/// one). Each computer is tried once, in order.
+/// computer in the fallback order (the thing's own, or the usual one), as
+/// the asker or the first computer wrote them. Each computer is tried once,
+/// in order.
 pub fn choose(
     household: &Household,
     ask: Ask<'_>,
@@ -113,11 +120,11 @@ pub fn choose(
         return Err(NoRunner::AskerUnknown);
     }
     let assignment = household
-        .assignment(ask.thing)
+        .assignment_for(ask.thing, ask.asker)
         .ok_or(NoRunner::Unassigned)?;
     let order = match &assignment.fallback {
         Fallback::None => Vec::new(),
-        Fallback::Usual => household.usual(),
+        Fallback::Usual => household.usual(ask.asker),
         Fallback::Order(order) => order.clone(),
     };
     let mut tried: Vec<(DeviceId, Unavailable)> = Vec::new();
@@ -157,6 +164,9 @@ fn unavailable(
     }
     if !household.granted(device, ask.asker) {
         return Some(Unavailable::NotAllowed);
+    }
+    if !household.sends(ask.asker, device) {
+        return Some(Unavailable::NotSent);
     }
     match live.live(device) {
         None => Some(Unavailable::NotHeard),

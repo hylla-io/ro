@@ -33,6 +33,7 @@ impl Book {
             signer: None,
             families: crate::household::key_sets::FAMILIES,
             guarded: crate::household::GUARDED,
+            heavy: crate::household::HEAVY,
         });
         Self {
             household,
@@ -67,6 +68,24 @@ impl Book {
         let signer = self.signer(by);
         self.household
             .write_as(&signer, &mut self.hlc, self.at, key, value)
+    }
+
+    /// Writes as `by` even past its bounds, as a build that does not refuse
+    /// would: signed and merged, so the household keeps what its rules let
+    /// it keep.
+    pub(crate) fn put_past_bounds(&mut self, by: &str, key: Key, value: Value) -> &mut Self {
+        self.at += 1;
+        let signer = self.signer(by);
+        let root = self
+            .household
+            .trust()
+            .root
+            .clone()
+            .expect("a book has a root");
+        let at = self.hlc.stamp(self.at, signer.id());
+        let record = signer.sign(crate::auth::SCHEME.record_label, &root.key, key, value, at);
+        self.household.merge([record]);
+        self
     }
 
     /// A device the first computer admitted (or the first computer

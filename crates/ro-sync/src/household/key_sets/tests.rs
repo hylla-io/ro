@@ -142,7 +142,7 @@ fn the_household_reads_its_sets_by_name_and_forgets_removed_ones() {
     book.set("air", "s2", "Work keys", openai())
         .set("mac", "s1", "home keys", json!({ "providers": [] }))
         .set("mac", "s3", "Gone", openai())
-        .put("air", set_key("s3", "removed"), json!(true))
+        .put("mac", set_key("s3", "removed"), json!(true))
         // A name no person could read, and a set with no name, are not read.
         .put("mac", set_key("s4", "name"), json!("two\nlines"))
         .put("mac", set_key("s5", "providers"), openai())
@@ -368,6 +368,14 @@ fn a_rooms_set_is_a_need_and_a_computer_without_its_keys_is_passed_over() {
             Key::Grant {
                 by: id("air"),
                 to: id("mac"),
+            },
+            json!(true),
+        )
+        .put(
+            "mac",
+            Key::Send {
+                by: id("mac"),
+                to: id("air"),
             },
             json!(true),
         )
@@ -970,9 +978,10 @@ mod bounds {
         for n in 0..500 {
             book.room_keys(&room(n), "s1");
         }
-        // Keys a later build may add, under no family: still capped.
+        // Keys a later build may add, under no family: this build refuses
+        // them past their bound; one that does not refuse is still capped.
         for n in 0..200 {
-            book.put("mac", Key::Other(format!("later/{n}")), json!(n));
+            book.put_past_bounds("mac", Key::Other(format!("later/{n}")), json!(n));
         }
         let mut copy = Household::trusting(book.household.trust().clone());
         copy.merge(book.household.since(&Seen::default()));
@@ -994,10 +1003,10 @@ mod bounds {
         }
     }
 
-    /// The verifier's third round, finding 8: this computer never lets a
-    /// room's set go without a word. Past its bound, the oldest record that
-    /// names no set goes; when all of them name one, the choice is refused,
-    /// and once one room goes back to this computer's keys, it is taken.
+    /// This computer never lets a room's set go without a word: past its
+    /// bound, a choice for one more room is refused at the edit, with the
+    /// bound, and every room keeps its set. Once one room goes back to this
+    /// computer's keys, its record says nothing and gives its place.
     #[test]
     fn this_computer_refuses_a_room_past_its_bound_and_loses_none() {
         let (sidecar, _, _) = sidecar_two();
@@ -1027,6 +1036,30 @@ mod bounds {
         assert!(room_set(&read, &room(7)).is_none());
     }
 
+    /// A computer that made as many sets as it may over time is told so at
+    /// the edit, and each set it made can still be removed: nothing it wrote
+    /// before is let go.
+    #[test]
+    fn a_computer_makes_only_so_many_sets_over_time_and_can_always_remove_them() {
+        let (sidecar, _, _) = sidecar_two();
+        let clock = sidecar_clock();
+        let mut last = String::new();
+        for n in 0..MAX_SETS_TOUCHED {
+            last = add(&sidecar, &me(), &format!("Set {n}"), &clock).unwrap();
+            if n + 1 < MAX_SETS_TOUCHED {
+                remove(&sidecar, &me(), &last, &clock).unwrap();
+            }
+        }
+        assert!(matches!(
+            add(&sidecar, &me(), "One more", &clock),
+            Err(KeySetError::Full)
+        ));
+        rename(&sidecar, &me(), &last, "Renamed", &clock).unwrap();
+        remove(&sidecar, &me(), &last, &clock).unwrap();
+        let read = Household::load(&sidecar).unwrap();
+        assert_eq!(removed(&read).len(), MAX_SETS_TOUCHED);
+    }
+
     /// Only a writer that does not refuse (another build, or a liar) goes
     /// past its own bound; its own oldest go, no one else's.
     #[test]
@@ -1035,7 +1068,7 @@ mod bounds {
         book.set("mac", "s1", "Work keys", openai());
         let over = ROOM_RECORDS_PER_WRITER + 3;
         for n in 0..over {
-            book.room_keys(&room(n), "s1");
+            book.put_past_bounds("mac", room_key(&room(n)).unwrap(), json!("s1"));
         }
         let rooms = book
             .household
@@ -1052,6 +1085,155 @@ mod bounds {
             set(&book.household, "s1").is_some(),
             "another family is not touched"
         );
+    }
+
+    /// ro's own largest writer, the first computer, at every limit of its
+    /// own: 256 devices admitted, each labelled, granted and sent to; 64
+    /// key sets touched (32 removed), each with its longest name and
+    /// providers; 512 rooms, each with a key set, a computer and a fallback
+    /// of 16 computers; its own name and abilities; the usual order; who
+    /// keeps the rooms. Every edit is taken and nothing is let go, in any
+    /// order, with room to spare under the heavy writer's bound. Real
+    /// records, so real sizes.
+    #[test]
+    fn ros_own_writer_at_every_limit_loses_nothing() {
+        use hushall::{
+            Label, Thing, MAX_ADMITTED, MAX_BYTES_PER_HEAVY_WRITER, MAX_PER_HEAVY_WRITER,
+            MAX_VALUE_BYTES,
+        };
+        let devices: Vec<String> = (0..MAX_ADMITTED).map(|n| format!("d{n}")).collect();
+        let long_name = "ü".repeat(crate::sidecar::MAX_DEVICE_NAME_CHARS);
+        let set_id = |n: usize| format!("{}{:020}", id("mac"), n);
+        let room = |n: usize| format!("01JG{n:022}");
+        // The edits, as (key, value), each one ro may make at its limit.
+        let mut writes: Vec<(Key, Value)> = Vec::new();
+        for device in &devices {
+            let device = id(device);
+            let label = Label {
+                name: Some(long_name.clone()),
+                kind: Some("iphone".into()),
+            };
+            writes.push((
+                Key::Device(device.clone(), DeviceField::Label),
+                serde_json::to_value(label).unwrap(),
+            ));
+            writes.push((
+                Key::Grant {
+                    by: id("mac"),
+                    to: device.clone(),
+                },
+                json!(true),
+            ));
+            writes.push((
+                Key::Send {
+                    by: id("mac"),
+                    to: device,
+                },
+                json!(true),
+            ));
+        }
+        // A set's providers as long as a value may be.
+        let mut providers = Vec::new();
+        let mut n = 0;
+        loop {
+            let each = json!({
+                "provider": format!("compatible{n:02}"),
+                "endpoint": format!("https://models.example.ts.net/{}", "v".repeat(60)),
+                "models": ["m".repeat(80)],
+            });
+            providers.push(each);
+            if json!({ "providers": providers }).to_string().len() > MAX_VALUE_BYTES {
+                providers.pop();
+                break;
+            }
+            n += 1;
+        }
+        let providers = json!({ "providers": providers });
+        for n in 0..MAX_SETS_TOUCHED {
+            writes.push((
+                set_key(&set_id(n), "name"),
+                json!("ü".repeat(MAX_NAME_CHARS)),
+            ));
+            writes.push((set_key(&set_id(n), "providers"), providers.clone()));
+            writes.push((set_key(&set_id(n), "removed"), json!(n % 2 == 0)));
+        }
+        let order: Vec<String> = devices
+            .iter()
+            .take(agent_work::MAX_ORDER)
+            .map(|d| id(d).to_string())
+            .collect();
+        for n in 0..ROOM_RECORDS_PER_WRITER {
+            let thing = Thing::new(agent_work::ROOM_WORK, room(n)).unwrap();
+            writes.push((
+                room_key(&room(n)).unwrap(),
+                json!(set_id(n % MAX_SETS_TOUCHED)),
+            ));
+            writes.push((Key::Runner(thing.clone()), json!(order[0])));
+            writes.push((Key::Fallback(thing), json!({ "order": order })));
+        }
+        let abilities: Vec<String> = (0..MAX_SETS)
+            .map(|n| format!("{HOLDS}{}", set_id(n)))
+            .collect();
+        writes.push((Key::Device(id("mac"), DeviceField::Name), json!(long_name)));
+        writes.push((
+            Key::Device(id("mac"), DeviceField::Abilities),
+            json!(abilities),
+        ));
+        writes.push((Key::Usual, json!(order)));
+        writes.push((
+            Key::Runner(crate::household::library().unwrap()),
+            json!(id("mac").as_str()),
+        ));
+        let mut seed = 0x5eed_u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut sizes = Vec::new();
+        for round in 0..3 {
+            let mut book = Book::new();
+            book.device("mac", "my-mac", "mac");
+            for device in &devices {
+                let device = book.id(device);
+                book.put(
+                    "mac",
+                    Key::Device(device, DeviceField::Joined),
+                    json!({ "kind": "iphone" }),
+                );
+            }
+            let mut order = writes.clone();
+            if round > 0 {
+                for i in (1..order.len()).rev() {
+                    let j = usize::try_from(next() % (i as u64 + 1)).unwrap();
+                    order.swap(i, j);
+                }
+            }
+            for (key, value) in order {
+                let made = book.try_put("mac", key.clone(), value);
+                assert!(made.is_ok(), "round {round}: {key} refused: {made:?}");
+            }
+            let mine: Vec<&hushall::Record> = book
+                .household
+                .records()
+                .filter(|record| record.at.by == id("mac") && !record.key.membership())
+                .collect();
+            // Its own name comes from the book too; every edit is kept.
+            assert_eq!(mine.len(), writes.len(), "round {round}");
+            let bytes: usize = mine
+                .iter()
+                .map(|record| serde_json::to_vec(record).unwrap().len())
+                .sum();
+            assert!(
+                bytes * 100 <= MAX_BYTES_PER_HEAVY_WRITER * 90,
+                "round {round}: {bytes} of {MAX_BYTES_PER_HEAVY_WRITER}"
+            );
+            assert!(mine.len() * 100 <= MAX_PER_HEAVY_WRITER * 90);
+            sizes.push((mine.len(), bytes));
+        }
+        // The largest a writer of ro writes, for the bound's own note.
+        assert!(sizes.iter().all(|size| size.1 > 1_000_000), "{sizes:?}");
     }
 }
 
@@ -1237,5 +1419,102 @@ mod secrets_stay {
             every[1].contains(&format!("keys:{work}")),
             "so does who holds it"
         );
+    }
+}
+
+/// A set's removal counts only from the computer that made it (its id
+/// names it) or from the first computer. Another member's removal counts
+/// for nothing; a set from before sets named their maker is removed only
+/// by the first computer.
+#[test]
+fn only_the_computer_that_made_a_set_or_the_first_computer_removes_it() {
+    let made_by = |who: &str| format!("{}{}", id(who), "a".repeat(20));
+    let (air_set, mini_set) = (made_by("air"), made_by("mini"));
+    let mut book = three();
+    book.set("air", &air_set, "Work", openai())
+        .set("mini", &mini_set, "Home", openai())
+        .set("air", "s1", "Old", openai());
+    book.put("mini", set_key(&air_set, "removed"), json!(true))
+        .put("air", set_key("s1", "removed"), json!(true));
+    assert!(
+        set(&book.household, &air_set).is_some(),
+        "my-mini did not make it"
+    );
+    assert!(
+        set(&book.household, "s1").is_some(),
+        "only the first computer removes it"
+    );
+    book.put("air", set_key(&air_set, "removed"), json!(true))
+        .put("mac", set_key(&mini_set, "removed"), json!(true));
+    let gone: Vec<(String, Option<String>, DeviceId)> = removed(&book.household)
+        .into_iter()
+        .map(|set| (set.id, set.name, set.by))
+        .collect();
+    let mut want = vec![
+        (air_set.clone(), Some("Work".to_owned()), id("air")),
+        (mini_set.clone(), Some("Home".to_owned()), id("mac")),
+    ];
+    want.sort();
+    assert_eq!(gone, want);
+    assert_eq!(creator(&air_set), Some(id("air")));
+    assert_eq!(creator("s1"), None);
+    assert!(may_remove(&book.household, "s1", &id("mac")));
+    assert!(!may_remove(&book.household, "s1", &id("air")));
+}
+
+/// Whoever writes a removal, whenever: a set is gone exactly when a
+/// computer that stands wrote it and that computer made the set or is the
+/// first one. Over generated worlds, against the rule said apart.
+#[test]
+fn a_generated_removal_counts_only_from_the_maker_or_the_first_computer() {
+    let mut rng = 0x9e37_79b9_u64;
+    let mut below = |n: u64| {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng % n
+    };
+    let who = ["mac", "air", "mini", "phone"];
+    for world in 0..200 {
+        let mut book = three();
+        let mut made: Vec<(String, usize)> = Vec::new();
+        for n in 0..4 {
+            let maker = usize::try_from(below(4)).unwrap();
+            let set = format!("{}{:020}", id(who[maker]), n);
+            // Any member may write its name and providers.
+            let by = who[usize::try_from(below(4)).unwrap()];
+            book.set(by, &set, &format!("Set {n}"), openai());
+            made.push((set, maker));
+        }
+        let mut gone = BTreeSet::new();
+        for _ in 0..below(8) {
+            let (set, maker) = made[usize::try_from(below(4)).unwrap()].clone();
+            let by = usize::try_from(below(4)).unwrap();
+            book.put(who[by], set_key(&set, "removed"), json!(true));
+            if by == 0 || by == maker {
+                gone.insert(set);
+            }
+        }
+        // A maker the first computer removes no longer counts.
+        if below(3) == 0 {
+            let out = 1 + usize::try_from(below(2)).unwrap();
+            let kept: BTreeSet<String> = removed(&book.household)
+                .into_iter()
+                .filter(|set| set.by != id(who[out]))
+                .map(|set| set.id)
+                .collect();
+            book.put(
+                "mac",
+                Key::Device(id(who[out]), DeviceField::Removed),
+                json!(true),
+            );
+            let after = removed_sets(&book.household);
+            assert!(kept.is_subset(&after), "world {world}");
+            assert!(removed(&book.household)
+                .iter()
+                .all(|set| set.by != id(who[out])));
+            continue;
+        }
+        assert_eq!(removed_sets(&book.household), gone, "world {world}");
     }
 }

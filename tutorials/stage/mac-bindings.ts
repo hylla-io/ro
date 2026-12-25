@@ -33,6 +33,9 @@ const status = (): SyncStatus => ({
   // (desktop/src/sync_household.rs, view_of).
   hosts: true,
   keeper: devices.length > 0 ? NAMES.mac : null,
+  // The keeper is the stage's Mac itself, so this computer gave its name: no claim (sync_household.rs, view_of).
+  keeper_vouched: true,
+  no_first: false,
   own_rooms: false,
   others: [],
   // A Mac that joined no other computer is the group's first: it adds and removes devices (sync_household.rs, view_of).
@@ -61,7 +64,7 @@ export function lookAlikeCode(size = 25): string {
   return parts.join(" ");
 }
 
-const oneComputer = (): AgentComputer => ({ id: "my-mac", name: NAMES.mac, kind: "mac", state: "this_computer", allowed: false });
+const oneComputer = (): AgentComputer => ({ id: "my-mac", name: NAMES.mac, vouched: true, kind: "mac", state: "this_computer", allowed: false, sends: false });
 
 const request = (name: string): SyncLinkRequest => ({ id: "dev-iphone", name, code: CODE, model: "iPhone", contested: false, expires_at: now() + 600 });
 
@@ -111,13 +114,13 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   chromeModal: async () => undefined,
   // One computer, as the stage's Mac is: agent work by room shows nothing, in the room editor or in Settings
   // (desktop/src/sync_agent_work.rs).
-  agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false }),
-  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, failed: false, key_set: null, key_sets: [], rooms_full: null }),
+  agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false, full: false }),
+  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, key_sets: [], rooms_full: null }),
   // The stage's Mac keeps its own rooms and joined no computer: Rooms on this computer shows nothing
   // (desktop/src/sync_rooms.rs).
   syncRooms: async () => ({ offered: false, keeper: null, on: false, pending: 0, reach: null, last_ok: null, own: [], claimed: false, claimed_by: null, pages_only_here: 0, phones: 0 }),
   // Key sets show only with more than one computer (desktop/src/sync_key_sets.rs).
-  keySetsStatus: async () => ({ shows: false, can_keep: true, sets: [], fault: null }),
+  keySetsStatus: async () => ({ shows: false, can_keep: true, sets: [], removed_here: [], fault: null }),
   // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).
   tabsBootstrap: world.tabsBootstrap,
   spacesUpdate: world.spacesUpdate,

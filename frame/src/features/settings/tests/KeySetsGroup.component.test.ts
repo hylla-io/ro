@@ -14,6 +14,7 @@ const native = vi.hoisted(() => ({
   enterKey:
     vi.fn<(set: string, provider: string, secret: string) => Promise<KeySetsStatus | null>>(),
   clearKey: vi.fn<(set: string, provider: string) => Promise<KeySetsStatus | null>>(),
+  deleteKeys: vi.fn<(set: string) => Promise<KeySetsStatus | null>>(),
 }));
 vi.mock("$domain/key-sets", async (original) => ({
   ...(await original<typeof import("$domain/key-sets")>()),
@@ -44,12 +45,13 @@ function workKeys(overrides: Partial<KeySetView> = {}): KeySetView {
     only_on: null,
     only_here: false,
     rooms: ["r1"],
+    removable: true,
     ...overrides,
   };
 }
 
 function status(sets: KeySetView[], overrides: Partial<KeySetsStatus> = {}): KeySetsStatus {
-  return { shows: true, can_keep: true, sets, fault: null, ...overrides };
+  return { shows: true, can_keep: true, sets, removed_here: [], fault: null, ...overrides };
 }
 
 afterEach(() => {
@@ -265,4 +267,90 @@ test("a key whose set now uses the provider's own service says the server change
   await expect
     .element(page.getByText("The server for Work keys changed. Enter the key again to use it."))
     .toBeVisible();
+});
+
+test("a set this computer may not remove has no Remove button and says who can", async () => {
+  native.status.mockResolvedValue(status([workKeys({ removable: false })]));
+  await render(KeySetsGroup);
+  await expect
+    .element(
+      page.getByText("Only the computer that made it, or your first computer, can remove it."),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Remove Work keys" }))
+    .not.toBeInTheDocument();
+  // Keyboard: Rename is the set's last button now.
+  (page.getByRole("button", { name: "Rename Work keys" }).element() as HTMLElement).focus();
+  await pressTab();
+  await expect.element(page.getByRole("button", { name: "Add a key set" })).toHaveFocus();
+});
+
+test("a set removed on another computer keeps its keys here until Delete them", async () => {
+  native.status.mockResolvedValue(
+    status([workKeys()], {
+      removed_here: [
+        { id: "s9", name: "Old keys", by: "my-air" },
+        { id: "s8", name: null, by: null },
+      ],
+    }),
+  );
+  native.deleteKeys.mockResolvedValue(
+    status([workKeys()], { removed_here: [{ id: "s8", name: null, by: null }] }),
+  );
+  await render(KeySetsGroup);
+  await expect.element(page.getByRole("heading", { name: "Old keys" })).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        'The key set "Old keys" was removed on my-air. Its keys are still stored here.',
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "A key set" })).toBeVisible();
+  await expect
+    .element(
+      page.getByText("A key set was removed on another computer. Its keys are still stored here."),
+    )
+    .toBeVisible();
+  // Nothing to keep: the keys stay until deleted, so there is no Keep button.
+  await expect.element(page.getByRole("button", { name: /keep/iu })).not.toBeInTheDocument();
+  const old = page.getByRole("button", {
+    name: 'Delete the keys of "Old keys" from this computer',
+  });
+  await expect.element(old).toHaveTextContent("Delete them");
+  (old.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(native.deleteKeys).toHaveBeenCalledWith("s9");
+  await expect.element(page.getByText("Keys deleted from this computer.")).toBeInTheDocument();
+  await expect.element(page.getByRole("heading", { name: "Old keys" })).not.toBeInTheDocument();
+  // The row is gone: the focus goes to the row that took its place.
+  await expect
+    .element(
+      page.getByRole("button", { name: "Delete the keys of a removed key set from this computer" }),
+    )
+    .toHaveFocus();
+});
+
+test("a removal this computer may not make, and a full computer, are refused in words", async () => {
+  native.status.mockResolvedValue(status([workKeys()]));
+  native.remove.mockResolvedValue(status([workKeys()], { fault: "not_yours" }));
+  native.add.mockResolvedValue(status([workKeys()], { fault: "full" }));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Remove Work keys" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove Work keys?" });
+  await dialog.getByRole("button", { name: "Remove key set" }).click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent(
+      "Only the computer that made this set, or your first computer, can remove it.",
+    );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Add a key set" }).click();
+  await userEvent.keyboard("Home keys{Enter}");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent(
+      "This computer keeps as many key set changes as it may. The change was not saved.",
+    );
 });

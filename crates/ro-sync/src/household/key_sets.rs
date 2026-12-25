@@ -37,15 +37,19 @@ pub const SET: &str = "keyset";
 pub const ROOM_KEYS: &str = "keys";
 /// The key families of this file's records, each with its own bound of
 /// records kept from one writer (`hushall::Family`). Without them they
-/// would be capped as keys no build knows, 64 a writer, and a person with
-/// many rooms would lose some without a word. Keys of a later build that
-/// fit no family stay capped.
+/// would be capped as keys no build knows, 64 a writer. Keys of a later
+/// build that fit no family stay capped.
 ///
-/// - `keyset/`: three records a set, for every set a writer touched over
-///   time, removed ones too ([`MAX_SETS`] live at once).
+/// - `keyset/`: three records a set (name, providers, removed), for every
+///   set a writer touched over time, removed ones too ([`MAX_SETS`] live at
+///   once).
 /// - `keys/`: one record a room.
 ///
-/// Both still count toward the household's bound of records in all.
+/// Both count toward the household's bounds of records and bytes per
+/// writer too. An edit that would pass any of them is refused at the edit
+/// ([`KeySetError::RoomsFull`], [`KeySetError::Full`]); no choice that says
+/// something is ever let go to make room. The tests hold ro's largest writer at every
+/// limit within them, from real record sizes.
 pub const FAMILIES: &[hushall::Family] = &[
     hushall::Family {
         prefix: "keyset/",
@@ -56,12 +60,11 @@ pub const FAMILIES: &[hushall::Family] = &[
         per_writer: ROOM_RECORDS_PER_WRITER,
     },
 ];
-/// Key-set records kept from one writer: three for each of 64 sets. With
-/// the room records below and each room's runner and fallback, a writer
-/// stays within the household's bound of records per writer
-/// ([`hushall::MAX_PER_WRITER`]), so 128 devices at their bounds fit a
-/// phone's copy.
-pub const SET_RECORDS_PER_WRITER: usize = 3 * 64;
+/// Key-set records kept from one writer: three for each of 64 sets it ever
+/// touched ([`MAX_SETS_TOUCHED`]).
+pub const SET_RECORDS_PER_WRITER: usize = 3 * MAX_SETS_TOUCHED;
+/// Sets one writer touches at most over time, removed ones too.
+pub const MAX_SETS_TOUCHED: usize = 64;
 /// Room key-set records kept from one writer: one for each of 512 rooms.
 pub const ROOM_RECORDS_PER_WRITER: usize = 512;
 /// The ability a computer names for each set it holds keys for.
@@ -223,13 +226,84 @@ fn set_id_of(key: &Key) -> Option<&str> {
     valid_set_id(id).then_some(id)
 }
 
-/// Whether set `id` was removed: by any member's record that counts. A
-/// later record cannot bring it back.
-fn is_removed(household: &Household, id: &str) -> bool {
+/// Characters of a set id that name the computer that made it: its
+/// household id, which is its key.
+const CREATOR_CHARS: usize = 43;
+/// Random characters after them.
+const SET_RANDOM_CHARS: usize = MAX_SET_ID_BYTES - CREATOR_CHARS - 1;
+
+/// The id of a new set made by `creator`: its id, then random characters,
+/// so the set names who made it and no other key can claim it.
+fn new_set_id(creator: &DeviceId) -> Option<String> {
+    let random = crate::auth::new_id().ok()? + &crate::auth::new_id().ok()?;
+    let id = format!(
+        "{creator}{}",
+        random.chars().take(SET_RANDOM_CHARS).collect::<String>()
+    );
+    (creator.as_str().len() == CREATOR_CHARS && valid_set_id(&id)).then_some(id)
+}
+
+/// The computer that made set `id`, when its id names one: a set made
+/// before sets named their maker names none.
+pub fn creator(id: &str) -> Option<DeviceId> {
+    let head = id.get(..CREATOR_CHARS)?;
+    (id.len() > CREATOR_CHARS)
+        .then(|| DeviceId::new(head).ok())
+        .flatten()
+        .filter(|device| device.key().is_some())
+}
+
+/// Whether `writer` may remove set `id`: the computer that made it, or
+/// the first computer.
+pub fn may_remove(household: &Household, id: &str, writer: &DeviceId) -> bool {
+    household.is_first(writer) || creator(id).as_ref() == Some(writer)
+}
+
+/// The record that removed set `id`, when one counts: by the computer that
+/// made it or by the first computer, while it stands. A later record
+/// cannot bring it back. Another member's removal counts for nothing.
+fn removal<'a>(household: &'a Household, id: &str) -> Option<&'a hushall::Record> {
     household
         .counted(&set_key(id, "removed"))
-        .iter()
-        .any(|record| record.value == json!(true))
+        .into_iter()
+        .find(|record| record.value == json!(true) && may_remove(household, id, &record.at.by))
+}
+
+fn is_removed(household: &Household, id: &str) -> bool {
+    removal(household, id).is_some()
+}
+
+/// A set removed for good, as this computer may still hold its keys.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Removed {
+    pub id: String,
+    /// Its last name, when it had one that reads.
+    pub name: Option<String>,
+    /// The computer that removed it.
+    pub by: DeviceId,
+}
+
+/// Every set removed for good, with who removed it.
+pub fn removed(household: &Household) -> Vec<Removed> {
+    let ids: BTreeSet<&str> = household
+        .records()
+        .filter_map(|record| set_id_of(&record.key))
+        .collect();
+    ids.into_iter()
+        .filter_map(|id| {
+            let by = removal(household, id)?.at.by.clone();
+            let name = household
+                .value(&set_key(id, "name"))
+                .and_then(Value::as_str)
+                .filter(|name| valid_name(name))
+                .map(str::to_owned);
+            Some(Removed {
+                id: id.to_owned(),
+                name,
+                by,
+            })
+        })
+        .collect()
 }
 
 /// The providers that count for set `id`, read from every member's
@@ -317,14 +391,10 @@ pub fn sets(household: &Household) -> Vec<KeySet> {
     sets
 }
 
-/// The ids of sets removed for good: each computer drops their keys.
+/// The ids of sets removed for good. A computer stops using their keys at
+/// once; it deletes them only when its person says so.
 pub fn removed_sets(household: &Household) -> BTreeSet<String> {
-    household
-        .records()
-        .filter_map(|record| set_id_of(&record.key))
-        .filter(|id| is_removed(household, id))
-        .map(str::to_owned)
-        .collect()
+    removed(household).into_iter().map(|set| set.id).collect()
 }
 
 /// The set room `space` uses; None: each computer's own keys (also when
@@ -483,9 +553,14 @@ pub enum KeySetError {
     /// A provider is malformed or named twice.
     #[error("those providers cannot be kept")]
     BadProviders,
-    /// The household holds as many sets as it may.
+    /// The household holds as many sets as it may, or this computer has
+    /// made as many key set changes as it may keep.
     #[error("there are too many key sets")]
     Full,
+    /// Only the computer that made the set, or the first computer, removes
+    /// it.
+    #[error("only the computer that made it, or the first computer, removes it")]
+    NotYours,
     /// This computer already names a set for as many rooms as it may
     /// ([`ROOM_RECORDS_PER_WRITER`]): naming one for another room would
     /// lose one of those without a word.
@@ -510,6 +585,22 @@ fn value_of(providers: &Providers) -> Result<Value, KeySetError> {
     serde_json::to_value(providers).map_err(|_| KeySetError::BadProviders)
 }
 
+/// Refuses an edit to one more set once computer `own` has touched
+/// [`MAX_SETS_TOUCHED`]: each touched set then always has room for its
+/// three records, so its removal is never refused for want of room.
+fn may_touch(household: &Household, own: &DeviceId, id: &str) -> Result<(), KeySetError> {
+    let touched: BTreeSet<&str> = household
+        .records()
+        .filter(|record| record.at.by == *own)
+        .filter_map(|record| set_id_of(&record.key))
+        .collect();
+    if touched.contains(id) || touched.len() < MAX_SETS_TOUCHED {
+        Ok(())
+    } else {
+        Err(KeySetError::Full)
+    }
+}
+
 /// Makes a new set named `name`, with no providers yet; returns its id.
 pub fn add(
     sidecar: &Sidecar,
@@ -521,8 +612,10 @@ pub fn add(
     if !valid_name(name) {
         return Err(KeySetError::BadName);
     }
-    let id = crate::auth::new_id().map_err(|_| KeySetError::Edit(EditError::Refused))?;
-    agent_work::edit_with(sidecar, me, clock, |household, _, _| {
+    let own = super::id(&sidecar.member_id()?).map_err(EditError::from)?;
+    let id = new_set_id(&own).ok_or(KeySetError::Edit(EditError::Refused))?;
+    agent_work::edit_with(sidecar, me, clock, |household, own, _| {
+        may_touch(household, own, &id)?;
         if taken(household, name, None) {
             return Err(KeySetError::Taken);
         }
@@ -549,8 +642,9 @@ pub fn rename(
     if !valid_name(name) {
         return Err(KeySetError::BadName);
     }
-    agent_work::edit_with(sidecar, me, clock, |household, _, _| {
+    agent_work::edit_with(sidecar, me, clock, |household, own, _| {
         set(household, id).ok_or(KeySetError::NoSuchSet)?;
+        may_touch(household, own, id)?;
         if taken(household, name, Some(id)) {
             return Err(KeySetError::Taken);
         }
@@ -558,11 +652,16 @@ pub fn rename(
     })
 }
 
-/// Removes set `id` for good. Rooms that used it use each computer's own
-/// keys from then on; each computer drops the set's keys when it learns.
+/// Removes set `id` for good, on the computer that made it or on the first
+/// computer. Rooms that used it use each computer's own keys from then on;
+/// each computer stops using the set's keys when it learns, and deletes
+/// them only when its person says so.
 pub fn remove(sidecar: &Sidecar, me: &Me, id: &str, clock: &dyn Clock) -> Result<(), KeySetError> {
-    agent_work::edit_with(sidecar, me, clock, |household, _, _| {
+    agent_work::edit_with(sidecar, me, clock, |household, own, _| {
         set(household, id).ok_or(KeySetError::NoSuchSet)?;
+        if !may_remove(household, id, own) {
+            return Err(KeySetError::NotYours);
+        }
         Ok(vec![(set_key(id, "removed"), json!(true))])
     })
 }
@@ -590,6 +689,7 @@ pub fn set_providers(
         if set.local_to.as_ref().is_some_and(|local| local != own) {
             return Err(KeySetError::NotHere);
         }
+        may_touch(household, own, id)?;
         let local = providers
             .iter()
             .any(|each| each.endpoint.as_deref().is_some_and(is_loopback))
@@ -604,11 +704,12 @@ pub fn set_providers(
 /// Names the set room `space` uses; None: each computer's own keys.
 ///
 /// This computer keeps one record a room, at most
-/// [`ROOM_RECORDS_PER_WRITER`]; a record for one more room lets its oldest
-/// go. So that never loses a room's set without a word, the oldest records
-/// that still name a set are written again first (same value, so nothing
-/// changes), until the oldest is one that names none; and when every one
-/// names a set, the choice is refused ([`KeySetError::RoomsFull`]).
+/// [`ROOM_RECORDS_PER_WRITER`]. At that bound a new room takes the place of
+/// one that went back to each computer's own keys (its record says
+/// nothing): the older records that still name a set are written again
+/// first (same value, so nothing changes), so the one that goes is one that
+/// names none. When every one names a set, the choice is refused
+/// ([`KeySetError::RoomsFull`]): no room loses its set for it.
 pub fn set_room(
     sidecar: &Sidecar,
     me: &Me,
@@ -668,7 +769,6 @@ fn make_room(
         .map(|record| (record.key.clone(), record.value.clone()))
         .collect())
 }
-
 /// The server a set's key for `provider` is for: the host of the address
 /// the set names for it, or "" for the provider's own service. None when
 /// the set does not name the provider.

@@ -34,7 +34,7 @@ use std::io::{BufReader, Read};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -54,18 +54,33 @@ use crate::{tailnet, SharedStore, DEFAULT_PORT, SIDECAR_FILE};
 pub const RESCAN: Duration = Duration::from_secs(10);
 /// How long an accept wait lasts before the stop flag is checked again.
 const ACCEPT_WAIT_MS: libc::c_int = 1000;
-/// Connections handled at once; more are closed unanswered.
+/// Connections whose head has not yet proven a device, held at once; more
+/// are closed unanswered. Every connection starts here, on the short
+/// [`HEAD_WAIT`], and a stranger never leaves it. A tailnet node has an IPv4
+/// and an IPv6 address, so filling it takes
+/// `MAX_UNPROVEN / MAX_UNPROVEN_PER_PEER / 2` = 8 nodes.
+const MAX_UNPROVEN: usize = 64;
+/// Unproven connections one peer address may hold at once. A device's own
+/// stay here lasts as long as its head takes to arrive, and it has at most
+/// [`MAX_CONNECTIONS_PER_PEER`] working connections, so four is plenty.
+const MAX_UNPROVEN_PER_PEER: usize = 4;
+/// Working connections: those whose head proved a device (or, from a device
+/// built before head signatures, came from where it last proved itself),
+/// or whose whole request then proved it. Only these get the longer
+/// [`EXCHANGE_DEADLINE`]; when all are taken, the next proven connection is
+/// closed unanswered and its device tries again at its next round.
 const MAX_CONNECTIONS: usize = 8;
-/// Connections one peer address may hold at once, so one peer cannot take
-/// every slot.
+/// Working connections one peer address may hold at once, so one device
+/// cannot take every slot.
 const MAX_CONNECTIONS_PER_PEER: usize = 2;
 /// How long a read or write may stall.
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long one whole exchange may take.
 const EXCHANGE_DEADLINE: Duration = Duration::from_secs(60);
-/// How long a connection may take to send its request head, before it has
-/// shown it is a device this computer knows. A stranger on the tailnet holds
-/// a slot no longer than this.
+/// How long an unproven connection may take to send its whole request. A
+/// device id alone never makes it longer (the id is in the QR); only a head
+/// that proves the device does. A stranger on the tailnet holds an unproven
+/// place no longer than this, and never a working slot.
 const HEAD_WAIT: Duration = Duration::from_secs(5);
 /// The longest body read for a request that carries little: a request to
 /// link, a withdrawal, a GET. Read before the signature can be checked, so
@@ -220,8 +235,10 @@ struct Shared {
     sync_lock: Mutex<()>,
     replay: Mutex<ReplayGuard>,
     session: Mutex<Option<(Instant, Vec<u8>)>>,
-    connections: AtomicUsize,
-    per_peer: Mutex<HashMap<IpAddr, usize>>,
+    /// The unproven connections and the working slots, by address.
+    pools: Mutex<Pools>,
+    /// [`HEAD_WAIT`]; tests make it short.
+    head_wait: Duration,
     /// The addresses whose large body is being read or answered now: each
     /// sends one at a time. Kept by address, never by the device a request
     /// names, so a stranger who knows a device's id holds a place only at
@@ -251,8 +268,8 @@ impl Shared {
             sync_lock: Mutex::new(()),
             replay: Mutex::new(ReplayGuard::default()),
             session: Mutex::new(None),
-            connections: AtomicUsize::new(0),
-            per_peer: Mutex::new(HashMap::new()),
+            pools: Mutex::new(Pools::default()),
+            head_wait: HEAD_WAIT,
             large: Mutex::new(HashSet::new()),
             heard: Mutex::new(HashMap::new()),
             loopback: false,
@@ -440,30 +457,102 @@ impl Shared {
         }
     }
 
-    /// Takes a connection slot for `peer`; false when none is free.
+    /// Whether `device` proved a request from `peer` within
+    /// [`HEARD_FOR_SECS`]: a device built before head signatures, at that
+    /// address, gets a working slot and the longer wait.
+    fn last_proven_from(&self, device: &str, peer: IpAddr, now: i64) -> bool {
+        lock(&self.heard)
+            .get(device)
+            .is_some_and(|(at, when)| *at == peer && now.saturating_sub(*when) <= HEARD_FOR_SECS)
+    }
+
+    /// Takes an unproven place for a new connection from `peer`; false
+    /// when none is free.
     fn admit(&self, peer: IpAddr) -> bool {
-        let mut per_peer = lock(&self.per_peer);
-        let held = per_peer.get(&peer).copied().unwrap_or(0);
-        if held >= MAX_CONNECTIONS_PER_PEER {
+        lock(&self.pools).enter(peer)
+    }
+
+    /// Moves a connection from `peer` that proved its device to a working
+    /// slot; false when none is free, and its seat is unchanged.
+    fn promote(&self, peer: IpAddr, seat: &mut Seat) -> bool {
+        lock(&self.pools).promote(peer, seat)
+    }
+
+    fn release(&self, peer: IpAddr, seat: Seat) {
+        lock(&self.pools).leave(peer, seat);
+    }
+}
+
+/// Where a connection sits: unproven, or in a working slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seat {
+    Unproven,
+    Working,
+}
+
+/// The connections held now, as plain counts: the unproven pool
+/// ([`MAX_UNPROVEN`], [`MAX_UNPROVEN_PER_PEER`]) and the working slots
+/// ([`MAX_CONNECTIONS`], [`MAX_CONNECTIONS_PER_PEER`]).
+#[derive(Default)]
+struct Pools {
+    unproven: Pool,
+    working: Pool,
+}
+
+#[derive(Default)]
+struct Pool {
+    held: usize,
+    by_peer: HashMap<IpAddr, usize>,
+}
+
+impl Pool {
+    fn take(&mut self, peer: IpAddr, most: usize, most_per_peer: usize) -> bool {
+        let at_peer = self.by_peer.get(&peer).copied().unwrap_or(0);
+        if self.held >= most || at_peer >= most_per_peer {
             return false;
         }
-        if self.connections.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            self.connections.fetch_sub(1, Ordering::AcqRel);
-            return false;
-        }
-        per_peer.insert(peer, held + 1);
+        self.held += 1;
+        self.by_peer.insert(peer, at_peer + 1);
         true
     }
 
-    fn release(&self, peer: IpAddr) {
-        let mut per_peer = lock(&self.per_peer);
-        if let Some(held) = per_peer.get_mut(&peer) {
-            *held = held.saturating_sub(1);
-            if *held == 0 {
-                per_peer.remove(&peer);
+    fn give_back(&mut self, peer: IpAddr) {
+        if let Some(at_peer) = self.by_peer.get_mut(&peer) {
+            *at_peer = at_peer.saturating_sub(1);
+            if *at_peer == 0 {
+                self.by_peer.remove(&peer);
             }
+            self.held = self.held.saturating_sub(1);
         }
-        self.connections.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl Pools {
+    fn enter(&mut self, peer: IpAddr) -> bool {
+        self.unproven
+            .take(peer, MAX_UNPROVEN, MAX_UNPROVEN_PER_PEER)
+    }
+
+    fn promote(&mut self, peer: IpAddr, seat: &mut Seat) -> bool {
+        if *seat == Seat::Working {
+            return true;
+        }
+        if !self
+            .working
+            .take(peer, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_PEER)
+        {
+            return false;
+        }
+        self.unproven.give_back(peer);
+        *seat = Seat::Working;
+        true
+    }
+
+    fn leave(&mut self, peer: IpAddr, seat: Seat) {
+        match seat {
+            Seat::Unproven => self.unproven.give_back(peer),
+            Seat::Working => self.working.give_back(peer),
+        }
     }
 }
 
@@ -487,26 +576,39 @@ fn dispatch(stream: TcpStream, peer: IpAddr, shared: &Arc<Shared>) {
     let spawned = std::thread::Builder::new()
         .name("ro-sync-request".into())
         .spawn(move || {
-            serve_connection(&stream, peer, &worker);
-            worker.release(peer);
+            let seat = serve_connection(&stream, peer, &worker);
+            worker.release(peer, seat);
         });
     if spawned.is_err() {
-        shared.release(peer);
+        shared.release(peer, Seat::Unproven);
     }
 }
 
-fn serve_connection(stream: &TcpStream, peer: IpAddr, shared: &Shared) {
+/// Serves one connection that holds an unproven place; returns the seat it
+/// holds at the end, for the caller to release.
+fn serve_connection(stream: &TcpStream, peer: IpAddr, shared: &Shared) -> Seat {
+    let mut seat = Seat::Unproven;
     let configured = stream
         .set_nonblocking(false)
         .and_then(|()| stream.set_read_timeout(Some(IO_TIMEOUT)))
         .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)));
     if configured.is_ok() {
         let deadline = Instant::now() + EXCHANGE_DEADLINE;
-        // Short waits until the request names a device known here.
-        let head_deadline = Instant::now() + HEAD_WAIT;
-        let mut reader =
-            BufReader::new(http::DeadlineStream::new(stream, head_deadline, HEAD_WAIT));
-        if let Some(reply) = respond(shared, peer, &mut reader, deadline, auth::now_unix()) {
+        // Short waits until the request proves its device.
+        let head_deadline = Instant::now() + shared.head_wait;
+        let mut reader = BufReader::new(http::DeadlineStream::new(
+            stream,
+            head_deadline,
+            shared.head_wait,
+        ));
+        if let Some(reply) = respond(
+            shared,
+            peer,
+            &mut seat,
+            &mut reader,
+            deadline,
+            auth::now_unix(),
+        ) {
             let mut writer = stream;
             let reply_ts = auth::now_unix();
             let ts = reply_ts.to_string();
@@ -528,6 +630,7 @@ fn serve_connection(stream: &TcpStream, peer: IpAddr, shared: &Shared) {
         }
     }
     let _ = stream.shutdown(Shutdown::Both);
+    seat
 }
 
 struct Signer {
@@ -588,12 +691,15 @@ fn claim(head: &Head) -> Option<Claim<'_>> {
     })
 }
 
-/// Reads and answers one request; None when the peer went away. The
-/// reader's waits are short until the request names a device known here
-/// ([`http::Lengthen`]); then they last until `deadline`.
+/// Reads and answers one request; None when the peer went away or no
+/// working slot was free. The reader's waits stay short until the request
+/// proves its device; then it takes a working slot (`seat`) and its waits
+/// last until `deadline` ([`http::Lengthen`]). Naming a known device is
+/// not proof: its id is in the QR.
 fn respond<R: Read + http::Lengthen>(
     shared: &Shared,
     peer: IpAddr,
+    seat: &mut Seat,
     reader: &mut BufReader<R>,
     deadline: Instant,
     now: i64,
@@ -648,10 +754,8 @@ fn respond<R: Read + http::Lengthen>(
         },
         Stage::Linked | Stage::Waiting => None,
     };
-    // A device known here: its request may take the usual time. The body is
-    // read before its signature can be checked, so only the routes that
-    // carry much may send much.
-    reader.get_mut().lengthen(deadline, IO_TIMEOUT);
+    // The body is read before its signature can be checked, so only the
+    // routes that carry much may send much.
     let carries_much = matches!(stage, Stage::Linked)
         && method.as_str() == "POST"
         && matches!(
@@ -667,27 +771,45 @@ fn respond<R: Read + http::Lengthen>(
         Ok(length) => length,
         Err(error) => return http_failure(&error),
     };
+    // A head signature proves the device before its body is read: None
+    // when there is none (a device built before head signatures).
+    let head_proven = head.header(auth::HEADER_HEAD_SIG).map(|head_signature| {
+        let by = |key: &[u8]| {
+            auth::verify_head(
+                key,
+                method,
+                path,
+                claim.ts,
+                claim.nonce,
+                length as u64,
+                head_signature,
+            )
+        };
+        by(&secret) || asking_key.as_ref().is_some_and(|key| by(key))
+    });
+    // A proven head, or a device built before head signatures at the
+    // address it last proved itself from, takes a working slot and the
+    // usual time. Anything else is read on the short wait it started with,
+    // in its unproven place.
+    let trusted = match head_proven {
+        Some(proven) => proven,
+        None => shared.last_proven_from(claim.device, peer, now),
+    };
+    if trusted {
+        if !shared.promote(peer, seat) {
+            return None;
+        }
+        reader.get_mut().lengthen(deadline, IO_TIMEOUT);
+    }
     // A large body takes memory until it is answered, so it is read only
     // for a head that proves its device (or, from a device built before
     // head signatures, from where that device was last heard), and one at a
     // time for each address. Another is refused unread, as if the route
     // carried little; the device sends it again at its next round.
     let _large = if length > SMALL_BODY_BYTES {
-        let proven = match head.header(auth::HEADER_HEAD_SIG) {
-            Some(head_signature) => {
-                if !auth::verify_head(
-                    &secret,
-                    method,
-                    path,
-                    claim.ts,
-                    claim.nonce,
-                    length as u64,
-                    head_signature,
-                ) {
-                    return Some(unauthorized());
-                }
-                true
-            }
+        let proven = match head_proven {
+            Some(true) => true,
+            Some(false) => return Some(unauthorized()),
             None => shared.may_send_unproven(claim.device, peer, now),
         };
         if !proven {
@@ -721,6 +843,11 @@ fn respond<R: Read + http::Lengthen>(
         _ if proves(&secret) => (secret, false),
         _ => return Some(unauthorized()),
     };
+    // The whole request proved its device: it is answered from a working
+    // slot, as a proven head would have been.
+    if !shared.promote(peer, seat) {
+        return None;
+    }
     if !fresh {
         let refusal = wire::ClockRefusal {
             error: wire::CLOCK_REFUSAL.to_owned(),
@@ -953,6 +1080,7 @@ mod tests {
     use crate::client::{self, Introduction, PairingLink, SyncError};
     use crate::test_support::{add, set, store_with_profile, visits};
     use std::io::Write;
+    use std::sync::atomic::AtomicUsize;
 
     struct Fixture {
         _dir: tempfile::TempDir,
@@ -1390,8 +1518,9 @@ mod tests {
         assert_eq!(reply.start[1], "401");
     }
 
-    /// Serves one connection as if it came from `peer`, on its own thread;
-    /// returns the client end and the thread.
+    /// Serves one connection as if it came from `peer`, on its own thread,
+    /// holding and then releasing its place as [`dispatch`] does; returns
+    /// the client end and the thread.
     fn served_from(shared: &Arc<Shared>, peer: &str) -> (TcpStream, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -1400,8 +1529,12 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         let peer: IpAddr = peer.parse().unwrap();
+        assert!(shared.admit(peer), "{peer} has a place");
         let shared = Arc::clone(shared);
-        let thread = std::thread::spawn(move || serve_connection(&accepted, peer, &shared));
+        let thread = std::thread::spawn(move || {
+            let seat = serve_connection(&accepted, peer, &shared);
+            shared.release(peer, seat);
+        });
         (client, thread)
     }
 
@@ -2162,8 +2295,10 @@ mod tests {
                 dispatched_from(&shared, peer, request).is_empty(),
                 "{peer} got an answer"
             );
-            assert_eq!(shared.connections.load(Ordering::Acquire), 0, "{peer}");
-            assert!(lock(&shared.per_peer).is_empty(), "{peer}");
+            let pools = lock(&shared.pools);
+            assert_eq!(pools.unproven.held + pools.working.held, 0, "{peer}");
+            assert!(pools.unproven.by_peer.is_empty(), "{peer}");
+            assert!(pools.working.by_peer.is_empty(), "{peer}");
         }
         let answer = dispatched_from(&shared, "100.64.0.9", request);
         assert!(
@@ -2173,28 +2308,228 @@ mod tests {
         );
     }
 
+    /// A signed hello whose head is proven too, as a device sends it now.
+    fn proven_hello(link: &PairingLink, secret: &[u8], ts: i64, nonce: &str) -> Vec<u8> {
+        let sig = auth::sign(secret, "GET", "/v1/hello", ts, nonce, b"");
+        let head = auth::sign_head(secret, "GET", "/v1/hello", ts, nonce, 0);
+        format!(
+            "GET /v1/hello HTTP/1.1\r\nHost: x\r\nX-ZS-Device: {}\r\nX-ZS-Ts: {ts}\r\nX-ZS-Nonce: {nonce}\r\nX-ZS-Sig: {sig}\r\n{}: {head}\r\n\r\n",
+            link.device_id,
+            auth::HEADER_HEAD_SIG
+        )
+        .into_bytes()
+    }
+
+    /// The security review's sixth finding: two strangers on the tailnet,
+    /// each with an IPv4 and an IPv6 address, hold every socket they can.
+    /// Half trickle a head that never ends; half send a whole head that names
+    /// the device (its id is in the QR) and trickle the body. They reconnect
+    /// as fast as they are let go. The device's exchange is still answered,
+    /// every time.
     #[test]
-    fn one_peer_cannot_take_every_connection_slot() {
-        let (store, _) = store_with_profile();
-        let dir = tempfile::tempdir().unwrap();
-        let shared = Shared::new(store, dir.path().to_path_buf(), None);
-        let first: IpAddr = "100.64.0.1".parse().unwrap();
-        for _ in 0..MAX_CONNECTIONS_PER_PEER {
-            assert!(shared.admit(first));
+    fn strangers_on_four_addresses_cannot_starve_a_proven_device() {
+        let fx = fixture();
+        let secret = fx.link.secret().to_vec();
+        let shared = Arc::new(Shared::new(Arc::clone(&fx.mac_store), fx.dir.clone(), None));
+        let now = auth::now_unix();
+        let strangers: [IpAddr; 4] = [
+            "100.64.0.66".parse().unwrap(),
+            "fd7a:115c:a1e0::66".parse().unwrap(),
+            "100.64.0.67".parse().unwrap(),
+            "fd7a:115c:a1e0::67".parse().unwrap(),
+        ];
+        let stop = Arc::new(AtomicBool::new(false));
+        let rounds = Arc::new(AtomicUsize::new(0));
+        let flood = std::thread::spawn({
+            let (shared, stop, rounds) =
+                (Arc::clone(&shared), Arc::clone(&stop), Arc::clone(&rounds));
+            let link = fx.link.clone();
+            move || {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let at = listener.local_addr().unwrap();
+                let mut held: Vec<TcpStream> = Vec::new();
+                let mut n = 0usize;
+                while !stop.load(Ordering::Acquire) {
+                    for peer in strangers {
+                        // More than any per-address bound, each round.
+                        for _ in 0..12 {
+                            let mut client = TcpStream::connect(at).unwrap();
+                            let (accepted, _) = listener.accept().unwrap();
+                            let request = if n.is_multiple_of(2) {
+                                b"POST /v1/sync HTTP/1.1\r\nHost: x".to_vec()
+                            } else {
+                                let mut request = signed_request(
+                                    &link,
+                                    &[0u8; 32],
+                                    "/v1/sync",
+                                    now,
+                                    &format!("x{n}"),
+                                    b"",
+                                    Some(SMALL_BODY_BYTES),
+                                );
+                                request.push(b' ');
+                                request
+                            };
+                            n += 1;
+                            let _ = client.write_all(&request);
+                            dispatch(accepted, peer, &shared);
+                            held.push(client);
+                        }
+                    }
+                    // Trickle a byte on each; drop those the server let go.
+                    held.retain(|stream| {
+                        let mut writer = stream;
+                        writer.write_all(b" ").is_ok()
+                    });
+                    rounds.fetch_add(1, Ordering::AcqRel);
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        });
+        while rounds.load(Ordering::Acquire) < 5 {
+            std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(!shared.admit(first), "per-peer bound");
+        for n in 0..3 {
+            let answer = dispatched_from(
+                &shared,
+                "100.64.0.2",
+                &proven_hello(&fx.link, &secret, now, &format!("ok{n}")),
+            );
+            assert!(
+                answer.starts_with(b"HTTP/1.1 200"),
+                "exchange {n} answered: {:?}",
+                String::from_utf8_lossy(&answer)
+            );
+        }
+        stop.store(true, Ordering::Release);
+        flood.join().unwrap();
+    }
+
+    /// The unproven pool and the working slots, as plain data: each has a
+    /// bound for all and one for each address, a promotion frees the
+    /// unproven place only when a working slot was free, and what is given
+    /// back is free again.
+    #[test]
+    fn the_unproven_pool_and_the_working_slots_each_bound_one_address() {
+        let ip = |last: u8| IpAddr::from([100, 64, 0, last]);
+        let mut pools = Pools::default();
+        // Unproven: a bound for each address, then one for all.
+        for _ in 0..MAX_UNPROVEN_PER_PEER {
+            assert!(pools.enter(ip(1)));
+        }
+        assert!(!pools.enter(ip(1)), "unproven, per address");
         let mut others = 0;
-        for last in 2..=20u8 {
-            if shared.admit(IpAddr::from([100, 64, 0, last])) {
-                others += 1;
+        for last in 2..=60u8 {
+            for _ in 0..MAX_UNPROVEN_PER_PEER {
+                if pools.enter(ip(last)) {
+                    others += 1;
+                }
             }
         }
         assert_eq!(
             others,
-            MAX_CONNECTIONS - MAX_CONNECTIONS_PER_PEER,
-            "global bound"
+            MAX_UNPROVEN - MAX_UNPROVEN_PER_PEER,
+            "unproven, all"
         );
-        shared.release(first);
-        assert!(shared.admit(first), "a released slot is free again");
+        // Working: a bound for each address.
+        let mut seats = [Seat::Unproven; MAX_UNPROVEN_PER_PEER];
+        for seat in seats.iter_mut().take(MAX_CONNECTIONS_PER_PEER) {
+            assert!(pools.promote(ip(1), seat));
+            assert_eq!(*seat, Seat::Working);
+        }
+        let mut last = Seat::Unproven;
+        assert!(!pools.promote(ip(1), &mut last), "working, per address");
+        assert_eq!(last, Seat::Unproven, "a refused promotion keeps its place");
+        assert_eq!(pools.unproven.held, MAX_UNPROVEN - MAX_CONNECTIONS_PER_PEER);
+        // A working seat promoted again takes nothing more.
+        assert!(pools.promote(ip(1), &mut seats[0]));
+        assert_eq!(pools.working.held, MAX_CONNECTIONS_PER_PEER);
+        // Working: a bound for all.
+        let mut promoted = 0;
+        for last in 2..=60u8 {
+            for _ in 0..MAX_CONNECTIONS_PER_PEER {
+                if pools.promote(ip(last), &mut Seat::Unproven) {
+                    promoted += 1;
+                }
+            }
+        }
+        assert_eq!(
+            promoted,
+            MAX_CONNECTIONS - MAX_CONNECTIONS_PER_PEER,
+            "working, all"
+        );
+        // Given back: free again.
+        pools.leave(ip(1), Seat::Working);
+        assert!(pools.promote(ip(1), &mut Seat::Unproven), "a working slot");
+        pools.leave(ip(1), Seat::Unproven);
+        assert!(pools.enter(ip(1)), "an unproven place");
+        // A strange give back never goes below zero.
+        let mut empty = Pools::default();
+        empty.leave(ip(9), Seat::Working);
+        empty.leave(ip(9), Seat::Unproven);
+        assert_eq!((empty.unproven.held, empty.working.held), (0, 0));
+    }
+
+    /// The finding's second half: a whole head that names a known device is
+    /// no proof, so its body is read on the short wait and let go at its
+    /// end. A head that proves the device, or a device built before head
+    /// signatures at the address it last proved itself from, gets the
+    /// longer wait.
+    #[test]
+    fn only_a_proven_head_lengthens_the_wait() {
+        let fx = fixture();
+        let secret = fx.link.secret().to_vec();
+        let head_wait = Duration::from_millis(300);
+        let shared = Arc::new(Shared {
+            head_wait,
+            ..Shared::new(Arc::clone(&fx.mac_store), fx.dir.clone(), None)
+        });
+        let now = auth::now_unix();
+        let device_at = "100.64.0.2";
+        let (hello, served) = served_from(&shared, device_at);
+        (&hello)
+            .write_all(&proven_hello(&fx.link, &secret, now, "w0"))
+            .unwrap();
+        assert_eq!(status_of(&hello), "200");
+        served.join().unwrap();
+        // Sends the head, waits past the short wait, then the body.
+        let late = |peer: &str, request: Vec<u8>| {
+            let at = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            let (stream, served) = served_from(&shared, peer);
+            let mut writer = &stream;
+            writer.write_all(&request[..at]).unwrap();
+            std::thread::sleep(head_wait * 2);
+            let _ = writer.write_all(&request[at..]);
+            let status = status_of(&stream);
+            served.join().unwrap();
+            status
+        };
+        let old =
+            |nonce: &str| signed_request(&fx.link, &secret, "/v1/sync", now, nonce, b"{}", None);
+        let new = |nonce: &str| head_signed_request(&fx.link, &secret, &secret, now, nonce, b"{}");
+        // A whole sync that does not decode is read: 400. Let go: 408.
+        assert_eq!(
+            late("100.64.0.66", old("w1")),
+            "408",
+            "an id alone, elsewhere"
+        );
+        assert_eq!(
+            late(device_at, old("w2")),
+            "400",
+            "an old device at its address"
+        );
+        assert_eq!(
+            late("100.64.0.66", new("w3")),
+            "400",
+            "a proven head, anywhere"
+        );
+        assert_eq!(
+            late(
+                device_at,
+                head_signed_request(&fx.link, &secret, &[0u8; 32], now, "w4", b"{}")
+            ),
+            "408",
+            "a head signature that does not prove"
+        );
     }
 }

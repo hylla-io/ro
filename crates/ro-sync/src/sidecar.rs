@@ -1797,6 +1797,7 @@ impl hushall::Store for Sidecar {
             signer: Some(signer),
             families: crate::household::key_sets::FAMILIES,
             guarded: crate::household::GUARDED,
+            heavy: crate::household::HEAVY,
         })
     }
 

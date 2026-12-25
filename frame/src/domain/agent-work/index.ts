@@ -5,8 +5,10 @@ export {
   laterLine,
   moved,
   nowLine,
+  rowName,
   rowText,
   shownRunner,
   shows,
   stateWord,
+  suggestionWords,
 } from "./agent-work-model";

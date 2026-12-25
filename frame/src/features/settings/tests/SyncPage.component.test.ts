@@ -77,7 +77,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncJoinStart: native.joinStart,
     syncJoinState: native.joinState,
     syncJoinCancel: native.joinCancel,
-    agentWorkStatus: async () => ({ computers: [], failed: false }),
+    agentWorkStatus: async () => ({ computers: [], failed: false, full: false }),
     syncRooms: native.rooms,
   });
 });
@@ -104,6 +104,8 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     careful_deletes: false,
     hosts: true,
     keeper: null,
+    keeper_vouched: true,
+    no_first: false,
     own_rooms: false,
     others: [],
     first: true,
@@ -693,7 +695,7 @@ test("Join with a link: paste, see the code, and a join announces itself and clo
   await expect.element(dialog.getByRole("button", { name: "Join", exact: true })).toBeDisabled();
   await userEvent.keyboard(LINK);
   await userEvent.keyboard("{Enter}");
-  expect(native.joinStart).toHaveBeenCalledWith(LINK);
+  expect(native.joinStart).toHaveBeenCalledWith(LINK, false);
   const intro = dialog.getByText(
     "Check that your other computer shows the same code. Then allow this computer there.",
   );
@@ -831,6 +833,7 @@ const other = (overrides: Partial<SyncOther> = {}): SyncOther => ({
   last_seen: null,
   via: null,
   first: false,
+  vouched: true,
   ...overrides,
 });
 
@@ -871,7 +874,7 @@ test("devices linked elsewhere say how they stand, and Remove takes them off eve
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(
-      "Den stops syncing with every device of yours. To add it again, link it again.",
+      "Den has never synced. It stops syncing with every device of yours. To add it again, link it again.",
     );
   await dialog.getByRole("button", { name: "Remove" }).click();
   expect(native.remove).toHaveBeenCalledWith("o-4");
@@ -894,7 +897,7 @@ test("Remove asks with the device's name, and Cancel removes nothing", async () 
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(
-      "my-air stops syncing with every device of yours. To add it again, link it again.",
+      "my-air last synced 1 minute ago. It stops syncing with every device of yours. To add it again, link it again.",
     );
   // No boxes to tick, nothing kept: the dialog asks one thing.
   expect(dialog.element().querySelectorAll("input")).toHaveLength(0);
@@ -961,7 +964,7 @@ test("a computer that joined another adds no device and says where that is done"
     .not.toBeInTheDocument();
   await expect.element(page.getByText("Recently removed by sync")).not.toBeInTheDocument();
   // The first computer's row says so; the others say where they are removed.
-  await expect.element(page.getByText("Mac · First computer · Awake")).toBeVisible();
+  await expect.element(page.getByText("Mac · Your first computer · Awake")).toBeVisible();
   await expect.element(page.getByText("Remove it on my-mac.")).toBeVisible();
   expect(page.getByText("Remove it on my-mac.").elements()).toHaveLength(1);
   await expect.element(page.getByRole("button", { name: /^Remove /u })).not.toBeInTheDocument();
@@ -1086,7 +1089,7 @@ test("a device linked to this computer only says how to use it with the others",
   await expect
     .element(
       page.getByText(
-        "Linked to this computer only. To use it with your other devices, add it on my-mac.",
+        "Linked to this computer only. Only this computer can stop it syncing. To use it with your other devices, add it on my-mac.",
       ),
     )
     .toBeVisible();
@@ -1282,4 +1285,167 @@ test("a computer alone shows no Start over", async () => {
   await render(SyncPage);
   await expect.element(page.getByText("No device is linked yet.")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Start over" })).not.toBeInTheDocument();
+});
+
+test("computers with no first computer are told, in words, how to make one", async () => {
+  native.status.mockResolvedValue(
+    status({
+      no_first: true,
+      first: false,
+      devices: [],
+      others: [other({ id: "o-1", name: "my-air", kind: "mac", state: "awake" })],
+    }),
+  );
+  await render(SyncPage);
+  const said = page.getByText(
+    "These computers have no first computer. Press Start over on the one that should be first, then add the others there.",
+  );
+  await expect.element(said).toBeVisible();
+  await expect.element(said).toHaveAttribute("role", "status");
+  // The one way out is here, and nothing points at a first computer.
+  await expect.element(page.getByRole("button", { name: "Start over" })).toBeVisible();
+  await expect.element(page.getByText(/on your first computer/u)).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Leave the group" }))
+    .not.toBeInTheDocument();
+});
+
+test("a name a device gave itself is said as its claim, also for the computer that keeps the rooms", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [],
+      keeper: "Studio",
+      keeper_vouched: false,
+      others: [
+        other({ id: "o-1", name: "Den", vouched: false }),
+        other({ id: "o-2", name: "Loft", vouched: true }),
+      ],
+    }),
+  );
+  await render(SyncPage);
+  await expect.element(page.getByRole("heading", { name: "calls itself “Den”" })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Loft", exact: true })).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "The computer that calls itself “Studio” keeps your rooms. Your phones and tablets get rooms and tabs from it.",
+      ),
+    )
+    .toBeVisible();
+});
+
+test("Remove says when the device last synced, or that it never did", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [
+        { id: "dev-air", name: "my-air", kind: "mac", last_seen: minutesAgo(5), local_only: false },
+      ],
+      others: [other({ id: "o-4", name: "Den", kind: "windows" })],
+    }),
+  );
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Remove my-air" }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "Remove my-air?" }))
+    .toHaveAccessibleDescription(
+      "my-air last synced 5 minutes ago. It stops syncing with every device of yours. To add it again, link it again.",
+    );
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Remove Den" }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "Remove Den?" }))
+    .toHaveAccessibleDescription(
+      "Den has never synced. It stops syncing with every device of yours. To add it again, link it again.",
+    );
+});
+
+test("a phone that asks to link names the device of its kind already here, and when it synced", async () => {
+  native.status.mockResolvedValue(
+    status({
+      devices: [
+        {
+          id: "dev-pad",
+          name: "my-pad",
+          kind: "ipad",
+          last_seen: minutesAgo(5),
+          local_only: false,
+        },
+      ],
+      requests: [asking({ id: "dev-new", name: "New iPad", model: "iPad" })],
+    }),
+  );
+  await render(SyncPage);
+  await expect
+    .element(page.getByText("my-pad is also here, last synced 5 minutes ago."))
+    .toBeVisible();
+});
+
+test("a phone of a kind not here yet gets no such line", async () => {
+  native.status.mockResolvedValue(
+    status({ requests: [asking({ id: "dev-new", name: "New iPad", model: "iPad" })] }),
+  );
+  await render(SyncPage);
+  await expect.element(page.getByRole("heading", { name: "New iPad" })).toBeVisible();
+  await expect.element(page.getByText(/is also here/u)).not.toBeInTheDocument();
+});
+
+const endsGroup: SyncJoinStart = {
+  kind: "ends_group",
+  devices: [
+    { name: "my-pad", kind: "ipad" },
+    { name: "my-air", kind: "mac" },
+    { name: null, kind: null },
+  ],
+};
+
+test("joining from the first computer of a group asks first, and Cancel sends nothing more", async () => {
+  native.joinStart.mockResolvedValueOnce(endsGroup);
+  await render(SyncPage);
+  // From the keyboard, so the opener holds focus as it would in the app.
+  (joinButton().element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  expect(native.joinStart).toHaveBeenCalledWith(LINK, false);
+  const dialog = page.getByRole("dialog", { name: "Join and end your group?" });
+  await expect.element(dialog).toBeVisible();
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      "This ends your group: my-pad, my-air, and a device stop syncing with this computer. They must be added again on the computer you join.",
+    );
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect.element(cancel).toHaveFocus();
+  await expect
+    .element(dialog.getByRole("button", { name: "Join and end the group" }))
+    .toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.joinStart).toHaveBeenCalledTimes(1);
+  expect(native.joinCancel).not.toHaveBeenCalled();
+  await expect.element(joinButton()).toHaveFocus();
+});
+
+test("agreeing to end the group joins as usual", async () => {
+  native.joinStart.mockResolvedValueOnce({
+    kind: "ends_group",
+    devices: [{ name: "my-pad", kind: "ipad" }],
+  });
+  await render(SyncPage);
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Join and end your group?" });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      "This ends your group: my-pad stops syncing with this computer. It must be added again on the computer you join.",
+    );
+  // Keyboard: Tab goes from Cancel to the button that ends the group.
+  await pressTab();
+  const confirm = dialog.getByRole("button", { name: "Join and end the group" });
+  await expect.element(confirm).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(native.joinStart).toHaveBeenLastCalledWith(LINK, true);
+  await expect.element(page.getByLabelText("Code 4 7 2 9 1 5")).toBeVisible();
 });

@@ -5,6 +5,7 @@ import type {
   KeySetProviderView,
   KeySetStanding,
   KeySetView,
+  RemovedKeySet,
   WorkModelProvider,
 } from "$shared/ipc/bindings";
 
@@ -109,9 +110,30 @@ export function faultText(fault: KeySetFault): string {
       return m.key_sets_bad_providers();
     case "not_here":
       return m.key_sets_not_here();
+    case "not_yours":
+      return m.key_sets_not_yours();
+    case "full":
+      return m.key_sets_full();
     case "vault":
       return m.ai_key_keychain();
     case "failed":
       return m.key_sets_failed();
   }
+}
+
+/** A set another computer removed whose keys are still here, in words: its
+ *  title, the line under it, and the name of its Delete button. */
+export function removedWords(set: RemovedKeySet): { title: string; line: string; label: string } {
+  const { name, by } = set;
+  if (name === null)
+    return {
+      title: m.key_sets_removed_unnamed(),
+      line: by ? m.key_sets_removed_unnamed_on({ by }) : m.key_sets_removed_unnamed_elsewhere(),
+      label: m.key_sets_delete_keys_label_unnamed(),
+    };
+  return {
+    title: name,
+    line: by ? m.key_sets_removed_on({ name, by }) : m.key_sets_removed_elsewhere({ name }),
+    label: m.key_sets_delete_keys_label({ name }),
+  };
 }

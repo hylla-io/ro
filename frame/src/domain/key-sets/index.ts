@@ -2,6 +2,7 @@ export * as keySets from "./key-sets";
 export {
   faultText,
   onlyText,
+  removedWords,
   roomsText,
   serverChangedText,
   standingText,

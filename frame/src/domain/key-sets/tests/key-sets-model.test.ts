@@ -4,6 +4,7 @@ import {
   faultText,
   inputs,
   onlyText,
+  removedWords,
   roomsText,
   serverChangedText,
   standingText,
@@ -38,6 +39,7 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
     only_on: null,
     only_here: false,
     rooms: [],
+    removable: true,
     ...overrides,
   };
 }
@@ -116,5 +118,40 @@ describe("key sets in words", () => {
       "This key set uses a server on another computer. Change it there.",
     );
     expect(faultText("vault")).toBe("The OS credential store didn’t allow this change.");
+    expect(faultText("not_yours")).toBe(
+      "Only the computer that made this set, or your first computer, can remove it.",
+    );
+    expect(faultText("full")).toBe(
+      "This computer keeps as many key set changes as it may. The change was not saved.",
+    );
+  });
+
+  it.each([
+    [
+      { id: "s1", name: "Old keys", by: "my-air" },
+      "Old keys",
+      'The key set "Old keys" was removed on my-air. Its keys are still stored here.',
+      'Delete the keys of "Old keys" from this computer',
+    ],
+    [
+      { id: "s1", name: "Old keys", by: null },
+      "Old keys",
+      'The key set "Old keys" was removed on another computer. Its keys are still stored here.',
+      'Delete the keys of "Old keys" from this computer',
+    ],
+    [
+      { id: "s1", name: null, by: "my-air" },
+      "A key set",
+      "A key set was removed on my-air. Its keys are still stored here.",
+      "Delete the keys of a removed key set from this computer",
+    ],
+    [
+      { id: "s1", name: null, by: null },
+      "A key set",
+      "A key set was removed on another computer. Its keys are still stored here.",
+      "Delete the keys of a removed key set from this computer",
+    ],
+  ])("says a set removed elsewhere still has keys here: %o", (given, title, line, label) => {
+    expect(removedWords(given)).toEqual({ title, line, label });
   });
 });

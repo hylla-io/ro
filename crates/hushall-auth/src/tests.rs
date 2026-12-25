@@ -319,3 +319,17 @@ fn a_record_key_matches_the_rfc_8032_known_answer() {
     let shown = format!("{key:?}");
     assert!(shown.contains(&b64(&public)) && !shown.contains(&b64(&seed)));
 }
+
+/// SHA-256 of the empty input and of "abc", as FIPS 180-2 gives them.
+#[test]
+fn sha256_matches_its_known_answers() {
+    let hex = |bytes: [u8; 32]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    assert_eq!(
+        hex(sha256(b"")),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        hex(sha256(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+}

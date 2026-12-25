@@ -724,8 +724,12 @@ export const commands = {
 	 *  their next sync. Two devices may share a name.
 	 */
 	syncSetName: (name: string) => __TAURI_INVOKE<SyncRename>("sync_set_name", { name }),
-	/**  Asks the computer a link names to let this computer join it. */
-	syncJoinStart: (link: string) => __TAURI_INVOKE<SyncJoinStart>("sync_join_start", { link }),
+	/**
+	 *  Asks the computer a link names to let this computer join it. On the
+	 *  first computer of a group, only once its person agreed that joining
+	 *  ends that group (`ends_group`); else it answers which devices it ends.
+	 */
+	syncJoinStart: (link: string, endsGroup: boolean) => __TAURI_INVOKE<SyncJoinStart>("sync_join_start", { link, endsGroup }),
 	/**  Where a join stands; the dialog asks while it shows. */
 	syncJoinState: (joinId: string) => __TAURI_INVOKE<SyncJoinState>("sync_join_state", { joinId }),
 	/**  Stops asking to join, so the other computer cannot allow it any more. */
@@ -736,6 +740,11 @@ export const commands = {
 	agentWorkSetUsual: (order: string[]) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_usual", { order }),
 	/**  Lets another computer start agent work on this one, or stops it. */
 	agentWorkSetAllowed: (device: string, allowed: boolean) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_allowed", { device, allowed }),
+	/**
+	 *  Agrees to send this computer's own agent work to another computer, or
+	 *  stops it. Work goes only where both computers agree.
+	 */
+	agentWorkSetSends: (device: string, sends: boolean) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_sends", { device, sends }),
 	/**  The room editor: room `space`'s agent work. */
 	roomAgentWork: (space: string) => __TAURI_INVOKE<RoomAgentWork>("room_agent_work", { space }),
 	/**
@@ -762,6 +771,8 @@ export const commands = {
 	keySetEnterKey: (set: string, provider: WorkModelProvider, secret: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_enter_key", { set, provider, secret }),
 	/**  Drops one provider's key of a set from this computer. */
 	keySetClearKey: (set: string, provider: WorkModelProvider) => __TAURI_INVOKE<KeySetsStatus>("key_set_clear_key", { set, provider }),
+	/**  Deletes from this computer the keys of a set another computer removed. */
+	keySetDeleteKeys: (set: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_delete_keys", { set }),
 	/**  The other linked devices and the tabs each has open. */
 	syncDevices: () => __TAURI_INVOKE<SyncDevicesView>("sync_devices"),
 	/**
@@ -973,11 +984,21 @@ export type AgentComputer = {
 	id: string,
 	/**  The name it shows; None for one that has not said yet. */
 	name: string | null,
+	/**
+	 *  This computer gave that name; else the computer calls itself so, and
+	 *  the list says it that way.
+	 */
+	vouched: boolean,
 	/**  "mac", "windows" or "linux", when it said. */
 	kind: string | null,
 	state: AgentComputerState,
 	/**  This computer lets it start agent work here. False for this computer. */
 	allowed: boolean,
+	/**
+	 *  This computer agrees to send its own agent work there. Work goes
+	 *  only where both agree. False for this computer.
+	 */
+	sends: boolean,
 };
 
 /**  How a computer stands, in the words its row says. */
@@ -1007,12 +1028,26 @@ export type AgentPassed = {
 export type AgentPassedWhy = "off" | "not_heard" |
 /**  It does not let this computer start agent work on it. */
 "not_allowed" |
+/**  This computer does not send its agent work there. */
+"not_sent" |
 /**  It is no longer one of the devices. */
 "gone" |
 /**  It lacks what the work needs. */
 "missing" |
 /**  It has no keys for the room's key set. */
 "no_keys";
+
+/**
+ *  Another computer's choice for a room's agent work: shown, never used
+ *  here until this computer takes it.
+ */
+export type AgentSuggestion = {
+	/**  The computer that suggests it, by id. */
+	by: string,
+	/**  The computer it names to run the room's work, by id. */
+	runner: string,
+	fallback: AgentFallback,
+};
 
 /**  Where a room's agent work goes now, from this computer. */
 export type AgentWorkNow =
@@ -1032,6 +1067,11 @@ export type AgentWorkStatus = {
 	computers: AgentComputer[],
 	/**  The last change was not kept. */
 	failed: boolean,
+	/**
+	 *  The last change was refused: this computer keeps as many agent work
+	 *  choices as it may.
+	 */
+	full: boolean,
 };
 
 /**  One outside AI connection as Settings shows it: never its key. */
@@ -2004,6 +2044,13 @@ export type KeySetFault =
 "bad_providers" |
 /**  The set uses an address on another computer: change it there. */
 "not_here" |
+/**
+ *  Only the computer that made the set, or the first computer, removes
+ *  it.
+ */
+"not_yours" |
+/**  This computer keeps as many key sets, or changes to them, as it may. */
+"full" |
 /**  This computer's vault did not keep or drop the key. */
 "vault" |
 /**  Anything else. */
@@ -2061,6 +2108,11 @@ export type KeySetView = {
 	only_here: boolean,
 	/**  The rooms that use the set, by room id. */
 	rooms: string[],
+	/**
+	 *  This computer may remove the set: it made it, or it is the first
+	 *  computer.
+	 */
+	removable: boolean,
 };
 
 /**  What Settings › AI shows of key sets. */
@@ -2070,6 +2122,8 @@ export type KeySetsStatus = {
 	/**  This computer can keep keys. */
 	can_keep: boolean,
 	sets: KeySetView[],
+	/**  Removed sets whose keys are still stored here. */
+	removed_here: RemovedKeySet[],
 	fault: KeySetFault | null,
 };
 
@@ -3340,6 +3394,18 @@ export type Rejection = "invalid" |
 "unsupported";
 
 /**
+ *  A removed set whose keys are still stored here.
+ *  Nothing uses them; they stay until this computer's person deletes them.
+ */
+export type RemovedKeySet = {
+	id: string,
+	/**  Its last name, when it had one. */
+	name: string | null,
+	/**  The computer that removed it, by name. */
+	by: string | null,
+};
+
+/**
  *  What "Add device info" adds, and nothing more: the release, the system and
  *  the model. No locale, no names, no ids.
  */
@@ -3598,12 +3664,25 @@ export type ResourceSummary = {
 export type RoomAgentWork = {
 	/**  As in [`AgentWorkStatus::computers`]: fewer than two shows nothing. */
 	computers: AgentComputer[],
-	/**  The computer named for the room; None: it runs where it is started. */
+	/**
+	 *  The computer this computer named for the room (or the first
+	 *  computer did); None: it runs where it is started.
+	 */
 	runner: string | null,
 	fallback: AgentFallback,
 	now: AgentWorkNow,
+	/**
+	 *  Another computer's choice for the room, when it differs from this
+	 *  one's: it changes nothing here until taken.
+	 */
+	suggestion: AgentSuggestion | null,
 	/**  The last change was not kept. */
 	failed: boolean,
+	/**
+	 *  The last change was refused: this computer keeps as many agent work
+	 *  choices as it may.
+	 */
+	full: boolean,
 	/**  The key set the room uses; None: this computer's keys. */
 	key_set: string | null,
 	/**  The key sets a room may use, with where their keys are. */
@@ -4026,6 +4105,13 @@ export type SyncDevicesView = {
 	undo: SyncUndo | null,
 };
 
+/**  A device of this computer's own group, as the join warning names it. */
+export type SyncEndsDevice = {
+	name: string | null,
+	/**  What it is ("mac", "iphone"), when it said. */
+	kind: string | null,
+};
+
 /**
  *  A device that left or was removed, as Your devices lists it, with no
  *  buttons: to add it again, its person links it again.
@@ -4071,7 +4157,13 @@ export type SyncJoinStart =
 /**  The six digits, spaced: "472 915". */
 code: string;
 /**  When the request stops waiting, in Unix seconds. */
-expires_at: number | null } | { kind: "refused"; reason: SyncJoinRefusal };
+expires_at: number | null } | { kind: "refused"; reason: SyncJoinRefusal } |
+/**
+ *  Not asked: this is the first computer of a group, and joining ends
+ *  it. These devices stop syncing with it and must be added again on
+ *  the computer it joins. Asked only once its person agrees.
+ */
+{ kind: "ends_group"; devices: SyncEndsDevice[] };
 
 export type SyncJoinState =
 /**  The other computer has not allowed it yet. */
@@ -4180,6 +4272,11 @@ export type SyncOther = {
 	via: string | null,
 	/**  It is the first computer, which adds and removes devices. */
 	first: boolean,
+	/**
+	 *  This computer gave the name it shows; else the device calls itself
+	 *  so, and the list says it that way.
+	 */
+	vouched: boolean,
 };
 
 /**  How another device stands, in words the list says. */
@@ -4369,6 +4466,16 @@ export type SyncStatus = {
 	 *  does for another device.
 	 */
 	keeper: string | null,
+	/**
+	 *  This computer gave the keeper's name; else the keeper calls itself
+	 *  so.
+	 */
+	keeper_vouched: boolean,
+	/**
+	 *  This computer and the ones it joined have no first computer: each
+	 *  joined the other. One of them must start over.
+	 */
+	no_first: boolean,
 	/**
 	 *  This computer joined another and keeps its own rooms: rooms are not
 	 *  shared between computers yet.

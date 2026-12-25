@@ -60,9 +60,14 @@ mod test_book;
 pub const EXCHANGE_EVERY: Duration = Duration::from_secs(60);
 /// The kind and id of the thing whose runner keeps the rooms.
 pub const LIBRARY: (&str, &str) = ("library", "rooms");
-/// The things whose runner only the first computer names, or a computer
-/// that names itself: which computer keeps the rooms.
+/// The things whose runner only the first computer names: which computer
+/// keeps the rooms.
 pub const GUARDED: &[&str] = &[LIBRARY.0];
+/// The kinds of device that keep a heavy writer's bound in the household
+/// (`hushall::MAX_BYTES_PER_HEAVY_WRITER`): computers, which write where each
+/// room's agent work goes and which key set it uses. A phone writes only
+/// about itself.
+pub const HEAVY: &[&str] = &["mac", "windows", "linux"];
 
 /// The thing "library": the rooms, Essentials and kept tabs one computer
 /// keeps and orders for every device.
@@ -800,6 +805,39 @@ pub(crate) fn start_over_by(
     Ok(())
 }
 
+/// The devices whose group ends if this computer joins another: on the
+/// first computer, every other device that stands (it must be added again
+/// on the computer this one joins). Empty on any other computer, or on a
+/// first computer alone.
+pub fn group_a_join_ends(sidecar: &Sidecar) -> Result<Vec<DeviceId>, HouseholdError> {
+    let own = id(&sidecar.member_id()?)?;
+    let household = Household::load(sidecar)?;
+    if !household.is_first(&own) {
+        return Ok(Vec::new());
+    }
+    Ok(household
+        .devices()
+        .into_iter()
+        .map(|device| device.id)
+        .filter(|device| *device != own)
+        .collect())
+}
+
+/// Whether this computer joined other computers and none of them, nor
+/// this one, names a first computer: computers that had joined each other
+/// both ways before there was one first computer. The way out is Start
+/// over on the one that should be first, then adding the others there.
+pub fn no_first(sidecar: &Sidecar) -> Result<bool, SidecarError> {
+    if sidecar.household_root()?.is_some() {
+        return Ok(false);
+    }
+    // One answered, and named no first computer: it has none either.
+    Ok(sidecar
+        .kept_links()?
+        .iter()
+        .any(|kept| Reach::parse(&kept.state) == Reach::Ok && kept.last_ok.is_some()))
+}
+
 /// Where a request to join another computer stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JoinCheck {
@@ -814,18 +852,28 @@ pub enum JoinCheck {
     Refused,
     /// The other computer did not answer; ask again.
     Unreachable,
+    /// This is the first computer and other devices belong to its group:
+    /// joining would end it. Nothing was asked or kept; the person must
+    /// say first that the group ends ([`check_join`]'s `ends_group`).
+    EndsGroup,
 }
 
 /// Whether the computer `linked` names has allowed this one, signed with
 /// the key the request to join made ([`PairingLink::linked`]). Once it has,
 /// the link is kept. A computer that joins after it was removed, or left,
 /// joins under a new key, as a new device ([`Sidecar::renew_member_id`]).
-/// Only a computer that keeps devices by their keys can be joined.
+/// Only a computer that keeps devices by their keys can be joined. On the
+/// first computer of a group with other devices, joining ends that group:
+/// it goes ahead only when `ends_group` says the person agreed to that.
 pub fn check_join(
     sidecar: &Sidecar,
     linked: &PairingLink,
     now: i64,
+    ends_group: bool,
 ) -> Result<JoinCheck, HouseholdError> {
+    if !ends_group && !group_a_join_ends(sidecar)?.is_empty() {
+        return Ok(JoinCheck::EndsGroup);
+    }
     let hello = match client::hello(linked) {
         Ok(hello) => hello,
         Err(SyncError::NotApproved { .. }) => return Ok(JoinCheck::Waiting),
@@ -1007,6 +1055,24 @@ fn exchange_once(
             Err(SyncError::MacSyncOff) => Reach::SyncOff,
             Err(_) => Reach::Unreachable,
         };
+        // This computer wrote its leave, and the first computer no longer
+        // answers it: the leave reached it and its answer was lost on the
+        // way. The leave is done here too: a new key, and the group
+        // forgotten. Devices linked here stay.
+        // Only the first computer's refusal says so: any other's says
+        // nothing of the leave, which still has to reach the first one.
+        if reach == Reach::Refused {
+            let household = Household::load(sidecar)?;
+            let from_first = kept.member.as_deref().is_some_and(|peer| {
+                household
+                    .first()
+                    .is_some_and(|first| first.as_str() == peer)
+            });
+            if from_first && household.is_removed(prepared.member.me()) {
+                sidecar.renew_member_id()?;
+                return Ok(Reach::Refused);
+            }
+        }
         sidecar.note_link(mac_id, None, reach.as_str(), None, offset)?;
         return Ok(reach);
     };

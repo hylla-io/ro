@@ -1,7 +1,15 @@
 <script lang="ts">
   import * as m from "$shared/i18n/messages";
   import type { AgentComputer, AgentWorkStatus } from "$shared/ipc/bindings";
-  import { agentWork, computerName, kindWord, moved, shows, stateWord } from "$domain/agent-work";
+  import {
+    agentWork,
+    computerName,
+    kindWord,
+    moved,
+    rowName,
+    shows,
+    stateWord,
+  } from "$domain/agent-work";
   import Button from "$shared/ui/Button";
   import Icon from "$shared/ui/Icon";
   import SettingsGroup from "$shared/ui/SettingsGroup";
@@ -12,8 +20,9 @@
   /*
    * Your devices › agent work: the usual order a room falls back to, and on
    * each other computer whether it may start agent work on this one (once
-   * allowed, it is allowed until turned off here). Shown only where there is
-   * more than one computer.
+   * allowed, it is allowed until turned off here) and whether this one sends
+   * its own agent work there. Work goes only where both agree. Shown only
+   * where there is more than one computer.
    */
   let status = $state.raw<AgentWorkStatus | null>(null);
   let said = $state("");
@@ -80,7 +89,7 @@
             <Icon icon={ComputerIcon} size={17} strokeWidth={1.5} />
           </span>
           <div class="copy">
-            <h3>{name}</h3>
+            <h3>{rowName(computer)}</h3>
             <p>{words(computer)}</p>
             {#if computer.state !== "this_computer"}
               <div class="allow">
@@ -91,6 +100,15 @@
                   checked={computer.allowed}
                   onchange={(allowed) =>
                     void send(() => agentWork.setAllowed(computer.id, allowed))}
+                />
+              </div>
+              <div class="allow">
+                <span aria-hidden="true">{m.agent_work_send()}</span>
+                <Switch
+                  label={m.agent_work_send_label({ name })}
+                  labelHidden
+                  checked={computer.sends}
+                  onchange={(sends) => void send(() => agentWork.setSends(computer.id, sends))}
                 />
               </div>
             {/if}
@@ -120,9 +138,14 @@
         </li>
       {/each}
     </ol>
+    <p class="note">{m.agent_work_send_note()}</p>
     <p class="note">{m.agent_work_allow_note()}</p>
     <p class="sr-only" aria-live="polite">{said}</p>
-    {#if status.failed}<p class="error" role="alert">{m.agent_work_failed()}</p>{/if}
+    <!-- Always here, so the refusal is heard when it comes. -->
+    <p class="note full" role="status">{status.full ? m.agent_work_full() : ""}</p>
+    {#if status.failed && !status.full}<p class="error" role="alert">
+        {m.agent_work_failed()}
+      </p>{/if}
   </SettingsGroup>
 {/if}
 
@@ -212,6 +235,14 @@
 
   .note {
     color: var(--color-muted);
+  }
+
+  .full {
+    color: var(--color-text);
+  }
+
+  .full:empty {
+    padding: 0;
   }
 
   .error {

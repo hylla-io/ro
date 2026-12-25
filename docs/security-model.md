@@ -1399,24 +1399,60 @@ an introduction), and a 401 comes before any state is touched.
   admission: a phone that calls itself a computer stays a phone. Other computers say "Add
   and remove devices on my-mac, your first computer." A phone linked to another computer
   before this rule syncs with that computer as before, is no member, and is listed only
-  there: "Linked to this computer only. To use it with your other devices, add it on
-  my-mac." A device learns the first computer and its key in the reply to its first
+  there: "Linked to this computer only. Only this computer can stop it syncing. To use it
+  with your other devices, add it on my-mac." Such a row cannot exist on the first
+  computer's list: the first computer admits what it links, and no record names a link it
+  does not hold. So the first computer cannot cut that link; only the computer that holds
+  it can. A device learns the first computer and its key in the reply to its first
   exchange and refuses a reply that names another; a phone says "This phone's computer
   changed its group. Pair again."
+- *Joining from a first computer.* A first computer with at least one admitted device
+  that joins another computer by a link ends its own group. The back end refuses to ask
+  until its person agrees (`sync_join_start` without the agreement answers the devices it
+  ends; `check_join` refuses too). The dialog says "This ends your group: my-pad and
+  my-air stop syncing with this computer. They must be added again on the computer you
+  join." Declining changes nothing.
+- *Computers with no first computer.* Two computers that each joined the other (from
+  builds before this rule) have links but no first computer. Your devices says "These
+  computers have no first computer. Press Start over on the one that should be first,
+  then add the others there."
 - *Who writes what.* A device's name, abilities and listen addresses: only that device.
-  A phone's label: only the first computer. A grant: only its giver. Runner, fallback,
-  the usual order, key sets and room keys: any member that stands. The computer that
-  keeps the rooms is guarded: only the first computer names it, or a computer names
-  itself. A computer that follows the rooms never moves to a new claim by itself:
-  Settings says "my-air now says it keeps the rooms. This computer still follows my-mac."
+  A phone's label: only the first computer. A grant (`grant/<by>/<to>`: "<to> may start
+  work on <by>") and a send agreement (`send/<by>/<to>`: "<by> sends its own work to
+  <to>"): only its giver. The usual order, key sets and room keys: any member that stands
+  writes them, with the limits below. The computer that keeps the rooms is guarded: only
+  the first computer names it (itself by default); no other computer can name itself, and
+  a write that tries is refused. Every name a device gave itself shows as its claim
+  ("calls itself "Desk"") wherever this computer did not give it: in the list on a Mac
+  and on a phone, in the agent work lists, and in the "keeps your rooms" line. A
+  device linked to this computer directly, which its person allowed here, shows its name
+  unmarked, also after it renames itself. The first computer's row is marked
+  "your first computer" by fact. A computer that follows the rooms never moves to a new
+  claim by itself.
+- *Where a computer's agent work goes (its own say).* Runner, fallback and the usual
+  order count for computer C's own work only when C or the first computer wrote them.
+  Another member's records for a room are suggestions, shown in the room editor ("my-air
+  suggests running this room's agent work on my-air") and never used until this computer's
+  person takes one. `choose` picks a computer only when it granted the asker
+  (`grant/<runner>/<asker>`) and the asker agreed to send it work (`send/<asker>/<runner>`);
+  a claimed ability alone never picks one. Settings shows what this computer will really
+  do. *What piece 8 (running work on another computer) must enforce on receipt:* the
+  runner checks its own grant to the asker from its own copy, never from the request;
+  it checks the asker stands; and it holds a spend cap per asker (work, time and money)
+  that its own person sets. Nothing in this piece runs work on another computer yet.
   Records from a device that does not stand count for nothing: from a key no admission
   names they wait in memory (at most 32 per key and 1024 in all, the oldest let go
   first) and are never passed on; from a device that left or was removed they are
   dropped, but for the last name it gave itself, which the list of gone devices shows.
-- *Key sets.* A key set's name, providers and removal, and the set a room uses, are
-  shared choices: any member that stands writes them. These keys are declared families
-  with their own bounds per writer (192 key-set records: three for each of 64 sets; 512
-  room records), so every writer stays within its own bound (below). Two rules hold when
+- *Key sets.* A key set's name and providers, and the set a room uses, are shared
+  choices: any member that stands writes them. A set's id starts with the id of the
+  computer that made it, and only that computer or the first computer removes it; a
+  removal by anyone else counts for nothing. A removal never deletes keys on another
+  computer by itself: that computer says "The key set "Work" was removed on my-air. Its
+  keys are still stored here." with Delete them, and the keys stay until its person
+  presses it (no stored "keep" choice: the line stays as a reminder). These keys are
+  declared families with their own bounds per writer (192 key-set records: three for
+  each of 64 sets; 512 room records), so every writer stays within its own bound (below). Two rules hold when
   each copy reads what it merged, not only in the editor: a set whose server is on the
   computer itself names that computer, a computer naming itself, and while it does, only
   that computer's provider records count; and only a device itself says which sets it
@@ -1435,7 +1471,13 @@ an introduction), and a 401 comes before any state is touched.
   that link at once and changes no one's place. A phone's Unpair is its Leave: it sends
   its leave, then unpairs. Your devices lists "Devices that left or were removed", by the
   name each was last known by (marked "calls itself" when this computer did not give
-  it), with "To add it again, link it again." and no buttons.
+  it), with "To add it again, link it again." and no buttons. A gone device's name is
+  frozen at the moment it left or was removed: the newest name it stamped before its
+  leave or removal; a name stamped afterwards is never shown. (A gone key can still stamp
+  a name back in time. It is one short record, shown as its claim; it decides nothing and
+  does not make who belongs go again.) A leave whose answer was
+  lost still finishes: when the first computer refuses a computer that wrote its leave, at
+  its next call, that computer makes a new key and forgets the group, as if the answer had come.
 - *What a stolen device can do, and how to recover.* A stolen phone or other computer
   can read what it synced and write the shared choices any member writes, until the first
   computer removes it; it cannot add, remove or relabel anyone, cannot take another
@@ -1457,9 +1499,11 @@ an introduction), and a 401 comes before any state is touched.
   This is the answer to a lost or stolen first computer.
 - *Bounds.* A reply carries at most 4096 records and 4 MiB of data records, oldest first,
   and the rest follow in the next exchange. Who belongs (every admission, removal and
-  leave, and the last name of each device gone: at most 1,025 records and about 600 KiB)
-  goes first and whole when the other side's digest of it differs, outside the data
-  bounds; a whole message stays under `MAX_MESSAGE_BYTES` (about 5 MiB, under the
+  leave: at most 1,025 records and about 600 KiB) goes first and whole when the other
+  side's digest of it differs, outside the data bounds. That digest is SHA-256 over the
+  sorted canonical list of the membership records (key, writer, stamp and signature,
+  each length-prefixed); the last names of gone devices have a digest of their own and
+  travel alone when only they differ; a whole message stays under `MAX_MESSAGE_BYTES` (about 5 MiB, under the
   listener's 8 MiB), which a property test checks against a flooding liar. Each request
   and reply also carries, per writer that stands, a digest (count and a sum of
   signatures) of the records it holds up to what it has seen from that writer. Where the
@@ -1470,16 +1514,35 @@ an introduction), and a 401 comes before any state is touched.
   hold (at most 512 KiB; a phone in its household file), so an exchange where nothing
   changed sends no records. Bounds are per writer that stands, so one writer's flood never
   takes another's place: its newest records up to 1024 and 160 KiB (at most 64 of
-  unknown keys). A phone reads a household file of up to 48 MiB, which 257 writers at
-  their bounds and who belongs fit. Membership is a function of the records a copy keeps:
-  a copy loaded again from its file reads the same.
+  unknown keys). A computer (a writer admitted as mac, windows or linux) keeps a heavy
+  writer's bound: up to 3072 records and 1.5 MiB, for at most 17 at once (the first
+  computer, then the oldest admissions). ro's own largest writer at every limit it has
+  (512 rooms each with a key set, a computer and a fallback of 16; 64 key sets with
+  their longest names and providers; a label, grant and send for 256 devices; its own
+  name, abilities and order) writes 2,500 records and 1,377,377 bytes, measured from
+  real records by a test (`ros_own_writer_at_every_limit_loses_nothing`); the bound
+  leaves about 12% over that. One heavy writer fits one page. ro's own writer never
+  passes a bound silently: an edit past it is refused at the edit, with a plain reason
+  ("This computer keeps as many agent work choices as it may. The change was not saved."),
+  and nothing kept that says something is let go for it. A copy holds at most 17 × 1.5 MiB + 240 × 160 KiB + who belongs, about
+  63.6 MiB; a phone reads a household file of up to about 71.5 MiB (that and an eighth),
+  which a test fills at every bound. Membership is a function of the records a copy
+  keeps: a copy loaded again from its file reads the same. A record counts as seen only
+  once its signature verifies, so a forged copy never blocks the real one.
 - *Rooms with their own key set.* A computer keeps one record per room that names a key
-  set, at most 512. It never loses one without a word: past 512 it first writes again its
-  oldest records that still name a set, so the one that goes names none; when all 512 name
-  a set, the choice is refused and the room editor says "This computer already has 512
-  rooms with their own key set. Remove one first."
-- *Listener.* The listener reads headers within 5 seconds and refuses a body over 16 KiB
-  before reading it, unless the request names a linked device on a route that carries
+  set, at most 512. It never loses one without a word: at 512 a new room takes the place
+  of one that went back to this computer's keys (its record says nothing); when all 512
+  name a set, the choice is refused and the room editor says "This computer already has 512
+  rooms with their own key set. Remove one first." A computer touches at most 64 key sets
+  over time, so a set it touched always has room for its removal.
+- *Listener.* Every connection starts unproven: at most 64 at once and 4 per address, and
+  its whole request must arrive within 5 seconds. Naming a device's id never lengthens
+  that wait. Only a head that proves the device (below), or a device built before that
+  header at the address its last verified request came from, or a whole request whose
+  signature verifies, takes one of the 8 working slots (2 per address), which alone get
+  the usual 60-second exchange; when they are full that connection is closed unanswered.
+  So two tailnet nodes, with an IPv4 and an IPv6 address each, hold at most 16 unproven
+  places and no working slot. The listener refuses a body over 16 KiB before reading it, unless the request names a linked device on a route that carries
   records or history (`/v1/sync`, `/v1/state`, `/v1/household`), which may send up to
   8 MiB with the usual per-read wait. A large body is read only when its head proves the
   device: current devices send `x-zs-head-sig`, an HMAC with the device secret over a
@@ -1494,7 +1557,7 @@ an introduction), and a 401 comes before any state is touched.
   What this costs a stranger: nothing past 16 KiB and 5 seconds unless it holds a linked
   device's id (random, sent only inside the tailnet's encrypted links); with one, while
   that device has not been heard from for 10 minutes, one 8 MiB body at a time from its own
-  address before the signature fails.
+  address, still within the 5 seconds, before the signature fails.
 - *Introductions (known design).* Only the first computer introduces, and only devices
   that stand; an introduction ends when either side leaves or is removed, and a device
   that left or was removed is never introduced or admitted again, since its id is its

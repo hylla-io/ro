@@ -4,6 +4,7 @@
     KeySetProviderInput,
     KeySetsStatus,
     KeySetView,
+    RemovedKeySet,
     WorkModelProvider,
   } from "$shared/ipc/bindings";
   import { keyedProviders, providerName } from "$domain/ai";
@@ -11,6 +12,7 @@
     faultText,
     keySets,
     onlyText,
+    removedWords,
     roomsText,
     serverChangedText,
     standingText,
@@ -150,6 +152,23 @@
     }
   }
 
+  /** Deletes here the keys of a set another computer removed; the focus goes
+   *  to the row that takes its place, or to the group's first button. */
+  async function deleteKeys(set: RemovedKeySet) {
+    if (busy || !status) return;
+    const list = status.removed_here;
+    const at = list.findIndex((each) => each.id === set.id);
+    const next = list[at + 1] ?? list[at - 1];
+    if (await send(() => keySets.deleteKeys(set.id), m.key_sets_keys_deleted())) {
+      await tick();
+      const still = next && status?.removed_here.some((each) => each.id === next.id);
+      (still
+        ? document.getElementById(`${uid}-removed-${next.id}`)
+        : document.getElementById(`${uid}-add`)
+      )?.focus();
+    }
+  }
+
   function providers(set: KeySetView, next: KeySetProviderInput[], done?: string) {
     return send(() => keySets.setProviders(set.id, next), done);
   }
@@ -258,17 +277,18 @@
                 >
                   {m.key_sets_rename()}
                 </Button>
-                <Button
-                  size="compact"
-                  variant="danger"
-                  aria-label={m.key_sets_remove_label({ name: set.name })}
-                  disabled={busy}
-                  onclick={() => (removing = set)}
-                >
-                  {m.key_sets_remove()}
-                </Button>
+                {#if set.removable}<Button
+                    size="compact"
+                    variant="danger"
+                    aria-label={m.key_sets_remove_label({ name: set.name })}
+                    disabled={busy}
+                    onclick={() => (removing = set)}
+                  >
+                    {m.key_sets_remove()}
+                  </Button>{/if}
               </div>
             </div>
+            {#if !set.removable}<p class="how">{m.key_sets_not_removable()}</p>{/if}
           {/if}
           {#if open === set.id}
             <div class="providers" id={`${rowId(set)}-providers`}>
@@ -443,6 +463,29 @@
           {/if}
         </li>
       {/each}
+      {#each status.removed_here as gone (gone.id)}
+        {@const words = removedWords(gone)}
+        <li class="set">
+          <div class="head">
+            <div class="copy">
+              <h3>{words.title}</h3>
+              <p>{words.line}</p>
+            </div>
+            <div class="actions">
+              <Button
+                id={`${uid}-removed-${gone.id}`}
+                size="compact"
+                variant="danger"
+                aria-label={words.label}
+                disabled={busy}
+                onclick={() => void deleteKeys(gone)}
+              >
+                {m.key_sets_delete_keys()}
+              </Button>
+            </div>
+          </div>
+        </li>
+      {/each}
     </ul>
     {#if adding}
       <form
@@ -570,6 +613,7 @@
   }
 
   .copy p,
+  .how,
   .key-state,
   .empty {
     margin: 2px 0 0;

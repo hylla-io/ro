@@ -228,6 +228,10 @@ pub struct HouseholdDevice {
     /// there.
     #[serde(default)]
     pub first: bool,
+    /// The name is one it gave itself, which no one this phone trusts
+    /// gave: the list says it as its claim.
+    #[serde(default)]
+    pub calls_itself: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

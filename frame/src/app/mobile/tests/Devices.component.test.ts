@@ -207,3 +207,23 @@ test("the phone's settings call the group Your devices", async () => {
   await expect.element(page.getByRole("heading", { name: "Your devices" })).toBeVisible();
   expect(copy.sync).toBe("Your devices");
 });
+
+test("a name a device gave itself is said as its claim; the first computer is marked by fact", async () => {
+  await page.viewport(390, 844);
+  const household = group(Math.floor(Date.now() / 1000)).map((device) =>
+    device.id === "air" ? { ...device, name: "Desk", callsItself: true } : device,
+  );
+  const transport = createMockTransport({ paired: true, household });
+  const app = new MobileController(transport);
+  await app.start();
+  dispose = () => app.dispose();
+  await render(MobileApp, { app, transport });
+  app.open("settings");
+  const list = page.getByRole("list", { name: copy.householdList });
+  await expect.element(list).toBeVisible();
+  expect(copy.householdCallsItself("Desk")).toBe("calls itself “Desk”");
+  expect(copy.householdFirst).toBe("Your first computer");
+  const rows = list.getByRole("listitem").elements();
+  expect(rows[2]?.textContent?.replace(/\s+/gu, " ").trim()).toMatch(/^calls itself “Desk” /u);
+  expect(rows[0]?.textContent).toContain(copy.householdFirst);
+});

@@ -30,11 +30,18 @@
 //!
 //! - A record counts only when its writer stands. A device alone writes its
 //!   own name, abilities and addresses; only the first computer labels a
-//!   device; only the giver writes a grant. Anyone who stands writes the
-//!   shared choices. A record that breaks a rule is refused.
+//!   device; only the giver writes a grant, and only the sender a send
+//!   grant. A record that breaks a rule is refused.
+//! - Where a computer's own work goes is its own say: a runner, a fallback
+//!   or the usual order counts for computer C only when C wrote it, or the
+//!   first computer did ([`Household::assignment_for`]). What another
+//!   member writes there is a suggestion ([`Household::suggestions`]),
+//!   never used until C writes it itself. Work goes to another computer
+//!   only when that one granted the asker and the asker granted sending to
+//!   it ([`Key::Send`]).
 //! - The runner of a thing whose kind the application guards
-//!   ([`Trust::guarded`]) is named only by the first computer, or by the
-//!   computer that names itself.
+//!   ([`Trust::guarded`]) is named only by the first computer, for every
+//!   device; no other computer names itself ([`Household::assignment`]).
 //! - Records from a device that does not stand are not kept and not passed
 //!   on: those of a device removed or gone are dropped; those of a key no
 //!   admission names yet wait in memory, a few per key and a bounded number
@@ -48,7 +55,11 @@
 //!   [`MAX_PER_WRITER`] records of at most [`MAX_BYTES_PER_WRITER`] bytes,
 //!   its newest first; of those, at most [`MAX_OTHER_PER_WRITER`] under keys
 //!   this build does not know, and at most its family's own bound in a family
-//!   the application declares ([`Family`], [`Trust::families`]).
+//!   the application declares ([`Family`], [`Trust::families`]). An edit
+//!   made here that would pass one of these bounds is refused
+//!   ([`Refused::Budget`]): a device never loses its own records to them.
+//!   Only a writer that keeps more than they allow (a liar, or a later
+//!   build) loses its oldest.
 //! - A value of the wrong shape under a data key is kept and passed on (a
 //!   later build may read it) but never read here. A value with a number
 //!   that is not whole is refused, so every build reads every value alike.
@@ -88,15 +99,40 @@ pub const MAX_LEDGER_BYTES: usize = MAX_LEDGER_RECORDS * 600;
 /// one writer; its newest win.
 pub const MAX_OTHER_PER_WRITER: usize = 64;
 /// Records kept from one writer that stands, all keys together, its newest
-/// first. Membership records are apart.
+/// first. Membership records are apart. A heavy writer keeps more
+/// ([`MAX_PER_HEAVY_WRITER`]).
 pub const MAX_PER_WRITER: usize = 1024;
-/// Bytes of records, as JSON, kept from one writer that stands. Every
-/// device that may stand at this bound, and who belongs, take about 41 MiB:
-/// a phone keeps it all in one file.
+/// Bytes of records, as JSON, kept from one writer that stands. A heavy
+/// writer keeps more ([`MAX_BYTES_PER_HEAVY_WRITER`]).
 pub const MAX_BYTES_PER_WRITER: usize = 160 * 1024;
+/// Records kept from a heavy writer: one admitted as a kind the
+/// application declares heavy ([`Trust::heavy`]), such as a computer that
+/// names a runner for each of many things. The largest writer of the
+/// application this was sized for, at every limit of its own, keeps 2,500
+/// records (that application tests it, from real records); this is that
+/// with about 20% to spare.
+pub const MAX_PER_HEAVY_WRITER: usize = 3072;
+/// Bytes of records, as JSON, kept from a heavy writer. The largest writer
+/// of the application this was sized for, at every limit of its own, takes
+/// 1,377,377 bytes (1.31 MiB, measured from real records); this is that
+/// with about 12% to spare. One heavy writer fits one exchange page.
+pub const MAX_BYTES_PER_HEAVY_WRITER: usize = 1536 * 1024;
+/// Heavy writers at once at most: the first computer, then the others of a
+/// heavy kind that stand, oldest admission first. Any more that stand keep
+/// a plain writer's bound, so the copy's size holds whatever was admitted.
+pub const MAX_HEAVY: usize = 17;
+/// Bytes of records, as JSON, a copy keeps at most: [`MAX_HEAVY`] heavy
+/// writers and every other device that may stand, each at its bound, and
+/// who belongs (66,675,288 bytes, about 63.6 MiB). A phone keeps it all in
+/// one file.
+pub const MAX_HOUSEHOLD_BYTES: usize = MAX_HEAVY * MAX_BYTES_PER_HEAVY_WRITER
+    + (MAX_MEMBERS - MAX_HEAVY) * MAX_BYTES_PER_WRITER
+    + MAX_LEDGER_BYTES;
 /// The most records a copy keeps: every device that may stand, at its
 /// bound, and the membership records.
-pub const MAX_RECORDS: usize = MAX_MEMBERS * MAX_PER_WRITER + MAX_LEDGER_RECORDS;
+pub const MAX_RECORDS: usize = MAX_HEAVY * MAX_PER_HEAVY_WRITER
+    + (MAX_MEMBERS - MAX_HEAVY) * MAX_PER_WRITER
+    + MAX_LEDGER_RECORDS;
 /// Records that wait in memory at most, for keys no admission names yet.
 const MAX_WAITING: usize = 1024;
 /// Of those, at most this many signed by one key (this device's own are
@@ -193,6 +229,15 @@ pub enum Key {
         /// The device that may ask.
         to: DeviceId,
     },
+    /// Whether `by` lets its own work go to `to`: the asker's half of
+    /// running work on another computer. Only `by` writes it. Value:
+    /// `true` or `false`.
+    Send {
+        /// The device whose work it is.
+        by: DeviceId,
+        /// The device its work may go to.
+        to: DeviceId,
+    },
     /// A key this build does not know: kept and passed on, never read.
     Other(String),
 }
@@ -220,6 +265,9 @@ impl Key {
             ["grant", by, to] => device(by)
                 .zip(device(to))
                 .map(|(by, to)| Self::Grant { by, to }),
+            ["send", by, to] => device(by)
+                .zip(device(to))
+                .map(|(by, to)| Self::Send { by, to }),
             _ => None,
         };
         Some(known.unwrap_or_else(|| Self::Other(text.to_owned())))
@@ -230,7 +278,7 @@ impl Key {
     /// admission or a label only by the first computer; a removal by the
     /// first computer of another device, or by a device of itself (it
     /// leaves), never of the first computer; a device's own fields only by
-    /// itself; a grant only by its giver.
+    /// itself; a grant only by its giver, a send grant only by its sender.
     pub fn writable(&self, writer: &DeviceId, first: &DeviceId) -> bool {
         match self {
             Self::Device(_, DeviceField::Joined | DeviceField::Label) => writer == first,
@@ -238,7 +286,7 @@ impl Key {
                 device != first && (writer == first || writer == device)
             }
             Self::Device(device, field) => !field.own() || device == writer,
-            Self::Grant { by, .. } => by == writer,
+            Self::Grant { by, .. } | Self::Send { by, .. } => by == writer,
             Self::Runner(_) | Self::Fallback(_) | Self::Usual | Self::Other(_) => true,
         }
     }
@@ -265,7 +313,7 @@ impl Key {
             Self::Runner(_) => device_id(value).is_some(),
             Self::Fallback(_) => serde_json::from_value::<Fallback>(value.clone()).is_ok(),
             Self::Usual => device_ids(value).is_some(),
-            Self::Grant { .. } => value.is_boolean(),
+            Self::Grant { .. } | Self::Send { .. } => value.is_boolean(),
             Self::Other(_) => true,
         }
     }
@@ -279,6 +327,7 @@ impl fmt::Display for Key {
             Self::Fallback(t) => write!(f, "fallback/{}/{}", t.kind(), t.id()),
             Self::Usual => f.write_str("usual"),
             Self::Grant { by, to } => write!(f, "grant/{by}/{to}"),
+            Self::Send { by, to } => write!(f, "send/{by}/{to}"),
             Self::Other(text) => f.write_str(text),
         }
     }
@@ -390,6 +439,16 @@ pub struct Gone {
     pub name: Option<String>,
 }
 
+/// What another member suggests for a computer's own work on a thing
+/// ([`Household::suggestions`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    /// The member that wrote it.
+    pub by: DeviceId,
+    /// Its runner and fallback.
+    pub assignment: Assignment,
+}
+
 /// The computer that runs a thing, and where the thing goes when it is away.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assignment {
@@ -447,8 +506,7 @@ pub enum Refused {
     /// The writer may not write this key: another device's own field, a
     /// grant in another's name, membership or a label by a device other
     /// than the first computer, a removal of the first computer, or a
-    /// guarded runner named by a device other than the first computer or
-    /// itself.
+    /// guarded runner named by a device other than the first computer.
     #[error("this device may not write this")]
     NotYours,
     /// The value is longer than [`MAX_VALUE_BYTES`], or a membership value
@@ -472,6 +530,13 @@ pub enum Refused {
     /// The first computer has admitted [`MAX_ADMITTED`] devices.
     #[error("this group has had as many devices as it may")]
     Full,
+    /// The edit would pass one of this device's own bounds: its records
+    /// ([`MAX_PER_WRITER`]), their bytes ([`MAX_BYTES_PER_WRITER`]), or the
+    /// records of a family or of keys this build does not know. It is
+    /// refused rather than let an older record of its own go, unless the
+    /// oldest one in the full family says nothing (`null` or empty text).
+    #[error("this device keeps as many records as it may")]
+    Budget,
     /// The record carries no signature of the right shape, its writer's id
     /// is no key, or this copy has no key to sign with or does not know its
     /// household yet.
@@ -526,12 +591,15 @@ pub struct Digest {
     pub ledger: Option<Part>,
 }
 
-/// A count and sum of records, as in [`Digest`].
+/// A count and digest of records: as in [`Digest`], or of who belongs
+/// ([`Household::ledger_digest`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Part {
     /// How many.
     pub n: u32,
-    /// The wrapping sum, in 32 hex digits.
+    /// For data, the wrapping sum of [`Digest`], in 32 hex digits; for who
+    /// belongs, a SHA-256, in 64. Builds before sent a wrapping sum for who
+    /// belongs too: it never matches a hash, so who belongs goes whole.
     pub sum: String,
 }
 
@@ -607,6 +675,14 @@ impl Ledger {
         self.removed.contains_key(device) || self.left.contains_key(device)
     }
 
+    /// When `device` went: its removal or its leave, the earlier when both.
+    fn gone_at(&self, device: &DeviceId) -> Option<&Stamp> {
+        match (self.removed.get(device), self.left.get(device)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
     /// The rule: the first computer, or admitted and neither removed nor
     /// gone.
     fn stands(&self, device: &DeviceId, first: &DeviceId) -> bool {
@@ -620,6 +696,8 @@ struct Caps {
     other_per_writer: usize,
     per_writer: usize,
     bytes_per_writer: usize,
+    heavy_per_writer: usize,
+    heavy_bytes_per_writer: usize,
     waiting: usize,
     waiting_per_signer: usize,
 }
@@ -630,6 +708,8 @@ impl Default for Caps {
             other_per_writer: MAX_OTHER_PER_WRITER,
             per_writer: MAX_PER_WRITER,
             bytes_per_writer: MAX_BYTES_PER_WRITER,
+            heavy_per_writer: MAX_PER_HEAVY_WRITER,
+            heavy_bytes_per_writer: MAX_BYTES_PER_HEAVY_WRITER,
             waiting: MAX_WAITING,
             waiting_per_signer: MAX_WAITING_PER_SIGNER,
         }
@@ -650,6 +730,8 @@ pub struct Household {
     caps: Caps,
     /// What each writer's kept data records take of its bound.
     usage: BTreeMap<DeviceId, Usage>,
+    /// The writers that keep a heavy writer's bound ([`MAX_HEAVY`]).
+    heavy: BTreeSet<DeviceId>,
 }
 
 /// What one writer's kept data records take: how many, their bytes, and
@@ -690,6 +772,7 @@ impl Household {
         self.caps = Caps {
             other_per_writer: other,
             per_writer,
+            heavy_per_writer: per_writer,
             ..Caps::default()
         };
         self
@@ -744,7 +827,9 @@ impl Household {
             .map(identity)
             .collect();
         for record in incoming {
-            if !known.insert(identity(&record)) {
+            // Noted as seen only once it checks: a copy with its value
+            // changed, met first, does not hide the real one.
+            if known.contains(&identity(&record)) {
                 continue;
             }
             let refusal = if !well_signed(&record) {
@@ -769,7 +854,10 @@ impl Household {
             };
             match refusal {
                 Some(why) => merged.refused.push((record, why)),
-                None => fresh.push(record),
+                None => {
+                    known.insert(identity(&record));
+                    fresh.push(record);
+                }
             }
         }
         let watch: Vec<Identity> = fresh.iter().map(identity).collect();
@@ -793,7 +881,16 @@ impl Household {
             .chain(fresh);
         // Each writer's newest record for each key.
         let mut slots: BTreeMap<(Key, DeviceId), Record> = BTreeMap::new();
+        // Every name each device gave itself, for a gone device's last
+        // name before it went.
+        let mut names: BTreeMap<DeviceId, Vec<Record>> = BTreeMap::new();
         for record in pool {
+            if record.key == Key::Device(record.at.by.clone(), DeviceField::Name) {
+                names
+                    .entry(record.at.by.clone())
+                    .or_default()
+                    .push(record.clone());
+            }
             let slot = record.slot();
             if slots.get(&slot).is_none_or(|held| record.beats(held)) {
                 slots.insert(slot, record);
@@ -853,10 +950,34 @@ impl Household {
                 }
             }
         }
+        // A gone device's last name: the newest it stamped before it went
+        // (its removal or leave, the earlier); a name stamped later is
+        // dropped. By stamp alone, so every copy keeps the same one,
+        // whatever order the records came in. A gone key can still stamp a
+        // name back in time; it is one short record, shown as its claim,
+        // and never makes who belongs go again (names have a digest of
+        // their own).
+        let short = |record: &Record| {
+            record.value.is_string() && record.value.to_string().len() <= MAX_LEDGER_VALUE_BYTES
+        };
+        for device in ledger.admitted.keys() {
+            let Some(gone_at) = ledger.gone_at(device) else {
+                continue;
+            };
+            let name = names
+                .get(device)
+                .into_iter()
+                .flatten()
+                .filter(|record| record.at < *gone_at && short(record))
+                .reduce(|best, record| if record.beats(best) { record } else { best })
+                .cloned();
+            keep.extend(name);
+        }
         // Everything else: kept from a writer that stands, within its
-        // bound; dropped from one admitted and gone, but for its last
-        // name; waiting from a key no admission names (removed or not:
-        // its admission may come later).
+        // bound; dropped from one admitted and gone (its last name is
+        // kept above); waiting from a key no admission names (removed or
+        // not: its admission may come later).
+        let heavy = self.heavy_of(&ledger, first);
         let kept_ids: BTreeSet<Identity> = keep.iter().map(identity).collect();
         let mut by_writer: BTreeMap<DeviceId, Vec<Record>> = BTreeMap::new();
         let mut waiting: Vec<Record> = Vec::new();
@@ -869,12 +990,7 @@ impl Household {
                     by_writer.entry(writer).or_default().push(record);
                 }
             } else if ledger.admitted.contains_key(&writer) {
-                let last_name = key == Key::Device(writer.clone(), DeviceField::Name)
-                    && record.value.is_string()
-                    && record.value.to_string().len() <= MAX_LEDGER_VALUE_BYTES;
-                if last_name {
-                    keep.push(record);
-                }
+                // Gone: dropped.
             } else {
                 waiting.push(record);
             }
@@ -896,11 +1012,13 @@ impl Household {
             });
             let mut held: BTreeMap<usize, usize> = BTreeMap::new();
             let (mut count, mut bytes) = (0usize, 0usize);
+            let (per_writer, bytes_per_writer) = match list.first() {
+                Some(record) => self.caps_of(&heavy, &record.at.by),
+                None => continue,
+            };
             for record in list {
                 let size = record_bytes(&record);
-                if count >= self.caps.per_writer
-                    || bytes.saturating_add(size) > self.caps.bytes_per_writer
-                {
+                if count >= per_writer || bytes.saturating_add(size) > bytes_per_writer {
                     continue;
                 }
                 if let Some(bucket) = self.bucket(&record.key) {
@@ -920,6 +1038,7 @@ impl Household {
         }
         self.records = records;
         self.ledger = ledger;
+        self.heavy = heavy;
         self.usage = BTreeMap::new();
         let data: Vec<Record> = self.data().cloned().collect();
         for record in &data {
@@ -1124,7 +1243,7 @@ impl Household {
         let gone = |device: &DeviceId| self.is_removed(device);
         let about_removed = match &key {
             Key::Device(device, _) => gone(device),
-            Key::Grant { to, .. } => gone(to),
+            Key::Grant { to, .. } | Key::Send { to, .. } => gone(to),
             Key::Runner(_) => device_id(&value).is_some_and(|d| gone(&d)),
             Key::Fallback(_) | Key::Usual | Key::Other(_) => false,
         };
@@ -1139,11 +1258,9 @@ impl Household {
             {
                 return Err(Refused::Full);
             }
-            Key::Runner(thing) if self.trust.guarded.contains(&thing.kind()) => {
-                let names_itself = device_id(&value).as_ref() == Some(me);
-                if *me != root.id && !names_itself {
-                    return Err(Refused::NotYours);
-                }
+            // Only the first computer names a guarded thing's runner.
+            Key::Runner(thing) if self.trust.guarded.contains(&thing.kind()) && *me != root.id => {
+                return Err(Refused::NotYours);
             }
             _ => {}
         }
@@ -1161,6 +1278,9 @@ impl Household {
         }
         let at = hlc.stamp(now_ms, me);
         let record = signer.sign(self.trust.label, &root.key, key, value, at);
+        if !self.fits(&record) {
+            return Err(Refused::Budget);
+        }
         if !self.keep_own(&record) {
             self.merge([record.clone()]);
         }
@@ -1187,6 +1307,91 @@ impl Household {
         }
     }
 
+    /// Whether `record`, this device's own edit, keeps its writer within
+    /// every bound: it replaces the writer's record of the same key, if
+    /// any. In a full family it may also take the place of the writer's
+    /// oldest record there, when that one says nothing ([`says_nothing`]).
+    /// Membership, and the records of a writer that does not stand yet
+    /// (they wait), are not counted here.
+    fn fits(&self, record: &Record) -> bool {
+        let me = &record.at.by;
+        if record.key.membership() || !self.is_member(me) {
+            return true;
+        }
+        let usage = self.usage.get(me).cloned().unwrap_or_default();
+        let old = self.records.get(&record.key).and_then(|slot| slot.get(me));
+        let bucket = self.bucket(&record.key);
+        let full = |old_count: usize| {
+            bucket.is_some_and(|bucket| {
+                let held = usage.buckets.get(&bucket).copied().unwrap_or(0);
+                held.saturating_sub(old_count) >= self.bound(bucket)
+            })
+        };
+        let old = match old {
+            None if full(0) => self
+                .oldest_in(me, bucket)
+                .filter(|oldest| says_nothing(&oldest.value) && oldest.at < record.at),
+            held => held,
+        };
+        let (old_count, old_bytes) = old.map_or((0, 0), |old| (1, record_bytes(old)));
+        let count = usage.count.saturating_sub(old_count) + 1;
+        let bytes = usage.bytes.saturating_sub(old_bytes) + record_bytes(record);
+        let in_family = !full(old_count);
+        let (per_writer, bytes_per_writer) = self.caps_of(&self.heavy, me);
+        count <= per_writer && bytes <= bytes_per_writer && in_family
+    }
+
+    /// The record of `writer` in `bucket` that goes first when the bucket is
+    /// over its bound: the order [`Household::settle`] lets them go in.
+    fn oldest_in(&self, writer: &DeviceId, bucket: Option<usize>) -> Option<&Record> {
+        self.data()
+            .filter(|record| record.at.by == *writer && self.bucket(&record.key) == bucket)
+            .min_by(|a, b| {
+                a.at.cmp(&b.at)
+                    .then(b.key.cmp(&a.key))
+                    .then(b.sig.cmp(&a.sig))
+            })
+    }
+
+    /// The writers that keep a heavy writer's bound: the first computer
+    /// when it was admitted as a heavy kind, then each other device that
+    /// stands and was admitted as one, oldest admission first, at most
+    /// [`MAX_HEAVY`] in all. A function of who belongs alone.
+    fn heavy_of(&self, ledger: &Ledger, first: &DeviceId) -> BTreeSet<DeviceId> {
+        let heavy_kind = |kind: &str| self.trust.heavy.contains(&kind);
+        let mut out = BTreeSet::new();
+        if ledger
+            .first
+            .as_ref()
+            .is_some_and(|own| heavy_kind(&own.kind))
+        {
+            out.insert(first.clone());
+        }
+        let mut others: Vec<(&Stamp, &DeviceId)> = ledger
+            .admitted
+            .iter()
+            .filter(|(device, admission)| !ledger.gone(device) && heavy_kind(&admission.kind))
+            .map(|(device, admission)| (&admission.at, device))
+            .collect();
+        others.sort();
+        for (_, device) in others {
+            if out.len() >= MAX_HEAVY {
+                break;
+            }
+            out.insert(device.clone());
+        }
+        out
+    }
+
+    /// The records and bytes `writer` keeps at most.
+    fn caps_of(&self, heavy: &BTreeSet<DeviceId>, writer: &DeviceId) -> (usize, usize) {
+        if heavy.contains(writer) {
+            (self.caps.heavy_per_writer, self.caps.heavy_bytes_per_writer)
+        } else {
+            (self.caps.per_writer, self.caps.bytes_per_writer)
+        }
+    }
+
     /// Keeps this device's own new data record at once, when it stands and
     /// no bound is near; false when a full merge must decide.
     fn keep_own(&mut self, record: &Record) -> bool {
@@ -1196,8 +1401,9 @@ impl Household {
         }
         let usage = self.usage.get(me).cloned().unwrap_or_default();
         let bucket = self.bucket(&record.key);
-        let simple = usage.count + 1 < self.caps.per_writer
-            && usage.bytes + record_bytes(record) < self.caps.bytes_per_writer
+        let (per_writer, bytes_per_writer) = self.caps_of(&self.heavy, me);
+        let simple = usage.count + 1 < per_writer
+            && usage.bytes + record_bytes(record) < bytes_per_writer
             && bucket.is_none_or(|bucket| {
                 usage.buckets.get(&bucket).copied().unwrap_or(0) < self.bound(bucket)
             });
@@ -1257,14 +1463,26 @@ impl Household {
         out
     }
 
-    /// The [`Part`] of [`Household::ledger`]: two copies that agree on who
-    /// belongs have the same one.
+    /// The [`Part`] of who belongs: the count and SHA-256 of the
+    /// membership records kept (the first computer's admissions and
+    /// removals, and valid leaves), sorted by key text and writer, each as
+    /// its key text, writer, stamp and signature, which covers its value.
+    /// Two copies that agree on who belongs have the same one; names of
+    /// gone devices are outside it. A hash, so no writer can choose its
+    /// records to make another copy's sum.
     pub fn ledger_digest(&self) -> Part {
-        let digest = digest_of(self.ledger().into_iter());
-        Part {
-            n: digest.n,
-            sum: digest.sum,
-        }
+        hash_of(self.records().filter(|record| record.key.membership()))
+    }
+
+    /// The [`Part`] of gone devices' last names, apart from who belongs:
+    /// a copy whose names differ is sent the names alone
+    /// ([`Household::page_with`]), so they reach every copy without
+    /// sending who belongs again.
+    pub fn names_digest(&self) -> Part {
+        hash_of(
+            self.records()
+                .filter(|record| !record.key.membership() && self.is_ledger(record)),
+        )
     }
 
     /// The newest stamp kept of each writer that stands, over its data.
@@ -1328,17 +1546,19 @@ impl Household {
     }
 
     /// What to send a device that has seen `seen`, keeps data whose digests
-    /// are `theirs` and membership whose part is `their_ledger` (and, when it
-    /// knew this copy's, holds `holds`):
+    /// are `theirs`, membership whose part is `their_ledger` and gone
+    /// devices' names whose part is `their_names` (and, when it knew this
+    /// copy's, holds `holds`):
     ///
     /// 1. who belongs, whole, when its part differs or is not known (at most
-    ///    [`MAX_LEDGER_BYTES`]);
+    ///    [`MAX_LEDGER_BYTES`]); else gone devices' names alone, when theirs
+    ///    differ;
     /// 2. data it has not seen, this device's own first, oldest first;
     /// 3. for each writer whose data it keeps otherwise though `seen` covers
     ///    it, those records again, less the ones it holds, at most half the
-    ///    page.
+    ///    page: writers that fit whole first, then part of one that does not.
     ///
-    /// The data stays within `max_records` and `max_bytes` less what the
+    /// The data stays within `limit` (records, bytes) less what the
     /// membership took (one record more when a single record is larger).
     /// Copies that agree send nothing.
     pub fn page_with(
@@ -1346,14 +1566,21 @@ impl Household {
         seen: &Seen,
         theirs: Option<&Digests>,
         their_ledger: Option<&Part>,
+        their_names: Option<&Part>,
         holds: Option<&Holds>,
-        max_records: usize,
-        max_bytes: usize,
+        limit: (usize, usize),
     ) -> Vec<Record> {
+        let (max_records, max_bytes) = limit;
         let mut page: Vec<Record> = Vec::new();
         let (mut count, mut bytes) = (0usize, 0usize);
-        if their_ledger != Some(&self.ledger_digest()) {
-            for record in self.ledger() {
+        let whole = their_ledger != Some(&self.ledger_digest());
+        let names = !whole && their_names != Some(&self.names_digest());
+        if whole || names {
+            for record in self
+                .ledger()
+                .into_iter()
+                .filter(|record| whole || !record.key.membership())
+            {
                 count = count.saturating_add(1);
                 bytes = bytes.saturating_add(record_bytes(record));
                 page.push(record.clone());
@@ -1363,6 +1590,7 @@ impl Household {
         let max_bytes = max_bytes.saturating_sub(bytes);
         let mut again: Vec<&Record> = Vec::new();
         let (mut again_count, mut again_bytes) = (0usize, 0usize);
+        let mut too_many: Vec<Vec<&Record>> = Vec::new();
         if let Some(theirs) = theirs {
             let mut covered: BTreeMap<&DeviceId, Vec<&Record>> = BTreeMap::new();
             for record in self.data().filter(|record| seen.covers(&record.at)) {
@@ -1387,12 +1615,24 @@ impl Household {
                 if again_count.saturating_add(send.len()) > max_records / 2
                     || again_bytes.saturating_add(size) > max_bytes / 2
                 {
+                    too_many.push(send);
                     continue;
                 }
                 again_count = again_count.saturating_add(send.len());
                 again_bytes = again_bytes.saturating_add(size);
                 again.extend(send);
             }
+        }
+        // A writer that lacks more than fits goes in parts: what the other
+        // side then holds, it lists, so the next exchange sends the rest.
+        for record in too_many.into_iter().flatten() {
+            let size = record_bytes(record);
+            if again_count >= max_records / 2 || again_bytes.saturating_add(size) > max_bytes / 2 {
+                break;
+            }
+            again_count += 1;
+            again_bytes = again_bytes.saturating_add(size);
+            again.push(record);
         }
         page.extend(self.unseen(
             seen,
@@ -1407,7 +1647,7 @@ impl Household {
     /// then the data it has not seen, with this device's own that wait for
     /// its admission (the device it calls may be the one that admits it).
     pub fn since(&self, seen: &Seen) -> Vec<Record> {
-        self.page_with(seen, None, None, None, usize::MAX, usize::MAX)
+        self.page_with(seen, None, None, None, None, (usize::MAX, usize::MAX))
     }
 
     /// The data a device that has seen `seen` lacks, this device's own
@@ -1460,18 +1700,16 @@ impl Household {
     }
 
     /// Whether `record`, kept, counts now: its writer stands, and a
-    /// guarded runner names a device that stands, written by the first
-    /// computer or by that device itself.
+    /// guarded runner names a device that stands and was written by the
+    /// first computer.
     fn counts(&self, record: &Record) -> bool {
         if !self.is_member(&record.at.by) {
             return false;
         }
         if let Key::Runner(thing) = &record.key {
             if self.trust.guarded.contains(&thing.kind()) {
-                return device_id(&record.value).is_some_and(|named| {
-                    self.is_member(&named)
-                        && (self.is_first(&record.at.by) || record.at.by == named)
-                });
+                return self.is_first(&record.at.by)
+                    && device_id(&record.value).is_some_and(|named| self.is_member(&named));
             }
         }
         true
@@ -1521,30 +1759,72 @@ impl Household {
         self.devices().into_iter().find(|device| device.id == *id)
     }
 
-    /// The computer that runs `thing` and where it goes when that one is
-    /// away; None when no device named a runner.
+    /// The computer the first computer names to run `thing`, and where the
+    /// thing goes when that one is away: what every device reads for a
+    /// guarded thing ([`Trust::guarded`]). None when it named none.
     pub fn assignment(&self, thing: &Thing) -> Option<Assignment> {
-        let runner = device_id(&self.current(&Key::Runner(thing.clone()))?.value)?;
+        let first = self.first()?.clone();
+        self.assignment_by(thing, |writer| *writer == first)
+    }
+
+    /// The computer that runs `thing` for `asker`'s own work, and where
+    /// it goes when that one is away: the newest runner that `asker` or
+    /// the first computer wrote, with that same writer's fallback. What
+    /// another member wrote is only a suggestion ([`Household::suggestions`]).
+    /// For a guarded thing, the first computer's alone. None when neither
+    /// named one.
+    pub fn assignment_for(&self, thing: &Thing, asker: &DeviceId) -> Option<Assignment> {
+        let first = self.first()?.clone();
+        let guarded = self.trust.guarded.contains(&thing.kind());
+        self.assignment_by(thing, |writer| {
+            *writer == first || (!guarded && writer == asker)
+        })
+    }
+
+    /// What each other member that stands suggests for `asker`'s work on
+    /// `thing`, newest first: its runner and its fallback. Never used
+    /// until `asker` writes the same itself. None for a guarded thing.
+    pub fn suggestions(&self, thing: &Thing, asker: &DeviceId) -> Vec<Suggestion> {
+        if self.trust.guarded.contains(&thing.kind()) {
+            return Vec::new();
+        }
+        let mut writers: Vec<DeviceId> = self
+            .counted(&Key::Runner(thing.clone()))
+            .into_iter()
+            .map(|record| record.at.by.clone())
+            .filter(|writer| writer != asker && !self.is_first(writer))
+            .collect();
+        writers.reverse();
+        writers
+            .into_iter()
+            .filter_map(|by| {
+                let assignment = self.assignment_by(thing, |writer| *writer == by)?;
+                Some(Suggestion { by, assignment })
+            })
+            .collect()
+    }
+
+    /// The newest runner of `thing` from a writer `take` names, with that
+    /// writer's own fallback.
+    fn assignment_by(&self, thing: &Thing, take: impl Fn(&DeviceId) -> bool) -> Option<Assignment> {
+        let key = Key::Runner(thing.clone());
+        let record = self
+            .counted(&key)
+            .into_iter()
+            .filter(|record| take(&record.at.by) && key.reads(&record.value))
+            .reduce(|best, record| if record.beats(best) { record } else { best })?;
+        let runner = device_id(&record.value)?;
         let fallback = self
-            .current(&Key::Fallback(thing.clone()))
-            .and_then(|record| serde_json::from_value(record.value.clone()).ok())
+            .records
+            .get(&Key::Fallback(thing.clone()))
+            .and_then(|slot| slot.get(&record.at.by))
+            .and_then(|own| serde_json::from_value(own.value.clone()).ok())
             .unwrap_or_default();
         Some(Assignment {
             thing: thing.clone(),
             runner,
             fallback,
         })
-    }
-
-    /// The device each writer that stands names as the runner of `thing`,
-    /// newest first, where the claim counts.
-    pub fn runner_claims(&self, thing: &Thing) -> Vec<(DeviceId, DeviceId)> {
-        let mut claims = self.counted(&Key::Runner(thing.clone()));
-        claims.reverse();
-        claims
-            .into_iter()
-            .filter_map(|record| Some((record.at.by.clone(), device_id(&record.value)?)))
-            .collect()
     }
 
     /// The value that counts for `key`, by the rules every reader here
@@ -1578,11 +1858,31 @@ impl Household {
         out
     }
 
-    /// The person's usual order of computers; empty when not set.
-    pub fn usual(&self) -> Vec<DeviceId> {
-        self.current(&Key::Usual)
-            .and_then(|record| device_ids(&record.value))
+    /// The usual order of computers for `asker`'s own work: the newest that
+    /// `asker` or the first computer wrote; empty when neither did.
+    pub fn usual(&self, asker: &DeviceId) -> Vec<DeviceId> {
+        self.counted(&Key::Usual)
+            .into_iter()
+            .filter(|record| record.at.by == *asker || self.is_first(&record.at.by))
+            .filter_map(|record| device_ids(&record.value))
+            .next_back()
             .unwrap_or_default()
+    }
+
+    /// Whether `by` lets its own work go to `to` ([`Key::Send`]). A device
+    /// needs no grant to send work to itself.
+    pub fn sends(&self, by: &DeviceId, to: &DeviceId) -> bool {
+        if by == to {
+            return true;
+        }
+        if !self.is_member(to) || !self.is_member(by) {
+            return false;
+        }
+        self.current(&Key::Send {
+            by: by.clone(),
+            to: to.clone(),
+        })
+        .is_some_and(|record| record.value == Value::Bool(true))
     }
 
     /// Whether `by` lets `to` start work on it. A device needs no grant
@@ -1620,6 +1920,14 @@ fn membership_shape(key: &Key, value: &Value) -> Option<Refused> {
     None
 }
 
+/// Whether a value says nothing: `null` or an empty text, which an
+/// application writes to take back what a key said. In a full family the
+/// writer's oldest such record gives its place to a new one; a record that
+/// says something never does.
+fn says_nothing(value: &Value) -> bool {
+    value.is_null() || value.as_str().is_some_and(str::is_empty)
+}
+
 /// A record as one, whoever passed it on.
 type Identity = (Key, Stamp, Option<String>);
 
@@ -1648,6 +1956,36 @@ fn digest_of<'a>(records: impl Iterator<Item = &'a Record>) -> Digest {
         n,
         sum: format!("{sum:032x}"),
         ledger: None,
+    }
+}
+
+/// The count and SHA-256 of `records`, sorted by key text and writer, each
+/// as its key text, writer, stamp and signature, which covers its value.
+fn hash_of<'a>(records: impl Iterator<Item = &'a Record>) -> Part {
+    let mut list: Vec<(String, &Record)> = records
+        .map(|record| (record.key.to_string(), record))
+        .collect();
+    list.sort_by(|a, b| (&a.0, &a.1.at.by).cmp(&(&b.0, &b.1.at.by)));
+    let mut input = Vec::new();
+    let part = |input: &mut Vec<u8>, bytes: &[u8]| {
+        let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+        input.extend_from_slice(&length.to_be_bytes());
+        input.extend_from_slice(bytes);
+    };
+    for (key, record) in &list {
+        part(&mut input, key.as_bytes());
+        part(&mut input, record.at.by.as_str().as_bytes());
+        input.extend_from_slice(&record.at.wall_ms.to_be_bytes());
+        input.extend_from_slice(&record.at.n.to_be_bytes());
+        part(
+            &mut input,
+            record.sig.as_deref().unwrap_or_default().as_bytes(),
+        );
+    }
+    let hash = hushall_auth::sha256(&input);
+    Part {
+        n: u32::try_from(list.len()).unwrap_or(u32::MAX),
+        sum: hash.iter().map(|byte| format!("{byte:02x}")).collect(),
     }
 }
 

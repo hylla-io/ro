@@ -220,6 +220,20 @@ pub(crate) struct KeySetView {
     pub(crate) only_here: bool,
     /// The rooms that use the set, by room id.
     pub(crate) rooms: Vec<String>,
+    /// This computer may remove the set: it made it, or it is the first
+    /// computer.
+    pub(crate) removable: bool,
+}
+
+/// A removed set whose keys are still stored here.
+/// Nothing uses them; they stay until this computer's person deletes them.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct RemovedKeySet {
+    pub(crate) id: String,
+    /// Its last name, when it had one.
+    pub(crate) name: Option<String>,
+    /// The computer that removed it, by name.
+    pub(crate) by: Option<String>,
 }
 
 /// Why the last change was not kept.
@@ -234,6 +248,11 @@ pub(crate) enum KeySetFault {
     BadProviders,
     /// The set uses an address on another computer: change it there.
     NotHere,
+    /// Only the computer that made the set, or the first computer, removes
+    /// it.
+    NotYours,
+    /// This computer keeps as many key sets, or changes to them, as it may.
+    Full,
     /// This computer's vault did not keep or drop the key.
     Vault,
     /// Anything else.
@@ -248,6 +267,8 @@ pub(crate) struct KeySetsStatus {
     /// This computer can keep keys.
     pub(crate) can_keep: bool,
     pub(crate) sets: Vec<KeySetView>,
+    /// Removed sets whose keys are still stored here.
+    pub(crate) removed_here: Vec<RemovedKeySet>,
     pub(crate) fault: Option<KeySetFault>,
 }
 
@@ -265,10 +286,11 @@ fn fault_of(error: &KeySetError) -> KeySetFault {
         KeySetError::BadName => KeySetFault::BadName,
         KeySetError::BadProviders => KeySetFault::BadProviders,
         KeySetError::NotHere => KeySetFault::NotHere,
-        KeySetError::Edit(_)
-        | KeySetError::NoSuchSet
-        | KeySetError::Full
-        | KeySetError::RoomsFull(_) => KeySetFault::Failed,
+        KeySetError::NotYours => KeySetFault::NotYours,
+        KeySetError::Full | KeySetError::Edit(agent_work::EditError::Full) => KeySetFault::Full,
+        KeySetError::Edit(_) | KeySetError::NoSuchSet | KeySetError::RoomsFull(_) => {
+            KeySetFault::Failed
+        }
     }
 }
 
@@ -336,6 +358,7 @@ fn view_of(
             .as_ref()
             .map(|id| names.get(id).cloned().unwrap_or_default()),
         only_here: set.local_to.as_ref() == Some(own),
+        removable: key_sets::may_remove(household, &set.id, own),
         id: set.id,
         name: set.name,
         providers,
@@ -363,12 +386,38 @@ fn status_of(sidecar: &Sidecar, me: &Me, vault: &dyn SetVault) -> KeySetsStatus 
             .into_iter()
             .map(|set| view_of(sidecar, &household, &own, &names, vault, set))
             .collect(),
+        removed_here: removed_here(&household, &names, vault),
         fault: None,
     }
 }
 
-/// Says in the household which sets this computer holds the keys of, and
-/// drops the keys of sets removed for good. Each household round runs it.
+/// The removed sets whose keys are still stored here: those another
+/// computer removed, and one removed here whose keys the vault did not drop.
+fn removed_here(
+    household: &Household,
+    names: &HashMap<DeviceId, String>,
+    vault: &dyn SetVault,
+) -> Vec<RemovedKeySet> {
+    key_sets::removed(household)
+        .into_iter()
+        .filter(|set| holds_any(vault, &set.id))
+        .map(|set| RemovedKeySet {
+            by: names.get(&set.by).cloned().filter(|name| !name.is_empty()),
+            id: set.id,
+            name: set.name,
+        })
+        .collect()
+}
+
+fn holds_any(vault: &dyn SetVault, set: &str) -> bool {
+    PROVIDERS
+        .into_iter()
+        .any(|provider| vault.present(set, provider))
+}
+
+/// Says in the household which sets this computer holds the keys of. Each
+/// household round runs it. A set another computer removed keeps its keys
+/// here until this computer's person deletes them (`key_set_delete_keys`).
 pub(crate) fn tend(sidecar: &Sidecar, me: &Me) {
     tend_with(sidecar, me, vault(), &hushall_clock());
 }
@@ -379,17 +428,6 @@ fn tend_with(
     vault: &dyn SetVault,
     clock: &dyn ro_sync::household::hushall::Clock,
 ) {
-    static DROPPED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-    if let Ok(household) = Household::load(sidecar) {
-        for set in key_sets::removed_sets(&household) {
-            if lock(&DROPPED).contains(&set) {
-                continue;
-            }
-            if drop_keys(vault, &set) {
-                lock(&DROPPED).insert(set);
-            }
-        }
-    }
     // Only keys for the server their set names now count as held.
     if let Ok(household) = Household::load(sidecar) {
         let keys = ForServer {
@@ -456,7 +494,21 @@ fn remove_set(
     id: &str,
 ) -> Result<(), KeySetFault> {
     key_sets::remove(sidecar, me, id, &hushall_clock()).map_err(edit_err)?;
-    // This computer drops the set's keys at once; the others when they learn.
+    // This computer drops the set's keys at once, as its person asked. The
+    // others keep theirs until their own person deletes them.
+    drop_keys(vault, id).then_some(()).ok_or(KeySetFault::Vault)
+}
+
+/// Deletes the keys of a set removed for good from this computer.
+fn delete_removed_keys(
+    sidecar: &Sidecar,
+    vault: &dyn SetVault,
+    id: &str,
+) -> Result<(), KeySetFault> {
+    let household = Household::load(sidecar).map_err(|_| KeySetFault::Failed)?;
+    if !key_sets::removed_sets(&household).contains(id) {
+        return Err(KeySetFault::Failed);
+    }
     drop_keys(vault, id).then_some(()).ok_or(KeySetFault::Vault)
 }
 
@@ -594,6 +646,18 @@ pub(crate) async fn key_set_rename(
 pub(crate) async fn key_set_remove(caller: WebviewWindow, set: String) -> KeySetsStatus {
     run(caller, "key_set_remove", move |vault| {
         change(vault, |sidecar, me| remove_set(sidecar, me, vault, &set))
+    })
+    .await
+}
+
+/// Deletes from this computer the keys of a set another computer removed.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn key_set_delete_keys(caller: WebviewWindow, set: String) -> KeySetsStatus {
+    run(caller, "key_set_delete_keys", move |vault| {
+        change(vault, |sidecar, _| {
+            delete_removed_keys(sidecar, vault, &set)
+        })
     })
     .await
 }

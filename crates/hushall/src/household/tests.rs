@@ -9,6 +9,7 @@ use super::*;
 use crate::testkit::{at, id, signer, Kit};
 use crate::{Hlc, PublicKey, Root, Thing};
 
+mod authority;
 mod property;
 
 fn kit() -> Kit {
@@ -389,7 +390,7 @@ fn each_data_record_counts_only_from_who_may_write_it() {
             Box::new(|h| h.granted(&id("my-mini"), &id("my-air"))),
         ),
         (
-            "any member names a room's runner",
+            "a member's runner counts for its own work, and is a suggestion to the others",
             signed(
                 "my-phone",
                 Key::Runner(work.clone()),
@@ -399,7 +400,63 @@ fn each_data_record_counts_only_from_who_may_write_it() {
             None,
             Box::new({
                 let work = work.clone();
-                move |h| h.assignment(&work).map(|a| a.runner) == Some(id("my-mini"))
+                move |h| {
+                    h.assignment_for(&work, &id("my-phone")).map(|a| a.runner)
+                        == Some(id("my-mini"))
+                        && h.assignment_for(&work, &id("my-air")).is_none()
+                        && h.assignment(&work).is_none()
+                        && h.suggestions(&work, &id("my-air"))
+                            .iter()
+                            .map(|s| (s.by.clone(), s.assignment.runner.clone()))
+                            .eq([(id("my-phone"), id("my-mini"))])
+                }
+            }),
+        ),
+        (
+            "the first computer's runner counts for every device's work",
+            signed(
+                "my-mac",
+                Key::Runner(work.clone()),
+                json!(id("my-mini").as_str()),
+                20,
+            ),
+            None,
+            Box::new({
+                let work = work.clone();
+                move |h| {
+                    h.assignment_for(&work, &id("my-air")).map(|a| a.runner) == Some(id("my-mini"))
+                        && h.suggestions(&work, &id("my-air")).is_empty()
+                }
+            }),
+        ),
+        (
+            "a send grant in another's name",
+            signed(
+                "my-air",
+                Key::Send {
+                    by: id("my-mini"),
+                    to: id("my-air"),
+                },
+                json!(true),
+                20,
+            ),
+            Some(Refused::NotYours),
+            Box::new(|h| !h.sends(&id("my-mini"), &id("my-air"))),
+        ),
+        (
+            "a send grant by its sender",
+            signed(
+                "my-mini",
+                Key::Send {
+                    by: id("my-mini"),
+                    to: id("my-air"),
+                },
+                json!(true),
+                20,
+            ),
+            None,
+            Box::new(|h| {
+                h.sends(&id("my-mini"), &id("my-air")) && !h.sends(&id("my-air"), &id("my-mini"))
             }),
         ),
         (
@@ -414,15 +471,15 @@ fn each_data_record_counts_only_from_who_may_write_it() {
             library_runner("my-mini"),
         ),
         (
-            "a computer takes the rooms for itself",
+            "a computer that names itself keeper of the rooms does not count",
             signed(
                 "my-air",
                 Key::Runner(library.clone()),
                 json!(id("my-air").as_str()),
-                20,
+                99,
             ),
             None,
-            library_runner("my-air"),
+            library_runner("my-mac"),
         ),
         (
             "a computer hands the rooms to another: it does not count",
@@ -495,7 +552,7 @@ fn a_gone_device_keeps_nothing_but_its_last_name() {
         .map(|r| &r.key)
         .collect();
     assert_eq!(kept, [&Key::Device(id("my-air"), DeviceField::Name)]);
-    assert!(household.usual().is_empty());
+    assert!(household.usual(&id("my-air")).is_empty());
     let gone = household.gone();
     assert_eq!(gone.len(), 1);
     assert_eq!(
@@ -626,6 +683,20 @@ fn membership_has_a_maximum_size() {
             assert_eq!(made, Err(Refused::Full), "{n}");
         }
     }
+    // The largest membership: every device removed, gone with its leave,
+    // and its longest last name, given before it went (a name given after
+    // is dropped), and leaves at the largest stamps.
+    let long_name = "n".repeat(MAX_LEDGER_VALUE_BYTES - 2);
+    let mut more = Vec::new();
+    for name in names.iter().take(MAX_ADMITTED) {
+        more.push(by(
+            name,
+            Key::Device(id(name), DeviceField::Name),
+            json!(long_name),
+            u64::MAX / 2 - 1,
+        ));
+    }
+    household.merge(more);
     for name in names.iter().take(MAX_ADMITTED) {
         household
             .write(
@@ -637,17 +708,8 @@ fn membership_has_a_maximum_size() {
             )
             .unwrap();
     }
-    // The largest membership: every device removed, gone with its leave,
-    // and its longest last name, at the largest stamps.
-    let long_name = "n".repeat(MAX_LEDGER_VALUE_BYTES - 2);
     let mut more = Vec::new();
     for name in names.iter().take(MAX_ADMITTED) {
-        more.push(by(
-            name,
-            Key::Device(id(name), DeviceField::Name),
-            json!(long_name),
-            u64::MAX - 1,
-        ));
         let mut leave = Record {
             key: Key::Device(id(name), DeviceField::Removed),
             value: json!(true),

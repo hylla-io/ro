@@ -36,8 +36,11 @@ fn work() -> Thing {
 
 /// The household every row starts from: Studio, Air and Cloud are
 /// computers, the iPhone asks. Studio and Air let the iPhone start work;
-/// Cloud does not. The usual order is Studio, Air, Cloud. "work" runs on
-/// Studio and uses the usual order. Each row then makes its own edits.
+/// Cloud does not. The iPhone lets its work go to all three, and Cloud to
+/// Studio and Air. The first device's usual order is Studio, Air, Cloud,
+/// and "work" runs on Studio by its word; the iPhone names Studio too, so
+/// its own fallback counts for its own work. Each row then makes its own
+/// edits.
 fn base() -> (Household, Hlc) {
     // The household's first device admits the rest and runs nothing: any
     // of them may be removed, by it.
@@ -75,6 +78,24 @@ fn base() -> (Household, Hlc) {
         json!(["studio", "air", "cloud"]),
     );
     put(&mut h, "root", Key::Runner(work()), json!("studio"));
+    for (by, to) in [
+        ("iphone", "studio"),
+        ("iphone", "air"),
+        ("iphone", "cloud"),
+        ("cloud", "studio"),
+        ("cloud", "air"),
+    ] {
+        put(
+            &mut h,
+            by,
+            Key::Send {
+                by: id(by),
+                to: id(to),
+            },
+            json!(true),
+        );
+    }
+    put(&mut h, "iphone", Key::Runner(work()), json!("studio"));
     (h, hlc)
 }
 
@@ -233,7 +254,7 @@ fn choose_follows_its_decision_table() {
         },
         Row {
             name: "the asker is the runner: no grant needed",
-            edits: vec![("air", Key::Runner(work()), json!("cloud"))],
+            edits: vec![("cloud", Key::Runner(work()), json!("cloud"))],
             asker: "cloud",
             needs: &[],
             live: all_up(),
@@ -241,7 +262,10 @@ fn choose_follows_its_decision_table() {
         },
         Row {
             name: "the asker is in the order: no grant needed on itself",
-            edits: vec![fallback(json!({"order": ["cloud"]}))],
+            edits: vec![
+                ("cloud", Key::Runner(work()), json!("studio")),
+                ("cloud", Key::Fallback(work()), json!({"order": ["cloud"]})),
+            ],
             asker: "cloud",
             needs: &[],
             live: studio_down(),
@@ -282,7 +306,7 @@ fn choose_follows_its_decision_table() {
         },
         Row {
             name: "an empty usual order",
-            edits: vec![("studio", Key::Usual, json!([]))],
+            edits: vec![("iphone", Key::Usual, json!([]))],
             asker: "iphone",
             needs: &[],
             live: studio_down(),
@@ -337,6 +361,60 @@ fn choose_follows_its_decision_table() {
             expected: Ok(("cloud", vec![("studio", Down), ("air", Down)])),
         },
         Row {
+            name: "the asker does not let its work go to the runner",
+            edits: vec![(
+                "iphone",
+                Key::Send {
+                    by: id("iphone"),
+                    to: id("studio"),
+                },
+                json!(false),
+            )],
+            asker: "iphone",
+            needs: &[],
+            live: all_up(),
+            expected: Ok(("air", vec![("studio", NotSent)])),
+        },
+        Row {
+            name: "another member's runner is a suggestion: never used",
+            edits: vec![
+                ("air", Key::Runner(work()), json!("air")),
+                ("air", Key::Fallback(work()), json!("none")),
+                ("air", Key::Usual, json!(["air"])),
+            ],
+            asker: "cloud",
+            needs: &[],
+            live: all_up(),
+            expected: Ok(("cloud", vec![("studio", NotAllowed), ("air", NotAllowed)])),
+        },
+        Row {
+            name: "another member's usual order is not the asker's",
+            edits: vec![("studio", Key::Usual, json!([]))],
+            asker: "iphone",
+            needs: &[],
+            live: studio_down(),
+            expected: Ok(("air", vec![("studio", Down)])),
+        },
+        Row {
+            name: "a computer that claims what the work needs is still asked for its grant",
+            edits: vec![],
+            asker: "iphone",
+            needs: &["key.openai"],
+            live: vec![
+                ("studio", up(&[])),
+                ("air", up(&[])),
+                ("cloud", up(&["key.openai"])),
+            ],
+            expected: Err(NoRunner::NoneAvailable {
+                tried: tried(&[
+                    ("studio", Missing("key.openai".into())),
+                    ("air", Missing("key.openai".into())),
+                    ("cloud", NotAllowed),
+                ]),
+                waits: false,
+            }),
+        },
+        Row {
             name: "the thing has no runner",
             edits: vec![],
             asker: "iphone",
@@ -385,7 +463,7 @@ fn choose_follows_its_decision_table() {
         );
         let expected = row.expected.map(|(device, passed)| Chosen {
             device: id(device),
-            runner: h.assignment(&thing).unwrap().runner,
+            runner: h.assignment_for(&thing, &asker).unwrap().runner,
             passed: tried(&passed),
         });
         assert_eq!(got, expected, "{}", row.name);

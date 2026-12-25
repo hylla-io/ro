@@ -31,11 +31,17 @@ pub(crate) struct AgentComputer {
     pub(crate) id: String,
     /// The name it shows; None for one that has not said yet.
     pub(crate) name: Option<String>,
+    /// This computer gave that name; else the computer calls itself so, and
+    /// the list says it that way.
+    pub(crate) vouched: bool,
     /// "mac", "windows" or "linux", when it said.
     pub(crate) kind: Option<String>,
     pub(crate) state: AgentComputerState,
     /// This computer lets it start agent work here. False for this computer.
     pub(crate) allowed: bool,
+    /// This computer agrees to send its own agent work there. Work goes
+    /// only where both agree. False for this computer.
+    pub(crate) sends: bool,
 }
 
 /// What Settings shows of agent work.
@@ -46,6 +52,9 @@ pub(crate) struct AgentWorkStatus {
     pub(crate) computers: Vec<AgentComputer>,
     /// The last change was not kept.
     pub(crate) failed: bool,
+    /// The last change was refused: this computer keeps as many agent work
+    /// choices as it may.
+    pub(crate) full: bool,
 }
 
 /// Where a room's agent work goes when its computer is off.
@@ -68,6 +77,8 @@ pub(crate) enum AgentPassedWhy {
     NotHeard,
     /// It does not let this computer start agent work on it.
     NotAllowed,
+    /// This computer does not send its agent work there.
+    NotSent,
     /// It is no longer one of the devices.
     Gone,
     /// It lacks what the work needs.
@@ -100,17 +111,35 @@ pub(crate) enum AgentWorkNow {
     },
 }
 
+/// Another computer's choice for a room's agent work: shown, never used
+/// here until this computer takes it.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct AgentSuggestion {
+    /// The computer that suggests it, by id.
+    pub(crate) by: String,
+    /// The computer it names to run the room's work, by id.
+    pub(crate) runner: String,
+    pub(crate) fallback: AgentFallback,
+}
+
 /// What the room editor shows of a room's agent work.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct RoomAgentWork {
     /// As in [`AgentWorkStatus::computers`]: fewer than two shows nothing.
     pub(crate) computers: Vec<AgentComputer>,
-    /// The computer named for the room; None: it runs where it is started.
+    /// The computer this computer named for the room (or the first
+    /// computer did); None: it runs where it is started.
     pub(crate) runner: Option<String>,
     pub(crate) fallback: AgentFallback,
     pub(crate) now: AgentWorkNow,
+    /// Another computer's choice for the room, when it differs from this
+    /// one's: it changes nothing here until taken.
+    pub(crate) suggestion: Option<AgentSuggestion>,
     /// The last change was not kept.
     pub(crate) failed: bool,
+    /// The last change was refused: this computer keeps as many agent work
+    /// choices as it may.
+    pub(crate) full: bool,
     /// The key set the room uses; None: this computer's keys.
     pub(crate) key_set: Option<String>,
     /// The key sets a room may use, with where their keys are.
@@ -128,7 +157,9 @@ impl RoomAgentWork {
             runner: None,
             fallback: AgentFallback::Usual,
             now: AgentWorkNow::Here,
+            suggestion: None,
             failed: false,
+            full: false,
             key_set: None,
             key_sets: Vec::new(),
             rooms_full: None,
@@ -143,6 +174,12 @@ fn computers_of(overview: &Overview) -> Vec<AgentComputer> {
         .map(|computer| AgentComputer {
             id: computer.id.to_string(),
             name: computer.name.clone(),
+            vouched: computer.this
+                || sync_household::vouched(
+                    &overview.household,
+                    overview.own.as_str(),
+                    computer.id.as_str(),
+                ),
             kind: computer.kind.clone(),
             state: if computer.this {
                 AgentComputerState::ThisComputer
@@ -154,6 +191,7 @@ fn computers_of(overview: &Overview) -> Vec<AgentComputer> {
                 }
             },
             allowed: overview.allowed.contains(&computer.id),
+            sends: overview.sends.contains(&computer.id),
         })
         .collect()
 }
@@ -167,6 +205,7 @@ fn passed_of(passed: &[(DeviceId, Unavailable)]) -> Vec<AgentPassed> {
                 Unavailable::Down => AgentPassedWhy::Off,
                 Unavailable::NotHeard => AgentPassedWhy::NotHeard,
                 Unavailable::NotAllowed => AgentPassedWhy::NotAllowed,
+                Unavailable::NotSent => AgentPassedWhy::NotSent,
                 Unavailable::Unknown | Unavailable::Removed => AgentPassedWhy::Gone,
                 Unavailable::Missing(need) => {
                     if ro_sync::household::key_sets::set_of_need(need).is_some() {
@@ -189,13 +228,12 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
         &overview.computers,
         space,
     );
-    let fallback = match assignment.as_ref().map(|a| &a.fallback) {
-        None | Some(Fallback::Usual) => AgentFallback::Usual,
-        Some(Fallback::None) => AgentFallback::None,
-        Some(Fallback::Order(order)) => AgentFallback::Order {
-            order: order.iter().map(ToString::to_string).collect(),
-        },
-    };
+    let fallback = fallback_of(assignment.as_ref().map(|a| &a.fallback));
+    let suggestion = overview.suggestion(space).map(|s| AgentSuggestion {
+        by: s.by.to_string(),
+        runner: s.assignment.runner.to_string(),
+        fallback: fallback_of(Some(&s.assignment.fallback)),
+    });
     RoomAgentWork {
         computers: computers_of(overview),
         runner: assignment.map(|a| a.runner.to_string()),
@@ -211,10 +249,22 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
                 waits,
             },
         },
+        suggestion,
         failed: false,
+        full: false,
         key_set,
         key_sets,
         rooms_full: None,
+    }
+}
+
+fn fallback_of(fallback: Option<&Fallback>) -> AgentFallback {
+    match fallback {
+        None | Some(Fallback::Usual) => AgentFallback::Usual,
+        Some(Fallback::None) => AgentFallback::None,
+        Some(Fallback::Order(order)) => AgentFallback::Order {
+            order: order.iter().map(ToString::to_string).collect(),
+        },
     }
 }
 
@@ -227,35 +277,54 @@ fn overview_now(sidecar: &ro_sync::sidecar::Sidecar) -> Option<Overview> {
     .ok()
 }
 
-fn status_now(failed: bool) -> AgentWorkStatus {
+/// How the last change went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Changed {
+    Kept,
+    Failed,
+    /// Refused at this computer's bound.
+    Full,
+}
+
+fn status_now(changed: Changed) -> AgentWorkStatus {
     let computers = sync_settings::sidecar()
         .and_then(|sidecar| overview_now(&sidecar))
         .map(|overview| computers_of(&overview))
         .unwrap_or_default();
-    AgentWorkStatus { computers, failed }
+    AgentWorkStatus {
+        computers,
+        failed: changed == Changed::Failed,
+        full: changed == Changed::Full,
+    }
 }
 
-fn room_now(space: &str, failed: bool) -> RoomAgentWork {
+fn room_now(space: &str, changed: Changed) -> RoomAgentWork {
     let room = sync_settings::sidecar()
         .and_then(|sidecar| overview_now(&sidecar))
         .map(|overview| room_of(&overview, space))
         .unwrap_or_else(RoomAgentWork::none);
-    RoomAgentWork { failed, ..room }
+    RoomAgentWork {
+        failed: changed == Changed::Failed,
+        full: changed == Changed::Full,
+        ..room
+    }
 }
 
-/// Runs an edit on the sidecar, then has the household exchange at once;
-/// true when it was kept.
+/// Runs an edit on the sidecar, then has the household exchange at once.
 fn change(
     edit: impl FnOnce(&ro_sync::sidecar::Sidecar, &ro_sync::household::Me) -> Result<(), EditError>,
-) -> bool {
+) -> Changed {
     let Some(sidecar) = sync_settings::sidecar() else {
-        return false;
+        return Changed::Failed;
     };
-    let kept = edit(&sidecar, &sync_household::me(&sidecar)).is_ok();
-    if kept {
-        sync_household::nudge();
+    match edit(&sidecar, &sync_household::me(&sidecar)) {
+        Ok(()) => {
+            sync_household::nudge();
+            Changed::Kept
+        }
+        Err(EditError::Full) => Changed::Full,
+        Err(_) => Changed::Failed,
     }
-    kept
 }
 
 fn fallback_from(fallback: AgentFallback) -> Option<Fallback> {
@@ -279,7 +348,7 @@ pub(crate) async fn agent_work_status(caller: WebviewWindow) -> AgentWorkStatus 
     if !authorize(&caller, CallerPolicy::Main, "agent_work_status") {
         return AgentWorkStatus::default();
     }
-    tauri::async_runtime::spawn_blocking(|| status_now(false))
+    tauri::async_runtime::spawn_blocking(|| status_now(Changed::Kept))
         .await
         .unwrap_or_default()
 }
@@ -295,9 +364,9 @@ pub(crate) async fn agent_work_set_usual(
         return AgentWorkStatus::default();
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let kept =
-            change(|sidecar, me| agent_work::set_usual(sidecar, me, &order, &hushall_clock()));
-        status_now(!kept)
+        status_now(change(|sidecar, me| {
+            agent_work::set_usual(sidecar, me, &order, &hushall_clock())
+        }))
     })
     .await
     .unwrap_or_default()
@@ -315,10 +384,30 @@ pub(crate) async fn agent_work_set_allowed(
         return AgentWorkStatus::default();
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let kept = change(|sidecar, me| {
+        status_now(change(|sidecar, me| {
             agent_work::set_allowed(sidecar, me, &device, allowed, &hushall_clock())
-        });
-        status_now(!kept)
+        }))
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Agrees to send this computer's own agent work to another computer, or
+/// stops it. Work goes only where both computers agree.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn agent_work_set_sends(
+    caller: WebviewWindow,
+    device: String,
+    sends: bool,
+) -> AgentWorkStatus {
+    if !authorize(&caller, CallerPolicy::Main, "agent_work_set_sends") {
+        return AgentWorkStatus::default();
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        status_now(change(|sidecar, me| {
+            agent_work::set_sends(sidecar, me, &device, sends, &hushall_clock())
+        }))
     })
     .await
     .unwrap_or_default()
@@ -331,7 +420,7 @@ pub(crate) async fn room_agent_work(caller: WebviewWindow, space: String) -> Roo
     if !authorize(&caller, CallerPolicy::Main, "room_agent_work") {
         return RoomAgentWork::none();
     }
-    tauri::async_runtime::spawn_blocking(move || room_now(&space, false))
+    tauri::async_runtime::spawn_blocking(move || room_now(&space, Changed::Kept))
         .await
         .unwrap_or_else(|_| RoomAgentWork::none())
 }
@@ -350,12 +439,13 @@ pub(crate) async fn room_agent_work_set(
         return RoomAgentWork::none();
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let kept = fallback_from(fallback).is_some_and(|fallback| {
-            change(|sidecar, me| {
+        let changed = match fallback_from(fallback) {
+            Some(fallback) => change(|sidecar, me| {
                 agent_work::set_room(sidecar, me, &space, &runner, fallback, &hushall_clock())
-            })
-        });
-        room_now(&space, !kept)
+            }),
+            None => Changed::Failed,
+        };
+        room_now(&space, changed)
     })
     .await
     .unwrap_or_else(|_| RoomAgentWork::none())
@@ -374,7 +464,7 @@ pub(crate) async fn room_key_set_set(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let mut rooms_full = None;
-        let kept = change(|sidecar, me| {
+        let changed = change(|sidecar, me| {
             sync_key_sets::set_room_keys(sidecar, me, &space, set.as_deref()).map_err(|full| {
                 rooms_full = full;
                 EditError::Refused
@@ -382,7 +472,7 @@ pub(crate) async fn room_key_set_set(
         });
         RoomAgentWork {
             rooms_full,
-            ..room_now(&space, !kept)
+            ..room_now(&space, changed)
         }
     })
     .await
@@ -442,6 +532,7 @@ mod tests {
             signer: None,
             families: ro_sync::household::key_sets::FAMILIES,
             guarded: ro_sync::household::GUARDED,
+            heavy: ro_sync::household::HEAVY,
         });
         let mut hlc = Hlc::default();
         for (who, name) in [("mac", "my-mac"), ("air", "my-air"), ("mini", "my-mini")] {
@@ -470,6 +561,19 @@ mod tests {
             },
             json!(true),
         );
+        // This computer sends its work to both.
+        for to in ["air", "mini"] {
+            put(
+                &mut household,
+                &mut hlc,
+                "mac",
+                Key::Send {
+                    by: id("mac"),
+                    to: id(to),
+                },
+                json!(true),
+            );
+        }
         put(
             &mut household,
             &mut hlc,
@@ -584,6 +688,75 @@ mod tests {
         }
     }
 
+    /// Another computer's choice for a room is a suggestion: shown, never
+    /// used here. Work goes only where this computer agreed to send it.
+    #[test]
+    fn another_computers_choice_is_a_suggestion_and_work_goes_only_where_sent() {
+        let mut household = household(None);
+        let mut hlc = Hlc::default();
+        let thing = room_work("work").unwrap();
+        put(
+            &mut household,
+            &mut hlc,
+            "air",
+            Key::Runner(thing.clone()),
+            json!(s("mini")),
+        );
+        let read = room_of(&overview(household.clone()), "work");
+        assert_eq!(read.runner, None);
+        assert_eq!(read.now, AgentWorkNow::Here);
+        assert_eq!(
+            read.suggestion,
+            Some(AgentSuggestion {
+                by: s("air"),
+                runner: s("mini"),
+                fallback: AgentFallback::Usual,
+            })
+        );
+        // This computer names my-air, then stops sending its work there.
+        put(
+            &mut household,
+            &mut hlc,
+            "mac",
+            Key::Runner(thing.clone()),
+            json!(s("air")),
+        );
+        put(
+            &mut household,
+            &mut hlc,
+            "mac",
+            Key::Fallback(thing),
+            json!("none"),
+        );
+        put(
+            &mut household,
+            &mut hlc,
+            "mac",
+            Key::Send {
+                by: id("mac"),
+                to: id("air"),
+            },
+            json!(false),
+        );
+        let read = room_of(&overview(household), "work");
+        assert_eq!(
+            read.now,
+            AgentWorkNow::Nobody {
+                tried: vec![AgentPassed {
+                    device: s("air"),
+                    why: AgentPassedWhy::NotSent,
+                }],
+                waits: true,
+            }
+        );
+        let sends: Vec<(&str, bool)> = read
+            .computers
+            .iter()
+            .map(|c| (name_of(&c.id), c.sends))
+            .collect();
+        assert_eq!(sends, [("mac", false), ("air", false), ("mini", true)]);
+    }
+
     #[test]
     fn a_computer_without_the_rooms_keys_is_passed_over_for_that_reason() {
         let passed = passed_of(&[
@@ -617,8 +790,8 @@ mod tests {
     #[test]
     fn without_sync_state_nothing_about_agent_work_shows() {
         // Tests never start sync, so no data folder is set.
-        assert!(status_now(false).computers.is_empty());
-        assert_eq!(room_now("work", false), RoomAgentWork::none());
-        assert!(!change(|_, _| Ok(())));
+        assert!(status_now(Changed::Kept).computers.is_empty());
+        assert_eq!(room_now("work", Changed::Kept), RoomAgentWork::none());
+        assert_eq!(change(|_, _| Ok(())), Changed::Failed);
     }
 }

@@ -207,6 +207,19 @@ fn a_phone_names_itself_and_lists_every_device_with_the_keeper_first() {
     plain.phone_exchange(None).unwrap();
     let listed = plain.listed();
     assert_eq!(listed[1].0, text("iPhone"));
+    // Every name but its own is one the device gave itself.
+    let calls: Vec<(Option<String>, bool)> = home
+        .kept
+        .devices()
+        .into_iter()
+        .map(|d| (d.name, d.calls_itself))
+        .collect();
+    assert!(
+        calls
+            .iter()
+            .all(|(name, calls)| *calls == (name.as_deref() != Some("Pocket"))),
+        "{calls:?}"
+    );
 }
 
 #[test]

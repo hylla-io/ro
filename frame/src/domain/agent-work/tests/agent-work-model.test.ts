@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AgentComputer, RoomAgentWork } from "$shared/ipc/bindings";
-import { laterLine, moved, nowLine, rowText, shownRunner, shows } from "../agent-work-model";
+import {
+  laterLine,
+  moved,
+  nowLine,
+  rowText,
+  shownRunner,
+  shows,
+  suggestionWords,
+} from "../agent-work-model";
 
 const mac: AgentComputer = {
   id: "mac",
@@ -8,14 +16,26 @@ const mac: AgentComputer = {
   kind: "mac",
   state: "this_computer",
   allowed: false,
+  sends: false,
+  vouched: true,
 };
-const air: AgentComputer = { id: "air", name: "my-air", kind: "mac", state: "off", allowed: true };
+const air: AgentComputer = {
+  id: "air",
+  name: "my-air",
+  kind: "mac",
+  state: "off",
+  allowed: true,
+  sends: true,
+  vouched: true,
+};
 const box: AgentComputer = {
   id: "box",
   name: null,
   kind: "linux",
   state: "not_heard",
   allowed: false,
+  sends: false,
+  vouched: true,
 };
 
 function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
@@ -24,7 +44,9 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     runner: null,
     fallback: { kind: "usual" },
     now: { kind: "here" },
+    suggestion: null,
     failed: false,
+    full: false,
     key_set: null,
     key_sets: [],
     rooms_full: null,
@@ -78,6 +100,14 @@ describe("agent work in words", () => {
       "No computer can run this now: my-air is off; Unnamed computer does not allow it.",
     ],
     [
+      "not sent there",
+      room({
+        runner: "air",
+        now: { kind: "on", device: "mac", passed: [{ device: "air", why: "not_sent" }] },
+      }),
+      "my-air: this computer does not send work there. Next: my-mac.",
+    ],
+    [
       "every reason in words",
       room({
         now: {
@@ -119,6 +149,32 @@ describe("agent work in words", () => {
     expect(laterLine(room({ runner: "mac" }))).toBeNull();
     expect(laterLine(room({ runner: "air" }))).toBe(
       "For now, agent work runs on the computer you start it on. Running it on my-air comes in a later version.",
+    );
+  });
+
+  it("says another computer's suggestion by name, and nothing without one", () => {
+    expect(suggestionWords(room())).toBeNull();
+    const fallback = { kind: "usual" as const };
+    expect(suggestionWords(room({ suggestion: { by: "air", runner: "mac", fallback } }))).toEqual({
+      line: "my-air suggests running this room's agent work on my-mac.",
+      label: "Use my-air's suggestion",
+    });
+    expect(
+      suggestionWords(room({ suggestion: { by: "gone", runner: "box", fallback } }))?.line,
+    ).toBe("Unnamed computer suggests running this room's agent work on Unnamed computer.");
+  });
+
+  it("says a name this computer did not give as the computer's own claim", () => {
+    const desk: AgentComputer = { ...air, name: "Desk", vouched: false };
+    expect(rowText(desk)).toBe("calls itself “Desk”, Mac, off");
+    expect(rowText({ ...desk, name: null })).toBe("Unnamed computer, Mac, off");
+    const fallback = { kind: "usual" as const };
+    expect(
+      suggestionWords(
+        room({ computers: [mac, desk], suggestion: { by: "air", runner: "air", fallback } }),
+      )?.line,
+    ).toBe(
+      "The computer that calls itself “Desk” suggests running this room's agent work on Desk.",
     );
   });
 

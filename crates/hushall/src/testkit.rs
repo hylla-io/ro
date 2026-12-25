@@ -27,6 +27,7 @@ pub struct Kit {
     root: String,
     families: &'static [Family],
     guarded: &'static [&'static str],
+    heavy: &'static [&'static str],
 }
 
 /// The key of the device named `name`, made from its name.
@@ -86,6 +87,7 @@ impl Kit {
             root: root.to_owned(),
             families: &[],
             guarded: &[],
+            heavy: &[],
         }
     }
 
@@ -102,6 +104,13 @@ impl Kit {
         self
     }
 
+    /// The same household, whose application gives devices admitted as
+    /// these kinds a heavy writer's bound.
+    pub fn with_heavy(mut self, heavy: &'static [&'static str]) -> Self {
+        self.heavy = heavy;
+        self
+    }
+
     /// Its first computer.
     pub fn root(&self) -> Root {
         Root::of(public(&self.root))
@@ -115,6 +124,7 @@ impl Kit {
             signer: Some(signer(me)),
             families: self.families,
             guarded: self.guarded,
+            heavy: self.heavy,
         }
     }
 

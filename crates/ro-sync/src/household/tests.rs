@@ -1103,7 +1103,7 @@ mod loopback {
         let air = Sidecar::open(air_dir.path()).unwrap();
         let (air_device, linked) = ask(&studio, "Air");
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
             JoinCheck::Waiting
         );
         assert!(air.kept_links().unwrap().is_empty(), "nothing kept before");
@@ -1112,7 +1112,7 @@ mod loopback {
             .approve(&air_device, auth::now_unix())
             .unwrap();
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
             JoinCheck::Joined {
                 name: Some("Studio Mac".into())
             }
@@ -1156,37 +1156,35 @@ mod loopback {
             .and_then(|device| device.last_seen);
         assert!(heard.is_some_and(|at| at > 1), "{heard:?}");
 
-        // A room set on Air to run on Studio: the phone reads it by name.
+        // A room set on Studio to run on Air: a phone linked to Studio
+        // reads, by name, where Studio's own work for it goes.
         let room = crate::library::tests::library().spaces[0].id.clone();
-        let studio_member = studio.sidecar.member_id().unwrap();
+        let air_member = air.member_id().unwrap();
         agent_work::set_room(
-            &air,
-            &me("Air"),
+            &studio.sidecar,
+            &me("Studio"),
             &room,
-            &studio_member,
+            &air_member,
             hushall::Fallback::None,
             &clock,
         )
         .unwrap();
         exchange_all(&air, &me("Air"), &clock).unwrap();
-        let client::StateSync::Synced {
-            devices, runs_on, ..
-        } = client::sync_state(
+        let client::StateSync::Synced { runs_on, .. } = client::sync_state(
             &phone_link,
             &mut library,
             None,
             Introduction::default(),
             &[],
         )
-        .unwrap()
-        else {
+        .unwrap() else {
             panic!("the library still syncs");
         };
         assert_eq!(
             runs_on,
             [wire::RoomRunsOn {
                 space: room,
-                on: devices[0].name.clone(),
+                on: "Air".into(),
                 kind: Some("mac".into()),
                 fallback: "none".into(),
                 order: Vec::new(),
@@ -1214,7 +1212,7 @@ mod loopback {
         let (air_device, linked) = ask(&old, "Air");
         old.sidecar.approve(&air_device, auth::now_unix()).unwrap();
         assert!(matches!(
-            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
             JoinCheck::OldVersion { .. }
         ));
         assert!(air.kept_links().unwrap().is_empty());
@@ -1223,7 +1221,7 @@ mod loopback {
         let (refused, linked) = ask(&studio, "Mini");
         studio.sidecar.cancel_link(&refused).unwrap();
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix()).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
             JoinCheck::Refused
         );
     }
@@ -1318,7 +1316,7 @@ mod loopback {
             .sidecar
             .approve(&air_device, auth::now_unix())
             .unwrap();
-        check_join(&air, &linked, auth::now_unix()).unwrap();
+        check_join(&air, &linked, auth::now_unix(), false).unwrap();
         let clock = hushall::SystemClock::new();
         exchange_all(&air, &me("Air"), &clock).unwrap();
         let (link, kept) = phone_on(&studio);
@@ -1587,9 +1585,9 @@ fn a_member_that_lies_is_ignored_by_the_computer_it_calls() {
 
 /// Data counts only where its writer may write it: a phone's label only by
 /// the first computer; which computer keeps the rooms only by the first
-/// computer, or by a computer that names itself.
+/// computer.
 #[test]
-fn a_computer_that_is_not_first_labels_no_phone_and_names_only_itself_to_keep_the_rooms() {
+fn a_computer_that_is_not_first_labels_no_phone_and_cannot_take_the_rooms() {
     let pair = pair();
     let phone = pair.phone("iPhone");
     let mini = pair.studio.add_device("Mini", 2).unwrap().id;
@@ -1648,7 +1646,8 @@ fn a_computer_that_is_not_first_labels_no_phone_and_names_only_itself_to_keep_th
         "Air's naming of Mini does not count"
     );
 
-    // Air names itself: taken.
+    // Air names itself: it does not count either. Only the first
+    // computer names who keeps the rooms.
     send_records(
         &pair,
         vec![lie(
@@ -1665,12 +1664,12 @@ fn a_computer_that_is_not_first_labels_no_phone_and_names_only_itself_to_keep_th
             .assignment(&rooms)
             .unwrap()
             .runner,
-        air
+        studio
     );
     assert_eq!(pair.exchange(), Reach::Ok);
     assert_eq!(
         read(&pair.air).unwrap().assignment(&rooms).unwrap().runner,
-        air
+        studio
     );
 }
 
@@ -2104,4 +2103,161 @@ fn me_renamed(pair: &Pair) -> &Pair {
         .unwrap();
     pair.air.keep(&[record]).unwrap();
     pair
+}
+
+/// A leave whose answer was lost finishes: the first computer took it and
+/// no longer answers this computer, so its next call completes the leave
+/// here too: a new key, and the group forgotten.
+#[test]
+fn a_leave_whose_answer_was_lost_finishes_at_the_next_call() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let before = pair.air_id();
+    assert!(leave(&pair.air, &me("Air"), &pair.air_clock).unwrap());
+    let kept = pair.air.kept_links().unwrap().remove(0);
+    // The call carries the leave; Studio takes it; its answer is lost.
+    let reach = exchange_by(
+        &pair.air,
+        &me("Air"),
+        &kept,
+        &pair.air_clock,
+        &mut |body, _| {
+            answer(
+                &pair.studio,
+                &me("Studio"),
+                &pair.air_device,
+                body,
+                &pair.studio_clock,
+            )
+            .map_err(status)?;
+            Err(SyncError::Unreachable)
+        },
+    )
+    .unwrap();
+    assert_eq!(reach, Reach::Unreachable);
+    assert!(read(&pair.studio).unwrap().is_removed(&before));
+    assert!(leaving(&pair.air).unwrap(), "Air has not heard yet");
+    // Its next call is refused: the leave is done.
+    assert_eq!(pair.exchange(), Reach::Refused);
+    assert!(!leaving(&pair.air).unwrap());
+    assert_ne!(pair.air_id(), before, "a new key");
+    assert!(
+        pair.air.kept_links().unwrap().is_empty(),
+        "the group is forgotten"
+    );
+    // Alone, it is the first computer of a group of its own.
+    assert!(read(&pair.air).unwrap().is_first(&pair.air_id()));
+}
+
+/// Only the first computer's refusal finishes a leave: another computer
+/// that refuses says nothing of it, and the leave still waits to be sent.
+#[test]
+fn another_computers_refusal_does_not_finish_a_leave() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let before = pair.air_id();
+    assert!(leave(&pair.air, &me("Air"), &pair.air_clock).unwrap());
+    let mini = Sidecar::in_memory().unwrap();
+    let linked = mini.add_device("Air", 1).unwrap();
+    let link = PairingLink::new(
+        mini.mac_id().unwrap(),
+        linked.id,
+        None,
+        vec!["100.64.0.3".parse().unwrap()],
+        crate::DEFAULT_PORT,
+        &linked.secret,
+    )
+    .unwrap();
+    let mut other = pair.air.kept_links().unwrap().remove(0);
+    other.link = link;
+    other.member = Some(mini.member_id().unwrap());
+    let reach = exchange_by(
+        &pair.air,
+        &me("Air"),
+        &other,
+        &pair.air_clock,
+        &mut |_, _| Err(SyncError::Unauthorized),
+    )
+    .unwrap();
+    assert_eq!(reach, Reach::Refused);
+    assert!(leaving(&pair.air).unwrap(), "the leave still waits");
+    assert_eq!(pair.air_id(), before);
+    // The first computer takes it at the next exchange.
+    assert_eq!(pair.exchange(), Reach::Refused);
+    assert!(read(&pair.studio).unwrap().is_removed(&before));
+    assert_ne!(pair.air_id(), before);
+}
+
+/// A refusal to a computer that never wrote a leave changes nothing here.
+#[test]
+fn a_refusal_without_a_leave_keeps_the_group() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let before = pair.air_id();
+    pair.studio.revoke(&pair.air_device).unwrap();
+    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.air_id(), before);
+    assert_eq!(pair.air.kept_links().unwrap().len(), 1);
+}
+
+/// On the first computer with other devices, joining another computer
+/// goes ahead only once the person said the group ends; declined, the
+/// group is as it was and Air still syncs.
+#[test]
+fn the_first_computer_joins_no_other_unless_its_person_agrees_the_group_ends() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let before = read(&pair.studio).unwrap();
+    let other = Sidecar::in_memory().unwrap();
+    let linked = other.add_device("Studio", 1).unwrap();
+    let link = PairingLink::new(
+        other.mac_id().unwrap(),
+        linked.id.clone(),
+        None,
+        vec!["100.64.0.1".parse().unwrap()],
+        crate::DEFAULT_PORT,
+        &linked.secret,
+    )
+    .unwrap();
+    assert_eq!(group_a_join_ends(&pair.studio).unwrap(), [pair.air_id()]);
+    assert_eq!(
+        check_join(&pair.studio, &link, NOW, false).unwrap(),
+        JoinCheck::EndsGroup
+    );
+    assert_eq!(read(&pair.studio).unwrap(), before);
+    assert!(pair.studio.kept_links().unwrap().is_empty());
+    assert!(read(&pair.studio).unwrap().is_first(&pair.studio_id()));
+    assert_eq!(pair.exchange(), Reach::Ok, "Air still syncs");
+    // Nothing ends on a computer that is not first, or a first one alone.
+    assert!(group_a_join_ends(&pair.air).unwrap().is_empty());
+    assert!(group_a_join_ends(&Sidecar::in_memory().unwrap())
+        .unwrap()
+        .is_empty());
+}
+
+/// Two computers that joined each other both ways, before there was one
+/// first computer, have none: each says so once the other answered.
+#[test]
+fn computers_that_joined_each_other_both_ways_know_they_have_no_first() {
+    let pair = pair();
+    assert!(!no_first(&pair.studio).unwrap());
+    // Studio keeps a link to Air too.
+    let back = pair.air.add_device("Studio", 1).unwrap();
+    let link = PairingLink::new(
+        pair.air.mac_id().unwrap(),
+        back.id.clone(),
+        None,
+        vec!["100.64.0.2".parse().unwrap()],
+        crate::DEFAULT_PORT,
+        &back.secret,
+    )
+    .unwrap();
+    pair.studio.keep_link(&link, NOW).unwrap();
+    assert!(!no_first(&pair.air).unwrap(), "not heard from yet");
+    pair.exchange();
+    assert!(no_first(&pair.air).unwrap());
+    // A plain pair has a first computer.
+    let plain = self::pair();
+    assert_eq!(plain.exchange(), Reach::Ok);
+    assert!(!no_first(&plain.air).unwrap() && !no_first(&plain.studio).unwrap());
 }

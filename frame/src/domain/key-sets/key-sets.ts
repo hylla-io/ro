@@ -37,3 +37,6 @@ export const enterKey = (set: string, provider: WorkModelProvider, secret: strin
 
 export const clearKey = (set: string, provider: WorkModelProvider) =>
   ask(() => commands.keySetClearKey(set, provider));
+
+/** Deletes from this computer the keys of a set another computer removed. */
+export const deleteKeys = (set: string) => ask(() => commands.keySetDeleteKeys(set));

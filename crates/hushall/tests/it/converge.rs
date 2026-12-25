@@ -97,12 +97,19 @@ fn random_edit(
 
 /// What a device would show, for comparing devices.
 fn shown(h: &Household) -> String {
-    format!(
-        "{:?} {:?} {:?}",
-        h.devices(),
-        things().map(|t| h.assignment(&t)),
-        h.usual()
-    )
+    // Each device's own view: where its work goes, and its usual order.
+    let views: Vec<String> = h
+        .devices()
+        .iter()
+        .map(|d| {
+            format!(
+                "{:?} {:?}",
+                things().map(|t| h.assignment_for(&t, &d.id)),
+                h.usual(&d.id)
+            )
+        })
+        .collect();
+    format!("{:?} {views:?}", h.devices())
 }
 
 /// One run: returns the record every remaining device ends with, as text.

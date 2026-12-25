@@ -35,6 +35,12 @@
     return LaptopIcon;
   };
 
+  /** Its name, or its claim when it gave the name itself; its kind without one. */
+  function title(device: HouseholdDevice, kind: string): string {
+    if (!device.name) return kind;
+    return device.callsItself ? copy.householdCallsItself(device.name) : device.name;
+  }
+
   function standing(device: HouseholdDevice): string {
     if (device.thisDevice) return copy.householdThis;
     if (device.keepsRooms) return copy.householdKeepsRooms;
@@ -62,7 +68,7 @@
       <div class="device">
         <Icon icon={icon(device.kind)} size={18} />
         <span class="text">
-          <span class="name">{device.name ?? kind}</span>
+          <span class="name">{title(device, kind)}</span>
           <span class="line">
             {copy.deviceLine(
               device.first ? `${kind} · ${copy.householdFirst}` : kind,

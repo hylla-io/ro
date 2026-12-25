@@ -39,6 +39,14 @@ export async function setAllowed(
   }
 }
 
+export async function setSends(device: string, sends: boolean): Promise<AgentWorkStatus | null> {
+  try {
+    return await commands.agentWorkSetSends(device, sends);
+  } catch {
+    return null;
+  }
+}
+
 export async function room(space: string): Promise<RoomAgentWork | null> {
   try {
     return await commands.roomAgentWork(space);

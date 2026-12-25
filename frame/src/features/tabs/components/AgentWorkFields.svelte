@@ -11,6 +11,7 @@
     rowText,
     shownRunner,
     shows,
+    suggestionWords,
   } from "$domain/agent-work";
   import Button from "$shared/ui/Button";
   import { onMount, tick } from "svelte";
@@ -79,6 +80,8 @@
     computerName(room?.computers.find((computer) => computer.id === runner)),
   );
   const later = $derived(room ? laterLine(room) : null);
+  const suggested = $derived(room ? suggestionWords(room) : null);
+  const runnerRadios: Record<string, HTMLInputElement | undefined> = $state({});
 
   /** Changes go one after another, each from what native answered last. */
   function send(next: string, fallback: AgentFallback) {
@@ -91,6 +94,16 @@
       else await read();
     });
     return chain;
+  }
+
+  /** Takes another computer's choice, as if picked here; then the focus goes
+   *  to the computer it chose, since its button is gone. */
+  async function takeSuggestion() {
+    const suggestion = room?.suggestion;
+    if (!suggestion) return;
+    await send(suggestion.runner, suggestion.fallback);
+    await tick();
+    (runnerRadios[runner ?? ""] ?? runnerRadios[suggestion.runner])?.focus();
   }
 
   function pickRunner(id: string) {
@@ -159,12 +172,27 @@
             name={`${uid}-runner`}
             value={computer.id}
             bind:group={runner}
+            bind:this={runnerRadios[computer.id]}
             onchange={() => pickRunner(computer.id)}
           />
           <span>{rowText(computer)}</span>
         </label>
       {/each}
     </fieldset>
+
+    {#if suggested}
+      <div class="suggestion">
+        <p class="group-help">{suggested.line}</p>
+        <Button
+          size="compact"
+          variant="ghost"
+          aria-label={suggested.label}
+          onclick={() => void takeSuggestion()}
+        >
+          {m.agent_work_use_suggestion()}
+        </Button>
+      </div>
+    {/if}
 
     <fieldset class="choices">
       <legend class="group-head">{m.agent_work_if_off({ name: runnerName })}</legend>
@@ -273,7 +301,9 @@
     <p class="agent-now" aria-live="polite">{nowLine(room)}</p>
     {#if later}<p class="group-help">{later}</p>{/if}
     <p class="sr-only" aria-live="polite">{said}</p>
-    {#if failed && room.rooms_full === null}<p class="agent-error" role="alert">
+    <!-- Always here, so the refusal is heard when it comes. -->
+    <p class="group-help" role="status">{room.full ? m.agent_work_full() : ""}</p>
+    {#if failed && room.rooms_full === null && !room.full}<p class="agent-error" role="alert">
         {m.agent_work_failed()}
       </p>{/if}
   </section>
@@ -377,6 +407,17 @@
     color: var(--color-muted);
     font-size: var(--text-caption);
     line-height: 1.45;
+  }
+
+  .suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  .suggestion .group-help {
+    flex: 1 1 12rem;
   }
 
   .agent-error {

@@ -58,6 +58,17 @@ fn household(work: &Thing) -> Household {
         Key::Fallback(work.clone()),
         json!({"order": [id("air").as_str()]}),
     );
+    // The iPhone lets its work go to both.
+    for to in ["studio", "air"] {
+        put(
+            "iphone",
+            Key::Send {
+                by: id("iphone"),
+                to: id(to),
+            },
+            json!(true),
+        );
+    }
     h
 }
 

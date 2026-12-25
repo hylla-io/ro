@@ -30,9 +30,17 @@ export function stateWord(state: AgentComputerState): string {
   return STATES[state]();
 }
 
+/** A computer's name as its row says it: a name this computer did not give is
+ *  the computer's own claim. */
+export function rowName(computer: AgentComputer): string {
+  return computer.name !== null && !computer.vouched
+    ? m.sync_calls_itself({ name: computer.name })
+    : computerName(computer);
+}
+
 /** A computer's row in words, as a radio or list row reads: "my-mac, Mac, awake". */
 export function rowText(computer: AgentComputer): string {
-  return [computerName(computer), kindWord(computer.kind), stateWord(computer.state)]
+  return [rowName(computer), kindWord(computer.kind), stateWord(computer.state)]
     .filter(Boolean)
     .join(", ");
 }
@@ -65,6 +73,8 @@ function reason(room: RoomAgentWork, passed: AgentPassed): string {
       return m.agent_work_why_not_heard({ name });
     case "not_allowed":
       return m.agent_work_why_not_allowed({ name });
+    case "not_sent":
+      return m.agent_work_why_not_sent({ name });
     case "gone":
       return m.agent_work_why_gone({ name });
     case "missing":
@@ -97,6 +107,22 @@ export function nowLine(room: RoomAgentWork): string {
     case "nobody":
       return m.agent_work_nobody({ reasons: reasons(room, now.tried) });
   }
+}
+
+/** Another computer's choice for the room, in words, with the name of its
+ *  button: "my-air suggests running this room's agent work on my-mini." Null
+ *  when there is none. Only shown: it changes nothing until taken. */
+export function suggestionWords(room: RoomAgentWork): { line: string; label: string } | null {
+  const suggestion = room.suggestion;
+  if (!suggestion) return null;
+  const by = named(room, suggestion.by);
+  const from = room.computers.find((computer) => computer.id === suggestion.by);
+  const words =
+    from?.name && !from.vouched ? m.agent_work_suggestion_claimed : m.agent_work_suggestion;
+  return {
+    line: words({ by, runner: named(room, suggestion.runner) }),
+    label: m.agent_work_use_suggestion_label({ by }),
+  };
 }
 
 /** Nothing runs on another computer yet: where the room names another

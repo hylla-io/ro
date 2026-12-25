@@ -40,8 +40,21 @@ impl Book {
         )
     }
 
+    /// my-mac names the room's computer and fallback, and lets its work go
+    /// to each computer it names, as choosing them in the editor does.
     fn room(&mut self, runner: &str, fallback: Value) -> &mut Self {
         let thing = room_work("work").unwrap();
+        let mut named = vec![id(runner)];
+        if let Some(order) = fallback.get("order").and_then(Value::as_array) {
+            named.extend(
+                order
+                    .iter()
+                    .filter_map(|each| DeviceId::new(each.as_str()?).ok()),
+            );
+        }
+        for to in named.into_iter().filter(|to| *to != id("mac")) {
+            self.put("mac", Key::Send { by: id("mac"), to }, json!(true));
+        }
         self.put(
             "mac",
             Key::Runner(thing.clone()),
@@ -250,7 +263,10 @@ fn the_computers_follow_the_usual_order_then_this_one_then_by_name() {
         ],
         "a phone is no computer"
     );
+    // Another computer's usual order is not this one's.
     book.put("air", Key::Usual, ids(&["mini", "air"]));
+    assert_eq!(names(&book)[0].0, "my-mac");
+    book.put("mac", Key::Usual, ids(&["mini", "air"]));
     assert_eq!(
         names(&book)
             .into_iter()
@@ -395,7 +411,7 @@ mod edits {
         let assignment = assignment.unwrap();
         assert_eq!(assignment.runner, id("air"));
         assert_eq!(assignment.fallback, Fallback::Order(vec![own.clone()]));
-        assert_eq!(overview.household.usual(), [id("air"), own.clone()]);
+        assert_eq!(overview.household.usual(&own), [id("air"), own.clone()]);
         assert_eq!(overview.allowed, BTreeSet::from([id("air")]));
         set_allowed(&sidecar, &me(), air, false, &clock).unwrap();
         assert!(
@@ -452,4 +468,80 @@ mod edits {
     fn overview_now(sidecar: &Sidecar) -> Overview {
         overview(sidecar, &me(), 1).unwrap()
     }
+}
+
+/// Another computer's runner for a room is never where this computer's work
+/// goes: it is a suggestion, shown, used only once this computer writes it.
+/// A grant from the runner alone is not enough: this computer must let its
+/// work go there too.
+#[test]
+fn another_computers_choice_for_a_room_is_a_suggestion_until_taken_here() {
+    let thing = room_work("work").unwrap();
+    let mut book = three();
+    // my-air names itself for the room, with a fallback of its own, and
+    // lets my-mac start work on it.
+    book.grant("air", "mac")
+        .put("air", Key::Runner(thing.clone()), json!(id("air").as_str()))
+        .put("air", Key::Fallback(thing.clone()), json!("none"));
+    let heard = [Heard {
+        id: id("air"),
+        last: Some(990),
+        answered: true,
+    }];
+    let overview = Overview::from_parts(book.household.clone(), id("mac"), &me(), &heard, 1_000);
+    let (assignment, now) = overview.room("work");
+    assert_eq!(assignment, None);
+    assert_eq!(now, WorkNow::Here);
+    let suggested = overview.suggestion("work").unwrap();
+    assert_eq!(
+        (
+            suggested.by,
+            suggested.assignment.runner,
+            suggested.assignment.fallback
+        ),
+        (id("air"), id("air"), Fallback::None)
+    );
+    // The first computer's choice counts for every computer's work, but
+    // work goes there only once this computer lets it.
+    let mut first = three();
+    first
+        .grant("air", "mini")
+        .put("mac", Key::Runner(thing.clone()), json!(id("air").as_str()))
+        .put("mac", Key::Fallback(thing.clone()), json!("none"));
+    let heard_on_mini = [Heard {
+        id: id("air"),
+        last: Some(990),
+        answered: true,
+    }];
+    let on_mini = Overview::from_parts(
+        first.household.clone(),
+        id("mini"),
+        &me(),
+        &heard_on_mini,
+        1_000,
+    );
+    assert_eq!(
+        on_mini.room("work").1,
+        WorkNow::Nobody {
+            tried: vec![(id("air"), Unavailable::NotSent)],
+            waits: true,
+        }
+    );
+    first.put(
+        "mini",
+        Key::Send {
+            by: id("mini"),
+            to: id("air"),
+        },
+        json!(true),
+    );
+    let on_mini = Overview::from_parts(first.household, id("mini"), &me(), &heard_on_mini, 1_000);
+    assert_eq!(
+        on_mini.room("work").1,
+        WorkNow::On {
+            device: id("air"),
+            passed: vec![],
+        }
+    );
+    assert!(on_mini.sends.contains(&id("air")));
 }

@@ -147,6 +147,9 @@ pub struct KnownDevice {
     /// It is the group's first computer, where devices are added and
     /// removed.
     pub first: bool,
+    /// The name is one it gave itself: no one this phone trusts to name
+    /// it did. The phone says it as its claim ("calls itself").
+    pub calls_itself: bool,
 }
 
 impl PhoneHousehold {
@@ -163,6 +166,7 @@ impl PhoneHousehold {
             signer,
             families: super::key_sets::FAMILIES,
             guarded: super::GUARDED,
+            heavy: super::HEAVY,
         });
         household.merge(
             self.records
@@ -238,9 +242,13 @@ impl PhoneHousehold {
                     .iter()
                     .find(|known| known.device == device.id.as_str())
                     .and_then(|known| name_of(&known.by));
+                let this_device = me.as_ref() == Some(&device.id);
                 KnownDevice {
                     first: household.is_first(&device.id),
-                    this_device: me.as_ref() == Some(&device.id),
+                    // The first computer's label is its word; a name the
+                    // device gave itself is its claim.
+                    calls_itself: !this_device && device.name.is_some(),
+                    this_device,
                     keeps_rooms: keeper.as_ref() == Some(&device.id),
                     name: device.shown_name().map(str::to_owned),
                     kind: device.shown_kind().map(str::to_owned),

@@ -196,6 +196,12 @@ pub(crate) struct SyncStatus {
     /// The computer that keeps your rooms, by name; None while no computer
     /// does for another device.
     pub(crate) keeper: Option<String>,
+    /// This computer gave the keeper's name; else the keeper calls itself
+    /// so.
+    pub(crate) keeper_vouched: bool,
+    /// This computer and the ones it joined have no first computer: each
+    /// joined the other. One of them must start over.
+    pub(crate) no_first: bool,
     /// This computer joined another and keeps its own rooms: rooms are not
     /// shared between computers yet.
     pub(crate) own_rooms: bool,
@@ -233,6 +239,8 @@ impl SyncStatus {
             careful_deletes: false,
             hosts: false,
             keeper: None,
+            keeper_vouched: true,
+            no_first: false,
             own_rooms: false,
             others: Vec::new(),
             first: false,
@@ -321,6 +329,8 @@ fn view(
         careful_deletes: false,
         hosts: cfg!(target_os = "macos"),
         keeper: None,
+        keeper_vouched: true,
+        no_first: false,
         own_rooms: false,
         others: Vec::new(),
         first: true,
@@ -358,6 +368,8 @@ fn status_now() -> SyncStatus {
     }
     let mut status = SyncStatus {
         keeper: household.keeper,
+        keeper_vouched: household.keeper_vouched,
+        no_first: household.no_first,
         own_rooms: household.own_rooms,
         others: household.others,
         first: household.first,

@@ -536,7 +536,9 @@ export const copy = {
   householdThis: "This device",
   householdKeepsRooms: "Keeps your rooms",
   householdNotHeard: "Not heard from yet",
-  householdFirst: "First computer",
+  householdFirst: "Your first computer",
+  /** A name a device gave itself, said as its claim. */
+  householdCallsItself: (name: string) => `calls itself “${name}”`,
   /** Under another device: only the first computer removes it. */
   removeOnFirst: (computer: string | null | undefined) =>
     computer ? `Remove it on ${computer}.` : "Remove it on your first computer.",

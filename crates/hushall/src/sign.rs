@@ -185,9 +185,14 @@ pub struct Trust {
     /// per-writer bound ([`crate::Family`]). Empty: every key it adds is
     /// capped as unknown.
     pub families: &'static [crate::Family],
-    /// The kinds of thing whose runner only the first computer, or the
-    /// computer that names itself, names ([`crate::Household::assignment`]).
+    /// The kinds of thing whose runner only the first computer names
+    /// ([`crate::Household::assignment`]).
     pub guarded: &'static [&'static str],
+    /// The kinds of device, as admitted, that keep a heavy writer's bound
+    /// ([`crate::MAX_PER_HEAVY_WRITER`], [`crate::MAX_HEAVY`] at once):
+    /// those that write a choice for each thing. Empty: every writer keeps
+    /// the plain bound.
+    pub heavy: &'static [&'static str],
 }
 
 /// The bytes a record's signature covers:

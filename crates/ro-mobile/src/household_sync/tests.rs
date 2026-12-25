@@ -62,6 +62,7 @@ impl HouseholdMac for FakeMac {
             signer: Some(signer.clone()),
             families: ro_sync::household::key_sets::FAMILIES,
             guarded: ro_sync::household::GUARDED,
+            heavy: ro_sync::household::HEAVY,
         });
         let mut hlc = Hlc::default();
         let phone = kept.made_id()?;
@@ -248,7 +249,8 @@ fn unpairing_sends_the_leave_to_the_mac_the_copy_came_from() {
 #[test]
 fn a_household_at_its_caps_fits_the_file() {
     use ro_sync::household::hushall::{
-        MAX_BYTES_PER_WRITER, MAX_KEY_BYTES, MAX_LEDGER_RECORDS, MAX_MEMBERS, MAX_VALUE_BYTES,
+        MAX_BYTES_PER_HEAVY_WRITER, MAX_BYTES_PER_WRITER, MAX_HEAVY, MAX_KEY_BYTES,
+        MAX_LEDGER_RECORDS, MAX_MEMBERS, MAX_VALUE_BYTES,
     };
     let record = |writer: usize, n: usize| {
         let key = format!("{n:08}{}", "k".repeat(MAX_KEY_BYTES - 8));
@@ -261,10 +263,15 @@ fn a_household_at_its_caps_fits_the_file() {
         })
     };
     let one = serde_json::to_vec(&record(0, 0)).unwrap().len();
-    let per_writer = MAX_BYTES_PER_WRITER / one;
     let mut records = Vec::new();
+    // The heavy writers (computers) at their bound, every other at its own.
     for writer in 0..MAX_MEMBERS {
-        records.extend((0..per_writer).map(|n| record(writer, n)));
+        let bound = if writer < MAX_HEAVY {
+            MAX_BYTES_PER_HEAVY_WRITER
+        } else {
+            MAX_BYTES_PER_WRITER
+        };
+        records.extend((0..bound / one).map(|n| record(writer, n)));
     }
     // Who belongs, kept whatever the bound: every admission, removal and
     // leave, and the last name of each device gone.

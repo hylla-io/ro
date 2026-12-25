@@ -210,7 +210,7 @@ test("another computer that says it keeps the rooms is named, and nothing moves 
   await expect
     .element(page.getByRole("status"))
     .toHaveTextContent(
-      "my-studio now says it keeps the rooms. This computer still follows my-mac.",
+      "Your first computer now says that my-studio keeps the rooms. This computer still follows my-mac.",
     );
   // Still the keeper's rooms; no button offers the other computer.
   await expect.element(page.getByText("This computer shows the rooms my-mac keeps.")).toBeVisible();
@@ -225,7 +225,7 @@ test("another computer that says it keeps the rooms is named, and nothing moves 
   await expect
     .element(page.getByRole("status"))
     .toHaveTextContent(
-      "Another computer now says it keeps the rooms. This computer still follows my-mac.",
+      "Your first computer now says that another computer keeps the rooms. This computer still follows my-mac.",
     );
 });
 

@@ -505,6 +505,22 @@ fn join(b: &mut Bench<'_>) -> Result<(), String> {
             },
         )?;
     }
+    // A device sets its clock by the ones it heard: one that heard only the
+    // fast computer would stamp ten minutes ahead, and the others would hold
+    // its edits back. So each whose clock is right hears most of them first.
+    for node in IN_STEP {
+        until(
+            &format!("{node} hears the others and keeps its own time"),
+            Duration::from_secs(20),
+            || {
+                let state = b.state(node)?;
+                let heard = state["exchanges"]
+                    .as_object()
+                    .map_or(0, |all| all.values().filter(|word| *word == "ok").count());
+                Ok((heard >= 3 && correction_ms(&state) == 0).then_some(()))
+            },
+        )?;
+    }
     for by in ["studio", "air", "cloud"] {
         for to in ["iphone", "cloud"].into_iter().filter(|to| *to != by) {
             let (by_id, to_id) = (b.id(by), b.id(to));
@@ -517,6 +533,19 @@ fn join(b: &mut Bench<'_>) -> Result<(), String> {
         let id = b.id(spec.node);
         b.edit(spec.node, &format!("device/{id}/name"), json!(spec.name))?;
     }
+    // Work goes only where the asker agreed to send it: the iPhone and
+    // Cloud each agree to send their own work to the computers.
+    for (by, to) in [
+        ("iphone", "studio"),
+        ("iphone", "air"),
+        ("iphone", "cloud"),
+        ("cloud", "studio"),
+        ("cloud", "air"),
+    ] {
+        let (by_id, to_id) = (b.id(by), b.id(to));
+        b.edit(by, &format!("send/{by_id}/{to_id}"), json!(true))?;
+    }
+    // The iPhone's own say decides where its work goes.
     b.edit("iphone", &format!("runner/{WORK}"), json!(studio))?;
     let order = json!({ "order": [b.id("air"), b.id("cloud")] });
     b.edit("iphone", &format!("fallback/{WORK}"), order)?;
@@ -534,8 +563,9 @@ fn join(b: &mut Bench<'_>) -> Result<(), String> {
         check(state["first"] == studio, || {
             format!("{node}'s first computer is {}", state["first"])
         })?;
-        check(state["runners"][WORK] == studio, || {
-            format!("{node}: {}", state["runners"])
+        let iphone = b.id("iphone");
+        check(state["runners_for"][WORK][&iphone] == studio, || {
+            format!("{node}: {}", state["runners_for"])
         })?;
     }
     Ok(())
@@ -712,8 +742,9 @@ fn clock_off(b: &mut Bench<'_>) -> Result<(), String> {
         check(named(&state, &fast).as_deref() == Some("Fast"), || {
             format!("{node} has not the fast computer's name")
         })?;
-        check(state["runners"][WORK] == studio, || {
-            format!("{node}: {}", state["runners"])
+        let iphone = b.id("iphone");
+        check(state["runners_for"][WORK][&iphone] == studio, || {
+            format!("{node}: {}", state["runners_for"])
         })?;
     }
     // Set right, each learns again that it is off by nothing, and what

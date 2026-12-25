@@ -24,12 +24,14 @@ use crate::files;
 /// How long a Mac's answer that it has no household holds before its hello
 /// is read again: it may have been updated since.
 pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
-/// The largest household file read: a household at every bound (each of
-/// [`ro_sync::household::hushall::MAX_MEMBERS`] writers at its
-/// [`ro_sync::household::hushall::MAX_BYTES_PER_WRITER`], and every
-/// admission and removal) fits, so a household within them never reads as
-/// empty.
-pub(crate) const MAX_FILE_BYTES: u64 = 48 * 1024 * 1024;
+/// The largest household file read: a household at every bound
+/// ([`ro_sync::household::hushall::MAX_HOUSEHOLD_BYTES`]: every heavy writer
+/// and every other device that may stand at its bound, and every admission,
+/// removal and leave), with an eighth more for the file's own framing,
+/// fits, so a household within them never reads as empty. About 71.5 MiB.
+pub(crate) const MAX_FILE_BYTES: u64 = (ro_sync::household::hushall::MAX_HOUSEHOLD_BYTES
+    + ro_sync::household::hushall::MAX_HOUSEHOLD_BYTES / 8)
+    as u64;
 
 /// The household calls to one Mac.
 pub trait HouseholdMac {
@@ -240,6 +242,7 @@ impl HouseholdService {
                 keeps_rooms: device.keeps_rooms,
                 known_through: device.known_through,
                 first: device.first,
+                calls_itself: device.calls_itself,
             })
             .collect()
     }

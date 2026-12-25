@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { commands, type SyncJoinRefusal } from "$shared/ipc/bindings";
+  import { commands, type SyncEndsDevice, type SyncJoinRefusal } from "$shared/ipc/bindings";
+  import { formatLocale } from "$shared/lib/format-locale";
   import * as m from "$shared/i18n/messages";
   import * as notices from "$session/notice.svelte";
   import Button from "$shared/ui/Button";
   import Field from "$shared/ui/Field";
   import AccountDialog from "../account/AccountDialog.svelte";
+  import { kindLabel } from "../../lib/sync";
 
   let {
     open = $bindable(false),
@@ -16,9 +18,10 @@
     onjoined: () => void;
   } = $props();
 
-  // paste → code (both computers show it until the other allows this one)
-  // → joined (the dialog closes) or an end that says why.
-  type Step = "paste" | "code" | "old_version" | "refused" | "gone";
+  // paste → (on the first computer of a group: ends, a plain question) →
+  // code (both computers show it until the other allows this one) → joined
+  // (the dialog closes) or an end that says why.
+  type Step = "paste" | "ends" | "code" | "old_version" | "refused" | "gone";
   let step = $state<Step>("paste");
   let link = $state("");
   let starting = $state(false);
@@ -26,6 +29,11 @@
   let join = $state.raw<{ id: string; code: string } | null>(null);
   let otherName = $state<string | null>(null);
   let shown = $state<HTMLElement | undefined>();
+  /** The devices joining would cut off, while the question shows. */
+  let ending = $state.raw<SyncEndsDevice[]>([]);
+  /** The link kept while the question shows; it goes with the dialog. */
+  let asked = "";
+  let keep = $state<HTMLButtonElement | undefined>();
 
   const refusals: Record<SyncJoinRefusal, () => string> = {
     not_a_link: m.sync_join_refusal_not_a_link,
@@ -60,6 +68,8 @@
   function opened() {
     step = "paste";
     link = "";
+    asked = "";
+    ending = [];
     refused = null;
     join = null;
     otherName = null;
@@ -70,6 +80,7 @@
     join = null;
     // The pasted link carries a secret: it does not outlive the dialog.
     link = "";
+    asked = "";
   }
 
   onDestroy(closed);
@@ -81,13 +92,16 @@
     shown?.focus();
   }
 
-  async function start() {
-    const text = link.trim();
+  /** Asks to join. On the first computer of a group the first answer is a
+   *  question: joining ends that group. It is asked again, agreed, only after
+   *  the person chose to. */
+  async function start(endsGroup = false) {
+    const text = endsGroup ? asked : link.trim();
     if (!text || starting) return;
     starting = true;
     refused = null;
     try {
-      const result = await commands.syncJoinStart(text);
+      const result = await commands.syncJoinStart(text, endsGroup);
       if (!open) {
         // Closed while it asked: the request must not outlive the dialog.
         if (result.kind === "asked") void commands.syncJoinCancel(result.join_id);
@@ -95,17 +109,41 @@
       }
       if (result.kind === "refused") {
         refused = result.reason;
+        if (endsGroup) step = "paste";
+        return;
+      }
+      if (result.kind === "ends_group") {
+        asked = text;
+        ending = result.devices;
+        step = "ends";
+        await tick();
+        // Cancel first: the safe answer is the one Enter gives.
+        keep?.focus();
         return;
       }
       join = { id: result.join_id, code: result.code };
       link = "";
+      asked = "";
       await show("code");
     } catch {
       refused = "failed";
+      if (endsGroup) step = "paste";
     } finally {
       starting = false;
     }
   }
+
+  const deviceName = (device: SyncEndsDevice) =>
+    device.name ?? (device.kind ? kindLabel(device.kind) : m.sync_join_a_device());
+
+  /** What joining ends, named device by device in the language's own list. */
+  const endsBody = $derived.by(() => {
+    const names = ending.map(deviceName);
+    if (names.length === 0) return m.sync_join_ends_body_none();
+    if (names.length === 1) return m.sync_join_ends_body_one({ name: names[0]! });
+    const list = new Intl.ListFormat(formatLocale(), { type: "conjunction" }).format(names);
+    return m.sync_join_ends_body({ names: list });
+  });
 
   // While the code shows, ask about every 2 s whether the other computer
   // has answered.
@@ -144,8 +182,8 @@
 
 <AccountDialog
   bind:open
-  title={m.sync_join_title()}
-  description={step === "paste" ? m.sync_join_row() : undefined}
+  title={step === "ends" ? m.sync_join_ends_title() : m.sync_join_title()}
+  description={step === "paste" ? m.sync_join_row() : step === "ends" ? endsBody : undefined}
   width={440}
 >
   {#if step === "paste"}
@@ -170,6 +208,15 @@
         </Button>
       </footer>
     </form>
+  {:else if step === "ends"}
+    <footer>
+      <Button bind:ref={keep} onclick={() => (open = false)}>
+        {m.sync_computer_cancel()}
+      </Button>
+      <Button variant="danger" pending={starting} onclick={() => void start(true)}>
+        {m.sync_join_ends_confirm()}
+      </Button>
+    </footer>
   {:else if step === "code" && join}
     <div class="ask">
       <p tabindex="-1" bind:this={shown}>{m.sync_join_code()}</p>

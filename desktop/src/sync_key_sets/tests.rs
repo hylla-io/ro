@@ -327,23 +327,71 @@ fn removing_a_set_or_one_of_its_providers_drops_their_keys_here() {
     assert!(status_of(&sidecar, &me(), &vault).sets.is_empty());
 }
 
+/// A set removed on another computer keeps its keys here: they are listed,
+/// and go only when this computer's person deletes them. Only the set's
+/// maker or the first computer removes it.
 #[test]
-fn a_set_removed_on_another_computer_loses_its_keys_here_at_the_next_round() {
+fn a_set_removed_on_another_computer_keeps_its_keys_here_until_deleted() {
     let (_dir, sidecar, _) = two();
     let vault = MemoryVault::keeping();
     let clock = clock();
-    let id = key_sets::add(&sidecar, &me(), "Gone soon", &clock).unwrap();
-    set_providers(&sidecar, &me(), &vault, &id, vec![openai()]).unwrap();
-    enter_key(&sidecar, &vault, &id, WorkModelProvider::OpenAi, "k".into()).unwrap();
+    // my-air made "Gone soon"; this computer holds its key.
+    let id = format!("{}{}", air().id(), "A".repeat(20));
+    let word = provider_word(WorkModelProvider::OpenAi).unwrap();
     put_as(
         &sidecar,
         &air(),
         1_900_000_000_000,
-        Key::Other(format!("keyset/{id}/removed")),
-        json!(true),
+        Key::Other(format!("keyset/{id}/name")),
+        json!("Gone soon"),
     );
+    put_as(
+        &sidecar,
+        &air(),
+        1_900_000_000_001,
+        Key::Other(format!("keyset/{id}/providers")),
+        json!({ "providers": [SetProvider { provider: word, endpoint: None, models: Vec::new() }] }),
+    );
+    enter_key(&sidecar, &vault, &id, WorkModelProvider::OpenAi, "k".into()).unwrap();
+    // my-air removes it, and tries to remove a set this computer made.
+    let mine = key_sets::add(&sidecar, &me(), "Mine", &clock).unwrap();
+    for (n, set) in [&id, &mine].into_iter().enumerate() {
+        put_as(
+            &sidecar,
+            &air(),
+            1_900_000_000_002 + n as u64,
+            Key::Other(format!("keyset/{set}/removed")),
+            json!(true),
+        );
+    }
     tend_with(&sidecar, &me(), &vault, &clock);
+    assert!(
+        vault.present(&id, WorkModelProvider::OpenAi),
+        "its key stays"
+    );
+    let status = status_of(&sidecar, &me(), &vault);
+    let listed: Vec<(&str, Option<&str>)> = status
+        .removed_here
+        .iter()
+        .map(|set| (set.id.as_str(), set.name.as_deref()))
+        .collect();
+    assert_eq!(listed, [(id.as_str(), Some("Gone soon"))]);
+    // my-air could not remove this computer's set.
+    let sets: Vec<(&str, bool)> = status
+        .sets
+        .iter()
+        .map(|set| (set.name.as_str(), set.removable))
+        .collect();
+    assert_eq!(sets, [("Mine", true)]);
+    // Its person deletes the keys: they go, and so does the line.
+    delete_removed_keys(&sidecar, &vault, &id).unwrap();
     assert!(lock(&vault.keys).is_empty());
+    assert!(status_of(&sidecar, &me(), &vault).removed_here.is_empty());
+    // A set that was not removed keeps its keys whatever is asked.
+    assert_eq!(
+        delete_removed_keys(&sidecar, &vault, &mine),
+        Err(KeySetFault::Failed)
+    );
 }
 
 #[test]

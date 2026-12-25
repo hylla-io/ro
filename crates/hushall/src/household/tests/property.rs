@@ -9,7 +9,12 @@
 //! and up to 6 keys from outside. Liars and outsiders write anything: each
 //! other's and the first computer's membership, forgeries in any name,
 //! records from another group, labels, names and runners of others,
-//! floods, any stamp, copies of real records, and their own leave.
+//! floods, any stamp, copies of real records, and their own leave. They
+//! also name themselves as the runner of every room, write usual orders,
+//! fallbacks and send grants: none of it may change where an honest
+//! device's work goes, or who keeps the rooms (only the first computer's
+//! word counts). A gone device's kept name is one it signed before it went,
+//! and who belongs digests to the same hash in every copy.
 
 use std::collections::BTreeMap;
 
@@ -103,7 +108,7 @@ fn world(seed: u64) -> World {
             let t = stamp(&mut rng);
             let c = rng.below(4) as u32;
             let kind = *rng.pick(&KINDS).unwrap();
-            let pick = rng.below(12);
+            let pick = rng.below(16);
             // A removal "of another" that names itself, signed by itself,
             // is its own leave.
             if matches!(pick, 1 | 4) && target == *me && liars.contains(me) {
@@ -179,6 +184,35 @@ fn world(seed: u64) -> World {
                     json!(id(&target).as_str()),
                     at(t, c, me),
                 ),
+                11 => {
+                    let room = rng.pick(&honest).unwrap().clone();
+                    k.signed(
+                        Key::Runner(
+                            Thing::new("room.agent", format!("{room}{}", rng.below(4))).unwrap(),
+                        ),
+                        json!(id(me).as_str()),
+                        at(t, c, me),
+                    )
+                }
+                12 => k.signed(Key::Usual, json!([id(me).as_str()]), at(t, c, me)),
+                13 => k.signed(
+                    Key::Send {
+                        by: id(me),
+                        to: id(&target),
+                    },
+                    json!(true),
+                    at(t, c, me),
+                ),
+                14 => {
+                    let room = rng.pick(&honest).unwrap().clone();
+                    k.signed(
+                        Key::Fallback(
+                            Thing::new("room.agent", format!("{room}{}", rng.below(4))).unwrap(),
+                        ),
+                        json!({ "order": [id(me).as_str()] }),
+                        at(t, c, me),
+                    )
+                }
                 _ => honest_records[rng.below(honest_records.len() as u64) as usize].clone(),
             };
             lies.push(record);
@@ -273,9 +307,13 @@ fn check(seed: u64) {
             honest_data,
             "seed {seed}: {order}"
         );
+        // Who belongs, by key and writer. A gone device's last name is
+        // outside it: a copy that learned of the going first keeps the
+        // name it held then.
         let named = |h: &Household| -> Vec<String> {
             h.ledger()
                 .iter()
+                .filter(|r| r.key.membership())
                 .map(|r| {
                     format!(
                         "{} by {}",
@@ -292,6 +330,58 @@ fn check(seed: u64) {
             "seed {seed}: {order}"
         );
     }
+    // Where each honest device's work goes, its usual order and who keeps
+    // the rooms are what the honest records alone say.
+    let things: BTreeSet<Thing> = w
+        .all
+        .iter()
+        .filter_map(|r| match &r.key {
+            Key::Runner(thing) | Key::Fallback(thing) => Some(thing.clone()),
+            _ => None,
+        })
+        .collect();
+    for device in &honest_writers {
+        for thing in &things {
+            assert_eq!(
+                whole.assignment_for(thing, device),
+                honest_only.assignment_for(thing, device),
+                "seed {seed}: work of {:?} on {thing:?}",
+                crate::testkit::name_of(device)
+            );
+        }
+        assert_eq!(
+            whole.usual(device),
+            honest_only.usual(device),
+            "seed {seed}"
+        );
+    }
+    let library = Thing::new("library", "rooms").unwrap();
+    assert_eq!(
+        whole.assignment(&library),
+        honest_only.assignment(&library),
+        "seed {seed}: who keeps the rooms"
+    );
+    // A gone device's kept name is one it signed before it went.
+    for gone in whole.gone() {
+        let Some(record) = whole
+            .records()
+            .find(|r| r.key == Key::Device(gone.id.clone(), DeviceField::Name))
+        else {
+            continue;
+        };
+        assert_eq!(record.at.by, gone.id, "seed {seed}");
+        assert!(record.at < gone.at, "seed {seed}: name after it went");
+    }
+    // Who belongs digests its membership records alone.
+    let membership = k.with(
+        ROOT,
+        whole.records().filter(|r| r.key.membership()).cloned(),
+    );
+    assert_eq!(
+        membership.ledger_digest(),
+        whole.ledger_digest(),
+        "seed {seed}"
+    );
     // Merging everything again changes nothing.
     let mut again = whole.clone();
     let merged = again.merge(w.all.clone());
@@ -310,7 +400,6 @@ fn check(seed: u64) {
         "seed {seed}: restart"
     );
     assert_eq!(restarted.digests(), whole.digests(), "seed {seed}: restart");
-    let library = Thing::new("library", "rooms").unwrap();
     assert_eq!(
         restarted.assignment(&library),
         whole.assignment(&library),

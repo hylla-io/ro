@@ -344,6 +344,7 @@ fn trust(root: Option<Root>, signer: &Signer) -> Trust {
         signer: Some(signer.clone()),
         families: &[],
         guarded: &[],
+        heavy: &[],
     }
 }
 
@@ -396,6 +397,7 @@ fn unavailable(why: &Unavailable) -> String {
         Unavailable::Down => "down".into(),
         Unavailable::NotHeard => "not heard".into(),
         Unavailable::NotAllowed => "not allowed".into(),
+        Unavailable::NotSent => "not sent to".into(),
         Unavailable::Missing(need) => format!("missing {need}"),
     }
 }
@@ -625,12 +627,20 @@ impl Inner {
             return Err(TransportError::Unreachable);
         }
         let answer = self.transport().call(to, path, body, timeout)?;
+        // Cut off while the call was on its way: its answer never came.
+        if self.offline.load(Ordering::Acquire) {
+            return Err(TransportError::Unreachable);
+        }
         lock(&self.stats).heard.insert(to.clone());
         Ok(answer)
     }
 
     /// The household paths.
     fn serve(&self, from: &DeviceId, path: &str, body: &[u8]) -> Result<Vec<u8>, Refusal> {
+        // A request taken in just before the cut is not acted on after it.
+        if self.offline.load(Ordering::Acquire) {
+            return Err(Refusal::new(503, "this device is offline"));
+        }
         if lock(&self.member).household().is_removed(from) {
             return Err(Refusal::new(403, "that device was removed"));
         }
@@ -1260,15 +1270,30 @@ impl Inner {
                 json!({ "id": gone.id, "why": why })
             })
             .collect();
+        // Where this device's own work for each thing goes: its own say or
+        // the first computer's.
         let runners: BTreeMap<String, DeviceId> = household
             .records()
             .filter_map(|record| match &record.key {
                 Key::Runner(thing) => household
-                    .assignment(thing)
+                    .assignment_for(thing, &me)
                     .map(|a| (format!("{}/{}", thing.kind(), thing.id()), a.runner)),
                 _ => None,
             })
             .collect();
+        // Where each writer's own work goes, as this copy reads it: every
+        // copy agrees.
+        let mut runners_for: BTreeMap<String, BTreeMap<DeviceId, DeviceId>> = BTreeMap::new();
+        for record in household.records() {
+            if let Key::Runner(thing) = &record.key {
+                if let Some(a) = household.assignment_for(thing, &record.at.by) {
+                    runners_for
+                        .entry(format!("{}/{}", thing.kind(), thing.id()))
+                        .or_default()
+                        .insert(record.at.by.clone(), a.runner);
+                }
+            }
+        }
         let devices: Vec<Value> = household
             .devices()
             .into_iter()
@@ -1333,6 +1358,7 @@ impl Inner {
             "links": links,
             "outbox": outbox,
             "runners": runners,
+            "runners_for": runners_for,
             "clock_correction_ms": correction_ms,
             "held_back": stats.held_back,
             "refused": stats.refused,

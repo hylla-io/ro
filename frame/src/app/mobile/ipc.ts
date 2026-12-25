@@ -86,6 +86,11 @@ export type HouseholdDevice = {
   knownThrough?: string | null;
   /** It is the group's first computer: devices are added and removed there. */
   first: boolean;
+  /**
+   * The name is one it gave itself, which no one this phone trusts gave:
+   * the list says it as its claim. Absent when false.
+   */
+  callsItself?: boolean;
 };
 
 /** How a page shares the screen with the navigation. */

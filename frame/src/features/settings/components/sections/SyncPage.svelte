@@ -49,7 +49,7 @@
   let joining = $state(false);
   // Only the first computer removes a device, linked here or listed
   // elsewhere: it stops syncing with every device of the group.
-  let removing = $state.raw<{ id: string; name: string } | null>(null);
+  let removing = $state.raw<{ id: string; name: string; lastSeen: number | null } | null>(null);
   let removePending = $state(false);
   let removeFailed = $state(false);
   // On any other computer, a device linked here can stop syncing here.
@@ -162,10 +162,16 @@
     void read();
   }
 
-  function askRemove(id: string, name: string) {
+  function askRemove(id: string, name: string, lastSeen: number | null) {
     removeFailed = false;
-    removing = { id, name };
+    removing = { id, name, lastSeen };
   }
+
+  /** The removal question names when the device last synced, or that it never did. */
+  const removeBody = (device: { name: string; lastSeen: number | null }) =>
+    device.lastSeen
+      ? m.sync_remove_body_synced({ name: device.name, when: agoIn(device.lastSeen, now) })
+      : m.sync_remove_body_never({ name: device.name });
 
   function askStop(device: SyncDevice) {
     stopFailed = false;
@@ -323,6 +329,28 @@
   }
 
   const otherName = (other: SyncOther) => other.name ?? m.sync_other_unnamed();
+  // A name this computer did not give is said as the device's own claim.
+  const otherTitle = (other: SyncOther) =>
+    other.name !== null && !other.vouched
+      ? m.sync_calls_itself({ name: other.name })
+      : otherName(other);
+
+  const keeperLine = (keeper: string) =>
+    status?.keeper_vouched === false
+      ? m.sync_keeper_claimed({ name: keeper })
+      : m.sync_keeper({ name: keeper });
+
+  /** A phone that asks while a device of its kind is linked: that device, and
+   *  when it last synced. Just the facts; it replaces nothing. */
+  function alsoHere(request: SyncLinkRequest): string | null {
+    const kind = request.model?.toLowerCase();
+    if (!kind || isComputer(kind)) return null;
+    const same = status?.devices.find((device) => device.kind?.toLowerCase() === kind);
+    if (!same) return null;
+    return same.last_seen
+      ? m.sync_request_also_here({ name: same.name, when: agoIn(same.last_seen, now) })
+      : m.sync_request_also_here_never({ name: same.name });
+  }
 
   /** A day and month, with the year only when it is not this year. */
   function dayText(seconds: number): string {
@@ -470,6 +498,7 @@
                 {#if request.model}{m.sync_request_model({ model: request.model })}{/if}
               {/if}
             </p>
+            {#if alsoHere(request)}<p>{alsoHere(request)}</p>{/if}
             {#if request.contested}<p class="sync-error" role="alert">{m.sync_contested()}</p>{/if}
           </div>
           <Button
@@ -497,12 +526,15 @@
   {/if}
 
   <SettingsGroup title={m.sync_devices_title()} description={m.sync_devices_note()}>
+    {#if status?.no_first}
+      <p class="device-note" role="status">{m.sync_no_first()}</p>
+    {/if}
     {#if status?.keeper}
-      <p class="device-note">{m.sync_keeper({ name: status.keeper })}</p>
+      <p class="device-note">{keeperLine(status.keeper)}</p>
     {:else if status?.own_rooms}
       <p class="device-note">{m.sync_own_rooms()}</p>
     {/if}
-    {#if status && !first}
+    {#if status && !first && !status.no_first}
       <p class="device-note">{firstAdds()}</p>
       <div class="device-row" data-setting="sync.leave">
         <span class="tile" aria-hidden="true">
@@ -513,7 +545,7 @@
           <p>{m.sync_computer_title()}</p>
           {#if status.leaving}<p class="how" role="status">{leavingText()}</p>{/if}
         </div>
-        {#if !status.leaving}
+        {#if !status.leaving && !status.no_first}
           <Button
             size="compact"
             variant="ghost"
@@ -533,14 +565,16 @@
         <div class="copy">
           <h3>{device.name}</h3>
           <p>{words(device.kind ? kindLabel(device.kind) : null, deviceState(device))}</p>
-          {#if !first}<p class="how">{device.local_only ? localOnly() : removeOnFirst()}</p>{/if}
+          {#if !first && !status?.no_first}<p class="how">
+              {device.local_only ? localOnly() : removeOnFirst()}
+            </p>{/if}
         </div>
         {#if first}
           <Button
             size="compact"
             variant="ghost"
             aria-label={m.sync_remove_label({ name: device.name })}
-            onclick={() => askRemove(device.id, device.name)}
+            onclick={() => askRemove(device.id, device.name, device.last_seen)}
           >
             {m.sync_remove()}
           </Button>
@@ -563,7 +597,7 @@
           <Icon icon={deviceIcon(other.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
-          <h3>{name}</h3>
+          <h3>{otherTitle(other)}</h3>
           <p>
             {words(
               other.kind ? kindLabel(other.kind) : null,
@@ -571,14 +605,14 @@
               otherState(other),
             )}
           </p>
-          {#if !first && !other.first}<p class="how">{removeOnFirst()}</p>{/if}
+          {#if !first && !other.first && !status?.no_first}<p class="how">{removeOnFirst()}</p>{/if}
         </div>
         {#if first}
           <Button
             size="compact"
             variant="ghost"
             aria-label={m.sync_remove_label({ name })}
-            onclick={() => askRemove(other.id, name)}
+            onclick={() => askRemove(other.id, name, other.last_seen)}
           >
             {m.sync_remove()}
           </Button>
@@ -712,7 +746,7 @@
     }
   }
   title={removing ? m.sync_remove_title({ name: removing.name }) : ""}
-  description={removing ? m.sync_remove_body({ name: removing.name }) : ""}
+  description={removing ? removeBody(removing) : ""}
 >
   <form
     onsubmit={(event) => {

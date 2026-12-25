@@ -17,14 +17,16 @@ An application brings the network and the time in through two small traits, `Tra
   Who stands is the first computer and every device it admitted that was not removed and did not leave: a pure function of the records a copy holds, in any order.
   Removing and leaving are for good: a device comes back only under a new key, as a new device. The first computer is never removed; when it is lost, the others start over.
   At most `MAX_ADMITTED` devices are ever admitted.
-  A device alone writes its own name, abilities and addresses; only the first computer writes a label; only the giver writes a grant; any member writes the shared choices.
-  A guarded runner (`Trust::guarded`) is named only by the first computer or by the computer it names.
-  Records from a device that does not stand count for nothing: from a key no admission names they wait in a small bounded room, from a device gone they are dropped. `gone` lists the devices that left or were removed, with the last name each gave itself.
-  Copies are bounded per writer that stands: its newest records up to `MAX_PER_WRITER` and `MAX_BYTES_PER_WRITER`; one writer's flood takes no one else's place.
-  Each exchange carries who belongs first and whole when it differs (`ledger`, at most `MAX_LEDGER_BYTES`), then a digest per writer, so a copy missing a record under what it has seen gets it again; no message passes `MAX_MESSAGE_BYTES`.
+  A device alone writes its own name, abilities and addresses; only the first computer writes a label; only the giver writes a grant or a send agreement; any member writes the shared choices.
+  A guarded runner (`Trust::guarded`) is named only by the first computer.
+  Records from a device that does not stand count for nothing: from a key no admission names they wait in a small bounded room, from a device gone they are dropped. `gone` lists the devices that left or were removed, with the last name each stamped before it went. A record counts as seen only once its signature verifies.
+  Copies are bounded per writer that stands: its newest records up to `MAX_PER_WRITER` and `MAX_BYTES_PER_WRITER`, or, for at most `MAX_HEAVY` writers admitted as a kind the application declares heavy (`Trust::heavy`), `MAX_PER_HEAVY_WRITER` and `MAX_BYTES_PER_HEAVY_WRITER`; one writer's flood takes no one else's place. A write past its writer's bound is refused at the write (`Refused::Budget`) and lets nothing go that says something: in a full family only a record that was taken back (`null` or empty text) gives its place. `MAX_HOUSEHOLD_BYTES` bounds a whole copy.
+  Each exchange carries who belongs first and whole when it differs (`ledger`, at most `MAX_LEDGER_BYTES`; its digest is SHA-256 over the sorted membership records), the last names of gone devices when only they differ, then a digest per writer, so a copy missing a record under what it has seen gets it again; no message passes `MAX_MESSAGE_BYTES`.
 - `Thing`: something a computer runs, as `{kind, id}`. The kind is the application's word.
 - An assignment: each thing's runner, and where it goes when the runner is away (`Fallback`: the usual order, none, or an order of its own).
-- Grants: whether one computer lets another device start work on it.
+  A computer's own copy decides where its own work goes: `assignment_for(thing, asker)` and `usual(asker)` count only what the asker or the first computer wrote; anyone else's choice is a `Suggestion` (`suggestions`), never used.
+- Grants and send agreements: whether one computer lets another device start work on it (`grant/<by>/<to>`), and whether a device agrees to send its own work to a computer (`send/<by>/<to>`).
+  `choose` needs both; a claimed ability alone never picks a computer.
 - `choose`: which computer serves a thing now, from the household, what the asker knows of each computer (`Liveness`) and what the work needs.
   It returns every computer it passed over, with the reason.
 - `Lease`: how long a runner may go on without being heard.

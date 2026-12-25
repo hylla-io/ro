@@ -61,6 +61,11 @@ struct Message {
     /// whole, only when its own differs. Absent from builds before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ledger: Option<Part>,
+    /// The part of gone devices' names this side keeps
+    /// ([`Household::names_digest`]): the other side sends them alone when
+    /// its own differ. Absent from builds before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    names: Option<Part>,
     /// Each record on its own, so one record this build cannot read does
     /// not lose the others.
     records: Vec<Value>,
@@ -72,6 +77,7 @@ struct Read {
     digests: Option<Digests>,
     holds: Option<Holds>,
     ledger: Option<Part>,
+    names: Option<Part>,
     records: Vec<Record>,
     unreadable: usize,
 }
@@ -94,6 +100,9 @@ pub struct Peer {
     /// The part of who belongs it said it keeps, when it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ledger: Option<Part>,
+    /// The part of gone devices' names it said it keeps, when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<Part>,
 }
 
 impl Message {
@@ -103,6 +112,7 @@ impl Message {
             digests: Some(household.digests()),
             holds,
             ledger: Some(household.ledger_digest()),
+            names: Some(household.names_digest()),
             records: records
                 .iter()
                 .filter_map(|record| serde_json::to_value(record).ok())
@@ -129,6 +139,7 @@ impl Message {
             digests: message.digests,
             holds: message.holds,
             ledger: message.ledger,
+            names: message.names,
             records,
             unreadable,
         })
@@ -287,9 +298,9 @@ impl Member {
             &known.seen,
             known.digests.as_ref(),
             known.ledger.as_ref(),
+            known.names.as_ref(),
             known.holds.as_ref(),
-            MAX_PAGE_RECORDS,
-            MAX_PAGE_BYTES,
+            (MAX_PAGE_RECORDS, MAX_PAGE_BYTES),
         );
         let holds = self.household.holds_for(known.digests.as_ref());
         Ok(Offer {
@@ -321,6 +332,7 @@ impl Member {
                 digests: read.digests,
                 holds: read.holds,
                 ledger: read.ledger,
+                names: read.names,
             },
         );
         Ok(done)
@@ -347,9 +359,9 @@ impl Member {
             &read.seen,
             read.digests.as_ref(),
             read.ledger.as_ref(),
+            read.names.as_ref(),
             read.holds.as_ref(),
-            MAX_PAGE_RECORDS,
-            MAX_PAGE_BYTES,
+            (MAX_PAGE_RECORDS, MAX_PAGE_BYTES),
         );
         done.sent = reply.len();
         let holds = self.household.holds_for(read.digests.as_ref());
@@ -362,6 +374,7 @@ impl Member {
                 digests: read.digests,
                 holds: read.holds,
                 ledger: read.ledger,
+                names: read.names,
             },
         );
         Ok((Message::new(&self.household, &reply, holds).encode(), done))
@@ -554,11 +567,14 @@ mod tests {
         };
         b.exchange(&net, &ahead, &studio, Duration::from_secs(1))
             .unwrap();
-        assert!(a.borrow().household().usual().is_empty(), "held back");
+        assert!(a.borrow().household().usual(&air).is_empty(), "held back");
         clock.0.set(1_000_000 + 2);
         b.exchange(&net, &ahead, &studio, Duration::from_secs(1))
             .unwrap();
-        assert_eq!(a.borrow().household().usual(), [air]);
+        assert_eq!(
+            a.borrow().household().usual(&air),
+            std::slice::from_ref(&air)
+        );
     }
 
     /// Two copies that got the same records in other orders end alike
@@ -777,7 +793,7 @@ mod tests {
                 .unwrap();
         }
         assert!(root.household().holds(&honest));
-        assert_eq!(root.household().usual(), [id("w")]);
+        assert_eq!(root.household().usual(&id("w")), [id("w")]);
     }
 
     /// An answer never carries more than one message may, and the caller
@@ -1021,5 +1037,7 @@ mod tests {
     /// The bound a message keeps to fits an 8 MiB body bound.
     fn const_assert_fits() {
         const { assert!(MAX_MESSAGE_BYTES < 8 * 1024 * 1024) };
+        // One heavy writer's records fit one page, so paging moves them.
+        const { assert!(crate::MAX_BYTES_PER_HEAVY_WRITER < MAX_PAGE_BYTES) };
     }
 }

@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import type { AgentComputer, AgentFallback, RoomAgentWork } from "$shared/ipc/bindings";
 import { pressTab } from "$shared/testing/keyboard";
 import AgentWorkFields from "../components/AgentWorkFields.svelte";
@@ -24,6 +24,8 @@ const mac: AgentComputer = {
   kind: "mac",
   state: "this_computer",
   allowed: false,
+  sends: false,
+  vouched: true,
 };
 const air: AgentComputer = {
   id: "air",
@@ -31,6 +33,8 @@ const air: AgentComputer = {
   kind: "mac",
   state: "awake",
   allowed: true,
+  sends: false,
+  vouched: true,
 };
 const mini: AgentComputer = {
   id: "mini",
@@ -38,6 +42,8 @@ const mini: AgentComputer = {
   kind: "linux",
   state: "off",
   allowed: false,
+  sends: false,
+  vouched: true,
 };
 
 function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
@@ -46,7 +52,9 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     runner: null,
     fallback: { kind: "usual" },
     now: { kind: "here" },
+    suggestion: null,
     failed: false,
+    full: false,
     key_set: null,
     key_sets: [],
     rooms_full: null,
@@ -264,6 +272,70 @@ test("keys: a set refused because too many rooms have their own says so, politel
   await expect.element(said).toBeVisible();
   await expect.element(said).toHaveAttribute("aria-live", "polite");
   await expect.element(keys.getByRole("radio", { name: "This computer's keys" })).toBeChecked();
+  // The reason is said once, not again as a bare failure.
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+});
+
+test("another computer's suggestion shows, changes nothing, and Use it takes it", async () => {
+  native.room.mockResolvedValue(
+    room({ suggestion: { by: "air", runner: "mini", fallback: { kind: "none" } } }),
+  );
+  native.setRoom.mockResolvedValue(
+    room({
+      runner: "mini",
+      fallback: { kind: "none" },
+      now: { kind: "nobody", tried: [{ device: "mini", why: "off" }], waits: true },
+    }),
+  );
+  await render(AgentWorkFields, { space: "work" });
+  await expect
+    .element(page.getByText("my-air suggests running this room's agent work on my-mini."))
+    .toBeVisible();
+  // Shown only: this computer's own choice stands until the person takes it.
+  expect(native.setRoom).not.toHaveBeenCalled();
+  await expect
+    .element(page.getByRole("radio", { name: "my-mac, Mac, this computer" }))
+    .toBeChecked();
+  const use = page.getByRole("button", { name: "Use my-air's suggestion" });
+  await expect.element(use).toHaveTextContent("Use it");
+  // Keyboard: from the checked computer, Tab reaches Use it.
+  (
+    page.getByRole("radio", { name: "my-mac, Mac, this computer" }).element() as HTMLElement
+  ).focus();
+  await pressTab();
+  await expect.element(use).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(native.setRoom).toHaveBeenCalledWith("work", "mini", { kind: "none" });
+  await expect.element(page.getByRole("radio", { name: "my-mini, Linux, off" })).toBeChecked();
+  await expect.element(use).not.toBeInTheDocument();
+  // The button is gone: the focus goes to the choice it made.
+  await expect.element(page.getByRole("radio", { name: "my-mini, Linux, off" })).toHaveFocus();
+});
+
+test("a computer this one does not send work to is passed over in words", async () => {
+  native.room.mockResolvedValue(
+    room({
+      runner: "air",
+      now: { kind: "on", device: "mac", passed: [{ device: "air", why: "not_sent" }] },
+    }),
+  );
+  await render(AgentWorkFields, { space: "work" });
+  await expect
+    .element(page.getByText("my-air: this computer does not send work there. Next: my-mac."))
+    .toBeVisible();
+});
+
+test("a room choice refused because this computer keeps as many as it may says so", async () => {
+  native.room.mockResolvedValue(room());
+  native.setRoom.mockResolvedValue(room({ failed: true, full: true }));
+  await render(AgentWorkFields, { space: "work" });
+  await page.getByRole("radio", { name: "my-air, Mac, awake" }).click();
+  const said = page.getByRole("status");
+  await expect
+    .element(said)
+    .toHaveTextContent(
+      "This computer keeps as many agent work choices as it may. The change was not saved.",
+    );
   // The reason is said once, not again as a bare failure.
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
 });

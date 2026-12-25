@@ -31,7 +31,8 @@ use hushall::{
 };
 use serde_json::{json, Value};
 
-use super::{correction_ms, id, key_sets, tend, HouseholdError, Me, Reach};
+use super::key_sets::{self, RoomKeys};
+use super::{correction_ms, id, tend, HouseholdError, Me, Reach};
 use crate::identity::DeviceKind;
 use crate::sidecar::{KeptLink, Sidecar, SidecarError};
 use crate::wire::RoomRunsOn;
@@ -85,7 +86,7 @@ pub fn computers(household: &Household, own: &DeviceId, me: &Me) -> Vec<Computer
         .collect();
     all.push(Computer {
         id: own.clone(),
-        name: Some(me.name.clone()),
+        name: Some(me.name.clone()).filter(|name| crate::identity::readable_name(name)),
         kind: kind_word(Some(&me.kind)),
         this: true,
     });
@@ -183,6 +184,10 @@ pub enum WorkNow {
         tried: Vec<(DeviceId, Unavailable)>,
         waits: bool,
     },
+    /// The key set chosen for the room ended: its work waits, on every
+    /// computer, until its person chooses other keys
+    /// ([`RoomKeys::Ended`]).
+    KeysEnded,
 }
 
 /// Who runs `thing` for `asker` now, and why not the others, when the
@@ -273,6 +278,11 @@ impl Overview {
             return (None, WorkNow::Here);
         };
         let assignment = self.household.assignment_for(&thing, &self.own);
+        // Also for a room no computer is named for, which needs nothing of
+        // the computer it is started on.
+        if let RoomKeys::Ended { .. } = key_sets::room_keys(&self.household, space, &self.own) {
+            return (assignment, WorkNow::KeysEnded);
+        }
         let needs = key_sets::needs(&self.household, space, &self.own);
         let now = work_now_needing(&self.household, &thing, &self.own, &needs, &self.live);
         (assignment, now)
@@ -382,6 +392,21 @@ pub(super) fn edit_with<E: From<EditError>>(
     clock: &dyn Clock,
     plan: impl FnOnce(&Household, &DeviceId, &[Computer]) -> Result<Vec<(Key, Value)>, E>,
 ) -> Result<(), E> {
+    edit_alone_too(sidecar, me, clock, |household, own, computers| {
+        if computers.len() < 2 {
+            return Err(EditError::Alone.into());
+        }
+        plan(household, own, computers)
+    })
+}
+
+/// [`edit_with`] that asks the plan also while this is the only computer.
+pub(super) fn edit_alone_too<E: From<EditError>>(
+    sidecar: &Sidecar,
+    me: &Me,
+    clock: &dyn Clock,
+    plan: impl FnOnce(&Household, &DeviceId, &[Computer]) -> Result<Vec<(Key, Value)>, E>,
+) -> Result<(), E> {
     // Not while Start over runs: an edit then would land in the new group.
     let _open = super::share_gate(sidecar).ok_or(EditError::Household(HouseholdError::Busy))?;
     let own = id(&sidecar.member_id().map_err(EditError::from)?).map_err(EditError::from)?;
@@ -392,9 +417,6 @@ pub(super) fn edit_with<E: From<EditError>>(
     );
     let mut made = tend(&mut member, &corrected, me);
     let computers = computers(member.household(), &own, me);
-    if computers.len() < 2 {
-        return Err(EditError::Alone.into());
-    }
     for (key, value) in plan(member.household(), &own, &computers)? {
         let key = match key {
             // A choice goes under this computer's own name, unless it is the
@@ -512,6 +534,13 @@ pub fn set_allowed(
     })
 }
 
+/// The word a phone reads for a room whose key set ended.
+const KEYS_ENDED: &str = "ended";
+/// The word for a room whose key set has no name that reads.
+const KEYS_UNNAMED: &str = "unnamed";
+/// The word for a room whose keys are on a computer with no name that reads.
+const HOLDER_UNNAMED: &str = "holder-unnamed";
+
 /// The fallback word a phone reads.
 fn fallback_word(fallback: &Fallback) -> &'static str {
     match fallback {
@@ -551,7 +580,12 @@ pub fn runs_on(
                     .collect(),
                 Fallback::Usual | Fallback::None => Vec::new(),
             };
-            let set = key_sets::room_set(household, space, own).filter(|set| !set.name.is_empty());
+            let (set, keys_state) = match key_sets::room_keys(household, space, own) {
+                RoomKeys::Own => (None, None),
+                RoomKeys::Ended { .. } => (None, Some(KEYS_ENDED)),
+                RoomKeys::Set(set) if set.name.is_empty() => (Some(set), Some(KEYS_UNNAMED)),
+                RoomKeys::Set(set) => (Some(set), None),
+            };
             let keys_on: Vec<String> = set
                 .as_ref()
                 .map(|set| {
@@ -561,6 +595,12 @@ pub fn runs_on(
                         .collect()
                 })
                 .unwrap_or_default();
+            let holders = set
+                .as_ref()
+                .map(|set| key_sets::holders(household, set).len());
+            let keys_state = keys_state.or_else(|| {
+                (keys_on.is_empty() && holders.is_some_and(|n| n > 0)).then_some(HOLDER_UNNAMED)
+            });
             let mut claimed: BTreeSet<String> = computers
                 .iter()
                 .filter(|computer| !super::vouched(household, own, &computer.id))
@@ -569,7 +609,7 @@ pub fn runs_on(
                 .collect();
             claimed.extend(
                 set.as_ref()
-                    .filter(|set| set.maker != *own)
+                    .filter(|set| set.maker != *own && !set.name.is_empty())
                     .map(|set| set.name.clone()),
             );
             Some(RoomRunsOn {
@@ -578,8 +618,9 @@ pub fn runs_on(
                 kind,
                 fallback: fallback_word(&assignment.fallback).to_owned(),
                 order,
-                keys: set.map(|set| set.name),
+                keys: set.map(|set| set.name).filter(|name| !name.is_empty()),
                 keys_on,
+                keys_state: keys_state.map(str::to_owned),
                 claimed: claimed.into_iter().collect(),
             })
         })

@@ -119,6 +119,7 @@ impl FakeMac {
         mac.devices.push(DeviceView {
             id: "device_ipad".into(),
             name: "iPad".into(),
+            given: true,
             kind: "iPad".into(),
             last_seen: Some(mac.now - 120),
             tabs: vec![
@@ -173,6 +174,7 @@ impl FakeMac {
         let mac = DeviceView {
             id: self.mac_id.clone(),
             name: self.name.clone(),
+            given: false,
             kind: MAC_KIND.into(),
             last_seen: None,
             tabs: self

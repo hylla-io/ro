@@ -51,6 +51,31 @@ test.each([
   await expect.element(page.getByText(line)).toBeVisible();
 });
 
+test.each([
+  [
+    { keys_state: "ended" },
+    "Keys: this room's key set ended. Its agent work waits until you choose other keys.",
+  ],
+  [{ keys_state: "unnamed" }, "Keys: a key set without a name."],
+  [
+    { keys_state: "unnamed", keys_on: ["my-air"] },
+    "Keys: a key set without a name. Keys are on my-air.",
+  ],
+  [
+    { keys_state: "holder-unnamed", keys: "Work keys" },
+    "Keys: Work keys. Keys are on a computer without a name.",
+  ],
+  [
+    { keys_state: "later-word", keys: "Work keys", keys_on: ["my-air"] },
+    "Keys: Work keys. Keys are on my-air only.",
+  ],
+])("the room says how its keys stand in words: %j", async (state, line) => {
+  await render(RoomRunsOn, {
+    runs: { space: "work", on: "my-mac", fallback: "none", ...state },
+  });
+  await expect.element(page.getByText(line, { exact: true })).toBeVisible();
+});
+
 test("a name the Mac did not give is said as a claim", async () => {
   await render(RoomRunsOn, {
     runs: {

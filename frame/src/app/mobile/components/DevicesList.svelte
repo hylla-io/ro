@@ -49,7 +49,7 @@
         : SmartPhone01Icon;
   /** The Mac this device is linked to keeps the rooms. */
   const keeper = $derived(app.state.sync.macName);
-  const said = (name: string) => spokenName(name, app.state.sync.household);
+  const said = (name: string) => spokenName(name, app.state.sync.household, devices);
 
   /** "Seen 2 min ago", or "Last synced 1 hr ago" once a device is out of date. */
   function seen(at: number | null, stale: boolean): string {

@@ -233,7 +233,10 @@ fn tend(member: &mut Member, clock: &dyn Clock, me: &Me) -> Vec<Record> {
         put(member, DeviceField::Joined, json!({"kind": me.kind}));
     }
     let device = member.household().device(&own);
-    if device.as_ref().and_then(|d| d.name.as_deref()) != Some(me.name.as_str()) {
+    // A name no device would read (a system name can be one) is not said.
+    if crate::identity::readable_name(&me.name)
+        && device.as_ref().and_then(|d| d.name.as_deref()) != Some(me.name.as_str())
+    {
         put(member, DeviceField::Name, json!(me.name));
     }
     made
@@ -324,7 +327,7 @@ fn tend_first(
         let label = Label {
             // The name this computer gave it, never one it gave itself: the
             // others read a label as this computer's word.
-            name: Some(device.name.clone()),
+            name: Some(device.name.clone()).filter(|name| crate::identity::readable_name(name)),
             kind: Some(kind.clone()),
         };
         let held = member.household().device(&phone).and_then(|d| d.label);
@@ -1031,6 +1034,9 @@ pub enum JoinCheck {
     /// This computer is in another computer's group: it leaves that one
     /// first. Nothing was asked or kept, whatever its person agreed to.
     LeaveFirst,
+    /// Its person took the request back while the other computer was asked:
+    /// nothing was kept.
+    Cancelled,
 }
 
 /// Whether joining may go ahead for a person who agreed to end the group for
@@ -1050,19 +1056,45 @@ pub fn agreed_to_end(sidecar: &Sidecar, agreed: &[String]) -> Result<bool, House
 /// it goes ahead only when `agreed`, the devices its person was shown and
 /// agreed to, is exactly the devices it ends now. A
 /// computer in another's group leaves that one first ([`must_leave_first`]).
+///
+/// The group is checked again once the other computer answered, with the
+/// household held alone: a device admitted while it was asked means its
+/// person is asked again. `claim` is called last, just before the link is
+/// kept: it takes the request, and false says its person cancelled it.
 pub fn check_join(
     sidecar: &Sidecar,
     linked: &PairingLink,
     now: i64,
     agreed: &[String],
+    claim: &mut dyn FnMut() -> bool,
 ) -> Result<JoinCheck, HouseholdError> {
+    check_join_by(sidecar, linked, now, agreed, claim, &mut || {
+        client::hello(linked)
+    })
+}
+
+/// Why this computer may not join now, whatever the other one says; None
+/// when it may.
+fn join_blocked(sidecar: &Sidecar, agreed: &[String]) -> Result<Option<JoinCheck>, HouseholdError> {
     if !agreed_to_end(sidecar, agreed)? {
-        return Ok(JoinCheck::EndsGroup);
+        return Ok(Some(JoinCheck::EndsGroup));
     }
-    if must_leave_first(sidecar)? {
-        return Ok(JoinCheck::LeaveFirst);
+    Ok(must_leave_first(sidecar)?.then_some(JoinCheck::LeaveFirst))
+}
+
+/// [`check_join`] with the other computer asked by `ask`.
+pub(crate) fn check_join_by(
+    sidecar: &Sidecar,
+    linked: &PairingLink,
+    now: i64,
+    agreed: &[String],
+    claim: &mut dyn FnMut() -> bool,
+    ask: &mut dyn FnMut() -> Result<wire::Hello, SyncError>,
+) -> Result<JoinCheck, HouseholdError> {
+    if let Some(blocked) = join_blocked(sidecar, agreed)? {
+        return Ok(blocked);
     }
-    let hello = match client::hello(linked) {
+    let hello = match ask() {
         Ok(hello) => hello,
         Err(SyncError::NotApproved { .. }) => return Ok(JoinCheck::Waiting),
         Err(SyncError::Unauthorized | SyncError::CodeUsed) => return Ok(JoinCheck::Refused),
@@ -1074,6 +1106,17 @@ pub fn check_join(
         || !offers(FEATURE_HOUSEHOLD_FIRST)
     {
         return Ok(JoinCheck::OldVersion { name: hello.name });
+    }
+    // Alone, so no device is admitted between this check and the link.
+    let _alone = sidecar
+        .household_gate()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(blocked) = join_blocked(sidecar, agreed)? {
+        return Ok(blocked);
+    }
+    if !claim() {
+        return Ok(JoinCheck::Cancelled);
     }
     let own = id(&sidecar.member_id()?)?;
     let links = sidecar.kept_links()?;

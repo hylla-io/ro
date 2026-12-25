@@ -76,11 +76,6 @@ fn air() -> Signer {
     Signer::of(RecordKey::from_seed(&[7u8; 32]).unwrap())
 }
 
-/// my-mini's record key.
-fn mini() -> Signer {
-    Signer::of(RecordKey::from_seed(&[8u8; 32]).unwrap())
-}
-
 /// Writes `key` = `value` as `signer`, signed by it, into the sync file,
 /// through a copy that trusts what the sync file trusts.
 fn put_as(sidecar: &Sidecar, signer: &Signer, wall_ms: u64, key: Key, value: serde_json::Value) {
@@ -156,6 +151,25 @@ fn give(
     set_providers(sidecar, &me(), vault, id, shown(sidecar, id), providers)
 }
 
+/// [`enter_key`] by a person whose page showed the set's models as they are.
+fn type_key(
+    sidecar: &Sidecar,
+    vault: &dyn SetVault,
+    id: &str,
+    provider: WorkModelProvider,
+    server: Option<&str>,
+    secret: String,
+) -> Result<(), KeySetFault> {
+    let word = provider_word(provider).unwrap();
+    let models = key_sets::set(&Household::load(sidecar).unwrap(), id)
+        .into_iter()
+        .flat_map(|set| set.providers)
+        .find(|each| each.provider == word)
+        .map(|each| each.models)
+        .unwrap_or_default();
+    enter_key(sidecar, vault, id, provider, server, &models, secret)
+}
+
 fn server_at(endpoint: &str, model: &str) -> KeySetProviderInput {
     KeySetProviderInput {
         provider: WorkModelProvider::Compatible,
@@ -207,7 +221,7 @@ fn a_key_typed_here_stays_in_the_vault_and_the_household_says_only_that_it_is_he
     assert!(!set.providers[0].key_here);
     assert_eq!(set.rooms, ["work"]);
 
-    enter_key(
+    type_key(
         &sidecar,
         &vault,
         &id,
@@ -284,14 +298,14 @@ fn a_key_is_kept_only_for_a_provider_of_the_set_and_where_it_can_be_used() {
         };
         let provider = provider_of(provider).unwrap();
         assert_eq!(
-            enter_key(&sidecar, &vault, set, provider, None, "k".into()),
+            type_key(&sidecar, &vault, set, provider, None, "k".into()),
             Err(want),
             "{case}"
         );
     }
     let cannot = MemoryVault::default();
     assert_eq!(
-        enter_key(
+        type_key(
             &sidecar,
             &cannot,
             &id,
@@ -308,7 +322,7 @@ fn a_key_is_kept_only_for_a_provider_of_the_set_and_where_it_can_be_used() {
         ..MemoryVault::default()
     };
     assert_eq!(
-        enter_key(
+        type_key(
             &sidecar,
             &refusing,
             &id,
@@ -330,7 +344,7 @@ fn a_key_is_kept_only_for_a_provider_of_the_set_and_where_it_can_be_used() {
         json!({ "providers": [{ "provider": "compatible", "endpoint": local }] }),
     );
     assert_eq!(
-        enter_key(
+        type_key(
             &sidecar,
             &vault,
             &airs_set(),
@@ -401,7 +415,7 @@ fn a_set_made_elsewhere_reads_as_its_makers_and_takes_a_key_here() {
     for edit in edits {
         assert_eq!(edit, Err(KeySetFault::NotYours));
     }
-    enter_key(
+    type_key(
         &sidecar,
         &vault,
         &id,
@@ -434,7 +448,7 @@ fn a_key_a_yes_or_an_edit_for_what_the_page_no_longer_shows_keeps_nothing() {
     air_writes(&sidecar, 1_000_001, "providers", at(shown_then, "m"));
     let page = shown(&sidecar, &id);
     let key = |server: Option<&str>| {
-        enter_key(
+        type_key(
             &sidecar,
             &vault,
             &id,
@@ -484,7 +498,7 @@ fn removing_a_set_or_one_of_its_providers_drops_their_keys_here() {
     ];
     give(&sidecar, &vault, &id, both).unwrap();
     for provider in [WorkModelProvider::OpenAi, WorkModelProvider::Anthropic] {
-        enter_key(&sidecar, &vault, &id, provider, None, "k".into()).unwrap();
+        type_key(&sidecar, &vault, &id, provider, None, "k".into()).unwrap();
     }
     give(&sidecar, &vault, &id, vec![openai()]).unwrap();
     assert!(vault.present(&id, WorkModelProvider::OpenAi));
@@ -519,7 +533,7 @@ fn a_set_removed_on_another_computer_keeps_its_keys_here_until_deleted() {
         Key::Other(format!("keyset/{id}/providers")),
         json!({ "providers": [SetProvider { provider: word, endpoint: None, models: Vec::new() }] }),
     );
-    enter_key(
+    type_key(
         &sidecar,
         &vault,
         &id,
@@ -570,7 +584,7 @@ fn a_set_removed_on_another_computer_keeps_its_keys_here_until_deleted() {
 }
 
 /// A set whose maker is gone ended with it: its keys are still listed here
-/// until this computer's person deletes them.
+/// until this computer's person deletes them, also once it is alone.
 #[test]
 fn the_keys_of_a_set_whose_maker_is_gone_can_still_be_deleted() {
     let (_dir, sidecar, _) = two();
@@ -589,7 +603,7 @@ fn the_keys_of_a_set_whose_maker_is_gone_can_still_be_deleted() {
             value,
         );
     }
-    enter_key(
+    type_key(
         &sidecar,
         &vault,
         &id,
@@ -600,16 +614,7 @@ fn the_keys_of_a_set_whose_maker_is_gone_can_still_be_deleted() {
     .unwrap();
     household::remove(&sidecar, &me(), air().id().as_str(), &clock()).unwrap();
     let status = status_of(&sidecar, &me(), &vault);
-    assert!(status.sets.is_empty());
-    // Alone again: Settings lists no key set, and no key either.
-    put_as(
-        &sidecar,
-        &Signer::of(sidecar.record_key().unwrap()),
-        1_900_000_000_009,
-        Key::Device(mini().id().clone(), DeviceField::Joined),
-        json!({ "kind": "mac" }),
-    );
-    let status = status_of(&sidecar, &me(), &vault);
+    assert!(status.shows && status.alone && status.sets.is_empty());
     let listed: Vec<(&str, KeySetEnded)> = status
         .removed_here
         .iter()
@@ -703,6 +708,13 @@ fn where_keys_are_reads_in_names() {
     let cases = [
         (Standing::Here, KeySetStanding::Here),
         (Standing::Nobody, KeySetStanding::Nobody),
+        // The keys are on a computer whose name does not read: said so.
+        (
+            Standing::On(vec![id("gone")]),
+            KeySetStanding::On {
+                names: vec![ShownName::claimed("")],
+            },
+        ),
         (
             Standing::On(vec![id("air")]),
             KeySetStanding::On {
@@ -740,7 +752,7 @@ fn a_key_is_not_used_once_its_set_names_another_server() {
     let clock = clock();
     let id = key_sets::add(&sidecar, &me(), "Home", &clock).unwrap();
     let key = |server: &str| {
-        enter_key(
+        type_key(
             &sidecar,
             &vault,
             &id,
@@ -772,4 +784,220 @@ fn a_key_is_not_used_once_its_set_names_another_server() {
     assert_eq!(read(), (false, true, false), "not said to be held");
     key(two);
     assert_eq!(read(), (true, false, true), "typed again");
+}
+
+/// my-air's set with one server and `models`.
+fn airs_models(sidecar: &Sidecar, wall_ms: u64, endpoint: &str, models: &[&str]) {
+    let providers = json!({ "providers": [
+        { "provider": "compatible", "endpoint": endpoint, "models": models }
+    ] });
+    air_writes(sidecar, wall_ms, "providers", providers);
+}
+
+/// The one provider of the one set, with whether its key counts as here.
+fn only_provider(sidecar: &Sidecar, vault: &dyn SetVault) -> (KeySetProviderView, bool) {
+    tend_with(sidecar, &me(), vault, &clock());
+    let status = status_of(sidecar, &me(), vault);
+    let set = only_set(&status);
+    (
+        set.providers[0].clone(),
+        set.standing == KeySetStanding::Here,
+    )
+}
+
+/// Round nine, finding 1: a key is for the models the page showed when its
+/// person began, too. Other ones by the time it is sent: nothing is kept.
+#[test]
+fn a_key_typed_while_the_models_changed_is_not_kept() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let here = "https://llm.example.com/v1";
+    air_writes(&sidecar, 1_000_000, "name", json!("Models"));
+    airs_models(&sidecar, 1_000_001, here, &["cheap"]);
+    let shown = ["cheap".to_owned()];
+    airs_models(&sidecar, 1_000_002, here, &["dear"]);
+    let compatible = WorkModelProvider::Compatible;
+    let id = airs_set();
+    let typed = enter_key(
+        &sidecar,
+        &vault,
+        &id,
+        compatible,
+        Some(here),
+        &shown,
+        "k".into(),
+    );
+    assert_eq!(typed, Err(KeySetFault::Moved));
+    assert!(lock(&vault.keys).is_empty());
+}
+
+/// Round nine, finding 6: when my-air changes the models of its set, the key
+/// typed here waits until this computer's person says yes to exactly those.
+#[test]
+fn models_changed_on_another_computer_wait_for_a_yes_here() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let here = "https://llm.example.com/v1";
+    let id = airs_set();
+    let compatible = WorkModelProvider::Compatible;
+    air_writes(&sidecar, 1_000_000, "name", json!("Work"));
+    airs_models(&sidecar, 1_000_001, here, &["cheap"]);
+    type_key(&sidecar, &vault, &id, compatible, Some(here), "k".into()).unwrap();
+    let (view, held) = only_provider(&sidecar, &vault);
+    assert!(view.key_here && !view.models_changed && held);
+
+    airs_models(&sidecar, 1_000_002, here, &["dear"]);
+    let (view, held) = only_provider(&sidecar, &vault);
+    assert!(view.models_changed && !view.server_changed && !view.needs_yes);
+    assert!(!held, "not used, and not said to be held");
+    let status = status_of(&sidecar, &me(), &vault);
+    assert_eq!(
+        only_set(&status).changed_by,
+        Some(ShownName::claimed("my-air"))
+    );
+
+    let yes = |server: &str, models: &[&str]| {
+        let models: Vec<String> = models.iter().map(|m| (*m).to_owned()).collect();
+        use_models(&sidecar, &vault, &id, compatible, Some(server), &models)
+    };
+    for (server, models) in [(here, ["cheap"]), ("https://llm.example.com/v2", ["dear"])] {
+        assert_eq!(yes(server, &models), Err(KeySetFault::Moved));
+    }
+    yes(here, &["dear"]).unwrap();
+    let (view, held) = only_provider(&sidecar, &vault);
+    assert!(view.key_here && !view.models_changed && held);
+
+    // A yes to models never carries a key to another address.
+    airs_models(&sidecar, 1_000_003, "https://llm.example.com/v2", &["dear"]);
+    assert_eq!(
+        yes("https://llm.example.com/v2", &["dear"]),
+        Err(KeySetFault::Moved)
+    );
+    let (view, held) = only_provider(&sidecar, &vault);
+    assert!(view.server_changed && !view.models_changed && !held);
+}
+
+/// Who changes the models here, of a key in use here, is not asked about
+/// their own change.
+#[test]
+fn models_changed_here_need_no_second_yes() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let id = key_sets::add(&sidecar, &me(), "Work", &clock()).unwrap();
+    give(&sidecar, &vault, &id, vec![openai()]).unwrap();
+    let provider = WorkModelProvider::OpenAi;
+    type_key(&sidecar, &vault, &id, provider, None, "k".into()).unwrap();
+    let mut other = openai();
+    other.models = vec!["gpt-y".into()];
+    give(&sidecar, &vault, &id, vec![other]).unwrap();
+    let (view, held) = only_provider(&sidecar, &vault);
+    assert!(view.key_here && !view.models_changed && held);
+}
+
+/// A vault that keeps the key and then fails, as when ro is stopped between
+/// the two steps.
+struct StopsAfterStoring(MemoryVault);
+
+impl SetVault for StopsAfterStoring {
+    fn can_keep(&self) -> bool {
+        true
+    }
+    fn store(
+        &self,
+        set: &str,
+        provider: WorkModelProvider,
+        secret: String,
+    ) -> Result<(), VaultRefused> {
+        self.0.store(set, provider, secret)?;
+        Err(VaultRefused)
+    }
+    fn clear(&self, set: &str, provider: WorkModelProvider) -> Result<(), VaultRefused> {
+        self.0.clear(set, provider)
+    }
+    fn present(&self, set: &str, provider: WorkModelProvider) -> bool {
+        self.0.present(set, provider)
+    }
+}
+
+/// Round nine, finding 8: a key for a new address, stopped before that
+/// address was noted, is never taken for a key for the old one, even when the
+/// set names the old one again. It can still be deleted.
+#[test]
+fn a_key_stored_when_ro_stopped_is_for_no_server() {
+    let (_dir, sidecar, _) = two();
+    let vault = StopsAfterStoring(MemoryVault::keeping());
+    let (old, new) = ("https://old.example.com/v1", "https://new.example.com/v1");
+    let id = airs_set();
+    let compatible = WorkModelProvider::Compatible;
+    air_writes(&sidecar, 1_000_000, "name", json!("Work"));
+    airs_models(&sidecar, 1_000_001, old, &["m"]);
+    type_key(&sidecar, &vault.0, &id, compatible, Some(old), "a".into()).unwrap();
+    airs_models(&sidecar, 1_000_002, new, &["m"]);
+    let typed = type_key(&sidecar, &vault, &id, compatible, Some(new), "b".into());
+    assert_eq!(typed, Err(KeySetFault::Vault));
+    airs_models(&sidecar, 1_000_003, old, &["m"]);
+    let (view, held) = only_provider(&sidecar, &vault);
+    assert!(view.server_changed && !view.key_here && !held);
+    air_writes(&sidecar, 1_000_004, "removed", json!(true));
+    let status = status_of(&sidecar, &me(), &vault);
+    assert_eq!(status.removed_here.len(), 1, "it can still be deleted");
+}
+
+/// Round nine, finding 3: after Start over, and after Leave, this computer is
+/// alone with keys of its old group's sets: they are offered for deletion,
+/// and nothing about them is left once they are deleted.
+#[test]
+fn keys_left_after_start_over_or_leave_can_be_deleted() {
+    for leaves in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let own = Signer::of(sidecar.record_key().unwrap());
+        let air = air();
+        let first = if leaves { &air } else { &own };
+        if leaves {
+            let link = ro_sync::client::PairingLink::new(
+                "mac_link".into(),
+                "device".into(),
+                None,
+                vec!["100.64.0.1".parse().unwrap()],
+                ro_sync::DEFAULT_PORT,
+                &[7u8; 32],
+            )
+            .unwrap();
+            sidecar.keep_link(&link, 1).unwrap();
+            let root = household::hushall::Root::of(air.public());
+            sidecar.set_household_root(&root).unwrap();
+        }
+        for (n, who) in [first.id(), own.id(), air.id()].into_iter().enumerate() {
+            let key = Key::Device(who.clone(), DeviceField::Joined);
+            let at = 1_000 + n as u64;
+            put_as(&sidecar, first, at, key, json!({ "kind": "mac" }));
+        }
+        let vault = MemoryVault::keeping();
+        let id = airs_set();
+        air_writes(&sidecar, 1_000_000, "name", json!("Work"));
+        let providers = json!({ "providers": [{ "provider": "open_ai" }] });
+        air_writes(&sidecar, 1_000_001, "providers", providers);
+        let provider = WorkModelProvider::OpenAi;
+        type_key(&sidecar, &vault, &id, provider, None, "k".into()).unwrap();
+        if leaves {
+            assert!(household::leave(&sidecar, &me(), &clock()).unwrap());
+            // What the first computer's word on the leave does here.
+            sidecar.renew_member_id().unwrap();
+        } else {
+            household::start_over(&sidecar, &me(), &clock()).unwrap();
+        }
+        let status = status_of(&sidecar, &me(), &vault);
+        assert!(status.shows && status.alone, "leaves: {leaves}");
+        let listed: Vec<_> = status
+            .removed_here
+            .iter()
+            .map(|set| (set.id.as_str(), set.how))
+            .collect();
+        assert_eq!(listed, [(id.as_str(), KeySetEnded::WithMaker)]);
+        delete_removed_keys(&sidecar, &vault, &id).unwrap();
+        assert!(lock(&vault.keys).is_empty());
+        assert!(sidecar.bound_sets().unwrap().is_empty());
+        assert!(!status_of(&sidecar, &me(), &vault).shows);
+    }
 }

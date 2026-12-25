@@ -1435,7 +1435,10 @@ an introduction), and a 401 comes before any state is touched.
   ends; `check_join` refuses too). The agreement names those devices one by one and holds
   for exactly that list: if the group changed while the request waited, nothing ends and
   the dialog asks again ("Your group changed since you agreed. Check the devices
-  again."). The dialog says "This ends your group: my-pad and
+  again."). The list is checked before the other computer is asked and once more after it
+  answered, with the household held alone until the link is kept, so a device admitted
+  during that call counts too. Cancel during the call takes the request, and nothing is
+  joined. The dialog says "This ends your group: my-pad and
   my-air stop syncing with this computer. They must be added again on the computer you
   join." Declining changes nothing. A computer that is in another computer's group cannot
   join a third one at all, whatever its person agreed to: the back end answers "leave
@@ -1458,7 +1461,12 @@ an introduction), and a 401 comes before any state is touched.
   builds before this rule) have links but no first computer. Your devices says "These
   computers have no first computer. Press Start over on the one that should be first,
   then add the others there."
-- *Names, and who keeps the rooms.* The computer that keeps the rooms is guarded: only
+- *Names, and who keeps the rooms.* A device's name that is not one line of visible text
+  of at most 64 characters (too long, a line break, a mark that turns the text around it)
+  reads as no name. One function decides it where the household is read
+  (`hushall::readable_name`), so every list, question and phone line follows. A key set's
+  name is read by the same rule, and at most 40 characters. A phone's line about a room
+  leaves out only the name that does not read. The computer that keeps the rooms is guarded: only
   the first computer names it (itself by default); no other computer can name itself, and
   a write that tries is refused. Every name a device gave itself shows as its claim
   ("calls itself "Desk"", or ""Desk" (calls itself so)" inside a sentence) wherever this
@@ -1466,7 +1474,10 @@ an introduction), and a 401 comes before any state is touched.
   computer)": in lists, sentences, button names and questions. The back end hands the
   frame such a name with that fact beside it (`ShownName`), which is no string, so no
   sentence can take it as it is; one helper (`frame/src/shared/lib/shown-name.ts`) turns
-  it into words, and a test over the frame's sources holds that no other file does. A
+  it into words, and a test over the frame's sources holds that no other file does. The list of devices a
+  phone gets from its computer says of each name whether that computer's person gave it
+  (`given`); a name it did not give, and any from a build that does not say, is marked on
+  the phone as the device's claim. A
   device linked to this computer directly shows the name it was linked under unmarked. If
   it renames itself, or its name is also this computer's own, it is marked too; no two
   devices are linked under one name. The question before Remove says the same, with the
@@ -1479,7 +1490,13 @@ an introduction), and a 401 comes before any state is touched.
   suggests running this room's agent work on my-air. If my-air is off, it uses your usual
   order.") and never used until this computer's person takes one. The whole suggestion
   shows, since taking it lets the room's work go to every computer it names. The key set
-  a room uses follows the same rule: another member's is a suggestion. `choose` picks a computer only when it granted the asker
+  a room uses follows the same rule: another member's is a suggestion. A room whose chosen
+  set ended does not go back to this computer's own keys by itself. Its agent work goes to
+  no computer, and the room editor says why ("This room's key set was removed. The room's
+  agent work waits. Choose another key set, or this computer's keys."), with neither
+  choice made for the person; a phone says it too. As with the choice of computer, this is
+  what the room's settings say: agent work started today knows no room and uses the keys of
+  the computer it is started on. Piece 8 must refuse a start for such a room. `choose` picks a computer only when it granted the asker
   (`grant/<runner>/<asker>`) and the asker itself named it: in
   its own choice for that room (runner or a list it wrote), or in the usual order that
   counts for it (its own or the first computer's) when that choice falls back to it. This naming is the only consent; it ends with the choice and opens no
@@ -1503,7 +1520,9 @@ an introduction), and a 401 comes before any state is touched.
   names no maker (from an older build) has ended: its line says "This key set is from an
   older ro. Make it again. Its old keys are still stored here." with Delete them. A set
   ends for good when its maker leaves or is removed; its removal does not come undone
-  then. Each maker has at most 32 sets that count, so no member's flood takes another's
+  then. After Start over or Leave, the sets of the old group have ended here as well:
+  their keys are listed in Settings, also while this computer is alone, until its person
+  presses Delete them; what was noted about those keys goes with them. Each maker has at most 32 sets that count, so no member's flood takes another's
   room. A removal never deletes keys on another
   computer by itself: that computer says "The key set "Work" was removed on my-air. Its
   keys are still stored here." with Delete them, and the keys stay until its person
@@ -1514,10 +1533,14 @@ an introduction), and a 401 comes before any state is touched.
   computer itself works, is changed and holds keys on its maker only; and only a device itself says which sets it
   holds keys for. A removed set stays removed. No record carries a key: each computer
   keeps its own in its own vault, and its household signing key stays in its sync file.
-  A key typed on a computer is tied to the address the person saw: the page sends the
-  address it showed with the key, and nothing is kept when the set names another by then
+  A key typed on a computer is tied to the address and the models the person saw: the page
+  sends those it showed when the key field opened (the field is named by the address), and
+  nothing is kept when the set names others by then
   ("This key set changed after this page showed it. Nothing was saved. Check it, then try
-  again."). A change of providers carries what the page showed in the same way. The
+  again."). When the page itself learns of the change first, it closes the field, forgets
+  what was typed and says so; a question about a server or models is asked anew. Before a
+  new key is stored the old address note is replaced by one that matches no address, so a
+  crash between the two leaves a key that is for no server. A change of providers carries what the page showed in the same way. The
   address is scheme, host, port and path, read by the same URL parser the provider client
   uses, kept in the sync file beside the key's name. Only a set's own server
   ("compatible") has an address; a cloud provider's entry that carries one is refused. An address with a user name, a backslash, a query or a fragment is
@@ -1526,7 +1549,10 @@ an introduction), and a 401 comes before any state is touched.
   computer's person allows that very address and its models once ("Use this server"). If
   the set later names another address, the key is
   not used, this computer no longer says it holds the set, and Settings says "The server
-  for Home changed to https://100.64.0.1:8443/v1. Enter the key again to use it."
+  for Home changed to https://100.64.0.1:8443/v1. Enter the key again to use it." If
+  only the models change, on another computer, the key waits until this computer's person
+  says yes once ("my-air changed the models of Work to llama. Use them?"). A key stored
+  by a build that noted no models asks once as well.
 - *Remove, Leave and Stop syncing.* On the first computer every other device has
   Remove: "my-air stops syncing with every device of yours. To add it again, link it
   again." The first computer revokes its own link to it at once; every other device drops

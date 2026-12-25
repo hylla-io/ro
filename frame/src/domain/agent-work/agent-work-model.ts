@@ -108,7 +108,24 @@ export function nowLine(room: RoomAgentWork): string {
         : m.agent_work_next({ reasons: reasons(room, now.passed), name: named(room, now.device) });
     case "nobody":
       return m.agent_work_nobody({ reasons: reasons(room, now.tried) });
+    case "keys_ended":
+      return m.agent_work_now_keys_ended();
   }
+}
+
+/** Why the room's key set ended and the ways out, in words; null while it
+ *  uses one that counts, or this computer's keys. */
+export function keysEndedText(room: Pick<RoomAgentWork, "keys_ended" | "key_sets">): string | null {
+  if (!room.keys_ended) return null;
+  const why = {
+    removed: m.agent_work_keys_ended_removed,
+    with_maker: m.agent_work_keys_ended_maker,
+    lost: m.agent_work_keys_ended_lost,
+  }[room.keys_ended]();
+  const out = room.key_sets.length
+    ? m.agent_work_keys_ended_choose()
+    : m.agent_work_keys_ended_choose_this();
+  return `${why} ${out}`;
 }
 
 /** Another computer's choice for the room, whole, with the name of its

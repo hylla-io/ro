@@ -39,17 +39,6 @@ impl NameError {
     }
 }
 
-/// A character a name may not hold: a control character (a line break, a
-/// tab), a line or paragraph separator, or a mark that turns the direction
-/// of the text around it, which could make one name read as another.
-fn hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{2028}' | '\u{2029}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
-}
-
 /// The name as kept: trimmed, 1 to [`MAX_NAME_CHARS`] characters, one line
 /// of visible text. Any script may be used.
 pub fn chosen_name(raw: &str) -> Result<String, NameError> {
@@ -57,7 +46,7 @@ pub fn chosen_name(raw: &str) -> Result<String, NameError> {
     if name.is_empty() {
         return Err(NameError::Empty);
     }
-    if name.chars().any(hidden) {
+    if name.chars().any(hushall::hidden_in_a_name) {
         return Err(NameError::Hidden);
     }
     if name.chars().count() > MAX_NAME_CHARS {
@@ -67,12 +56,10 @@ pub fn chosen_name(raw: &str) -> Result<String, NameError> {
 }
 
 /// Whether a name another device sent can be shown: trimmed already, 1 to
-/// [`MAX_READ_NAME_CHARS`] characters, one line of visible text.
+/// [`MAX_READ_NAME_CHARS`] characters, one line of visible text. The same
+/// rule decides which names the household reads at all.
 pub fn readable_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.trim() == name
-        && name.chars().count() <= MAX_READ_NAME_CHARS
-        && !name.chars().any(hidden)
+    hushall::readable_name(name)
 }
 
 /// Whether a kind or role word another device sent is well formed. A word

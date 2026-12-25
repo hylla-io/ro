@@ -862,7 +862,7 @@ mod loopback {
         studio.sidecar.approve(&made.id, now).unwrap();
         let linked = link.linked(&share, &asked.value);
         assert!(matches!(
-            check_join(air, &linked, now, &[]).unwrap(),
+            check_join(air, &linked, now, &[], &mut || true).unwrap(),
             JoinCheck::Joined { .. }
         ));
         air.kept_links().unwrap().remove(0).link

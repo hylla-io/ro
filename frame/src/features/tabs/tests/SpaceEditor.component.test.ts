@@ -64,6 +64,7 @@ const agent = vi.hoisted(() => ({
     now: { kind: "here" as const },
     failed: false,
     key_set: null,
+    keys_ended: null,
     keys_suggestion: null,
     key_sets: [],
   })),

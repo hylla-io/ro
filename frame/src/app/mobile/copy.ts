@@ -504,6 +504,13 @@ export const copy = {
       : on.length === 1
         ? `Keys: ${set}. Keys are on ${on[0]} only.`
         : `Keys: ${set}. Keys are on ${on.join(", ")}.`,
+  /** The set, or the only computer with its keys, has no name that reads. */
+  keysUnnamed: (on: readonly string[]) =>
+    on.length === 0
+      ? "Keys: a key set without a name."
+      : `Keys: a key set without a name. Keys are on ${on.join(", ")}.`,
+  keysHolderUnnamed: (set: string) => `Keys: ${set}. Keys are on a computer without a name.`,
+  keysEnded: "Keys: this room's key set ended. Its agent work waits until you choose other keys.",
   runsOnLater: "For now, agent work runs on the computer you start it on.",
   signInsWaiting:
     "This room's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",

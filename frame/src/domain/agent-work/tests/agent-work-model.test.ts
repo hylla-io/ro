@@ -2,6 +2,7 @@ import { claims, gave } from "$shared/lib/tests/names";
 import { describe, expect, it } from "vitest";
 import type { AgentComputer, AgentFallback, RoomAgentWork } from "$shared/ipc/bindings";
 import {
+  keysEndedText,
   keysSuggestionWords,
   laterLine,
   moved,
@@ -44,6 +45,7 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     failed: false,
     full: false,
     key_set: null,
+    keys_ended: null,
     keys_suggestion: null,
     key_sets: [],
     rooms_full: null,
@@ -201,6 +203,20 @@ describe("agent work in words", () => {
       )?.line,
     ).toBe(
       "“Desk” (calls itself so) suggests running this room's agent work on “Desk” (calls itself so). If “Desk” (calls itself so) is off, it uses your usual order.",
+    );
+  });
+
+  it("says why a room's key set ended and the ways out", () => {
+    const set = { id: "s2", name: gave("Home"), standing: { kind: "here" as const } };
+    expect(keysEndedText(room())).toBeNull();
+    expect(keysEndedText(room({ keys_ended: "removed", key_sets: [set] }))).toBe(
+      "This room's key set was removed. The room's agent work waits. Choose another key set, or this computer's keys.",
+    );
+    expect(keysEndedText(room({ keys_ended: "lost" }))).toBe(
+      "This room's key set can no longer be used. The room's agent work waits until you choose this computer's keys.",
+    );
+    expect(nowLine(room({ keys_ended: "lost", now: { kind: "keys_ended" } }))).toBe(
+      "Waiting: this room's key set ended.",
     );
   });
 

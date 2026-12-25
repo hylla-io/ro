@@ -773,3 +773,33 @@ fn old_membership_records_count_for_nothing() {
     )]);
     assert_eq!(standing(&household), ids(&["my-mac", "my-air"]));
 }
+
+/// A name no person should read is no name, whoever wrote it: one rule for
+/// a device's own name, the first computer's label, and a gone device's last
+/// name. The records are kept as they are.
+#[test]
+fn a_name_that_does_not_read_is_no_name() {
+    let longest = "å".repeat(MAX_NAME_CHARS);
+    let cases = [
+        ("my-air", true),
+        (longest.as_str(), true),
+        (&"a".repeat(MAX_NAME_CHARS + 1), false),
+        (&"a".repeat(3_907), false),
+        ("", false),
+        (" my-air", false),
+        ("my\nair", false),
+        ("my\u{202E}air", false),
+        ("my\u{2066}air", false),
+        ("my\u{7f}air", false),
+    ];
+    for (name, reads) in cases {
+        assert_eq!(readable_name(name), reads, "{name:?}");
+        let want = reads.then_some(name);
+        let value = json!(name);
+        assert_eq!(name_text(Some(&value)).as_deref(), want, "{name:?}");
+        let value = json!({ "name": name, "kind": "mac" });
+        let label = shown_label(&value).unwrap();
+        assert_eq!(label.name.as_deref(), want, "{name:?}");
+        assert_eq!(label.kind.as_deref(), Some("mac"));
+    }
+}

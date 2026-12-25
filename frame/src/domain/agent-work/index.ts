@@ -1,6 +1,7 @@
 export * as agentWork from "./agent-work";
 export {
   computerName,
+  keysEndedText,
   keysSuggestionWords,
   kindWord,
   laterLine,

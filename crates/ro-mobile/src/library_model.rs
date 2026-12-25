@@ -1909,6 +1909,7 @@ impl LibraryModel {
                 .map(|device| DeviceTabs {
                     id: device.id.clone(),
                     name: device.name.clone(),
+                    calls_itself: !device.given,
                     kind: device.kind.clone(),
                     last_seen: device.last_seen,
                     tabs: device

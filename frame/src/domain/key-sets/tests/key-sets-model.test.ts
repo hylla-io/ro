@@ -4,13 +4,17 @@ import type { KeySetView } from "$shared/ipc/bindings";
 import {
   faultText,
   inputs,
+  keyFieldText,
   madeOnText,
+  modelsChangedText,
   needsYesText,
   onlyText,
   removedWords,
   roomsText,
+  seen,
   serverChangedText,
   standingText,
+  stillThere,
   withChange,
   withProvider,
   withoutProvider,
@@ -28,6 +32,7 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
         key_here: true,
         server_changed: false,
         needs_yes: false,
+        models_changed: false,
       },
       {
         provider: "compatible",
@@ -36,6 +41,7 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
         key_here: false,
         server_changed: false,
         needs_yes: false,
+        models_changed: false,
       },
     ],
     standing: { kind: "here" },
@@ -44,6 +50,7 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
     rooms: [],
     made_on: null,
     editable: true,
+    changed_by: null,
     ...overrides,
   };
 }
@@ -97,6 +104,52 @@ describe("key sets in words", () => {
       label: "Use the server https://gateway.example/v1/alice for Work keys on this computer",
       server: "https://gateway.example/v1/alice",
     });
+  });
+
+  it("asks for a yes to models another computer changed, and names it", () => {
+    const provider = { models_changed: true, models: ["m1", "m2"] };
+    const by = (changed_by: KeySetView["changed_by"], models = provider.models) =>
+      modelsChangedText(set({ changed_by }), { ...provider, models })?.line;
+    expect(modelsChangedText(set(), { ...provider, models_changed: false })).toBeNull();
+    expect(by(gave("my-air"))).toBe(
+      "my-air changed the models of Work keys to m1 and m2. Use them?",
+    );
+    expect(by(claims(""))).toBe(
+      "Another computer changed the models of Work keys to m1 and m2. Use them?",
+    );
+    expect(by(null)).toBe("The models of Work keys changed to m1 and m2. Use them?");
+    expect(by(gave("my-air"), [])).toBe(
+      "my-air changed Work keys to the provider's usual model. Use it?",
+    );
+    expect(by(null, [])).toBe("Work keys now uses the provider's usual model. Use it?");
+    expect(modelsChangedText(set(), provider)?.label).toBe(
+      "Use the models m1 and m2 for Work keys on this computer",
+    );
+  });
+
+  it("names the key field by the address the key goes to", () => {
+    expect(keyFieldText("Work keys", "OpenAI", null)).toBe("OpenAI key for Work keys");
+    expect(keyFieldText("Work keys", "Own server", "https://llm.example.com/v1")).toBe(
+      "Key for https://llm.example.com/v1, in Work keys",
+    );
+  });
+
+  it("finds a row only while it shows what its person saw", () => {
+    const now = set();
+    const saw = seen(now, now.providers[0]!);
+    expect(stillThere([now], saw)?.provider).toBe(now.providers[0]);
+    const row = (change: object) =>
+      set({ providers: [{ ...now.providers[0]!, ...change }, now.providers[1]!] });
+    expect(stillThere([row({ key_here: false })], saw)).not.toBeNull();
+    const moved = [
+      [],
+      [set({ id: "s2" })],
+      [set({ providers: [] })],
+      [row({ endpoint: "https://evil.example" })],
+      [row({ models: ["gpt-y", "gpt-x"] })],
+      [row({ models: ["gpt-x"] })],
+    ];
+    for (const sets of moved) expect(stillThere(sets, saw)).toBeNull();
   });
 
   it("says where a set this computer only uses is changed", () => {

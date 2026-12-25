@@ -63,6 +63,70 @@ export function needsYesText(
   };
 }
 
+/** The models another computer gave a set after a key was typed for it here,
+ *  in a question, with the name of the button that allows exactly those; null
+ *  when nothing changed. "my-air changed the models of Work to llama. Use
+ *  them?" */
+export function modelsChangedText(
+  set: Pick<KeySetView, "name" | "changed_by">,
+  provider: Pick<KeySetProviderView, "models_changed" | "models">,
+): { line: string; label: string } | null {
+  if (!provider.models_changed) return null;
+  const name = setName(set.name);
+  const by = set.changed_by && computer(set.changed_by);
+  if (provider.models.length === 0)
+    return {
+      line: by
+        ? m.key_sets_models_changed_usual({ by, name })
+        : m.key_sets_models_changed_usual_unnamed({ name }),
+      label: m.key_sets_use_models_label_usual({ name }),
+    };
+  const models = list().format(provider.models);
+  return {
+    line: by
+      ? m.key_sets_models_changed({ by, name, models })
+      : m.key_sets_models_changed_unnamed({ name, models }),
+    label: m.key_sets_use_models_label({ name, models }),
+  };
+}
+
+/** The name of the field a key is typed in: with the address it goes to, where
+ *  the set names one. */
+export function keyFieldText(name: string, provider: string, server: string | null): string {
+  return server
+    ? m.key_sets_key_field_server({ server, name })
+    : m.key_sets_key_field({ provider, name });
+}
+
+/** What a row showed when its person began to type a key or read a question. */
+export type Seen = {
+  set: string;
+  provider: WorkModelProvider;
+  server: string | null;
+  models: string[];
+};
+
+export const seen = (set: KeySetView, provider: KeySetProviderView): Seen => ({
+  set: set.id,
+  provider: provider.provider,
+  server: provider.endpoint,
+  models: [...provider.models],
+});
+
+/** The provider's row in `sets`, while it still shows what `saw` holds. */
+export function stillThere(
+  sets: readonly KeySetView[],
+  saw: Seen,
+): { set: KeySetView; provider: KeySetProviderView } | null {
+  const set = sets.find((each) => each.id === saw.set);
+  const provider = set?.providers.find((each) => each.provider === saw.provider);
+  if (!set || !provider || provider.endpoint !== saw.server) return null;
+  const same =
+    provider.models.length === saw.models.length &&
+    provider.models.every((model, at) => model === saw.models[at]);
+  return same ? { set, provider } : null;
+}
+
 /** Where a set this computer only uses is changed; null for one it may
  *  change. "Made on my-air. Change it there." */
 export function madeOnText(set: Pick<KeySetView, "made_on" | "editable">): string | null {

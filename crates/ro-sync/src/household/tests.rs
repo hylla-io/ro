@@ -1120,7 +1120,7 @@ mod loopback {
         let air = Sidecar::open(air_dir.path()).unwrap();
         let (air_device, linked) = ask(&studio, "Air");
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[], &mut || true).unwrap(),
             JoinCheck::Waiting
         );
         assert!(air.kept_links().unwrap().is_empty(), "nothing kept before");
@@ -1129,7 +1129,7 @@ mod loopback {
             .approve(&air_device, auth::now_unix())
             .unwrap();
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[], &mut || true).unwrap(),
             JoinCheck::Joined {
                 name: Some("Studio Mac".into())
             }
@@ -1157,9 +1157,11 @@ mod loopback {
         .unwrap() else {
             panic!("the library still syncs");
         };
+        // Its person linked it as "Air", which it also calls itself.
         assert!(devices
             .iter()
-            .any(|device| device.name == "Air" && device.kind == "Mac"));
+            .any(|device| device.name == "Air" && device.kind == "Mac" && device.given));
+        assert!(!devices[0].given, "Studio's name for itself is its claim");
 
         // Studio hears from Air at each exchange, so Air reads as awake there.
         studio.sidecar.record_contact(&air_device, 1, None).unwrap();
@@ -1208,6 +1210,7 @@ mod loopback {
                 claimed: vec!["Air".into()],
                 keys: None,
                 keys_on: Vec::new(),
+                keys_state: None,
             }]
         );
 
@@ -1230,7 +1233,7 @@ mod loopback {
         let (air_device, linked) = ask(&old, "Air");
         old.sidecar.approve(&air_device, auth::now_unix()).unwrap();
         assert!(matches!(
-            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[], &mut || true).unwrap(),
             JoinCheck::OldVersion { .. }
         ));
         assert!(air.kept_links().unwrap().is_empty());
@@ -1239,7 +1242,7 @@ mod loopback {
         let (refused, linked) = ask(&studio, "Mini");
         studio.sidecar.cancel_link(&refused).unwrap();
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[], &mut || true).unwrap(),
             JoinCheck::Refused
         );
     }
@@ -1384,7 +1387,7 @@ mod loopback {
             .sidecar
             .approve(&air_device, auth::now_unix())
             .unwrap();
-        check_join(&air, &linked, auth::now_unix(), &[]).unwrap();
+        check_join(&air, &linked, auth::now_unix(), &[], &mut || true).unwrap();
         let clock = hushall::SystemClock::new();
         exchange_all(&air, &me("Air"), &clock).unwrap();
         let (link, kept) = phone_on(&studio);
@@ -2415,7 +2418,7 @@ fn a_computer_in_a_group_leaves_it_before_it_joins_another() {
         );
         for agreed in [vec![], vec![pair.studio_id().to_string()]] {
             assert_eq!(
-                check_join(&pair.air, &link, NOW, &agreed).unwrap(),
+                check_join(&pair.air, &link, NOW, &agreed, &mut || true).unwrap(),
                 JoinCheck::LeaveFirst,
                 "{when}, agreed {agreed:?}"
             );
@@ -2621,7 +2624,7 @@ fn the_first_computer_joins_no_other_unless_its_person_agrees_the_group_ends() {
     .unwrap();
     assert_eq!(group_a_join_ends(&pair.studio).unwrap(), [pair.air_id()]);
     assert_eq!(
-        check_join(&pair.studio, &link, NOW, &[]).unwrap(),
+        check_join(&pair.studio, &link, NOW, &[], &mut || true).unwrap(),
         JoinCheck::EndsGroup
     );
     // The yes is for the devices it was asked about, no more and no fewer.
@@ -2643,7 +2646,7 @@ fn the_first_computer_joins_no_other_unless_its_person_agrees_the_group_ends() {
     let phone = pair.phone("iPhone");
     phone_call(&pair, &phone, &fresh()).unwrap();
     assert_eq!(
-        check_join(&pair.studio, &link, NOW, &[air]).unwrap(),
+        check_join(&pair.studio, &link, NOW, &[air], &mut || true).unwrap(),
         JoinCheck::EndsGroup
     );
     // Nothing ends on a computer that is not first, or a first one alone.
@@ -2651,6 +2654,137 @@ fn the_first_computer_joins_no_other_unless_its_person_agrees_the_group_ends() {
     assert!(group_a_join_ends(&Sidecar::in_memory().unwrap())
         .unwrap()
         .is_empty());
+}
+
+/// What the other computer says to a request it allowed.
+fn allowed() -> wire::Hello {
+    wire::Hello {
+        wire: wire::WIRE_VERSION,
+        mac_id: "other".into(),
+        profile: None,
+        features: [
+            FEATURE_HOUSEHOLD,
+            FEATURE_HOUSEHOLD_SIGNED,
+            FEATURE_HOUSEHOLD_FIRST,
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        name: None,
+        kind: None,
+        role: None,
+    }
+}
+
+/// Round nine, finding 4: the group is checked again once the other computer
+/// answered. A phone admitted while it was asked is a device the person was
+/// not shown: they are asked again and nothing is kept. So when they pressed
+/// Cancel meanwhile.
+#[test]
+fn a_join_is_checked_again_after_the_other_computer_answered() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let studio = &pair.studio;
+    let link = PairingLink::new(
+        "other".into(),
+        "device".into(),
+        None,
+        vec!["100.64.0.1".parse().unwrap()],
+        crate::DEFAULT_PORT,
+        &[7u8; 32],
+    )
+    .unwrap();
+    let agreed = [pair.air_id().to_string()];
+    let phone = pair.phone("iPhone");
+    let signer = fresh();
+    let mut claimed = 0;
+    let mut claim = || {
+        claimed += 1;
+        true
+    };
+    let check = check_join_by(studio, &link, NOW, &agreed, &mut claim, &mut || {
+        phone_call(&pair, &phone, &signer).unwrap();
+        Ok(allowed())
+    });
+    assert_eq!(check.unwrap(), JoinCheck::EndsGroup);
+    assert_eq!(claimed, 0, "the request still waits");
+    assert!(studio.kept_links().unwrap().is_empty());
+    assert!(read(studio).unwrap().is_member(signer.id()));
+
+    // Agreed again for both, and cancelled while the other was asked.
+    let agreed = [agreed[0].clone(), signer.id().to_string()];
+    let check = check_join_by(studio, &link, NOW, &agreed, &mut || false, &mut || {
+        Ok(allowed())
+    });
+    assert_eq!(check.unwrap(), JoinCheck::Cancelled);
+    assert!(studio.kept_links().unwrap().is_empty());
+    assert!(read(studio).unwrap().is_first(&pair.studio_id()));
+    let check = check_join_by(studio, &link, NOW, &agreed, &mut || true, &mut || {
+        Ok(allowed())
+    });
+    assert_eq!(check.unwrap(), JoinCheck::Joined { name: None });
+    assert_eq!(studio.kept_links().unwrap().len(), 1);
+}
+
+/// Round nine, finding 2: a name no person should read (too long, one that
+/// turns the text around it, two lines) is no name, for every reader of the
+/// household: the lists, the questions, who left, and the phone.
+#[test]
+fn a_name_that_does_not_read_is_no_name_everywhere() {
+    for bad in ["a".repeat(3_907), "my-mac\u{202E}".into(), "my\nmac".into()] {
+        let pair = pair();
+        let studio = &pair.studio;
+        assert_eq!(pair.exchange(), Reach::Ok);
+        let air = signer_of(&pair.air);
+        let record = read(studio)
+            .unwrap()
+            .write_as(
+                &air,
+                &mut hushall::Hlc::default(),
+                NOW_MS + 60_000,
+                Key::Device(air.id().clone(), DeviceField::Name),
+                json!(bad),
+            )
+            .unwrap();
+        Store::keep(studio, &[record]).unwrap();
+        let household = read(studio).unwrap();
+        assert_eq!(household.device(air.id()).unwrap().name, None);
+        assert!(!vouched(&household, &pair.studio_id(), air.id()));
+        let computers = agent_work::computers(&household, &pair.studio_id(), &me("Studio"));
+        assert!(computers
+            .iter()
+            .any(|each| !each.this && each.name.is_none()));
+        assert_eq!(linked_computers(studio).unwrap()[&pair.air_device].0, None);
+        // The phone reads its own copy the same way.
+        let phone = phone::PhoneHousehold {
+            records: household
+                .records()
+                .map(|record| serde_json::to_value(record).unwrap())
+                .collect(),
+            root: household.trust().root.clone(),
+            ..phone::PhoneHousehold::default()
+        };
+        let listed = phone.devices();
+        let row = listed
+            .iter()
+            .find(|device| device.id == air.id().as_str())
+            .unwrap();
+        assert_eq!((row.name.as_deref(), row.calls_itself), (None, false));
+        // This computer still shows the name it linked it under.
+        assert_eq!(
+            named(studio, &household, &pair.studio_id(), air.id()),
+            (Some("Air".into()), true)
+        );
+        remove(studio, &me("Studio"), &pair.air_device, &pair.studio_clock).unwrap();
+        assert!(gone(studio).unwrap().iter().all(|gone| gone.name.is_none()));
+        // A computer whose own system name does not read says none, and does
+        // not write it again at every round.
+        let own = Me {
+            name: bad.clone(),
+            kind: "mac".into(),
+        };
+        let mut member = Member::new(pair.studio_id(), read(studio).unwrap());
+        assert!(tend(&mut member, &pair.studio_clock, &own).is_empty());
+    }
 }
 
 /// Two computers that joined each other both ways, before there was one

@@ -469,12 +469,20 @@ pub struct RoomRunsOn {
     /// The computers to try, in order, by name, for "order".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,
-    /// The name of the room's key set; None: each computer's own keys.
+    /// The name of the room's key set; None: each computer's own keys,
+    /// unless `keys_state` says otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<String>,
     /// The computers that hold that set's keys, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys_on: Vec<String>,
+    /// More about the room's keys: "ended" (its key set ended, so its work
+    /// waits for another choice), "unnamed" (it uses a key set whose name
+    /// does not read) or "holder-unnamed" (only a computer whose name does not
+    /// read holds the keys). Absent otherwise, and from builds before it; a word
+    /// this build does not know is shown as nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_state: Option<String>,
     /// Those of these names the answering computer did not give: what a
     /// computer calls itself, or what another computer called its key set.
     /// Absent from builds before it.
@@ -497,6 +505,10 @@ impl RoomRunsOn {
                 .keys
                 .as_deref()
                 .is_none_or(crate::identity::readable_name)
+            && self
+                .keys_state
+                .as_deref()
+                .is_none_or(crate::identity::valid_word)
             && self.keys_on.len() <= crate::sidecar::MAX_DEVICES
             && self
                 .keys_on
@@ -1523,6 +1535,7 @@ mod tests {
             order: vec!["my-air".into()],
             keys: Some("Work keys".into()),
             keys_on: vec!["my-mac".into()],
+            keys_state: Some("ended".into()),
             claimed: vec!["my-air".into()],
         };
         let with = StateResponse {
@@ -1577,6 +1590,10 @@ mod tests {
             },
             RoomRunsOn {
                 keys: Some("Work\nkeys".into()),
+                ..runs.clone()
+            },
+            RoomRunsOn {
+                keys_state: Some("Two words".into()),
                 ..runs.clone()
             },
             RoomRunsOn {

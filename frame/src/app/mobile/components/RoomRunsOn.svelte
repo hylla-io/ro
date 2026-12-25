@@ -16,13 +16,16 @@
   const device = (name: string) => (claimed.has(name) ? copy.claimedDevice(name) : name);
   const on = $derived(device(runs.on));
   const ifOff = $derived(copy.runsOnIfOff(on, runs.fallback, (runs.order ?? []).map(device)));
-  const keys = $derived(
-    runs.keys &&
-      copy.keysOf(
-        claimed.has(runs.keys) ? copy.claimedSet(runs.keys) : runs.keys,
-        (runs.keys_on ?? []).map(device),
-      ),
-  );
+  const holders = $derived((runs.keys_on ?? []).map(device));
+  const keys = $derived.by(() => {
+    if (runs.keys_state === "ended") return copy.keysEnded;
+    if (runs.keys_state === "unnamed") return copy.keysUnnamed(holders);
+    if (!runs.keys) return null;
+    const set = claimed.has(runs.keys) ? copy.claimedSet(runs.keys) : runs.keys;
+    return runs.keys_state === "holder-unnamed"
+      ? copy.keysHolderUnnamed(set)
+      : copy.keysOf(set, holders);
+  });
 </script>
 
 <section class="runs" aria-labelledby={`${uid}-title`}>

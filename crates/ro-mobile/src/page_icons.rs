@@ -475,6 +475,7 @@ mod tests {
             devices: vec![DeviceTabs {
                 id: "mac".into(),
                 name: "Mac".into(),
+                calls_itself: true,
                 kind: "Mac".into(),
                 last_seen: None,
                 tabs: vec![

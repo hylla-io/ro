@@ -5,6 +5,7 @@
   import {
     agentWork,
     computerName,
+    keysEndedText,
     keysSuggestionWords,
     laterLine,
     moved,
@@ -20,7 +21,8 @@
 
   /*
    * A room's agent work: the computer that runs it and where it goes when
-   * that computer is off. Shown only where there is more than one computer.
+   * that computer is off. Shown only where there is more than one computer;
+   * its keys also on a computer that is alone, when the room's key set ended.
    * Each choice is kept at once as a household record, so Escape in the
    * editor does not undo it, as with sign-ins.
    */
@@ -37,8 +39,11 @@
   let room = $state.raw<RoomAgentWork | null>(null);
   let runner = $state<string | undefined>();
   let fallbackKind = $state<FallbackKind>("usual");
-  // The room's key set by id; "" is this computer's keys.
-  let keyChoice = $state("");
+  // The room's key set by id; "" is this computer's keys; null is none yet,
+  // while the one it had ended.
+  let keyChoice = $state<string | null>("");
+  // The room's key set ended while this showed: its choice stays in view.
+  let keysEnded = $state(false);
   let failed = $state(false);
   // A move said aloud: where the computer is now.
   let said = $state("");
@@ -53,6 +58,10 @@
     runner = shownRunner(next);
     fallbackKind = next.fallback.kind;
     keyChoice = next.key_sets.some((set) => set.id === next.key_set) ? (next.key_set ?? "") : "";
+    if (next.keys_ended) {
+      keyChoice = null;
+      keysEnded = true;
+    }
   }
 
   async function read() {
@@ -137,9 +146,11 @@
     pickKeys(suggestion.set);
     await chain;
     await tick();
-    keyRadios[keyChoice]?.focus();
+    keyRadios[keyChoice ?? ""]?.focus();
   }
 
+  const endedText = $derived(room ? keysEndedText(room) : null);
+  const many = $derived(shows(room?.computers));
   const chosenSet = $derived(room?.key_sets.find((set) => set.id === keyChoice) ?? null);
 
   function pickFallback(kind: FallbackKind) {
@@ -171,104 +182,106 @@
   }
 </script>
 
-{#if room && shows(room.computers)}
+{#if room && (many || keysEnded)}
   <section class="agent" aria-labelledby={`${uid}-title`}>
     <h3 id={`${uid}-title`} class="agent-title">
       {fresh && !room.runner ? m.agent_work_setup_question() : m.agent_work_title()}
     </h3>
 
-    <fieldset class="choices">
-      <legend class="group-head">{m.agent_work_runs_on()}</legend>
-      {#each room.computers as computer (computer.id)}
-        <label class="choice">
-          <input
-            type="radio"
-            name={`${uid}-runner`}
-            value={computer.id}
-            bind:group={runner}
-            bind:this={runnerRadios[computer.id]}
-            onchange={() => pickRunner(computer.id)}
-          />
-          <span>{rowText(computer)}</span>
-        </label>
-      {/each}
-    </fieldset>
-
-    {#if suggested}
-      <div class="suggestion">
-        <p class="group-help">{suggested.line}</p>
-        <Button
-          size="compact"
-          variant="ghost"
-          aria-label={suggested.label}
-          onclick={() => void takeSuggestion()}
-        >
-          {m.agent_work_use_suggestion()}
-        </Button>
-      </div>
-    {/if}
-
-    <fieldset class="choices">
-      <legend class="group-head">{m.agent_work_if_off({ name: runnerName })}</legend>
-      {#each FALLBACKS as option (option.kind)}
-        <label class="choice">
-          <input
-            type="radio"
-            name={`${uid}-fallback`}
-            value={option.kind}
-            bind:group={fallbackKind}
-            onchange={() => pickFallback(option.kind)}
-          />
-          <span>{option.label()}</span>
-        </label>
-      {/each}
-    </fieldset>
-
-    {#if fallbackKind === "order"}
-      <ol class="order" aria-label={m.agent_work_fallback_order()}>
-        {#each rows as computer (computer.id)}
-          {@const at = ordered.indexOf(computer.id)}
-          {@const name = computerName(computer)}
-          <li class="order-row">
-            <label class="choice">
-              <input
-                type="checkbox"
-                checked={at >= 0}
-                onchange={(event) => toggle(computer.id, event.currentTarget.checked)}
-              />
-              <span>{m.agent_work_try({ name })}</span>
-            </label>
-            {#if at >= 0}
-              <span class="order-moves">
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  aria-label={m.agent_work_move_up_label({ name })}
-                  disabled={at === 0}
-                  bind:ref={moveButtons[`${computer.id}-up`]}
-                  onclick={() => void move(computer, at, -1)}
-                >
-                  {m.agent_work_move_up()}
-                </Button>
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  aria-label={m.agent_work_move_down_label({ name })}
-                  disabled={at === ordered.length - 1}
-                  bind:ref={moveButtons[`${computer.id}-down`]}
-                  onclick={() => void move(computer, at, 1)}
-                >
-                  {m.agent_work_move_down()}
-                </Button>
-              </span>
-            {/if}
-          </li>
+    {#if many}<fieldset class="choices">
+        <legend class="group-head">{m.agent_work_runs_on()}</legend>
+        {#each room.computers as computer (computer.id)}
+          <label class="choice">
+            <input
+              type="radio"
+              name={`${uid}-runner`}
+              value={computer.id}
+              bind:group={runner}
+              bind:this={runnerRadios[computer.id]}
+              onchange={() => pickRunner(computer.id)}
+            />
+            <span>{rowText(computer)}</span>
+          </label>
         {/each}
-      </ol>
-    {/if}
+      </fieldset>
 
-    {#if room.key_sets.length > 0}
+      {#if suggested}
+        <div class="suggestion">
+          <p class="group-help">{suggested.line}</p>
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-label={suggested.label}
+            onclick={() => void takeSuggestion()}
+          >
+            {m.agent_work_use_suggestion()}
+          </Button>
+        </div>
+      {/if}
+
       <fieldset class="choices">
+        <legend class="group-head">{m.agent_work_if_off({ name: runnerName })}</legend>
+        {#each FALLBACKS as option (option.kind)}
+          <label class="choice">
+            <input
+              type="radio"
+              name={`${uid}-fallback`}
+              value={option.kind}
+              bind:group={fallbackKind}
+              onchange={() => pickFallback(option.kind)}
+            />
+            <span>{option.label()}</span>
+          </label>
+        {/each}
+      </fieldset>
+
+      {#if fallbackKind === "order"}
+        <ol class="order" aria-label={m.agent_work_fallback_order()}>
+          {#each rows as computer (computer.id)}
+            {@const at = ordered.indexOf(computer.id)}
+            {@const name = computerName(computer)}
+            <li class="order-row">
+              <label class="choice">
+                <input
+                  type="checkbox"
+                  checked={at >= 0}
+                  onchange={(event) => toggle(computer.id, event.currentTarget.checked)}
+                />
+                <span>{m.agent_work_try({ name })}</span>
+              </label>
+              {#if at >= 0}
+                <span class="order-moves">
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    aria-label={m.agent_work_move_up_label({ name })}
+                    disabled={at === 0}
+                    bind:ref={moveButtons[`${computer.id}-up`]}
+                    onclick={() => void move(computer, at, -1)}
+                  >
+                    {m.agent_work_move_up()}
+                  </Button>
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    aria-label={m.agent_work_move_down_label({ name })}
+                    disabled={at === ordered.length - 1}
+                    bind:ref={moveButtons[`${computer.id}-down`]}
+                    onclick={() => void move(computer, at, 1)}
+                  >
+                    {m.agent_work_move_down()}
+                  </Button>
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {/if}{/if}
+
+    {#if room.key_sets.length > 0 || keysEnded}
+      <!-- Always here with the choice, so the reason is heard when it comes. -->
+      <p id={`${uid}-keys-ended`} class="agent-now" aria-live="polite">{endedText ?? ""}</p>
+      <fieldset class="choices" aria-describedby={endedText ? `${uid}-keys-ended` : undefined}>
         <legend class="group-head">{m.agent_work_keys()}</legend>
         <label class="choice">
           <input
@@ -322,6 +335,8 @@
           })}
           {m.agent_work_keys_later()}
         </p>
+      {:else if endedText}
+        <p class="group-help">{m.agent_work_keys_later()}</p>
       {/if}
     {:else}
       <p class="group-help">{m.agent_work_keys_only_this()}</p>

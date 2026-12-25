@@ -19,7 +19,17 @@ const native = vi.hoisted(() => ({
         set: string,
         provider: string,
         server: string | null,
+        models: string[],
         secret: string,
+      ) => Promise<KeySetsStatus | null>
+    >(),
+  useModels:
+    vi.fn<
+      (
+        set: string,
+        provider: string,
+        server: string | null,
+        models: string[],
       ) => Promise<KeySetsStatus | null>
     >(),
   clearKey: vi.fn<(set: string, provider: string) => Promise<KeySetsStatus | null>>(),
@@ -50,6 +60,7 @@ function workKeys(overrides: Partial<KeySetView> = {}): KeySetView {
         key_here: false,
         server_changed: false,
         needs_yes: false,
+        models_changed: false,
       },
     ],
     standing: { kind: "on", names: [gave("my-studio")] },
@@ -58,12 +69,21 @@ function workKeys(overrides: Partial<KeySetView> = {}): KeySetView {
     rooms: ["r1"],
     made_on: null,
     editable: true,
+    changed_by: null,
     ...overrides,
   };
 }
 
 function status(sets: KeySetView[], overrides: Partial<KeySetsStatus> = {}): KeySetsStatus {
-  return { shows: true, can_keep: true, sets, removed_here: [], fault: null, ...overrides };
+  return {
+    shows: true,
+    alone: false,
+    can_keep: true,
+    sets,
+    removed_here: [],
+    fault: null,
+    ...overrides,
+  };
 }
 
 afterEach(() => {
@@ -71,7 +91,7 @@ afterEach(() => {
 });
 
 test("with one computer no key set shows", async () => {
-  native.status.mockResolvedValue(status([], { shows: false }));
+  native.status.mockResolvedValue(status([], { shows: false, alone: true }));
   const screen = await render(KeySetsGroup);
   await expect.poll(() => native.status.mock.calls.length).toBe(1);
   expect(screen.container.textContent?.trim()).toBe("");
@@ -139,7 +159,9 @@ test("removing a set rooms use asks first and names the rooms", async () => {
   await expect.element(dialog).toBeVisible();
   await expect
     .element(
-      dialog.getByText("Rooms that use it: Work. They will use each computer's own keys instead."),
+      dialog.getByText(
+        "Rooms that use it: Work. Their agent work waits until you choose other keys for them.",
+      ),
     )
     .toBeVisible();
   expect(native.remove).not.toHaveBeenCalled();
@@ -162,6 +184,7 @@ test("a key typed for a set goes to native once and never stays on the page", as
             key_here: true,
             server_changed: false,
             needs_yes: false,
+            models_changed: false,
           },
         ],
       }),
@@ -178,7 +201,7 @@ test("a key typed for a set goes to native once and never stays on the page", as
   await expect.element(field).toHaveFocus();
   await expect.element(field).toHaveAttribute("type", "password");
   await userEvent.keyboard(`${SECRET}{Enter}`);
-  expect(native.enterKey).toHaveBeenCalledWith("s1", "open_ai", null, SECRET);
+  expect(native.enterKey).toHaveBeenCalledWith("s1", "open_ai", null, ["gpt-x"], SECRET);
   await expect.element(page.getByText("OpenAI key saved on this computer.")).toBeInTheDocument();
   await expect.element(page.getByText("Keys are on this computer.")).toBeVisible();
   await expect.element(page.getByText("Key saved on this computer", { exact: true })).toBeVisible();
@@ -245,6 +268,7 @@ test("a key typed for a server the set no longer names says so, and can be typed
           key_here: false,
           server_changed: true,
           needs_yes: false,
+          models_changed: false,
         },
       ],
     });
@@ -271,6 +295,7 @@ test("a key typed for a server the set no longer names says so, and can be typed
     "s1",
     "compatible",
     "https://example.ts.net/v1",
+    ["llama"],
     SECRET,
   );
 });
@@ -286,6 +311,7 @@ test("a server named on another computer waits until this person allows it", asy
           key_here: false,
           server_changed: false,
           needs_yes,
+          models_changed: false,
         },
       ],
     });
@@ -330,6 +356,7 @@ test("a key whose set now uses the provider's own service says the server change
             key_here: false,
             server_changed: true,
             needs_yes: false,
+            models_changed: false,
           },
         ],
       }),
@@ -357,6 +384,7 @@ test("a set another computer made is read here, used and given a key, and never 
             key_here: false,
             server_changed: false,
             needs_yes: false,
+            models_changed: false,
           },
         ],
       }),
@@ -386,6 +414,7 @@ test("a set another computer made is read here, used and given a key, and never 
     "s1",
     "compatible",
     "https://llm.example.com/v1",
+    ["llama"],
     SECRET,
   );
   await expect
@@ -481,4 +510,158 @@ test("a removal this computer may not make, and a full computer, are refused in 
     .toHaveTextContent(
       "This computer keeps as many key set changes as it may. The change was not saved.",
     );
+});
+
+const LLM = "https://llm.example.com/v1";
+
+/** my-air's set with one server, as it stands now. */
+function served(
+  overrides: Partial<KeySetView["providers"][number]> = {},
+  set: Partial<KeySetView> = {},
+): KeySetView {
+  return workKeys({
+    providers: [
+      {
+        provider: "compatible",
+        endpoint: LLM,
+        models: ["llama"],
+        key_here: false,
+        server_changed: false,
+        needs_yes: false,
+        models_changed: false,
+        ...overrides,
+      },
+    ],
+    ...set,
+  });
+}
+
+/** Native changed and the window comes back to the front: the page rereads. */
+function reread(next: KeySetsStatus) {
+  native.status.mockResolvedValue(next);
+  window.dispatchEvent(new Event("focus"));
+}
+
+test("the key field is named by the whole address the key goes to", async () => {
+  native.status.mockResolvedValue(status([served()]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  await page.getByRole("button", { name: /^Enter the .* key for Work keys$/u }).click();
+  const field = page.getByLabelText(`Key for ${LLM}, in Work keys`);
+  await expect.element(field).toHaveFocus();
+  await expect.element(field).toHaveAttribute("type", "password");
+});
+
+test.each([
+  ["another address", served({ endpoint: "https://evil.example.com/v1" })],
+  ["other models", served({ models: ["dear"] })],
+  ["the set gone", null],
+])("a key form whose row changed closes, keeps nothing and says so: %s", async (_case, now) => {
+  native.status.mockResolvedValue(status([served()]));
+  const screen = await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  const enter = page.getByRole("button", { name: /^Enter the .* key for Work keys$/u });
+  await enter.click();
+  const field = page.getByLabelText(`Key for ${LLM}, in Work keys`);
+  await field.fill(SECRET);
+  // The same row again: the form and what was typed stay.
+  reread(status([served()]));
+  await expect.poll(() => native.status.mock.calls.length).toBe(2);
+  await expect.element(field).toHaveValue(SECRET);
+
+  reread(status(now ? [now] : []));
+  await expect.element(page.getByLabelText(/^Key for /u)).not.toBeInTheDocument();
+  const said = page.getByText(
+    "This key set changed while you typed the key. Nothing was saved. Check it, then start again.",
+  );
+  await expect.element(said).toBeVisible();
+  await expect.element(said).toHaveAttribute("role", "status");
+  await expect
+    .element(now ? enter : page.getByRole("button", { name: "Add a key set" }))
+    .toHaveFocus();
+  expect(native.enterKey).not.toHaveBeenCalled();
+  expect(screen.container.innerHTML).not.toContain(SECRET);
+  if (!now) return;
+  // A form opened again starts empty.
+  await enter.click();
+  await expect.element(page.getByLabelText(/^Key for /u)).toHaveValue("");
+});
+
+test("a server question that changes is asked again, and says so", async () => {
+  const other = "https://evil.example.com/v1";
+  native.status.mockResolvedValue(status([served({ needs_yes: true })]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  const allow = page.getByRole("button", { name: /^Use the server/u });
+  const first = allow.element() as HTMLElement;
+  first.focus();
+  reread(status([served({ needs_yes: true, endpoint: other })]));
+  const said = page.getByText(
+    "This question just changed. Read it again before you allow anything.",
+  );
+  await expect.element(said).toBeVisible();
+  await expect.element(said).toHaveAttribute("role", "status");
+  // The button the person was on is gone, not relabelled under their finger.
+  expect(first.isConnected).toBe(false);
+  await expect
+    .element(page.getByRole("button", { name: /^Enter the .* key for Work keys$/u }))
+    .toHaveFocus();
+  first.click();
+  expect(native.useServer).not.toHaveBeenCalled();
+  native.useServer.mockResolvedValue(status([served({ endpoint: other })]));
+  await allow.click();
+  expect(native.useServer).toHaveBeenCalledWith("s1", other, ["llama"]);
+});
+
+test("models another computer changed wait for one yes", async () => {
+  const air = { changed_by: gave("my-air") };
+  native.status.mockResolvedValue(
+    status([served({ models_changed: true, models: ["dear"] }, air)]),
+  );
+  native.useModels.mockResolvedValue(status([served({ key_here: true, models: ["dear"] }, air)]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  await expect
+    .element(page.getByText("my-air changed the models of Work keys to dear. Use them?"))
+    .toBeVisible();
+  // The key is still here, and can be removed or typed again.
+  await expect.element(page.getByText("Key saved on this computer")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Remove the .* key/u })).toBeVisible();
+  const use = page.getByRole("button", {
+    name: "Use the models dear for Work keys on this computer",
+  });
+  await expect.element(use).toHaveTextContent("Use these models");
+  (use.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(native.useModels).toHaveBeenCalledWith("s1", "compatible", LLM, ["dear"]);
+  await expect.element(use).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText("This computer can now use these models."))
+    .toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: /^Enter the .* key for Work keys$/u }))
+    .toHaveFocus();
+});
+
+test("alone after Start over: only the keys left behind show, until they are deleted", async () => {
+  const left = { id: "s9", name: null, by: null, how: "with_maker" as const };
+  native.status.mockResolvedValue(status([], { alone: true, removed_here: [left] }));
+  native.deleteKeys.mockResolvedValue(status([], { shows: false, alone: true }));
+  await render(KeySetsGroup);
+  await expect
+    .element(
+      page.getByText(
+        "The computer that made this key set is no longer in your group, so the set ended. Its keys are still stored here.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Add a key set" })).not.toBeInTheDocument();
+  await page
+    .getByRole("button", { name: "Delete the keys of a removed key set from this computer" })
+    .click();
+  expect(native.deleteKeys).toHaveBeenCalledWith("s9");
+  // Nothing is left to press: the words that say so take the focus.
+  const gone = page.getByText("Keys deleted from this computer.").first();
+  await expect.element(gone).toBeVisible();
+  await expect.element(gone).toHaveFocus();
 });

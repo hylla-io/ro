@@ -26,7 +26,7 @@ const SCHEMA_VERSION: i64 = 4;
 /// Devices one Mac may pair.
 pub const MAX_DEVICES: usize = 16;
 /// Characters of a device name.
-pub const MAX_DEVICE_NAME_CHARS: usize = 64;
+pub const MAX_DEVICE_NAME_CHARS: usize = hushall::MAX_NAME_CHARS;
 /// How long a new pairing waits for its device to ask, and then for the
 /// owner to approve it. Past it the pairing is refused and removed, so a code
 /// nobody scanned, a request nobody approved, or a code seen by someone else
@@ -993,13 +993,15 @@ impl Sidecar {
             let kind = kind.or_else(|| {
                 computer_kind.map(|kind| crate::household::model_word(&kind).to_owned())
             });
+            // A name the device gave itself is its claim, and the answer says
+            // which is which; the one it was linked under is this computer's.
             let name = computer_name
-                .filter(|name| crate::identity::readable_name(name))
                 .or_else(|| chosen.remove(&device.id))
-                .unwrap_or(device.name);
+                .unwrap_or_else(|| device.name.clone());
             // A row that no longer reads as tabs shows none.
             let tabs: Vec<PresenceTab> = serde_json::from_str(&tabs).unwrap_or_default();
             views.push(DeviceView {
+                given: name == device.name,
                 id: device.id,
                 name,
                 kind: kind.unwrap_or_else(|| DEFAULT_KIND.to_owned()),
@@ -1610,6 +1612,41 @@ impl Sidecar {
         self.meta(&set_key_server_key(set, provider))
     }
 
+    /// Notes the models of set `set`'s `provider` that this computer's person
+    /// saw when they typed its key here, or allowed since.
+    pub fn bind_set_models(
+        &self,
+        set: &str,
+        provider: &str,
+        models: &str,
+    ) -> Result<(), SidecarError> {
+        self.set_meta(&format!("{SET_KEY_MODELS}{set}:{provider}"), models)
+    }
+
+    /// The models noted with the key typed here; None for a key typed before
+    /// they were kept.
+    pub fn set_key_models(
+        &self,
+        set: &str,
+        provider: &str,
+    ) -> Result<Option<String>, SidecarError> {
+        self.meta(&format!("{SET_KEY_MODELS}{set}:{provider}"))
+    }
+
+    /// Forgets what the keys of set `set` were for, once its keys are gone.
+    pub fn forget_set_keys(&self, set: &str) -> Result<(), SidecarError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        for kind in [SET_KEY_SERVER, SET_KEY_MODELS] {
+            let start = format!("{kind}{set}:");
+            transaction.execute(
+                "DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1",
+                [start],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// The key sets this computer ever kept a key or a yes for, by id: a set
     /// whose maker is gone leaves no record in the household, and its keys
     /// are still here.
@@ -1890,6 +1927,8 @@ impl hushall::Store for Sidecar {
 
 /// The start of the meta key that keeps which server a set's key is for.
 const SET_KEY_SERVER: &str = "set_key_server:";
+/// The start of the meta key that keeps which models a set's key is for.
+const SET_KEY_MODELS: &str = "set_key_models:";
 
 fn set_key_server_key(set: &str, provider: &str) -> String {
     format!("{SET_KEY_SERVER}{set}:{provider}")
@@ -2556,9 +2595,10 @@ mod tests {
         assert_eq!(
             views
                 .iter()
-                .map(|view| (view.name.as_str(), view.kind.as_str()))
+                .map(|view| (view.name.as_str(), view.given, view.kind.as_str()))
                 .collect::<Vec<_>>(),
-            [("Pocket", "iPhone")]
+            [("Pocket", false, "iPhone")],
+            "the name it chose goes out as its own claim"
         );
         assert_eq!(sidecar.device_kinds().unwrap()[&phone], "iPhone");
         // A removed device's name goes with it; the computer's own stays.

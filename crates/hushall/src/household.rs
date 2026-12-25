@@ -67,6 +67,8 @@
 //!   ([`Refused::Budget`]): a device never loses its own records to them.
 //!   Only a writer that keeps more than they allow (a liar, or a later
 //!   build) loses its oldest.
+//! - A name that is not one line of visible text ([`readable_name`]) is kept
+//!   and passed on, and reads here as no name, wherever a device is named.
 //! - A value of the wrong shape under a data key is kept and passed on (a
 //!   later build may read it) but never read here. A value with a number
 //!   that is not whole is refused, so every build reads every value alike.
@@ -103,6 +105,8 @@ pub const MAX_LEDGER_RECORDS: usize = 1 + 4 * MAX_ADMITTED;
 /// Bytes of membership records, as JSON, a copy keeps and sends at most:
 /// [`MAX_LEDGER_RECORDS`] of at most 600 bytes each.
 pub const MAX_LEDGER_BYTES: usize = MAX_LEDGER_RECORDS * 600;
+/// Characters a device's name may take to be read ([`readable_name`]).
+pub const MAX_NAME_CHARS: usize = 64;
 /// Records under keys this build does not know ([`Key::Other`]) kept from
 /// one writer; its newest win.
 pub const MAX_OTHER_PER_WRITER: usize = 64;
@@ -423,6 +427,14 @@ fn strings(value: &Value) -> Option<Vec<String>> {
 fn label(value: &Value) -> Option<Label> {
     let label: Label = serde_json::from_value(value.clone()).ok()?;
     (label.name.is_some() || label.kind.is_some()).then_some(label)
+}
+
+/// The label a value holds, its name left out when it is not one to show
+/// ([`readable_name`]).
+fn shown_label(value: &Value) -> Option<Label> {
+    let mut label = label(value)?;
+    label.name = label.name.filter(|name| readable_name(name));
+    Some(label)
 }
 
 fn admit(value: &Value) -> Option<Admit> {
@@ -1279,7 +1291,7 @@ impl Household {
             .records
             .get(&Key::Device(device.clone(), DeviceField::Name))?
             .get(device)?;
-        field_text(Some(&record.value))
+        name_text(Some(&record.value))
     }
 
     /// What the first computer calls `device`, whether or not it belongs.
@@ -1289,7 +1301,7 @@ impl Household {
             .records
             .get(&Key::Device(device.clone(), DeviceField::Label))?
             .get(first)?;
-        label(&record.value)
+        shown_label(&record.value)
     }
 
     /// Makes an edit as `me` at wall time `now_ms` and keeps it, signed
@@ -1886,7 +1898,7 @@ impl Household {
                 };
                 Device {
                     id: id.clone(),
-                    name: field_text(field(DeviceField::Name)),
+                    name: name_text(field(DeviceField::Name)),
                     kind: self.admission(id).map(|admission| admission.kind.clone()),
                     abilities: field(DeviceField::Abilities)
                         .and_then(strings)
@@ -1896,7 +1908,7 @@ impl Household {
                     listen: field(DeviceField::Listen)
                         .and_then(strings)
                         .unwrap_or_default(),
-                    label: field(DeviceField::Label).and_then(label),
+                    label: field(DeviceField::Label).and_then(shown_label),
                 }
             })
             .collect()
@@ -2192,8 +2204,33 @@ fn json_text(value: &Value) -> String {
     value.to_string()
 }
 
-fn field_text(value: Option<&Value>) -> Option<String> {
-    value.and_then(Value::as_str).map(str::to_owned)
+/// The name a value holds, when it is one to show: the one place that
+/// decides it, for every reader of a device's name.
+fn name_text(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .filter(|name| readable_name(name))
+        .map(str::to_owned)
+}
+
+/// A character a name may not hold: a control character (a line break, a
+/// tab), a line or paragraph separator, or a mark that turns the direction
+/// of the text around it, which could make one name read as another.
+pub fn hidden_in_a_name(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{2028}' | '\u{2029}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// Whether a name another device sent can be shown: trimmed already, 1 to
+/// [`MAX_NAME_CHARS`] characters, one line of visible text.
+pub fn readable_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.chars().count() <= MAX_NAME_CHARS
+        && !name.chars().any(hidden_in_a_name)
 }
 
 #[cfg(test)]

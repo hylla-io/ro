@@ -51,6 +51,7 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     failed: false,
     full: false,
     key_set: null,
+    keys_ended: null,
     keys_suggestion: null,
     key_sets: [],
     rooms_full: null,
@@ -362,4 +363,63 @@ test("a room choice refused because this computer keeps as many as it may says s
     );
   // The reason is said once, not again as a bare failure.
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+});
+
+test.each([
+  ["removed", "This room's key set was removed."],
+  [
+    "with_maker",
+    "The computer that made this room's key set is no longer in your group, so the set ended.",
+  ],
+  ["lost", "This room's key set can no longer be used."],
+] as const)("a room whose key set ended waits and says why: %s", async (keys_ended, why) => {
+  const sets = [{ id: "s2", name: gave("Home keys"), standing: { kind: "here" as const } }];
+  native.room.mockResolvedValue(
+    room({ keys_ended, key_sets: sets, now: { kind: "keys_ended" as const } }),
+  );
+  native.setRoomKeys.mockResolvedValue(room({ key_sets: sets, key_set: "s2" }));
+  await render(AgentWorkFields, { space: "work" });
+  const line = page.getByText(
+    `${why} The room's agent work waits. Choose another key set, or this computer's keys.`,
+  );
+  await expect.element(line).toBeVisible();
+  await expect.element(line).toHaveAttribute("aria-live", "polite");
+  await expect.element(page.getByText("Waiting: this room's key set ended.")).toBeVisible();
+  // Neither way out is taken for the person.
+  const keys = page.getByRole("group", { name: "Keys" });
+  const own = keys.getByRole("radio", { name: "This computer's keys" });
+  await expect.element(own).not.toBeChecked();
+  await expect.element(keys.getByRole("radio", { name: "Home keys" })).not.toBeChecked();
+  await expect.element(keys).toHaveAccessibleDescription(new RegExp(why.slice(0, 20), "u"));
+  expect(native.setRoomKeys).not.toHaveBeenCalled();
+  // Keyboard: Tab reaches the choice, though none is made.
+  (page.getByRole("radio", { name: "Use my usual order" }).element() as HTMLElement).focus();
+  await pressTab();
+  await expect.element(own).toHaveFocus();
+  await keys.getByRole("radio", { name: "Home keys" }).click();
+  expect(native.setRoomKeys).toHaveBeenCalledWith("work", "s2");
+  await expect.element(line).not.toBeInTheDocument();
+  await expect.element(keys.getByRole("radio", { name: "Home keys" })).toBeChecked();
+});
+
+test("a computer that is alone can still give a room whose set ended its own keys", async () => {
+  native.room.mockResolvedValue(
+    room({ computers: [mac], keys_ended: "with_maker", now: { kind: "keys_ended" } }),
+  );
+  native.setRoomKeys.mockResolvedValue(room({ computers: [mac] }));
+  await render(AgentWorkFields, { space: "work" });
+  await expect
+    .element(
+      page.getByText(/The room's agent work waits until you choose this computer's keys\.$/u),
+    )
+    .toBeVisible();
+  await expect.element(page.getByRole("group", { name: "Runs on" })).not.toBeInTheDocument();
+  const own = page.getByRole("radio", { name: "This computer's keys" });
+  (own.element() as HTMLElement).focus();
+  await userEvent.keyboard(" ");
+  expect(native.setRoomKeys).toHaveBeenCalledWith("work", null);
+  // The choice stays in view, with the focus on it.
+  await expect.element(own).toBeChecked();
+  await expect.element(own).toHaveFocus();
+  await expect.element(page.getByText("Now: my-mac.")).toBeVisible();
 });

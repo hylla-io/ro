@@ -591,6 +591,8 @@ fn pending(join_id: &str) -> Option<(PairingLink, Vec<String>)> {
         .map(|join| (join.linked.clone(), join.agreed.clone()))
 }
 
+/// Takes join `join_id` out of the ones that wait: whoever does, the join
+/// that goes ahead or its person's Cancel, is the only one.
 fn end(join_id: &str) -> Option<PairingLink> {
     lock(&JOINS)
         .as_mut()
@@ -599,14 +601,33 @@ fn end(join_id: &str) -> Option<PairingLink> {
 }
 
 fn join_state(join_id: &str) -> SyncJoinState {
-    let (Some((linked, agreed)), Some(sidecar)) = (pending(join_id), sync_settings::sidecar())
-    else {
+    let Some(sidecar) = sync_settings::sidecar() else {
         return SyncJoinState::Gone;
     };
-    match household::check_join(&sidecar, &linked, ro_sync::auth::now_unix(), &agreed) {
+    join_state_by(join_id, &sidecar, |linked, agreed, claim| {
+        household::check_join(&sidecar, linked, ro_sync::auth::now_unix(), agreed, claim)
+    })
+}
+
+/// [`join_state`] with the join checked by `check`. The join is taken out
+/// just before its link is kept, so a Cancel pressed while the other
+/// computer is asked never ends in a join.
+fn join_state_by(
+    join_id: &str,
+    sidecar: &Sidecar,
+    check: impl FnOnce(
+        &PairingLink,
+        &[String],
+        &mut dyn FnMut() -> bool,
+    ) -> Result<JoinCheck, household::HouseholdError>,
+) -> SyncJoinState {
+    let Some((linked, agreed)) = pending(join_id) else {
+        return SyncJoinState::Gone;
+    };
+    match check(&linked, &agreed, &mut || end(join_id).is_some()) {
         Ok(JoinCheck::Waiting | JoinCheck::Unreachable) => SyncJoinState::Waiting,
+        Ok(JoinCheck::Cancelled) => SyncJoinState::Gone,
         Ok(JoinCheck::Joined { name }) => {
-            end(join_id);
             nudge();
             SyncJoinState::Joined {
                 name: name.map(ShownName::claimed),
@@ -618,7 +639,7 @@ fn join_state(join_id: &str) -> SyncJoinState {
                 name: name.map(ShownName::claimed),
             }
         }
-        Ok(JoinCheck::EndsGroup) => match ends_group(&sidecar) {
+        Ok(JoinCheck::EndsGroup) => match ends_group(sidecar) {
             Some(devices) => SyncJoinState::EndsGroup { devices },
             None => SyncJoinState::Waiting,
         },
@@ -1208,6 +1229,43 @@ mod tests {
         assert_eq!(sidecar.kept_links().unwrap().len(), 1);
         assert_eq!(first_answer(&sidecar, 2), SyncFirstAnswer::Waiting);
         assert_eq!(first_answer(&sidecar, 10_000), SyncFirstAnswer::Never);
+    }
+
+    /// Round nine, finding 4: Cancel while the other computer is asked takes
+    /// the join; the answer that comes after it joins nothing.
+    #[test]
+    fn a_cancel_during_the_ask_never_ends_in_a_join() {
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let join_id = "cancelled-while-asked";
+        let wait = || {
+            lock(&JOINS).get_or_insert_with(HashMap::new).insert(
+                join_id.into(),
+                PendingJoin {
+                    linked: kept(None, "", None).link,
+                    agreed: Vec::new(),
+                },
+            );
+        };
+        wait();
+        let state = join_state_by(join_id, &sidecar, |_, _, claim| {
+            assert!(end(join_id).is_some(), "its person pressed Cancel");
+            assert!(!claim());
+            Ok(JoinCheck::Cancelled)
+        });
+        assert_eq!(state, SyncJoinState::Gone);
+        // The join that takes the request first leaves Cancel nothing.
+        wait();
+        join_state_by(join_id, &sidecar, |_, _, claim| {
+            assert!(claim());
+            assert!(end(join_id).is_none());
+            Ok(JoinCheck::Waiting)
+        });
+        // The group changed meanwhile: asked again, and the request waits.
+        wait();
+        let state = join_state_by(join_id, &sidecar, |_, _, _| Ok(JoinCheck::EndsGroup));
+        assert!(matches!(state, SyncJoinState::EndsGroup { .. }));
+        assert!(end(join_id).is_some());
     }
 
     #[test]

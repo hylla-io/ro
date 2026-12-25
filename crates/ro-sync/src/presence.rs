@@ -90,6 +90,11 @@ impl Presence {
 pub struct DeviceView {
     pub id: String,
     pub name: String,
+    /// The person of the answering computer gave the name. Else, and from a
+    /// build that does not say, the device gave it itself: a list marks it as
+    /// the device's claim.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub given: bool,
     /// [`MAC_KIND`], or what a phone said it is ("iPhone", "iPad").
     pub kind: String,
     /// When the Mac last heard from it, in Unix seconds.
@@ -128,6 +133,25 @@ mod tests {
             space: None,
             active,
         }
+    }
+
+    /// A name is the device's own claim unless the answer says its person
+    /// gave it; a build from before says nothing.
+    #[test]
+    fn a_name_is_a_claim_unless_the_answer_says_it_was_given() {
+        let old = serde_json::json!({
+            "id": "device_1", "name": "Pocket", "kind": "iPhone",
+            "last_seen": 1, "tabs": [],
+        });
+        let read: DeviceView = serde_json::from_value(old).unwrap();
+        assert!(!read.given);
+        let said = serde_json::to_value(&read).unwrap();
+        assert!(said.get("given").is_none(), "left out when it is a claim");
+        let given = DeviceView {
+            given: true,
+            ..read
+        };
+        assert_eq!(serde_json::to_value(&given).unwrap()["given"], true);
     }
 
     #[test]

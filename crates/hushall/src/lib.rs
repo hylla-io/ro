@@ -46,12 +46,12 @@ pub use choose::{choose, Ask, Chosen, Live, Liveness, NoRunner, Unavailable};
 pub use clock::SystemClock;
 pub use clock::{correction, minutes_off, Clock, Corrected, OFF_AFTER_MS};
 pub use household::{
-    Admission, Admit, Assignment, Choice, Device, DeviceField, Digest, Digests, Fallback, Family,
-    Gone, Holds, Household, Key, Label, Merged, Part, Record, Refused, Seen, Suggestion, Why,
-    MAX_ADMITTED, MAX_BYTES_PER_HEAVY_WRITER, MAX_BYTES_PER_WRITER, MAX_HEAVY, MAX_HOLDS,
-    MAX_HOUSEHOLD_BYTES, MAX_KEY_BYTES, MAX_KIND_CHARS, MAX_LEDGER_BYTES, MAX_LEDGER_RECORDS,
-    MAX_LEDGER_VALUE_BYTES, MAX_MEMBERS, MAX_OTHER_PER_WRITER, MAX_PER_HEAVY_WRITER,
-    MAX_PER_WRITER, MAX_RECORDS, MAX_VALUE_BYTES,
+    hidden_in_a_name, readable_name, Admission, Admit, Assignment, Choice, Device, DeviceField,
+    Digest, Digests, Fallback, Family, Gone, Holds, Household, Key, Label, Merged, Part, Record,
+    Refused, Seen, Suggestion, Why, MAX_ADMITTED, MAX_BYTES_PER_HEAVY_WRITER, MAX_BYTES_PER_WRITER,
+    MAX_HEAVY, MAX_HOLDS, MAX_HOUSEHOLD_BYTES, MAX_KEY_BYTES, MAX_KIND_CHARS, MAX_LEDGER_BYTES,
+    MAX_LEDGER_RECORDS, MAX_LEDGER_VALUE_BYTES, MAX_MEMBERS, MAX_NAME_CHARS, MAX_OTHER_PER_WRITER,
+    MAX_PER_HEAVY_WRITER, MAX_PER_WRITER, MAX_RECORDS, MAX_VALUE_BYTES,
 };
 pub use hushall_auth::RecordKey;
 pub use id::{DeviceId, IdError, Thing, MAX_ID_CHARS, MAX_THING_CHARS};

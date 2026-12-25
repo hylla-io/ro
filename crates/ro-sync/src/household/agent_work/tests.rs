@@ -296,6 +296,7 @@ fn phones_read_where_rooms_run_by_name_and_nothing_with_one_computer() {
             order: vec!["my-mini".into(), "my-mac".into()],
             keys: None,
             keys_on: Vec::new(),
+            keys_state: None,
             claimed: vec!["my-air".into(), "my-mini".into()],
         }],
         "a room no computer is named for is left out"

@@ -115,12 +115,12 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   // One computer, as the stage's Mac is: agent work by room shows nothing, in the room editor or in Settings
   // (desktop/src/sync_agent_work.rs).
   agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false, full: false }),
-  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, keys_suggestion: null, key_sets: [], rooms_full: null }),
+  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, keys_ended: null, keys_suggestion: null, key_sets: [], rooms_full: null }),
   // The stage's Mac keeps its own rooms and joined no computer: Rooms on this computer shows nothing
   // (desktop/src/sync_rooms.rs).
   syncRooms: async () => ({ offered: false, keeper: null, on: false, pending: 0, reach: null, last_ok: null, own: [], claimed: false, claimed_by: null, pages_only_here: 0, phones: 0 }),
   // Key sets show only with more than one computer (desktop/src/sync_key_sets.rs).
-  keySetsStatus: async () => ({ shows: false, can_keep: true, sets: [], removed_here: [], fault: null }),
+  keySetsStatus: async () => ({ shows: false, alone: true, can_keep: true, sets: [], removed_here: [], fault: null }),
   // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).
   tabsBootstrap: world.tabsBootstrap,
   spacesUpdate: world.spacesUpdate,

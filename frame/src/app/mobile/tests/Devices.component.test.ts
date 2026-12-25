@@ -55,6 +55,22 @@ test("each device says its kind and when it was seen, and the Mac keeps the room
   await expect.element(ipad).toMatchTextContent(/iPad · /u);
 });
 
+test("a name a device gave itself is said as its claim in the list too", async () => {
+  const { transport } = await phone();
+  transport.remote((library) => {
+    library.devices.push(
+      { id: "pocket", name: "my-mac", kind: "iPhone", callsItself: true, tabs: [] },
+      { id: "tab", name: "Sofa", kind: "iPad", callsItself: false, tabs: [] },
+    );
+  });
+  await page.getByRole("button", { name: copy.devices, exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: copy.devices });
+  await expect
+    .element(sheet.getByRole("button", { name: /^“my-mac” \(calls itself so\)/u }))
+    .toBeVisible();
+  await expect.element(sheet.getByRole("button", { name: /^Sofa/u })).toBeVisible();
+});
+
 const group = (now: number) => [
   { id: "studio", name: "my-mac", kind: "mac", thisDevice: false, keepsRooms: true, first: true },
   {

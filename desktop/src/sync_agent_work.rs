@@ -105,6 +105,8 @@ pub(crate) enum AgentWorkNow {
         tried: Vec<AgentPassed>,
         waits: bool,
     },
+    /// The room's key set ended: its work waits for another choice of keys.
+    KeysEnded,
 }
 
 /// Another computer's choice for a room's agent work: shown, never used
@@ -147,8 +149,12 @@ pub(crate) struct RoomAgentWork {
     /// The last change was refused: this computer keeps as many agent work
     /// choices as it may.
     pub(crate) full: bool,
-    /// The key set the room uses; None: this computer's keys.
+    /// The key set the room uses; None: this computer's keys, unless
+    /// `keys_ended` says otherwise.
     pub(crate) key_set: Option<String>,
+    /// The key set the room chose ended, and why: the room uses no keys until
+    /// its person chooses again. Shown also on a computer that is alone now.
+    pub(crate) keys_ended: Option<sync_key_sets::RoomKeysEnded>,
     /// Another computer's key set for the room, when it differs from this
     /// one's: it changes nothing here until taken.
     pub(crate) keys_suggestion: Option<AgentKeysSuggestion>,
@@ -171,6 +177,7 @@ impl RoomAgentWork {
             failed: false,
             full: false,
             key_set: None,
+            keys_ended: None,
             keys_suggestion: None,
             key_sets: Vec::new(),
             rooms_full: None,
@@ -265,11 +272,13 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
                 tried: passed_of(&tried),
                 waits,
             },
+            WorkNow::KeysEnded => AgentWorkNow::KeysEnded,
         },
         suggestion,
         failed: false,
         full: false,
         key_set,
+        keys_ended: sync_key_sets::room_keys_ended(&overview.household, &overview.own, space),
         keys_suggestion,
         key_sets,
         rooms_full: None,
@@ -746,6 +755,36 @@ mod tests {
         );
         let read = room_of(&overview(household), "work");
         assert_eq!((read.key_set, read.keys_suggestion), (Some(set), None));
+    }
+
+    /// The editor is told that the room's key set ended, and why; it never
+    /// reads as "this computer's keys".
+    #[test]
+    fn a_room_whose_key_set_ended_says_so() {
+        use sync_key_sets::RoomKeysEnded;
+        let mut household = household(None);
+        let mut hlc = Hlc::default();
+        let set = format!("{}{}", id("air"), "a".repeat(20));
+        let lost = format!("{}{}", id("air"), "b".repeat(20));
+        let room_key = || Key::Other("keys/room.agent/work".into());
+        let name = Key::Other(format!("keyset/{set}/name"));
+        put(&mut household, &mut hlc, "air", name, json!("Work keys"));
+        put(&mut household, &mut hlc, "mac", room_key(), json!(set));
+        let read = |household: &Household| room_of(&overview(household.clone()), "work");
+        assert_eq!(read(&household).keys_ended, None);
+        let removed = Key::Other(format!("keyset/{set}/removed"));
+        put(&mut household, &mut hlc, "air", removed, json!(true));
+        let room = read(&household);
+        assert_eq!(room.keys_ended, Some(RoomKeysEnded::Removed));
+        assert_eq!((room.key_set, room.now), (None, AgentWorkNow::KeysEnded));
+        put(&mut household, &mut hlc, "mac", room_key(), json!(lost));
+        assert_eq!(read(&household).keys_ended, Some(RoomKeysEnded::Lost));
+        let out = Key::Device(id("air"), DeviceField::Removed);
+        put(&mut household, &mut hlc, "mac", out, json!(true));
+        assert_eq!(read(&household).keys_ended, Some(RoomKeysEnded::WithMaker));
+        put(&mut household, &mut hlc, "mac", room_key(), json!(""));
+        let room = read(&household);
+        assert_eq!((room.keys_ended, room.now), (None, AgentWorkNow::Here));
     }
 
     #[test]

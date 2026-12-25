@@ -12,14 +12,19 @@
   import {
     faultText,
     inputs,
+    keyFieldText,
     keySets,
     madeOnText,
+    modelsChangedText,
     needsYesText,
     onlyText,
     removedWords,
     roomsText,
+    seen,
     serverChangedText,
     standingText,
+    stillThere,
+    type Seen,
     withChange,
     withProvider,
     withoutProvider,
@@ -39,19 +44,25 @@
    * set's name, server addresses and models reach the other computers, which
    * use it and never change it; its keys stay on the computer they were typed
    * on, and each row says where they are. A key, a yes and an edit go with
-   * the address the row shows, so none is kept for another. Shown only where
-   * there is more than one computer.
+   * the address and the models the row showed when it was begun, so none is
+   * kept for another. Shown only where there is more than one computer, or
+   * where keys of sets that ended are still stored.
    */
   let status = $state.raw<KeySetsStatus | null>(null);
   let adding = $state(false);
   let draft = $state("");
   let renaming = $state<string | null>(null);
   let open = $state<string | null>(null);
-  let entering = $state<string | null>(null);
+  /** The row a key is being typed for, as it was when the form opened. */
+  let entering = $state.raw<Seen | null>(null);
   let secret = $state("");
   let removing = $state.raw<KeySetView | null>(null);
   let busy = $state(false);
   let said = $state("");
+  /** What changed under the person's hands, in words that stay in view. */
+  let notice = $state("");
+  /** The last keys of a computer that is alone went: the group stays to say so. */
+  let emptied = $state(false);
   let error = $state<string | null>(null);
   let disposed = false;
   let epoch = 0;
@@ -59,7 +70,11 @@
 
   const roomNames = $derived(new Map(tabs.spaces().map((space) => [space.id, space.name])));
   const rowId = (set: KeySetView) => `${uid}-${set.id}`;
-  const keyId = (set: KeySetView, provider: WorkModelProvider) => `${set.id}:${provider}`;
+  const keyButton = (set: string, provider: WorkModelProvider) => `${uid}-${set}-${provider}-key`;
+  const yesButton = (set: string, provider: WorkModelProvider) => `${uid}-${set}-${provider}-yes`;
+  const isEntering = (set: KeySetView, provider: WorkModelProvider) =>
+    entering?.set === set.id && entering.provider === provider;
+  const asks = (each: KeySetProviderView) => each.needs_yes || each.models_changed;
   /** A set on another computer's own server is used, and given keys, only there. */
   const usable = (set: KeySetView) => !set.only_on || set.only_here;
   const changeable = (set: KeySetView) => set.editable && usable(set);
@@ -67,7 +82,45 @@
   async function read() {
     const at = ++epoch;
     const next = await keySets.status();
-    if (!disposed && at === epoch && next) status = next;
+    if (!disposed && at === epoch && next) await take(next);
+  }
+
+  const byId = (...ids: string[]) =>
+    ids.map((id) => document.getElementById(id)).find((each) => each !== null);
+
+  /** The row's key button, else the set's first button, else the group's. */
+  const nearest = (set: string, provider: WorkModelProvider) =>
+    byId(keyButton(set, provider), `${uid}-${set}-toggle`, `${uid}-add`);
+
+  /** Shows what native holds now. A key is typed, and a yes given, only for
+   *  what its person saw: when that row changed meanwhile, the key form closes
+   *  and keeps nothing, a question is asked anew, and words say so (`tell`
+   *  false: an alert says it already). */
+  async function take(next: KeySetsStatus, tell = true) {
+    const before = status?.sets ?? [];
+    status = next;
+    const typed = entering;
+    if (typed && !stillThere(next.sets, typed)) {
+      entering = null;
+      secret = "";
+      if (tell) notice = m.key_sets_row_changed();
+      await tick();
+      nearest(typed.set, typed.provider)?.focus();
+    }
+    const set = before.find((each) => each.id === open);
+    for (const each of set?.providers ?? []) {
+      if (!set || !asks(each)) continue;
+      const saw = seen(set, each);
+      const now = next.sets
+        .find((one) => one.id === set.id)
+        ?.providers.find((one) => one.provider === each.provider);
+      const focused = document.activeElement?.id === yesButton(set.id, each.provider);
+      const changed = !stillThere(next.sets, saw);
+      if (changed && now && asks(now) && tell) notice = m.key_sets_question_changed();
+      if (!focused || (!changed && now && asks(now))) continue;
+      await tick();
+      nearest(set.id, each.provider)?.focus();
+    }
   }
 
   onMount(() => {
@@ -85,6 +138,7 @@
     ++epoch;
     busy = true;
     error = null;
+    notice = "";
     const answered = await change();
     busy = false;
     if (disposed) return false;
@@ -93,7 +147,7 @@
       await read();
       return false;
     }
-    status = answered;
+    await take(answered, answered.fault !== "moved");
     if (answered.fault) {
       error = faultText(answered.fault);
       return false;
@@ -161,19 +215,21 @@
     }
   }
 
-  /** Deletes here the keys of a set another computer removed; the focus goes
-   *  to the row that takes its place, or to the group's first button. */
+  /** Deletes here the keys of a set that ended; the focus goes to the row that
+   *  takes its place, or to the group's first button, or, on a computer that
+   *  is alone and has no more of them, to the words that say they are gone. */
   async function deleteKeys(set: RemovedKeySet) {
     if (busy || !status) return;
     const list = status.removed_here;
     const at = list.findIndex((each) => each.id === set.id);
     const next = list[at + 1] ?? list[at - 1];
     if (await send(() => keySets.deleteKeys(set.id), m.key_sets_keys_deleted())) {
+      if (!status?.shows) emptied = true;
       await tick();
       const still = next && status?.removed_here.some((each) => each.id === next.id);
       (still
         ? document.getElementById(`${uid}-removed-${next.id}`)
-        : document.getElementById(`${uid}-add`)
+        : byId(`${uid}-add`, `${uid}-emptied`)
       )?.focus();
     }
   }
@@ -189,9 +245,10 @@
     await providers(set, withChange(set, provider, endpoint, model), m.key_sets_saved());
   }
 
-  async function startKey(set: KeySetView, provider: WorkModelProvider) {
+  async function startKey(set: KeySetView, provider: KeySetProviderView) {
     secret = "";
-    entering = keyId(set, provider);
+    notice = "";
+    entering = seen(set, provider);
     await tick();
     focusIn(`${uid}-key-form`);
   }
@@ -200,14 +257,16 @@
     secret = "";
     entering = null;
     await tick();
-    document.getElementById(`${rowId(set)}-${provider}-key`)?.focus();
+    document.getElementById(keyButton(set.id, provider))?.focus();
   }
 
-  async function saveKey(set: KeySetView, { provider, endpoint }: KeySetProviderView) {
+  async function saveKey(set: KeySetView) {
     const typed = secret;
-    if (!typed.trim() || busy) return;
+    const saw = entering;
+    if (!saw || !typed.trim() || busy) return;
+    const { provider, server, models } = saw;
     const kept = await send(
-      () => keySets.enterKey(set.id, provider, endpoint, typed),
+      () => keySets.enterKey(set.id, provider, server, models, typed),
       m.key_sets_key_saved({ provider: providerName(provider) }),
     );
     secret = "";
@@ -228,318 +287,355 @@
     );
     if (!kept) return;
     await tick();
-    (
-      document.getElementById(`${rowId(set)}-${provider}-key`) ??
-      document.getElementById(`${rowId(set)}-toggle`)
-    )?.focus();
+    nearest(set.id, provider)?.focus();
+  }
+
+  /** Lets the key saved here be used with the models the row names. */
+  async function useModels(set: KeySetView, { provider, endpoint, models }: KeySetProviderView) {
+    if (busy) return;
+    const kept = await send(
+      () => keySets.useModels(set.id, provider, endpoint, models),
+      m.key_sets_models_allowed(),
+    );
+    if (!kept) return;
+    await tick();
+    nearest(set.id, provider)?.focus();
   }
 
   const addable = (set: KeySetView) =>
     keyedProviders.filter((provider) => !set.providers.some((each) => each.provider === provider));
 </script>
 
-{#if status?.shows}
-  <SettingsGroup title={m.key_sets_title()} description={m.key_sets_note()}>
-    <ul class="sets" aria-label={m.key_sets_title()}>
-      <li class="set">
-        <div class="copy">
-          <h3>{m.key_sets_this_computer()}</h3>
-          <p>{m.key_sets_this_computer_note()}</p>
-        </div>
-      </li>
-      {#each status.sets as set (set.id)}
-        {@const only = onlyText(set)}
-        {@const made = madeOnText(set)}
-        {@const setText = setName(set.name)}
-        <li class="set">
-          {#if renaming === set.id}
-            <form
-              id={`${rowId(set)}-rename-form`}
-              class="inline"
-              onsubmit={(event) => {
-                event.preventDefault();
-                void rename(set);
-              }}
-            >
-              <Field
-                label={m.key_sets_rename_field({ name: setText })}
-                labelHidden
-                maxlength={40}
-                autocomplete="off"
-                spellcheck="false"
-                bind:value={draft}
-                onkeydown={(event) => escape(event, () => void stopRename(set))}
-              />
-              <Button size="compact" variant="ghost" onclick={() => void stopRename(set)}>
-                {m.key_sets_cancel()}
-              </Button>
-              <Button size="compact" type="submit" pending={busy} disabled={!draft.trim()}>
-                {m.key_sets_save()}
-              </Button>
-            </form>
-          {:else}
-            <div class="head">
-              <div class="copy">
-                <h3 id={`${rowId(set)}-name`}>{setText}</h3>
-                <p>{standingText(set.standing)}</p>
-                {#if made}<p>{made}</p>{/if}
-                {#if only}<p>{only}</p>{/if}
-                {#if set.rooms.length}<p>
-                    {m.key_sets_used_by({ rooms: roomsText(set.rooms, roomNames) })}
-                  </p>{/if}
-              </div>
-              <div class="actions">
-                <Button
-                  id={`${rowId(set)}-toggle`}
-                  size="compact"
-                  variant="ghost"
-                  aria-label={m.key_sets_providers_label({ name: setText })}
-                  aria-expanded={open === set.id}
-                  aria-controls={`${rowId(set)}-providers`}
-                  onclick={() => (open = open === set.id ? null : set.id)}
-                >
-                  {m.key_sets_providers()}
+{#if status && (status.shows || emptied)}
+  <SettingsGroup
+    title={m.key_sets_title()}
+    description={status.alone ? undefined : m.key_sets_note()}
+  >
+    {#if status.shows}<ul class="sets" aria-label={m.key_sets_title()}>
+        {#if !status.alone}<li class="set">
+            <div class="copy">
+              <h3>{m.key_sets_this_computer()}</h3>
+              <p>{m.key_sets_this_computer_note()}</p>
+            </div>
+          </li>{/if}
+        {#each status.sets as set (set.id)}
+          {@const only = onlyText(set)}
+          {@const made = madeOnText(set)}
+          {@const setText = setName(set.name)}
+          <li class="set">
+            {#if renaming === set.id}
+              <form
+                id={`${rowId(set)}-rename-form`}
+                class="inline"
+                onsubmit={(event) => {
+                  event.preventDefault();
+                  void rename(set);
+                }}
+              >
+                <Field
+                  label={m.key_sets_rename_field({ name: setText })}
+                  labelHidden
+                  maxlength={40}
+                  autocomplete="off"
+                  spellcheck="false"
+                  bind:value={draft}
+                  onkeydown={(event) => escape(event, () => void stopRename(set))}
+                />
+                <Button size="compact" variant="ghost" onclick={() => void stopRename(set)}>
+                  {m.key_sets_cancel()}
                 </Button>
-                {#if set.editable}<Button
-                    id={`${rowId(set)}-rename`}
+                <Button size="compact" type="submit" pending={busy} disabled={!draft.trim()}>
+                  {m.key_sets_save()}
+                </Button>
+              </form>
+            {:else}
+              <div class="head">
+                <div class="copy">
+                  <h3 id={`${rowId(set)}-name`}>{setText}</h3>
+                  <p>{standingText(set.standing)}</p>
+                  {#if made}<p>{made}</p>{/if}
+                  {#if only}<p>{only}</p>{/if}
+                  {#if set.rooms.length}<p>
+                      {m.key_sets_used_by({ rooms: roomsText(set.rooms, roomNames) })}
+                    </p>{/if}
+                </div>
+                <div class="actions">
+                  <Button
+                    id={`${rowId(set)}-toggle`}
                     size="compact"
                     variant="ghost"
-                    aria-label={m.key_sets_rename_label({ name: setText })}
-                    disabled={busy}
-                    onclick={() => void startRename(set)}
+                    aria-label={m.key_sets_providers_label({ name: setText })}
+                    aria-expanded={open === set.id}
+                    aria-controls={`${rowId(set)}-providers`}
+                    onclick={() => (open = open === set.id ? null : set.id)}
                   >
-                    {m.key_sets_rename()}
+                    {m.key_sets_providers()}
                   </Button>
-                  <Button
-                    size="compact"
-                    variant="danger"
-                    aria-label={m.key_sets_remove_label({ name: setText })}
-                    disabled={busy}
-                    onclick={() => (removing = set)}
-                  >
-                    {m.key_sets_remove()}
-                  </Button>{/if}
+                  {#if set.editable}<Button
+                      id={`${rowId(set)}-rename`}
+                      size="compact"
+                      variant="ghost"
+                      aria-label={m.key_sets_rename_label({ name: setText })}
+                      disabled={busy}
+                      onclick={() => void startRename(set)}
+                    >
+                      {m.key_sets_rename()}
+                    </Button>
+                    <Button
+                      size="compact"
+                      variant="danger"
+                      aria-label={m.key_sets_remove_label({ name: setText })}
+                      disabled={busy}
+                      onclick={() => (removing = set)}
+                    >
+                      {m.key_sets_remove()}
+                    </Button>{/if}
+                </div>
               </div>
-            </div>
-          {/if}
-          {#if open === set.id}
-            <div class="providers" id={`${rowId(set)}-providers`}>
-              {#if set.providers.length === 0}<p class="empty">{m.key_sets_no_providers()}</p>{/if}
-              <ul class="provider-list">
-                {#each set.providers as each (each.provider)}
-                  {@const name = providerName(each.provider)}
-                  {@const changed = serverChangedText(set, each)}
-                  {@const asks = needsYesText(set, each)}
-                  <li class="provider">
-                    <h4>{name}</h4>
-                    <p class="key-state">
-                      {changed ??
-                        (each.key_here ? m.key_sets_key_here() : m.key_sets_key_missing())}
-                    </p>
-                    {#if asks}
-                      <p class="key-state asks">{asks.line}</p>
-                      <div class="buttons">
-                        <Button
-                          size="compact"
-                          aria-label={asks.label}
-                          disabled={busy}
-                          onclick={() => void useServer(set, each, asks.server)}
-                        >
-                          {m.key_sets_use_server()}
-                        </Button>
-                      </div>
-                    {/if}
-                    {#if changeable(set)}
-                      <form
-                        class="fields"
-                        onsubmit={(event) => {
-                          event.preventDefault();
-                          void saveProvider(set, each.provider, event.currentTarget);
-                        }}
-                      >
-                        {#if each.provider === "compatible"}<Field
-                            name="endpoint"
-                            label={m.key_sets_endpoint()}
-                            placeholder="http://localhost:11434/v1"
-                            type="url"
-                            autocomplete="off"
-                            spellcheck="false"
-                            value={each.endpoint ?? ""}
-                          />{/if}
-                        <Field
-                          name="model"
-                          label={m.key_sets_model()}
-                          hint={m.key_sets_model_hint()}
-                          autocomplete="off"
-                          spellcheck="false"
-                          value={each.models[0] ?? ""}
-                        />
-                        <div class="buttons">
-                          <Button
-                            size="compact"
-                            type="submit"
-                            aria-label={m.key_sets_save_provider({
-                              provider: name,
-                              name: setText,
-                            })}
-                            disabled={busy}
-                          >
-                            {m.key_sets_save()}
-                          </Button>
-                          <Button
-                            size="compact"
-                            variant="ghost"
-                            aria-label={m.key_sets_remove_provider_label({
-                              provider: name,
-                              name: setText,
-                            })}
-                            disabled={busy}
-                            onclick={() =>
-                              void providers(
-                                set,
-                                withoutProvider(set, each.provider),
-                                m.key_sets_saved(),
-                              )}
-                          >
-                            {m.key_sets_remove_provider()}
-                          </Button>
-                        </div>
-                      </form>
-                    {:else if each.endpoint || each.models.length}
-                      <p class="key-state asks">
-                        {[each.endpoint, ...each.models].filter(Boolean).join(" · ")}
+            {/if}
+            {#if open === set.id}
+              <div class="providers" id={`${rowId(set)}-providers`}>
+                {#if set.providers.length === 0}<p class="empty">
+                    {m.key_sets_no_providers()}
+                  </p>{/if}
+                <ul class="provider-list">
+                  {#each set.providers as each (each.provider)}
+                    {@const name = providerName(each.provider)}
+                    {@const changed = serverChangedText(set, each)}
+                    {@const allow = needsYesText(set, each)}
+                    {@const models = modelsChangedText(set, each)}
+                    {@const stored = each.key_here || each.models_changed}
+                    <li class="provider">
+                      <h4>{name}</h4>
+                      <p class="key-state">
+                        {changed ?? (stored ? m.key_sets_key_here() : m.key_sets_key_missing())}
                       </p>
-                    {/if}
-                    {#if usable(set)}
-                      {#if status.can_keep && (each.provider !== "compatible" || each.endpoint)}
-                        {#if entering === keyId(set, each.provider)}
-                          <form
-                            id={`${uid}-key-form`}
-                            class="fields"
-                            onsubmit={(event) => {
-                              event.preventDefault();
-                              void saveKey(set, each);
-                            }}
-                          >
-                            <Field
-                              label={m.key_sets_key_field({ provider: name, name: setText })}
-                              hint={m.key_sets_key_hint()}
-                              type="password"
-                              autocomplete="off"
-                              spellcheck="false"
-                              bind:value={secret}
-                              onkeydown={(event) =>
-                                escape(event, () => void stopKey(set, each.provider))}
-                            />
-                            <div class="buttons">
-                              <Button
-                                size="compact"
-                                variant="ghost"
-                                onclick={() => void stopKey(set, each.provider)}
-                              >
-                                {m.key_sets_cancel()}
-                              </Button>
-                              <Button
-                                size="compact"
-                                variant="primary"
-                                type="submit"
-                                pending={busy}
-                                disabled={!secret.trim()}
-                              >
-                                {m.key_sets_save_key()}
-                              </Button>
-                            </div>
-                          </form>
-                        {:else}
+                      <!-- Made anew when it asks about something else: a press that
+                         began on the old question answers nothing. -->
+                      {#key JSON.stringify([each.endpoint, each.models])}
+                        {#if allow}
+                          <p class="key-state asks">{allow.line}</p>
                           <div class="buttons">
                             <Button
-                              id={`${rowId(set)}-${each.provider}-key`}
+                              id={yesButton(set.id, each.provider)}
                               size="compact"
-                              aria-label={m.key_sets_enter_key_label({
+                              aria-label={allow.label}
+                              disabled={busy}
+                              onclick={() => void useServer(set, each, allow.server)}
+                            >
+                              {m.key_sets_use_server()}
+                            </Button>
+                          </div>
+                        {:else if models}
+                          <p class="key-state asks">{models.line}</p>
+                          <div class="buttons">
+                            <Button
+                              id={yesButton(set.id, each.provider)}
+                              size="compact"
+                              aria-label={models.label}
+                              disabled={busy}
+                              onclick={() => void useModels(set, each)}
+                            >
+                              {m.key_sets_use_models()}
+                            </Button>
+                          </div>
+                        {/if}
+                      {/key}
+                      {#if changeable(set)}
+                        <form
+                          class="fields"
+                          onsubmit={(event) => {
+                            event.preventDefault();
+                            void saveProvider(set, each.provider, event.currentTarget);
+                          }}
+                        >
+                          {#if each.provider === "compatible"}<Field
+                              name="endpoint"
+                              label={m.key_sets_endpoint()}
+                              placeholder="http://localhost:11434/v1"
+                              type="url"
+                              autocomplete="off"
+                              spellcheck="false"
+                              value={each.endpoint ?? ""}
+                            />{/if}
+                          <Field
+                            name="model"
+                            label={m.key_sets_model()}
+                            hint={m.key_sets_model_hint()}
+                            autocomplete="off"
+                            spellcheck="false"
+                            value={each.models[0] ?? ""}
+                          />
+                          <div class="buttons">
+                            <Button
+                              size="compact"
+                              type="submit"
+                              aria-label={m.key_sets_save_provider({
                                 provider: name,
                                 name: setText,
                               })}
                               disabled={busy}
-                              onclick={() => void startKey(set, each.provider)}
                             >
-                              {each.key_here ? m.key_sets_replace_key() : m.key_sets_enter_key()}
+                              {m.key_sets_save()}
                             </Button>
-                            {#if each.key_here}<Button
+                            <Button
+                              size="compact"
+                              variant="ghost"
+                              aria-label={m.key_sets_remove_provider_label({
+                                provider: name,
+                                name: setText,
+                              })}
+                              disabled={busy}
+                              onclick={() =>
+                                void providers(
+                                  set,
+                                  withoutProvider(set, each.provider),
+                                  m.key_sets_saved(),
+                                )}
+                            >
+                              {m.key_sets_remove_provider()}
+                            </Button>
+                          </div>
+                        </form>
+                      {:else if each.endpoint || each.models.length}
+                        <p class="key-state asks">
+                          {[each.endpoint, ...each.models].filter(Boolean).join(" · ")}
+                        </p>
+                      {/if}
+                      {#if usable(set)}
+                        {#if status.can_keep && (each.provider !== "compatible" || each.endpoint)}
+                          {#if isEntering(set, each.provider)}
+                            <form
+                              id={`${uid}-key-form`}
+                              class="fields"
+                              onsubmit={(event) => {
+                                event.preventDefault();
+                                void saveKey(set);
+                              }}
+                            >
+                              <Field
+                                label={keyFieldText(setText, name, entering?.server ?? null)}
+                                hint={m.key_sets_key_hint()}
+                                type="password"
+                                autocomplete="off"
+                                spellcheck="false"
+                                bind:value={secret}
+                                onkeydown={(event) =>
+                                  escape(event, () => void stopKey(set, each.provider))}
+                              />
+                              <div class="buttons">
+                                <Button
+                                  size="compact"
+                                  variant="ghost"
+                                  onclick={() => void stopKey(set, each.provider)}
+                                >
+                                  {m.key_sets_cancel()}
+                                </Button>
+                                <Button
+                                  size="compact"
+                                  variant="primary"
+                                  type="submit"
+                                  pending={busy}
+                                  disabled={!secret.trim()}
+                                >
+                                  {m.key_sets_save_key()}
+                                </Button>
+                              </div>
+                            </form>
+                          {:else}
+                            <div class="buttons">
+                              <Button
+                                id={keyButton(set.id, each.provider)}
                                 size="compact"
-                                variant="ghost"
-                                aria-label={m.key_sets_clear_key_label({
+                                aria-label={m.key_sets_enter_key_label({
                                   provider: name,
                                   name: setText,
                                 })}
                                 disabled={busy}
-                                onclick={() =>
-                                  void send(
-                                    () => keySets.clearKey(set.id, each.provider),
-                                    m.key_sets_key_cleared({ provider: name }),
-                                  )}
+                                onclick={() => void startKey(set, each)}
                               >
-                                {m.key_sets_clear_key()}
-                              </Button>{/if}
-                          </div>
+                                {stored ? m.key_sets_replace_key() : m.key_sets_enter_key()}
+                              </Button>
+                              {#if stored}<Button
+                                  size="compact"
+                                  variant="ghost"
+                                  aria-label={m.key_sets_clear_key_label({
+                                    provider: name,
+                                    name: setText,
+                                  })}
+                                  disabled={busy}
+                                  onclick={() =>
+                                    void send(
+                                      () => keySets.clearKey(set.id, each.provider),
+                                      m.key_sets_key_cleared({ provider: name }),
+                                    )}
+                                >
+                                  {m.key_sets_clear_key()}
+                                </Button>{/if}
+                            </div>
+                          {/if}
                         {/if}
                       {/if}
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-              {#if changeable(set) && addable(set).length}
-                <div class="add-provider">
-                  {#key set.providers.length}<Select
-                      label={m.key_sets_add_provider_label({ name: setText })}
-                      options={[
-                        { value: "", label: m.key_sets_add_provider() },
-                        ...addable(set).map((provider) => ({
-                          value: provider,
-                          label: providerName(provider),
-                        })),
-                      ]}
-                      value=""
-                      disabled={busy}
-                      onchange={(value) => {
-                        if (value)
-                          void providers(
-                            set,
-                            withProvider(set, value as WorkModelProvider),
-                            m.key_sets_saved(),
-                          );
-                      }}
-                    />{/key}
-                </div>
-              {/if}
+                    </li>
+                  {/each}
+                </ul>
+                {#if changeable(set) && addable(set).length}
+                  <div class="add-provider">
+                    {#key set.providers.length}<Select
+                        label={m.key_sets_add_provider_label({ name: setText })}
+                        options={[
+                          { value: "", label: m.key_sets_add_provider() },
+                          ...addable(set).map((provider) => ({
+                            value: provider,
+                            label: providerName(provider),
+                          })),
+                        ]}
+                        value=""
+                        disabled={busy}
+                        onchange={(value) => {
+                          if (value)
+                            void providers(
+                              set,
+                              withProvider(set, value as WorkModelProvider),
+                              m.key_sets_saved(),
+                            );
+                        }}
+                      />{/key}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          </li>
+        {/each}
+        {#each status.removed_here as gone (gone.id)}
+          {@const words = removedWords(gone)}
+          <li class="set">
+            <div class="head">
+              <div class="copy">
+                <h3>{words.title}</h3>
+                <p>{words.line}</p>
+              </div>
+              <div class="actions">
+                <Button
+                  id={`${uid}-removed-${gone.id}`}
+                  size="compact"
+                  variant="danger"
+                  aria-label={words.label}
+                  disabled={busy}
+                  onclick={() => void deleteKeys(gone)}
+                >
+                  {m.key_sets_delete_keys()}
+                </Button>
+              </div>
             </div>
-          {/if}
-        </li>
-      {/each}
-      {#each status.removed_here as gone (gone.id)}
-        {@const words = removedWords(gone)}
-        <li class="set">
-          <div class="head">
-            <div class="copy">
-              <h3>{words.title}</h3>
-              <p>{words.line}</p>
-            </div>
-            <div class="actions">
-              <Button
-                id={`${uid}-removed-${gone.id}`}
-                size="compact"
-                variant="danger"
-                aria-label={words.label}
-                disabled={busy}
-                onclick={() => void deleteKeys(gone)}
-              >
-                {m.key_sets_delete_keys()}
-              </Button>
-            </div>
-          </div>
-        </li>
-      {/each}
-    </ul>
-    {#if adding}
+          </li>
+        {/each}
+      </ul>{:else}
+      <p id={`${uid}-emptied`} class="note emptied" tabindex="-1">{m.key_sets_keys_deleted()}</p>
+    {/if}
+    {#if status.alone}
+      <!-- Alone: no set to make, only keys to delete. -->
+    {:else if adding}
       <form
         id={`${uid}-add-form`}
         class="add-form inline"
@@ -572,8 +668,10 @@
         </Button>
       </div>
     {/if}
-    {#if !status.can_keep}<p class="note">{m.key_sets_cannot_keep()}</p>{/if}
+    {#if !status.can_keep && !status.alone}<p class="note">{m.key_sets_cannot_keep()}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <!-- Always here, so what changed is heard when it comes. -->
+    <p class={notice ? "note" : "sr-only"} role="status">{notice}</p>
     <p class="sr-only" aria-live="polite">{said}</p>
   </SettingsGroup>
 
@@ -706,6 +804,20 @@
   .fields {
     display: grid;
     gap: 8px;
+  }
+
+  /* A key field is named by the whole address it goes to. */
+  .fields :global(label) {
+    overflow-wrap: anywhere;
+  }
+
+  .emptied {
+    padding-block-start: 12px;
+  }
+
+  .emptied:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
   }
 
   .add,

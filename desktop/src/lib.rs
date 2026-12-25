@@ -2301,6 +2301,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_key_sets::key_set_enter_key,
             sync_key_sets::key_set_clear_key,
             sync_key_sets::key_set_use_server,
+            sync_key_sets::key_set_use_models,
             sync_key_sets::key_set_delete_keys,
             sync_library::sync_devices,
             sync_library::sync_undo,

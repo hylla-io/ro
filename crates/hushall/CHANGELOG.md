@@ -4,6 +4,7 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 
 ## Unreleased
 
+- A device's name that is not one line of visible text of at most `MAX_NAME_CHARS` (64) characters reads as no name (`readable_name`, `hidden_in_a_name`), in `Device::name`, `Label::name`, `said_name`, `label_of` and `gone`. The record itself is kept and passed on as before.
 - One writer for every record (breaking): `Key::owner` names the device a key belongs to and `Key::writable` holds the one rule. A key that names no device is the first computer's. A device's own runner, fallback and usual order have keys of their own (`Key::Own`, `Choice`: `runner/<by>/<kind>/<id>`, `fallback/<by>/<kind>/<id>`, `usual/<by>`), and an application's key names its owner in its second part; `Key::own` and `Household::mine` write the right one. No shared choice "any member writes" is left.
 - Gone: `Key::Send`. Records under `send/` are refused, and `Household::load` forgets them. Consent to send work is the asker's own choice that counts now (`Household::sends_for`): its runner, its order, or the usual order it falls back to. When the first computer replaced the choice, the asker's older one gives none.
 - What another device says it holds is bounded on receipt (`ExchangeError::Unreadable`), and looked up in a set. `MAX_PEER_BYTES` bounds what is kept of it.

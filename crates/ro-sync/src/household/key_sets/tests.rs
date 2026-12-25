@@ -495,10 +495,12 @@ fn held(keys: &[(&str, &str)]) -> Held {
 }
 
 impl HeldKeys for Held {
-    fn holds(&self, set: &str, provider: &str) -> bool {
-        self.0.iter().any(|(s, p)| s == set && p == provider)
+    fn holds(&self, set: &str, provider: &SetProvider) -> bool {
+        self.0
+            .iter()
+            .any(|(s, p)| s == set && *p == provider.provider)
     }
-    fn agreed(&self, set: &str, provider: &str) -> bool {
+    fn agreed(&self, set: &str, provider: &SetProvider) -> bool {
         self.holds(set, provider)
     }
 }
@@ -638,11 +640,85 @@ fn a_rooms_set_is_a_need_and_a_computer_without_its_keys_is_passed_over() {
         overview(&book).live.get(&id("air")),
         Some(Live::Up(has)) if has.contains(&word)
     ));
-    // A removed set needs nothing: the room uses each computer's own keys.
-    book.holds("air", &[])
-        .put("mac", set_key(&s1, "removed"), json!(true));
+    // Once the set is removed, the room does not go back to this computer's
+    // own keys: its work waits, whoever says it holds the set.
+    book.put("mac", set_key(&s1, "removed"), json!(true));
+    assert_eq!(overview(&book).room("work").1, WorkNow::KeysEnded);
+    assert_eq!(
+        needs(&book.household, "work", &id("mac")),
+        BTreeSet::from([word])
+    );
+    assert_eq!(
+        room_keys(&book.household, "work", &id("mac")),
+        RoomKeys::Ended {
+            id: s1,
+            how: Some(Ended::By(id("mac"))),
+        }
+    );
+    book.room_keys("work", "");
+    assert_eq!(
+        room_keys(&book.household, "work", &id("mac")),
+        RoomKeys::Own
+    );
     assert!(needs(&book.household, "work", &id("mac")).is_empty());
-    assert!(room_set(&book.household, "work", &id("mac")).is_none());
+}
+
+/// A room's work waits however its set went: removed, its maker gone, or its
+/// maker's flood pushed its own record out; also a room no computer is named
+/// for, which else runs where it is started.
+#[test]
+fn a_room_whose_key_set_is_gone_waits_and_uses_no_other_keys() {
+    let set = made("air", "s1");
+    type Case = (&'static str, fn(&mut Book, &str), Option<Ended>);
+    let cases: [Case; 3] = [
+        (
+            "removed by its maker",
+            |book, set| {
+                book.put("air", set_key(set, "removed"), json!(true));
+            },
+            Some(Ended::By(id("air"))),
+        ),
+        (
+            "its maker is gone",
+            |book, _| {
+                let out = Key::Device(id("air"), DeviceField::Removed);
+                book.put("mac", out, json!(true));
+            },
+            Some(Ended::WithMaker(id("air"))),
+        ),
+        (
+            "pushed out by its maker's flood",
+            |book, _| {
+                for n in 0..SET_RECORDS_PER_WRITER {
+                    let other = format!("{}{n:020}", id("air"));
+                    book.put_past_bounds("air", set_key(&other, "providers"), openai());
+                }
+            },
+            None,
+        ),
+    ];
+    for (case, end, how) in cases {
+        let mut book = three();
+        book.set("air", &set, "Work", openai())
+            .room_keys("work", &set);
+        let now = |book: &Book| {
+            Overview::from_parts(book.household.clone(), id("mac"), &me(), &[], 1_000)
+                .room("work")
+                .1
+        };
+        assert_eq!(now(&book), WorkNow::Here, "{case}");
+        end(&mut book, &set);
+        assert_eq!(now(&book), WorkNow::KeysEnded, "{case}");
+        assert_eq!(
+            room_keys(&book.household, "work", &id("mac")),
+            RoomKeys::Ended {
+                id: set.clone(),
+                how
+            },
+            "{case}"
+        );
+        assert!(!needs(&book.household, "work", &id("mac")).is_empty());
+    }
 }
 
 #[test]
@@ -658,9 +734,35 @@ fn phones_read_a_rooms_set_and_who_holds_it_by_name() {
     let read = agent_work::runs_on(&book.household, &id("mac"), &me(), &["work".into()]);
     assert_eq!(read[0].keys.as_deref(), Some("Work keys"));
     assert_eq!(read[0].keys_on, ["my-air"]);
+    assert_eq!(read[0].keys_state, None);
+    // A name that does not read drops that name only, never the line: the
+    // liar's own name as a holder, and the set's.
+    let rlo = "my-mac\u{202E}";
+    book.holds("mini", &[&holds_word(&s1)]).put(
+        "mini",
+        Key::Device(id("mini"), DeviceField::Name),
+        json!(rlo.repeat(400)),
+    );
+    let read = agent_work::runs_on(&book.household, &id("mac"), &me(), &["work".into()]);
+    assert_eq!(read[0].keys_on, ["my-air"], "only that holder is left out");
+    book.holds("air", &[]);
+    let read = agent_work::runs_on(&book.household, &id("mac"), &me(), &["work".into()]);
+    assert_eq!(read[0].keys_state.as_deref(), Some("holder-unnamed"));
+    book.put("mac", set_key(&s1, "name"), json!(rlo));
+    let read = agent_work::runs_on(&book.household, &id("mac"), &me(), &["work".into()]);
+    assert_eq!(
+        (read[0].keys.as_deref(), read[0].keys_state.as_deref()),
+        (None, Some("unnamed"))
+    );
     book.room_keys("work", "");
     let read = agent_work::runs_on(&book.household, &id("mac"), &me(), &["work".into()]);
     assert_eq!((read[0].keys.as_deref(), read[0].keys_on.len()), (None, 0));
+    assert_eq!(read[0].keys_state, None);
+    // The room's set ended: the phone is told its work waits.
+    book.room_keys("work", &s1)
+        .put("mac", set_key(&s1, "removed"), json!(true));
+    let read = agent_work::runs_on(&book.household, &id("mac"), &me(), &["work".into()]);
+    assert_eq!(read[0].keys_state.as_deref(), Some("ended"));
 }
 
 mod edits {
@@ -706,6 +808,32 @@ mod edits {
             &book.household.records().cloned().collect::<Vec<_>>(),
         )
         .unwrap();
+    }
+
+    /// A computer that is alone by now can give a room whose set ended its
+    /// own keys, the one way out it has; it makes no other choice.
+    #[test]
+    fn a_lone_computer_can_give_a_room_whose_set_ended_its_own_keys() {
+        let (sidecar, own, mut book) = two();
+        let airs = made("air", "s1");
+        book.set("air", &airs, "Work", openai());
+        keep(&sidecar, &book);
+        let clock = late_clock();
+        set_room(&sidecar, &me(), "work", Some(&airs), &clock).unwrap();
+        crate::household::remove(&sidecar, &me(), id("air").as_str(), &clock).unwrap();
+        let alone = |space: &str, set: Option<&str>| {
+            matches!(
+                set_room(&sidecar, &me(), space, set, &clock),
+                Err(KeySetError::Edit(EditError::Alone))
+            )
+        };
+        let ended = room_keys(&household(&sidecar), "work", &own);
+        assert!(matches!(ended, RoomKeys::Ended { .. }));
+        assert!(alone("work", Some(&airs)) && alone("study", None));
+        set_room(&sidecar, &me(), "work", None, &clock).unwrap();
+        let now = room_keys(&household(&sidecar), "work", &own);
+        assert_eq!(now, RoomKeys::Own);
+        assert!(alone("work", None), "nothing left to choose");
     }
 
     /// What the page shows of a set's providers, to send back with an edit.
@@ -766,7 +894,7 @@ mod edits {
             for (keys, bound, want) in [
                 (&with_key, None, false),
                 (&nothing, None, false),
-                (&with_key, Some(at(ALICE, "m").key_for()), by_key),
+                (&with_key, Some(at(ALICE, "m").key_for()), by_key && by_yes),
                 (&nothing, Some(at(ALICE, "m").yes_for()), by_yes),
                 // A key taken away is no yes, and a yes is no key.
                 (&nothing, Some(at(ALICE, "m").key_for()), false),
@@ -774,28 +902,40 @@ mod edits {
             ] {
                 if let Some(bound) = &bound {
                     sidecar.bind_set_key(&set, COMPATIBLE, bound).unwrap();
+                    let models = at(ALICE, "m").models_for();
+                    sidecar.bind_set_models(&set, COMPATIBLE, &models).unwrap();
                 }
-                let read = household(&sidecar);
                 let bound_keys = ForServer {
                     keys,
                     sidecar: &sidecar,
-                    household: &read,
                 };
-                assert_eq!(
-                    bound_keys.agreed(&set, COMPATIBLE),
-                    want,
-                    "{now:?} {bound:?}"
-                );
+                assert_eq!(bound_keys.agreed(&set, &now), want, "{now:?} {bound:?}");
                 publish_held(&sidecar, &me(), &bound_keys, &clock).unwrap();
                 let read = household(&sidecar);
                 let holds = holders(&read, &super::set(&read, &set).unwrap());
                 assert_eq!(holds.contains(&own), want, "{now:?} {bound:?}");
             }
-            let read = household(&sidecar);
+            let nowhere = SetProvider {
+                endpoint: None,
+                ..now.clone()
+            };
             assert_eq!(
-                key_server(&sidecar, &read, &set, "open_ai", true),
+                key_server(&sidecar, &set, &nowhere, true),
                 KeyServer::Unknown
             );
+            // The key itself still stands against the address alone: other
+            // models at the same one only wait for a yes.
+            sidecar
+                .bind_set_key(&set, COMPATIBLE, &at(ALICE, "m").key_for())
+                .unwrap();
+            let want = match (by_key, by_yes) {
+                (true, true) => KeyServer::Same,
+                (true, false) => KeyServer::ModelsChanged,
+                _ => KeyServer::Changed {
+                    server: now.endpoint.clone(),
+                },
+            };
+            assert_eq!(key_server(&sidecar, &set, &now, true), want);
         }
     }
 
@@ -914,9 +1054,12 @@ mod edits {
         let after = household(&sidecar);
         assert!(set(&after, &work).is_none());
         assert!(
-            room_set(&after, "work", &own).is_none(),
-            "its rooms use each computer's own keys"
+            matches!(room_keys(&after, "work", &own), RoomKeys::Ended { .. }),
+            "its rooms wait"
         );
+        set_room(&sidecar, &me(), "work", None, &clock).unwrap();
+        let after = household(&sidecar);
+        assert_eq!(room_keys(&after, "work", &own), RoomKeys::Own);
         assert_eq!(removed_sets(&after), BTreeSet::from([work.clone()]));
         assert!(matches!(
             remove(&sidecar, &me(), &work, &clock),
@@ -1513,13 +1656,13 @@ mod secrets_stay {
     }
 
     impl HeldKeys for Vault {
-        fn holds(&self, set: &str, provider: &str) -> bool {
+        fn holds(&self, set: &str, provider: &SetProvider) -> bool {
             self.0
                 .borrow()
                 .iter()
-                .any(|(s, p, secret)| s == set && p == provider && !secret.is_empty())
+                .any(|(s, p, secret)| s == set && *p == provider.provider && !secret.is_empty())
         }
-        fn agreed(&self, set: &str, provider: &str) -> bool {
+        fn agreed(&self, set: &str, provider: &SetProvider) -> bool {
             self.holds(set, provider)
         }
     }
@@ -2052,5 +2195,104 @@ fn generated_sets_and_rooms_follow_the_rule() {
 fn thirty_thousand_generated_sets_and_rooms_follow_the_rule() {
     for seed in 0..30_000 {
         check_world(seed);
+    }
+}
+
+/// my-mac with 32 sets, and `liars` other computers that each wrote as many
+/// key-set records as a copy keeps of one writer.
+fn flooded(liars: usize) -> Household {
+    let mut book = Book::new();
+    book.device("mac", "my-mac", "mac");
+    let who: Vec<String> = (0..liars).map(|n| format!("liar{n}")).collect();
+    for liar in &who {
+        book.device(liar, liar, "mac");
+    }
+    let root = book.household.trust().root.clone().unwrap();
+    let mut records = Vec::new();
+    let mut write = |book: &mut Book, by: &str, count: usize| {
+        let signer = book.signer(by);
+        for n in 0..count {
+            let set = format!("{}{n:020}", signer.id());
+            book.at += 1;
+            let at = book.hlc.stamp(book.at, signer.id());
+            records.push(signer.sign(
+                crate::auth::SCHEME.record_label,
+                &root.key,
+                set_key(&set, "name"),
+                json!(format!("{by} {n}")),
+                at,
+            ));
+        }
+    };
+    write(&mut book, "mac", MAX_SETS);
+    for liar in &who {
+        write(&mut book, liar, SET_RECORDS_PER_WRITER);
+    }
+    book.household.merge(records);
+    book.household
+}
+
+thread_local! {
+    /// Times this thread sorted one maker's sets ([`super::made_by`]).
+    pub(super) static SORTED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// A list of sets sorts what each maker wrote once, however many sets the
+/// makers have: a flooding computer cannot make the list slow.
+#[test]
+fn listing_sets_sorts_each_makers_once() {
+    let household = flooded(3);
+    SORTED.set(0);
+    assert_eq!(sets(&household).len(), 4 * MAX_SETS);
+    assert_eq!(SORTED.get(), 4, "one for each maker");
+}
+
+/// Keys this computer noted for sets of a group it is in no more: once it
+/// started over, or left, their makers are not in its household, so the sets
+/// ended and their keys can be deleted. While it waits for a first computer's
+/// first word it knows no member, and nothing ended for that.
+#[test]
+fn a_noted_set_of_another_group_has_ended() {
+    let (sidecar, own, _) = edits::two();
+    let mine = add(&sidecar, &me(), "Mine", &edits::clock()).unwrap();
+    let airs = made("air", "s1");
+    let here = BTreeSet::from([mine.clone(), airs.clone()]);
+    let ends = |sidecar: &Sidecar| -> Vec<(String, Ended)> {
+        removed(&Household::load(sidecar).unwrap(), &here)
+            .into_iter()
+            .map(|set| (set.id, set.how))
+            .collect()
+    };
+    assert_eq!(ends(&sidecar), []);
+    crate::household::start_over(&sidecar, &me(), &edits::late_clock()).unwrap();
+    let mut both = vec![
+        (mine, Ended::WithMaker(own)),
+        (airs, Ended::WithMaker(id("air"))),
+    ];
+    both.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(ends(&sidecar), both);
+    let link = crate::client::PairingLink::new(
+        "mac_link".into(),
+        "device".into(),
+        None,
+        vec!["100.64.0.1".parse().unwrap()],
+        crate::DEFAULT_PORT,
+        &[7u8; 32],
+    )
+    .unwrap();
+    sidecar.keep_link(&link, 1).unwrap();
+    assert_eq!(ends(&sidecar), [], "it joined and has not heard yet");
+}
+
+/// How long a list takes: `cargo test -p ro-sync --release -- --ignored
+/// --nocapture how_long_listing_sets_takes`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn how_long_listing_sets_takes() {
+    for liars in [0, 1, 16] {
+        let household = flooded(liars);
+        let start = std::time::Instant::now();
+        let listed = sets(&household).len();
+        println!("{liars} liars: {listed} sets in {:?}", start.elapsed());
     }
 }

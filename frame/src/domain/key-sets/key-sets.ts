@@ -37,13 +37,24 @@ export const setProviders = (
   providers: KeySetProviderInput[],
 ) => ask(() => commands.keySetProviders(set, saw, providers));
 
-/** Keeps a key for `server`, the address the page shows, and no other. */
+/** Keeps a key for `server` with `models`, what the page showed when its
+ *  person began, and for nothing else. */
 export const enterKey = (
   set: string,
   provider: WorkModelProvider,
   server: string | null,
+  models: string[],
   secret: string,
-) => ask(() => commands.keySetEnterKey(set, provider, server, secret));
+) => ask(() => commands.keySetEnterKey(set, provider, server, models, secret));
+
+/** Allows the key typed here to be used with `models`, as the page shows
+ *  them, after another computer changed them. */
+export const useModels = (
+  set: string,
+  provider: WorkModelProvider,
+  server: string | null,
+  models: string[],
+) => ask(() => commands.keySetUseModels(set, provider, server, models));
 
 export const clearKey = (set: string, provider: WorkModelProvider) =>
   ask(() => commands.keySetClearKey(set, provider));
@@ -53,5 +64,5 @@ export const clearKey = (set: string, provider: WorkModelProvider) =>
 export const useServer = (set: string, server: string, models: string[]) =>
   ask(() => commands.keySetUseServer(set, server, models));
 
-/** Deletes from this computer the keys of a set another computer removed. */
+/** Deletes from this computer the keys of a set that ended. */
 export const deleteKeys = (set: string) => ask(() => commands.keySetDeleteKeys(set));

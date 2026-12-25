@@ -773,9 +773,9 @@ export const commands = {
 	keySetProviders: (set: string, saw: KeySetProviderInput[], providers: KeySetProviderInput[]) => __TAURI_INVOKE<KeySetsStatus>("key_set_providers", { set, saw, providers }),
 	/**
 	 *  Keeps a key for one provider of a set, on this computer only, for
-	 *  `server`: the address the page showed.
+	 *  `server` with `models`: what the page showed when its person began.
 	 */
-	keySetEnterKey: (set: string, provider: WorkModelProvider, server: string | null, secret: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_enter_key", { set, provider, server, secret }),
+	keySetEnterKey: (set: string, provider: WorkModelProvider, server: string | null, models: string[], secret: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_enter_key", { set, provider, server, models, secret }),
 	/**  Drops one provider's key of a set from this computer. */
 	keySetClearKey: (set: string, provider: WorkModelProvider) => __TAURI_INVOKE<KeySetsStatus>("key_set_clear_key", { set, provider }),
 	/**
@@ -783,7 +783,13 @@ export const commands = {
 	 *  `server` and `models` are what its person read.
 	 */
 	keySetUseServer: (set: string, server: string, models: string[]) => __TAURI_INVOKE<KeySetsStatus>("key_set_use_server", { set, server, models }),
-	/**  Deletes from this computer the keys of a set another computer removed. */
+	/**
+	 *  Allows the key typed here for one provider of a set to be used with
+	 *  `models`, which another computer changed since: `server` and `models` are
+	 *  what its person read.
+	 */
+	keySetUseModels: (set: string, provider: WorkModelProvider, server: string | null, models: string[]) => __TAURI_INVOKE<KeySetsStatus>("key_set_use_models", { set, provider, server, models }),
+	/**  Deletes from this computer the keys of a set that ended. */
 	keySetDeleteKeys: (set: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_delete_keys", { set }),
 	/**  The other linked devices and the tabs each has open. */
 	syncDevices: () => __TAURI_INVOKE<SyncDevicesView>("sync_devices"),
@@ -1070,7 +1076,9 @@ export type AgentWorkNow =
 /**  `device` would run it; `passed` were tried first. */
 { kind: "on"; device: string; passed: AgentPassed[] } |
 /**  No computer can now. */
-{ kind: "nobody"; tried: AgentPassed[]; waits: boolean };
+{ kind: "nobody"; tried: AgentPassed[]; waits: boolean } |
+/**  The room's key set ended: its work waits for another choice of keys. */
+{ kind: "keys_ended" };
 
 /**  What Settings shows of agent work. */
 export type AgentWorkStatus = {
@@ -2114,6 +2122,12 @@ export type KeySetProviderView = {
 	 *  models: nothing goes there until they do, or type a key for it.
 	 */
 	needs_yes: boolean,
+	/**
+	 *  A key is here for this very address, but another computer changed the
+	 *  models since: it is not used until this computer's person says yes to
+	 *  them.
+	 */
+	models_changed: boolean,
 };
 
 /**  Where a set's keys are, in the words its row says. */
@@ -2137,6 +2151,11 @@ export type KeySetView = {
 	 *  first computer. Any other only uses it.
 	 */
 	editable: boolean,
+	/**
+	 *  The other computer whose word the providers are now; None when this
+	 *  one wrote them.
+	 */
+	changed_by: ShownName | null,
 	providers: KeySetProviderView[],
 	standing: KeySetStanding,
 	/**
@@ -2152,8 +2171,16 @@ export type KeySetView = {
 
 /**  What Settings › AI shows of key sets. */
 export type KeySetsStatus = {
-	/**  Key sets show where there is more than one computer. */
+	/**
+	 *  Key sets show where there is more than one computer, or where keys of
+	 *  sets that ended are still stored.
+	 */
 	shows: boolean,
+	/**
+	 *  This is the only computer: there is no set to make or use, only keys
+	 *  to delete.
+	 */
+	alone: boolean,
 	/**  This computer can keep keys. */
 	can_keep: boolean,
 	sets: KeySetView[],
@@ -3719,8 +3746,16 @@ export type RoomAgentWork = {
 	 *  choices as it may.
 	 */
 	full: boolean,
-	/**  The key set the room uses; None: this computer's keys. */
+	/**
+	 *  The key set the room uses; None: this computer's keys, unless
+	 *  `keys_ended` says otherwise.
+	 */
 	key_set: string | null,
+	/**
+	 *  The key set the room chose ended, and why: the room uses no keys until
+	 *  its person chooses again. Shown also on a computer that is alone now.
+	 */
+	keys_ended: RoomKeysEnded | null,
 	/**
 	 *  Another computer's key set for the room, when it differs from this
 	 *  one's: it changes nothing here until taken.
@@ -3742,6 +3777,18 @@ export type RoomKeySet = {
 	name: ShownName | null,
 	standing: KeySetStanding,
 };
+
+/**  Why the key set a room uses does not count any more. */
+export type RoomKeysEnded =
+/**  A computer removed it. */
+"removed" |
+/**  The computer that made it is not in the group. */
+"with_maker" |
+/**
+ *  It is from before sets belonged to the computer that made them, or
+ *  what it said is gone.
+ */
+"lost";
 
 /**
  *  One protection option of a room: what the person chose, the app's

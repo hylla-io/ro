@@ -897,6 +897,9 @@ fn the_state_lists_devices_and_restorable_deletes_newest_first() {
     assert_eq!(names, ["News", "Team wiki"]);
     assert_eq!(state.trash[0].by, "Studio Mac");
     assert_eq!(state.devices[0].name, "Studio Mac");
+    // Only a name the Mac's person gave is not the device's own claim.
+    let claims: Vec<bool> = state.devices.iter().map(|d| d.calls_itself).collect();
+    assert_eq!(claims, [true, false]);
     assert_eq!(state.devices[0].tabs[0].space_id, Some(work()));
     assert_eq!(state.devices[1].tabs.len(), 2);
 }
@@ -917,6 +920,7 @@ fn a_room_shows_which_computer_runs_its_agent_work_as_the_mac_says() {
         order: Vec::new(),
         keys: Some("Work keys".into()),
         keys_on: vec!["my-air".into()],
+        keys_state: None,
         claimed: vec!["my-air".into()],
     };
     mac.runs_on = vec![runs.clone()];

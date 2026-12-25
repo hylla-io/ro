@@ -273,6 +273,11 @@ export type RoomRunsOn = {
   keys?: string | null;
   /** The computers that hold that set's keys, by name. */
   keys_on?: string[];
+  /** "ended": its key set ended, so its work waits for another choice.
+   *  "unnamed": it uses a key set whose name does not read. "holder-unnamed":
+   *  only a computer whose name does not read holds the keys. Absent
+   *  otherwise; a word this build does not know shows nothing. */
+  keys_state?: string | null;
   /** Those of these names the Mac did not give: what a computer calls itself,
    *  or what another computer called its key set. Absent from an older Mac. */
   claimed?: string[];
@@ -308,6 +313,8 @@ export type RemoteTab = {
 export type DeviceTabs = {
   id: string;
   name: string;
+  /** The device gave itself this name: said as its claim. */
+  callsItself?: boolean;
   /** "Mac", "iPhone" or "iPad". */
   kind: string;
   /** When the Mac last heard from it; the Mac's own list is as old as the last exchange. */

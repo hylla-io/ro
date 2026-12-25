@@ -172,9 +172,10 @@ pub fn handle_state(
         id: sidecar.mac_id()?,
         name: crate::identity::shown_name(own_name.as_deref(), &view.name)
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !hushall::hidden_in_a_name(*c))
             .take(crate::sidecar::MAX_DEVICE_NAME_CHARS)
             .collect(),
+        given: false,
         kind: MAC_KIND.to_owned(),
         last_seen: Some(now),
         tabs: Presence::bounded(view.tabs).tabs,

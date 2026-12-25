@@ -173,6 +173,9 @@ pub struct ItemView {
 pub struct DeviceTabs {
     pub id: String,
     pub name: String,
+    /// The device gave itself this name: the list says it as its claim. True
+    /// also when the Mac does not say.
+    pub calls_itself: bool,
     /// "Mac", "iPhone" or "iPad".
     pub kind: String,
     /// When the Mac last heard from it, Unix seconds; the Mac's own list is
@@ -630,6 +633,7 @@ mod tests {
                 order: vec!["my-air".into()],
                 keys: Some("Work keys".into()),
                 keys_on: vec!["my-mac".into()],
+                keys_state: None,
                 claimed: vec!["my-air".into()],
             }),
             ..space

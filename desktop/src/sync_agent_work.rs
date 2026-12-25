@@ -11,7 +11,8 @@
 use super::*;
 use ro_sync::household::agent_work::{self, EditError, Overview, WorkNow};
 use ro_sync::household::hushall::{DeviceId, Fallback, Live, Unavailable};
-use ro_sync::household::key_sets;
+use ro_sync::household::{self, key_sets};
+use sync_household::ShownName;
 
 /// How a computer stands, in the words its row says.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
@@ -31,19 +32,12 @@ pub(crate) enum AgentComputerState {
 pub(crate) struct AgentComputer {
     pub(crate) id: String,
     /// The name it shows; None for one that has not said yet.
-    pub(crate) name: Option<String>,
-    /// This computer gave that name; else the computer calls itself so, and
-    /// the list says it that way.
-    pub(crate) vouched: bool,
+    pub(crate) name: Option<ShownName>,
     /// "mac", "windows" or "linux", when it said.
     pub(crate) kind: Option<String>,
     pub(crate) state: AgentComputerState,
     /// This computer lets it start agent work here. False for this computer.
     pub(crate) allowed: bool,
-    /// This computer agrees to send its own agent work there, whatever the
-    /// room; a room that names it sends its own work there without this.
-    /// Work goes only where both agree. False for this computer.
-    pub(crate) sends: bool,
 }
 
 /// What Settings shows of agent work.
@@ -130,9 +124,9 @@ pub(crate) struct AgentSuggestion {
 pub(crate) struct AgentKeysSuggestion {
     /// The computer that suggests it, by id.
     pub(crate) by: String,
-    /// The key set, by id and name.
+    /// The key set, by id and name; None when no name of it reads.
     pub(crate) set: String,
-    pub(crate) name: String,
+    pub(crate) name: Option<ShownName>,
 }
 
 /// What the room editor shows of a room's agent work.
@@ -190,13 +184,13 @@ fn computers_of(overview: &Overview) -> Vec<AgentComputer> {
         .iter()
         .map(|computer| AgentComputer {
             id: computer.id.to_string(),
-            name: computer.name.clone(),
-            vouched: computer.this
-                || sync_household::vouched(
-                    &overview.household,
-                    overview.own.as_str(),
-                    computer.id.as_str(),
-                ),
+            name: computer.name.clone().map(|name| {
+                ShownName::new(
+                    name,
+                    computer.this
+                        || household::vouched(&overview.household, &overview.own, &computer.id),
+                )
+            }),
             kind: computer.kind.clone(),
             state: if computer.this {
                 AgentComputerState::ThisComputer
@@ -208,7 +202,6 @@ fn computers_of(overview: &Overview) -> Vec<AgentComputer> {
                 }
             },
             allowed: overview.allowed.contains(&computer.id),
-            sends: overview.sends.contains(&computer.id),
         })
         .collect()
 }
@@ -255,8 +248,8 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
         .filter(|(by, _)| overview.computer(by).is_some())
         .map(|(by, set)| AgentKeysSuggestion {
             by: by.to_string(),
+            name: sync_key_sets::set_name(&set, &overview.own),
             set: set.id,
-            name: set.name,
         });
     RoomAgentWork {
         computers: computers_of(overview),
@@ -417,27 +410,6 @@ pub(crate) async fn agent_work_set_allowed(
     .unwrap_or_default()
 }
 
-/// Agrees to send this computer's own agent work to another computer, or
-/// stops it. Work goes only where both computers agree.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn agent_work_set_sends(
-    caller: WebviewWindow,
-    device: String,
-    sends: bool,
-) -> AgentWorkStatus {
-    if !authorize(&caller, CallerPolicy::Main, "agent_work_set_sends") {
-        return AgentWorkStatus::default();
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        status_now(change(|sidecar, me| {
-            agent_work::set_sends(sidecar, me, &device, sends, &hushall_clock())
-        }))
-    })
-    .await
-    .unwrap_or_default()
-}
-
 /// The room editor: room `space`'s agent work.
 #[tauri::command]
 #[specta::specta]
@@ -586,19 +558,6 @@ mod tests {
             },
             json!(true),
         );
-        // This computer sends its work to both.
-        for to in ["air", "mini"] {
-            put(
-                &mut household,
-                &mut hlc,
-                "mac",
-                Key::Send {
-                    by: id("mac"),
-                    to: id(to),
-                },
-                json!(true),
-            );
-        }
         put(
             &mut household,
             &mut hlc,
@@ -647,19 +606,35 @@ mod tests {
         let computers = computers_of(&overview(household(None)));
         let rows: Vec<_> = computers
             .iter()
-            .map(|c| (name_of(&c.id), c.name.as_deref(), c.state, c.allowed))
+            .map(|c| {
+                let name = c
+                    .name
+                    .as_ref()
+                    .map(|name| (name.raw.as_str(), name.vouched));
+                (name_of(&c.id), name, c.state, c.allowed)
+            })
             .collect();
         assert_eq!(
             rows,
             [
                 (
                     "mac",
-                    Some("my-mac"),
+                    Some(("my-mac", true)),
                     AgentComputerState::ThisComputer,
                     false
                 ),
-                ("air", Some("my-air"), AgentComputerState::Awake, false),
-                ("mini", Some("my-mini"), AgentComputerState::NotHeard, true),
+                (
+                    "air",
+                    Some(("my-air", false)),
+                    AgentComputerState::Awake,
+                    false
+                ),
+                (
+                    "mini",
+                    Some(("my-mini", false)),
+                    AgentComputerState::NotHeard,
+                    true
+                ),
             ]
         );
     }
@@ -714,9 +689,9 @@ mod tests {
     }
 
     /// Another computer's choice for a room is a suggestion: shown, never
-    /// used here. Work goes only where this computer agreed to send it.
+    /// used here.
     #[test]
-    fn another_computers_choice_is_a_suggestion_and_work_goes_only_where_sent() {
+    fn another_computers_choice_is_a_suggestion() {
         let mut household = household(None);
         let mut hlc = Hlc::default();
         let thing = room_work("work").unwrap();
@@ -724,7 +699,7 @@ mod tests {
             &mut household,
             &mut hlc,
             "air",
-            Key::Runner(thing.clone()),
+            Key::Runner(thing).own(&id("air")),
             json!(s("mini")),
         );
         let read = room_of(&overview(household.clone()), "work");
@@ -738,48 +713,6 @@ mod tests {
                 fallback: AgentFallback::Usual,
             })
         );
-        // This computer names my-air, then stops sending its work there.
-        put(
-            &mut household,
-            &mut hlc,
-            "mac",
-            Key::Runner(thing.clone()),
-            json!(s("air")),
-        );
-        put(
-            &mut household,
-            &mut hlc,
-            "mac",
-            Key::Fallback(thing),
-            json!("none"),
-        );
-        put(
-            &mut household,
-            &mut hlc,
-            "mac",
-            Key::Send {
-                by: id("mac"),
-                to: id("air"),
-            },
-            json!(false),
-        );
-        let read = room_of(&overview(household), "work");
-        assert_eq!(
-            read.now,
-            AgentWorkNow::Nobody {
-                tried: vec![AgentPassed {
-                    device: s("air"),
-                    why: AgentPassedWhy::NotSent,
-                }],
-                waits: true,
-            }
-        );
-        let sends: Vec<(&str, bool)> = read
-            .computers
-            .iter()
-            .map(|c| (name_of(&c.id), c.sends))
-            .collect();
-        assert_eq!(sends, [("mac", false), ("air", false), ("mini", true)]);
     }
 
     /// A key set another computer chose for a room is a suggestion too.
@@ -790,7 +723,7 @@ mod tests {
         let set = format!("{}{}", id("air"), "a".repeat(20));
         for (key, value) in [
             (format!("keyset/{set}/name"), json!("Work keys")),
-            ("keys/room.agent/work".to_owned(), json!(set)),
+            (format!("keys/{}/room.agent/work", id("air")), json!(set)),
         ] {
             put(&mut household, &mut hlc, "air", Key::Other(key), value);
         }
@@ -801,7 +734,7 @@ mod tests {
             Some(AgentKeysSuggestion {
                 by: s("air"),
                 set: set.clone(),
-                name: "Work keys".into(),
+                name: Some(ShownName::claimed("Work keys")),
             })
         );
         put(

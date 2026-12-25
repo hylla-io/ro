@@ -20,9 +20,9 @@
   /*
    * Your devices › agent work: the usual order a room falls back to, and on
    * each other computer whether it may start agent work on this one (once
-   * allowed, it is allowed until turned off here) and whether this one sends
-   * its own agent work there. Work goes only where both agree. Shown only
-   * where there is more than one computer.
+   * allowed, it is allowed until turned off here). Work goes only to a
+   * computer chosen here that allows it. Shown only where there is more than
+   * one computer.
    */
   let status = $state.raw<AgentWorkStatus | null>(null);
   let said = $state("");
@@ -100,15 +100,6 @@
                   checked={computer.allowed}
                   onchange={(allowed) =>
                     void send(() => agentWork.setAllowed(computer.id, allowed))}
-                />
-              </div>
-              <div class="allow">
-                <span aria-hidden="true">{m.agent_work_send()}</span>
-                <Switch
-                  label={m.agent_work_send_label({ name })}
-                  labelHidden
-                  checked={computer.sends}
-                  onchange={(sends) => void send(() => agentWork.setSends(computer.id, sends))}
                 />
               </div>
             {/if}

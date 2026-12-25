@@ -14,10 +14,10 @@
 //! computer made, or the first computer made, counts for it. Another
 //! computer's choice for a room is shown as a suggestion, and used only
 //! once this computer's person takes it. Work goes to another computer only
-//! when that one lets this one start work there and this one lets that work
-//! go there: choosing a computer for a room here says so for that room, as
-//! long as the choice stands, and for no other; [`set_sends`] says so for
-//! every room.
+//! when that one lets this one start work there and this computer's own
+//! choice for the room, the one that counts now, names it. There is no word
+//! that sends work in general: when the first computer's choice counts, this
+//! computer's person takes it first ([`Overview::suggestion`]).
 //!
 //! What piece 8 (running work on another computer) must still hold on
 //! receipt: the runner checks its own grant from its own copy, never the
@@ -233,9 +233,6 @@ pub struct Overview {
     pub live: BTreeMap<DeviceId, Live>,
     /// The computers this one lets start agent work on it.
     pub allowed: BTreeSet<DeviceId>,
-    /// The computers this one lets its own agent work go to, whatever the
-    /// room.
-    pub sends: BTreeSet<DeviceId>,
 }
 
 impl Overview {
@@ -253,11 +250,6 @@ impl Overview {
             .filter(|computer| !computer.this && household.granted(&own, &computer.id))
             .map(|computer| computer.id.clone())
             .collect();
-        let sends = computers
-            .iter()
-            .filter(|computer| !computer.this && household.sends(&own, &computer.id))
-            .map(|computer| computer.id.clone())
-            .collect();
         let mut live = liveness(&own, heard, now);
         // What each computer that is up can do: the key sets it holds.
         for (device, state) in &mut live {
@@ -271,7 +263,6 @@ impl Overview {
             household,
             computers,
             allowed,
-            sends,
         }
     }
 
@@ -287,11 +278,18 @@ impl Overview {
         (assignment, now)
     }
 
-    /// What another computer suggests for room `space`'s work from this
-    /// computer, when it differs from what counts here: the newest such.
+    /// What another computer chose for room `space`'s work, for this
+    /// computer's person to take: the first computer's choice while it counts
+    /// here and names a computer this one did not name itself (its work goes
+    /// there only once taken); else the newest other computer's choice that
+    /// differs from what counts here.
     pub fn suggestion(&self, space: &str) -> Option<hushall::Suggestion> {
         let thing = room_work(space)?;
         let counts = self.household.assignment_for(&thing, &self.own);
+        if let Some(assignment) = counts.clone().filter(|a| self.asks_first(&thing, a)) {
+            let by = self.household.first()?.clone();
+            return Some(hushall::Suggestion { by, assignment });
+        }
         self.household
             .suggestions(&thing, &self.own)
             .into_iter()
@@ -301,6 +299,20 @@ impl Overview {
                     own.runner != each.assignment.runner || own.fallback != each.assignment.fallback
                 })
             })
+    }
+
+    /// Whether `assignment`, the one that counts here for `thing`, names a
+    /// computer this one's own choice does not send that work to.
+    fn asks_first(&self, thing: &Thing, assignment: &Assignment) -> bool {
+        let order = match &assignment.fallback {
+            Fallback::None => Vec::new(),
+            Fallback::Usual => self.household.usual(&self.own),
+            Fallback::Order(order) => order.clone(),
+        };
+        std::iter::once(&assignment.runner)
+            .chain(&order)
+            .filter(|id| self.computer(id).is_some())
+            .any(|id| !self.household.sends_for(thing, &self.own, id))
     }
 
     /// The computer `id` names, when it is one of the household's.
@@ -384,6 +396,12 @@ pub(super) fn edit_with<E: From<EditError>>(
         return Err(EditError::Alone.into());
     }
     for (key, value) in plan(member.household(), &own, &computers)? {
+        let key = match key {
+            // A choice goes under this computer's own name, unless it is the
+            // first computer, whose choices count for all.
+            Key::Runner(_) | Key::Fallback(_) | Key::Usual => member.household().mine(key, &own),
+            key => key,
+        };
         made.push(
             member
                 .edit(&corrected, key, value)
@@ -448,8 +466,8 @@ pub fn set_room(
 }
 
 /// Keeps this computer's usual order of computers. It names each computer
-/// of the household once. It lets no work go anywhere by itself: the
-/// computers this one sends work to ([`set_sends`]) are tried in it.
+/// of the household once. A room whose own choice here falls back to the
+/// usual order may send its work to each of them.
 pub fn set_usual(
     sidecar: &Sidecar,
     me: &Me,
@@ -494,31 +512,6 @@ pub fn set_allowed(
     })
 }
 
-/// Lets this computer's own agent work go to computer `to` whatever the
-/// room, or stops it: then none goes there until a room names that computer
-/// again. Only this computer writes its own.
-pub fn set_sends(
-    sidecar: &Sidecar,
-    me: &Me,
-    to: &str,
-    sends: bool,
-    clock: &dyn Clock,
-) -> Result<(), EditError> {
-    edit(sidecar, me, clock, |own, computers| {
-        let to = computer_id(computers, to)?;
-        if to == *own {
-            return Err(EditError::NotAComputer);
-        }
-        Ok(vec![(
-            Key::Send {
-                by: own.clone(),
-                to,
-            },
-            json!(sends),
-        )])
-    })
-}
-
 /// The fallback word a phone reads.
 fn fallback_word(fallback: &Fallback) -> &'static str {
     match fallback {
@@ -551,15 +544,15 @@ pub fn runs_on(
         .filter_map(|space| {
             let assignment = household.assignment_for(&room_work(space)?, own)?;
             let (on, kind) = name(&assignment.runner)?;
-            let order = match &assignment.fallback {
+            let order: Vec<String> = match &assignment.fallback {
                 Fallback::Order(order) => order
                     .iter()
                     .filter_map(|id| name(id).map(|(name, _)| name))
                     .collect(),
                 Fallback::Usual | Fallback::None => Vec::new(),
             };
-            let set = key_sets::room_set(household, space, own);
-            let keys_on = set
+            let set = key_sets::room_set(household, space, own).filter(|set| !set.name.is_empty());
+            let keys_on: Vec<String> = set
                 .as_ref()
                 .map(|set| {
                     key_sets::holders(household, set)
@@ -568,6 +561,17 @@ pub fn runs_on(
                         .collect()
                 })
                 .unwrap_or_default();
+            let mut claimed: BTreeSet<String> = computers
+                .iter()
+                .filter(|computer| !super::vouched(household, own, &computer.id))
+                .filter_map(|computer| computer.name.clone())
+                .filter(|name| *name == on || order.contains(name) || keys_on.contains(name))
+                .collect();
+            claimed.extend(
+                set.as_ref()
+                    .filter(|set| set.maker != *own)
+                    .map(|set| set.name.clone()),
+            );
             Some(RoomRunsOn {
                 space: space.clone(),
                 on,
@@ -576,6 +580,7 @@ pub fn runs_on(
                 order,
                 keys: set.map(|set| set.name),
                 keys_on,
+                claimed: claimed.into_iter().collect(),
             })
         })
         .filter(RoomRunsOn::is_valid)

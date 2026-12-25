@@ -624,7 +624,10 @@ fn the_sidebar_lists_linked_devices_with_their_tabs() {
     let view = devices_of(&sidecar);
     assert!(view.careful);
     assert_eq!(view.devices.len(), 1, "only a linked device");
-    assert_eq!(view.devices[0].name, "iPhone");
+    assert_eq!(
+        view.devices[0].name,
+        crate::sync_household::ShownName::new("iPhone", true)
+    );
     assert_eq!(view.devices[0].kind, "iPhone");
     assert_eq!(view.devices[0].tabs[0].url, "https://reading.example/");
     assert!(view.devices[0].tabs[0].active);

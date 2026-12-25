@@ -6,8 +6,10 @@ import type {
   KeySetStanding,
   KeySetView,
   RemovedKeySet,
+  ShownName,
   WorkModelProvider,
 } from "$shared/ipc/bindings";
+import { deviceName, setName } from "$shared/lib/shown-name";
 
 /** Where a set's keys are, in one sentence: "Keys are on my-studio only." */
 export function standingText(standing: KeySetStanding): string {
@@ -19,45 +21,60 @@ export function standingText(standing: KeySetStanding): string {
     case "on":
       if (standing.names.length === 0) return m.key_sets_nobody();
       return standing.names.length === 1
-        ? m.key_sets_only_on({ name: standing.names[0]! })
-        : m.key_sets_on({ names: list().format(standing.names) });
+        ? m.key_sets_only_on({ name: computer(standing.names[0]!) })
+        : m.key_sets_on({ names: list().format(standing.names.map(computer)) });
   }
 }
+
+const computer = (name: ShownName) => deviceName(name, m.sync_other_unnamed());
 
 const list = () => new Intl.ListFormat(undefined, { type: "conjunction" });
 
 /** A key typed for another server than the set names now, in a sentence;
- *  null while the key holds. "The server for Work changed to my-studio." */
+ *  null while the key holds. "The server for Work changed to
+ *  https://llm.example.com/v1." */
 export function serverChangedText(
   set: Pick<KeySetView, "name">,
-  provider: Pick<KeySetProviderView, "server_changed" | "server_now">,
+  provider: Pick<KeySetProviderView, "server_changed" | "endpoint">,
 ): string | null {
   if (!provider.server_changed) return null;
-  return provider.server_now
-    ? m.key_sets_server_changed({ name: set.name, host: provider.server_now })
-    : m.key_sets_server_changed_own({ name: set.name });
+  const name = setName(set.name);
+  return provider.endpoint
+    ? m.key_sets_server_changed({ name, host: provider.endpoint })
+    : m.key_sets_server_changed_own({ name });
 }
 
 /** A server the set names that this computer has not been allowed to use, in
- *  a sentence, with the name of the button that allows it; null when there
- *  is nothing to allow. */
+ *  a sentence with its whole address and the models, with the name of the
+ *  button that allows exactly those; null when there is nothing to allow. */
 export function needsYesText(
   set: Pick<KeySetView, "name">,
-  provider: Pick<KeySetProviderView, "needs_yes" | "server_now">,
+  provider: Pick<KeySetProviderView, "needs_yes" | "endpoint" | "models">,
 ): { line: string; label: string; server: string } | null {
-  const server = provider.server_now;
+  const server = provider.endpoint;
   if (!provider.needs_yes || !server) return null;
+  const name = setName(set.name);
   return {
-    line: m.key_sets_needs_yes({ name: set.name, server }),
-    label: m.key_sets_use_server_label({ name: set.name, server }),
+    line: provider.models.length
+      ? m.key_sets_needs_yes_models({ name, server, models: list().format(provider.models) })
+      : m.key_sets_needs_yes({ name, server }),
+    label: m.key_sets_use_server_label({ name, server }),
     server,
   };
+}
+
+/** Where a set this computer only uses is changed; null for one it may
+ *  change. "Made on my-air. Change it there." */
+export function madeOnText(set: Pick<KeySetView, "made_on" | "editable">): string | null {
+  if (set.editable) return null;
+  const name = deviceName(set.made_on, "");
+  return name ? m.key_sets_made_on({ name }) : m.key_sets_made_elsewhere();
 }
 
 /** The set's own server, where it has one, in a sentence. */
 export function onlyText(set: Pick<KeySetView, "only_on" | "only_here">): string | null {
   if (set.only_here) return m.key_sets_local_here();
-  return set.only_on ? m.key_sets_local_on({ name: set.only_on }) : null;
+  return set.only_on ? m.key_sets_local_on({ name: computer(set.only_on) }) : null;
 }
 
 /** The rooms a set is used by, by name: rooms this computer does not show
@@ -128,6 +145,8 @@ export function faultText(fault: KeySetFault): string {
       return m.key_sets_not_here();
     case "not_yours":
       return m.key_sets_not_yours();
+    case "moved":
+      return m.key_sets_moved();
     case "full":
       return m.key_sets_full();
     case "vault":
@@ -138,27 +157,26 @@ export function faultText(fault: KeySetFault): string {
 }
 
 /** A set that ended whose keys are still here (another computer removed it,
- *  or the computer that made it left the group), in words: its
- *  title, the line under it, and the name of its Delete button. */
+ *  the computer that made it left the group, or it is from an older ro), in
+ *  words: its title, the line under it, and the name of its Delete button. */
 export function removedWords(set: RemovedKeySet): { title: string; line: string; label: string } {
-  const { name, by, with_maker: ended } = set;
-  if (name === null)
-    return {
-      title: m.key_sets_removed_unnamed(),
-      line: ended
-        ? m.key_sets_ended_unnamed()
-        : by
-          ? m.key_sets_removed_unnamed_on({ by })
-          : m.key_sets_removed_unnamed_elsewhere(),
-      label: m.key_sets_delete_keys_label_unnamed(),
-    };
-  return {
-    title: name,
-    line: ended
-      ? m.key_sets_ended({ name })
-      : by
-        ? m.key_sets_removed_on({ name, by })
-        : m.key_sets_removed_elsewhere({ name }),
-    label: m.key_sets_delete_keys_label({ name }),
-  };
+  const title = setName(set.name);
+  const by = deviceName(set.by, "");
+  const label = set.name
+    ? m.key_sets_delete_keys_label({ name: title })
+    : m.key_sets_delete_keys_label_unnamed();
+  return { title, line: endedLine(set, title, by), label };
+}
+
+function endedLine(set: RemovedKeySet, name: string, by: string): string {
+  switch (set.how) {
+    case "old":
+      return m.key_sets_ended_old();
+    case "with_maker":
+      return set.name ? m.key_sets_ended({ name }) : m.key_sets_ended_unnamed();
+    case "removed":
+      if (set.name)
+        return by ? m.key_sets_removed_on({ name, by }) : m.key_sets_removed_elsewhere({ name });
+      return by ? m.key_sets_removed_unnamed_on({ by }) : m.key_sets_removed_unnamed_elsewhere();
+  }
 }

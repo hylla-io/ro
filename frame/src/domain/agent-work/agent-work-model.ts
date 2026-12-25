@@ -6,10 +6,12 @@ import type {
   AgentPassed,
   RoomAgentWork,
 } from "$shared/ipc/bindings";
+import { deviceName, deviceTitle, setName } from "$shared/lib/shown-name";
 
-/** A computer's name, or a plain word while it has not said one. */
+/** A computer's name inside a sentence, or a plain word while it has not said
+ *  one. */
 export function computerName(computer: AgentComputer | undefined): string {
-  return computer?.name ?? m.agent_work_unnamed();
+  return deviceName(computer?.name, m.agent_work_unnamed());
 }
 
 const KINDS: Record<string, string> = { mac: "Mac", windows: "Windows", linux: "Linux" };
@@ -34,9 +36,7 @@ export function stateWord(state: AgentComputerState): string {
 /** A computer's name as its row says it: a name this computer did not give is
  *  the computer's own claim. */
 export function rowName(computer: AgentComputer): string {
-  return computer.name !== null && !computer.vouched
-    ? m.sync_calls_itself({ name: computer.name })
-    : computerName(computer);
+  return deviceTitle(computer.name, m.agent_work_unnamed());
 }
 
 /** A computer's row in words, as a radio or list row reads: "my-mac, Mac, awake". */
@@ -87,7 +87,8 @@ function reason(room: RoomAgentWork, passed: AgentPassed): string {
 
 /** The name of the room's key set; this computer's keys when it names none. */
 function keySetName(room: RoomAgentWork): string {
-  return room.key_sets.find((set) => set.id === room.key_set)?.name ?? m.agent_work_keys_this();
+  const set = room.key_sets.find((each) => each.id === room.key_set);
+  return set ? setName(set.name) : m.agent_work_keys_this();
 }
 
 const reasons = (room: RoomAgentWork, passed: AgentPassed[]) =>
@@ -110,14 +111,6 @@ export function nowLine(room: RoomAgentWork): string {
   }
 }
 
-/** A computer inside a sentence: a name this computer did not give says so. */
-function claimed(room: RoomAgentWork, id: string): string {
-  const computer = room.computers.find((each) => each.id === id);
-  return computer?.name && !computer.vouched
-    ? m.agent_work_claimed_name({ name: computer.name })
-    : computerName(computer);
-}
-
 /** Another computer's choice for the room, whole, with the name of its
  *  button: "my-air suggests running this room's agent work on my-mini. If
  *  my-mini is off, the work waits." Taking it lets the room's work go to
@@ -126,12 +119,9 @@ export function suggestionWords(room: RoomAgentWork): { line: string; label: str
   const suggestion = room.suggestion;
   if (!suggestion) return null;
   const by = named(room, suggestion.by);
-  const from = room.computers.find((computer) => computer.id === suggestion.by);
-  const words =
-    from?.name && !from.vouched ? m.agent_work_suggestion_claimed : m.agent_work_suggestion;
-  const runner = claimed(room, suggestion.runner);
+  const runner = named(room, suggestion.runner);
   return {
-    line: `${words({ by, runner })} ${fallbackWords(room, runner, suggestion.fallback)}`,
+    line: `${m.agent_work_suggestion({ by, runner })} ${fallbackWords(room, runner, suggestion.fallback)}`,
     label: m.agent_work_use_suggestion_label({ by }),
   };
 }
@@ -145,7 +135,7 @@ function fallbackWords(room: RoomAgentWork, runner: string, fallback: AgentFallb
       return m.agent_work_suggestion_none({ runner });
     case "order": {
       if (fallback.order.length === 0) return m.agent_work_suggestion_none({ runner });
-      const names = fallback.order.map((id) => claimed(room, id));
+      const names = fallback.order.map((id) => named(room, id));
       const list = new Intl.ListFormat(undefined, { type: "conjunction" }).format(names);
       return m.agent_work_suggestion_order({ runner, names: list });
     }
@@ -157,9 +147,9 @@ function fallbackWords(room: RoomAgentWork, runner: string, fallback: AgentFallb
 export function keysSuggestionWords(room: RoomAgentWork): { line: string; label: string } | null {
   const suggestion = room.keys_suggestion;
   if (!suggestion) return null;
-  const set = suggestion.name;
+  const set = setName(suggestion.name);
   return {
-    line: m.agent_work_keys_suggestion({ by: claimed(room, suggestion.by), set }),
+    line: m.agent_work_keys_suggestion({ by: named(room, suggestion.by), set }),
     label: m.agent_work_keys_suggestion_label({ set }),
   };
 }

@@ -1,3 +1,4 @@
+import { gave } from "$shared/lib/tests/names";
 import { afterEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
@@ -20,30 +21,24 @@ vi.mock("$domain/agent-work", async (original) => ({
 
 const mac: AgentComputer = {
   id: "mac",
-  name: "my-mac",
+  name: gave("my-mac"),
   kind: "mac",
   state: "this_computer",
   allowed: false,
-  sends: false,
-  vouched: true,
 };
 const air: AgentComputer = {
   id: "air",
-  name: "my-air",
+  name: gave("my-air"),
   kind: "mac",
   state: "awake",
   allowed: true,
-  sends: false,
-  vouched: true,
 };
 const mini: AgentComputer = {
   id: "mini",
-  name: "my-mini",
+  name: gave("my-mini"),
   kind: "linux",
   state: "off",
   allowed: false,
-  sends: false,
-  vouched: true,
 };
 
 function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
@@ -200,7 +195,11 @@ test("no computer can run it now: the line says why, and a refused change says s
 
 test("keys: this computer's keys or a named set, and the line says where its keys are", async () => {
   const sets = [
-    { id: "s1", name: "Work keys", standing: { kind: "on" as const, names: ["my-mini"] } },
+    {
+      id: "s1",
+      name: gave("Work keys"),
+      standing: { kind: "on" as const, names: [gave("my-mini")] },
+    },
   ];
   native.room.mockResolvedValue(room({ runner: "air", key_sets: sets }));
   native.setRoomKeys.mockResolvedValue(
@@ -245,7 +244,7 @@ test("keys: with no key set made, the room says each computer uses its own", asy
 });
 
 test("keys: a refused change shows what native holds again", async () => {
-  const sets = [{ id: "s1", name: "Work keys", standing: { kind: "nobody" as const } }];
+  const sets = [{ id: "s1", name: gave("Work keys"), standing: { kind: "nobody" as const } }];
   native.room.mockResolvedValue(room({ key_sets: sets }));
   native.setRoomKeys.mockResolvedValue(null);
   await render(AgentWorkFields, { space: "work" });
@@ -260,7 +259,7 @@ test("keys: a refused change shows what native holds again", async () => {
 });
 
 test("keys: a set refused because too many rooms have their own says so, politely", async () => {
-  const sets = [{ id: "s1", name: "Work keys", standing: { kind: "nobody" as const } }];
+  const sets = [{ id: "s1", name: gave("Work keys"), standing: { kind: "nobody" as const } }];
   native.room.mockResolvedValue(room({ key_sets: sets }));
   native.setRoomKeys.mockResolvedValue(room({ key_sets: sets, failed: true, rooms_full: 8 }));
   await render(AgentWorkFields, { space: "work" });
@@ -318,9 +317,9 @@ test("another computer's suggestion shows, changes nothing, and Use it takes it"
 });
 
 test("another computer's key set shows, changes nothing, and Use it takes it", async () => {
-  const sets = [{ id: "s1", name: "Work keys", standing: { kind: "here" as const } }];
+  const sets = [{ id: "s1", name: gave("Work keys"), standing: { kind: "here" as const } }];
   native.room.mockResolvedValue(
-    room({ key_sets: sets, keys_suggestion: { by: "air", set: "s1", name: "Work keys" } }),
+    room({ key_sets: sets, keys_suggestion: { by: "air", set: "s1", name: gave("Work keys") } }),
   );
   native.setRoomKeys.mockResolvedValue(room({ key_sets: sets, key_set: "s1" }));
   await render(AgentWorkFields, { space: "work" });
@@ -337,7 +336,7 @@ test("another computer's key set shows, changes nothing, and Use it takes it", a
   await expect.element(page.getByRole("radio", { name: "Work keys" })).toHaveFocus();
 });
 
-test("a computer this one does not send work to is passed over in words", async () => {
+test("a computer nobody here chose is passed over in words", async () => {
   native.room.mockResolvedValue(
     room({
       runner: "air",
@@ -346,7 +345,7 @@ test("a computer this one does not send work to is passed over in words", async 
   );
   await render(AgentWorkFields, { space: "work" });
   await expect
-    .element(page.getByText("my-air: this computer does not send work there. Next: my-mac."))
+    .element(page.getByText("my-air was not chosen on this computer. Next: my-mac."))
     .toBeVisible();
 });
 

@@ -95,7 +95,16 @@ fn answered_by(
 ) -> Result<Vec<u8>, SyncError> {
     let studio_now = i64::try_from(clock.wall_ms() / 1000).unwrap();
     if studio.link_state(device, studio_now).unwrap() != LinkState::Linked {
-        return Err(SyncError::Unauthorized);
+        return Err(match super::super::gone_answer(studio, body) {
+            Some(said) => {
+                let said: crate::wire::GoneAnswer = crate::wire::decode(&said).unwrap();
+                SyncError::Gone {
+                    member: said.member,
+                    proof: said.proof,
+                }
+            }
+            None => SyncError::Unauthorized,
+        });
     }
     if !auth::timestamp_fresh(sender_now, studio_now) {
         return Err(SyncError::Clock { now: studio_now });
@@ -348,6 +357,25 @@ fn a_removal_by_the_first_computer_ends_the_introduction_on_every_side() {
     home.air_exchange();
     assert_eq!(home.air.pair_secrets().unwrap().len(), 1);
     let phone = home.phone_id();
+    // A refusal the first computer did not sign changes nothing here.
+    let known = home.kept.known.len();
+    assert!(known > 0);
+    for error in [(|| SyncError::Unauthorized) as fn() -> SyncError, || {
+        SyncError::MacFailed(410)
+    }] {
+        let refused = exchange_by(
+            &home.phone,
+            &mut home.kept,
+            PhoneMe {
+                kind: Some("iPhone"),
+                name: None,
+            },
+            &home.phone_clock,
+            &mut |_, _| Err(error()),
+        );
+        assert!(matches!(refused, Err(SyncError::Unauthorized)));
+        assert_eq!(home.kept.known.len(), known);
+    }
     assert_eq!(
         remove(&home.air, &me("Air"), phone.as_str(), &home.clock).unwrap(),
         RemoveOutcome::NotFirst
@@ -368,7 +396,7 @@ fn a_removal_by_the_first_computer_ends_the_introduction_on_every_side() {
     assert!(read(&home.air).unwrap().is_removed(&phone));
     assert!(matches!(
         home.phone_exchange(None),
-        Err(SyncError::Unauthorized)
+        Err(SyncError::MacFailed(410))
     ));
     assert!(home.kept.known.is_empty());
 }

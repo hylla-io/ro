@@ -49,7 +49,10 @@ impl Household {
         household.merge(rows.iter().cloned());
         let gone: Vec<(Key, DeviceId)> = rows
             .iter()
-            .filter(|row| !household.holds(row) && Some(&row.at.by) != me.as_ref())
+            .filter(|row| {
+                let own = Some(&row.at.by) == me.as_ref();
+                !(household.holds(row) || own && household.waits(row))
+            })
             .map(|row| (row.key.clone(), row.at.by.clone()))
             .collect();
         if !gone.is_empty() {

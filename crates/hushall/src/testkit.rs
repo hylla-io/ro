@@ -140,6 +140,16 @@ impl Kit {
         household
     }
 
+    /// `key` as the device named `name` writes it for its own work: as it is
+    /// for the first computer, else under its own name ([`Key::own`]).
+    pub fn mine(&self, name: &str, key: Key) -> Key {
+        if name == self.root {
+            key
+        } else {
+            key.own(&id(name))
+        }
+    }
+
     /// The record `key` = `value` stamped `at`, signed by its writer (a
     /// device this kit named).
     pub fn signed(&self, key: Key, value: Value, at: Stamp) -> Record {

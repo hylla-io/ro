@@ -1,3 +1,4 @@
+import { gave } from "$shared/lib/tests/names";
 import { afterEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
@@ -27,7 +28,7 @@ const garden: SyncOwnRoom = { id: "garden", name: "Garden", pages: 1, share: nul
 
 const rooms = (overrides: Partial<SyncRooms> = {}): SyncRooms => ({
   offered: true,
-  keeper: "my-mac",
+  keeper: gave("my-mac"),
   on: false,
   pending: 0,
   reach: null,
@@ -108,7 +109,7 @@ test("how changes stand is said in words, never by colour alone", async () => {
       { reach: "unreachable", pending: 0 },
       "my-mac is asleep or offline. Changes you make wait here.",
     ],
-    [{ reach: "refused" }, "my-mac no longer lets this computer in. Changes wait here."],
+    [{ reach: "refused" }, "Could not sync with my-mac. Changes wait here."],
     [{ reach: "sync_off" }, "Sync is off on my-mac. Changes wait here."],
     [{ reach: "too_old" }, "my-mac runs an older ro. Update it to use its rooms here."],
   ];
@@ -204,7 +205,7 @@ async function userPress() {
 
 test("another computer that says it keeps the rooms is named, and nothing moves by itself", async () => {
   native.rooms.mockResolvedValue(
-    rooms({ on: true, reach: "ok", claimed: true, claimed_by: "my-studio" }),
+    rooms({ on: true, reach: "ok", claimed: true, claimed_by: gave("my-studio") }),
   );
   const screen = await render(RoomsGroup);
   await expect

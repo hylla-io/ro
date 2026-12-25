@@ -127,17 +127,14 @@ fn computer_of(own: Option<String>, system: &str) -> SyncComputer {
 pub(crate) struct SyncDevice {
     pub(crate) id: String,
     /// The name the device's person chose on it, or else the one it was
-    /// linked under.
-    pub(crate) name: String,
+    /// linked under. This computer gave only the second, and not when it is
+    /// also this computer's own: then the device calls itself so.
+    pub(crate) name: sync_household::ShownName,
     /// What it is ("iphone", "ipad"); absent until it says so.
     pub(crate) kind: Option<String>,
     /// When it last synced, in Unix seconds.
     #[specta(type = Option<f64>)]
     pub(crate) last_seen: Option<i64>,
-    /// This computer gave the name it shows: the one it was linked under.
-    /// False for a name the device chose, and for one that is also this
-    /// computer's own: the list says the device calls itself so.
-    pub(crate) vouched: bool,
     /// It is linked to this computer only, which is not the first: it syncs
     /// here and is no member of the group.
     pub(crate) local_only: bool,
@@ -199,10 +196,7 @@ pub(crate) struct SyncStatus {
     pub(crate) hosts: bool,
     /// The computer that keeps your rooms, by name; None while no computer
     /// does for another device.
-    pub(crate) keeper: Option<String>,
-    /// This computer gave the keeper's name; else the keeper calls itself
-    /// so.
-    pub(crate) keeper_vouched: bool,
+    pub(crate) keeper: Option<sync_household::ShownName>,
     /// This computer and the ones it joined have no first computer: each
     /// joined the other. One of them must start over.
     pub(crate) no_first: bool,
@@ -217,7 +211,7 @@ pub(crate) struct SyncStatus {
     /// removes devices. True for a computer that joined none.
     pub(crate) first: bool,
     /// The first computer's name, on every other computer.
-    pub(crate) first_name: Option<String>,
+    pub(crate) first_name: Option<sync_household::ShownName>,
     /// This computer wrote its leave; the first computer has not taken it
     /// yet.
     pub(crate) leaving: bool,
@@ -245,7 +239,6 @@ impl SyncStatus {
             careful_deletes: false,
             hosts: false,
             keeper: None,
-            keeper_vouched: true,
             no_first: false,
             first_answer: sync_household::SyncFirstAnswer::Settled,
             own_rooms: false,
@@ -300,7 +293,7 @@ impl Known {
 }
 
 /// Whether two names read alike: the same but for case and outer spaces.
-fn same_name(one: &str, other: &str) -> bool {
+pub(crate) fn same_name(one: &str, other: &str) -> bool {
     one.trim().to_lowercase() == other.trim().to_lowercase()
 }
 
@@ -331,14 +324,16 @@ fn view(
             .filter(|device| device.linked())
             .map(|device| SyncDevice {
                 id: device.id.clone(),
-                name: known.names.get(&device.id).unwrap_or(&device.name).clone(),
+                name: sync_household::ShownName::new(
+                    known.names.get(&device.id).unwrap_or(&device.name),
+                    known.gave(device),
+                ),
                 kind: known
                     .kinds
                     .get(&device.id)
                     .and_then(|kind| DeviceKind::parse(kind))
                     .map(|kind| kind.as_str().to_owned()),
                 last_seen: device.last_seen,
-                vouched: known.gave(device),
                 local_only: false,
             })
             .collect(),
@@ -354,7 +349,6 @@ fn view(
         careful_deletes: false,
         hosts: cfg!(target_os = "macos"),
         keeper: None,
-        keeper_vouched: true,
         no_first: false,
         first_answer: sync_household::SyncFirstAnswer::Settled,
         own_rooms: false,
@@ -394,7 +388,6 @@ fn status_now() -> SyncStatus {
     }
     let mut status = SyncStatus {
         keeper: household.keeper,
-        keeper_vouched: household.keeper_vouched,
         no_first: household.no_first,
         first_answer: household.first_answer,
         own_rooms: household.own_rooms,
@@ -918,7 +911,7 @@ mod tests {
             status
                 .devices
                 .iter()
-                .map(|d| d.name.as_str())
+                .map(|d| d.name.raw.as_str())
                 .collect::<Vec<_>>(),
             ["iPhone"],
             "only an approved device reads as linked"
@@ -968,7 +961,7 @@ mod tests {
             status
                 .devices
                 .iter()
-                .map(|d| (d.name.as_str(), d.kind.as_deref(), d.vouched))
+                .map(|d| (d.name.raw.as_str(), d.kind.as_deref(), d.name.vouched))
                 .collect::<Vec<_>>(),
             [
                 ("iPhone", Some("iphone"), true),
@@ -1111,10 +1104,9 @@ mod tests {
             status.devices,
             [SyncDevice {
                 id: "id-iPhone".into(),
-                name: "iPhone".into(),
+                name: sync_household::ShownName::new("iPhone", true),
                 kind: None,
                 last_seen: Some(50),
-                vouched: true,
                 local_only: false,
             }],
             "a code still waiting is not a linked device"

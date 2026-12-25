@@ -917,6 +917,7 @@ fn a_room_shows_which_computer_runs_its_agent_work_as_the_mac_says() {
         order: Vec::new(),
         keys: Some("Work keys".into()),
         keys_on: vec!["my-air".into()],
+        claimed: vec!["my-air".into()],
     };
     mac.runs_on = vec![runs.clone()];
     assert!(exchange(&mut model, &mut mac).changed, "the room changed");

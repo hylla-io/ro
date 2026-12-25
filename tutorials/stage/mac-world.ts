@@ -15,6 +15,7 @@ import type {
   ProtectionOptionView,
   ReportDevice,
   RoomProtectionRowView,
+  ShownName,
   SitePermissionsView,
   SpaceIconView,
   SpaceLoginInputV1,
@@ -217,12 +218,15 @@ export async function tabsBootstrap(): Promise<void> {
 
 // ---- Linked devices ----
 
+/** A name the stage's Mac gave itself: shown with no claim (desktop/src/sync_household.rs, ShownName). */
+export const given = (raw: string): ShownName => ({ raw, vouched: true });
+
 /** The Mac starts linked to my-iphone when the stage opens it with ?linked (a tutorial whose phone is paired). */
 const linked = new URLSearchParams(location.search).has("linked");
 export const isLinked = (): boolean => linked;
 
 export const syncDevices = async (): Promise<SyncDevicesView> => ({
-  devices: linked ? [{ id: "dev-iphone", name: NAMES.phone, kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60, tabs: [] }] : [],
+  devices: linked ? [{ id: "dev-iphone", name: given(NAMES.phone), kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60, tabs: [] }] : [],
   careful: false,
   profile: PROFILE.id,
   undo: null,

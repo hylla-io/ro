@@ -29,18 +29,29 @@ export const rename = (set: string, name: string) => ask(() => commands.keySetRe
 
 export const remove = (set: string) => ask(() => commands.keySetRemove(set));
 
-export const setProviders = (set: string, providers: KeySetProviderInput[]) =>
-  ask(() => commands.keySetProviders(set, providers));
+/** Keeps a set's providers, changed from `saw`, what the page shows: a set
+ *  that is otherwise by now keeps them. */
+export const setProviders = (
+  set: string,
+  saw: KeySetProviderInput[],
+  providers: KeySetProviderInput[],
+) => ask(() => commands.keySetProviders(set, saw, providers));
 
-export const enterKey = (set: string, provider: WorkModelProvider, secret: string) =>
-  ask(() => commands.keySetEnterKey(set, provider, secret));
+/** Keeps a key for `server`, the address the page shows, and no other. */
+export const enterKey = (
+  set: string,
+  provider: WorkModelProvider,
+  server: string | null,
+  secret: string,
+) => ask(() => commands.keySetEnterKey(set, provider, server, secret));
 
 export const clearKey = (set: string, provider: WorkModelProvider) =>
   ask(() => commands.keySetClearKey(set, provider));
 
-/** Allows this computer to use `server`, the one the set names, without a key. */
-export const useServer = (set: string, server: string) =>
-  ask(() => commands.keySetUseServer(set, server));
+/** Allows this computer to use `server` with `models`, as the page shows them,
+ *  without a key. */
+export const useServer = (set: string, server: string, models: string[]) =>
+  ask(() => commands.keySetUseServer(set, server, models));
 
 /** Deletes from this computer the keys of a set another computer removed. */
 export const deleteKeys = (set: string) => ask(() => commands.keySetDeleteKeys(set));

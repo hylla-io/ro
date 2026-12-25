@@ -1,3 +1,4 @@
+import { gave } from "$shared/lib/tests/names";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
@@ -34,7 +35,7 @@ function view(undo: Offer | null): SyncDevicesView {
     careful: false,
     profile: "p1",
     undo,
-    devices: [{ id: "dev-iphone", name: "iPhone", kind: "iPhone", last_seen: 1, tabs: [] }],
+    devices: [{ id: "dev-iphone", name: gave("iPhone"), kind: "iPhone", last_seen: 1, tabs: [] }],
   };
 }
 

@@ -11,14 +11,25 @@
 
   const uid = $props.id();
   const KINDS: Record<string, string> = { mac: "Mac", windows: "Windows", linux: "Linux" };
-  const ifOff = $derived(copy.runsOnIfOff(runs.on, runs.fallback, runs.order ?? []));
+  // A name the Mac did not give is said as a claim.
+  const claimed = $derived(new Set(runs.claimed ?? []));
+  const device = (name: string) => (claimed.has(name) ? copy.claimedDevice(name) : name);
+  const on = $derived(device(runs.on));
+  const ifOff = $derived(copy.runsOnIfOff(on, runs.fallback, (runs.order ?? []).map(device)));
+  const keys = $derived(
+    runs.keys &&
+      copy.keysOf(
+        claimed.has(runs.keys) ? copy.claimedSet(runs.keys) : runs.keys,
+        (runs.keys_on ?? []).map(device),
+      ),
+  );
 </script>
 
 <section class="runs" aria-labelledby={`${uid}-title`}>
   <h3 id={`${uid}-title`}>{copy.agentWork}</h3>
-  <p class="value">{copy.runsOn(runs.on, runs.kind ? (KINDS[runs.kind] ?? null) : null)}</p>
+  <p class="value">{copy.runsOn(on, runs.kind ? (KINDS[runs.kind] ?? null) : null)}</p>
   {#if ifOff}<p class="value">{ifOff}</p>{/if}
-  {#if runs.keys}<p class="value">{copy.keysOf(runs.keys, runs.keys_on ?? [])}</p>{/if}
+  {#if keys}<p class="value">{keys}</p>{/if}
   <p class="help">{copy.runsOnLater} {copy.runsOnHelp}</p>
 </section>
 

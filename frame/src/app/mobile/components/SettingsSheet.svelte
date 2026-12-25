@@ -11,6 +11,7 @@
   import { copy } from "../copy";
   import type { PageLayoutMode, SearchEngine, Transport } from "../ipc";
   import { relativeTime } from "../model/format";
+  import { spokenName } from "../model/names";
   import { isPairingLink } from "../model/pairing";
   import AppletsGroup from "./AppletsGroup.svelte";
   import DeviceName from "./DeviceName.svelte";
@@ -246,7 +247,11 @@
       {/if}
       {#if sync.paired}
         <div class="row status">
-          <strong>{sync.macName ? copy.syncedWith(sync.macName) : copy.pairedMac}</strong>
+          <strong>
+            {sync.macName
+              ? copy.syncedWith(spokenName(sync.macName, sync.household))
+              : copy.pairedMac}
+          </strong>
           <span class:error={problem} role="status">{status}</span>
         </div>
         {#if sync.household?.length}

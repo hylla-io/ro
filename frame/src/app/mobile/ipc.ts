@@ -273,6 +273,9 @@ export type RoomRunsOn = {
   keys?: string | null;
   /** The computers that hold that set's keys, by name. */
   keys_on?: string[];
+  /** Those of these names the Mac did not give: what a computer calls itself,
+   *  or what another computer called its key set. Absent from an older Mac. */
+  claimed?: string[];
 };
 
 /** One named set of sign-ins: its own cookie store on each device. Only the name syncs. */

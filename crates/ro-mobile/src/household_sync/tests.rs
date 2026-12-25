@@ -46,7 +46,7 @@ impl HouseholdMac for FakeMac {
     ) -> Result<PhoneExchanged, SyncError> {
         self.exchanges += 1;
         if let Some(error) = self.fails.take() {
-            if matches!(error, SyncError::Unauthorized) {
+            if matches!(error, SyncError::MacFailed(410)) {
                 kept.forget_known();
             }
             return Err(error);
@@ -242,57 +242,110 @@ fn unpairing_sends_the_leave_to_the_mac_the_copy_came_from() {
     assert_eq!(mac.leaves, 1);
 }
 
-/// The verifier's fifth finding: a household at its caps (every device
-/// that may stand writing up to its bound of bytes, each record as large as
-/// a record may be, and every admission and removal besides) still fits
-/// the file, so it never reads back as empty.
+/// A record of writer `writer` that takes exactly `bytes` as JSON.
+fn record_of(writer: usize, n: usize, bytes: usize) -> serde_json::Value {
+    let mut record = json!({
+        "key": format!("{n:08}"),
+        "value": "",
+        "at": {"wall_ms": u64::MAX, "n": u32::MAX, "by": format!("{writer:043}")},
+        "sig": "s".repeat(86),
+    });
+    let empty = serde_json::to_vec(&record).unwrap().len();
+    record["value"] = json!("v".repeat(bytes - empty));
+    record
+}
+
+/// A copy at every one of its limits at once (each writer's bytes, who
+/// belongs, what it knows of its Mac, one introduction for each device)
+/// fits the file and reads back whole: never as empty.
 #[test]
-fn a_household_at_its_caps_fits_the_file() {
+fn a_household_at_every_limit_fits_the_file() {
     use ro_sync::household::hushall::{
-        MAX_BYTES_PER_HEAVY_WRITER, MAX_BYTES_PER_WRITER, MAX_HEAVY, MAX_KEY_BYTES,
-        MAX_LEDGER_RECORDS, MAX_MEMBERS, MAX_VALUE_BYTES,
+        self, MAX_BYTES_PER_HEAVY_WRITER, MAX_BYTES_PER_WRITER, MAX_HEAVY, MAX_HOLDS,
+        MAX_HOUSEHOLD_BYTES, MAX_ID_CHARS, MAX_LEDGER_BYTES, MAX_LEDGER_RECORDS, MAX_MEMBERS,
+        MAX_PEER_BYTES, MAX_PER_HEAVY_WRITER,
     };
-    let record = |writer: usize, n: usize| {
-        let key = format!("{n:08}{}", "k".repeat(MAX_KEY_BYTES - 8));
-        json!({
-            "key": key,
-            // A string of quotes: each takes two bytes as JSON.
-            "value": "\"".repeat(MAX_VALUE_BYTES / 2 - 1),
-            "at": {"wall_ms": u64::MAX, "n": u32::MAX, "by": format!("{writer:064}")},
-            "sig": "s".repeat(86),
-        })
-    };
-    let one = serde_json::to_vec(&record(0, 0)).unwrap().len();
+    use ro_sync::household::phone::{Known, MAX_KNOWN_BYTES, MAX_PHONE_BYTES};
+
     let mut records = Vec::new();
-    // The heavy writers (computers) at their bound, every other at its own.
     for writer in 0..MAX_MEMBERS {
-        let bound = if writer < MAX_HEAVY {
-            MAX_BYTES_PER_HEAVY_WRITER
+        // A heavy writer at both its bounds, bytes and records; a plain one
+        // at its bytes, in the smallest records there are.
+        let (bound, count) = if writer < MAX_HEAVY {
+            (MAX_BYTES_PER_HEAVY_WRITER, MAX_PER_HEAVY_WRITER)
         } else {
-            MAX_BYTES_PER_WRITER
+            (MAX_BYTES_PER_WRITER, MAX_BYTES_PER_WRITER / 256)
         };
-        records.extend((0..bound / one).map(|n| record(writer, n)));
+        records.extend((0..count).map(|n| record_of(writer, n, bound / count)));
     }
-    // Who belongs, kept whatever the bound: every admission, removal and
-    // leave, and the last name of each device gone.
-    records.extend((0..MAX_LEDGER_RECORDS).map(|n| record(MAX_MEMBERS, n)));
-    let count = records.len();
+    records.extend(
+        (0..MAX_LEDGER_RECORDS)
+            .map(|n| record_of(MAX_MEMBERS, n, MAX_LEDGER_BYTES / MAX_LEDGER_RECORDS)),
+    );
+    let sized = |value: &serde_json::Value| serde_json::to_vec(value).unwrap().len();
+    assert_eq!(
+        records.iter().map(sized).sum::<usize>(),
+        MAX_HOUSEHOLD_BYTES,
+        "at the bound"
+    );
+
+    let long = |n: usize| format!("{n:0width$}", width = MAX_ID_CHARS);
+    let stamp = |n: usize| json!({"wall_ms": u64::MAX, "n": u32::MAX, "by": long(n)});
+    let part = json!({"n": u32::MAX, "sum": "f".repeat(64)});
+    let map = |of: &dyn Fn(usize) -> serde_json::Value| {
+        (0..MAX_MEMBERS)
+            .map(|n| (long(n), of(n)))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    let peer: hushall::Peer = serde_json::from_value(json!({
+        "seen": map(&stamp),
+        "digests": map(&|_| part.clone()),
+        "holds": map(&|n| {
+            let more = usize::from(n < MAX_HOLDS % MAX_MEMBERS);
+            json!(vec!["s".repeat(16); MAX_HOLDS / MAX_MEMBERS + more])
+        }),
+        "ledger": part,
+        "names": part,
+    }))
+    .unwrap();
+    assert!(serde_json::to_vec(&peer).unwrap().len() <= MAX_PEER_BYTES);
+
+    let known: Vec<Known> = (0..MAX_MEMBERS)
+        .map(|n| Known {
+            device: long(n),
+            id: long(n),
+            by: long(n),
+            secret: "s".repeat(ro_sync::wire::MAX_SEALED_CHARS),
+            at: i64::MIN,
+        })
+        .collect();
+    assert!(serde_json::to_vec(&known[0]).unwrap().len() <= MAX_KNOWN_BYTES);
+
+    let signer = Signer::of(RecordKey::generate().unwrap());
+    let household = PhoneHousehold {
+        records,
+        keeper: Some(long(0)),
+        offset_secs: i64::MIN,
+        known,
+        key: Some(serde_json::from_value(json!("s".repeat(44))).unwrap()),
+        root: Some(Root::of(signer.public())),
+        peer: Some(peer),
+    };
+    assert!(serde_json::to_vec(&household).unwrap().len() <= MAX_PHONE_BYTES);
     let saved = Saved {
-        mac: Some("m".repeat(64)),
-        household: PhoneHousehold {
-            records,
-            ..PhoneHousehold::default()
-        },
+        mac: Some("m".repeat(ro_sync::wire::MAX_ID_CHARS)),
+        household,
     };
     let bytes = serde_json::to_vec(&saved).unwrap();
     assert!(
-        (bytes.len() as u64) < MAX_FILE_BYTES,
-        "{} bytes",
+        bytes.len() as u64 + 1024 * 1024 <= MAX_FILE_BYTES,
+        "a MiB to spare: {} bytes",
         bytes.len()
     );
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join(HOUSEHOLD_FILE), &bytes).unwrap();
     let opened = HouseholdService::open(dir.path());
-    let records = lock(&opened.inner).saved.household.records.len();
-    assert_eq!(records, count);
+    let read = &lock(&opened.inner).saved;
+    assert_eq!(read.mac, saved.mac);
+    assert_eq!(read.household, saved.household);
 }

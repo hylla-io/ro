@@ -121,12 +121,12 @@ fn only_the_first_computer_names_who_keeps_the_rooms() {
         json!(id("my-mac").as_str()),
         20,
     ));
-    records.push(by(
-        "liar",
+    for key in [
         Key::Runner(library()),
-        json!(id("liar").as_str()),
-        90,
-    ));
+        Key::Runner(library()).own(&id("liar")),
+    ] {
+        records.push(k.signed(key, json!(id("liar").as_str()), at(90, 0, "liar")));
+    }
     let household = k.with("my-mac", records.clone());
     assert_eq!(
         household.assignment(&library()).map(|a| a.runner),
@@ -238,7 +238,8 @@ fn an_edit_past_a_writers_bound_is_refused_and_drops_nothing() {
     let k = kit();
     let mut household = k.with("my-air", base()).with_caps(8, 5);
     let mut hlc = Hlc::default();
-    let room = |n: u64| Key::Runner(Thing::new("room.agent", format!("r{n}")).unwrap());
+    let room =
+        |n: u64| Key::Runner(Thing::new("room.agent", format!("r{n}")).unwrap()).own(&id("my-air"));
     for n in 0..5 {
         household
             .write(
@@ -308,7 +309,8 @@ fn heavy_writers_keep_the_larger_bound_and_only_so_many_at_once() {
         let mut hlc = Hlc::default();
         let mut n = 0u64;
         loop {
-            let key = Key::Fallback(Thing::new("room.agent", format!("r{n}")).unwrap());
+            let key =
+                Key::Fallback(Thing::new("room.agent", format!("r{n}")).unwrap()).own(&id(me));
             let made = household.write(&id(me), &mut hlc, 1_000 + n, key, order.clone());
             if let Err(why) = made {
                 let kept = household.records().filter(|r| r.at.by == id(me)).count();
@@ -341,7 +343,7 @@ fn a_full_family_gives_only_a_record_that_says_nothing_its_place() {
         prefix: "keys/",
         per_writer: 3,
     }];
-    let key = |n: u64| Key::Other(format!("keys/{n}"));
+    let key = |n: u64| Key::Other(format!("keys/{n}")).own(&id("my-air"));
     for (oldest, fits) in [
         (json!(""), true),
         (json!(null), true),
@@ -390,7 +392,8 @@ fn a_flooding_writer_does_not_starve_another() {
         (0..many)
             .map(|n| {
                 k.signed(
-                    Key::Runner(Thing::new("room.agent", format!("{round}-{n}")).unwrap()),
+                    Key::Runner(Thing::new("room.agent", format!("{round}-{n}")).unwrap())
+                        .own(&id(who)),
                     json!(id(who).as_str()),
                     at(wall + n, 0, who),
                 )
@@ -413,7 +416,7 @@ fn a_flooding_writer_does_not_starve_another() {
     let mut whole = k.with("my-mac", records);
     let held = |copy: &Household| {
         copy.records()
-            .filter(|r| r.at.by == id(honest) && matches!(r.key, Key::Runner(_)))
+            .filter(|r| r.at.by == id(honest) && matches!(r.key, Key::Own(..)))
             .count()
     };
     let mut rounds = 0u64;

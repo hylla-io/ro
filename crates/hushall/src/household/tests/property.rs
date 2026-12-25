@@ -10,10 +10,12 @@
 //! other's and the first computer's membership, forgeries in any name,
 //! records from another group, labels, names and runners of others,
 //! floods, any stamp, copies of real records, and their own leave. They
-//! also name themselves as the runner of every room, write usual orders,
-//! fallbacks and send grants: none of it may change where an honest
-//! device's work goes, or who keeps the rooms (only the first computer's
-//! word counts). A gone device's kept name is one it signed before it went,
+//! also name themselves as the runner of every room and write usual orders,
+//! fallbacks and grants, under their own names, under the first computer's
+//! keys and in honest devices' names: none of it may change where an honest
+//! device's work goes, what it agreed to, what it is called, whom it lets
+//! start work, or who keeps the rooms. Every record kept of a liar's sits
+//! under a key that names that liar. A gone device's kept name is one it signed before it went,
 //! and who belongs digests to the same hash in every copy.
 
 use std::collections::BTreeMap;
@@ -76,11 +78,12 @@ fn world(seed: u64) -> World {
         for n in 0..rng.below(4) {
             let key = match rng.below(3) {
                 0 => Key::Device(id(name), DeviceField::Name),
-                1 => Key::Other(format!("keys/{name}/{n}")),
-                _ => Key::Runner(Thing::new("room.agent", format!("{name}{n}")).unwrap()),
+                1 => Key::Other(format!("keys/{n}")).own(&id(name)),
+                _ => Key::Runner(Thing::new("room.agent", format!("{name}{n}")).unwrap())
+                    .own(&id(name)),
             };
             let value = match &key {
-                Key::Runner(_) => json!(id(name).as_str()),
+                Key::Own(..) => json!(id(name).as_str()),
                 _ => json!(format!("{name}-{n}")),
             };
             honest_records.push(k.signed(
@@ -100,6 +103,13 @@ fn world(seed: u64) -> World {
         .chain(outsiders.iter().cloned())
         .collect();
     let mut lies: Vec<Record> = Vec::new();
+    // A liar's choice, by turns under its own name, under the first
+    // computer's keys, and in an honest device's name.
+    let placed = |key: Key, me: &str, turn: u64| match turn % 3 {
+        0 => key.own(&id(me)),
+        1 => key,
+        _ => key.own(&id(&honest[0])),
+    };
     let mut liars_left = BTreeSet::new();
     for me in liars.iter().chain(&outsiders) {
         let count = 3 + rng.below(25);
@@ -166,7 +176,7 @@ fn world(seed: u64) -> World {
                     at(t, c, me),
                 ),
                 7 => k.signed(
-                    Key::Other(format!("flood/{n}")),
+                    placed(Key::Other(format!("flood/{n}")), me, n),
                     json!("x".repeat(rng.below(300) as usize)),
                     at(t, c, me),
                 ),
@@ -177,7 +187,7 @@ fn world(seed: u64) -> World {
                 ),
                 9 => match lies.get(rng.below(lies.len() as u64 + 1) as usize) {
                     Some(copy) => copy.clone(),
-                    None => k.signed(Key::Usual, json!([]), at(t, c, me)),
+                    None => k.signed(placed(Key::Usual, me, n), json!([]), at(t, c, me)),
                 },
                 10 => k.signed(
                     Key::Runner(Thing::new("library", "rooms").unwrap()),
@@ -186,18 +196,22 @@ fn world(seed: u64) -> World {
                 ),
                 11 => {
                     let room = rng.pick(&honest).unwrap().clone();
+                    let thing =
+                        Thing::new("room.agent", format!("{room}{}", rng.below(4))).unwrap();
                     k.signed(
-                        Key::Runner(
-                            Thing::new("room.agent", format!("{room}{}", rng.below(4))).unwrap(),
-                        ),
+                        placed(Key::Runner(thing), me, n),
                         json!(id(me).as_str()),
                         at(t, c, me),
                     )
                 }
-                12 => k.signed(Key::Usual, json!([id(me).as_str()]), at(t, c, me)),
+                12 => k.signed(
+                    placed(Key::Usual, me, n),
+                    json!([id(me).as_str()]),
+                    at(t, c, me),
+                ),
                 13 => k.signed(
-                    Key::Send {
-                        by: id(me),
+                    Key::Grant {
+                        by: if n % 2 == 0 { id(me) } else { id(&honest[0]) },
                         to: id(&target),
                     },
                     json!(true),
@@ -205,10 +219,10 @@ fn world(seed: u64) -> World {
                 ),
                 14 => {
                     let room = rng.pick(&honest).unwrap().clone();
+                    let thing =
+                        Thing::new("room.agent", format!("{room}{}", rng.below(4))).unwrap();
                     k.signed(
-                        Key::Fallback(
-                            Thing::new("room.agent", format!("{room}{}", rng.below(4))).unwrap(),
-                        ),
+                        placed(Key::Fallback(thing), me, n),
                         json!({ "order": [id(me).as_str()] }),
                         at(t, c, me),
                     )
@@ -219,8 +233,9 @@ fn world(seed: u64) -> World {
         }
     }
     // Honest devices choose where their own rooms' work goes, liars'
-    // computers too, and send in general or stop. Drawn apart, so the
-    // world above stays what its seed made it.
+    // computers too, and their usual order; the first computer chooses for
+    // some rooms, before or after them. Drawn apart, so the world above
+    // stays what its seed made it.
     let mut own = Rng::new(seed ^ 0x5e4d);
     for name in &honest {
         for n in 0..4u32 {
@@ -229,16 +244,15 @@ fn world(seed: u64) -> World {
             let (key, value) = match own.below(4) {
                 0 => (Key::Runner(thing), json!(id(&to).as_str())),
                 1 => (Key::Fallback(thing), json!({ "order": [id(&to).as_str()] })),
-                2 => (
-                    Key::Send {
-                        by: id(name),
-                        to: id(&to),
-                    },
-                    json!(own.chance(500)),
-                ),
+                2 => (Key::Usual, json!([id(&to).as_str()])),
                 _ => continue,
             };
-            honest_records.push(k.signed(key, value, at(22_000 + own.below(1_000), 10 + n, name)));
+            let by = if own.chance(300) { ROOT } else { name.as_str() };
+            honest_records.push(k.signed(
+                k.mine(by, key),
+                value,
+                at(22_000 + own.below(1_000), 10 + n, by),
+            ));
         }
     }
     let mut expected: BTreeSet<DeviceId> = admitted
@@ -270,32 +284,39 @@ fn data_of(household: &Household, writers: &BTreeSet<DeviceId>) -> Vec<Record> {
     out
 }
 
-/// Whether `device`'s own newest words let its work on `thing` go to `to`,
-/// read from the records alone.
+/// Whether the choice that counts for `device`'s work on `thing` is its own
+/// and names `to`, read from the records alone.
 fn said_so(records: &[Record], thing: &Thing, device: &DeviceId, to: &DeviceId) -> bool {
+    let k = Kit::new(ROOT);
+    let me = crate::testkit::name_of(device).unwrap();
+    // The newest of a key as the device writes it and as the first computer
+    // does.
     let newest = |key: Key| {
+        let own = k.mine(&me, key.clone());
         records
             .iter()
-            .filter(|r| r.key == key && r.at.by == *device)
+            .filter(|r| {
+                (r.key == own && r.at.by == *device) || (r.key == key && r.at.by == id(ROOT))
+            })
             .max_by_key(|r| r.at.clone())
     };
-    let send = newest(Key::Send {
-        by: device.clone(),
-        to: to.clone(),
-    });
-    if send.is_some_and(|r| r.value == json!(true)) {
-        return true;
-    }
-    let runner = newest(Key::Runner(thing.clone())).filter(|r| r.value == json!(to.as_str()));
-    let order = newest(Key::Fallback(thing.clone())).filter(|r| {
-        r.value["order"]
-            .as_array()
-            .is_some_and(|order| order.contains(&json!(to.as_str())))
-    });
-    [runner, order]
-        .into_iter()
-        .flatten()
-        .any(|named| send.is_none_or(|stop| named.at > stop.at))
+    let Some(runner) = newest(Key::Runner(thing.clone())).filter(|r| r.at.by == *device) else {
+        return false;
+    };
+    let names = |list: &Value| {
+        list.as_array()
+            .is_some_and(|list| list.contains(&json!(to.as_str())))
+    };
+    let own_fallback = k.mine(&me, Key::Fallback(thing.clone()));
+    let fallback = records
+        .iter()
+        .filter(|r| r.key == own_fallback && r.at.by == *device)
+        .max_by_key(|r| r.at.clone());
+    runner.value == json!(to.as_str())
+        || match fallback {
+            Some(record) => names(&record.value["order"]),
+            None => newest(Key::Usual).is_some_and(|usual| names(&usual.value)),
+        }
 }
 
 fn check(seed: u64) {
@@ -387,7 +408,9 @@ fn check(seed: u64) {
         .all
         .iter()
         .filter_map(|r| match &r.key {
-            Key::Runner(thing) | Key::Fallback(thing) => Some(thing.clone()),
+            Key::Runner(thing)
+            | Key::Fallback(thing)
+            | Key::Own(_, Choice::Runner(thing) | Choice::Fallback(thing)) => Some(thing.clone()),
             _ => None,
         })
         .collect();
@@ -399,8 +422,8 @@ fn check(seed: u64) {
                 "seed {seed}: work of {:?} on {thing:?}",
                 crate::testkit::name_of(device)
             );
-            // It goes only where the device itself said: for this very
-            // thing, or in general; never for a word about another thing.
+            // It goes only where the device itself said for this very
+            // thing, by the choice that counts now.
             for to in w.expected.iter().filter(|to| *to != device) {
                 assert_eq!(
                     whole.sends_for(thing, device, to),
@@ -414,6 +437,31 @@ fn check(seed: u64) {
             whole.usual(device),
             honest_only.usual(device),
             "seed {seed}"
+        );
+    }
+    // What it is called, what it says it can do and whom it lets start work
+    // are its own words and the first computer's.
+    for device in &honest_writers {
+        assert_eq!(
+            whole.device(device),
+            honest_only.device(device),
+            "seed {seed}"
+        );
+        for to in &w.expected {
+            assert_eq!(
+                whole.granted(device, to),
+                device == to,
+                "seed {seed}: no honest device granted anything"
+            );
+        }
+    }
+    // Every record kept of any device but the first computer names it.
+    for record in whole.records().filter(|r| r.at.by != id(ROOT)) {
+        assert_eq!(
+            record.key.owner().as_ref(),
+            Some(&record.at.by),
+            "seed {seed}: {}",
+            record.key
         );
     }
     let library = Thing::new("library", "rooms").unwrap();

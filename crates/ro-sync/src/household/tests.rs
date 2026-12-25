@@ -353,8 +353,8 @@ fn a_removal_by_the_first_computer_spreads_and_stops_answering() {
         .unwrap()
         .iter()
         .any(|d| d.id == pair.air_device));
-    assert_eq!(pair.exchange(), Reach::Refused);
-    assert_eq!(pair.air.kept_links().unwrap()[0].state, "refused");
+    assert_eq!(pair.exchange(), Reach::Removed);
+    assert_eq!(pair.air.kept_links().unwrap()[0].state, "removed");
 
     // Nothing to remove twice, and never this computer.
     for target in [
@@ -454,7 +454,7 @@ fn a_computer_leaves() {
     assert!(read(&pair.studio).unwrap().is_member(&old_air));
 
     // The next exchange carries it.
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::Removed);
     let studio = read(&pair.studio).unwrap();
     assert!(studio.is_removed(&old_air) && !studio.is_member(&old_air));
     assert_eq!(
@@ -591,7 +591,9 @@ fn start_over_leaves_one_computer_in_a_new_group_and_cuts_every_link() {
     assert_eq!(pair.exchange(), Reach::Ok);
     start_over(&pair.studio, &me("Studio"), &pair.studio_clock).unwrap();
     assert!(pair.studio.devices().unwrap().is_empty(), "every link cut");
-    assert_eq!(pair.exchange(), Reach::Refused);
+    // The old first computer's key is gone, so nothing can sign that Air no
+    // longer belongs: Air could not sync, and leaves by starting over too.
+    assert_eq!(pair.exchange(), Reach::NotSynced);
     assert!(
         !pair.studio.devices().unwrap().iter().any(|d| d.id == phone),
         "the phone's secret is refused by the listener"
@@ -921,8 +923,9 @@ fn a_clock_still_off_after_its_answer_reads_as_clock() {
     for (error, reach) in [
         (SyncError::Unreachable, Reach::Unreachable),
         (SyncError::MacSyncOff, Reach::SyncOff),
-        (SyncError::Unauthorized, Reach::Refused),
-        (SyncError::MacFailed(410), Reach::Refused),
+        // Not a signed word: it could not sync, and that is all it says.
+        (SyncError::Unauthorized, Reach::NotSynced),
+        (SyncError::MacFailed(410), Reach::NotSynced),
         (SyncError::MacFailed(426), Reach::Outdated),
         (SyncError::MacFailed(500), Reach::Unreachable),
     ] {
@@ -932,7 +935,7 @@ fn a_clock_still_off_after_its_answer_reads_as_clock() {
             &me("Air"),
             &kept,
             &pair.air_clock,
-            &mut |_, _| Err(error.take().unwrap()),
+            &mut |_, _| Err(error.take().unwrap_or(SyncError::Unreachable)),
         )
         .unwrap();
         assert_eq!(got, reach);
@@ -945,7 +948,8 @@ fn states_and_model_words_read_back() {
     for reach in [
         Reach::Ok,
         Reach::Unreachable,
-        Reach::Refused,
+        Reach::Removed,
+        Reach::NotSynced,
         Reach::SyncOff,
         Reach::Clock,
         Reach::Outdated,
@@ -1116,7 +1120,7 @@ mod loopback {
         let air = Sidecar::open(air_dir.path()).unwrap();
         let (air_device, linked) = ask(&studio, "Air");
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
             JoinCheck::Waiting
         );
         assert!(air.kept_links().unwrap().is_empty(), "nothing kept before");
@@ -1125,7 +1129,7 @@ mod loopback {
             .approve(&air_device, auth::now_unix())
             .unwrap();
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
             JoinCheck::Joined {
                 name: Some("Studio Mac".into())
             }
@@ -1201,6 +1205,7 @@ mod loopback {
                 kind: Some("mac".into()),
                 fallback: "none".into(),
                 order: Vec::new(),
+                claimed: vec!["Air".into()],
                 keys: None,
                 keys_on: Vec::new(),
             }]
@@ -1213,7 +1218,7 @@ mod loopback {
         );
         assert_eq!(
             exchange_all(&air, &me("Air"), &clock).unwrap()[0].1,
-            Reach::Refused
+            Reach::Removed
         );
     }
 
@@ -1225,7 +1230,7 @@ mod loopback {
         let (air_device, linked) = ask(&old, "Air");
         old.sidecar.approve(&air_device, auth::now_unix()).unwrap();
         assert!(matches!(
-            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
             JoinCheck::OldVersion { .. }
         ));
         assert!(air.kept_links().unwrap().is_empty());
@@ -1234,7 +1239,7 @@ mod loopback {
         let (refused, linked) = ask(&studio, "Mini");
         studio.sidecar.cancel_link(&refused).unwrap();
         assert_eq!(
-            check_join(&air, &linked, auth::now_unix(), false).unwrap(),
+            check_join(&air, &linked, auth::now_unix(), &[]).unwrap(),
             JoinCheck::Refused
         );
     }
@@ -1268,7 +1273,7 @@ mod loopback {
         .unwrap();
         assert_eq!(lost, Reach::Unreachable);
         assert!(leaving(&air).unwrap());
-        assert_eq!(reach(&air), Reach::Refused);
+        assert_eq!(reach(&air), Reach::Removed);
         assert!(!leaving(&air).unwrap(), "done");
         assert_ne!(air.member_id().unwrap(), before);
         assert!(air.kept_links().unwrap().is_empty());
@@ -1379,7 +1384,7 @@ mod loopback {
             .sidecar
             .approve(&air_device, auth::now_unix())
             .unwrap();
-        check_join(&air, &linked, auth::now_unix(), false).unwrap();
+        check_join(&air, &linked, auth::now_unix(), &[]).unwrap();
         let clock = hushall::SystemClock::new();
         exchange_all(&air, &me("Air"), &clock).unwrap();
         let (link, kept) = phone_on(&studio);
@@ -1643,7 +1648,7 @@ fn a_member_that_lies_is_ignored_by_the_computer_it_calls() {
         .unwrap(),
         RemoveOutcome::Done
     );
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::Removed);
 }
 
 /// Data counts only where its writer may write it: a phone's label only by
@@ -1928,7 +1933,7 @@ fn an_introduction_ends_when_a_side_leaves() {
     assert_eq!(pair.exchange(), Reach::Ok);
     assert_eq!(pair.studio.introductions().unwrap().len(), 1);
     assert!(leave(&pair.air, &me("Air"), &pair.air_clock).unwrap());
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::Removed);
     assert!(pair.studio.introductions().unwrap().is_empty());
     assert!(pair.air.pair_secrets().unwrap().is_empty());
 }
@@ -2201,7 +2206,7 @@ fn a_leave_whose_answer_was_lost_finishes_at_the_next_call() {
     assert!(read(&pair.studio).unwrap().is_removed(&before));
     assert!(leaving(&pair.air).unwrap(), "Air has not heard yet");
     // Its next call is refused: the leave is done.
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::Removed);
     assert!(!leaving(&pair.air).unwrap());
     assert_ne!(pair.air_id(), before, "a new key");
     assert!(
@@ -2270,14 +2275,14 @@ fn a_refusal_without_the_first_computers_proof_does_not_finish_a_leave() {
         .unwrap()
     };
     for (case, says) in cases {
-        assert_eq!(call(&*says), Reach::Refused, "{case}");
+        assert_eq!(call(&*says), Reach::NotSynced, "{case}");
         assert!(leaving(&pair.air).unwrap(), "{case}");
         assert_eq!(pair.air_id(), before, "{case}");
         assert_eq!(pair.air.kept_links().unwrap().len(), 1, "{case}");
     }
     assert_eq!(
         call(&|nonce| gone(&studio, &studio, nonce, &before)),
-        Reach::Refused
+        Reach::Removed
     );
     assert!(!leaving(&pair.air).unwrap());
     assert_ne!(pair.air_id(), before);
@@ -2408,11 +2413,11 @@ fn a_computer_in_a_group_leaves_it_before_it_joins_another() {
             read(&pair.air).unwrap(),
             pair.air.kept_links().unwrap().len(),
         );
-        for agreed in [false, true] {
+        for agreed in [vec![], vec![pair.studio_id().to_string()]] {
             assert_eq!(
-                check_join(&pair.air, &link, NOW, agreed).unwrap(),
+                check_join(&pair.air, &link, NOW, &agreed).unwrap(),
                 JoinCheck::LeaveFirst,
-                "{when}, agreed {agreed}"
+                "{when}, agreed {agreed:?}"
             );
         }
         assert_eq!(read(&pair.air).unwrap(), before, "{when}");
@@ -2422,7 +2427,8 @@ fn a_computer_in_a_group_leaves_it_before_it_joins_another() {
     assert_eq!(pair.exchange(), Reach::Ok);
     refused("in the group");
     assert!(leave(&pair.air, &me("Air"), &pair.air_clock).unwrap());
-    assert_eq!(pair.exchange(), Reach::Refused);
+    refused("its leave still waits");
+    assert_eq!(pair.exchange(), Reach::Removed);
     assert!(!must_leave_first(&pair.air).unwrap(), "it left");
     // Turned away by the first computer: it is in no group either.
     let pair = self::pair();
@@ -2434,10 +2440,48 @@ fn a_computer_in_a_group_leaves_it_before_it_joins_another() {
         &pair.studio_clock,
     )
     .unwrap();
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::Removed);
     assert!(!must_leave_first(&pair.air).unwrap(), "removed");
     assert!(!must_leave_first(&pair.studio).unwrap(), "first");
     assert!(!must_leave_first(&Sidecar::in_memory().unwrap()).unwrap());
+}
+
+/// A refusal nobody signed opens nothing: this computer still leaves its
+/// group before it joins another. The first computer's signed word stands
+/// through a time when it does not answer.
+#[test]
+fn only_a_signed_removal_lets_a_computer_join_another_group() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let turned = |error: fn() -> SyncError| {
+        let kept = pair.air.kept_links().unwrap().remove(0);
+        exchange_by(
+            &pair.air,
+            &me("Air"),
+            &kept,
+            &pair.air_clock,
+            &mut |_, _| Err(error()),
+        )
+        .unwrap()
+    };
+    let before = read(&pair.air).unwrap();
+    for error in [(|| SyncError::Unauthorized) as fn() -> SyncError, || {
+        SyncError::MacFailed(410)
+    }] {
+        assert_eq!(turned(error), Reach::NotSynced);
+        assert!(must_leave_first(&pair.air).unwrap());
+        assert_eq!(read(&pair.air).unwrap(), before);
+    }
+    remove(
+        &pair.studio,
+        &me("Studio"),
+        &pair.air_device,
+        &pair.studio_clock,
+    )
+    .unwrap();
+    assert_eq!(pair.exchange(), Reach::Removed);
+    assert_eq!(turned(|| SyncError::Unreachable), Reach::Removed);
+    assert!(!must_leave_first(&pair.air).unwrap());
 }
 
 /// Finding 10: a computer that joined one that never answers waits ten
@@ -2461,7 +2505,7 @@ fn a_computer_that_never_hears_its_first_computer_says_so_after_ten_minutes() {
     }
     // Refused before it ever answered: still no first computer known.
     pair.studio.revoke(&pair.air_device).unwrap();
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::NotSynced);
     assert_eq!(
         first_answer(&pair.air, NOW + 86_400).unwrap(),
         FirstAnswer::Never
@@ -2535,11 +2579,11 @@ fn another_computers_refusal_does_not_finish_a_leave() {
         &mut |_, _| Err(SyncError::Unauthorized),
     )
     .unwrap();
-    assert_eq!(reach, Reach::Refused);
+    assert_eq!(reach, Reach::NotSynced);
     assert!(leaving(&pair.air).unwrap(), "the leave still waits");
     assert_eq!(pair.air_id(), before);
     // The first computer takes it at the next exchange.
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::Removed);
     assert!(read(&pair.studio).unwrap().is_removed(&before));
     assert_ne!(pair.air_id(), before);
 }
@@ -2551,7 +2595,7 @@ fn a_refusal_without_a_leave_keeps_the_group() {
     assert_eq!(pair.exchange(), Reach::Ok);
     let before = pair.air_id();
     pair.studio.revoke(&pair.air_device).unwrap();
-    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(pair.exchange(), Reach::NotSynced);
     assert_eq!(pair.air_id(), before);
     assert_eq!(pair.air.kept_links().unwrap().len(), 1);
 }
@@ -2577,13 +2621,31 @@ fn the_first_computer_joins_no_other_unless_its_person_agrees_the_group_ends() {
     .unwrap();
     assert_eq!(group_a_join_ends(&pair.studio).unwrap(), [pair.air_id()]);
     assert_eq!(
-        check_join(&pair.studio, &link, NOW, false).unwrap(),
+        check_join(&pair.studio, &link, NOW, &[]).unwrap(),
         JoinCheck::EndsGroup
     );
+    // The yes is for the devices it was asked about, no more and no fewer.
+    let air = pair.air_id().to_string();
+    let other_device = fresh().id().to_string();
+    for (agreed, may) in [
+        (vec![air.clone()], true),
+        (vec![], false),
+        (vec![other_device.clone()], false),
+        (vec![air.clone(), other_device], false),
+    ] {
+        assert_eq!(agreed_to_end(&pair.studio, &agreed).unwrap(), may);
+    }
     assert_eq!(read(&pair.studio).unwrap(), before);
     assert!(pair.studio.kept_links().unwrap().is_empty());
     assert!(read(&pair.studio).unwrap().is_first(&pair.studio_id()));
     assert_eq!(pair.exchange(), Reach::Ok, "Air still syncs");
+    // A device that came since the person was asked: they are asked again.
+    let phone = pair.phone("iPhone");
+    phone_call(&pair, &phone, &fresh()).unwrap();
+    assert_eq!(
+        check_join(&pair.studio, &link, NOW, &[air]).unwrap(),
+        JoinCheck::EndsGroup
+    );
     // Nothing ends on a computer that is not first, or a first one alone.
     assert!(group_a_join_ends(&pair.air).unwrap().is_empty());
     assert!(group_a_join_ends(&Sidecar::in_memory().unwrap())

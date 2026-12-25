@@ -31,8 +31,45 @@ const AWAKE_SECS: i64 = household::agent_work::AWAKE_SECS;
 struct PendingJoin {
     /// The link signed with the key the request made: it carries that key.
     linked: PairingLink,
-    /// Its person agreed that joining ends this computer's own group.
-    ends_group: bool,
+    /// The devices its person agreed to end this computer's own group for,
+    /// by id: exactly those they were shown.
+    agreed: Vec<String>,
+}
+
+/// A name of a device or a key set, and whether this computer gave it. The
+/// frame shows one only through its one helper
+/// (`frame/src/shared/lib/shown-name.ts`), which marks a name this computer
+/// did not give.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct ShownName {
+    pub(crate) raw: String,
+    /// This computer gave it. Else it is another's claim.
+    pub(crate) vouched: bool,
+}
+
+impl ShownName {
+    pub(crate) fn new(raw: impl Into<String>, vouched: bool) -> Self {
+        Self {
+            raw: raw.into(),
+            vouched,
+        }
+    }
+
+    /// A name another device gave.
+    pub(crate) fn claimed(raw: impl Into<String>) -> Self {
+        Self::new(raw, false)
+    }
+}
+
+/// The name device `id` shows on computer `own`, when it has one.
+pub(crate) fn shown_name(household: &hushall::Household, own: &str, id: &str) -> Option<ShownName> {
+    let id = hushall::DeviceId::new(id).ok()?;
+    let own = hushall::DeviceId::new(own).ok()?;
+    let name = household.device(&id)?.shown_name()?.to_owned();
+    Some(ShownName::new(
+        name,
+        household::vouched(household, &own, &id),
+    ))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -109,7 +146,7 @@ pub(crate) struct SyncOther {
     /// Its id in the household; removing it takes this id.
     pub(crate) id: String,
     /// The name it shows; None for a computer not heard from yet.
-    pub(crate) name: Option<String>,
+    pub(crate) name: Option<ShownName>,
     /// What it is ("mac", "iphone"), when it said.
     pub(crate) kind: Option<String>,
     pub(crate) state: SyncOtherState,
@@ -118,12 +155,9 @@ pub(crate) struct SyncOther {
     pub(crate) last_seen: Option<i64>,
     /// The computer it is linked to, for a device this one knows through
     /// another.
-    pub(crate) via: Option<String>,
+    pub(crate) via: Option<ShownName>,
     /// It is the first computer, which adds and removes devices.
     pub(crate) first: bool,
-    /// This computer gave the name it shows; else the device calls itself
-    /// so, and the list says it that way.
-    pub(crate) vouched: bool,
 }
 
 /// How another device stands, in words the list says.
@@ -134,8 +168,10 @@ pub(crate) enum SyncOtherState {
     Awake,
     /// A computer this one joined has not answered lately.
     Away,
-    /// A computer this one joined no longer accepts it.
-    Refused,
+    /// The first computer itself says this one no longer belongs.
+    Removed,
+    /// It turned this computer away with no such word: this could not sync.
+    NotSynced,
     /// A computer this one joined has sync turned off.
     SyncOff,
     /// A computer this one joined runs an older ro.
@@ -148,9 +184,7 @@ pub(crate) enum SyncOtherState {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HouseholdView {
     /// The computer that keeps your rooms, by name.
-    pub(crate) keeper: Option<String>,
-    /// This computer gave the keeper's name; else it calls itself so.
-    pub(crate) keeper_vouched: bool,
+    pub(crate) keeper: Option<ShownName>,
     /// This computer joined another and keeps its own rooms.
     pub(crate) own_rooms: bool,
     pub(crate) others: Vec<SyncOther>,
@@ -159,7 +193,7 @@ pub(crate) struct HouseholdView {
     /// This computer is the first computer: it adds and removes devices.
     pub(crate) first: bool,
     /// The first computer's name, on every other computer.
-    pub(crate) first_name: Option<String>,
+    pub(crate) first_name: Option<ShownName>,
     /// Devices linked here that are no member: linked to this computer
     /// only, by the id of their link. Only a computer that is not the first
     /// has them.
@@ -200,19 +234,6 @@ fn kind_word(kind: Option<&str>) -> Option<String> {
         .map(|kind| kind.as_str().to_owned())
 }
 
-/// Whether this computer, `own`, gave the name device `id` shows: its own,
-/// or on the first computer its label for a device that names itself
-/// nothing. Any other name is one the device gave itself.
-pub(crate) fn vouched(household: &hushall::Household, own: &str, id: &str) -> bool {
-    let first = household.first().is_some_and(|first| first.as_str() == own);
-    id == own
-        || (first
-            && hushall::DeviceId::new(id)
-                .ok()
-                .and_then(|id| household.device(&id))
-                .is_some_and(|device| device.name.is_none() && device.label.is_some()))
-}
-
 /// The list from this computer's copy of the household. `linked` are the
 /// ids of the devices linked here, which Settings lists on their own.
 pub(crate) fn view_of(
@@ -224,27 +245,20 @@ pub(crate) fn view_of(
     links: &[KeptLink],
     now: i64,
 ) -> HouseholdView {
-    let device_name = |id: &str| {
-        hushall::DeviceId::new(id)
-            .ok()
-            .and_then(|id| household.device(&id))
-            .and_then(|device| device.shown_name().map(str::to_owned))
-    };
+    let device_name = |id: &str| shown_name(household, own, id);
     let first_id = household.first().map(ToString::to_string);
     let first = first_id.as_deref() == Some(own);
-    let vouched = |id: &str| vouched(household, own, id);
     // Only the first computer names who keeps the rooms.
     let keeper_id = household::library()
         .and_then(|library| household.assignment(&library))
         .map(|assignment| assignment.runner.to_string())
         .filter(|id| id == own || device_name(id).is_some());
     let keeper = match keeper_id.as_deref() {
-        Some(id) if id == own => Some(own_name.to_owned()),
+        Some(id) if id == own => Some(ShownName::new(own_name, true)),
         Some(id) => device_name(id),
-        None if !linked.is_empty() => Some(own_name.to_owned()),
+        None if !linked.is_empty() => Some(ShownName::new(own_name, true)),
         None => None,
     };
-    let keeper_vouched = keeper_id.as_deref().map_or(keeper.is_some(), vouched);
     let own_rooms = !links.is_empty() && keeper_id.as_deref() != Some(own);
     let is_first = |id: &str| first_id.as_deref() == Some(id);
     let bound: HashSet<&String> = members.values().collect();
@@ -254,7 +268,8 @@ pub(crate) fn view_of(
     let mut others = Vec::new();
     for kept in links {
         let state = match Reach::parse(&kept.state) {
-            Reach::Refused => SyncOtherState::Refused,
+            Reach::Removed => SyncOtherState::Removed,
+            Reach::NotSynced => SyncOtherState::NotSynced,
             Reach::SyncOff => SyncOtherState::SyncOff,
             Reach::Outdated => SyncOtherState::Outdated,
             Reach::Ok if kept.last_ok.is_some_and(|at| now - at < AWAKE_SECS) => {
@@ -272,15 +287,12 @@ pub(crate) fn view_of(
                 .member
                 .clone()
                 .unwrap_or_else(|| kept.link.mac_id.clone()),
-            name: device
-                .as_ref()
-                .and_then(|device| device.shown_name().map(str::to_owned)),
+            name: kept.member.as_deref().and_then(device_name),
             kind: kind_word(device.as_ref().and_then(|device| device.shown_kind())),
             state,
             last_seen: kept.last_ok,
             via: None,
             first: kept.member.as_deref().is_some_and(is_first),
-            vouched: kept.member.as_deref().is_some_and(vouched),
         });
     }
     for device in household.devices() {
@@ -293,10 +305,9 @@ pub(crate) fn view_of(
             continue;
         }
         others.push(SyncOther {
-            name: device.shown_name().map(str::to_owned),
+            name: device_name(&id),
             kind: kind_word(device.shown_kind()),
             first: is_first(&id),
-            vouched: vouched(&id),
             id,
             state: SyncOtherState::Through,
             last_seen: None,
@@ -328,7 +339,6 @@ pub(crate) fn view_of(
     local_only.sort();
     HouseholdView {
         keeper,
-        keeper_vouched,
         own_rooms,
         others,
         computers,
@@ -403,7 +413,9 @@ pub(crate) enum SyncJoinRefusal {
 /// A device of this computer's own group, as the join warning names it.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct SyncEndsDevice {
-    pub(crate) name: Option<String>,
+    /// Its id in the household, which the person's yes names.
+    pub(crate) id: String,
+    pub(crate) name: Option<ShownName>,
     /// What it is ("mac", "iphone"), when it said.
     pub(crate) kind: Option<String>,
 }
@@ -433,7 +445,7 @@ pub(crate) enum SyncJoinStart {
     /// that one first, whatever its person agrees to.
     LeaveFirst {
         /// Its first computer, by name, when this computer heard it.
-        first_name: Option<String>,
+        first_name: Option<ShownName>,
         /// It wrote its leave, and the first computer has not taken it yet.
         leaving: bool,
     },
@@ -445,9 +457,13 @@ pub(crate) enum SyncJoinState {
     /// The other computer has not allowed it yet.
     Waiting,
     /// Allowed: the computers exchange from now on.
-    Joined { name: Option<String> },
+    Joined { name: Option<ShownName> },
     /// Allowed, but the other computer runs an older ro; nothing was kept.
-    OldVersion { name: Option<String> },
+    OldVersion { name: Option<ShownName> },
+    /// This computer's own group is not the one its person agreed to end:
+    /// it ends these devices now. The request still waits; they are asked
+    /// again ([`sync_join_agree`]).
+    EndsGroup { devices: Vec<SyncEndsDevice> },
     /// Not allowed, or past its time.
     Refused,
     /// No such join: cancelled or ended.
@@ -473,9 +489,10 @@ fn ends_group(sidecar: &Sidecar) -> Option<Vec<SyncEndsDevice>> {
     Some(
         ids.iter()
             .map(|id| {
-                let (name, _) = household::named(sidecar, &household, &own, id);
+                let (name, vouched) = household::named(sidecar, &household, &own, id);
                 SyncEndsDevice {
-                    name,
+                    id: id.to_string(),
+                    name: name.map(|name| ShownName::new(name, vouched)),
                     kind: kind_word(household.device(id).as_ref().and_then(|d| d.shown_kind())),
                 }
             })
@@ -485,9 +502,9 @@ fn ends_group(sidecar: &Sidecar) -> Option<Vec<SyncEndsDevice>> {
 
 /// What a request to join answers instead of asking: on a computer in
 /// another's group, that it leaves that one first; on the first computer
-/// of a group, until its person agreed that joining ends it, the devices it
-/// ends. None: it may ask.
-fn must_agree(sidecar: &Sidecar, agreed: bool) -> Option<SyncJoinStart> {
+/// of a group, until its person agreed to end it for exactly the devices it
+/// ends now, those devices. None: it may ask.
+fn must_agree(sidecar: &Sidecar, agreed: &[String]) -> Option<SyncJoinStart> {
     match household::must_leave_first(sidecar) {
         Ok(false) => {}
         Ok(true) => {
@@ -502,27 +519,28 @@ fn must_agree(sidecar: &Sidecar, agreed: bool) -> Option<SyncJoinStart> {
             })
         }
     }
-    if agreed {
-        return None;
-    }
-    match ends_group(sidecar) {
-        Some(devices) if devices.is_empty() => None,
-        Some(devices) => Some(SyncJoinStart::EndsGroup { devices }),
-        None => Some(SyncJoinStart::Refused {
+    match (
+        household::agreed_to_end(sidecar, agreed),
+        ends_group(sidecar),
+    ) {
+        (Ok(true), _) => None,
+        (Ok(false), Some(devices)) => Some(SyncJoinStart::EndsGroup { devices }),
+        _ => Some(SyncJoinStart::Refused {
             reason: SyncJoinRefusal::Failed,
         }),
     }
 }
 
 /// The name the first computer shows here.
-fn first_name(sidecar: &Sidecar) -> Option<String> {
+fn first_name(sidecar: &Sidecar) -> Option<ShownName> {
     let household = household::read(sidecar).ok()?;
     let own = hushall::DeviceId::new(sidecar.member_id().ok()?).ok()?;
     let first = household.first()?.clone();
-    household::named(sidecar, &household, &own, &first).0
+    let (name, vouched) = household::named(sidecar, &household, &own, &first);
+    name.map(|name| ShownName::new(name, vouched))
 }
 
-fn start_join(text: &str, agreed_ends_group: bool) -> SyncJoinStart {
+fn start_join(text: &str, agreed: Vec<String>) -> SyncJoinStart {
     let refused = |reason| SyncJoinStart::Refused { reason };
     let Some(sidecar) = sync_settings::sidecar() else {
         return refused(SyncJoinRefusal::Unavailable);
@@ -544,7 +562,7 @@ fn start_join(text: &str, agreed_ends_group: bool) -> SyncJoinStart {
     if leaving(&sidecar) {
         let _ = household::exchange_all(&sidecar, &me(&sidecar), &hushall::SystemClock::new());
     }
-    if let Some(answer) = must_agree(&sidecar, agreed_ends_group) {
+    if let Some(answer) = must_agree(&sidecar, &agreed) {
         return answer;
     }
     let (Ok(share), Ok(join_id)) = (client::new_share(), ro_sync::auth::new_id()) else {
@@ -556,13 +574,9 @@ fn start_join(text: &str, agreed_ends_group: bool) -> SyncJoinStart {
     };
     let code = ro_sync::auth::spaced_code(&link.pairing_code(&share, &asked.value));
     let linked = link.linked(&share, &asked.value);
-    lock(&JOINS).get_or_insert_with(HashMap::new).insert(
-        join_id.clone(),
-        PendingJoin {
-            linked,
-            ends_group: agreed_ends_group,
-        },
-    );
+    lock(&JOINS)
+        .get_or_insert_with(HashMap::new)
+        .insert(join_id.clone(), PendingJoin { linked, agreed });
     SyncJoinStart::Asked {
         join_id,
         code,
@@ -570,11 +584,11 @@ fn start_join(text: &str, agreed_ends_group: bool) -> SyncJoinStart {
     }
 }
 
-fn pending(join_id: &str) -> Option<(PairingLink, bool)> {
+fn pending(join_id: &str) -> Option<(PairingLink, Vec<String>)> {
     lock(&JOINS)
         .as_ref()
         .and_then(|joins| joins.get(join_id))
-        .map(|join| (join.linked.clone(), join.ends_group))
+        .map(|join| (join.linked.clone(), join.agreed.clone()))
 }
 
 fn end(join_id: &str) -> Option<PairingLink> {
@@ -585,44 +599,63 @@ fn end(join_id: &str) -> Option<PairingLink> {
 }
 
 fn join_state(join_id: &str) -> SyncJoinState {
-    let (Some((linked, ends_group)), Some(sidecar)) = (pending(join_id), sync_settings::sidecar())
+    let (Some((linked, agreed)), Some(sidecar)) = (pending(join_id), sync_settings::sidecar())
     else {
         return SyncJoinState::Gone;
     };
-    match household::check_join(&sidecar, &linked, ro_sync::auth::now_unix(), ends_group) {
+    match household::check_join(&sidecar, &linked, ro_sync::auth::now_unix(), &agreed) {
         Ok(JoinCheck::Waiting | JoinCheck::Unreachable) => SyncJoinState::Waiting,
         Ok(JoinCheck::Joined { name }) => {
             end(join_id);
             nudge();
-            SyncJoinState::Joined { name }
+            SyncJoinState::Joined {
+                name: name.map(ShownName::claimed),
+            }
         }
         Ok(JoinCheck::OldVersion { name }) => {
             end(join_id);
-            SyncJoinState::OldVersion { name }
+            SyncJoinState::OldVersion {
+                name: name.map(ShownName::claimed),
+            }
         }
-        Ok(JoinCheck::Refused | JoinCheck::EndsGroup | JoinCheck::LeaveFirst) | Err(_) => {
+        Ok(JoinCheck::EndsGroup) => match ends_group(&sidecar) {
+            Some(devices) => SyncJoinState::EndsGroup { devices },
+            None => SyncJoinState::Waiting,
+        },
+        Ok(JoinCheck::Refused | JoinCheck::LeaveFirst) | Err(_) => {
             end(join_id);
             SyncJoinState::Refused
         }
     }
 }
 
+/// Keeps that this computer's person agreed to end its group for exactly the
+/// devices `agreed`, while join `join_id` waits. True while it waits.
+fn agree(join_id: &str, agreed: Vec<String>) -> bool {
+    lock(&JOINS)
+        .as_mut()
+        .and_then(|joins| joins.get_mut(join_id))
+        .map(|join| join.agreed = agreed)
+        .is_some()
+}
+
 /// Asks the computer a link names to let this computer join it. On the
-/// first computer of a group, only once its person agreed that joining
-/// ends that group (`ends_group`); else it answers which devices it ends.
+/// first computer of a group, only once its person agreed to end that group
+/// for exactly the devices it ends (`agreed`, by id); else it answers which
+/// devices those are.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_join_start(
     caller: WebviewWindow,
     link: String,
-    ends_group: bool,
+    agreed: Vec<String>,
 ) -> SyncJoinStart {
     if !authorize(&caller, CallerPolicy::Main, "sync_join_start") {
         return SyncJoinStart::Refused {
             reason: SyncJoinRefusal::Unavailable,
         };
     }
-    tauri::async_runtime::spawn_blocking(move || start_join(&link, ends_group))
+    tauri::async_runtime::spawn_blocking(move || start_join(&link, agreed))
         .await
         .unwrap_or(SyncJoinStart::Refused {
             reason: SyncJoinRefusal::Failed,
@@ -639,6 +672,18 @@ pub(crate) async fn sync_join_state(caller: WebviewWindow, join_id: String) -> S
     tauri::async_runtime::spawn_blocking(move || join_state(&join_id))
         .await
         .unwrap_or(SyncJoinState::Gone)
+}
+
+/// This computer's person agrees to end its group for exactly the devices
+/// `agreed`, by id, after the group changed while join `join_id` waits.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_join_agree(
+    caller: WebviewWindow,
+    join_id: String,
+    agreed: Vec<String>,
+) -> bool {
+    authorize(&caller, CallerPolicy::Main, "sync_join_agree") && agree(&join_id, agreed)
 }
 
 /// Stops asking to join, so the other computer cannot allow it any more.
@@ -664,9 +709,7 @@ pub(crate) async fn sync_join_cancel(caller: WebviewWindow, join_id: String) -> 
 pub(crate) struct SyncGone {
     pub(crate) id: String,
     /// The name it was last known by.
-    pub(crate) name: Option<String>,
-    /// This computer gave the name; else the device calls itself so.
-    pub(crate) vouched: bool,
+    pub(crate) name: Option<ShownName>,
     /// What it is ("mac", "iphone"), when it is a kind this build knows.
     pub(crate) kind: Option<String>,
     /// It left by itself; else the first computer removed it.
@@ -683,8 +726,7 @@ pub(crate) fn gone(sidecar: &Sidecar) -> Vec<SyncGone> {
         .into_iter()
         .map(|gone| SyncGone {
             id: gone.id,
-            name: gone.name,
-            vouched: gone.vouched,
+            name: gone.name.map(|name| ShownName::new(name, gone.vouched)),
             kind: gone.kind,
             left: gone.left,
             at: i64::try_from(gone.at_ms / 1000).unwrap_or(i64::MAX),
@@ -870,7 +912,8 @@ mod tests {
             ("ok", Some(now - 60), SyncOtherState::Awake),
             ("ok", Some(now - AWAKE_SECS), SyncOtherState::Away),
             ("unreachable", Some(now - 60), SyncOtherState::Away),
-            ("refused", None, SyncOtherState::Refused),
+            ("removed", None, SyncOtherState::Removed),
+            ("not_synced", None, SyncOtherState::NotSynced),
             ("sync_off", None, SyncOtherState::SyncOff),
             ("outdated", None, SyncOtherState::Outdated),
         ];
@@ -884,33 +927,31 @@ mod tests {
                 &[kept(Some(&id("my-mac")), state, last_ok)],
                 now,
             );
-            assert_eq!(view.keeper.as_deref(), Some("my-mac"));
+            assert_eq!(view.keeper, Some(ShownName::claimed("my-mac")));
             assert!(view.own_rooms, "my-air keeps its own rooms");
             assert!(!view.first);
-            assert_eq!(view.first_name.as_deref(), Some("my-mac"));
+            assert_eq!(view.first_name, Some(ShownName::claimed("my-mac")));
             assert_eq!(
                 view.others,
                 [
                     SyncOther {
                         id: id("my-mac"),
-                        name: Some("my-mac".into()),
+                        // my-air did not name it: it calls itself so.
+                        name: Some(ShownName::claimed("my-mac")),
                         kind: Some("mac".into()),
                         state: expected,
                         last_seen: last_ok,
                         via: None,
                         first: true,
-                        // my-air did not name it: it calls itself so.
-                        vouched: false,
                     },
                     SyncOther {
                         id: id("phone"),
-                        name: Some("my-phone".into()),
+                        name: Some(ShownName::claimed("my-phone")),
                         kind: Some("iphone".into()),
                         state: SyncOtherState::Through,
                         last_seen: None,
-                        via: Some("my-mac".into()),
+                        via: Some(ShownName::claimed("my-mac")),
                         first: false,
-                        vouched: false,
                     },
                 ],
                 "{state}"
@@ -934,7 +975,7 @@ mod tests {
             &[],
             1,
         );
-        assert_eq!(view.keeper.as_deref(), Some("my-mac"));
+        assert_eq!(view.keeper, Some(ShownName::new("my-mac", true)));
         assert!(view.first && view.first_name.is_none());
         assert_eq!(
             view.computers.get("phone_device"),
@@ -957,7 +998,7 @@ mod tests {
         let lone = Household::new();
         let phones: HashSet<String> = ["phone_device".to_owned()].into();
         let view = view_of(&lone, "my-mac", "my-mac", &phones, &HashMap::new(), &[], 1);
-        assert_eq!(view.keeper.as_deref(), Some("my-mac"));
+        assert_eq!(view.keeper, Some(ShownName::new("my-mac", true)));
         let view = view_of(
             &lone,
             "my-mac",
@@ -1071,24 +1112,18 @@ mod tests {
                 &[],
                 1,
             );
-            let rows: Vec<(Option<String>, bool, bool)> = view
+            let rows: Vec<(Option<ShownName>, bool)> = view
                 .others
                 .iter()
-                .map(|other| (other.name.clone(), other.vouched, other.first))
+                .map(|other| (other.name.clone(), other.first))
                 .collect();
-            (rows, view.keeper, view.keeper_vouched)
+            (rows, view.keeper)
         };
-        let (from_first, keeper, keeper_vouched) = rows(&household, "my-mac");
-        assert_eq!(
-            [
-                (Some("Desk".into()), false, false),
-                (Some("my-phone".into()), true, false),
-            ]
-            .into_iter()
-            .collect::<std::collections::BTreeSet<_>>(),
-            from_first.iter().cloned().collect()
-        );
-        assert_eq!((keeper, keeper_vouched), (None, false));
+        let (from_first, keeper) = rows(&household, "my-mac");
+        assert_eq!(from_first.len(), 2);
+        assert!(from_first.contains(&(Some(ShownName::claimed("Desk")), false)));
+        assert!(from_first.contains(&(Some(ShownName::new("my-phone", true)), false)));
+        assert_eq!(keeper, None);
         // The first computer names my-air: that counts, and my-air's own
         // name for itself is still its claim.
         put(
@@ -1098,12 +1133,12 @@ mod tests {
             Key::Runner(library),
             json!(id("my-air")),
         );
-        let (from_air, keeper, keeper_vouched) = rows(&household, "my-air");
-        assert_eq!((keeper.as_deref(), keeper_vouched), (Some("my-air"), true));
-        let (_, keeper, keeper_vouched) = rows(&household, "my-mac");
-        assert_eq!((keeper.as_deref(), keeper_vouched), (Some("Desk"), false));
+        let (from_air, keeper) = rows(&household, "my-air");
+        assert_eq!(keeper, Some(ShownName::new("my-air", true)));
+        let (_, keeper) = rows(&household, "my-mac");
+        assert_eq!(keeper, Some(ShownName::claimed("Desk")));
         // On my-air, the first computer's row calls itself, marked first.
-        assert!(from_air.contains(&(Some("my-mac".into()), false, true)));
+        assert!(from_air.contains(&(Some(ShownName::claimed("my-mac")), true)));
     }
 
     /// On the first computer of a group a request to join answers which
@@ -1118,7 +1153,7 @@ mod tests {
         };
         let clock = hushall::SystemClock::new();
         household::start_over(&sidecar, &own, &clock).unwrap();
-        assert_eq!(must_agree(&sidecar, false), None, "alone, it may ask");
+        assert_eq!(must_agree(&sidecar, &[]), None, "alone, it may ask");
         let mut copy = household::read(&sidecar).unwrap();
         let first = hushall::DeviceId::new(sidecar.member_id().unwrap()).unwrap();
         let mut hlc = Hlc::default();
@@ -1133,16 +1168,22 @@ mod tests {
             )
             .unwrap();
         hushall::Store::keep(&sidecar, &[admitted]).unwrap();
+        let pad = device("my-pad").to_string();
+        let asks = Some(SyncJoinStart::EndsGroup {
+            devices: vec![SyncEndsDevice {
+                id: pad.clone(),
+                name: None,
+                kind: Some("ipad".into()),
+            }],
+        });
+        assert_eq!(must_agree(&sidecar, &[]), asks);
+        // A yes for other devices than it ends now is asked again.
+        assert_eq!(must_agree(&sidecar, &[device("phone").to_string()]), asks);
         assert_eq!(
-            must_agree(&sidecar, false),
-            Some(SyncJoinStart::EndsGroup {
-                devices: vec![SyncEndsDevice {
-                    name: None,
-                    kind: Some("ipad".into()),
-                }],
-            })
+            must_agree(&sidecar, &[pad.clone(), device("phone").to_string()]),
+            asks
         );
-        assert_eq!(must_agree(&sidecar, true), None);
+        assert_eq!(must_agree(&sidecar, &[pad]), None);
         let after = household::read(&sidecar).unwrap();
         assert!(after.is_first(&first) && after.is_member(&device("my-pad")));
     }
@@ -1155,9 +1196,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sidecar = Sidecar::open(dir.path()).unwrap();
         sidecar.keep_link(&kept(None, "", None).link, 1).unwrap();
-        for agreed in [false, true] {
+        for agreed in [vec![], vec![device("my-pad").to_string()]] {
             assert_eq!(
-                must_agree(&sidecar, agreed),
+                must_agree(&sidecar, &agreed),
                 Some(SyncJoinStart::LeaveFirst {
                     first_name: None,
                     leaving: false,
@@ -1173,12 +1214,13 @@ mod tests {
     fn without_sync_state_a_join_is_unavailable_and_unknown_joins_are_gone() {
         // Tests never start sync, so no data folder is set.
         assert_eq!(
-            start_join("ro-sync://pair?v=1", false),
+            start_join("ro-sync://pair?v=1", Vec::new()),
             SyncJoinStart::Refused {
                 reason: SyncJoinRefusal::Unavailable
             }
         );
         assert_eq!(join_state("nobody"), SyncJoinState::Gone);
         assert!(end("nobody").is_none());
+        assert!(!agree("nobody", Vec::new()));
     }
 }

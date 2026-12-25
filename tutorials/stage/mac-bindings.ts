@@ -10,11 +10,12 @@ export * from "../../frame/src/shared/ipc/bindings.ts";
 import type { AgentComputer, commands as RealCommands, events as RealEvents, SyncDevice, SyncLinkCode, SyncLinkRequest, SyncLinkState, SyncStatus } from "../../frame/src/shared/ipc/bindings.ts";
 import { CODE, LINK, listen, NAMES, send } from "./bus.ts";
 import * as world from "./mac-world.ts";
+import { given } from "./mac-world.ts";
 
 const now = () => Math.floor(Date.now() / 1000);
 
 let enabled = true;
-let devices: SyncDevice[] = world.isLinked() ? [{ id: "dev-iphone", name: NAMES.phone, kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60, vouched: true, local_only: false }] : [];
+let devices: SyncDevice[] = world.isLinked() ? [{ id: "dev-iphone", name: given(NAMES.phone), kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60, local_only: false }] : [];
 let requests: SyncLinkRequest[] = [];
 let link: { readonly id: string; readonly name: string; state: SyncLinkState["state"] } | null = null;
 
@@ -32,9 +33,8 @@ const status = (): SyncStatus => ({
   // A Mac takes devices; with a device linked and no other computer, it keeps the rooms, as the core says
   // (desktop/src/sync_household.rs, view_of).
   hosts: true,
-  keeper: devices.length > 0 ? NAMES.mac : null,
   // The keeper is the stage's Mac itself, so this computer gave its name: no claim (sync_household.rs, view_of).
-  keeper_vouched: true,
+  keeper: devices.length > 0 ? given(NAMES.mac) : null,
   no_first: false, first_answer: "settled",
   own_rooms: false,
   others: [],
@@ -64,7 +64,7 @@ export function lookAlikeCode(size = 25): string {
   return parts.join(" ");
 }
 
-const oneComputer = (): AgentComputer => ({ id: "my-mac", name: NAMES.mac, vouched: true, kind: "mac", state: "this_computer", allowed: false, sends: false });
+const oneComputer = (): AgentComputer => ({ id: "my-mac", name: given(NAMES.mac), kind: "mac", state: "this_computer", allowed: false });
 
 const request = (name: string): SyncLinkRequest => ({ id: "dev-iphone", name, code: CODE, model: "iPhone", contested: false, expires_at: now() + 600 });
 
@@ -100,7 +100,7 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   syncLinkApprove: async (id: string) => {
     if (link === null || link.id !== id || link.state !== "asking") return "gone";
     link.state = "linked";
-    devices = [...devices, { id, name: link.name, kind: "iphone", last_seen: null, vouched: true, local_only: false }];
+    devices = [...devices, { id, name: given(link.name), kind: "iphone", last_seen: null, local_only: false }];
     requests = [];
     send({ kind: "mac-approved" });
     return "approved";

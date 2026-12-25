@@ -726,12 +726,18 @@ export const commands = {
 	syncSetName: (name: string) => __TAURI_INVOKE<SyncRename>("sync_set_name", { name }),
 	/**
 	 *  Asks the computer a link names to let this computer join it. On the
-	 *  first computer of a group, only once its person agreed that joining
-	 *  ends that group (`ends_group`); else it answers which devices it ends.
+	 *  first computer of a group, only once its person agreed to end that group
+	 *  for exactly the devices it ends (`agreed`, by id); else it answers which
+	 *  devices those are.
 	 */
-	syncJoinStart: (link: string, endsGroup: boolean) => __TAURI_INVOKE<SyncJoinStart>("sync_join_start", { link, endsGroup }),
+	syncJoinStart: (link: string, agreed: string[]) => __TAURI_INVOKE<SyncJoinStart>("sync_join_start", { link, agreed }),
 	/**  Where a join stands; the dialog asks while it shows. */
 	syncJoinState: (joinId: string) => __TAURI_INVOKE<SyncJoinState>("sync_join_state", { joinId }),
+	/**
+	 *  This computer's person agrees to end its group for exactly the devices
+	 *  `agreed`, by id, after the group changed while join `join_id` waits.
+	 */
+	syncJoinAgree: (joinId: string, agreed: string[]) => __TAURI_INVOKE<boolean>("sync_join_agree", { joinId, agreed }),
 	/**  Stops asking to join, so the other computer cannot allow it any more. */
 	syncJoinCancel: (joinId: string) => __TAURI_INVOKE<boolean>("sync_join_cancel", { joinId }),
 	/**  Settings: the household's computers for agent work. */
@@ -740,11 +746,6 @@ export const commands = {
 	agentWorkSetUsual: (order: string[]) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_usual", { order }),
 	/**  Lets another computer start agent work on this one, or stops it. */
 	agentWorkSetAllowed: (device: string, allowed: boolean) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_allowed", { device, allowed }),
-	/**
-	 *  Agrees to send this computer's own agent work to another computer, or
-	 *  stops it. Work goes only where both computers agree.
-	 */
-	agentWorkSetSends: (device: string, sends: boolean) => __TAURI_INVOKE<AgentWorkStatus>("agent_work_set_sends", { device, sends }),
 	/**  The room editor: room `space`'s agent work. */
 	roomAgentWork: (space: string) => __TAURI_INVOKE<RoomAgentWork>("room_agent_work", { space }),
 	/**
@@ -765,17 +766,23 @@ export const commands = {
 	 *  first when rooms use it.
 	 */
 	keySetRemove: (set: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_remove", { set }),
-	/**  Keeps a set's providers, their server addresses and models. */
-	keySetProviders: (set: string, providers: KeySetProviderInput[]) => __TAURI_INVOKE<KeySetsStatus>("key_set_providers", { set, providers }),
-	/**  Keeps a key for one provider of a set, on this computer only. */
-	keySetEnterKey: (set: string, provider: WorkModelProvider, secret: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_enter_key", { set, provider, secret }),
+	/**
+	 *  Keeps a set's providers, their server addresses and models. `saw` is what
+	 *  the page showed: a set that is otherwise now keeps them.
+	 */
+	keySetProviders: (set: string, saw: KeySetProviderInput[], providers: KeySetProviderInput[]) => __TAURI_INVOKE<KeySetsStatus>("key_set_providers", { set, saw, providers }),
+	/**
+	 *  Keeps a key for one provider of a set, on this computer only, for
+	 *  `server`: the address the page showed.
+	 */
+	keySetEnterKey: (set: string, provider: WorkModelProvider, server: string | null, secret: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_enter_key", { set, provider, server, secret }),
 	/**  Drops one provider's key of a set from this computer. */
 	keySetClearKey: (set: string, provider: WorkModelProvider) => __TAURI_INVOKE<KeySetsStatus>("key_set_clear_key", { set, provider }),
 	/**
 	 *  Allows this computer to use the server a set names, without a key:
-	 *  `server` is the one its person read.
+	 *  `server` and `models` are what its person read.
 	 */
-	keySetUseServer: (set: string, server: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_use_server", { set, server }),
+	keySetUseServer: (set: string, server: string, models: string[]) => __TAURI_INVOKE<KeySetsStatus>("key_set_use_server", { set, server, models }),
 	/**  Deletes from this computer the keys of a set another computer removed. */
 	keySetDeleteKeys: (set: string) => __TAURI_INVOKE<KeySetsStatus>("key_set_delete_keys", { set }),
 	/**  The other linked devices and the tabs each has open. */
@@ -988,23 +995,12 @@ export type AboutInfo = {
 export type AgentComputer = {
 	id: string,
 	/**  The name it shows; None for one that has not said yet. */
-	name: string | null,
-	/**
-	 *  This computer gave that name; else the computer calls itself so, and
-	 *  the list says it that way.
-	 */
-	vouched: boolean,
+	name: ShownName | null,
 	/**  "mac", "windows" or "linux", when it said. */
 	kind: string | null,
 	state: AgentComputerState,
 	/**  This computer lets it start agent work here. False for this computer. */
 	allowed: boolean,
-	/**
-	 *  This computer agrees to send its own agent work there, whatever the
-	 *  room; a room that names it sends its own work there without this.
-	 *  Work goes only where both agree. False for this computer.
-	 */
-	sends: boolean,
 };
 
 /**  How a computer stands, in the words its row says. */
@@ -1032,9 +1028,9 @@ export type AgentFallback =
 export type AgentKeysSuggestion = {
 	/**  The computer that suggests it, by id. */
 	by: string,
-	/**  The key set, by id and name. */
+	/**  The key set, by id and name; None when no name of it reads. */
 	set: string,
-	name: string,
+	name: ShownName | null,
 };
 
 export type AgentPassed = {
@@ -2052,6 +2048,18 @@ export type ItemsState = {
 	store_ask: StoreAskView | null,
 };
 
+/**  How a set ended. */
+export type KeySetEnded =
+/**  A computer removed it. */
+"removed" |
+/**  The computer that made it left or was removed. */
+"with_maker" |
+/**
+ *  It was made before sets belonged to the computer that made them: its
+ *  person makes it again.
+ */
+"old";
+
 /**  Why the last change was not kept. */
 export type KeySetFault =
 /**  Another set has that name. */
@@ -2063,10 +2071,12 @@ export type KeySetFault =
 /**  The set uses an address on another computer: change it there. */
 "not_here" |
 /**
- *  Only the computer that made the set, or the first computer, removes
+ *  Only the computer that made the set, or the first computer, changes
  *  it.
  */
 "not_yours" |
+/**  The set changed since its person saw it: nothing was kept. */
+"moved" |
 /**  This computer keeps as many key sets, or changes to them, as it may. */
 "full" |
 /**  This computer's vault did not keep or drop the key. */
@@ -2089,26 +2099,21 @@ export type KeySetProviderView = {
 	/**  The models to use, the main one first. */
 	models: string[],
 	/**
-	 *  This computer holds this provider's key for the set, for the server
+	 *  This computer holds this provider's key for the set, for the address
 	 *  the set names now.
 	 */
 	key_here: boolean,
 	/**
-	 *  A key is here, but the set names another server than the one it was
+	 *  A key is here, but the set names another address than the one it was
 	 *  typed for: it is not used until it is typed again.
 	 */
 	server_changed: boolean,
 	/**
-	 *  The set names a server of someone's own that this computer's person
-	 *  did not type or allow here, and no key for it is here: nothing goes
-	 *  there until its person allows it, or types a key for it.
+	 *  The set names a server of someone's own, no key for it is here, and
+	 *  this computer's person did not say yes to that address with these
+	 *  models: nothing goes there until they do, or type a key for it.
 	 */
 	needs_yes: boolean,
-	/**
-	 *  The server the set names now, when either is so: its scheme, name and
-	 *  port; None for the provider's own service.
-	 */
-	server_now: string | null,
 };
 
 /**  Where a set's keys are, in the words its row says. */
@@ -2116,30 +2121,33 @@ export type KeySetStanding =
 /**  "Keys are on this computer." */
 { kind: "here" } |
 /**  "Keys are on my-studio only." The other computers, by name. */
-{ kind: "on"; names: string[] } |
+{ kind: "on"; names: ShownName[] } |
 /**  "No computer has keys for this set." */
 { kind: "nobody" };
 
 /**  One set, as Settings lists it. */
 export type KeySetView = {
 	id: string,
-	name: string,
+	/**  None when no name it was given reads. */
+	name: ShownName | null,
+	/**  The computer that made it; None for this one. */
+	made_on: ShownName | null,
+	/**
+	 *  This computer may change and remove it: it made it, or it is the
+	 *  first computer. Any other only uses it.
+	 */
+	editable: boolean,
 	providers: KeySetProviderView[],
 	standing: KeySetStanding,
 	/**
 	 *  The computer whose own address the set uses, by name; only it can
 	 *  use the set. None for a set any computer can use.
 	 */
-	only_on: string | null,
+	only_on: ShownName | null,
 	/**  That computer is this one. */
 	only_here: boolean,
 	/**  The rooms that use the set, by room id. */
 	rooms: string[],
-	/**
-	 *  This computer may remove the set: it made it, or it is the first
-	 *  computer.
-	 */
-	removable: boolean,
 };
 
 /**  What Settings › AI shows of key sets. */
@@ -3421,17 +3429,16 @@ export type Rejection = "invalid" |
 "unsupported";
 
 /**
- *  A removed set whose keys are still stored here.
+ *  A set that ended whose keys are still stored here.
  *  Nothing uses them; they stay until this computer's person deletes them.
  */
 export type RemovedKeySet = {
 	id: string,
 	/**  Its last name, when it had one. */
-	name: string | null,
+	name: ShownName | null,
 	/**  The computer that removed it, by name. */
-	by: string | null,
-	/**  The set ended because the computer that made it left or was removed. */
-	with_maker: boolean,
+	by: ShownName | null,
+	how: KeySetEnded,
 };
 
 /**
@@ -3731,7 +3738,8 @@ export type RoomAgentWork = {
 /**  A set as the room editor offers it. */
 export type RoomKeySet = {
 	id: string,
-	name: string,
+	/**  None when no name it was given reads. */
+	name: ShownName | null,
 	standing: KeySetStanding,
 };
 
@@ -3866,6 +3874,18 @@ export type SearchShortcut_Serialize = {
 	domain: string,
 	suggestions?: SearchEngine | null,
 	enabled: boolean,
+};
+
+/**
+ *  A name of a device or a key set, and whether this computer gave it. The
+ *  frame shows one only through its one helper
+ *  (`frame/src/shared/lib/shown-name.ts`), which marks a name this computer
+ *  did not give.
+ */
+export type ShownName = {
+	raw: string,
+	/**  This computer gave it. Else it is another's claim. */
+	vouched: boolean,
 };
 
 export type ShutSiteView = {
@@ -4090,19 +4110,14 @@ export type SyncDevice = {
 	id: string,
 	/**
 	 *  The name the device's person chose on it, or else the one it was
-	 *  linked under.
+	 *  linked under. This computer gave only the second, and not when it is
+	 *  also this computer's own: then the device calls itself so.
 	 */
-	name: string,
+	name: ShownName,
 	/**  What it is ("iphone", "ipad"); absent until it says so. */
 	kind: string | null,
 	/**  When it last synced, in Unix seconds. */
 	last_seen: number | null,
-	/**
-	 *  This computer gave the name it shows: the one it was linked under.
-	 *  False for a name the device chose, and for one that is also this
-	 *  computer's own: the list says the device calls itself so.
-	 */
-	vouched: boolean,
 	/**
 	 *  It is linked to this computer only, which is not the first: it syncs
 	 *  here and is no member of the group.
@@ -4123,7 +4138,7 @@ export type SyncDeviceTab = {
 /**  Another linked device with the tabs it has open. */
 export type SyncDeviceTabs = {
 	id: string,
-	name: string,
+	name: ShownName,
 	/**  "iPhone", "iPad", or what the device calls itself. */
 	kind: string,
 	/**  When it last synced, in Unix seconds. */
@@ -4147,7 +4162,9 @@ export type SyncDevicesView = {
 
 /**  A device of this computer's own group, as the join warning names it. */
 export type SyncEndsDevice = {
-	name: string | null,
+	/**  Its id in the household, which the person's yes names. */
+	id: string,
+	name: ShownName | null,
 	/**  What it is ("mac", "iphone"), when it said. */
 	kind: string | null,
 };
@@ -4168,9 +4185,7 @@ export type SyncFirstAnswer =
 export type SyncGone = {
 	id: string,
 	/**  The name it was last known by. */
-	name: string | null,
-	/**  This computer gave the name; else the device calls itself so. */
-	vouched: boolean,
+	name: ShownName | null,
 	/**  What it is ("mac", "iphone"), when it is a kind this build knows. */
 	kind: string | null,
 	/**  It left by itself; else the first computer removed it. */
@@ -4219,7 +4234,7 @@ expires_at: number | null } | { kind: "refused"; reason: SyncJoinRefusal } |
  */
 { kind: "leave_first";
 /**  Its first computer, by name, when this computer heard it. */
-first_name: string | null;
+first_name: ShownName | null;
 /**  It wrote its leave, and the first computer has not taken it yet. */
 leaving: boolean };
 
@@ -4227,9 +4242,15 @@ export type SyncJoinState =
 /**  The other computer has not allowed it yet. */
 { state: "waiting" } |
 /**  Allowed: the computers exchange from now on. */
-{ state: "joined"; name: string | null } |
+{ state: "joined"; name: ShownName | null } |
 /**  Allowed, but the other computer runs an older ro; nothing was kept. */
-{ state: "old_version"; name: string | null } |
+{ state: "old_version"; name: ShownName | null } |
+/**
+ *  This computer's own group is not the one its person agreed to end:
+ *  it ends these devices now. The request still waits; they are asked
+ *  again ([`sync_join_agree`]).
+ */
+{ state: "ends_group"; devices: SyncEndsDevice[] } |
 /**  Not allowed, or past its time. */
 { state: "refused" } |
 /**  No such join: cancelled or ended. */
@@ -4317,7 +4338,7 @@ export type SyncOther = {
 	/**  Its id in the household; removing it takes this id. */
 	id: string,
 	/**  The name it shows; None for a computer not heard from yet. */
-	name: string | null,
+	name: ShownName | null,
 	/**  What it is ("mac", "iphone"), when it said. */
 	kind: string | null,
 	state: SyncOtherState,
@@ -4327,14 +4348,9 @@ export type SyncOther = {
 	 *  The computer it is linked to, for a device this one knows through
 	 *  another.
 	 */
-	via: string | null,
+	via: ShownName | null,
 	/**  It is the first computer, which adds and removes devices. */
 	first: boolean,
-	/**
-	 *  This computer gave the name it shows; else the device calls itself
-	 *  so, and the list says it that way.
-	 */
-	vouched: boolean,
 };
 
 /**  How another device stands, in words the list says. */
@@ -4343,8 +4359,10 @@ export type SyncOtherState =
 "awake" |
 /**  A computer this one joined has not answered lately. */
 "away" |
-/**  A computer this one joined no longer accepts it. */
-"refused" |
+/**  The first computer itself says this one no longer belongs. */
+"removed" |
+/**  It turned this computer away with no such word: this could not sync. */
+"not_synced" |
 /**  A computer this one joined has sync turned off. */
 "sync_off" |
 /**  A computer this one joined runs an older ro. */
@@ -4413,7 +4431,7 @@ export type SyncRooms = {
 	 */
 	offered: boolean,
 	/**  That computer's name, when it said. */
-	keeper: string | null,
+	keeper: ShownName | null,
 	/**  This computer shows the keeper's rooms. */
 	on: boolean,
 	/**  Changes made here that wait for the keeper. */
@@ -4429,7 +4447,7 @@ export type SyncRooms = {
 	 */
 	claimed: boolean,
 	/**  That computer's name, when it gave one. */
-	claimed_by: string | null,
+	claimed_by: ShownName | null,
 	/**
 	 *  Pages in the keeper's rooms here that its rooms cannot hold, such
 	 *  as a file: they stay only on this computer.
@@ -4451,7 +4469,7 @@ export type SyncRoomsReach =
 "unknown" | "ok" |
 /**  Asleep, off, or off the tailnet: changes wait. */
 "unreachable" |
-/**  It no longer lets this computer in. */
+/**  It turned this computer away; no signed word says why. */
 "refused" |
 /**  Sync is off there. */
 "sync_off" |
@@ -4523,12 +4541,7 @@ export type SyncStatus = {
 	 *  The computer that keeps your rooms, by name; None while no computer
 	 *  does for another device.
 	 */
-	keeper: string | null,
-	/**
-	 *  This computer gave the keeper's name; else the keeper calls itself
-	 *  so.
-	 */
-	keeper_vouched: boolean,
+	keeper: ShownName | null,
 	/**
 	 *  This computer and the ones it joined have no first computer: each
 	 *  joined the other. One of them must start over.
@@ -4549,7 +4562,7 @@ export type SyncStatus = {
 	 */
 	first: boolean,
 	/**  The first computer's name, on every other computer. */
-	first_name: string | null,
+	first_name: ShownName | null,
 	/**
 	 *  This computer wrote its leave; the first computer has not taken it
 	 *  yet.

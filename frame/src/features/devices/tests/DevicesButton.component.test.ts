@@ -1,3 +1,4 @@
+import { gave } from "$shared/lib/tests/names";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
@@ -48,7 +49,7 @@ function view(
     devices: [
       {
         id: `dev-${name}`,
-        name,
+        name: gave(name),
         kind,
         last_seen: ago === null ? null : Math.floor(Date.now() / 1000) - ago,
         tabs,

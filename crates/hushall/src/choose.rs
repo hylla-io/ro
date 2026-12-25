@@ -50,8 +50,8 @@ pub enum Unavailable {
     NotHeard,
     /// It does not let the asker start work on it.
     NotAllowed,
-    /// The asker does not let this work go to it: it named it for the thing
-    /// nowhere and sends it no work in general ([`Household::sends_for`]).
+    /// The asker's own choice for the thing, the one that counts now, does
+    /// not name it ([`Household::sends_for`]).
     NotSent,
     /// It lacks something the work needs (the first one missing).
     Missing(String),

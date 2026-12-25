@@ -15,7 +15,7 @@ use ro_app::sync_library::{
     SyncLibrarySnapshot,
 };
 use ro_sync::client::PairingLink;
-use ro_sync::household::{self, hushall};
+use ro_sync::household;
 use ro_sync::identity::DeviceKind;
 use ro_sync::library::follow::{
     self, FollowHost, Following, Reach, Settle, ShareError, ShareState,
@@ -26,6 +26,7 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use sync_household::ShownName;
 use sync_library::shape;
 
 /// The app, for the shell.
@@ -175,7 +176,7 @@ fn link_to(sidecar: &Sidecar, keeper: &str) -> Option<(PairingLink, i64)> {
 
 /// The computer that keeps the rooms, when this one joined it: its link and
 /// its name. None when this computer keeps them, or joined none.
-fn keeper(sidecar: &Sidecar) -> Option<(PairingLink, Option<String>)> {
+fn keeper(sidecar: &Sidecar) -> Option<(PairingLink, Option<ShownName>)> {
     let household = household::read(sidecar).ok()?;
     let own = sidecar.member_id().ok()?;
     let runner = household::library()
@@ -195,9 +196,7 @@ fn keeper(sidecar: &Sidecar) -> Option<(PairingLink, Option<String>)> {
     let name = kept
         .member
         .as_deref()
-        .and_then(|member| hushall::DeviceId::new(member).ok())
-        .and_then(|member| household.device(&member))
-        .and_then(|device| device.shown_name().map(str::to_owned));
+        .and_then(|member| sync_household::shown_name(&household, &own, member));
     Some((kept.link, name))
 }
 
@@ -281,7 +280,7 @@ pub(crate) enum SyncRoomsReach {
     Ok,
     /// Asleep, off, or off the tailnet: changes wait.
     Unreachable,
-    /// It no longer lets this computer in.
+    /// It turned this computer away; no signed word says why.
     Refused,
     /// Sync is off there.
     SyncOff,
@@ -338,7 +337,7 @@ pub(crate) struct SyncRooms {
     /// shows.
     pub(crate) offered: bool,
     /// That computer's name, when it said.
-    pub(crate) keeper: Option<String>,
+    pub(crate) keeper: Option<ShownName>,
     /// This computer shows the keeper's rooms.
     pub(crate) on: bool,
     /// Changes made here that wait for the keeper.
@@ -353,7 +352,7 @@ pub(crate) struct SyncRooms {
     /// follows `keeper`. This computer never moves to it by itself.
     pub(crate) claimed: bool,
     /// That computer's name, when it gave one.
-    pub(crate) claimed_by: Option<String>,
+    pub(crate) claimed_by: Option<ShownName>,
     /// Pages in the keeper's rooms here that its rooms cannot hold, such
     /// as a file: they stay only on this computer.
     pub(crate) pages_only_here: u32,
@@ -367,7 +366,7 @@ fn pages(space: &ro_sync::library::LibSpace) -> u32 {
 }
 
 /// The view of `following` over the rooms the browser shows.
-fn view_of(following: &Following, keeper: Option<String>, rooms: Option<&Library>) -> SyncRooms {
+fn view_of(following: &Following, keeper: Option<ShownName>, rooms: Option<&Library>) -> SyncRooms {
     let own: Vec<SyncOwnRoom> = rooms
         .map(|rooms| {
             rooms
@@ -478,8 +477,8 @@ fn rooms_now() -> SyncRooms {
 /// moves it (turn off, then on).
 fn shown(
     following: &Following,
-    claimant: (&str, Option<String>),
-    name_of: impl FnOnce(&str) -> Option<String>,
+    claimant: (&str, Option<ShownName>),
+    name_of: impl FnOnce(&str) -> Option<ShownName>,
     rooms: Option<&Library>,
 ) -> SyncRooms {
     let (claimant, name) = claimant;
@@ -496,17 +495,16 @@ fn shown(
 
 /// The name of the computer this one keeps link `mac_id` to, as the
 /// household lists it.
-fn link_name(sidecar: &Sidecar, mac_id: &str) -> Option<String> {
+fn link_name(sidecar: &Sidecar, mac_id: &str) -> Option<ShownName> {
     let household = household::read(sidecar).ok()?;
+    let own = sidecar.member_id().ok()?;
     sidecar
         .kept_links()
         .ok()?
         .into_iter()
         .find(|kept| kept.link.mac_id == mac_id)?
         .member
-        .and_then(|member| hushall::DeviceId::new(member).ok())
-        .and_then(|member| household.device(&member))
-        .and_then(|device| device.shown_name().map(str::to_owned))
+        .and_then(|member| sync_household::shown_name(&household, &own, &member))
 }
 
 /// Stops following at once, after Start over cut the link: the rooms the

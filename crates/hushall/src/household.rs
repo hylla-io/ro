@@ -28,22 +28,27 @@
 //!
 //! # Everything else
 //!
-//! - A record counts only when its writer stands. A device alone writes its
-//!   own name, abilities and addresses; only the first computer labels a
-//!   device; only the giver writes a grant, and only the sender a send
-//!   grant. A record that breaks a rule is refused.
+//! - Every key has one device that writes it, fixed by the key itself: the
+//!   device the key names, or the first computer ([`Key::writable`]). In a
+//!   key's text the name is its second part (`device/<id>/name`,
+//!   `runner/<id>/<kind>/<id>`); a key that names no device is the first
+//!   computer's. No key is open to every device that stands. A record that
+//!   breaks this is refused, and one counts only while its writer stands.
 //! - Where a computer's own work goes is its own say: a runner, a fallback
-//!   or the usual order counts for computer C only when C wrote it, or the
-//!   first computer did ([`Household::assignment_for`]). What another
-//!   member writes there is a suggestion ([`Household::suggestions`]),
-//!   never used until C writes it itself. Work goes to another computer
-//!   only when that one granted the asker and the asker lets this work go
-//!   there: it named that computer for this very thing, or sends it its work
-//!   in general ([`Key::Send`], [`Household::sends_for`]). Naming it for one
-//!   thing lets nothing else go there, and ends with the choice.
+//!   or the usual order counts for computer C only from C's own keys
+//!   ([`Key::Own`]) or from the first computer's
+//!   ([`Household::assignment_for`]). What another member chose for itself
+//!   is a suggestion ([`Household::suggestions`]), never used until C writes
+//!   the same itself.
+//! - Work goes to another computer only when that one granted the asker and
+//!   the asker's own choice for this very thing, the one that counts now,
+//!   names it ([`Household::sends_for`]). Naming it for one thing lets
+//!   nothing else go there; what the first computer chose is no word of the
+//!   asker's, and a choice it replaced says nothing more.
 //! - The runner of a thing whose kind the application guards
-//!   ([`Trust::guarded`]) is named only by the first computer, for every
-//!   device; no other computer names itself ([`Household::assignment`]).
+//!   ([`Trust::guarded`]) is the first computer's to name, for every
+//!   device; a device's own choice of one is never read
+//!   ([`Household::assignment`]).
 //! - Records from a device that does not stand are not kept and not passed
 //!   on: those of a device removed or gone are dropped; those of a key no
 //!   admission names yet wait in memory, a few per key and a bounded number
@@ -66,12 +71,13 @@
 //!   later build may read it) but never read here. A value with a number
 //!   that is not whole is refused, so every build reads every value alike.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::id::KEY_ID_CHARS;
 use crate::sign::{signed_by, well_signed};
 use crate::{DeviceId, Hlc, Signer, Stamp, Thing, Trust};
 
@@ -201,14 +207,6 @@ impl DeviceField {
             Self::Label => "label",
         }
     }
-
-    /// Whether only the device itself may write it.
-    fn own(self) -> bool {
-        matches!(
-            self,
-            Self::Name | Self::Kind | Self::Abilities | Self::Listen
-        )
-    }
 }
 
 /// What one record sets.
@@ -216,13 +214,16 @@ impl DeviceField {
 pub enum Key {
     /// A fact about one device.
     Device(DeviceId, DeviceField),
-    /// The computer that runs a thing. Value: a device id.
+    /// The computer that runs a thing, as the first computer says for every
+    /// device. Value: a device id.
     Runner(Thing),
-    /// Where a thing goes when its runner is away. Value: a [`Fallback`].
+    /// Where a thing goes when that runner is away. Value: a [`Fallback`].
     Fallback(Thing),
-    /// The person's usual order of computers, for things that use it.
-    /// Value: device ids.
+    /// The usual order of computers, for things that use it, as the first
+    /// computer says. Value: device ids.
     Usual,
+    /// A device's own choice, for its own work. Only it writes it.
+    Own(DeviceId, Choice),
     /// Whether `by` lets `to` start work on it. Only `by` writes it.
     /// Value: `true` or `false`.
     Grant {
@@ -231,19 +232,33 @@ pub enum Key {
         /// The device that may ask.
         to: DeviceId,
     },
-    /// Whether `by` lets its own work go to `to` in general, whatever the
-    /// thing: the asker's half of running work on another computer. A
-    /// computer `by` names for one thing needs none for that thing
-    /// ([`Household::sends_for`]). Only `by` writes it. Value: `true` or
-    /// `false`.
-    Send {
-        /// The device whose work it is.
-        by: DeviceId,
-        /// The device its work may go to.
-        to: DeviceId,
-    },
-    /// A key this build does not know: kept and passed on, never read.
+    /// A key this build does not know: kept and passed on, never read. It is
+    /// written by the device its second part starts with, or by the first
+    /// computer.
     Other(String),
+}
+
+/// What a device chooses for its own work ([`Key::Own`]): the same three
+/// the first computer chooses for all.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Choice {
+    /// As [`Key::Runner`].
+    Runner(Thing),
+    /// As [`Key::Fallback`].
+    Fallback(Thing),
+    /// As [`Key::Usual`].
+    Usual,
+}
+
+/// The first parts of key texts no build reads any more: refused, so a copy
+/// that kept one lets it go.
+const RETIRED: [&str; 1] = ["send"];
+
+/// The device an application's key text names: its second part, or the
+/// start of it, when that is a key.
+fn named_in(text: &str) -> Option<DeviceId> {
+    let head = text.split('/').nth(1)?.get(..KEY_ID_CHARS)?;
+    DeviceId::new(head).ok().filter(|id| id.key().is_some())
 }
 
 impl Key {
@@ -266,32 +281,73 @@ impl Key {
             ["runner", kind, id] => thing(kind, id).map(Self::Runner),
             ["fallback", kind, id] => thing(kind, id).map(Self::Fallback),
             ["usual"] => Some(Self::Usual),
+            ["runner", by, kind, id] => device(by)
+                .zip(thing(kind, id))
+                .map(|(by, thing)| Self::Own(by, Choice::Runner(thing))),
+            ["fallback", by, kind, id] => device(by)
+                .zip(thing(kind, id))
+                .map(|(by, thing)| Self::Own(by, Choice::Fallback(thing))),
+            ["usual", by] => device(by).map(|by| Self::Own(by, Choice::Usual)),
             ["grant", by, to] => device(by)
                 .zip(device(to))
                 .map(|(by, to)| Self::Grant { by, to }),
-            ["send", by, to] => device(by)
-                .zip(device(to))
-                .map(|(by, to)| Self::Send { by, to }),
             _ => None,
         };
         Some(known.unwrap_or_else(|| Self::Other(text.to_owned())))
     }
 
-    /// Whether `writer` may write this key in the household whose first
-    /// computer is `first`, by the rules that need nothing but the key: an
-    /// admission or a label only by the first computer; a removal by the
-    /// first computer of another device, or by a device of itself (it
-    /// leaves), never of the first computer; a device's own fields only by
-    /// itself; a grant only by its giver, a send grant only by its sender.
-    pub fn writable(&self, writer: &DeviceId, first: &DeviceId) -> bool {
+    /// The device this key names as the one it belongs to: a device's own
+    /// fields, choices and grants, and an application's keys that name one.
+    /// None for a key of the first computer's.
+    pub fn owner(&self) -> Option<DeviceId> {
         match self {
-            Self::Device(_, DeviceField::Joined | DeviceField::Label) => writer == first,
-            Self::Device(device, DeviceField::Removed) => {
-                device != first && (writer == first || writer == device)
+            Self::Device(_, DeviceField::Joined | DeviceField::Label)
+            | Self::Runner(_)
+            | Self::Fallback(_)
+            | Self::Usual => None,
+            Self::Device(device, _) | Self::Own(device, _) | Self::Grant { by: device, .. } => {
+                Some(device.clone())
             }
-            Self::Device(device, field) => !field.own() || device == writer,
-            Self::Grant { by, .. } | Self::Send { by, .. } => by == writer,
-            Self::Runner(_) | Self::Fallback(_) | Self::Usual | Self::Other(_) => true,
+            Self::Other(text) => named_in(text),
+        }
+    }
+
+    /// Whether `writer` may write this key in the household whose first
+    /// computer is `first`. One rule for every kind of key: its owner
+    /// ([`Key::owner`]) writes it, or, when it names none, the first
+    /// computer. The first computer may also write two kinds that name
+    /// another device: its removal (never its own), and an application's
+    /// keys, such as the removal of a thing that device made. Nothing is
+    /// open to any other device.
+    pub fn writable(&self, writer: &DeviceId, first: &DeviceId) -> bool {
+        let owns = self.owner().as_ref().unwrap_or(first) == writer;
+        match self {
+            Self::Device(device, DeviceField::Removed) => {
+                device != first && (owns || writer == first)
+            }
+            Self::Other(text) => {
+                let family = text.split('/').next().unwrap_or_default();
+                !RETIRED.contains(&family) && (owns || writer == first)
+            }
+            _ => owns,
+        }
+    }
+
+    /// This key as `by` writes it for its own work, on a device that is not
+    /// the first computer: a choice under its own name, and an
+    /// application's key with `by` as its second part. Any other key as it
+    /// is.
+    #[must_use]
+    pub fn own(self, by: &DeviceId) -> Self {
+        match self {
+            Self::Runner(thing) => Self::Own(by.clone(), Choice::Runner(thing)),
+            Self::Fallback(thing) => Self::Own(by.clone(), Choice::Fallback(thing)),
+            Self::Usual => Self::Own(by.clone(), Choice::Usual),
+            Self::Other(text) => Self::Other(match text.split_once('/') {
+                Some((family, rest)) => format!("{family}/{by}/{rest}"),
+                None => format!("{text}/{by}"),
+            }),
+            key => key,
         }
     }
 
@@ -314,10 +370,12 @@ impl Key {
                 strings(value).is_some()
             }
             Self::Device(_, DeviceField::Label) => label(value).is_some(),
-            Self::Runner(_) => device_id(value).is_some(),
-            Self::Fallback(_) => serde_json::from_value::<Fallback>(value.clone()).is_ok(),
-            Self::Usual => device_ids(value).is_some(),
-            Self::Grant { .. } | Self::Send { .. } => value.is_boolean(),
+            Self::Runner(_) | Self::Own(_, Choice::Runner(_)) => device_id(value).is_some(),
+            Self::Fallback(_) | Self::Own(_, Choice::Fallback(_)) => {
+                serde_json::from_value::<Fallback>(value.clone()).is_ok()
+            }
+            Self::Usual | Self::Own(_, Choice::Usual) => device_ids(value).is_some(),
+            Self::Grant { .. } => value.is_boolean(),
             Self::Other(_) => true,
         }
     }
@@ -330,8 +388,12 @@ impl fmt::Display for Key {
             Self::Runner(t) => write!(f, "runner/{}/{}", t.kind(), t.id()),
             Self::Fallback(t) => write!(f, "fallback/{}/{}", t.kind(), t.id()),
             Self::Usual => f.write_str("usual"),
+            Self::Own(by, Choice::Runner(t)) => write!(f, "runner/{by}/{}/{}", t.kind(), t.id()),
+            Self::Own(by, Choice::Fallback(t)) => {
+                write!(f, "fallback/{by}/{}/{}", t.kind(), t.id())
+            }
+            Self::Own(by, Choice::Usual) => write!(f, "usual/{by}"),
             Self::Grant { by, to } => write!(f, "grant/{by}/{to}"),
-            Self::Send { by, to } => write!(f, "send/{by}/{to}"),
             Self::Other(text) => f.write_str(text),
         }
     }
@@ -507,10 +569,7 @@ impl Record {
 /// A device that will not take a record or an edit, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Refused {
-    /// The writer may not write this key: another device's own field, a
-    /// grant in another's name, membership or a label by a device other
-    /// than the first computer, a removal of the first computer, or a
-    /// guarded runner named by a device other than the first computer.
+    /// The writer may not write this key ([`Key::writable`]).
     #[error("this device may not write this")]
     NotYours,
     /// The value is longer than [`MAX_VALUE_BYTES`], or a membership value
@@ -589,10 +648,6 @@ pub struct Digest {
     /// The wrapping sum of each record's signature's first 16 bytes, read
     /// as a big-endian number, in 32 hex digits.
     pub sum: String,
-    /// Read and passed over: builds before sent membership per writer.
-    /// Membership is one [`Part`] now ([`Household::ledger_digest`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ledger: Option<Part>,
 }
 
 /// A count and digest of records: as in [`Digest`], or of who belongs
@@ -614,6 +669,41 @@ pub struct Part {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Holds(pub BTreeMap<DeviceId, Vec<String>>);
+
+impl Holds {
+    /// Whether an honest device could have sent it: at most [`MAX_HOLDS`]
+    /// ids in all, of at most [`MAX_MEMBERS`] writers, each the start of a
+    /// signature.
+    pub(crate) fn within_bounds(&self) -> bool {
+        self.0.len() <= MAX_MEMBERS
+            && self.0.values().map(Vec::len).sum::<usize>() <= MAX_HOLDS
+            && self.0.values().flatten().all(|id| {
+                id.len() <= HOLD_CHARS
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            })
+    }
+}
+
+impl Part {
+    /// Whether its sum is hex digits, as many as a SHA-256 has at most.
+    pub(crate) fn within_bounds(&self) -> bool {
+        hex(&self.sum)
+    }
+}
+
+impl Digests {
+    /// Whether it names at most as many writers as may stand, each with a
+    /// sum of the right shape.
+    pub(crate) fn within_bounds(&self) -> bool {
+        self.0.len() <= MAX_MEMBERS && self.0.values().all(|each| hex(&each.sum))
+    }
+}
+
+fn hex(sum: &str) -> bool {
+    sum.len() <= 64 && sum.bytes().all(|b| b.is_ascii_hexdigit())
+}
 
 /// Record ids one message lists at most in its [`Holds`]: room for every
 /// heavy writer's records at once, so a writer that floods its own bound
@@ -1260,26 +1350,22 @@ impl Household {
         let gone = |device: &DeviceId| self.is_removed(device);
         let about_removed = match &key {
             Key::Device(device, _) => gone(device),
-            Key::Grant { to, .. } | Key::Send { to, .. } => gone(to),
-            Key::Runner(_) => device_id(&value).is_some_and(|d| gone(&d)),
-            Key::Fallback(_) | Key::Usual | Key::Other(_) => false,
+            Key::Grant { to, .. } => gone(to),
+            Key::Runner(_) | Key::Own(_, Choice::Runner(_)) => {
+                device_id(&value).is_some_and(|d| gone(&d))
+            }
+            Key::Fallback(_) | Key::Usual | Key::Own(..) | Key::Other(_) => false,
         };
         if about_removed {
             return Err(Refused::AboutRemoved);
         }
-        match &key {
-            Key::Device(device, DeviceField::Joined)
-                if *device != root.id
-                    && !self.was_admitted(device)
-                    && self.admitted_count() >= MAX_ADMITTED =>
+        if let Key::Device(device, DeviceField::Joined) = &key {
+            if *device != root.id
+                && !self.was_admitted(device)
+                && self.admitted_count() >= MAX_ADMITTED
             {
                 return Err(Refused::Full);
             }
-            // Only the first computer names a guarded thing's runner.
-            Key::Runner(thing) if self.trust.guarded.contains(&thing.kind()) && *me != root.id => {
-                return Err(Refused::NotYours);
-            }
-            _ => {}
         }
         // Whatever the caller's clock says, this edit beats the last one
         // this device made to the key.
@@ -1675,10 +1761,15 @@ impl Household {
             for record in self.data().filter(|record| seen.covers(&record.at)) {
                 covered.entry(&record.at.by).or_default().push(record);
             }
+            // By set: each record is looked up once, whatever the list's length.
+            let held: BTreeMap<&DeviceId, HashSet<&str>> = holds
+                .into_iter()
+                .flat_map(|holds| &holds.0)
+                .map(|(writer, ids)| (writer, ids.iter().map(String::as_str).collect()))
+                .collect();
             let lacks = |writer: &DeviceId, record: &Record| {
-                holds
-                    .and_then(|holds| holds.0.get(writer))
-                    .is_none_or(|ids| hold_id(record).is_none_or(|id| !ids.contains(&id)))
+                held.get(writer)
+                    .is_none_or(|ids| hold_id(record).is_none_or(|id| !ids.contains(id.as_str())))
             };
             for (writer, lacked) in covered {
                 // It holds none of this writer's: `seen` sends them all.
@@ -1736,6 +1827,11 @@ impl Household {
             .collect()
     }
 
+    /// Whether `record` waits here for its writer's admission.
+    pub(crate) fn waits(&self, record: &Record) -> bool {
+        self.waiting.iter().any(|held| held.same(record))
+    }
+
     /// Whether this copy keeps `record` itself.
     pub(crate) fn holds(&self, record: &Record) -> bool {
         self.records
@@ -1754,16 +1850,14 @@ impl Household {
     }
 
     /// Whether `record`, kept, counts now: its writer stands, and a
-    /// guarded runner names a device that stands and was written by the
-    /// first computer.
+    /// guarded runner names a device that stands.
     fn counts(&self, record: &Record) -> bool {
         if !self.is_member(&record.at.by) {
             return false;
         }
         if let Key::Runner(thing) = &record.key {
             if self.trust.guarded.contains(&thing.kind()) {
-                return self.is_first(&record.at.by)
-                    && device_id(&record.value).is_some_and(|named| self.is_member(&named));
+                return device_id(&record.value).is_some_and(|named| self.is_member(&named));
             }
         }
         true
@@ -1817,8 +1911,7 @@ impl Household {
     /// thing goes when that one is away: what every device reads for a
     /// guarded thing ([`Trust::guarded`]). None when it named none.
     pub fn assignment(&self, thing: &Thing) -> Option<Assignment> {
-        let first = self.first()?.clone();
-        self.assignment_by(thing, |writer| *writer == first)
+        self.chosen_under(thing, |choice| choice).map(|(_, a)| a)
     }
 
     /// The computer that runs `thing` for `asker`'s own work, and where
@@ -1828,57 +1921,75 @@ impl Household {
     /// For a guarded thing, the first computer's alone. None when neither
     /// named one.
     pub fn assignment_for(&self, thing: &Thing, asker: &DeviceId) -> Option<Assignment> {
-        let first = self.first()?.clone();
-        let guarded = self.trust.guarded.contains(&thing.kind());
-        self.assignment_by(thing, |writer| {
-            *writer == first || (!guarded && writer == asker)
-        })
+        self.counting(thing, asker).map(|(_, a)| a)
     }
 
-    /// What each other member that stands suggests for `asker`'s work on
-    /// `thing`, newest first: its runner and its fallback. Never used
-    /// until `asker` writes the same itself. None for a guarded thing.
+    /// [`Household::assignment_for`], with its runner's record: whose choice
+    /// it is.
+    fn counting(&self, thing: &Thing, asker: &DeviceId) -> Option<(&Record, Assignment)> {
+        let shared = self.chosen_under(thing, |choice| choice);
+        if self.trust.guarded.contains(&thing.kind()) {
+            return shared;
+        }
+        shared
+            .into_iter()
+            .chain(self.chosen_under(thing, |choice| choice.own(asker)))
+            .reduce(|best, own| if own.0.beats(best.0) { own } else { best })
+    }
+
+    /// What each other member that stands chose for its own work on `thing`,
+    /// newest first: for `asker`, a suggestion, never used until `asker`
+    /// writes the same itself. None for a guarded thing.
     pub fn suggestions(&self, thing: &Thing, asker: &DeviceId) -> Vec<Suggestion> {
         if self.trust.guarded.contains(&thing.kind()) {
             return Vec::new();
         }
-        let mut writers: Vec<DeviceId> = self
-            .counted(&Key::Runner(thing.clone()))
-            .into_iter()
-            .map(|record| record.at.by.clone())
-            .filter(|writer| writer != asker && !self.is_first(writer))
+        let mut found: Vec<(&Record, Assignment)> = self
+            .ledger
+            .admitted
+            .keys()
+            .filter(|by| *by != asker)
+            .filter_map(|by| self.chosen_under(thing, |choice| choice.own(by)))
             .collect();
-        writers.reverse();
-        writers
+        found.sort_by(|a, b| b.0.at.cmp(&a.0.at));
+        found
             .into_iter()
-            .filter_map(|by| {
-                let assignment = self.assignment_by(thing, |writer| *writer == by)?;
-                Some(Suggestion { by, assignment })
+            .map(|(record, assignment)| Suggestion {
+                by: record.at.by.clone(),
+                assignment,
             })
             .collect()
     }
 
-    /// The newest runner of `thing` from a writer `take` names, with that
-    /// writer's own fallback.
-    fn assignment_by(&self, thing: &Thing, take: impl Fn(&DeviceId) -> bool) -> Option<Assignment> {
-        let key = Key::Runner(thing.clone());
-        let record = self
-            .counted(&key)
-            .into_iter()
-            .filter(|record| take(&record.at.by) && key.reads(&record.value))
-            .reduce(|best, record| if record.beats(best) { record } else { best })?;
-        let runner = device_id(&record.value)?;
+    /// The runner of `thing` and its fallback, under the keys `whose` makes
+    /// of the first computer's, with the runner's record.
+    fn chosen_under(
+        &self,
+        thing: &Thing,
+        whose: impl Fn(Key) -> Key,
+    ) -> Option<(&Record, Assignment)> {
+        let record = self.current(&whose(Key::Runner(thing.clone())))?;
         let fallback = self
-            .records
-            .get(&Key::Fallback(thing.clone()))
-            .and_then(|slot| slot.get(&record.at.by))
-            .and_then(|own| serde_json::from_value(own.value.clone()).ok())
+            .value(&whose(Key::Fallback(thing.clone())))
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
             .unwrap_or_default();
-        Some(Assignment {
+        let assignment = Assignment {
             thing: thing.clone(),
-            runner,
+            runner: device_id(&record.value)?,
             fallback,
-        })
+        };
+        Some((record, assignment))
+    }
+
+    /// `key` as `by` writes it for its own work: the first computer's
+    /// choices count for every device; any other device's are its own
+    /// ([`Key::own`]).
+    pub fn mine(&self, key: Key, by: &DeviceId) -> Key {
+        if self.is_first(by) {
+            key
+        } else {
+            key.own(by)
+        }
     }
 
     /// The value that counts for `key`, by the rules every reader here
@@ -1915,64 +2026,36 @@ impl Household {
     /// The usual order of computers for `asker`'s own work: the newest that
     /// `asker` or the first computer wrote; empty when neither did.
     pub fn usual(&self, asker: &DeviceId) -> Vec<DeviceId> {
-        self.counted(&Key::Usual)
+        self.current(&Key::Usual)
             .into_iter()
-            .filter(|record| record.at.by == *asker || self.is_first(&record.at.by))
-            .filter_map(|record| device_ids(&record.value))
-            .next_back()
+            .chain(self.current(&Key::Usual.own(asker)))
+            .reduce(|best, record| if record.beats(best) { record } else { best })
+            .and_then(|record| device_ids(&record.value))
             .unwrap_or_default()
     }
 
-    /// Whether `by` lets its own work on `thing` go to `to`: `by` itself
-    /// named `to` for this thing, as its runner or in its own fallback
-    /// order, or sends its work there in general ([`Household::sends`]).
-    /// What `by` chose for one thing says nothing of another, and ends when
-    /// `by` chooses otherwise, or later says that no work goes to `to`. What
-    /// the first computer named for `by` is no word of `by`'s.
+    /// Whether `by` lets its own work on `thing` go to `to`: the choice that
+    /// counts for that thing now is `by`'s own, and names `to` as its runner,
+    /// in its fallback order, or in `by`'s usual order when it falls back to
+    /// that. What the first computer chose is no word of `by`'s, and what
+    /// `by` chose before says nothing once another choice counts. A device's
+    /// work always goes to itself.
     pub fn sends_for(&self, thing: &Thing, by: &DeviceId, to: &DeviceId) -> bool {
-        if self.sends(by, to) {
-            return true;
-        }
-        if !self.is_member(to) || !self.is_member(by) {
-            return false;
-        }
-        // Its own newest word: naming `to` here, or stopping all work there.
-        let stopped = self
-            .current(&Key::Send {
-                by: by.clone(),
-                to: to.clone(),
-            })
-            .map(|record| &record.at);
-        let own = |key: Key| self.records.get(&key).and_then(|slot| slot.get(by));
-        let runner = own(Key::Runner(thing.clone()))
-            .filter(|record| device_id(&record.value).as_ref() == Some(to));
-        let fallback = own(Key::Fallback(thing.clone())).filter(|record| {
-            matches!(
-                serde_json::from_value(record.value.clone()),
-                Ok(Fallback::Order(order)) if order.contains(to)
-            )
-        });
-        [runner, fallback]
-            .into_iter()
-            .flatten()
-            .any(|record| stopped.is_none_or(|stopped| record.at > *stopped))
-    }
-
-    /// Whether `by` lets its own work go to `to` in general, whatever the
-    /// thing ([`Key::Send`]). A device needs no grant to send work to
-    /// itself.
-    pub fn sends(&self, by: &DeviceId, to: &DeviceId) -> bool {
         if by == to {
             return true;
         }
         if !self.is_member(to) || !self.is_member(by) {
             return false;
         }
-        self.current(&Key::Send {
-            by: by.clone(),
-            to: to.clone(),
+        self.counting(thing, by).is_some_and(|(record, chosen)| {
+            record.at.by == *by
+                && (chosen.runner == *to
+                    || match chosen.fallback {
+                        Fallback::None => false,
+                        Fallback::Usual => self.usual(by).contains(to),
+                        Fallback::Order(order) => order.contains(to),
+                    })
         })
-        .is_some_and(|record| record.value == Value::Bool(true))
     }
 
     /// Whether `by` lets `to` start work on it. A device needs no grant
@@ -2045,7 +2128,6 @@ fn digest_of<'a>(records: impl Iterator<Item = &'a Record>) -> Digest {
     Digest {
         n,
         sum: format!("{sum:032x}"),
-        ledger: None,
     }
 }
 

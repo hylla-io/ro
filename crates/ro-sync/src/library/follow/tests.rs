@@ -645,7 +645,7 @@ fn a_keeper_whose_clock_is_off_is_asked_again_by_its_signed_time() {
     assert_eq!(names(&browser.rooms()), ["Work", "Home", "Desk", "Garden"]);
 
     // Refused twice: the clock is the matter, not this computer. It never
-    // reads as "no longer lets this computer in".
+    // reads as turned away.
     let mut asked = 0;
     let answer = exchange_by(&state, NOW, 0, |_, _| {
         asked += 1;
@@ -862,7 +862,7 @@ mod loopback {
         studio.sidecar.approve(&made.id, now).unwrap();
         let linked = link.linked(&share, &asked.value);
         assert!(matches!(
-            check_join(air, &linked, now, false).unwrap(),
+            check_join(air, &linked, now, &[]).unwrap(),
             JoinCheck::Joined { .. }
         ));
         air.kept_links().unwrap().remove(0).link

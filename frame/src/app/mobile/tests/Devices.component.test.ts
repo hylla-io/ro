@@ -227,3 +227,35 @@ test("a name a device gave itself is said as its claim; the first computer is ma
   expect(rows[2]?.textContent?.replace(/\s+/gu, " ").trim()).toMatch(/^calls itself “Desk” /u);
   expect(rows[0]?.textContent).toContain(copy.householdFirst);
 });
+
+test("a claimed name is marked in every sentence that says it, in Settings and under Devices", async () => {
+  await page.viewport(390, 844);
+  const now = Math.floor(Date.now() / 1000);
+  const household = group(now).map((device) =>
+    device.first || device.id === "air" ? { ...device, callsItself: true } : device,
+  );
+  const transport = createMockTransport({ paired: true, household });
+  transport.remote((library) => {
+    library.devices.push({ id: "air", name: "Air", kind: "Mac", lastSeen: now, tabs: [] });
+  });
+  const app = new MobileController(transport);
+  await app.start();
+  dispose = () => app.dispose();
+  await app.setNavigation(true);
+  await render(MobileApp, { app, transport });
+  app.open("settings");
+  const list = page.getByRole("list", { name: copy.householdList });
+  await expect.element(list).toBeVisible();
+  const row = list.getByRole("listitem").elements()[2]?.textContent ?? "";
+  expect(row).toContain("Known through “my-mac” (calls itself so)");
+  expect(row).toContain("Remove it on “my-mac” (calls itself so).");
+  app.close();
+  await page.getByRole("button", { name: copy.devices, exact: true }).click();
+  await expect
+    .element(
+      page
+        .getByRole("dialog", { name: copy.devices })
+        .getByRole("button", { name: /^“Air” \(calls itself so\)/u }),
+    )
+    .toBeVisible();
+});

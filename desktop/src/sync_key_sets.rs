@@ -17,10 +17,11 @@ use ro_sync::household::hushall::{DeviceId, Household};
 use ro_sync::household::key_sets::{
     self, ForServer, HeldKeys, KeyServer, KeySet, KeySetError, SetProvider, Standing,
 };
-use ro_sync::household::{agent_work, Me};
+use ro_sync::household::{self, agent_work, Me};
 use ro_sync::sidecar::Sidecar;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
+use sync_household::ShownName;
 
 /// Every provider a set may name, the order Settings lists them in.
 const PROVIDERS: [WorkModelProvider; 10] = [
@@ -188,7 +189,7 @@ pub(crate) enum KeySetStanding {
     /// "Keys are on this computer."
     Here,
     /// "Keys are on my-studio only." The other computers, by name.
-    On { names: Vec<String> },
+    On { names: Vec<ShownName> },
     /// "No computer has keys for this set."
     Nobody,
 }
@@ -201,51 +202,63 @@ pub(crate) struct KeySetProviderView {
     pub(crate) endpoint: Option<String>,
     /// The models to use, the main one first.
     pub(crate) models: Vec<String>,
-    /// This computer holds this provider's key for the set, for the server
+    /// This computer holds this provider's key for the set, for the address
     /// the set names now.
     pub(crate) key_here: bool,
-    /// A key is here, but the set names another server than the one it was
+    /// A key is here, but the set names another address than the one it was
     /// typed for: it is not used until it is typed again.
     pub(crate) server_changed: bool,
-    /// The set names a server of someone's own that this computer's person
-    /// did not type or allow here, and no key for it is here: nothing goes
-    /// there until its person allows it, or types a key for it.
+    /// The set names a server of someone's own, no key for it is here, and
+    /// this computer's person did not say yes to that address with these
+    /// models: nothing goes there until they do, or type a key for it.
     pub(crate) needs_yes: bool,
-    /// The server the set names now, when either is so: its scheme, name and
-    /// port; None for the provider's own service.
-    pub(crate) server_now: Option<String>,
 }
 
 /// One set, as Settings lists it.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct KeySetView {
     pub(crate) id: String,
-    pub(crate) name: String,
+    /// None when no name it was given reads.
+    pub(crate) name: Option<ShownName>,
+    /// The computer that made it; None for this one.
+    pub(crate) made_on: Option<ShownName>,
+    /// This computer may change and remove it: it made it, or it is the
+    /// first computer. Any other only uses it.
+    pub(crate) editable: bool,
     pub(crate) providers: Vec<KeySetProviderView>,
     pub(crate) standing: KeySetStanding,
     /// The computer whose own address the set uses, by name; only it can
     /// use the set. None for a set any computer can use.
-    pub(crate) only_on: Option<String>,
+    pub(crate) only_on: Option<ShownName>,
     /// That computer is this one.
     pub(crate) only_here: bool,
     /// The rooms that use the set, by room id.
     pub(crate) rooms: Vec<String>,
-    /// This computer may remove the set: it made it, or it is the first
-    /// computer.
-    pub(crate) removable: bool,
 }
 
-/// A removed set whose keys are still stored here.
+/// How a set ended.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum KeySetEnded {
+    /// A computer removed it.
+    Removed,
+    /// The computer that made it left or was removed.
+    WithMaker,
+    /// It was made before sets belonged to the computer that made them: its
+    /// person makes it again.
+    Old,
+}
+
+/// A set that ended whose keys are still stored here.
 /// Nothing uses them; they stay until this computer's person deletes them.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct RemovedKeySet {
     pub(crate) id: String,
     /// Its last name, when it had one.
-    pub(crate) name: Option<String>,
+    pub(crate) name: Option<ShownName>,
     /// The computer that removed it, by name.
-    pub(crate) by: Option<String>,
-    /// The set ended because the computer that made it left or was removed.
-    pub(crate) with_maker: bool,
+    pub(crate) by: Option<ShownName>,
+    pub(crate) how: KeySetEnded,
 }
 
 /// Why the last change was not kept.
@@ -260,9 +273,11 @@ pub(crate) enum KeySetFault {
     BadProviders,
     /// The set uses an address on another computer: change it there.
     NotHere,
-    /// Only the computer that made the set, or the first computer, removes
+    /// Only the computer that made the set, or the first computer, changes
     /// it.
     NotYours,
+    /// The set changed since its person saw it: nothing was kept.
+    Moved,
     /// This computer keeps as many key sets, or changes to them, as it may.
     Full,
     /// This computer's vault did not keep or drop the key.
@@ -299,6 +314,7 @@ fn fault_of(error: &KeySetError) -> KeySetFault {
         KeySetError::BadProviders => KeySetFault::BadProviders,
         KeySetError::NotHere => KeySetFault::NotHere,
         KeySetError::NotYours => KeySetFault::NotYours,
+        KeySetError::Moved => KeySetFault::Moved,
         KeySetError::Full | KeySetError::Edit(agent_work::EditError::Full) => KeySetFault::Full,
         KeySetError::Edit(_) | KeySetError::NoSuchSet | KeySetError::RoomsFull(_) => {
             KeySetFault::Failed
@@ -306,22 +322,27 @@ fn fault_of(error: &KeySetError) -> KeySetFault {
     }
 }
 
-/// The name each of the household's computers shows.
-fn names(household: &Household, own: &DeviceId, me: &Me) -> HashMap<DeviceId, String> {
-    names_of(&agent_work::computers(household, own, me))
-}
+/// The names the household's computers show.
+type Names = HashMap<DeviceId, ShownName>;
 
-fn names_of(computers: &[agent_work::Computer]) -> HashMap<DeviceId, String> {
+fn names_of(household: &Household, own: &DeviceId, computers: &[agent_work::Computer]) -> Names {
     computers
         .iter()
-        .map(|computer| {
-            let name = computer.name.clone().unwrap_or_default();
-            (computer.id.clone(), name)
+        .filter_map(|computer| {
+            let vouched = computer.this || household::vouched(household, own, &computer.id);
+            let name = ShownName::new(computer.name.clone()?, vouched);
+            Some((computer.id.clone(), name))
         })
         .collect()
 }
 
-fn standing_of(standing: Standing, names: &HashMap<DeviceId, String>) -> KeySetStanding {
+/// A set's name, marked when another computer made the set; None when none
+/// it was given reads.
+pub(crate) fn set_name(set: &KeySet, own: &DeviceId) -> Option<ShownName> {
+    (!set.name.is_empty()).then(|| ShownName::new(&set.name, set.maker == *own))
+}
+
+fn standing_of(standing: Standing, names: &Names) -> KeySetStanding {
     match standing {
         Standing::Here => KeySetStanding::Here,
         Standing::Nobody => KeySetStanding::Nobody,
@@ -336,7 +357,7 @@ fn view_of(
     sidecar: &Sidecar,
     household: &Household,
     own: &DeviceId,
-    names: &HashMap<DeviceId, String>,
+    names: &Names,
     vault: &dyn SetVault,
     set: KeySet,
 ) -> KeySetView {
@@ -347,39 +368,38 @@ fn view_of(
         .filter_map(|each| {
             let provider = provider_of(&each.provider)?;
             let present = vault.present(&set.id, provider);
-            let server = key_sets::key_server(sidecar, household, &set.id, &each.provider);
+            let server = key_sets::key_server(sidecar, household, &set.id, &each.provider, present);
             // A set on another computer's own address is never used here.
             let usable = set.local_to.as_ref().is_none_or(|local| local == own);
             let keyless = usable && provider == WorkModelProvider::Compatible;
-            let (key_here, server_changed, needs_yes, server_now) = match server {
-                KeyServer::Same => (present, false, false, None),
-                KeyServer::Changed { server } if present => (false, true, false, server),
-                KeyServer::Changed { server } if keyless => {
-                    (false, false, server.is_some(), server)
-                }
-                KeyServer::Changed { .. } | KeyServer::Unknown => (false, false, false, None),
-            };
+            let changed = matches!(server, KeyServer::Changed { .. });
             Some(KeySetProviderView {
                 provider,
                 endpoint: each.endpoint.clone(),
                 models: each.models.clone(),
-                key_here,
-                server_changed,
-                needs_yes,
-                server_now,
+                key_here: present && server == KeyServer::Same,
+                server_changed: present && changed,
+                needs_yes: !present && keyless && changed,
             })
         })
         .collect();
     KeySetView {
         rooms: key_sets::rooms_using(household, &set.id, own),
+        // A computer that said no name yet is said as "another computer".
         only_on: set
             .local_to
             .as_ref()
-            .map(|id| names.get(id).cloned().unwrap_or_default()),
+            .map(|id| names.get(id).cloned().unwrap_or(ShownName::claimed(""))),
         only_here: set.local_to.as_ref() == Some(own),
-        removable: key_sets::may_remove(household, &set.id, own),
+        made_on: (set.maker != *own).then(|| {
+            names
+                .get(&set.maker)
+                .cloned()
+                .unwrap_or(ShownName::claimed(""))
+        }),
+        editable: key_sets::may_write(household, &set.id, own),
+        name: set_name(&set, own),
         id: set.id,
-        name: set.name,
         providers,
         standing,
     }
@@ -397,7 +417,7 @@ fn status_of(sidecar: &Sidecar, me: &Me, vault: &dyn SetVault) -> KeySetsStatus 
     if computers.len() < 2 {
         return KeySetsStatus::default();
     }
-    let names = names(&household, &own, me);
+    let names = names_of(&household, &own, &computers);
     KeySetsStatus {
         shows: true,
         can_keep: vault.can_keep(),
@@ -405,7 +425,7 @@ fn status_of(sidecar: &Sidecar, me: &Me, vault: &dyn SetVault) -> KeySetsStatus 
             .into_iter()
             .map(|set| view_of(sidecar, &household, &own, &names, vault, set))
             .collect(),
-        removed_here: removed_here(sidecar, &household, &names, vault),
+        removed_here: removed_here(sidecar, &household, &own, &names, vault),
         fault: None,
     }
 }
@@ -416,18 +436,27 @@ fn status_of(sidecar: &Sidecar, me: &Me, vault: &dyn SetVault) -> KeySetsStatus 
 fn removed_here(
     sidecar: &Sidecar,
     household: &Household,
-    names: &HashMap<DeviceId, String>,
+    own: &DeviceId,
+    names: &Names,
     vault: &dyn SetVault,
 ) -> Vec<RemovedKeySet> {
     let here = sidecar.bound_sets().unwrap_or_default();
     key_sets::removed(household, &here)
         .into_iter()
         .filter(|set| holds_any(vault, &set.id))
-        .map(|set| RemovedKeySet {
-            by: names.get(&set.by).cloned().filter(|name| !name.is_empty()),
-            id: set.id,
-            name: set.name,
-            with_maker: set.with_maker,
+        .map(|set| {
+            let (how, by) = match &set.how {
+                key_sets::Ended::By(by) => (KeySetEnded::Removed, names.get(by).cloned()),
+                key_sets::Ended::WithMaker(_) => (KeySetEnded::WithMaker, None),
+                key_sets::Ended::Old => (KeySetEnded::Old, None),
+            };
+            let mine = key_sets::creator(&set.id).as_ref() == Some(own);
+            RemovedKeySet {
+                name: set.name.map(|name| ShownName::new(name, mine)),
+                id: set.id,
+                by,
+                how,
+            }
         })
         .collect()
 }
@@ -535,46 +564,70 @@ fn delete_removed_keys(
     drop_keys(vault, id).then_some(()).ok_or(KeySetFault::Vault)
 }
 
+/// A set's providers as the frame sent them, in the form they are kept in.
+fn providers_from(sent: Vec<KeySetProviderInput>) -> Result<Vec<SetProvider>, KeySetFault> {
+    sent.into_iter()
+        .map(|each| {
+            let provider = provider_word(each.provider).ok_or(KeySetFault::BadProviders)?;
+            Ok(SetProvider {
+                provider,
+                endpoint: each
+                    .endpoint
+                    .map(|endpoint| endpoint.trim().to_owned())
+                    .filter(|endpoint| !endpoint.is_empty()),
+                models: each
+                    .models
+                    .into_iter()
+                    .map(|model| model.trim().to_owned())
+                    .filter(|model| !model.is_empty())
+                    .collect(),
+            }
+            .settled())
+        })
+        .collect()
+}
+
+/// The server of someone's own among `providers`, when they name one.
+fn own_server(providers: &[SetProvider]) -> Option<&SetProvider> {
+    providers
+        .iter()
+        .find(|each| each.provider == key_sets::COMPATIBLE && each.endpoint.is_some())
+}
+
+/// Keeps the providers of set `id`, changed from `saw`, what the page
+/// showed: refused when the set is otherwise now.
 fn set_providers(
     sidecar: &Sidecar,
     me: &Me,
     vault: &dyn SetVault,
     id: &str,
+    saw: Vec<KeySetProviderInput>,
     providers: Vec<KeySetProviderInput>,
 ) -> Result<(), KeySetFault> {
-    let mut kept = Vec::new();
-    for each in providers {
-        let word = provider_word(each.provider).ok_or(KeySetFault::BadProviders)?;
-        kept.push(SetProvider {
-            provider: word,
-            endpoint: each
-                .endpoint
-                .map(|endpoint| endpoint.trim().to_owned())
-                .filter(|endpoint| !endpoint.is_empty()),
-            models: each
-                .models
-                .into_iter()
-                .map(|model| model.trim().to_owned())
-                .filter(|model| !model.is_empty())
-                .collect(),
-        });
-    }
-    let named: BTreeSet<String> = kept.iter().map(|each| each.provider.clone()).collect();
-    let before = own_server(sidecar, id);
-    key_sets::set_providers(sidecar, me, id, kept, &hushall_clock()).map_err(edit_err)?;
-    // Its person typed a new address here: that is the yes for a server that
-    // takes no key. A key stored for the server before never goes with it.
-    let after = own_server(sidecar, id);
-    if after != before && !vault.present(id, WorkModelProvider::Compatible) {
-        if let Some(server) = after {
+    let saw = providers_from(saw)?;
+    let kept = providers_from(providers)?;
+    let bound = sidecar
+        .set_key_server(id, key_sets::COMPATIBLE)
+        .map_err(|_| KeySetFault::Failed)?;
+    key_sets::set_providers(sidecar, me, id, &saw, kept.clone(), &hushall_clock())
+        .map_err(edit_err)?;
+    // An address its person typed here is their yes to that server without a
+    // key; and who said yes to the one the page showed says it to the models
+    // they gave it now.
+    if let Some(now) = own_server(&kept) {
+        let was = own_server(&saw);
+        let typed = was.is_none_or(|was| was.endpoint != now.endpoint);
+        let agreed = was.is_some_and(|was| bound.as_deref() == Some(was.yes_for().as_str()));
+        if (typed || agreed) && !vault.present(id, WorkModelProvider::Compatible) {
             sidecar
-                .bind_set_key(id, key_sets::COMPATIBLE, &server)
+                .bind_set_key(id, key_sets::COMPATIBLE, &now.yes_for())
                 .map_err(|_| KeySetFault::Failed)?;
         }
     }
     // A provider the set no longer names keeps no key here.
+    let named: BTreeSet<&str> = kept.iter().map(|each| each.provider.as_str()).collect();
     for provider in PROVIDERS {
-        let gone = provider_word(provider).is_some_and(|word| !named.contains(&word));
+        let gone = provider_word(provider).is_some_and(|word| !named.contains(word.as_str()));
         if gone && vault.present(id, provider) && vault.clear(id, provider).is_err() {
             return Err(KeySetFault::Vault);
         }
@@ -582,30 +635,8 @@ fn set_providers(
     Ok(())
 }
 
-/// The server of someone's own that set `id` names now.
-fn own_server(sidecar: &Sidecar, id: &str) -> Option<String> {
-    let household = Household::load(sidecar).ok()?;
-    key_sets::server_of(&key_sets::set(&household, id)?, key_sets::COMPATIBLE)
-}
-
-/// This computer's person allows `server`, which takes no key, for set
-/// `id`: only when it is the one the set names now, as its person read it.
-fn use_server(sidecar: &Sidecar, id: &str, server: &str) -> Result<(), KeySetFault> {
-    if own_server(sidecar, id).as_deref() != Some(server) || server.is_empty() {
-        return Err(KeySetFault::Failed);
-    }
-    sidecar
-        .bind_set_key(id, key_sets::COMPATIBLE, server)
-        .map_err(|_| KeySetFault::Failed)
-}
-
-fn enter_key(
-    sidecar: &Sidecar,
-    vault: &dyn SetVault,
-    id: &str,
-    provider: WorkModelProvider,
-    secret: String,
-) -> Result<(), KeySetFault> {
+/// The provider of set `id` that goes by `word`, as the set names it now.
+fn provider_now(sidecar: &Sidecar, id: &str, word: &str) -> Result<SetProvider, KeySetFault> {
     let household = Household::load(sidecar).map_err(|_| KeySetFault::Failed)?;
     let own = sidecar
         .member_id()
@@ -613,20 +644,58 @@ fn enter_key(
         .and_then(|own| DeviceId::new(own).ok())
         .ok_or(KeySetFault::Failed)?;
     let set = key_sets::set(&household, id).ok_or(KeySetFault::Failed)?;
-    if set.local_to.as_ref().is_some_and(|local| *local != own) {
+    if set.local_to.is_some_and(|local| local != own) {
         return Err(KeySetFault::NotHere);
     }
+    set.providers
+        .into_iter()
+        .find(|each| each.provider == word)
+        .ok_or(KeySetFault::Moved)
+}
+
+/// This computer's person says yes to `server` with `models`, as their page
+/// showed them, for set `id` without a key: refused when the set names
+/// anything else now.
+fn use_server(
+    sidecar: &Sidecar,
+    id: &str,
+    server: &str,
+    models: &[String],
+) -> Result<(), KeySetFault> {
+    let now = provider_now(sidecar, id, key_sets::COMPATIBLE)?;
+    if now.endpoint.as_deref() != Some(server) || now.models != models {
+        return Err(KeySetFault::Moved);
+    }
+    sidecar
+        .bind_set_key(id, key_sets::COMPATIBLE, &now.yes_for())
+        .map_err(|_| KeySetFault::Failed)
+}
+
+/// Keeps a key for `provider` of set `id`, for `server`, the address the
+/// page showed (None: the provider's own service), and for no other: refused
+/// when the set names another now.
+fn enter_key(
+    sidecar: &Sidecar,
+    vault: &dyn SetVault,
+    id: &str,
+    provider: WorkModelProvider,
+    server: Option<&str>,
+    secret: String,
+) -> Result<(), KeySetFault> {
     let word = provider_word(provider).ok_or(KeySetFault::Failed)?;
-    if !set.providers.iter().any(|each| each.provider == word) || !vault.can_keep() {
+    let now = provider_now(sidecar, id, &word)?;
+    if now.endpoint.as_deref() != server {
+        return Err(KeySetFault::Moved);
+    }
+    // A server of someone's own with no address yet takes no key.
+    if !vault.can_keep() || (word == key_sets::COMPATIBLE && server.is_none()) {
         return Err(KeySetFault::Failed);
     }
     vault
-        .store(&set.id, provider, secret)
+        .store(id, provider, secret)
         .map_err(|_| KeySetFault::Vault)?;
-    // The key is for the server the set names now, and only for it.
-    let server = key_sets::server_of(&set, &word).unwrap_or_default();
     sidecar
-        .bind_set_key(&set.id, &word, &server)
+        .bind_set_key(id, &word, &now.key_for())
         .map_err(|_| KeySetFault::Failed)
 }
 
@@ -713,50 +782,57 @@ pub(crate) async fn key_set_delete_keys(caller: WebviewWindow, set: String) -> K
     .await
 }
 
-/// Keeps a set's providers, their server addresses and models.
+/// Keeps a set's providers, their server addresses and models. `saw` is what
+/// the page showed: a set that is otherwise now keeps them.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn key_set_providers(
     caller: WebviewWindow,
     set: String,
+    saw: Vec<KeySetProviderInput>,
     providers: Vec<KeySetProviderInput>,
 ) -> KeySetsStatus {
     run(caller, "key_set_providers", move |vault| {
         change(vault, |sidecar, me| {
-            set_providers(sidecar, me, vault, &set, providers)
+            set_providers(sidecar, me, vault, &set, saw, providers)
         })
     })
     .await
 }
 
-/// Keeps a key for one provider of a set, on this computer only.
+/// Keeps a key for one provider of a set, on this computer only, for
+/// `server`: the address the page showed.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn key_set_enter_key(
     caller: WebviewWindow,
     set: String,
     provider: WorkModelProvider,
+    server: Option<String>,
     secret: String,
 ) -> KeySetsStatus {
     run(caller, "key_set_enter_key", move |vault| {
         change(vault, |sidecar, _| {
-            enter_key(sidecar, vault, &set, provider, secret)
+            enter_key(sidecar, vault, &set, provider, server.as_deref(), secret)
         })
     })
     .await
 }
 
 /// Allows this computer to use the server a set names, without a key:
-/// `server` is the one its person read.
+/// `server` and `models` are what its person read.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn key_set_use_server(
     caller: WebviewWindow,
     set: String,
     server: String,
+    models: Vec<String>,
 ) -> KeySetsStatus {
     run(caller, "key_set_use_server", move |vault| {
-        change(vault, |sidecar, _| use_server(sidecar, &set, &server))
+        change(vault, |sidecar, _| {
+            use_server(sidecar, &set, &server, &models)
+        })
     })
     .await
 }
@@ -779,7 +855,8 @@ pub(crate) async fn key_set_clear_key(
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct RoomKeySet {
     pub(crate) id: String,
-    pub(crate) name: String,
+    /// None when no name it was given reads.
+    pub(crate) name: Option<ShownName>,
     pub(crate) standing: KeySetStanding,
 }
 
@@ -791,13 +868,13 @@ pub(crate) fn room_keys(
     computers: &[agent_work::Computer],
     space: &str,
 ) -> (Option<String>, Vec<RoomKeySet>) {
-    let names = names_of(computers);
+    let names = names_of(household, own, computers);
     let offered = key_sets::sets(household)
         .into_iter()
         .map(|set| RoomKeySet {
             standing: standing_of(key_sets::standing(household, own, &set), &names),
+            name: set_name(&set, own),
             id: set.id,
-            name: set.name,
         })
         .collect();
     let chosen = key_sets::room_set(household, space, own).map(|set| set.id);

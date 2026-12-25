@@ -78,7 +78,8 @@ pub enum Reach {
     Ok,
     /// Asleep, off, or off the tailnet: edits wait.
     Unreachable,
-    /// It no longer lets this computer in.
+    /// It turned this computer away. No signed word says why, so people
+    /// read "Could not sync", and nothing changes but that edits wait.
     Refused,
     /// Sync is off there.
     SyncOff,

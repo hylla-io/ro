@@ -14,6 +14,7 @@
     shows,
     suggestionWords,
   } from "$domain/agent-work";
+  import { setName } from "$shared/lib/shown-name";
   import Button from "$shared/ui/Button";
   import { onMount, tick } from "svelte";
 
@@ -290,7 +291,7 @@
               bind:this={keyRadios[set.id]}
               onchange={() => pickKeys(set.id)}
             />
-            <span>{set.name}</span>
+            <span>{setName(set.name)}</span>
           </label>
         {/each}
       </fieldset>
@@ -316,7 +317,7 @@
       {#if chosenSet}
         <p class="group-help" aria-live="polite">
           {m.agent_work_keys_line({
-            set: chosenSet.name,
+            set: setName(chosenSet.name),
             standing: standingText(chosenSet.standing),
           })}
           {m.agent_work_keys_later()}

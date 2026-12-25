@@ -533,22 +533,12 @@ fn join(b: &mut Bench<'_>) -> Result<(), String> {
         let id = b.id(spec.node);
         b.edit(spec.node, &format!("device/{id}/name"), json!(spec.name))?;
     }
-    // Work goes only where the asker agreed to send it: the iPhone and
-    // Cloud each agree to send their own work to the computers.
-    for (by, to) in [
-        ("iphone", "studio"),
-        ("iphone", "air"),
-        ("iphone", "cloud"),
-        ("cloud", "studio"),
-        ("cloud", "air"),
-    ] {
-        let (by_id, to_id) = (b.id(by), b.id(to));
-        b.edit(by, &format!("send/{by_id}/{to_id}"), json!(true))?;
-    }
-    // The iPhone's own say decides where its work goes.
-    b.edit("iphone", &format!("runner/{WORK}"), json!(studio))?;
+    // The iPhone's own say decides where its work goes, and is its word
+    // that it may go there.
+    let iphone = b.id("iphone");
+    b.edit("iphone", &format!("runner/{iphone}/{WORK}"), json!(studio))?;
     let order = json!({ "order": [b.id("air"), b.id("cloud")] });
-    b.edit("iphone", &format!("fallback/{WORK}"), order)?;
+    b.edit("iphone", &format!("fallback/{iphone}/{WORK}"), order)?;
     until(
         "the devices whose clocks agree converge",
         Duration::from_secs(20),
@@ -639,7 +629,7 @@ fn woken_runner_stops(b: &mut Bench<'_>) -> Result<(), String> {
 fn partition_heals(b: &mut Bench<'_>) -> Result<(), String> {
     let (studio, cloud) = (b.id("studio"), b.id("cloud"));
     b.m.offline("cloud")?;
-    let cloud_at = b.edit_at("cloud", &format!("runner/{NOTES}"), json!(cloud))?;
+    let cloud_at = b.edit_at("cloud", &format!("runner/{cloud}/{NOTES}"), json!(cloud))?;
     // Studio's edit must carry the later stamp: it edits until the stamp
     // its own answer reports is past Cloud's.
     until(
@@ -816,8 +806,12 @@ fn liar_changes_nothing(b: &mut Bench<'_>) -> Result<(), String> {
         { "key": format!("device/{studio}/name"), "value": "Taken", "by": air },
         { "key": format!("device/{studio}/name"), "value": "Taken", "by": studio },
         { "key": format!("grant/{studio}/{air}"), "value": true, "by": studio },
+        { "key": "usual", "value": [air], "by": air },
+        { "key": format!("runner/{cloud}/{WORK}"), "value": air, "by": air },
+        { "key": format!("keyset/{cloud}x/name"), "value": "Mine", "by": air },
+        { "key": "bench/any", "value": 1, "by": air },
     ]);
-    let (not_yours, forged) = (6, 6);
+    let (not_yours, forged) = (10, 6);
     let counts = |state: &Value| (refused_as(state, "NotYours"), refused_as(state, "Forged"));
     let studio_before = counts(&b.state("studio")?);
     let late_before = counts(&b.state("late")?);

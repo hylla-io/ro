@@ -6,6 +6,7 @@
   import { copy } from "../copy";
   import type { HouseholdDevice } from "../ipc";
   import { relativeTime } from "../model/format";
+  import { spokenName } from "../model/names";
 
   // Every device of the group, from the record the Mac shares: what each is
   // and how it stands, in words. This device's own row can leave the group;
@@ -76,10 +77,12 @@
             )}
           </span>
           {#if device.knownThrough}
-            <span class="line">{copy.knownThrough(device.knownThrough)}</span>
+            <span class="line">{copy.knownThrough(spokenName(device.knownThrough, devices))}</span>
           {/if}
           {#if !device.thisDevice && !device.first}
-            <span class="line">{copy.removeOnFirst(firstName)}</span>
+            <span class="line">
+              {copy.removeOnFirst(firstName && spokenName(firstName, devices))}
+            </span>
           {/if}
         </span>
         {#if device.thisDevice && !confirming}

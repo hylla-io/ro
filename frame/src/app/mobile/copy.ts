@@ -537,8 +537,12 @@ export const copy = {
   householdKeepsRooms: "Keeps your rooms",
   householdNotHeard: "Not heard from yet",
   householdFirst: "Your first computer",
-  /** A name a device gave itself, said as its claim. */
+  /** A name a device gave itself, said as its claim: the title of its row, and
+   *  the same inside a sentence. */
   householdCallsItself: (name: string) => `calls itself “${name}”`,
+  claimedDevice: (name: string) => `“${name}” (calls itself so)`,
+  /** A key set's name another computer gave it. */
+  claimedSet: (name: string) => `“${name}” (named on another computer)`,
   /** Under another device: only the first computer removes it. */
   removeOnFirst: (computer: string | null | undefined) =>
     computer ? `Remove it on ${computer}.` : "Remove it on your first computer.",

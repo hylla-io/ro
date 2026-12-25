@@ -475,6 +475,11 @@ pub struct RoomRunsOn {
     /// The computers that hold that set's keys, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys_on: Vec<String>,
+    /// Those of these names the answering computer did not give: what a
+    /// computer calls itself, or what another computer called its key set.
+    /// Absent from builds before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claimed: Vec<String>,
 }
 
 impl RoomRunsOn {
@@ -495,6 +500,11 @@ impl RoomRunsOn {
             && self.keys_on.len() <= crate::sidecar::MAX_DEVICES
             && self
                 .keys_on
+                .iter()
+                .all(|name| crate::identity::readable_name(name))
+            && self.claimed.len() <= 2 * crate::sidecar::MAX_DEVICES + 2
+            && self
+                .claimed
                 .iter()
                 .all(|name| crate::identity::readable_name(name))
     }
@@ -1513,6 +1523,7 @@ mod tests {
             order: vec!["my-air".into()],
             keys: Some("Work keys".into()),
             keys_on: vec!["my-mac".into()],
+            claimed: vec!["my-air".into()],
         };
         let with = StateResponse {
             runs_on: vec![runs.clone()],

@@ -197,9 +197,8 @@ const INTRODUCTION_SCHEMA: &str = "
 const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 
 /// Bytes of what a joined computer was last known to keep
-/// ([`Sidecar::keep_household_peer`]): every record id it may list
-/// ([`hushall::MAX_HOLDS`], as a message counts them), and what it has seen.
-pub const MAX_HOUSEHOLD_PEER_BYTES: usize = hushall::MAX_HOLDS * 24 + 512 * 1024;
+/// ([`Sidecar::keep_household_peer`]): as much as one may say of itself.
+pub const MAX_HOUSEHOLD_PEER_BYTES: usize = hushall::MAX_PEER_BYTES;
 
 /// The meta key of what the computer joined as `mac_id` was last known to
 /// keep.
@@ -1587,10 +1586,11 @@ impl Sidecar {
         self.member_id()
     }
 
-    /// Notes that the key typed here for `provider` in key set `set` is for
-    /// `server` (its scheme, host and port, or "" for the provider's own
-    /// service), or that this computer's person allowed that server, which
-    /// takes no key. Either is used only while its set names that server.
+    /// Notes what the key typed here for `provider` in key set `set` is for
+    /// (an address, or "" for the provider's own service), or what this
+    /// computer's person allowed without a key (an address and its models).
+    /// `household::key_sets` makes the text. Either is used only while its
+    /// set names the same.
     pub fn bind_set_key(
         &self,
         set: &str,

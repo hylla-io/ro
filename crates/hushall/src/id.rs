@@ -8,6 +8,8 @@ use crate::PublicKey;
 
 /// Characters a device id holds at most.
 pub const MAX_ID_CHARS: usize = 64;
+/// Characters an id that is a public key holds: 32 bytes as base64.
+pub(crate) const KEY_ID_CHARS: usize = 43;
 /// Characters a thing's kind or id holds at most.
 pub const MAX_THING_CHARS: usize = 128;
 

@@ -1,3 +1,4 @@
+import { claims, gave } from "$shared/lib/tests/names";
 import { describe, expect, it } from "vitest";
 import type { AgentComputer, AgentFallback, RoomAgentWork } from "$shared/ipc/bindings";
 import {
@@ -13,21 +14,17 @@ import {
 
 const mac: AgentComputer = {
   id: "mac",
-  name: "my-mac",
+  name: gave("my-mac"),
   kind: "mac",
   state: "this_computer",
   allowed: false,
-  sends: false,
-  vouched: true,
 };
 const air: AgentComputer = {
   id: "air",
-  name: "my-air",
+  name: gave("my-air"),
   kind: "mac",
   state: "off",
   allowed: true,
-  sends: true,
-  vouched: true,
 };
 const box: AgentComputer = {
   id: "box",
@@ -35,8 +32,6 @@ const box: AgentComputer = {
   kind: "linux",
   state: "not_heard",
   allowed: false,
-  sends: false,
-  vouched: true,
 };
 
 function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
@@ -107,7 +102,7 @@ describe("agent work in words", () => {
         runner: "air",
         now: { kind: "on", device: "mac", passed: [{ device: "air", why: "not_sent" }] },
       }),
-      "my-air: this computer does not send work there. Next: my-mac.",
+      "my-air was not chosen on this computer. Next: my-mac.",
     ],
     [
       "every reason in words",
@@ -130,7 +125,7 @@ describe("agent work in words", () => {
 
   it("says which computer has no keys for the room's key set, by the set's name", () => {
     const passed = { device: "air", why: "no_keys" as const };
-    const sets = [{ id: "s1", name: "Work keys", standing: { kind: "here" as const } }];
+    const sets = [{ id: "s1", name: gave("Work keys"), standing: { kind: "here" as const } }];
     expect(
       nowLine(
         room({
@@ -169,7 +164,7 @@ describe("agent work in words", () => {
   });
 
   it("says the whole suggestion: every computer its work may go to, each claimed name marked", () => {
-    const desk: AgentComputer = { ...box, id: "desk", name: "my-mac", vouched: false };
+    const desk: AgentComputer = { ...box, id: "desk", name: claims("my-mac") };
     const line = (fallback: AgentFallback) =>
       suggestionWords(
         room({ computers: [mac, air, desk], suggestion: { by: "air", runner: "air", fallback } }),
@@ -184,15 +179,19 @@ describe("agent work in words", () => {
 
   it("says another computer's key set for the room, and nothing without one", () => {
     expect(keysSuggestionWords(room())).toBeNull();
-    const keys_suggestion = { by: "air", set: "s1", name: "Work keys" };
+    const keys_suggestion = { by: "air", set: "s1", name: gave("Work keys") };
     expect(keysSuggestionWords(room({ keys_suggestion }))).toEqual({
       line: "my-air suggests the key set Work keys for this room.",
       label: "Use the key set Work keys",
     });
+    const theirs = { ...keys_suggestion, name: claims("Work keys") };
+    expect(keysSuggestionWords(room({ keys_suggestion: theirs }))?.label).toBe(
+      "Use the key set “Work keys” (named on another computer)",
+    );
   });
 
   it("says a name this computer did not give as the computer's own claim", () => {
-    const desk: AgentComputer = { ...air, name: "Desk", vouched: false };
+    const desk: AgentComputer = { ...air, name: claims("Desk") };
     expect(rowText(desk)).toBe("calls itself “Desk”, Mac, off");
     expect(rowText({ ...desk, name: null })).toBe("Unnamed computer, Mac, off");
     const fallback = { kind: "usual" as const };
@@ -201,7 +200,7 @@ describe("agent work in words", () => {
         room({ computers: [mac, desk], suggestion: { by: "air", runner: "air", fallback } }),
       )?.line,
     ).toBe(
-      "The computer that calls itself “Desk” suggests running this room's agent work on “Desk” (calls itself so). If “Desk” (calls itself so) is off, it uses your usual order.",
+      "“Desk” (calls itself so) suggests running this room's agent work on “Desk” (calls itself so). If “Desk” (calls itself so) is off, it uses your usual order.",
     );
   });
 

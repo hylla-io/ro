@@ -41,6 +41,14 @@ pub const MAX_MESSAGE_BYTES: usize = MAX_PAGE_BYTES
     + crate::MAX_HOLDS * 24
     + 64 * 1024;
 
+/// Bytes a [`Peer`] takes at most as JSON, whatever the other side sent:
+/// a message past these bounds is not read ([`ExchangeError::Unreadable`]).
+/// Each record id it lists takes 19 (16 characters, two quotes, a comma);
+/// for each of [`MAX_MEMBERS`] writers, its id three times, a stamp and a
+/// digest take less than 512; the two parts and the field names, less than
+/// 1024.
+pub const MAX_PEER_BYTES: usize = crate::MAX_HOLDS * 19 + MAX_MEMBERS * 512 + 1024;
+
 /// One side of an exchange as it travels.
 #[derive(Debug, Serialize, Deserialize)]
 struct Message {
@@ -127,6 +135,15 @@ impl Message {
     fn decode(body: &[u8]) -> Result<Read, ExchangeError> {
         let message: Message =
             serde_json::from_slice(body).map_err(|_| ExchangeError::Unreadable)?;
+        // No honest device lists more: refused before any of it is worked on.
+        let within = message.seen.0.len() <= MAX_MEMBERS
+            && message.digests.as_ref().is_none_or(Digests::within_bounds)
+            && message.holds.as_ref().is_none_or(Holds::within_bounds)
+            && message.ledger.as_ref().is_none_or(Part::within_bounds)
+            && message.names.as_ref().is_none_or(Part::within_bounds);
+        if !within {
+            return Err(ExchangeError::Unreadable);
+        }
         let total = message.records.len();
         let records: Vec<Record> = message
             .records
@@ -558,7 +575,8 @@ mod tests {
             air.clone(),
             kit().with("air", a.borrow().household().records().cloned()),
         );
-        b.edit(&ahead, Key::Usual, json!([air.as_str()])).unwrap();
+        b.edit(&ahead, Key::Usual.own(&air), json!([air.as_str()]))
+            .unwrap();
         let net = Direct {
             me: air.clone(),
             other: &a,
@@ -671,9 +689,13 @@ mod tests {
         let clock = Fixed(Cell::new(1_000_000));
         let mut a = founded(&clock);
         let k = kit();
-        let good = k.signed(Key::Usual, json!([]), at(1_000_000, 5, "air"));
+        let good = k.signed(
+            Key::Usual.own(&id("air")),
+            json!([]),
+            at(1_000_000, 5, "air"),
+        );
         let later = k.signed(
-            Key::Other("later/thing".into()),
+            Key::Other("later/thing".into()).own(&id("air")),
             json!({"new": 1}),
             at(1_000_000, 6, "air"),
         );
@@ -713,7 +735,11 @@ mod tests {
                 at(100, 0, "air"),
             ),
         ];
-        let backdated = k.signed(Key::Usual, json!([id("air").as_str()]), at(50, 0, "air"));
+        let backdated = k.signed(
+            Key::Usual.own(&id("air")),
+            json!([id("air").as_str()]),
+            at(50, 0, "air"),
+        );
         for root_calls in [true, false] {
             let root = RefCell::new(Member::new(id("studio"), k.with("studio", base.clone())));
             let keeper = RefCell::new(Member::new(
@@ -753,7 +779,11 @@ mod tests {
         let clock = Fixed(Cell::new(10_000_000));
         let k = kit();
         let admission = k.admit("w", "mac", at(2, 0, "studio"));
-        let honest = k.signed(Key::Usual, json!([id("w").as_str()]), at(500, 0, "w"));
+        let honest = k.signed(
+            Key::Usual.own(&id("w")),
+            json!([id("w").as_str()]),
+            at(500, 0, "w"),
+        );
         let later = k.signed(
             Key::Device(id("w"), DeviceField::Name),
             json!("W"),
@@ -769,10 +799,11 @@ mod tests {
         lossy.merge([honest.clone()]);
         let flood: Vec<Record> = (0..4200u64)
             .map(|n| {
+                let ghost = format!("ghost{}", n % 200);
                 k.signed(
-                    Key::Other(format!("junk/{n}")),
+                    Key::Other(format!("junk/{n}")).own(&id(&ghost)),
                     json!(n),
-                    at(1_000 + n, 0, &format!("ghost{}", n % 200)),
+                    at(1_000 + n, 0, &ghost),
                 )
             })
             .collect();
@@ -814,7 +845,7 @@ mod tests {
             for n in 0..crate::MAX_PER_WRITER as u64 {
                 let thing = Thing::new("room.agent", format!("{device}{n}")).unwrap();
                 records.push(k.signed(
-                    Key::Runner(thing),
+                    k.mine(device, Key::Runner(thing)),
                     json!(id(device).as_str()),
                     at(10 + n, 0, device),
                 ));
@@ -869,7 +900,7 @@ mod tests {
             .map(|n| {
                 let thing = Thing::new("room.agent", format!("big{n}")).unwrap();
                 k.signed(
-                    Key::Fallback(thing),
+                    Key::Fallback(thing).own(&id("liar")),
                     json!({ "order": vec![id("liar").as_str(); 70] }),
                     at(6 + n, 0, "liar"),
                 )
@@ -879,7 +910,7 @@ mod tests {
             .map(|n| {
                 let thing = Thing::new("room.agent", format!("small{n}")).unwrap();
                 k.signed(
-                    Key::Runner(thing),
+                    Key::Runner(thing).own(&id("liar")),
                     json!(id("a").as_str()),
                     at(6 + n, 1, "liar"),
                 )
@@ -999,17 +1030,18 @@ mod tests {
                 for n in 0..(100 + rng.below(50)) {
                     let thing = Thing::new("room", format!("{name}-{n}")).unwrap();
                     records.push(k.signed(
-                        Key::Fallback(thing),
+                        Key::Fallback(thing).own(&id(&name)),
                         json!({ "order": order }),
                         at(10 + rng.below(1_000_000), 0, &name),
                     ));
                 }
             }
             for n in 0..(500 + rng.below(1_000)) {
+                let out = format!("out{}", n % 40);
                 records.push(k.signed(
-                    Key::Other(format!("x/{n}")),
+                    Key::Other(format!("x/{n}")).own(&id(&out)),
                     json!("o".repeat(4_000)),
-                    at(n, 0, &format!("out{}", n % 40)),
+                    at(n, 0, &out),
                 ));
             }
             let mut root = Member::new(id("studio"), k.with("studio", records));
@@ -1030,6 +1062,70 @@ mod tests {
             assert!(
                 answer.len() > MAX_PAGE_BYTES / 2,
                 "seed {seed}: the bound was reached"
+            );
+        }
+    }
+
+    /// What another device says it holds is read only within what an honest
+    /// one could say, and what is kept of it stays within MAX_PEER_BYTES at
+    /// every one of those limits.
+    #[test]
+    fn what_a_peer_says_it_holds_is_bounded_on_receipt() {
+        let clock = Fixed(Cell::new(1_000_000));
+        let writers: Vec<String> = (0..MAX_MEMBERS).map(|n| format!("{n:064}")).collect();
+        let hold = "s".repeat(16);
+        let all = |writers: &[String], holds: usize, id: &str, sum: &str| {
+            let share = |n: usize| {
+                let each = holds / writers.len();
+                if n == 0 {
+                    each + holds % writers.len()
+                } else {
+                    each
+                }
+            };
+            let stamp = |by: &String| json!({ "wall_ms": u64::MAX, "n": u32::MAX, "by": by });
+            let map = |of: &dyn Fn(usize, &String) -> Value| -> Value {
+                writers
+                    .iter()
+                    .enumerate()
+                    .map(|(n, by)| (by.clone(), of(n, by)))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into()
+            };
+            let part = json!({ "n": u32::MAX, "sum": sum });
+            json!({
+                "seen": map(&|_, by| stamp(by)),
+                "digests": map(&|_, _| part.clone()),
+                "holds": map(&|n, _| json!(vec![id; share(n)])),
+                "ledger": part,
+                "names": part,
+                "records": [],
+            })
+            .to_string()
+            .into_bytes()
+        };
+        let sum = "f".repeat(64);
+        let mut studio = founded(&clock);
+        let whole = all(&writers, crate::MAX_HOLDS, &hold, &sum);
+        studio.answer(&clock, &id("air"), &whole).unwrap();
+        let kept = serde_json::to_vec(studio.peer(&id("air")).unwrap()).unwrap();
+        assert!(kept.len() <= MAX_PEER_BYTES, "{} bytes", kept.len());
+        assert!(kept.len() > MAX_PEER_BYTES * 9 / 10, "the bound is close");
+        let mut more = writers.clone();
+        more.push("one-more".into());
+        let past = [
+            all(&writers, crate::MAX_HOLDS + 1, &hold, &sum),
+            all(&more, crate::MAX_HOLDS, &hold, &sum),
+            all(&writers, 300, &"s".repeat(17), &sum),
+            all(&writers, 300, "\u{1}", &sum),
+            all(&writers, 300, &hold, &"f".repeat(65)),
+            all(&writers, 300, &hold, "\"\""),
+        ];
+        for (n, body) in past.iter().enumerate() {
+            assert_eq!(
+                studio.answer(&clock, &id("air"), body).map(|_| ()),
+                Err(ExchangeError::Unreadable),
+                "{n}"
             );
         }
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { commands, type SyncOwnRoom, type SyncRooms } from "$shared/ipc/bindings";
   import * as m from "$shared/i18n/messages";
+  import { deviceName } from "$shared/lib/shown-name";
   import Button from "$shared/ui/Button";
   import Icon from "$shared/ui/Icon";
   import SettingsGroup from "$shared/ui/SettingsGroup";
@@ -31,13 +32,16 @@
   /** While the keeper's rooms show here, how often the words are read again. */
   const READ_EVERY_MS = 5000;
 
-  const name = $derived(rooms?.keeper ?? m.sync_other_unnamed());
+  const name = $derived(deviceName(rooms?.keeper, m.sync_other_unnamed()));
   // Another computer says it keeps the rooms; this one never moves by itself.
   const claim = $derived(
     !rooms?.claimed
       ? ""
       : rooms.claimed_by
-        ? m.sync_rooms_claimed({ name: rooms.claimed_by, keeper: name })
+        ? m.sync_rooms_claimed({
+            name: deviceName(rooms.claimed_by, m.sync_other_unnamed()),
+            keeper: name,
+          })
         : m.sync_rooms_claimed_unnamed({ keeper: name }),
   );
 
@@ -56,7 +60,7 @@
   /** Says, once, how a share that waited ended. */
   function tell(before: SyncRooms | null, after: SyncRooms) {
     if (!before?.on || !after.on) return;
-    const keeper = after.keeper ?? m.sync_other_unnamed();
+    const keeper = deviceName(after.keeper, m.sync_other_unnamed());
     for (const room of before.own) {
       if (room.share !== "waiting") continue;
       const now = after.own.find((held) => held.id === room.id);

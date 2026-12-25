@@ -31,6 +31,7 @@
   } from "@hugeicons/core-free-icons";
   import { tabs } from "$domain/tabs";
   import { commands, type SyncDeviceTab } from "$shared/ipc/bindings";
+  import { deviceName } from "$shared/lib/shown-name";
   import Icon from "$shared/ui/Icon";
   import { SvelteSet } from "svelte/reactivity";
 
@@ -87,27 +88,33 @@
   const cards = $derived(
     list.map((device, at) => {
       const live = isLive(device.last_seen, now);
+      const name = deviceName(device.name, device.kind);
       const body = `${uid}-device-${at}`;
       const groups = groupBySpace(device.tabs, tabs.activeSpaceId(), spaces).map((group, g) => {
-        const name = nameOf(group);
+        const heading = nameOf(group);
         const key = `${device.id}\u0000${keyOf(group)}`;
         const all = expanded.has(key);
         const count = group.tabs.length;
         return {
           key,
-          name,
+          name: heading,
           all,
           listId: `${body}-group-${g}`,
-          label: listLabel(group, device.name),
+          label: listLabel(group, name),
           rows: all ? group.tabs : group.tabs.slice(0, FIRST_ROWS),
           more: count > FIRST_ROWS,
           toggleText: all ? copy.showFewer : copy.showAll(count),
           toggleLabel:
-            name === null ? undefined : all ? copy.showFewerIn(name) : copy.showAllIn(count, name),
+            heading === null
+              ? undefined
+              : all
+                ? copy.showFewerIn(heading)
+                : copy.showAllIn(count, heading),
         };
       });
       return {
         device,
+        name,
         live,
         body,
         meta: meta(device, live),
@@ -144,7 +151,7 @@
             <Icon icon={shapes[deviceShape(card.device.kind)]} size={15} />
           </span>
           <span class="device-text">
-            <span class="device-name">{card.device.name}</span>
+            <span class="device-name">{card.name}</span>
             <span class="device-meta">{card.meta}</span>
           </span>
         </button>
@@ -163,7 +170,7 @@
                       type="button"
                       class="device-tab"
                       title={tab.url}
-                      aria-label={copy.open(tab.title || hostOf(tab.url), card.device.name)}
+                      aria-label={copy.open(tab.title || hostOf(tab.url), card.name)}
                       onclick={() => open(tab)}
                     >
                       <span class="tab-title">{tab.title || hostOf(tab.url)}</span>

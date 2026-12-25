@@ -50,25 +50,14 @@ fn household(work: &Thing) -> Household {
     );
     put(
         "iphone",
-        Key::Runner(work.clone()),
+        Key::Runner(work.clone()).own(&id("iphone")),
         json!(id("studio").as_str()),
     );
     put(
         "iphone",
-        Key::Fallback(work.clone()),
+        Key::Fallback(work.clone()).own(&id("iphone")),
         json!({"order": [id("air").as_str()]}),
     );
-    // The iPhone lets its work go to both.
-    for to in ["studio", "air"] {
-        put(
-            "iphone",
-            Key::Send {
-                by: id("iphone"),
-                to: id(to),
-            },
-            json!(true),
-        );
-    }
     h
 }
 

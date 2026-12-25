@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import {
     commands,
+    type ShownName,
     type SyncDevice,
     type SyncGone,
     type SyncLinkRequest,
@@ -25,6 +26,7 @@
   import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
   import AccountDialog from "../account/AccountDialog.svelte";
   import * as m from "$shared/i18n/messages";
+  import { bareName, deviceName, deviceTitle } from "$shared/lib/shown-name";
   import ComputerName from "../sync/ComputerName.svelte";
   import JoinDialog from "../sync/JoinDialog.svelte";
   import AgentWorkGroup from "../sync/AgentWorkGroup.svelte";
@@ -53,8 +55,6 @@
     id: string;
     name: string;
     lastSeen: number | null;
-    /** The device gave itself the name: the question says so. */
-    claimed: boolean;
     /** Its kind and place in the group, as its row says them. */
     facts: string;
   };
@@ -175,9 +175,8 @@
     removeFailed = false;
     removing = {
       id: device.id,
-      name: device.name ?? m.sync_other_unnamed(),
+      name: nameOf(device),
       lastSeen: device.last_seen,
-      claimed: claimed(device),
       facts: words(device.kind ? kindLabel(device.kind) : m.sync_gone_kind_unknown(), place),
     };
   }
@@ -190,7 +189,7 @@
 
   function askStop(device: SyncDevice) {
     stopFailed = false;
-    stopping = { id: device.id, name: device.name, localOnly: device.local_only };
+    stopping = { id: device.id, name: nameOf(device), localOnly: device.local_only };
   }
 
   /** Cuts the link here at once; the device keeps its place in the group. */
@@ -234,7 +233,8 @@
   async function askStartOver() {
     if (startingOver) return;
     const rooms = await commands.syncRooms().catch(() => null);
-    following = rooms?.offered && rooms.on ? { keeper: rooms.keeper } : null;
+    following =
+      rooms?.offered && rooms.on ? { keeper: deviceName(rooms.keeper, "") || null } : null;
     startOverFailed = false;
     startingOver = true;
   }
@@ -321,7 +321,7 @@
   // Only the first computer adds and removes devices. Every other computer
   // says where that is done.
   const first = $derived(status?.first ?? true);
-  const firstName = $derived(status?.first_name ?? null);
+  const firstName = $derived(deviceName(status?.first_name, "") || null);
   const firstAdds = () =>
     firstName ? m.sync_first_adds({ name: firstName }) : m.sync_first_adds_unnamed();
   const removeOnFirst = () =>
@@ -349,29 +349,20 @@
     return m.sync_last_synced({ when: agoIn(device.last_seen, now) });
   }
 
-  const otherName = (other: SyncOther) => other.name ?? m.sync_other_unnamed();
-  // A name this computer did not give is said as the device's own claim.
-  const claimed = (device: SyncDevice | SyncOther) => device.name !== null && !device.vouched;
-  const deviceTitle = (device: SyncDevice | SyncOther) =>
-    claimed(device)
-      ? m.sync_calls_itself({ name: device.name ?? "" })
-      : (device.name ?? m.sync_other_unnamed());
+  const nameOf = (device: SyncDevice | SyncOther) =>
+    deviceName(device.name, m.sync_other_unnamed());
+  const titleOf = (device: SyncDevice | SyncOther) =>
+    deviceTitle(device.name, m.sync_other_unnamed());
   const removeLabel = (device: SyncDevice | SyncOther) =>
-    claimed(device)
-      ? m.sync_remove_label_claimed({ name: device.name ?? "" })
-      : m.sync_remove_label({ name: device.name ?? m.sync_other_unnamed() });
+    m.sync_remove_label({ name: nameOf(device) });
+  const throughText = (via: ShownName) =>
+    m.sync_other_through({ via: deviceName(via, m.sync_other_unnamed()) });
   /** Where a device not linked here stands in the group. */
   const placeOf = (other: SyncOther) =>
-    other.first
-      ? m.sync_first_computer()
-      : other.via
-        ? m.sync_other_through({ via: other.via })
-        : null;
+    other.first ? m.sync_first_computer() : other.via ? throughText(other.via) : null;
 
-  const keeperLine = (keeper: string) =>
-    status?.keeper_vouched === false
-      ? m.sync_keeper_claimed({ name: keeper })
-      : m.sync_keeper({ name: keeper });
+  const keeperLine = (keeper: ShownName) =>
+    m.sync_keeper({ name: deviceName(keeper, m.sync_other_unnamed()) });
 
   /** A phone that asks while a device of its kind is linked: that device, and
    *  when it last synced. Just the facts; it replaces nothing. */
@@ -381,8 +372,8 @@
     const same = status?.devices.find((device) => device.kind?.toLowerCase() === kind);
     if (!same) return null;
     return same.last_seen
-      ? m.sync_request_also_here({ name: same.name, when: agoIn(same.last_seen, now) })
-      : m.sync_request_also_here_never({ name: same.name });
+      ? m.sync_request_also_here({ name: nameOf(same), when: agoIn(same.last_seen, now) })
+      : m.sync_request_also_here_never({ name: nameOf(same) });
   }
 
   /** A day and month, with the year only when it is not this year. */
@@ -396,11 +387,8 @@
     }).format(date);
   }
 
-  // A name this computer did not give is said as the device's own claim.
-  function goneName(gone: SyncGone): string {
-    if (gone.name === null) return gone.kind ? kindLabel(gone.kind) : m.sync_unnamed_device();
-    return gone.vouched ? gone.name : m.sync_calls_itself({ name: gone.name });
-  }
+  const goneName = (gone: SyncGone) =>
+    deviceTitle(gone.name, gone.kind ? kindLabel(gone.kind) : m.sync_unnamed_device());
 
   /** Its kind, unless the name already says it, and when it left or was removed. */
   function goneLine(gone: SyncGone): string {
@@ -437,7 +425,7 @@
   });
 
   function otherState(other: SyncOther): string {
-    const name = otherName(other);
+    const name = nameOf(other);
     switch (other.state) {
       case "awake":
         return m.sync_awake();
@@ -445,14 +433,16 @@
         return other.last_seen
           ? m.sync_other_last_seen({ when: agoIn(other.last_seen, now) })
           : m.sync_other_not_heard();
-      case "refused":
+      case "removed":
         return m.sync_other_refused({ name });
+      case "not_synced":
+        return m.sync_other_not_synced({ name });
       case "sync_off":
         return m.sync_other_sync_off({ name });
       case "outdated":
         return m.sync_other_outdated({ name });
       case "through":
-        return other.via ? m.sync_other_through({ via: other.via }) : m.sync_other_not_heard();
+        return other.via ? throughText(other.via) : m.sync_other_not_heard();
     }
   }
 
@@ -601,7 +591,7 @@
           <Icon icon={deviceIcon(device.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
-          <h3>{deviceTitle(device)}</h3>
+          <h3>{titleOf(device)}</h3>
           <p>{words(device.kind ? kindLabel(device.kind) : null, deviceState(device))}</p>
           {#if !first && !status?.no_first && !unanswered}<p class="how">
               {device.local_only ? localOnly() : removeOnFirst()}
@@ -620,7 +610,7 @@
           <Button
             size="compact"
             variant="ghost"
-            aria-label={m.sync_stop_here_label({ name: device.name })}
+            aria-label={m.sync_stop_here_label({ name: nameOf(device) })}
             onclick={() => askStop(device)}
           >
             {m.sync_stop_here()}
@@ -634,7 +624,7 @@
           <Icon icon={deviceIcon(other.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
-          <h3>{deviceTitle(other)}</h3>
+          <h3>{titleOf(other)}</h3>
           <p>
             {words(
               other.kind ? kindLabel(other.kind) : null,
@@ -771,7 +761,7 @@
     bind:open={linking}
     suggested={status.suggested_name}
     {firstName}
-    taken={status.devices.map((device) => device.name)}
+    taken={status.devices.map((device) => bareName(device.name))}
     onchange={() => void read()}
   />
   <JoinDialog bind:open={joining} onjoined={() => void read()} />
@@ -784,11 +774,7 @@
       if (!open && !removePending) removing = null;
     }
   }
-  title={removing
-    ? removing.claimed
-      ? m.sync_remove_title_claimed({ name: removing.name })
-      : m.sync_remove_title({ name: removing.name })
-    : ""}
+  title={removing ? m.sync_remove_title({ name: removing.name }) : ""}
   description={removing ? words(removing.facts, removeBody(removing)) : ""}
 >
   <form

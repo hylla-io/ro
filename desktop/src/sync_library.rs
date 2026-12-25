@@ -73,7 +73,7 @@ pub(crate) struct SyncDeviceTab {
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct SyncDeviceTabs {
     pub(crate) id: String,
-    pub(crate) name: String,
+    pub(crate) name: crate::sync_household::ShownName,
     /// "iPhone", "iPad", or what the device calls itself.
     pub(crate) kind: String,
     /// When it last synced, in Unix seconds.
@@ -99,13 +99,24 @@ fn devices_of(sidecar: &ro_sync::sidecar::Sidecar) -> SyncDevicesView {
     let Ok(mac) = sidecar.mac_id() else {
         return SyncDevicesView::default();
     };
+    let own = sync_settings::this_computer_name(sidecar);
+    let given: HashMap<String, String> = sidecar
+        .devices()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|device| (device.id, device.name))
+        .collect();
     let devices = sidecar
         .linked_presence(&mac)
         .unwrap_or_default()
         .into_iter()
         .map(|device| SyncDeviceTabs {
+            name: crate::sync_household::ShownName {
+                vouched: given.get(&device.id) == Some(&device.name)
+                    && !sync_settings::same_name(&device.name, &own),
+                raw: device.name,
+            },
             id: device.id,
-            name: device.name,
             kind: device.kind,
             last_seen: device.last_seen,
             tabs: device

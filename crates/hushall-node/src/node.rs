@@ -12,9 +12,9 @@ use std::time::Duration;
 use hushall::introduce::{self, Introduction};
 use hushall::run::{RunEvent, RunRequest, RunState, Stop};
 use hushall::{
-    choose, takeover_after, Ask, Chosen, Clock, Corrected, DeviceId, ExchangeError, Household, Key,
-    Live, Member, NoRunner, PublicKey, RecordKey, Root, Seen, Signer, Stamp, Thing, Transport,
-    TransportError, Trust, Unavailable, Why, EXCHANGE_PATH, MAX_MESSAGE_BYTES,
+    choose, takeover_after, Ask, Choice, Chosen, Clock, Corrected, DeviceId, ExchangeError,
+    Household, Key, Live, Member, NoRunner, PublicKey, RecordKey, Root, Seen, Signer, Stamp, Thing,
+    Transport, TransportError, Trust, Unavailable, Why, EXCHANGE_PATH, MAX_MESSAGE_BYTES,
 };
 use hushall_http::{Handler, HttpTransport, Limits, Listener, PeerRule, Refusal, Secrets, Wire};
 use serde::Deserialize;
@@ -1275,7 +1275,7 @@ impl Inner {
         let runners: BTreeMap<String, DeviceId> = household
             .records()
             .filter_map(|record| match &record.key {
-                Key::Runner(thing) => household
+                Key::Runner(thing) | Key::Own(_, Choice::Runner(thing)) => household
                     .assignment_for(thing, &me)
                     .map(|a| (format!("{}/{}", thing.kind(), thing.id()), a.runner)),
                 _ => None,
@@ -1285,7 +1285,7 @@ impl Inner {
         // copy agrees.
         let mut runners_for: BTreeMap<String, BTreeMap<DeviceId, DeviceId>> = BTreeMap::new();
         for record in household.records() {
-            if let Key::Runner(thing) = &record.key {
+            if let Key::Runner(thing) | Key::Own(_, Choice::Runner(thing)) = &record.key {
                 if let Some(a) = household.assignment_for(thing, &record.at.by) {
                     runners_for
                         .entry(format!("{}/{}", thing.kind(), thing.id()))

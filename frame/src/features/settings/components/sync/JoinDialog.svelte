@@ -1,6 +1,12 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { commands, type SyncEndsDevice, type SyncJoinRefusal } from "$shared/ipc/bindings";
+  import {
+    commands,
+    type ShownName,
+    type SyncEndsDevice,
+    type SyncJoinRefusal,
+  } from "$shared/ipc/bindings";
+  import { deviceName } from "$shared/lib/shown-name";
   import { formatLocale } from "$shared/lib/format-locale";
   import * as m from "$shared/i18n/messages";
   import * as notices from "$session/notice.svelte";
@@ -29,14 +35,16 @@
   let starting = $state(false);
   let refused = $state<SyncJoinRefusal | null>(null);
   let join = $state.raw<{ id: string; code: string } | null>(null);
-  let otherName = $state<string | null>(null);
+  let otherName = $state.raw<ShownName | null>(null);
   let shown = $state<HTMLElement | undefined>();
   /** The devices joining would cut off, while the question shows. */
   let ending = $state.raw<SyncEndsDevice[]>([]);
+  /** The group changed while the request waited: the question is asked again. */
+  let changed = $state(false);
   /** The link kept while the question shows; it goes with the dialog. */
   let asked = "";
   /** The group this computer is in, while it is told to leave it first. */
-  let group = $state.raw<{ name: string | null; leaving: boolean } | null>(null);
+  let group = $state.raw<{ name: ShownName | null; leaving: boolean } | null>(null);
   let keep = $state<HTMLButtonElement | undefined>();
 
   const refusals: Record<SyncJoinRefusal, () => string> = {
@@ -55,12 +63,13 @@
   const ended = $derived.by(() => {
     if (step === "old_version")
       return otherName
-        ? m.sync_join_old_version({ name: otherName })
+        ? m.sync_join_old_version({ name: deviceName(otherName, m.sync_other_unnamed()) })
         : m.sync_join_old_version_unnamed();
     if (step === "refused") return m.sync_join_refused();
     if (step === "gone") return m.sync_join_gone();
     if (step === "leave" && group) {
-      const { name, leaving } = group;
+      const { leaving } = group;
+      const name = deviceName(group.name, "");
       if (leaving)
         return name ? m.sync_join_leaving_body({ name }) : m.sync_join_leaving_body_unnamed();
       return name ? m.sync_join_leave_body({ name }) : m.sync_join_leave_body_unnamed();
@@ -80,6 +89,7 @@
     link = "";
     asked = "";
     ending = [];
+    changed = false;
     group = null;
     refused = null;
     join = null;
@@ -87,7 +97,7 @@
   }
 
   function closed() {
-    if (step === "code" && join) void commands.syncJoinCancel(join.id).catch(() => false);
+    if (join) void commands.syncJoinCancel(join.id).catch(() => false);
     join = null;
     // The pasted link carries a secret: it does not outlive the dialog.
     link = "";
@@ -104,15 +114,16 @@
   }
 
   /** Asks to join. On the first computer of a group the first answer is a
-   *  question: joining ends that group. It is asked again, agreed, only after
-   *  the person chose to. */
-  async function start(endsGroup = false) {
-    const text = endsGroup ? asked : link.trim();
+   *  question: joining ends that group. It is asked again, agreed for exactly
+   *  the devices the question named, only after the person chose to. */
+  async function start(agreed: string[] = []) {
+    const again = agreed.length > 0;
+    const text = again ? asked : link.trim();
     if (!text || starting) return;
     starting = true;
     refused = null;
     try {
-      const result = await commands.syncJoinStart(text, endsGroup);
+      const result = await commands.syncJoinStart(text, agreed);
       if (!open) {
         // Closed while it asked: the request must not outlive the dialog.
         if (result.kind === "asked") void commands.syncJoinCancel(result.join_id);
@@ -120,16 +131,13 @@
       }
       if (result.kind === "refused") {
         refused = result.reason;
-        if (endsGroup) step = "paste";
+        if (again) step = "paste";
         return;
       }
       if (result.kind === "ends_group") {
         asked = text;
-        ending = result.devices;
-        step = "ends";
-        await tick();
-        // Cancel first: the safe answer is the one Enter gives.
-        keep?.focus();
+        changed = again;
+        await askToEnd(result.devices);
         return;
       }
       if (result.kind === "leave_first") {
@@ -145,18 +153,38 @@
       await show("code");
     } catch {
       refused = "failed";
-      if (endsGroup) step = "paste";
+      if (again) step = "paste";
     } finally {
       starting = false;
     }
   }
 
-  const deviceName = (device: SyncEndsDevice) =>
-    device.name ?? (device.kind ? kindLabel(device.kind) : m.sync_join_a_device());
+  async function askToEnd(devices: SyncEndsDevice[]) {
+    ending = devices;
+    step = "ends";
+    await tick();
+    // Cancel first: the safe answer is the one Enter gives.
+    keep?.focus();
+  }
+
+  /** The person agrees to end the group for the devices the question names. */
+  async function agree() {
+    const agreed = ending.map((device) => device.id);
+    if (!join) return start(agreed);
+    if (starting) return;
+    starting = true;
+    const kept = await commands.syncJoinAgree(join.id, agreed).catch(() => false);
+    starting = false;
+    if (!kept) join = null;
+    await show(kept ? "code" : "gone");
+  }
+
+  const endsName = (device: SyncEndsDevice) =>
+    deviceName(device.name, device.kind ? kindLabel(device.kind) : m.sync_join_a_device());
 
   /** What joining ends, named device by device in the language's own list. */
   const endsBody = $derived.by(() => {
-    const names = ending.map(deviceName);
+    const names = ending.map(endsName);
     if (names.length === 0) return m.sync_join_ends_body_none();
     if (names.length === 1) return m.sync_join_ends_body_one({ name: names[0]! });
     const list = new Intl.ListFormat(formatLocale(), { type: "conjunction" }).format(names);
@@ -177,10 +205,18 @@
         .then((state) => {
           if (join?.id !== id || step !== "code") return;
           if (state.state === "waiting") return;
+          if (state.state === "ends_group") {
+            // The request still waits; nothing ends until the person agrees.
+            changed = true;
+            void askToEnd(state.devices);
+            return;
+          }
           join = null;
           if (state.state === "joined") {
             notices.show(
-              state.name ? m.sync_join_joined({ name: state.name }) : m.sync_join_joined_unnamed(),
+              state.name
+                ? m.sync_join_joined({ name: deviceName(state.name, m.sync_other_unnamed()) })
+                : m.sync_join_joined_unnamed(),
             );
             onjoined();
             open = false;
@@ -231,11 +267,12 @@
       </footer>
     </form>
   {:else if step === "ends"}
+    {#if changed}<p class="error" role="alert">{m.sync_join_ends_changed()}</p>{/if}
     <footer>
       <Button bind:ref={keep} onclick={() => (open = false)}>
         {m.sync_computer_cancel()}
       </Button>
-      <Button variant="danger" pending={starting} onclick={() => void start(true)}>
+      <Button variant="danger" pending={starting} onclick={() => void agree()}>
         {m.sync_join_ends_confirm()}
       </Button>
     </footer>

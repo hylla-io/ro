@@ -630,6 +630,7 @@ mod tests {
                 order: vec!["my-air".into()],
                 keys: Some("Work keys".into()),
                 keys_on: vec!["my-mac".into()],
+                claimed: vec!["my-air".into()],
             }),
             ..space
         };
@@ -643,6 +644,7 @@ mod tests {
                 "order": ["my-air"],
                 "keys": "Work keys",
                 "keys_on": ["my-mac"],
+                "claimed": ["my-air"],
             })
         );
     }

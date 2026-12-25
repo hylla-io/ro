@@ -24,14 +24,10 @@ use crate::files;
 /// How long a Mac's answer that it has no household holds before its hello
 /// is read again: it may have been updated since.
 pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
-/// The largest household file read: a household at every bound
-/// ([`ro_sync::household::hushall::MAX_HOUSEHOLD_BYTES`]: every heavy writer
-/// and every other device that may stand at its bound, and every admission,
-/// removal and leave), with an eighth more for the file's own framing,
-/// fits, so a household within them never reads as empty. About 71.5 MiB.
-pub(crate) const MAX_FILE_BYTES: u64 = (ro_sync::household::hushall::MAX_HOUSEHOLD_BYTES
-    + ro_sync::household::hushall::MAX_HOUSEHOLD_BYTES / 8)
-    as u64;
+/// The largest household file read: a copy at every one of its limits at
+/// once ([`phone::MAX_PHONE_BYTES`]), the Mac's id beside it, and a MiB to
+/// spare. A household within its limits never reads as empty. About 66.2 MiB.
+pub(crate) const MAX_FILE_BYTES: u64 = (phone::MAX_PHONE_BYTES + 1024 + 1024 * 1024) as u64;
 
 /// The household calls to one Mac.
 pub trait HouseholdMac {
@@ -195,8 +191,9 @@ impl HouseholdService {
         lock(&self.inner).group_changed = matches!(result, Err(SyncError::GroupChanged));
         let changed = match &result {
             Ok(_) => true,
-            // Turned away: what it introduced is gone.
-            Err(SyncError::Unauthorized | SyncError::MacFailed(410)) => true,
+            // The first computer itself said this phone no longer belongs:
+            // what it introduced is gone. No other refusal changes anything.
+            Err(SyncError::MacFailed(410)) => true,
             Err(_) => false,
         };
         if changed {

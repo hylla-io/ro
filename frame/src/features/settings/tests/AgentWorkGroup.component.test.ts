@@ -1,6 +1,7 @@
+import { claims, gave } from "$shared/lib/tests/names";
 import { afterEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import type { AgentComputer, AgentWorkStatus } from "$shared/ipc/bindings";
 import { pressTab } from "$shared/testing/keyboard";
 import AgentWorkGroup from "../components/sync/AgentWorkGroup.svelte";
@@ -9,7 +10,6 @@ const native = vi.hoisted(() => ({
   status: vi.fn<() => Promise<AgentWorkStatus | null>>(),
   setUsual: vi.fn<(order: string[]) => Promise<AgentWorkStatus | null>>(),
   setAllowed: vi.fn<(device: string, allowed: boolean) => Promise<AgentWorkStatus | null>>(),
-  setSends: vi.fn<(device: string, sends: boolean) => Promise<AgentWorkStatus | null>>(),
 }));
 vi.mock("$domain/agent-work", async (original) => ({
   ...(await original<typeof import("$domain/agent-work")>()),
@@ -17,36 +17,29 @@ vi.mock("$domain/agent-work", async (original) => ({
     status: native.status,
     setUsual: native.setUsual,
     setAllowed: native.setAllowed,
-    setSends: native.setSends,
   },
 }));
 
 const mac: AgentComputer = {
   id: "mac",
-  name: "my-mac",
+  name: gave("my-mac"),
   kind: "mac",
   state: "this_computer",
   allowed: false,
-  sends: false,
-  vouched: true,
 };
 const air: AgentComputer = {
   id: "air",
-  name: "my-air",
+  name: gave("my-air"),
   kind: "mac",
   state: "awake",
   allowed: false,
-  sends: false,
-  vouched: true,
 };
 const mini: AgentComputer = {
   id: "mini",
-  name: "my-mini",
+  name: gave("my-mini"),
   kind: "linux",
   state: "not_heard",
   allowed: true,
-  sends: false,
-  vouched: true,
 };
 
 const status = (computers: AgentComputer[], failed = false, full = false): AgentWorkStatus => ({
@@ -59,7 +52,6 @@ afterEach(() => {
   native.status.mockReset();
   native.setUsual.mockReset();
   native.setAllowed.mockReset();
-  native.setSends.mockReset();
 });
 
 test("with one computer Settings shows nothing about agent work", async () => {
@@ -122,10 +114,6 @@ test("each other computer can be let to start agent work here; this one has no s
   await pressTab();
   await expect.element(airSwitch).toHaveFocus();
   await pressTab();
-  await expect
-    .element(page.getByRole("switch", { name: "Send agent work from this computer to my-air" }))
-    .toHaveFocus();
-  await pressTab();
   await expect.element(page.getByRole("button", { name: "Move my-air up" })).toHaveFocus();
 });
 
@@ -139,39 +127,22 @@ test("a change not kept says so", async () => {
     .toHaveTextContent("That change was not saved. Try again.");
 });
 
-test("each other computer has a switch to send this computer's agent work there", async () => {
+test("where agent work may go is said once, in words, with no switch for it", async () => {
   native.status.mockResolvedValue(status([mac, air, mini]));
-  native.setSends.mockResolvedValue(status([mac, { ...air, sends: true }, mini]));
   await render(AgentWorkGroup);
   const help =
-    "Work goes to another computer only when this computer sends it there and that computer lets it start.";
+    "Work goes to another computer only when you chose that computer here, for the room or in your usual order, and that computer lets it start.";
   await expect.element(page.getByText(help)).toBeVisible();
-  // Said once for the group, not on every row.
   expect(page.getByText(help).elements()).toHaveLength(1);
-  await expect
-    .element(page.getByRole("switch", { name: "Send agent work from this computer to my-mac" }))
-    .not.toBeInTheDocument();
-  const send = page.getByRole("switch", { name: "Send agent work from this computer to my-air" });
-  await expect.element(send).not.toBeChecked();
-  // Keyboard: the send switch follows the allow switch and turns on with Space.
-  (
-    page
-      .getByRole("switch", { name: "my-air can start agent work on this computer" })
-      .element() as HTMLElement
-  ).focus();
-  await pressTab();
-  await expect.element(send).toHaveFocus();
-  await userEvent.keyboard(" ");
-  expect(native.setSends).toHaveBeenCalledWith("air", true);
-  expect(native.setAllowed).not.toHaveBeenCalled();
-  await expect.element(send).toBeChecked();
+  // One switch for each other computer: whether it may start work here.
+  expect(page.getByRole("switch").elements()).toHaveLength(2);
 });
 
 test("a choice refused because this computer keeps as many as it may says so politely", async () => {
   native.status.mockResolvedValue(status([mac, air]));
-  native.setSends.mockResolvedValue(status([mac, air], false, true));
+  native.setAllowed.mockResolvedValue(status([mac, air], false, true));
   await render(AgentWorkGroup);
-  await page.getByRole("switch", { name: "Send agent work from this computer to my-air" }).click();
+  await page.getByRole("switch", { name: "my-air can start agent work on this computer" }).click();
   const said = page.getByRole("status");
   await expect
     .element(said)
@@ -182,7 +153,7 @@ test("a choice refused because this computer keeps as many as it may says so pol
 });
 
 test("a computer this one did not name is listed by its own claim", async () => {
-  native.status.mockResolvedValue(status([mac, { ...air, name: "Desk", vouched: false }]));
+  native.status.mockResolvedValue(status([mac, { ...air, name: claims("Desk") }]));
   await render(AgentWorkGroup);
   await expect.element(page.getByRole("heading", { name: "calls itself “Desk”" })).toBeVisible();
   await expect.element(page.getByRole("heading", { name: "my-mac", exact: true })).toBeVisible();

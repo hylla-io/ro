@@ -1,3 +1,4 @@
+import { gave } from "$shared/lib/tests/names";
 import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -502,8 +503,8 @@ test("each question inside Edit Room keeps it open when answered", async () => {
   } as const;
   const room = {
     computers: [
-      { id: "mac", name: "my-mac", kind: "mac", state: "this_computer", allowed: false },
-      { id: "studio-mac", name: "my-studio", kind: "mac", state: "awake", allowed: true },
+      { id: "mac", name: gave("my-mac"), kind: "mac", state: "this_computer", allowed: false },
+      { id: "studio-mac", name: gave("my-studio"), kind: "mac", state: "awake", allowed: true },
     ],
     runner: null,
     fallback: { kind: "usual" },
@@ -511,7 +512,7 @@ test("each question inside Edit Room keeps it open when answered", async () => {
     failed: false,
     key_set: null,
     keys_suggestion: null,
-    key_sets: [{ id: "k", name: "Team keys", standing: { kind: "here" } }],
+    key_sets: [{ id: "k", name: gave("Team keys"), standing: { kind: "here" } }],
   } as const;
   native.agentRoom.mockResolvedValue(room);
   native.agentKeys.mockResolvedValue({ ...room, key_set: "k" });

@@ -1,8 +1,11 @@
+import { claims, gave } from "$shared/lib/tests/names";
 import { describe, expect, it } from "vitest";
 import type { KeySetView } from "$shared/ipc/bindings";
 import {
   faultText,
   inputs,
+  madeOnText,
+  needsYesText,
   onlyText,
   removedWords,
   roomsText,
@@ -16,7 +19,7 @@ import {
 function set(overrides: Partial<KeySetView> = {}): KeySetView {
   return {
     id: "s1",
-    name: "Work keys",
+    name: gave("Work keys"),
     providers: [
       {
         provider: "open_ai",
@@ -25,7 +28,6 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
         key_here: true,
         server_changed: false,
         needs_yes: false,
-        server_now: null,
       },
       {
         provider: "compatible",
@@ -34,14 +36,14 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
         key_here: false,
         server_changed: false,
         needs_yes: false,
-        server_now: null,
       },
     ],
     standing: { kind: "here" },
     only_on: null,
     only_here: false,
     rooms: [],
-    removable: true,
+    made_on: null,
+    editable: true,
     ...overrides,
   };
 }
@@ -51,8 +53,11 @@ describe("key sets in words", () => {
     const cases: [KeySetView["standing"], string][] = [
       [{ kind: "here" }, "Keys are on this computer."],
       [{ kind: "nobody" }, "No computer has keys for this set."],
-      [{ kind: "on", names: ["my-studio"] }, "Keys are on my-studio only."],
-      [{ kind: "on", names: ["my-studio", "my-air"] }, "Keys are on my-studio and my-air."],
+      [{ kind: "on", names: [gave("my-studio")] }, "Keys are on my-studio only."],
+      [
+        { kind: "on", names: [gave("my-studio"), gave("my-air")] },
+        "Keys are on my-studio and my-air.",
+      ],
       [{ kind: "on", names: [] }, "No computer has keys for this set."],
     ];
     for (const [standing, line] of cases) expect(standingText(standing)).toBe(line);
@@ -60,10 +65,10 @@ describe("key sets in words", () => {
 
   it("says when a set works on one computer only", () => {
     expect(onlyText(set())).toBeNull();
-    expect(onlyText(set({ only_on: "my-mac", only_here: true }))).toBe(
+    expect(onlyText(set({ only_on: gave("my-mac"), only_here: true }))).toBe(
       "It uses a server on this computer, so only this computer can use it.",
     );
-    expect(onlyText(set({ only_on: "my-studio" }))).toBe(
+    expect(onlyText(set({ only_on: gave("my-studio") }))).toBe(
       "It uses a server on my-studio, so only my-studio can use it. Change its providers on my-studio.",
     );
   });
@@ -71,11 +76,37 @@ describe("key sets in words", () => {
   it("says when the server a key was typed for changed", () => {
     const provider = set().providers[1]!;
     expect(serverChangedText(set(), provider)).toBeNull();
-    expect(serverChangedText(set(), { server_changed: true, server_now: "example.ts.net" })).toBe(
-      "The server for Work keys changed to example.ts.net. Enter the key again to use it.",
+    expect(
+      serverChangedText(set(), { server_changed: true, endpoint: "https://example.ts.net/v1" }),
+    ).toBe(
+      "The server for Work keys changed to https://example.ts.net/v1. Enter the key again to use it.",
     );
-    expect(serverChangedText(set(), { server_changed: true, server_now: null })).toBe(
+    expect(serverChangedText(set(), { server_changed: true, endpoint: null })).toBe(
       "The server for Work keys changed. Enter the key again to use it.",
+    );
+  });
+
+  it("asks for a yes to the whole address and the models it names", () => {
+    const provider = { needs_yes: true, endpoint: "https://gateway.example/v1/alice", models: [] };
+    expect(needsYesText(set(), { ...provider, needs_yes: false })).toBeNull();
+    expect(needsYesText(set(), provider)?.line).toBe(
+      "Work keys uses the server https://gateway.example/v1/alice. You have not allowed it on this computer. Check the address before you allow it.",
+    );
+    expect(needsYesText(set(), { ...provider, models: ["m1", "m2"] })).toEqual({
+      line: "Work keys uses the server https://gateway.example/v1/alice with the models m1 and m2. You have not allowed that on this computer. Check the address and the models before you allow it.",
+      label: "Use the server https://gateway.example/v1/alice for Work keys on this computer",
+      server: "https://gateway.example/v1/alice",
+    });
+  });
+
+  it("says where a set this computer only uses is changed", () => {
+    expect(madeOnText(set())).toBeNull();
+    expect(madeOnText(set({ made_on: claims("my-air") }))).toBeNull();
+    expect(madeOnText(set({ made_on: gave("my-air"), editable: false }))).toBe(
+      "Made on my-air. Change it there.",
+    );
+    expect(madeOnText(set({ made_on: claims(""), editable: false }))).toBe(
+      "Made on another computer. Change it there.",
     );
   });
 
@@ -121,7 +152,10 @@ describe("key sets in words", () => {
     );
     expect(faultText("vault")).toBe("The OS credential store didn’t allow this change.");
     expect(faultText("not_yours")).toBe(
-      "Only the computer that made this set, or your first computer, can remove it.",
+      "Only the computer that made this set, or your first computer, can change it.",
+    );
+    expect(faultText("moved")).toBe(
+      "This key set changed after this page showed it. Nothing was saved. Check it, then try again.",
     );
     expect(faultText("full")).toBe(
       "This computer keeps as many key set changes as it may. The change was not saved.",
@@ -130,40 +164,52 @@ describe("key sets in words", () => {
 
   it.each([
     [
-      { id: "s1", name: "Old keys", by: "my-air", with_maker: false },
+      { id: "s1", name: gave("Old keys"), by: gave("my-air"), how: "removed" as const },
       "Old keys",
       'The key set "Old keys" was removed on my-air. Its keys are still stored here.',
       'Delete the keys of "Old keys" from this computer',
     ],
     [
-      { id: "s1", name: "Old keys", by: null, with_maker: false },
+      { id: "s1", name: gave("Old keys"), by: null, how: "removed" as const },
       "Old keys",
       'The key set "Old keys" was removed on another computer. Its keys are still stored here.',
       'Delete the keys of "Old keys" from this computer',
     ],
     [
-      { id: "s1", name: null, by: "my-air", with_maker: false },
+      { id: "s1", name: null, by: gave("my-air"), how: "removed" as const },
       "A key set",
       "A key set was removed on my-air. Its keys are still stored here.",
       "Delete the keys of a removed key set from this computer",
     ],
     [
-      { id: "s1", name: "Old keys", by: null, with_maker: true },
+      { id: "s1", name: gave("Old keys"), by: null, how: "with_maker" as const },
       "Old keys",
       'The computer that made the key set "Old keys" is no longer in your group, so the set ended. Its keys are still stored here.',
       'Delete the keys of "Old keys" from this computer',
     ],
     [
-      { id: "s1", name: null, by: null, with_maker: true },
+      { id: "s1", name: null, by: null, how: "with_maker" as const },
       "A key set",
       "The computer that made this key set is no longer in your group, so the set ended. Its keys are still stored here.",
       "Delete the keys of a removed key set from this computer",
     ],
     [
-      { id: "s1", name: null, by: null, with_maker: false },
+      { id: "s1", name: null, by: null, how: "removed" as const },
       "A key set",
       "A key set was removed on another computer. Its keys are still stored here.",
       "Delete the keys of a removed key set from this computer",
+    ],
+    [
+      { id: "s1", name: claims("Work"), by: claims("my-air"), how: "removed" as const },
+      "“Work” (named on another computer)",
+      'The key set "“Work” (named on another computer)" was removed on “my-air” (calls itself so). Its keys are still stored here.',
+      'Delete the keys of "“Work” (named on another computer)" from this computer',
+    ],
+    [
+      { id: "s1", name: gave("Old keys"), by: null, how: "old" as const },
+      "Old keys",
+      "This key set is from an older ro. Make it again. Its old keys are still stored here.",
+      'Delete the keys of "Old keys" from this computer',
     ],
   ])("says a set removed elsewhere still has keys here: %o", (given, title, line, label) => {
     expect(removedWords(given)).toEqual({ title, line, label });

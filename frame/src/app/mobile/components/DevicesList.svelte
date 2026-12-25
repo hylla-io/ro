@@ -13,6 +13,7 @@
   import { copy } from "../copy";
   import { hostOf, relativeTime, titleOf } from "../model/format";
   import { arrowMove } from "../model/keyboard";
+  import { spokenName } from "../model/names";
   import { FIRST_REMOTE_TABS, isStale, remoteTabsBySpace, seenAt } from "../model/spaces";
   import TabMark from "./TabMark.svelte";
 
@@ -48,6 +49,7 @@
         : SmartPhone01Icon;
   /** The Mac this device is linked to keeps the rooms. */
   const keeper = $derived(app.state.sync.macName);
+  const said = (name: string) => spokenName(name, app.state.sync.household);
 
   /** "Seen 2 min ago", or "Last synced 1 hr ago" once a device is out of date. */
   function seen(at: number | null, stale: boolean): string {
@@ -81,10 +83,11 @@
   {:else if devices.length === 0}
     <p class="explain">{copy.noDevicesYet}</p>
   {:else}
-    {#if keeper}<p class="explain">{copy.keepsRooms(keeper)}</p>{/if}
+    {#if keeper}<p class="explain">{copy.keepsRooms(said(keeper))}</p>{/if}
     <ul class="list">
       {#each devices as device, index (device.id)}
         {@const groups = remoteTabsBySpace(device, app.library, app.library.currentSpaceId)}
+        {@const name = said(device.name)}
         {@const open = !app.folded[device.id]}
         {@const at = seenAt(device, app.library)}
         {@const stale = isStale(at, now)}
@@ -100,7 +103,7 @@
               onkeydown={keydown}
             >
               <Icon icon={kindIcon(device.kind)} size={18} />
-              <span class="name">{device.name}</span>
+              <span class="name">{name}</span>
               <span class="seen">{when}</span>
               <Icon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={14} />
             </button>
@@ -112,7 +115,7 @@
                 {@const all = whole.has(key)}
                 {@const rows = all ? group.tabs : group.tabs.slice(0, FIRST_REMOTE_TABS)}
                 <h4>{group.name}</h4>
-                <ul class="tabs" aria-label={copy.spaceOnDevice(group.name, device.name)}>
+                <ul class="tabs" aria-label={copy.spaceOnDevice(group.name, name)}>
                   {#each rows as tab, row (`${row}:${tab.url}`)}
                     {@const title = titleOf(tab, copy.untitled)}
                     <li>
@@ -120,7 +123,7 @@
                         type="button"
                         class="remote"
                         data-front={tab.active}
-                        aria-label={copy.openOnDevice(title, device.name)}
+                        aria-label={copy.openOnDevice(title, name)}
                         onclick={() => void app.openRemote(tab.url, tab.title)}
                         onkeydown={keydown}
                       >
@@ -139,8 +142,8 @@
                         class="more"
                         aria-expanded={all}
                         aria-label={all
-                          ? copy.showFewerIn(group.name, device.name)
-                          : copy.showAllIn(group.tabs.length, group.name, device.name)}
+                          ? copy.showFewerIn(group.name, name)
+                          : copy.showAllIn(group.tabs.length, group.name, name)}
                         onclick={() => (all ? whole.delete(key) : whole.add(key))}
                         onkeydown={keydown}
                       >

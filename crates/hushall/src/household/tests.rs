@@ -10,6 +10,7 @@ use crate::testkit::{at, id, signer, Kit};
 use crate::{Hlc, PublicKey, Root, Thing};
 
 mod authority;
+mod one_writer;
 mod property;
 
 fn kit() -> Kit {
@@ -28,9 +29,9 @@ fn ids(names: &[&str]) -> BTreeSet<DeviceId> {
     names.iter().map(|name| id(name)).collect()
 }
 
-/// A record the device named `by` signs, whatever it says.
+/// A record the device named `by` signs, its choices under its own name.
 fn by(name: &str, key: Key, value: Value, wall_ms: u64) -> Record {
-    kit().signed(key, value, at(wall_ms, 0, name))
+    kit().signed(kit().mine(name, key), value, at(wall_ms, 0, name))
 }
 
 fn refused(household: &mut Household, record: Record) -> Option<Refused> {
@@ -230,7 +231,13 @@ fn only_the_first_computer_writes_membership() {
         .is_ok());
     assert!(!air.is_member(&id("my-air")));
     assert_eq!(
-        air.write(&id("my-air"), &mut hlc, 31, Key::Usual, json!([])),
+        air.write(
+            &id("my-air"),
+            &mut hlc,
+            31,
+            Key::Usual.own(&id("my-air")),
+            json!([])
+        ),
         Err(Refused::WriterRemoved)
     );
 }
@@ -262,6 +269,7 @@ fn a_forged_or_replayed_record_is_refused() {
     // A record whose writer's id is no key cannot be checked at all.
     let mut nameless = by("my-air", Key::Usual, json!([]), 20);
     nameless.at.by = DeviceId::new("studio").unwrap();
+    nameless.key = Key::Usual.own(&nameless.at.by);
     assert_eq!(refused(&mut household, nameless), Some(Refused::Unsigned));
     let mut unsigned = by("my-air", Key::Usual, json!([]), 21);
     unsigned.sig = None;
@@ -393,7 +401,7 @@ fn each_data_record_counts_only_from_who_may_write_it() {
             "a member's runner counts for its own work, and is a suggestion to the others",
             signed(
                 "my-phone",
-                Key::Runner(work.clone()),
+                Key::Runner(work.clone()).own(&id("my-phone")),
                 json!(id("my-mini").as_str()),
                 20,
             ),
@@ -430,34 +438,29 @@ fn each_data_record_counts_only_from_who_may_write_it() {
             }),
         ),
         (
-            "a send grant in another's name",
+            "a member's runner for every device's work",
             signed(
-                "my-air",
-                Key::Send {
-                    by: id("my-mini"),
-                    to: id("my-air"),
-                },
+                "my-phone",
+                Key::Runner(work.clone()),
+                json!(id("my-phone").as_str()),
+                20,
+            ),
+            Some(Refused::NotYours),
+            Box::new({
+                let work = work.clone();
+                move |h| h.assignment(&work).is_none()
+            }),
+        ),
+        (
+            "a send grant, which no build reads any more",
+            signed(
+                "my-mini",
+                Key::parse(&format!("send/{}/{}", id("my-mini"), id("my-air"))).unwrap(),
                 json!(true),
                 20,
             ),
             Some(Refused::NotYours),
-            Box::new(|h| !h.sends(&id("my-mini"), &id("my-air"))),
-        ),
-        (
-            "a send grant by its sender",
-            signed(
-                "my-mini",
-                Key::Send {
-                    by: id("my-mini"),
-                    to: id("my-air"),
-                },
-                json!(true),
-                20,
-            ),
-            None,
-            Box::new(|h| {
-                h.sends(&id("my-mini"), &id("my-air")) && !h.sends(&id("my-air"), &id("my-mini"))
-            }),
+            Box::new(|h| h.records().all(|r| !r.key.to_string().starts_with("send"))),
         ),
         (
             "the first computer names who keeps the rooms",
@@ -478,14 +481,14 @@ fn each_data_record_counts_only_from_who_may_write_it() {
                 json!(id("my-air").as_str()),
                 99,
             ),
-            None,
+            Some(Refused::NotYours),
             library_runner("my-mac"),
         ),
         (
-            "a computer hands the rooms to another: it does not count",
+            "a computer hands the rooms to another for itself: it does not count",
             signed(
                 "my-air",
-                Key::Runner(library.clone()),
+                Key::Runner(library.clone()).own(&id("my-air")),
                 json!(id("my-mini").as_str()),
                 99,
             ),

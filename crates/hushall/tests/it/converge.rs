@@ -67,7 +67,7 @@ fn random_edit(
         order.truncate(rng.below(computers.len() as u64 + 1) as usize);
         Value::Array(order)
     };
-    match rng.below(5) {
+    let (key, value) = match rng.below(5) {
         0 => (
             Key::Runner(thing),
             json!(rng.pick(computers).unwrap().as_str()),
@@ -92,7 +92,15 @@ fn random_edit(
             },
             json!(rng.chance(500)),
         ),
-    }
+    };
+    // Studio, the first computer, chooses for all; the others for
+    // themselves.
+    let key = if *me == id("studio") {
+        key
+    } else {
+        key.own(me)
+    };
+    (key, value)
 }
 
 /// What a device would show, for comparing devices.

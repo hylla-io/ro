@@ -40,21 +40,9 @@ impl Book {
         )
     }
 
-    /// my-mac names the room's computer and fallback, and lets its work go
-    /// to each computer it names, as choosing them in the editor does.
+    /// my-mac, the first computer, names the room's computer and fallback.
     fn room(&mut self, runner: &str, fallback: Value) -> &mut Self {
         let thing = room_work("work").unwrap();
-        let mut named = vec![id(runner)];
-        if let Some(order) = fallback.get("order").and_then(Value::as_array) {
-            named.extend(
-                order
-                    .iter()
-                    .filter_map(|each| DeviceId::new(each.as_str()?).ok()),
-            );
-        }
-        for to in named.into_iter().filter(|to| *to != id("mac")) {
-            self.put("mac", Key::Send { by: id("mac"), to }, json!(true));
-        }
         self.put(
             "mac",
             Key::Runner(thing.clone()),
@@ -264,7 +252,7 @@ fn the_computers_follow_the_usual_order_then_this_one_then_by_name() {
         "a phone is no computer"
     );
     // Another computer's usual order is not this one's.
-    book.put("air", Key::Usual, ids(&["mini", "air"]));
+    book.put("air", Key::Usual.own(&id("air")), ids(&["mini", "air"]));
     assert_eq!(names(&book)[0].0, "my-mac");
     book.put("mac", Key::Usual, ids(&["mini", "air"]));
     assert_eq!(
@@ -308,6 +296,7 @@ fn phones_read_where_rooms_run_by_name_and_nothing_with_one_computer() {
             order: vec!["my-mini".into(), "my-mac".into()],
             keys: None,
             keys_on: Vec::new(),
+            claimed: vec!["my-air".into(), "my-mini".into()],
         }],
         "a room no computer is named for is left out"
     );
@@ -466,7 +455,9 @@ mod edits {
     }
 
     /// Naming a computer for a room lets that room's work go there, and
-    /// ends with the choice: it opens no other room and no usual order.
+    /// ends with the choice. A room that falls back to the usual order may
+    /// send its work to the computers this computer put in that order; a
+    /// room with no choice, to none.
     #[test]
     fn a_rooms_choice_lets_its_own_work_go_and_ends_with_it() {
         let (sidecar, own) = two();
@@ -488,8 +479,9 @@ mod edits {
             )
             .unwrap();
         };
+        assert!(!goes("study"), "an order alone is no consent");
         usual("study");
-        assert!(!goes("study"), "an order is no consent");
+        assert!(goes("study"), "the room uses the order");
         set_room(
             &sidecar,
             &me(),
@@ -499,12 +491,17 @@ mod edits {
             &clock,
         )
         .unwrap();
-        assert!(goes("work") && !goes("study"));
-        assert!(overview_now(&sidecar).sends.is_empty(), "no grant is left");
-        usual("work");
+        assert!(goes("work") && !goes("play"));
+        set_room(
+            &sidecar,
+            &me(),
+            "work",
+            own.as_str(),
+            Fallback::None,
+            &clock,
+        )
+        .unwrap();
         assert!(!goes("work"), "taken back with the choice");
-        set_sends(&sidecar, &me(), air.as_str(), true, &clock).unwrap();
-        assert!(goes("work") && goes("study"), "said for every room");
     }
 
     fn overview_now(sidecar: &Sidecar) -> Overview {
@@ -514,8 +511,9 @@ mod edits {
 
 /// Another computer's runner for a room is never where this computer's work
 /// goes: it is a suggestion, shown, used only once this computer writes it.
-/// A grant from the runner alone is not enough: this computer must let its
-/// work go there too.
+/// The first computer's choice counts, but sends this computer's work
+/// nowhere until its person takes it; and once the first computer replaced
+/// what this one chose, that older choice sends nothing.
 #[test]
 fn another_computers_choice_for_a_room_is_a_suggestion_until_taken_here() {
     let thing = room_work("work").unwrap();
@@ -523,8 +521,16 @@ fn another_computers_choice_for_a_room_is_a_suggestion_until_taken_here() {
     // my-air names itself for the room, with a fallback of its own, and
     // lets my-mac start work on it.
     book.grant("air", "mac")
-        .put("air", Key::Runner(thing.clone()), json!(id("air").as_str()))
-        .put("air", Key::Fallback(thing.clone()), json!("none"));
+        .put(
+            "air",
+            Key::Runner(thing.clone()).own(&id("air")),
+            json!(id("air").as_str()),
+        )
+        .put(
+            "air",
+            Key::Fallback(thing.clone()).own(&id("air")),
+            json!("none"),
+        );
     let heard = [Heard {
         id: id("air"),
         last: Some(990),
@@ -555,35 +561,44 @@ fn another_computers_choice_for_a_room_is_a_suggestion_until_taken_here() {
         last: Some(990),
         answered: true,
     }];
-    let on_mini = Overview::from_parts(
-        first.household.clone(),
-        id("mini"),
-        &me(),
-        &heard_on_mini,
-        1_000,
-    );
+    let on_mini = |book: &Book| {
+        Overview::from_parts(
+            book.household.clone(),
+            id("mini"),
+            &me(),
+            &heard_on_mini,
+            1_000,
+        )
+    };
+    let not_sent = WorkNow::Nobody {
+        tried: vec![(id("air"), Unavailable::NotSent)],
+        waits: true,
+    };
+    let read = on_mini(&first);
+    assert_eq!(read.room("work").1, not_sent);
+    let suggested = read.suggestion("work").unwrap();
     assert_eq!(
-        on_mini.room("work").1,
-        WorkNow::Nobody {
-            tried: vec![(id("air"), Unavailable::NotSent)],
-            waits: true,
-        }
+        (suggested.by, suggested.assignment.runner),
+        (id("mac"), id("air"))
     );
-    first.put(
-        "mini",
-        Key::Send {
-            by: id("mini"),
-            to: id("air"),
-        },
-        json!(true),
-    );
-    let on_mini = Overview::from_parts(first.household, id("mini"), &me(), &heard_on_mini, 1_000);
+    for key in [Key::Runner(thing.clone()), Key::Fallback(thing.clone())] {
+        let value = match &key {
+            Key::Runner(_) => json!(id("air").as_str()),
+            _ => json!("none"),
+        };
+        first.put("mini", key.own(&id("mini")), value);
+    }
+    let read = on_mini(&first);
     assert_eq!(
-        on_mini.room("work").1,
+        read.room("work").1,
         WorkNow::On {
             device: id("air"),
             passed: vec![],
         }
     );
-    assert!(on_mini.sends.contains(&id("air")));
+    assert!(read.suggestion("work").is_none(), "taken");
+    first
+        .put("mac", Key::Runner(thing.clone()), json!(id("air").as_str()))
+        .put("mac", Key::Fallback(thing), json!("none"));
+    assert_eq!(on_mini(&first).room("work").1, not_sent, "replaced");
 }

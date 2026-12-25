@@ -1,3 +1,4 @@
+import { claims, gave } from "$shared/lib/tests/names";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
@@ -54,6 +55,7 @@ const native = vi.hoisted(() => ({
   rename: vi.fn(),
   joinStart: vi.fn(),
   joinState: vi.fn(),
+  joinAgree: vi.fn<(id: string, agreed: string[]) => Promise<boolean>>(),
   joinCancel: vi.fn(async (_id: string) => true),
 }));
 
@@ -76,6 +78,7 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncSetName: native.rename,
     syncJoinStart: native.joinStart,
     syncJoinState: native.joinState,
+    syncJoinAgree: native.joinAgree,
     syncJoinCancel: native.joinCancel,
     agentWorkStatus: async () => ({ computers: [], failed: false, full: false }),
     syncRooms: native.rooms,
@@ -92,10 +95,9 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     devices: [
       {
         id: "dev-iphone",
-        name: "iPhone",
+        name: gave("iPhone"),
         kind: null,
         last_seen: Math.floor(Date.now() / 1000) - 300,
-        vouched: true,
         local_only: false,
       },
     ],
@@ -105,7 +107,6 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     careful_deletes: false,
     hosts: true,
     keeper: null,
-    keeper_vouched: true,
     no_first: false,
     first_answer: "settled",
     own_rooms: false,
@@ -278,10 +279,9 @@ test("a device that asks shows its code in the dialog, and Allow links it", asyn
         ...status().devices,
         {
           id: "dev-ipad",
-          name: "iPad",
+          name: gave("iPad"),
           kind: null,
           last_seen: null,
-          vouched: true,
           local_only: false,
         },
       ],
@@ -396,10 +396,9 @@ test("the page lists each device that asks, with Allow and Don't allow", async (
         ...status().devices,
         {
           id: "dev-ipad",
-          name: "iPad",
+          name: gave("iPad"),
           kind: null,
           last_seen: null,
-          vouched: true,
           local_only: false,
         },
       ],
@@ -416,10 +415,9 @@ test("the page lists each device that asks, with Allow and Don't allow", async (
         ...status().devices,
         {
           id: "dev-ipad",
-          name: "iPad",
+          name: gave("iPad"),
           kind: null,
           last_seen: null,
-          vouched: true,
           local_only: false,
         },
       ],
@@ -605,18 +603,16 @@ test("linked devices show the names their people chose, with their kind", async 
       devices: [
         {
           id: "dev-ipad",
-          name: "Sofa",
+          name: gave("Sofa"),
           kind: "ipad",
           last_seen: Math.floor(Date.now() / 1000) - 300,
-          vouched: true,
           local_only: false,
         },
         {
           id: "dev-iphone",
-          name: "Sofa",
+          name: gave("Sofa"),
           kind: "iphone",
           last_seen: null,
-          vouched: true,
           local_only: false,
         },
       ],
@@ -726,7 +722,7 @@ test("Join with a link: paste, see the code, and a join announces itself and clo
   await expect.element(dialog.getByRole("button", { name: "Join", exact: true })).toBeDisabled();
   await userEvent.keyboard(LINK);
   await userEvent.keyboard("{Enter}");
-  expect(native.joinStart).toHaveBeenCalledWith(LINK, false);
+  expect(native.joinStart).toHaveBeenCalledWith(LINK, []);
   const intro = dialog.getByText(
     "Check that your other computer shows the same code. Then allow this computer there.",
   );
@@ -736,7 +732,7 @@ test("Join with a link: paste, see the code, and a join announces itself and clo
     .element(dialog.getByRole("status"))
     .toHaveTextContent("Waiting for the other computer…");
 
-  native.joinState.mockResolvedValue({ state: "joined", name: "Studio" });
+  native.joinState.mockResolvedValue({ state: "joined", name: gave("Studio") });
   await expect.element(page.getByRole("dialog"), { timeout: 4000 }).not.toBeInTheDocument();
   expect(native.joinState).toHaveBeenCalledWith("join-1");
   expect(notices.notice()?.text).toBe("This computer joined Studio.");
@@ -757,7 +753,7 @@ test("a join without a name says so plainly", async () => {
 });
 
 test("an older ro on the other computer, or a no, says so", async () => {
-  native.joinState.mockResolvedValue({ state: "old_version", name: "Studio" });
+  native.joinState.mockResolvedValue({ state: "old_version", name: gave("Studio") });
   await render(SyncPage);
   await joinButton().click();
   await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
@@ -803,7 +799,7 @@ test("Cancel while the code shows withdraws the request", async () => {
 });
 
 test("the clock notice, and who keeps the rooms, show in words", async () => {
-  native.status.mockResolvedValue(status({ clock_off_minutes: 7, keeper: "Studio" }));
+  native.status.mockResolvedValue(status({ clock_off_minutes: 7, keeper: gave("Studio") }));
   await render(SyncPage);
   await expect
     .element(
@@ -836,18 +832,16 @@ test("linked devices: a computer, and a device heard from just now reads Awake",
       devices: [
         {
           id: "dev-air",
-          name: "Air",
+          name: gave("Air"),
           kind: "windows",
           last_seen: minutesAgo(1),
-          vouched: true,
           local_only: false,
         },
         {
           id: "dev-iphone",
-          name: "iPhone",
+          name: gave("iPhone"),
           kind: "iphone",
           last_seen: minutesAgo(5),
-          vouched: true,
           local_only: false,
         },
       ],
@@ -860,13 +854,12 @@ test("linked devices: a computer, and a device heard from just now reads Awake",
 
 const other = (overrides: Partial<SyncOther> = {}): SyncOther => ({
   id: "o-1",
-  name: "my-studio",
+  name: gave("my-studio"),
   kind: "mac",
   state: "away",
   last_seen: null,
   via: null,
   first: false,
-  vouched: true,
   ...overrides,
 });
 
@@ -875,13 +868,19 @@ test("devices linked elsewhere say how they stand, and Remove takes them off eve
     status({
       devices: [],
       others: [
-        other({ id: "o-1", name: "Studio", state: "awake", last_seen: minutesAgo(1) }),
-        other({ id: "o-2", name: "Air", state: "away", last_seen: minutesAgo(5) }),
+        other({ id: "o-1", name: gave("Studio"), state: "awake", last_seen: minutesAgo(1) }),
+        other({ id: "o-2", name: gave("Air"), state: "away", last_seen: minutesAgo(5) }),
         other({ id: "o-3", name: null, kind: "linux" }),
-        other({ id: "o-4", name: "Den", kind: "windows", state: "refused" }),
-        other({ id: "o-5", name: "Loft", state: "sync_off" }),
-        other({ id: "o-6", name: "Sofa", kind: "ipad", state: "through", via: "Studio" }),
-        other({ id: "o-7", name: "Attic", state: "outdated" }),
+        other({ id: "o-4", name: gave("Den"), kind: "windows", state: "removed" }),
+        other({ id: "o-5", name: gave("Loft"), state: "sync_off" }),
+        other({
+          id: "o-6",
+          name: gave("Sofa"),
+          kind: "ipad",
+          state: "through",
+          via: gave("Studio"),
+        }),
+        other({ id: "o-7", name: gave("Attic"), state: "outdated" }),
       ],
     }),
   );
@@ -920,10 +919,9 @@ test("Remove asks with the device's name, and Cancel removes nothing", async () 
       devices: [
         {
           id: "dev-air",
-          name: "my-air",
+          name: gave("my-air"),
           kind: "mac",
           last_seen: minutesAgo(1),
-          vouched: true,
           local_only: false,
         },
       ],
@@ -979,14 +977,26 @@ test("each answer to a removal is said in words", async () => {
 const joined = (overrides: Partial<SyncStatus> = {}) =>
   status({
     first: false,
-    first_name: "my-mac",
+    first_name: gave("my-mac"),
     hosts: false,
-    keeper: "my-mac",
+    keeper: gave("my-mac"),
     computer: { name: "my-air", chosen: true, kind: "mac" },
     devices: [],
     others: [
-      other({ id: "o-mac", name: "my-mac", state: "awake", last_seen: minutesAgo(1), first: true }),
-      other({ id: "o-phone", name: "my-phone", kind: "iphone", state: "through", via: "my-mac" }),
+      other({
+        id: "o-mac",
+        name: gave("my-mac"),
+        state: "awake",
+        last_seen: minutesAgo(1),
+        first: true,
+      }),
+      other({
+        id: "o-phone",
+        name: gave("my-phone"),
+        kind: "iphone",
+        state: "through",
+        via: gave("my-mac"),
+      }),
     ],
     ...overrides,
   });
@@ -1091,10 +1101,9 @@ test("a device linked here stops syncing here, at once, after one question", asy
       devices: [
         {
           id: "dev-pad",
-          name: "my-pad",
+          name: gave("my-pad"),
           kind: "ipad",
           last_seen: minutesAgo(1),
-          vouched: true,
           local_only: false,
         },
       ],
@@ -1125,10 +1134,9 @@ test("a device linked to this computer only says how to use it with the others",
       devices: [
         {
           id: "dev-pad",
-          name: "my-pad",
+          name: gave("my-pad"),
           kind: "ipad",
           last_seen: null,
-          vouched: true,
           local_only: true,
         },
       ],
@@ -1161,10 +1169,9 @@ test("a stop that fails says so in the dialog", async () => {
       devices: [
         {
           id: "dev-pad",
-          name: "my-pad",
+          name: gave("my-pad"),
           kind: "ipad",
           last_seen: null,
-          vouched: true,
           local_only: false,
         },
       ],
@@ -1182,7 +1189,7 @@ test("a stop that fails says so in the dialog", async () => {
 
 test("a link the first computer must make is refused in words", async () => {
   native.start.mockResolvedValue({ kind: "refused", reason: "not_first" } satisfies SyncLinkStart);
-  native.status.mockResolvedValue(status({ first_name: "my-mac" }));
+  native.status.mockResolvedValue(status({ first_name: gave("my-mac") }));
   await render(SyncPage);
   await linkButton().click();
   await page.getByRole("button", { name: "Show code" }).click();
@@ -1222,8 +1229,7 @@ const dayText = (seconds: number, withYear = false) =>
 
 const gone = (overrides: Partial<SyncGone> = {}): SyncGone => ({
   id: "g-1",
-  name: "my-air",
-  vouched: true,
+  name: gave("my-air"),
   kind: "mac",
   left: true,
   at: day(new Date().getFullYear(), 3, 2),
@@ -1237,9 +1243,9 @@ test("devices that left or were removed are a plain list, in words, with no butt
   native.status.mockResolvedValue(
     status({
       gone: [
-        gone({ id: "g-1", name: "my-air", left: true, at: march }),
-        gone({ id: "g-2", name: "my-phone", vouched: false, kind: "iphone", left: false, at: old }),
-        gone({ id: "g-3", name: "Box", kind: null, left: false, at: null }),
+        gone({ id: "g-1", name: gave("my-air"), left: true, at: march }),
+        gone({ id: "g-2", name: claims("my-phone"), kind: "iphone", left: false, at: old }),
+        gone({ id: "g-3", name: gave("Box"), kind: null, left: false, at: null }),
         gone({ id: "g-4", name: null, kind: "ipad", left: true, at: null }),
       ],
     }),
@@ -1303,7 +1309,7 @@ const START_OVER_OTHER =
 
 test("on a computer that follows another's rooms, Start over says the rooms stay", async () => {
   native.status.mockResolvedValue(joined());
-  native.rooms.mockResolvedValue({ ...noRooms(), offered: true, on: true, keeper: "my-mac" });
+  native.rooms.mockResolvedValue({ ...noRooms(), offered: true, on: true, keeper: gave("my-mac") });
   await render(SyncPage);
   await page.getByRole("button", { name: "Start over" }).click();
   await expect
@@ -1315,7 +1321,12 @@ test("on a computer that follows another's rooms, Start over says the rooms stay
 
 test("a computer that only could follow, or does not, hears no word about rooms", async () => {
   native.status.mockResolvedValue(joined());
-  native.rooms.mockResolvedValue({ ...noRooms(), offered: true, on: false, keeper: "my-mac" });
+  native.rooms.mockResolvedValue({
+    ...noRooms(),
+    offered: true,
+    on: false,
+    keeper: gave("my-mac"),
+  });
   await render(SyncPage);
   await page.getByRole("button", { name: "Start over" }).click();
   await expect
@@ -1350,7 +1361,7 @@ test("computers with no first computer are told, in words, how to make one", asy
       no_first: true,
       first: false,
       devices: [],
-      others: [other({ id: "o-1", name: "my-air", kind: "mac", state: "awake" })],
+      others: [other({ id: "o-1", name: gave("my-air"), kind: "mac", state: "awake" })],
     }),
   );
   await render(SyncPage);
@@ -1371,12 +1382,8 @@ test("a name a device gave itself is said as its claim, also for the computer th
   native.status.mockResolvedValue(
     status({
       devices: [],
-      keeper: "Studio",
-      keeper_vouched: false,
-      others: [
-        other({ id: "o-1", name: "Den", vouched: false }),
-        other({ id: "o-2", name: "Loft", vouched: true }),
-      ],
+      keeper: claims("Studio"),
+      others: [other({ id: "o-1", name: claims("Den") }), other({ id: "o-2", name: gave("Loft") })],
     }),
   );
   await render(SyncPage);
@@ -1385,7 +1392,7 @@ test("a name a device gave itself is said as its claim, also for the computer th
   await expect
     .element(
       page.getByText(
-        "The computer that calls itself “Studio” keeps your rooms. Your phones and tablets get rooms and tabs from it.",
+        "“Studio” (calls itself so) keeps your rooms. Your phones and tablets get rooms and tabs from it.",
       ),
     )
     .toBeVisible();
@@ -1397,14 +1404,13 @@ test("Remove says when the device last synced, or that it never did", async () =
       devices: [
         {
           id: "dev-air",
-          name: "my-air",
+          name: gave("my-air"),
           kind: "mac",
           last_seen: minutesAgo(5),
-          vouched: true,
           local_only: false,
         },
       ],
-      others: [other({ id: "o-4", name: "Den", kind: "windows" })],
+      others: [other({ id: "o-4", name: gave("Den"), kind: "windows" })],
     }),
   );
   await render(SyncPage);
@@ -1426,29 +1432,32 @@ test("Remove says when the device last synced, or that it never did", async () =
 test("two devices that show one name are told apart, in the list and in the question", async () => {
   const phone = {
     id: "dev-old",
-    name: "my-phone",
+    name: gave("my-phone"),
     kind: "iphone",
     last_seen: minutesAgo(5),
-    vouched: true,
     local_only: false,
   };
-  const renamed = { ...phone, id: "dev-new", kind: "ipad", last_seen: null, vouched: false };
+  const renamed = {
+    ...phone,
+    id: "dev-new",
+    name: claims("my-phone"),
+    kind: "ipad",
+    last_seen: null,
+  };
   native.status.mockResolvedValue(status({ devices: [phone, renamed] }));
   await render(SyncPage);
   await expect.element(page.getByRole("heading", { name: "my-phone", exact: true })).toBeVisible();
   await expect
     .element(page.getByRole("heading", { name: "calls itself “my-phone”" }))
     .toBeVisible();
-  await page
-    .getByRole("button", { name: "Remove the device that calls itself “my-phone”" })
-    .click();
+  await page.getByRole("button", { name: "Remove “my-phone” (calls itself so)" }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Remove the device that calls itself “my-phone”?",
+    name: "Remove “my-phone” (calls itself so)?",
   });
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(
-      "iPad · my-phone has never synced. It stops syncing with every device of yours. To add it again, link it again.",
+      "iPad · “my-phone” (calls itself so) has never synced. It stops syncing with every device of yours. To add it again, link it again.",
     );
   native.remove.mockResolvedValueOnce({ kind: "done" });
   await dialog.getByRole("button", { name: "Remove" }).click();
@@ -1478,7 +1487,7 @@ test.each([
 test("joining while in a group says to leave it first, with no way through", async () => {
   native.joinStart.mockResolvedValueOnce({
     kind: "leave_first",
-    first_name: "my-mac",
+    first_name: gave("my-mac"),
     leaving: false,
   });
   await render(SyncPage);
@@ -1503,10 +1512,9 @@ test("a phone that asks to link names the device of its kind already here, and w
       devices: [
         {
           id: "dev-pad",
-          name: "my-pad",
+          name: gave("my-pad"),
           kind: "ipad",
           last_seen: minutesAgo(5),
-          vouched: true,
           local_only: false,
         },
       ],
@@ -1531,9 +1539,9 @@ test("a phone of a kind not here yet gets no such line", async () => {
 const endsGroup: SyncJoinStart = {
   kind: "ends_group",
   devices: [
-    { name: "my-pad", kind: "ipad" },
-    { name: "my-air", kind: "mac" },
-    { name: null, kind: null },
+    { id: "o-pad", name: gave("my-pad"), kind: "ipad" },
+    { id: "o-air", name: claims("my-air"), kind: "mac" },
+    { id: "o-new", name: null, kind: null },
   ],
 };
 
@@ -1545,13 +1553,13 @@ test("joining from the first computer of a group asks first, and Cancel sends no
   await userEvent.keyboard("{Enter}");
   await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
   await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
-  expect(native.joinStart).toHaveBeenCalledWith(LINK, false);
+  expect(native.joinStart).toHaveBeenCalledWith(LINK, []);
   const dialog = page.getByRole("dialog", { name: "Join and end your group?" });
   await expect.element(dialog).toBeVisible();
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(
-      "This ends your group: my-pad, my-air, and a device stop syncing with this computer. They must be added again on the computer you join.",
+      "This ends your group: my-pad, “my-air” (calls itself so), and a device stop syncing with this computer. They must be added again on the computer you join.",
     );
   const cancel = dialog.getByRole("button", { name: "Cancel" });
   await expect.element(cancel).toHaveFocus();
@@ -1568,7 +1576,7 @@ test("joining from the first computer of a group asks first, and Cancel sends no
 test("agreeing to end the group joins as usual", async () => {
   native.joinStart.mockResolvedValueOnce({
     kind: "ends_group",
-    devices: [{ name: "my-pad", kind: "ipad" }],
+    devices: [{ id: "o-pad", name: gave("my-pad"), kind: "ipad" }],
   });
   await render(SyncPage);
   await joinButton().click();
@@ -1585,6 +1593,76 @@ test("agreeing to end the group joins as usual", async () => {
   const confirm = dialog.getByRole("button", { name: "Join and end the group" });
   await expect.element(confirm).toHaveFocus();
   await userEvent.keyboard("{Enter}");
-  expect(native.joinStart).toHaveBeenLastCalledWith(LINK, true);
+  expect(native.joinStart).toHaveBeenLastCalledWith(LINK, ["o-pad"]);
   await expect.element(page.getByLabelText("Code 4 7 2 9 1 5")).toBeVisible();
+});
+
+test("a group that changed while the request waits is asked about again before anything ends", async () => {
+  native.joinState.mockResolvedValue({
+    state: "ends_group",
+    devices: [
+      { id: "o-pad", name: gave("my-pad"), kind: "ipad" },
+      { id: "o-new", name: claims("my-air"), kind: "mac" },
+    ],
+  } satisfies SyncJoinState);
+  native.joinAgree.mockResolvedValue(true);
+  await render(SyncPage);
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Join and end your group?" });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      "This ends your group: my-pad and “my-air” (calls itself so) stop syncing with this computer. They must be added again on the computer you join.",
+    );
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("Your group changed since you agreed. Check the devices again.");
+  await expect.element(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  expect(native.joinAgree).not.toHaveBeenCalled();
+  native.joinState.mockResolvedValue({ state: "waiting" } satisfies SyncJoinState);
+  await dialog.getByRole("button", { name: "Join and end the group" }).click();
+  expect(native.joinAgree).toHaveBeenCalledWith("join-1", ["o-pad", "o-new"]);
+  await expect.element(page.getByLabelText("Code 4 7 2 9 1 5")).toBeVisible();
+  // Closing now still withdraws the request.
+  native.joinCancel.mockClear();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => native.joinCancel.mock.calls).toEqual([["join-1"]]);
+});
+
+test("the question before syncing stops here marks a name the device gave itself", async () => {
+  native.status.mockResolvedValue(
+    joined({
+      devices: [
+        {
+          id: "dev-pad",
+          name: claims("my-pad"),
+          kind: "ipad",
+          last_seen: null,
+          local_only: false,
+        },
+      ],
+    }),
+  );
+  await render(SyncPage);
+  const name = "“my-pad” (calls itself so)";
+  await page.getByRole("button", { name: `Stop syncing here with ${name}` }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: `Stop syncing with ${name} here?` }))
+    .toHaveAccessibleDescription(
+      `${name} stops syncing with this computer now. It stays in your group.`,
+    );
+});
+
+test("a computer that turned this one away without its first computer's word only could not sync", async () => {
+  native.status.mockResolvedValue(
+    joined({
+      others: [other({ id: "o-mac", name: gave("my-mac"), state: "not_synced", first: true })],
+    }),
+  );
+  await render(SyncPage);
+  await expect.element(page.getByText(/Could not sync with my-mac\./u)).toBeVisible();
+  await expect.element(page.getByText(/no longer lets this computer in/u)).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Leave the group" })).toBeVisible();
 });

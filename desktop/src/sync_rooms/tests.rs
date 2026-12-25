@@ -143,7 +143,11 @@ fn rooms() -> Library {
 #[test]
 fn settings_lists_every_room_while_off_and_only_this_computers_own_while_on() {
     let rooms = rooms();
-    let off = view_of(&Following::default(), Some("my-mac".into()), Some(&rooms));
+    let off = view_of(
+        &Following::default(),
+        Some(ShownName::claimed("my-mac")),
+        Some(&rooms),
+    );
     assert!(off.offered && !off.on);
     assert_eq!(off.reach, None);
     assert_eq!(
@@ -170,7 +174,7 @@ fn settings_lists_every_room_while_off_and_only_this_computers_own_while_on() {
         reach: Reach::Unreachable,
         ..Following::default()
     };
-    let on = view_of(&following, Some("my-mac".into()), Some(&rooms));
+    let on = view_of(&following, Some(ShownName::claimed("my-mac")), Some(&rooms));
     assert!(on.on);
     assert_eq!(on.reach, Some(SyncRoomsReach::Unreachable));
     assert_eq!(on.own.len(), 1, "Desk is the keeper's now");
@@ -185,7 +189,11 @@ fn a_room_that_uses_a_named_set_names_it_before_it_is_shared() {
         name: "Work".into(),
     }]);
     rooms.spaces[0].login = Some("set_work".into());
-    let view = view_of(&Following::default(), Some("my-mac".into()), Some(&rooms));
+    let view = view_of(
+        &Following::default(),
+        Some(ShownName::claimed("my-mac")),
+        Some(&rooms),
+    );
     assert_eq!(
         view.own
             .iter()
@@ -211,10 +219,14 @@ fn pages_only_this_computer_keeps_in_the_keepers_rooms_are_counted() {
         ..Following::default()
     };
     // Desk is the keeper's: its file stays only here.
-    let view = view_of(&following, Some("my-mac".into()), Some(&rooms));
+    let view = view_of(&following, Some(ShownName::claimed("my-mac")), Some(&rooms));
     assert_eq!(view.pages_only_here, 1);
     // Off, every room is this computer's own: nothing to say.
-    let off = view_of(&Following::default(), Some("my-mac".into()), Some(&rooms));
+    let off = view_of(
+        &Following::default(),
+        Some(ShownName::claimed("my-mac")),
+        Some(&rooms),
+    );
     assert_eq!(off.pages_only_here, 0);
 }
 
@@ -264,7 +276,7 @@ fn a_new_claim_on_the_rooms_is_said_and_never_followed_by_itself() {
     let mut following = Following::default();
     following.start("studio_mac", &Library::default());
     assert!(following.on);
-    let named = |id: &str| (id == "studio_mac").then(|| "my-mac".to_owned());
+    let named = |id: &str| (id == "studio_mac").then(|| ShownName::claimed("my-mac"));
     let cases = [
         // (claimant, its name, keeper shown, claimed, claimed by, on)
         (
@@ -286,12 +298,17 @@ fn a_new_claim_on_the_rooms_is_said_and_never_followed_by_itself() {
         ("air_mac", None, Some("my-mac"), true, None, true),
     ];
     for (claimant, name, keeper, claimed, by, on) in cases {
-        let view = shown(&following, (claimant, name.map(str::to_owned)), named, None);
+        let view = shown(
+            &following,
+            (claimant, name.map(ShownName::claimed)),
+            named,
+            None,
+        );
         assert_eq!(
             (
-                view.keeper.as_deref(),
+                view.keeper.as_ref().map(|name| name.raw.as_str()),
                 view.claimed,
-                view.claimed_by.as_deref(),
+                view.claimed_by.as_ref().map(|name| name.raw.as_str()),
                 view.on
             ),
             (keeper, claimed, by, on),
@@ -301,12 +318,16 @@ fn a_new_claim_on_the_rooms_is_said_and_never_followed_by_itself() {
     // Not following: the household's keeper is offered, off.
     let view = shown(
         &Following::default(),
-        ("air_mac", Some("my-air".into())),
+        ("air_mac", Some(ShownName::claimed("my-air"))),
         named,
         None,
     );
     assert_eq!(
-        (view.keeper.as_deref(), view.claimed, view.on),
+        (
+            view.keeper.as_ref().map(|name| name.raw.as_str()),
+            view.claimed,
+            view.on
+        ),
         (Some("my-air"), false, false)
     );
 }

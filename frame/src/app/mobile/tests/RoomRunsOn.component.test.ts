@@ -51,6 +51,32 @@ test.each([
   await expect.element(page.getByText(line)).toBeVisible();
 });
 
+test("a name the Mac did not give is said as a claim", async () => {
+  await render(RoomRunsOn, {
+    runs: {
+      space: "work",
+      on: "my-air",
+      kind: "mac",
+      fallback: "order",
+      order: ["my-mac"],
+      keys: "Work keys",
+      keys_on: ["my-air"],
+      claimed: ["my-air", "Work keys"],
+    },
+  });
+  await expect.element(page.getByText("Runs on: “my-air” (calls itself so), Mac")).toBeVisible();
+  await expect
+    .element(page.getByText("If “my-air” (calls itself so) is off: Try my-mac"))
+    .toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "Keys: “Work keys” (named on another computer). Keys are on “my-air” (calls itself so) only.",
+      ),
+    )
+    .toBeVisible();
+});
+
 test("a room with each computer's own keys names no key set", async () => {
   await render(RoomRunsOn, { runs: { space: "work", on: "my-mac", fallback: "none" } });
   await expect.element(page.getByText(/^Keys:/u)).not.toBeInTheDocument();

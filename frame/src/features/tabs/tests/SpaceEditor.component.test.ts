@@ -1,3 +1,4 @@
+import { gave } from "$shared/lib/tests/names";
 import { afterEach, expect, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -50,7 +51,13 @@ vi.mock("$domain/tabs", () => ({
 const agent = vi.hoisted(() => ({
   room: vi.fn(async (_space: string) => ({
     computers: [
-      { id: "mac", name: "my-mac", kind: "mac", state: "this_computer" as const, allowed: false },
+      {
+        id: "mac",
+        name: gave("my-mac"),
+        kind: "mac",
+        state: "this_computer" as const,
+        allowed: false,
+      },
     ],
     runner: null,
     fallback: { kind: "usual" as const },

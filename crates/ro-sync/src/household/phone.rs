@@ -84,6 +84,19 @@ impl std::fmt::Debug for Seed {
     }
 }
 
+/// Bytes one [`Known`] takes in the phone's file at most: three ids and a
+/// secret, none with a character JSON escapes, a time and the field names.
+pub const MAX_KNOWN_BYTES: usize = 3 * hushall::MAX_ID_CHARS + wire::MAX_SEALED_CHARS + 96;
+/// Bytes a [`PhoneHousehold`] takes as JSON at most: every record a copy
+/// keeps and the comma after each, what it knows of its computer, one
+/// introduction for each device that may stand, and for all the rest (two
+/// ids, a key, a seed, an offset and the field names) one KiB.
+pub const MAX_PHONE_BYTES: usize = hushall::MAX_HOUSEHOLD_BYTES
+    + hushall::MAX_RECORDS
+    + hushall::MAX_PEER_BYTES
+    + hushall::MAX_MEMBERS * (MAX_KNOWN_BYTES + 1)
+    + 1024;
+
 /// One device a phone was introduced to.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Known {
@@ -361,14 +374,23 @@ fn exchange_once(
                 asked_clock = true;
                 offset = now.saturating_sub(clock_secs(clock));
             }
-            Err(SyncError::Gone { .. }) => {
-                kept.forget_known();
-                return Err(SyncError::MacFailed(410));
-            }
-            // It removed this phone: what it introduced is void.
-            Err(error @ (SyncError::Unauthorized | SyncError::MacFailed(410))) => {
-                kept.forget_known();
-                return Err(error);
+            // Turned away. Only the first computer's own signed word says
+            // this phone no longer belongs: then what it was introduced to is
+            // void. Any other refusal changes nothing here.
+            Err(
+                error @ (SyncError::Unauthorized
+                | SyncError::MacFailed(410)
+                | SyncError::Gone { .. }),
+            ) => {
+                let household = member.household();
+                if super::says_gone(household, &error, &nonce, &own)
+                    || super::hears_it_is_gone(household, &own, &link.device_id, offset, send)
+                        .map_err(|_| SyncError::Protocol)?
+                {
+                    kept.forget_known();
+                    return Err(SyncError::MacFailed(410));
+                }
+                return Err(SyncError::Unauthorized);
             }
             Err(error) => return Err(error),
         }

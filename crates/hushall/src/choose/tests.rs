@@ -36,10 +36,9 @@ fn work() -> Thing {
 
 /// The household every row starts from: Studio, Air and Cloud are
 /// computers, the iPhone asks. Studio and Air let the iPhone start work;
-/// Cloud does not. The iPhone lets its work go to all three, and Cloud to
-/// Studio and Air. The first device's usual order is Studio, Air, Cloud,
+/// Cloud does not. The first device's usual order is Studio, Air, Cloud,
 /// and "work" runs on Studio by its word; the iPhone names Studio too, so
-/// its own fallback counts for its own work. Each row then makes its own
+/// its own choice counts for its own work, and its work may go to all three. Each row then makes its own
 /// edits.
 fn base() -> (Household, Hlc) {
     // The household's first device admits the rest and runs nothing: any
@@ -47,6 +46,7 @@ fn base() -> (Household, Hlc) {
     let mut h = Kit::new("root").household("studio");
     let mut hlc = Hlc::default();
     let mut put = |h: &mut Household, me: &str, key: Key, value: Value| {
+        let key = Kit::new("root").mine(me, key);
         h.write_as(&signer(me), &mut hlc, 1000, key, ids(value))
             .unwrap();
     };
@@ -78,23 +78,6 @@ fn base() -> (Household, Hlc) {
         json!(["studio", "air", "cloud"]),
     );
     put(&mut h, "root", Key::Runner(work()), json!("studio"));
-    for (by, to) in [
-        ("iphone", "studio"),
-        ("iphone", "air"),
-        ("iphone", "cloud"),
-        ("cloud", "studio"),
-        ("cloud", "air"),
-    ] {
-        put(
-            &mut h,
-            by,
-            Key::Send {
-                by: id(by),
-                to: id(to),
-            },
-            json!(true),
-        );
-    }
     put(&mut h, "iphone", Key::Runner(work()), json!("studio"));
     (h, hlc)
 }
@@ -122,8 +105,12 @@ struct Row {
     expected: Expected,
 }
 
+fn fallback_key() -> Key {
+    Key::Fallback(work())
+}
+
 fn fallback(value: Value) -> Edit {
-    ("iphone", Key::Fallback(work()), value)
+    ("iphone", fallback_key(), value)
 }
 
 /// A removal, by the household's first device.
@@ -361,19 +348,32 @@ fn choose_follows_its_decision_table() {
             expected: Ok(("cloud", vec![("studio", Down), ("air", Down)])),
         },
         Row {
-            name: "the asker does not let its work go to the runner",
-            edits: vec![(
-                "iphone",
-                Key::Send {
-                    by: id("iphone"),
-                    to: id("studio"),
-                },
-                json!(false),
-            )],
+            name: "the first computer replaced the asker's choice: it is no consent any more",
+            edits: vec![
+                ("iphone", fallback_key(), json!({"order": ["air"]})),
+                ("root", Key::Runner(work()), json!("studio")),
+            ],
             asker: "iphone",
             needs: &[],
             live: all_up(),
-            expected: Ok(("air", vec![("studio", NotSent)])),
+            expected: Err(NoRunner::NoneAvailable {
+                tried: tried(&[("studio", NotSent), ("air", NotSent), ("cloud", NotAllowed)]),
+                waits: false,
+            }),
+        },
+        Row {
+            name: "a key the asker lacks sends the work nowhere it did not name",
+            edits: vec![
+                ("iphone", Key::Runner(work()), json!("iphone")),
+                ("iphone", fallback_key(), json!("none")),
+            ],
+            asker: "iphone",
+            needs: &["key.openai"],
+            live: all_up().into_iter().chain([("iphone", up(&[]))]).collect(),
+            expected: Err(NoRunner::NoneAvailable {
+                tried: tried(&[("iphone", Missing("key.openai".into()))]),
+                waits: true,
+            }),
         },
         Row {
             name: "naming a computer for this thing sends it this work",
@@ -507,6 +507,7 @@ fn choose_follows_its_decision_table() {
     for row in rows {
         let (mut h, mut hlc) = base();
         for (writer, key, value) in row.edits {
+            let key = Kit::new("root").mine(writer, key);
             h.write_as(&signer(writer), &mut hlc, 2000, key, ids(value))
                 .unwrap();
         }

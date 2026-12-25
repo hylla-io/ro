@@ -14,6 +14,7 @@ const native = vi.hoisted(() => ({
   enterKey:
     vi.fn<(set: string, provider: string, secret: string) => Promise<KeySetsStatus | null>>(),
   clearKey: vi.fn<(set: string, provider: string) => Promise<KeySetsStatus | null>>(),
+  useServer: vi.fn<(set: string, server: string) => Promise<KeySetsStatus | null>>(),
   deleteKeys: vi.fn<(set: string) => Promise<KeySetsStatus | null>>(),
 }));
 vi.mock("$domain/key-sets", async (original) => ({
@@ -38,6 +39,7 @@ function workKeys(overrides: Partial<KeySetView> = {}): KeySetView {
         models: ["gpt-x"],
         key_here: false,
         server_changed: false,
+        needs_yes: false,
         server_now: null,
       },
     ],
@@ -147,6 +149,7 @@ test("a key typed for a set goes to native once and never stays on the page", as
             models: ["gpt-x"],
             key_here: true,
             server_changed: false,
+            needs_yes: false,
             server_now: null,
           },
         ],
@@ -220,6 +223,7 @@ test("a key typed for a server the set no longer names says so, and can be typed
           models: ["llama"],
           key_here: false,
           server_changed: true,
+          needs_yes: false,
           server_now,
         },
       ],
@@ -245,6 +249,50 @@ test("a key typed for a server the set no longer names says so, and can be typed
   expect(native.enterKey).toHaveBeenCalledWith("s1", "compatible", SECRET);
 });
 
+test("a server named on another computer waits until this person allows it", async () => {
+  const server = (needs_yes: boolean) =>
+    workKeys({
+      providers: [
+        {
+          provider: "compatible",
+          endpoint: "https://llm.example.com:9999/v1",
+          models: ["llama"],
+          key_here: false,
+          server_changed: false,
+          needs_yes,
+          server_now: needs_yes ? "https://llm.example.com:9999" : null,
+        },
+      ],
+    });
+  native.status.mockResolvedValue(status([server(true)]));
+  native.useServer.mockResolvedValue(status([server(false)]));
+  await render(KeySetsGroup);
+  await page.getByRole("button", { name: "Providers of Work keys" }).click();
+  // The whole server, with its scheme and port, before anything goes there.
+  await expect
+    .element(
+      page.getByText(
+        "Work keys uses the server https://llm.example.com:9999. You have not allowed it on this computer. Check the address before you allow it.",
+      ),
+    )
+    .toBeVisible();
+  expect(native.useServer).not.toHaveBeenCalled();
+  const allow = page.getByRole("button", {
+    name: "Use the server https://llm.example.com:9999 for Work keys on this computer",
+  });
+  await expect.element(allow).toHaveTextContent("Use this server");
+  (allow.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(native.useServer).toHaveBeenCalledWith("s1", "https://llm.example.com:9999");
+  await expect.element(allow).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText("This computer can now use https://llm.example.com:9999."))
+    .toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: /^Enter the .* key for Work keys$/u }))
+    .toHaveFocus();
+});
+
 test("a key whose set now uses the provider's own service says the server changed", async () => {
   native.status.mockResolvedValue(
     status([
@@ -256,6 +304,7 @@ test("a key whose set now uses the provider's own service says the server change
             models: ["gpt-x"],
             key_here: false,
             server_changed: true,
+            needs_yes: false,
             server_now: null,
           },
         ],
@@ -290,13 +339,13 @@ test("a set removed on another computer keeps its keys here until Delete them", 
   native.status.mockResolvedValue(
     status([workKeys()], {
       removed_here: [
-        { id: "s9", name: "Old keys", by: "my-air" },
-        { id: "s8", name: null, by: null },
+        { id: "s9", name: "Old keys", by: "my-air", with_maker: false },
+        { id: "s8", name: null, by: null, with_maker: false },
       ],
     }),
   );
   native.deleteKeys.mockResolvedValue(
-    status([workKeys()], { removed_here: [{ id: "s8", name: null, by: null }] }),
+    status([workKeys()], { removed_here: [{ id: "s8", name: null, by: null, with_maker: false }] }),
   );
   await render(KeySetsGroup);
   await expect.element(page.getByRole("heading", { name: "Old keys" })).toBeVisible();

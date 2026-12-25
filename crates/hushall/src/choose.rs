@@ -50,7 +50,8 @@ pub enum Unavailable {
     NotHeard,
     /// It does not let the asker start work on it.
     NotAllowed,
-    /// The asker does not let its work go to it ([`crate::Key::Send`]).
+    /// The asker does not let this work go to it: it named it for the thing
+    /// nowhere and sends it no work in general ([`Household::sends_for`]).
     NotSent,
     /// It lacks something the work needs (the first one missing).
     Missing(String),
@@ -165,7 +166,7 @@ fn unavailable(
     if !household.granted(device, ask.asker) {
         return Some(Unavailable::NotAllowed);
     }
-    if !household.sends(ask.asker, device) {
+    if !household.sends_for(ask.thing, ask.asker, device) {
         return Some(Unavailable::NotSent);
     }
     match live.live(device) {

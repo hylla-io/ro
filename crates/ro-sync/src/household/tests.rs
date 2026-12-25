@@ -62,6 +62,18 @@ fn pair() -> Pair {
     }
 }
 
+/// How the listener answers a household call over a link that is gone.
+fn turned_away(sidecar: &Sidecar, body: &[u8]) -> SyncError {
+    let Some(said) = gone_answer(sidecar, body) else {
+        return SyncError::Unauthorized;
+    };
+    let said: wire::GoneAnswer = wire::decode(&said).unwrap();
+    SyncError::Gone {
+        member: said.member,
+        proof: said.proof,
+    }
+}
+
 /// How the listener answers a household error.
 fn status(error: HouseholdError) -> SyncError {
     match error {
@@ -94,7 +106,7 @@ impl Pair {
                     .unwrap()
                     != crate::sidecar::LinkState::Linked
                 {
-                    return Err(SyncError::Unauthorized);
+                    return Err(turned_away(&self.studio, body));
                 }
                 if !auth::timestamp_fresh(air_now + offset, studio_now) {
                     return Err(SyncError::Clock { now: studio_now });
@@ -265,7 +277,8 @@ fn a_phone_the_first_computer_linked_is_listed_on_the_other_computer_once_it_tak
     let listed = air.device(&phone_id).unwrap();
     assert_eq!(
         (listed.shown_name(), listed.shown_kind()),
-        (Some("Pocket"), Some("iPhone"))
+        (Some("iPhone"), Some("iPhone")),
+        "the name Studio gave it, not the one it chose"
     );
     assert!(air.is_member(&phone_id));
     assert_eq!(
@@ -1226,6 +1239,56 @@ mod loopback {
         );
     }
 
+    /// Over the listener: a leave arrives, its answer is lost, and the link
+    /// went with the leave. The next call is refused, asks once more and gets
+    /// the first computer's own word: the leave is done here too.
+    #[test]
+    fn a_leave_whose_answer_was_lost_is_finished_by_the_listeners_word() {
+        let studio = computer(true);
+        // Another device keeps Studio listening once Air is gone.
+        studio.sidecar.add_device("iPhone", 1).unwrap();
+        let air = Sidecar::in_memory().unwrap();
+        let device = studio.sidecar.add_device("Air", 1).unwrap();
+        let link = link_for(&studio, &device.id, &device.secret);
+        let clock = hushall::SystemClock::new();
+        air.keep_link(&link, auth::now_unix()).unwrap();
+        let reach = |air: &Sidecar| exchange_all(air, &me("Air"), &clock).unwrap()[0].1;
+        assert_eq!(reach(&air), Reach::Ok);
+        let before = air.member_id().unwrap();
+        assert!(leave(&air, &me("Air"), &clock).unwrap());
+        let kept = air.kept_links().unwrap().remove(0);
+        let lost = exchange_by(&air, &me("Air"), &kept, &clock, &mut |body, offset| {
+            Connection::by_their_clock(&kept.link, offset).exchange(
+                "POST",
+                HOUSEHOLD_PATH,
+                body,
+            )?;
+            Err(SyncError::Unreachable)
+        })
+        .unwrap();
+        assert_eq!(lost, Reach::Unreachable);
+        assert!(leaving(&air).unwrap());
+        assert_eq!(reach(&air), Reach::Refused);
+        assert!(!leaving(&air).unwrap(), "done");
+        assert_ne!(air.member_id().unwrap(), before);
+        assert!(air.kept_links().unwrap().is_empty());
+        // A device that did not go gets the plain refusal, as before.
+        let stranger = PairingLink::new(
+            studio.sidecar.mac_id().unwrap(),
+            "nobody".into(),
+            None,
+            vec![studio.server.local_addr().ip()],
+            studio.server.local_addr().port(),
+            &[3u8; 32],
+        )
+        .unwrap();
+        let body = request_as("nobody", &fresh());
+        assert!(matches!(
+            Connection::by_their_clock(&stranger, 0).exchange("POST", HOUSEHOLD_PATH, &body),
+            Err(SyncError::Unauthorized)
+        ));
+    }
+
     #[test]
     fn a_request_stamped_ten_minutes_off_gets_the_listeners_time_signed() {
         let studio = computer(true);
@@ -2147,6 +2210,299 @@ fn a_leave_whose_answer_was_lost_finishes_at_the_next_call() {
     );
     // Alone, it is the first computer of a group of its own.
     assert!(read(&pair.air).unwrap().is_first(&pair.air_id()));
+}
+
+/// Only the first computer's own signed word, for this very call, finishes
+/// a leave after a refusal. A bare refusal, another member's word, the
+/// first computer's word to another call or about another device: none.
+#[test]
+fn a_refusal_without_the_first_computers_proof_does_not_finish_a_leave() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let before = pair.air_id();
+    let studio = signer_of(&pair.studio);
+    let liar = fresh();
+    assert!(leave(&pair.air, &me("Air"), &pair.air_clock).unwrap());
+    let gone = |signer: &Signer, named: &Signer, nonce: &str, asker: &DeviceId| SyncError::Gone {
+        member: named.id().to_string(),
+        proof: signer.state(PROOF_LABEL, &gone_from(nonce, asker)),
+    };
+    type Says<'a> = Box<dyn Fn(&str) -> SyncError + 'a>;
+    let cases: [(&str, Says<'_>); 7] = [
+        ("a bare refusal", Box::new(|_| SyncError::Unauthorized)),
+        ("a bare removal", Box::new(|_| SyncError::MacFailed(410))),
+        (
+            "another member, as itself",
+            Box::new(|nonce| gone(&liar, &liar, nonce, &before)),
+        ),
+        (
+            "another member, in the first computer's name",
+            Box::new(|nonce| gone(&liar, &studio, nonce, &before)),
+        ),
+        (
+            "an answer to another call",
+            Box::new(|_| gone(&studio, &studio, "an-older-nonce", &before)),
+        ),
+        (
+            "about another device",
+            Box::new(|nonce| gone(&studio, &studio, nonce, liar.id())),
+        ),
+        (
+            "another statement of the first computer",
+            Box::new(|nonce| SyncError::Gone {
+                member: studio.id().to_string(),
+                proof: studio.state(PROOF_LABEL, &answered(nonce, &before, b"")),
+            }),
+        ),
+    ];
+    let call = |says: &dyn Fn(&str) -> SyncError| {
+        let kept = pair.air.kept_links().unwrap().remove(0);
+        exchange_by(
+            &pair.air,
+            &me("Air"),
+            &kept,
+            &pair.air_clock,
+            &mut |body, _| {
+                let sent: Value = serde_json::from_slice(body).unwrap();
+                Err(says(sent["nonce"].as_str().unwrap()))
+            },
+        )
+        .unwrap()
+    };
+    for (case, says) in cases {
+        assert_eq!(call(&*says), Reach::Refused, "{case}");
+        assert!(leaving(&pair.air).unwrap(), "{case}");
+        assert_eq!(pair.air_id(), before, "{case}");
+        assert_eq!(pair.air.kept_links().unwrap().len(), 1, "{case}");
+    }
+    assert_eq!(
+        call(&|nonce| gone(&studio, &studio, nonce, &before)),
+        Reach::Refused
+    );
+    assert!(!leaving(&pair.air).unwrap());
+    assert_ne!(pair.air_id(), before);
+}
+
+/// The proof that a device is gone is given only about one that is: a
+/// member, a stranger and a build from before (no nonce) get none.
+#[test]
+fn only_a_device_that_is_gone_is_told_so() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let air = signer_of(&pair.air);
+    let ask = |signer: &Signer, nonce: Option<&str>| {
+        let mut body: Value = serde_json::from_slice(&request_as("any-device", signer)).unwrap();
+        if let Some(nonce) = nonce {
+            body["nonce"] = json!(nonce);
+        }
+        gone_answer(&pair.studio, &serde_json::to_vec(&body).unwrap()).is_some()
+    };
+    assert!(!ask(&air, Some("n1")), "a member");
+    assert!(!ask(&fresh(), Some("n1")), "a stranger");
+    remove(
+        &pair.studio,
+        &me("Studio"),
+        air.id().as_str(),
+        &pair.studio_clock,
+    )
+    .unwrap();
+    assert!(ask(&air, Some("n1")));
+    assert!(!ask(&air, None), "no nonce to sign");
+    assert!(gone_answer(&pair.studio, b"not a request").is_none());
+}
+
+/// Finding 5: the name in an answer counts only with that member's
+/// signature over this call. A computer this one joined that names the
+/// first computer as itself gives no introduction, finishes no leave and
+/// changes nothing here.
+#[test]
+fn an_answer_in_another_members_name_is_not_believed() {
+    let pair = pair();
+    let phone = pair.phone("iPhone");
+    assert_eq!(pair.exchange(), Reach::Ok);
+    phone_call(&pair, &phone, &fresh()).unwrap();
+    let liar = fresh();
+    type Turns<'a> = Box<dyn Fn(&mut Value, &[u8]) + 'a>;
+    let sign_as_liar = |answer: &mut Value, body: &[u8]| {
+        let sent: Value = serde_json::from_slice(body).unwrap();
+        let kept = pair.air.kept_links().unwrap().remove(0);
+        answer["proof"] = json!(liar.state(
+            PROOF_LABEL,
+            &answered(
+                sent["nonce"].as_str().unwrap(),
+                &pair.air_id(),
+                &link_mark(kept.link.secret())
+            )
+        ));
+    };
+    let first_proof = std::cell::RefCell::new(None::<Value>);
+    let cases: [(&str, Turns<'_>); 4] = [
+        (
+            "no proof, as a build from before",
+            Box::new(|answer, _| {
+                *first_proof.borrow_mut() = Some(answer["proof"].take());
+                answer.as_object_mut().unwrap().remove("proof");
+            }),
+        ),
+        ("the liar's proof, Studio's name", Box::new(sign_as_liar)),
+        (
+            "Studio's proof, the liar's name",
+            Box::new(|answer, _| answer["member"] = json!(liar.id().as_str())),
+        ),
+        (
+            "Studio's proof of an earlier call",
+            Box::new(|answer, _| answer["proof"] = first_proof.borrow().clone().unwrap()),
+        ),
+    ];
+    let before = read(&pair.air).unwrap();
+    for (case, turn) in cases {
+        let kept = pair.air.kept_links().unwrap().remove(0);
+        let reach = exchange_by(
+            &pair.air,
+            &me("Air"),
+            &kept,
+            &pair.air_clock,
+            &mut |body, _| {
+                let reply = answer(
+                    &pair.studio,
+                    &me("Studio"),
+                    &pair.air_device,
+                    body,
+                    &pair.studio_clock,
+                )
+                .map_err(status)?;
+                let mut reply: Value = serde_json::from_slice(&reply).unwrap();
+                turn(&mut reply, body);
+                Ok(serde_json::to_vec(&reply).unwrap())
+            },
+        )
+        .unwrap();
+        assert_eq!(reach, Reach::Outdated, "{case}");
+        assert!(pair.air.pair_secrets().unwrap().is_empty(), "{case}");
+        assert_eq!(read(&pair.air).unwrap(), before, "{case}");
+        let kept = pair.air.kept_links().unwrap().remove(0);
+        assert_eq!(kept.member, Some(pair.studio_id().to_string()), "{case}");
+    }
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert_eq!(pair.air.pair_secrets().unwrap().len(), 1, "introduced now");
+}
+
+/// Finding 4: a computer in another's group joins no third one, whatever
+/// its person agreed to, until it left: nothing changes. Then it may.
+#[test]
+fn a_computer_in_a_group_leaves_it_before_it_joins_another() {
+    let pair = pair();
+    let mini = Sidecar::in_memory().unwrap();
+    let linked = mini.add_device("Air", 1).unwrap();
+    let link = PairingLink::new(
+        mini.mac_id().unwrap(),
+        linked.id,
+        None,
+        vec!["127.0.0.1".parse().unwrap()],
+        1,
+        &linked.secret,
+    )
+    .unwrap();
+    let refused = |when: &str| {
+        let (before, links) = (
+            read(&pair.air).unwrap(),
+            pair.air.kept_links().unwrap().len(),
+        );
+        for agreed in [false, true] {
+            assert_eq!(
+                check_join(&pair.air, &link, NOW, agreed).unwrap(),
+                JoinCheck::LeaveFirst,
+                "{when}, agreed {agreed}"
+            );
+        }
+        assert_eq!(read(&pair.air).unwrap(), before, "{when}");
+        assert_eq!(pair.air.kept_links().unwrap().len(), links, "{when}");
+    };
+    refused("joined, never answered");
+    assert_eq!(pair.exchange(), Reach::Ok);
+    refused("in the group");
+    assert!(leave(&pair.air, &me("Air"), &pair.air_clock).unwrap());
+    assert_eq!(pair.exchange(), Reach::Refused);
+    assert!(!must_leave_first(&pair.air).unwrap(), "it left");
+    // Turned away by the first computer: it is in no group either.
+    let pair = self::pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    remove(
+        &pair.studio,
+        &me("Studio"),
+        &pair.air_device,
+        &pair.studio_clock,
+    )
+    .unwrap();
+    assert_eq!(pair.exchange(), Reach::Refused);
+    assert!(!must_leave_first(&pair.air).unwrap(), "removed");
+    assert!(!must_leave_first(&pair.studio).unwrap(), "first");
+    assert!(!must_leave_first(&Sidecar::in_memory().unwrap()).unwrap());
+}
+
+/// Finding 10: a computer that joined one that never answers waits ten
+/// minutes, then says so; an answer settles it.
+#[test]
+fn a_computer_that_never_hears_its_first_computer_says_so_after_ten_minutes() {
+    let pair = pair();
+    let cases = [
+        (NOW, FirstAnswer::Waiting),
+        (NOW + FIRST_ANSWER_SECS - 1, FirstAnswer::Waiting),
+        (NOW + FIRST_ANSWER_SECS, FirstAnswer::Never),
+        (NOW + 86_400, FirstAnswer::Never),
+    ];
+    for (now, want) in cases {
+        assert_eq!(first_answer(&pair.air, now).unwrap(), want, "{now}");
+        assert_eq!(
+            first_answer(&pair.studio, now).unwrap(),
+            FirstAnswer::Settled,
+            "it joined none"
+        );
+    }
+    // Refused before it ever answered: still no first computer known.
+    pair.studio.revoke(&pair.air_device).unwrap();
+    assert_eq!(pair.exchange(), Reach::Refused);
+    assert_eq!(
+        first_answer(&pair.air, NOW + 86_400).unwrap(),
+        FirstAnswer::Never
+    );
+    let pair = self::pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    assert_eq!(
+        first_answer(&pair.air, NOW + 86_400).unwrap(),
+        FirstAnswer::Settled
+    );
+}
+
+/// Finding 8: a device linked here shows the name it was linked under as
+/// this computer's word; one it chose since is its own.
+#[test]
+fn a_linked_device_that_renames_itself_only_calls_itself_that() {
+    let pair = pair();
+    let phone = pair.phone("iPhone");
+    let signer = fresh();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    phone_call(&pair, &phone, &signer).unwrap();
+    let shown = |pair: &Pair| {
+        let household = read(&pair.studio).unwrap();
+        let own = own_name_for(&pair.studio, signer.id()).unwrap();
+        (
+            named(&pair.studio, &household, &pair.studio_id(), signer.id()),
+            own,
+        )
+    };
+    assert_eq!(
+        shown(&pair),
+        ((Some("iPhone".into()), true), Some(("iPhone".into(), true)))
+    );
+    pair.studio.set_chosen_name(&phone, "Studio").unwrap();
+    assert_eq!(
+        shown(&pair),
+        (
+            (Some("Studio".into()), false),
+            Some(("Studio".into(), false))
+        )
+    );
 }
 
 /// Only the first computer's refusal finishes a leave: another computer

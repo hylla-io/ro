@@ -95,6 +95,7 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
         name: "iPhone",
         kind: null,
         last_seen: Math.floor(Date.now() / 1000) - 300,
+        vouched: true,
         local_only: false,
       },
     ],
@@ -106,6 +107,7 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     keeper: null,
     keeper_vouched: true,
     no_first: false,
+    first_answer: "settled",
     own_rooms: false,
     others: [],
     first: true,
@@ -274,7 +276,14 @@ test("a device that asks shows its code in the dialog, and Allow links it", asyn
     status({
       devices: [
         ...status().devices,
-        { id: "dev-ipad", name: "iPad", kind: null, last_seen: null, local_only: false },
+        {
+          id: "dev-ipad",
+          name: "iPad",
+          kind: null,
+          last_seen: null,
+          vouched: true,
+          local_only: false,
+        },
       ],
     }),
   );
@@ -385,7 +394,14 @@ test("the page lists each device that asks, with Allow and Don't allow", async (
     status({
       devices: [
         ...status().devices,
-        { id: "dev-ipad", name: "iPad", kind: null, last_seen: null, local_only: false },
+        {
+          id: "dev-ipad",
+          name: "iPad",
+          kind: null,
+          last_seen: null,
+          vouched: true,
+          local_only: false,
+        },
       ],
       requests: [asking({ id: "dev-other", name: "Work iPad", code: "118 204", contested: true })],
     }),
@@ -398,7 +414,14 @@ test("the page lists each device that asks, with Allow and Don't allow", async (
     status({
       devices: [
         ...status().devices,
-        { id: "dev-ipad", name: "iPad", kind: null, last_seen: null, local_only: false },
+        {
+          id: "dev-ipad",
+          name: "iPad",
+          kind: null,
+          last_seen: null,
+          vouched: true,
+          local_only: false,
+        },
       ],
     }),
   );
@@ -585,9 +608,17 @@ test("linked devices show the names their people chose, with their kind", async 
           name: "Sofa",
           kind: "ipad",
           last_seen: Math.floor(Date.now() / 1000) - 300,
+          vouched: true,
           local_only: false,
         },
-        { id: "dev-iphone", name: "Sofa", kind: "iphone", last_seen: null, local_only: false },
+        {
+          id: "dev-iphone",
+          name: "Sofa",
+          kind: "iphone",
+          last_seen: null,
+          vouched: true,
+          local_only: false,
+        },
       ],
     }),
   );
@@ -808,6 +839,7 @@ test("linked devices: a computer, and a device heard from just now reads Awake",
           name: "Air",
           kind: "windows",
           last_seen: minutesAgo(1),
+          vouched: true,
           local_only: false,
         },
         {
@@ -815,6 +847,7 @@ test("linked devices: a computer, and a device heard from just now reads Awake",
           name: "iPhone",
           kind: "iphone",
           last_seen: minutesAgo(5),
+          vouched: true,
           local_only: false,
         },
       ],
@@ -874,7 +907,7 @@ test("devices linked elsewhere say how they stand, and Remove takes them off eve
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(
-      "Den has never synced. It stops syncing with every device of yours. To add it again, link it again.",
+      "Windows · Den has never synced. It stops syncing with every device of yours. To add it again, link it again.",
     );
   await dialog.getByRole("button", { name: "Remove" }).click();
   expect(native.remove).toHaveBeenCalledWith("o-4");
@@ -885,7 +918,14 @@ test("Remove asks with the device's name, and Cancel removes nothing", async () 
   native.status.mockResolvedValue(
     status({
       devices: [
-        { id: "dev-air", name: "my-air", kind: "mac", last_seen: minutesAgo(1), local_only: false },
+        {
+          id: "dev-air",
+          name: "my-air",
+          kind: "mac",
+          last_seen: minutesAgo(1),
+          vouched: true,
+          local_only: false,
+        },
       ],
     }),
   );
@@ -897,7 +937,7 @@ test("Remove asks with the device's name, and Cancel removes nothing", async () 
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(
-      "my-air last synced 1 minute ago. It stops syncing with every device of yours. To add it again, link it again.",
+      "Mac · my-air last synced 1 minute ago. It stops syncing with every device of yours. To add it again, link it again.",
     );
   // No boxes to tick, nothing kept: the dialog asks one thing.
   expect(dialog.element().querySelectorAll("input")).toHaveLength(0);
@@ -1054,6 +1094,7 @@ test("a device linked here stops syncing here, at once, after one question", asy
           name: "my-pad",
           kind: "ipad",
           last_seen: minutesAgo(1),
+          vouched: true,
           local_only: false,
         },
       ],
@@ -1081,7 +1122,16 @@ test("a device linked here stops syncing here, at once, after one question", asy
 test("a device linked to this computer only says how to use it with the others", async () => {
   native.status.mockResolvedValue(
     joined({
-      devices: [{ id: "dev-pad", name: "my-pad", kind: "ipad", last_seen: null, local_only: true }],
+      devices: [
+        {
+          id: "dev-pad",
+          name: "my-pad",
+          kind: "ipad",
+          last_seen: null,
+          vouched: true,
+          local_only: true,
+        },
+      ],
     }),
   );
   native.stopHere.mockResolvedValue(false);
@@ -1109,7 +1159,14 @@ test("a stop that fails says so in the dialog", async () => {
   native.status.mockResolvedValue(
     joined({
       devices: [
-        { id: "dev-pad", name: "my-pad", kind: "ipad", last_seen: null, local_only: false },
+        {
+          id: "dev-pad",
+          name: "my-pad",
+          kind: "ipad",
+          last_seen: null,
+          vouched: true,
+          local_only: false,
+        },
       ],
     }),
   );
@@ -1338,7 +1395,14 @@ test("Remove says when the device last synced, or that it never did", async () =
   native.status.mockResolvedValue(
     status({
       devices: [
-        { id: "dev-air", name: "my-air", kind: "mac", last_seen: minutesAgo(5), local_only: false },
+        {
+          id: "dev-air",
+          name: "my-air",
+          kind: "mac",
+          last_seen: minutesAgo(5),
+          vouched: true,
+          local_only: false,
+        },
       ],
       others: [other({ id: "o-4", name: "Den", kind: "windows" })],
     }),
@@ -1348,15 +1412,89 @@ test("Remove says when the device last synced, or that it never did", async () =
   await expect
     .element(page.getByRole("dialog", { name: "Remove my-air?" }))
     .toHaveAccessibleDescription(
-      "my-air last synced 5 minutes ago. It stops syncing with every device of yours. To add it again, link it again.",
+      "Mac · my-air last synced 5 minutes ago. It stops syncing with every device of yours. To add it again, link it again.",
     );
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Remove Den" }).click();
   await expect
     .element(page.getByRole("dialog", { name: "Remove Den?" }))
     .toHaveAccessibleDescription(
-      "Den has never synced. It stops syncing with every device of yours. To add it again, link it again.",
+      "Windows · Den has never synced. It stops syncing with every device of yours. To add it again, link it again.",
     );
+});
+
+test("two devices that show one name are told apart, in the list and in the question", async () => {
+  const phone = {
+    id: "dev-old",
+    name: "my-phone",
+    kind: "iphone",
+    last_seen: minutesAgo(5),
+    vouched: true,
+    local_only: false,
+  };
+  const renamed = { ...phone, id: "dev-new", kind: "ipad", last_seen: null, vouched: false };
+  native.status.mockResolvedValue(status({ devices: [phone, renamed] }));
+  await render(SyncPage);
+  await expect.element(page.getByRole("heading", { name: "my-phone", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("heading", { name: "calls itself “my-phone”" }))
+    .toBeVisible();
+  await page
+    .getByRole("button", { name: "Remove the device that calls itself “my-phone”" })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Remove the device that calls itself “my-phone”?",
+  });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      "iPad · my-phone has never synced. It stops syncing with every device of yours. To add it again, link it again.",
+    );
+  native.remove.mockResolvedValueOnce({ kind: "done" });
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  expect(native.remove).toHaveBeenCalledWith("dev-new");
+});
+
+test.each([
+  ["waiting", "This computer waits for the first answer from the computer it joined."],
+  [
+    "never",
+    "This computer joined another one more than ten minutes ago and has not heard back. Check that the other one is on and on Tailscale. If that does not help, press Start over, then join again with a new link.",
+  ],
+] as const)(
+  "with no first answer (%s) no Leave is offered, and the words say what helps",
+  async (first_answer, text) => {
+    native.status.mockResolvedValue(joined({ first_answer, first_name: null, others: [] }));
+    await render(SyncPage);
+    await expect.element(page.getByText(text)).toHaveAttribute("role", "status");
+    await expect
+      .element(page.getByRole("button", { name: "Leave the group" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Start over" })).toBeVisible();
+    await expect.element(page.getByText(/on your first computer/u)).not.toBeInTheDocument();
+  },
+);
+
+test("joining while in a group says to leave it first, with no way through", async () => {
+  native.joinStart.mockResolvedValueOnce({
+    kind: "leave_first",
+    first_name: "my-mac",
+    leaving: false,
+  });
+  await render(SyncPage);
+  await joinButton().click();
+  await page.getByRole("textbox", { name: "Link from your other computer" }).fill(LINK);
+  await page.getByRole("dialog").getByRole("button", { name: "Join", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "This computer is already in a group" });
+  const said = dialog.getByText(
+    "It is in the group of my-mac. Leave that group first, then join with the link. If my-mac no longer answers, press Start over.",
+  );
+  await expect.element(said).toHaveFocus();
+  await expect.element(dialog.getByRole("button", { name: /^Join/u })).not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.joinStart).toHaveBeenCalledTimes(1);
+  expect(native.joinCancel).not.toHaveBeenCalled();
 });
 
 test("a phone that asks to link names the device of its kind already here, and when it synced", async () => {
@@ -1368,6 +1506,7 @@ test("a phone that asks to link names the device of its kind already here, and w
           name: "my-pad",
           kind: "ipad",
           last_seen: minutesAgo(5),
+          vouched: true,
           local_only: false,
         },
       ],

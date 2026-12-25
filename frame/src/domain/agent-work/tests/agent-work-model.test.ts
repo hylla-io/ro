@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { AgentComputer, RoomAgentWork } from "$shared/ipc/bindings";
+import type { AgentComputer, AgentFallback, RoomAgentWork } from "$shared/ipc/bindings";
 import {
+  keysSuggestionWords,
   laterLine,
   moved,
   nowLine,
@@ -48,6 +49,7 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     failed: false,
     full: false,
     key_set: null,
+    keys_suggestion: null,
     key_sets: [],
     rooms_full: null,
     ...overrides,
@@ -156,12 +158,37 @@ describe("agent work in words", () => {
     expect(suggestionWords(room())).toBeNull();
     const fallback = { kind: "usual" as const };
     expect(suggestionWords(room({ suggestion: { by: "air", runner: "mac", fallback } }))).toEqual({
-      line: "my-air suggests running this room's agent work on my-mac.",
+      line: "my-air suggests running this room's agent work on my-mac. If my-mac is off, it uses your usual order.",
       label: "Use my-air's suggestion",
     });
     expect(
       suggestionWords(room({ suggestion: { by: "gone", runner: "box", fallback } }))?.line,
-    ).toBe("Unnamed computer suggests running this room's agent work on Unnamed computer.");
+    ).toBe(
+      "Unnamed computer suggests running this room's agent work on Unnamed computer. If Unnamed computer is off, it uses your usual order.",
+    );
+  });
+
+  it("says the whole suggestion: every computer its work may go to, each claimed name marked", () => {
+    const desk: AgentComputer = { ...box, id: "desk", name: "my-mac", vouched: false };
+    const line = (fallback: AgentFallback) =>
+      suggestionWords(
+        room({ computers: [mac, air, desk], suggestion: { by: "air", runner: "air", fallback } }),
+      )?.line;
+    const start = "my-air suggests running this room's agent work on my-air.";
+    expect(line({ kind: "order", order: ["desk", "mac"] })).toBe(
+      `${start} If my-air is off, it tries “my-mac” (calls itself so) and my-mac, in that order.`,
+    );
+    expect(line({ kind: "none" })).toBe(`${start} If my-air is off, the work waits.`);
+    expect(line({ kind: "order", order: [] })).toBe(`${start} If my-air is off, the work waits.`);
+  });
+
+  it("says another computer's key set for the room, and nothing without one", () => {
+    expect(keysSuggestionWords(room())).toBeNull();
+    const keys_suggestion = { by: "air", set: "s1", name: "Work keys" };
+    expect(keysSuggestionWords(room({ keys_suggestion }))).toEqual({
+      line: "my-air suggests the key set Work keys for this room.",
+      label: "Use the key set Work keys",
+    });
   });
 
   it("says a name this computer did not give as the computer's own claim", () => {
@@ -174,7 +201,7 @@ describe("agent work in words", () => {
         room({ computers: [mac, desk], suggestion: { by: "air", runner: "air", fallback } }),
       )?.line,
     ).toBe(
-      "The computer that calls itself “Desk” suggests running this room's agent work on Desk.",
+      "The computer that calls itself “Desk” suggests running this room's agent work on “Desk” (calls itself so). If “Desk” (calls itself so) is off, it uses your usual order.",
     );
   });
 

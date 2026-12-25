@@ -2,6 +2,7 @@ import * as m from "$shared/i18n/messages";
 import type {
   AgentComputer,
   AgentComputerState,
+  AgentFallback,
   AgentPassed,
   RoomAgentWork,
 } from "$shared/ipc/bindings";
@@ -109,9 +110,18 @@ export function nowLine(room: RoomAgentWork): string {
   }
 }
 
-/** Another computer's choice for the room, in words, with the name of its
- *  button: "my-air suggests running this room's agent work on my-mini." Null
- *  when there is none. Only shown: it changes nothing until taken. */
+/** A computer inside a sentence: a name this computer did not give says so. */
+function claimed(room: RoomAgentWork, id: string): string {
+  const computer = room.computers.find((each) => each.id === id);
+  return computer?.name && !computer.vouched
+    ? m.agent_work_claimed_name({ name: computer.name })
+    : computerName(computer);
+}
+
+/** Another computer's choice for the room, whole, with the name of its
+ *  button: "my-air suggests running this room's agent work on my-mini. If
+ *  my-mini is off, the work waits." Taking it lets the room's work go to
+ *  each computer it names, so each is named. Null when there is none. */
 export function suggestionWords(room: RoomAgentWork): { line: string; label: string } | null {
   const suggestion = room.suggestion;
   if (!suggestion) return null;
@@ -119,9 +129,38 @@ export function suggestionWords(room: RoomAgentWork): { line: string; label: str
   const from = room.computers.find((computer) => computer.id === suggestion.by);
   const words =
     from?.name && !from.vouched ? m.agent_work_suggestion_claimed : m.agent_work_suggestion;
+  const runner = claimed(room, suggestion.runner);
   return {
-    line: words({ by, runner: named(room, suggestion.runner) }),
+    line: `${words({ by, runner })} ${fallbackWords(room, runner, suggestion.fallback)}`,
     label: m.agent_work_use_suggestion_label({ by }),
+  };
+}
+
+/** Where a suggested room's work goes when its computer is off. */
+function fallbackWords(room: RoomAgentWork, runner: string, fallback: AgentFallback): string {
+  switch (fallback.kind) {
+    case "usual":
+      return m.agent_work_suggestion_usual({ runner });
+    case "none":
+      return m.agent_work_suggestion_none({ runner });
+    case "order": {
+      if (fallback.order.length === 0) return m.agent_work_suggestion_none({ runner });
+      const names = fallback.order.map((id) => claimed(room, id));
+      const list = new Intl.ListFormat(undefined, { type: "conjunction" }).format(names);
+      return m.agent_work_suggestion_order({ runner, names: list });
+    }
+  }
+}
+
+/** Another computer's key set for the room, in words, with the name of its
+ *  button; null when there is none. It changes nothing until taken. */
+export function keysSuggestionWords(room: RoomAgentWork): { line: string; label: string } | null {
+  const suggestion = room.keys_suggestion;
+  if (!suggestion) return null;
+  const set = suggestion.name;
+  return {
+    line: m.agent_work_keys_suggestion({ by: claimed(room, suggestion.by), set }),
+    label: m.agent_work_keys_suggestion_label({ set }),
   };
 }
 

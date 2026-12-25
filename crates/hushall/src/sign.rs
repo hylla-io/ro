@@ -42,6 +42,12 @@ impl PublicKey {
         &self.0
     }
 
+    /// Whether `signature` is what [`Signer::state`] gave for `parts` under
+    /// `label` with this key.
+    pub fn stated(&self, label: &str, parts: &[&[u8]], signature: &str) -> bool {
+        self.verifies(&statement_input(label, parts), signature)
+    }
+
     /// Whether `signature` (base64) is this key's signature of `message`.
     pub fn verifies(&self, message: &[u8], signature: &str) -> bool {
         hushall_auth::unb64(signature)
@@ -107,6 +113,14 @@ impl Signer {
     /// The public half of its key.
     pub fn public(&self) -> PublicKey {
         PublicKey(self.key.public())
+    }
+
+    /// This device's signature (base64) of `parts` under `label`: a
+    /// statement to one asker, such as "I am this device", which is no
+    /// record and never reads as one. The caller puts the asker's own fresh
+    /// value among the parts, so a statement counts once.
+    pub fn state(&self, label: &str, parts: &[&[u8]]) -> String {
+        hushall_auth::b64(&self.key.sign(&statement_input(label, parts)))
     }
 
     /// The record `key` = `value` stamped `at`, signed under `label` for
@@ -193,6 +207,23 @@ pub struct Trust {
     /// those that write a choice for each thing. Empty: every writer keeps
     /// the plain bound.
     pub heavy: &'static [&'static str],
+}
+
+/// The bytes a statement's signature covers: the label, the word
+/// "statement" and each part, every one after its length (4 bytes,
+/// big-endian). A record's second part is a 32-byte key
+/// ([`signing_input`]), so no statement is ever a record's bytes.
+fn statement_input(label: &str, parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for bytes in [label.as_bytes(), b"statement"]
+        .into_iter()
+        .chain(parts.iter().copied())
+    {
+        let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+        out.extend_from_slice(&length.to_be_bytes());
+        out.extend_from_slice(bytes);
+    }
+    out
 }
 
 /// The bytes a record's signature covers:

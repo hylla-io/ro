@@ -38,5 +38,9 @@ export const enterKey = (set: string, provider: WorkModelProvider, secret: strin
 export const clearKey = (set: string, provider: WorkModelProvider) =>
   ask(() => commands.keySetClearKey(set, provider));
 
+/** Allows this computer to use `server`, the one the set names, without a key. */
+export const useServer = (set: string, server: string) =>
+  ask(() => commands.keySetUseServer(set, server));
+
 /** Deletes from this computer the keys of a set another computer removed. */
 export const deleteKeys = (set: string) => ask(() => commands.keySetDeleteKeys(set));

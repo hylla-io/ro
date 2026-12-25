@@ -60,19 +60,30 @@ const ACCEPT_WAIT_MS: libc::c_int = 1000;
 /// and an IPv6 address, so filling it takes
 /// `MAX_UNPROVEN / MAX_UNPROVEN_PER_PEER / 2` = 8 nodes.
 const MAX_UNPROVEN: usize = 64;
+/// What one connection may take of this process's open files: its socket,
+/// and the state file with its two companions while it is read.
+const FILES_PER_CONNECTION: usize = 4;
+/// The least the unproven pool is cut to on a small open-file limit: two
+/// peers' worth.
+const LEAST_UNPROVEN: usize = 2 * MAX_UNPROVEN_PER_PEER;
 /// Unproven connections one peer address may hold at once. A device's own
 /// stay here lasts as long as its head takes to arrive, and it has at most
 /// [`MAX_CONNECTIONS_PER_PEER`] working connections, so four is plenty.
 const MAX_UNPROVEN_PER_PEER: usize = 4;
-/// Working connections: those whose head proved a device (or, from a device
-/// built before head signatures, came from where it last proved itself),
-/// or whose whole request then proved it. Only these get the longer
+/// Working connections: those whose head proved a linked device (or, from a
+/// device built before head signatures, came from where it last proved
+/// itself), or whose whole request then proved it. A device its person has
+/// not allowed yet holds only what its code carried: it never gets one, and
+/// is answered in its unproven place. Only these get the longer
 /// [`EXCHANGE_DEADLINE`]; when all are taken, the next proven connection is
 /// closed unanswered and its device tries again at its next round.
 const MAX_CONNECTIONS: usize = 8;
 /// Working connections one peer address may hold at once, so one device
 /// cannot take every slot.
 const MAX_CONNECTIONS_PER_PEER: usize = 2;
+/// Working connections one linked device may hold at once, from however
+/// many addresses: one key cannot take every slot.
+const MAX_CONNECTIONS_PER_DEVICE: usize = 2;
 /// How long a read or write may stall.
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long one whole exchange may take.
@@ -237,6 +248,8 @@ struct Shared {
     session: Mutex<Option<(Instant, Vec<u8>)>>,
     /// The unproven connections and the working slots, by address.
     pools: Mutex<Pools>,
+    /// The unproven connections held at once at most ([`unproven_for`]).
+    max_unproven: usize,
     /// [`HEAD_WAIT`]; tests make it short.
     head_wait: Duration,
     /// The addresses whose large body is being read or answered now: each
@@ -251,6 +264,28 @@ struct Shared {
     loopback: bool,
     /// Household exchanges are answered, and the hello names them.
     household: bool,
+}
+
+/// How many files this process may have open, by its soft limit; None when
+/// the system does not say.
+fn open_files() -> Option<usize> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` is one valid rlimit the call fills, and outlives it.
+    let read = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) };
+    (read == 0).then(|| usize::try_from(limit.rlim_cur).unwrap_or(usize::MAX))
+}
+
+/// The unproven connections to hold at once when this process may open
+/// `files` files: [`MAX_UNPROVEN`], or fewer so that strangers never take
+/// more than half of them. A Mac app starts with 256 unless it asks for
+/// more, and ro asks for none.
+fn unproven_for(files: Option<usize>) -> usize {
+    files
+        .map_or(MAX_UNPROVEN, |files| files / 2 / FILES_PER_CONNECTION)
+        .clamp(LEAST_UNPROVEN, MAX_UNPROVEN)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -269,6 +304,7 @@ impl Shared {
             replay: Mutex::new(ReplayGuard::default()),
             session: Mutex::new(None),
             pools: Mutex::new(Pools::default()),
+            max_unproven: unproven_for(open_files()),
             head_wait: HEAD_WAIT,
             large: Mutex::new(HashSet::new()),
             heard: Mutex::new(HashMap::new()),
@@ -469,13 +505,13 @@ impl Shared {
     /// Takes an unproven place for a new connection from `peer`; false
     /// when none is free.
     fn admit(&self, peer: IpAddr) -> bool {
-        lock(&self.pools).enter(peer)
+        lock(&self.pools).enter(peer, self.max_unproven)
     }
 
-    /// Moves a connection from `peer` that proved its device to a working
-    /// slot; false when none is free, and its seat is unchanged.
-    fn promote(&self, peer: IpAddr, seat: &mut Seat) -> bool {
-        lock(&self.pools).promote(peer, seat)
+    /// Moves a connection from `peer` that proved linked `device` to a
+    /// working slot; false when none is free, and its seat is unchanged.
+    fn promote(&self, peer: IpAddr, device: &str, seat: &mut Seat) -> bool {
+        lock(&self.pools).promote(peer, device, seat)
     }
 
     fn release(&self, peer: IpAddr, seat: Seat) {
@@ -484,19 +520,23 @@ impl Shared {
 }
 
 /// Where a connection sits: unproven, or in a working slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Seat {
     Unproven,
-    Working,
+    /// In a working slot, for this linked device.
+    Working(String),
 }
 
 /// The connections held now, as plain counts: the unproven pool
 /// ([`MAX_UNPROVEN`], [`MAX_UNPROVEN_PER_PEER`]) and the working slots
-/// ([`MAX_CONNECTIONS`], [`MAX_CONNECTIONS_PER_PEER`]).
+/// ([`MAX_CONNECTIONS`], [`MAX_CONNECTIONS_PER_PEER`],
+/// [`MAX_CONNECTIONS_PER_DEVICE`]).
 #[derive(Default)]
 struct Pools {
     unproven: Pool,
     working: Pool,
+    /// The working slots each linked device holds.
+    by_device: HashMap<String, usize>,
 }
 
 #[derive(Default)]
@@ -528,30 +568,40 @@ impl Pool {
 }
 
 impl Pools {
-    fn enter(&mut self, peer: IpAddr) -> bool {
-        self.unproven
-            .take(peer, MAX_UNPROVEN, MAX_UNPROVEN_PER_PEER)
+    fn enter(&mut self, peer: IpAddr, most: usize) -> bool {
+        self.unproven.take(peer, most, MAX_UNPROVEN_PER_PEER)
     }
 
-    fn promote(&mut self, peer: IpAddr, seat: &mut Seat) -> bool {
-        if *seat == Seat::Working {
+    fn promote(&mut self, peer: IpAddr, device: &str, seat: &mut Seat) -> bool {
+        if matches!(seat, Seat::Working(_)) {
             return true;
         }
-        if !self
-            .working
-            .take(peer, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_PEER)
+        let held = self.by_device.get(device).copied().unwrap_or(0);
+        if held >= MAX_CONNECTIONS_PER_DEVICE
+            || !self
+                .working
+                .take(peer, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_PEER)
         {
             return false;
         }
+        self.by_device.insert(device.to_owned(), held + 1);
         self.unproven.give_back(peer);
-        *seat = Seat::Working;
+        *seat = Seat::Working(device.to_owned());
         true
     }
 
     fn leave(&mut self, peer: IpAddr, seat: Seat) {
         match seat {
             Seat::Unproven => self.unproven.give_back(peer),
-            Seat::Working => self.working.give_back(peer),
+            Seat::Working(device) => {
+                self.working.give_back(peer);
+                if let Some(held) = self.by_device.get_mut(&device) {
+                    *held = held.saturating_sub(1);
+                    if *held == 0 {
+                        self.by_device.remove(&device);
+                    }
+                }
+            }
         }
     }
 }
@@ -738,7 +788,14 @@ fn respond<R: Read + http::Lengthen>(
         Ok(LinkState::Asking(asking)) => Stage::Asking {
             expires_at: asking.expires_at,
         },
-        Ok(LinkState::Expired | LinkState::Gone) => return Some(unauthorized()),
+        Ok(LinkState::Expired | LinkState::Gone) => {
+            let asks_household = shared.household
+                && (method.as_str(), path.as_str()) == ("POST", wire::HOUSEHOLD_PATH);
+            return Some(match asks_household {
+                true => turned_away(&sidecar, &head, reader, deadline),
+                false => unauthorized(),
+            });
+        }
         Err(_) => return Some(plain(500, "state")),
     };
     let secret = match sidecar.device_secret(claim.device) {
@@ -787,16 +844,19 @@ fn respond<R: Read + http::Lengthen>(
         };
         by(&secret) || asking_key.as_ref().is_some_and(|key| by(key))
     });
-    // A proven head, or a device built before head signatures at the
-    // address it last proved itself from, takes a working slot and the
+    // A linked device's proven head, or one built before head signatures at
+    // the address it last proved itself from, takes a working slot and the
     // usual time. Anything else is read on the short wait it started with,
-    // in its unproven place.
-    let trusted = match head_proven {
-        Some(proven) => proven,
-        None => shared.last_proven_from(claim.device, peer, now),
-    };
+    // in its unproven place: also a device not allowed yet, whose secret is
+    // in the code anyone may have seen.
+    let linked = matches!(stage, Stage::Linked);
+    let trusted = linked
+        && match head_proven {
+            Some(proven) => proven,
+            None => shared.last_proven_from(claim.device, peer, now),
+        };
     if trusted {
-        if !shared.promote(peer, seat) {
+        if !shared.promote(peer, claim.device, seat) {
             return None;
         }
         reader.get_mut().lengthen(deadline, IO_TIMEOUT);
@@ -843,9 +903,9 @@ fn respond<R: Read + http::Lengthen>(
         _ if proves(&secret) => (secret, false),
         _ => return Some(unauthorized()),
     };
-    // The whole request proved its device: it is answered from a working
-    // slot, as a proven head would have been.
-    if !shared.promote(peer, seat) {
+    // The whole request proved a linked device: it is answered from a
+    // working slot, as a proven head would have been.
+    if linked && !shared.promote(peer, claim.device, seat) {
         return None;
     }
     if !fresh {
@@ -991,9 +1051,11 @@ fn respond<R: Read + http::Lengthen>(
                     let _ = sidecar.record_contact(claim.device, now, None);
                     signed(200, body)
                 }
-                Err(household::HouseholdError::Removed) => {
-                    signed(410, br#"{"error":"removed"}"#.to_vec())
-                }
+                Err(household::HouseholdError::Removed) => signed(
+                    410,
+                    household::gone_answer(&sidecar, &body)
+                        .unwrap_or_else(|| br#"{"error":"removed"}"#.to_vec()),
+                ),
                 Err(household::HouseholdError::NotThatMember) => {
                     signed(409, br#"{"error":"member"}"#.to_vec())
                 }
@@ -1022,6 +1084,31 @@ fn respond<R: Read + http::Lengthen>(
         Ok(body) => signed(200, body),
         Err(error) => signed(error.status(), br#"{"error":"refused"}"#.to_vec()),
     })
+}
+
+/// The answer to a household request over a link that is gone: when the
+/// member it names left or was removed, this computer's own signed word that
+/// it did ([`household::gone_answer`]), so a device whose leave arrived and
+/// whose answer was lost learns it; else the plain refusal. Read on the
+/// short wait, in an unproven place, and only when it is short.
+fn turned_away<R: Read>(
+    sidecar: &Sidecar,
+    head: &Head,
+    reader: &mut BufReader<R>,
+    deadline: Instant,
+) -> Reply {
+    let body = head
+        .content_length(SMALL_BODY_BYTES)
+        .ok()
+        .and_then(|length| http::read_body(reader, length, deadline).ok());
+    match body.and_then(|body| household::gone_answer(sidecar, &body)) {
+        Some(body) => Reply {
+            status: 410,
+            body,
+            signer: None,
+        },
+        None => unauthorized(),
+    }
 }
 
 /// This computer's kind, as the household records it.
@@ -2415,13 +2502,13 @@ mod tests {
         let mut pools = Pools::default();
         // Unproven: a bound for each address, then one for all.
         for _ in 0..MAX_UNPROVEN_PER_PEER {
-            assert!(pools.enter(ip(1)));
+            assert!(pools.enter(ip(1), MAX_UNPROVEN));
         }
-        assert!(!pools.enter(ip(1)), "unproven, per address");
+        assert!(!pools.enter(ip(1), MAX_UNPROVEN), "unproven, per address");
         let mut others = 0;
         for last in 2..=60u8 {
             for _ in 0..MAX_UNPROVEN_PER_PEER {
-                if pools.enter(ip(last)) {
+                if pools.enter(ip(last), MAX_UNPROVEN) {
                     others += 1;
                 }
             }
@@ -2432,23 +2519,28 @@ mod tests {
             "unproven, all"
         );
         // Working: a bound for each address.
-        let mut seats = [Seat::Unproven; MAX_UNPROVEN_PER_PEER];
-        for seat in seats.iter_mut().take(MAX_CONNECTIONS_PER_PEER) {
-            assert!(pools.promote(ip(1), seat));
-            assert_eq!(*seat, Seat::Working);
+        let mut seats = Vec::new();
+        for n in 0..MAX_CONNECTIONS_PER_PEER {
+            let mut seat = Seat::Unproven;
+            assert!(pools.promote(ip(1), &format!("one-{n}"), &mut seat));
+            assert_eq!(seat, Seat::Working(format!("one-{n}")));
+            seats.push(seat);
         }
         let mut last = Seat::Unproven;
-        assert!(!pools.promote(ip(1), &mut last), "working, per address");
+        assert!(
+            !pools.promote(ip(1), "one-more", &mut last),
+            "working, per address"
+        );
         assert_eq!(last, Seat::Unproven, "a refused promotion keeps its place");
         assert_eq!(pools.unproven.held, MAX_UNPROVEN - MAX_CONNECTIONS_PER_PEER);
         // A working seat promoted again takes nothing more.
-        assert!(pools.promote(ip(1), &mut seats[0]));
+        assert!(pools.promote(ip(1), "one-0", &mut seats[0]));
         assert_eq!(pools.working.held, MAX_CONNECTIONS_PER_PEER);
         // Working: a bound for all.
         let mut promoted = 0;
         for last in 2..=60u8 {
-            for _ in 0..MAX_CONNECTIONS_PER_PEER {
-                if pools.promote(ip(last), &mut Seat::Unproven) {
+            for n in 0..MAX_CONNECTIONS_PER_PEER {
+                if pools.promote(ip(last), &format!("{last}-{n}"), &mut Seat::Unproven) {
                     promoted += 1;
                 }
             }
@@ -2459,15 +2551,108 @@ mod tests {
             "working, all"
         );
         // Given back: free again.
-        pools.leave(ip(1), Seat::Working);
-        assert!(pools.promote(ip(1), &mut Seat::Unproven), "a working slot");
+        pools.leave(ip(1), seats.remove(0));
+        assert!(
+            pools.promote(ip(1), "one-0", &mut Seat::Unproven),
+            "a working slot"
+        );
         pools.leave(ip(1), Seat::Unproven);
-        assert!(pools.enter(ip(1)), "an unproven place");
+        assert!(pools.enter(ip(1), MAX_UNPROVEN), "an unproven place");
         // A strange give back never goes below zero.
         let mut empty = Pools::default();
-        empty.leave(ip(9), Seat::Working);
+        empty.leave(ip(9), Seat::Working("none".into()));
         empty.leave(ip(9), Seat::Unproven);
         assert_eq!((empty.unproven.held, empty.working.held), (0, 0));
+    }
+
+    /// One device's key holds two working slots at most, from however many
+    /// addresses, so one linked device cannot shut the others out.
+    #[test]
+    fn one_device_holds_two_working_slots_from_any_address() {
+        let ip = |last: u8| IpAddr::from([100, 64, 0, last]);
+        let mut pools = Pools::default();
+        let mut seats = Vec::new();
+        for last in 1..=20u8 {
+            let mut seat = Seat::Unproven;
+            assert!(pools.enter(ip(last), MAX_UNPROVEN));
+            if pools.promote(ip(last), "greedy", &mut seat) {
+                seats.push((ip(last), seat));
+            }
+        }
+        assert_eq!(seats.len(), MAX_CONNECTIONS_PER_DEVICE);
+        assert!(pools.promote(ip(30), "honest", &mut Seat::Unproven));
+        let (at, seat) = seats.remove(0);
+        pools.leave(at, seat);
+        assert!(
+            pools.promote(ip(9), "greedy", &mut Seat::Unproven),
+            "given back"
+        );
+        assert!(!pools.promote(ip(10), "greedy", &mut Seat::Unproven));
+    }
+
+    /// Strangers' connections never take more than half the files this
+    /// process may open, and the pool is never cut to nothing.
+    #[test]
+    fn the_unproven_pool_follows_the_open_file_limit() {
+        let cases = [
+            (None, MAX_UNPROVEN),
+            (Some(0), LEAST_UNPROVEN),
+            (Some(64), LEAST_UNPROVEN),
+            (Some(256), 32),
+            (Some(512), 64),
+            (Some(1_048_576), MAX_UNPROVEN),
+            (Some(usize::MAX), MAX_UNPROVEN),
+        ];
+        for (files, want) in cases {
+            assert_eq!(unproven_for(files), want, "{files:?}");
+        }
+        assert!(open_files().is_some_and(|files| files > 0));
+        // And the server keeps to it.
+        let ip = |last: u8| IpAddr::from([100, 64, 0, last]);
+        let mut pools = Pools::default();
+        let let_in = (1..=60u8).filter(|last| pools.enter(ip(*last), 32)).count();
+        assert_eq!(let_in, 32);
+    }
+
+    /// The secret of a device not allowed yet is in the code anyone nearby
+    /// may have seen: proving it takes no working slot and no longer wait.
+    #[test]
+    fn a_code_alone_gets_no_working_slot_and_no_longer_wait() {
+        let fx = fixture();
+        let head_wait = Duration::from_millis(300);
+        let shared = Arc::new(Shared {
+            head_wait,
+            ..Shared::new(Arc::clone(&fx.mac_store), fx.dir.clone(), None)
+        });
+        let now = auth::now_unix();
+        let waiting = pending_link(&fx.dir, &fx.server, "iPad", now);
+        let secret = waiting.secret().to_vec();
+        // Its head is proven, its body comes past the short wait: let go.
+        let request = head_signed_request(&waiting, &secret, &secret, now, "q1", b"{}");
+        let at = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let (stream, served) = served_from(&shared, "100.64.0.5");
+        let mut writer = &stream;
+        writer.write_all(&request[..at]).unwrap();
+        std::thread::sleep(head_wait / 2);
+        assert_eq!(lock(&shared.pools).working.held, 0, "no working slot");
+        std::thread::sleep(head_wait * 2);
+        let _ = writer.write_all(&request[at..]);
+        assert_eq!(status_of(&stream), "408");
+        served.join().unwrap();
+        // With every working slot taken, it is still answered.
+        {
+            let mut pools = lock(&shared.pools);
+            for n in 0..MAX_CONNECTIONS {
+                let peer = IpAddr::from([100, 64, 1, u8::try_from(n).unwrap()]);
+                assert!(pools.promote(peer, &format!("d{n}"), &mut Seat::Unproven));
+            }
+        }
+        let (stream, served) = served_from(&shared, "100.64.0.5");
+        (&stream)
+            .write_all(&proven_hello(&waiting, &secret, now, "q2"))
+            .unwrap();
+        assert_eq!(status_of(&stream), "403", "told that it waits");
+        served.join().unwrap();
     }
 
     /// The finding's second half: a whole head that names a known device is

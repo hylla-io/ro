@@ -14,8 +14,10 @@
 //! computer made, or the first computer made, counts for it. Another
 //! computer's choice for a room is shown as a suggestion, and used only
 //! once this computer's person takes it. Work goes to another computer only
-//! when that one lets this one start work there and this one lets its work
-//! go there ([`Key::Send`]): choosing a computer for a room here says so.
+//! when that one lets this one start work there and this one lets that work
+//! go there: choosing a computer for a room here says so for that room, as
+//! long as the choice stands, and for no other; [`set_sends`] says so for
+//! every room.
 //!
 //! What piece 8 (running work on another computer) must still hold on
 //! receipt: the runner checks its own grant from its own copy, never the
@@ -231,7 +233,8 @@ pub struct Overview {
     pub live: BTreeMap<DeviceId, Live>,
     /// The computers this one lets start agent work on it.
     pub allowed: BTreeSet<DeviceId>,
-    /// The computers this one lets its own agent work go to.
+    /// The computers this one lets its own agent work go to, whatever the
+    /// room.
     pub sends: BTreeSet<DeviceId>,
 }
 
@@ -279,7 +282,7 @@ impl Overview {
             return (None, WorkNow::Here);
         };
         let assignment = self.household.assignment_for(&thing, &self.own);
-        let needs = key_sets::needs(&self.household, space);
+        let needs = key_sets::needs(&self.household, space, &self.own);
         let now = work_now_needing(&self.household, &thing, &self.own, &needs, &self.live);
         (assignment, now)
     }
@@ -405,7 +408,8 @@ fn computer_id(computers: &[Computer], text: &str) -> Result<DeviceId, EditError
 /// Names the computer that runs room `space`'s agent work from this
 /// computer, and where it goes when that computer is off. An order names
 /// other computers, each once, never the runner. Choosing them here lets
-/// this computer's work go to each ([`Key::Send`]).
+/// this room's work go to each, as long as the choice stands
+/// ([`Household::sends_for`]).
 pub fn set_room(
     sidecar: &Sidecar,
     me: &Me,
@@ -415,7 +419,7 @@ pub fn set_room(
     clock: &dyn Clock,
 ) -> Result<(), EditError> {
     let thing = room_work(space).ok_or(EditError::NotARoom)?;
-    edit(sidecar, me, clock, |own, computers| {
+    edit(sidecar, me, clock, |_, computers| {
         let runner = computer_id(computers, runner)?;
         let fallback = match fallback {
             Fallback::Order(order) => {
@@ -435,24 +439,11 @@ pub fn set_room(
             }
             other => other,
         };
-        let mut writes = Vec::new();
-        let named = std::iter::once(&runner).chain(match &fallback {
-            Fallback::Order(order) => order.iter(),
-            Fallback::Usual | Fallback::None => [].iter(),
-        });
-        for to in named.filter(|to| **to != *own) {
-            writes.push((
-                Key::Send {
-                    by: own.clone(),
-                    to: to.clone(),
-                },
-                json!(true),
-            ));
-        }
         let fallback = serde_json::to_value(fallback).map_err(|_| EditError::Refused)?;
-        writes.push((Key::Runner(thing.clone()), json!(runner.as_str())));
-        writes.push((Key::Fallback(thing), fallback));
-        Ok(writes)
+        Ok(vec![
+            (Key::Runner(thing.clone()), json!(runner.as_str())),
+            (Key::Fallback(thing), fallback),
+        ])
     })
 }
 
@@ -503,8 +494,9 @@ pub fn set_allowed(
     })
 }
 
-/// Lets this computer's own agent work go to computer `to`, or stops it.
-/// Only this computer writes its own.
+/// Lets this computer's own agent work go to computer `to` whatever the
+/// room, or stops it: then none goes there until a room names that computer
+/// again. Only this computer writes its own.
 pub fn set_sends(
     sidecar: &Sidecar,
     me: &Me,
@@ -566,7 +558,7 @@ pub fn runs_on(
                     .collect(),
                 Fallback::Usual | Fallback::None => Vec::new(),
             };
-            let set = key_sets::room_set(household, space);
+            let set = key_sets::room_set(household, space, own);
             let keys_on = set
                 .as_ref()
                 .map(|set| {

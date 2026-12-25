@@ -260,6 +260,17 @@ pub const CLOCK_REFUSAL: &str = "clock";
 /// get a clock answer; a longer one is refused unread.
 pub const MAX_CLOCK_ANSWERED_BYTES: usize = 64 * 1024;
 
+/// The error word of a [`GoneAnswer`].
+pub const GONE_REFUSAL: &str = "removed";
+
+/// Whether `text` can be a signature as it travels: base64 of 64 bytes.
+fn valid_proof(text: &str) -> bool {
+    text.len() == 86
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// `POST /v1/household` body: one side of a household exchange. Its
 /// `seen` and `records` are hushåll's exchange message, so the body reads
 /// as one as it is.
@@ -284,6 +295,24 @@ pub struct HouseholdRequest {
     /// before signed records, which are refused with [`UPDATE_REFUSAL`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// A fresh random value, which the answering computer signs with its own
+    /// record key ([`HouseholdResponse::proof`]). Absent from builds before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nonce: Option<String>,
+}
+
+/// The body of the 410 a computer gives a device that no longer belongs:
+/// removed, or gone after its own leave. The link's secret may be gone too,
+/// so this answer proves itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoneAnswer {
+    /// Always [`GONE_REFUSAL`].
+    pub error: String,
+    /// The answering computer's member id.
+    pub member: String,
+    /// Its signature, by the key that id is, that the asker no longer
+    /// belongs, over the nonce the asker sent.
+    pub proof: String,
 }
 
 /// `POST /v1/household` reply: the other side of the exchange.
@@ -307,6 +336,12 @@ pub struct HouseholdResponse {
     /// computer has not learned it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<hushall::Root>,
+    /// The signature, by the key [`HouseholdResponse::member`] is, over the
+    /// caller's nonce, the caller and the link: proof that this answer comes
+    /// from the member it names. Without it the name is not believed.
+    /// Absent from builds before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 impl HouseholdRequest {
@@ -324,6 +359,7 @@ impl HouseholdRequest {
                 .key
                 .as_deref()
                 .is_some_and(|key| hushall::PublicKey::parse(key).is_none())
+            || !self.nonce.as_deref().is_none_or(valid_id)
         {
             return Err(WireError::Invalid);
         }
@@ -344,6 +380,7 @@ impl HouseholdResponse {
                 .introductions
                 .iter()
                 .any(|introduction| introduction.sealed.len() > MAX_SEALED_CHARS)
+            || !self.proof.as_deref().is_none_or(valid_proof)
         {
             return Err(WireError::Invalid);
         }

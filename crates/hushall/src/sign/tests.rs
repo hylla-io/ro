@@ -97,6 +97,31 @@ fn the_signing_input_and_signature_match_their_fixed_vectors() {
     ));
 }
 
+/// A statement checks only for its own label, parts and key, and is never
+/// a record's bytes.
+#[test]
+fn a_statement_counts_for_its_own_parts_alone() {
+    let key = |seed: u8| hushall_auth::RecordKey::from_seed(&[seed; 32]).unwrap();
+    let signer = Signer::of(key(1));
+    let said = signer.state("answer", &[b"nonce", b"asker"]);
+    let public = signer.public();
+    assert!(public.stated("answer", &[b"nonce", b"asker"], &said));
+    let others: [(&str, &[&[u8]]); 5] = [
+        ("other", &[b"nonce", b"asker"]),
+        ("answer", &[b"nonce", b"other"]),
+        ("answer", &[b"nonceasker"]),
+        ("answer", &[b"nonc", b"easker"]),
+        ("answer", &[b"nonce", b"asker", b""]),
+    ];
+    for (label, parts) in others {
+        assert!(!public.stated(label, parts, &said), "{label} {parts:?}");
+    }
+    assert!(!Signer::of(key(2))
+        .public()
+        .stated("answer", &[b"nonce", b"asker"], &said));
+    assert!(!public.stated("answer", &[b"nonce", b"asker"], "not base64!"));
+}
+
 #[test]
 fn a_public_key_travels_as_base64_and_a_signer_hides_its_seed() {
     let key = hushall_auth::RecordKey::from_seed(&unhex(SEED)).unwrap();

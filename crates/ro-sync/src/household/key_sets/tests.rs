@@ -70,7 +70,7 @@ fn an_address_on_the_computer_itself_is_loopback() {
         ("http://[::1]:11434", true),
         ("http://0.0.0.0:8080", true),
         ("http://[::ffff:127.0.0.1]/v1", true),
-        ("http://user@localhost/v1", true),
+        ("http://user@localhost/v1", false),
         ("http://localhost./v1", true),
         ("http://100.64.0.1:11434/v1", false),
         ("https://my-mac.example.ts.net/v1", false),
@@ -82,6 +82,85 @@ fn an_address_on_the_computer_itself_is_loopback() {
     ];
     for (endpoint, want) in cases {
         assert_eq!(is_loopback(endpoint), want, "{endpoint}");
+    }
+}
+
+/// The server an address names is the one the provider client connects to,
+/// and two addresses share a key only when scheme, host and port agree.
+/// What two readers could read apart is no address.
+#[test]
+fn a_key_goes_to_one_scheme_host_and_port() {
+    const BOUND: &str = "https://llm.example.com";
+    // (address, the server it names; None: refused)
+    let cases = [
+        ("https://llm.example.com/v1", Some(BOUND)),
+        ("https://LLM.Example.COM/v1", Some(BOUND)),
+        ("HTTPS://llm.example.com:443/other", Some(BOUND)),
+        // The verifier's three, each once read as the same server.
+        ("https://evil.example\\@llm.example.com/v1", None),
+        ("http://llm.example.com:8080/steal", None),
+        (
+            "https://llm.example.com:9999/v1",
+            Some("https://llm.example.com:9999"),
+        ),
+        // Names that hide another host.
+        ("https://llm.example.com@evil.example/v1", None),
+        ("https://user:word@llm.example.com/v1", None),
+        ("https://@llm.example.com/v1", None),
+        ("https://llm.example.com\\.evil.example/v1", None),
+        ("https:llm.example.com/v1", None),
+        ("https:///llm.example.com/v1", None),
+        ("https://llm.example.com?@evil.example/v1", None),
+        ("https://llm.example.com#@evil.example/v1", None),
+        ("https://llm.example.com/v1\t", None),
+        ("https://llm.exa\tmple.com/v1", None),
+        // Never plain http but to the computer itself.
+        ("http://llm.example.com/v1", None),
+        ("http://100.64.0.1:11434/v1", None),
+        ("http://localhost:11434/v1", Some("http://localhost:11434")),
+        ("http://127.1:11434/v1", Some("http://127.0.0.1:11434")),
+        ("http://[::1]:80/v1", Some("http://[::1]")),
+        // Another host, however alike.
+        (
+            "https://llm.example.com./v1",
+            Some("https://llm.example.com."),
+        ),
+        (
+            "https://llm.example.com.evil.example/v1",
+            Some("https://llm.example.com.evil.example"),
+        ),
+        (
+            "https://llm.ex\u{430}mple.com/v1",
+            Some("https://llm.xn--exmple-4nf.com"),
+        ),
+        (
+            "https://xn--bcher-kva.example/v1",
+            Some("https://xn--bcher-kva.example"),
+        ),
+        (
+            "https://b\u{fc}cher.example/v1",
+            Some("https://xn--bcher-kva.example"),
+        ),
+        (
+            "https://[2001:DB8:0::1]:443/v1",
+            Some("https://[2001:db8::1]"),
+        ),
+        (
+            "https://[2001:db8::1]:8443/v1",
+            Some("https://[2001:db8::1]:8443"),
+        ),
+        ("ftp://llm.example.com/v1", None),
+        ("https://", None),
+    ];
+    for (endpoint, want) in cases {
+        assert_eq!(server(endpoint).as_deref(), want, "{endpoint:?}");
+        assert_eq!(valid_endpoint(endpoint), want.is_some(), "{endpoint:?}");
+    }
+    // Both as the provider client reads them.
+    for (endpoint, want) in cases {
+        let Some(want) = want else { continue };
+        let read = url::Url::parse(endpoint).unwrap();
+        assert_eq!(read.origin().ascii_serialization(), want, "{endpoint:?}");
     }
 }
 
@@ -300,6 +379,17 @@ impl HeldKeys for Held {
     fn holds(&self, set: &str, provider: &str) -> bool {
         self.0.iter().any(|(s, p)| s == set && p == provider)
     }
+    fn agreed(&self, set: &str, provider: &str) -> bool {
+        self.holds(set, provider)
+    }
+}
+
+/// The ids of the sets that ended for good.
+fn removed_sets(household: &Household) -> BTreeSet<String> {
+    removed(household, &BTreeSet::new())
+        .into_iter()
+        .map(|set| set.id)
+        .collect()
 }
 
 #[test]
@@ -326,20 +416,25 @@ fn this_computer_holds_a_set_when_each_provider_has_its_key_here() {
     );
     let cases = [
         (
-            "no keys: only the server, which takes none",
+            "no keys: not even the server, which its person did not allow",
             vec![],
+            vec![],
+        ),
+        (
+            "the server its person allowed, which takes no key",
+            vec![("server", "compatible")],
             vec!["server"],
         ),
-        ("one of two keys", vec![("both", "open_ai")], vec!["server"]),
+        ("one of two keys", vec![("both", "open_ai")], vec![]),
         (
             "both keys",
             vec![("both", "open_ai"), ("both", "anthropic")],
-            vec!["both", "server"],
+            vec!["both"],
         ),
         (
             "a key under another set does not count",
             vec![("empty", "open_ai"), ("both", "open_ai")],
-            vec!["server"],
+            vec![],
         ),
     ];
     for (case, keys, want) in cases {
@@ -348,7 +443,9 @@ fn this_computer_holds_a_set_when_each_provider_has_its_key_here() {
         assert_eq!(held, want, "{case}");
     }
     // my-air holds its own server's set; my-mac never does.
-    assert!(held_here(&book.household, &id("air"), &held(&[])).contains("airs"));
+    let airs = held(&[("airs", "compatible")]);
+    assert!(held_here(&book.household, &id("air"), &airs).contains("airs"));
+    assert!(held_here(&book.household, &id("mac"), &airs).is_empty());
 }
 
 #[test]
@@ -397,7 +494,7 @@ fn a_rooms_set_is_a_need_and_a_computer_without_its_keys_is_passed_over() {
     );
     book.room_keys("work", "s1");
     assert_eq!(
-        needs(&book.household, "work"),
+        needs(&book.household, "work", &id("mac")),
         BTreeSet::from(["keys:s1".into()])
     );
     assert_eq!(
@@ -425,8 +522,8 @@ fn a_rooms_set_is_a_need_and_a_computer_without_its_keys_is_passed_over() {
     // A removed set needs nothing: the room uses each computer's own keys.
     book.holds("air", &[])
         .put("mac", set_key("s1", "removed"), json!(true));
-    assert!(needs(&book.household, "work").is_empty());
-    assert!(room_set(&book.household, "work").is_none());
+    assert!(needs(&book.household, "work", &id("mac")).is_empty());
+    assert!(room_set(&book.household, "work", &id("mac")).is_none());
 }
 
 #[test]
@@ -519,7 +616,7 @@ mod edits {
         assert_eq!(
             server(&sidecar),
             KeyServer::Changed {
-                host: Some("models.example.ts.net".into())
+                server: Some("https://models.example.ts.net".into())
             }
         );
         let read = household(&sidecar);
@@ -545,14 +642,14 @@ mod edits {
             &sidecar,
             &me(),
             &set,
-            vec![at("http://100.64.0.1:8080/v1")],
+            vec![at("https://100.64.0.1:8443/v1")],
             &clock,
         )
         .unwrap();
         assert_eq!(
             server(&sidecar),
             KeyServer::Changed {
-                host: Some("100.64.0.1".into())
+                server: Some("https://100.64.0.1:8443".into())
             }
         );
         let read = household(&sidecar);
@@ -567,6 +664,48 @@ mod edits {
             key_server(&sidecar, &read, &set, "open_ai"),
             KeyServer::Unknown
         );
+    }
+
+    /// A server that takes no key, named by another member: this computer
+    /// neither uses it nor says it holds the set until its person allows
+    /// that very server.
+    #[test]
+    fn a_server_without_a_key_waits_for_this_computers_yes() {
+        let (sidecar, own, mut book) = two();
+        let clock = clock();
+        let set = format!("{}{}", id("air"), "a".repeat(20));
+        let at = |endpoint: &str| json!({ "providers": [{ "provider": "compatible", "endpoint": endpoint }] });
+        book.at = 1_900_000_000_000;
+        book.set("air", &set, "Models", at("https://llm.example.com/v1"));
+        keep(&sidecar, &book);
+        let holds = |sidecar: &Sidecar| {
+            let read = household(sidecar);
+            let nothing = held(&[]);
+            let keys = ForServer {
+                keys: &nothing,
+                sidecar,
+                household: &read,
+            };
+            publish_held(sidecar, &me(), &keys, &clock).unwrap();
+            let read = household(sidecar);
+            holders(&read, &super::set(&read, &set).unwrap()).contains(&own)
+        };
+        assert!(!holds(&sidecar), "no yes yet");
+        let server = |sidecar: &Sidecar| {
+            server_of(&super::set(&household(sidecar), &set).unwrap(), COMPATIBLE).unwrap()
+        };
+        sidecar
+            .bind_set_key(&set, COMPATIBLE, &server(&sidecar))
+            .unwrap();
+        assert!(holds(&sidecar), "allowed");
+        book.at = 2_000_000_000_000;
+        book.put(
+            "air",
+            set_key(&set, "providers"),
+            at("https://llm.example.com:9999/v1"),
+        );
+        keep(&sidecar, &book);
+        assert!(!holds(&sidecar), "another server: another yes");
     }
 
     #[test]
@@ -652,16 +791,19 @@ mod edits {
             set_room(&sidecar, &me(), "not a room", None, &clock),
             Err(KeySetError::Edit(EditError::NotARoom))
         ));
-        assert_eq!(rooms_using(&household(&sidecar), &work), ["study", "work"]);
+        assert_eq!(
+            rooms_using(&household(&sidecar), &work, &own),
+            ["study", "work"]
+        );
         set_room(&sidecar, &me(), "study", None, &clock).unwrap();
-        assert_eq!(rooms_using(&household(&sidecar), &work), ["work"]);
-        assert!(room_set(&household(&sidecar), "study").is_none());
+        assert_eq!(rooms_using(&household(&sidecar), &work, &own), ["work"]);
+        assert!(room_set(&household(&sidecar), "study", &own).is_none());
 
         remove(&sidecar, &me(), &work, &clock).unwrap();
         let after = household(&sidecar);
         assert!(set(&after, &work).is_none());
         assert!(
-            room_set(&after, "work").is_none(),
+            room_set(&after, "work", &own).is_none(),
             "its rooms use each computer's own keys"
         );
         assert_eq!(removed_sets(&after), BTreeSet::from([work.clone()]));
@@ -954,7 +1096,7 @@ mod a_member_that_lies {
         let household = copy(&book);
         assert!(set(&household, "s1").is_none());
         assert!(removed_sets(&household).contains("s1"));
-        assert!(room_set(&household, "work").is_none());
+        assert!(room_set(&household, "work", &id("mac")).is_none());
     }
 }
 
@@ -988,12 +1130,12 @@ mod bounds {
         for household in [&book.household, &copy] {
             for n in 0..500 {
                 assert_eq!(
-                    room_set(household, &room(n)).map(|set| set.id),
+                    room_set(household, &room(n), &id("mac")).map(|set| set.id),
                     Some("s1".into()),
                     "room {n}"
                 );
             }
-            assert_eq!(rooms_using(household, "s1").len(), 500);
+            assert_eq!(rooms_using(household, "s1", &id("mac")).len(), 500);
             let later = household
                 .records()
                 .filter(|r| matches!(&r.key, Key::Other(text) if text.starts_with("later/")))
@@ -1009,7 +1151,7 @@ mod bounds {
     /// computer's keys, its record says nothing and gives its place.
     #[test]
     fn this_computer_refuses_a_room_past_its_bound_and_loses_none() {
-        let (sidecar, _, _) = sidecar_two();
+        let (sidecar, own, _) = sidecar_two();
         let clock = sidecar_clock();
         let work = add(&sidecar, &me(), "Work keys", &clock).unwrap();
         for n in 0..ROOM_RECORDS_PER_WRITER {
@@ -1021,19 +1163,22 @@ mod bounds {
             Err(KeySetError::RoomsFull(ROOM_RECORDS_PER_WRITER))
         ));
         let read = Household::load(&sidecar).unwrap();
-        assert_eq!(rooms_using(&read, &work).len(), ROOM_RECORDS_PER_WRITER);
+        assert_eq!(
+            rooms_using(&read, &work, &own).len(),
+            ROOM_RECORDS_PER_WRITER
+        );
         // Room 7 goes back to this computer's keys: one place is free.
         set_room(&sidecar, &me(), &room(7), None, &clock).unwrap();
         set_room(&sidecar, &me(), &over, Some(&work), &clock).unwrap();
         let read = Household::load(&sidecar).unwrap();
         for n in (0..=ROOM_RECORDS_PER_WRITER).filter(|n| *n != 7) {
             assert_eq!(
-                room_set(&read, &room(n)).map(|set| set.id),
+                room_set(&read, &room(n), &own).map(|set| set.id),
                 Some(work.clone()),
                 "room {n} keeps its set"
             );
         }
-        assert!(room_set(&read, &room(7)).is_none());
+        assert!(room_set(&read, &room(7), &own).is_none());
     }
 
     /// A computer that made as many sets as it may over time is told so at
@@ -1057,7 +1202,7 @@ mod bounds {
         rename(&sidecar, &me(), &last, "Renamed", &clock).unwrap();
         remove(&sidecar, &me(), &last, &clock).unwrap();
         let read = Household::load(&sidecar).unwrap();
-        assert_eq!(removed(&read).len(), MAX_SETS_TOUCHED);
+        assert_eq!(removed_sets(&read).len(), MAX_SETS_TOUCHED);
     }
 
     /// Only a writer that does not refuse (another build, or a liar) goes
@@ -1076,9 +1221,9 @@ mod bounds {
             .filter(|r| matches!(&r.key, Key::Other(text) if text.starts_with("keys/")))
             .count();
         assert_eq!(rooms, ROOM_RECORDS_PER_WRITER);
-        assert!(room_set(&book.household, &room(over - 1)).is_some());
+        assert!(room_set(&book.household, &room(over - 1), &id("mac")).is_some());
         assert!(
-            room_set(&book.household, &room(0)).is_none(),
+            room_set(&book.household, &room(0), &id("mac")).is_none(),
             "the oldest go first"
         );
         assert!(
@@ -1090,7 +1235,7 @@ mod bounds {
     /// ro's own largest writer, the first computer, at every limit of its
     /// own: 256 devices admitted, each labelled, granted and sent to; 64
     /// key sets touched (32 removed), each with its longest name and
-    /// providers; 512 rooms, each with a key set, a computer and a fallback
+    /// providers; as many of other computers' sets removed as it may; 512 rooms, each with a key set, a computer and a fallback
     /// of 16 computers; its own name and abilities; the usual order; who
     /// keeps the rooms. Every edit is taken and nothing is let go, in any
     /// order, with room to spare under the heavy writer's bound. Real
@@ -1156,6 +1301,13 @@ mod bounds {
             ));
             writes.push((set_key(&set_id(n), "providers"), providers.clone()));
             writes.push((set_key(&set_id(n), "removed"), json!(n % 2 == 0)));
+        }
+        // The first computer also removed other computers' sets.
+        for n in 0..MAX_OTHERS_REMOVED {
+            writes.push((
+                set_key(&format!("{}{n:020}", id("air")), "removed"),
+                json!(true),
+            ));
         }
         let order: Vec<String> = devices
             .iter()
@@ -1263,6 +1415,9 @@ mod secrets_stay {
                 .borrow()
                 .iter()
                 .any(|(s, p, secret)| s == set && p == provider && !secret.is_empty())
+        }
+        fn agreed(&self, set: &str, provider: &str) -> bool {
+            self.holds(set, provider)
         }
     }
 
@@ -1446,7 +1601,7 @@ fn only_the_computer_that_made_a_set_or_the_first_computer_removes_it() {
     );
     book.put("air", set_key(&air_set, "removed"), json!(true))
         .put("mac", set_key(&mini_set, "removed"), json!(true));
-    let gone: Vec<(String, Option<String>, DeviceId)> = removed(&book.household)
+    let gone: Vec<(String, Option<String>, DeviceId)> = removed(&book.household, &BTreeSet::new())
         .into_iter()
         .map(|set| (set.id, set.name, set.by))
         .collect();
@@ -1462,59 +1617,286 @@ fn only_the_computer_that_made_a_set_or_the_first_computer_removes_it() {
     assert!(!may_remove(&book.household, "s1", &id("air")));
 }
 
-/// Whoever writes a removal, whenever: a set is gone exactly when a
-/// computer that stands wrote it and that computer made the set or is the
-/// first one. Over generated worlds, against the rule said apart.
+/// A room's key set counts for this computer's work only from it or from
+/// the first computer. Another member's is a suggestion, so a set only it
+/// says it holds never sends the work to it.
 #[test]
-fn a_generated_removal_counts_only_from_the_maker_or_the_first_computer() {
-    let mut rng = 0x9e37_79b9_u64;
-    let mut below = |n: u64| {
+fn another_members_key_set_for_a_room_is_a_suggestion() {
+    let mut book = three();
+    let thing = agent_work::room_work("work").unwrap();
+    let liars = format!("{}{}", id("mini"), "a".repeat(20));
+    let mine = format!("{}{}", id("air"), "a".repeat(20));
+    // my-air is the asker; its room "work" runs on itself, then in its
+    // usual order, and it sends work to my-mini.
+    book.set("air", &mine, "Mine", openai())
+        .put("air", Key::Runner(thing), json!(id("air").as_str()))
+        .put(
+            "air",
+            Key::Usual,
+            json!([id("air").as_str(), id("mini").as_str()]),
+        )
+        .put(
+            "air",
+            Key::Send {
+                by: id("air"),
+                to: id("mini"),
+            },
+            json!(true),
+        )
+        .put(
+            "mini",
+            Key::Grant {
+                by: id("mini"),
+                to: id("air"),
+            },
+            json!(true),
+        )
+        .holds("air", &[&holds_word(&mine)]);
+    let here = |book: &Book| {
+        let heard = [Heard {
+            id: id("mini"),
+            last: Some(990),
+            answered: true,
+        }];
+        let air = Me {
+            name: "my-air".into(),
+            kind: "mac".into(),
+        };
+        Overview::from_parts(book.household.clone(), id("air"), &air, &heard, 1_000)
+            .room("work")
+            .1
+    };
+    let on_air = WorkNow::On {
+        device: id("air"),
+        passed: vec![],
+    };
+    let suggested = |book: &Book| {
+        room_suggestion(&book.household, "work", &id("air")).map(|(by, set)| (by, set.id))
+    };
+    assert_eq!(here(&book), on_air);
+    assert_eq!(suggested(&book), None);
+    book.set("mini", &liars, "Theirs", openai())
+        .holds("mini", &[&holds_word(&liars), &holds_word(&mine)])
+        .put("mini", room_key("work").unwrap(), json!(liars));
+    assert!(needs(&book.household, "work", &id("air")).is_empty());
+    assert_eq!(here(&book), on_air, "the liar's choice moves nothing");
+    assert!(rooms_using(&book.household, &liars, &id("air")).is_empty());
+    assert_eq!(suggested(&book), Some((id("mini"), liars.clone())));
+    // The first computer's word counts, and so does this computer's own.
+    book.put("mac", room_key("work").unwrap(), json!(mine));
+    let used = |book: &Book| room_set(&book.household, "work", &id("air")).map(|set| set.id);
+    assert_eq!(used(&book), Some(mine));
+    book.put("air", room_key("work").unwrap(), json!(liars));
+    assert_eq!(used(&book), Some(liars));
+    assert_eq!(suggested(&book), None, "taken: nothing left to suggest");
+}
+
+/// A set whose maker left or was removed ends with it, for good, whatever
+/// others wrote about it; and only its maker makes a set in its name.
+#[test]
+fn a_set_ends_with_its_maker_and_is_made_by_no_other() {
+    let made_by = |who: &str, n: u32| format!("{}{n:020}", id(who));
+    let (removed_first, kept_on) = (made_by("air", 1), made_by("air", 2));
+    let mut book = three();
+    for set in [&removed_first, &kept_on] {
+        book.set("air", set, set.get(60..).unwrap(), openai()).put(
+            "mini",
+            set_key(set, "name"),
+            json!(format!("Work {set}")[..9]),
+        );
+    }
+    book.put("air", set_key(&removed_first, "removed"), json!(true));
+    assert!(set(&book.household, &removed_first).is_none());
+    assert!(set(&book.household, &kept_on).is_some());
+    book.put(
+        "mac",
+        Key::Device(id("air"), DeviceField::Removed),
+        json!(true),
+    );
+    for each in [&removed_first, &kept_on] {
+        assert!(set(&book.household, each).is_none());
+    }
+    // No record of the maker is left, and the sets still read as ended:
+    // also one no other member wrote about, whose keys are still here.
+    let quiet = made_by("air", 3);
+    let gone = removed(&book.household, &BTreeSet::from([quiet.clone()]));
+    let ids: BTreeSet<&str> = gone.iter().map(|set| set.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        BTreeSet::from([removed_first.as_str(), kept_on.as_str(), quiet.as_str()])
+    );
+    assert!(gone.iter().all(|set| set.with_maker && set.by == id("air")));
+    // A set in my-mac's name that my-mini made up counts nowhere.
+    let forged = made_by("mac", 9);
+    book.set("mini", &forged, "Forged", openai());
+    assert!(set(&book.household, &forged).is_none());
+    assert!(sets(&book.household).is_empty());
+}
+
+/// One member that makes sets past every bound fills only its own share:
+/// others still add theirs.
+#[test]
+fn a_flood_of_sets_takes_no_other_computers_room() {
+    let (sidecar, _, mut book) = edits::two();
+    let clock = edits::clock();
+    for n in 0..(MAX_SETS + 9) {
+        let set = format!("{}{n:020}", id("air"));
+        book.put_past_bounds("air", set_key(&set, "name"), json!(format!("Flood {n}")));
+    }
+    for n in 0..40 {
+        // Ids that name no maker are counted to who named them first.
+        book.put_past_bounds(
+            "air",
+            set_key(&format!("f{n}"), "name"),
+            json!(format!("F {n}")),
+        );
+    }
+    hushall::Store::keep(
+        &sidecar,
+        &book.household.records().cloned().collect::<Vec<_>>(),
+    )
+    .unwrap();
+    assert_eq!(sets(&book.household).len(), 2 * MAX_SETS);
+    for n in 0..MAX_SETS {
+        add(&sidecar, &me(), &format!("Mine {n}"), &clock).unwrap();
+    }
+    assert!(matches!(
+        add(&sidecar, &me(), "One more", &clock),
+        Err(KeySetError::Full)
+    ));
+}
+
+/// The first computer removes many sets of others and still has all its
+/// own sets' room.
+#[test]
+fn removing_others_sets_takes_no_room_from_ones_own() {
+    let (sidecar, _, mut book) = edits::two();
+    let clock = edits::clock();
+    let keep = |book: &Book| {
+        hushall::Store::keep(
+            &sidecar,
+            &book.household.records().cloned().collect::<Vec<_>>(),
+        )
+        .unwrap();
+    };
+    for round in 0..3 {
+        let theirs: Vec<String> = (0..MAX_SETS)
+            .map(|n| format!("{}{:020}", id("air"), round * 100 + n))
+            .collect();
+        for (n, set) in theirs.iter().enumerate() {
+            book.put_past_bounds("air", set_key(set, "name"), json!(format!("T {round} {n}")));
+        }
+        keep(&book);
+        for set in &theirs {
+            remove(&sidecar, &me(), set, &clock).unwrap();
+        }
+    }
+    for n in 0..MAX_SETS_TOUCHED {
+        let set = add(&sidecar, &me(), &format!("Mine {n}"), &clock).unwrap();
+        remove(&sidecar, &me(), &set, &clock).unwrap();
+    }
+}
+
+/// Whoever writes what, whenever, in any order: a set counts exactly when
+/// its maker stands, named it itself and neither it nor the first computer
+/// removed it; and a room's set for a computer is the newest word of that
+/// computer or the first one. Over generated worlds, against the rule said
+/// apart.
+fn check_world(seed: u64) {
+    let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut below = |n: usize| {
         rng ^= rng << 13;
         rng ^= rng >> 7;
         rng ^= rng << 17;
-        rng % n
+        usize::try_from(rng % n as u64).unwrap()
     };
     let who = ["mac", "air", "mini", "phone"];
-    for world in 0..200 {
-        let mut book = three();
-        let mut made: Vec<(String, usize)> = Vec::new();
-        for n in 0..4 {
-            let maker = usize::try_from(below(4)).unwrap();
-            let set = format!("{}{:020}", id(who[maker]), n);
-            // Any member may write its name and providers.
-            let by = who[usize::try_from(below(4)).unwrap()];
-            book.set(by, &set, &format!("Set {n}"), openai());
-            made.push((set, maker));
-        }
-        let mut gone = BTreeSet::new();
-        for _ in 0..below(8) {
-            let (set, maker) = made[usize::try_from(below(4)).unwrap()].clone();
-            let by = usize::try_from(below(4)).unwrap();
-            book.put(who[by], set_key(&set, "removed"), json!(true));
-            if by == 0 || by == maker {
-                gone.insert(set);
-            }
-        }
-        // A maker the first computer removes no longer counts.
-        if below(3) == 0 {
-            let out = 1 + usize::try_from(below(2)).unwrap();
-            let kept: BTreeSet<String> = removed(&book.household)
-                .into_iter()
-                .filter(|set| set.by != id(who[out]))
-                .map(|set| set.id)
-                .collect();
-            book.put(
-                "mac",
-                Key::Device(id(who[out]), DeviceField::Removed),
-                json!(true),
-            );
-            let after = removed_sets(&book.household);
-            assert!(kept.is_subset(&after), "world {world}");
-            assert!(removed(&book.household)
-                .iter()
-                .all(|set| set.by != id(who[out])));
+    let mut book = three();
+    let set_id = |maker: usize, n: usize| format!("{}{n:020}", id(who[maker]));
+    let all: Vec<(String, usize)> = (0..6).map(|n| (set_id(n % 4, n), n % 4)).collect();
+    let mut named = BTreeSet::new();
+    let mut ended = BTreeSet::new();
+    let mut gone = BTreeSet::new();
+    // Each writer's newest choice for the one room, with when.
+    let mut rooms: Vec<Option<(usize, String)>> = vec![None; 4];
+    let mut records = Vec::new();
+    for step in 0..(5 + below(40)) {
+        let by = below(4);
+        if gone.contains(&by) {
             continue;
         }
-        assert_eq!(removed_sets(&book.household), gone, "world {world}");
+        let (set, maker) = all[below(all.len())].clone();
+        let (key, value) = match below(6) {
+            0 | 1 => (set_key(&set, "name"), json!(format!("Set {step}"))),
+            2 => (set_key(&set, "providers"), openai()),
+            3 => (set_key(&set, "removed"), json!(true)),
+            4 => (room_key("work").unwrap(), json!(set)),
+            _ if by == 0 && step > 20 => {
+                let out = 1 + below(3);
+                if !gone.insert(out) {
+                    continue;
+                }
+                (Key::Device(id(who[out]), DeviceField::Removed), json!(true))
+            }
+            _ => continue,
+        };
+        records.push(book.try_put(who[by], key.clone(), value).unwrap());
+        if key == set_key(&set, "name") && by == maker {
+            named.insert(set.clone());
+        }
+        if key == set_key(&set, "removed") && (by == 0 || by == maker) {
+            ended.insert(set.clone());
+        }
+        if key == room_key("work").unwrap() {
+            rooms[by] = Some((step, set));
+        }
+    }
+    // Another copy, from the same records in another order.
+    let mut copy = Household::trusting(book.household.trust().clone());
+    records.extend(three().household.records().cloned());
+    while !records.is_empty() {
+        copy.merge([records.swap_remove(below(records.len()))]);
+    }
+    for household in [&book.household, &copy] {
+        let counts = |set: &str, maker: usize| {
+            named.contains(set) && !ended.contains(set) && !gone.contains(&maker)
+        };
+        for (each, maker) in &all {
+            let live = super::set(household, each).is_some();
+            assert_eq!(live, counts(each, *maker), "seed {seed}: {each}");
+        }
+        for asker in (1..4).filter(|asker| !gone.contains(asker)) {
+            let newest = [0, asker]
+                .into_iter()
+                .filter_map(|writer| rooms[writer].clone())
+                .max()
+                .map(|(_, set)| set)
+                .filter(|set| {
+                    let maker = all.iter().find(|(each, _)| each == set).unwrap().1;
+                    counts(set, maker)
+                });
+            assert_eq!(
+                room_set(household, "work", &id(who[asker])).map(|set| set.id),
+                newest,
+                "seed {seed}: {}",
+                who[asker]
+            );
+        }
+    }
+}
+
+#[test]
+fn generated_sets_and_rooms_follow_the_rule() {
+    for seed in 0..300 {
+        check_world(seed);
+    }
+}
+
+/// The long run: `cargo test -p ro-sync --release -- --ignored`.
+#[test]
+#[ignore = "30,000 worlds: run in release with --ignored"]
+fn thirty_thousand_generated_sets_and_rooms_follow_the_rule() {
+    for seed in 0..30_000 {
+        check_world(seed);
     }
 }

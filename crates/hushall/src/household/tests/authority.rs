@@ -370,6 +370,112 @@ fn a_full_family_gives_only_a_record_that_says_nothing_its_place() {
     }
 }
 
+/// A liar whose id sorts first writes thousands of new records stamped
+/// back in time between every two exchanges: an honest writer's records
+/// still all reach a copy that lacks them, within a few.
+#[test]
+fn a_flooding_writer_does_not_starve_another() {
+    const FLOOD: u64 = 3_000;
+    let k = Kit::new("my-mac").with_heavy(&["mac"]);
+    let mut names = ["w1", "w2", "w3", "w4"];
+    names.sort_by_key(|name| id(name));
+    let [liar, honest, ..] = names;
+    let mut records = vec![
+        k.founding(1),
+        k.admit(liar, "mac", at(10, 0, "my-mac")),
+        k.admit(honest, "mac", at(11, 0, "my-mac")),
+        k.admit("my-pad", "ipad", at(12, 0, "my-mac")),
+    ];
+    let rooms = |who: &str, round: u64, wall: u64, many: u64| -> Vec<Record> {
+        (0..many)
+            .map(|n| {
+                k.signed(
+                    Key::Runner(Thing::new("room.agent", format!("{round}-{n}")).unwrap()),
+                    json!(id(who).as_str()),
+                    at(wall + n, 0, who),
+                )
+            })
+            .collect()
+    };
+    let work = rooms(honest, 0, 100_000, 2_500);
+    // The copy holds only the newest of each, so `seen` covers the rest.
+    let newest = |who: &str| {
+        k.signed(
+            Key::Device(id(who), DeviceField::Name),
+            json!(who),
+            at(9_000_000, 0, who),
+        )
+    };
+    let mut behind = k.with("my-pad", records.clone());
+    behind.merge([newest(liar), newest(honest)]);
+    records.extend(work.iter().cloned());
+    records.extend([newest(liar), newest(honest)]);
+    let mut whole = k.with("my-mac", records);
+    let held = |copy: &Household| {
+        copy.records()
+            .filter(|r| r.at.by == id(honest) && matches!(r.key, Key::Runner(_)))
+            .count()
+    };
+    let mut rounds = 0u64;
+    while held(&behind) < work.len() {
+        rounds += 1;
+        assert!(rounds <= 5, "{} of {}", held(&behind), work.len());
+        whole.merge(rooms(liar, rounds, 200_000 + rounds * 10_000, FLOOD));
+        let page = whole.page_with(
+            &behind.seen(),
+            Some(&behind.digests()),
+            Some(&behind.ledger_digest()),
+            Some(&behind.names_digest()),
+            behind.holds_for(Some(&whole.digests())).as_ref(),
+            (crate::MAX_PAGE_RECORDS, crate::MAX_PAGE_BYTES),
+        );
+        behind.merge(page);
+    }
+}
+
+/// A page takes the first computer's records and this device's own before
+/// any other's, and one of each other writer in turn.
+#[test]
+fn a_page_serves_the_first_computer_and_its_sender_then_each_in_turn() {
+    let k = kit();
+    let mut records = base();
+    let mut put = |who: &str, many: u64, wall: u64| {
+        for n in 0..many {
+            records.push(by(
+                who,
+                Key::Runner(Thing::new("room.agent", format!("{who}{n}")).unwrap()),
+                json!(id("my-air").as_str()),
+                wall + n,
+            ));
+        }
+    };
+    put("liar", 50, 100);
+    put("my-mini", 5, 900);
+    put("my-mac", 10, 1_000);
+    put("my-air", 5, 2_000);
+    let whole = k.with("my-air", records);
+    let ledger = whole.ledger().len();
+    let page = whole.page_with(
+        &Seen::default(),
+        None,
+        None,
+        None,
+        None,
+        (ledger + 20, 1 << 20),
+    );
+    let count = |who: &str| {
+        page[ledger..]
+            .iter()
+            .filter(|record| record.at.by == id(who))
+            .count()
+    };
+    assert_eq!(page.len(), ledger + 20);
+    assert_eq!([count("my-mac"), count("my-air")], [10, 5]);
+    let mut rest = [count("my-mini"), count("liar")];
+    rest.sort_unstable();
+    assert_eq!(rest, [2, 3], "in turn");
+}
+
 /// A copy that got only a writer's newest record lacks more of it than
 /// half a page: it gets the rest over the next exchanges, never nothing.
 #[test]

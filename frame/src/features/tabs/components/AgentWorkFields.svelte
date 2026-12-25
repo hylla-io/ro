@@ -5,6 +5,7 @@
   import {
     agentWork,
     computerName,
+    keysSuggestionWords,
     laterLine,
     moved,
     nowLine,
@@ -81,6 +82,8 @@
   );
   const later = $derived(room ? laterLine(room) : null);
   const suggested = $derived(room ? suggestionWords(room) : null);
+  const suggestedKeys = $derived(room ? keysSuggestionWords(room) : null);
+  const keyRadios: Record<string, HTMLInputElement | undefined> = $state({});
   const runnerRadios: Record<string, HTMLInputElement | undefined> = $state({});
 
   /** Changes go one after another, each from what native answered last. */
@@ -124,6 +127,16 @@
       if (answered) show(answered);
       else await read();
     });
+  }
+
+  /** Takes another computer's key set, as if picked here. */
+  async function takeKeys() {
+    const suggestion = room?.keys_suggestion;
+    if (!suggestion) return;
+    pickKeys(suggestion.set);
+    await chain;
+    await tick();
+    keyRadios[keyChoice]?.focus();
   }
 
   const chosenSet = $derived(room?.key_sets.find((set) => set.id === keyChoice) ?? null);
@@ -262,6 +275,7 @@
             name={`${uid}-keys`}
             value=""
             bind:group={keyChoice}
+            bind:this={keyRadios[""]}
             onchange={() => pickKeys(null)}
           />
           <span>{m.agent_work_keys_this()}</span>
@@ -273,12 +287,26 @@
               name={`${uid}-keys`}
               value={set.id}
               bind:group={keyChoice}
+              bind:this={keyRadios[set.id]}
               onchange={() => pickKeys(set.id)}
             />
             <span>{set.name}</span>
           </label>
         {/each}
       </fieldset>
+      {#if suggestedKeys}
+        <div class="suggestion">
+          <p class="group-help">{suggestedKeys.line}</p>
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-label={suggestedKeys.label}
+            onclick={() => void takeKeys()}
+          >
+            {m.agent_work_use_suggestion()}
+          </Button>
+        </div>
+      {/if}
       <!-- Always here, so the refusal is heard when it comes. -->
       <p class="group-help" aria-live="polite">
         {room.rooms_full === null

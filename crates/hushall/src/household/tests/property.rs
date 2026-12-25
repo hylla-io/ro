@@ -218,6 +218,29 @@ fn world(seed: u64) -> World {
             lies.push(record);
         }
     }
+    // Honest devices choose where their own rooms' work goes, liars'
+    // computers too, and send in general or stop. Drawn apart, so the
+    // world above stays what its seed made it.
+    let mut own = Rng::new(seed ^ 0x5e4d);
+    for name in &honest {
+        for n in 0..4u32 {
+            let thing = Thing::new("room.agent", format!("{name}{n}")).unwrap();
+            let to = own.pick(&everyone).unwrap().clone();
+            let (key, value) = match own.below(4) {
+                0 => (Key::Runner(thing), json!(id(&to).as_str())),
+                1 => (Key::Fallback(thing), json!({ "order": [id(&to).as_str()] })),
+                2 => (
+                    Key::Send {
+                        by: id(name),
+                        to: id(&to),
+                    },
+                    json!(own.chance(500)),
+                ),
+                _ => continue,
+            };
+            honest_records.push(k.signed(key, value, at(22_000 + own.below(1_000), 10 + n, name)));
+        }
+    }
     let mut expected: BTreeSet<DeviceId> = admitted
         .iter()
         .filter(|d| !removed.contains(*d) && !left.contains(*d) && !liars_left.contains(*d))
@@ -245,6 +268,34 @@ fn data_of(household: &Household, writers: &BTreeSet<DeviceId>) -> Vec<Record> {
         .collect();
     out.sort_by(|a, b| (&a.key, &a.at).cmp(&(&b.key, &b.at)));
     out
+}
+
+/// Whether `device`'s own newest words let its work on `thing` go to `to`,
+/// read from the records alone.
+fn said_so(records: &[Record], thing: &Thing, device: &DeviceId, to: &DeviceId) -> bool {
+    let newest = |key: Key| {
+        records
+            .iter()
+            .filter(|r| r.key == key && r.at.by == *device)
+            .max_by_key(|r| r.at.clone())
+    };
+    let send = newest(Key::Send {
+        by: device.clone(),
+        to: to.clone(),
+    });
+    if send.is_some_and(|r| r.value == json!(true)) {
+        return true;
+    }
+    let runner = newest(Key::Runner(thing.clone())).filter(|r| r.value == json!(to.as_str()));
+    let order = newest(Key::Fallback(thing.clone())).filter(|r| {
+        r.value["order"]
+            .as_array()
+            .is_some_and(|order| order.contains(&json!(to.as_str())))
+    });
+    [runner, order]
+        .into_iter()
+        .flatten()
+        .any(|named| send.is_none_or(|stop| named.at > stop.at))
 }
 
 fn check(seed: u64) {
@@ -348,6 +399,16 @@ fn check(seed: u64) {
                 "seed {seed}: work of {:?} on {thing:?}",
                 crate::testkit::name_of(device)
             );
+            // It goes only where the device itself said: for this very
+            // thing, or in general; never for a word about another thing.
+            for to in w.expected.iter().filter(|to| *to != device) {
+                assert_eq!(
+                    whole.sends_for(thing, device, to),
+                    said_so(&w.honest, thing, device, to),
+                    "seed {seed}: {thing:?} to {:?}",
+                    crate::testkit::name_of(to)
+                );
+            }
         }
         assert_eq!(
             whole.usual(device),

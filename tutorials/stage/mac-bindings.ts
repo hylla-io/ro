@@ -14,7 +14,7 @@ import * as world from "./mac-world.ts";
 const now = () => Math.floor(Date.now() / 1000);
 
 let enabled = true;
-let devices: SyncDevice[] = world.isLinked() ? [{ id: "dev-iphone", name: NAMES.phone, kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60, local_only: false }] : [];
+let devices: SyncDevice[] = world.isLinked() ? [{ id: "dev-iphone", name: NAMES.phone, kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60, vouched: true, local_only: false }] : [];
 let requests: SyncLinkRequest[] = [];
 let link: { readonly id: string; readonly name: string; state: SyncLinkState["state"] } | null = null;
 
@@ -35,7 +35,7 @@ const status = (): SyncStatus => ({
   keeper: devices.length > 0 ? NAMES.mac : null,
   // The keeper is the stage's Mac itself, so this computer gave its name: no claim (sync_household.rs, view_of).
   keeper_vouched: true,
-  no_first: false,
+  no_first: false, first_answer: "settled",
   own_rooms: false,
   others: [],
   // A Mac that joined no other computer is the group's first: it adds and removes devices (sync_household.rs, view_of).
@@ -100,7 +100,7 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   syncLinkApprove: async (id: string) => {
     if (link === null || link.id !== id || link.state !== "asking") return "gone";
     link.state = "linked";
-    devices = [...devices, { id, name: link.name, kind: "iphone", last_seen: null, local_only: false }];
+    devices = [...devices, { id, name: link.name, kind: "iphone", last_seen: null, vouched: true, local_only: false }];
     requests = [];
     send({ kind: "mac-approved" });
     return "approved";
@@ -115,7 +115,7 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   // One computer, as the stage's Mac is: agent work by room shows nothing, in the room editor or in Settings
   // (desktop/src/sync_agent_work.rs).
   agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false, full: false }),
-  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, key_sets: [], rooms_full: null }),
+  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, keys_suggestion: null, key_sets: [], rooms_full: null }),
   // The stage's Mac keeps its own rooms and joined no computer: Rooms on this computer shows nothing
   // (desktop/src/sync_rooms.rs).
   syncRooms: async () => ({ offered: false, keeper: null, on: false, pending: 0, reach: null, last_ok: null, own: [], claimed: false, claimed_by: null, pages_only_here: 0, phones: 0 }),

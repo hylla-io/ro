@@ -134,6 +134,10 @@ pub(crate) struct SyncDevice {
     /// When it last synced, in Unix seconds.
     #[specta(type = Option<f64>)]
     pub(crate) last_seen: Option<i64>,
+    /// This computer gave the name it shows: the one it was linked under.
+    /// False for a name the device chose, and for one that is also this
+    /// computer's own: the list says the device calls itself so.
+    pub(crate) vouched: bool,
     /// It is linked to this computer only, which is not the first: it syncs
     /// here and is no member of the group.
     pub(crate) local_only: bool,
@@ -202,6 +206,8 @@ pub(crate) struct SyncStatus {
     /// This computer and the ones it joined have no first computer: each
     /// joined the other. One of them must start over.
     pub(crate) no_first: bool,
+    /// Whether this computer heard from its first computer since it joined.
+    pub(crate) first_answer: sync_household::SyncFirstAnswer,
     /// This computer joined another and keeps its own rooms: rooms are not
     /// shared between computers yet.
     pub(crate) own_rooms: bool,
@@ -241,6 +247,7 @@ impl SyncStatus {
             keeper: None,
             keeper_vouched: true,
             no_first: false,
+            first_answer: sync_household::SyncFirstAnswer::Settled,
             own_rooms: false,
             others: Vec::new(),
             first: false,
@@ -269,6 +276,8 @@ struct Known {
     names: HashMap<String, String>,
     /// What each device said it is, as it said it ("iPhone").
     kinds: HashMap<String, String>,
+    /// The name this computer shows its devices.
+    own: String,
 }
 
 impl Known {
@@ -276,8 +285,23 @@ impl Known {
         Self {
             names: sidecar.chosen_names().unwrap_or_default(),
             kinds: sidecar.device_kinds().unwrap_or_default(),
+            own: this_computer_name(sidecar),
         }
     }
+}
+
+impl Known {
+    /// Whether this computer gave `device` the name it shows. No two devices
+    /// are linked under one name, so a name read so points at one device.
+    fn gave(&self, device: &Device) -> bool {
+        let shown = self.names.get(&device.id).unwrap_or(&device.name);
+        *shown == device.name && !same_name(shown, &self.own)
+    }
+}
+
+/// Whether two names read alike: the same but for case and outer spaces.
+fn same_name(one: &str, other: &str) -> bool {
+    one.trim().to_lowercase() == other.trim().to_lowercase()
 }
 
 /// The Settings view of the sidecar and of Tailscale.
@@ -314,6 +338,7 @@ fn view(
                     .and_then(|kind| DeviceKind::parse(kind))
                     .map(|kind| kind.as_str().to_owned()),
                 last_seen: device.last_seen,
+                vouched: known.gave(device),
                 local_only: false,
             })
             .collect(),
@@ -331,6 +356,7 @@ fn view(
         keeper: None,
         keeper_vouched: true,
         no_first: false,
+        first_answer: sync_household::SyncFirstAnswer::Settled,
         own_rooms: false,
         others: Vec::new(),
         first: true,
@@ -370,6 +396,7 @@ fn status_now() -> SyncStatus {
         keeper: household.keeper,
         keeper_vouched: household.keeper_vouched,
         no_first: household.no_first,
+        first_answer: household.first_answer,
         own_rooms: household.own_rooms,
         others: household.others,
         first: household.first,
@@ -934,18 +961,21 @@ mod tests {
                 ("id-iPad".to_owned(), "iPad".to_owned()),
                 ("id-Old phone".to_owned(), "Phone".to_owned()),
             ]),
+            own: "old PHONE ".to_owned(),
         };
         let status = view(true, &devices, &known, &tailscale(Presence::Off, None, &[]));
         assert_eq!(
             status
                 .devices
                 .iter()
-                .map(|d| (d.name.as_str(), d.kind.as_deref()))
+                .map(|d| (d.name.as_str(), d.kind.as_deref(), d.vouched))
                 .collect::<Vec<_>>(),
             [
-                ("iPhone", Some("iphone")),
-                ("Sofa", Some("ipad")),
-                ("Old phone", None),
+                ("iPhone", Some("iphone"), true),
+                // It chose this name itself.
+                ("Sofa", Some("ipad"), false),
+                // This computer has that name too.
+                ("Old phone", None, false),
             ],
             "a kind this build does not know shows none"
         );
@@ -1084,6 +1114,7 @@ mod tests {
                 name: "iPhone".into(),
                 kind: None,
                 last_seen: Some(50),
+                vouched: true,
                 local_only: false,
             }],
             "a code still waiting is not a linked device"

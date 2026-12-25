@@ -376,6 +376,71 @@ fn choose_follows_its_decision_table() {
             expected: Ok(("air", vec![("studio", NotSent)])),
         },
         Row {
+            name: "naming a computer for this thing sends it this work",
+            edits: vec![
+                ("studio", Key::Runner(work()), json!("air")),
+                (
+                    "air",
+                    Key::Grant {
+                        by: id("air"),
+                        to: id("studio"),
+                    },
+                    json!(true),
+                ),
+            ],
+            asker: "studio",
+            needs: &[],
+            live: all_up(),
+            expected: Ok(("air", vec![])),
+        },
+        Row {
+            name: "naming a computer for another thing sends it none of this work",
+            edits: vec![
+                (
+                    "studio",
+                    Key::Runner(Thing::new("room.agent", "play").unwrap()),
+                    json!("air"),
+                ),
+                ("studio", Key::Runner(work()), json!("cloud")),
+                ("studio", Key::Fallback(work()), json!("usual")),
+                (
+                    "air",
+                    Key::Grant {
+                        by: id("air"),
+                        to: id("studio"),
+                    },
+                    json!(true),
+                ),
+            ],
+            asker: "studio",
+            needs: &[],
+            live: all_up(),
+            // The usual order names all three: only itself is left.
+            expected: Ok(("studio", vec![("cloud", NotAllowed)])),
+        },
+        Row {
+            name: "what the first computer names for the asker sends nothing",
+            edits: vec![
+                ("root", Key::Runner(work()), json!("air")),
+                ("root", Key::Fallback(work()), json!("none")),
+                (
+                    "air",
+                    Key::Grant {
+                        by: id("air"),
+                        to: id("studio"),
+                    },
+                    json!(true),
+                ),
+            ],
+            asker: "studio",
+            needs: &[],
+            live: all_up(),
+            expected: Err(NoRunner::NoneAvailable {
+                tried: tried(&[("air", NotSent)]),
+                waits: true,
+            }),
+        },
+        Row {
             name: "another member's runner is a suggestion: never used",
             edits: vec![
                 ("air", Key::Runner(work()), json!("air")),

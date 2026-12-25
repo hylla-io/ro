@@ -11,6 +11,7 @@
   import {
     faultText,
     keySets,
+    needsYesText,
     onlyText,
     removedWords,
     roomsText,
@@ -205,6 +206,22 @@
     if (kept) void stopKey(set, provider);
   }
 
+  /** Allows the server the row names on this computer; the button goes with
+   *  the answer, so the focus goes to the key button beside it. */
+  async function useServer(set: KeySetView, provider: WorkModelProvider, server: string) {
+    if (busy) return;
+    const kept = await send(
+      () => keySets.useServer(set.id, server),
+      m.key_sets_server_allowed({ server }),
+    );
+    if (!kept) return;
+    await tick();
+    (
+      document.getElementById(`${rowId(set)}-${provider}-key`) ??
+      document.getElementById(`${rowId(set)}-rename`)
+    )?.focus();
+  }
+
   const addable = (set: KeySetView) =>
     keyedProviders.filter((provider) => !set.providers.some((each) => each.provider === provider));
 </script>
@@ -297,12 +314,26 @@
                 {#each set.providers as each (each.provider)}
                   {@const name = providerName(each.provider)}
                   {@const changed = serverChangedText(set, each)}
+                  {@const asks = needsYesText(set, each)}
                   <li class="provider">
                     <h4>{name}</h4>
                     <p class="key-state">
                       {changed ??
                         (each.key_here ? m.key_sets_key_here() : m.key_sets_key_missing())}
                     </p>
+                    {#if asks}
+                      <p class="key-state asks">{asks.line}</p>
+                      <div class="buttons">
+                        <Button
+                          size="compact"
+                          aria-label={asks.label}
+                          disabled={busy}
+                          onclick={() => void useServer(set, each.provider, asks.server)}
+                        >
+                          {m.key_sets_use_server()}
+                        </Button>
+                      </div>
+                    {/if}
                     {#if changeable(set)}
                       <form
                         class="fields"
@@ -620,6 +651,10 @@
     color: var(--color-muted);
     font-size: var(--text-label);
     line-height: 1.5;
+  }
+
+  .asks {
+    overflow-wrap: anywhere;
   }
 
   .actions,

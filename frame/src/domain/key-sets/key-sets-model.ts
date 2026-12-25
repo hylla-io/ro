@@ -38,6 +38,22 @@ export function serverChangedText(
     : m.key_sets_server_changed_own({ name: set.name });
 }
 
+/** A server the set names that this computer has not been allowed to use, in
+ *  a sentence, with the name of the button that allows it; null when there
+ *  is nothing to allow. */
+export function needsYesText(
+  set: Pick<KeySetView, "name">,
+  provider: Pick<KeySetProviderView, "needs_yes" | "server_now">,
+): { line: string; label: string; server: string } | null {
+  const server = provider.server_now;
+  if (!provider.needs_yes || !server) return null;
+  return {
+    line: m.key_sets_needs_yes({ name: set.name, server }),
+    label: m.key_sets_use_server_label({ name: set.name, server }),
+    server,
+  };
+}
+
 /** The set's own server, where it has one, in a sentence. */
 export function onlyText(set: Pick<KeySetView, "only_on" | "only_here">): string | null {
   if (set.only_here) return m.key_sets_local_here();
@@ -121,19 +137,28 @@ export function faultText(fault: KeySetFault): string {
   }
 }
 
-/** A set another computer removed whose keys are still here, in words: its
+/** A set that ended whose keys are still here (another computer removed it,
+ *  or the computer that made it left the group), in words: its
  *  title, the line under it, and the name of its Delete button. */
 export function removedWords(set: RemovedKeySet): { title: string; line: string; label: string } {
-  const { name, by } = set;
+  const { name, by, with_maker: ended } = set;
   if (name === null)
     return {
       title: m.key_sets_removed_unnamed(),
-      line: by ? m.key_sets_removed_unnamed_on({ by }) : m.key_sets_removed_unnamed_elsewhere(),
+      line: ended
+        ? m.key_sets_ended_unnamed()
+        : by
+          ? m.key_sets_removed_unnamed_on({ by })
+          : m.key_sets_removed_unnamed_elsewhere(),
       label: m.key_sets_delete_keys_label_unnamed(),
     };
   return {
     title: name,
-    line: by ? m.key_sets_removed_on({ name, by }) : m.key_sets_removed_elsewhere({ name }),
+    line: ended
+      ? m.key_sets_ended({ name })
+      : by
+        ? m.key_sets_removed_on({ name, by })
+        : m.key_sets_removed_elsewhere({ name }),
     label: m.key_sets_delete_keys_label({ name }),
   };
 }

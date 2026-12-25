@@ -24,6 +24,7 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
         models: ["gpt-x", "gpt-y"],
         key_here: true,
         server_changed: false,
+        needs_yes: false,
         server_now: null,
       },
       {
@@ -32,6 +33,7 @@ function set(overrides: Partial<KeySetView> = {}): KeySetView {
         models: [],
         key_here: false,
         server_changed: false,
+        needs_yes: false,
         server_now: null,
       },
     ],
@@ -128,25 +130,37 @@ describe("key sets in words", () => {
 
   it.each([
     [
-      { id: "s1", name: "Old keys", by: "my-air" },
+      { id: "s1", name: "Old keys", by: "my-air", with_maker: false },
       "Old keys",
       'The key set "Old keys" was removed on my-air. Its keys are still stored here.',
       'Delete the keys of "Old keys" from this computer',
     ],
     [
-      { id: "s1", name: "Old keys", by: null },
+      { id: "s1", name: "Old keys", by: null, with_maker: false },
       "Old keys",
       'The key set "Old keys" was removed on another computer. Its keys are still stored here.',
       'Delete the keys of "Old keys" from this computer',
     ],
     [
-      { id: "s1", name: null, by: "my-air" },
+      { id: "s1", name: null, by: "my-air", with_maker: false },
       "A key set",
       "A key set was removed on my-air. Its keys are still stored here.",
       "Delete the keys of a removed key set from this computer",
     ],
     [
-      { id: "s1", name: null, by: null },
+      { id: "s1", name: "Old keys", by: null, with_maker: true },
+      "Old keys",
+      'The computer that made the key set "Old keys" is no longer in your group, so the set ended. Its keys are still stored here.',
+      'Delete the keys of "Old keys" from this computer',
+    ],
+    [
+      { id: "s1", name: null, by: null, with_maker: true },
+      "A key set",
+      "The computer that made this key set is no longer in your group, so the set ended. Its keys are still stored here.",
+      "Delete the keys of a removed key set from this computer",
+    ],
+    [
+      { id: "s1", name: null, by: null, with_maker: false },
       "A key set",
       "A key set was removed on another computer. Its keys are still stored here.",
       "Delete the keys of a removed key set from this computer",

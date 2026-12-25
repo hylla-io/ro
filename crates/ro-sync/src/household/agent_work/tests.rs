@@ -465,6 +465,48 @@ mod edits {
         );
     }
 
+    /// Naming a computer for a room lets that room's work go there, and
+    /// ends with the choice: it opens no other room and no usual order.
+    #[test]
+    fn a_rooms_choice_lets_its_own_work_go_and_ends_with_it() {
+        let (sidecar, own) = two();
+        let clock = clock();
+        let air = id("air");
+        let goes = |space: &str| {
+            let household = Household::load(&sidecar).unwrap();
+            household.sends_for(&room_work(space).unwrap(), &own, &air)
+        };
+        set_usual(&sidecar, &me(), &[air.to_string(), own.to_string()], &clock).unwrap();
+        let usual = |space: &str| {
+            set_room(
+                &sidecar,
+                &me(),
+                space,
+                own.as_str(),
+                Fallback::Usual,
+                &clock,
+            )
+            .unwrap();
+        };
+        usual("study");
+        assert!(!goes("study"), "an order is no consent");
+        set_room(
+            &sidecar,
+            &me(),
+            "work",
+            air.as_str(),
+            Fallback::None,
+            &clock,
+        )
+        .unwrap();
+        assert!(goes("work") && !goes("study"));
+        assert!(overview_now(&sidecar).sends.is_empty(), "no grant is left");
+        usual("work");
+        assert!(!goes("work"), "taken back with the choice");
+        set_sends(&sidecar, &me(), air.as_str(), true, &clock).unwrap();
+        assert!(goes("work") && goes("study"), "said for every room");
+    }
+
     fn overview_now(sidecar: &Sidecar) -> Overview {
         overview(sidecar, &me(), 1).unwrap()
     }

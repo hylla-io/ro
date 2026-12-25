@@ -21,7 +21,9 @@
   // paste → (on the first computer of a group: ends, a plain question) →
   // code (both computers show it until the other allows this one) → joined
   // (the dialog closes) or an end that says why.
-  type Step = "paste" | "ends" | "code" | "old_version" | "refused" | "gone";
+  // On a computer in another's group the first answer is "leave", which says
+  // what to do first; there is no way through.
+  type Step = "paste" | "ends" | "leave" | "code" | "old_version" | "refused" | "gone";
   let step = $state<Step>("paste");
   let link = $state("");
   let starting = $state(false);
@@ -33,6 +35,8 @@
   let ending = $state.raw<SyncEndsDevice[]>([]);
   /** The link kept while the question shows; it goes with the dialog. */
   let asked = "";
+  /** The group this computer is in, while it is told to leave it first. */
+  let group = $state.raw<{ name: string | null; leaving: boolean } | null>(null);
   let keep = $state<HTMLButtonElement | undefined>();
 
   const refusals: Record<SyncJoinRefusal, () => string> = {
@@ -55,6 +59,12 @@
         : m.sync_join_old_version_unnamed();
     if (step === "refused") return m.sync_join_refused();
     if (step === "gone") return m.sync_join_gone();
+    if (step === "leave" && group) {
+      const { name, leaving } = group;
+      if (leaving)
+        return name ? m.sync_join_leaving_body({ name }) : m.sync_join_leaving_body_unnamed();
+      return name ? m.sync_join_leave_body({ name }) : m.sync_join_leave_body_unnamed();
+    }
     return "";
   });
 
@@ -70,6 +80,7 @@
     link = "";
     asked = "";
     ending = [];
+    group = null;
     refused = null;
     join = null;
     otherName = null;
@@ -119,6 +130,13 @@
         await tick();
         // Cancel first: the safe answer is the one Enter gives.
         keep?.focus();
+        return;
+      }
+      if (result.kind === "leave_first") {
+        group = { name: result.first_name, leaving: result.leaving };
+        link = "";
+        asked = "";
+        await show("leave");
         return;
       }
       join = { id: result.join_id, code: result.code };
@@ -182,7 +200,11 @@
 
 <AccountDialog
   bind:open
-  title={step === "ends" ? m.sync_join_ends_title() : m.sync_join_title()}
+  title={step === "ends"
+    ? m.sync_join_ends_title()
+    : step === "leave"
+      ? m.sync_join_leave_title()
+      : m.sync_join_title()}
   description={step === "paste" ? m.sync_join_row() : step === "ends" ? endsBody : undefined}
   width={440}
 >

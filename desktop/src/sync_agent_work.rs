@@ -11,6 +11,7 @@
 use super::*;
 use ro_sync::household::agent_work::{self, EditError, Overview, WorkNow};
 use ro_sync::household::hushall::{DeviceId, Fallback, Live, Unavailable};
+use ro_sync::household::key_sets;
 
 /// How a computer stands, in the words its row says.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
@@ -39,8 +40,9 @@ pub(crate) struct AgentComputer {
     pub(crate) state: AgentComputerState,
     /// This computer lets it start agent work here. False for this computer.
     pub(crate) allowed: bool,
-    /// This computer agrees to send its own agent work there. Work goes
-    /// only where both agree. False for this computer.
+    /// This computer agrees to send its own agent work there, whatever the
+    /// room; a room that names it sends its own work there without this.
+    /// Work goes only where both agree. False for this computer.
     pub(crate) sends: bool,
 }
 
@@ -122,6 +124,17 @@ pub(crate) struct AgentSuggestion {
     pub(crate) fallback: AgentFallback,
 }
 
+/// Another computer's choice of a key set for a room: shown, never used
+/// here until this computer takes it.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct AgentKeysSuggestion {
+    /// The computer that suggests it, by id.
+    pub(crate) by: String,
+    /// The key set, by id and name.
+    pub(crate) set: String,
+    pub(crate) name: String,
+}
+
 /// What the room editor shows of a room's agent work.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 pub(crate) struct RoomAgentWork {
@@ -142,6 +155,9 @@ pub(crate) struct RoomAgentWork {
     pub(crate) full: bool,
     /// The key set the room uses; None: this computer's keys.
     pub(crate) key_set: Option<String>,
+    /// Another computer's key set for the room, when it differs from this
+    /// one's: it changes nothing here until taken.
+    pub(crate) keys_suggestion: Option<AgentKeysSuggestion>,
     /// The key sets a room may use, with where their keys are.
     pub(crate) key_sets: Vec<sync_key_sets::RoomKeySet>,
     /// The last key set choice was refused: this computer already names a key
@@ -161,6 +177,7 @@ impl RoomAgentWork {
             failed: false,
             full: false,
             key_set: None,
+            keys_suggestion: None,
             key_sets: Vec::new(),
             rooms_full: None,
         }
@@ -208,7 +225,7 @@ fn passed_of(passed: &[(DeviceId, Unavailable)]) -> Vec<AgentPassed> {
                 Unavailable::NotSent => AgentPassedWhy::NotSent,
                 Unavailable::Unknown | Unavailable::Removed => AgentPassedWhy::Gone,
                 Unavailable::Missing(need) => {
-                    if ro_sync::household::key_sets::set_of_need(need).is_some() {
+                    if key_sets::set_of_need(need).is_some() {
                         AgentPassedWhy::NoKeys
                     } else {
                         AgentPassedWhy::Missing
@@ -234,6 +251,13 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
         runner: s.assignment.runner.to_string(),
         fallback: fallback_of(Some(&s.assignment.fallback)),
     });
+    let keys_suggestion = key_sets::room_suggestion(&overview.household, space, &overview.own)
+        .filter(|(by, _)| overview.computer(by).is_some())
+        .map(|(by, set)| AgentKeysSuggestion {
+            by: by.to_string(),
+            set: set.id,
+            name: set.name,
+        });
     RoomAgentWork {
         computers: computers_of(overview),
         runner: assignment.map(|a| a.runner.to_string()),
@@ -253,6 +277,7 @@ fn room_of(overview: &Overview, space: &str) -> RoomAgentWork {
         failed: false,
         full: false,
         key_set,
+        keys_suggestion,
         key_sets,
         rooms_full: None,
     }
@@ -755,6 +780,39 @@ mod tests {
             .map(|c| (name_of(&c.id), c.sends))
             .collect();
         assert_eq!(sends, [("mac", false), ("air", false), ("mini", true)]);
+    }
+
+    /// A key set another computer chose for a room is a suggestion too.
+    #[test]
+    fn another_computers_key_set_for_a_room_is_a_suggestion() {
+        let mut household = household(None);
+        let mut hlc = Hlc::default();
+        let set = format!("{}{}", id("air"), "a".repeat(20));
+        for (key, value) in [
+            (format!("keyset/{set}/name"), json!("Work keys")),
+            ("keys/room.agent/work".to_owned(), json!(set)),
+        ] {
+            put(&mut household, &mut hlc, "air", Key::Other(key), value);
+        }
+        let read = room_of(&overview(household.clone()), "work");
+        assert_eq!(read.key_set, None, "it changes nothing here");
+        assert_eq!(
+            read.keys_suggestion,
+            Some(AgentKeysSuggestion {
+                by: s("air"),
+                set: set.clone(),
+                name: "Work keys".into(),
+            })
+        );
+        put(
+            &mut household,
+            &mut hlc,
+            "mac",
+            Key::Other("keys/room.agent/work".into()),
+            json!(set),
+        );
+        let read = room_of(&overview(household), "work");
+        assert_eq!((read.key_set, read.keys_suggestion), (Some(set), None));
     }
 
     #[test]

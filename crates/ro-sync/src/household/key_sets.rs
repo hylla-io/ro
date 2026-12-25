@@ -18,14 +18,27 @@
 //!
 //! A room names its set in a record of its own (`keys/room.agent/<room>`);
 //! agent work for the room then needs a computer that holds the set's keys,
-//! which [`needs`] hands to hushåll's `choose`.
+//! which [`needs`] hands to hushåll's `choose`. As with the room's runner,
+//! only this computer's own choice, or the first computer's, counts for this
+//! computer's work; another member's is a suggestion ([`room_suggestion`]).
+//!
+//! A set belongs to the computer that made it, whose key starts its id. It
+//! counts only while that computer is a member and named it itself, so no
+//! other computer makes a set in its name, and a set ends with its maker.
+//! Each computer has at most [`MAX_SETS`] sets at once; no other's sets
+//! take that room.
+//!
+//! A key typed here is for one server: its scheme, host and port
+//! ([`server_of`]). A set may name another later; the key is not used there.
+//! A server that takes no key is used here only once this computer's person
+//! typed its address or allowed it ([`HeldKeys::agreed`]).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::IpAddr;
 
-use hushall::{Clock, DeviceField, DeviceId, Household, Key};
+use hushall::{Clock, DeviceField, DeviceId, Household, Key, Record};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use url::{Host, Url};
 
 use super::agent_work::{self, is_computer, room_work, EditError};
 use super::Me;
@@ -41,8 +54,8 @@ pub const ROOM_KEYS: &str = "keys";
 /// build that fit no family stay capped.
 ///
 /// - `keyset/`: three records a set (name, providers, removed), for every
-///   set a writer touched over time, removed ones too ([`MAX_SETS`] live at
-///   once).
+///   set a writer named or gave providers over time, removed ones too; and
+///   one for each other computer's set it removed ([`MAX_OTHERS_REMOVED`]).
 /// - `keys/`: one record a room.
 ///
 /// Both count toward the household's bounds of records and bytes per
@@ -61,10 +74,15 @@ pub const FAMILIES: &[hushall::Family] = &[
     },
 ];
 /// Key-set records kept from one writer: three for each of 64 sets it ever
-/// touched ([`MAX_SETS_TOUCHED`]).
-pub const SET_RECORDS_PER_WRITER: usize = 3 * MAX_SETS_TOUCHED;
-/// Sets one writer touches at most over time, removed ones too.
+/// touched ([`MAX_SETS_TOUCHED`]), and one for each set of another computer
+/// it only removed ([`MAX_OTHERS_REMOVED`]).
+pub const SET_RECORDS_PER_WRITER: usize = 3 * MAX_SETS_TOUCHED + MAX_OTHERS_REMOVED;
+/// Sets one writer names or gives providers at most over time, removed ones
+/// too.
 pub const MAX_SETS_TOUCHED: usize = 64;
+/// Sets of other computers the first computer removes at most, that it
+/// never changed: they take none of its own sets' room.
+pub const MAX_OTHERS_REMOVED: usize = 128;
 /// Room key-set records kept from one writer: one for each of 512 rooms.
 pub const ROOM_RECORDS_PER_WRITER: usize = 512;
 /// The ability a computer names for each set it holds keys for.
@@ -75,7 +93,8 @@ pub const COMPATIBLE: &str = "compatible";
 pub const MAX_SET_ID_BYTES: usize = 64;
 /// Characters a set's name may take.
 pub const MAX_NAME_CHARS: usize = 40;
-/// Sets the household keeps at most.
+/// Sets one computer has at most at once, its own. Past it (a build that
+/// lies) only its oldest count.
 pub const MAX_SETS: usize = 32;
 /// Providers one set names at most.
 pub const MAX_PROVIDERS: usize = 16;
@@ -101,8 +120,8 @@ pub struct SetProvider {
 }
 
 impl SetProvider {
-    /// Whether it is well formed: a provider word, an http or https
-    /// address of one line, and short model names, within the bounds.
+    /// Whether it is well formed: a provider word, an address a set may
+    /// name ([`valid_endpoint`]), and short model names, within the bounds.
     pub fn is_valid(&self) -> bool {
         valid_provider(&self.provider)
             && self.endpoint.as_deref().is_none_or(valid_endpoint)
@@ -127,49 +146,69 @@ fn valid_model(model: &str) -> bool {
     model.len() <= MAX_MODEL_BYTES && one_line(model)
 }
 
-/// Whether `endpoint` is an http or https address with a host, of one
-/// line with no spaces.
-pub fn valid_endpoint(endpoint: &str) -> bool {
-    endpoint.len() <= MAX_ENDPOINT_BYTES
+/// The server `endpoint` names, read as the provider client reads it (the
+/// `url` crate), when a key may go there: https, or http on the computer
+/// itself; a host; no user name, no backslash, no query and no fragment.
+/// What two readers could read as two servers is no address here.
+fn parsed(endpoint: &str) -> Option<Url> {
+    let plain = endpoint.len() <= MAX_ENDPOINT_BYTES
         && one_line(endpoint)
         && !endpoint.contains(char::is_whitespace)
-        && host(endpoint).is_some_and(|host| !host.is_empty())
-}
-
-/// The host of an http or https address, lower case, without brackets.
-fn host(endpoint: &str) -> Option<String> {
-    let lower = endpoint.trim().to_ascii_lowercase();
+        && !endpoint.contains(['\\', '?', '#']);
+    if !plain {
+        return None;
+    }
+    // `url` also takes "https:host" and "https:///host".
+    let lower = endpoint.to_ascii_lowercase();
     let rest = lower
         .strip_prefix("http://")
         .or_else(|| lower.strip_prefix("https://"))?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let place = authority.rsplit('@').next().unwrap_or_default();
-    let host = match place.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or_default(),
-        None => place.split(':').next().unwrap_or_default(),
-    };
-    Some(host.trim_end_matches('.').to_owned())
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    let url = Url::parse(endpoint).ok()?;
+    let whole = url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str().is_some_and(|host| !host.is_empty());
+    (whole && (url.scheme() == "https" || on_itself(&url))).then_some(url)
+}
+
+/// Whether `url` is on the computer itself.
+fn on_itself(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => {
+            let name = name.strip_suffix('.').unwrap_or(name);
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        Some(Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Some(Host::Ipv6(ip)) => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+        None => false,
+    }
+}
+
+/// Whether `endpoint` is a server address a set may name: https, or http
+/// for a server on the computer itself, of one line, with no user name.
+pub fn valid_endpoint(endpoint: &str) -> bool {
+    parsed(endpoint).is_some()
+}
+
+/// The server `endpoint` names, as one text: scheme, host and port, the
+/// port left out when it is the scheme's own ("https://llm.example.com").
+/// A name in other letters reads in its ASCII form, so a look-alike shows.
+fn server(endpoint: &str) -> Option<String> {
+    Some(parsed(endpoint)?.origin().ascii_serialization())
 }
 
 /// Whether `endpoint` is on the computer itself: localhost, a name under
 /// `.localhost`, or a loopback or unspecified address. Such a set works
 /// only on the computer it was typed on.
 pub fn is_loopback(endpoint: &str) -> bool {
-    let Some(host) = host(endpoint) else {
-        return false;
-    };
-    if host == "localhost" || host.ends_with(".localhost") {
-        return true;
-    }
-    match host.parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
-        Ok(IpAddr::V6(ip)) => {
-            ip.is_loopback()
-                || ip.is_unspecified()
-                || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
-        }
-        Err(_) => false,
-    }
+    parsed(endpoint).is_some_and(|url| on_itself(&url))
 }
 
 /// Whether `id` can name a set.
@@ -259,39 +298,94 @@ pub fn may_remove(household: &Household, id: &str, writer: &DeviceId) -> bool {
     household.is_first(writer) || creator(id).as_ref() == Some(writer)
 }
 
-/// The record that removed set `id`, when one counts: by the computer that
-/// made it or by the first computer, while it stands. A later record
-/// cannot bring it back. Another member's removal counts for nothing.
-fn removal<'a>(household: &'a Household, id: &str) -> Option<&'a hushall::Record> {
+/// The sets whose ids start with `under` that a writer `by` takes named:
+/// each one's id, and when.
+fn named_by<'a>(
+    household: &'a Household,
+    under: &str,
+    by: impl Fn(&str, &DeviceId) -> bool + 'a,
+) -> Vec<(&'a hushall::Stamp, &'a str)> {
+    household
+        .records_under(format!("{SET}/{under}"))
+        .filter_map(|record| Some((set_id_of(&record.key)?, record)))
+        .filter(|(id, record)| {
+            matches!(&record.key, Key::Other(text) if text.ends_with("/name"))
+                && by(id, &record.at.by)
+        })
+        .map(|(id, record)| (&record.at, id))
+        .collect()
+}
+
+/// Whether set `id` is one that counts: its maker is a member, named it
+/// itself, and has no more than [`MAX_SETS`] at once (its oldest count). A
+/// set made before sets named their maker is counted to the member that
+/// named it first.
+fn is_made(household: &Household, id: &str) -> bool {
+    let mut own = match creator(id) {
+        Some(maker) => {
+            let under = maker.to_string();
+            named_by(household, &under, move |_, writer| *writer == maker)
+        }
+        None => {
+            let first_named = |id: &str| {
+                household
+                    .counted(&set_key(id, "name"))
+                    .first()
+                    .map(|record| record.at.by.clone())
+            };
+            let Some(maker) = first_named(id) else {
+                return false;
+            };
+            named_by(household, "", move |other, writer| {
+                creator(other).is_none()
+                    && *writer == maker
+                    && first_named(other).as_ref() == Some(&maker)
+            })
+        }
+    };
+    own.retain(|(_, id)| removed_by(household, id).is_none());
+    own.sort();
+    own.iter().take(MAX_SETS).any(|(_, each)| *each == id)
+}
+
+/// Who ended set `id` for good, when it ended: the computer that made it
+/// or the first computer, by a record of its own while it stands (another
+/// member's removal counts for nothing); else the maker, once it left or
+/// was removed itself, for its sets end with it. No later record brings a
+/// set back.
+fn removed_by(household: &Household, id: &str) -> Option<DeviceId> {
     household
         .counted(&set_key(id, "removed"))
         .into_iter()
         .find(|record| record.value == json!(true) && may_remove(household, id, &record.at.by))
+        .map(|record| record.at.by.clone())
+        .or_else(|| creator(id).filter(|maker| household.is_removed(maker)))
 }
 
-fn is_removed(household: &Household, id: &str) -> bool {
-    removal(household, id).is_some()
-}
-
-/// A set removed for good, as this computer may still hold its keys.
+/// A set that ended for good, as this computer may still hold its keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Removed {
     pub id: String,
     /// Its last name, when it had one that reads.
     pub name: Option<String>,
-    /// The computer that removed it.
+    /// The computer that removed it, or that made it and is gone.
     pub by: DeviceId,
+    /// It ended because the computer that made it left or was removed.
+    pub with_maker: bool,
 }
 
-/// Every set removed for good, with who removed it.
-pub fn removed(household: &Household) -> Vec<Removed> {
-    let ids: BTreeSet<&str> = household
-        .records()
-        .filter_map(|record| set_id_of(&record.key))
+/// Every set that ended for good, with who ended it: those the household
+/// has records of, and of `here`, the sets this computer kept keys for
+/// ([`Sidecar::bound_sets`]), those whose every record went with their
+/// maker.
+pub fn removed(household: &Household, here: &BTreeSet<String>) -> Vec<Removed> {
+    let ids: BTreeSet<&str> = set_ids(household)
+        .into_iter()
+        .chain(here.iter().map(String::as_str))
         .collect();
     ids.into_iter()
         .filter_map(|id| {
-            let by = removal(household, id)?.at.by.clone();
+            let by = removed_by(household, id)?;
             let name = household
                 .value(&set_key(id, "name"))
                 .and_then(Value::as_str)
@@ -300,9 +394,18 @@ pub fn removed(household: &Household) -> Vec<Removed> {
             Some(Removed {
                 id: id.to_owned(),
                 name,
+                with_maker: household.is_removed(&by),
                 by,
             })
         })
+        .collect()
+}
+
+/// The id of every set the household has a record of.
+fn set_ids(household: &Household) -> BTreeSet<&str> {
+    household
+        .records_under(format!("{SET}/"))
+        .filter_map(|record| set_id_of(&record.key))
         .collect()
 }
 
@@ -351,9 +454,9 @@ fn providers_of(household: &Household, id: &str) -> Providers {
     read
 }
 
-/// Set `id`, unless it was removed or never named.
+/// Set `id`, unless it ended or its maker never named it.
 pub fn set(household: &Household, id: &str) -> Option<KeySet> {
-    if !valid_set_id(id) || is_removed(household, id) {
+    if !valid_set_id(id) || removed_by(household, id).is_some() || !is_made(household, id) {
         return None;
     }
     let name = household.value(&set_key(id, "name"))?.as_str()?;
@@ -379,11 +482,7 @@ pub fn set(household: &Household, id: &str) -> Option<KeySet> {
 
 /// Every set the household holds, by name.
 pub fn sets(household: &Household) -> Vec<KeySet> {
-    let ids: BTreeSet<&str> = household
-        .records()
-        .filter_map(|record| set_id_of(&record.key))
-        .collect();
-    let mut sets: Vec<KeySet> = ids
+    let mut sets: Vec<KeySet> = set_ids(household)
         .into_iter()
         .filter_map(|id| set(household, id))
         .collect();
@@ -391,24 +490,56 @@ pub fn sets(household: &Household) -> Vec<KeySet> {
     sets
 }
 
-/// The ids of sets removed for good. A computer stops using their keys at
+/// Whether set `id` ended for good. A computer stops using its keys at
 /// once; it deletes them only when its person says so.
-pub fn removed_sets(household: &Household) -> BTreeSet<String> {
-    removed(household).into_iter().map(|set| set.id).collect()
+pub fn is_removed(household: &Household, id: &str) -> bool {
+    removed_by(household, id).is_some()
 }
 
-/// The set room `space` uses; None: each computer's own keys (also when
-/// the set it named was removed).
-pub fn room_set(household: &Household, space: &str) -> Option<KeySet> {
-    let id = household.value(&room_key(space)?)?.as_str()?;
+/// The choice under `key`, a room's, that counts for computer `asker`'s own
+/// work: the newest that `asker` or the first computer wrote.
+fn own_say<'a>(household: &'a Household, key: &Key, asker: &DeviceId) -> Option<&'a Record> {
+    household
+        .counted(key)
+        .into_iter()
+        .rfind(|record| record.at.by == *asker || household.is_first(&record.at.by))
+}
+
+/// The set room `space` uses for computer `asker`'s own work; None: each
+/// computer's own keys (also when the set it named ended). What another
+/// member chose is only a suggestion ([`room_suggestion`]).
+pub fn room_set(household: &Household, space: &str, asker: &DeviceId) -> Option<KeySet> {
+    let id = own_say(household, &room_key(space)?, asker)?
+        .value
+        .as_str()?;
     set(household, id)
 }
 
-/// The rooms that use set `id`, by room id.
-pub fn rooms_using(household: &Household, id: &str) -> Vec<String> {
+/// The set another member chose for room `space`, and which one, when it is
+/// not the one that counts for `asker`: the newest such. Never used until
+/// `asker`'s person takes it.
+pub fn room_suggestion(
+    household: &Household,
+    space: &str,
+    asker: &DeviceId,
+) -> Option<(DeviceId, KeySet)> {
+    let counts = room_set(household, space, asker).map(|set| set.id);
+    household
+        .counted(&room_key(space)?)
+        .into_iter()
+        .rev()
+        .filter(|record| record.at.by != *asker && !household.is_first(&record.at.by))
+        .find_map(|record| {
+            let set = set(household, record.value.as_str()?)?;
+            (counts.as_ref() != Some(&set.id)).then(|| (record.at.by.clone(), set))
+        })
+}
+
+/// The rooms that use set `id` for computer `asker`'s own work, by room id.
+pub fn rooms_using(household: &Household, id: &str, asker: &DeviceId) -> Vec<String> {
     let prefix = format!("{ROOM_KEYS}/{}/", agent_work::ROOM_WORK);
     let rooms: BTreeSet<&str> = household
-        .records()
+        .records_under(prefix.clone())
         .filter_map(|record| match &record.key {
             Key::Other(text) => text.strip_prefix(&prefix),
             _ => None,
@@ -418,8 +549,8 @@ pub fn rooms_using(household: &Household, id: &str) -> Vec<String> {
         .into_iter()
         .filter(|space| {
             room_key(space)
-                .and_then(|key| household.value(&key).cloned())
-                .is_some_and(|value| value == json!(id))
+                .and_then(|key| own_say(household, &key, asker))
+                .is_some_and(|record| record.value == json!(id))
         })
         .map(str::to_owned)
         .collect()
@@ -470,10 +601,10 @@ pub fn abilities(household: &Household, device: &DeviceId) -> BTreeSet<String> {
         .collect()
 }
 
-/// What agent work for room `space` needs of a computer: the keys of the
-/// room's set, when it names one.
-pub fn needs(household: &Household, space: &str) -> BTreeSet<String> {
-    room_set(household, space)
+/// What computer `asker`'s agent work for room `space` needs of a computer:
+/// the keys of the room's set, when it names one.
+pub fn needs(household: &Household, space: &str, asker: &DeviceId) -> BTreeSet<String> {
+    room_set(household, space, asker)
         .map(|set| holds_word(&set.id))
         .into_iter()
         .collect()
@@ -513,11 +644,16 @@ pub fn standing(household: &Household, own: &DeviceId, set: &KeySet) -> Standing
 pub trait HeldKeys {
     /// Whether set `set` has a key for `provider` here.
     fn holds(&self, set: &str, provider: &str) -> bool;
+    /// Whether this computer's person said yes to the server set `set` names
+    /// now for `provider`: typed its address or a key for it here, or allowed
+    /// it. Asked for a server that may take no key.
+    fn agreed(&self, set: &str, provider: &str) -> bool;
 }
 
 /// The sets computer `own` holds the keys of: every provider of the set has
-/// a key here (a server of the person's own may take none). A set with no
-/// providers, or on another computer only, is held by none.
+/// a key here. A server of the person's own may take none: it counts once
+/// this computer's person said yes to it. A set with no providers, or on
+/// another computer only, is held by none.
 pub fn held_here(household: &Household, own: &DeviceId, keys: &dyn HeldKeys) -> BTreeSet<String> {
     sets(household)
         .into_iter()
@@ -527,7 +663,10 @@ pub fn held_here(household: &Household, own: &DeviceId, keys: &dyn HeldKeys) -> 
                 && set
                     .providers
                     .iter()
-                    .all(|each| each.provider == COMPATIBLE || keys.holds(&set.id, &each.provider))
+                    .all(|each| match each.provider.as_str() {
+                        COMPATIBLE => keys.agreed(&set.id, COMPATIBLE),
+                        provider => keys.holds(&set.id, provider),
+                    })
         })
         .map(|set| set.id)
         .collect()
@@ -553,8 +692,8 @@ pub enum KeySetError {
     /// A provider is malformed or named twice.
     #[error("those providers cannot be kept")]
     BadProviders,
-    /// The household holds as many sets as it may, or this computer has
-    /// made as many key set changes as it may keep.
+    /// This computer has as many sets as it may, or has made as many key set
+    /// changes as it may keep.
     #[error("there are too many key sets")]
     Full,
     /// Only the computer that made the set, or the first computer, removes
@@ -585,16 +724,35 @@ fn value_of(providers: &Providers) -> Result<Value, KeySetError> {
     serde_json::to_value(providers).map_err(|_| KeySetError::BadProviders)
 }
 
+/// The sets computer `own` named or gave providers, and those it only
+/// removed.
+fn touched<'a>(household: &'a Household, own: &DeviceId) -> (BTreeSet<&'a str>, BTreeSet<&'a str>) {
+    let mut changed = BTreeSet::new();
+    let mut ended = BTreeSet::new();
+    for record in household
+        .records_under(format!("{SET}/"))
+        .filter(|record| record.at.by == *own)
+    {
+        let Some(id) = set_id_of(&record.key) else {
+            continue;
+        };
+        if record.key == set_key(id, "removed") {
+            ended.insert(id);
+        } else {
+            changed.insert(id);
+        }
+    }
+    ended.retain(|id| !changed.contains(id));
+    (changed, ended)
+}
+
 /// Refuses an edit to one more set once computer `own` has touched
 /// [`MAX_SETS_TOUCHED`]: each touched set then always has room for its
-/// three records, so its removal is never refused for want of room.
+/// three records, so its removal is never refused for want of room. Sets it
+/// only removed do not count.
 fn may_touch(household: &Household, own: &DeviceId, id: &str) -> Result<(), KeySetError> {
-    let touched: BTreeSet<&str> = household
-        .records()
-        .filter(|record| record.at.by == *own)
-        .filter_map(|record| set_id_of(&record.key))
-        .collect();
-    if touched.contains(id) || touched.len() < MAX_SETS_TOUCHED {
+    let (changed, _) = touched(household, own);
+    if changed.contains(id) || changed.len() < MAX_SETS_TOUCHED {
         Ok(())
     } else {
         Err(KeySetError::Full)
@@ -619,7 +777,11 @@ pub fn add(
         if taken(household, name, None) {
             return Err(KeySetError::Taken);
         }
-        if sets(household).len() >= MAX_SETS {
+        let own_sets = sets(household)
+            .iter()
+            .filter(|set| creator(&set.id).as_ref() == Some(own))
+            .count();
+        if own_sets >= MAX_SETS {
             return Err(KeySetError::Full);
         }
         Ok(vec![
@@ -661,6 +823,10 @@ pub fn remove(sidecar: &Sidecar, me: &Me, id: &str, clock: &dyn Clock) -> Result
         set(household, id).ok_or(KeySetError::NoSuchSet)?;
         if !may_remove(household, id, own) {
             return Err(KeySetError::NotYours);
+        }
+        let (changed, ended) = touched(household, own);
+        if !changed.contains(id) && ended.len() >= MAX_OTHERS_REMOVED {
+            return Err(KeySetError::Full);
         }
         Ok(vec![(set_key(id, "removed"), json!(true))])
     })
@@ -752,7 +918,8 @@ fn make_room(
     // A record that names a set and is the one that counts for its room.
     let names_a_set = |record: &hushall::Record| {
         record.value.as_str().is_some_and(|set| !set.is_empty())
-            && household.value(&record.key) == Some(&record.value)
+            && own_say(household, &record.key, own).map(|counts| &counts.value)
+                == Some(&record.value)
     };
     if mine.iter().all(|record| names_a_set(record)) {
         return Err(KeySetError::RoomsFull(ROOM_RECORDS_PER_WRITER));
@@ -769,15 +936,20 @@ fn make_room(
         .map(|record| (record.key.clone(), record.value.clone()))
         .collect())
 }
-/// The server a set's key for `provider` is for: the host of the address
-/// the set names for it, or "" for the provider's own service. None when
-/// the set does not name the provider.
+
+/// The server a set's key for `provider` is for: the scheme, host and port
+/// of the address the set names for it, or "" for the provider's own
+/// service. None when the set does not name the provider.
 pub fn server_of(set: &KeySet, provider: &str) -> Option<String> {
     let each = set
         .providers
         .iter()
         .find(|each| each.provider == provider)?;
-    Some(each.endpoint.as_deref().and_then(host).unwrap_or_default())
+    match each.endpoint.as_deref() {
+        // One that does not read is no server at all, never the provider's.
+        Some(endpoint) => server(endpoint),
+        None => Some(String::new()),
+    }
 }
 
 /// Whether a key typed here is for the server its set names now.
@@ -785,10 +957,11 @@ pub fn server_of(set: &KeySet, provider: &str) -> Option<String> {
 pub enum KeyServer {
     /// The same server: the key may be used.
     Same,
-    /// The set names another server now (its host; None for the
-    /// provider's own service), or the key was typed before keys were tied
-    /// to a server. The key is not used until it is typed again.
-    Changed { host: Option<String> },
+    /// The set names another server now (its scheme, host and port; None
+    /// for the provider's own service) than the one a key was typed for or
+    /// this computer's person allowed, or none was. The key is not used
+    /// until it is typed again.
+    Changed { server: Option<String> },
     /// The set or the provider is gone.
     Unknown,
 }
@@ -808,7 +981,7 @@ pub fn key_server(
     match sidecar.set_key_server(set_id, provider) {
         Ok(Some(bound)) if bound == now => KeyServer::Same,
         _ => KeyServer::Changed {
-            host: Some(now).filter(|host| !host.is_empty()),
+            server: Some(now).filter(|server| !server.is_empty()),
         },
     }
 }
@@ -825,6 +998,10 @@ impl HeldKeys for ForServer<'_> {
     fn holds(&self, set: &str, provider: &str) -> bool {
         self.keys.holds(set, provider)
             && key_server(self.sidecar, self.household, set, provider) == KeyServer::Same
+    }
+
+    fn agreed(&self, set: &str, provider: &str) -> bool {
+        key_server(self.sidecar, self.household, set, provider) == KeyServer::Same
     }
 }
 

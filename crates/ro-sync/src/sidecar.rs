@@ -197,8 +197,9 @@ const INTRODUCTION_SCHEMA: &str = "
 const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 
 /// Bytes of what a joined computer was last known to keep
-/// ([`Sidecar::keep_household_peer`]).
-pub const MAX_HOUSEHOLD_PEER_BYTES: usize = 512 * 1024;
+/// ([`Sidecar::keep_household_peer`]): every record id it may list
+/// ([`hushall::MAX_HOLDS`], as a message counts them), and what it has seen.
+pub const MAX_HOUSEHOLD_PEER_BYTES: usize = hushall::MAX_HOLDS * 24 + 512 * 1024;
 
 /// The meta key of what the computer joined as `mac_id` was last known to
 /// keep.
@@ -1587,8 +1588,9 @@ impl Sidecar {
     }
 
     /// Notes that the key typed here for `provider` in key set `set` is for
-    /// `server` (its host, or "" for the provider's own service). A key
-    /// is used only while its set names that server.
+    /// `server` (its scheme, host and port, or "" for the provider's own
+    /// service), or that this computer's person allowed that server, which
+    /// takes no key. Either is used only while its set names that server.
     pub fn bind_set_key(
         &self,
         set: &str,
@@ -1606,6 +1608,49 @@ impl Sidecar {
         provider: &str,
     ) -> Result<Option<String>, SidecarError> {
         self.meta(&set_key_server_key(set, provider))
+    }
+
+    /// The key sets this computer ever kept a key or a yes for, by id: a set
+    /// whose maker is gone leaves no record in the household, and its keys
+    /// are still here.
+    pub fn bound_sets(&self) -> Result<std::collections::BTreeSet<String>, SidecarError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT key FROM meta WHERE substr(key, 1, 15) = 'set_key_server:'")?;
+        let keys = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(keys
+            .iter()
+            .filter_map(|key| key.strip_prefix(SET_KEY_SERVER)?.split_once(':'))
+            .map(|(set, _)| set.to_owned())
+            .collect())
+    }
+
+    /// The membership records kept about `device` alone: its admission, its
+    /// removal and its leave. Read without the rest of the household, so a
+    /// caller that proved nothing costs little.
+    pub(crate) fn membership_of(
+        &self,
+        device: &hushall::DeviceId,
+    ) -> Result<Vec<hushall::Record>, SidecarError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT record FROM household WHERE key IN (?1, ?2) LIMIT 4")?;
+        let key = |field| hushall::Key::Device(device.clone(), field).to_string();
+        let rows = statement
+            .query_map(
+                [
+                    key(hushall::DeviceField::Joined),
+                    key(hushall::DeviceField::Removed),
+                ],
+                |row| row.get::<_, String>(0),
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows
+            .iter()
+            .filter_map(|text| serde_json::from_str(text).ok())
+            .collect())
     }
 
     /// Notes the model device `id` was allowed as, as [`Self::approve`] does
@@ -1843,10 +1888,11 @@ impl hushall::Store for Sidecar {
     }
 }
 
-/// Drops the open tabs, the answered edits and the chosen names of devices
-/// that are gone.
+/// The start of the meta key that keeps which server a set's key is for.
+const SET_KEY_SERVER: &str = "set_key_server:";
+
 fn set_key_server_key(set: &str, provider: &str) -> String {
-    format!("set_key_server:{set}:{provider}")
+    format!("{SET_KEY_SERVER}{set}:{provider}")
 }
 
 /// Drops the household rows of a file from before a device's id was its
@@ -2592,6 +2638,33 @@ mod tests {
         assert_eq!(none.cursor, last);
         assert!(sidecar.has_tombstone(&forget(2)).unwrap());
         assert!(!sidecar.has_tombstone(&forget(3)).unwrap());
+    }
+
+    /// What the other side says it holds, at its bound, is kept: a flood
+    /// must not leave this computer with an older word of it.
+    #[test]
+    fn the_largest_word_of_what_another_holds_is_kept() {
+        let sidecar = Sidecar::in_memory().unwrap();
+        let link = crate::client::PairingLink::new(
+            "my-mac-id".into(),
+            "device".into(),
+            None,
+            vec!["100.64.0.1".parse().unwrap()],
+            crate::DEFAULT_PORT,
+            &[7u8; 32],
+        )
+        .unwrap();
+        sidecar.keep_link(&link, 1).unwrap();
+        let ids = vec!["a".repeat(16); hushall::MAX_HOLDS];
+        let writer = hushall::testkit::id("my-air");
+        let peer = hushall::Peer {
+            holds: Some(hushall::Holds([(writer, ids)].into())),
+            ..hushall::Peer::default()
+        };
+        let text = serde_json::to_string(&peer).unwrap();
+        assert!(text.len() > 512 * 1024);
+        sidecar.keep_household_peer("my-mac-id", &text).unwrap();
+        assert_eq!(sidecar.household_peer("my-mac-id").unwrap(), Some(text));
     }
 
     #[test]

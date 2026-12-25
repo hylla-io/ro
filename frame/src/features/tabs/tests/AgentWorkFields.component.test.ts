@@ -56,6 +56,7 @@ function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
     failed: false,
     full: false,
     key_set: null,
+    keys_suggestion: null,
     key_sets: [],
     rooms_full: null,
     ...overrides,
@@ -289,7 +290,11 @@ test("another computer's suggestion shows, changes nothing, and Use it takes it"
   );
   await render(AgentWorkFields, { space: "work" });
   await expect
-    .element(page.getByText("my-air suggests running this room's agent work on my-mini."))
+    .element(
+      page.getByText(
+        "my-air suggests running this room's agent work on my-mini. If my-mini is off, the work waits.",
+      ),
+    )
     .toBeVisible();
   // Shown only: this computer's own choice stands until the person takes it.
   expect(native.setRoom).not.toHaveBeenCalled();
@@ -310,6 +315,26 @@ test("another computer's suggestion shows, changes nothing, and Use it takes it"
   await expect.element(use).not.toBeInTheDocument();
   // The button is gone: the focus goes to the choice it made.
   await expect.element(page.getByRole("radio", { name: "my-mini, Linux, off" })).toHaveFocus();
+});
+
+test("another computer's key set shows, changes nothing, and Use it takes it", async () => {
+  const sets = [{ id: "s1", name: "Work keys", standing: { kind: "here" as const } }];
+  native.room.mockResolvedValue(
+    room({ key_sets: sets, keys_suggestion: { by: "air", set: "s1", name: "Work keys" } }),
+  );
+  native.setRoomKeys.mockResolvedValue(room({ key_sets: sets, key_set: "s1" }));
+  await render(AgentWorkFields, { space: "work" });
+  await expect
+    .element(page.getByText("my-air suggests the key set Work keys for this room."))
+    .toBeVisible();
+  await expect.element(page.getByRole("radio", { name: "This computer's keys" })).toBeChecked();
+  expect(native.setRoomKeys).not.toHaveBeenCalled();
+  const use = page.getByRole("button", { name: "Use the key set Work keys" });
+  (use.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(native.setRoomKeys).toHaveBeenCalledWith("work", "s1");
+  await expect.element(use).not.toBeInTheDocument();
+  await expect.element(page.getByRole("radio", { name: "Work keys" })).toHaveFocus();
 });
 
 test("a computer this one does not send work to is passed over in words", async () => {

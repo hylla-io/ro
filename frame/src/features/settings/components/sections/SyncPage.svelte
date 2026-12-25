@@ -49,7 +49,16 @@
   let joining = $state(false);
   // Only the first computer removes a device, linked here or listed
   // elsewhere: it stops syncing with every device of the group.
-  let removing = $state.raw<{ id: string; name: string; lastSeen: number | null } | null>(null);
+  type Removing = {
+    id: string;
+    name: string;
+    lastSeen: number | null;
+    /** The device gave itself the name: the question says so. */
+    claimed: boolean;
+    /** Its kind and place in the group, as its row says them. */
+    facts: string;
+  };
+  let removing = $state.raw<Removing | null>(null);
   let removePending = $state(false);
   let removeFailed = $state(false);
   // On any other computer, a device linked here can stop syncing here.
@@ -162,9 +171,15 @@
     void read();
   }
 
-  function askRemove(id: string, name: string, lastSeen: number | null) {
+  function askRemove(device: SyncDevice | SyncOther, place: string | null) {
     removeFailed = false;
-    removing = { id, name, lastSeen };
+    removing = {
+      id: device.id,
+      name: device.name ?? m.sync_other_unnamed(),
+      lastSeen: device.last_seen,
+      claimed: claimed(device),
+      facts: words(device.kind ? kindLabel(device.kind) : m.sync_gone_kind_unknown(), place),
+    };
   }
 
   /** The removal question names when the device last synced, or that it never did. */
@@ -318,6 +333,12 @@
   const leaveBody = $derived(
     firstName ? m.sync_leave_body({ name: firstName }) : m.sync_leave_body_unnamed(),
   );
+  // It joined another computer and has not heard its first computer yet: a
+  // leave could not reach one, so none is offered.
+  const unanswered = $derived.by(() => {
+    if (!status || status.leaving || status.first_answer === "settled") return null;
+    return status.first_answer === "waiting" ? m.sync_first_waiting() : m.sync_first_never();
+  });
   const ownName = $derived(status?.computer?.name ?? m.sync_computer_title());
 
   const deviceIcon = (kind: string | null) => (isComputer(kind) ? ComputerIcon : SmartPhone01Icon);
@@ -330,10 +351,22 @@
 
   const otherName = (other: SyncOther) => other.name ?? m.sync_other_unnamed();
   // A name this computer did not give is said as the device's own claim.
-  const otherTitle = (other: SyncOther) =>
-    other.name !== null && !other.vouched
-      ? m.sync_calls_itself({ name: other.name })
-      : otherName(other);
+  const claimed = (device: SyncDevice | SyncOther) => device.name !== null && !device.vouched;
+  const deviceTitle = (device: SyncDevice | SyncOther) =>
+    claimed(device)
+      ? m.sync_calls_itself({ name: device.name ?? "" })
+      : (device.name ?? m.sync_other_unnamed());
+  const removeLabel = (device: SyncDevice | SyncOther) =>
+    claimed(device)
+      ? m.sync_remove_label_claimed({ name: device.name ?? "" })
+      : m.sync_remove_label({ name: device.name ?? m.sync_other_unnamed() });
+  /** Where a device not linked here stands in the group. */
+  const placeOf = (other: SyncOther) =>
+    other.first
+      ? m.sync_first_computer()
+      : other.via
+        ? m.sync_other_through({ via: other.via })
+        : null;
 
   const keeperLine = (keeper: string) =>
     status?.keeper_vouched === false
@@ -535,7 +568,9 @@
       <p class="device-note">{m.sync_own_rooms()}</p>
     {/if}
     {#if status && !first && !status.no_first}
-      <p class="device-note">{firstAdds()}</p>
+      <p class="device-note" role={unanswered ? "status" : undefined}>
+        {unanswered ?? firstAdds()}
+      </p>
       <div class="device-row" data-setting="sync.leave">
         <span class="tile" aria-hidden="true">
           <Icon icon={ComputerIcon} size={17} strokeWidth={1.5} />
@@ -543,9 +578,12 @@
         <div class="copy">
           <h3>{ownName}</h3>
           <p>{m.sync_computer_title()}</p>
-          {#if status.leaving}<p class="how" role="status">{leavingText()}</p>{/if}
+          {#if status.leaving}<p class="how" role="status">
+              {leavingText()}
+              {m.sync_leaving_stuck()}
+            </p>{/if}
         </div>
-        {#if !status.leaving && !status.no_first}
+        {#if !status.leaving && !unanswered}
           <Button
             size="compact"
             variant="ghost"
@@ -563,9 +601,9 @@
           <Icon icon={deviceIcon(device.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
-          <h3>{device.name}</h3>
+          <h3>{deviceTitle(device)}</h3>
           <p>{words(device.kind ? kindLabel(device.kind) : null, deviceState(device))}</p>
-          {#if !first && !status?.no_first}<p class="how">
+          {#if !first && !status?.no_first && !unanswered}<p class="how">
               {device.local_only ? localOnly() : removeOnFirst()}
             </p>{/if}
         </div>
@@ -573,8 +611,8 @@
           <Button
             size="compact"
             variant="ghost"
-            aria-label={m.sync_remove_label({ name: device.name })}
-            onclick={() => askRemove(device.id, device.name, device.last_seen)}
+            aria-label={removeLabel(device)}
+            onclick={() => askRemove(device, null)}
           >
             {m.sync_remove()}
           </Button>
@@ -591,13 +629,12 @@
       </div>
     {/each}
     {#each status?.others ?? [] as other (other.id)}
-      {@const name = otherName(other)}
       <div class="device-row" data-state={other.state}>
         <span class="tile" aria-hidden="true">
           <Icon icon={deviceIcon(other.kind)} size={17} strokeWidth={1.5} />
         </span>
         <div class="copy">
-          <h3>{otherTitle(other)}</h3>
+          <h3>{deviceTitle(other)}</h3>
           <p>
             {words(
               other.kind ? kindLabel(other.kind) : null,
@@ -605,14 +642,16 @@
               otherState(other),
             )}
           </p>
-          {#if !first && !other.first && !status?.no_first}<p class="how">{removeOnFirst()}</p>{/if}
+          {#if !first && !other.first && !status?.no_first && !unanswered}<p class="how">
+              {removeOnFirst()}
+            </p>{/if}
         </div>
         {#if first}
           <Button
             size="compact"
             variant="ghost"
-            aria-label={m.sync_remove_label({ name })}
-            onclick={() => askRemove(other.id, name, other.last_seen)}
+            aria-label={removeLabel(other)}
+            onclick={() => askRemove(other, placeOf(other))}
           >
             {m.sync_remove()}
           </Button>
@@ -745,8 +784,12 @@
       if (!open && !removePending) removing = null;
     }
   }
-  title={removing ? m.sync_remove_title({ name: removing.name }) : ""}
-  description={removing ? removeBody(removing) : ""}
+  title={removing
+    ? removing.claimed
+      ? m.sync_remove_title_claimed({ name: removing.name })
+      : m.sync_remove_title({ name: removing.name })
+    : ""}
+  description={removing ? words(removing.facts, removeBody(removing)) : ""}
 >
   <form
     onsubmit={(event) => {

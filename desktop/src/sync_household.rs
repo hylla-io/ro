@@ -170,6 +170,29 @@ pub(crate) struct HouseholdView {
     /// This computer and the ones it joined have no first computer: each
     /// joined the other.
     pub(crate) no_first: bool,
+    /// Whether this computer heard from its first computer since it joined.
+    pub(crate) first_answer: SyncFirstAnswer,
+}
+
+/// What a computer that joined another heard of its first computer.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SyncFirstAnswer {
+    /// Nothing to wait for.
+    #[default]
+    Settled,
+    /// It joined less than ten minutes ago and has not heard yet.
+    Waiting,
+    /// It did not hear in ten minutes: starting over is the way out.
+    Never,
+}
+
+fn first_answer(sidecar: &Sidecar, now: i64) -> SyncFirstAnswer {
+    match household::first_answer(sidecar, now) {
+        Ok(household::FirstAnswer::Waiting) => SyncFirstAnswer::Waiting,
+        Ok(household::FirstAnswer::Never) => SyncFirstAnswer::Never,
+        Ok(household::FirstAnswer::Settled) | Err(_) => SyncFirstAnswer::Settled,
+    }
 }
 
 fn kind_word(kind: Option<&str>) -> Option<String> {
@@ -319,6 +342,7 @@ pub(crate) fn view_of(
         group_full: first && household.admitted_count() >= hushall::MAX_ADMITTED,
         clock_off_minutes: None,
         no_first: false,
+        first_answer: SyncFirstAnswer::Settled,
     }
 }
 
@@ -338,6 +362,7 @@ pub(crate) fn view(sidecar: &Sidecar, linked: &HashSet<String>) -> HouseholdView
             .flatten()
             .map(|minutes| u32::try_from(minutes).unwrap_or(u32::MAX)),
         no_first: household::no_first(sidecar).unwrap_or(false),
+        first_answer: first_answer(sidecar, ro_sync::auth::now_unix()),
         ..view_of(
             &household,
             &own,
@@ -404,6 +429,14 @@ pub(crate) enum SyncJoinStart {
     EndsGroup {
         devices: Vec<SyncEndsDevice>,
     },
+    /// Not asked: this computer is in another computer's group and leaves
+    /// that one first, whatever its person agrees to.
+    LeaveFirst {
+        /// Its first computer, by name, when this computer heard it.
+        first_name: Option<String>,
+        /// It wrote its leave, and the first computer has not taken it yet.
+        leaving: bool,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
@@ -450,10 +483,25 @@ fn ends_group(sidecar: &Sidecar) -> Option<Vec<SyncEndsDevice>> {
     )
 }
 
-/// What a request to join answers instead of asking: on the first computer
+/// What a request to join answers instead of asking: on a computer in
+/// another's group, that it leaves that one first; on the first computer
 /// of a group, until its person agreed that joining ends it, the devices it
 /// ends. None: it may ask.
 fn must_agree(sidecar: &Sidecar, agreed: bool) -> Option<SyncJoinStart> {
+    match household::must_leave_first(sidecar) {
+        Ok(false) => {}
+        Ok(true) => {
+            return Some(SyncJoinStart::LeaveFirst {
+                first_name: first_name(sidecar),
+                leaving: leaving(sidecar),
+            })
+        }
+        Err(_) => {
+            return Some(SyncJoinStart::Refused {
+                reason: SyncJoinRefusal::Failed,
+            })
+        }
+    }
     if agreed {
         return None;
     }
@@ -464,6 +512,14 @@ fn must_agree(sidecar: &Sidecar, agreed: bool) -> Option<SyncJoinStart> {
             reason: SyncJoinRefusal::Failed,
         }),
     }
+}
+
+/// The name the first computer shows here.
+fn first_name(sidecar: &Sidecar) -> Option<String> {
+    let household = household::read(sidecar).ok()?;
+    let own = hushall::DeviceId::new(sidecar.member_id().ok()?).ok()?;
+    let first = household.first()?.clone();
+    household::named(sidecar, &household, &own, &first).0
 }
 
 fn start_join(text: &str, agreed_ends_group: bool) -> SyncJoinStart {
@@ -483,6 +539,10 @@ fn start_join(text: &str, agreed_ends_group: bool) -> SyncJoinStart {
     };
     if sidecar.mac_id().is_ok_and(|own| own == link.mac_id) {
         return refused(SyncJoinRefusal::ThisComputer);
+    }
+    // A leave still on its way goes now, so the join need not wait a round.
+    if leaving(&sidecar) {
+        let _ = household::exchange_all(&sidecar, &me(&sidecar), &hushall::SystemClock::new());
     }
     if let Some(answer) = must_agree(&sidecar, agreed_ends_group) {
         return answer;
@@ -540,7 +600,7 @@ fn join_state(join_id: &str) -> SyncJoinState {
             end(join_id);
             SyncJoinState::OldVersion { name }
         }
-        Ok(JoinCheck::Refused | JoinCheck::EndsGroup) | Err(_) => {
+        Ok(JoinCheck::Refused | JoinCheck::EndsGroup | JoinCheck::LeaveFirst) | Err(_) => {
             end(join_id);
             SyncJoinState::Refused
         }
@@ -1085,6 +1145,28 @@ mod tests {
         assert_eq!(must_agree(&sidecar, true), None);
         let after = household::read(&sidecar).unwrap();
         assert!(after.is_first(&first) && after.is_member(&device("my-pad")));
+    }
+
+    /// A computer in another's group is told to leave it first, also when
+    /// its person agreed to end a group; nothing is asked and nothing
+    /// changes.
+    #[test]
+    fn a_computer_in_a_group_is_told_to_leave_it_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        sidecar.keep_link(&kept(None, "", None).link, 1).unwrap();
+        for agreed in [false, true] {
+            assert_eq!(
+                must_agree(&sidecar, agreed),
+                Some(SyncJoinStart::LeaveFirst {
+                    first_name: None,
+                    leaving: false,
+                })
+            );
+        }
+        assert_eq!(sidecar.kept_links().unwrap().len(), 1);
+        assert_eq!(first_answer(&sidecar, 2), SyncFirstAnswer::Waiting);
+        assert_eq!(first_answer(&sidecar, 10_000), SyncFirstAnswer::Never);
     }
 
     #[test]

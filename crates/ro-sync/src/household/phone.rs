@@ -339,6 +339,7 @@ fn exchange_once(
         .ok_or(SyncError::Protocol)?;
     let mut offset = kept.offset_secs;
     let mut asked_clock = false;
+    let nonce = crate::auth::new_id()?;
     let (mut member, offer, corrected, reply) = loop {
         let corrected = Corrected::new(clock, offset.saturating_mul(1000));
         let mut member = Member::new(own.clone(), kept.household_signing());
@@ -352,13 +353,17 @@ fn exchange_once(
             Err(ExchangeError::Removed) => return Err(SyncError::Unauthorized),
             Err(_) => return Err(SyncError::Protocol),
         };
-        let body = request(&offer.body, link, &own, kept, &peer, &public)?;
+        let body = request(&offer.body, link, &own, kept, &peer, &public, &nonce)?;
         match send(&body, offset) {
             Ok(reply) => break (member, offer, corrected, reply),
             // Its time came signed by it: stamp by it and offer again.
             Err(SyncError::Clock { now }) if !asked_clock => {
                 asked_clock = true;
                 offset = now.saturating_sub(clock_secs(clock));
+            }
+            Err(SyncError::Gone { .. }) => {
+                kept.forget_known();
+                return Err(SyncError::MacFailed(410));
             }
             // It removed this phone: what it introduced is void.
             Err(error @ (SyncError::Unauthorized | SyncError::MacFailed(410))) => {
@@ -374,6 +379,11 @@ fn exchange_once(
     // A first device whose id is not its key comes from a build before.
     if response.root.as_ref().is_some_and(|root| !root.whole()) {
         return Err(SyncError::Protocol);
+    }
+    // The answer proves the member it names; a build from before gives no
+    // proof, and nothing it says is taken until it is updated.
+    if !super::proven(&keeper, &response, &nonce, &own, link.secret()) {
+        return Err(SyncError::MacFailed(426));
     }
     // The household's first device as the computer it is paired with names
     // it, over the link its person allowed: learned once. A computer that
@@ -488,6 +498,7 @@ fn request(
     kept: &PhoneHousehold,
     peer: &DeviceId,
     public: &hushall::PublicKey,
+    nonce: &str,
 ) -> Result<Vec<u8>, SyncError> {
     let mut body: Value = serde_json::from_slice(offer).map_err(|_| SyncError::Protocol)?;
     let fields = body.as_object_mut().ok_or(SyncError::Protocol)?;
@@ -495,6 +506,7 @@ fn request(
     fields.insert("device_id".into(), json!(link.device_id));
     fields.insert("member".into(), json!(own.as_str()));
     fields.insert("key".into(), json!(public));
+    fields.insert("nonce".into(), json!(nonce));
     let introduced: Vec<&str> = kept
         .known
         .iter()

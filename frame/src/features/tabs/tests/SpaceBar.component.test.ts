@@ -510,6 +510,7 @@ test("each question inside Edit Room keeps it open when answered", async () => {
     now: { kind: "here" },
     failed: false,
     key_set: null,
+    keys_suggestion: null,
     key_sets: [{ id: "k", name: "Team keys", standing: { kind: "here" } }],
   } as const;
   native.agentRoom.mockResolvedValue(room);

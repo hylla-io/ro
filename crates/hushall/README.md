@@ -26,13 +26,15 @@ An application brings the network and the time in through two small traits, `Tra
 - An assignment: each thing's runner, and where it goes when the runner is away (`Fallback`: the usual order, none, or an order of its own).
   A computer's own copy decides where its own work goes: `assignment_for(thing, asker)` and `usual(asker)` count only what the asker or the first computer wrote; anyone else's choice is a `Suggestion` (`suggestions`), never used.
 - Grants and send agreements: whether one computer lets another device start work on it (`grant/<by>/<to>`), and whether a device agrees to send its own work to a computer (`send/<by>/<to>`).
+  Naming a computer for a thing is that agreement for that thing alone, while the choice stands (`sends_for`).
   `choose` needs both; a claimed ability alone never picks a computer.
 - `choose`: which computer serves a thing now, from the household, what the asker knows of each computer (`Liveness`) and what the work needs.
   It returns every computer it passed over, with the reason.
 - `Lease`: how long a runner may go on without being heard.
   It counts the wall clock and the monotonic clock, so a computer that slept past its lease stops when it wakes.
   (On macOS the monotonic clock stands still during sleep.)
-- `Member`: one device's copy and the one-call exchange that keeps two copies alike. Each message carries at most 4096 records and 4 MiB, oldest first; the rest follow next time.
+- `Member`: one device's copy and the one-call exchange that keeps two copies alike. Each message carries at most 4096 records and 4 MiB; the rest follow next time. The first computer's and the sender's own go first, then one of each other writer in turn, oldest first, so a flood starves no one.
+- `Signer::state` and `PublicKey::stated`: a signature over an application's own words, under its own label, that can never be a record's.
 - `signing_input`: the exact bytes a record's signature covers, pinned by fixed vectors.
 - Feature `sim`: also `testkit`, signed households for tests and benches, with keys made from device names (never for anything real).
 - `run`: the messages of running work on another computer.

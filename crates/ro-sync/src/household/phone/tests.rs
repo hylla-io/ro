@@ -721,3 +721,55 @@ fn a_phone_paired_with_a_computer_that_is_not_first_is_no_member_and_writes_noth
     .unwrap();
     assert_eq!(kept.records, before, "nothing written");
 }
+
+/// The computer a phone is paired with names itself in its answer only with
+/// its own signature over the phone's call. Without it (another computer's
+/// name, or a build from before) the phone takes nothing from the answer.
+#[test]
+fn a_phone_believes_no_answer_in_another_computers_name() {
+    let mut home = home();
+    let first = home.studio.member_id().unwrap();
+    let liar = Sidecar::in_memory().unwrap();
+    let liars = liar.member_id().unwrap();
+    let cases = [
+        ("no proof", None, None),
+        (
+            "the liar's name, Studio's proof",
+            Some(liars.as_str()),
+            Some(()),
+        ),
+        (
+            "Studio's name, no signature of it",
+            Some(first.as_str()),
+            None,
+        ),
+    ];
+    for (case, member, proof) in cases {
+        let (studio, clock) = (&home.studio, &home.clock);
+        let device = home.phone.device_id.clone();
+        let said = exchange_by(
+            &home.phone,
+            &mut home.kept,
+            PhoneMe {
+                kind: Some("iPhone"),
+                name: Some("my-phone"),
+            },
+            &home.phone_clock,
+            &mut |body, _| {
+                let reply = answered_by(studio, clock, &device, NOW, body)?;
+                let mut reply: serde_json::Value = serde_json::from_slice(&reply).unwrap();
+                if let Some(member) = member {
+                    reply["member"] = json!(member);
+                }
+                if proof.is_none() {
+                    reply.as_object_mut().unwrap().remove("proof");
+                }
+                Ok(serde_json::to_vec(&reply).unwrap())
+            },
+        );
+        assert!(matches!(said, Err(SyncError::MacFailed(426))), "{case}");
+        assert!(home.listed().is_empty(), "{case}: nothing is taken");
+    }
+    home.phone_exchange(Some("my-phone")).unwrap();
+    assert!(!home.listed().is_empty());
+}

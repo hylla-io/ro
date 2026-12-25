@@ -1,4 +1,5 @@
 use super::*;
+use ro_sync::household;
 use ro_sync::household::hushall::{Clock, DeviceField, Hlc, Key, RecordKey, Signer, Store};
 use serde_json::json;
 use std::cell::Cell;
@@ -73,6 +74,11 @@ fn me() -> Me {
 /// my-air's record key, fixed for these tests; its id is that key.
 fn air() -> Signer {
     Signer::of(RecordKey::from_seed(&[7u8; 32]).unwrap())
+}
+
+/// my-mini's record key.
+fn mini() -> Signer {
+    Signer::of(RecordKey::from_seed(&[8u8; 32]).unwrap())
 }
 
 /// Writes `key` = `value` as `signer`, signed by it, into the sync file,
@@ -394,6 +400,117 @@ fn a_set_removed_on_another_computer_keeps_its_keys_here_until_deleted() {
     );
 }
 
+/// A set whose maker is gone ended with it: its keys are still listed here
+/// until this computer's person deletes them.
+#[test]
+fn the_keys_of_a_set_whose_maker_is_gone_can_still_be_deleted() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let id = format!("{}{}", air().id(), "A".repeat(20));
+    let openai = json!({ "providers": [{ "provider": "open_ai" }] });
+    for (n, (field, value)) in [("name", json!("Air's")), ("providers", openai)]
+        .into_iter()
+        .enumerate()
+    {
+        put_as(
+            &sidecar,
+            &air(),
+            1_900_000_000_000 + n as u64,
+            Key::Other(format!("keyset/{id}/{field}")),
+            value,
+        );
+    }
+    enter_key(&sidecar, &vault, &id, WorkModelProvider::OpenAi, "k".into()).unwrap();
+    household::remove(&sidecar, &me(), air().id().as_str(), &clock()).unwrap();
+    let status = status_of(&sidecar, &me(), &vault);
+    assert!(status.sets.is_empty());
+    // Alone again: Settings lists no key set, and no key either.
+    put_as(
+        &sidecar,
+        &Signer::of(sidecar.record_key().unwrap()),
+        1_900_000_000_009,
+        Key::Device(mini().id().clone(), DeviceField::Joined),
+        json!({ "kind": "mac" }),
+    );
+    let status = status_of(&sidecar, &me(), &vault);
+    let listed: Vec<(&str, bool)> = status
+        .removed_here
+        .iter()
+        .map(|set| (set.id.as_str(), set.with_maker))
+        .collect();
+    assert_eq!(listed, [(id.as_str(), true)]);
+    delete_removed_keys(&sidecar, &vault, &id).unwrap();
+    assert!(lock(&vault.keys).is_empty());
+    assert!(status_of(&sidecar, &me(), &vault).removed_here.is_empty());
+}
+
+/// A server that takes no key, named on another computer, waits for this
+/// computer's yes; the yes is for the server its person read, and for no
+/// other. An address its person types here is a yes; an edit of the models
+/// alone is not.
+#[test]
+fn a_server_named_on_another_computer_waits_for_a_yes_here() {
+    let (_dir, sidecar, _) = two();
+    let vault = MemoryVault::keeping();
+    let clock = clock();
+    let id = format!("{}{}", air().id(), "A".repeat(20));
+    let at = |endpoint: &str| json!({ "providers": [{ "provider": "compatible", "endpoint": endpoint }] });
+    let put = |wall_ms: u64, field: &str, value: serde_json::Value| {
+        put_as(
+            &sidecar,
+            &air(),
+            wall_ms,
+            Key::Other(format!("keyset/{id}/{field}")),
+            value,
+        );
+    };
+    let read = || {
+        tend_with(&sidecar, &me(), &vault, &clock);
+        let status = status_of(&sidecar, &me(), &vault);
+        let set = only_set(&status);
+        let provider = &set.providers[0];
+        (
+            provider.needs_yes,
+            provider.server_now.clone(),
+            set.standing == KeySetStanding::Here,
+        )
+    };
+    let bound = "https://llm.example.com";
+    put(1_700_000_000_000, "name", json!("Models"));
+    put(
+        1_700_000_000_001,
+        "providers",
+        at("https://llm.example.com/v1"),
+    );
+    assert_eq!(read(), (true, Some(bound.into()), false));
+    let mine = |endpoint: &str, model: &str| KeySetProviderInput {
+        provider: WorkModelProvider::Compatible,
+        endpoint: Some(endpoint.into()),
+        models: vec![model.into()],
+    };
+    let same = vec![mine("https://llm.example.com/v1", "m")];
+    set_providers(&sidecar, &me(), &vault, &id, same).unwrap();
+    assert_eq!(read(), (true, Some(bound.into()), false), "models only");
+    assert_eq!(
+        use_server(&sidecar, &id, "https://other.example.com"),
+        Err(KeySetFault::Failed),
+        "not the one it names now"
+    );
+    use_server(&sidecar, &id, bound).unwrap();
+    assert_eq!(read(), (false, None, true));
+    put(
+        1_800_000_000_900,
+        "providers",
+        at("https://llm.example.com:9999/v1"),
+    );
+    let (needs_yes, now, here) = read();
+    assert!(needs_yes && !here, "another port is another server");
+    assert_eq!(now.as_deref(), Some("https://llm.example.com:9999"));
+    let typed = vec![mine("https://my-server.example.ts.net/v1", "m")];
+    set_providers(&sidecar, &me(), &vault, &id, typed).unwrap();
+    assert_eq!(read(), (false, None, true), "typed here");
+}
+
 #[test]
 fn where_keys_are_reads_in_names() {
     let names: HashMap<DeviceId, String> = [("air", "my-air"), ("mini", "my-mini")]
@@ -467,7 +584,7 @@ fn a_key_is_not_used_once_its_set_names_another_server() {
         &me(),
         &vault,
         &id,
-        vec![at("http://100.64.0.1:8080/v1")],
+        vec![at("https://100.64.0.1:8443/v1")],
     )
     .unwrap();
     tend_with(&sidecar, &me(), &vault, &clock);
@@ -479,7 +596,7 @@ fn a_key_is_not_used_once_its_set_names_another_server() {
             set.providers[0].server_changed,
             set.providers[0].server_now.as_deref()
         ),
-        (false, true, Some("100.64.0.1"))
+        (false, true, Some("https://100.64.0.1:8443"))
     );
     assert_eq!(set.standing, KeySetStanding::Nobody, "not said to be held");
 

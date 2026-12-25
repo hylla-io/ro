@@ -27,6 +27,12 @@
 //! ([`hushall::introduce`]): it makes a secret for the two and hands it to
 //! each, sealed with the link secret that side signs with, in the answer
 //! to its next exchange. A removal or a leave of either side ends it.
+//!
+//! An answer names the member that gave it, and proves it: its own record
+//! key signs the caller's fresh nonce, the caller and the link
+//! ([`proven`]). So a computer this one joined cannot pass for the first
+//! computer: not to introduce a device, and not to say that a leave
+//! arrived, which the first computer alone says ([`gone_answer`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
@@ -34,7 +40,7 @@ use std::time::Duration;
 use hushall::introduce::{self, Introduction, Pair};
 use hushall::{
     Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member, Peer,
-    PublicKey, Record, Seen, Store, Thing, Trust, Why,
+    PublicKey, Record, Seen, Signer, Store, Thing, Trust, Why,
 };
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
@@ -56,6 +62,11 @@ pub mod key_sets;
 #[cfg(test)]
 mod test_book;
 
+/// The label of the statements an answer is proven by; part of the wire.
+const PROOF_LABEL: &str = "ro-sync household answer v1";
+/// How long a computer that joined another waits for the first word of its
+/// first computer before Settings says what else can be done.
+pub const FIRST_ANSWER_SECS: i64 = 10 * 60;
 /// How often a computer linked to the first computer exchanges with it.
 pub const EXCHANGE_EVERY: Duration = Duration::from_secs(60);
 /// The kind and id of the thing whose runner keeps the rooms.
@@ -286,7 +297,6 @@ fn tend_first(
     }
     let members = sidecar.household_members()?;
     let kinds = sidecar.device_kinds()?;
-    let names = sidecar.chosen_names()?;
     for device in sidecar.devices()? {
         // A computer speaks for itself; a phone keeps its label until it
         // names itself.
@@ -306,7 +316,9 @@ fn tend_first(
             continue;
         }
         let label = Label {
-            name: Some(names.get(&device.id).unwrap_or(&device.name).clone()),
+            // The name this computer gave it, never one it gave itself: the
+            // others read a label as this computer's word.
+            name: Some(device.name.clone()),
             kind: Some(kind.clone()),
         };
         let held = member.household().device(&phone).and_then(|d| d.label);
@@ -529,6 +541,7 @@ pub fn answer(
             made.push(record);
         }
     }
+    let signer = Signer::of(sidecar.record_key()?);
     let (reply, exchanged) = member
         .answer(clock, &from, body)
         .map_err(|error| match error {
@@ -553,6 +566,10 @@ pub fn answer(
     };
     fields.insert("wire".into(), json!(wire::WIRE_VERSION));
     fields.insert("member".into(), json!(own.as_str()));
+    if let Some(nonce) = &request.nonce {
+        let proof = signer.state(PROOF_LABEL, &answered(nonce, &from, &link_mark(&key)));
+        fields.insert("proof".into(), json!(proof));
+    }
     if !introductions.is_empty() {
         fields.insert("introductions".into(), json!(introductions));
     }
@@ -560,6 +577,83 @@ pub fn answer(
         fields.insert("root".into(), json!(root));
     }
     serde_json::to_vec(&reply).map_err(|_| HouseholdError::Unreadable)
+}
+
+/// A mark of the link two devices share, for a statement made over it: the
+/// SHA-256 of its secret, so an answer given over one link proves nothing
+/// on another.
+fn link_mark(secret: &[u8]) -> Vec<u8> {
+    ring::digest::digest(&ring::digest::SHA256, secret)
+        .as_ref()
+        .to_vec()
+}
+
+/// What a member signs in its answer to `asker`.
+fn answered<'a>(nonce: &'a str, asker: &'a DeviceId, link: &'a [u8]) -> [&'a [u8]; 4] {
+    [b"answer", nonce.as_bytes(), asker.as_str().as_bytes(), link]
+}
+
+/// What a member signs to say that `asker` no longer belongs.
+fn gone_from<'a>(nonce: &'a str, asker: &'a DeviceId) -> [&'a [u8]; 3] {
+    [b"gone", nonce.as_bytes(), asker.as_str().as_bytes()]
+}
+
+/// Whether `response` proves that `keeper`, the member it names, gave it to
+/// `asker`, for the request that carried `nonce`, over the link with
+/// `secret`.
+pub(crate) fn proven(
+    keeper: &DeviceId,
+    response: &HouseholdResponse,
+    nonce: &str,
+    asker: &DeviceId,
+    secret: &[u8],
+) -> bool {
+    let (Some(key), Some(proof)) = (keeper.key(), response.proof.as_deref()) else {
+        return false;
+    };
+    key.stated(
+        PROOF_LABEL,
+        &answered(nonce, asker, &link_mark(secret)),
+        proof,
+    )
+}
+
+/// The body of the 410 for the household request `body`, when the member it
+/// names was removed from this computer's household or left it: this
+/// computer's own signed word, over the request's nonce. It needs no link,
+/// since the link went with the member, and it reads only what is kept
+/// about that one member, since the asker proved nothing. None when the
+/// member did not go, or asked with no nonce (a build from before).
+pub fn gone_answer(sidecar: &Sidecar, body: &[u8]) -> Option<Vec<u8>> {
+    let request: HouseholdRequest = wire::decode(body).ok()?;
+    request.validate().ok()?;
+    let nonce = request.nonce.as_deref()?;
+    let asker = id(&request.member).ok()?;
+    let mut household = Household::trusting(Store::trust(sidecar).ok()?);
+    household.merge(sidecar.membership_of(&asker).ok()?);
+    if !household.is_removed(&asker) {
+        return None;
+    }
+    let signer = Signer::of(sidecar.record_key().ok()?);
+    wire::encode(&wire::GoneAnswer {
+        error: wire::GONE_REFUSAL.to_owned(),
+        member: signer.id().to_string(),
+        proof: signer.state(PROOF_LABEL, &gone_from(nonce, &asker)),
+    })
+    .ok()
+}
+
+/// Whether `error` is the first computer's own word that `asker` no longer
+/// belongs, for the request that carried `nonce`.
+fn says_gone(household: &Household, error: &SyncError, nonce: &str, asker: &DeviceId) -> bool {
+    let SyncError::Gone { member, proof } = error else {
+        return false;
+    };
+    household
+        .first()
+        .filter(|first| first.as_str() == member)
+        .and_then(DeviceId::key)
+        .is_some_and(|key| key.stated(PROOF_LABEL, &gone_from(nonce, asker), proof))
 }
 
 /// What removing a device here did.
@@ -583,9 +677,14 @@ fn member_of(members: &HashMap<String, String>, target: &str) -> Result<DeviceId
     }
 }
 
-/// The name this computer gave `device` itself: the one a device linked
-/// here was linked under (or renamed to here).
-fn own_name_for(sidecar: &Sidecar, device: &DeviceId) -> Result<Option<String>, SidecarError> {
+/// The name a device linked here shows, and whether this computer gave it:
+/// the one it was linked under, which its person here chose. A device that
+/// renamed itself since shows its own name, which this computer did not
+/// give.
+fn own_name_for(
+    sidecar: &Sidecar,
+    device: &DeviceId,
+) -> Result<Option<(String, bool)>, SidecarError> {
     let members = sidecar.household_members()?;
     let names = sidecar.chosen_names()?;
     for linked in sidecar.devices()? {
@@ -593,16 +692,18 @@ fn own_name_for(sidecar: &Sidecar, device: &DeviceId) -> Result<Option<String>, 
             .get(&linked.id)
             .is_some_and(|member| member == device.as_str());
         if linked.linked() && is_it {
-            return Ok(Some(names.get(&linked.id).unwrap_or(&linked.name).clone()));
+            let name = names.get(&linked.id).unwrap_or(&linked.name).clone();
+            let given = name == linked.name;
+            return Ok(Some((name, given)));
         }
     }
     Ok(None)
 }
 
 /// The name a device shows here and whether this computer gave it: its
-/// own name for itself, its name for a device linked here, or (on the
-/// first computer) its label for a phone; else what the device calls
-/// itself, which it did not give.
+/// own name for itself, the name a device linked here was linked under, or
+/// (on the first computer) its label for a phone; else what the device
+/// calls itself, which it did not give.
 pub fn named(
     sidecar: &Sidecar,
     household: &Household,
@@ -618,8 +719,8 @@ pub fn named(
     if device == own {
         return (shown(), true);
     }
-    if let Some(name) = own_name_for(sidecar, device).ok().flatten() {
-        return (Some(name), true);
+    if let Some((name, given)) = own_name_for(sidecar, device).ok().flatten() {
+        return (Some(name), given);
     }
     let label = household.label_of(device).and_then(|label| label.name);
     match (household.device(device).and_then(|d| d.name), label) {
@@ -685,6 +786,12 @@ pub fn leave(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<bool, Hous
     let household = member.household();
     if household.is_first(&own) || household.is_removed(&own) || sidecar.kept_links()?.is_empty() {
         return Ok(false);
+    }
+    // Linked to a computer of a group whose first computer never admitted
+    // this one: no one has to hear of it.
+    if household.first().is_some() && !household.was_admitted(&own) {
+        sidecar.renew_member_id()?;
+        return Ok(true);
     }
     let mut made = tend(&mut member, &corrected, me);
     match member.edit(
@@ -755,7 +862,7 @@ pub fn gone(sidecar: &Sidecar) -> Result<Vec<GoneDevice>, HouseholdError> {
         .into_iter()
         .map(|gone| {
             let (name, vouched) = match own_name_for(sidecar, &gone.id).ok().flatten() {
-                Some(name) => (Some(name), true),
+                Some((name, given)) => (Some(name), given),
                 None => (gone.name.clone(), false),
             };
             GoneDevice {
@@ -823,6 +930,48 @@ pub fn group_a_join_ends(sidecar: &Sidecar) -> Result<Vec<DeviceId>, HouseholdEr
         .collect())
 }
 
+/// Whether this computer is in another computer's group, so it must leave
+/// that group before it joins another: it keeps a link to a computer it
+/// joined that did not turn it away, and it did not leave. The first
+/// computer of a group is asked otherwise ([`group_a_join_ends`]).
+pub fn must_leave_first(sidecar: &Sidecar) -> Result<bool, HouseholdError> {
+    let own = id(&sidecar.member_id()?)?;
+    let belongs = sidecar
+        .kept_links()?
+        .iter()
+        .any(|kept| Reach::parse(&kept.state) != Reach::Refused);
+    Ok(belongs && !Household::load(sidecar)?.is_removed(&own))
+}
+
+/// What a computer that joined another has heard of its first computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstAnswer {
+    /// Nothing to wait for: it knows its first computer, or joined none, or
+    /// the computers it joined answered that they have none ([`no_first`]).
+    Settled,
+    /// It joined less than [`FIRST_ANSWER_SECS`] ago.
+    Waiting,
+    /// None in that long. A leave cannot reach a first computer it does not
+    /// know: the way out is Start over.
+    Never,
+}
+
+/// What this computer heard of its first computer, at `now` (Unix seconds).
+pub fn first_answer(sidecar: &Sidecar, now: i64) -> Result<FirstAnswer, SidecarError> {
+    let links = sidecar.kept_links()?;
+    let Some(joined) = links.iter().map(|kept| kept.joined_at).max() else {
+        return Ok(FirstAnswer::Settled);
+    };
+    if sidecar.household_root()?.is_some() || links.iter().any(|kept| kept.last_ok.is_some()) {
+        return Ok(FirstAnswer::Settled);
+    }
+    Ok(if now.saturating_sub(joined) < FIRST_ANSWER_SECS {
+        FirstAnswer::Waiting
+    } else {
+        FirstAnswer::Never
+    })
+}
+
 /// Whether this computer joined other computers and none of them, nor
 /// this one, names a first computer: computers that had joined each other
 /// both ways before there was one first computer. The way out is Start
@@ -831,11 +980,11 @@ pub fn no_first(sidecar: &Sidecar) -> Result<bool, SidecarError> {
     if sidecar.household_root()?.is_some() {
         return Ok(false);
     }
-    // One answered, and named no first computer: it has none either.
+    // One answered once, and named no first computer: it has none either.
     Ok(sidecar
         .kept_links()?
         .iter()
-        .any(|kept| Reach::parse(&kept.state) == Reach::Ok && kept.last_ok.is_some()))
+        .any(|kept| kept.last_ok.is_some()))
 }
 
 /// Where a request to join another computer stands.
@@ -856,6 +1005,9 @@ pub enum JoinCheck {
     /// joining would end it. Nothing was asked or kept; the person must
     /// say first that the group ends ([`check_join`]'s `ends_group`).
     EndsGroup,
+    /// This computer is in another computer's group: it leaves that one
+    /// first. Nothing was asked or kept, whatever its person agreed to.
+    LeaveFirst,
 }
 
 /// Whether the computer `linked` names has allowed this one, signed with
@@ -864,7 +1016,8 @@ pub enum JoinCheck {
 /// joins under a new key, as a new device ([`Sidecar::renew_member_id`]).
 /// Only a computer that keeps devices by their keys can be joined. On the
 /// first computer of a group with other devices, joining ends that group:
-/// it goes ahead only when `ends_group` says the person agreed to that.
+/// it goes ahead only when `ends_group` says the person agreed to that. A
+/// computer in another's group leaves that one first ([`must_leave_first`]).
 pub fn check_join(
     sidecar: &Sidecar,
     linked: &PairingLink,
@@ -873,6 +1026,9 @@ pub fn check_join(
 ) -> Result<JoinCheck, HouseholdError> {
     if !ends_group && !group_a_join_ends(sidecar)?.is_empty() {
         return Ok(JoinCheck::EndsGroup);
+    }
+    if must_leave_first(sidecar)? {
+        return Ok(JoinCheck::LeaveFirst);
     }
     let hello = match client::hello(linked) {
         Ok(hello) => hello,
@@ -920,6 +1076,10 @@ struct Prepared {
     offer: hushall::Offer,
     made: Vec<Record>,
     body: Vec<u8>,
+    /// The fresh value this body asks the other to sign.
+    nonce: String,
+    /// The records in this body include this computer's own leave.
+    leaves: bool,
 }
 
 fn prepare(
@@ -978,13 +1138,48 @@ fn prepare(
     if !introduced.is_empty() {
         fields.insert("introduced".into(), json!(introduced));
     }
+    let nonce = crate::auth::new_id().map_err(SidecarError::from)?;
+    fields.insert("nonce".into(), json!(nonce));
+    let leave = json!(Key::Device(own, DeviceField::Removed));
+    let leaves = fields
+        .get("records")
+        .and_then(Value::as_array)
+        .is_some_and(|records| records.iter().any(|record| record["key"] == leave));
     let body = serde_json::to_vec(&body).map_err(|_| HouseholdError::Unreadable)?;
     Ok(Ok(Prepared {
         member,
         offer,
         made,
         body,
+        nonce,
+        leaves,
     }))
+}
+
+/// Asks the computer `kept` names, in a few bytes, whether this computer
+/// still belongs: what a computer that wrote its leave sends when it is
+/// turned away, since the link that carried the leave went with it. True
+/// only when the first computer itself says it is gone ([`gone_answer`]).
+fn hears_it_is_gone(
+    household: &Household,
+    own: &DeviceId,
+    kept: &KeptLink,
+    offset_secs: i64,
+    send: &mut Sender<'_>,
+) -> Result<bool, HouseholdError> {
+    let nonce = crate::auth::new_id().map_err(SidecarError::from)?;
+    let body = wire::encode(&HouseholdRequest {
+        wire: wire::WIRE_VERSION,
+        device_id: kept.link.device_id.clone(),
+        member: own.to_string(),
+        seen: json!({}),
+        records: Vec::new(),
+        introduced: Vec::new(),
+        key: own.key().map(|key| key.to_string()),
+        nonce: Some(nonce.clone()),
+    })
+    .map_err(|_| HouseholdError::Unreadable)?;
+    Ok(send(&body, offset_secs).is_err_and(|error| says_gone(household, &error, &nonce, own)))
 }
 
 /// Sends one household request: given the body and the seconds to add to
@@ -1050,29 +1245,32 @@ fn exchange_once(
                 continue;
             }
             Err(SyncError::Clock { .. }) => Reach::Clock,
-            Err(SyncError::Unauthorized | SyncError::MacFailed(410)) => Reach::Refused,
+            Err(
+                error @ (SyncError::Unauthorized
+                | SyncError::MacFailed(410)
+                | SyncError::Gone { .. }),
+            ) => {
+                // This computer wrote its leave and is turned away. The leave
+                // is done here too, with a new key and the group forgotten,
+                // only once the first computer itself says it has it: any
+                // other refusal (another computer's, a state that would not
+                // open, a clock) says nothing of the leave, which still has
+                // to reach the first one. Devices linked here stay.
+                let household = prepared.member.household();
+                let own = prepared.member.me();
+                if household.is_removed(own)
+                    && (says_gone(household, &error, &prepared.nonce, own)
+                        || hears_it_is_gone(household, own, kept, offset, send)?)
+                {
+                    sidecar.renew_member_id()?;
+                    return Ok(Reach::Refused);
+                }
+                Reach::Refused
+            }
             Err(SyncError::MacFailed(426)) => Reach::Outdated,
             Err(SyncError::MacSyncOff) => Reach::SyncOff,
             Err(_) => Reach::Unreachable,
         };
-        // This computer wrote its leave, and the first computer no longer
-        // answers it: the leave reached it and its answer was lost on the
-        // way. The leave is done here too: a new key, and the group
-        // forgotten. Devices linked here stay.
-        // Only the first computer's refusal says so: any other's says
-        // nothing of the leave, which still has to reach the first one.
-        if reach == Reach::Refused {
-            let household = Household::load(sidecar)?;
-            let from_first = kept.member.as_deref().is_some_and(|peer| {
-                household
-                    .first()
-                    .is_some_and(|first| first.as_str() == peer)
-            });
-            if from_first && household.is_removed(prepared.member.me()) {
-                sidecar.renew_member_id()?;
-                return Ok(Reach::Refused);
-            }
-        }
         sidecar.note_link(mac_id, None, reach.as_str(), None, offset)?;
         return Ok(reach);
     };
@@ -1080,6 +1278,8 @@ fn exchange_once(
         member,
         offer,
         made,
+        nonce,
+        leaves,
         ..
     } = prepared;
     let response: HouseholdResponse =
@@ -1090,6 +1290,13 @@ fn exchange_once(
     let keeper = id(&response.member)?;
     // A first device whose id is not its key comes from a build before.
     if response.root.as_ref().is_some_and(|root| !root.whole()) {
+        sidecar.note_link(mac_id, None, Reach::Outdated.as_str(), None, offset)?;
+        return Ok(Reach::Outdated);
+    }
+    // An answer is believed only from the member it names. A build from
+    // before gives no proof: it is told apart as an older ro, and nothing it
+    // says is taken.
+    if !proven(&keeper, &response, &nonce, member.me(), kept.link.secret()) {
         sidecar.note_link(mac_id, None, Reach::Outdated.as_str(), None, offset)?;
         return Ok(Reach::Outdated);
     }
@@ -1127,9 +1334,11 @@ fn exchange_once(
     }
     apply_removals(sidecar, member.household())?;
     let own = member.me().clone();
-    // It left, and the first computer has the leave now: a new key, and
-    // the household forgotten. Devices linked here stay.
-    if member.household().is_removed(&own) {
+    // It left, and the first computer took the request that carried the
+    // leave: a new key, and the household forgotten. Devices linked here
+    // stay. Any other answer leaves the leave waiting.
+    let first_took_it = leaves && member.household().is_first(&keeper);
+    if first_took_it && member.household().is_removed(&own) {
         sidecar.renew_member_id()?;
         return Ok(Reach::Refused);
     }

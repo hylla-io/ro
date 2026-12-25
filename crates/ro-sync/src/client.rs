@@ -299,6 +299,11 @@ pub enum SyncError {
     /// `now` (Unix seconds), signed. Only a household exchange reads this.
     #[error("the two clocks are more than two minutes apart")]
     Clock { now: i64 },
+    /// The other computer says this device no longer belongs to its group
+    /// (HTTP 410), with its member id and its signature over the nonce the
+    /// request carried. The caller checks both before it believes them.
+    #[error("the other computer says this device no longer belongs")]
+    Gone { member: String, proof: String },
     #[error("the Mac has sync turned off")]
     MacSyncOff,
     #[error("the Mac could not sync now (HTTP {0})")]
@@ -841,6 +846,17 @@ impl<'a> Connection<'a> {
             401 => return Err(SyncError::Unauthorized),
             503 if reply.as_slice() == crate::hub::SYNC_OFF_BODY => {
                 return Err(SyncError::MacSyncOff)
+            }
+            // Its proof is its own signature, not the link's: a device that
+            // no longer belongs may share no secret with it any more.
+            410 => {
+                return Err(match wire::decode::<wire::GoneAnswer>(&reply) {
+                    Ok(gone) if gone.error == wire::GONE_REFUSAL => SyncError::Gone {
+                        member: gone.member,
+                        proof: gone.proof,
+                    },
+                    _ => SyncError::MacFailed(410),
+                })
             }
             other => return Err(SyncError::MacFailed(other)),
         }

@@ -54,7 +54,7 @@ ulid.workspace = true
 url.workspace = true
 zeroize = { version = "=1.9.2", optional = true }
 ro-decision = { workspace = true, optional = true }
-httpdate = { version = "=1.0.3", optional = true }
+httpdate = { version = "=1.0.4", optional = true }
 ro-core.workspace = true
 ro-public-fetch = { path = "../ro-public-fetch", version = "=0.1.0", optional = true }
 

@@ -1713,6 +1713,9 @@ an introduction), and a 401 comes before any state is touched.
   | `runner/<kind>/<thing>`, `fallback/<kind>/<thing>`, `usual` | the first computer |
   | `runner/<by>/<kind>/<thing>`, `fallback/<by>/<kind>/<thing>`, `usual/<by>` | `by`, for its own work |
   | `grant/<by>/<to>` | `by` |
+  | `ask/<asker>/<runner>/<run>` (a message, never kept or passed on) | `asker` |
+  | `ran/<runner>/<asker>/<run>` (a message, never kept or passed on) | `runner` |
+  | `near/<from>/<to>` (a message, never kept or passed on) | `from` |
   | `keyset/<maker><random>/name`, `providers`, `removed` | its maker; the first computer may write it too |
   | `keys/room.agent/<room>` | the first computer |
   | `keys/<by>/room.agent/<room>` | `by`, for its own rooms; the first computer may write it too |
@@ -1819,6 +1822,159 @@ an introduction), and a 401 comes before any state is touched.
   runner checks its own grant to the asker from its own copy, never from the request;
   it checks the asker stands; and it holds a spend cap per asker (work, time and money)
   that its own person sets. Nothing in this piece runs work on another computer yet.
+- *Running work on another computer (core only; not in the app yet).* The rules are in
+  `crates/hushall/src/remote.rs`, and only the household bench uses them. The app has no
+  route for them, and sends and takes no such message.
+  - *Three signed messages.* The asker writes `ask/…` to prepare, start, stop or read an
+    attempt; the runner writes `ran/…` to give a token or to say where the attempt is; and
+    `near/…` says only that a device is there. Each has one writer, so the first computer can
+    forge none, though it knows the secrets of the pairs it introduced. A copy of the group
+    refuses to keep any. The text of the request travels beside its ask, bound by its hash.
+  - *A token before each start.* The runner gives the asker a random token for one asker, run,
+    attempt and text. It is good for two minutes on the runner's own clock that goes on through
+    sleep, for one start, and only while the runner's program runs. A start without a good token
+    is never taken, whatever its stamp says. So a start that someone held back, or that comes late,
+    is good for as long as its token would have been, and starts nothing after that. An attempt
+    gets one token: the question for it, sent again, gets the same one, so nobody who caught it
+    pushes out an honest start. A question signed more than two minutes ago gets no answer. The
+    asker does not send a start later than two minutes after signing, by its own waking time.
+  - *The runner's clock.* All this time is counted on a clock that nobody can set and that goes on
+    while the computer sleeps. The wall clock is for stamps and for the daily limit. It can end a
+    run sooner, never later: a jump forward counts as sleep, and a wall clock that falls more than two seconds behind
+    the other ends the run as slept. A third clock, which stands still in sleep, tells the person
+    whether a computer slept or was alone. The core only asks for this clock
+    (`Clock::continuous`); the bench's node has it for macOS (`CLOCK_MONOTONIC_RAW`), Linux
+    (`CLOCK_BOOTTIME`) and Windows (`GetTickCount64`, which Microsoft names for time that includes
+    sleep). None of them was tested here through a real sleep. A computer with no such clock
+    takes no work and says so (`no_clock`). The app has none yet, so it would refuse too. Each look
+    at the clocks can count up to a millisecond too much, on Windows up to 16: a run then ends a
+    little early, never late.
+  - *Who may not run others' work for now:* a virtual machine, since its host can stop all its
+    clocks, and a Windows computer, until its clock was tested through a real sleep. The core cannot
+    tell either; the app must refuse to be a runner there.
+  - *What the runner checks,* in this order, from its own copy: the signature and the group;
+    that the link belongs to the signer; that the ask names this computer; that both devices
+    stand; that the stamp is at most two minutes ahead of its time; the protocol, the text's
+    size and hash; the token; its own grant; the asker's own choice for this thing; the room's
+    keys; its settings; the asker's daily limit; a free place. An ask that fails one of the
+    first five gets no answer at all. Above all, a runner that has not heard yet that the asker
+    was added says nothing: "it never starts" could turn out wrong.
+  - *Replays.* The runner keeps a row for each asker, run and attempt before it starts. The same
+    start again is told where the attempt is. An older attempt changes nothing. A stop that
+    comes before its start holds, and one that comes right after it is not lost. The runner
+    says "over" only once no token of that attempt is good, so that word stays true. Rows go after
+    a week, those of attempts that never started after a day, or sooner when an asker has 256;
+    then those that never started, and those its person cleared, make room. What keeps an old
+    start out is its token, not its row. Of an attempt whose row is gone the runner says "not known
+    here any more", and never that it did not start, since it may have run and cost money. After a
+    restart of the runner's program nothing goes on by itself. Long questions and reasons are cut,
+    so that the asker can always read that a run is over.
+  - *A lost computer stops.* A runner that hears from no other device of the group for three
+    minutes stops before its next step and says "alone" when it is back. Only another standing
+    device's own signed word counts, stamped within two minutes, and each word once; the secret
+    of a link does not, and its own steps do not. The three minutes count from when a word
+    arrives. So someone who holds words back on the way can stretch them: to five minutes after the
+    last word was signed, or to seven when that device's clock is two minutes ahead. A stolen
+    device that still stands can keep a runner going until it is removed, or until the run's end.
+  - *A device answers only a word that counted* with its own word that it is there. So whoever only
+    holds the secret of a link collects none. Someone who holds the secrets of two links can still
+    pass genuine words of two devices on, both ways, and so keep a runner going that is cut off
+    from everyone. Those devices are really there; the run's end bounds it.
+  - *A wrong clock.* Devices correct their clocks by each other's. Where that has not happened yet,
+    or is wrong by more than two minutes: an asker gets no answer to its question for a token, and no
+    reason, whichever of the two clocks is wrong; and a runner hears nobody and stops as "alone",
+    though the others are there. ro tells a computer's person how many minutes its clock is off. The
+    app must name the clock as a possible reason in both places.
+  - *Never two at once.* Every attempt has an end, 30 minutes at most, that nothing extends. It
+    counts from the moment the runner took the start, sleep included. The asker starts another
+    attempt only after the runner's signed word that the last one is over, or once the token's
+    time, the end and one step must have passed on the asker's own clock. The runner signs these
+    three times with the token, and the start repeats them, so two builds do not disagree.
+    Silence, or a call that failed, allows nothing.
+  - *Reading a run* takes the asker's own signature too. No other device learns where a run is,
+    nor does the first computer in the asker's place.
+  - *Money.* The runner sets money aside before it starts, counts by its own clock, which no
+    other device moves, and counts what a run really cost, also past what was set aside. A row
+    dated ahead, by a clock that was wrong, goes on counting until the runner's own person
+    clears that asker. The core can do this; the app has no button for it yet. The day of the daily
+    limit is counted on the runner's own wall clock. So if that clock jumps a day ahead, the limit
+    opens again at once, and the asker can spend a second day's money. No other device can cause
+    that.
+  - *One commit for each call.* The core hands the ledger all changes of a call at once, and the
+    ledger's one commit makes all of them or none. Nothing starts and nothing is said before it
+    succeeded. The end of a run, with its true cost, is remembered until then and tried again.
+  - *Known limits.*
+    - *One late step across a sleep.* No timer runs in a computer that sleeps. When the lid closes
+      in the middle of a step, or between the runner's look at its hold and the act that follows,
+      that one step can finish after the computer wakes, however long it slept. The asker may have
+      started another attempt by then. So the app must look at the hold again right before any act
+      with an effect outside (`Hold::act`), and cancel its open calls on waking. That makes such an
+      act rare. It cannot rule it out.
+    - *The end of a step.* The core says stop before a step. Whoever runs the work must cut a
+      step short within one minute after the end; nothing in the core does that.
+    - *A virtual machine* that its host pauses may stop all its clocks. The sleep then shows only
+      if its wall clock is set right before ro looks. So none may be a runner for now.
+    - *Slept or alone on Windows.* The clock that stands still in sleep on a Mac may go on there. A
+      sleep may then be told as "alone". The run ends in time either way.
+    - *"It took too long" for a run that finished.* The runner could still say this of an attempt
+      that ran, if its row was lost within two minutes of the asker's question for its token (by a
+      clock set days ahead, or because its person cleared the asker and other rows needed the
+      room), and someone who caught that question and holds the link's secret sent it again in
+      those two minutes. Nothing runs twice by itself, but the person may run the work again.
+    - *A removal not heard of.* The runner takes a removed device's asks until its next
+      exchange with a device that knows. The daily limit and the run's end bound it.
+    - *A replaced first computer* still knows the secrets of the pairs it introduced. With one it
+      can no longer ask, read a run or keep a runner going. It can still open that link in the
+      other device's place, and so read what the group's records say and use up a listener's
+      places. Any computer may ask any other only once pairs get new secrets after a move.
+    - *A signed read* that someone caught shows where the run is again, for as long as the
+      runner keeps its row, to whoever also holds the link's secret. It carries no result text;
+      before one does, a read must be good only once.
+    - *Rows lost under a running program* (a database made new, or put back from a copy, while a run
+      goes on). While the run's hold is alive the runner says nothing of that run, takes no other
+      attempt of it, and still counts it as running, so nothing runs twice. But the money its lost
+      rows counted toward the daily limit is forgotten. And if the program also stops, nothing
+      remembers the run: its asker is told "not known here any more", which is then true.
+    - *A commit that failed, and then the program stops.* The end of a run is remembered in memory
+      only. If the program stops before a later commit succeeds, the run is noted as a restart, with
+      all the money set aside as its cost, though it may have finished.
+  - *Rules for the app, before it runs any such work.* The core cannot check these.
+    1. *The clock.* The app gives the runner a continuous clock of its own, never `SystemClock`. The
+       desk, the holds and the ledger use the computer's own clock, not the corrected one.
+    2. *The start.* Work begins only after `take` returned a start, which means that its commit
+       succeeded. The app wraps no call of the core in a transaction of its own. If anything fails
+       after that, it calls `end` and lets go of the hold. A run spends by what the runner set aside
+       for it (`row.reserved`), never by what the asker allowed (`start.limits`), which may be more.
+    3. *The end.* First the last step, then `end`, which commits, and only then does the app let go of
+       the hold. When the commit failed the core remembers the end. A hold let go before `end` is noted
+       as a restart, with all the money set aside as its cost. A panic also lets go of the hold, and
+       the row then says that the run is over: so child processes and open calls must stop first.
+    4. *One desk, one program.* A program makes one `Desk` when it starts, and a new one only when no
+       hold of the old one is left: a new desk does not know the holds given out before. Two programs
+       over the same rows would each end what the other runs, and could both give away the last free
+       place, so a real lock keeps a second one out. Every hold stops before the database is reset, put
+       back from a copy, or replaced.
+    5. *Acts that others see.* Each goes through `Hold::act`. The app cancels its open calls when the
+       computer wakes, and cuts a step short within a minute by a timer that notices sleep.
+    6. *What else stops a run.* The hold looks at the grant and at the asker's choice before each step.
+       It does not see that the room's key set ended, or that agent work was turned off on this
+       computer. The app checks both before each step too, and stops the run by them.
+    7. *Contacts.* The app passes each one on once, at once. The time alone counts from when the word
+       came, so one passed on late gives less, and one passed on again gives nothing. The app greets
+       the other devices every round, and calls `tick` and `settle` every few seconds.
+    8. *The asker.* Run ids are random and never used again: else an old signed "done" would count. The
+       app saves a start before it sends it. It never signs a start for an attempt number that was
+       already told as over. Only a signed word or the full wait allows another attempt.
+    9. *A runner that may be one.* No virtual machine and no Windows computer takes others' work for now.
+    10. *Words for the person.* Each of these needs its own plain sentence: `not_known`, `no_clock`,
+        `out_of_time`, `spent` and `not_sent`. A clock that may be wrong is named on both sides.
+  - *Decide before the app runs any such work.*
+    - *Who owns the ledger's transaction:* decided. The ledger does, in one commit for each call.
+    - *Whether a virtual machine may be a runner:* not for now. The app needs a way to tell.
+    - *Whether a Windows computer may be one:* not for now, and not before a test through a real sleep.
+    - *Reads that are good only once:* open. Needed before any result text travels.
+    - *New pair secrets after the first computer moves:* open. Needed before the second piece of this
+      work.
   Records from a device that does not stand count for nothing: from a key no admission
   names they wait in memory (at most 32 per key and 1024 in all, the oldest let go
   first) and are never passed on; from a device that left or was removed they are

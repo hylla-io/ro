@@ -5,7 +5,8 @@
 //! monotonic clock running, unlike a computer that sleeps: on macOS and
 //! Linux the monotonic clock stands still during sleep. Closing the lid
 //! freezes this node's monotonic clock until it opens, so a stopped node
-//! wakes as a slept computer does.
+//! wakes as a slept computer does. Its continuous clock is the system's, and
+//! goes on ([`crate::continuous`]).
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -102,6 +103,9 @@ impl Clock for NodeClock {
     fn mono(&self) -> Duration {
         self.mono_at(self.start.elapsed())
     }
+    fn continuous(&self) -> Option<Duration> {
+        crate::continuous::now()
+    }
 }
 
 #[cfg(test)]
@@ -133,6 +137,15 @@ mod tests {
         std::thread::sleep(Duration::from_millis(5));
         clock.close_lid();
         assert_eq!(clock.state().closed_at, first);
+        // The one clock that no lid stops.
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        {
+            let (mono, on) = (clock.mono(), clock.continuous().unwrap());
+            // Longer than one step of the Windows clock.
+            std::thread::sleep(Duration::from_millis(20));
+            assert_eq!(clock.mono(), mono);
+            assert!(clock.continuous().unwrap() > on);
+        }
         clock.open_lid();
         assert!(clock.state().closed_at.is_none());
         assert!(clock.closed_real_ms().is_some());

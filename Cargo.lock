@@ -2247,8 +2247,10 @@ dependencies = [
  "hushall",
  "hushall-auth",
  "hushall-http",
+ "libc",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

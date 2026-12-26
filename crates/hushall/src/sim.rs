@@ -17,12 +17,13 @@ use std::time::Duration;
 pub use crate::rng::Rng;
 use crate::{Clock, DeviceId, Transport, TransportError};
 
-/// A simulated device clock. Awake, both clocks move; asleep, only the wall
-/// clock moves, as on macOS.
+/// A simulated device clock. Awake, all three clocks move; asleep, the
+/// monotonic one stands still, as on macOS. Only the wall clock can be set.
 #[derive(Debug, Default)]
 pub struct SimClock {
     wall_ms: Cell<u64>,
     mono: Cell<Duration>,
+    continuous: Cell<Duration>,
 }
 
 impl SimClock {
@@ -36,12 +37,12 @@ impl SimClock {
     /// Time passes while the device is awake.
     pub fn pass(&self, d: Duration) {
         self.mono.set(self.mono.get().saturating_add(d));
-        self.wall_ms
-            .set(self.wall_ms.get().saturating_add(millis(d)));
+        self.sleep(d);
     }
 
     /// Time passes while the device sleeps.
     pub fn sleep(&self, d: Duration) {
+        self.continuous.set(self.continuous.get().saturating_add(d));
         self.wall_ms
             .set(self.wall_ms.get().saturating_add(millis(d)));
     }
@@ -62,6 +63,9 @@ impl Clock for SimClock {
     }
     fn mono(&self) -> Duration {
         self.mono.get()
+    }
+    fn continuous(&self) -> Option<Duration> {
+        Some(self.continuous.get())
     }
 }
 
@@ -290,15 +294,20 @@ mod tests {
     }
 
     #[test]
-    fn an_asleep_clock_moves_its_wall_time_only() {
+    fn an_asleep_clock_stops_its_monotonic_time_only() {
         let clock = SimClock::at(1000);
         clock.pass(Duration::from_secs(1));
         clock.sleep(Duration::from_secs(180));
         assert_eq!(
-            (clock.wall_ms(), clock.mono()),
-            (182_000, Duration::from_secs(1))
+            (clock.wall_ms(), clock.mono(), clock.continuous()),
+            (
+                182_000,
+                Duration::from_secs(1),
+                Some(Duration::from_secs(181))
+            )
         );
         clock.set_wall(5);
         assert_eq!(clock.wall_ms(), 5);
+        assert_eq!(clock.continuous(), Some(Duration::from_secs(181)));
     }
 }

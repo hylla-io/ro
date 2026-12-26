@@ -9,12 +9,14 @@
 //! - [`node`]: one member: its listeners and its threads.
 //! - [`clock`]: its clocks, with a wall clock set off at will and a lid that
 //!   stops the monotonic clock, as sleep does.
-//! - [`runner`]: the counting runner, and the check a computer makes before
-//!   it starts anyone's work.
-//! - [`store`]: the household in a JSON file.
+//! - [`continuous`]: the system's clock that goes on through sleep. The only
+//!   module with unsafe code.
+//! - [`runner`]: the counting runner.
+//! - [`store`]: the household, and the rows of the runs others asked for, in
+//!   JSON files.
 //! - [`bench`]: the scenarios, and the two ways to run them: processes on
 //!   loopback, or containers on a Docker network.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![deny(missing_docs)]
 #![deny(clippy::dbg_macro, clippy::print_stderr, clippy::print_stdout)]
 
@@ -22,6 +24,7 @@ use hushall_auth::{Headers, Scheme};
 
 pub mod bench;
 pub mod clock;
+pub mod continuous;
 pub mod node;
 pub mod runner;
 pub mod store;
@@ -41,10 +44,11 @@ pub const SCHEME: Scheme = Scheme {
 
 /// Is this computer awake, and what can it do now.
 pub const PING_PATH: &str = "/v1/ping";
-/// Start an attempt of a run.
-pub const RUN_START_PATH: &str = "/v1/run/start";
-/// The events of an attempt after a number.
-pub const RUN_EVENTS_PATH: &str = "/v1/run/events";
+/// Prepare, start, stop or read an attempt of a run: a signed ask, and the
+/// work's text. The runner's signed word comes back.
+pub const RUN_ASK_PATH: &str = "/v1/run/ask";
+/// The caller's signed word that it is there, and the other's in answer.
+pub const NEAR_PATH: &str = "/v1/near";
 /// The introductions waiting for the caller ([`hushall::introduce`]).
 pub const INTRODUCTIONS_PATH: &str = "/v1/introductions";
 /// The device id the bench signs its control calls as.

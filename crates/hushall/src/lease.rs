@@ -1,35 +1,51 @@
-//! How long a computer may go on with a run without being heard.
+//! A length of time a computer holds something for, sleep included.
 //!
-//! A runner takes a [`Lease`] when it starts a run and renews it before each
-//! step. The lease ends when its length passes without a renewal, counted on
-//! the runner's own clocks only: no other device's clock is compared.
+//! A [`Lease`] ends when its length passes without a renewal, counted on
+//! the computer's own clocks only: no other device's clock is compared. A
+//! runner holds each attempt it runs for another device by two of them, and
+//! what renews them, if anything, is [`crate::remote::Hold`]'s to say.
 //!
-//! Sleep: on macOS the monotonic clock stands still while the computer is
-//! asleep. A lease counted on it alone would outlive a closed lid, and the
-//! runner would act again on waking while the asker had already started the
-//! run on the next computer. So the lease counts the longer of the two
-//! clocks' elapsed times: wall time passes while asleep. A lease that ran out
-//! while monotonic time stood still ended by [`Ended::Slept`]. A wall clock set
-//! forward by hand ends it the same way, which is the safe side: the runner
-//! stops. A wall clock set back cannot keep it alive past its monotonic
-//! length.
+//! How much time passed is what the continuous clock says
+//! ([`Clock::continuous`]): it goes on while the computer sleeps, and nobody
+//! can set it. So a closed lid cannot outlast a lease, whatever happens to
+//! the wall clock. A clock without that reading holds nothing: the lease is
+//! over at the first look.
 //!
-//! An asker that has not heard from the runner for
-//! [`takeover_after`] may start the next attempt elsewhere: by then the
-//! runner's lease has ended, and the runner checks it before every step.
+//! The other two clocks can only end a lease sooner, never lengthen it:
+//!
+//! - The monotonic clock stands still while a Mac or a Linux computer sleeps.
+//!   A lease whose length passed on it too ended by [`Ended::Expired`], one
+//!   that needed the sleep to run out by [`Ended::Slept`].
+//! - The wall clock is a second witness, for a computer whose other clocks
+//!   stood still with it, such as a paused virtual machine. Set forward, it
+//!   counts as sleep. Set back by more than [`SET_BACK`], it ends the lease as
+//!   slept: the clocks contradict each other. Both stop a runner early, which
+//!   is the safe side.
+//!
+//! Each look may count up to a grain of these clocks too much: a millisecond of
+//! the wall clock, and up to 16 where the continuous clock ticks no finer, as on
+//! Windows. So a lease that is looked at many times in each millisecond ends
+//! early (one of ten seconds, looked at every tenth of a millisecond, after
+//! about five). That is the safe side, and looks a few seconds apart lose next to
+//! nothing.
 
 use std::time::Duration;
 
+use crate::clock::Moment;
 use crate::Clock;
+
+/// How far the wall clock may fall behind the time that passed between two
+/// looks, as when time sync corrects it, before a lease ends by it.
+pub const SET_BACK: Duration = Duration::from_secs(2);
 
 /// Why a lease ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
-    /// Its length passed on the monotonic clock: the runner was not renewed
-    /// in time while awake.
+    /// Its length passed on the monotonic clock: it was not renewed in time
+    /// while the computer was awake.
     Expired,
-    /// Its length passed on the wall clock while the monotonic clock stood
-    /// still: the computer slept (or its wall clock was set forward).
+    /// Its length passed, and the computer slept for some of it. Or nobody
+    /// can tell: its wall clock was set, or it has no continuous clock.
     Slept,
 }
 
@@ -45,12 +61,16 @@ pub enum LeaseState {
     Ended(Ended),
 }
 
-/// A runner's hold on one attempt of a run.
+/// A hold for a length of time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lease {
     length: Duration,
-    wall_ms: u64,
-    mono: Duration,
+    /// What counted since it began or was renewed.
+    used: Duration,
+    /// The monotonic clock's part of it.
+    awake: Duration,
+    /// The clocks at the last look.
+    last: Moment,
     ended: Option<Ended>,
 }
 
@@ -59,8 +79,9 @@ impl Lease {
     pub fn start(clock: &dyn Clock, length: Duration) -> Self {
         Self {
             length,
-            wall_ms: clock.wall_ms(),
-            mono: clock.mono(),
+            used: Duration::ZERO,
+            awake: Duration::ZERO,
+            last: Moment::of(clock),
             ended: None,
         }
     }
@@ -72,53 +93,74 @@ impl Lease {
 
     /// Its state now. Once ended it stays ended, whatever the clocks do.
     pub fn check(&mut self, clock: &dyn Clock) -> LeaseState {
-        if let Some(ended) = self.ended {
-            return LeaseState::Ended(ended);
+        if self.ended.is_none() {
+            self.ended = self.count(Moment::of(clock));
         }
-        let mono = clock.mono().saturating_sub(self.mono);
-        let wall = Duration::from_millis(clock.wall_ms().saturating_sub(self.wall_ms));
-        let ended = if mono >= self.length {
-            Some(Ended::Expired)
-        } else if wall >= self.length {
-            Some(Ended::Slept)
-        } else {
-            None
-        };
-        match ended {
-            Some(ended) => {
-                self.ended = Some(ended);
-                LeaseState::Ended(ended)
-            }
+        match self.ended {
+            Some(ended) => LeaseState::Ended(ended),
             None => LeaseState::Held {
-                left: self.length - mono.max(wall),
+                left: self.length.saturating_sub(self.used),
             },
         }
     }
 
-    /// Whether the runner may take its next step: true while held.
+    /// Counts the time since the last look, and says why it is over, if it
+    /// is.
+    fn count(&mut self, now: Moment) -> Option<Ended> {
+        let last = std::mem::replace(&mut self.last, now);
+        let awake = now.mono.saturating_sub(last.mono);
+        self.awake = self.awake.saturating_add(awake);
+        if self.awake >= self.length {
+            return Some(Ended::Expired);
+        }
+        let went_on = match (last.continuous, now.continuous) {
+            (Some(last), Some(now)) => now.checked_sub(last),
+            _ => None,
+        };
+        let Some(went_on) = went_on else {
+            return Some(Ended::Slept);
+        };
+        let passed = went_on.max(awake);
+        let wall = |ms: u64| Duration::from_millis(ms);
+        if wall(now.wall_ms).saturating_add(SET_BACK) < wall(last.wall_ms).saturating_add(passed) {
+            return Some(Ended::Slept);
+        }
+        let wall_step = wall(now.wall_ms.saturating_sub(last.wall_ms));
+        self.used = self.used.saturating_add(passed.max(wall_step));
+        (self.used >= self.length).then_some(Ended::Slept)
+    }
+
+    /// Whether it is held now.
     pub fn still_mine(&mut self, clock: &dyn Clock) -> bool {
         matches!(self.check(clock), LeaseState::Held { .. })
     }
 
     /// Renews it from now, while it is held. A lease that ended is not
-    /// renewed: the runner stops.
+    /// renewed.
     pub fn renew(&mut self, clock: &dyn Clock) -> Result<(), Ended> {
         match self.check(clock) {
             LeaseState::Ended(ended) => Err(ended),
             LeaseState::Held { .. } => {
-                self.wall_ms = clock.wall_ms();
-                self.mono = clock.mono();
+                self.used = Duration::ZERO;
+                self.awake = Duration::ZERO;
                 Ok(())
             }
         }
     }
-}
 
-/// How long an asker waits without word from a runner before it starts the
-/// next attempt elsewhere: the lease, plus the longest step the runner takes
-/// between two checks, since a step begun just before the end runs on.
-pub fn takeover_after(length: Duration, longest_step: Duration) -> Duration {
-    length.saturating_add(longest_step)
+    /// Renews it from `then`, a reading of the same clocks made before now, as
+    /// if it had been renewed at that moment. Returns whether it did: not when
+    /// it is over, now or counted from `then`, nor when it was begun or renewed
+    /// after `then`.
+    pub(crate) fn renew_from(&mut self, clock: &dyn Clock, then: &Moment) -> bool {
+        let now = Moment::of(clock);
+        let mut renewed = Self::start(then, self.length);
+        let counts = self.still_mine(&now) && renewed.still_mine(&now) && renewed.used <= self.used;
+        if counts {
+            *self = renewed;
+        }
+        counts
+    }
 }
 
 #[cfg(test)]
@@ -132,21 +174,24 @@ mod tests {
     struct Hand {
         wall_ms: Cell<u64>,
         mono: Cell<Duration>,
+        continuous: Cell<Option<Duration>>,
     }
 
     impl Hand {
         fn at(wall_ms: u64) -> Self {
             let hand = Self::default();
             hand.wall_ms.set(wall_ms);
+            hand.continuous.set(Some(s(5)));
             hand
         }
-        /// Awake: both clocks move.
+        /// Awake: every clock moves.
         fn pass(&self, d: Duration) {
             self.mono.set(self.mono.get() + d);
-            self.wall_ms.set(self.wall_ms.get() + d.as_millis() as u64);
+            self.sleep(d);
         }
-        /// Asleep: only the wall clock moves.
+        /// Asleep: the monotonic clock stands still.
         fn sleep(&self, d: Duration) {
+            self.continuous.set(self.continuous.get().map(|c| c + d));
             self.wall_ms.set(self.wall_ms.get() + d.as_millis() as u64);
         }
         /// The wall clock is set, by hand or by time sync.
@@ -161,6 +206,9 @@ mod tests {
         }
         fn mono(&self) -> Duration {
             self.mono.get()
+        }
+        fn continuous(&self) -> Option<Duration> {
+            self.continuous.get()
         }
     }
 
@@ -187,7 +235,7 @@ mod tests {
     #[test]
     fn the_lease_ends_on_either_clock() {
         type Case = (&'static str, fn(&Hand), LeaseState);
-        let cases: [Case; 7] = [
+        let cases: [Case; 10] = [
             (
                 "awake one second",
                 |c| c.pass(s(1)),
@@ -212,12 +260,36 @@ mod tests {
                 LeaseState::Held { left: s(30) },
             ),
             (
-                "the wall clock set back ten minutes",
+                "the wall clock set back ten minutes ends it, on the safe side",
                 |c| {
                     c.set_wall(START - 10 * MIN);
                     c.pass(s(20));
                 },
+                LeaseState::Ended(Ended::Slept),
+            ),
+            (
+                "the wall clock set back two seconds, as time sync does",
+                |c| {
+                    c.set_wall(START - 2_000);
+                    c.pass(s(20));
+                },
                 LeaseState::Held { left: s(40) },
+            ),
+            (
+                "the wall clock set back a moment more",
+                |c| {
+                    c.set_wall(START - 2_001);
+                    c.pass(s(20));
+                },
+                LeaseState::Ended(Ended::Slept),
+            ),
+            (
+                "asleep, and the wall clock set back by less than it slept",
+                |c| {
+                    c.sleep(s(30));
+                    c.set_wall(START + 28_000);
+                },
+                LeaseState::Held { left: s(30) },
             ),
             (
                 "the wall clock set back cannot stretch the length",
@@ -241,6 +313,103 @@ mod tests {
         }
     }
 
+    /// The wall clock is set wrong or right on the way, and each stretch
+    /// between two checks counts by itself.
+    #[test]
+    fn a_wall_clock_set_on_the_way_hides_no_sleep_after_it() {
+        type Case = (&'static str, &'static [fn(&Hand)], LeaseState);
+        let hour = 60 * MIN;
+        assert_eq!(hour, 3_600_000);
+        let cases: [Case; 5] = [
+            (
+                "set back an hour, then asleep for fifty minutes",
+                &[
+                    |c| c.pass(s(10)),
+                    |c| c.set_wall(START - 60 * MIN),
+                    |c| c.sleep(s(3_000)),
+                ],
+                LeaseState::Ended(Ended::Slept),
+            ),
+            (
+                "set back an hour, then short sleeps that add up",
+                &[
+                    |c| c.set_wall(START - 60 * MIN),
+                    |c| c.sleep(s(25)),
+                    |c| c.pass(s(10)),
+                    |c| c.sleep(s(25)),
+                ],
+                LeaseState::Ended(Ended::Slept),
+            ),
+            (
+                "set forward ten seconds: they count, on the safe side",
+                &[|c| c.set_wall(START + 10_000), |c| c.pass(s(20))],
+                LeaseState::Held { left: s(30) },
+            ),
+            (
+                "set forward and back: a clock that went back proves nothing",
+                &[
+                    |c| c.set_wall(START + 10_000),
+                    |c| c.set_wall(START),
+                    |c| c.pass(s(20)),
+                ],
+                LeaseState::Ended(Ended::Slept),
+            ),
+            (
+                "asleep only",
+                &[|c| c.sleep(s(20)), |c| c.sleep(s(20))],
+                LeaseState::Held { left: s(20) },
+            ),
+        ];
+        for (name, stretches, expected) in cases {
+            let clock = Hand::at(START);
+            let mut lease = Lease::start(&clock, s(60));
+            let mut state = LeaseState::Held { left: s(60) };
+            for happen in stretches {
+                happen(&clock);
+                state = lease.check(&clock);
+            }
+            assert_eq!(state, expected, "{name}");
+        }
+    }
+
+    /// A wall clock an hour fast; the lid closes, and on waking the clock is
+    /// set right before anybody looks. By the wall clock little or no time
+    /// passed, or as much as the lease is long.
+    #[test]
+    fn no_sleep_hides_behind_a_clock_set_back_on_waking() {
+        for asleep in [700, 3_590, 3_600, 3_700, 3_779, 3_790, 4_199, 7_200] {
+            let clock = Hand::at(START);
+            let mut lease = Lease::start(&clock, s(600));
+            clock.pass(s(10));
+            assert_eq!(lease.check(&clock), LeaseState::Held { left: s(590) });
+            clock.sleep(s(asleep));
+            clock.set_wall(clock.wall_ms() - 60 * MIN);
+            let ended = LeaseState::Ended(Ended::Slept);
+            assert_eq!(lease.check(&clock), ended, "asleep for {asleep} s");
+        }
+    }
+
+    /// Without a clock that goes on through sleep nothing can be promised.
+    #[test]
+    fn nothing_is_held_without_a_continuous_clock() {
+        let ended = LeaseState::Ended(Ended::Slept);
+        let clock = Hand::at(START);
+        clock.continuous.set(None);
+        assert_eq!(Lease::start(&clock, s(60)).check(&clock), ended);
+        // It had one, and lost it; or it came only later; or it went back.
+        let changes: [(Option<Duration>, Option<Duration>); 3] = [
+            (Some(s(5)), None),
+            (None, Some(s(5))),
+            (Some(s(5)), Some(s(4))),
+        ];
+        for (at_first, then) in changes {
+            clock.continuous.set(at_first);
+            let mut lease = Lease::start(&clock, s(60));
+            clock.continuous.set(then);
+            assert_eq!(lease.check(&clock), ended, "{at_first:?}, {then:?}");
+        }
+    }
+
     #[test]
     fn an_ended_lease_stays_ended_and_is_not_renewed() {
         let clock = Hand::at(START);
@@ -251,11 +420,5 @@ mod tests {
         clock.set_wall(START);
         assert_eq!(lease.check(&clock), LeaseState::Ended(Ended::Slept));
         assert_eq!(lease.renew(&clock), Err(Ended::Slept));
-    }
-
-    #[test]
-    fn the_asker_waits_the_lease_and_one_step() {
-        assert_eq!(takeover_after(s(60), s(5)), s(65));
-        assert_eq!(takeover_after(Duration::MAX, s(5)), Duration::MAX);
     }
 }

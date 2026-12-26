@@ -13,9 +13,11 @@
 //! - [`Hlc`] and [`Stamp`]: the hybrid clock that orders edits.
 //! - [`choose`]: which computer serves a thing now, from its runner and its
 //!   fallback order.
-//! - [`Lease`]: how long a runner may go on unheard, sleep included.
+//! - [`Lease`]: how long a runner may go on, sleep included.
 //! - [`Member`]: one device's copy and the exchange between two devices.
 //! - [`run`]: the messages of running work on another computer.
+//! - [`remote`]: what the asker and the runner of such work each decide:
+//!   whether it may start, when it must stop, and when it may start again.
 //! - [`introduce`]: a device two others trust gives them a secret for each
 //!   other.
 //! - `sim` (feature `sim`): a seeded simulated network and clock.
@@ -30,6 +32,7 @@ mod id;
 pub mod introduce;
 mod lease;
 mod member;
+pub mod remote;
 #[cfg(any(test, feature = "sim"))]
 mod rng;
 mod root;
@@ -58,7 +61,7 @@ pub use household::{
 };
 pub use hushall_auth::{key_of_code, recovery_code, CodeError, RecordKey, CODE_GROUP};
 pub use id::{DeviceId, IdError, Thing, MAX_ID_CHARS, MAX_THING_CHARS};
-pub use lease::{takeover_after, Ended, Lease, LeaseState};
+pub use lease::{Ended, Lease, LeaseState, SET_BACK};
 pub use member::{
     ExchangeError, Exchanged, Member, Offer, Peer, EXCHANGE_PATH, MAX_AHEAD_MS, MAX_MESSAGE_BYTES,
     MAX_PAGE_BYTES, MAX_PAGE_RECORDS, MAX_PEER_BYTES,

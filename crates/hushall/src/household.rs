@@ -86,6 +86,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::id::KEY_ID_CHARS;
+use crate::run::RunId;
 use crate::sign::{well_signed, Proven};
 use crate::{DeviceId, Hlc, Learned, Root, Signer, Stamp, Thing, Trust};
 
@@ -242,6 +243,37 @@ pub enum Key {
         /// The device that may ask.
         to: DeviceId,
     },
+    /// A message, never kept or passed on ([`Key::is_message`]): `asker`
+    /// asks `runner` to start or stop an attempt of `run`. Only `asker`
+    /// writes it. Value: a [`crate::run::Ask`].
+    Ask {
+        /// The device that wants the work done.
+        asker: DeviceId,
+        /// The computer it asks.
+        runner: DeviceId,
+        /// The run, as the asker calls it.
+        run: RunId,
+    },
+    /// A message, never kept or passed on ([`Key::is_message`]): `runner`
+    /// tells `asker` where an attempt of `run` is. Only `runner` writes it.
+    /// Value: a [`crate::run::Ran`], or a [`crate::run::Ready`].
+    Ran {
+        /// The computer that was asked.
+        runner: DeviceId,
+        /// The device that asked it.
+        asker: DeviceId,
+        /// The run, as the asker calls it.
+        run: RunId,
+    },
+    /// A message, never kept or passed on ([`Key::is_message`]): `from` tells
+    /// `to` that it is there, now ([`crate::remote::Desk::contact`]). Only
+    /// `from` writes it. Value: `true`.
+    Near {
+        /// The device that is there.
+        from: DeviceId,
+        /// The device it tells.
+        to: DeviceId,
+    },
     /// A key this build does not know: kept and passed on, never read. It is
     /// written by the device its second part starts with, or by the first
     /// computer.
@@ -263,6 +295,14 @@ pub enum Choice {
 /// The first parts of key texts no build reads any more: refused, so a copy
 /// that kept one lets it go.
 const RETIRED: [&str; 1] = ["send"];
+/// The first parts of the key texts of messages. A text that starts with one
+/// and is no message is nobody's to write.
+const MESSAGES: [&str; 3] = ["ask", "ran", "near"];
+
+/// The first part of a key text.
+fn family_of(text: &str) -> &str {
+    text.split('/').next().unwrap_or_default()
+}
 
 /// The device an application's key text names: its second part, or the
 /// start of it, when that is a key.
@@ -301,6 +341,17 @@ impl Key {
             ["grant", by, to] => device(by)
                 .zip(device(to))
                 .map(|(by, to)| Self::Grant { by, to }),
+            ["ask", asker, runner, run] => device(asker)
+                .zip(device(runner))
+                .zip(RunId::new(*run))
+                .map(|((asker, runner), run)| Self::Ask { asker, runner, run }),
+            ["ran", runner, asker, run] => device(runner)
+                .zip(device(asker))
+                .zip(RunId::new(*run))
+                .map(|((runner, asker), run)| Self::Ran { runner, asker, run }),
+            ["near", from, to] => device(from)
+                .zip(device(to))
+                .map(|(from, to)| Self::Near { from, to }),
             _ => None,
         };
         Some(known.unwrap_or_else(|| Self::Other(text.to_owned())))
@@ -315,9 +366,12 @@ impl Key {
             | Self::Runner(_)
             | Self::Fallback(_)
             | Self::Usual => None,
-            Self::Device(device, _) | Self::Own(device, _) | Self::Grant { by: device, .. } => {
-                Some(device.clone())
-            }
+            Self::Device(device, _)
+            | Self::Own(device, _)
+            | Self::Grant { by: device, .. }
+            | Self::Ask { asker: device, .. }
+            | Self::Ran { runner: device, .. }
+            | Self::Near { from: device, .. } => Some(device.clone()),
             Self::Other(text) => named_in(text),
         }
     }
@@ -336,8 +390,10 @@ impl Key {
                 device != first && (owns || writer == first)
             }
             Self::Other(text) => {
-                let family = text.split('/').next().unwrap_or_default();
-                !RETIRED.contains(&family) && (owns || writer == first)
+                let family = family_of(text);
+                !RETIRED.contains(&family)
+                    && !MESSAGES.contains(&family)
+                    && (owns || writer == first)
             }
             _ => owns,
         }
@@ -358,6 +414,18 @@ impl Key {
                 None => format!("{text}/{by}"),
             }),
             key => key,
+        }
+    }
+
+    /// Whether a record under this key is a message from one device to
+    /// another, and no part of the household: it is never merged, written
+    /// into a copy or passed on ([`Refused::Message`]). [`crate::remote`]
+    /// reads them. A text that only starts as one counts too.
+    pub fn is_message(&self) -> bool {
+        match self {
+            Self::Ask { .. } | Self::Ran { .. } | Self::Near { .. } => true,
+            Self::Other(text) => MESSAGES.contains(&family_of(text)),
+            _ => false,
         }
     }
 
@@ -386,6 +454,12 @@ impl Key {
             }
             Self::Usual | Self::Own(_, Choice::Usual) => device_ids(value).is_some(),
             Self::Grant { .. } => value.is_boolean(),
+            Self::Ask { .. } => crate::run::Ask::deserialize(value).is_ok(),
+            Self::Ran { .. } => {
+                crate::run::Ran::deserialize(value).is_ok()
+                    || crate::run::Ready::deserialize(value).is_ok()
+            }
+            Self::Near { .. } => *value == Value::Bool(true),
             Self::Other(_) => true,
         }
     }
@@ -404,6 +478,9 @@ impl fmt::Display for Key {
             }
             Self::Own(by, Choice::Usual) => write!(f, "usual/{by}"),
             Self::Grant { by, to } => write!(f, "grant/{by}/{to}"),
+            Self::Ask { asker, runner, run } => write!(f, "ask/{asker}/{runner}/{run}"),
+            Self::Ran { runner, asker, run } => write!(f, "ran/{runner}/{asker}/{run}"),
+            Self::Near { from, to } => write!(f, "near/{from}/{to}"),
             Self::Other(text) => f.write_str(text),
         }
     }
@@ -604,6 +681,10 @@ pub enum Refused {
     /// The writer may not write this key ([`Key::writable`]).
     #[error("this device may not write this")]
     NotYours,
+    /// It is a message from one device to another, and no part of the
+    /// household ([`Key::is_message`]).
+    #[error("this is a message, not a record of the group")]
+    Message,
     /// The value is longer than [`MAX_VALUE_BYTES`], or a membership value
     /// longer than [`MAX_LEDGER_VALUE_BYTES`].
     #[error("the value is too long")]
@@ -965,7 +1046,9 @@ impl Household {
             if known.contains(&identity(&record)) {
                 continue;
             }
-            let refusal = if !well_signed(&record) {
+            let refusal = if record.key.is_message() {
+                Some(Refused::Message)
+            } else if !well_signed(&record) {
                 Some(Refused::Unsigned)
             } else if !record.key.writable(&record.at.by, root.first()) {
                 Some(Refused::NotYours)
@@ -1424,6 +1507,9 @@ impl Household {
         if me.key() != Some(signer.public()) {
             return Err(Refused::Unsigned);
         }
+        if key.is_message() {
+            return Err(Refused::Message);
+        }
         if !key.writable(me, root.first()) {
             return Err(Refused::NotYours);
         }
@@ -1450,7 +1536,13 @@ impl Household {
             Key::Runner(_) | Key::Own(_, Choice::Runner(_)) => {
                 device_id(&value).is_some_and(|d| gone(&d))
             }
-            Key::Fallback(_) | Key::Usual | Key::Own(..) | Key::Other(_) => false,
+            Key::Fallback(_)
+            | Key::Usual
+            | Key::Own(..)
+            | Key::Ask { .. }
+            | Key::Ran { .. }
+            | Key::Near { .. }
+            | Key::Other(_) => false,
         };
         if about_removed {
             return Err(Refused::AboutRemoved);

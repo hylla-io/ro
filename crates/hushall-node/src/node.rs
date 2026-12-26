@@ -10,11 +10,15 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use hushall::introduce::{self, Introduction};
-use hushall::run::{RunEvent, RunRequest, RunState, Stop};
+use hushall::remote::{
+    self, body_hash, Agent, Answer, Asked, Contact, Desk, Heard, Here, Host, Keys, Row, Terms,
+    MAX_RUN_MICRO_USD,
+};
+use hushall::run::{Ran, RunId, RunState, Stop, PROTOCOL};
 use hushall::{
-    choose, key_of_code, takeover_after, Ask, Choice, Chosen, Clock, Corrected, DeviceId,
-    ExchangeError, Household, Key, Live, Member, NoRunner, PublicKey, RecordKey, Root, Seen,
-    Signer, Stamp, Thing, Transport, TransportError, Trust, Unavailable, Why, EXCHANGE_PATH,
+    choose, key_of_code, run, Ask, Choice, Chosen, Clock, Corrected, DeviceId, ExchangeError,
+    Household, Key, Live, Member, NoRunner, PublicKey, Record, RecordKey, Root, Seen, Signer,
+    Stamp, Thing, Transport, TransportError, Trust, Unavailable, Why, EXCHANGE_PATH,
     MAX_MESSAGE_BYTES,
 };
 use hushall_http::{Handler, HttpTransport, Limits, Listener, PeerRule, Refusal, Secrets, Wire};
@@ -23,9 +27,9 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use crate::clock::{real_ms, NodeClock};
-use crate::runner::{may_start, Attempt};
-use crate::store::FileStore;
-use crate::{BENCH_ID, INTRODUCTIONS_PATH, PING_PATH, RUN_EVENTS_PATH, RUN_START_PATH, SCHEME};
+use crate::runner::Attempt;
+use crate::store::{FileLedger, FileStore};
+use crate::{BENCH_ID, INTRODUCTIONS_PATH, NEAR_PATH, PING_PATH, RUN_ASK_PATH, SCHEME};
 
 /// How a node runs.
 #[derive(Clone, Debug)]
@@ -42,8 +46,8 @@ pub struct Config {
     pub state: PathBuf,
     /// How far its wall clock is set off.
     pub clock_offset_ms: i64,
-    /// A runner's lease.
-    pub lease: Duration,
+    /// The times of the runs others ask this node for.
+    pub terms: Terms,
     /// The time between two steps of a run.
     pub step: Duration,
     /// How often it exchanges with its peers and asks after its runs.
@@ -116,31 +120,67 @@ pub fn wire(rule: PeerRule) -> Wire {
     }
 }
 
-/// One attempt of a run on this computer.
+/// One attempt of a run on this computer, by asker, run and attempt.
+type RunKey = (DeviceId, RunId, u32);
+
+/// What the bench reads of one. What an asker is told is the row in the
+/// ledger, never this.
 #[derive(Debug)]
 struct RunLog {
-    from: DeviceId,
-    events: Vec<RunEvent>,
+    attempt: Arc<Mutex<Attempt>>,
+    state: RunState,
     steps_real_ms: Vec<u64>,
-    replaced: Arc<AtomicBool>,
 }
-
-type Runs = Arc<Mutex<BTreeMap<(String, u32), RunLog>>>;
 
 /// One run this device asked for, as it follows it.
 #[derive(Debug)]
-struct Asked {
+struct Follow {
     thing: Thing,
     needs: BTreeSet<String>,
     count: u64,
+    limits: run::Limits,
+    /// The last attempt begun; 0 before the first.
     attempt: u32,
     on: DeviceId,
-    last_heard: Duration,
-    after: u64,
+    /// Its first attempt is on its way out: nobody else acts on it.
+    asking: bool,
+    /// What the runner said, and how long this device must wait without its
+    /// word. None while the run is on this device itself.
+    asked: Option<Asked>,
     latest: Option<RunState>,
     history: Vec<(u32, DeviceId)>,
+    /// How each attempt ended, as this device learned it.
+    ended: Vec<(u32, RunState)>,
     passed: Vec<(DeviceId, String)>,
     waiting: Option<String>,
+    /// The person stopped it: it never starts again.
+    stopping: bool,
+    /// It never starts again.
+    finished: bool,
+}
+
+/// What a node keeps of the runs others asked for: its rows on disk, and what
+/// is in memory only. One lock holds both, so one ask is dealt with at a time.
+struct Office {
+    ledger: FileLedger,
+    desk: Desk,
+}
+
+/// The node's own settings for work others ask of it.
+struct Settings {
+    limits: BTreeMap<DeviceId, u64>,
+}
+
+impl Host for Settings {
+    fn keys(&self, _: &Thing) -> Keys {
+        Keys::Here
+    }
+    fn agent(&self) -> Agent {
+        Agent::Ready
+    }
+    fn day_limit(&self, asker: &DeviceId) -> u64 {
+        self.limits.get(asker).copied().unwrap_or(MAX_RUN_MICRO_USD)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -151,6 +191,8 @@ struct Stats {
     held_back: usize,
     refused: usize,
     unreadable: usize,
+    /// Asks that got no answer ([`Answer::Silent`]).
+    unanswered: usize,
     exchanges: BTreeMap<DeviceId, String>,
     /// Refused records by why, as the core words it.
     refused_why: BTreeMap<String, usize>,
@@ -187,8 +229,16 @@ struct Inner {
     offline: AtomicBool,
     listener: Mutex<Option<Listener>>,
     bound: Option<SocketAddr>,
-    runs: Runs,
-    asks: Mutex<BTreeMap<String, Asked>>,
+    runs: Mutex<BTreeMap<RunKey, RunLog>>,
+    /// Whoever takes an ask, or notes an end, holds it throughout.
+    office: Mutex<Office>,
+    settings: Mutex<Settings>,
+    /// The answer to the next start it sends is lost on the way.
+    lose_answer: AtomicBool,
+    /// Devices this one can neither call nor be called by, as when one path
+    /// of a network is down.
+    cut: Mutex<BTreeSet<DeviceId>>,
+    asks: Mutex<BTreeMap<RunId, Follow>>,
     stats: Mutex<Stats>,
     /// The introductions this device made, waiting for each side to call.
     outbox: Mutex<BTreeMap<DeviceId, Vec<Introduction>>>,
@@ -215,6 +265,8 @@ impl Node {
         let signer = signer_of(store.record_key()?)?;
         let me = signer.id().clone();
         let household = store.load(trust(store.root()?, &signer))?;
+        let mut ledger = FileLedger::open(&config.state)?;
+        remote::restarted(&mut ledger)?;
         let clock = Arc::new(NodeClock::new(config.clock_offset_ms));
         let secrets = Arc::new(PairSecrets::default());
         let transport = Arc::new(transport_of(me.clone(), config.rule, &secrets, &clock));
@@ -241,7 +293,16 @@ impl Node {
                 offline: AtomicBool::new(false),
                 listener: Mutex::new(listener),
                 bound,
-                runs: Arc::new(Mutex::new(BTreeMap::new())),
+                runs: Mutex::new(BTreeMap::new()),
+                office: Mutex::new(Office {
+                    ledger,
+                    desk: Desk::default(),
+                }),
+                settings: Mutex::new(Settings {
+                    limits: BTreeMap::new(),
+                }),
+                lose_answer: AtomicBool::new(false),
+                cut: Mutex::new(BTreeSet::new()),
                 asks: Mutex::new(BTreeMap::new()),
                 stats: Mutex::new(Stats::default()),
                 outbox: Mutex::new(BTreeMap::new()),
@@ -423,15 +484,37 @@ fn no_runner(why: &NoRunner) -> String {
     }
 }
 
+/// The text of the bench's work: how far to count.
+fn text_of(count: u64) -> String {
+    json!({ "count": count }).to_string()
+}
+
+fn word(state: &RunState) -> String {
+    serde_json::to_string(state).unwrap_or_default()
+}
+
 fn transport_error(error: &TransportError) -> String {
     error.to_string()
 }
 
+/// What a runner is asked: the signed ask, and the text a start binds.
 #[derive(Deserialize)]
-struct EventsAsk {
-    run_id: String,
-    attempt: u32,
-    after: u64,
+struct AskBody {
+    ask: Record,
+    #[serde(default)]
+    text: String,
+}
+
+/// The answer: the runner's signed word.
+#[derive(Deserialize)]
+struct RanBody {
+    ran: Record,
+}
+
+/// One device's signed word that it is there, and the other's in answer.
+#[derive(Deserialize)]
+struct NearBody {
+    near: Record,
 }
 
 /// Records a lying member sends: each stamped `by` whoever it names,
@@ -451,13 +534,39 @@ struct Told {
     shift_ms: i64,
 }
 
+/// An ask a bench has a node sign, honest or not.
+#[derive(Deserialize)]
+struct Forged {
+    to: DeviceId,
+    run: RunId,
+    /// The ask itself.
+    value: Value,
+    /// The text it binds: its hash goes into the value.
+    #[serde(default)]
+    text: Option<String>,
+    /// In whose name; the node's own when it does not say.
+    #[serde(default)]
+    asker: Option<DeviceId>,
+    #[serde(default)]
+    shift_ms: i64,
+    /// Another household's root, to sign for that one.
+    #[serde(default)]
+    root: Option<Root>,
+}
+
 #[derive(Deserialize)]
 struct AskCommand {
-    run_id: String,
+    run_id: RunId,
     thing: Thing,
     #[serde(default)]
     needs: BTreeSet<String>,
     count: u64,
+    /// What it allows: the node's own run end and a third of the most money
+    /// one attempt may take, unless it says.
+    #[serde(default)]
+    end_ms: Option<u64>,
+    #[serde(default)]
+    micro_usd: Option<u64>,
     /// Start on this computer, without choosing.
     #[serde(default)]
     to: Option<DeviceId>,
@@ -626,7 +735,7 @@ impl Inner {
         body: &[u8],
         timeout: Duration,
     ) -> Result<Vec<u8>, TransportError> {
-        if self.offline.load(Ordering::Acquire) {
+        if self.offline.load(Ordering::Acquire) || lock(&self.cut).contains(to) {
             return Err(TransportError::Unreachable);
         }
         let answer = self.transport().call(to, path, body, timeout)?;
@@ -638,10 +747,73 @@ impl Inner {
         Ok(answer)
     }
 
+    /// The runner's side of a message: `act` with what it keeps of runs and
+    /// what it knows now.
+    fn as_runner<T>(&self, act: impl FnOnce(&mut Office, &Here<'_>) -> T) -> T {
+        let (household, me) = (self.household(), self.me());
+        let now_ms = self.household_clock().wall_ms();
+        let mut office = lock(&self.office);
+        let settings = lock(&self.settings);
+        let here = Here {
+            household: &household,
+            me: &me,
+            clock: &*self.clock,
+            now_ms,
+            terms: &self.config.terms,
+            host: &*settings,
+        };
+        act(&mut office, &here)
+    }
+
+    /// Takes in `record` as a contact, which the runs of others here live by,
+    /// when it is one ([`Desk::contact`]). The secret of the link it came over
+    /// proves none: whoever introduced the two knows it.
+    fn heard(&self, record: &Record) -> Option<Contact> {
+        let contact = self.as_runner(|office, here| office.desk.contact(here, record))?;
+        self.heard_from(&contact);
+        Some(contact)
+    }
+
+    fn heard_from(&self, contact: &Contact) {
+        let attempts: Vec<Arc<Mutex<Attempt>>> = lock(&self.runs)
+            .values()
+            .filter(|log| !log.state.is_over())
+            .map(|log| Arc::clone(&log.attempt))
+            .collect();
+        if attempts.is_empty() {
+            return;
+        }
+        let household = self.household();
+        for attempt in attempts {
+            lock(&attempt).heard(&*self.clock, &household, contact);
+        }
+    }
+
+    /// This device's signed word to `to` that it is there.
+    fn near(&self, to: &DeviceId) -> Result<Value, String> {
+        let key = Key::Near {
+            from: self.me(),
+            to: to.clone(),
+        };
+        let near = self.sign_message(None, key, json!(true), 0)?;
+        Ok(json!({ "near": near }))
+    }
+
+    /// Tells `peer` that this device is there, and hears the same of it.
+    fn greet(&self, peer: &DeviceId) -> Result<(), String> {
+        let word = self.near(peer)?.to_string();
+        let answer = self
+            .call(peer, NEAR_PATH, word.as_bytes(), self.config.call_timeout)
+            .map_err(|error| transport_error(&error))?;
+        let answer: NearBody = serde_json::from_slice(&answer).map_err(|e| e.to_string())?;
+        self.heard(&answer.near);
+        Ok(())
+    }
+
     /// The household paths.
     fn serve(&self, from: &DeviceId, path: &str, body: &[u8]) -> Result<Vec<u8>, Refusal> {
         // A request taken in just before the cut is not acted on after it.
-        if self.offline.load(Ordering::Acquire) {
+        if self.offline.load(Ordering::Acquire) || lock(&self.cut).contains(from) {
             return Err(Refusal::new(503, "this device is offline"));
         }
         if lock(&self.member).household().is_removed(from) {
@@ -685,103 +857,178 @@ impl Inner {
                     .unwrap_or_default();
                 ok(&json!(waiting))
             }
-            RUN_START_PATH => {
-                let request: RunRequest = parse(body)?;
-                self.start_run(from, request)
-                    .map_err(|why| Refusal::new(403, why))?;
-                ok(&json!({ "started": true }))
+            RUN_ASK_PATH => {
+                let body: AskBody = parse(body)?;
+                self.take_ask(from, body)
             }
-            RUN_EVENTS_PATH => {
-                let ask: EventsAsk = parse(body)?;
-                ok(&json!(self.events(&ask.run_id, ask.attempt, ask.after)))
+            NEAR_PATH => {
+                let word: NearBody = parse(body)?;
+                // Its own word goes only to a device whose word counted, never
+                // to whoever just holds the secret of the link.
+                let contact = self
+                    .heard(&word.near)
+                    .filter(|contact| contact.device() == from)
+                    .ok_or_else(|| Refusal::new(409, "not taken"))?;
+                let back = self.near(contact.device());
+                ok(&back.map_err(|e| Refusal::new(500, e))?)
             }
             _ => Err(Refusal::new(404, "no such path")),
         }
     }
 
-    fn events(&self, run_id: &str, attempt: u32, after: u64) -> Vec<RunEvent> {
-        lock(&self.runs)
-            .get(&(run_id.to_owned(), attempt))
-            .map(|log| {
-                log.events
-                    .iter()
-                    .filter(|e| e.seq > after)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+    /// `key` = `value` signed as this device's message, now, in the
+    /// household `root` begins (its own, but for a bench's forgery).
+    fn sign_message(
+        &self,
+        root: Option<&Root>,
+        key: Key,
+        value: Value,
+        shift_ms: i64,
+    ) -> Result<Record, String> {
+        let household = self.household();
+        let root = root
+            .or(household.trust().root.as_ref())
+            .ok_or("no household yet")?;
+        let signer = self.signer();
+        let at = Stamp {
+            wall_ms: self
+                .household_clock()
+                .wall_ms()
+                .saturating_add_signed(shift_ms),
+            n: 0,
+            by: signer.id().clone(),
+        };
+        Ok(signer.sign(SCHEME.record_label, root.id(), key, value, at))
     }
 
-    /// Starts an attempt here, after the device list says `from` may.
-    fn start_run(&self, from: &DeviceId, request: RunRequest) -> Result<(), String> {
-        may_start(&self.household(), &self.me(), from).map_err(str::to_owned)?;
-        let count = request
-            .body
-            .get("count")
-            .and_then(Value::as_u64)
-            .unwrap_or(10);
-        let replaced = Arc::new(AtomicBool::new(false));
-        {
-            let mut runs = lock(&self.runs);
-            if runs.contains_key(&(request.run_id.clone(), request.attempt)) {
-                return Ok(());
-            }
-            for ((run_id, _), log) in runs.iter() {
-                if *run_id == request.run_id {
-                    log.replaced.store(true, Ordering::Release);
+    /// What this runner says, to the device that asked.
+    fn sign_ran(
+        &self,
+        asker: &DeviceId,
+        run: &RunId,
+        says: &impl serde::Serialize,
+    ) -> Result<Vec<u8>, Refusal> {
+        let key = Key::Ran {
+            runner: self.me(),
+            asker: asker.clone(),
+            run: run.clone(),
+        };
+        let fail = |why: String| Refusal::new(500, why);
+        let value = serde_json::to_value(says).map_err(|e| fail(e.to_string()))?;
+        let ran = self.sign_message(None, key, value, 0).map_err(fail)?;
+        ok(&json!({ "ran": ran }))
+    }
+
+    fn sign_row(&self, row: &Row) -> Result<Vec<u8>, Refusal> {
+        self.sign_ran(&row.asker, &row.run, &row.ran())
+    }
+
+    /// An ask that came over the link bound to `from`: every check is the
+    /// core's ([`remote::take`]).
+    fn take_ask(&self, from: &DeviceId, body: AskBody) -> Result<Vec<u8>, Refusal> {
+        self.heard(&body.ask);
+        let answer = self
+            .as_runner(|office, here| {
+                let Office { ledger, desk } = office;
+                remote::take(ledger, desk, here, from, &body.ask, body.text.as_bytes())
+            })
+            .map_err(|e| Refusal::new(500, e.to_string()))?;
+        match answer {
+            Answer::Ready(ready) => match &body.ask.key {
+                Key::Ask { run, .. } => self.sign_ran(from, run, &ready),
+                _ => Err(Refusal::new(500, "not an ask")),
+            },
+            Answer::Tell(row) => self.sign_row(&row),
+            Answer::Start(started) => {
+                let count = serde_json::from_str::<Value>(&body.text)
+                    .ok()
+                    .and_then(|text| text["count"].as_u64())
+                    .unwrap_or(10);
+                let row = started.row;
+                let attempt = Attempt::remote(started.hold, row.reserved, count);
+                let key = (row.asker.clone(), row.run.clone(), row.attempt);
+                if let Err(error) = self.begin(key.clone(), attempt) {
+                    self.note_end(&key, RunState::Failed(error.to_string()), 0);
                 }
+                self.sign_row(&row)
             }
-            runs.insert(
-                (request.run_id.clone(), request.attempt),
-                RunLog {
-                    from: from.clone(),
-                    events: vec![RunEvent {
-                        run_id: request.run_id.clone(),
-                        attempt: request.attempt,
-                        seq: 1,
-                        state: RunState::Running,
-                    }],
-                    steps_real_ms: Vec::new(),
-                    replaced: Arc::clone(&replaced),
-                },
-            );
+            // Its hold knows already, and no step of this runner is long
+            // enough to cut short.
+            Answer::Stop(row) => self.sign_row(&row),
+            Answer::Silent => {
+                lock(&self.stats).unanswered += 1;
+                Err(Refusal::new(409, "not taken"))
+            }
         }
-        let key = (request.run_id, request.attempt);
-        let clock = Arc::clone(&self.clock);
-        let (lease, step) = (self.config.lease, self.config.step);
-        let runs = Arc::downgrade(&self.runs);
+    }
+
+    /// Stops an attempt here before its next step.
+    fn cancel(&self, key: &RunKey) {
+        let attempt = lock(&self.runs)
+            .get(key)
+            .map(|log| Arc::clone(&log.attempt));
+        if let Some(attempt) = attempt {
+            lock(&attempt).cancel();
+        }
+    }
+
+    /// Runs `attempt` on a thread of its own.
+    fn begin(&self, key: RunKey, attempt: Attempt) -> std::io::Result<()> {
+        let log = RunLog {
+            attempt: Arc::new(Mutex::new(attempt)),
+            state: RunState::Running,
+            steps_real_ms: Vec::new(),
+        };
+        lock(&self.runs).insert(key.clone(), log);
+        let (weak, step) = (self.this.clone(), self.config.step);
         std::thread::Builder::new()
             .name("hushall-run".into())
-            .spawn(move || {
-                let mut attempt = Attempt::start(&*clock, lease, count);
-                loop {
-                    std::thread::sleep(step);
-                    let state = if replaced.load(Ordering::Acquire) {
-                        RunState::Stopped(Stop::Replaced)
-                    } else {
-                        attempt.step(&*clock)
-                    };
-                    let Some(runs) = runs.upgrade() else { break };
-                    let mut runs = lock(&runs);
-                    let Some(log) = runs.get_mut(&key) else { break };
-                    if state == RunState::Running || state == RunState::Done {
-                        log.steps_real_ms.push(real_ms());
-                    }
-                    let seq = log.events.len() as u64 + 1;
-                    let finished = state != RunState::Running;
-                    log.events.push(RunEvent {
-                        run_id: key.0.clone(),
-                        attempt: key.1,
-                        seq,
-                        state,
-                    });
-                    if finished {
-                        break;
-                    }
+            .spawn(move || loop {
+                std::thread::sleep(step);
+                match weak.upgrade() {
+                    Some(inner) if inner.step(&key) => {}
+                    _ => break,
                 }
             })
             .map(|_| ())
-            .map_err(|error| error.to_string())
+    }
+
+    /// One step of an attempt here; false when there is none after it.
+    fn step(&self, key: &RunKey) -> bool {
+        let attempt = lock(&self.runs)
+            .get(key)
+            .map(|log| Arc::clone(&log.attempt));
+        let Some(attempt) = attempt else {
+            return false;
+        };
+        let household = self.household();
+        // When the step begins: a process stopped inside one is not a step
+        // after it wakes.
+        let began = real_ms();
+        let (state, spent) = {
+            let mut attempt = lock(&attempt);
+            (attempt.step(&*self.clock, &household), attempt.spent())
+        };
+        let over = state.is_over();
+        if over && key.0 != self.me() {
+            self.note_end(key, state.clone(), spent);
+        }
+        if let Some(log) = lock(&self.runs).get_mut(key) {
+            if matches!(state, RunState::Running | RunState::Done) {
+                log.steps_real_ms.push(began);
+            }
+            log.state = state;
+        }
+        !over
+    }
+
+    /// Notes how an attempt asked for by another device ended. The asker is
+    /// told what is on disk; an end that cannot be kept now is kept later
+    /// ([`remote::settle`]).
+    fn note_end(&self, (asker, run, attempt): &RunKey, state: RunState, spent: u64) {
+        let Office { ledger, desk } = &mut *lock(&self.office);
+        let at = (asker, run, *attempt);
+        remote::end(ledger, desk, at, state, Some(spent), None).ok();
     }
 
     /// What each computer is now, as this one can tell: it asks each in
@@ -840,30 +1087,127 @@ impl Inner {
         .map_err(|why| no_runner(&why))
     }
 
-    /// Asks `on` to start an attempt.
-    fn start_on(&self, on: &DeviceId, request: RunRequest) -> Result<(), String> {
-        let me = self.me();
-        if *on == me {
-            return self.start_run(&me, request);
-        }
-        let body = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
-        self.call(on, RUN_START_PATH, &body, self.config.call_timeout)
-            .map(|_| ())
-            .map_err(|error| transport_error(&error))
+    /// Sends `ask` to `on` and returns the signed word it answers with.
+    fn send_ask(&self, on: &DeviceId, ask: &Record, text: &str) -> Result<Record, TransportError> {
+        let body = json!({ "ask": ask, "text": text }).to_string();
+        let answer = self.call(on, RUN_ASK_PATH, body.as_bytes(), self.config.call_timeout)?;
+        serde_json::from_slice::<RanBody>(&answer)
+            .map(|body| body.ran)
+            .map_err(|_| TransportError::TimedOut)
+            .inspect(|ran| {
+                self.heard(ran);
+            })
     }
 
-    fn request(run_id: &str, thing: &Thing, attempt: u32, count: u64) -> RunRequest {
-        RunRequest {
-            run_id: run_id.to_owned(),
-            attempt,
-            thing: thing.clone(),
-            kind: "count".into(),
-            body: json!({ "count": count }),
+    /// This device's ask to `on` about `run`, signed.
+    fn sign_ask(&self, on: &DeviceId, run: &RunId, ask: &run::Ask) -> Result<Record, String> {
+        let key = Key::Ask {
+            asker: self.me(),
+            runner: on.clone(),
+            run: run.clone(),
+        };
+        let value = serde_json::to_value(ask).map_err(|e| e.to_string())?;
+        self.sign_message(None, key, value, 0)
+    }
+
+    /// Begins the next attempt of `run` on `on`. For another computer: asks for
+    /// its token, then signs the start and sends it. An error before the start
+    /// is signed means that no attempt began; after it, that it may have.
+    fn send_start(&self, run: &RunId, on: &DeviceId) -> Result<(), TransportError> {
+        let refused = |why: String| TransportError::Refused(why);
+        let me = self.me();
+        let (attempt, text) = {
+            let asks = lock(&self.asks);
+            let follow = asks.get(run).ok_or(TransportError::Unreachable)?;
+            (follow.attempt + 1, text_of(follow.count))
+        };
+        let body_sha256 = body_hash(text.as_bytes());
+        let prepared = if *on == me {
+            None
+        } else {
+            let prepare = run::Ask::Prepare {
+                v: PROTOCOL,
+                attempt,
+                body_sha256: body_sha256.clone(),
+            };
+            let ask = self.sign_ask(on, run, &prepare).map_err(refused)?;
+            let answer = self.send_ask(on, &ask, "")?;
+            match remote::heard(&self.household(), &me, (on, run, attempt), &answer) {
+                Some(Heard::Ready(prepared)) => Some(prepared),
+                Some(Heard::Told(ran)) => return Err(refused(word(&ran.state))),
+                None => return Err(refused("an answer this device cannot use".into())),
+            }
+        };
+        let start = {
+            let mut asks = lock(&self.asks);
+            let follow = asks.get_mut(run).ok_or(TransportError::Unreachable)?;
+            if follow.stopping {
+                return Err(refused("the person stopped it".into()));
+            }
+            let start = match &prepared {
+                None => {
+                    if self.household().is_removed(&me) {
+                        return Err(refused("this computer was removed".into()));
+                    }
+                    let key = (me.clone(), run.clone(), attempt);
+                    self.begin(key, Attempt::own(follow.count))
+                        .map_err(|e| refused(e.to_string()))?;
+                    follow.asked = None;
+                    None
+                }
+                Some(prepared) => {
+                    let start = prepared.start(
+                        follow.thing.clone(),
+                        "count".into(),
+                        body_sha256,
+                        follow.limits,
+                    );
+                    let start = self
+                        .sign_ask(on, run, &run::Ask::Start(start))
+                        .map_err(refused)?;
+                    // Noted before it is sent: a call with no answer may have
+                    // been heard.
+                    let asked = Asked::signed(&*self.clock, prepared, start.clone())
+                        .ok_or_else(|| refused("not the start it prepared".into()))?;
+                    follow.asked = Some(asked);
+                    Some(start)
+                }
+            };
+            follow.attempt = attempt;
+            follow.on = on.clone();
+            follow.history.push((attempt, on.clone()));
+            follow.latest = None;
+            start
+        };
+        if let Some(start) = start {
+            let ran = self.send_ask(on, &start, &text)?;
+            if self.lose_answer.swap(false, Ordering::AcqRel) {
+                return Err(TransportError::Unreachable);
+            }
+            self.hear(run, &ran);
         }
+        Ok(())
+    }
+
+    /// Takes in a runner's word on a run this device asked for.
+    fn hear(&self, run: &RunId, record: &Record) -> Option<Ran> {
+        let (household, me) = (self.household(), self.me());
+        let mut asks = lock(&self.asks);
+        let follow = asks.get_mut(run)?;
+        let ran = follow.asked.as_mut()?.take(&household, &me, record)?;
+        follow.latest = Some(ran.state.clone());
+        if ran.state.is_over() {
+            follow.ended.push((follow.attempt, ran.state.clone()));
+        }
+        Some(ran)
     }
 
     /// A run this device asks for: the computer chosen now, or the one named.
     fn ask(&self, command: AskCommand) -> Result<Value, String> {
+        let run = command.run_id;
+        if lock(&self.asks).contains_key(&run) {
+            return Err("this run was asked for already".into());
+        }
         let (on, passed) = match &command.to {
             Some(to) => (to.clone(), Vec::new()),
             None => {
@@ -871,134 +1215,200 @@ impl Inner {
                 (chosen.device, chosen.passed)
             }
         };
-        self.start_on(
-            &on,
-            Self::request(&command.run_id, &command.thing, 1, command.count),
-        )?;
         let passed: Vec<(DeviceId, String)> = passed
             .iter()
             .map(|(device, why)| (device.clone(), unavailable(why)))
             .collect();
-        lock(&self.asks).insert(
-            command.run_id.clone(),
-            Asked {
-                thing: command.thing,
-                needs: command.needs,
-                count: command.count,
-                attempt: 1,
-                on: on.clone(),
-                last_heard: self.clock.mono(),
-                after: 0,
-                latest: None,
-                history: vec![(1, on.clone())],
-                passed: passed.clone(),
-                waiting: None,
+        // The runner reads its own copy: it hears of this device's choice
+        // first.
+        if on != self.me() {
+            self.exchange_with(&on).ok();
+        }
+        let run_end = self.config.terms.run_end.as_millis();
+        let follow = Follow {
+            thing: command.thing,
+            needs: command.needs,
+            count: command.count,
+            limits: run::Limits {
+                micro_usd: command.micro_usd.unwrap_or(MAX_RUN_MICRO_USD / 3),
+                end_ms: command
+                    .end_ms
+                    .unwrap_or(u64::try_from(run_end).unwrap_or(u64::MAX)),
             },
-        );
+            attempt: 0,
+            on: on.clone(),
+            asking: true,
+            asked: None,
+            latest: None,
+            history: Vec::new(),
+            ended: Vec::new(),
+            passed: passed.clone(),
+            waiting: None,
+            stopping: false,
+            finished: false,
+        };
+        lock(&self.asks).insert(run.clone(), follow);
+        let sent = self.send_start(&run, &on);
+        let mut asks = lock(&self.asks);
+        let follow = asks.get_mut(&run).ok_or("no such run")?;
+        follow.asking = false;
+        let failed = match (sent, &follow.latest) {
+            (_, Some(RunState::Refused(why))) => {
+                Some(serde_json::to_string(why).unwrap_or_default())
+            }
+            (Err(error), _) if follow.attempt == 0 => Some(transport_error(&error)),
+            // Its start was signed. Whatever became of the call, only the
+            // runner's signed word or the whole wait ends the attempt.
+            _ => None,
+        };
+        if let Some(why) = failed {
+            asks.remove(&run);
+            return Err(why);
+        }
         Ok(json!({ "on": on, "attempt": 1, "passed": passed }))
     }
 
-    /// Asks after each run it asked for, and starts the next attempt
-    /// elsewhere when its computer stopped or was not heard from for the
-    /// takeover time.
+    /// The person stops a run this device asked for: it never starts again,
+    /// and its computer is told until it says the run is over.
+    fn stop_run(&self, run: &RunId) -> Result<(), String> {
+        let mut asks = lock(&self.asks);
+        let follow = asks.get_mut(run).ok_or("no such run")?;
+        follow.stopping = true;
+        let key = (follow.on.clone(), run.clone(), follow.attempt);
+        drop(asks);
+        if key.0 == self.me() {
+            self.cancel(&key);
+        }
+        Ok(())
+    }
+
+    /// Asks after each run it asked for, and starts the next attempt once
+    /// the core says one may start ([`Asked::may_start_again`]).
     fn follow_all(&self) {
-        let run_ids: Vec<String> = lock(&self.asks).keys().cloned().collect();
-        let takeover = takeover_after(self.config.lease, self.config.step);
-        for run_id in run_ids {
-            let Some((on, attempt, after, done)) = lock(&self.asks).get(&run_id).map(|asked| {
-                (
-                    asked.on.clone(),
-                    asked.attempt,
-                    asked.after,
-                    asked.latest == Some(RunState::Done),
-                )
-            }) else {
-                continue;
-            };
-            if done {
-                continue;
+        {
+            let Office { ledger, desk } = &mut *lock(&self.office);
+            desk.tick(&*self.clock);
+            remote::settle(ledger, desk).ok();
+        }
+        let runs: Vec<RunId> = lock(&self.asks)
+            .iter()
+            .filter(|(_, follow)| !follow.finished && !follow.asking)
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in runs {
+            self.follow(&run);
+        }
+    }
+
+    fn follow(&self, run: &RunId) {
+        let Some((on, attempt, stopping)) = lock(&self.asks)
+            .get(run)
+            .map(|follow| (follow.on.clone(), follow.attempt, follow.stopping))
+        else {
+            return;
+        };
+        if on == self.me() {
+            let key = (on.clone(), run.clone(), attempt);
+            let state = lock(&self.runs).get(&key).map(|log| log.state.clone());
+            if let Some(follow) = lock(&self.asks).get_mut(run) {
+                if let Some(over) = state.as_ref().filter(|state| state.is_over()) {
+                    follow.ended.push((attempt, over.clone()));
+                }
+                follow.latest = state;
             }
-            let heard = if on == self.me() {
-                Ok(self.events(&run_id, attempt, after))
+        } else {
+            // Its start again, while that may still be taken; else the
+            // question where it is. A stop comes before both.
+            let (start, text) = {
+                let asks = lock(&self.asks);
+                let follow = asks.get(run);
+                let asked = follow.and_then(|follow| follow.asked.as_ref());
+                let start = asked.and_then(|asked| asked.start(&*self.clock).cloned());
+                (start, text_of(follow.map_or(0, |follow| follow.count)))
+            };
+            let ask = if stopping {
+                self.sign_ask(&on, run, &run::Ask::Stop { attempt })
+            } else if let Some(start) = start {
+                Ok(start)
             } else {
-                let body =
-                    json!({ "run_id": run_id, "attempt": attempt, "after": after }).to_string();
-                self.call(
-                    &on,
-                    RUN_EVENTS_PATH,
-                    body.as_bytes(),
-                    self.config.probe_timeout,
-                )
+                self.sign_ask(&on, run, &run::Ask::Read { attempt })
+            };
+            let ran = ask
                 .ok()
-                .and_then(|bytes| serde_json::from_slice::<Vec<RunEvent>>(&bytes).ok())
-                .ok_or(())
-            };
-            let now = self.clock.mono();
-            let (stopped, silent, thing, needs, count) = {
-                let mut asks = lock(&self.asks);
-                let Some(asked) = asks.get_mut(&run_id) else {
-                    continue;
-                };
-                if let Ok(events) = heard {
-                    asked.last_heard = now;
-                    for event in events.into_iter().filter(|e| !e.is_stale(asked.attempt)) {
-                        asked.after = asked.after.max(event.seq);
-                        asked.latest = Some(event.state);
-                    }
-                }
-                let stopped = matches!(
-                    asked.latest,
-                    Some(RunState::Stopped(_) | RunState::Failed(_))
-                );
-                let silent = now.saturating_sub(asked.last_heard) >= takeover;
-                (
-                    stopped,
-                    silent,
-                    asked.thing.clone(),
-                    asked.needs.clone(),
-                    asked.count,
-                )
-            };
-            if !stopped && !silent {
-                continue;
+                .and_then(|ask| self.send_ask(&on, &ask, &text).ok());
+            if let Some(ran) = ran {
+                self.hear(run, &ran);
             }
-            let chosen = self.choose_for(&thing, &needs);
+        }
+        let (thing, needs, spoke) = {
             let mut asks = lock(&self.asks);
-            let Some(asked) = asks.get_mut(&run_id) else {
-                continue;
+            let Some(follow) = asks.get_mut(run) else {
+                return;
             };
-            match chosen {
-                Ok(chosen) if chosen.device != asked.on || stopped => {
-                    let next = asked.attempt + 1;
-                    match self.start_on(&chosen.device, Self::request(&run_id, &thing, next, count))
-                    {
-                        Ok(()) => {
-                            asked.attempt = next;
-                            asked.on = chosen.device.clone();
-                            asked.history.push((next, chosen.device));
-                            asked.passed = chosen
-                                .passed
-                                .iter()
-                                .map(|(device, why)| (device.clone(), unavailable(why)))
-                                .collect();
-                            asked.last_heard = self.clock.mono();
-                            asked.after = 0;
-                            asked.latest = None;
-                            asked.waiting = None;
-                        }
-                        Err(why) => asked.waiting = Some(why),
-                    }
-                }
-                Ok(_) => asked.waiting = None,
-                Err(why) => asked.waiting = Some(why),
+            let may = match &follow.asked {
+                Some(asked) => asked.may_start_again(&*self.clock).is_ok(),
+                None => follow.latest.as_ref().is_some_and(RunState::is_over),
+            };
+            if !may {
+                return;
             }
+            // Finished, or stopped for good: by the person, or by its own
+            // limits. A refusal is for the person to read.
+            let good = matches!(
+                follow.latest,
+                Some(
+                    RunState::Done
+                        | RunState::Failed(_)
+                        | RunState::Refused(_)
+                        | RunState::Stopped(Stop::Cancelled | Stop::OutOfTime | Stop::Spent)
+                )
+            );
+            if good || follow.stopping {
+                follow.finished = true;
+                return;
+            }
+            let spoke = follow.asked.as_ref().is_some_and(Asked::is_over);
+            (follow.thing.clone(), follow.needs.clone(), spoke)
+        };
+        // What that computer changed, such as its grant, is read first, when
+        // it is there to be read from.
+        if spoke {
+            self.exchange_with(&on).ok();
+        }
+        let chosen = self.choose_for(&thing, &needs);
+        let on = {
+            let mut asks = lock(&self.asks);
+            let Some(follow) = asks.get_mut(run) else {
+                return;
+            };
+            let chosen = match chosen {
+                Ok(chosen) => chosen,
+                Err(why) => {
+                    follow.waiting = Some(why);
+                    return;
+                }
+            };
+            follow.passed = chosen
+                .passed
+                .iter()
+                .map(|(device, why)| (device.clone(), unavailable(why)))
+                .collect();
+            chosen.device
+        };
+        // An error before the start was signed leaves the run where it was:
+        // the next look asks again.
+        let failed = self.send_start(run, &on).err();
+        if let Some(follow) = lock(&self.asks).get_mut(run) {
+            follow.waiting = failed.as_ref().map(transport_error);
         }
     }
 
     /// One exchange with each peer it knows an address for.
     fn exchange_all(&self) {
         for peer in self.transport().known() {
-            self.exchange_with(&peer).ok();
+            if self.exchange_with(&peer).is_ok() {
+                self.greet(&peer).ok();
+            }
         }
     }
 
@@ -1199,6 +1609,63 @@ impl Inner {
                 let command: AskCommand = parse(body)?;
                 self.ask(command).map_err(fail).and_then(|value| ok(&value))
             }
+            "/control/stop" => {
+                #[derive(Deserialize)]
+                struct Which {
+                    run_id: RunId,
+                }
+                let which: Which = parse(body)?;
+                self.stop_run(&which.run_id).map_err(fail)?;
+                ok(&json!({}))
+            }
+            "/control/sign-ask" => {
+                let told: Forged = parse(body)?;
+                let ask = self.forge(told).map_err(fail)?;
+                ok(&json!({ "ask": ask }))
+            }
+            "/control/send-ask" => {
+                #[derive(Deserialize)]
+                struct Send {
+                    peer: DeviceId,
+                    ask: Record,
+                    #[serde(default)]
+                    text: String,
+                }
+                let send: Send = parse(body)?;
+                let ran = self
+                    .send_ask(&send.peer, &send.ask, &send.text)
+                    .map_err(|e| fail(transport_error(&e)))?;
+                ok(&json!({ "ran": ran.value }))
+            }
+            "/control/lose-answer" => {
+                self.lose_answer.store(true, Ordering::Release);
+                ok(&json!({}))
+            }
+            "/control/run-cap" => {
+                #[derive(Deserialize)]
+                struct Cap {
+                    asker: DeviceId,
+                    micro_usd: u64,
+                }
+                let cap: Cap = parse(body)?;
+                lock(&self.settings).limits.insert(cap.asker, cap.micro_usd);
+                ok(&json!({}))
+            }
+            "/control/cut" => {
+                #[derive(Deserialize)]
+                struct Cut {
+                    peer: DeviceId,
+                    cut: bool,
+                }
+                let told: Cut = parse(body)?;
+                let mut cut = lock(&self.cut);
+                if told.cut {
+                    cut.insert(told.peer);
+                } else {
+                    cut.remove(&told.peer);
+                }
+                ok(&json!({}))
+            }
             "/control/introduce" => {
                 #[derive(Deserialize)]
                 struct Pair {
@@ -1258,7 +1725,13 @@ impl Inner {
         lock(&self.outbox).clear();
         lock(&self.introduced).clear();
         lock(&self.asks).clear();
-        lock(&self.runs).clear();
+        // No hold of the old desk takes a step once there is a new one.
+        for log in std::mem::take(&mut *lock(&self.runs)).values() {
+            lock(&log.attempt).cancel();
+        }
+        let mut office = lock(&self.office);
+        office.desk = Desk::default();
+        remote::restarted(&mut office.ledger)?;
         Ok(me)
     }
 
@@ -1300,6 +1773,20 @@ impl Inner {
             )
             .map_err(|e| transport_error(&e))?;
         Ok(json!({ "sent": records.len() }))
+    }
+
+    /// Signs an ask as a bench tells it to, with this node's own key.
+    fn forge(&self, told: Forged) -> Result<Record, String> {
+        let mut value = told.value;
+        if let Some(text) = &told.text {
+            value["body_sha256"] = json!(body_hash(text.as_bytes()));
+        }
+        let key = Key::Ask {
+            asker: told.asker.unwrap_or_else(|| self.me()),
+            runner: told.to,
+            run: told.run,
+        };
+        self.sign_message(told.root.as_ref(), key, value, told.shift_ms)
     }
 
     /// What the bench reads of this node.
@@ -1348,12 +1835,12 @@ impl Inner {
             .collect();
         let runs: Vec<Value> = lock(&self.runs)
             .iter()
-            .map(|((run_id, attempt), log)| {
+            .map(|((from, run_id, attempt), log)| {
                 json!({
                     "run_id": run_id,
                     "attempt": attempt,
-                    "from": log.from,
-                    "state": log.events.last().map(|e| &e.state),
+                    "from": from,
+                    "state": log.state,
                     "steps": log.steps_real_ms,
                 })
             })
@@ -1366,12 +1853,15 @@ impl Inner {
                     "attempt": asked.attempt,
                     "on": asked.on,
                     "history": asked.history,
+                    "ended": asked.ended,
+                    "finished": asked.finished,
                     "passed": asked.passed,
                     "latest": asked.latest,
                     "waiting": asked.waiting,
                 })
             })
             .collect();
+        let rows = remote::Ledger::rows(&lock(&self.office).ledger).unwrap_or_default();
         let correction_ms = self.household_clock().offset_ms();
         let introduced: BTreeMap<DeviceId, DeviceId> = lock(&self.introduced)
             .iter()
@@ -1411,9 +1901,11 @@ impl Inner {
             "refused": stats.refused,
             "refused_why": stats.refused_why,
             "unreadable": stats.unreadable,
+            "unanswered": stats.unanswered,
             "exchanges": stats.exchanges,
             "lid_closed_real_ms": self.clock.closed_real_ms(),
             "runs": runs,
+            "rows": rows,
             "asks": asks,
             "introduced": introduced,
         })
@@ -1428,6 +1920,74 @@ mod tests {
 
     use hushall::testkit::id;
     use hushall::DeviceField;
+
+    /// Whoever only holds the secret of a link gets no word of this node's that
+    /// it is there, to pass on to a computer that is cut off.
+    #[test]
+    fn only_a_devices_own_word_is_answered() {
+        let state = std::env::temp_dir().join(format!("hushall-near-{}", std::process::id()));
+        std::fs::create_dir_all(&state).unwrap();
+        let ms = Duration::from_millis;
+        let node = Node::start(Config {
+            name: "phone".into(),
+            listen: None,
+            control: SocketAddr::from(([127, 0, 0, 1], 0)),
+            state: state.clone(),
+            clock_offset_ms: 0,
+            terms: Terms::default(),
+            step: ms(1_000),
+            tick: Duration::from_secs(3_600),
+            call_timeout: ms(100),
+            probe_timeout: ms(100),
+            abilities: Vec::new(),
+            rule: PeerRule::Tailnet,
+            peers: Vec::new(),
+        })
+        .unwrap();
+        let inner = &node.inner;
+        let me = inner.me();
+        let kit = hushall::testkit::Kit::new("studio");
+        let now = real_ms();
+        let at = |shift: u64, by: &str| hushall::testkit::at(now + shift, 0, by);
+        let joined = Key::Device(me.clone(), DeviceField::Joined);
+        let household = kit.with(
+            "studio",
+            [
+                kit.founding(now - 9_000),
+                kit.admit("air", "mac", hushall::testkit::at(now - 8_000, 0, "studio")),
+                kit.signed(joined, json!({ "kind": "iphone" }), at(0, "studio")),
+            ],
+        );
+        *lock(&inner.member) = Member::new(me.clone(), household);
+
+        let near = |from: &str| Key::Near {
+            from: id(from),
+            to: me.clone(),
+        };
+        let yes = json!(true);
+        let own = kit.signed(near("air"), yes.clone(), at(1, "air"));
+        let forged = kit.signed_as("studio", near("air"), yes.clone(), at(2, "air"));
+        let studios = kit.signed(near("studio"), yes.clone(), at(3, "studio"));
+        let old = kit.signed(
+            near("air"),
+            yes,
+            hushall::testkit::at(now - 200_000, 0, "air"),
+        );
+        let cases = [
+            ("signed by the first computer as Air", &forged, false),
+            ("too old", &old, false),
+            ("another member's, over Air's link", &studios, false),
+            ("Air's own", &own, true),
+            ("the same again", &own, false),
+        ];
+        for (name, word, answered) in cases {
+            let body = json!({ "near": word }).to_string();
+            let answer = inner.serve(&id("air"), NEAR_PATH, body.as_bytes());
+            assert_eq!(answer.is_ok(), answered, "{name}");
+        }
+        drop(node);
+        std::fs::remove_dir_all(&state).unwrap();
+    }
 
     #[test]
     fn a_node_signs_as_its_key() {

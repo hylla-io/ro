@@ -2,20 +2,31 @@
 
 use std::time::Duration;
 
-/// A device's two clocks. The core never reads the system's time itself: an
-/// adapter passes one in, and tests pass a simulated one.
+/// A device's three readings of time. The core never reads the system's time
+/// itself: an adapter passes one in, and tests pass a simulated one.
 ///
-/// The two clocks differ when a computer sleeps. On macOS the monotonic
-/// clock (`std::time::Instant`) stops while the computer is asleep, and the
-/// wall clock does not; a lease compares the two to notice a closed lid
-/// ([`crate::Lease`]). The wall clock may also step, back or forward, when it
-/// is set.
+/// - The wall clock is for stamps. It may step, back or forward, when it is
+///   set.
+/// - The continuous clock tells how much time passed: nobody can set it, and
+///   it goes on while the computer sleeps. A computer runs others' work only
+///   when it has one ([`crate::Lease`], [`crate::remote`]).
+/// - The monotonic clock (`std::time::Instant`) stands still while a Mac or a
+///   Linux computer sleeps. What it did not count of the continuous clock's
+///   time was sleep, and so a person can be told that a computer slept.
 pub trait Clock {
     /// Wall time in milliseconds since 1970.
     fn wall_ms(&self) -> u64;
     /// Time since an arbitrary start that never steps back. It may stand
     /// still while the device sleeps.
     fn mono(&self) -> Duration;
+    /// Time since an arbitrary start that never steps back, that nobody can
+    /// set, and that goes on while the device sleeps. None when this clock has
+    /// no such reading, which is the default: never answer with a clock that
+    /// is only nearly one. A device with none runs no work for others
+    /// ([`crate::remote::RunRefused::NoClock`]).
+    fn continuous(&self) -> Option<Duration> {
+        None
+    }
 }
 
 impl<C: Clock + ?Sized> Clock for &C {
@@ -25,9 +36,44 @@ impl<C: Clock + ?Sized> Clock for &C {
     fn mono(&self) -> Duration {
         (**self).mono()
     }
+    fn continuous(&self) -> Option<Duration> {
+        (**self).continuous()
+    }
 }
 
-/// The system's clocks: `SystemTime` and `Instant`.
+/// One reading of all three: everything one call decides counts from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Moment {
+    pub(crate) wall_ms: u64,
+    pub(crate) mono: Duration,
+    pub(crate) continuous: Option<Duration>,
+}
+
+impl Moment {
+    pub(crate) fn of(clock: &dyn Clock) -> Self {
+        Self {
+            wall_ms: clock.wall_ms(),
+            mono: clock.mono(),
+            continuous: clock.continuous(),
+        }
+    }
+}
+
+impl Clock for Moment {
+    fn wall_ms(&self) -> u64 {
+        self.wall_ms
+    }
+    fn mono(&self) -> Duration {
+        self.mono
+    }
+    fn continuous(&self) -> Option<Duration> {
+        self.continuous
+    }
+}
+
+/// The system's clocks: `SystemTime` and `Instant`. The standard library
+/// promises no clock that goes on through sleep, so this one has no
+/// [`Clock::continuous`]: an application that runs others' work brings its own.
 #[cfg(feature = "system-clock")]
 #[derive(Clone, Copy, Debug)]
 pub struct SystemClock {
@@ -65,7 +111,7 @@ impl Clock for SystemClock {
 }
 
 /// A clock set right by what other devices' signed clocks said: the wall
-/// clock moved by a learned correction, the monotonic clock untouched.
+/// clock moved by a learned correction, the other two untouched.
 ///
 /// A device whose wall clock is ten minutes fast would stamp its edits ten
 /// minutes ahead, and every other device would hold them back
@@ -96,6 +142,9 @@ impl<C: Clock> Clock for Corrected<C> {
     }
     fn mono(&self) -> Duration {
         self.clock.mono()
+    }
+    fn continuous(&self) -> Option<Duration> {
+        self.clock.continuous()
     }
 }
 
@@ -147,6 +196,9 @@ mod correction_tests {
         fn mono(&self) -> Duration {
             Duration::from_secs(7)
         }
+        fn continuous(&self) -> Option<Duration> {
+            Some(Duration::from_secs(9))
+        }
     }
 
     #[test]
@@ -176,6 +228,9 @@ mod correction_tests {
             Duration::from_secs(7),
             "leases read their own clock"
         );
+        assert_eq!(corrected.continuous(), Some(Duration::from_secs(9)));
+        let borrowed: &dyn Clock = &&corrected;
+        assert_eq!(borrowed.continuous(), Some(Duration::from_secs(9)));
         assert_eq!(corrected.offset_ms(), -600_000);
         assert_eq!(
             Corrected::new(Fixed(Cell::new(5)), -10).wall_ms(),
@@ -213,5 +268,6 @@ mod tests {
         let (wall, mono) = (clock.wall_ms(), clock.mono());
         assert!(wall > 1_700_000_000_000);
         assert!(clock.mono() >= mono);
+        assert_eq!(clock.continuous(), None, "it does not claim one");
     }
 }

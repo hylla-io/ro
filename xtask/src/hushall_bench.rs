@@ -2,7 +2,8 @@
 //! household bench node and driver (crates/hushall-node), then runs the
 //! bench.
 //!
-//! - `loopback`: six devices as processes of this computer. Seconds.
+//! - `loopback`: two households at once, each of six devices as processes of this
+//!   computer. About 12 seconds.
 //! - `docker`: six devices as Linux containers on one Docker network; the
 //!   node is built inside the image. Needs a running Docker engine. The
 //!   bench removes its containers, network and image when it ends;

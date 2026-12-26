@@ -1,8 +1,10 @@
 //! The household as a JSON file: written whole to a new file, then renamed
 //! over the old one, so a crash leaves the old copy or the new one.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use hushall::remote::{Change, Ledger, Row};
 use hushall::{Household, Record, RecordKey, Root, Trust};
 use serde_json::Value;
 
@@ -102,6 +104,63 @@ impl FileStore {
     }
 }
 
+/// The file a node keeps the rows of the runs it was asked for in.
+pub const RUNS_FILE: &str = "runs.json";
+
+/// A node's rows ([`hushall::remote::Ledger`]) as a JSON file, written whole to a
+/// new file that is on the disk before it takes the old one's place: so the
+/// changes of one commit are there together, or none is.
+#[derive(Debug)]
+pub struct FileLedger {
+    path: PathBuf,
+    rows: Vec<Row>,
+}
+
+impl FileLedger {
+    /// The rows kept in `dir`; none when there is no file yet. A file that
+    /// does not read is an error: its caps would be lost.
+    pub fn open(dir: &Path) -> std::io::Result<Self> {
+        let path = dir.join(RUNS_FILE);
+        let rows = match std::fs::read(&path) {
+            Ok(text) => serde_json::from_slice(&text).map_err(invalid)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(error),
+        };
+        Ok(Self { path, rows })
+    }
+
+    /// Keeps `rows` in place of those held, once they are on disk.
+    fn save(&mut self, rows: Vec<Row>) -> std::io::Result<()> {
+        let fresh = self.path.with_extension("json.new");
+        let mut file = std::fs::File::create(&fresh)?;
+        file.write_all(&serde_json::to_vec_pretty(&rows).map_err(invalid)?)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&fresh, &self.path)?;
+        // The new name itself. Windows opens no folder as a file.
+        #[cfg(unix)]
+        if let Some(folder) = self.path.parent() {
+            std::fs::File::open(folder)?.sync_all()?;
+        }
+        self.rows = rows;
+        Ok(())
+    }
+}
+
+impl Ledger for FileLedger {
+    type Error = std::io::Error;
+    fn rows(&self) -> std::io::Result<Vec<Row>> {
+        Ok(self.rows.clone())
+    }
+    fn commit(&mut self, changes: &[Change]) -> std::io::Result<()> {
+        let mut rows = self.rows.clone();
+        for change in changes {
+            change.apply(&mut rows);
+        }
+        self.save(rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use hushall::testkit::{self, Kit};
@@ -157,6 +216,59 @@ mod tests {
         );
         std::fs::write(dir.join("household.json"), values.to_string()).unwrap();
         assert_eq!(store.load(kit.trust("studio")).unwrap(), household);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rows_come_back_after_a_restart_and_what_ran_is_over() {
+        use hushall::remote::{end, restarted, Desk};
+        use hushall::run::{RunId, RunState, Stop};
+        let dir = dir("runs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (air, run) = (testkit::id("air"), RunId::new("r1").unwrap());
+        let row = |attempt| Row {
+            asker: air.clone(),
+            run: run.clone(),
+            attempt,
+            body_sha256: Some("ab".into()),
+            state: RunState::Running,
+            seq: 1,
+            reserved: 5,
+            spent: None,
+            end_ms: 6,
+            result_sha256: None,
+            at_ms: 7,
+            cleared: false,
+        };
+        let mut ledger = FileLedger::open(&dir).unwrap();
+        assert_eq!(ledger.rows().unwrap(), []);
+        let rows = [1, 2, 3].map(|attempt| Change::Keep(row(attempt)));
+        ledger.commit(&rows).unwrap();
+        let (at, mut desk) = ((&air, &run, 1), Desk::default());
+        end(&mut ledger, &mut desk, at, RunState::Done, Some(4), None).unwrap();
+        // A commit that fails leaves nothing of its changes, here or on disk.
+        let fresh = dir.join("runs.json.new");
+        std::fs::create_dir(&fresh).unwrap();
+        let changes = [Change::Forget(row(1)), Change::Keep(row(4))];
+        assert!(ledger.commit(&changes).is_err());
+        assert_eq!(ledger.rows().unwrap().len(), 3);
+        std::fs::remove_dir(&fresh).unwrap();
+        ledger.commit(&[Change::Forget(row(3))]).unwrap();
+        drop(ledger);
+
+        let mut ledger = FileLedger::open(&dir).unwrap();
+        restarted(&mut ledger).unwrap();
+        let state = |attempt| {
+            let rows = ledger.rows().unwrap();
+            let row = rows.into_iter().find(|row| row.attempt == attempt);
+            row.map(|row| (row.state.clone(), row.cost()))
+        };
+        assert_eq!(state(1), Some((RunState::Done, 4)));
+        let stopped = RunState::Stopped(Stop::Restarted);
+        assert_eq!(state(2), Some((stopped, 5)), "all set aside is counted");
+        assert_eq!((state(3), state(4)), (None, None));
+        std::fs::write(dir.join(RUNS_FILE), "[{").unwrap();
+        assert!(FileLedger::open(&dir).is_err(), "no caps, no node");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -7,9 +7,10 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
+use crate::remote::{self, Agent, Change, Host, Keys, Ledger, Row};
 use crate::{
     DeviceField, DeviceId, Family, Household, Key, PublicKey, Record, RecordKey, Root, Signer,
-    Stamp, Trust,
+    Stamp, Thing, Trust,
 };
 
 /// The label kit records are signed under.
@@ -250,5 +251,75 @@ impl Kit {
     /// `device` leaving by itself at `wall_ms`.
     pub fn leave(&self, device: &str, wall_ms: u64) -> Record {
         self.remove(device, at(wall_ms, 0, device))
+    }
+}
+
+/// A runner's rows in memory. A clone is a copy, as a disk is after a
+/// restart.
+#[derive(Clone, Debug, Default)]
+pub struct MemoryLedger {
+    /// The rows, in the order they were first kept.
+    pub rows: Vec<Row>,
+    /// Whether a commit fails and writes nothing, as with a full disk.
+    pub full: bool,
+    /// Whether a commit writes everything and still says that it failed, as
+    /// when the disk's last word is lost.
+    pub unsure: bool,
+}
+
+/// [`MemoryLedger::full`], or [`MemoryLedger::unsure`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Full;
+
+impl Ledger for MemoryLedger {
+    type Error = Full;
+    fn rows(&self) -> Result<Vec<Row>, Full> {
+        Ok(self.rows.clone())
+    }
+    fn commit(&mut self, changes: &[Change]) -> Result<(), Full> {
+        if self.full {
+            return Err(Full);
+        }
+        for change in changes {
+            change.apply(&mut self.rows);
+        }
+        if self.unsure {
+            return Err(Full);
+        }
+        Ok(())
+    }
+}
+
+/// A runner's settings, as plain values.
+#[derive(Clone, Copy, Debug)]
+pub struct Settings {
+    /// The keys of every thing.
+    pub keys: Keys,
+    /// Whether it can work.
+    pub agent: Agent,
+    /// Every asker's daily limit.
+    pub day_limit: u64,
+}
+
+impl Default for Settings {
+    /// Ready, with the money of one attempt for each day.
+    fn default() -> Self {
+        Self {
+            keys: Keys::Here,
+            agent: Agent::Ready,
+            day_limit: remote::MAX_RUN_MICRO_USD,
+        }
+    }
+}
+
+impl Host for Settings {
+    fn keys(&self, _: &Thing) -> Keys {
+        self.keys
+    }
+    fn agent(&self) -> Agent {
+        self.agent
+    }
+    fn day_limit(&self, _: &DeviceId) -> u64 {
+        self.day_limit
     }
 }

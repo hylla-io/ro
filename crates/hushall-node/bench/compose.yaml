@@ -8,7 +8,7 @@
 # only. The control port listens on loopback inside each container and is
 # reached with `docker exec`; nothing is published to the host.
 #
-# The devices, offsets, lease, step and tick match NODES, NEWCOMER and common_flags()
+# The devices, offsets, times, step and tick match NODES, NEWCOMER and common_flags()
 # in crates/hushall-node/src/bench.rs.
 
 name: hushall-bench
@@ -24,8 +24,14 @@ x-node: &node
     - /state
     - --control
     - 127.0.0.1:7701
-    - --lease-ms
+    - --alone-ms
     - "2000"
+    - --run-end-ms
+    - "20000"
+    - --fresh-ms
+    - "2000"
+    - --longest-step-ms
+    - "500"
     - --step-ms
     - "100"
     - --tick-ms

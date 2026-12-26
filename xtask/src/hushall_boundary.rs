@@ -28,8 +28,11 @@ const CRATES: &[(&str, &[&str])] = &[
             "hushall",
             "hushall-auth",
             "hushall-http",
+            // One system call each: the clock that goes on through sleep.
+            "libc",
             "serde",
             "serde_json",
+            "windows-sys",
             "zeroize",
         ],
     ),

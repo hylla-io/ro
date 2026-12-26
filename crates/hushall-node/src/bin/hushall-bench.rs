@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 
-use hushall_node::bench::{self, Docker, Loopback};
+use hushall_node::bench::{self, Docker};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,8 +31,7 @@ fn loopback(say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let dir = me.parent().ok_or("no folder")?;
     let node = dir.join(format!("hushall-node{}", std::env::consts::EXE_SUFFIX));
     let root = dir.join(format!("hushall-bench-{}", std::process::id()));
-    let mut machines = Loopback::new(node, root)?;
-    bench::run(&mut machines, say)
+    bench::run_loopback(&node, &root, say)
 }
 
 fn docker(args: &[String], say: &mut dyn FnMut(&str)) -> Result<(), String> {

@@ -13,7 +13,7 @@
 //! its record key, which the bench reads from the node and uses for every
 //! household key, peer and value. Studio is the first computer.
 //!
-//! Both kinds give each node the same clock offsets, lease and step, and the
+//! Both kinds give each node the same clock offsets, times and step, and the
 //! scenarios read only what nodes report. Every wait is a bound on polling
 //! for a state, never a sleep that hopes the state came.
 
@@ -24,12 +24,14 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use hushall::run::PROTOCOL;
 use hushall::{recovery_code, DeviceId, PublicKey, RecordKey, Root, Transport};
 use hushall_http::{HttpTransport, PeerRule};
 use serde_json::{json, Value};
 
 use crate::clock::{real_ms, NodeClock};
 use crate::node::{bench_id, wire, PairSecrets, CONTROL_KEY_FILE};
+use crate::runner::STEP_MICRO_USD;
 
 /// One device of the bench.
 #[derive(Clone, Copy, Debug)]
@@ -101,8 +103,14 @@ const ALL: [&str; 6] = ["studio", "air", "cloud", "iphone", "late", "fast"];
 /// Two devices given no secret for each other at the start: Studio
 /// introduces them.
 const STRANGERS: (&str, &str) = ("iphone", "late");
-/// A runner's lease.
-pub const LEASE_MS: u64 = 2_000;
+/// How long a runner goes on hearing from no other device.
+pub const ALONE_MS: u64 = 2_000;
+/// The longest an attempt lasts, but one whose asker allows less.
+pub const RUN_END_MS: u64 = 20_000;
+/// How long the token a start needs is good for.
+pub const FRESH_MS: u64 = 2_000;
+/// The longest a runner goes on past the end of its hold.
+pub const LONGEST_STEP_MS: u64 = 500;
 /// Time between two steps of a run.
 pub const STEP_MS: u64 = 100;
 /// How often a node exchanges and asks after its runs.
@@ -115,7 +123,10 @@ pub const CONTROL_PORT: u16 = 7701;
 /// The node flags every machine of the bench runs with.
 pub fn common_flags() -> Vec<String> {
     [
-        ("--lease-ms", LEASE_MS),
+        ("--alone-ms", ALONE_MS),
+        ("--run-end-ms", RUN_END_MS),
+        ("--fresh-ms", FRESH_MS),
+        ("--longest-step-ms", LONGEST_STEP_MS),
         ("--step-ms", STEP_MS),
         ("--tick-ms", TICK_MS),
         ("--call-timeout-ms", 1_000),
@@ -155,16 +166,45 @@ pub struct Bench<'a> {
 
 type Scenario = fn(&mut Bench<'_>) -> Result<(), String>;
 
-/// The scenarios, in order: each starts from where the one before left.
-pub const SCENARIOS: [(&str, Scenario); 11] = [
+/// The scenarios, in order: each starts from where the one before left, but
+/// see [`PART`].
+pub const SCENARIOS: [(&str, Scenario); 18] = [
     ("join and converge: the first computer admits each device", join),
     (
-        "the runner sleeps and the asker starts the run on the next computer",
+        "the runner sleeps and the asker starts the run on the next computer once its time must be out",
         runner_sleeps,
     ),
     (
         "the woken runner stops as slept before another step",
         woken_runner_stops,
+    ),
+    (
+        "a runner cut off from everyone stops as alone and says so when it is back",
+        cut_off_runner_stops,
+    ),
+    (
+        "a runner that hears the phone but not the asker goes on, and nobody starts a second",
+        only_the_phone_is_heard,
+    ),
+    (
+        "a grant withdrawn stops the run before its next step",
+        grant_withdrawn,
+    ),
+    (
+        "a start replayed, passed on, altered or signed for another group starts nothing",
+        bad_starts,
+    ),
+    (
+        "another member neither reads nor stops a run",
+        run_is_the_askers,
+    ),
+    (
+        "a start whose answer is lost is followed, not forgotten",
+        answer_lost,
+    ),
+    (
+        "a daily limit cuts a run short, then refuses the next",
+        cap_reached,
     ),
     (
         "a partition heals to one winner everywhere",
@@ -200,9 +240,71 @@ pub const SCENARIOS: [(&str, Scenario); 11] = [
     ),
 ];
 
-/// Starts every device, tells each the first computer, links them, and
-/// runs every scenario.
+/// The scenarios before this place, and those from it on, need only the first
+/// one ([`join`]) before them: a household of its own can run either part.
+const PART: usize = 4;
+
+/// Runs every scenario in order, on one household.
 pub fn run(machines: &mut dyn Machines, say: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let started = Instant::now();
+    run_some(machines, &SCENARIOS, say)?;
+    passed(started, say);
+    Ok(())
+}
+
+/// Runs the scenarios on processes of this computer: two households at once,
+/// each with its own processes, ports and folder under `root`, and each with
+/// one part of the list.
+pub fn run_loopback(node: &Path, root: &Path, say: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let started = Instant::now();
+    let mut rest = SCENARIOS[..1].to_vec();
+    rest.extend_from_slice(&SCENARIOS[PART..]);
+    let (sender, lines) = std::sync::mpsc::channel::<String>();
+    let results = std::thread::scope(|scope| {
+        let parts = [("one", &SCENARIOS[..PART]), ("two", rest.as_slice())];
+        let threads = parts.map(|(name, scenarios)| {
+            let sender = sender.clone();
+            scope.spawn(move || {
+                let mut machines = Loopback::new(node.to_path_buf(), root.join(name))?;
+                run_some(&mut machines, scenarios, &mut |line| {
+                    sender.send(line.to_owned()).ok();
+                })
+            })
+        });
+        drop(sender);
+        for line in lines {
+            say(&line);
+        }
+        threads.map(|thread| {
+            thread
+                .join()
+                .unwrap_or_else(|_| Err("a part of the bench panicked".into()))
+        })
+    });
+    // Each part removed its own folder.
+    std::fs::remove_dir(root).ok();
+    for result in results {
+        result?;
+    }
+    passed(started, say);
+    Ok(())
+}
+
+fn passed(started: Instant, say: &mut dyn FnMut(&str)) {
+    say(&format!(
+        "all {} scenarios passed in {} ms",
+        SCENARIOS.len(),
+        started.elapsed().as_millis()
+    ));
+}
+
+/// Starts every device, tells each the first computer, links them, and
+/// runs `scenarios`.
+fn run_some(
+    machines: &mut dyn Machines,
+    scenarios: &[(&str, Scenario)],
+    say: &mut dyn FnMut(&str),
+) -> Result<(), String> {
     let started = Instant::now();
     let mut b = Bench {
         m: machines,
@@ -223,18 +325,13 @@ pub fn run(machines: &mut dyn Machines, say: &mut dyn FnMut(&str)) -> Result<(),
         NODES.len(),
         started.elapsed().as_millis()
     ));
-    for (name, scenario) in SCENARIOS {
+    for (name, scenario) in scenarios {
         let at = Instant::now();
         if let Err(error) = scenario(&mut b) {
             return Err(format!("{name}: {error}\n{}", dump(&mut b)));
         }
         say(&format!("ok   {name} ({} ms)", at.elapsed().as_millis()));
     }
-    say(&format!(
-        "all {} scenarios passed in {} ms",
-        SCENARIOS.len(),
-        started.elapsed().as_millis()
-    ));
     Ok(())
 }
 
@@ -405,6 +502,23 @@ fn converged(b: &mut Bench<'_>, nodes: &[&str]) -> Result<Option<String>, String
         .then(|| digests[0].clone()))
 }
 
+/// How `ask` says `attempt` ended, if it does.
+fn ended(ask: &Value, attempt: u64) -> Option<&Value> {
+    ask["ended"]
+        .as_array()?
+        .iter()
+        .find(|end| end[0] == attempt)
+        .map(|end| &end[1])
+}
+
+/// What `state`'s node keeps of an attempt `asker` asked it for.
+fn row_of<'a>(state: &'a Value, asker: &str, run_id: &str, attempt: u64) -> Option<&'a Value> {
+    state["rows"]
+        .as_array()?
+        .iter()
+        .find(|row| row["asker"] == asker && row["run"] == run_id && row["attempt"] == attempt)
+}
+
 fn run_of<'a>(state: &'a Value, run_id: &str, attempt: u64) -> Option<&'a Value> {
     state["runs"]
         .as_array()?
@@ -564,19 +678,110 @@ fn join(b: &mut Bench<'_>) -> Result<(), String> {
     Ok(())
 }
 
+/// More steps than any run of the bench has time for.
+const ENDLESS: u64 = 100_000;
+
+impl Bench<'_> {
+    /// `node` asks for `run_id`, with `more` said of it.
+    fn ask(&mut self, node: &str, run_id: &str, more: Value) -> Result<Value, String> {
+        let mut body = json!({
+            "run_id": run_id,
+            "thing": { "kind": "room.agent", "id": "work" },
+            "count": ENDLESS,
+        });
+        if let (Some(body), Value::Object(more)) = (body.as_object_mut(), more) {
+            body.extend(more);
+        }
+        self.control(node, "/control/ask", &body)
+    }
+
+    /// `node` asks for `run_id`, which must go to Studio and take steps.
+    fn ask_studio(&mut self, node: &str, run_id: &str, more: Value) -> Result<(), String> {
+        let studio = self.id("studio");
+        let answer = self.ask(node, run_id, more)?;
+        check(answer["on"] == studio, || {
+            format!("the run went to {}", answer["on"])
+        })?;
+        until("Studio takes steps", Duration::from_secs(10), || {
+            Ok((steps(&self.state("studio")?, run_id, 1).len() >= 3).then_some(()))
+        })
+    }
+
+    /// `node`'s person stops `run_id`, and `node` learns that it stopped.
+    fn stop(&mut self, node: &str, run_id: &str) -> Result<(), String> {
+        self.control(node, "/control/stop", &json!({ "run_id": run_id }))?;
+        until(
+            &format!("{node} learns that {run_id} stopped"),
+            Duration::from_secs(10),
+            || {
+                let state = self.state(node)?;
+                let ask = asked(&state, run_id).cloned().unwrap_or_default();
+                Ok((ask["finished"] == true).then_some(ask))
+            },
+        )
+        .and_then(|ask| {
+            check(ask["latest"] == json!({ "stopped": "cancelled" }), || {
+                format!("{run_id} ended as {}", ask["latest"])
+            })
+        })
+    }
+
+    /// The path between `a` and `b` goes down, or comes up.
+    fn cut(&mut self, a: &str, b: &str, cut: bool) -> Result<(), String> {
+        for (node, other) in [(a, b), (b, a)] {
+            let peer = self.id(other);
+            self.control(node, "/control/cut", &json!({ "peer": peer, "cut": cut }))?;
+        }
+        Ok(())
+    }
+
+    /// An ask `node` signs, as `told` says.
+    fn sign_ask(&mut self, node: &str, told: &Value) -> Result<Value, String> {
+        self.control(node, "/control/sign-ask", told)
+            .map(|answer| answer["ask"].clone())
+    }
+
+    /// `node` sends `ask` and `text` to Studio over its own link: Studio's
+    /// word.
+    fn send_ask(&mut self, node: &str, ask: &Value, text: &str) -> Result<Value, String> {
+        let studio = self.id("studio");
+        let body = json!({ "peer": studio, "ask": ask, "text": text });
+        self.control(node, "/control/send-ask", &body)
+            .map(|answer| answer["ran"].clone())
+    }
+
+    /// The same, for the state it says.
+    fn state_of(&mut self, node: &str, ask: &Value, text: &str) -> Result<Value, String> {
+        self.send_ask(node, ask, text)
+            .map(|ran| ran["state"].clone())
+    }
+
+    /// What `node` tells its own node to sign to start `run` on Studio, with
+    /// the token Studio gives it now for `text`.
+    fn start_of(&mut self, node: &str, run: &str, text: &str) -> Result<Value, String> {
+        let studio = self.id("studio");
+        let prepare = json!({ "op": "prepare", "v": PROTOCOL, "attempt": 1 });
+        let told = json!({ "to": studio, "run": run, "value": prepare, "text": text });
+        let ask = self.sign_ask(node, &told)?;
+        let ready = self.send_ask(node, &ask, "")?;
+        check(ready["token"].is_string(), || format!("no token: {ready}"))?;
+        let start = json!({
+            "op": "start", "v": PROTOCOL, "attempt": 1, "kind": "count",
+            "thing": { "kind": "room.agent", "id": "work" },
+            "limits": { "micro_usd": 1_000_000, "end_ms": RUN_END_MS },
+            "token": ready["token"], "times": ready["times"],
+        });
+        Ok(json!({ "to": studio, "run": run, "value": start, "text": text }))
+    }
+}
+
+/// The time the run of the sleeping runner may take.
+const SHORT_END_MS: u64 = 2_000;
+
 fn runner_sleeps(b: &mut Bench<'_>) -> Result<(), String> {
     let (studio, air) = (b.id("studio"), b.id("air"));
-    let answer = b.control(
-        "iphone",
-        "/control/ask",
-        &json!({ "run_id": "r1", "thing": { "kind": "room.agent", "id": "work" }, "count": 100_000 }),
-    )?;
-    check(answer["on"] == studio, || {
-        format!("the run went to {}", answer["on"])
-    })?;
-    until("Studio takes steps", Duration::from_secs(10), || {
-        Ok((steps(&b.state("studio")?, "r1", 1).len() >= 3).then_some(()))
-    })?;
+    let asked_at = real_ms();
+    b.ask_studio("iphone", "r1", json!({ "end_ms": SHORT_END_MS }))?;
     // The lid closes: the clock that stops in sleep stops, then the
     // process stops.
     b.control("studio", "/control/lid", &json!({ "closed": true }))?;
@@ -597,8 +802,14 @@ fn runner_sleeps(b: &mut Bench<'_>) -> Result<(), String> {
     check(ask["passed"] == json!([[studio, "down"]]), || {
         format!("passed {}", ask["passed"])
     })?;
-    until("Air takes steps", Duration::from_secs(10), || {
-        Ok((!steps(&b.state("air")?, "r1", 2).is_empty()).then_some(()))
+    let first = until("Air takes steps", Duration::from_secs(10), || {
+        Ok(steps(&b.state("air")?, "r1", 2).first().copied())
+    })?;
+    // Studio's silence alone started nothing: the iPhone waited until the
+    // longest Studio's attempt could last was over.
+    let longest = FRESH_MS + SHORT_END_MS + LONGEST_STEP_MS;
+    check(first >= asked_at + longest, || {
+        format!("asked at {asked_at}, Air began at {first}, before {longest} ms were over")
     })
 }
 
@@ -616,8 +827,8 @@ fn woken_runner_stops(b: &mut Bench<'_>) -> Result<(), String> {
     })?;
     let closed = studio["lid_closed_real_ms"].as_u64().unwrap_or(0);
     let last = steps(&studio, "r1", 1).last().copied().unwrap_or(0);
-    // Any step after waking would come after the lease's end.
-    check(last < closed + LEASE_MS, || {
+    // Any step after waking would come after the end of its hold.
+    check(last < closed + ALONE_MS, || {
         format!("a step at {last}, the lid closed at {closed}")
     })?;
     let air_first = steps(&b.state("air")?, "r1", 2)
@@ -626,6 +837,368 @@ fn woken_runner_stops(b: &mut Bench<'_>) -> Result<(), String> {
         .unwrap_or(0);
     check(last < air_first, || {
         format!("Studio stepped at {last}, Air began at {air_first}")
+    })?;
+    // Air's attempt takes all the time it has, and the run is not started
+    // again.
+    let ask = until("the run's time is out", Duration::from_secs(10), || {
+        let state = b.state("iphone")?;
+        let ask = asked(&state, "r1").cloned().unwrap_or_default();
+        Ok((ask["finished"] == true).then_some(ask))
+    })?;
+    check(
+        ask["attempt"] == 2 && ask["latest"] == json!({ "stopped": "out_of_time" }),
+        || format!("the run ended as {ask}"),
+    )
+}
+
+fn cut_off_runner_stops(b: &mut Bench<'_>) -> Result<(), String> {
+    b.ask_studio("iphone", "alone", json!({}))?;
+    b.m.offline("studio")?;
+    let cut_at = real_ms();
+    let alone = json!({ "stopped": "alone" });
+    let studio = until("Studio stops its attempt", Duration::from_secs(15), || {
+        let state = b.state("studio")?;
+        let over = run_of(&state, "alone", 1).is_some_and(|run| run["state"] != "running");
+        Ok(over.then_some(state))
+    })?;
+    let run = run_of(&studio, "alone", 1).cloned().unwrap_or_default();
+    check(run["state"] == alone, || {
+        format!("it ended as {}", run["state"])
+    })?;
+    let last = steps(&studio, "alone", 1).last().copied().unwrap_or(0);
+    check(last < cut_at + ALONE_MS, || {
+        format!("cut off at {cut_at}, a step at {last}")
+    })?;
+    // The iPhone cannot know: it goes on waiting.
+    let phone = b.state("iphone")?;
+    let ask = asked(&phone, "alone").cloned().unwrap_or_default();
+    check(ask["attempt"] == 1 && ask["latest"] == "running", || {
+        format!("the iPhone did not wait: {ask}")
+    })?;
+    // Back, Studio says how it ended, and only then the run starts again.
+    b.m.online("studio")?;
+    let ask = until(
+        "the iPhone learns how it ended and starts the run again",
+        Duration::from_secs(15),
+        || {
+            let state = b.state("iphone")?;
+            Ok(asked(&state, "alone")
+                .filter(|ask| ask["attempt"] == 2 && ask["latest"] == "running")
+                .cloned())
+        },
+    )?;
+    check(ended(&ask, 1) == Some(&alone), || format!("ended {ask}"))?;
+    let on = if ask["on"] == b.id("studio") {
+        "studio"
+    } else {
+        "air"
+    };
+    let first = until(
+        "the next attempt takes steps",
+        Duration::from_secs(10),
+        || Ok(steps(&b.state(on)?, "alone", 2).first().copied()),
+    )?;
+    check(last < first, || {
+        format!("a step at {last}, the next attempt began at {first}")
+    })?;
+    b.stop("iphone", "alone")
+}
+
+/// Cloud asks Studio; then Studio hears nobody but the iPhone.
+fn only_the_phone_is_heard(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, air, cloud) = (b.id("studio"), b.id("air"), b.id("cloud"));
+    b.edit("cloud", &format!("runner/{cloud}/{WORK}"), json!(studio))?;
+    let order = json!({ "order": [air] });
+    b.edit("cloud", &format!("fallback/{cloud}/{WORK}"), order)?;
+    b.ask_studio("cloud", "phone", json!({}))?;
+    let others = ["air", "cloud", "late", "fast"];
+    for other in others {
+        b.cut("studio", other, true)?;
+    }
+    let cut_at = real_ms();
+    let past = cut_at + ALONE_MS + 500;
+    until(
+        "Studio goes on past the time it would stop at alone",
+        Duration::from_secs(15),
+        || {
+            let last = steps(&b.state("studio")?, "phone", 1).last().copied();
+            Ok((last >= Some(past)).then_some(()))
+        },
+    )?;
+    // Cloud reaches Air, which it may use, and has heard nothing from
+    // Studio for longer than Studio would last alone.
+    let state = b.state("cloud")?;
+    check(state["exchanges"][&air] == "ok", || {
+        format!("Cloud does not reach Air: {}", state["exchanges"])
+    })?;
+    let ask = asked(&state, "phone").cloned().unwrap_or_default();
+    check(
+        ask["attempt"] == 1 && ask["history"] == json!([[1, studio]]),
+        || format!("Cloud started a second: {ask}"),
+    )?;
+    check(run_of(&b.state("air")?, "phone", 2).is_none(), || {
+        "Air runs a second attempt".into()
+    })?;
+    for other in others {
+        b.cut("studio", other, false)?;
+    }
+    b.stop("cloud", "phone")
+}
+
+fn grant_withdrawn(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, air, phone) = (b.id("studio"), b.id("air"), b.id("iphone"));
+    b.ask_studio("iphone", "grant", json!({}))?;
+    let grant = format!("grant/{studio}/{phone}");
+    b.edit("studio", &grant, json!(false))?;
+    let withdrawn_at = real_ms();
+    let not_allowed = json!({ "stopped": "not_allowed" });
+    let ask = until(
+        "the iPhone learns that it may not, and asks the next computer",
+        Duration::from_secs(15),
+        || {
+            let state = b.state("iphone")?;
+            Ok(asked(&state, "grant")
+                .filter(|ask| ask["attempt"] == 2 && ask["latest"] == "running")
+                .cloned())
+        },
+    )?;
+    check(ended(&ask, 1) == Some(&not_allowed), || {
+        format!("ended {ask}")
+    })?;
+    check(ask["history"] == json!([[1, studio], [2, air]]), || {
+        format!("history {}", ask["history"])
+    })?;
+    check(ask["passed"] == json!([[studio, "not allowed"]]), || {
+        format!("passed {}", ask["passed"])
+    })?;
+    let last = steps(&b.state("studio")?, "grant", 1).last().copied();
+    check(last <= Some(withdrawn_at), || {
+        format!("withdrawn by {withdrawn_at}, a step at {last:?}")
+    })?;
+    b.stop("iphone", "grant")?;
+    b.edit("studio", &grant, json!(true))
+}
+
+fn bad_starts(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, air, cloud) = (b.id("studio"), b.id("air"), b.id("cloud"));
+    let text = json!({ "count": ENDLESS }).to_string();
+    let cancelled = json!({ "stopped": "cancelled" });
+
+    // Sent twice, it runs once. Stopped, and sent again, it stays stopped.
+    let good = b.start_of("iphone", "replay", &text)?;
+    let good = b.sign_ask("iphone", &good)?;
+    for _ in 0..2 {
+        let state = b.state_of("iphone", &good, &text)?;
+        check(state == "running", || format!("it is {state}"))?;
+    }
+    let stop = json!({ "to": studio, "run": "replay", "value": { "op": "stop", "attempt": 1 } });
+    let stop = b.sign_ask("iphone", &stop)?;
+    b.state_of("iphone", &stop, "")?;
+    until("the replayed run stops", Duration::from_secs(10), || {
+        let state = b.state("studio")?;
+        Ok(run_of(&state, "replay", 1)
+            .is_some_and(|run| run["state"] == cancelled)
+            .then_some(()))
+    })?;
+    let taken = steps(&b.state("studio")?, "replay", 1);
+    let state = b.state_of("iphone", &good, &text)?;
+    check(state == cancelled, || format!("replayed, it is {state}"))?;
+
+    // What is not the caller's own word to Studio gets no reason, though the
+    // token in it is good.
+    let iphone = b.id("iphone");
+    let other_group = b.root_of("air")?;
+    for (what, run, signs, sends) in [
+        ("passed on by Cloud", "passed", "iphone", "cloud"),
+        ("altered on the way", "altered", "iphone", "iphone"),
+        ("signed for another group", "foreign", "iphone", "iphone"),
+        ("meant for Air", "elsewhere", "iphone", "iphone"),
+        ("signed by Cloud as the iPhone", "named", "cloud", "iphone"),
+        ("stamped far ahead", "ahead", "iphone", "iphone"),
+    ] {
+        let mut told = b.start_of("iphone", run, &text)?;
+        match run {
+            "foreign" => told["root"] = other_group.clone(),
+            "elsewhere" => told["to"] = json!(air),
+            "named" => told["asker"] = json!(iphone),
+            "ahead" => told["shift_ms"] = json!(TEN_MINUTES_MS),
+            _ => {}
+        }
+        let mut ask = b.sign_ask(signs, &told)?;
+        if run == "altered" {
+            ask["value"]["limits"]["micro_usd"] = json!(3_000_000);
+        }
+        let answer = b.send_ask(sends, &ask, &text);
+        check(
+            answer.as_ref().is_err_and(|why| why.contains("not taken")),
+            || format!("a start {what}: {answer:?}"),
+        )?;
+    }
+    // The iPhone's own word, but not good: it is told why. One kept back while
+    // the iPhone asked for a new token is worth nothing, whatever its stamp.
+    // Asked for again, the token is the same one, so nobody who sends the
+    // question again pushes out an honest start. With another token nothing
+    // starts.
+    let mut old = b.start_of("iphone", "old", &text)?;
+    let again = b.start_of("iphone", "old", &text)?;
+    check(old == again, || format!("not one token: {old}, {again}"))?;
+    old["value"]["token"] = json!("another");
+    let old = b.sign_ask("iphone", &old)?;
+    let other = b.start_of("iphone", "other", &text)?;
+    let other = b.sign_ask("iphone", &other)?;
+    for (ask, text, why) in [
+        (&old, text.as_str(), "stale"),
+        (&other, "{\"count\":1}", "bad_request"),
+    ] {
+        let state = b.state_of("iphone", ask, text)?;
+        check(state == json!({ "refused": why }), || {
+            format!("not {why}: {state}")
+        })?;
+    }
+    // Among the records of an exchange, a message is refused as one.
+    let before = refused_as(&b.state("studio")?, "Message");
+    let slipped = json!({ "op": "stop", "attempt": 1 });
+    let lie =
+        json!([{ "key": format!("ask/{cloud}/{studio}/slipped"), "value": slipped, "by": cloud }]);
+    b.control(
+        "cloud",
+        "/control/lie",
+        &json!({ "peer": studio, "records": lie }),
+    )?;
+    let state = b.state("studio")?;
+    check(refused_as(&state, "Message") == before + 1, || {
+        format!("refused {}", state["refused_why"])
+    })?;
+    for run in [
+        "passed",
+        "altered",
+        "foreign",
+        "elsewhere",
+        "named",
+        "ahead",
+        "old",
+        "other",
+        "slipped",
+    ] {
+        check(run_of(&state, run, 1).is_none(), || {
+            format!("Studio started {run}")
+        })?;
+    }
+    check(steps(&state, "replay", 1) == taken, || {
+        "the replayed run went on".into()
+    })
+}
+
+fn run_is_the_askers(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, cloud) = (b.id("studio"), b.id("cloud"));
+    let phone = b.id("iphone");
+    b.ask_studio("iphone", "mine", json!({}))?;
+    let read = json!({ "op": "read", "attempt": 1 });
+    let read = json!({ "to": studio, "run": "mine", "value": read });
+    let ask = b.sign_ask("iphone", &read)?;
+    let own = b.state_of("iphone", &ask, "")?;
+    check(own == "running", || format!("own: {own}"))?;
+    // Cloud reads a run of its own by that name, which there is not; as the
+    // iPhone it cannot sign.
+    let ask = b.sign_ask("cloud", &read)?;
+    let none = b.state_of("cloud", &ask, "")?;
+    check(none == "not_known", || format!("Cloud read {none}"))?;
+    let mut told = read;
+    told["asker"] = json!(phone);
+    let ask = b.sign_ask("cloud", &told)?;
+    for sends in ["cloud", "iphone"] {
+        let other = b.send_ask(sends, &ask, "");
+        check(other.is_err(), || format!("Cloud read it: {other:?}"))?;
+    }
+    // Cloud's stop is of a run of its own by that name, which there is not.
+    let stop = json!({ "op": "stop", "attempt": 1 });
+    let told = json!({ "to": studio, "run": "mine", "value": stop });
+    let ask = b.sign_ask("cloud", &told)?;
+    let state = b.state_of("cloud", &ask, "")?;
+    check(state == "not_known", || format!("Cloud's own: {state}"))?;
+    let mut told = told;
+    told["asker"] = json!(phone);
+    let ask = b.sign_ask("cloud", &told)?;
+    let forged = b.send_ask("cloud", &ask, "");
+    check(forged.is_err(), || format!("Cloud stopped it: {forged:?}"))?;
+    // The iPhone's run goes on.
+    let count = steps(&b.state("studio")?, "mine", 1).len();
+    until("the iPhone's run goes on", Duration::from_secs(10), || {
+        Ok((steps(&b.state("studio")?, "mine", 1).len() > count + 2).then_some(()))
+    })?;
+    let state = b.state("studio")?;
+    check(
+        row_of(&state, &phone, "mine", 1).is_some_and(|row| row["state"] == "running")
+            && row_of(&state, &cloud, "mine", 1).is_some_and(|row| row["reserved"] == 0),
+        || format!("Studio keeps {}", state["rows"]),
+    )?;
+    b.stop("iphone", "mine")
+}
+
+/// The iPhone's call fails after Studio took the start: only Studio's signed
+/// word, or the whole wait, may end the attempt for the iPhone.
+fn answer_lost(b: &mut Bench<'_>) -> Result<(), String> {
+    b.control("iphone", "/control/lose-answer", &json!({}))?;
+    b.ask_studio("iphone", "lost", json!({}))?;
+    let again = b.ask("iphone", "lost", json!({}));
+    check(
+        again.as_ref().is_err_and(|why| why.contains("already")),
+        || format!("asked for again: {again:?}"),
+    )?;
+    let ask = until(
+        "the iPhone learns that it runs",
+        Duration::from_secs(10),
+        || {
+            let state = b.state("iphone")?;
+            Ok(asked(&state, "lost")
+                .filter(|ask| ask["latest"] == "running")
+                .cloned())
+        },
+    )?;
+    check(ask["attempt"] == 1, || format!("it began a second: {ask}"))?;
+    b.stop("iphone", "lost")
+}
+
+fn cap_reached(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, cloud) = (b.id("studio"), b.id("cloud"));
+    // What Cloud's runs here have cost so far counts too.
+    let used: u64 = b.state("studio")?["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["asker"] == cloud)
+        .filter_map(|row| row["spent"].as_u64())
+        .sum();
+    let cap = json!({ "asker": cloud, "micro_usd": used + 13 * STEP_MICRO_USD });
+    b.control("studio", "/control/run-cap", &cap)?;
+    let mut finish = |run: &str, more: Value| {
+        b.ask("cloud", run, more)?;
+        until(&format!("{run} ends"), Duration::from_secs(15), || {
+            let state = b.state("cloud")?;
+            let ask = asked(&state, run).cloned().unwrap_or_default();
+            Ok((ask["finished"] == true).then_some(ask["latest"].clone()))
+        })
+    };
+    // Three steps of the ten it allowed: the rest is free again.
+    let state = finish(
+        "cheap",
+        json!({ "count": 3, "micro_usd": 10 * STEP_MICRO_USD }),
+    )?;
+    check(state == "done", || format!("the first ended as {state}"))?;
+    // The next has the ten left, whatever it allows, and stops there.
+    let state = finish("dear", json!({ "micro_usd": 1_000 * STEP_MICRO_USD }))?;
+    check(state == json!({ "stopped": "spent" }), || {
+        format!("the second ended as {state}")
+    })?;
+    let taken = steps(&b.state("studio")?, "dear", 1).len();
+    check(taken == 10, || format!("it took {taken} steps"))?;
+    let more = b.ask("cloud", "more", json!({ "to": studio }));
+    check(
+        more.as_ref().is_err_and(|why| why.contains("cap_reached")),
+        || format!("past its limit: {more:?}"),
+    )?;
+    check(run_of(&b.state("studio")?, "more", 1).is_none(), || {
+        "Studio started work past the limit".into()
     })
 }
 

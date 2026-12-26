@@ -1,6 +1,11 @@
 //! Every key has one device that writes it, fixed by the key itself.
 
 use super::*;
+use crate::run::RunId;
+
+fn run() -> RunId {
+    RunId::new("r1").unwrap()
+}
 
 /// One key of every kind there is, about `named`, as the record table
 /// lists them. A new kind of key does not compile here until it is added.
@@ -21,6 +26,20 @@ fn every_kind(named: &DeviceId, other: &DeviceId) -> Vec<Key> {
             by: named.clone(),
             to: other.clone(),
         },
+        Key::Ask {
+            asker: named.clone(),
+            runner: other.clone(),
+            run: run(),
+        },
+        Key::Ran {
+            runner: named.clone(),
+            asker: other.clone(),
+            run: run(),
+        },
+        Key::Near {
+            from: named.clone(),
+            to: other.clone(),
+        },
     ]);
     // What an application adds, and what a later build may.
     keys.extend(
@@ -37,6 +56,9 @@ fn every_kind(named: &DeviceId, other: &DeviceId) -> Vec<Key> {
             "later".to_owned(),
             format!("device/{named}/later"),
             format!("send/{named}/{other}"),
+            format!("ask/{named}/{other}"),
+            format!("ran/{named}/{other}/a.b"),
+            format!("near/{named}"),
         ]
         .map(Key::Other),
     );
@@ -48,6 +70,9 @@ fn every_kind(named: &DeviceId, other: &DeviceId) -> Vec<Key> {
             | Key::Usual
             | Key::Own(_, Choice::Runner(_) | Choice::Fallback(_) | Choice::Usual)
             | Key::Grant { .. }
+            | Key::Ask { .. }
+            | Key::Ran { .. }
+            | Key::Near { .. }
             | Key::Other(_) => {}
         }
     }
@@ -55,7 +80,8 @@ fn every_kind(named: &DeviceId, other: &DeviceId) -> Vec<Key> {
 }
 
 /// Whatever the kind, no device but the one the key names and the first
-/// computer writes it; and each key has a writer, but the retired ones.
+/// computer writes it; and each key has a writer, but the retired ones and
+/// a message that does not read.
 #[test]
 fn no_kind_of_key_takes_any_other_writer() {
     let (first, named, other) = (id("my-mac"), id("my-air"), id("liar"));
@@ -75,8 +101,10 @@ fn no_kind_of_key_takes_any_other_writer() {
             .into_iter()
             .filter(|writer| key.writable(writer, &first))
             .count();
-        let retired = text.starts_with("send/");
-        assert_eq!(writers == 0, retired, "{text}: {writers} writers");
+        // Retired, or a text that only starts as a message does.
+        let nobodys = matches!(&key, Key::Other(text)
+            if ["send/", "ask/", "ran/", "near/"].iter().any(|start| text.starts_with(start)));
+        assert_eq!(writers == 0, nobodys, "{text}: {writers} writers");
     }
 }
 
@@ -104,6 +132,33 @@ fn the_writer_of_each_kind_is_the_one_the_table_says() {
         (
             Key::Grant {
                 by: named.clone(),
+                to: other.clone(),
+            },
+            false,
+            true,
+        ),
+        // The three messages: the first computer forges none.
+        (
+            Key::Ask {
+                asker: named.clone(),
+                runner: other.clone(),
+                run: run(),
+            },
+            false,
+            true,
+        ),
+        (
+            Key::Ran {
+                runner: named.clone(),
+                asker: other.clone(),
+                run: run(),
+            },
+            false,
+            true,
+        ),
+        (
+            Key::Near {
+                from: named.clone(),
                 to: other.clone(),
             },
             false,

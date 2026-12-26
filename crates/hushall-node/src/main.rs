@@ -2,8 +2,9 @@
 //!
 //! ```text
 //! hushall-node --id NAME --control ADDR --state DIR [--listen ADDR] [--loopback]
-//!              [--clock-offset-ms N] [--lease-ms N] [--step-ms N] [--tick-ms N]
+//!              [--clock-offset-ms N] [--step-ms N] [--tick-ms N]
 //!              [--call-timeout-ms N] [--probe-timeout-ms N]
+//!              [--alone-ms N] [--run-end-ms N] [--fresh-ms N] [--longest-step-ms N]
 //!              [--ability WORD]... [--peer KEY-ID=HOST:PORT]...
 //! hushall-node ctl --state DIR PATH        (the body on stdin; the answer on stdout)
 //! ```
@@ -20,6 +21,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use hushall::remote::Terms;
 use hushall::{DeviceId, Transport};
 use hushall_http::{HttpTransport, PeerRule};
 use hushall_node::clock::NodeClock;
@@ -60,7 +62,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
         control: SocketAddr::from(([127, 0, 0, 1], 0)),
         state: PathBuf::new(),
         clock_offset_ms: 0,
-        lease: ms(60_000),
+        terms: Terms::default(),
         step: ms(1_000),
         tick: ms(1_000),
         call_timeout: ms(5_000),
@@ -90,7 +92,14 @@ fn parse(args: &[String]) -> Result<Config, String> {
             "--clock-offset-ms" => {
                 config.clock_offset_ms = number(value(args, &mut i, flag)?, flag)?
             }
-            "--lease-ms" => config.lease = ms(number(value(args, &mut i, flag)?, flag)?),
+            "--alone-ms" => {
+                config.terms.alone_after = ms(number(value(args, &mut i, flag)?, flag)?)
+            }
+            "--run-end-ms" => config.terms.run_end = ms(number(value(args, &mut i, flag)?, flag)?),
+            "--fresh-ms" => config.terms.fresh_for = ms(number(value(args, &mut i, flag)?, flag)?),
+            "--longest-step-ms" => {
+                config.terms.longest_step = ms(number(value(args, &mut i, flag)?, flag)?)
+            }
             "--step-ms" => config.step = ms(number(value(args, &mut i, flag)?, flag)?),
             "--tick-ms" => config.tick = ms(number(value(args, &mut i, flag)?, flag)?),
             "--call-timeout-ms" => {
@@ -179,12 +188,19 @@ mod tests {
     #[test]
     fn flags_read_as_written_and_bad_ones_are_refused() {
         let config = parse(&args(
-            "--id air --state /s --listen 127.0.0.1:0 --loopback --clock-offset-ms -600000 --lease-ms 2000 --peer studio=studio:7700 --ability gpu",
+            "--id air --state /s --listen 127.0.0.1:0 --loopback --clock-offset-ms -600000 --alone-ms 2000 --run-end-ms 20000 --peer studio=studio:7700 --ability gpu",
         ))
         .unwrap();
         assert_eq!(config.name, "air");
         assert_eq!(config.clock_offset_ms, -600_000);
-        assert_eq!(config.lease, Duration::from_secs(2));
+        assert_eq!(
+            config.terms,
+            Terms {
+                alone_after: Duration::from_secs(2),
+                run_end: Duration::from_secs(20),
+                ..Terms::default()
+            }
+        );
         assert_eq!(config.rule, PeerRule::TailnetOrLoopback);
         assert_eq!(
             config.peers,
@@ -195,7 +211,7 @@ mod tests {
             "--state /s",
             "--id air",
             "--id air --state /s --control 0.0.0.0:7701",
-            "--id air --state /s --lease-ms soon",
+            "--id air --state /s --run-end-ms soon",
             "--id air --state /s --peer studio",
             "--id air --state /s --what",
             "--id ../x --state /s",

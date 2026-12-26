@@ -1092,6 +1092,7 @@ pub(crate) const MAX_ASKS_A_MINUTE: usize = 10 * ASKS_A_LOOK;
 /// names this computer by a name of its own. One that is not put to an address
 /// of this computer is refused with no signature checked, and does not count
 /// among [`MAX_ASKS_A_MINUTE`].
+#[cfg(any(target_os = "macos", test))]
 pub(crate) const MAX_READ_A_MINUTE: usize = 10 * (MAX_PLACES + ASKS_A_LOOK);
 /// Askers counted at once.
 const MAX_ASKERS: usize = 1024;

@@ -28,7 +28,7 @@ use crate::files;
 pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
 /// The largest household file read: a copy at every one of its limits at
 /// once ([`phone::MAX_PHONE_BYTES`]), the Mac's id beside it, and a MiB to
-/// spare. A household within its limits never reads as empty. About 68 MiB.
+/// spare. A household within its limits never reads as empty. About 69 MiB.
 pub(crate) const MAX_FILE_BYTES: u64 = (phone::MAX_PHONE_BYTES + 1024 + 1024 * 1024) as u64;
 
 /// The largest file of [`Rings`] read.
@@ -464,7 +464,20 @@ impl HouseholdService {
         };
         let before = household.clone();
         let mut turns = Turns::new(rings, |rings| self.keep_rings(rings));
-        let link = phone::look(&mut household, &mut turns, skips_own, clock, send);
+        // Each piece of news is on the disk before the next question is put.
+        let mut keep = |heard: &PhoneHousehold| {
+            let mut inner = lock(&self.inner);
+            inner.saved.household = heard.clone();
+            self.save(&inner.saved);
+        };
+        let link = phone::look(
+            &mut household,
+            &mut turns,
+            skips_own,
+            clock,
+            send,
+            &mut keep,
+        );
         if household != before {
             let mut inner = lock(&self.inner);
             inner.saved.household = household;

@@ -9,7 +9,8 @@ use crate::household::relink::HeldRings;
 
 /// Fills the places my-mini keeps open with planted computers, known here
 /// since `since`; `but` have none.
-fn fill(computer: &Computer, since: i64, but: &[&DeviceId]) {
+pub(super) fn fill(computer: &Computer, since: i64, but: &[&DeviceId]) {
+    let root = computer.sidecar.household_root().unwrap().unwrap();
     let mut places = Places::read(&computer.sidecar);
     for gone in but {
         places.0.remove(gone.as_str());
@@ -18,20 +19,18 @@ fn fill(computer: &Computer, since: i64, but: &[&DeviceId]) {
         if places.0.len() >= relink::MAX_PLACES - hushall::MAX_MOVES - 1 {
             break;
         }
-        let place = Place {
-            listen: vec![format!("100.70.{}.{}", n / 250, n % 250)],
-            since: Some(since),
-            ..Place::default()
-        };
-        places
-            .0
-            .insert(id(&format!("filler-{n}")).to_string(), place);
+        let (name, at) = (
+            format!("filler-{n}"),
+            format!("100.70.{}.{}", n / 250, n % 250),
+        );
+        let place = Place::signed(&root, &name, &[&at], since);
+        places.0.insert(id(&name).to_string(), place);
     }
     let text = serde_json::to_string(&places).unwrap();
     computer.sidecar.set_places(&text).unwrap();
 }
 
-fn first_of(computer: &Computer) -> DeviceId {
+pub(super) fn first_of(computer: &Computer) -> DeviceId {
     let root = computer.sidecar.household_root().unwrap().unwrap();
     root.first().clone()
 }
@@ -81,6 +80,7 @@ fn a_used_code_does_not_remove_the_way_back() {
         let (mini, phone_id) = (group.mini.id(), group.phone.kept.own_id().unwrap());
         let studio = group.studio().id();
         let code = group.code();
+        let root = group.mini.sidecar.household_root().unwrap().unwrap();
         let aged = |places: &Places| {
             let mut places = places.clone();
             for (held, place) in &mut places.0 {
@@ -92,14 +92,12 @@ fn a_used_code_does_not_remove_the_way_back() {
                 place.since = Some(NOW - known * DAY);
             }
             for n in 0..longer {
-                let place = Place {
-                    listen: vec![format!("100.70.{}.{}", n / 250, n % 250)],
-                    since: Some(NOW - 60 * DAY),
-                    ..Place::default()
-                };
-                places
-                    .0
-                    .insert(id(&format!("longer-{n}")).to_string(), place);
+                let (name, at) = (
+                    format!("longer-{n}"),
+                    format!("100.70.{}.{}", n / 250, n % 250),
+                );
+                let place = Place::signed(&root, &name, &[&at], NOW - 60 * DAY);
+                places.0.insert(id(&name).to_string(), place);
             }
             places
         };
@@ -179,7 +177,7 @@ fn an_older_word_on_an_address_never_takes_a_newer_ones_place() {
         assert_eq!(places.0[&laptop].listen, [expected], "{address} {wall_ms}");
         // The same through the file.
         let text = serde_json::to_string(&places).unwrap();
-        places = serde_json::from_str(&text).unwrap();
+        places = serde_json::from_str::<Places>(&text).unwrap().trusted();
     }
 }
 
@@ -337,7 +335,7 @@ fn only_a_first_computers_own_word_on_its_place_is_taken() {
     };
     let listens = |heard: &relink::Heard, who: &DeviceId| {
         let key = Key::Device(who.clone(), DeviceField::Listen);
-        heard.records.iter().any(|record| record.key == key)
+        heard.records.iter().any(|word| word.record().key == key)
     };
     let as_sent = heard(&|_| ());
     assert!(listens(&as_sent, &laptop));
@@ -353,7 +351,10 @@ fn only_a_first_computers_own_word_on_its_place_is_taken() {
     let more = heard(&|answer| answer.records.clone_from(&of_another));
     assert!(listens(&more, &laptop));
     assert!(!listens(&more, &studio), "it was never first");
-    assert!(more.records.iter().all(|record| !record.key.membership()));
+    assert!(more
+        .records
+        .iter()
+        .all(|word| !word.record().key.membership()));
 }
 
 /// Planted computers that answer, and lie: no JSON, the founding again, a chain

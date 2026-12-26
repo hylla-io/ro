@@ -812,7 +812,7 @@ pub fn out(sidecar: &Sidecar) -> Result<Option<Option<String>>, HouseholdError> 
     }
     let name = named(sidecar, &household, &own, &first)
         .0
-        .or_else(|| super::relink::Places::read(sidecar).name_of(&first));
+        .or_else(|| super::relink::Places::stored(sidecar).name_of(&first));
     Ok(Some(name))
 }
 

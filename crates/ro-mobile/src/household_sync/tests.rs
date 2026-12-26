@@ -333,6 +333,18 @@ struct Story {
     _folder: tempfile::TempDir,
 }
 
+/// `signer`'s own word that it listens at `at`.
+fn listens(signer: &Signer, root: &Root, at: &str) -> hushall::Record {
+    let stamp = hushall::Stamp {
+        wall_ms: 6,
+        n: 0,
+        by: signer.id().clone(),
+    };
+    let key = Key::Device(signer.id().clone(), DeviceField::Listen);
+    let label = ro_sync::auth::SCHEME.record_label;
+    signer.sign(label, root.id(), key, json!([at]), stamp)
+}
+
 fn story() -> Story {
     let code = RecordKey::generate().unwrap();
     let typed = hushall::recovery_code(&code).to_string();
@@ -364,6 +376,9 @@ fn story() -> Story {
             .write(mac.id(), &mut hlc, 5, joined, json!({ "kind": kind }))
             .unwrap();
     }
+    // Where my-laptop listens, in its own word.
+    let own = Signer::of(laptop.record_key().unwrap());
+    household.merge([listens(&own, &root, "100.64.0.2")]);
     let records: Vec<_> = household.records().cloned().collect();
     hushall::Store::keep(&laptop, &records).unwrap();
     kept.records = records
@@ -621,6 +636,10 @@ fn a_household_at_every_limit_fits_the_file() {
                 "since": i64::MIN,
                 "turn": u64::MAX,
                 "said": [u64::MAX, u32::MAX],
+                "word": {
+                    "value": vec!["v".repeat(253); relink::MAX_LISTEN],
+                    "sig": "s".repeat(86),
+                },
             });
             (long(n), place)
         })
@@ -673,11 +692,15 @@ fn a_look_goes_on_after_a_restart() {
     let mut kept = story.kept.clone();
     let mut places = serde_json::to_value(&kept.places).unwrap();
     for n in 0..60 {
-        let id = Signer::of(RecordKey::generate().unwrap()).id().to_string();
-        places[id] = json!({
-            "listen": [format!("100.64.9.{n}")],
+        let signer = Signer::of(RecordKey::generate().unwrap());
+        let at = format!("100.64.9.{n}");
+        let word = listens(&signer, kept.root.as_ref().unwrap(), &at);
+        places[signer.id().as_str()] = json!({
+            "listen": [at],
             "since": ro_sync::auth::now_unix(),
             "turn": n + 1,
+            "said": [word.at.wall_ms, word.at.n],
+            "word": {"value": word.value, "sig": word.sig},
         });
     }
     places[story.laptop_id.as_str()]["turn"] = json!(100);
@@ -710,6 +733,47 @@ fn a_look_goes_on_after_a_restart() {
     }
     assert_eq!(found, Some(3), "24 a look, my-laptop is the 61st");
     assert_eq!(asked.len(), 60, "each of the others once");
+}
+
+/// iOS ends the app in the middle of a look, right after an answer brought the
+/// news of the move: at the next question. The news is on the disk by then, so
+/// the next start knows it, sends my-mac nothing and asks my-laptop for a link
+/// first of all.
+#[test]
+fn news_of_a_move_outlasts_an_app_that_is_ended_in_the_middle_of_a_look() {
+    let story = story();
+    story.moves();
+    let clock = SystemClock::new();
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    story.service(dir.path());
+    let look = |lives_for: usize| {
+        let service = HouseholdService::open(dir.path());
+        let mut asked = 0;
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            service.look("mac_1", start, &clock, &mut |_: &str, body: &[u8]| {
+                asked += 1;
+                if asked > lives_for {
+                    std::panic::resume_unwind(Box::new("the app was ended"));
+                }
+                story.answers(body)
+            })
+        }));
+        (ended.ok().flatten(), asked)
+    };
+    assert!(!HouseholdService::open(dir.path()).cut_off("mac_1"));
+    assert!(look(1).0.is_none());
+    let opened = HouseholdService::open(dir.path());
+    assert!(opened.cut_off("mac_1"), "my-mac gets nothing more");
+    assert!(opened.moved().is_some_and(|moved| !moved.out));
+    // Ended again and again, it never forgets.
+    for _ in 0..3 {
+        look(0);
+        assert!(HouseholdService::open(dir.path()).cut_off("mac_1"));
+    }
+    let (link, asked) = look(9);
+    assert!(link.is_some(), "linked at once");
+    assert_eq!(asked, 1, "the question for a link came first");
 }
 
 /// The phone was in a group that an older ro moved: it says so until it is in

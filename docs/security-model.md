@@ -1492,13 +1492,23 @@ an introduction), and a 401 comes before any state is touched.
     the asker, the two make a new link secret from both halves (HKDF-SHA256 over the whole
     exchange). No secret the old first computer ever made or saw is used.
 
+  Both answers pass on records of other computers, and the answer's own signature does not
+  cover them. So there is one door for them (`Proven::check` in `crates/hushall/src/sign.rs`):
+  it takes a record only when the computer it names as its writer signed it, for this group.
+  The records of a household exchange pass the same check. What says where a computer
+  listens takes only records that passed, by their type, so the compiler refuses any other.
+
   A stranger that knows a group's id learns the chain of moves (ids and keys: who is first, and
   who was) and nothing else. Names and addresses go only to a device the group admitted at some
   time, also one it removed since. The asker is checked before the household is read. A computer
-  takes 110 questions a minute from one address and from one asker. One look puts at most 11
-  questions to one computer, whatever anybody writes: who is first once at each of its (at most
-  three) addresses, and for a link once at each of them and at the one that brought the news,
-  each a second time when the clocks differ. So a device's own look never uses up its limit. The
+  takes 110 questions a minute from one address and from one asker that are put to an address
+  of its own. One look puts at most 11 such questions to one computer, whatever anybody writes:
+  who is first once at each of its (at most three) addresses, and for a link once at each of them
+  and at the one that brought the news, each a second time when the clocks differ. A look can
+  put more questions to one computer when many names lead to it, as a tailnet may be set to do.
+  Those are not put to an address of its own. It refuses them before it checks a signature and
+  does not count them among the 110; it reads at most 5,230 questions a minute from one
+  address, those of ten looks at a full table. So a device's own looks never use up its limit. The
   counts are kept for 1024 askers; when there is no room, the one quiet longest is forgotten, so
   many askers shut nobody out either.
 
@@ -1507,6 +1517,8 @@ an introduction), and a 401 comes before any state is touched.
   heard of a move it knows it: it sends the old first computer nothing more, says "my-laptop is
   your first computer now. This computer is looking for it and links to it by itself when both
   are on.", and asks my-laptop for a link at the start of every look, before any other question.
+  The one exception: when the look before was cut short at that question, the ring (below) goes
+  first. A phone keeps the news of a move the moment it hears it, not at the end of the look.
 
   A stolen first computer writes who belongs, so it can add any number of computers that answer
   slowly or never and that give any address, also an honest computer's. It can let them leave,
@@ -1515,8 +1527,14 @@ an introduction), and a 401 comes before any state is touched.
   - *A table of its own.* Where a computer listens goes into a table that only this device
     changes. A new place goes at the end. No word of the first computer of now or of any member
     takes a place out or moves it. What a place says comes from that computer alone, signed: its
-    newest word stays, and an older one never takes its place. A move removes no place at once,
-    since it may be a thief's, made with a used code, and the places of before are the way back.
+    newest word stays, and an older one never takes its place. The signed record is kept with the
+    place and checked again when the table is read. A word stamped more than a day ahead of this
+    device's clock is not taken yet: a computer whose clock is wrong is heard with it once the
+    time has come within a day of that stamp. A table from a build that did not keep the signed
+    records is filled again from the records this device has of its group, once, as it is read; a
+    place with none there goes, and comes back when that computer is heard of again. A move
+    removes no place at once, since it may be a thief's, made with a used code, and the places
+    of before are the way back.
     A place goes when the person removes that computer on this device; when a *new* first
     computer answers after it stood for seven days by this device's clock, or after the person
     typed the current code on this device (then the places of devices that do not stand under it
@@ -1524,10 +1542,15 @@ an introduction), and a 401 comes before any state is touched.
     week); and with the whole table, when this device leaves, joins another group or starts
     over.
   - *A bounded table.* It holds 512 places, 65 of them kept free for computers that the chain of
-    moves names, now or before: such a computer gets a place as soon as this device hears of the
-    move from anyone. A new place that does not fit is not taken; none goes for it. An honest
-    group never fills it. Nothing on the screen says that it is full. A computer that a thief
-    adds shows in the list of devices only until it leaves, and that can be a minute.
+    moves names, now or before. Such a computer gets a place when a computer that knows of the move
+    hands over the moves and that computer's own signed record of where it listens. When the move
+    is on another branch than the one this device follows, only that record is kept, beside the
+    branch, and the place comes when the person types the code of that branch here. Then, when some
+    of those 65 are taken, the places of computers that only the branch left behind named as first
+    go, but for the up to 16 known here longest, for more than a week. A new place that does not fit
+    is not taken; none goes for it. An honest group never fills it. Nothing on the screen says
+    that it is full. A computer that a thief adds shows in the list of devices only until it
+    leaves, and that can be a minute.
   - *Round and round.* One look first asks the first computer it knows of for a link, unless it
     has a good one. Then it asks the addresses of the computers known here for seven days or more, the
     one known longest first, for sixty seconds at most. Then it goes on round the whole table
@@ -1545,9 +1568,13 @@ an introduction), and a 401 comes before any state is touched.
   ro is open and the device is awake. When every address that is asked answers or fails within
   two seconds, it is at most 52 looks, about ten hours. With no planted computers it is the
   first look. A look that is cut
-  short, as when a phone closes ro, puts fewer questions and does not count as one of the 86;
-  the next look then begins with the ring. A phone looks only while ro is open, so there it
-  takes longer.
+  short, as when a phone closes ro, puts fewer questions and does not count as one of the 86.
+  The next look then goes on: with the ring before the computers known for long, and, when the
+  last question was one for a link, with the ring before that question too. Which address is
+  asked for a link next is kept as well. So however short the openings are, and however slowly
+  the first computer answers, at least one opening of two puts a question on the ring. A
+  computer's address is asked within two openings for each address before it there. A phone looks only
+  while ro is open, so there it takes longer.
 
   What a thief of the first computer can still do here:
   - Plant computers that waste the time of each look, up to that bound.
@@ -1556,8 +1583,11 @@ an introduction), and a 401 comes before any state is touched.
     a place must bring the news; if none does, link this device again.
   - Go on getting what a device sends until that device heard of the move.
   - With a code that was used already, lead a device that did not hear of the real move yet into
-    a branch of its own. The way back is the current code, typed on that device. Do it within seven days:
-    after that the thief's branch may have removed the place of your Mac there.
+    a branch of its own. The way back is the current code, typed on that device while your Mac is
+    on. Do it in the first seven days: that long no move removes a place there. After that the
+    thief's branch may have removed the place of your Mac, and the code may find nothing. Then
+    unlink that device and link it again. When the thief also filled the table, some computer
+    that follows your branch must have a place there and answer.
 
   Being asked is not answering: the honest computer must be on and reachable when its turn
   comes. Every device of the group must run this build or a later one. An older build does

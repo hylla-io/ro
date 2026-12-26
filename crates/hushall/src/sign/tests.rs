@@ -108,18 +108,23 @@ fn a_record_is_its_writers_word_alone() {
     let at = crate::testkit::at(5, 0, "my-laptop");
     let own = kit.signed(key.clone(), json!(["100.64.0.2"]), at.clone());
     let (label, root) = (kit.trust("my-mac").label, kit.root());
-    assert!(own.signed_in(label, root.id()));
-    assert!(!own.signed_in("another label", root.id()));
+    let holds = |record: &Record, label: &str, household| {
+        Proven::check(label, household, record.clone()).map_err(|unproven| unproven.why)
+    };
+    let proven = holds(&own, label, root.id()).unwrap();
+    assert_eq!((proven.record(), proven.household()), (&own, root.id()));
+    let forged = Err(Refused::Forged);
+    assert_eq!(holds(&own, "another label", root.id()), forged);
     let elsewhere = crate::testkit::Kit::new("a stranger").root();
-    assert!(!own.signed_in(label, elsewhere.id()));
+    assert_eq!(holds(&own, label, elsewhere.id()), forged);
     let mut changed = own.clone();
     changed.value = json!(["100.64.9.9"]);
-    assert!(!changed.signed_in(label, root.id()));
+    assert_eq!(holds(&changed, label, root.id()), forged);
     let mut bare = own;
     bare.sig = None;
-    assert!(!bare.signed_in(label, root.id()));
+    assert_eq!(holds(&bare, label, root.id()), Err(Refused::Unsigned));
     let by_another = kit.signed_as("thief", key, json!(["100.64.0.2"]), at);
-    assert!(!by_another.signed_in(label, root.id()));
+    assert_eq!(holds(&by_another, label, root.id()), forged);
 }
 
 #[test]

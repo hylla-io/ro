@@ -15,8 +15,8 @@
 
 use hushall::introduce::MAX_INTRODUCTIONS;
 use hushall::{
-    Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Member, RecordKey,
-    Root, Signer, Trust,
+    Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Member, Proven,
+    RecordKey, Root, Signer, Trust,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -126,9 +126,13 @@ pub const MAX_KNOWN_BYTES: usize = 3 * hushall::MAX_ID_CHARS + wire::MAX_SEALED_
 /// Bytes one computer's place takes in the phone's file at most: its id,
 /// the texts it says (each a tailnet address or a name of at most 253
 /// characters), its name (a character takes 12 at most, as JSON escapes one),
-/// a time, a turn and its stamp of at most 20 digits each, and the field names.
-pub const MAX_PLACE_BYTES: usize =
-    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 192;
+/// a time, a turn and its stamp of at most 20 digits each, its own signed word
+/// (the value and a signature of 86 characters), and the field names.
+pub const MAX_PLACE_BYTES: usize = hushall::MAX_ID_CHARS
+    + relink::MAX_LISTEN * 256
+    + hushall::MAX_NAME_CHARS * 12
+    + relink::MAX_WORD_BYTES
+    + 320;
 /// Bytes a [`PhoneHousehold`] takes as JSON at most: every record a copy
 /// keeps and the comma after each, what it knows of its computer, one
 /// introduction for each device that may stand, and for all the rest (two
@@ -314,6 +318,23 @@ impl PhoneHousehold {
         })
     }
 
+    /// Checks the table as the file held it, once, before anything asks one of
+    /// its places or adds to it ([`Places::checked`]).
+    fn check_places(&mut self) {
+        if self.places.all_checked() {
+            return;
+        }
+        let places = std::mem::take(&mut self.places);
+        // In no group there is nobody to look for.
+        if let Some(root) = &self.root {
+            let household = self.household();
+            self.places = places.checked(root, &mut |id| {
+                let key = Key::Device(id.clone(), DeviceField::Listen);
+                household.proven(&key).pop()
+            });
+        }
+    }
+
     /// Keeps where `household`'s computers listen ([`Places::noted`]).
     fn note_places(&mut self, household: &Household, own: &DeviceId, now: i64, from_first: bool) {
         let mut tenure = self.tenure();
@@ -466,6 +487,7 @@ fn exchange_once(
         kept.known.clear();
         kept.peer = None;
     }
+    kept.check_places();
     let signer = Signer::of(kept.key()?);
     let (own, public) = (signer.id().clone(), signer.public());
     let peer = kept
@@ -605,6 +627,7 @@ struct ThisPhone<'a> {
     kept: &'a mut PhoneHousehold,
     own: &'a DeviceId,
     now: i64,
+    keep: &'a mut dyn FnMut(&PhoneHousehold),
 }
 
 impl Seeker for ThisPhone<'_> {
@@ -623,23 +646,27 @@ impl Seeker for ThisPhone<'_> {
         as_of: &Household,
         heard: &mut Heard,
     ) -> Result<Option<Household>, HouseholdError> {
+        let kept = &mut *self.kept;
+        let before = (
+            kept.rivals.clone(),
+            kept.places.clone(),
+            kept.tenure(),
+            kept.root.clone(),
+        );
         if let Some(rival) = &heard.rival {
-            self.kept.note_rival(rival);
+            kept.note_rival(rival);
+            kept.rivals.hear(&heard.records);
         }
         let mut household = as_of.clone();
-        let records = std::mem::take(&mut heard.records);
+        let words = std::mem::take(&mut heard.records);
         if let Some(root) = heard.root.as_ref().or(as_of.trust().root.as_ref()) {
-            self.kept.places = self.kept.places.told(root, &records, self.own, self.now);
+            kept.places = kept.places.told(root, &words, self.own, self.now);
         }
-        match &heard.root {
-            Some(root) => {
-                household.learn(root, records);
-            }
-            None => {
-                household.merge(records);
-            }
-        }
-        let kept = &mut *self.kept;
+        let records = words.into_iter().map(Proven::into_record);
+        let merged = match &heard.root {
+            Some(root) => household.learn(root, records).1,
+            None => household.merge(records),
+        };
         kept.note_places(&household, self.own, self.now, false);
         kept.records = relink::values(&household);
         kept.root.clone_from(&household.trust().root);
@@ -648,6 +675,12 @@ impl Seeker for ThisPhone<'_> {
             kept.known.retain(|known| {
                 DeviceId::new(known.by.as_str()).is_ok_and(|by| household.is_first(&by))
             });
+        }
+        // At once, not at the end of the look: iOS may end the app before.
+        let after = (&kept.rivals, &kept.places, &kept.tenure(), &kept.root);
+        let news = !merged.kept.is_empty() || !merged.dropped.is_empty();
+        if news || after != (&before.0, &before.1, &before.2, &before.3) {
+            (self.keep)(kept);
         }
         Ok(Some(household))
     }
@@ -659,17 +692,21 @@ impl Seeker for ThisPhone<'_> {
 /// when the first computer's person kept this phone: the caller pairs with
 /// it, with nothing for the person to do. `skips_own`: the computer it is
 /// paired with is not asked, since the household exchange asks it. `turns`
-/// stands where the look before stopped; the caller keeps them.
+/// stands where the look before stopped; the caller keeps them. `keep` is given
+/// the copy each time an answer changed it, before the next question is put, so
+/// what this phone heard outlasts an app that is ended in the middle of a look.
 pub fn look(
     kept: &mut PhoneHousehold,
     turns: &mut Turns<'_>,
     skips_own: bool,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
+    keep: &mut dyn FnMut(&PhoneHousehold),
 ) -> Option<PairingLink> {
     let signer = Signer::of(kept.key.as_ref().and_then(Seed::key)?);
     let own = signer.id().clone();
     kept.root.as_ref().filter(|_| kept.joined)?;
+    kept.check_places();
     let called = kept.keeper.clone().filter(|_| skips_own);
     let asked = Search::new(
         &kept.places,
@@ -682,6 +719,7 @@ pub fn look(
         own: &own,
         now: clock_secs(clock),
         kept: &mut *kept,
+        keep,
     };
     let (computer, link, offset_secs) = relink::search(&mut this, &signer, asked, clock, send)
         .ok()
@@ -714,11 +752,12 @@ pub fn choose(
     if branch::replaced(&key, &held) {
         return Chosen::Refused(CodeRefusal::Replaced);
     }
+    kept.check_places();
     let mut household = kept.household_signing();
-    let found = branch::owned(&key, &held, &kept.rivals)
-        .map(|root| (root, Vec::new()))
-        .or_else(|| relink::find(&household, &signer, &kept.places, &key, turns, clock, send));
-    let Some((root, records)) = found else {
+    let found = branch::known(&key, &held, &kept.rivals, &kept.places, || {
+        relink::find(&household, &signer, &kept.places, &key, turns, clock, send)
+    });
+    let Some((root, words)) = found else {
         return Chosen::Refused(branch::refused(&key, &held));
     };
     let chosen = branch::compared(&held, &root);
@@ -729,14 +768,15 @@ pub fn choose(
     let mut tenure = kept.tenure();
     tenure.typed(&root);
     kept.keep_tenure(tenure);
+    let now = clock_secs(clock);
+    kept.places = kept
+        .places
+        .followed(&held, &root, now)
+        .told(&root, &words, signer.id(), now);
     if chosen == Chosen::Kept {
         kept.rivals.settle(&held);
         return chosen;
     }
-    kept.places =
-        kept.places
-            .followed(&held, &root)
-            .told(&root, &records, signer.id(), clock_secs(clock));
     household.follow(&root);
     kept.records = relink::values(&household);
     kept.known

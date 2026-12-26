@@ -19,7 +19,7 @@ use hushall_auth::{RecordKey, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{DeviceId, HouseholdId, Key, Record, Root, Stamp};
+use crate::{DeviceId, HouseholdId, Key, Record, Refused, Root, Stamp};
 
 /// The public half of a device's record key, as it travels: URL-safe
 /// base64 of [`PUBLIC_KEY_BYTES`] bytes.
@@ -284,23 +284,77 @@ pub(crate) fn well_signed(record: &Record) -> bool {
     })
 }
 
-impl Record {
-    /// Whether the device the record names as its writer signed it under
-    /// `label` in `household`: then it is that device's word, whoever passed it
-    /// on. Whether it counts is the household's to say.
-    pub fn signed_in(&self, label: &str, household: &HouseholdId) -> bool {
-        well_signed(self)
-            && (self.at.by.key()).is_some_and(|key| signed_by(label, household, self, &key))
+/// A record whose writer's signature was checked: it is that device's own word
+/// in one household, whoever passed it on. Whether it counts is the household's
+/// to say.
+///
+/// There is one way for a record that came from elsewhere to become one,
+/// [`Proven::check`], and [`Household::merge`](crate::Household::merge) takes that way
+/// too. So [`Household::proven`](crate::Household::proven) hands out what a copy keeps
+/// without checking it again. A function that acts on another device's word asks
+/// for this type, and then no unchecked record can reach it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proven {
+    record: Record,
+    household: HouseholdId,
+}
+
+/// A record that is not its writer's word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unproven {
+    /// The record.
+    pub record: Box<Record>,
+    /// [`Refused::Unsigned`] or [`Refused::Forged`].
+    pub why: Refused,
+}
+
+impl Proven {
+    /// Takes `record` when the device it names as its writer signed it under
+    /// `label` in `household`. That device's id is its key, so nothing else is
+    /// needed to check it.
+    pub fn check(label: &str, household: &HouseholdId, record: Record) -> Result<Self, Unproven> {
+        let why = match record.at.by.key() {
+            Some(key) if well_signed(&record) => {
+                if signed_by(label, household, &record, &key) {
+                    return Ok(Self::kept(household, record));
+                }
+                Refused::Forged
+            }
+            _ => Refused::Unsigned,
+        };
+        Err(Unproven {
+            record: Box::new(record),
+            why,
+        })
+    }
+
+    /// A record a copy of `household` keeps: it was checked on its way in.
+    pub(crate) fn kept(household: &HouseholdId, record: Record) -> Self {
+        Self {
+            record,
+            household: *household,
+        }
+    }
+
+    /// The record.
+    pub fn record(&self) -> &Record {
+        &self.record
+    }
+
+    /// The record, to be passed on or merged.
+    pub fn into_record(self) -> Record {
+        self.record
+    }
+
+    /// The household it was said in.
+    pub fn household(&self) -> &HouseholdId {
+        &self.household
     }
 }
 
-/// Whether `key` signed `record` under `label`, for `household`.
-pub(crate) fn signed_by(
-    label: &str,
-    household: &HouseholdId,
-    record: &Record,
-    key: &PublicKey,
-) -> bool {
+/// Whether `key` signed `record` under `label`, for `household`. Only
+/// [`Proven::check`] asks.
+fn signed_by(label: &str, household: &HouseholdId, record: &Record, key: &PublicKey) -> bool {
     #[cfg(test)]
     CHECKS.with(|checks| checks.set(checks.get() + 1));
     record.sig.as_deref().is_some_and(|sig| {

@@ -334,17 +334,15 @@ fn an_honest_computer_is_heard_over_the_listener_whoever_names_its_address() {
             let group = group_with(Computer::on(sidecar, "my-laptop", LAPTOP));
             let (laptop, mini) = (group.laptop.id(), group.mini.id());
             let code = group.code();
+            let founding = group.mini.sidecar.household_root().unwrap().unwrap();
             let mut places = Places::read(&group.mini.sidecar);
             for n in 0..planted {
+                let name = format!("planted-{n}");
                 let place = Place {
-                    listen: vec![LAPTOP.into()],
-                    since: Some(5),
                     turn: Some(100 + n),
-                    ..Place::default()
+                    ..Place::signed(&founding, &name, &[LAPTOP], 5)
                 };
-                places
-                    .0
-                    .insert(id(&format!("planted-{n}")).to_string(), place);
+                places.0.insert(id(&name).to_string(), place);
             }
             places.0.get_mut(laptop.as_str()).unwrap().turn = Some(10_000);
             let text = serde_json::to_string(&places).unwrap();
@@ -386,5 +384,75 @@ fn an_honest_computer_is_heard_over_the_listener_whoever_names_its_address() {
                 .unwrap()
                 .moved());
         }
+    }
+}
+
+/// Many names that lead to one computer: the thief's places each give a name of
+/// their own that reaches my-laptop. Over the real listener, three looks back to
+/// back before the move and one after it: my-laptop refuses what is not put to an
+/// address of its own, counts none of it against my-mini, and is heard.
+#[test]
+fn many_names_that_reach_one_computer_use_up_none_of_its_questions() {
+    for names in [109, 300] {
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let group = group_with(Computer::on(sidecar, "my-laptop", LAPTOP));
+        let (laptop, mini) = (group.laptop.id(), group.mini.id());
+        let code = group.code();
+        let founding = group.mini.sidecar.household_root().unwrap().unwrap();
+        let mut places = Places::read(&group.mini.sidecar);
+        for n in 0..names {
+            let name = format!("planted-{n}");
+            let at = format!("{name}.example.ts.net");
+            let place = Place {
+                turn: Some(100 + n),
+                ..Place::signed(&founding, &name, &[&at], 5)
+            };
+            places.0.insert(id(&name).to_string(), place);
+        }
+        places.0.get_mut(laptop.as_str()).unwrap().turn = Some(10_000);
+        let text = serde_json::to_string(&places).unwrap();
+        group.mini.sidecar.set_places(&text).unwrap();
+        let (store, _) = crate::test_support::store_with_profile();
+        let local = "127.0.0.1:0".parse().unwrap();
+        let server = crate::server::serve_fixed_household(store, dir.path(), local, None).unwrap();
+        let at = server.local_addr();
+        let nobody = [0; crate::auth::SECRET_BYTES];
+        let (ips, port) = (vec![at.ip()], at.port());
+        let link = PairingLink::new("m".into(), "d".into(), None, ips, port, &nobody).unwrap();
+        // What my-laptop said to a question put to its own address, and to one put
+        // to another name.
+        let (mut own, mut others) = (Vec::new(), BTreeMap::new());
+        let mut look = || {
+            relink::look(
+                &group.mini.sidecar,
+                &mut Turns::of(&group.mini.sidecar, &HeldRings::default()),
+                &hushall::SystemClock::new(),
+                &mut |at, body| {
+                    if at == MAC {
+                        return Err(SyncError::Unreachable);
+                    }
+                    let said = crate::client::ask_unlinked(&link, wire::RELINK_PATH, body);
+                    let word = said.as_ref().err().map(ToString::to_string);
+                    if at == LAPTOP {
+                        own.push(word);
+                    } else {
+                        *others.entry(word).or_insert(0) += 1;
+                    }
+                    said
+                },
+            )
+            .unwrap()
+        };
+        for _ in 0..3 {
+            look();
+        }
+        group.move_to_laptop(&code, &[&mini]);
+        assert!(look(), "{names}: linked");
+        assert!(own.iter().all(Option::is_none), "{names}: {own:?}");
+        assert!(own.len() >= 2, "{names}");
+        let refused = Some(SyncError::Unauthorized.to_string());
+        assert!(others.contains_key(&refused), "{names}");
+        assert_eq!(others.len(), 1, "{names}: {others:?}");
     }
 }

@@ -338,10 +338,22 @@ impl Shared {
 }
 
 /// What the listener remembers of who asked who is first.
-#[derive(Default)]
 struct Asks {
     replay: ReplayGuard,
+    /// Questions put to this computer's own addresses, by address and by asker.
     limit: household::relink::AskLimit,
+    /// Every question read, by address.
+    read: household::relink::AskLimit,
+}
+
+impl Default for Asks {
+    fn default() -> Self {
+        Self {
+            replay: ReplayGuard::default(),
+            limit: household::relink::AskLimit::default(),
+            read: household::relink::AskLimit::of(household::relink::MAX_READ_A_MINUTE),
+        }
+    }
 }
 
 fn supervise(shared: &Arc<Shared>) {
@@ -1143,7 +1155,9 @@ fn turned_away<R: Read>(
 }
 
 /// The answer to a device that asks who is first ([`household::relink`]).
-/// `here` is the address the question came in at.
+/// `here` is the address the question came in at. Only a question put to an
+/// address of this computer counts against what its asker may ask: many names
+/// that lead here use up none of it.
 fn who_is_first<R: Read>(
     shared: &Shared,
     (peer, here): (IpAddr, Option<IpAddr>),
@@ -1153,7 +1167,8 @@ fn who_is_first<R: Read>(
     now: i64,
 ) -> Reply {
     let may_ask = |who: &str| lock(&shared.asks).limit.admit(who, now);
-    if !may_ask(&peer.to_canonical().to_string()) {
+    let peer = peer.to_canonical().to_string();
+    if !lock(&shared.asks).read.admit(&peer, now) {
         return plain(429, "too_often");
     }
     let Some(sidecar) = shared.sidecar() else {
@@ -1169,6 +1184,12 @@ fn who_is_first<R: Read>(
     else {
         return unauthorized();
     };
+    match household::relink::is_put_here(&sidecar, here, &body) {
+        Ok(true) if may_ask(&peer) => {}
+        Ok(true) => return plain(429, "too_often"),
+        Ok(false) => return unauthorized(),
+        Err(_) => return plain(500, "state"),
+    }
     // By a memory of its own: these questions push no real request out of the
     // one that keeps a signed request from being sent twice.
     let mut fresh = |asker: &hushall::DeviceId, signature: &str, at: i64| {

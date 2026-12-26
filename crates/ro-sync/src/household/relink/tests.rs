@@ -57,7 +57,9 @@ impl Device {
     }
 
     fn places(&self) -> Places {
-        serde_json::from_str(&self.places).unwrap()
+        serde_json::from_str::<Places>(&self.places)
+            .unwrap()
+            .trusted()
     }
 
     /// Keeps the table `next`: every place of before is in it, as it was, and
@@ -383,6 +385,7 @@ fn a_search_for_a_code_has_a_ring_of_its_own() {
         };
         places.add(id(&format!("ring-{n}")).to_string(), place, false);
     }
+    let places = places.trusted();
     let clock = Ticking(Cell::new(0));
     let mut turns = Turns::default();
     let mut ask = |which| {
@@ -452,6 +455,7 @@ fn an_address_is_one_however_it_is_written() {
     }
     let place = Place {
         listen: HONEST[0].1.map(str::to_owned).to_vec(),
+        checked: Checked(true),
         ..Place::default()
     };
     assert_eq!(place.addresses(), HONEST[0].1[..ASKED_AT_MOST]);
@@ -462,6 +466,8 @@ fn an_address_is_one_however_it_is_written() {
 #[test]
 fn a_limit_holds_the_questions_of_ten_looks() {
     assert_eq!(ASKS_A_LOOK, 11);
+    // And what it reads at most is as much of a full table that names it alone.
+    assert_eq!(MAX_READ_A_MINUTE, 5_230);
     let mut limit = AskLimit::default();
     for n in 0..10 * ASKS_A_LOOK {
         assert!(limit.admit("my-mini", 5), "{n}");
@@ -478,6 +484,7 @@ fn the_first_computer_is_met_once_at_each_address() {
     let (laptop, studio) = (id("my-laptop"), id("my-studio"));
     let place = Place {
         listen: vec!["100.64.0.2".into(), "my-laptop.example.ts.net".into()],
+        checked: Checked(true),
         ..Place::default()
     };
     let mut turns = Turns::default();
@@ -515,6 +522,7 @@ fn a_look_cut_short_within_a_place_goes_on_with_its_other_addresses() {
         };
         places.add(id(name).to_string(), place, false);
     }
+    let places = places.trusted();
     let mut kept = String::from("{}");
     let mut asked = Vec::new();
     for _ in 0..7 {
@@ -551,4 +559,247 @@ fn the_first_computer_of_now_takes_a_place_with_no_admission() {
     let places = places.updated(&household, &id("my-mini"), 5);
     assert_eq!(places.0.len(), full + 1);
     assert_eq!(places.0[id("my-laptop").as_str()].listen, ["100.64.0.2"]);
+}
+
+/// A thief's branch is followed and its first computer answers slowly at three
+/// addresses, or never; ro is open for a short time only. One of two openings
+/// goes on round the ring, so a computer that knows of the move is heard within
+/// two openings for each address before it.
+#[test]
+fn short_openings_ask_the_ring_whatever_the_first_computer_does() {
+    const PLANTED: usize = 24;
+    let first = id("thief");
+    let three = |n: usize| {
+        vec![
+            format!("100.98.0.{n}"),
+            format!("fd7a:115c:a1e0::{n}"),
+            format!("planted-{n}.example.ts.net"),
+        ]
+    };
+    for (open, most) in [
+        (1, 50),
+        (5, 50),
+        (9, 50),
+        (15, 50),
+        (23, 25),
+        (25, 25),
+        (33, 17),
+        (60, 9),
+    ] {
+        let mut places = Places::default();
+        for n in 1..=PLANTED {
+            let place = Place {
+                listen: three(n)[..1].to_vec(),
+                since: Some(1_800_000_000),
+                ..Place::default()
+            };
+            places.add(id(&format!("ring-{n}")).to_string(), place, false);
+        }
+        let studio = Place {
+            listen: vec![HONEST[1].1[0].into()],
+            since: Some(1_800_000_000),
+            ..Place::default()
+        };
+        places.add(id("my-studio").to_string(), studio, false);
+        let places = places.trusted();
+        let slow = Place {
+            listen: three(200),
+            checked: Checked(true),
+            ..Place::default()
+        };
+        let mut kept = String::from("{}");
+        let mut met = BTreeSet::new();
+        let heard = (1..=1_000).find(|_| {
+            // ro starts anew each time.
+            let clock = Ticking(Cell::new(0));
+            let rings: Rings = serde_json::from_str(&kept).unwrap();
+            let mut turns = Turns::new(rings, |now| kept = serde_json::to_string(&now).unwrap());
+            let mut search = Search::new(&places, None, &mut turns, For::Look, &clock);
+            while clock.0.get() < open * 1_000 {
+                let link = search.meet(&first, &slow);
+                met.extend(link.clone());
+                let Some(address) = link.or_else(|| search.next(&clock)) else {
+                    assert!(!search.frees_link(), "the ring is not empty here");
+                    break;
+                };
+                if address == HONEST[1].1[0] {
+                    return true;
+                }
+                clock.0.set(clock.0.get() + 8_000);
+            }
+            false
+        });
+        let heard = heard.unwrap_or_else(|| panic!("{open} s: never heard"));
+        assert!(heard <= most, "{open} s: heard at opening {heard}");
+        // The question for a link goes on too: each of its addresses had one.
+        assert_eq!(met.len(), 3, "{open} s");
+    }
+}
+
+/// The names of the functions in `text` that take a parameter with a raw
+/// `Record` in it.
+fn takes_a_record(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    for item in text.split("fn ").skip(1) {
+        let Some(open) = item.find('(') else {
+            continue;
+        };
+        let mut depth = 0;
+        let end = item[open..].find(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth == 0
+        });
+        let params = &item[open..open + end.unwrap_or(0)];
+        let words = params.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+        if words.into_iter().any(|word| word == "Record") {
+            found.push(item[..open].split('<').next().unwrap());
+        }
+    }
+    found
+}
+
+/// There is one door for a record another device handed over. The compiler
+/// holds it, as the tables take [`Proven`] words alone; this holds that nobody
+/// adds a way beside it.
+#[test]
+fn no_table_or_decision_takes_a_record_that_was_not_checked() {
+    assert_eq!(
+        takes_a_record(
+            "fn a(x: &[Record]) {} fn b<T>(k: RecordKey, y: fn(u8)) {} fn c() -> Record"
+        ),
+        ["a"]
+    );
+    let sources = [
+        ("relink.rs", include_str!("../relink.rs"), vec!["proven"]),
+        ("phone.rs", include_str!("../phone.rs"), vec![]),
+        ("branch.rs", include_str!("../branch.rs"), vec![]),
+        ("known.rs", include_str!("../known.rs"), vec![]),
+        ("first.rs", include_str!("../first.rs"), vec![]),
+        ("household.rs", include_str!("../../household.rs"), vec![]),
+    ];
+    for (name, text, door) in sources {
+        // What follows holds tests alone.
+        let text = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+        assert_eq!(takes_a_record(text), door, "{name}");
+        // One place makes the check, and one alone writes where to ask.
+        let checks = text.matches("Proven::check(").count();
+        assert_eq!(checks, usize::from(name == "relink.rs"), "{name}");
+        assert_eq!(text.matches(".listen =").count(), 0, "{name}");
+        assert_eq!(text.matches("from_value::<Record>").count(), 0, "{name}");
+    }
+}
+
+fn word(name: &str, listen: &str, wall_ms: u64) -> Record {
+    let signer = hushall::testkit::signer(name);
+    signer.sign(
+        crate::auth::SCHEME.record_label,
+        hushall::testkit::root_of(&id("my-mac")).id(),
+        Key::Device(id(name), DeviceField::Listen),
+        json!([listen]),
+        at(wall_ms, 0, name),
+    )
+}
+
+/// A table that an older build kept, or a forged word got into: each place is
+/// checked again as the file is read. One without a word of its computer takes
+/// the one this device has among its records, and keeps its age and its turn;
+/// with none there it goes.
+#[test]
+fn a_table_is_checked_as_it_is_read() {
+    let root = hushall::testkit::root_of(&id("my-mac"));
+    let good = |listen: &str| {
+        let record = word("my-laptop", listen, 7);
+        json!({
+            "listen": [listen], "since": 5, "turn": 3, "said": [7, 0],
+            "word": {"value": record.value, "sig": record.sig},
+        })
+    };
+    let read = |place: &Value, kept: Option<Record>| {
+        let text = json!({ (id("my-laptop").to_string()): place }).to_string();
+        let places: Places = serde_json::from_str(&text).unwrap();
+        assert_eq!(places.0.values().next().unwrap().addresses(), [""; 0]);
+        let mut kept = kept.and_then(|record| proven(root.id(), record));
+        let mut checked = places.checked(&root, &mut |_| kept.take()).0;
+        checked.remove(id("my-laptop").as_str())
+    };
+    let own = good("100.64.0.2");
+    let mut forged = own.clone();
+    forged["word"]["value"] = json!(["100.64.9.9"]);
+    let mut pinned = own.clone();
+    pinned["said"] = json!([u64::MAX, u32::MAX]);
+    let mut old = own.clone();
+    old.as_object_mut().unwrap().remove("word");
+    // The addresses beside the word say nothing of their own.
+    let mut beside = own.clone();
+    beside["listen"] = json!(["100.64.9.9"]);
+    let newer = word("my-laptop", "100.64.0.7", 9);
+    let of_another = word("my-studio", "100.64.0.4", 9);
+    for (case, place, kept, expected) in [
+        ("its own word", &own, None, Some("100.64.0.2")),
+        (
+            "other addresses beside it",
+            &beside,
+            None,
+            Some("100.64.0.2"),
+        ),
+        ("changed", &forged, None, None),
+        ("a stamp nobody signed", &pinned, None, None),
+        ("no word", &old, None, None),
+        (
+            "no word, in the records",
+            &old,
+            Some(&newer),
+            Some("100.64.0.7"),
+        ),
+        (
+            "changed, in the records",
+            &pinned,
+            Some(&newer),
+            Some("100.64.0.7"),
+        ),
+        ("another computer's word", &old, Some(&of_another), None),
+    ] {
+        let place = read(place, kept.cloned());
+        let addresses = place.as_ref().map(Place::addresses);
+        assert_eq!(addresses, expected.map(|at| vec![at.to_owned()]), "{case}");
+        if let Some(place) = place {
+            assert_eq!((place.since, place.turn), (Some(5), Some(3)), "{case}");
+        }
+    }
+}
+
+/// A computer's word stamped more than a day ahead of this device's clock
+/// changes nothing yet: neither a place it has nor one it would get. The same
+/// word counts once the time has come nearer, and an older one never does.
+#[test]
+fn a_word_from_the_future_waits() {
+    const HOUR: u64 = 60 * 60 * 1_000;
+    let root = hushall::testkit::root_of(&id("my-mac"));
+    let own = id("my-mini");
+    let now = 1_800_000_000;
+    let now_ms = 1_800_000_000_000;
+    let mac = id("my-mac").to_string();
+    let told = |places: &Places, listen: &str, wall_ms, now| {
+        let said = passed_on(&root, vec![json!(word("my-mac", listen, wall_ms))]);
+        assert_eq!(said.len(), 1);
+        places.told(&root, &said, &own, now)
+    };
+    let nothing = Places::default();
+    assert_eq!(told(&nothing, "100.64.0.9", u64::MAX, now), nothing);
+    assert_eq!(
+        told(&nothing, "100.64.0.9", now_ms + 25 * HOUR, now),
+        nothing
+    );
+    let held = told(&nothing, "100.64.0.1", now_ms, now);
+    for (case, ahead, later, expected) in [
+        ("an hour ahead", HOUR, 0, "100.64.0.9"),
+        ("25 hours ahead", 25 * HOUR, 0, "100.64.0.1"),
+        ("the same two hours later", 25 * HOUR, 2, "100.64.0.9"),
+        ("the last there is", u64::MAX - now_ms, 0, "100.64.0.1"),
+    ] {
+        let after = told(&held, "100.64.0.9", now_ms + ahead, now + later * 3_600);
+        assert_eq!(after.0[&mac].listen, [expected], "{case}");
+        let again = told(&after, "100.64.0.8", now_ms - 1, now);
+        assert_eq!(again, after, "{case}: an older word");
+    }
 }

@@ -86,7 +86,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::id::KEY_ID_CHARS;
-use crate::sign::{signed_by, well_signed};
+use crate::sign::{well_signed, Proven};
 use crate::{DeviceId, Hlc, Learned, Root, Signer, Stamp, Thing, Trust};
 
 /// Bytes a record's value may take as JSON.
@@ -978,24 +978,22 @@ impl Household {
             } else if !in_its_time(&record, &root) {
                 Some(Refused::OtherTime)
             } else {
-                // The id is the key: a signature checks with no lookup.
-                match record.at.by.key() {
-                    None => Some(Refused::Unsigned),
-                    Some(key) if !signed_by(self.trust.label, root.id(), &record, &key) => {
-                        Some(Refused::Forged)
-                    }
-                    Some(_) => None,
-                }
+                None
             };
-            match refusal {
-                Some(why) => merged.refused.push((record, why)),
-                None => {
-                    known.insert(identity(&record));
-                    fresh.push(record);
+            if let Some(why) = refusal {
+                merged.refused.push((record, why));
+                continue;
+            }
+            // Last, as it costs the most.
+            match Proven::check(self.trust.label, root.id(), record) {
+                Ok(proven) => {
+                    known.insert(identity(proven.record()));
+                    fresh.push(proven);
                 }
+                Err(unproven) => merged.refused.push((*unproven.record, unproven.why)),
             }
         }
-        let watch: Vec<Identity> = fresh.iter().map(identity).collect();
+        let watch: Vec<Identity> = fresh.iter().map(|new| identity(new.record())).collect();
         self.settle(&root, fresh, &mut merged);
         let waiting: BTreeSet<Identity> = self.waiting.iter().map(identity).collect();
         merged.waiting = watch.iter().filter(|id| waiting.contains(id)).count();
@@ -1044,7 +1042,7 @@ impl Household {
 
     /// Works out again what is kept from what was kept, what waited and
     /// `fresh`, every one checked already.
-    fn settle(&mut self, root: &Root, fresh: Vec<Record>, merged: &mut Merged) {
+    fn settle(&mut self, root: &Root, fresh: Vec<Proven>, merged: &mut Merged) {
         let first = root.first();
         let before: BTreeMap<(Key, DeviceId), Record> = self
             .records()
@@ -1054,7 +1052,7 @@ impl Household {
             .into_values()
             .flat_map(BTreeMap::into_values)
             .chain(std::mem::take(&mut self.waiting))
-            .chain(fresh)
+            .chain(fresh.into_iter().map(Proven::into_record))
             // What was kept under another first computer, or in another
             // time of this one, may not count now.
             .filter(|record| {
@@ -2119,6 +2117,18 @@ impl Household {
             .unwrap_or_default();
         out.sort_by(|a, b| a.at.cmp(&b.at).then(a.sig.cmp(&b.sig)));
         out
+    }
+
+    /// [`Household::counted`], each as its writer's proven word: every record kept
+    /// here was checked on its way in.
+    pub fn proven(&self, key: &Key) -> Vec<Proven> {
+        let Some(root) = &self.trust.root else {
+            return Vec::new();
+        };
+        self.counted(key)
+            .into_iter()
+            .map(|record| Proven::kept(root.id(), record.clone()))
+            .collect()
     }
 
     /// The usual order of computers for `asker`'s own work: the newest that

@@ -64,7 +64,7 @@ pub use member::{
     MAX_PAGE_BYTES, MAX_PAGE_RECORDS, MAX_PEER_BYTES,
 };
 pub use root::{BadRoot, HouseholdId, Learned, NotMoved, Root, MAX_MOVES, MAX_ROOT_BYTES};
-pub use sign::{signing_input, PublicKey, Signer, Trust};
+pub use sign::{signing_input, Proven, PublicKey, Signer, Trust, Unproven};
 pub use stamp::{Hlc, Stamp};
 pub use store::Store;
 pub use transport::{Transport, TransportError};

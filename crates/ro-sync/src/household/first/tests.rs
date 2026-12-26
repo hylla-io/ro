@@ -17,6 +17,7 @@ use crate::sidecar::LinkState;
 use crate::wire;
 
 mod buried;
+mod passed_on;
 mod search;
 
 struct Fixed(Cell<u64>);
@@ -323,6 +324,7 @@ impl Group {
                 answered,
                 &self.clock,
                 &mut |at, body| self.ask(at, body),
+                &mut |_| (),
             );
             if let Some(link) = link {
                 phone.link = link;
@@ -966,17 +968,16 @@ fn planted(places: &Places, count: usize, since: i64, honest: &DeviceId) -> Plac
     for n in 0..count {
         let fake = hushall::testkit::id(&format!("fake-{n}"));
         let place = Place {
-            name: None,
             listen: vec![format!("100.65.{}.{}", n / 250, n % 250)],
             since: Some(since),
             turn: Some(100 + n as u64),
-            said: None,
+            ..Place::default()
         };
         places.0.insert(fake.to_string(), place);
     }
     // All of them have their turn before the honest one.
     places.0.get_mut(honest.as_str()).unwrap().turn = Some(10_000);
-    places
+    places.trusted()
 }
 
 /// The looks it takes until my-laptop is asked, when each question takes
@@ -1074,6 +1075,7 @@ fn a_look_asks_the_computers_known_for_long_and_then_goes_on_round_the_ring() {
     add("a week", Some(NOW - 7 * DAY));
     add("a month", Some(NOW - 30 * DAY));
     add("before times were kept", None);
+    let places = places.trusted();
     let clock = Slow(Cell::new(5));
     let mut turns = Turns::default();
     let mut look = || {
@@ -1134,9 +1136,14 @@ fn a_clock_that_is_off_is_set_right_on_the_way() {
     let mut kept = group.phone.kept.clone();
     let late = Fixed(Cell::new(NOW_MS - 600_000));
     let turns = &mut Turns::default();
-    let link = phone::look(&mut kept, turns, true, &late, &mut |at, body| {
-        group.ask(at, body)
-    });
+    let link = phone::look(
+        &mut kept,
+        turns,
+        true,
+        &late,
+        &mut |at, body| group.ask(at, body),
+        &mut |_| (),
+    );
     assert!(link.is_some());
     assert_eq!(kept.offset_secs, 600);
 }
@@ -1504,6 +1511,7 @@ fn a_typed_code_brings_a_captured_device_back() {
         true,
         &group.clock,
         &mut |at, body| group.ask(at, body),
+        &mut |_| (),
     );
     let split = Some(Split {
         followed: Some("my-laptop".into()),
@@ -1547,6 +1555,7 @@ fn a_typed_code_brings_a_captured_device_back() {
         false,
         &group.clock,
         &mut |at, body| group.ask(at, body),
+        &mut |_| (),
     );
     phone.link = link.expect("my-mac kept it all along");
     group.phone = phone;
@@ -1909,6 +1918,7 @@ fn a_replaced_code_chooses_no_branch() {
         true,
         &group.clock,
         &mut |at, body| group.ask(at, body),
+        &mut |_| (),
     );
     assert!(phone.kept.split().is_some());
     let chosen = phone::choose(

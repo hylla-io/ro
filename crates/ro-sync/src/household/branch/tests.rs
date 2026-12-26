@@ -52,3 +52,54 @@ fn a_device_keeps_a_few_other_branches_until_its_person_settles_them() {
     rivals.note(&on, &part);
     assert_eq!(rivals.against(&on).collect::<Vec<_>>(), [&part]);
 }
+
+/// What the first computer of another branch says of its place is kept beside
+/// that branch, its newest word alone, and goes when the branch goes on to
+/// another computer or its person settled it. No other computer's word is, nor
+/// one that somebody else signed.
+#[test]
+fn a_branch_keeps_where_its_first_computer_listens() {
+    let start = root_of(&id("my-mac"));
+    let code = owner(id("my-mac").as_str());
+    let held = moved(&start, &code, "my-laptop", "code 1");
+    let rival = moved(&start, &code, "my-studio", "code 2");
+    let says = |as_: &str, by: &str, listen: serde_json::Value, wall_ms| {
+        let at = hushall::testkit::at(wall_ms, 0, by);
+        let key = hushall::Key::Device(id(by), hushall::DeviceField::Listen);
+        let label = crate::auth::SCHEME.record_label;
+        let record = hushall::testkit::signer(as_).sign(label, start.id(), key, listen, at);
+        relink::passed_on(&start, vec![serde_json::json!(record)])
+    };
+    let one = |as_: &str, by: &str, at: &str, n| says(as_, by, serde_json::json!([at]), n);
+    let mut rivals = Rivals::default();
+    rivals.note(&held, &rival);
+    rivals.hear(&one("my-mini", "my-mini", "100.64.0.3", 5));
+    rivals.hear(&one("my-mini", "my-studio", "100.64.9.9", 9));
+    assert!(rivals.words_of(&rival).is_empty());
+    let newest = one("my-studio", "my-studio", "100.64.0.5", 7);
+    for words in [
+        one("my-studio", "my-studio", "100.64.0.4", 6),
+        newest.clone(),
+        one("my-studio", "my-studio", "100.64.0.4", 6),
+    ] {
+        rivals.hear(&words);
+    }
+    assert_eq!(rivals.words_of(&rival), newest);
+    // As long as a word may be: it fits, and is read back.
+    let most = serde_json::json!(vec!["x".repeat(251); relink::MAX_LISTEN - 1]);
+    let mut most = most.as_array().unwrap().clone();
+    most.push("100.64.0.6".into());
+    let long = says("my-studio", "my-studio", most.into(), u64::MAX);
+    rivals.hear(&long);
+    let text = serde_json::to_string(&rivals).unwrap();
+    assert!(text.len() <= MAX_RIVALS_BYTES / MAX_RIVALS);
+    let mut rivals: Rivals = serde_json::from_str(&text).unwrap();
+    assert_eq!(rivals.words_of(&rival), long);
+
+    let mut settled = rivals.clone();
+    settled.settle(&held);
+    assert!(settled.words_of(&rival).is_empty());
+    rivals.note(&held, &moved(&rival, &key("code 2"), "my-mini", "code 3"));
+    rivals.hear(&[]);
+    assert!(rivals.words_of(&rival).is_empty());
+}

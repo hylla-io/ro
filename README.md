@@ -50,7 +50,8 @@ of ro's tracking protection, and what ro does not stop.
   hide your IP address; use a VPN you trust if that matters. See the
   [protection page](https://ro.hylla.io/protection.html#rooms).
 - **Your own AI key.** Hylla offers no AI service in ro. AI features do
-  nothing until you add your own key, and you can change the prompts.
+  nothing until you add your own key, or the address of your own AI server.
+  You can change the prompts.
 
 ## Get ro
 

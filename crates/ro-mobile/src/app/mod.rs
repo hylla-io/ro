@@ -425,7 +425,9 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     let _ = shared.household.set(HouseholdService::open(&dir));
     if let Some(link) = link.as_ref() {
         let household = household_devices(&shared, link);
-        let moved = shared.household().and_then(HouseholdService::moved);
+        let moved = shared
+            .household()
+            .and_then(|service| service.moved(ro_sync::auth::now_unix()));
         let mut model = shared.model();
         model.sync.household = household;
         model.sync.moved = moved;

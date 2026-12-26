@@ -17,6 +17,7 @@ import type {
   SyncStanding,
   SyncStatus,
 } from "$shared/ipc/bindings";
+import * as notices from "$session/notice.svelte";
 import SyncPage from "../components/sections/SyncPage.svelte";
 
 const native = vi.hoisted(() => ({
@@ -105,6 +106,7 @@ const status = (overrides: Partial<SyncStatus> = {}): SyncStatus => ({
   no_first: false,
   moved_by_older: false,
   looks_for_first: false,
+  looks_long: false,
   first_answer: "settled",
   own_rooms: false,
   others: [other()],
@@ -260,9 +262,15 @@ test("Copy is ro's own, which stays on this Mac, and says when it goes", async (
 
 test("what to do about a stolen first computer is a list, in the order that counts", async () => {
   const steps: [string, ...string[]] = [
-    "First remove it from your Tailscale network.",
-    "Then make another of your Macs the first computer, with this code.",
-    "Then check on each of your devices that it names the new Mac as your first computer.",
+    "Remove it, and every device you do not know, from your Tailscale network.",
+    "Check that your other devices had this version of ro and listed each other before the theft. Link any other device again.",
+    "Take the newest code you saved. If you never pressed I saved it, the stolen computer can still hold the code: use Start over.",
+    "If anyone else saw one of your codes, a used one too, use Start over.",
+    "Choose a Mac that was linked before the theft. Keep it on.",
+    "Set the clock right on each device.",
+    "Make that Mac the first computer with the code. Keep only devices you know, and save the new code.",
+    "Open ro on each other device and leave it open. If it shows two first computers, type the new code there.",
+    "Check that each device names the new Mac and is linked to it. If one is not after a day, unlink it and link it again.",
   ];
   const listed = (dialog: ReturnType<typeof codeDialog>) =>
     dialog
@@ -627,6 +635,30 @@ test("two first computers are said politely, and the typed code chooses", async 
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(native.choose.mock.calls).toEqual([[TYPED], [TYPED]]);
   await expect.element(page.getByText(text)).not.toBeInTheDocument();
+});
+
+test("a computer that looks takes the code again, and looks again at once", async () => {
+  native.status.mockResolvedValue(member({ looks_for_first: true }));
+  native.choose.mockResolvedValueOnce({ kind: "looking" });
+  await render(SyncPage);
+  const open = page.getByRole("button", { name: "Type the code" });
+  await expect.element(open).toBeVisible();
+  (open.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog", { name: "Look for your first computer again" });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      "Type your current recovery code. This computer then looks for your first computer again at once.",
+    );
+  await dialog.getByRole("textbox", { name: "Your current recovery code" }).fill(TYPED);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.choose.mock.calls).toEqual([[TYPED]]);
+  expect(notices.notice()?.text).toBe(
+    "This computer looks for your first computer again now. Leave ro open until it is linked.",
+  );
+  await expect.element(open).toHaveFocus();
 });
 
 test("the new code shows before the move, which happens on I saved it", async () => {

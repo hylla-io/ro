@@ -4731,7 +4731,9 @@ export type SyncSplitDone =
 /**  This computer goes by the other one now, and links to it by itself. */
 { kind: "switched" } |
 /**  The code is of the one it goes by already. */
-{ kind: "kept" } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
+{ kind: "kept" } |
+/**  The same, and it has no link to that one yet: it looks again now. */
+{ kind: "looking" } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
 
 /**  One device as the person says whether it stays. */
 export type SyncStanding = {
@@ -4815,6 +4817,8 @@ export type SyncStatus = {
 	 *  this one looks for it. It sends the one it is linked to nothing more.
 	 */
 	looks_for_first: boolean,
+	/**  It looks for it for more than a day. */
+	looks_long: boolean,
 	/**  Whether this computer heard from its first computer since it joined. */
 	first_answer: SyncFirstAnswer,
 	/**

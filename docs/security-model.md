@@ -1430,6 +1430,9 @@ an introduction), and a 401 comes before any state is touched.
   is left behind on a device once the person typed their own current code there, and a
   computer that has their branch answered. It does not
   help when the thief holds the newest code of the only branch: then Start over is the way.
+  Type the current code again while the device still looks for that computer, and it looks again
+  at once: "This computer looks for your first computer again now. Leave ro open until it is
+  linked." It goes on where the last look stopped, so typing often loses no ground.
   After a move only what the new first computer writes about who belongs counts. It signs
   an admission for each device its person ticked and a removal for the others and for the
   old first computer. Nothing the old one signs changes anything on a device that has the
@@ -1465,13 +1468,40 @@ an introduction), and a 401 comes before any state is touched.
   out: the group's by a signed removal, one linked here only by dropping its link. A thief
   who added a device more than a week before, under a name of its own, is not flagged: the
   person must know their devices.
-- *If your first computer is stolen:*
-  1. Remove it from your Tailscale network first, and every device there that you do not
-     know. They can then reach none of your devices.
-  2. On another Mac of the group, use "Make this the first computer" with the recovery
-     code. Tick only devices you know, and save the new code.
-  3. Check on each device that it names the new Mac as your first computer. If one does not
-     after a day with ro open and both on, link it again.
+- *If your first computer is stolen*
+
+  You can rely on the recovery code when you can follow each of these steps.
+
+  1. Remove the stolen computer from your Tailscale network. Remove every device there that
+     you do not know. They can then reach none of your devices.
+  2. Think back to before the theft. Each of your other devices must have had this version of
+     ro, and must have listed the others, while the first computer was still in your hands. A
+     device that did not may never find the new first computer. Link that device again after
+     step 7.
+  3. Take the newest code you saved. If you never pressed "I saved it", the stolen computer can
+     still hold the code. Then use Start over, and link your devices again.
+  4. Ask yourself who saw any of your codes, used ones too. If anyone else did, use Start over.
+  5. Choose a Mac that was linked before the theft. Keep it on and connected to Tailscale until
+     every device is linked to it.
+  6. Set the clock right on each device. It must be right to within a day.
+  7. On that Mac, press "Make this the first computer" and type the code. Tick only devices you
+     know. Save the new code, then press "I saved it".
+  8. Open ro on each other device, with the new Mac and your other computers on. Leave it open.
+     If a device shows two first computers, type the new code there.
+  9. Check that each device names the new Mac and is linked to it. If one is not after a day with
+     both on, unlink it and link it again. Start over unlinks it.
+- *Before that: update while the first computer is in your hands.* A build from before kept no
+  signed record with the place of a computer. At the update, a place with no such record on this
+  device goes. It comes back at the next exchange with an honest first computer. If a thief
+  holds the first computer at that time, it may never come back, and the device may not find a
+  new first computer there. So update every device while the first computer is in your hands.
+  Then check that each device still lists the others.
+- *Clocks.* A device whose clock is more than a day behind takes no new place until its clock is
+  right. It can learn who is first, but it does not link to a computer it has no place of. Once
+  the clock is right, it goes on at its next look.
+- *Leave ro open.* Leave ro open while a device looks for the new first computer. Each opening
+  goes on where the last one stopped, but very short openings against a full table can take
+  thousands of openings.
 - *After the first computer changed, nobody links again.* A kept device holds a link to the
   old first computer only. It keeps where each computer of the group said it listens
   (`device/<id>/listen`, tailnet addresses and a MagicDNS name), and asks them who is
@@ -1518,7 +1548,9 @@ an introduction), and a 401 comes before any state is touched.
   your first computer now. This computer is looking for it and links to it by itself when both
   are on.", and asks my-laptop for a link at the start of every look, before any other question.
   The one exception: when the look before was cut short at that question, the ring (below) goes
-  first. A phone keeps the news of a move the moment it hears it, not at the end of the look.
+  first. After more than a day it adds: "Still looking after a day. Unlink this device and link it
+  again on my-laptop. Start over unlinks it." Since when it looks is kept on this device alone.
+  A phone keeps the news of a move the moment it hears it, not at the end of the look.
 
   A stolen first computer writes who belongs, so it can add any number of computers that answer
   slowly or never and that give any address, also an honest computer's. It can let them leave,
@@ -1539,17 +1571,18 @@ an introduction), and a 401 comes before any state is touched.
     computer answers after it stood for seven days by this device's clock, or after the person
     typed the current code on this device (then the places of devices that do not stand under it
     go, but for computers that were first and up to 16 known here longest, for more than a
-    week); and with the whole table, when this device leaves, joins another group or starts
-    over.
+    week); when a typed code needs its room (below); and with the whole table, when this device
+    leaves, joins another group or starts over.
   - *A bounded table.* It holds 512 places, 65 of them kept free for computers that the chain of
     moves names, now or before. Such a computer gets a place when a computer that knows of the move
     hands over the moves and that computer's own signed record of where it listens. When the move
     is on another branch than the one this device follows, only that record is kept, beside the
-    branch, and the place comes when the person types the code of that branch here. Then, when some
-    of those 65 are taken, the places of computers that only the branch left behind named as first
-    go, but for the up to 16 known here longest, for more than a week. A new place that does not fit
-    is not taken; none goes for it. An honest group never fills it. Nothing on the screen says
-    that it is full. A computer that a thief adds shows in the list of devices only until it
+    branch, and the place comes when the person types the code of that branch here. Then each first
+    computer of that branch gets room. Only when the table has none left do places go for it, and
+    only as many as it needs: first of computers that only the branch left behind named as first,
+    then of others, the one learned last before the rest. The up to 16 known here longest, for more
+    than a week, stay. No other new place takes one away: if it does not fit, it is not taken. An
+    honest group never fills it. Nothing on the screen says that it is full. A computer that a thief adds shows in the list of devices only until it
     leaves, and that can be a minute.
   - *Round and round.* One look first asks the first computer it knows of for a link, unless it
     has a good one. Then it asks the addresses of the computers known here for seven days or more, the
@@ -1597,7 +1630,7 @@ an introduction), and a 401 comes before any state is touched.
   Property tests hold this against a thief who writes any record it can sign, at any stamp, in
   any order, with any address in it, whose computers take any time, and with restarts at any
   point (`crates/ro-sync/src/household/relink/tests.rs`; the whole exchange, also over the real
-  listener, in `crates/ro-sync/src/household/first/tests/buried.rs` and `search.rs`).
+  listener, in `crates/ro-sync/src/household/first/tests/buried.rs`, `search.rs` and `typed.rs`).
 - *A first computer proves itself first.* A member sends rooms, tabs and history only to a
   computer that is first as far as it knows and whose last household exchange was good. A
   phone looks for the first computer before anything else when a look is due, then runs that

@@ -62,6 +62,7 @@
 //! look that was cut short puts fewer; of two such looks at least one puts a
 //! question on the ring, whatever the first computer does.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard};
@@ -124,6 +125,10 @@ const AHEAD_AT_MOST_MS: u64 = 24 * 60 * 60 * 1000;
 /// Bytes the value of a `listen` record takes at most to be a place: what
 /// [`MAX_LISTEN`] names take, more than any computer says ([`listen_words`]).
 pub(crate) const MAX_WORD_BYTES: usize = MAX_LISTEN * 256;
+/// How long a device looks for a first computer it knows of, in seconds,
+/// before it tells its person what else to do: a day. While both are on, the
+/// ring goes round in less ([`LOOKS_AT_MOST`]).
+const LOOKING_LONG_SECS: i64 = 24 * 60 * 60;
 /// A second question to one computer, by its clock, only when the first was
 /// answered this soon: one that lies about its clock costs no more time.
 const ASK_AGAIN_WITHIN: Duration = Duration::from_secs(2);
@@ -258,7 +263,7 @@ impl Place {
 }
 
 /// How long this device knows the first computer of now as the first
-/// ([`Places::noted`]).
+/// ([`Places::noted`]), or looks for it ([`Self::looking`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FirstSince {
     /// Its time as the first ([`Root::run`]).
@@ -266,6 +271,26 @@ pub struct FirstSince {
     /// Since when, by this device's clock in Unix seconds. The least there is
     /// once this device's person typed the code that is that branch's now.
     at: i64,
+}
+
+impl FirstSince {
+    /// Since when this device looks for the first computer of `root`, after
+    /// `before` was kept. Another first computer starts it anew, and a clock
+    /// that was set back does not make it longer.
+    pub(crate) fn looking(before: Option<Self>, root: &Root, now: i64) -> Self {
+        let at = before
+            .filter(|before| before.run == root.run())
+            .map_or(now, |before| before.at.min(now));
+        Self {
+            run: root.run().to_owned(),
+            at,
+        }
+    }
+
+    /// Whether that is more than a day at `now`.
+    pub(crate) fn is_long(&self, now: i64) -> bool {
+        now.saturating_sub(self.at) > LOOKING_LONG_SECS
+    }
 }
 
 /// Which places a move ended, as a device keeps it beside them.
@@ -332,8 +357,9 @@ impl Tenure {
 /// from the records, which the first computer writes: this table only this
 /// device changes. A place goes only when this device's person removes that
 /// computer here, when a *new* first computer answered that stood for a week
-/// or whose code the person typed here ([`Self::noted`]), or with the whole
-/// table, when this device leaves its group or starts over.
+/// or whose code the person typed here ([`Self::noted`]), when the person typed
+/// a code and a first computer of its branch had no room ([`Self::followed`]),
+/// or with the whole table, when this device leaves its group or starts over.
 ///
 /// A place rests on the computer's own signed word, which is kept with it. Every
 /// way in takes a [`Proven`] one, and a table that was read from a file is
@@ -485,19 +511,33 @@ impl Places {
     }
 
     /// This device's person typed the code of now of `root`, which parts from
-    /// `left`, the branch followed until now. The places kept free for first
-    /// computers are for those of `root`: when some are taken, those only
-    /// `left` names give them back. But the few known longest stay, as through a
-    /// move ([`Self::noted`]): a thief's branch may have named one of them.
-    pub(crate) fn followed(&self, left: &Root, root: &Root, now: i64) -> Self {
-        let mut places = self.clone();
-        if places.0.len() > MAX_PLACES - FOR_FIRSTS {
-            let longest = places.known_longest(now);
-            places.0.retain(|text, _| {
-                longest.contains(text)
-                    || DeviceId::new(text.as_str())
-                        .is_ok_and(|id| root.was_first(&id) || !left.was_first(&id))
-            });
+    /// `left`, the branch followed until now. Each first computer of `root` but
+    /// `own` gets room. A place goes only for one that has none, and no more than
+    /// that: any of them may be the one computer that can say where the first
+    /// one is, and one search does not reach them all. Those only `left` names
+    /// as first go before the others, the newest turn first. The few known
+    /// longest stay, as through a move ([`Self::noted`]).
+    pub(crate) fn followed(&self, left: &Root, root: &Root, own: &DeviceId, now: i64) -> Self {
+        let mut places = self.clone().numbered();
+        let placeless: BTreeSet<&DeviceId> = root
+            .firsts()
+            .filter(|first| *first != own && !places.0.contains_key(first.as_str()))
+            .collect();
+        let needed = (places.0.len() + placeless.len()).saturating_sub(MAX_PLACES);
+        if needed == 0 {
+            return places;
+        }
+        let names = |root: &Root, id: &str| root.firsts().any(|first| first.as_str() == id);
+        let longest = places.known_longest(now);
+        let mut may_go: Vec<_> = places
+            .0
+            .iter()
+            .filter(|(id, _)| !longest.contains(*id) && !names(root, id))
+            .map(|(id, place)| (!names(left, id), Reverse(place.turn), id.clone()))
+            .collect();
+        may_go.sort();
+        for (_, _, id) in may_go.into_iter().take(needed) {
+            places.0.remove(&id);
         }
         places
     }
@@ -657,7 +697,7 @@ impl Places {
         now: i64,
     ) -> Result<(), SidecarError> {
         Self::read(sidecar)
-            .followed(left, root, now)
+            .followed(left, root, own, now)
             .told(root, words, own, now)
             .keep(sidecar)?;
         let mut tenure = Tenure::read(sidecar)?;
@@ -2005,6 +2045,32 @@ pub fn looks_for_first(sidecar: &Sidecar) -> Result<bool, HouseholdError> {
         }
     }
     Ok(false)
+}
+
+/// Whether this computer looks for its group's first computer
+/// ([`looks_for_first`]) for more than a day by now. Keeps since when it
+/// looks, so ask it at each round.
+pub fn looks_long(sidecar: &Sidecar, now: i64) -> Result<bool, HouseholdError> {
+    let before = sidecar.looking()?;
+    let root = sidecar.household_root()?;
+    let since = match root.filter(|_| looks_for_first(sidecar).unwrap_or(false)) {
+        Some(root) => {
+            let held = before
+                .as_deref()
+                .and_then(|text| serde_json::from_str(text).ok());
+            Some(FirstSince::looking(held, &root, now))
+        }
+        None => None,
+    };
+    let text = since
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|_| HouseholdError::Unreadable)?;
+    if text != before {
+        sidecar.set_looking(text.as_deref())?;
+    }
+    Ok(since.is_some_and(|since| since.is_long(now)))
 }
 
 /// Whether devices that hold no link to this computer may ask it: it became

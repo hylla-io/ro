@@ -9,15 +9,23 @@
 
   let {
     open = $bindable(false),
+    title,
     text,
     onchosen,
   }: {
     open?: boolean;
-    /** Which two computers say they are first. */
+    title: string;
+    /** Which two computers say they are first, or what typing the code does. */
     text: string;
     /** The code is of one of them: what that did, in words. */
     onchosen: (said: string) => void;
   } = $props();
+
+  const SAID = {
+    switched: () => m.sync_split_switched(),
+    kept: () => m.sync_split_kept(),
+    looking: () => m.sync_looking_again(),
+  };
 
   // The code opens the whole group: it goes with the dialog.
   let typed = $state("");
@@ -44,9 +52,9 @@
       .syncSplitChoose(typed)
       .catch((): SyncSplitDone => ({ kind: "failed" }));
     busy = false;
-    if (result.kind === "switched" || result.kind === "kept") {
+    if (result.kind !== "refused" && result.kind !== "failed") {
       open = false;
-      onchosen(result.kind === "switched" ? m.sync_split_switched() : m.sync_split_kept());
+      onchosen(SAID[result.kind]());
       return;
     }
     error = result.kind === "refused" ? refusalWords(result.reason) : m.sync_move_check_failed();
@@ -62,7 +70,7 @@
       if (next || !busy) open = next;
     }
   }
-  title={m.sync_split_title()}
+  {title}
   description={text}
   width={520}
 >

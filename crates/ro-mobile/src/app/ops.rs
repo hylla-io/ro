@@ -680,11 +680,11 @@ pub(crate) fn choose_first(app: &AppHandle, code: String) -> Reply<FirstChoice> 
     {
         let mut model = shared.model();
         model.sync.split = service.split();
-        model.sync.moved = service.moved();
+        model.sync.moved = service.moved(ro_sync::auth::now_unix());
         model.sync.group_changed = service.group_changed();
     }
     emit_state(app);
-    if chosen == FirstChoice::Switched {
+    if matches!(chosen, FirstChoice::Switched | FirstChoice::Looking) {
         shared.sync.trigger(Trigger::Manual);
     }
     Ok(chosen)

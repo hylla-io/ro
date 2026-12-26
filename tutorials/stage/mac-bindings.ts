@@ -33,7 +33,7 @@ const status = (): SyncStatus => ({
   careful_deletes: false,
   // A Mac takes devices.
   hosts: true,
-  no_first: false, moved_by_older: false, looks_for_first: false, first_answer: "settled",
+  no_first: false, moved_by_older: false, looks_for_first: false, looks_long: false, first_answer: "settled",
   own_rooms: false,
   leaving: false,
   group_full: false,

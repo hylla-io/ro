@@ -7,13 +7,23 @@
   import { spokenName } from "../model/names";
 
   // Two computers say they are first: the person types the recovery code of
-  // now, and this device goes by the computer it belongs to.
+  // now, and this device goes by the computer it belongs to. While this device
+  // looks for the first computer, typing that code has it look again at once.
   let { app }: { app: MobileController } = $props();
 
   const uid = $props.id();
   const kind = $derived(app.state.device === "iPad" ? "iPad" : "iPhone");
   const split = $derived(app.state.sync.split ?? null);
+  const moved = $derived(app.state.sync.moved ?? null);
+  const looks = $derived(!split && !!moved && !moved.out);
+  /** It looks for more than a day: what else the person can do. */
+  const long = $derived(
+    looks && moved?.long
+      ? copy.lookingLong(kind, moved.name ? spokenName(moved.name, app.state.sync.household) : null)
+      : null,
+  );
   const text = $derived.by(() => {
+    if (looks) return copy.lookAgainHow(kind);
     const { followed, other } = split ?? {};
     return followed && other
       ? copy.twoFirst(
@@ -27,6 +37,11 @@
   let asking = $state(false);
   let busy = $state(false);
   let problem = $state<string | null>(null);
+  const done = {
+    switched: () => copy.firstSwitched(kind),
+    kept: () => copy.firstKept(kind),
+    looking: () => copy.looksAgain(kind),
+  };
   let said = $state<{ text: string; at: number } | null>(null);
   let field = $state<HTMLTextAreaElement | undefined>();
   let openButton = $state<HTMLButtonElement | undefined>();
@@ -54,22 +69,23 @@
     if (busy || !typed.trim()) return;
     busy = true;
     problem = null;
-    const done = await app.chooseFirst(typed);
+    const result = await app.chooseFirst(typed);
     busy = false;
-    if (done === "switched" || done === "kept") {
+    if (result === "switched" || result === "kept" || result === "looking") {
       await close();
-      say(done === "switched" ? copy.firstSwitched(kind) : copy.firstKept(kind));
+      say(done[result]());
       return;
     }
-    problem = copy.codeProblem[done];
+    problem = copy.codeProblem[result];
     say(problem);
     field?.focus();
   }
 </script>
 
-{#if split}
+{#if split || looks}
   <div class="row choose">
-    <p id={`${uid}-two`} role="status">{text}</p>
+    {#if long}<p role="status">{long}</p>{/if}
+    <p id={`${uid}-two`} role={split ? "status" : undefined}>{text}</p>
     {#if asking}
       <form
         onsubmit={(event) => {

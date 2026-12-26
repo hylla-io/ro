@@ -19,6 +19,7 @@ use crate::wire;
 mod buried;
 mod passed_on;
 mod search;
+mod typed;
 
 struct Fixed(Cell<u64>);
 

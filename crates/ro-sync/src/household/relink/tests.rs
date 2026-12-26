@@ -437,6 +437,90 @@ fn a_full_table_has_room_for_a_first_computer() {
     assert!(places.0.contains_key("000"));
 }
 
+/// The branch of my-mac and then each of `names`, all with one code each.
+fn chain(names: &[String]) -> Root {
+    use hushall::testkit::{key, public};
+    let founding = Root::found(id("my-mac"), public("code"));
+    let moves = names.iter().enumerate();
+    let (root, _) = moves.fold((founding, key("code")), |(root, code), (n, name)| {
+        let next = key(&format!("code {n} of {}", names[0]));
+        (root.move_to(&code, &id(name), &next).unwrap(), next)
+    });
+    root
+}
+
+/// Typing a code takes out places only when a first computer of its branch has
+/// no room, and no more than that takes: those that only the branch left behind
+/// names go first, the one learned last before the others. The few known longest
+/// and the first computers of the typed branch stay.
+#[test]
+fn a_typed_code_takes_out_only_the_places_it_needs() {
+    let now = 90 * WEEK;
+    let named = |what: &str, count: usize| -> Vec<String> {
+        (0..count).map(|n| format!("{what} {n}")).collect()
+    };
+    let theirs = named("theirs", 64);
+    let left = chain(&theirs);
+    // Places of others, how many first computers of the branch left behind have
+    // one, those of the typed branch that have none, and which places go.
+    let rows: [(usize, usize, usize, &[&str]); 7] = [
+        (447, 10, 3, &[]),
+        (447, 61, 3, &[]),
+        (447, 62, 3, &["theirs 61"]),
+        (447, 64, 1, &["theirs 63"]),
+        (447, 64, 3, &["theirs 61", "theirs 62", "theirs 63"]),
+        // Nobody else is left to go.
+        (511, 0, 2, &["other 509", "other 510"]),
+        (510, 1, 3, &["theirs 0", "other 509", "other 508"]),
+    ];
+    for (others, firsts, missing, gone) in rows {
+        let case = format!("{others} others, {firsts} of theirs, {missing} missing");
+        let mut places = Places::default();
+        let known = named("other", others)
+            .into_iter()
+            .chain(theirs[..firsts].iter().cloned());
+        for (n, name) in std::iter::once("my-mac".to_owned())
+            .chain(known)
+            .enumerate()
+        {
+            let place = Place {
+                since: Some(now),
+                turn: Some(n as u64 + 1),
+                ..Place::default()
+            };
+            places.0.insert(id(&name).to_string(), place);
+        }
+        let mine = named("mine", missing);
+        // This device itself was first once: it needs no place.
+        let own = id("my-mini");
+        let root = chain(&[mine.clone(), vec!["my-mini".into()]].concat());
+        let after = places.followed(&left, &root, &own, now);
+        let went: BTreeSet<&String> = places
+            .0
+            .keys()
+            .filter(|id| !after.0.contains_key(*id))
+            .collect();
+        let expected: Vec<String> = gone.iter().map(|name| id(name).to_string()).collect();
+        assert_eq!(went, expected.iter().collect(), "{case}");
+        // All of them fit now.
+        let mut full = after.clone();
+        for name in &mine {
+            full.add(id(name).to_string(), Place::default(), true);
+            assert!(full.0.contains_key(id(name).as_str()), "{case}: {name}");
+        }
+
+        // Known for long, one of those that would go stays.
+        if let Some(last) = gone.last() {
+            let last = id(last).to_string();
+            let mut places = places.clone();
+            places.0.get_mut(&last).unwrap().since = Some(0);
+            let after = places.followed(&left, &root, &own, now);
+            assert!(after.0.contains_key(&last), "{case}: known longest");
+            assert_eq!(after.0.len(), MAX_PLACES - missing, "{case}");
+        }
+    }
+}
+
 /// Each address is written the one way, so no spelling of it is asked twice;
 /// at most one of each kind is asked, and none off the tailnet is kept.
 #[test]

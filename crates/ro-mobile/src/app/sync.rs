@@ -190,7 +190,7 @@ pub(crate) fn run(
     let household = super::household_devices(&shared, paired);
     let moved = shared
         .household()
-        .and_then(crate::household_sync::HouseholdService::moved);
+        .and_then(|service| service.moved(ro_sync::auth::now_unix()));
     let group_changed = shared
         .household()
         .is_some_and(crate::household_sync::HouseholdService::group_changed);

@@ -209,6 +209,12 @@ export const copy = {
     first
       ? `${first} is your first computer now. This ${kind} is looking for it and pairs with it by itself when both are on.`
       : `Another computer is your first computer now. This ${kind} is looking for it and pairs with it by itself when both are on.`,
+  /** It looks for more than a day: what else the person can do. */
+  lookingLong: (kind: string, first: string | null) =>
+    `Still looking after a day. Unlink this ${kind} and link it again on ${first ?? "your first computer"}. Start over unlinks it.`,
+  /** What typing the code does while this device looks. */
+  lookAgainHow: (kind: string) =>
+    `Type your current recovery code. This ${kind} then looks for your first computer again at once.`,
   /** The Mac answers, but would not take part in the group's exchange. */
   unproven: (kind: string, mac: string | null) =>
     `${mac ?? "Your Mac"} did not prove that it is still your first computer. This ${kind} sends it no history, tabs or rooms until it does.`,
@@ -222,6 +228,8 @@ export const copy = {
     `This ${kind} goes by the other first computer now. It pairs with it by itself when both are on.`,
   firstKept: (kind: string) =>
     `This ${kind} goes by that first computer already. The warning is gone.`,
+  looksAgain: (kind: string) =>
+    `This ${kind} looks for your first computer again now. Leave ro open until it is paired.`,
   codeProblem: {
     character: "This has a letter or sign that is in no recovery code. Check it and try again.",
     length: "This is too short or too long. A recovery code has 56 letters and digits.",

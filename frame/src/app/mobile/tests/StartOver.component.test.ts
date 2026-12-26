@@ -113,6 +113,45 @@ test("two first computers are said, and the typed code chooses one", async () =>
   expect(document.documentElement.outerHTML).not.toContain("made-up-code");
 });
 
+test("a phone that looks takes the code again, and says what else to do after a day", async () => {
+  const hint =
+    "Still looking after a day. Unlink this iPhone and link it again on my-laptop. Start over unlinks it.";
+  await phone({ moved: { name: "my-laptop", out: false } });
+  const open = page.getByRole("button", { name: copy.typeCode });
+  await expect.element(open).toBeVisible();
+  await expect.element(page.getByText(/^Still looking/u)).not.toBeInTheDocument();
+  dispose?.();
+  document.body.replaceChildren();
+
+  await phone({ moved: { name: "my-laptop", out: false, long: true } });
+  await expect.element(page.getByText(copy.firstMoved("iPhone", "my-laptop"))).toBeVisible();
+  await expect.element(page.getByText(hint)).toBeVisible();
+  await expect.element(page.getByText(hint)).toHaveAttribute("role", "status");
+  expect((open.element() as HTMLElement).offsetHeight).toBeGreaterThanOrEqual(44);
+  (open.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const field = page.getByRole("textbox", { name: copy.recoveryCode });
+  await expect.element(field).toHaveFocus();
+  await expect
+    .element(field)
+    .toHaveAccessibleDescription(
+      "Type your current recovery code. This iPhone then looks for your first computer again at once.",
+    );
+  await field.fill("made-up-code");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(
+      page.getByText(
+        "This iPhone looks for your first computer again now. Leave ro open until it is paired.",
+      ),
+    )
+    .toBeInTheDocument();
+  await expect.element(open).toHaveFocus();
+  // It lasts: the hint stands until the phone is linked.
+  await expect.element(page.getByText(hint)).toBeVisible();
+  expect(document.documentElement.outerHTML).not.toContain("made-up-code");
+});
+
 test("without a group change the status says how sync stands", async () => {
   await phone();
   await expect.element(page.getByText(/^Last synced/u)).toBeVisible();

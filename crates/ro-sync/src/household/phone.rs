@@ -72,6 +72,10 @@ pub struct PhoneHousehold {
     /// Since when this phone knows the first computer of now as the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub places_first: Option<relink::FirstSince>,
+    /// Since when this phone looks for the first computer of now; None while it
+    /// does not ([`Self::looks_long`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looking: Option<relink::FirstSince>,
     /// This phone was a member of the group once. A phone linked only to a
     /// computer that is not the first never was: who is first does not
     /// change where it syncs.
@@ -299,6 +303,29 @@ impl PhoneHousehold {
                 .and_then(|device| device.shown_name().map(str::to_owned))
                 .or_else(|| self.places.name_of(root.first()))
         })
+    }
+
+    /// Whether this phone looks for the first computer ([`must_look`]) for more
+    /// than a day at `now`.
+    pub fn looks_long(&self, now: i64) -> bool {
+        let looking = self.looking.clone().filter(|_| must_look(self));
+        self.root
+            .as_ref()
+            .zip(looking)
+            .is_some_and(|(root, since)| {
+                relink::FirstSince::looking(Some(since), root, now).is_long(now)
+            })
+    }
+
+    /// Keeps since when it looks; whether that changed.
+    fn note_looking(&mut self, now: i64) -> bool {
+        let before = self.looking.take();
+        self.looking = self
+            .root
+            .as_ref()
+            .filter(|_| must_look(self))
+            .map(|root| relink::FirstSince::looking(before.clone(), root, now));
+        self.looking != before
     }
 
     /// Whether this phone heard of two computers that say they are first.
@@ -707,6 +734,10 @@ pub fn look(
     let own = signer.id().clone();
     kept.root.as_ref().filter(|_| kept.joined)?;
     kept.check_places();
+    // Before the first question: iOS may end the app in the middle of it.
+    if kept.note_looking(clock_secs(clock)) {
+        keep(kept);
+    }
     let called = kept.keeper.clone().filter(|_| skips_own);
     let asked = Search::new(
         &kept.places,
@@ -721,9 +752,15 @@ pub fn look(
         kept: &mut *kept,
         keep,
     };
-    let (computer, link, offset_secs) = relink::search(&mut this, &signer, asked, clock, send)
+    let found = relink::search(&mut this, &signer, asked, clock, send)
         .ok()
-        .flatten()?;
+        .flatten();
+    if found.is_none() {
+        // It may have heard of a move just now.
+        kept.note_looking(clock_secs(clock));
+    }
+    let (computer, link, offset_secs) = found?;
+    kept.looking = None;
     kept.keeper = Some(computer.to_string());
     kept.offset_secs = offset_secs;
     kept.peer = None;
@@ -732,8 +769,9 @@ pub fn look(
 
 /// This phone's person types the code of now to say which of two first
 /// computers is theirs ([`super::branch`]). The code signs nothing and is not
-/// kept: a phone never becomes first. After [`Chosen::Switched`] the caller
-/// looks for that branch's first computer ([`look`]).
+/// kept: a phone never becomes first. After [`Chosen::Switched`] and
+/// [`Chosen::Looking`] the caller looks for that branch's first computer
+/// ([`look`]).
 pub fn choose(
     kept: &mut PhoneHousehold,
     typed: &str,
@@ -769,13 +807,17 @@ pub fn choose(
     tenure.typed(&root);
     kept.keep_tenure(tenure);
     let now = clock_secs(clock);
-    kept.places = kept
-        .places
-        .followed(&held, &root, now)
-        .told(&root, &words, signer.id(), now);
+    kept.places =
+        kept.places
+            .followed(&held, &root, signer.id(), now)
+            .told(&root, &words, signer.id(), now);
     if chosen == Chosen::Kept {
         kept.rivals.settle(&held);
-        return chosen;
+        return if must_look(kept) {
+            Chosen::Looking
+        } else {
+            chosen
+        };
     }
     household.follow(&root);
     kept.records = relink::values(&household);

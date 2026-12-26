@@ -150,15 +150,22 @@ fn a_made_up_word_in_a_link_answer_moves_nobody() {
 }
 
 /// `thief` follows a branch it made with a used code, which names `once` as the
-/// first computer before itself and admits `kept`.
-fn branches(group: &Group, thief: &Computer, code: &str, once: &DeviceId, kept: [&DeviceId; 2]) {
-    let used = hushall::key_of_code(code).unwrap();
-    let founding = group.mini.sidecar.household_root().unwrap().unwrap();
-    let next = key("the thief's next");
-    let root = founding.move_to(&used, once, &next).unwrap();
-    let root = root
-        .move_to(&next, &thief.id(), &key("the thief's last"))
-        .unwrap();
+/// first computers before itself and admits `kept`.
+pub(super) fn branches(
+    group: &Group,
+    thief: &Computer,
+    code: &str,
+    once: &[DeviceId],
+    kept: [&DeviceId; 2],
+) {
+    let mut owner = hushall::key_of_code(code).unwrap();
+    let mut root = group.mini.sidecar.household_root().unwrap().unwrap();
+    let own_id = thief.id();
+    for (n, first) in once.iter().chain([&own_id]).enumerate() {
+        let next = key(&format!("the thief's {n}"));
+        root = root.move_to(&owner, first, &next).unwrap();
+        owner = next;
+    }
     let signer = Signer::of(thief.sidecar.record_key().unwrap());
     let own = thief.id();
     let admitted = (0..).zip([&own, kept[0], kept[1]]);
@@ -190,7 +197,8 @@ fn a_made_up_word_does_not_close_the_way_back() {
         let (mini, phone_id) = (group.mini.id(), group.phone.kept.own_id().unwrap());
         let studio = group.studio().id();
         let code = group.code();
-        branches(&group, &group.laptop, &code, &studio, [&mini, &phone_id]);
+        let once = std::slice::from_ref(&studio);
+        branches(&group, &group.laptop, &code, once, [&mini, &phone_id]);
         group.move_to(group.studio(), &code, &[&mini, &phone_id]);
         let current = group.studio().written.borrow().clone();
         group.asleep.borrow_mut().extend([MAC, STUDIO]);
@@ -274,7 +282,7 @@ enum Heard {
 /// My-mac is stolen and filled my-mini's table before my-mini heard of my-laptop,
 /// where its person moved the group. With the used code it leads my-mini into a
 /// branch that names my-studio once. Typing the code of now keeps my-studio's
-/// place when my-mini knew it long, and leads to my-laptop in each case.
+/// place, however long my-mini knew it, and leads to my-laptop in each case.
 #[test]
 fn typing_the_code_keeps_an_honest_place_and_finds_the_way_back() {
     for (names_studio, heard, days) in [
@@ -299,7 +307,7 @@ fn typing_the_code_keeps_an_honest_place_and_finds_the_way_back() {
         let mut places = Places::read(sidecar);
         places.0.get_mut(studio.as_str()).unwrap().since = Some(NOW - days * DAY);
         // One more, so that some of the room kept for first computers is
-        // taken: only then does typing give places back.
+        // taken: that alone is no reason to give a place back.
         let founding = sidecar.household_root().unwrap().unwrap();
         let one = Place::signed(&founding, "one more", &["100.70.9.9"], NOW);
         let one_id = hushall::testkit::id("one more").to_string();
@@ -315,6 +323,7 @@ fn typing_the_code_keeps_an_honest_place_and_finds_the_way_back() {
         assert_eq!(first_of(group.studio()), laptop, "{case}");
         group.asleep.borrow_mut().clear();
         let once = if names_studio { &studio } else { &mini };
+        let once = std::slice::from_ref(once);
         branches(&group, &group.mac, &code, once, [&mini, &studio]);
         group.asleep.borrow_mut().extend([STUDIO, LAPTOP]);
         group.round_of(&group.mini);
@@ -356,11 +365,7 @@ fn typing_the_code_keeps_an_honest_place_and_finds_the_way_back() {
         assert!(chosen, "{case}");
         let after = Places::read(sidecar);
         let kept = after.0.contains_key(studio.as_str());
-        assert_eq!(
-            kept,
-            !names_studio || days == 60,
-            "{case}: my-studio's place"
-        );
+        assert!(kept, "{case}: my-studio's place");
         group.asleep.borrow_mut().remove(STUDIO);
         group.asleep.borrow_mut().remove(LAPTOP);
         assert!(group.look(&group.mini), "{case}: linked in the first look");

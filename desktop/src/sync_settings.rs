@@ -206,6 +206,8 @@ pub(crate) struct SyncStatus {
     /// Another computer than the one this one is linked to is first now, and
     /// this one looks for it. It sends the one it is linked to nothing more.
     pub(crate) looks_for_first: bool,
+    /// It looks for it for more than a day.
+    pub(crate) looks_long: bool,
     /// Whether this computer heard from its first computer since it joined.
     pub(crate) first_answer: sync_household::SyncFirstAnswer,
     /// This computer joined another and keeps its own rooms: rooms are not
@@ -260,6 +262,7 @@ impl SyncStatus {
             no_first: false,
             moved_by_older: false,
             looks_for_first: false,
+            looks_long: false,
             first_answer: sync_household::SyncFirstAnswer::Settled,
             own_rooms: false,
             others: Vec::new(),
@@ -376,6 +379,7 @@ fn view(
         no_first: false,
         moved_by_older: false,
         looks_for_first: false,
+        looks_long: false,
         first_answer: sync_household::SyncFirstAnswer::Settled,
         own_rooms: false,
         others: Vec::new(),
@@ -429,6 +433,7 @@ fn status_now() -> SyncStatus {
         no_first: household.no_first,
         moved_by_older: household.moved_by_older,
         looks_for_first: ro_sync::household::relink::looks_for_first(&sidecar).unwrap_or(false),
+        looks_long: sync_household::looks_long(&sidecar),
         first_answer: household.first_answer,
         own_rooms: household.own_rooms,
         others: household.others,

@@ -403,8 +403,8 @@ fn story() -> Story {
 }
 
 impl Story {
-    /// Makes my-laptop the first computer, and keeps the phone.
-    fn moves(&self) {
+    /// Makes my-laptop the first computer, and keeps the phone: the new code.
+    fn moves(&self) -> String {
         let me = Me {
             name: "my-laptop".into(),
             kind: "mac".into(),
@@ -417,6 +417,7 @@ impl Story {
         let done =
             first::become_first(&self.laptop, &me, &self.typed, &next, shown, &clock).unwrap();
         assert!(matches!(done, first::Moved::Done { .. }), "{done:?}");
+        next.code().to_string()
     }
 
     /// What my-laptop answers when it is asked who is first.
@@ -514,7 +515,7 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
         assert_eq!(asked.get(), asks, "{after}");
     }
     lock(&service.inner).proof = None;
-    assert!(!service.cut_off("mac_1") && service.moved().is_none());
+    assert!(!service.cut_off("mac_1") && service.moved(ro_sync::auth::now_unix()).is_none());
 
     story.moves();
     assert!(first::found(&story.laptop, &NoKeeper).is_ok_and(|made| !made));
@@ -524,7 +525,10 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
         .look("mac_1", later, &clock, &mut ask)
         .expect("kept");
     assert_eq!(link.ips[0].to_string(), "100.64.0.2");
-    assert!(service.moved().is_none(), "it is paired with the first one");
+    assert!(
+        service.moved(ro_sync::auth::now_unix()).is_none(),
+        "it is paired with the first one"
+    );
     assert!(service.cut_off("mac_1"), "my-mac gets nothing more");
     // Stopped before the new pairing was kept: it asks again at once.
     let service = HouseholdService::open(dir.path());
@@ -657,6 +661,9 @@ fn a_household_at_every_limit_fits_the_file() {
         places_first: Some(
             serde_json::from_value(json!({"run": "r".repeat(22), "at": i64::MIN})).unwrap(),
         ),
+        looking: Some(
+            serde_json::from_value(json!({"run": "r".repeat(22), "at": i64::MIN})).unwrap(),
+        ),
         joined: true,
         peer: Some(peer),
         rivals: ro_sync::household::branch::Rivals::default(),
@@ -765,7 +772,9 @@ fn news_of_a_move_outlasts_an_app_that_is_ended_in_the_middle_of_a_look() {
     assert!(look(1).0.is_none());
     let opened = HouseholdService::open(dir.path());
     assert!(opened.cut_off("mac_1"), "my-mac gets nothing more");
-    assert!(opened.moved().is_some_and(|moved| !moved.out));
+    assert!(opened
+        .moved(ro_sync::auth::now_unix())
+        .is_some_and(|moved| !moved.out));
     // Ended again and again, it never forgets.
     for _ in 0..3 {
         look(0);
@@ -774,6 +783,55 @@ fn news_of_a_move_outlasts_an_app_that_is_ended_in_the_middle_of_a_look() {
     let (link, asked) = look(9);
     assert!(link.is_some(), "linked at once");
     assert_eq!(asked, 1, "the question for a link came first");
+}
+
+/// My-laptop is first and out of reach. Since when the phone looks for it is on
+/// the disk before the first question, so the day goes on through restarts, and
+/// the code typed again has the phone look at its next run.
+#[test]
+fn a_phone_that_looks_for_more_than_a_day_says_so() {
+    const DAY: i64 = 24 * 60 * 60;
+    let story = story();
+    let code = story.moves();
+    let root = story.laptop.household_root().unwrap().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let story = Story {
+        kept: PhoneHousehold {
+            root: Some(root),
+            ..story.kept.clone()
+        },
+        ..story
+    };
+    story.service(dir.path());
+    let clock = SystemClock::new();
+    let now = ro_sync::auth::now_unix();
+    let long = |service: &HouseholdService, now: i64| service.moved(now).map(|moved| moved.long);
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let service = HouseholdService::open(dir.path());
+        service.look("mac_1", Instant::now(), &clock, &mut |_: &str, _: &[u8]| {
+            std::panic::resume_unwind(Box::new("the app was ended"))
+        })
+    }));
+    assert!(ended.is_err());
+    let service = HouseholdService::open(dir.path());
+    assert_eq!(long(&service, now + DAY - 60), Some(false));
+    assert_eq!(long(&service, now + DAY + 60), Some(true));
+
+    let nobody = &mut |_: &str, _: &[u8]| Err(SyncError::Unreachable);
+    lock(&service.inner).looked = Some(Instant::now());
+    let chosen = service.choose(&code, &clock, nobody);
+    assert_eq!(chosen, FirstChoice::Looking);
+    assert_eq!(lock(&service.inner).looked, None, "looks at its next run");
+
+    let link = service.look(
+        "mac_1",
+        Instant::now(),
+        &clock,
+        &mut |_: &str, body: &[u8]| story.answers(body),
+    );
+    assert!(link.is_some());
+    assert_eq!(service.choose(&code, &clock, nobody), FirstChoice::Kept);
+    assert_eq!(long(&service, now + 9 * DAY), None, "paired with it");
 }
 
 /// The phone was in a group that an older ro moved: it says so until it is in

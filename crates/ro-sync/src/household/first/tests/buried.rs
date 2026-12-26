@@ -10,7 +10,7 @@ use super::*;
 use crate::household::relink::HeldRings;
 
 /// A clock whose time goes on while a computer is asked.
-struct Ticking(Cell<u64>);
+pub(super) struct Ticking(pub(super) Cell<u64>);
 
 impl Clock for Ticking {
     fn wall_ms(&self) -> u64 {

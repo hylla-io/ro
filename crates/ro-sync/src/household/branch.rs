@@ -217,6 +217,10 @@ pub fn split(sidecar: &Sidecar) -> Result<Option<Split>, HouseholdError> {
 pub enum Chosen {
     /// The code owns the branch this device follows: it goes on as it was.
     Kept,
+    /// [`Self::Kept`], and this device has no link to that branch's first
+    /// computer yet: the caller has it look at once. The look goes on round the
+    /// ring where the last one stopped, so typing often loses no ground.
+    Looking,
     /// The code owns the other branch: this device follows that one now, and
     /// looks for its first computer.
     Switched,
@@ -281,9 +285,10 @@ pub fn choose(
             })?;
         }
         Chosen::Kept => sidecar.atomically(|| settle(&mut rivals))?,
-        Chosen::Refused(_) => {}
+        Chosen::Looking | Chosen::Refused(_) => {}
     }
-    Ok(chosen)
+    let looks = chosen == Chosen::Kept && relink::looks_for_first(sidecar).unwrap_or(false);
+    Ok(if looks { Chosen::Looking } else { chosen })
 }
 
 /// What a code that owns `root` does on a device that follows `held`.

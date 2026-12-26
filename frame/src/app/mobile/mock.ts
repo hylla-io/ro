@@ -1108,9 +1108,10 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
     sync_choose_first: ({ code }) => {
       if (code !== "made-up-code") return "replaced";
       const { split, ...rest } = state.sync;
+      if (!split) return state.sync.moved ? "looking" : "kept";
       state.sync = {
         ...rest,
-        ...(split?.other ? { moved: { name: split.other, out: false } } : {}),
+        ...(split.other ? { moved: { name: split.other, out: false } } : {}),
       };
       emit();
       return "switched";

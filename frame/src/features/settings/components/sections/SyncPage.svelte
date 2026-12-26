@@ -388,6 +388,11 @@
     if (!status?.looks_for_first || out || groupless) return null;
     return firstName ? m.sync_looking({ name: firstName }) : m.sync_looking_unnamed();
   });
+  /** It looks for more than a day: what else the person can do. */
+  const lookingLong = $derived.by(() => {
+    if (!looking || !status?.looks_long) return null;
+    return firstName ? m.sync_looking_day({ name: firstName }) : m.sync_looking_day_unnamed();
+  });
   /** Where a device of the group is removed is told to a member only. */
   const tellsWhere = $derived(!first && !out && !groupless && !unanswered);
   const ownName = $derived(status?.computer?.name ?? m.sync_computer_title());
@@ -634,6 +639,15 @@
     {/if}
     {#if looking}
       <p class="device-note" role="status">{looking}</p>
+      {#if lookingLong}<p class="device-note" role="status">{lookingLong}</p>{/if}
+      <!-- Two first computers have this button in their own notice. -->
+      {#if !splitText}
+        <div class="look-again">
+          <Button size="compact" onclick={() => (choosingFirst = true)}>
+            {m.sync_split_choose()}
+          </Button>
+        </div>
+      {/if}
     {/if}
     {#if status?.keeper && !out}
       <p class="device-note">{keeperLine(status.keeper)}</p>
@@ -911,7 +925,8 @@
     onmoved={() => void read()}
   />
   <SplitDialog
-    text={splitText ?? ""}
+    title={splitText ? m.sync_split_title() : m.sync_looking_title()}
+    text={splitText ?? m.sync_looking_how()}
     bind:open={
       () => choosingFirst,
       (open) => {
@@ -1100,6 +1115,10 @@
 
   .notice-words h2 {
     font-weight: 600;
+  }
+
+  .look-again {
+    padding: 8px 18px 4px;
   }
 
   .device-note {

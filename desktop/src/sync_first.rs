@@ -753,6 +753,8 @@ pub(crate) enum SyncSplitDone {
     Switched,
     /// The code is of the one it goes by already.
     Kept,
+    /// The same, and it has no link to that one yet: it looks again now.
+    Looking,
     Refused {
         reason: SyncCodeRefusal,
     },
@@ -769,6 +771,7 @@ fn choose(sidecar: &Sidecar, typed: &str, send: &mut relink::AskSender<'_>) -> S
     match branch::choose(sidecar, typed, &mut turns, &SystemClock::new(), send) {
         Ok(Chosen::Switched) => SyncSplitDone::Switched,
         Ok(Chosen::Kept) => SyncSplitDone::Kept,
+        Ok(Chosen::Looking) => SyncSplitDone::Looking,
         Ok(Chosen::Refused(refusal)) => SyncSplitDone::Refused {
             reason: refusal.into(),
         },

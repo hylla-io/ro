@@ -86,6 +86,8 @@ export type GroupMoved = {
    * pairs with it by itself.
    */
   out: boolean;
+  /** This device looks for it for more than a day. Absent when false. */
+  long?: boolean;
 };
 
 /** Two computers that say they are the group's first one, by name where known. */
@@ -97,7 +99,7 @@ export type GroupSplit = {
 
 /** What typing a recovery code did, of a device that heard of two first computers. */
 export type FirstChoice =
-  "switched" | "kept" | "character" | "length" | "slip" | "replaced" | "wrong";
+  "switched" | "kept" | "looking" | "character" | "length" | "slip" | "replaced" | "wrong";
 
 /** One device as Settings › Your devices lists it. */
 export type HouseholdDevice = {

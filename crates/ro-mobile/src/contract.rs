@@ -239,6 +239,9 @@ pub enum FirstChoice {
     Switched,
     /// The code is of the computer this device goes by already.
     Kept,
+    /// The same, and this device is not paired with it yet: it looks again
+    /// now.
+    Looking,
     /// It has a letter or sign no code has.
     Character,
     /// It is too short or too long.
@@ -262,6 +265,9 @@ pub struct GroupMoved {
     /// Its person did not keep this device. False: this device looks for it
     /// and pairs with it by itself.
     pub out: bool,
+    /// This device looks for it for more than a day.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub long: bool,
 }
 
 /// One device as Settings › Your devices lists it.

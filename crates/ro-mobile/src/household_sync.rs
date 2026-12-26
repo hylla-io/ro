@@ -506,7 +506,8 @@ impl HouseholdService {
 
     /// The person typed the code of now to say which of two first computers
     /// is theirs ([`phone::choose`]). The code is not kept. After
-    /// [`FirstChoice::Switched`] the next run looks for that computer.
+    /// [`FirstChoice::Switched`] and [`FirstChoice::Looking`] the next run
+    /// looks for that computer.
     pub fn choose(&self, typed: &str, clock: &dyn Clock, send: &mut AskSender<'_>) -> FirstChoice {
         let _one = lock(&self.exchanging);
         let (mut household, rings) = {
@@ -520,13 +521,14 @@ impl HouseholdService {
             inner.saved.household = household;
             self.save(&inner.saved);
         }
-        if chosen == Chosen::Switched {
+        if matches!(chosen, Chosen::Switched | Chosen::Looking) {
             inner.looked = None;
             inner.group_changed = false;
         }
         match chosen {
             Chosen::Switched => FirstChoice::Switched,
             Chosen::Kept => FirstChoice::Kept,
+            Chosen::Looking => FirstChoice::Looking,
             Chosen::Refused(CodeRefusal::Typed(CodeError::Character)) => FirstChoice::Character,
             Chosen::Refused(CodeRefusal::Typed(CodeError::Length)) => FirstChoice::Length,
             Chosen::Refused(CodeRefusal::Typed(CodeError::Check)) => FirstChoice::Slip,
@@ -544,8 +546,8 @@ impl HouseholdService {
     }
 
     /// Another computer than the one this device is paired with is first
-    /// now, or it is and did not keep this device.
-    pub fn moved(&self) -> Option<GroupMoved> {
+    /// now, or it is and did not keep this device. `now` in Unix seconds.
+    pub fn moved(&self, now: i64) -> Option<GroupMoved> {
         let inner = lock(&self.inner);
         let household = &inner.saved.household;
         let out = household.out();
@@ -554,6 +556,7 @@ impl HouseholdService {
             .map(|name| GroupMoved {
                 name,
                 out: kept_out,
+                long: !kept_out && household.looks_long(now),
             })
     }
 

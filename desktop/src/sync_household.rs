@@ -176,6 +176,8 @@ fn exchange_now(looked: &mut Option<std::time::Instant>) {
     let clock = hushall::SystemClock::new();
     let _ = household::tend_own(&sidecar, &me_listening(&sidecar), &clock);
     let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
+    // Kept at each round, so a restart does not begin the day anew.
+    let _ = looks_long(&sidecar);
     let due = looked.is_none_or(|at| at.elapsed() >= relink::LOOK_EVERY);
     if due || relink::must_look(&sidecar).unwrap_or(false) {
         *looked = Some(std::time::Instant::now());
@@ -185,6 +187,11 @@ fn exchange_now(looked: &mut Option<std::time::Instant>) {
             let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
         }
     }
+}
+
+/// Whether this computer looks for its first computer for more than a day.
+pub(crate) fn looks_long(sidecar: &Sidecar) -> bool {
+    relink::looks_long(sidecar, ro_sync::auth::now_unix()).unwrap_or(false)
 }
 
 /// Another device as the household lists it, not linked here.

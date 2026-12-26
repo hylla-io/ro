@@ -73,6 +73,9 @@ const PLACES_SETTLED_KEY: &str = "household_places_settled";
 /// The meta key of since when this computer knows the first computer of now as
 /// the first, as JSON ([`crate::household::relink::FirstSince`]).
 const PLACES_FIRST_KEY: &str = "household_places_first";
+/// The meta key of since when this computer looks for the first computer of now,
+/// as JSON ([`crate::household::relink::FirstSince`]); absent while it does not.
+const LOOKING_KEY: &str = "household_looking";
 /// The meta key of where the searches stand on the ring of those places, as
 /// JSON ([`crate::household::relink::Rings`]).
 const RINGS_KEY: &str = "household_rings";
@@ -1961,6 +1964,23 @@ impl Sidecar {
         self.set_meta(PLACES_FIRST_KEY, json)
     }
 
+    /// Since when this computer looks for the first computer of now, as JSON.
+    pub(crate) fn looking(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(LOOKING_KEY)
+    }
+
+    /// None: it does not look for one.
+    pub(crate) fn set_looking(&self, json: Option<&str>) -> Result<(), SidecarError> {
+        match json {
+            Some(json) => self.set_meta(LOOKING_KEY, json),
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = ?1", [LOOKING_KEY])?;
+                Ok(())
+            }
+        }
+    }
+
     /// Where the searches stand on the ring of places, as JSON.
     pub(crate) fn rings(&self) -> Result<Option<String>, SidecarError> {
         self.meta(RINGS_KEY)
@@ -2145,8 +2165,14 @@ fn forget_links(conn: &Connection) -> Result<(), SidecarError> {
 /// Forgets where the computers of the household it was in listen.
 fn forget_places(conn: &Connection) -> Result<(), SidecarError> {
     conn.execute(
-        "DELETE FROM meta WHERE key IN (?1, ?2, ?3, ?4)",
-        [PLACES_KEY, PLACES_SETTLED_KEY, PLACES_FIRST_KEY, RINGS_KEY],
+        "DELETE FROM meta WHERE key IN (?1, ?2, ?3, ?4, ?5)",
+        [
+            PLACES_KEY,
+            PLACES_SETTLED_KEY,
+            PLACES_FIRST_KEY,
+            LOOKING_KEY,
+            RINGS_KEY,
+        ],
     )?;
     Ok(())
 }

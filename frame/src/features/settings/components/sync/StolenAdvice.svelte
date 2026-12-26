@@ -4,12 +4,19 @@
   const uid = $props.id();
 </script>
 
-<!-- What to do about a stolen first computer, in the order that counts. -->
+<!-- What to do about a stolen first computer, in the order that counts: the
+     steps of "If your first computer is stolen" in docs/security-model.md. -->
 <div class="stolen">
   <h3 id={uid}>{m.sync_recovery_stolen_title()}</h3>
   <ol aria-labelledby={uid}>
     <li>{m.sync_recovery_stolen_tailscale()}</li>
+    <li>{m.sync_recovery_stolen_update()}</li>
+    <li>{m.sync_recovery_stolen_saved()}</li>
+    <li>{m.sync_recovery_stolen_seen()}</li>
+    <li>{m.sync_recovery_stolen_mac()}</li>
+    <li>{m.sync_recovery_stolen_clock()}</li>
     <li>{m.sync_recovery_stolen_move()}</li>
+    <li>{m.sync_recovery_stolen_open()}</li>
     <li>{m.sync_recovery_stolen_check()}</li>
   </ol>
 </div>

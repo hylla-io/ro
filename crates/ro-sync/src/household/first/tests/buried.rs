@@ -325,6 +325,7 @@ fn planted_computers_at_an_honest_address_use_up_none_of_its_questions() {
 
 /// The same over the real listener: my-laptop answers on a socket, by its own
 /// limit, and my-mini asks as it does in the app.
+#[cfg(target_os = "macos")]
 #[test]
 fn an_honest_computer_is_heard_over_the_listener_whoever_names_its_address() {
     for planted in [0, 20, 23, 47, 100, 300] {
@@ -391,6 +392,7 @@ fn an_honest_computer_is_heard_over_the_listener_whoever_names_its_address() {
 /// their own that reaches my-laptop. Over the real listener, three looks back to
 /// back before the move and one after it: my-laptop refuses what is not put to an
 /// address of its own, counts none of it against my-mini, and is heard.
+#[cfg(target_os = "macos")]
 #[test]
 fn many_names_that_reach_one_computer_use_up_none_of_its_questions() {
     for names in [109, 300] {

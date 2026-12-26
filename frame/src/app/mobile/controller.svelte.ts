@@ -3,6 +3,7 @@ import { copy } from "./copy";
 import * as pageIcons from "./icons.svelte";
 import type {
   DeviceNameRefusal,
+  FirstChoice,
   AppletIconChoice,
   AppletInfo,
   Args,
@@ -867,6 +868,18 @@ export class MobileController {
 
   async unpair(): Promise<void> {
     await this.#attempt(() => this.#call("sync_unpair", {}));
+  }
+
+  /**
+   * Says which of two first computers is the person's, by their recovery
+   * code. The code goes to native and is kept nowhere.
+   */
+  async chooseFirst(code: string): Promise<FirstChoice | "failed"> {
+    try {
+      return await this.#call("sync_choose_first", { code });
+    } catch {
+      return "failed";
+    }
   }
 
   /**

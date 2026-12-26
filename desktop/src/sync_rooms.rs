@@ -157,30 +157,45 @@ fn tick(asked: &mut Option<Instant>) {
     let due =
         since.is_none_or(|since| since >= every) || (edits_wait && reach != Reach::Unreachable);
     if due {
-        if let Some((link, offset_secs)) = keeper.and_then(|keeper| link_to(&sidecar, &keeper)) {
-            *asked = Some(Instant::now());
-            let _ = follow::exchange(
-                state,
-                &link,
-                offset_secs,
-                Some(own_model()),
-                ro_sync::auth::now_unix(),
-            );
-            let _ = follow::settle(state, &host);
+        match keeper.and_then(|keeper| link_to(&sidecar, &keeper)) {
+            Some(Ok((link, offset_secs))) => {
+                *asked = Some(Instant::now());
+                let _ = follow::exchange(
+                    state,
+                    &link,
+                    offset_secs,
+                    Some(own_model()),
+                    ro_sync::auth::now_unix(),
+                );
+                let _ = follow::settle(state, &host);
+            }
+            // Nothing goes to it; what its person changed waits.
+            Some(Err(reach)) => lock(state).reach = reach,
+            None => {}
         }
     }
     save();
 }
 
 /// The link this computer keeps to computer `keeper` (its link's id), and
-/// the seconds its clock is ahead of this one, as the household learned.
-fn link_to(sidecar: &Sidecar, keeper: &str) -> Option<(PairingLink, i64)> {
-    sidecar
+/// the seconds its clock is ahead of this one, as the household learned. A
+/// member of a group gets it only for a computer that is still first as far
+/// as it knows and whose last household answer was good: otherwise how that
+/// one stands, and nothing goes to it.
+fn link_to(sidecar: &Sidecar, keeper: &str) -> Option<Result<(PairingLink, i64), Reach>> {
+    let kept = sidecar
         .kept_links()
         .ok()?
         .into_iter()
-        .find(|kept| kept.link.mac_id == keeper)
-        .map(|kept| (kept.link, kept.offset_secs))
+        .find(|kept| kept.link.mac_id == keeper)?;
+    if household::may_send_rooms(sidecar, &kept).unwrap_or(false) {
+        return Some(Ok((kept.link, kept.offset_secs)));
+    }
+    Some(Err(match household::Reach::parse(&kept.state) {
+        household::Reach::Unreachable => Reach::Unreachable,
+        household::Reach::SyncOff => Reach::SyncOff,
+        _ => Reach::Refused,
+    }))
 }
 
 /// The computer that keeps the rooms, when this one joined it: its link and

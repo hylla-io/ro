@@ -129,6 +129,8 @@ mod renderer_recovery;
 mod report;
 mod resource_close;
 mod search_providers;
+#[cfg(target_os = "macos")]
+mod secret_clipboard;
 mod shutdown_progress;
 mod spaces;
 mod split_view;
@@ -2285,6 +2287,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_first::sync_code_show,
             sync_first::sync_code_saved,
             sync_first::sync_code_new,
+            sync_first::sync_code_copy,
+            sync_first::sync_split_choose,
             sync_first::sync_first_check,
             sync_first::sync_first_confirm,
             sync_settings::sync_set_careful_deletes,
@@ -7336,6 +7340,10 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     #[cfg(target_os = "linux")]
     if matches!(&event, tauri::RunEvent::Exit) {
         linux_global_shortcuts::shutdown(app);
+    }
+    #[cfg(target_os = "macos")]
+    if matches!(&event, tauri::RunEvent::Exit) {
+        secret_clipboard::clear_now();
     }
     #[cfg(not(target_os = "windows"))]
     if matches!(&event, tauri::RunEvent::Exit) {

@@ -951,7 +951,9 @@ fn a_clock_still_off_after_its_answer_reads_as_clock() {
         (SyncError::Unauthorized, Reach::NotSynced),
         (SyncError::MacFailed(410), Reach::NotSynced),
         (SyncError::MacFailed(426), Reach::Outdated),
-        (SyncError::MacFailed(500), Reach::Unreachable),
+        // It answered, and not with the household: it proved nothing.
+        (SyncError::MacFailed(500), Reach::NotSynced),
+        (SyncError::Protocol, Reach::NotSynced),
     ] {
         let mut error = Some(error);
         let got = exchange_by(

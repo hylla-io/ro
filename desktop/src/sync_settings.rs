@@ -231,6 +231,9 @@ pub(crate) struct SyncStatus {
     /// Another computer is first now and did not keep this one; None while
     /// this computer belongs.
     pub(crate) out: Option<sync_first::SyncOut>,
+    /// Two computers say that they are first: its person types the recovery
+    /// code to choose.
+    pub(crate) split: Option<sync_first::SyncSplit>,
 }
 
 impl SyncStatus {
@@ -261,6 +264,7 @@ impl SyncStatus {
             code_unsaved: false,
             may_be_first: false,
             out: None,
+            split: None,
         }
     }
 }
@@ -374,6 +378,7 @@ fn view(
         code_unsaved: false,
         may_be_first: false,
         out: None,
+        split: None,
     }
 }
 
@@ -422,6 +427,7 @@ fn status_now() -> SyncStatus {
             && ro_sync::household::first::unsaved(&sidecar).unwrap_or(false),
         may_be_first: cfg!(target_os = "macos") && !household.first && grouped && !leaving,
         out,
+        split: sync_first::split(&sidecar),
         leaving,
         group_full: household.group_full,
         gone: sync_household::gone(&sidecar),

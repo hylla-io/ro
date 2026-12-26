@@ -35,7 +35,9 @@
   import FirstComputerDialog from "../sync/FirstComputerDialog.svelte";
   import LinkDialog from "../sync/LinkDialog.svelte";
   import NewCodeDialog from "../sync/NewCodeDialog.svelte";
+  import { dayIn } from "../../lib/recovery-code";
   import RecoveryCodeDialog from "../sync/RecoveryCodeDialog.svelte";
+  import SplitDialog from "../sync/SplitDialog.svelte";
   import RoomsGroup from "../sync/RoomsGroup.svelte";
   import {
     AWAKE_SECONDS,
@@ -83,6 +85,7 @@
   let showingCode = $state(false);
   let makingCode = $state(false);
   let becomingFirst = $state(false);
+  let choosingFirst = $state(false);
   let newCodeButton = $state<HTMLButtonElement | undefined>();
   let noDevices = $state<HTMLElement | undefined>();
   let deciding = $state<string | null>(null);
@@ -141,7 +144,7 @@
   async function settle() {
     await read();
     await tick();
-    if (showingCode || makingCode || becomingFirst) return;
+    if (showingCode || makingCode || becomingFirst || choosingFirst) return;
     const at = document.activeElement;
     // A click on a button leaves focus in the dialog that closed.
     const nowhere = !at || at === document.body || (at instanceof HTMLDialogElement && !at.open);
@@ -375,6 +378,13 @@
     const name = deviceName(out?.first_name, "");
     return name ? m.sync_out({ name }) : m.sync_out_unnamed();
   });
+  /** Two computers say they are first: the person chooses with the code. */
+  const splitText = $derived.by(() => {
+    if (!status?.split) return null;
+    const first = deviceName(status.split.followed, "");
+    const second = deviceName(status.split.other, "");
+    return first && second ? m.sync_split({ first, second }) : m.sync_split_unnamed();
+  });
   /** Where a device of the group is removed is told to a member only. */
   const tellsWhere = $derived(!first && !out && !status?.no_first && !unanswered);
   const ownName = $derived(status?.computer?.name ?? m.sync_computer_title());
@@ -414,17 +424,6 @@
       : m.sync_request_also_here_never({ name: nameOf(same) });
   }
 
-  /** A day and month, with the year only when it is not this year. */
-  function dayText(seconds: number): string {
-    const date = new Date(seconds * 1000);
-    const withYear = date.getFullYear() !== new Date().getFullYear();
-    return new Intl.DateTimeFormat(undefined, {
-      day: "numeric",
-      month: "long",
-      ...(withYear ? { year: "numeric" } : {}),
-    }).format(date);
-  }
-
   const goneName = (gone: SyncGone) =>
     deviceTitle(gone.name, gone.kind ? kindLabel(gone.kind) : m.sync_unnamed_device());
 
@@ -436,7 +435,7 @@
         : gone.kind
           ? kindLabel(gone.kind)
           : m.sync_gone_kind_unknown();
-    const date = gone.at === null ? null : dayText(gone.at);
+    const date = gone.at === null ? null : dayIn(gone.at);
     const when = gone.left
       ? date
         ? m.sync_gone_left_on({ date })
@@ -505,6 +504,15 @@
   {/if}
   <!-- Always here, so a notice is heard when it comes. -->
   <div role="status">
+    {#if splitText}
+      <div class="sync-warning">
+        <Icon icon={Alert02Icon} size={16} strokeWidth={1.5} />
+        <p class="notice-words">{splitText}</p>
+        <Button size="compact" onclick={() => (choosingFirst = true)}>
+          {m.sync_split_choose()}
+        </Button>
+      </div>
+    {/if}
     {#if out}
       <div class="sync-warning">
         <Icon icon={Alert02Icon} size={16} strokeWidth={1.5} />
@@ -883,7 +891,19 @@
       }
     }
     onmoved={() => void read()}
-    onrenewed={() => void showCode()}
+    onshowcode={() => void showCode()}
+  />
+  <SplitDialog
+    text={splitText ?? ""}
+    bind:open={
+      () => choosingFirst,
+      (open) => {
+        if (open === choosingFirst) return;
+        choosingFirst = open;
+        if (!open) void settle();
+      }
+    }
+    onchosen={(said) => notices.show(said)}
   />
   <RecoveryCodeDialog
     bind:open={
@@ -1051,6 +1071,7 @@
   .notice-words {
     flex: 1;
     min-width: 0;
+    margin: 0;
   }
 
   .notice-words h2,

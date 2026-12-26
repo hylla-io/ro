@@ -188,11 +188,11 @@ pub enum ExchangeError {
     /// The other device is in another household. Nothing it sent is kept.
     #[error("that device is in another household")]
     Another,
-    /// One owner key handed over to two new ones, and the other device keeps
-    /// the one this device does not ([`Learned::Fork`]). Nothing it sent is
-    /// kept.
+    /// One owner key signed two different moves, and the other device follows
+    /// the one this device does not ([`Learned::Fork`]): its root, which
+    /// proves itself. Nothing else it sent is kept.
     #[error("that device follows another recovery code")]
-    Fork,
+    Fork(Box<Root>),
     /// The call failed.
     #[error(transparent)]
     Transport(#[from] TransportError),
@@ -364,7 +364,7 @@ impl Member {
         };
         match held.clone().learn(theirs) {
             Learned::Another => Err(ExchangeError::Another),
-            Learned::Fork => Err(ExchangeError::Fork),
+            Learned::Fork => Err(ExchangeError::Fork(Box::new(theirs.clone()))),
             Learned::Same | Learned::Newer | Learned::Older => Ok(()),
         }
     }

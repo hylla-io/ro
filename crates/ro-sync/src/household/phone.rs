@@ -22,8 +22,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zeroize::Zeroize;
 
-use super::relink::{self, AskSender, Places};
-use super::{clock_secs, library, opened, retrust};
+use super::branch::{self, Chosen, Rivals, Split, MAX_RIVALS_BYTES};
+use super::first::CodeRefusal;
+use super::relink::{self, AskSender, Heard, Places, Search, Seeker};
+use super::{clock_secs, library, opened, retrust, HouseholdError};
 use crate::client::{Connection, PairingLink, SyncError};
 use crate::wire::{self, HouseholdResponse, HOUSEHOLD_PATH};
 
@@ -72,6 +74,9 @@ pub struct PhoneHousehold {
     /// next offer starts from there. Absent before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<hushall::Peer>,
+    /// Other branches of the group this phone heard of ([`super::branch`]).
+    #[serde(default, skip_serializing_if = "Rivals::is_empty")]
+    pub rivals: Rivals,
 }
 
 fn root_or_none<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Root>, D::Error> {
@@ -116,14 +121,16 @@ pub const MAX_KNOWN_BYTES: usize = 3 * hushall::MAX_ID_CHARS + wire::MAX_SEALED_
 /// characters), its name (a character takes 12 at most, as JSON escapes one)
 /// and the field names.
 pub const MAX_PLACE_BYTES: usize =
-    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 64;
+    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 96;
 /// Bytes a [`PhoneHousehold`] takes as JSON at most: every record a copy
 /// keeps and the comma after each, what it knows of its computer, one
 /// introduction for each device that may stand, and for all the rest (two
-/// ids, a key, a seed, an offset and the field names) one KiB; who is first;
-/// and for each member the places it listens at and its name.
+/// ids, a key, a seed, an offset and the field names) one KiB; who is first,
+/// and the other branches it heard of; and for each member the places it
+/// listens at and its name.
 pub const MAX_PHONE_BYTES: usize = hushall::MAX_HOUSEHOLD_BYTES
     + hushall::MAX_ROOT_BYTES
+    + MAX_RIVALS_BYTES
     + hushall::MAX_MEMBERS * MAX_PLACE_BYTES
     + hushall::MAX_RECORDS
     + hushall::MAX_PEER_BYTES
@@ -281,6 +288,36 @@ impl PhoneHousehold {
                 .and_then(|device| device.shown_name().map(str::to_owned))
                 .or_else(|| self.places.name_of(root.first()))
         })
+    }
+
+    /// Whether this phone heard of two computers that say they are first.
+    pub fn split(&self) -> Option<Split> {
+        let held = self.root.as_ref()?;
+        let other = self.rivals.against(held).next()?;
+        let household = self.household();
+        let name = |root: &Root| {
+            household
+                .device(root.first())
+                .and_then(|device| device.shown_name().map(str::to_owned))
+                .or_else(|| self.places.name_of(root.first()))
+        };
+        Some(Split {
+            followed: name(held),
+            other: name(other),
+        })
+    }
+
+    /// Notes that another device follows `other`.
+    fn note_rival(&mut self, other: &Root) {
+        if let Some(held) = &self.root {
+            self.rivals.note(held, other);
+        }
+    }
+
+    /// The key it signs with, for a test that speaks as this phone.
+    #[cfg(test)]
+    pub(crate) fn record_key(&self) -> Option<RecordKey> {
+        self.key.as_ref().and_then(Seed::key)
     }
 
     /// This phone's record key, made once and kept here.
@@ -476,14 +513,20 @@ fn exchange_once(
     let exchanged = member
         .take_answer(&corrected, &keeper, &offer, &reply)
         .map_err(|error| match error {
-            ExchangeError::Another | ExchangeError::Fork => SyncError::GroupChanged,
+            ExchangeError::Another => SyncError::GroupChanged,
+            ExchangeError::Fork(theirs) => {
+                kept.note_rival(&theirs);
+                SyncError::GroupChanged
+            }
             _ => SyncError::Protocol,
         })?;
     kept.root = member.household().trust().root.clone();
     kept.peer = member.peer(&keeper).cloned();
     let household = member.household();
     kept.records = relink::values(household);
-    kept.places = kept.places.updated(household, &own);
+    kept.places = kept
+        .places
+        .updated(household, &own, clock_secs(clock), true);
     kept.joined = kept.joined || household.is_member(&own);
     kept.keeper = Some(keeper.to_string());
     kept.offset_secs = offset;
@@ -526,13 +569,57 @@ fn exchange_once(
     })
 }
 
-/// Looks for the group's first computer from this phone: asks each other
-/// computer it knows a place of until the first one answers
-/// ([`super::relink`]). What it hears is kept in `kept`: who is first, and
-/// whether this phone stays. The new link, when the first computer's person
-/// kept this phone: the caller pairs with it, with nothing for the person to
-/// do. `answered`: the computer it is paired with answered just now, so it
-/// is not asked again.
+/// This phone, as it searches.
+struct ThisPhone<'a> {
+    kept: &'a mut PhoneHousehold,
+    own: &'a DeviceId,
+    now: i64,
+}
+
+impl Seeker for ThisPhone<'_> {
+    fn household(&mut self) -> Result<Option<Household>, HouseholdError> {
+        let household = self.kept.household_signing();
+        Ok((!household.left(self.own)).then_some(household))
+    }
+
+    fn take(
+        &mut self,
+        as_of: &Household,
+        heard: &mut Heard,
+    ) -> Result<Option<Household>, HouseholdError> {
+        if let Some(rival) = &heard.rival {
+            self.kept.note_rival(rival);
+        }
+        let mut household = as_of.clone();
+        let records = std::mem::take(&mut heard.records);
+        match &heard.root {
+            Some(root) => {
+                household.learn(root, records);
+            }
+            None => {
+                household.merge(records);
+            }
+        }
+        let kept = &mut *self.kept;
+        kept.places = kept.places.updated(&household, self.own, self.now, false);
+        kept.records = relink::values(&household);
+        kept.root.clone_from(&household.trust().root);
+        if heard.root.is_some() {
+            // What the old first computer introduced goes with it.
+            kept.known.retain(|known| {
+                DeviceId::new(known.by.as_str()).is_ok_and(|by| household.is_first(&by))
+            });
+        }
+        Ok(Some(household))
+    }
+}
+
+/// Looks for the group's first computer from this phone: asks the computers
+/// it knows a place of ([`relink::Search`]). What it hears is kept in `kept`:
+/// who is first, whether this phone stays, and another branch. The new link,
+/// when the first computer's person kept this phone: the caller pairs with
+/// it, with nothing for the person to do. `answered`: the computer it is
+/// paired with answered the household just now, so it is not asked again.
 pub fn look(
     kept: &mut PhoneHousehold,
     answered: bool,
@@ -543,34 +630,60 @@ pub fn look(
     let own = signer.id().clone();
     kept.root.as_ref().filter(|_| kept.joined)?;
     let called = kept.keeper.clone().filter(|_| answered);
-    for (computer, place) in relink::whom(&kept.household(), &kept.places, called.as_deref()) {
-        let mut household = kept.household_signing();
-        if household.left(&own) {
-            return None;
+    let asked = Search::new(&kept.places, called.as_deref(), clock);
+    let mut this = ThisPhone {
+        own: &own,
+        now: clock_secs(clock),
+        kept: &mut *kept,
+    };
+    let (computer, link, offset_secs) = relink::search(&mut this, &signer, asked, clock, send)
+        .ok()
+        .flatten()?;
+    kept.keeper = Some(computer.to_string());
+    kept.offset_secs = offset_secs;
+    kept.peer = None;
+    Some(link)
+}
+
+/// This phone's person types the code of now to say which of two first
+/// computers is theirs ([`super::branch`]). The code signs nothing and is not
+/// kept: a phone never becomes first. After [`Chosen::Switched`] the caller
+/// looks for that branch's first computer ([`look`]).
+pub fn choose(
+    kept: &mut PhoneHousehold,
+    typed: &str,
+    clock: &dyn Clock,
+    send: &mut AskSender<'_>,
+) -> Chosen {
+    let key = match hushall::key_of_code(typed) {
+        Ok(key) => key,
+        Err(error) => return Chosen::Refused(CodeRefusal::Typed(error)),
+    };
+    let signer = kept.key.as_ref().and_then(Seed::key).map(Signer::of);
+    let (Some(held), Some(signer)) = (kept.root.clone(), signer) else {
+        return Chosen::Refused(CodeRefusal::NoGroup);
+    };
+    let mut household = kept.household_signing();
+    let found = branch::owned(&key, &held, &kept.rivals)
+        .or_else(|| relink::find(&household, &signer, &kept.places, &key, clock, send));
+    let Some(root) = found else {
+        return Chosen::Refused(branch::refused(&key, &held));
+    };
+    let chosen = branch::compared(&held, &root);
+    if chosen != Chosen::Switched {
+        if chosen == Chosen::Kept {
+            kept.rivals.settle(&held);
         }
-        let Some(heard) = relink::ask(&household, &signer, &computer, &place, clock, send) else {
-            continue;
-        };
-        let root = heard.root.or_else(|| kept.root.clone())?;
-        household.learn(&root, heard.records);
-        kept.places = kept.places.updated(&household, &own);
-        kept.records = relink::values(&household);
-        kept.root = Some(root);
-        // What the old first computer introduced goes with it.
-        kept.known.retain(|known| {
-            DeviceId::new(known.by.as_str()).is_ok_and(|by| household.is_first(&by))
-        });
-        if let Some(link) = heard.link {
-            kept.keeper = Some(computer.to_string());
-            kept.offset_secs = heard.offset_secs;
-            kept.peer = None;
-            return Some(link);
-        }
-        if household.is_first(&computer) {
-            return None;
-        }
+        return chosen;
     }
-    None
+    household.follow(&root);
+    kept.records = relink::values(&household);
+    kept.known
+        .retain(|known| DeviceId::new(known.by.as_str()).is_ok_and(|by| household.is_first(&by)));
+    kept.peer = None;
+    kept.rivals.settle(&root);
+    kept.root = Some(root);
+    Chosen::Switched
 }
 
 /// Whether this phone should look for the first computer now, whatever the

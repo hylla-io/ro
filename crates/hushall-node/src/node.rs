@@ -1095,6 +1095,8 @@ impl Inner {
                 #[derive(Deserialize)]
                 struct Move {
                     code: String,
+                    /// The owner key from now on.
+                    next: PublicKey,
                     keep: Vec<DeviceId>,
                     out: Vec<DeviceId>,
                 }
@@ -1109,7 +1111,7 @@ impl Inner {
                     .root
                     .as_ref()
                     .ok_or_else(|| fail("no household yet".into()))?
-                    .move_to(&code, &me, None)
+                    .move_to(&code, &me, &told.next)
                     .map_err(|e| fail(e.to_string()))?;
                 let keep: Vec<(DeviceId, String)> = told
                     .keep

@@ -13,9 +13,29 @@ fn text(root: &Root) -> String {
     serde_json::to_string(root).unwrap()
 }
 
-fn moved(root: &Root, code: &str, first: &str, next: Option<&str>) -> Result<Root, NotMoved> {
-    let next = next.map(public);
-    root.move_to(&key(code), &id(first), next.as_ref())
+fn moved(root: &Root, code: &str, first: &str, next: &str) -> Result<Root, NotMoved> {
+    root.move_to(&key(code), &id(first), &public(next))
+}
+
+/// `root` with a move more, signed by `code` as it says, whether it holds or
+/// not: what a holder of a code can make outside [`Root::move_to`].
+fn forced(
+    root: &Root,
+    code: &str,
+    (n, first, owner, run): (u32, &str, &str, Option<&str>),
+) -> Result<Root, BadRoot> {
+    let mut step = Move {
+        n,
+        first: id(first),
+        owner: public(owner),
+        run: run.map(str::to_owned),
+        sig: String::new(),
+    };
+    let input = step.input(root.id(), &public(code));
+    step.sig = hushall_auth::b64(&key(code).sign(&input));
+    let mut parts = Parts::from(root.clone());
+    parts.moves.push(step);
+    Root::try_from(parts)
 }
 
 /// The id is the hash of the founding, computed apart (Python's hashlib).
@@ -35,22 +55,23 @@ fn a_households_id_is_the_hash_of_its_founding() {
 const KNOWN_ID: &str = "6b2OgYJ6PoBpIIC4Os3GJPfTvDIyvlfD9HLOacuoOqQ";
 
 #[test]
-fn a_move_names_the_first_computer_and_the_key_from_then_on() {
+fn a_move_names_the_first_computer_and_a_new_key_from_then_on() {
     let start = founded();
     assert_eq!((start.first(), start.run()), (&id(FIRST), ""));
-    let one = moved(&start, "code 0", "my-laptop", None).unwrap();
+    let one = moved(&start, "code 0", "my-laptop", "code 1").unwrap();
     assert_eq!(one.first(), &id("my-laptop"));
-    assert_eq!(one.owner(), &public("code 0"));
+    assert_eq!(one.owner(), &public("code 1"));
     assert_eq!(one.id(), start.id(), "the household is the same");
     assert_eq!(one.run().len(), 22);
     // A new code alone: the first computer's time goes on.
-    let two = moved(&one, "code 0", "my-laptop", Some("code 1")).unwrap();
+    let two = moved(&one, "code 1", "my-laptop", "code 2").unwrap();
     assert_eq!(two.first(), &id("my-laptop"));
     assert_eq!(two.run(), one.run());
     // The first one again, later: a new time.
-    let three = moved(&two, "code 1", FIRST, None).unwrap();
+    let three = moved(&two, "code 2", FIRST, "code 3").unwrap();
     assert_eq!(three.first(), &id(FIRST));
     assert!(!three.run().is_empty() && three.run() != one.run());
+    assert_eq!(three.moves(), 3);
     for root in [&start, &one, &two, &three] {
         assert_eq!(serde_json::from_str::<Root>(&text(root)).unwrap(), *root);
     }
@@ -62,43 +83,109 @@ fn only_the_key_of_now_moves_the_household() {
     let cases = [
         (
             "a stranger's key",
-            moved(&start, "code 9", "my-laptop", None),
+            moved(&start, "code 9", "my-laptop", "code 1"),
             NotMoved::WrongKey,
         ),
         (
             "the first one's own key",
-            moved(&start, FIRST, "my-laptop", None),
+            moved(&start, FIRST, "my-laptop", "code 1"),
             NotMoved::WrongKey,
         ),
         (
-            "no change",
-            moved(&start, "code 0", FIRST, None),
-            NotMoved::AlreadyFirst,
+            "the same key again",
+            moved(&start, "code 0", "my-laptop", "code 0"),
+            NotMoved::UsedKey,
         ),
         (
             "an id that is no key",
-            start.move_to(&key("code 0"), &DeviceId::new("x").unwrap(), None),
+            start.move_to(
+                &key("code 0"),
+                &DeviceId::new("x").unwrap(),
+                &public("code 1"),
+            ),
             NotMoved::NotAKey,
         ),
     ];
     for (case, made, why) in cases {
         assert_eq!(made, Err(why), "{case}");
     }
-    let new_code = moved(&start, "code 0", FIRST, Some("code 1")).unwrap();
-    assert_eq!(
-        moved(&new_code, "code 0", "my-laptop", None),
-        Err(NotMoved::OldKey)
-    );
-    // A key that was replaced does not come back.
-    assert!(moved(&new_code, "code 1", FIRST, Some("code 0")).is_err());
+    for first in [FIRST, "my-laptop"] {
+        let next = moved(&start, "code 0", first, "code 1").unwrap();
+        for again in [FIRST, "my-laptop", "thief"] {
+            assert_eq!(
+                moved(&next, "code 0", again, "code 2"),
+                Err(NotMoved::OldKey),
+                "a code is used once"
+            );
+        }
+        assert_eq!(
+            moved(&next, "code 1", FIRST, "code 0"),
+            Err(NotMoved::UsedKey),
+            "a key that was replaced does not come back"
+        );
+    }
+}
+
+/// What a holder of the code can sign outside this crate, and whether it
+/// holds: only the next number, a key the household never had, and the time
+/// of now exactly when the first computer stays.
+#[test]
+fn a_code_holder_cannot_keep_the_key_skip_a_number_or_name_an_old_time() {
+    let start = founded();
+    let one = moved(&start, "code 0", "my-laptop", "code 1").unwrap();
+    let two = moved(&one, "code 1", FIRST, "code 2").unwrap();
+    let (old, now) = (one.run().to_owned(), two.run().to_owned());
+    let rows = [
+        ("the next one", (3, "a", "code 3", None), true),
+        (
+            "a new key alone",
+            (3, FIRST, "code 3", Some(now.as_str())),
+            true,
+        ),
+        ("a move that keeps the key", (3, "a", "code 2", None), false),
+        ("nothing changed", (3, FIRST, "code 2", Some(&now)), false),
+        ("a key of before", (3, "a", "code 0", None), false),
+        ("the number of before", (2, "a", "code 3", None), false),
+        ("a number left out", (4, "a", "code 3", None), false),
+        ("the highest number", (u32::MAX, "a", "code 3", None), false),
+        ("number 0", (0, "a", "code 3", None), false),
+        (
+            "an old time, first unchanged",
+            (3, FIRST, "code 3", Some(&old)),
+            false,
+        ),
+        (
+            "the founding time again",
+            (3, FIRST, "code 3", Some("")),
+            false,
+        ),
+        (
+            "the time of now on another",
+            (3, "my-laptop", "code 3", Some(&now)),
+            false,
+        ),
+        (
+            "its own old time on another",
+            (3, "my-laptop", "code 3", Some(&old)),
+            false,
+        ),
+        (
+            "first unchanged, no time",
+            (3, FIRST, "code 3", None),
+            false,
+        ),
+    ];
+    for (case, step, holds) in rows {
+        assert_eq!(forced(&two, "code 2", step).is_ok(), holds, "{case}");
+    }
 }
 
 /// A root that was changed anywhere does not read.
 #[test]
 fn a_forged_root_does_not_read() {
     let start = founded();
-    let root = moved(&start, "code 0", "my-laptop", Some("code 1")).unwrap();
-    let root = moved(&root, "code 1", "my-mini", None).unwrap();
+    let root = moved(&start, "code 0", "my-laptop", "code 1").unwrap();
+    let root = moved(&root, "code 1", "my-mini", "code 2").unwrap();
     let good: Value = serde_json::to_value(&root).unwrap();
     assert!(serde_json::from_value::<Root>(good.clone()).is_ok());
     let thief = id("thief").to_string();
@@ -156,58 +243,43 @@ fn a_forged_root_does_not_read() {
     }
     // A move of another household, whose owner key is the same.
     let other = Root::found(id("their-mac"), public("code 0"));
-    let theirs = moved(&other, "code 0", "thief", None).unwrap();
+    let theirs = moved(&other, "code 0", "thief", "code 1").unwrap();
     let mut mixed = serde_json::to_value(&start).unwrap();
     mixed["moves"] = serde_json::to_value(&theirs).unwrap()["moves"].clone();
     assert!(serde_json::from_value::<Root>(mixed).is_err());
 }
 
 /// What counts of two words, whichever is heard first. Each row: the two,
-/// and the one that counts.
+/// and the one that counts; None when they are two branches.
 #[test]
-fn every_device_picks_the_same_whatever_it_hears_first() {
+fn the_longer_of_one_line_counts_and_two_branches_stay_apart() {
     let start = founded();
-    let a = moved(&start, "code 0", "a", None).unwrap();
-    let b = moved(&start, "code 0", "b", None).unwrap();
-    let a_then_b = moved(&a, "code 0", "b", None).unwrap();
-    let new_code = moved(&start, "code 0", "c", Some("code 1")).unwrap();
-    let after = moved(&new_code, "code 1", "d", None).unwrap();
-    let mut far = start.clone();
-    for n in 0..9 {
-        far = moved(
-            &far,
-            "code 0",
-            if n % 2 == 0 { "thief" } else { "thief 2" },
-            None,
-        )
-        .unwrap();
+    let a = moved(&start, "code 0", "a", "code 1").unwrap();
+    let after = moved(&a, "code 1", "b", "code 2").unwrap();
+    let renewed = moved(&a, "code 1", "a", "code 2").unwrap();
+    let rival = moved(&start, "code 0", "thief", "thief 1").unwrap();
+    let mut far = rival.clone();
+    for n in 1..9 {
+        let (now, next) = (format!("thief {n}"), format!("thief {}", n + 1));
+        far = moved(&far, &now, "thief", &next).unwrap();
     }
-    let tie = {
-        let signer = public("code 0");
-        let hash = |root: &Root| root.moves[0].hash(&root.id, &signer);
-        if hash(&a) < hash(&b) {
-            &a
-        } else {
-            &b
-        }
-    };
     let rows = [
-        ("a move beats none", &start, &a, &a),
-        ("the later number", &a_then_b, &b, &a_then_b),
-        ("two of one number: the smaller hash", &a, &b, tie),
-        (
-            "a new code beats any number of the old one's",
-            &far,
-            &new_code,
-            &new_code,
-        ),
-        ("and what came after it", &far, &after, &after),
-        ("the longer of one line", &new_code, &after, &after),
+        ("a move beats none", &start, &a, Some(&a), None),
+        ("and what came after it", &start, &after, Some(&after), None),
+        ("the longer of one line", &a, &after, Some(&after), None),
+        ("two moves of one number", &a, &rival, None, Some(0)),
+        ("however long the other is", &a, &far, None, Some(0)),
+        ("they part later", &after, &renewed, None, Some(1)),
     ];
-    for (case, one, other, counts) in rows {
+    for (case, one, other, counts, parts) in rows {
+        assert_eq!(one.parts_at(other), parts, "{case}");
         for (mut held, heard) in [(one.clone(), other), (other.clone(), one)] {
             let was = held.clone();
             let learned = held.learn(heard);
+            let Some(counts) = counts else {
+                assert_eq!((learned, &held), (Learned::Fork, &was), "{case}");
+                continue;
+            };
             assert_eq!(&held, counts, "{case}");
             let expected = if was == *counts {
                 Learned::Older
@@ -220,18 +292,18 @@ fn every_device_picks_the_same_whatever_it_hears_first() {
     }
     let mut elsewhere = Root::found(id("their-mac"), public("code 0"));
     assert_eq!(elsewhere.learn(&a), Learned::Another);
+    assert_eq!(elsewhere.parts_at(&a), None);
     assert_eq!(elsewhere.first(), &id("their-mac"));
 }
 
-/// The old code after a new one was made: nothing it signs changes a device
-/// that heard of the new code, not even a second "new code", and however
-/// many the thief makes to find one that would sort first.
+/// The old code after a move: nothing it signs changes a device that heard
+/// of the move, however many the thief makes.
 #[test]
 fn an_old_code_changes_no_device_that_heard_of_the_new_one() {
     let start = founded();
-    let honest = moved(&start, "code 0", "my-laptop", Some("code 1")).unwrap();
+    let honest = moved(&start, "code 0", "my-laptop", "code 1").unwrap();
     for n in 0..200 {
-        let theirs = moved(&start, "code 0", "thief", Some(&format!("thief code {n}"))).unwrap();
+        let theirs = moved(&start, "code 0", "thief", &format!("thief code {n}")).unwrap();
         let mut held = honest.clone();
         assert_eq!(held.learn(&theirs), Learned::Fork, "{n}");
         assert_eq!(held, honest, "{n}");
@@ -240,69 +312,24 @@ fn an_old_code_changes_no_device_that_heard_of_the_new_one() {
 
 #[test]
 fn a_household_moves_a_bounded_number_of_times_and_a_root_has_a_maximum_size() {
+    // The largest there is: every move but the first leaves the first
+    // computer as it was, and so names its time.
     let mut root = founded();
-    // Moves that keep the code take one place between them.
-    for n in 0..300 {
-        root = moved(&root, "code 0", if n % 2 == 0 { "a" } else { "b" }, None).unwrap();
-    }
-    assert_eq!(root.moves.len(), 1);
-    root = founded();
     for n in 0..MAX_MOVES {
-        assert!(root.may_move());
-        root = moved(
-            &root,
-            &format!("code {n}"),
-            if n % 2 == 0 { "a" } else { "b" },
-            Some(&format!("code {}", n + 1)),
-        )
-        .unwrap();
+        assert_eq!(root.opens_with(&key(&format!("code {n}"))), Ok(()));
+        root = moved(&root, &format!("code {n}"), "a", &format!("code {}", n + 1)).unwrap();
     }
-    assert!(!root.may_move());
-    let last = format!("code {MAX_MOVES}");
-    for next in [None, Some("one more")] {
-        assert_eq!(moved(&root, &last, "c", next), Err(NotMoved::Full));
-    }
-    // The largest any holder of the key can make: every number and time at
-    // its longest.
-    let mut parts = Parts::from(founded());
-    for n in 0..MAX_MOVES {
-        let signer = key(&format!("code {n}"));
-        let mut step = Move {
-            n: u32::MAX,
-            first: id("a"),
-            owner: public(&format!("code {}", n + 1)),
-            run: Some("r".repeat(RUN_CHARS)),
-            sig: String::new(),
-        };
-        let input = step.input(root.id(), &PublicKey::of(&signer));
-        step.sig = hushall_auth::b64(&signer.sign(&input));
-        parts.moves.push(step);
-    }
-    let largest = Root::try_from(parts.clone()).unwrap();
-    let bytes = text(&largest).len();
+    let bytes = text(&root).len();
     assert!(bytes <= MAX_ROOT_BYTES, "{bytes} > {MAX_ROOT_BYTES}");
     assert!(
         bytes > MAX_ROOT_BYTES * 95 / 100,
         "the bound is close: {bytes}"
     );
-    parts.moves.push(parts.moves[0].clone());
-    assert_eq!(Root::try_from(parts), Err(BadRoot::TooMany));
-    // At the last number a move that keeps the key could not win any more;
-    // a new code still can.
-    let mut end = Parts::from(founded());
-    let mut step = Move {
-        n: u32::MAX,
-        first: id("a"),
-        owner: public("code 0"),
-        run: None,
-        sig: String::new(),
-    };
-    let input = step.input(founded().id(), &public("code 0"));
-    step.sig = hushall_auth::b64(&key("code 0").sign(&input));
-    end.moves.push(step);
-    let end = Root::try_from(end).unwrap();
-    assert_eq!(moved(&end, "code 0", "b", None), Err(NotMoved::Full));
-    let on = moved(&end, "code 0", "b", Some("code 1")).unwrap();
-    let mut held = end.clone();
-    assert_eq!(held.learn(&on), Learned::Newer);
+    assert_eq!(serde_json::from_str::<Root>(&text(&root)).unwrap(), root);
+    let last = format!("code {MAX_MOVES}");
+    assert_eq!(root.opens_with(&key(&last)), Err(NotMoved::Full));
+    assert_eq!(moved(&root, &last, "c", "one more"), Err(NotMoved::Full));
+    let n = u32::try_from(MAX_MOVES).unwrap() + 1;
+    let more = forced(&root, &last, (n, "c", "one more", None));
+    assert_eq!(more, Err(BadRoot::TooMany));
 }

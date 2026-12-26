@@ -14,6 +14,7 @@
   import { spokenName } from "../model/names";
   import { isPairingLink } from "../model/pairing";
   import AppletsGroup from "./AppletsGroup.svelte";
+  import ChooseFirst from "./ChooseFirst.svelte";
   import DeviceName from "./DeviceName.svelte";
   import HouseholdList from "./HouseholdList.svelte";
   import LoginSets from "./LoginSets.svelte";
@@ -59,14 +60,21 @@
    * Another first computer, or a Mac now in another group: said in words
    * before any other state.
    */
-  const problem = $derived(sync.moved ? sync.moved.out : !!sync.groupChanged || !!sync.lastError);
+  const problem = $derived(
+    sync.moved
+      ? sync.moved.out
+      : (!sync.split && !!sync.groupChanged) || !!sync.unproven || !!sync.lastError,
+  );
   const status = $derived.by(() => {
     if (sync.moved) {
       const first = sync.moved.name ? spokenName(sync.moved.name, sync.household) : null;
       return sync.moved.out ? copy.outOfGroup(kind, first) : copy.firstMoved(kind, first);
     }
-    if (sync.groupChanged) return copy.groupChanged;
+    // Two first computers say more, in their own row.
+    if (sync.groupChanged && !sync.split) return copy.groupChanged;
     if (!sync.enabled) return copy.syncOff;
+    if (sync.unproven)
+      return copy.unproven(kind, sync.macName ? spokenName(sync.macName, sync.household) : null);
     if (sync.lastError) return sync.lastError;
     if (sync.lastSyncAt)
       return copy.lastSynced(relativeTime(sync.lastSyncAt, Math.floor(Date.now() / 1000)));
@@ -263,6 +271,7 @@
           </strong>
           <span class:error={problem} role="status">{status}</span>
         </div>
+        <ChooseFirst {app} />
         {#if sync.household?.length}
           <HouseholdList
             devices={sync.household}

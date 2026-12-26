@@ -726,6 +726,13 @@ export const commands = {
 	 *  or with the one this computer still holds when none is given.
 	 */
 	syncCodeNew: (typed: string | null) => __TAURI_INVOKE<SyncCodeNew>("sync_code_new", { typed }),
+	/**  Copies the recovery code, while this computer still holds it. */
+	syncCodeCopy: () => __TAURI_INVOKE<SyncCodeCopy>("sync_code_copy"),
+	/**
+	 *  The person typed the code of now to say which of two first computers is
+	 *  theirs. It signs nothing, and is kept nowhere.
+	 */
+	syncSplitChoose: (typed: string) => __TAURI_INVOKE<SyncSplitDone>("sync_split_choose", { typed }),
 	/**
 	 *  Checks the code a person typed to make this computer the first one, and
 	 *  gives the devices they decide on. Nothing is signed or kept.
@@ -4177,6 +4184,14 @@ export type SyncCode =
 /**  The Keychain did not give it. */
 { kind: "failed" };
 
+/**  What copying the code did. */
+export type SyncCodeCopy =
+/**
+ *  It is on this computer's clipboard alone, marked as a secret, and goes
+ *  from there after `clears_in_secs` unless something else was copied.
+ */
+{ kind: "copied"; clears_in_secs: number } | { kind: "failed" };
+
 /**  What making a new code did. */
 export type SyncCodeNew =
 /**  Made: it waits to be saved ([`sync_code_show`]). */
@@ -4203,7 +4218,10 @@ export type SyncCodeRefusal =
 "already_first" |
 /**  Only the first computer makes a new code. */
 "not_first" |
-/**  The group cannot change its first computer or its code any more. */
+/**
+ *  The group changed its first computer or its code 64 times, the most
+ *  it may: only Start over is left.
+ */
 "full" |
 /**  This computer is in no group. */
 "no_group" |
@@ -4304,7 +4322,10 @@ export type SyncFirstCheck =
 
 /**  What confirming did. */
 export type SyncFirstDone =
-/**  This computer is the first one. */
+/**
+ *  This computer is the first one, and a new code waits to be saved
+ *  ([`sync_code_show`]): the one typed is used up.
+ */
 { kind: "done" } |
 /**
  *  The devices changed since they were shown: the person decides again.
@@ -4657,6 +4678,21 @@ export type SyncShareState =
 /**  The keeper did not take it; the room stays here. */
 "declined";
 
+/**  Two computers say that they are the group's first one. */
+export type SyncSplit = {
+	/**  The name of the one this computer goes by now, when it knows it. */
+	followed: ShownName | null,
+	/**  The name of the other. */
+	other: ShownName | null,
+};
+
+/**  What typing a code to choose between two first computers did. */
+export type SyncSplitDone =
+/**  This computer goes by the other one now, and links to it by itself. */
+{ kind: "switched" } |
+/**  The code is of the one it goes by already. */
+{ kind: "kept" } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
+
 /**  One device as the person says whether it stays. */
 export type SyncStanding = {
 	/**  Its id, which the person's yes names. */
@@ -4669,6 +4705,20 @@ export type SyncStanding = {
 	 *  when it knows it only from the group's list.
 	 */
 	last_synced: number | null,
+	/**
+	 *  When this computer first heard of it, by its own clock, in Unix
+	 *  seconds; None when it kept no time.
+	 */
+	known_since: number | null,
+	/**
+	 *  This computer first heard of it less than a week ago, or cannot say
+	 *  when: a stolen first computer could have added it.
+	 */
+	new: boolean,
+	/**  Another device here has the same name. */
+	same_name: boolean,
+	/**  It is linked to this computer only, and is no member of the group. */
+	local_only: boolean,
 };
 
 export type SyncStatus = {
@@ -4760,6 +4810,11 @@ export type SyncStatus = {
 	 *  this computer belongs.
 	 */
 	out: SyncOut | null,
+	/**
+	 *  Two computers say that they are first: its person types the recovery
+	 *  code to choose.
+	 */
+	split: SyncSplit | null,
 };
 
 export type SyncTailscale =

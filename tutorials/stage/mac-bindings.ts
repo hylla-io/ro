@@ -38,6 +38,8 @@ const status = (): SyncStatus => ({
   leaving: false,
   group_full: false,
   clock_off_minutes: null,
+  // One first computer only.
+  split: null,
   // Who keeps the rooms, who is first, the other devices, and the recovery code (mac-group.ts).
   ...group.groupStatus(devices),
 });
@@ -106,6 +108,7 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   },
   chromeModal: async () => undefined,
   syncCodeShow: group.syncCodeShow,
+  syncCodeCopy: group.syncCodeCopy,
   syncCodeSaved: group.syncCodeSaved,
   syncCodeNew: group.syncCodeNew,
   syncFirstCheck: group.syncFirstCheck,

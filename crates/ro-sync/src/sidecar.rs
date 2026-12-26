@@ -67,6 +67,14 @@ const CODES_TO_DROP_KEY: &str = "household_codes_to_drop";
 /// The meta key of where the other computers were last known to listen, and
 /// their names, as JSON ([`crate::household::relink::Places`]).
 const PLACES_KEY: &str = "household_places";
+/// The meta key of the other branches of the group this computer heard of, as
+/// JSON ([`crate::household::branch::Rivals`]).
+const RIVALS_KEY: &str = "household_rivals";
+/// The meta key that says this computer was a member of the group it is in.
+const JOINED_KEY: &str = "household_joined";
+/// The meta key of when this computer first heard of each device, by its own
+/// clock, as JSON: Unix seconds by household id. Never sent or synced.
+const HEARD_KEY: &str = "household_heard";
 /// The origin of a phone's own tombstones.
 pub(crate) const LOCAL_ORIGIN: &str = "local";
 /// The origin of tombstones a phone received from its Mac.
@@ -1705,23 +1713,32 @@ impl Sidecar {
         &self,
         device: &hushall::DeviceId,
     ) -> Result<Vec<hushall::Record>, SidecarError> {
+        use hushall::DeviceField::{Joined, Removed};
+        self.records_about(device, &[Joined, Removed])
+    }
+
+    /// The records kept of `fields` of `device` alone, read without the rest
+    /// of the household.
+    pub(crate) fn records_about(
+        &self,
+        device: &hushall::DeviceId,
+        fields: &[hushall::DeviceField],
+    ) -> Result<Vec<hushall::Record>, SidecarError> {
         let mut statement = self
             .conn
-            .prepare("SELECT record FROM household WHERE key IN (?1, ?2) LIMIT 4")?;
-        let key = |field| hushall::Key::Device(device.clone(), field).to_string();
-        let rows = statement
-            .query_map(
-                [
-                    key(hushall::DeviceField::Joined),
-                    key(hushall::DeviceField::Removed),
-                ],
-                |row| row.get::<_, String>(0),
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows
-            .iter()
-            .filter_map(|text| serde_json::from_str(text).ok())
-            .collect())
+            .prepare_cached("SELECT record FROM household WHERE key = ?1 LIMIT 4")?;
+        let mut records = Vec::new();
+        for field in fields {
+            let key = hushall::Key::Device(device.clone(), *field).to_string();
+            let rows = statement
+                .query_map([key], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            records.extend(
+                rows.iter()
+                    .filter_map(|text| serde_json::from_str(text).ok()),
+            );
+        }
+        Ok(records)
     }
 
     /// Notes the model device `id` was allowed as, as [`Self::approve`] does
@@ -1812,15 +1829,58 @@ impl Sidecar {
         Ok(())
     }
 
-    /// Keeps a new code's owner key: `root` names it, and `waits` is its
-    /// public half, whose code the person has to save. The one before it is
-    /// to go from the secret store.
-    pub(crate) fn renew_code(&self, root: &hushall::Root, waits: &str) -> Result<(), SidecarError> {
+    /// Keeps a move this computer made as the first one, in one transaction:
+    /// `root` names it and the new owner key, `waits` is that key's public
+    /// half, whose code the person has to save, and the records are those the
+    /// move keeps and forgets. The key before it is to go from the secret
+    /// store.
+    pub(crate) fn take_move(
+        &self,
+        root: &hushall::Root,
+        waits: &str,
+        keep: &[hushall::Record],
+        forget: &[(hushall::Key, hushall::DeviceId)],
+    ) -> Result<(), SidecarError> {
         let transaction = self.conn.unchecked_transaction()?;
         put_root(&transaction, root)?;
         note_code(&transaction, Some(waits))?;
+        put_records(&transaction, keep)?;
+        drop_records(&transaction, forget)?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// The other branches of the group this computer heard of, as JSON.
+    pub(crate) fn rivals(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(RIVALS_KEY)
+    }
+
+    pub(crate) fn set_rivals(&self, json: &str) -> Result<(), SidecarError> {
+        self.set_meta(RIVALS_KEY, json)
+    }
+
+    /// Whether this computer was a member of the group it is in: who is first
+    /// then says whom it calls. One that joined a computer that is not the
+    /// first never was.
+    pub(crate) fn joined_group(&self) -> Result<bool, SidecarError> {
+        Ok(self.meta(JOINED_KEY)?.is_some())
+    }
+
+    pub(crate) fn note_joined_group(&self) -> Result<(), SidecarError> {
+        if self.joined_group()? {
+            return Ok(());
+        }
+        self.set_meta(JOINED_KEY, "1")
+    }
+
+    /// When this computer first heard of each device, by its own clock, as
+    /// JSON.
+    pub(crate) fn heard(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(HEARD_KEY)
+    }
+
+    pub(crate) fn set_heard(&self, json: &str) -> Result<(), SidecarError> {
+        self.set_meta(HEARD_KEY, json)
     }
 
     /// The owner key (its public half) whose code this computer's person has
@@ -1950,21 +2010,35 @@ fn get_meta(conn: &Connection, key: &str) -> Result<Option<String>, SidecarError
         .optional()?)
 }
 
-/// Keeps who is first. A code that waits to be saved for an owner key that
-/// counts no more is no longer shown, and its seed is to go.
+/// Keeps who is first. A code that waits to be saved here is no longer shown,
+/// and its seed is to go, once its owner key counts no more or another
+/// computer is first: only the first computer holds a code.
 fn put_root(conn: &Connection, root: &hushall::Root) -> Result<(), SidecarError> {
     let text = serde_json::to_string(root)
         .map_err(|_| SidecarError::Invalid("the household root could not be kept"))?;
     put_meta(conn, ROOT_KEY, &text)?;
     let waits = get_meta(conn, CODE_WAITS_KEY)?;
-    if waits.is_some_and(|waits| waits != root.owner().to_string()) {
+    let first_here = own_id(conn)?.is_some_and(|own| own == *root.first());
+    if waits.is_some_and(|waits| !first_here || waits != root.owner().to_string()) {
         note_code(conn, None)?;
     }
     Ok(())
 }
 
+/// This computer's household id; None before its key was made.
+fn own_id(conn: &Connection) -> Result<Option<hushall::DeviceId>, SidecarError> {
+    Ok(get_meta(conn, RECORD_KEY_KEY)?
+        .map(Zeroizing::new)
+        .and_then(|seed| auth::unb64(&seed).map(Zeroizing::new))
+        .and_then(|seed| hushall::RecordKey::from_seed(&seed))
+        .map(|key| hushall::DeviceId::of_key(&hushall::PublicKey::of(&key))))
+}
+
 fn forget_root(conn: &Connection) -> Result<(), SidecarError> {
-    conn.execute("DELETE FROM meta WHERE key = ?1", [ROOT_KEY])?;
+    conn.execute(
+        "DELETE FROM meta WHERE key IN (?1, ?2, ?3)",
+        [ROOT_KEY, RIVALS_KEY, JOINED_KEY],
+    )?;
     note_code(conn, None)
 }
 

@@ -226,6 +226,63 @@ fn a_mac_in_another_group_is_said_and_the_list_stays() {
     assert!(!service.group_changed());
 }
 
+/// A member sends history, tabs and rooms only to a Mac that took part in the
+/// household since the app started. One that answers and does not, whatever
+/// it says, gets nothing, and the person is told; one out of reach speaks for
+/// itself. A phone that is no member goes on as it did.
+#[test]
+fn a_mac_that_does_not_prove_it_is_still_first_gets_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = HouseholdService::open(dir.path());
+    let mut mac = FakeMac::new(true);
+    let now = Instant::now();
+    assert!(service.may_send("mac_1"), "no copy yet");
+    service.sync(&mut mac, me(), now).unwrap();
+    mac.fails = Some(SyncError::MacFailed(500));
+    assert!(service.sync(&mut mac, me(), now).is_err());
+    assert!(
+        service.may_send("mac_1") && !service.unproven("mac_1"),
+        "no member"
+    );
+
+    let mut inner = lock(&service.inner);
+    inner.saved.household.joined = true;
+    service.save(&inner.saved);
+    drop(inner);
+    // Started again: it proves itself first.
+    let service = HouseholdService::open(dir.path());
+    assert!(!service.may_send("mac_1") && !service.unproven("mac_1"));
+    let rows = [
+        (Some(SyncError::MacFailed(500)), true),
+        (Some(SyncError::MacFailed(404)), true),
+        (Some(SyncError::MacFailed(426)), true),
+        (Some(SyncError::Unauthorized), true),
+        (Some(SyncError::Protocol), true),
+        (Some(SyncError::GroupChanged), true),
+        (Some(SyncError::Unreachable), false),
+        (Some(SyncError::MacSyncOff), false),
+        (Some(SyncError::Clock { now: 1 }), false),
+        (Some(SyncError::MacFailed(410)), false),
+    ];
+    for (fails, told) in rows {
+        let case = format!("{fails:?}");
+        mac.fails = fails;
+        assert!(service.sync(&mut mac, me(), now).is_err(), "{case}");
+        assert!(!service.may_send("mac_1"), "{case}");
+        assert_eq!(service.unproven("mac_1"), told, "{case}");
+        // Good again.
+        service.sync(&mut mac, me(), now).unwrap();
+        lock(&service.inner).saved.household.joined = true;
+        assert!(service.may_send("mac_1") && !service.unproven("mac_1"));
+    }
+    // Its hello stops naming the household.
+    mac.offers = false;
+    lock(&service.inner).offered = None;
+    assert!(service.sync(&mut mac, me(), now).unwrap().is_none());
+    assert!(!service.may_send("mac_1") && service.unproven("mac_1"));
+    assert!(service.may_send("mac_2"), "another Mac is not this one");
+}
+
 /// Unpairing leaves the group first, with the Mac whose copy this phone
 /// holds; a phone that never took part with that Mac sends nothing.
 #[test]
@@ -326,11 +383,12 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
     let mut ask = |_: &relink::Place, body: &[u8]| {
         asked.set(asked.get() + 1);
         let now = ro_sync::auth::now_unix();
-        relink::answer(&laptop, body, now, &mut |_, _| true)
+        relink::answer(&laptop, body, now, &mut |_, _, _| true)
             .unwrap()
             .ok_or(SyncError::Unauthorized)
     };
-    // Before the move my-laptop has no news; it is asked every ten minutes.
+    // Before the move my-laptop has no news; it is asked every ten minutes,
+    // and every minute while my-mac refuses the household.
     assert!(service
         .look("mac_1", false, start, &clock, &mut ask)
         .is_none());
@@ -338,6 +396,13 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
         .look("mac_1", false, start, &clock, &mut ask)
         .is_none());
     assert_eq!(asked.get(), 1);
+    lock(&service.inner).proof = Some(("mac_1".into(), Proof::Refused));
+    for (after, asks) in [(59, 1), (60, 2), (61, 2)] {
+        let at = start + Duration::from_secs(after);
+        assert!(service.look("mac_1", false, at, &clock, &mut ask).is_none());
+        assert_eq!(asked.get(), asks, "{after}");
+    }
+    lock(&service.inner).proof = None;
     assert!(!service.cut_off("mac_1") && service.moved().is_none());
 
     let me = Me {
@@ -347,11 +412,11 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
     };
     let both = [mac.id().to_string(), phone_id.to_string()];
     let keep = &both[1..];
-    let done = first::become_first(&laptop, &me, &typed, keep, keep, &clock).unwrap();
+    let done = first::become_first(&laptop, &NoKeeper, &me, &typed, (keep, keep), &clock).unwrap();
     assert!(matches!(done, first::Moved::Done { .. }), "{done:?}");
     assert!(first::found(&laptop, &NoKeeper).is_ok_and(|made| !made));
 
-    let later = start + LOOK_EVERY;
+    let later = start + LOOK_AGAIN + LOOK_EVERY;
     let link = service
         .look("mac_1", false, later, &clock, &mut ask)
         .expect("kept");
@@ -477,6 +542,7 @@ fn a_household_at_every_limit_fits_the_file() {
         places: serde_json::from_value(places.into()).unwrap(),
         joined: true,
         peer: Some(peer),
+        rivals: ro_sync::household::branch::Rivals::default(),
     };
     assert!(serde_json::to_vec(&household).unwrap().len() <= MAX_PHONE_BYTES);
     let saved = Saved {

@@ -1,5 +1,17 @@
 import type { SyncCodeRefusal } from "$shared/ipc/bindings";
 import * as m from "$shared/i18n/messages";
+import { formatLocale } from "$shared/lib/format-locale";
+
+/** A day and month, with the year only when it is not this year. */
+export function dayIn(seconds: number): string {
+  const date = new Date(seconds * 1000);
+  const withYear = date.getFullYear() !== new Date().getFullYear();
+  return new Intl.DateTimeFormat(formatLocale(), {
+    day: "numeric",
+    month: "long",
+    ...(withYear ? { year: "numeric" } : {}),
+  }).format(date);
+}
 
 const refusals: Record<SyncCodeRefusal, () => string> = {
   character: m.sync_recovery_refusal_character,

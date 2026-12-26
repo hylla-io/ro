@@ -131,8 +131,9 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 
 - Click Show the code.
 - The code is 14 groups of four letters and digits.
-- Write it down, or click Copy and keep it in your password manager.
+- Write it down, or click Copy and paste it into your password manager on this Mac within two minutes.
 - Keep it where only you can read it, and where you can reach it without this Mac.
+- This Mac holds a copy until you click I saved it.
 
 #### 3. When the code is safe, click I saved it
 
@@ -150,6 +151,7 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 
 - Click Continue, and ro lists the other devices that this Mac knows in your group.
 - No device is ticked at first, so tick each one that stays, such as my-iphone.
+- If you see Look at these twice, those devices are new or share a name: keep only devices you know.
 - A device that you do not tick is out, and so is your old first computer.
 
 #### 6. Click Make this the first computer, and this Mac takes over
@@ -158,12 +160,24 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 - You do not link the devices you kept again: each finds this Mac when it is on and connects.
 - Your other devices learn of the change once they reach a device that knows.
 - What the old computer synced before stays on it, so erase it before you give it away.
+- If it was stolen, also remove it from your Tailscale network.
+- The code you typed is used up, and this Mac made a new one for you to save.
 
-#### 7. If someone may have your code or your old computer, click…
+#### 7. Click Show the code, and ro shows your new recovery code
 
-- If someone may have your code or your old computer, click Make a new code.
-- Save the new code, then click I saved it.
-- The old code stops working on each computer once it hears of the new one.
+- Click Show the code, and ro shows your new recovery code.
+- Save it as you saved the first one, and throw the old code away.
+
+#### 8. If you cannot save it now, click Not now, and this Mac…
+
+- If you cannot save it now, click Not now, and this Mac holds the new code for you.
+- The top of Your devices then shows Save your recovery code, until you click I saved it.
+
+#### 9. Click Show the code there, save the code, then click I…
+
+- Click Show the code there, save the code, then click I saved it.
+- If someone may have seen your code, click Make a new code on your first computer.
+- An old code stops working on each computer once it hears of the new one.
 - If you lose both your first computer and the code, click Start over, and link your other devices again.
 
 Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/recovery-code/video.mp4, with captions beside it.

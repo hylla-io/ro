@@ -7,10 +7,13 @@
 //! ([`saved`]), and has no copy after. With the code, typed on any computer
 //! of the group, that computer becomes the first one ([`check_code`], then
 //! [`become_first`]): its person sees every device it knows, says which
-//! stay, and only then is anything signed. The first computer makes a new
-//! code any time ([`new_code`]), with the code of now or the seed it still
-//! holds; the old code opens nothing from then on, on every device that
-//! heard of the new one.
+//! stay, and only then is anything signed. The same signed step makes a new
+//! code, which waits to be saved as the one before it did: a code is used
+//! once. The first computer also makes a new code alone, any time
+//! ([`new_code`]), with the code of now or the seed it still holds. The code
+//! before opens nothing from then on, on every device that heard of the new
+//! one. A computer that hears that another one is first drops the seed it
+//! still holds.
 //!
 //! A typed code is used in memory and kept nowhere. Nothing here logs one.
 
@@ -23,7 +26,11 @@ use hushall::{
 use serde_json::json;
 use zeroize::Zeroizing;
 
-use super::{apply_removals, correction_ms, id, named, HouseholdError, Me};
+use super::branch::Rivals;
+use super::known::{Heard, NEW_FOR_SECS};
+use super::{
+    admitted_kind, apply_removals, clock_secs, correction_ms, id, named, HouseholdError, Me,
+};
 use crate::sidecar::{KeptLink, NewGroup, Sidecar};
 
 /// The system's secret store did not take, give or drop a seed.
@@ -57,7 +64,7 @@ impl From<crate::sidecar::SidecarError> for FirstError {
 }
 
 /// Holds the household alone: no request is answered or made meanwhile.
-fn alone(sidecar: &Sidecar) -> std::sync::RwLockWriteGuard<'_, ()> {
+pub(super) fn alone(sidecar: &Sidecar) -> std::sync::RwLockWriteGuard<'_, ()> {
     sidecar
         .household_gate()
         .write()
@@ -229,8 +236,9 @@ pub enum CodeRefusal {
     AlreadyFirst,
     /// This computer is not the first one, which alone makes a new code.
     NotFirst,
-    /// The group changed its first computer and its code as often as it may:
-    /// Start over is the way on.
+    /// The group changed its first computer or its code
+    /// [`hushall::MAX_MOVES`] times, the most it may: only Start over is
+    /// left.
     Full,
     /// This computer is in no group it knows, or it left the one it was in.
     NoGroup,
@@ -238,9 +246,8 @@ pub enum CodeRefusal {
 
 fn refusal(error: NotMoved) -> CodeRefusal {
     match error {
-        NotMoved::WrongKey | NotMoved::NotAKey => CodeRefusal::Wrong,
+        NotMoved::WrongKey | NotMoved::NotAKey | NotMoved::UsedKey => CodeRefusal::Wrong,
         NotMoved::OldKey => CodeRefusal::Replaced,
-        NotMoved::AlreadyFirst => CodeRefusal::AlreadyFirst,
         NotMoved::Full => CodeRefusal::Full,
     }
 }
@@ -256,6 +263,24 @@ pub struct Standing {
     /// When this computer itself last synced with it, in Unix seconds; None
     /// when it never did (it knows it through the group's list).
     pub last_synced: Option<i64>,
+    /// When this computer first heard of it, by its own clock, in Unix
+    /// seconds; None when it kept no time.
+    pub known_since: Option<i64>,
+    /// This computer first heard of it less than a week ago, or cannot say
+    /// when: a stolen first computer could have added it.
+    pub new: bool,
+    /// Another device in the list, this computer, or the first computer until
+    /// now has the same name.
+    pub same_name: bool,
+    /// It is linked to this computer only: it is no member of the group.
+    pub local_only: bool,
+}
+
+impl Standing {
+    /// The person looks at it twice before they keep it.
+    pub fn doubtful(&self) -> bool {
+        self.new || self.same_name
+    }
 }
 
 /// What this computer's person is shown before it becomes the first one.
@@ -263,7 +288,8 @@ pub struct Standing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MovePlan {
     /// Every device that stands in this computer's copy, but for itself and
-    /// the first computer of now: each stays only if its person says so.
+    /// the first computer of now, and every device linked to this computer
+    /// alone: each stays only if its person says so.
     pub devices: Vec<Standing>,
     /// The first computer of now. It is out.
     pub old_first: Standing,
@@ -278,37 +304,83 @@ impl MovePlan {
     }
 }
 
-fn standing(
-    sidecar: &Sidecar,
-    household: &Household,
-    own: &DeviceId,
-    device: &DeviceId,
-) -> Result<Standing, HouseholdError> {
-    let (name, vouched) = named(sidecar, household, own, device);
-    let members = sidecar.household_members()?;
-    let linked = sidecar
-        .devices()?
-        .into_iter()
-        .filter(|linked| {
-            members
-                .get(&linked.id)
-                .is_some_and(|member| member == device.as_str())
+/// What this computer keeps of the devices it lists: read once for a list.
+struct Kept {
+    heard: Heard,
+    members: std::collections::HashMap<String, String>,
+    devices: Vec<crate::sidecar::Device>,
+    links: Vec<KeptLink>,
+    now: i64,
+}
+
+impl Kept {
+    fn read(sidecar: &Sidecar, now: i64) -> Result<Self, HouseholdError> {
+        Ok(Self {
+            heard: Heard::read(sidecar),
+            members: sidecar.household_members()?,
+            devices: sidecar
+                .devices()?
+                .into_iter()
+                .filter(crate::sidecar::Device::linked)
+                .collect(),
+            links: sidecar.kept_links()?,
+            now,
         })
-        .find_map(|linked| linked.last_seen);
-    let called = sidecar
-        .kept_links()?
+    }
+
+    /// The household id a device linked here has, or its link's id while it
+    /// said none.
+    fn id_of(&self, linked: &crate::sidecar::Device) -> String {
+        self.members.get(&linked.id).unwrap_or(&linked.id).clone()
+    }
+
+    fn standing(
+        &self,
+        sidecar: &Sidecar,
+        household: &Household,
+        own: &DeviceId,
+        device: &DeviceId,
+    ) -> Standing {
+        let (name, vouched) = named(sidecar, household, own, device);
+        let linked = self
+            .devices
+            .iter()
+            .find(|linked| self.id_of(linked) == device.as_str());
+        let called = self
+            .links
+            .iter()
+            .find(|kept| kept.member.as_deref() == Some(device.as_str()));
+        // All by this computer's clock: a link here is as old as it is.
+        let known_since = [
+            self.heard.since(device.as_str()),
+            linked.map(|linked| linked.created_at),
+            called.map(|kept| kept.joined_at),
+        ]
         .into_iter()
-        .filter(|kept| kept.member.as_deref() == Some(device.as_str()))
-        .find_map(|kept| kept.last_ok);
-    Ok(Standing {
-        id: device.to_string(),
-        name,
-        vouched,
-        kind: household
-            .device(device)
-            .and_then(|device| device.shown_kind().map(str::to_owned)),
-        last_synced: linked.max(called),
-    })
+        .flatten()
+        .min();
+        Standing {
+            id: device.to_string(),
+            name,
+            vouched,
+            kind: household
+                .device(device)
+                .and_then(|device| device.shown_kind().map(str::to_owned)),
+            last_synced: linked
+                .and_then(|linked| linked.last_seen)
+                .max(called.and_then(|kept| kept.last_ok)),
+            known_since,
+            new: known_since.is_none_or(|since| self.now.saturating_sub(since) < NEW_FOR_SECS),
+            same_name: false,
+            local_only: false,
+        }
+    }
+}
+
+/// A name as a person tells two apart: no case, and no space more than one.
+fn alike(name: &str) -> String {
+    let words: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
+    words.join(" ")
 }
 
 fn plan(
@@ -316,25 +388,63 @@ fn plan(
     household: &Household,
     own: &DeviceId,
     old_first: &DeviceId,
+    now: i64,
 ) -> Result<MovePlan, HouseholdError> {
-    let mut devices = Vec::new();
-    for device in household.devices() {
-        if device.id != *own && device.id != *old_first {
-            devices.push(standing(sidecar, household, own, &device.id)?);
+    let kept = Kept::read(sidecar, now)?;
+    let mut devices: Vec<Standing> = household
+        .devices()
+        .iter()
+        .filter(|device| device.id != *own && device.id != *old_first)
+        .map(|device| kept.standing(sidecar, household, own, &device.id))
+        .collect();
+    let mut old_first = kept.standing(sidecar, household, own, old_first);
+    for linked in &kept.devices {
+        let id = kept.id_of(linked);
+        if id == old_first.id || devices.iter().any(|device| device.id == id) {
+            continue;
         }
+        let mut standing = match DeviceId::new(id.as_str()) {
+            Ok(device) => kept.standing(sidecar, household, own, &device),
+            Err(_) => continue,
+        };
+        standing.name.get_or_insert_with(|| linked.name.clone());
+        standing.kind = Some(admitted_kind(sidecar, &linked.id)?);
+        standing.local_only = true;
+        devices.push(standing);
     }
-    Ok(MovePlan {
-        devices,
-        old_first: standing(sidecar, household, own, old_first)?,
-    })
+    let mut names: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let own_name = named(sidecar, household, own, own).0;
+    for name in devices
+        .iter()
+        .chain([&old_first])
+        .filter_map(|device| device.name.as_ref())
+        .chain(&own_name)
+    {
+        *names.entry(alike(name)).or_default() += 1;
+    }
+    for device in devices.iter_mut().chain([&mut old_first]) {
+        device.same_name = device
+            .name
+            .as_ref()
+            .is_some_and(|name| names.get(&alike(name)).is_some_and(|held| *held > 1));
+    }
+    Ok(MovePlan { devices, old_first })
 }
 
-/// What a typed code may do here: the group as it would be with this
-/// computer first, and its copy of the group of now.
+/// What a typed code opens here.
+struct Opened {
+    key: RecordKey,
+    root: Root,
+    household: Household,
+    own: DeviceId,
+    old_first: DeviceId,
+}
+
+/// Checks a typed code on a computer that is not the first one.
 fn opened_by(
     sidecar: &Sidecar,
     typed: &str,
-) -> Result<Result<(Root, Household, DeviceId), CodeRefusal>, HouseholdError> {
+) -> Result<Result<Opened, CodeRefusal>, HouseholdError> {
     let key = match hushall::key_of_code(typed) {
         Ok(key) => key,
         Err(error) => return Ok(Err(CodeRefusal::Typed(error))),
@@ -347,35 +457,48 @@ fn opened_by(
     if household.left(&own) {
         return Ok(Err(CodeRefusal::NoGroup));
     }
-    Ok(match root.move_to(&key, &own, None) {
-        Ok(root) => Ok((root, household, own)),
-        Err(error) => Err(refusal(error)),
-    })
+    if let Err(error) = root.opens_with(&key) {
+        return Ok(Err(refusal(error)));
+    }
+    let old_first = root.first().clone();
+    if old_first == own {
+        return Ok(Err(CodeRefusal::AlreadyFirst));
+    }
+    Ok(Ok(Opened {
+        key,
+        root,
+        household,
+        own,
+        old_first,
+    }))
 }
 
 /// Checks a typed code on a computer that is not the first one: what its
 /// person decides next, or why the code does nothing. Signs and keeps
-/// nothing.
+/// nothing. `now` is this computer's own clock, in Unix seconds.
 pub fn check_code(
     sidecar: &Sidecar,
     typed: &str,
+    now: i64,
 ) -> Result<Result<MovePlan, CodeRefusal>, HouseholdError> {
-    let (_, household, own) = match opened_by(sidecar, typed)? {
-        Ok(opened) => opened,
-        Err(refusal) => return Ok(Err(refusal)),
-    };
-    let old_first = household
-        .first()
-        .cloned()
-        .ok_or(HouseholdError::Unreadable)?;
-    Ok(Ok(plan(sidecar, &household, &own, &old_first)?))
+    Ok(match opened_by(sidecar, typed)? {
+        Ok(opened) => Ok(plan(
+            sidecar,
+            &opened.household,
+            &opened.own,
+            &opened.old_first,
+            now,
+        )?),
+        Err(refusal) => Err(refusal),
+    })
 }
 
 /// What [`become_first`] did.
 #[derive(Debug)]
 pub enum Moved {
-    /// This computer is the first one. The link it had to the computer that
-    /// was, to tell it once ([`super::relink::tell`]).
+    /// This computer is the first one, and its new code waits to be saved
+    /// ([`code`]). The link it had to the computer that was, to tell it once
+    /// ([`super::relink::tell`]).
     Done { old_first: Option<Box<KeptLink>> },
     /// The devices are not the ones its person was shown: they are asked
     /// again. Nothing was signed.
@@ -386,28 +509,31 @@ pub enum Moved {
 
 /// Makes this computer the first one of its group, as its person typed the
 /// code `typed`, was shown the devices `shown` and said that `keep` stay.
-/// Signed and kept in one step: who is first now; an admission of this
-/// computer and of each device that stays; and the removal of every other
-/// device shown and of the computer that was first. A device linked here
-/// that does not stay is refused at once.
+/// Signed and kept in one step: who is first now, with a new owner key, so a
+/// new code; an admission of this computer and of each device that stays; and
+/// the removal of every other device shown and of the computer that was
+/// first. A device linked here that does not stay is refused at once, one
+/// that was linked here only too. An error means that nothing changed.
 pub fn become_first(
     sidecar: &Sidecar,
+    keeper: &dyn CodeKeeper,
     me: &Me,
     typed: &str,
-    keep: &[String],
-    shown: &[String],
+    (keep, shown): (&[String], &[String]),
     clock: &dyn Clock,
-) -> Result<Moved, HouseholdError> {
+) -> Result<Moved, FirstError> {
     let _alone = alone(sidecar);
-    let (root, household, own) = match opened_by(sidecar, typed)? {
+    let Opened {
+        key,
+        root,
+        household,
+        own,
+        old_first,
+    } = match opened_by(sidecar, typed)? {
         Ok(opened) => opened,
         Err(refusal) => return Ok(Moved::Refused(refusal)),
     };
-    let old_first = household
-        .first()
-        .cloned()
-        .ok_or(HouseholdError::Unreadable)?;
-    let plan = plan(sidecar, &household, &own, &old_first)?;
+    let plan = plan(sidecar, &household, &own, &old_first, clock_secs(clock))?;
     let shown: BTreeSet<&str> = shown.iter().map(String::as_str).collect();
     let keep: BTreeSet<&str> = keep.iter().map(String::as_str).collect();
     if plan.ids() != shown || !keep.is_subset(&shown) {
@@ -441,7 +567,32 @@ pub fn become_first(
         }
         kept.push((device.id, kind));
     }
+    // The devices linked to this computer only: one that stays and said its
+    // key is admitted now, one that said none at its next call.
+    let members = sidecar.household_members()?;
+    let mut unlinked = Vec::new();
+    for linked in sidecar.devices()? {
+        let member = members.get(&linked.id);
+        let shown_as = member.unwrap_or(&linked.id);
+        let local = plan
+            .devices
+            .iter()
+            .any(|device| device.local_only && device.id == *shown_as);
+        if !local {
+            continue;
+        }
+        if !keep.contains(shown_as.as_str()) {
+            unlinked.push(linked.id);
+        } else if let Some(member) = member {
+            kept.push((id(member)?, admitted_kind(sidecar, &linked.id)?));
+        }
+    }
     let links = sidecar.kept_links()?;
+    let (owner, waits) = new_owner(sidecar, keeper)?;
+    let root = match root.move_to(&key, &own, &owner) {
+        Ok(root) => root,
+        Err(error) => return Ok(Moved::Refused(refusal(error))),
+    };
     let mut member = Member::new(own.clone(), household);
     let mut done = member
         .become_first(&corrected, &root, &me.kind, &kept, &out)
@@ -454,7 +605,11 @@ pub fn become_first(
         }
     }
     done.kept.extend(super::tend(&mut member, &corrected, me));
-    sidecar.take_household(Some(&root), &done.kept, &done.dropped)?;
+    sidecar.take_move(&root, &waits, &done.kept, &done.dropped)?;
+    settled(sidecar, &root)?;
+    for device in unlinked {
+        sidecar.revoke(&device)?;
+    }
     apply_removals(sidecar, member.household())?;
     // The first computer calls no other: they call it.
     for link in &links {
@@ -466,6 +621,14 @@ pub fn become_first(
             .find(|link| link.member.as_deref() == Some(old_first.as_str()))
             .map(Box::new),
     })
+}
+
+/// The person typed the code of now here: no other branch heard of before is
+/// theirs.
+fn settled(sidecar: &Sidecar, root: &Root) -> Result<(), HouseholdError> {
+    let mut rivals = Rivals::read(sidecar);
+    rivals.settle(root);
+    rivals.keep(sidecar)
 }
 
 /// Makes a new code on the first computer, with the code of now as `typed`,
@@ -496,21 +659,18 @@ pub fn new_code(
         },
     };
     // The code of now is checked before a new one is made.
-    if PublicKey::of(&key) != *root.owner() {
-        return Ok(Err(match root.move_to(&key, &own, None) {
-            Err(error) => refusal(error),
-            Ok(_) => CodeRefusal::Wrong,
-        }));
-    }
-    if !root.may_move() {
-        return Ok(Err(CodeRefusal::Full));
+    if let Err(error) = root.opens_with(&key) {
+        return Ok(Err(refusal(error)));
     }
     let (owner, waits) = new_owner(sidecar, keeper)?;
-    let root = match root.move_to(&key, &own, Some(&owner)) {
+    let root = match root.move_to(&key, &own, &owner) {
         Ok(root) => root,
         Err(error) => return Ok(Err(refusal(error))),
     };
-    sidecar.renew_code(&root, &waits)?;
+    sidecar.take_move(&root, &waits, &[], &[])?;
+    if typed.is_some() {
+        settled(sidecar, &root)?;
+    }
     let _ = tidy(sidecar, keeper);
     Ok(Ok(()))
 }

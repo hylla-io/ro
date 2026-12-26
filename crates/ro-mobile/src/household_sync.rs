@@ -12,13 +12,15 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use ro_sync::client::{self, PairingLink, SyncError};
-use ro_sync::household::hushall::{Clock, SystemClock};
+use ro_sync::household::branch::Chosen;
+use ro_sync::household::first::CodeRefusal;
+use ro_sync::household::hushall::{Clock, CodeError, SystemClock};
 use ro_sync::household::phone::{self, PhoneExchanged, PhoneHousehold, PhoneMe};
 use ro_sync::household::relink::{AskSender, LOOK_EVERY};
 use serde::{Deserialize, Serialize};
 
 use crate::backend::HOUSEHOLD_FILE;
-use crate::contract::{GroupMoved, HouseholdDevice};
+use crate::contract::{FirstChoice, GroupMoved, GroupSplit, HouseholdDevice};
 use crate::files;
 
 /// How long a Mac's answer that it has no household holds before its hello
@@ -28,6 +30,10 @@ pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
 /// once ([`phone::MAX_PHONE_BYTES`]), the Mac's id beside it, and a MiB to
 /// spare. A household within its limits never reads as empty. About 67 MiB.
 pub(crate) const MAX_FILE_BYTES: u64 = (phone::MAX_PHONE_BYTES + 1024 + 1024 * 1024) as u64;
+
+/// How soon this device looks again for the first computer while its Mac
+/// refuses the household.
+pub const LOOK_AGAIN: Duration = Duration::from_secs(60);
 
 /// The household calls to one Mac.
 pub trait HouseholdMac {
@@ -100,6 +106,50 @@ struct Inner {
     group_changed: bool,
     /// When this device last looked for the first computer.
     looked: Option<Instant>,
+    /// How the Mac answered the household last, since the app started.
+    proof: Option<(String, Proof)>,
+}
+
+/// What a Mac's last answer to the household says of whether it is still the
+/// group's first computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Proof {
+    /// It took part, as the member it is.
+    Given,
+    /// It did not answer, or said why itself: nothing to add.
+    Silent,
+    /// It answered, and did not take part.
+    Refused,
+}
+
+impl Proof {
+    fn of(result: &Result<Option<PhoneExchanged>, SyncError>) -> Self {
+        match result {
+            Ok(Some(_)) => Self::Given,
+            // Its hello no longer names the household.
+            Ok(None) => Self::Refused,
+            Err(error) if speaks_for_itself(error) => Self::Silent,
+            Err(_) => Self::Refused,
+        }
+    }
+}
+
+/// Whether `error`, from a household exchange, tells the person all there is
+/// to tell: the Mac is out of reach, its sync is off, a clock is wrong, this
+/// device was removed by the first computer's signed word, or this device's
+/// own state failed.
+pub fn speaks_for_itself(error: &SyncError) -> bool {
+    matches!(
+        error,
+        SyncError::Unreachable
+            | SyncError::MacSyncOff
+            | SyncError::Clock { .. }
+            | SyncError::MacFailed(410)
+            | SyncError::Store
+            | SyncError::Profile(_)
+            | SyncError::State(_)
+            | SyncError::Random(_)
+    )
 }
 
 /// This device's copy of the household behind a lock.
@@ -144,6 +194,7 @@ impl HouseholdService {
                 offered: None,
                 group_changed: false,
                 looked: None,
+                proof: None,
             }),
             exchanging: Mutex::new(()),
         }
@@ -171,6 +222,18 @@ impl HouseholdService {
         now: Instant,
     ) -> Result<Option<PhoneExchanged>, SyncError> {
         let _one = lock(&self.exchanging);
+        let result = self.sync_one(mac, me, now);
+        let proof = Proof::of(&result);
+        lock(&self.inner).proof = Some((mac.mac_id().to_owned(), proof));
+        result
+    }
+
+    fn sync_one(
+        &self,
+        mac: &mut dyn HouseholdMac,
+        me: PhoneMe<'_>,
+        now: Instant,
+    ) -> Result<Option<PhoneExchanged>, SyncError> {
         let mac_id = mac.mac_id().to_owned();
         let known = lock(&self.inner)
             .offered
@@ -198,6 +261,7 @@ impl HouseholdService {
                 _ => PhoneHousehold::default(),
             }
         };
+        let before = household.rivals.clone();
         let result = mac.exchange(&mut household, me);
         if let Err(SyncError::MacFailed(404)) = result {
             // An older build again: read its hello next time.
@@ -209,7 +273,9 @@ impl HouseholdService {
             // The first computer itself said this phone no longer belongs:
             // what it introduced is gone. No other refusal changes anything.
             Err(SyncError::MacFailed(410)) => true,
-            Err(_) => false,
+            // It follows another branch of the group: kept, so the person is
+            // asked.
+            Err(_) => household.rivals != before,
         };
         if changed {
             let mut inner = lock(&self.inner);
@@ -230,9 +296,37 @@ impl HouseholdService {
         cut_off(&lock(&self.inner).saved, mac_id)
     }
 
+    /// Whether this device is a member that took part through Mac `mac_id`.
+    fn is_member_through(inner: &Inner, mac_id: &str) -> bool {
+        inner.saved.mac.as_deref() == Some(mac_id) && inner.saved.household.joined
+    }
+
+    /// Whether history, tabs and rooms may go to Mac `mac_id`. A member sends
+    /// them only while that Mac is first as far as it knows, and took part in
+    /// the last household exchange since the app started: one that does not
+    /// did not prove that it is still first. A device that is no member
+    /// (paired with a computer that is not the first) syncs as it did.
+    pub fn may_send(&self, mac_id: &str) -> bool {
+        let inner = lock(&self.inner);
+        if cut_off(&inner.saved, mac_id) {
+            return false;
+        }
+        !Self::is_member_through(&inner, mac_id)
+            || matches!(&inner.proof, Some((mac, Proof::Given)) if mac == mac_id)
+    }
+
+    /// Whether Mac `mac_id` answers but does not prove that it is still the
+    /// first computer: nothing goes to it, and the person is told.
+    pub fn unproven(&self, mac_id: &str) -> bool {
+        let inner = lock(&self.inner);
+        Self::is_member_through(&inner, mac_id)
+            && matches!(&inner.proof, Some((mac, Proof::Refused)) if mac == mac_id)
+    }
+
     /// Looks for the group's first computer when it is time: at once when
-    /// this device knows that another one than Mac `mac_id` is first, else
-    /// every [`LOOK_EVERY`]. `answered`: that Mac answered in this run. The
+    /// this device knows that another one than Mac `mac_id` is first, every
+    /// [`LOOK_AGAIN`] while that Mac refuses the household, else every
+    /// [`LOOK_EVERY`]. `answered`: that Mac took part in this run. The
     /// pairing with the first computer, when it kept this device: the caller
     /// keeps it, then says so ([`Self::relinked`]). Nobody links again.
     pub fn look(
@@ -251,9 +345,11 @@ impl HouseholdService {
                 return None;
             }
             let interrupted = inner.saved.mac.as_deref() != Some(mac_id);
+            let refused = matches!(&inner.proof, Some((_, Proof::Refused)));
+            let every = if refused { LOOK_AGAIN } else { LOOK_EVERY };
             let due = inner
                 .looked
-                .is_none_or(|at| now.saturating_duration_since(at) >= LOOK_EVERY);
+                .is_none_or(|at| now.saturating_duration_since(at) >= every);
             if !(due || interrupted || phone::must_look(&inner.saved.household)) {
                 return None;
             }
@@ -277,6 +373,42 @@ impl HouseholdService {
             self.save(&inner.saved);
         }
         link
+    }
+
+    /// Two computers say that they are first, by name.
+    pub fn split(&self) -> Option<GroupSplit> {
+        let inner = lock(&self.inner);
+        inner.saved.household.split().map(|split| GroupSplit {
+            followed: split.followed,
+            other: split.other,
+        })
+    }
+
+    /// The person typed the code of now to say which of two first computers
+    /// is theirs ([`phone::choose`]). The code is not kept. After
+    /// [`FirstChoice::Switched`] the next run looks for that computer.
+    pub fn choose(&self, typed: &str, clock: &dyn Clock, send: &mut AskSender<'_>) -> FirstChoice {
+        let _one = lock(&self.exchanging);
+        let mut household = lock(&self.inner).saved.household.clone();
+        let chosen = phone::choose(&mut household, typed, clock, send);
+        let mut inner = lock(&self.inner);
+        if inner.saved.household != household {
+            inner.saved.household = household;
+            self.save(&inner.saved);
+        }
+        if chosen == Chosen::Switched {
+            inner.looked = None;
+            inner.group_changed = false;
+        }
+        match chosen {
+            Chosen::Switched => FirstChoice::Switched,
+            Chosen::Kept => FirstChoice::Kept,
+            Chosen::Refused(CodeRefusal::Typed(CodeError::Character)) => FirstChoice::Character,
+            Chosen::Refused(CodeRefusal::Typed(CodeError::Length)) => FirstChoice::Length,
+            Chosen::Refused(CodeRefusal::Typed(CodeError::Check)) => FirstChoice::Slip,
+            Chosen::Refused(CodeRefusal::Replaced) => FirstChoice::Replaced,
+            Chosen::Refused(_) => FirstChoice::Wrong,
+        }
     }
 
     /// The pairing [`Self::look`] gave is kept.

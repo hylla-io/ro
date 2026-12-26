@@ -56,6 +56,13 @@ impl Own {
             _dir: dir,
         }
     }
+
+    /// One that learned `root`.
+    fn new_with(root: &ro_sync::household::hushall::Root) -> Self {
+        let own = Self::new();
+        own.set_household_root(root).unwrap();
+        own
+    }
 }
 
 impl std::ops::Deref for Own {
@@ -171,8 +178,16 @@ fn becoming_first_asks_then_does_what_was_confirmed() {
     assert_eq!(plan.old_first.last_synced, None);
 
     let mut told = 0;
+    let own = Fake::default();
+    assert_eq!(
+        confirm(&laptop, None, &code, (&[], &[]), true, &mut |_| ()),
+        SyncFirstDone::Refused {
+            reason: SyncCodeRefusal::NotHere
+        },
+        "no place to keep the new code"
+    );
     let mut go = |keep: &[String], shown: &[String]| {
-        confirm(&laptop, true, &code, (keep, shown), true, &mut |_| {
+        confirm(&laptop, Some(&own), &code, (keep, shown), true, &mut |_| {
             told += 1
         })
     };
@@ -185,16 +200,83 @@ fn becoming_first_asks_then_does_what_was_confirmed() {
     assert_eq!(
         go(&[], &[]),
         SyncFirstDone::Refused {
-            reason: SyncCodeRefusal::AlreadyFirst
-        }
+            reason: SyncCodeRefusal::Replaced
+        },
+        "the code typed is used up"
     );
     assert_eq!(told, 0, "it had no link to the old first computer");
+    // The move made a new code, which waits here to be saved.
+    let new = typed(&laptop, &own);
+    assert_ne!(new, code);
+    assert!(first::unsaved(&laptop).unwrap());
+    assert_eq!(
+        check(&laptop, true, &new, false),
+        refused(SyncCodeRefusal::AlreadyFirst)
+    );
     let root = laptop.household_root().unwrap().unwrap();
     assert_eq!(root.first().as_str(), laptop.member_id().unwrap());
     // my-mac hears of it: it is out, and says so.
     assert_eq!(out(&mac), None);
     mac.set_household_root(&root).unwrap();
     assert_eq!(out(&mac), Some(SyncOut { first_name: None }));
+    assert!(matches!(show_code(&mac, Some(&keeper)), SyncCode::None));
+}
+
+/// my-mac and my-laptop each say they are first, by one old code used twice:
+/// my-mini says so, and goes by the one whose code its person types.
+#[test]
+fn a_computer_that_hears_two_first_computers_asks_for_the_code() {
+    let (mac, keeper, laptop) = two();
+    let code = typed(&mac, &keeper);
+    let (mini, own, theirs) = (Own::new(), Fake::default(), Fake::default());
+    let found = mac.household_root().unwrap().unwrap();
+    for other in [&laptop, &mini] {
+        other.set_household_root(&found).unwrap();
+    }
+    let go = |to: &Sidecar, keeper: &Fake| {
+        assert_eq!(
+            confirm(to, Some(keeper), &code, (&[], &[]), false, &mut |_| ()),
+            SyncFirstDone::Done
+        );
+        to.household_root().unwrap().unwrap()
+    };
+    let (heard, other) = (go(&laptop, &own), go(&Own::new_with(&found), &theirs));
+    mini.set_household_root(&heard).unwrap();
+    assert_eq!(split(&mini), None);
+    branch::note(&mini, &other).unwrap();
+    assert!(split(&mini).is_some());
+    let mut nobody = |_: &relink::Place, _: &[u8]| Err(ro_sync::client::SyncError::Unreachable);
+    let mut try_it = |typed: &str| choose(&mini, typed, &mut nobody);
+    let refused = |reason| SyncSplitDone::Refused { reason };
+    assert_eq!(try_it("0000"), refused(SyncCodeRefusal::Length));
+    assert_eq!(try_it(&code), refused(SyncCodeRefusal::Replaced));
+    assert_eq!(try_it(&typed(&laptop, &own)), SyncSplitDone::Kept);
+    assert_eq!(split(&mini), None, "settled");
+    assert_eq!(mini.household_root().unwrap(), Some(heard));
+}
+
+#[test]
+fn a_copy_takes_the_code_only_while_this_computer_holds_it() {
+    let (mac, keeper, laptop) = two();
+    let code = typed(&mac, &keeper).replace(' ', "");
+    let mut put = Vec::new();
+    let copied = copy_code(&mac, Some(&keeper), |text| {
+        put.push(text.replace([' ', '-'], ""));
+        true
+    });
+    assert_eq!(
+        copied,
+        SyncCodeCopy::Copied {
+            clears_in_secs: 120
+        }
+    );
+    assert_eq!(put, [code]);
+    let failed = SyncCodeCopy::Failed;
+    assert_eq!(copy_code(&mac, Some(&keeper), |_| false), failed);
+    assert_eq!(copy_code(&laptop, Some(&keeper), |_| true), failed);
+    assert_eq!(copy_code(&mac, None, |_| true), failed);
+    first::saved(&mac, &keeper).unwrap();
+    assert_eq!(copy_code(&mac, Some(&keeper), |_| true), failed);
 }
 
 #[test]

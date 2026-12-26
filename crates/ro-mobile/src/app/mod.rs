@@ -214,6 +214,7 @@ pub fn run() {
             commands::sync_pairing_cancel,
             commands::sync_scan,
             commands::sync_unpair,
+            commands::sync_choose_first,
             commands::device_rename,
             commands::sync_now,
             commands::blocker_retry,

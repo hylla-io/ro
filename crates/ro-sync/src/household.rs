@@ -51,7 +51,9 @@ use crate::wire::{
     self, HouseholdRequest, HouseholdResponse, HOUSEHOLD_FEATURES, HOUSEHOLD_FORMAT, HOUSEHOLD_PATH,
 };
 
+pub mod branch;
 pub mod first;
+mod known;
 pub mod phone;
 pub mod relink;
 
@@ -272,7 +274,50 @@ pub fn tend_own(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<(), Hou
     if !made.is_empty() {
         sidecar.keep(&made)?;
     }
-    Ok(relink::Places::note(sidecar, member.household(), &own)?)
+    noted(sidecar, member.household(), &own, clock_secs(clock), false)
+}
+
+/// Keeps on this computer what `household` shows of the others, at `now` by
+/// this clock: when each was first heard of, where each computer listens, and
+/// that this computer is a member. `whole`: as [`relink::Places::updated`]
+/// says.
+fn noted(
+    sidecar: &Sidecar,
+    household: &Household,
+    own: &DeviceId,
+    now: i64,
+    whole: bool,
+) -> Result<(), HouseholdError> {
+    known::note(sidecar, household, now)?;
+    relink::Places::note(sidecar, household, own, now, whole)?;
+    if household.is_member(own) {
+        sidecar.note_joined_group()?;
+    }
+    Ok(())
+}
+
+/// Whether nothing goes over `kept` any more: this computer was a member, and
+/// knows that another computer than the one `kept` leads to is first now.
+/// That one may be in the wrong hands. A computer that joined one that never
+/// was the first is no member, and goes on with it.
+pub fn cut_off(sidecar: &Sidecar, kept: &KeptLink) -> Result<bool, SidecarError> {
+    let Some(root) = sidecar.household_root()? else {
+        return Ok(false);
+    };
+    Ok(root.moved()
+        && sidecar.joined_group()?
+        && kept
+            .member
+            .as_deref()
+            .is_some_and(|member| member != root.first().as_str()))
+}
+
+/// Whether rooms may go over `kept`: a member sends them only to a computer
+/// that is first as far as it knows and whose last household answer was good.
+/// One that refuses the household does not prove that it is still first.
+pub fn may_send_rooms(sidecar: &Sidecar, kept: &KeptLink) -> Result<bool, SidecarError> {
+    Ok(!sidecar.joined_group()?
+        || (Reach::parse(&kept.state) == Reach::Ok && !cut_off(sidecar, kept)?))
 }
 
 /// The kind a computer linked here as `device_id` asked to link as ("mac"),
@@ -596,7 +641,11 @@ pub fn answer(
         .answer(clock, &from, body)
         .map_err(|error| match error {
             ExchangeError::Removed => HouseholdError::Removed,
-            ExchangeError::Another | ExchangeError::Fork => HouseholdError::OtherGroup,
+            ExchangeError::Another => HouseholdError::OtherGroup,
+            ExchangeError::Fork(theirs) => match branch::note(sidecar, &theirs) {
+                Ok(()) => HouseholdError::OtherGroup,
+                Err(error) => error,
+            },
             _ => HouseholdError::Unreadable,
         })?;
     // Read before what this call carried is applied: a device whose own
@@ -609,7 +658,7 @@ pub fn answer(
     sidecar.keep(&made)?;
     sidecar.take_household(exchanged.root.as_ref(), &exchanged.kept, &exchanged.dropped)?;
     apply_removals(sidecar, member.household())?;
-    relink::Places::note(sidecar, member.household(), &own)?;
+    noted(sidecar, member.household(), &own, clock_secs(clock), true)?;
     introduce_pairs(sidecar, member.household(), &own, clock_secs(clock))?;
     let introductions = introductions_for(sidecar, &own, &from, &key, &request.introduced)?;
     let mut reply: Value =
@@ -1285,6 +1334,11 @@ pub(crate) fn exchange_by(
     let Some(_open) = share_gate(sidecar) else {
         return Ok(Reach::Unreachable);
     };
+    if cut_off(sidecar, kept)? {
+        let (mac_id, reach) = (&kept.link.mac_id, Reach::NotSynced);
+        sidecar.note_link(mac_id, None, reach.as_str(), None, kept.offset_secs)?;
+        return Ok(reach);
+    }
     let rooted = Store::trust(sidecar)?.root.is_some();
     let reach = exchange_once(sidecar, me, kept, clock, send)?;
     if reach == Reach::Ok && !rooted && Store::trust(sidecar)?.root.is_some() {
@@ -1354,7 +1408,11 @@ fn exchange_once(
                 }
             }
             Err(SyncError::MacFailed(426)) => Reach::Outdated,
-            Err(SyncError::MacFailed(409)) => Reach::NotSynced,
+            // It answered, and not with the household: whatever its reason, it
+            // did not prove who it is.
+            Err(SyncError::MacFailed(_) | SyncError::Protocol | SyncError::WrongMac) => {
+                Reach::NotSynced
+            }
             Err(SyncError::MacSyncOff) => Reach::SyncOff,
             Err(_) => Reach::Unreachable,
         };
@@ -1374,12 +1432,15 @@ fn exchange_once(
         leaves,
         ..
     } = prepared;
-    let response: HouseholdResponse =
-        wire::decode(&reply).map_err(|_| HouseholdError::Unreadable)?;
-    response
-        .validate()
-        .map_err(|_| HouseholdError::Unreadable)?;
-    let keeper = id(&response.member)?;
+    let read = wire::decode::<HouseholdResponse>(&reply)
+        .ok()
+        .filter(|response| response.validate().is_ok())
+        .and_then(|response| Some((id(&response.member).ok()?, response)));
+    // An answer that is none proves nothing either.
+    let Some((keeper, response)) = read else {
+        sidecar.note_link(mac_id, None, Reach::NotSynced.as_str(), None, offset)?;
+        return Ok(Reach::NotSynced);
+    };
     // An answer is believed only from the member it names. A build from
     // before gives no proof: it is told apart as an older ro, and nothing it
     // says is taken.
@@ -1403,7 +1464,10 @@ fn exchange_once(
         Ok(exchanged) => exchanged,
         // It is in another group now, or follows another code. That is its
         // word, not this computer's first computer's: it changes nothing.
-        Err(ExchangeError::Another | ExchangeError::Fork) => {
+        Err(error @ (ExchangeError::Another | ExchangeError::Fork(_))) => {
+            if let ExchangeError::Fork(theirs) = &error {
+                branch::note(sidecar, theirs)?;
+            }
             sidecar.note_link(mac_id, None, Reach::NotSynced.as_str(), None, offset)?;
             return Ok(Reach::NotSynced);
         }
@@ -1426,7 +1490,7 @@ fn exchange_once(
     }
     apply_removals(sidecar, member.household())?;
     let own = member.me().clone();
-    relink::Places::note(sidecar, member.household(), &own)?;
+    noted(sidecar, member.household(), &own, clock_secs(clock), true)?;
     // It left, and the first computer took the request that carried the
     // leave: a new key, and the household forgotten. Devices linked here
     // stay. Any other answer leaves the leave waiting.

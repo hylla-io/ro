@@ -10,7 +10,7 @@ use super::pages::{self, PageAction};
 use super::{approval, emit_state, library, sync, Shared};
 use crate::backend;
 use crate::contract::{
-    ChromeCommand, HistoryEntry, LinkClean, Settings, SyncStatus, COMMAND_EVENT,
+    ChromeCommand, FirstChoice, HistoryEntry, LinkClean, Settings, SyncStatus, COMMAND_EVENT,
 };
 use crate::copy_link;
 use crate::input;
@@ -659,6 +659,35 @@ pub(crate) fn unpair(app: &AppHandle) -> Reply<()> {
     }
     emit_state(app);
     Ok(())
+}
+
+/// The person typed their recovery code to say which of two first computers
+/// is theirs; blocks while the group's computers are asked. The code is used
+/// here and kept nowhere.
+pub(crate) fn choose_first(app: &AppHandle, code: String) -> Reply<FirstChoice> {
+    let code = ro_sync::Zeroizing::new(code);
+    let shared = app.state::<Shared>();
+    let service = shared.household().ok_or(HISTORY_NOT_OPEN)?;
+    // A code is 56 characters in 14 groups; a longer text is not read.
+    if code.len() > 512 {
+        return Ok(FirstChoice::Length);
+    }
+    let chosen = service.choose(
+        &code,
+        &ro_sync::household::hushall::SystemClock::new(),
+        &mut ro_sync::household::relink::send,
+    );
+    {
+        let mut model = shared.model();
+        model.sync.split = service.split();
+        model.sync.moved = service.moved();
+        model.sync.group_changed = service.group_changed();
+    }
+    emit_state(app);
+    if chosen == FirstChoice::Switched {
+        shared.sync.trigger(Trigger::Manual);
+    }
+    Ok(chosen)
 }
 
 /// Syncs now and returns the result; blocks for the run.

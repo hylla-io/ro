@@ -69,6 +69,10 @@ type SyncStatus = {
   groupChanged?: boolean;
   /** The group's first computer is another one than the one paired here. */
   moved?: GroupMoved | null;
+  /** Two computers say that they are the group's first one. */
+  split?: GroupSplit | null;
+  /** The Mac answers, but did not prove that it is still the first computer. */
+  unproven?: boolean;
 };
 
 /** The group's first computer is another one than the one paired here. */
@@ -81,6 +85,17 @@ export type GroupMoved = {
    */
   out: boolean;
 };
+
+/** Two computers that say they are the group's first one, by name where known. */
+export type GroupSplit = {
+  /** The one this device goes by now. */
+  followed?: string | null;
+  other?: string | null;
+};
+
+/** What typing a recovery code did, of a device that heard of two first computers. */
+export type FirstChoice =
+  "switched" | "kept" | "character" | "length" | "slip" | "replaced" | "wrong";
 
 /** One device as Settings › Your devices lists it. */
 export type HouseholdDevice = {
@@ -579,6 +594,7 @@ type Commands = {
   /** Opens the native camera scanner for the Mac's code. */
   sync_scan: [Record<string, never>, void];
   sync_unpair: [Record<string, never>, void];
+  sync_choose_first: [{ code: string }, FirstChoice];
   /** Names this device; a refusal names the rule it broke ({@link DeviceNameRefusal}). */
   device_rename: [{ name: string }, void];
   sync_now: [Record<string, never>, SyncStatus];

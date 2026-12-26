@@ -206,6 +206,27 @@ export const copy = {
     first
       ? `${first} is your first computer now. This ${kind} pairs with it by itself when both are on.`
       : `Another computer is your first computer now. This ${kind} pairs with it by itself when both are on.`,
+  /** The Mac answers, but would not take part in the group's exchange. */
+  unproven: (kind: string, mac: string | null) =>
+    `${mac ?? "Your Mac"} did not prove that it is still your first computer. This ${kind} sends it no history, tabs or rooms until it does.`,
+  twoFirst: (one: string, other: string) =>
+    `Two computers say they are first: ${one} and ${other}. Type your current recovery code to choose.`,
+  twoFirstUnnamed: "Two computers say they are first. Type your current recovery code to choose.",
+  typeCode: "Type the code",
+  recoveryCode: "Your current recovery code",
+  useCode: "Continue",
+  firstSwitched: (kind: string) =>
+    `This ${kind} goes by the other first computer now. It pairs with it by itself when both are on.`,
+  firstKept: (kind: string) => `This ${kind} goes by that first computer already. Nothing changed.`,
+  codeProblem: {
+    character: "This has a letter or sign that is in no recovery code. Check it and try again.",
+    length: "This is too short or too long. A recovery code has 56 letters and digits.",
+    slip: "One letter or more is not right. Check it and try again.",
+    replaced: "You made a newer code since. Use the newer one.",
+    wrong:
+      "This is neither computer's code, as far as this device can find. Check it and try again.",
+    failed: "The code was not checked. Try again.",
+  },
   /** This device's own row: unpairing leaves the group, for good. */
   leave: "Leave",
   leaveLabel: "Leave the group",

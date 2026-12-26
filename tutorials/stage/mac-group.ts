@@ -10,6 +10,7 @@ import type {
   AgentComputer,
   ShownName,
   SyncCode,
+  SyncCodeCopy,
   SyncCodeNew,
   SyncCodeRefusal,
   SyncDevice,
@@ -48,6 +49,12 @@ let phoneStays = true;
 /** The group's code of now, the ones before it, and whether this Mac still holds it. */
 let code = RECOVERY_CODE;
 const before: string[] = [];
+/** A new code replaces the one of now and waits here to be saved (first.rs). Each one differs from all before it. */
+function renew(): void {
+  before.push(code);
+  code = NEW_RECOVERY_CODE.replaceAll("NEW1", "NEW" + before.length);
+  held = true;
+}
 let held = !member && !isLinked();
 
 /** What the group adds to this Mac's status, over the devices linked here. */
@@ -93,6 +100,9 @@ function refusalOf(typed: string): SyncCodeRefusal | null {
 
 export const syncCodeShow = async (): Promise<SyncCode> => (first && held ? { kind: "code", groups: code.split(" ") } : { kind: "none" });
 
+/** The Mac's own clipboard, cleared after two minutes (desktop/src/secret_clipboard.rs): nothing is copied here. */
+export const syncCodeCopy = async (): Promise<SyncCodeCopy> => (first && held ? { kind: "copied", clears_in_secs: 120 } : { kind: "failed" });
+
 export async function syncCodeSaved(): Promise<boolean> {
   held = false;
   return true;
@@ -102,17 +112,17 @@ export async function syncCodeNew(typed: string | null): Promise<SyncCodeNew> {
   if (!first) return { kind: "refused", reason: "not_first" };
   const reason = typed === null ? (held ? null : "wrong") : refusalOf(typed);
   if (reason !== null) return { kind: "refused", reason };
-  before.push(code);
-  code = NEW_RECOVERY_CODE;
-  held = true;
+  renew();
   return { kind: "done" };
 }
 
 const PHONE = "o-iphone";
+/** Known for longer than a week, so neither is new. */
+const KNOWN = { known_since: now() - 60 * 24 * 60 * 60, new: false, same_name: false, local_only: false };
 const plan = (): SyncMovePlan => ({
   // This Mac never synced with my-iphone itself: it knows it from the group's list.
-  devices: [{ id: PHONE, name: claimed(NAMES.phone), kind: "iphone", last_synced: null }],
-  old_first: { id: "o-mac", name: claimed(NAMES.mac), kind: "mac", last_synced: now() - TWO_DAYS },
+  devices: [{ id: PHONE, name: claimed(NAMES.phone), kind: "iphone", last_synced: null, ...KNOWN }],
+  old_first: { id: "o-mac", name: claimed(NAMES.mac), kind: "mac", last_synced: now() - TWO_DAYS, ...KNOWN },
   has_its_rooms: true,
 });
 
@@ -132,8 +142,8 @@ export async function syncFirstConfirm(typed: string, keep: string[], shown: str
   first = true;
   movedAt = now();
   phoneStays = keep.includes(PHONE);
-  // The typed code is used and kept nowhere.
-  held = false;
+  // The typed code is used up: the move made a new one, which waits to be saved.
+  renew();
   return { kind: "done" };
 }
 

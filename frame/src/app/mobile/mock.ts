@@ -8,6 +8,7 @@ import type {
   DeleteWarning,
   HistoryEntry,
   GroupMoved,
+  GroupSplit,
   HouseholdDevice,
   ItemView,
   LibraryCommand,
@@ -51,6 +52,10 @@ export type MockOptions = {
   groupChanged?: boolean;
   /** Another computer is the group's first one now, as native says it. */
   moved?: GroupMoved;
+  /** Two computers say that they are first; the code "made-up-code" chooses the other. */
+  split?: GroupSplit;
+  /** The Mac answers and does not prove that it is still first. */
+  unproven?: boolean;
   empty?: boolean;
   /** Milliseconds a navigation stays loading; 0 settles at once. */
   loadMs?: number;
@@ -386,6 +391,8 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
           ...(options.household ? { household: options.household } : {}),
           ...(options.groupChanged ? { groupChanged: true } : {}),
           ...(options.moved ? { moved: options.moved } : {}),
+          ...(options.split ? { split: options.split } : {}),
+          ...(options.unproven ? { unproven: true } : {}),
         }
       : { paired: false, enabled: false },
     settings: {
@@ -1094,6 +1101,16 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
       library.waitingTabs = [];
       library.holdsSignIns = false;
       emit();
+    },
+    sync_choose_first: ({ code }) => {
+      if (code !== "made-up-code") return "replaced";
+      const { split, ...rest } = state.sync;
+      state.sync = {
+        ...rest,
+        ...(split?.other ? { moved: { name: split.other, out: false } } : {}),
+      };
+      emit();
+      return "switched";
     },
     sync_now: () => {
       if (!state.sync.paired || !state.sync.enabled) throw new Error("not syncing");

@@ -2,7 +2,6 @@
   import { onDestroy, tick, untrack } from "svelte";
   import {
     commands,
-    type SyncCodeNew,
     type SyncFirstCheck,
     type SyncFirstDone,
     type SyncMovePlan,
@@ -13,20 +12,20 @@
   import Button from "$shared/ui/Button";
   import Checkbox from "$shared/ui/Checkbox";
   import AccountDialog from "../account/AccountDialog.svelte";
-  import { refusalWords, refusalWordsOnFirst } from "../../lib/recovery-code";
+  import { dayIn, refusalWords } from "../../lib/recovery-code";
   import { agoIn, kindLabel } from "../../lib/sync";
   import CodeField from "./CodeField.svelte";
 
   let {
     open = $bindable(false),
     onmoved,
-    onrenewed,
+    onshowcode,
   }: {
     open?: boolean;
     /** This computer is first now: the page should read it again. */
     onmoved: () => void;
-    /** A new code waits to be saved: show it. */
-    onrenewed: () => void;
+    /** The move made a new code, which waits to be saved: show it. */
+    onshowcode: () => void;
   } = $props();
 
   // code (typed, checked; nothing is signed) → keep (the person says which
@@ -124,26 +123,27 @@
     await show("done");
   }
 
-  /** A new code in place of the typed one, which is still in this dialog. */
-  async function renew() {
-    if (busy) return;
-    busy = true;
-    error = null;
-    const result = await commands.syncCodeNew(typed).catch((): SyncCodeNew => ({ kind: "failed" }));
-    busy = false;
-    if (result.kind === "done") {
-      open = false;
-      onrenewed();
-    } else {
-      error =
-        result.kind === "refused"
-          ? refusalWordsOnFirst(result.reason)
-          : m.sync_recovery_new_failed();
-    }
+  function showCode() {
+    open = false;
+    onshowcode();
   }
 
   const ids = (of: SyncMovePlan) => of.devices.map((device) => device.id);
-  const all = $derived(!!plan && keep.length === plan.devices.length);
+  /** One it hears of only now, or whose name another has, may be a thief's. */
+  const flagged = (device: SyncStanding) => !device.local_only && (device.new || device.same_name);
+  const lists = $derived({
+    known: (plan?.devices ?? []).filter((device) => !device.local_only && !flagged(device)),
+    flagged: (plan?.devices ?? []).filter(flagged),
+    local: (plan?.devices ?? []).filter((device) => device.local_only),
+  });
+  /** Every device known for long stays; the others are chosen one by one. */
+  const all = $derived(lists.known.every((device) => keep.includes(device.id)));
+
+  function chooseKnown(stay: boolean) {
+    if (!plan) return;
+    const known = lists.known.map((device) => device.id);
+    keep = ids(plan).filter((id) => (known.includes(id) ? stay : keep.includes(id)));
+  }
 
   /** In the order the devices show. */
   function choose(id: string, stays: boolean) {
@@ -152,14 +152,44 @@
   }
 
   const nameOf = (device: SyncStanding) => deviceTitle(device.name, m.sync_unnamed_device());
+  const since = (device: SyncStanding) => {
+    if (device.known_since === null) return m.sync_move_since_unknown();
+    return dayIn(device.known_since) === dayIn(now)
+      ? m.sync_move_first_today()
+      : m.sync_move_since({ date: dayIn(device.known_since) });
+  };
+  const kindOf = (device: SyncStanding) =>
+    device.kind ? kindLabel(device.kind) : m.sync_gone_kind_unknown();
+  const synced = (device: SyncStanding) =>
+    device.last_synced === null
+      ? null
+      : m.sync_last_synced({ when: agoIn(device.last_synced, now) });
+  const words = (facts: (string | null)[]) => facts.filter(Boolean).join(" · ");
   const factsOf = (device: SyncStanding) =>
-    [
-      device.kind ? kindLabel(device.kind) : m.sync_gone_kind_unknown(),
-      device.last_synced === null
-        ? m.sync_move_not_synced()
-        : m.sync_last_synced({ when: agoIn(device.last_synced, now) }),
-    ].join(" · ");
+    words([
+      kindOf(device),
+      since(device),
+      device.same_name ? m.sync_move_same_name() : null,
+      synced(device),
+    ]);
 </script>
+
+{#snippet choices(devices: SyncStanding[], label: string)}
+  <!-- Safari takes a list without markers for no list: the role says it is one. -->
+  <ul role="list" aria-label={label}>
+    {#each devices as device (device.id)}
+      <li>
+        <Checkbox
+          label={nameOf(device)}
+          description={factsOf(device)}
+          checked={keep.includes(device.id)}
+          disabled={busy}
+          onchange={(stays) => choose(device.id, stays)}
+        />
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 <AccountDialog
   bind:open={
@@ -198,31 +228,24 @@
     <p class="error" role="alert">{error ?? ""}</p>
     {#if plan.devices.length}
       <p>{m.sync_move_keep_body()}</p>
-      <div class="all">
-        <Button
-          size="compact"
-          disabled={busy}
-          onclick={() => {
-            if (plan) keep = all ? [] : ids(plan);
-          }}
-        >
-          {all ? m.sync_move_select_none() : m.sync_move_select_all()}
-        </Button>
-      </div>
-      <!-- Safari takes a list without markers for no list: the role says it is one. -->
-      <ul role="list" aria-label={m.sync_move_keep_heading()}>
-        {#each plan.devices as device (device.id)}
-          <li>
-            <Checkbox
-              label={nameOf(device)}
-              description={factsOf(device)}
-              checked={keep.includes(device.id)}
-              disabled={busy}
-              onchange={(stays) => choose(device.id, stays)}
-            />
-          </li>
-        {/each}
-      </ul>
+      {#if lists.known.length}
+        <div class="all">
+          <Button size="compact" disabled={busy} onclick={() => chooseKnown(!all)}>
+            {all ? m.sync_move_select_none() : m.sync_move_select_all()}
+          </Button>
+        </div>
+        {@render choices(lists.known, m.sync_move_keep_heading())}
+      {/if}
+      {#if lists.flagged.length}
+        <h4>{m.sync_move_flagged_title()}</h4>
+        <p>{m.sync_move_flagged_body()}</p>
+        {@render choices(lists.flagged, m.sync_move_flagged_title())}
+      {/if}
+      {#if lists.local.length}
+        <h4>{m.sync_move_local_title()}</h4>
+        <p>{m.sync_move_local_body()}</p>
+        {@render choices(lists.local, m.sync_move_local_title())}
+      {/if}
     {:else}
       <p>{m.sync_move_no_devices()}</p>
     {/if}
@@ -231,7 +254,7 @@
     <div class="old">
       <h4>{m.sync_move_old_title()}</h4>
       <p>{nameOf(plan.old_first)}</p>
-      <p class="quiet">{factsOf(plan.old_first)}</p>
+      <p class="quiet">{words([kindOf(plan.old_first), synced(plan.old_first)])}</p>
       <p>{m.sync_move_old_out()}</p>
     </div>
     <p>{plan.has_its_rooms ? m.sync_move_rooms_stay() : m.sync_move_rooms_here()}</p>
@@ -246,12 +269,9 @@
     {#if keptAny}<p>{m.sync_move_done_links()}</p>{/if}
     <p>{m.sync_move_done_old()}</p>
     <p>{m.sync_move_done_code()}</p>
-    <p class="error" role="alert">{error ?? ""}</p>
     <footer>
-      <Button pending={busy} onclick={() => void renew()}>{m.sync_recovery_new()}</Button>
-      <Button variant="primary" disabled={busy} onclick={() => (open = false)}>
-        {m.sync_done()}
-      </Button>
+      <Button onclick={() => (open = false)}>{m.sync_recovery_not_now()}</Button>
+      <Button variant="primary" onclick={showCode}>{m.sync_recovery_show()}</Button>
     </footer>
   {/if}
 </AccountDialog>

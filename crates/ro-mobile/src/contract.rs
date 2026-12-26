@@ -202,6 +202,49 @@ pub struct SyncStatus {
     /// is paired with the first one, and belongs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<GroupMoved>,
+    /// Two computers say that they are the group's first one: the person
+    /// types their recovery code to choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<GroupSplit>,
+    /// The Mac this device is paired with answers, but did not prove that it
+    /// is still the first computer: this device sends it no history, tabs or
+    /// rooms until it does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unproven: bool,
+}
+
+/// Two computers that say they are the group's first one, by the names they
+/// show here, where this device knows one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupSplit {
+    /// The one this device goes by now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<String>,
+}
+
+/// What typing a recovery code did on a device that heard of two first
+/// computers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FirstChoice {
+    /// This device goes by the other computer now, and pairs with it by
+    /// itself.
+    Switched,
+    /// The code is of the computer this device goes by already.
+    Kept,
+    /// It has a letter or sign no code has.
+    Character,
+    /// It is too short or too long.
+    Length,
+    /// One letter or more is not right.
+    Slip,
+    /// It was replaced by a newer code.
+    Replaced,
+    /// It is neither computer's code, as far as this device can find.
+    Wrong,
 }
 
 /// The group's first computer is another one than the one this device is

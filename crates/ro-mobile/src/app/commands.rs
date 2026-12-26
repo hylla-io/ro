@@ -6,7 +6,9 @@ use tauri::{AppHandle, Manager};
 
 use super::pages::{self, PageAction};
 use super::{ops, Shared};
-use crate::contract::{HistoryEntry, LinkClean, PageIcon, Settings, State, SyncStatus, TabPreview};
+use crate::contract::{
+    FirstChoice, HistoryEntry, LinkClean, PageIcon, Settings, State, SyncStatus, TabPreview,
+};
 use crate::layout::Layout;
 use crate::split::Place;
 
@@ -194,6 +196,13 @@ pub(crate) fn device_rename(app: AppHandle, name: String) -> Reply<()> {
 #[tauri::command]
 pub(crate) fn sync_unpair(app: AppHandle) -> Reply<()> {
     ops::unpair(&app)
+}
+
+/// Says, by the recovery code the person typed, which of two computers that
+/// say they are first is theirs.
+#[tauri::command]
+pub(crate) async fn sync_choose_first(app: AppHandle, code: String) -> Reply<FirstChoice> {
+    blocking(move || ops::choose_first(&app, code)).await
 }
 
 /// Forgets a pairing that waits for the Mac's approval, or one that ended.

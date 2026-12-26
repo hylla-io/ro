@@ -245,6 +245,8 @@ struct Shared {
     /// One sync exchange at a time, so two never interleave their writes.
     sync_lock: Mutex<()>,
     replay: Mutex<ReplayGuard>,
+    /// Who asked who is first ([`who_is_first`]).
+    asks: Mutex<Asks>,
     session: Mutex<Option<(Instant, Vec<u8>)>>,
     /// The unproven connections and the working slots, by address.
     pools: Mutex<Pools>,
@@ -302,6 +304,7 @@ impl Shared {
             library,
             sync_lock: Mutex::new(()),
             replay: Mutex::new(ReplayGuard::default()),
+            asks: Mutex::default(),
             session: Mutex::new(None),
             pools: Mutex::new(Pools::default()),
             max_unproven: unproven_for(open_files()),
@@ -332,6 +335,13 @@ impl Shared {
                     || household::relink::awaits_devices(&sidecar).unwrap_or(false))
         })
     }
+}
+
+/// What the listener remembers of who asked who is first.
+#[derive(Default)]
+struct Asks {
+    replay: ReplayGuard,
+    limit: household::relink::AskLimit,
 }
 
 fn supervise(shared: &Arc<Shared>) {
@@ -769,7 +779,7 @@ fn respond<R: Read + http::Lengthen>(
     // on the short wait, in an unproven place, and only when it is short. It
     // proves itself by its record key.
     if shared.household && (method.as_str(), path.as_str()) == ("POST", wire::RELINK_PATH) {
-        return Some(who_is_first(shared, &head, reader, deadline, now));
+        return Some(who_is_first(shared, peer, &head, reader, deadline, now));
     }
     let Some(claim) = claim(&head) else {
         return Some(unauthorized());
@@ -1125,11 +1135,16 @@ fn turned_away<R: Read>(
 /// The answer to a device that asks who is first ([`household::relink`]).
 fn who_is_first<R: Read>(
     shared: &Shared,
+    peer: IpAddr,
     head: &Head,
     reader: &mut BufReader<R>,
     deadline: Instant,
     now: i64,
 ) -> Reply {
+    let may_ask = |who: &str| lock(&shared.asks).limit.admit(who, now);
+    if !may_ask(&peer.to_canonical().to_string()) {
+        return plain(429, "too_often");
+    }
     let Some(sidecar) = shared.sidecar() else {
         return unauthorized();
     };
@@ -1143,7 +1158,13 @@ fn who_is_first<R: Read>(
     else {
         return unauthorized();
     };
-    let mut fresh = |signature: &str, at: i64| lock(&shared.replay).admit(signature, at, now);
+    // By a memory of its own: these questions push no real request out of the
+    // one that keeps a signed request from being sent twice.
+    let mut fresh = |asker: &hushall::DeviceId, signature: &str, at: i64| {
+        may_ask(asker.as_str())
+            && (!auth::timestamp_fresh(at, now)
+                || lock(&shared.asks).replay.admit(signature, at, now))
+    };
     let answered = {
         let _one_at_a_time = lock(&shared.sync_lock);
         household::relink::answer(&sidecar, &body, now, &mut fresh)
@@ -2343,7 +2364,7 @@ mod tests {
         let sidecar = Sidecar::open(dir.path()).unwrap();
         first::found(&sidecar, &FakeKeeper::default()).unwrap();
         let own = hushall::DeviceId::new(sidecar.member_id().unwrap()).unwrap();
-        let ask = |addr: SocketAddr| {
+        let ask_as = |name: &str, addr: SocketAddr| {
             let household = household::read(&sidecar).unwrap();
             let link = PairingLink::new(
                 "m".into(),
@@ -2357,7 +2378,7 @@ mod tests {
             let refused = std::cell::RefCell::new(None);
             let heard = relink::ask(
                 &household,
-                &hushall::Signer::of(key("my-phone")),
+                &hushall::Signer::of(key(name)),
                 &own,
                 &relink::Place::default(),
                 &hushall::SystemClock::new(),
@@ -2369,14 +2390,27 @@ mod tests {
             );
             (heard, refused.into_inner())
         };
+        let ask = |addr| ask_as("my-phone", addr);
         let local = "127.0.0.1:0".parse().unwrap();
         let server = serve_fixed_household(store.clone(), dir.path(), local, None).unwrap();
         let (heard, refused) = ask(server.local_addr());
         assert_eq!(refused, None);
         let heard = heard.expect("answered");
         assert!(heard.link.is_none(), "no member gets no link");
+        assert!(heard.records.is_empty(), "a stranger learns ids alone");
         assert!(sidecar.devices().unwrap().is_empty());
         assert_ne!(own, id("my-phone"));
+        // One address is answered so often in a minute, and then no more, also
+        // when it asks under a new key each time.
+        let answered = (0..30)
+            .filter(|n| {
+                ask_as(&format!("stranger {n}"), server.local_addr())
+                    .1
+                    .is_none()
+            })
+            .count();
+        assert!((10..25).contains(&answered), "{answered}");
+        let server = serve_fixed_household(store.clone(), dir.path(), local, None).unwrap();
         sidecar.set_enabled(false).unwrap();
         assert!(ask(server.local_addr()).1.is_some(), "sync is off");
         sidecar.set_enabled(true).unwrap();
@@ -2399,7 +2433,11 @@ mod tests {
         sidecar.set_household_root(&root).unwrap();
         assert!(!shared.should_listen(1));
         let moved = root
-            .move_to(&hushall::testkit::owner(id("my-mac").as_str()), &own, None)
+            .move_to(
+                &hushall::testkit::owner(id("my-mac").as_str()),
+                &own,
+                &hushall::testkit::public("code 1"),
+            )
             .unwrap();
         sidecar.set_household_root(&moved).unwrap();
         assert!(shared.should_listen(1));

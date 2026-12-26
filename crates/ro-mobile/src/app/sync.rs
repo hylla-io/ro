@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use ro_sync::client::PairingLink;
+use ro_sync::client::{PairingLink, SyncError};
 use ro_sync::household::hushall::SystemClock;
 use ro_sync::household::relink;
 use tauri::{AppHandle, Manager};
@@ -19,7 +19,7 @@ use tauri::{AppHandle, Manager};
 use super::{device_model, emit_notice, emit_state, library, lock, pages, Shared};
 use crate::backend::{self, Backend};
 use crate::contract::SyncStatus;
-use crate::household_sync::LinkHousehold;
+use crate::household_sync::{speaks_for_itself, LinkHousehold};
 use crate::library_sync::{after_history, LinkExchange};
 use crate::schedule::{Schedule, Scope, Trigger};
 
@@ -119,9 +119,11 @@ pub(crate) fn run_leaving(app: &AppHandle, backend: &Backend) {
     }
 }
 
-/// Syncs once and shows the result: history (for [`Scope::Full`]), then
-/// spaces and open tabs, unless the history sync found the Mac out of
-/// reach or unwilling.
+/// Syncs once and shows the result: the household first, then history (for
+/// [`Scope::Full`]) and rooms and open tabs. A member of a group sends those
+/// two only to a Mac that just took part in the household: one that refuses
+/// it did not prove that it is still the first computer
+/// ([`crate::household_sync::HouseholdService::may_send`]).
 pub(crate) fn run(
     app: &AppHandle,
     backend: Option<&Backend>,
@@ -130,24 +132,51 @@ pub(crate) fn run(
 ) -> SyncStatus {
     let shared = app.state::<Shared>();
     let mut linked = None;
+    let mut said = None;
     let (history, exchanged) = {
         let _running = lock(&shared.sync.running);
+        let kind = device_model();
+        let name = shared.model().device_name.clone();
         // A Mac that is no longer the first computer gets nothing more from
         // this device: it may be in the wrong hands.
-        let cut = |shared: &Shared| {
+        let was_cut = shared
+            .household()
+            .is_some_and(|service| service.cut_off(&link.mac_id));
+        let may_send = || {
             shared
                 .household()
-                .is_some_and(|service| service.cut_off(&link.mac_id))
+                .is_none_or(|service| service.may_send(&link.mac_id))
         };
-        let was_cut = cut(&shared);
+        // On a full run, and before a change goes to a Mac that has not
+        // proved itself since the app started.
+        let household = shared
+            .household()
+            .filter(|_| scope == Scope::Full || !may_send());
+        let mut answered = false;
+        if let Some(service) = household.filter(|_| !was_cut) {
+            match service.sync(
+                &mut LinkHousehold { link },
+                ro_sync::household::phone::PhoneMe {
+                    kind: kind.as_deref(),
+                    name: name.as_deref(),
+                },
+                Instant::now(),
+            ) {
+                Ok(took_part) => answered = took_part.is_some(),
+                Err(SyncError::MacFailed(410)) => said = Some(SyncError::Unauthorized),
+                Err(error) if speaks_for_itself(&error) => said = Some(error),
+                Err(_) => {}
+            }
+        }
+        // Out of reach for the household is out of reach for all.
+        let unreachable = matches!(said, Some(SyncError::Unreachable));
+        let goes_on = !unreachable && may_send();
         let history = match (scope, backend) {
-            (Scope::Full, Some(backend)) if !was_cut => Some(backend.sync(link)),
+            (Scope::Full, Some(backend)) if goes_on => Some(backend.sync(link)),
             _ => None,
         };
         let exchanged = match shared.library() {
-            Some(service) if !was_cut && history.as_ref().is_none_or(after_history) => {
-                let kind = device_model();
-                let name = shared.model().device_name.clone();
+            Some(service) if goes_on && history.as_ref().is_none_or(after_history) => {
                 let now = ro_sync::auth::now_unix();
                 let lacks = |origin: &str| !shared.icons().holds(origin);
                 Some(service.sync(
@@ -160,27 +189,9 @@ pub(crate) fn run(
             }
             _ => None,
         };
-        // The household, when the Mac shares it; on a full run only. Which
-        // Mac the rooms come from changes only when the group's first
+        // Which Mac the rooms come from changes only when the group's first
         // computer does.
-        if let Some(service) = shared.household().filter(|_| scope == Scope::Full) {
-            let mut answered = false;
-            if !was_cut && history.as_ref().is_none_or(after_history) {
-                let kind = device_model();
-                let name = shared.model().device_name.clone();
-                // A failure here shows nowhere: history and rooms say how
-                // the Mac answered, and the list keeps what it last read.
-                answered = service
-                    .sync(
-                        &mut LinkHousehold { link },
-                        ro_sync::household::phone::PhoneMe {
-                            kind: kind.as_deref(),
-                            name: name.as_deref(),
-                        },
-                        Instant::now(),
-                    )
-                    .is_ok();
-            }
+        if let Some(service) = household {
             linked = service.look(
                 &link.mac_id,
                 answered,
@@ -206,18 +217,28 @@ pub(crate) fn run(
     let group_changed = shared
         .household()
         .is_some_and(crate::household_sync::HouseholdService::group_changed);
+    let (split, unproven) = shared.household().map_or((None, false), |service| {
+        (service.split(), service.unproven(&paired.mac_id))
+    });
     let status = {
         let mut model = shared.model();
         model.sync.household = household;
         model.sync.group_changed = group_changed;
         model.sync.moved = moved;
+        model.sync.split = split;
+        model.sync.unproven = unproven;
         match history {
             Some(Ok(report)) => {
                 model.sync.last_sync_at = Some(report.synced_at);
                 model.sync.last_error = None;
             }
             Some(Err(error)) => model.sync.last_error = Some(error.to_string()),
-            None => {}
+            // Nothing was sent: what the household exchange said is why.
+            None => {
+                if let Some(error) = said {
+                    model.sync.last_error = Some(error.to_string());
+                }
+            }
         }
         // Paired with the new first computer by itself: what the old one
         // answered no longer counts.

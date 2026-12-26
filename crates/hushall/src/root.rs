@@ -9,30 +9,29 @@
 //!
 //! The first computer is the founding one until a [`Move`] says otherwise. A
 //! move is signed by the owner key and names the first computer from then on
-//! and the owner key from then on: the same key, or a new one (a new
-//! recovery code), after which the old key says nothing more.
+//! and the owner key from then on. That key is always a new one (a new
+//! recovery code): a code is used once, and the key that signed a move says
+//! nothing more on any device that heard of the move.
 //!
 //! # Which move counts
 //!
-//! A [`Root`] keeps the founding, every change of the owner key in order, and
-//! the last move the owner key of now signed, if any. Of two moves one key
-//! signed:
+//! A [`Root`] keeps the founding and every move in order, each with the
+//! number of its place. Of two roots of one household, the one that goes on
+//! from the other counts. Two that part, because one key signed two moves of
+//! one number, are two *branches*: a device keeps the one it learned first
+//! ([`Learned::Fork`]).
 //!
-//! 1. the one that hands over to a new key counts before one that does not:
-//!    a key that was replaced says nothing more;
-//! 2. of two that keep the key, the one with the higher number counts, and
-//!    between equal numbers the one whose hash sorts first, so every device
-//!    picks the same, in whatever order it hears them;
-//! 3. of two that hand over to different new keys, a device keeps the one it
-//!    learned first ([`Learned::Fork`]).
+//! That is the only place where the order counts, and only a holder of a code
+//! that was the current one at that number can cause it: the person, on two
+//! computers that had not heard of each other, or a thief with an old code
+//! and a device that has not heard of the new one. A rule that picked one of
+//! the two by what they say would let the thief make a move that wins on
+//! every device, long after the person made a new code. Kept so, nothing an
+//! old code signs changes a device that heard of the new one.
 //!
-//! The third is the only place where the order counts, and it takes a key
-//! that was used twice to give up its place: by the person, on two computers
-//! that had not heard of each other, or by a thief with the old code. A rule
-//! that picked one of the two by what they say would let the thief make a
-//! move that wins on every device, long after the person made a new code.
-//! Kept so, nothing an old code signs changes a device that heard of the new
-//! one.
+//! The person settles it. The code they hold now is the owner key of one
+//! branch, and no one else's. A device where they type it follows that branch
+//! ([`crate::Household::follow`]).
 //!
 //! No stamp and no clock plays a part.
 
@@ -42,13 +41,12 @@ use std::fmt;
 use crate::sign::PublicKey;
 use crate::{DeviceId, RecordKey};
 
-/// Moves a household may ever make: every change of the owner key counts for
-/// good, and the last move that keeps the key takes one place. Past it the
-/// person starts over.
+/// Moves a household may ever make: each counts for good. Past it the person
+/// starts over.
 pub const MAX_MOVES: usize = 64;
 /// Bytes a [`Root`] takes as JSON at most, whoever made it: the founding and
-/// [`MAX_MOVES`] moves of at most 254 bytes, with a comma between.
-pub const MAX_ROOT_BYTES: usize = 128 + MAX_MOVES * 255;
+/// [`MAX_MOVES`] moves of at most 242 bytes, with a comma between.
+pub const MAX_ROOT_BYTES: usize = 128 + MAX_MOVES * 243;
 /// Characters of the name of a first computer's time ([`Root::run`]).
 const RUN_CHARS: usize = 22;
 const FOUND_LABEL: &[u8] = b"hushall household v1";
@@ -88,15 +86,15 @@ impl fmt::Debug for HouseholdId {
 /// on, signed by the owner key of before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Move {
-    /// Which move of the key that signed it, from 1.
+    /// Its place among the household's moves, from 1.
     n: u32,
     /// The first computer from now on.
     first: DeviceId,
-    /// The owner key from now on.
+    /// The owner key from now on: never one the household had before.
     owner: PublicKey,
-    /// Set when the move leaves the first computer as it was (a new owner
-    /// key alone): the name of that computer's time, which goes on
-    /// ([`Root::run`]).
+    /// Set exactly when the move leaves the first computer as it was (a new
+    /// owner key alone): the name of that computer's time, which goes on
+    /// ([`Root::run`]). It is the one of before, or the move does not hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     run: Option<String>,
     /// The signature of the owner key of before, URL-safe base64.
@@ -135,19 +133,10 @@ impl Move {
         hushall_auth::sha256(&self.input(household, signer))
     }
 
-    /// Whether `signer` signed it for `household`, and its parts are ones a
-    /// move has.
-    fn holds(&self, household: &HouseholdId, signer: &PublicKey) -> bool {
-        self.n > 0
-            && self.first.key().is_some()
-            && self.run.as_deref().is_none_or(|run| {
-                run.is_empty()
-                    || (run.len() == RUN_CHARS
-                        && run
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
-            })
-            && signer.verifies(&self.input(household, signer), &self.sig)
+    /// Whether it says what `other` says, whatever their signatures.
+    fn says(&self, other: &Self) -> bool {
+        (self.n, &self.first, &self.owner, &self.run)
+            == (other.n, &other.first, &other.owner, &other.run)
     }
 }
 
@@ -168,7 +157,6 @@ pub struct Root {
     id: HouseholdId,
     founder: DeviceId,
     founding_owner: PublicKey,
-    /// Every one but the last hands over to a new owner key.
     moves: Vec<Move>,
     run: String,
 }
@@ -197,26 +185,9 @@ impl TryFrom<Parts> for Root {
             return Err(BadRoot::NotAKey);
         }
         let mut root = Self::found(parts.first, parts.owner);
-        let mut owners = vec![parts.owner];
-        let last = parts.moves.len().saturating_sub(1);
-        for (at, step) in parts.moves.iter().enumerate() {
-            let signer = owners.last().copied().ok_or(BadRoot::BadMove)?;
-            if !step.holds(&root.id, &signer) {
-                return Err(BadRoot::BadMove);
-            }
-            if step.owner == signer {
-                if at != last {
-                    return Err(BadRoot::BadMove);
-                }
-            } else if owners.contains(&step.owner) {
-                // A key that was replaced never comes back.
-                return Err(BadRoot::BadMove);
-            } else {
-                owners.push(step.owner);
-            }
+        for step in parts.moves {
+            root.take(step)?;
         }
-        root.moves = parts.moves;
-        root.run = root.run_of_last();
         Ok(root)
     }
 }
@@ -240,8 +211,9 @@ pub enum Learned {
     Newer,
     /// The one kept here counts: the other device has not heard it yet.
     Older,
-    /// One owner key signed two moves to different new keys. The one learned
-    /// first stays, and the two devices do not agree again.
+    /// One owner key signed two different moves. The one learned first stays,
+    /// and the two devices do not agree until their person types the code of
+    /// now on one of them ([`crate::Household::follow`]).
     Fork,
     /// The other is of another household.
     Another,
@@ -256,9 +228,9 @@ pub enum NotMoved {
     /// The key was this household's until a new one took its place.
     #[error("a newer key took this one's place")]
     OldKey,
-    /// That computer is the first one already.
-    #[error("that computer is the first one already")]
-    AlreadyFirst,
+    /// The next key was this household's before: a move names a new one.
+    #[error("a move names a new key")]
+    UsedKey,
     /// The household made [`MAX_MOVES`] moves.
     #[error("this household moved as often as it may")]
     Full,
@@ -315,99 +287,116 @@ impl Root {
         &self.run
     }
 
+    /// Whether `device` is the first computer or was at any time.
+    pub fn was_first(&self, device: &DeviceId) -> bool {
+        self.founder == *device || self.moves.iter().any(|step| step.first == *device)
+    }
+
     /// Whether the household ever named another first computer or made a new
     /// owner key.
     pub fn moved(&self) -> bool {
         !self.moves.is_empty()
     }
 
-    /// Whether the household may still move with the key of now.
-    pub fn may_move(&self) -> bool {
-        self.settled_moves() < MAX_MOVES
+    /// How many moves the household has made.
+    pub fn moves(&self) -> usize {
+        self.moves.len()
     }
 
-    /// The owner key before each move, and the last move's own.
-    fn signer_at(&self, at: usize) -> PublicKey {
-        at.checked_sub(1)
-            .and_then(|before| self.moves.get(before))
-            .map_or(self.founding_owner, |step| step.owner)
+    /// Whether `key` was the household's owner key at any time, now too.
+    fn had(&self, key: &PublicKey) -> bool {
+        *key == self.founding_owner || self.moves.iter().any(|step| step.owner == *key)
     }
 
-    /// The moves that handed over to a new key: all but a last one that kept
-    /// it.
-    fn settled_moves(&self) -> usize {
-        match self.moves.len().checked_sub(1) {
-            Some(last) if self.moves[last].owner == self.signer_at(last) => last,
-            _ => self.moves.len(),
-        }
-    }
-
-    fn run_of_last(&self) -> String {
-        let Some(last) = self.moves.len().checked_sub(1) else {
-            return String::new();
+    /// Adds the next move, when it holds: its place is the next one, the
+    /// owner key of now signed it, it names a key the household never had,
+    /// and it names the time of now exactly when it leaves the first computer
+    /// as it was.
+    fn take(&mut self, step: Move) -> Result<(), BadRoot> {
+        let stays = step.first == *self.first();
+        let time_holds = match &step.run {
+            Some(run) => stays && *run == self.run,
+            None => !stays,
         };
-        let step = &self.moves[last];
-        step.run.clone().unwrap_or_else(|| {
-            hushall_auth::b64(&step.hash(&self.id, &self.signer_at(last)))
+        let signer = *self.owner();
+        let holds = usize::try_from(step.n).is_ok_and(|n| n == self.moves.len() + 1)
+            && step.first.key().is_some()
+            && time_holds
+            && !self.had(&step.owner)
+            && signer.verifies(&step.input(&self.id, &signer), &step.sig);
+        if !holds {
+            return Err(BadRoot::BadMove);
+        }
+        if !stays {
+            self.run = hushall_auth::b64(&step.hash(&self.id, &signer))
                 .chars()
                 .take(RUN_CHARS)
-                .collect()
-        })
+                .collect();
+        }
+        self.moves.push(step);
+        Ok(())
     }
 
-    /// This household once its owner named `first` the first computer, and
-    /// `next`, when given, the owner key from then on. `owner` is the key
-    /// the person's recovery code is. The computer that is first already
-    /// may only change the key; its time as the first goes on.
-    pub fn move_to(
-        &self,
-        owner: &RecordKey,
-        first: &DeviceId,
-        next: Option<&PublicKey>,
-    ) -> Result<Self, NotMoved> {
+    /// Whether `owner`, the key a person's recovery code is, may move this
+    /// household now; why not, else.
+    pub fn opens_with(&self, owner: &RecordKey) -> Result<(), NotMoved> {
         let signer = PublicKey::of(owner);
         if signer != *self.owner() {
-            let was =
-                signer == self.founding_owner || self.moves.iter().any(|step| step.owner == signer);
-            return Err(if was {
+            return Err(if self.had(&signer) {
                 NotMoved::OldKey
             } else {
                 NotMoved::WrongKey
             });
         }
+        if self.moves.len() >= MAX_MOVES {
+            return Err(NotMoved::Full);
+        }
+        Ok(())
+    }
+
+    /// This household once its owner named `first` the first computer and
+    /// `next` the owner key from then on, in one signed step. `owner` is the
+    /// key the person's recovery code is; it says nothing more after. When
+    /// `first` is the first computer already, only the key changes, and its
+    /// time as the first goes on.
+    pub fn move_to(
+        &self,
+        owner: &RecordKey,
+        first: &DeviceId,
+        next: &PublicKey,
+    ) -> Result<Self, NotMoved> {
+        self.opens_with(owner)?;
         if first.key().is_none() {
             return Err(NotMoved::NotAKey);
         }
-        let stays = first == self.first();
-        let next = next.copied().unwrap_or(signer);
-        if stays && next == signer {
-            return Err(NotMoved::AlreadyFirst);
-        }
-        let settled = self.settled_moves();
-        if settled >= MAX_MOVES {
-            return Err(NotMoved::Full);
-        }
-        let n = match self.moves.get(settled) {
-            None => 1,
-            Some(kept) => kept.n.saturating_add(1),
-        };
-        // Numbers order only the moves that keep the key. At the last one,
-        // a move that keeps it could no longer win.
-        if next == signer && self.moves.get(settled).is_some_and(|kept| kept.n == n) {
-            return Err(NotMoved::Full);
+        if self.had(next) {
+            return Err(NotMoved::UsedKey);
         }
         let mut step = Move {
-            n,
+            n: u32::try_from(self.moves.len() + 1).map_err(|_| NotMoved::Full)?,
             first: first.clone(),
-            owner: next,
-            run: stays.then(|| self.run.clone()),
+            owner: *next,
+            run: (first == self.first()).then(|| self.run.clone()),
             sig: String::new(),
         };
+        let signer = PublicKey::of(owner);
         step.sig = hushall_auth::b64(&owner.sign(&step.input(&self.id, &signer)));
-        let mut parts = Parts::from(self.clone());
-        parts.moves.truncate(settled);
-        parts.moves.push(step);
-        Self::try_from(parts).map_err(|_| NotMoved::WrongKey)
+        let mut root = self.clone();
+        root.take(step).map_err(|_| NotMoved::WrongKey)?;
+        Ok(root)
+    }
+
+    /// The place of the first move where this root and `other` say different
+    /// things, from 0: they are two branches of one household. None when one
+    /// goes on from the other, or `other` is another household's.
+    pub fn parts_at(&self, other: &Self) -> Option<usize> {
+        if self.id != other.id {
+            return None;
+        }
+        self.moves
+            .iter()
+            .zip(&other.moves)
+            .position(|(mine, theirs)| !mine.says(theirs))
     }
 
     /// Takes in what another device says of this household. What is kept
@@ -416,37 +405,16 @@ impl Root {
         if self.id != other.id {
             return Learned::Another;
         }
-        let mut at = 0;
-        loop {
-            let (mine, theirs) = match (self.moves.get(at), other.moves.get(at)) {
-                (None, None) => return Learned::Same,
-                (Some(_), None) => return Learned::Older,
-                (None, Some(_)) => {
-                    *self = other.clone();
-                    return Learned::Newer;
-                }
-                (Some(mine), Some(theirs)) => (mine, theirs),
-            };
-            let signer = self.signer_at(at);
-            let (hash, their_hash) = (mine.hash(&self.id, &signer), theirs.hash(&self.id, &signer));
-            if hash == their_hash {
-                at += 1;
-                continue;
+        if self.parts_at(other).is_some() {
+            return Learned::Fork;
+        }
+        match self.moves.len().cmp(&other.moves.len()) {
+            std::cmp::Ordering::Equal => Learned::Same,
+            std::cmp::Ordering::Greater => Learned::Older,
+            std::cmp::Ordering::Less => {
+                *self = other.clone();
+                Learned::Newer
             }
-            let hands_over = |step: &Move| step.owner != signer;
-            let newer = match (hands_over(mine), hands_over(theirs)) {
-                (true, true) => return Learned::Fork,
-                (true, false) => false,
-                (false, true) => true,
-                (false, false) => {
-                    (theirs.n, std::cmp::Reverse(their_hash)) > (mine.n, std::cmp::Reverse(hash))
-                }
-            };
-            if !newer {
-                return Learned::Older;
-            }
-            *self = other.clone();
-            return Learned::Newer;
         }
     }
 }

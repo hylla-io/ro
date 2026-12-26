@@ -7,10 +7,12 @@ use std::time::Duration;
 
 use super::*;
 use crate::client::{PairingLink, SyncError};
+use crate::household::branch::{self, Chosen, Split};
 use crate::household::phone::{self, PhoneHousehold, PhoneMe};
 use crate::household::relink::{self, Place, Places};
 use crate::household::test_keeper::FakeKeeper;
 use crate::household::{answer, exchange_by, gone_answer, read, tend_own, Reach};
+use crate::household::{cut_off, may_send_rooms};
 use crate::sidecar::LinkState;
 use crate::wire;
 
@@ -62,6 +64,13 @@ impl Computer {
         DeviceId::new(self.sidecar.member_id().unwrap()).unwrap()
     }
 
+    /// The code this computer holds until it is saved.
+    fn code(&self) -> Option<String> {
+        super::code(&self.sidecar, &self.keeper)
+            .unwrap()
+            .map(|code| code.to_string())
+    }
+
     fn standing(&self) -> BTreeSet<String> {
         read(&self.sidecar)
             .unwrap()
@@ -88,6 +97,8 @@ struct Group {
     tablet: Phone,
     clock: Fixed,
     asleep: RefCell<BTreeSet<&'static str>>,
+    /// Computers that refuse the household and answer all else: a thief's.
+    refuses: RefCell<BTreeSet<&'static str>>,
     seen: RefCell<BTreeSet<String>>,
 }
 
@@ -132,6 +143,7 @@ fn group() -> Group {
         tablet,
         clock: Fixed(Cell::new(NOW_MS)),
         asleep: RefCell::default(),
+        refuses: RefCell::default(),
         seen: RefCell::default(),
     };
     for _ in 0..2 {
@@ -156,6 +168,9 @@ impl Group {
     fn call(&self, link: &PairingLink, body: &[u8]) -> Result<Vec<u8>, SyncError> {
         let at = link.ips[0].to_string();
         let computer = self.at(&at).ok_or(SyncError::Unreachable)?;
+        if self.refuses.borrow().contains(computer.at) {
+            return Err(SyncError::MacFailed(500));
+        }
         let secret = computer.sidecar.device_secret(&link.device_id).unwrap();
         let known = secret.is_some_and(|secret| secret.as_slice() == link.secret());
         if !known || computer.sidecar.link_state(&link.device_id, NOW).unwrap() != LinkState::Linked
@@ -189,7 +204,8 @@ impl Group {
     /// A question to the computer at `place` who is first.
     fn ask(&self, place: &Place, body: &[u8]) -> Result<Vec<u8>, SyncError> {
         let computer = self.at(&place.listen[0]).ok_or(SyncError::Unreachable)?;
-        let mut fresh = |proof: &str, _| self.seen.borrow_mut().insert(proof.to_owned());
+        let mut fresh =
+            |_: &DeviceId, proof: &str, _| self.seen.borrow_mut().insert(proof.to_owned());
         relink::answer(&computer.sidecar, body, NOW, &mut fresh)
             .unwrap()
             .ok_or(SyncError::Unauthorized)
@@ -265,25 +281,33 @@ impl Group {
     }
 
     fn code(&self) -> String {
-        code(&self.mac.sidecar, &self.mac.keeper)
-            .unwrap()
-            .expect("not saved yet")
-            .to_string()
+        self.mac.code().expect("not saved yet")
     }
 
     /// The laptop becomes first and keeps `keep`.
     fn move_to_laptop(&self, code: &str, keep: &[&DeviceId]) -> Moved {
-        let plan = check_code(&self.laptop.sidecar, code).unwrap().unwrap();
+        self.move_to(&self.laptop, code, keep)
+    }
+
+    fn move_to(&self, computer: &Computer, code: &str, keep: &[&DeviceId]) -> Moved {
+        let plan = check_code(&computer.sidecar, code, NOW).unwrap().unwrap();
         let shown: Vec<String> = plan.devices.iter().map(|d| d.id.clone()).collect();
         let keep: Vec<String> = keep.iter().map(ToString::to_string).collect();
         become_first(
-            &self.laptop.sidecar,
-            &self.laptop.me(),
+            &computer.sidecar,
+            &computer.keeper,
+            &computer.me(),
             code,
-            &keep,
-            &shown,
+            (&keep, &shown),
             &self.clock,
         )
+        .unwrap()
+    }
+
+    fn choose(&self, computer: &Computer, code: &str) -> Chosen {
+        branch::choose(&computer.sidecar, code, &self.clock, &mut |place, body| {
+            self.ask(place, body)
+        })
         .unwrap()
     }
 }
@@ -512,7 +536,9 @@ fn a_move_is_shown_first_and_signs_nothing_until_it_is_confirmed() {
     let code = group.code();
     let before = read(&group.laptop.sidecar).unwrap();
     let links = group.laptop.sidecar.kept_links().unwrap().len();
-    let plan = check_code(&group.laptop.sidecar, &code).unwrap().unwrap();
+    let plan = check_code(&group.laptop.sidecar, &code, NOW)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         plan.devices
             .iter()
@@ -546,10 +572,10 @@ fn a_move_is_shown_first_and_signs_nothing_until_it_is_confirmed() {
     ] {
         let done = become_first(
             &group.laptop.sidecar,
+            &group.laptop.keeper,
             &group.laptop.me(),
             &code,
-            &keep,
-            &shown,
+            (&keep, &shown),
             &group.clock,
         )
         .unwrap();
@@ -594,7 +620,7 @@ fn a_code_that_does_nothing_says_why() {
     slip[0] = if slip[0] == '7' { '8' } else { '7' };
     let slip: String = slip.into_iter().collect();
     let check =
-        |computer: &Computer, typed: &str| check_code(&computer.sidecar, typed).unwrap().err();
+        |computer: &Computer, typed: &str| check_code(&computer.sidecar, typed, NOW).unwrap().err();
     assert_eq!(
         check(&group.laptop, &code.to_lowercase().replace(' ', "-")),
         None
@@ -651,10 +677,10 @@ fn a_code_that_does_nothing_says_why() {
     assert!(matches!(
         become_first(
             &group.laptop.sidecar,
+            &group.laptop.keeper,
             &group.laptop.me(),
             &code,
-            &[],
-            &[],
+            (&[], &[]),
             &group.clock
         ),
         Ok(Moved::Refused(CodeRefusal::Replaced))
@@ -840,31 +866,55 @@ fn a_question_who_is_first_proves_its_asker() {
     assert_eq!(group.round_of(&group.mini), Some(Reach::Ok));
 }
 
-/// A stolen first computer can add computers that never answer: one look
-/// asks a bounded number, and over several looks everyone gets a turn.
+/// A stolen first computer can add computers that never answer: one search
+/// asks a bounded number, for a bounded time, and those known longest get
+/// every other turn, so the honest ones are asked soon.
 #[test]
-fn one_look_asks_a_bounded_number_of_computers() {
+fn one_look_asks_a_bounded_number_of_computers_for_a_bounded_time() {
+    struct Slow(Cell<u64>);
+    impl Clock for Slow {
+        fn wall_ms(&self) -> u64 {
+            NOW_MS
+        }
+        fn mono(&self) -> Duration {
+            Duration::from_secs(self.0.get())
+        }
+    }
     let group = group();
-    let household = read(&group.mini.sidecar).unwrap();
+    let first = group.mac.id();
     let mut places = Places::read(&group.mini.sidecar);
-    for n in 0..40 {
+    assert_eq!(places.0.len(), 2);
+    for n in 0..240 {
         let fake = hushall::testkit::id(&format!("fake-{n}"));
         let place = Place {
             name: None,
             listen: vec!["100.64.0.200".into()],
+            since: Some(NOW + 1_000 + n),
         };
         places.0.insert(fake.to_string(), place);
     }
-    let mut asked = BTreeSet::new();
+    let asked = |called: Option<&str>, takes: u64| {
+        let clock = Slow(Cell::new(5));
+        let mut search = relink::Search::new(&places, called, &clock);
+        let mut asked = Vec::new();
+        while let Some((computer, _)) = search.next(Some(&first), &clock) {
+            clock.0.set(clock.0.get() + takes);
+            asked.push(computer);
+        }
+        asked
+    };
+    let mut met = 0;
     for _ in 0..200 {
-        let look = relink::whom(&household, &places, None);
+        let look = asked(None, 0);
         assert_eq!(look.len(), relink::MAX_ASKED);
-        assert_eq!(look[0].0, group.mac.id(), "the first computer first");
-        asked.extend(look.into_iter().map(|(id, _)| id));
+        assert_eq!(look.iter().collect::<BTreeSet<_>>().len(), look.len());
+        assert_eq!(look[0], first, "the first computer first");
+        met += usize::from(look.contains(&group.laptop.id()));
     }
-    assert!(asked.contains(&group.laptop.id()));
-    let look = relink::whom(&household, &places, Some(group.mac.id().as_str()));
-    assert!(look.iter().all(|(id, _)| *id != group.mac.id()), "called");
+    // By chance alone it would be met in 6 or 7.
+    assert!(met > 25, "{met}");
+    assert_eq!(asked(None, 25).len(), 3, "the time is up");
+    assert!(!asked(Some(first.as_str()), 0).contains(&first), "called");
 }
 
 /// A phone whose clock is ten minutes off is told the time, asks again, and
@@ -973,4 +1023,527 @@ fn a_group_from_before_gets_its_code_and_nobody_links_again() {
     let again = Sidecar::open(dir.path()).unwrap();
     assert_eq!(read(&again).unwrap(), read(&sidecar).unwrap());
     assert!(read(&again).unwrap().records().count() > 1);
+}
+
+/// The thief at my-mac refuses the household, and answers who is first
+/// honestly, with its old word. Both the kept computer and the kept phone
+/// still find my-laptop, at once.
+#[test]
+fn a_thief_that_says_it_is_still_first_does_not_end_the_search() {
+    let mut group = group();
+    let (mini, phone) = (group.mini.id(), group.phone.kept.own_id().unwrap());
+    let code = group.code();
+    group.move_to_laptop(&code, &[&mini, &phone]);
+    group.refuses.borrow_mut().insert(MAC);
+    group.round();
+    assert_eq!(
+        group.mac.sidecar.household_root().unwrap().unwrap().first(),
+        &group.mac.id(),
+        "it says its old word"
+    );
+    let links = group.mini.sidecar.kept_links().unwrap();
+    assert_eq!(links[0].member.as_deref(), Some(group.laptop.id().as_str()));
+    assert_eq!(group.phone.link.ips[0].to_string(), LAPTOP);
+    group.round();
+    assert!(group.phone.kept.is_member());
+    assert_eq!(group.mini.standing(), group.laptop.standing());
+}
+
+/// While nobody else answers, a computer that refuses the household gets no
+/// rooms, though this one knows of no move.
+#[test]
+fn a_first_computer_that_refuses_the_household_gets_no_rooms() {
+    let group = group();
+    let link = || group.mini.sidecar.kept_links().unwrap().remove(0);
+    assert!(may_send_rooms(&group.mini.sidecar, &link()).unwrap());
+    group.refuses.borrow_mut().insert(MAC);
+    group.asleep.borrow_mut().insert(LAPTOP);
+    assert_eq!(group.round_of(&group.mini), Some(Reach::NotSynced));
+    assert!(!may_send_rooms(&group.mini.sidecar, &link()).unwrap());
+    group.refuses.borrow_mut().clear();
+    group.round_of(&group.mini);
+    assert_eq!(group.round_of(&group.mini), Some(Reach::Ok));
+    assert!(may_send_rooms(&group.mini.sidecar, &link()).unwrap());
+}
+
+/// A move makes a new code in the same step: it waits on the new first
+/// computer, and the one typed is dead there, on every device that hears of
+/// the move, and on the computer that was first, whose own copy goes.
+#[test]
+fn a_move_makes_a_new_code_and_the_old_one_is_dead_everywhere() {
+    let mut group = group();
+    let (mini, phone) = (group.mini.id(), group.phone.kept.own_id().unwrap());
+    let old = group.code();
+    assert_eq!(group.mac.keeper.held().len(), 1, "never saved");
+    let Moved::Done {
+        old_first: Some(link),
+    } = group.move_to_laptop(&old, &[&mini, &phone])
+    else {
+        panic!("not done");
+    };
+    assert!(unsaved(&group.laptop.sidecar).unwrap());
+    let new = group.laptop.code().expect("it waits to be saved");
+    assert_ne!(new, old);
+    relink::tell(&group.laptop.sidecar, &link, &mut |body, _| {
+        group.call(&link.link, body)
+    })
+    .unwrap();
+    group.round();
+    group.round();
+    // The computer that was first: no code, no seed, and no way back with
+    // either the code or the seed it held.
+    assert_eq!(group.mac.code(), None);
+    keep_up(&group.mac.sidecar, &group.mac.keeper).unwrap();
+    assert!(group.mac.keeper.held().is_empty());
+    assert_eq!(
+        new_code(&group.mac.sidecar, &group.mac.keeper, None).unwrap(),
+        Err(CodeRefusal::NotFirst)
+    );
+    for computer in [&group.mac, &group.mini] {
+        assert_eq!(
+            check_code(&computer.sidecar, &old, NOW).unwrap().err(),
+            Some(CodeRefusal::Replaced),
+            "{}",
+            computer.name
+        );
+    }
+    assert_eq!(
+        check_code(&group.mini.sidecar, &new, NOW).unwrap().err(),
+        None
+    );
+    saved(&group.laptop.sidecar, &group.laptop.keeper).unwrap();
+    assert!(group.laptop.keeper.held().is_empty());
+    assert_eq!(
+        new_code(&group.laptop.sidecar, &group.laptop.keeper, None).unwrap(),
+        Err(CodeRefusal::Wrong),
+        "it asks for the code"
+    );
+}
+
+/// A secret store that refuses: no move without a new code.
+#[test]
+fn a_move_that_cannot_keep_its_new_code_changes_nothing() {
+    let group = group();
+    let code = group.code();
+    let before = group.laptop.sidecar.household_root().unwrap();
+    group.laptop.keeper.lock(true);
+    let plan = check_code(&group.laptop.sidecar, &code, NOW)
+        .unwrap()
+        .unwrap();
+    let shown: Vec<String> = plan.devices.iter().map(|d| d.id.clone()).collect();
+    let done = become_first(
+        &group.laptop.sidecar,
+        &group.laptop.keeper,
+        &group.laptop.me(),
+        &code,
+        (&[], &shown),
+        &group.clock,
+    );
+    assert!(matches!(done, Err(FirstError::NotKept(_))));
+    assert_eq!(group.laptop.sidecar.household_root().unwrap(), before);
+    assert_eq!(group.laptop.sidecar.kept_links().unwrap().len(), 1);
+    assert!(!unsaved(&group.laptop.sidecar).unwrap());
+}
+
+const DAY: i64 = 24 * 60 * 60;
+
+/// The thief adds a device with the name of a real one, and stamps it years
+/// ago. The person sees when this computer itself first heard of each, and
+/// which share a name.
+#[test]
+fn the_list_says_since_when_this_computer_knows_each_device() {
+    let mut group = group();
+    let phone = group.phone.kept.own_id().unwrap();
+    let code = group.code();
+    let since = NOW + 1;
+    group.clock.0.set(NOW_MS + 30 * 86_400_000);
+    let mut twin = Phone {
+        link: linked(&group.mac, "Twin", "iPhone"),
+        kept: PhoneHousehold::default(),
+    };
+    group.phone_round(&mut twin, " pocket").unwrap_or(());
+    group.phone_round(&mut twin, "pocket").unwrap();
+    group.phone_round(&mut twin, "pocket").unwrap();
+    group.round();
+    let twin = twin.kept.own_id().unwrap();
+    let now = NOW + 30 * DAY + 60;
+    let plan = |now| {
+        check_code(&group.laptop.sidecar, &code, now)
+            .unwrap()
+            .unwrap()
+    };
+    let at = |plan: &MovePlan, id: &DeviceId| {
+        plan.devices
+            .iter()
+            .find(|d| d.id == id.as_str())
+            .unwrap()
+            .clone()
+    };
+    let today = plan(now);
+    let (real, planted) = (at(&today, &phone), at(&today, &twin));
+    assert!((since..since + 60).contains(&real.known_since.unwrap()));
+    assert!(planted.known_since.unwrap() > now - DAY);
+    assert_eq!((real.new, planted.new), (false, true));
+    assert!(real.same_name && planted.same_name, "both are said");
+    assert!(real.doubtful() && planted.doubtful());
+    let mini = at(&today, &group.mini.id());
+    assert!(!mini.doubtful(), "{mini:?}");
+    // A week later it is no longer new; the shared name is still said.
+    let later = at(&plan(now + 8 * DAY), &twin);
+    assert_eq!((later.new, later.same_name), (false, true));
+    // Its times are this computer's own: nothing of them is in a record.
+    let records = serde_json::to_string(&relink::values(&read(&group.laptop.sidecar).unwrap()));
+    assert!(!records.unwrap().contains("known_since"));
+}
+
+/// Devices linked to my-laptop only are in the list too. One that its person
+/// does not choose is refused at once, and one they choose is a member.
+#[test]
+fn a_device_linked_here_only_is_listed_and_goes_unless_it_is_chosen() {
+    for keeps in [false, true] {
+        let group = group();
+        let mut own = Phone {
+            link: linked(&group.laptop, "Old tablet", "iPad"),
+            kept: PhoneHousehold::default(),
+        };
+        // It never said its key.
+        let silent = linked(&group.laptop, "Older phone", "iPhone");
+        group.phone_round(&mut own, "Old tablet").unwrap();
+        let own_id = own.kept.own_id().unwrap();
+        let code = group.code();
+        let plan = check_code(&group.laptop.sidecar, &code, NOW)
+            .unwrap()
+            .unwrap();
+        let local: BTreeMap<&str, Option<&str>> = plan
+            .devices
+            .iter()
+            .filter(|device| device.local_only)
+            .map(|device| (device.id.as_str(), device.kind.as_deref()))
+            .collect();
+        let silent_id = DeviceId::new(silent.device_id.as_str()).unwrap();
+        assert_eq!(
+            local,
+            BTreeMap::from([
+                (own_id.as_str(), Some("iPad")),
+                (silent.device_id.as_str(), Some("iPhone"))
+            ])
+        );
+        let keep: &[&DeviceId] = if keeps { &[&own_id, &silent_id] } else { &[] };
+        assert!(matches!(
+            group.move_to_laptop(&code, keep),
+            Moved::Done { .. }
+        ));
+        assert_eq!(group.laptop.sidecar.devices().unwrap().len(), keep.len());
+        assert_eq!(
+            group.laptop.standing().contains(own_id.as_str()),
+            keeps,
+            "at once"
+        );
+        let called = group.phone_round(&mut own, "Old tablet");
+        assert_eq!(called.is_ok(), keeps);
+        assert_eq!(group.laptop.standing().contains(own_id.as_str()), keeps);
+        let mut late = Phone {
+            link: silent,
+            kept: PhoneHousehold::default(),
+        };
+        assert_eq!(group.phone_round(&mut late, "Older phone").is_ok(), keeps);
+        assert_eq!(group.laptop.standing().len(), if keeps { 3 } else { 1 });
+    }
+}
+
+/// The old code used twice: my-mac makes a new code while my-mini and the
+/// phone are away, and a thief takes my-laptop over with the old one. Those
+/// that heard the thief first follow it. They say that there are two, and
+/// the code of now brings each back, with nobody linking again.
+#[test]
+fn a_typed_code_brings_a_captured_device_back() {
+    let mut group = group();
+    let old = group.code();
+    let mine = group.mac.id();
+    let (mini, phone_id) = (group.mini.id(), group.phone.kept.own_id().unwrap());
+    new_code(&group.mac.sidecar, &group.mac.keeper, Some(&old))
+        .unwrap()
+        .unwrap();
+    let now = group.code();
+    group.asleep.borrow_mut().insert(MAC);
+    group.move_to_laptop(&old, &[&mini, &phone_id]);
+    let theirs = group.laptop.code().unwrap();
+    group.round();
+    group.round();
+    let mut phone = group.phone.clone();
+    assert_eq!(phone.link.ips[0].to_string(), LAPTOP, "captured");
+    assert_eq!(branch::split(&group.mini.sidecar).unwrap(), None);
+
+    group.asleep.borrow_mut().clear();
+    group.look(&group.mini);
+    phone::look(&mut phone.kept, true, &group.clock, &mut |place, body| {
+        group.ask(place, body)
+    });
+    let split = Some(Split {
+        followed: Some("my-laptop".into()),
+        other: Some("my-mac".into()),
+    });
+    assert_eq!(branch::split(&group.mini.sidecar).unwrap(), split);
+    assert_eq!(phone.kept.split(), split);
+    // Kept in the phone's file.
+    let file = serde_json::to_string(&phone.kept).unwrap();
+    assert_eq!(
+        serde_json::from_str::<PhoneHousehold>(&file).unwrap(),
+        phone.kept
+    );
+
+    let choose = |phone: &mut Phone, code: &str| {
+        phone::choose(&mut phone.kept, code, &group.clock, &mut |place, body| {
+            group.ask(place, body)
+        })
+    };
+    for (code, why) in [
+        (old.as_str(), CodeRefusal::Replaced),
+        ("7", CodeRefusal::Typed(CodeError::Length)),
+    ] {
+        assert_eq!(group.choose(&group.mini, code), Chosen::Refused(why));
+        assert_eq!(choose(&mut phone, code), Chosen::Refused(why));
+    }
+    // The other way: a device that says which branch it follows keeps it.
+    let mut other = phone.clone();
+    assert_eq!(choose(&mut other, &theirs), Chosen::Kept);
+    assert_eq!(other.kept.split(), None);
+
+    assert_eq!(group.choose(&group.mini, &now), Chosen::Switched);
+    assert_eq!(choose(&mut phone, &now), Chosen::Switched);
+    let link = phone::look(&mut phone.kept, false, &group.clock, &mut |place, body| {
+        group.ask(place, body)
+    });
+    phone.link = link.expect("my-mac kept it all along");
+    group.phone = phone;
+    for _ in 0..3 {
+        group.round();
+    }
+    assert_eq!(group.phone.link.ips[0].to_string(), MAC);
+    assert!(group.phone.kept.is_member());
+    let links = group.mini.sidecar.kept_links().unwrap();
+    assert_eq!(links[0].member.as_deref(), Some(mine.as_str()));
+    assert_eq!(links[0].state, "ok");
+    assert_eq!(group.mini.standing(), group.mac.standing());
+    // Settled: the thief goes on saying so, and nobody is asked again.
+    group.look(&group.mini);
+    assert_eq!(branch::split(&group.mini.sidecar).unwrap(), None);
+    assert_eq!(group.choose(&group.mini, &now), Chosen::Kept);
+}
+
+/// A branch this device heard nothing of is looked for when its code is
+/// typed.
+#[test]
+fn a_typed_code_finds_its_branch_at_the_other_computers() {
+    let group = group();
+    let old = group.code();
+    let mini = group.mini.id();
+    new_code(&group.mac.sidecar, &group.mac.keeper, Some(&old))
+        .unwrap()
+        .unwrap();
+    let now = group.code();
+    // Not another branch: a newer word this computer had not heard.
+    assert_eq!(group.choose(&group.mini, &now), Chosen::Switched);
+    assert_eq!(group.choose(&group.mini, &now), Chosen::Kept);
+    group.asleep.borrow_mut().insert(MAC);
+    group.move_to_laptop(&old, &[&mini]);
+    let theirs = group.laptop.code().unwrap();
+    assert_eq!(branch::split(&group.mini.sidecar).unwrap(), None);
+    group.asleep.borrow_mut().insert(LAPTOP);
+    assert_eq!(
+        group.choose(&group.mini, &theirs),
+        Chosen::Refused(CodeRefusal::Wrong)
+    );
+    group.asleep.borrow_mut().remove(LAPTOP);
+    assert_eq!(group.choose(&group.mini, &theirs), Chosen::Switched);
+}
+
+/// A computer that knows of a move sends nothing more to the computer that
+/// was first, though the new one does not answer yet.
+#[test]
+fn a_computer_that_knows_of_a_move_calls_the_old_first_one_no_more() {
+    let mut group = group();
+    let (mini, phone) = (group.mini.id(), group.phone.kept.own_id().unwrap());
+    let code = group.code();
+    let Moved::Done {
+        old_first: Some(old),
+    } = group.move_to_laptop(&code, &[&mini, &phone])
+    else {
+        panic!("not done");
+    };
+    relink::tell(&group.laptop.sidecar, &old, &mut |body, _| {
+        group.call(&old.link, body)
+    })
+    .unwrap();
+    group.asleep.borrow_mut().insert(LAPTOP);
+    group.round();
+    let kept = group.mini.sidecar.kept_links().unwrap().remove(0);
+    assert_eq!(kept.member.as_deref(), Some(group.mac.id().as_str()));
+    assert!(cut_off(&group.mini.sidecar, &kept).unwrap());
+    assert!(!may_send_rooms(&group.mini.sidecar, &kept).unwrap());
+    let mut calls = 0;
+    let reach = exchange_by(
+        &group.mini.sidecar,
+        &group.mini.me(),
+        &kept,
+        &group.clock,
+        &mut |_, _| {
+            calls += 1;
+            Err(SyncError::Unreachable)
+        },
+    )
+    .unwrap();
+    assert_eq!((reach, calls), (Reach::NotSynced, 0));
+    assert!(relink::must_look(&group.mini.sidecar).unwrap());
+    group.asleep.borrow_mut().clear();
+    for _ in 0..2 {
+        group.round();
+    }
+    let kept = group.mini.sidecar.kept_links().unwrap().remove(0);
+    assert!(may_send_rooms(&group.mini.sidecar, &kept).unwrap());
+}
+
+/// A stolen first computer adds more computers than there are places: none
+/// known before goes for one. Once the group moved, those the new first
+/// computer did not keep go.
+#[test]
+fn a_known_place_is_never_given_up_for_a_new_one() {
+    use hushall::testkit::{at, id, Kit};
+    let kit = Kit::new("my-mac");
+    let own = id("my-mini");
+    let listens = |name: &str, place: String, n: u32| {
+        let key = Key::Device(id(name), DeviceField::Listen);
+        kit.signed(key, json!([place]), at(9, n, name))
+    };
+    let mut household = kit.with(
+        "my-mini",
+        [
+            kit.founding(1),
+            kit.admit("my-mini", "mac", at(2, 0, "my-mac")),
+            kit.admit("my-laptop", "mac", at(3, 0, "my-mac")),
+            listens("my-laptop", LAPTOP.into(), 0),
+            listens("my-mac", MAC.into(), 0),
+        ],
+    );
+    let mut places = Places::default().updated(&household, &own, 10, true);
+    assert_eq!(places.0.len(), 2);
+    let laptop = id("my-laptop").to_string();
+    // In waves, as a group admits at most so many: backdated, each removed
+    // again for the next.
+    for wave in 0..2 {
+        let mut now = kit.with(
+            "my-mini",
+            [
+                kit.founding(1),
+                kit.admit("my-mini", "mac", at(2, 0, "my-mac")),
+            ],
+        );
+        for n in 0..250 {
+            let name = format!("puppet-{wave}-{n}");
+            now.merge([
+                kit.admit(&name, "mac", at(1, n, "my-mac")),
+                listens(&name, format!("100.65.{wave}.{}", n % 250), n),
+            ]);
+        }
+        places = places.updated(&now, &own, 20 + i64::from(wave), true);
+    }
+    assert_eq!(places.0.len(), hushall::MAX_MEMBERS);
+    assert_eq!(places.0[&laptop].listen, [LAPTOP]);
+    assert_eq!(places.0[&laptop].since, Some(10));
+    // my-laptop is first now, and kept my-mini alone.
+    let root = kit
+        .root()
+        .move_to(
+            &hushall::testkit::owner("my-mac"),
+            &id("my-laptop"),
+            &hushall::testkit::public("code 1"),
+        )
+        .unwrap();
+    household.learn(
+        &root,
+        [
+            kit.admit_in(&root, "my-laptop", "mac", at(50, 0, "my-laptop")),
+            kit.admit_in(&root, "my-mini", "mac", at(50, 1, "my-laptop")),
+        ],
+    );
+    let partly = places.updated(&household, &own, 60, false);
+    assert_eq!(partly.0.len(), places.0.len(), "not all was heard yet");
+    // My-mac stays, as one that was first: it may be this group's own, and
+    // the move a thief's.
+    let after = places.updated(&household, &own, 60, true);
+    let mac = id("my-mac").to_string();
+    assert_eq!(
+        after.0.keys().collect::<BTreeSet<_>>(),
+        BTreeSet::from([&laptop, &mac])
+    );
+    // One known for more than a week stays too, whoever is first.
+    let old = id("my-old-mini").to_string();
+    let mut long = places.clone();
+    let place = Place {
+        since: Some(5),
+        ..places.0[&laptop].clone()
+    };
+    long.0.pop_last();
+    long.0.insert(old.clone(), place);
+    let later = 5 + 7 * DAY;
+    let after = long.updated(&household, &own, later, true);
+    assert_eq!(
+        after.0.keys().collect::<BTreeSet<_>>(),
+        BTreeSet::from([&laptop, &mac, &old])
+    );
+}
+
+/// What the first computer tells an asker, by who it is.
+#[test]
+fn a_stranger_learns_ids_alone_and_a_removed_device_where_it_stands() {
+    let group = group();
+    let (mini, phone) = (group.mini.id(), group.phone.kept.own_id().unwrap());
+    let code = group.code();
+    group.move_to_laptop(&code, &[&mini]);
+    let household = read(&group.mini.sidecar).unwrap();
+    let place = Places::read(&group.mini.sidecar).0[group.laptop.id().as_str()].clone();
+    let stranger = hushall::Signer::of(RecordKey::generate().unwrap());
+    let removed = hushall::Signer::of(group.phone.kept.record_key().unwrap());
+    assert_eq!(*removed.id(), phone);
+    for (case, signer, says) in [("a stranger", stranger, false), ("removed", removed, true)] {
+        let raw = RefCell::new(Vec::new());
+        let heard = relink::ask(
+            &household,
+            &signer,
+            &group.laptop.id(),
+            &place,
+            &group.clock,
+            &mut |place, body| {
+                let answer = group.ask(place, body)?;
+                raw.replace(answer.clone());
+                Ok(answer)
+            },
+        )
+        .unwrap();
+        let raw = String::from_utf8(raw.into_inner()).unwrap();
+        assert!(heard.root.is_some() && heard.link.is_none(), "{case}");
+        assert_eq!(heard.records.is_empty(), !says, "{case}");
+        for word in ["my-laptop", LAPTOP] {
+            assert_eq!(raw.contains(word), says, "{case}: {word}");
+        }
+        assert!(!raw.contains(mini.as_str()), "{case}: no other device");
+    }
+}
+
+#[test]
+fn an_asker_is_answered_only_so_often() {
+    let mut limit = relink::AskLimit::default();
+    let asked = |limit: &mut relink::AskLimit, who: &str, now| {
+        (0..100).filter(|_| limit.admit(who, now)).count()
+    };
+    assert_eq!(asked(&mut limit, "100.64.0.9", NOW), 20);
+    assert_eq!(asked(&mut limit, "100.64.0.9", NOW + 59), 0);
+    assert_eq!(asked(&mut limit, "100.64.0.8", NOW + 59), 20, "another");
+    assert_eq!(asked(&mut limit, "100.64.0.9", NOW + 60), 20);
+    // Many askers at once take a bounded room, and it is free again later.
+    for n in 0..5_000 {
+        limit.admit(&format!("key {n}"), NOW + 61);
+    }
+    assert!(!limit.admit("one more", NOW + 61));
+    assert!(limit.admit("one more", NOW + 200));
 }

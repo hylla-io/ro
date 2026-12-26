@@ -1,13 +1,15 @@
 //! Who belongs once the recovery code named another first computer.
 //!
 //! The generated worlds here start as the others do and then move, one to
-//! four times: to another computer, to a new code, or to both. Each computer
+//! four times: to another computer, or to a new code alone. Every move makes
+//! a new code. Each computer
 //! that is first keeps some devices and leaves others out. The liars are the
 //! devices that stand and lie, keys from outside, and every computer that
 //! was first before (a stolen one): it goes on admitting and removing with
 //! any stamp, in its own time as the first and in the one of now. Thieves
-//! hold every code that was replaced, and make moves with it; others make up
-//! roots, and take moves of another household.
+//! hold every code that was replaced, and make a branch of their own with it,
+//! which captures a copy that hears it first, until its person types the code
+//! of now there; others make up roots, and take moves of another household.
 
 use super::*;
 use crate::rng::Rng;
@@ -24,13 +26,20 @@ fn code(n: usize) -> crate::RecordKey {
     }
 }
 
+/// A thief's branch: its root, the code that owns it, and what its first
+/// computer wrote in it.
+struct Branch {
+    root: Root,
+    code: crate::RecordKey,
+    records: Vec<Record>,
+}
+
 struct World {
     /// The household after each honest move, the founding one first.
     roots: Vec<Root>,
-    /// Roots made with a code that was replaced, or by strangers: valid
-    /// ones, which a copy can be handed. Each with whether it hands over to
-    /// a new key, which only a copy that heard of the honest one refuses.
-    stale: Vec<(Root, bool)>,
+    /// Branches made with a code that was replaced: valid ones, which only a
+    /// copy that heard of the honest move refuses.
+    stale: Vec<Branch>,
     all: Vec<Record>,
     honest: Vec<Record>,
     expected: BTreeSet<DeviceId>,
@@ -77,7 +86,6 @@ fn world(seed: u64) -> World {
             .filter(|name| standing.contains(*name) && **name != first)
             .cloned()
             .collect();
-        let new_code = rng.chance(500);
         // Now and then the code is typed on a computer that was first before.
         let back: Vec<String> = firsts
             .iter()
@@ -89,14 +97,11 @@ fn world(seed: u64) -> World {
         } else {
             rng.pick(&computers).filter(|_| rng.chance(800)).cloned()
         };
-        let to = match (to, new_code) {
-            (Some(to), _) => to,
-            (None, true) => first.clone(),
-            (None, false) => continue,
-        };
-        let next = new_code.then(|| PublicKey::of(&code(codes + 1)));
-        let root = now.move_to(&code(codes), &id(&to), next.as_ref()).unwrap();
-        codes += usize::from(new_code);
+        // None: a new code alone.
+        let to = to.unwrap_or_else(|| first.clone());
+        let next = PublicKey::of(&code(codes + 1));
+        let root = now.move_to(&code(codes), &id(&to), &next).unwrap();
+        codes += 1;
         roots.push(root.clone());
         if to == first {
             continue;
@@ -219,33 +224,46 @@ fn world(seed: u64) -> World {
             });
         }
     }
-    // Moves made with codes that were replaced, or by a stranger.
+    // Branches made with codes that were replaced; the code of now is its
+    // person's, and nobody else has it.
     let mut stale = Vec::new();
-    let mut held_by = 0usize;
-    for root in &roots {
-        let current = *root.owner();
-        while PublicKey::of(&code(held_by)) != current {
-            held_by += 1;
-        }
-        if held_by == codes {
-            // The code of now is its person's: nobody else has it.
-            break;
-        }
+    for (used, root) in roots[..codes].iter().enumerate() {
         let thief = rng.pick(&everyone).unwrap().clone();
-        let mut one = root.clone();
-        for turn in 0..1 + rng.below(6) {
-            let to = if turn % 2 == 0 { thief.as_str() } else { "o0" };
-            if let Ok(next) = one.move_to(&code(held_by), &id(to), None) {
-                one = next;
-            }
+        let own = |n: u64| key(&format!("thief's code {seed} {n}"));
+        let mut branch = root
+            .move_to(&code(used), &id(&thief), &PublicKey::of(&own(0)))
+            .unwrap();
+        let turns = rng.below(6);
+        for n in 0..turns {
+            let to = if n % 2 == 0 { "o0" } else { thief.as_str() };
+            branch = branch
+                .move_to(&own(n), &id(to), &PublicKey::of(&own(n + 1)))
+                .unwrap();
         }
-        stale.push((one, false));
-        let own = public(&format!("thief's code {seed}"));
-        if let Ok(fork) = root.move_to(&code(held_by), &id(&thief), Some(&own)) {
-            stale.push((fork, true));
-        }
+        let head = crate::testkit::name_of(branch.first()).unwrap();
+        // The computer that is first in both, in one and the same time: what
+        // it writes is true in both.
+        let both = branch.run() == roots[codes].run();
+        let records = everyone
+            .iter()
+            .filter(|_| !both)
+            .enumerate()
+            .map(|(n, name)| {
+                let when = at(stamp(&mut rng), n as u32, &head);
+                if *name == head || rng.chance(700) {
+                    k.admit_in(&branch, name, "mac", when)
+                } else {
+                    k.remove_in(&branch, name, when)
+                }
+            })
+            .collect();
+        stale.push(Branch {
+            root: branch,
+            code: own(turns),
+            records,
+        });
         for wrong in [key("a stranger"), key(&thief), key(ROOT)] {
-            assert!(root.move_to(&wrong, &id(&thief), None).is_err());
+            assert!(root.move_to(&wrong, &id(&thief), &public("x")).is_err());
         }
     }
     let mut expected: BTreeSet<DeviceId> = standing
@@ -337,12 +355,6 @@ fn check(seed: u64) {
     for order in 0..3 {
         let mut held = copy(&w.roots[0]);
         let mut words: Vec<Root> = w.roots.clone();
-        words.extend(
-            w.stale
-                .iter()
-                .filter(|(_, hands_over)| !hands_over)
-                .map(|(root, _)| root.clone()),
-        );
         let mut records = w.all.clone();
         if order > 0 {
             rng.shuffle(&mut words);
@@ -382,15 +394,12 @@ fn check(seed: u64) {
             honest_data,
             "seed {seed}: order {order}"
         );
-        // Nothing the thieves say after it changes anything: not a move with
-        // an old code, and not a new code made with one.
+        // Nothing the thieves say after it changes anything.
         let before = held.clone();
-        for (word, _) in &w.stale {
-            let (learned, merged) = held.learn(word, w.all.clone());
-            assert!(
-                matches!(learned, Learned::Older | Learned::Fork | Learned::Same),
-                "seed {seed}: {learned:?}"
-            );
+        for branch in &w.stale {
+            let records = w.all.iter().chain(&branch.records).cloned();
+            let (learned, merged) = held.learn(&branch.root, records);
+            assert_eq!(learned, Learned::Fork, "seed {seed}");
             assert!(
                 merged.kept.is_empty() && merged.dropped.is_empty(),
                 "seed {seed}"
@@ -412,6 +421,57 @@ fn check(seed: u64) {
     }
 }
 
+/// The two branches of every split, after its person typed a code on the
+/// device that follows the other one: both ways, both sides are alike.
+fn check_branches(seed: u64) {
+    let w = world(seed);
+    let k = Kit::new(ROOT).with_guarded(&["library"]);
+    let last = w.roots.last().unwrap();
+    // A device that is nobody in the records, so it holds none of its own.
+    let copy = |root: &Root| Household::trusting(k.trust_in("someone", root));
+    let honest_code = code(w.roots.len() - 1);
+    for branch in &w.stale {
+        let every = || w.all.iter().chain(&branch.records).cloned();
+        let mut honest = copy(last);
+        honest.merge(every());
+        // It was away, and heard the thief first.
+        let mut captured = copy(&w.roots[0]);
+        assert_eq!(captured.learn(&branch.root, every()).0, Learned::Newer);
+        for word in &w.roots[1..] {
+            let learned = captured.learn(word, every()).0;
+            assert!(
+                matches!(learned, Learned::Fork | Learned::Older),
+                "seed {seed}: {learned:?}"
+            );
+        }
+        assert_eq!(captured.trust().root.as_ref(), Some(&branch.root));
+        // One code owns one branch.
+        assert_eq!(last.opens_with(&honest_code), Ok(()), "seed {seed}");
+        assert!(branch.root.opens_with(&honest_code).is_err(), "seed {seed}");
+        assert_eq!(branch.root.opens_with(&branch.code), Ok(()), "seed {seed}");
+        assert!(last.opens_with(&branch.code).is_err(), "seed {seed}");
+        let sides = [
+            (last, honest.clone(), captured.clone()),
+            (&branch.root, captured, honest),
+        ];
+        for (root, there, mut switched) in sides {
+            switched.follow(root);
+            switched.merge(every());
+            assert_eq!(switched, there, "seed {seed}");
+            assert_eq!(standing(&switched), standing(&there), "seed {seed}");
+            assert_eq!(switched.ledger_digest(), there.ledger_digest());
+            assert_eq!(switched.learn(root, []).0, Learned::Same, "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_typed_code_brings_both_sides_of_a_split_together() {
+    for seed in 0..300 {
+        check_branches(seed);
+    }
+}
+
 #[test]
 fn three_hundred_moved_worlds_hold() {
     for seed in 0..300 {
@@ -430,6 +490,7 @@ fn thirty_thousand_moved_worlds_hold() {
                 let mut seed = part;
                 while seed < 30_000 {
                     check(seed);
+                    check_branches(seed);
                     seed += threads as u64;
                 }
             });
@@ -442,12 +503,16 @@ fn thirty_thousand_moved_worlds_hold() {
 /// second time.
 #[test]
 fn the_moved_worlds_have_every_kind_of_liar() {
-    let (mut moves, mut stale, mut forks, mut firsts, mut again) = (0, 0, 0, 0, 0);
+    let (mut moves, mut stale, mut long, mut firsts, mut again) = (0, 0, 0, 0, 0);
     for seed in 0..300 {
         let w = world(seed);
         moves += w.roots.len() - 1;
         stale += w.stale.len();
-        forks += w.stale.iter().filter(|(_, hands_over)| *hands_over).count();
+        long += w
+            .stale
+            .iter()
+            .filter(|branch| branch.root.moves() > w.roots.len() - 1)
+            .count();
         firsts += w.firsts.len();
         let mut seen: Vec<&DeviceId> = Vec::new();
         for root in &w.roots {
@@ -458,8 +523,8 @@ fn the_moved_worlds_have_every_kind_of_liar() {
         }
     }
     assert!(
-        moves > 300 && stale > 100 && forks > 50 && firsts > 150,
-        "{moves} {stale} {forks} {firsts}"
+        moves > 300 && stale > 300 && long > 50 && firsts > 150,
+        "{moves} {stale} {long} {firsts}"
     );
     assert!(again > 20, "{again} computers were first a second time");
 }
@@ -506,7 +571,9 @@ fn base() -> Vec<Record> {
 
 fn first(who: &str, clock: u64) -> (Member, Root, Exchanged) {
     let start = kit().root();
-    let root = start.move_to(&owner("my-mac"), &id(who), None).unwrap();
+    let root = start
+        .move_to(&owner("my-mac"), &id(who), &public("code 1"))
+        .unwrap();
     let mut laptop = member(who, &start, base());
     let done = laptop
         .become_first(
@@ -617,18 +684,18 @@ fn the_word_goes_from_any_device_to_any_device() {
     );
     let code_1 = kit()
         .root()
-        .move_to(&owner("my-mac"), &id("my-laptop"), Some(&public("code 1")))
+        .move_to(&owner("my-mac"), &id("my-laptop"), &public("code 1"))
         .unwrap();
     let code_2 = kit()
         .root()
-        .move_to(&owner("my-mac"), &id("thief"), Some(&public("code 2")))
+        .move_to(&owner("my-mac"), &id("thief"), &public("code 2"))
         .unwrap();
     let mut keeps = member("my-phone", &code_1, []);
     let thief = member("thief", &code_2, []);
     let ask = thief.offer(&id("my-phone")).unwrap();
     assert_eq!(
         keeps.answer(&clock, &id("thief"), &ask.body),
-        Err(crate::ExchangeError::Fork)
+        Err(crate::ExchangeError::Fork(Box::new(code_2)))
     );
     assert_eq!(keeps.household().first(), Some(&id("my-laptop")));
 }
@@ -640,9 +707,11 @@ fn a_computer_that_is_first_again_starts_afresh() {
     let k = kit();
     let start = k.root();
     let away = start
-        .move_to(&owner("my-mac"), &id("my-laptop"), None)
+        .move_to(&owner("my-mac"), &id("my-laptop"), &public("code 1"))
         .unwrap();
-    let back = away.move_to(&owner("my-mac"), &id("my-mac"), None).unwrap();
+    let back = away
+        .move_to(&key("code 1"), &id("my-mac"), &public("code 2"))
+        .unwrap();
     let mut mac = member("my-mac", &back, base());
     assert_eq!(standing(mac.household()), ids(&["my-mac"]));
     let stolen = [
@@ -705,7 +774,7 @@ fn a_new_code_leaves_every_device_where_it_is() {
     household.merge(base());
     let before = household.clone();
     let root = start
-        .move_to(&owner("my-mac"), &id("my-mac"), Some(&public("code 1")))
+        .move_to(&owner("my-mac"), &id("my-mac"), &public("code 1"))
         .unwrap();
     let (learned, merged) = household.learn(&root, []);
     assert_eq!(learned, Learned::Newer);

@@ -1119,6 +1119,18 @@ mod tests {
             1,
         );
         assert_eq!(view.local_only, ["pad_device"]);
+        // Nor is one linked here from before the group, which never said who
+        // it is.
+        let view = view_of(
+            &household(),
+            &id("my-air"),
+            "my-air",
+            &linked,
+            &HashMap::new(),
+            &[kept(Some(&id("my-mac")), "ok", Some(1))],
+            1,
+        );
+        assert_eq!(view.local_only, ["pad_device"]);
         // A device linked here that the first computer admitted is no such.
         let members = HashMap::from([("pad_device".to_owned(), id("phone"))]);
         let view = view_of(

@@ -59,6 +59,47 @@ test("a phone that looks for the new first computer asks for nothing", async () 
   await expect.element(line).not.toHaveClass("error");
 });
 
+test("a Mac that did not prove it is still first gets nothing, and the phone says so", async () => {
+  await phone({ unproven: true });
+  const line = page.getByText(/did not prove that it is still your first computer/u);
+  await expect.element(line).toBeVisible();
+  await expect.element(line).toHaveAttribute("role", "status");
+  await expect.element(line).toHaveClass("error");
+  expect(copy.unproven("iPhone", "my-mac")).toBe(
+    "my-mac did not prove that it is still your first computer. This iPhone sends it no history, tabs or rooms until it does.",
+  );
+  await expect.element(page.getByText(/^Last synced/u)).not.toBeInTheDocument();
+});
+
+test("two first computers are said, and the typed code chooses one", async () => {
+  await phone({ split: { followed: "my-mac", other: "my-laptop" }, groupChanged: true });
+  const line = page.getByText(
+    "Two computers say they are first: my-mac and my-laptop. Type your current recovery code to choose.",
+  );
+  await expect.element(line).toBeVisible();
+  await expect.element(line).toHaveAttribute("role", "status");
+  await expect.element(page.getByText(copy.groupChanged)).not.toBeInTheDocument();
+  const open = page.getByRole("button", { name: copy.typeCode });
+  expect((open.element() as HTMLElement).offsetHeight).toBeGreaterThanOrEqual(44);
+  (open.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const field = page.getByRole("textbox", { name: copy.recoveryCode });
+  await expect.element(field).toHaveFocus();
+  expect((field.element() as HTMLElement).offsetHeight).toBeGreaterThanOrEqual(44);
+  await field.fill("old");
+  const go = page.getByRole("button", { name: copy.useCode });
+  expect((go.element() as HTMLElement).offsetHeight).toBeGreaterThanOrEqual(44);
+  await go.click();
+  await expect.element(field).toHaveAccessibleDescription(copy.codeProblem.replaced);
+  await expect.element(field).toHaveFocus();
+  await field.fill("made-up-code");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(line).not.toBeInTheDocument();
+  await expect.element(page.getByText(copy.firstMoved("iPhone", "my-laptop"))).toBeVisible();
+  await expect.element(page.getByText(copy.firstSwitched("iPhone"))).toBeInTheDocument();
+  expect(document.documentElement.outerHTML).not.toContain("made-up-code");
+});
+
 test("without a group change the status says how sync stands", async () => {
   await phone();
   await expect.element(page.getByText(/^Last synced/u)).toBeVisible();

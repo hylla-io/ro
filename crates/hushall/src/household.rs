@@ -1024,6 +1024,24 @@ impl Household {
         (learned, self.merge(incoming))
     }
 
+    /// Follows `root` from now on in place of the branch kept here, because
+    /// this device's person typed the recovery code that is `root`'s owner
+    /// key now ([`Learned::Fork`]). Whoever calls it checks that key. What
+    /// only the other branch's first computer wrote goes. A root of another
+    /// household changes nothing.
+    pub fn follow(&mut self, root: &Root) -> Merged {
+        if self
+            .trust
+            .root
+            .as_ref()
+            .is_none_or(|held| held.id() != root.id())
+        {
+            return Merged::default();
+        }
+        self.trust.root = Some(root.clone());
+        self.merge([])
+    }
+
     /// Works out again what is kept from what was kept, what waited and
     /// `fresh`, every one checked already.
     fn settle(&mut self, root: &Root, fresh: Vec<Record>, merged: &mut Merged) {

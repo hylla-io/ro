@@ -9,6 +9,7 @@
 //! person types is used in memory and kept nowhere. Nothing here logs one.
 
 use super::*;
+use ro_sync::household::branch::{self, Chosen};
 use ro_sync::household::first::{self, CodeKeeper, CodeRefusal, MovePlan, Moved, Standing};
 use ro_sync::household::hushall::{CodeError, SystemClock};
 use ro_sync::household::relink;
@@ -131,7 +132,8 @@ pub(crate) enum SyncCodeRefusal {
     AlreadyFirst,
     /// Only the first computer makes a new code.
     NotFirst,
-    /// The group cannot change its first computer or its code any more.
+    /// The group changed its first computer or its code 64 times, the most
+    /// it may: only Start over is left.
     Full,
     /// This computer is in no group.
     NoGroup,
@@ -202,6 +204,17 @@ pub(crate) struct SyncStanding {
     /// when it knows it only from the group's list.
     #[specta(type = Option<f64>)]
     pub(crate) last_synced: Option<i64>,
+    /// When this computer first heard of it, by its own clock, in Unix
+    /// seconds; None when it kept no time.
+    #[specta(type = Option<f64>)]
+    pub(crate) known_since: Option<i64>,
+    /// This computer first heard of it less than a week ago, or cannot say
+    /// when: a stolen first computer could have added it.
+    pub(crate) new: bool,
+    /// Another device here has the same name.
+    pub(crate) same_name: bool,
+    /// It is linked to this computer only, and is no member of the group.
+    pub(crate) local_only: bool,
 }
 
 impl From<Standing> for SyncStanding {
@@ -216,6 +229,10 @@ impl From<Standing> for SyncStanding {
                 .and_then(|kind| ro_sync::identity::DeviceKind::parse(&kind))
                 .map(|kind| kind.as_str().to_owned()),
             last_synced: standing.last_synced,
+            known_since: standing.known_since,
+            new: standing.new,
+            same_name: standing.same_name,
+            local_only: standing.local_only,
         }
     }
 }
@@ -260,7 +277,8 @@ pub(crate) enum SyncFirstCheck {
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum SyncFirstDone {
-    /// This computer is the first one.
+    /// This computer is the first one, and a new code waits to be saved
+    /// ([`sync_code_show`]): the one typed is used up.
     Done,
     /// The devices changed since they were shown: the person decides again.
     /// Nothing was signed.
@@ -273,7 +291,8 @@ pub(crate) enum SyncFirstDone {
     Failed,
 }
 
-/// Why this computer cannot become first, whatever the code.
+/// Why this computer cannot become first, whatever the code. `hosts`: it has
+/// a place to keep the new code, and listens for devices.
 fn not_here(sidecar: &Sidecar, hosts: bool) -> Option<SyncCodeRefusal> {
     if !hosts {
         return Some(SyncCodeRefusal::NotHere);
@@ -285,7 +304,7 @@ fn check(sidecar: &Sidecar, hosts: bool, typed: &str, has_its_rooms: bool) -> Sy
     if let Some(reason) = not_here(sidecar, hosts) {
         return SyncFirstCheck::Refused { reason };
     }
-    match first::check_code(sidecar, typed) {
+    match first::check_code(sidecar, typed, ro_sync::auth::now_unix()) {
         Ok(Ok(plan)) => SyncFirstCheck::Ready {
             plan: plan_of(plan, has_its_rooms),
         },
@@ -300,17 +319,29 @@ fn check(sidecar: &Sidecar, hosts: bool, typed: &str, has_its_rooms: bool) -> Sy
 /// over the link this one had to it.
 fn confirm(
     sidecar: &Sidecar,
-    hosts: bool,
+    keeper: Option<&dyn CodeKeeper>,
     typed: &str,
     (keep, shown): (&[String], &[String]),
     has_its_rooms: bool,
     tell: &mut dyn FnMut(&ro_sync::sidecar::KeptLink),
 ) -> SyncFirstDone {
-    if let Some(reason) = not_here(sidecar, hosts) {
+    let Some(keeper) = keeper else {
+        return SyncFirstDone::Refused {
+            reason: SyncCodeRefusal::NotHere,
+        };
+    };
+    if let Some(reason) = not_here(sidecar, true) {
         return SyncFirstDone::Refused { reason };
     }
     let me = sync_household::me(sidecar);
-    match first::become_first(sidecar, &me, typed, keep, shown, &SystemClock::new()) {
+    match first::become_first(
+        sidecar,
+        keeper,
+        &me,
+        typed,
+        (keep, shown),
+        &SystemClock::new(),
+    ) {
         Ok(Moved::Done { old_first }) => {
             if let Some(old_first) = old_first {
                 tell(&old_first);
@@ -452,7 +483,7 @@ pub(crate) async fn sync_first_confirm(
             let mut told = None;
             let done = confirm(
                 sidecar,
-                HOSTS,
+                keeper(),
                 &typed,
                 (&keep, &shown),
                 has_its_rooms,
@@ -476,6 +507,140 @@ pub(crate) async fn sync_first_confirm(
             }
             done
         },
+    )
+    .await
+}
+
+/// Two computers say that they are the group's first one.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+pub(crate) struct SyncSplit {
+    /// The name of the one this computer goes by now, when it knows it.
+    pub(crate) followed: Option<ShownName>,
+    /// The name of the other.
+    pub(crate) other: Option<ShownName>,
+}
+
+/// Whether this computer heard of two first computers ([`branch::split`]).
+pub(crate) fn split(sidecar: &Sidecar) -> Option<SyncSplit> {
+    branch::split(sidecar)
+        .ok()
+        .flatten()
+        .map(|split| SyncSplit {
+            followed: split.followed.map(ShownName::claimed),
+            other: split.other.map(ShownName::claimed),
+        })
+}
+
+/// What typing a code to choose between two first computers did.
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncSplitDone {
+    /// This computer goes by the other one now, and links to it by itself.
+    Switched,
+    /// The code is of the one it goes by already.
+    Kept,
+    Refused {
+        reason: SyncCodeRefusal,
+    },
+    Failed,
+}
+
+fn choose(sidecar: &Sidecar, typed: &str, send: &mut relink::AskSender<'_>) -> SyncSplitDone {
+    if !sidecar.enabled().unwrap_or(false) {
+        return SyncSplitDone::Refused {
+            reason: SyncCodeRefusal::SyncOff,
+        };
+    }
+    match branch::choose(sidecar, typed, &SystemClock::new(), send) {
+        Ok(Chosen::Switched) => SyncSplitDone::Switched,
+        Ok(Chosen::Kept) => SyncSplitDone::Kept,
+        Ok(Chosen::Refused(refusal)) => SyncSplitDone::Refused {
+            reason: refusal.into(),
+        },
+        Err(_) => SyncSplitDone::Failed,
+    }
+}
+
+/// The person typed the code of now to say which of two first computers is
+/// theirs. It signs nothing, and is kept nowhere.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_split_choose(caller: WebviewWindow, typed: String) -> SyncSplitDone {
+    let typed = ro_sync::Zeroizing::new(typed);
+    with_state(
+        &caller,
+        "sync_split_choose",
+        || SyncSplitDone::Failed,
+        move |sidecar| {
+            if typed.len() > MAX_TYPED_CHARS {
+                return SyncSplitDone::Refused {
+                    reason: SyncCodeRefusal::Length,
+                };
+            }
+            let done = choose(sidecar, &typed, &mut relink::send);
+            // Looks for that computer now.
+            sync_household::nudge();
+            done
+        },
+    )
+    .await
+}
+
+/// What copying the code did.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncCodeCopy {
+    /// It is on this computer's clipboard alone, marked as a secret, and goes
+    /// from there after `clears_in_secs` unless something else was copied.
+    Copied {
+        clears_in_secs: u32,
+    },
+    Failed,
+}
+
+/// Copies the code this computer still holds, without giving it to the page.
+fn copy_code(
+    sidecar: &Sidecar,
+    keeper: Option<&dyn CodeKeeper>,
+    put: impl FnOnce(&str) -> bool,
+) -> SyncCodeCopy {
+    let code = keeper.and_then(|keeper| first::code(sidecar, keeper).ok().flatten());
+    if code.is_some_and(|code| put(&code)) {
+        SyncCodeCopy::Copied {
+            clears_in_secs: CLEARS_IN_SECS,
+        }
+    } else {
+        SyncCodeCopy::Failed
+    }
+}
+
+/// How long a copied code stays on the clipboard: enough to open another app
+/// and paste it.
+const CLEARS_IN_SECS: u32 = 120;
+
+#[cfg(target_os = "macos")]
+fn put_secret(code: &str) -> bool {
+    crate::secret_clipboard::put(
+        code,
+        std::time::Duration::from_secs(u64::from(CLEARS_IN_SECS)),
+    )
+}
+
+/// No computer but a Mac holds a code.
+#[cfg(not(target_os = "macos"))]
+fn put_secret(_: &str) -> bool {
+    false
+}
+
+/// Copies the recovery code, while this computer still holds it.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_code_copy(caller: WebviewWindow) -> SyncCodeCopy {
+    with_state(
+        &caller,
+        "sync_code_copy",
+        || SyncCodeCopy::Failed,
+        |sidecar| copy_code(sidecar, keeper(), put_secret),
     )
     .await
 }

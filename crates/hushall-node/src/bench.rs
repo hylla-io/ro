@@ -1061,7 +1061,8 @@ fn code_moves_the_group(b: &mut Bench<'_>) -> Result<(), String> {
     let (late, fast) = (b.id("late"), b.id("fast"));
     let code = recovery_code(&b.code);
     let wrong = recovery_code(&RecordKey::generate().map_err(|e| e.to_string())?);
-    let asked = |code: &str| json!({ "code": code, "keep": [late], "out": [studio, fast] });
+    let next = RecordKey::generate().map_err(|e| e.to_string())?;
+    let asked = |code: &str| json!({ "code": code, "next": PublicKey::of(&next), "keep": [late], "out": [studio, fast] });
     let before = b.membership("air")?;
     let refused = b.control("air", "/control/become-first", &asked(&wrong));
     check(refused.is_err(), || {
@@ -1071,6 +1072,14 @@ fn code_moves_the_group(b: &mut Bench<'_>) -> Result<(), String> {
         "a wrong code changed who belongs".into()
     })?;
     b.control("air", "/control/become-first", &asked(&code))?;
+    // The move made a new code: the one typed opens nothing on Air, and
+    // nothing on Late once it heard.
+    let after = RecordKey::generate().map_err(|e| e.to_string())?;
+    let again = json!({
+        "code": code.as_str(), "next": PublicKey::of(&after), "keep": [], "out": [],
+    });
+    let used = b.control("air", "/control/become-first", &again);
+    check(used.is_err(), || format!("a code opened twice: {used:?}"))?;
     // Late hears it from Air, or from anyone who did, and links again with
     // nobody: the secret it shares with Air still counts.
     let mut both = vec![air.clone(), late.clone()];
@@ -1089,6 +1098,10 @@ fn code_moves_the_group(b: &mut Bench<'_>) -> Result<(), String> {
         Ok::<(), String>(())
     };
     keep_to(b)?;
+    let used = b.control("late", "/control/become-first", &again);
+    check(used.is_err(), || {
+        format!("Late took the old code: {used:?}")
+    })?;
     // Studio still thinks it is first: it admits a ghost, removes Late and
     // Air, and sends that to both. Neither takes anything.
     let ghost = fresh_id()?;

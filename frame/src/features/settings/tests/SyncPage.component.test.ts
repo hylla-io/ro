@@ -120,6 +120,7 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     code_unsaved: false,
     may_be_first: false,
     out: null,
+    split: null,
     ...overrides,
   };
 }

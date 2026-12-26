@@ -407,7 +407,7 @@ impl Story {
     /// What my-laptop answers when it is asked who is first.
     fn answers(&self, body: &[u8]) -> Result<Vec<u8>, SyncError> {
         let now = ro_sync::auth::now_unix();
-        relink::answer(&self.laptop, body, now, &mut |_, _, _| true)
+        relink::answer(&self.laptop, None, body, now, &mut |_, _, _| true)
             .unwrap()
             .ok_or(SyncError::Unauthorized)
     }
@@ -441,7 +441,7 @@ fn a_look_that_is_due_comes_before_anything_goes_to_the_mac() {
         let mut mac = FakeMac::new(true);
         // Before the move: the look has no news, and my-mac gets its part.
         let asked = std::cell::Cell::new(0);
-        let mut ask = |_: &relink::Place, body: &[u8]| {
+        let mut ask = |_: &str, body: &[u8]| {
             asked.set(asked.get() + 1);
             story.answers(body)
         };
@@ -459,7 +459,7 @@ fn a_look_that_is_due_comes_before_anything_goes_to_the_mac() {
         let dir = tempfile::tempdir().unwrap();
         let service = story.service(dir.path());
         let mut mac = FakeMac::new(true);
-        let mut ask = |_: &relink::Place, body: &[u8]| story.answers(body);
+        let mut ask = |_: &str, body: &[u8]| story.answers(body);
         let done = service.prepare(&mut mac, me(), full, start, &clock, &mut ask);
         assert!(done.linked.is_some(), "it found my-laptop");
         assert!(!done.may_send, "nothing goes to my-mac");
@@ -483,7 +483,7 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
     let service = story.service(dir.path());
     let start = Instant::now();
     let asked = std::cell::Cell::new(0);
-    let mut ask = |_: &relink::Place, body: &[u8]| {
+    let mut ask = |_: &str, body: &[u8]| {
         asked.set(asked.get() + 1);
         story.answers(body)
     };
@@ -620,6 +620,7 @@ fn a_household_at_every_limit_fits_the_file() {
                 "listen": vec!["l".repeat(253); relink::MAX_LISTEN],
                 "since": i64::MIN,
                 "turn": u64::MAX,
+                "said": [u64::MAX, u32::MAX],
             });
             (long(n), place)
         })
@@ -634,6 +635,9 @@ fn a_household_at_every_limit_fits_the_file() {
         root: Some(Root::found(signer.id().clone(), signer.public())),
         places: serde_json::from_value(places.into()).unwrap(),
         places_settled: Some("r".repeat(22)),
+        places_first: Some(
+            serde_json::from_value(json!({"run": "r".repeat(22), "at": i64::MIN})).unwrap(),
+        ),
         joined: true,
         peer: Some(peer),
         rivals: ro_sync::household::branch::Rivals::default(),
@@ -671,7 +675,7 @@ fn a_look_goes_on_after_a_restart() {
     for n in 0..60 {
         let id = Signer::of(RecordKey::generate().unwrap()).id().to_string();
         places[id] = json!({
-            "listen": ["100.64.9.9"],
+            "listen": [format!("100.64.9.{n}")],
             "since": ro_sync::auth::now_unix(),
             "turn": n + 1,
         });
@@ -688,9 +692,9 @@ fn a_look_goes_on_after_a_restart() {
         // The app starts anew for each look.
         let service = HouseholdService::open(dir.path());
         let at = std::cell::Cell::new(0);
-        let mut ask = |place: &relink::Place, body: &[u8]| {
+        let mut ask = |address: &str, body: &[u8]| {
             at.set(at.get() + 1);
-            if place.listen[0] == "100.64.0.2" {
+            if address == "100.64.0.2" {
                 return story.answers(body);
             }
             asked.insert((look, at.get()));

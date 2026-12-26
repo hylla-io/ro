@@ -24,7 +24,7 @@ use zeroize::Zeroize;
 
 use super::branch::{self, Chosen, Rivals, Split, MAX_RIVALS_BYTES};
 use super::first::CodeRefusal;
-use super::relink::{self, AskSender, Heard, Places, Search, Seeker, Turns};
+use super::relink::{self, AskSender, Heard, Place, Places, Search, Seeker, Tenure, Turns};
 use super::{clock_secs, library, opened, retrust, HouseholdError};
 use crate::client::{Connection, PairingLink, SyncError};
 use crate::wire::{self, HouseholdResponse, HOUSEHOLD_PATH};
@@ -69,6 +69,9 @@ pub struct PhoneHousehold {
     /// ([`Places::noted`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub places_settled: Option<String>,
+    /// Since when this phone knows the first computer of now as the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub places_first: Option<relink::FirstSince>,
     /// This phone was a member of the group once. A phone linked only to a
     /// computer that is not the first never was: who is first does not
     /// change where it syncs.
@@ -123,9 +126,9 @@ pub const MAX_KNOWN_BYTES: usize = 3 * hushall::MAX_ID_CHARS + wire::MAX_SEALED_
 /// Bytes one computer's place takes in the phone's file at most: its id,
 /// the texts it says (each a tailnet address or a name of at most 253
 /// characters), its name (a character takes 12 at most, as JSON escapes one),
-/// a time and a turn of at most 20 digits each, and the field names.
+/// a time, a turn and its stamp of at most 20 digits each, and the field names.
 pub const MAX_PLACE_BYTES: usize =
-    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 144;
+    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 192;
 /// Bytes a [`PhoneHousehold`] takes as JSON at most: every record a copy
 /// keeps and the comma after each, what it knows of its computer, one
 /// introduction for each device that may stand, and for all the rest (two
@@ -309,6 +312,27 @@ impl PhoneHousehold {
             followed: name(held),
             other: name(other),
         })
+    }
+
+    /// Keeps where `household`'s computers listen ([`Places::noted`]).
+    fn note_places(&mut self, household: &Household, own: &DeviceId, now: i64, from_first: bool) {
+        let mut tenure = self.tenure();
+        self.places = self
+            .places
+            .noted(household, own, now, &mut tenure, from_first);
+        self.keep_tenure(tenure);
+    }
+
+    fn tenure(&self) -> Tenure {
+        Tenure {
+            settled: self.places_settled.clone(),
+            first: self.places_first.clone(),
+        }
+    }
+
+    fn keep_tenure(&mut self, tenure: Tenure) {
+        self.places_settled = tenure.settled;
+        self.places_first = tenure.first;
     }
 
     /// Notes that another device follows `other`.
@@ -528,11 +552,10 @@ fn exchange_once(
     kept.peer = member.peer(&keeper).cloned();
     let household = member.household();
     kept.records = relink::values(household);
-    kept.places = kept.places.noted(
+    kept.note_places(
         household,
         &own,
         clock_secs(clock),
-        &mut kept.places_settled,
         household.is_first(&keeper),
     );
     kept.joined = kept.joined || household.is_member(&own);
@@ -590,6 +613,11 @@ impl Seeker for ThisPhone<'_> {
         Ok((!household.left(self.own)).then_some(household))
     }
 
+    fn place(&mut self, computer: &DeviceId) -> Place {
+        let place = self.kept.places.0.get(computer.as_str());
+        place.cloned().unwrap_or_default()
+    }
+
     fn take(
         &mut self,
         as_of: &Household,
@@ -600,6 +628,9 @@ impl Seeker for ThisPhone<'_> {
         }
         let mut household = as_of.clone();
         let records = std::mem::take(&mut heard.records);
+        if let Some(root) = heard.root.as_ref().or(as_of.trust().root.as_ref()) {
+            self.kept.places = self.kept.places.told(root, &records, self.own, self.now);
+        }
         match &heard.root {
             Some(root) => {
                 household.learn(root, records);
@@ -609,7 +640,7 @@ impl Seeker for ThisPhone<'_> {
             }
         }
         let kept = &mut *self.kept;
-        kept.places = kept.places.updated(&household, self.own, self.now);
+        kept.note_places(&household, self.own, self.now, false);
         kept.records = relink::values(&household);
         kept.root.clone_from(&household.trust().root);
         if heard.root.is_some() {
@@ -685,17 +716,27 @@ pub fn choose(
     }
     let mut household = kept.household_signing();
     let found = branch::owned(&key, &held, &kept.rivals)
+        .map(|root| (root, Vec::new()))
         .or_else(|| relink::find(&household, &signer, &kept.places, &key, turns, clock, send));
-    let Some(root) = found else {
+    let Some((root, records)) = found else {
         return Chosen::Refused(branch::refused(&key, &held));
     };
     let chosen = branch::compared(&held, &root);
-    if chosen != Chosen::Switched {
-        if chosen == Chosen::Kept {
-            kept.rivals.settle(&held);
-        }
+    if matches!(chosen, Chosen::Refused(_)) {
         return chosen;
     }
+    // Its person said whose branch this is: no wait for its first computer.
+    let mut tenure = kept.tenure();
+    tenure.typed(&root);
+    kept.keep_tenure(tenure);
+    if chosen == Chosen::Kept {
+        kept.rivals.settle(&held);
+        return chosen;
+    }
+    kept.places =
+        kept.places
+            .followed(&held, &root)
+            .told(&root, &records, signer.id(), clock_secs(clock));
     household.follow(&root);
     kept.records = relink::values(&household);
     kept.known

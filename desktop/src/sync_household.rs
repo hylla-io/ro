@@ -25,6 +25,8 @@ use std::sync::{Condvar, Mutex};
 static NUDGE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 /// Joins that wait for the other computer, by join id.
 static JOINS: Mutex<Option<HashMap<String, PendingJoin>>> = Mutex::new(None);
+/// Where the searches for the first computer stand, while ro runs.
+pub(crate) static RINGS: relink::HeldRings = relink::HeldRings::new();
 /// A computer heard from this recently reads as awake.
 const AWAKE_SECS: i64 = household::agent_work::AWAKE_SECS;
 
@@ -177,7 +179,7 @@ fn exchange_now(looked: &mut Option<std::time::Instant>) {
     let due = looked.is_none_or(|at| at.elapsed() >= relink::LOOK_EVERY);
     if due || relink::must_look(&sidecar).unwrap_or(false) {
         *looked = Some(std::time::Instant::now());
-        let mut turns = relink::Turns::of(&sidecar);
+        let mut turns = relink::Turns::of(&sidecar, &RINGS);
         if relink::look(&sidecar, &mut turns, &clock, &mut relink::send).unwrap_or(false) {
             // Linked to the new first computer: sync with it now.
             let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);

@@ -99,6 +99,29 @@ fn the_signing_input_and_signature_match_their_fixed_vectors() {
 
 /// A statement checks only for its own label, parts and key, and is never
 /// a record's bytes.
+/// A record is its writer's word only as that device signed it, in that
+/// household and under that label.
+#[test]
+fn a_record_is_its_writers_word_alone() {
+    let kit = crate::testkit::Kit::new("my-mac");
+    let key = Key::Device(crate::testkit::id("my-laptop"), crate::DeviceField::Listen);
+    let at = crate::testkit::at(5, 0, "my-laptop");
+    let own = kit.signed(key.clone(), json!(["100.64.0.2"]), at.clone());
+    let (label, root) = (kit.trust("my-mac").label, kit.root());
+    assert!(own.signed_in(label, root.id()));
+    assert!(!own.signed_in("another label", root.id()));
+    let elsewhere = crate::testkit::Kit::new("a stranger").root();
+    assert!(!own.signed_in(label, elsewhere.id()));
+    let mut changed = own.clone();
+    changed.value = json!(["100.64.9.9"]);
+    assert!(!changed.signed_in(label, root.id()));
+    let mut bare = own;
+    bare.sig = None;
+    assert!(!bare.signed_in(label, root.id()));
+    let by_another = kit.signed_as("thief", key, json!(["100.64.0.2"]), at);
+    assert!(!by_another.signed_in(label, root.id()));
+}
+
 #[test]
 fn a_statement_counts_for_its_own_parts_alone() {
     let key = |seed: u8| hushall_auth::RecordKey::from_seed(&[seed; 32]).unwrap();

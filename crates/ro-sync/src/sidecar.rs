@@ -70,6 +70,9 @@ const PLACES_KEY: &str = "household_places";
 /// The meta key of the first computer whose first whole answer settled which
 /// of those places stay ([`hushall::Root::run`]).
 const PLACES_SETTLED_KEY: &str = "household_places_settled";
+/// The meta key of since when this computer knows the first computer of now as
+/// the first, as JSON ([`crate::household::relink::FirstSince`]).
+const PLACES_FIRST_KEY: &str = "household_places_first";
 /// The meta key of where the searches stand on the ring of those places, as
 /// JSON ([`crate::household::relink::Rings`]).
 const RINGS_KEY: &str = "household_rings";
@@ -1949,6 +1952,15 @@ impl Sidecar {
         self.set_meta(PLACES_SETTLED_KEY, run)
     }
 
+    /// Since when the first computer of now is known as the first, as JSON.
+    pub(crate) fn places_first(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(PLACES_FIRST_KEY)
+    }
+
+    pub(crate) fn set_places_first(&self, json: &str) -> Result<(), SidecarError> {
+        self.set_meta(PLACES_FIRST_KEY, json)
+    }
+
     /// Where the searches stand on the ring of places, as JSON.
     pub(crate) fn rings(&self) -> Result<Option<String>, SidecarError> {
         self.meta(RINGS_KEY)
@@ -2133,8 +2145,8 @@ fn forget_links(conn: &Connection) -> Result<(), SidecarError> {
 /// Forgets where the computers of the household it was in listen.
 fn forget_places(conn: &Connection) -> Result<(), SidecarError> {
     conn.execute(
-        "DELETE FROM meta WHERE key IN (?1, ?2, ?3)",
-        [PLACES_KEY, PLACES_SETTLED_KEY, RINGS_KEY],
+        "DELETE FROM meta WHERE key IN (?1, ?2, ?3, ?4)",
+        [PLACES_KEY, PLACES_SETTLED_KEY, PLACES_FIRST_KEY, RINGS_KEY],
     )?;
     Ok(())
 }

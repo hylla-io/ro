@@ -383,6 +383,11 @@
   const groupless = $derived(
     status?.moved_by_older ? m.sync_moved_by_older() : status?.no_first ? m.sync_no_first() : null,
   );
+  /** Another computer is first now, and this one has no link to it yet. */
+  const looking = $derived.by(() => {
+    if (!status?.looks_for_first || out || groupless) return null;
+    return firstName ? m.sync_looking({ name: firstName }) : m.sync_looking_unnamed();
+  });
   /** Where a device of the group is removed is told to a member only. */
   const tellsWhere = $derived(!first && !out && !groupless && !unanswered);
   const ownName = $derived(status?.computer?.name ?? m.sync_computer_title());
@@ -626,6 +631,9 @@
   <SettingsGroup title={m.sync_devices_title()} description={m.sync_devices_note()}>
     {#if groupless && !out}
       <p class="device-note" role="status">{groupless}</p>
+    {/if}
+    {#if looking}
+      <p class="device-note" role="status">{looking}</p>
     {/if}
     {#if status?.keeper && !out}
       <p class="device-note">{keeperLine(status.keeper)}</p>

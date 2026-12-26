@@ -327,7 +327,7 @@ fn a_computer_that_hears_two_first_computers_asks_for_the_code() {
     assert_eq!(split(&mini), None);
     branch::note(&mini, &other).unwrap();
     assert!(split(&mini).is_some());
-    let mut nobody = |_: &relink::Place, _: &[u8]| Err(ro_sync::client::SyncError::Unreachable);
+    let mut nobody = |_: &str, _: &[u8]| Err(ro_sync::client::SyncError::Unreachable);
     let mut try_it = |typed: &str| choose(&mini, typed, &mut nobody);
     let refused = |reason| SyncSplitDone::Refused { reason };
     assert_eq!(try_it("0000"), refused(SyncCodeRefusal::Length));

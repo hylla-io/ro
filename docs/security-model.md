@@ -1466,65 +1466,108 @@ an introduction), and a 401 comes before any state is touched.
   who added a device more than a week before, under a name of its own, is not flagged: the
   person must know their devices.
 - *If your first computer is stolen:*
-  1. Remove it from your Tailscale network. It can then reach none of your devices.
+  1. Remove it from your Tailscale network first, and every device there that you do not
+     know. They can then reach none of your devices.
   2. On another Mac of the group, use "Make this the first computer" with the recovery
      code. Tick only devices you know, and save the new code.
-  3. Check on each device that it names the new Mac as your first computer.
+  3. Check on each device that it names the new Mac as your first computer. If one does not
+     after a day with ro open and both on, link it again.
 - *After the first computer changed, nobody links again.* A kept device holds a link to the
   old first computer only. It keeps where each computer of the group said it listens
   (`device/<id>/listen`, tailnet addresses and a MagicDNS name), and asks them who is
   first: when its own computer does not answer, when it heard of a move, and every ten
-  minutes. That question (`POST /v1/household/first`, at most 4 KiB) carries no link's
-  signature. It is signed with the asker's record key over the group's id, both devices, a
-  fresh X25519 half, the time and a nonce, is refused when it is older than the usual
-  window or seen before, and the answer is signed over that nonce. These questions have a
-  replay memory of their own, and a limit of 20 a minute for each asking address and each
-  asker, kept for 1024 of them. When there is no room, the one quiet longest is forgotten, so
-  many askers shut nobody out. The asker is checked before the household is read. When the answering
-  computer is the first one and its person kept the asker, the two make a new link secret
-  from both halves (HKDF-SHA256 over the whole exchange). No secret the old first computer
-  ever made or saw is used. A stranger that knows a group's id learns the chain of moves
-  (ids and keys: who is first, and who was) and nothing else. Names and addresses go only
-  to a device the group admitted at some time, also one it removed since.
-  A device does not stop at the first answer that repeats what it holds. It asks the others
-  too, and stops when the first computer of a newer chain answered or the look is over. A
-  stolen first computer writes who belongs, so it can add any number of computers that answer
-  slowly or never, let them leave, and remove or admit again the honest one. The search does
-  not rest on what it writes:
-  - *A table of its own.* Where a computer listens goes into a table that only this device
-    changes, at the end. No word of the first computer of now or of any member takes a place
-    out or moves it. A place goes when the person removes that computer on this device; when a
-    *new* first computer's first whole answer came after a move (then the places of devices
-    that do not stand under it go, but for computers that were first before and up to 16 known
-    here longest, for more than a week); and with the whole table, when this device leaves,
-    joins another group or starts over.
-  - *A bounded table.* It holds 512 places, 65 of them kept free for computers that the
-    owner's code made first. A new place that does not fit is not taken; none goes for it. An
-    honest group never fills it. Nothing on the screen says that it is full, but each computer
-    that a thief adds shows in the list of devices.
-  - *Round and round.* One look first asks the first computer it was told of, then the
-    computers known here for seven days or more, the one known longest first, for sixty
-    seconds at most. Then it goes on round the whole table from where the last look stopped.
-    That point is kept on disk before each question, on a phone too. It puts at least 6
-    questions there, whatever the clock says, or goes round once; at most 24, and no more than
-    those 6 once 120 seconds have passed. One question takes eight seconds at most (two to
-    connect to each address, five for the answer), and a second one, to a computer whose clock
-    is off, comes only when the first was answered within two seconds.
+  minutes. There are two questions, both `POST /v1/household/first` of at most 4 KiB, with no
+  link's signature. Each is signed with the asker's record key over the group's id, the one
+  address it is put to, the time and a nonce. A computer answers only what is put to an address
+  of its own, so nobody can pass a question on, to use up the asker's limit elsewhere or to
+  stand between two devices.
+  - *Who is first?* It goes to an address, not to a computer by name. Any computer of the group
+    that listens there answers with the chain of moves. The chain proves itself, so it does not
+    matter who hands it over, and the answer needs no signature. With it come the names and
+    places of the computers the chain names, each signed by that computer itself. The asker
+    checks all of it.
+  - *Will you link with me?* It goes to the first computer alone, which the asker's signature
+    names too, with a fresh X25519 half. It is refused when it is older than the usual window or
+    seen before, and the answer is signed over its nonce. When the first computer's person kept
+    the asker, the two make a new link secret from both halves (HKDF-SHA256 over the whole
+    exchange). No secret the old first computer ever made or saw is used.
 
-  So every computer with a place is asked at least once in any 86 looks (512 / 6, rounded up),
-  whatever anybody writes and however slowly anybody answers. A look begins every ten minutes,
-  up to a minute or two late, so that is at most about 17 hours while ro is open and the
-  device is awake. When every computer that is asked answers or fails within two seconds, it is 22
-  looks, about four hours. With no planted computers it is the first look. A look that is cut
+  A stranger that knows a group's id learns the chain of moves (ids and keys: who is first, and
+  who was) and nothing else. Names and addresses go only to a device the group admitted at some
+  time, also one it removed since. The asker is checked before the household is read. A computer
+  takes 110 questions a minute from one address and from one asker. One look puts at most 11
+  questions to one computer, whatever anybody writes: who is first once at each of its (at most
+  three) addresses, and for a link once at each of them and at the one that brought the news,
+  each a second time when the clocks differ. So a device's own look never uses up its limit. The
+  counts are kept for 1024 askers; when there is no room, the one quiet longest is forgotten, so
+  many askers shut nobody out either.
+
+  A device does not stop at the first answer that repeats what it holds. It asks the others
+  too, and stops when the first computer of a newer chain answered or the look is over. Once it
+  heard of a move it knows it: it sends the old first computer nothing more, says "my-laptop is
+  your first computer now. This computer is looking for it and links to it by itself when both
+  are on.", and asks my-laptop for a link at the start of every look, before any other question.
+
+  A stolen first computer writes who belongs, so it can add any number of computers that answer
+  slowly or never and that give any address, also an honest computer's. It can let them leave,
+  and remove or admit again the honest one. None of that hides an honest computer that has a
+  place:
+  - *A table of its own.* Where a computer listens goes into a table that only this device
+    changes. A new place goes at the end. No word of the first computer of now or of any member
+    takes a place out or moves it. What a place says comes from that computer alone, signed: its
+    newest word stays, and an older one never takes its place. A move removes no place at once,
+    since it may be a thief's, made with a used code, and the places of before are the way back.
+    A place goes when the person removes that computer on this device; when a *new* first
+    computer answers after it stood for seven days by this device's clock, or after the person
+    typed the current code on this device (then the places of devices that do not stand under it
+    go, but for computers that were first and up to 16 known here longest, for more than a
+    week); and with the whole table, when this device leaves, joins another group or starts
+    over.
+  - *A bounded table.* It holds 512 places, 65 of them kept free for computers that the chain of
+    moves names, now or before: such a computer gets a place as soon as this device hears of the
+    move from anyone. A new place that does not fit is not taken; none goes for it. An honest
+    group never fills it. Nothing on the screen says that it is full. A computer that a thief
+    adds shows in the list of devices only until it leaves, and that can be a minute.
+  - *Round and round.* One look first asks the first computer it knows of for a link, unless it
+    has a good one. Then it asks the addresses of the computers known here for seven days or more, the
+    one known longest first, for sixty seconds at most. Then it goes on round the whole table
+    from where the last look stopped. Each address is asked once in a look, however many places
+    name it; a place whose addresses were all asked in this look is passed. It asks at least 6
+    places there, whatever the clock says, or goes round once; at most 24, and no more than
+    those 6 once 120 seconds have passed. Where it stands is kept on disk before each question,
+    on a phone too, and in memory while ro runs, so a disk that refuses writes does not hold it
+    still. One question takes eight seconds at most (two to connect, five for the answer), and
+    at most three addresses of a place are asked: one of each kind and one name.
+
+  So every address in the table is asked at least once in any 86 looks (512 / 6, rounded up),
+  whatever anybody writes and however slowly anybody answers. A look takes five minutes at most
+  and one begins every ten, up to a minute or two late, so that is at most about 17 hours while
+  ro is open and the device is awake. When every address that is asked answers or fails within
+  two seconds, it is at most 52 looks, about ten hours. With no planted computers it is the
+  first look. A look that is cut
   short, as when a phone closes ro, puts fewer questions and does not count as one of the 86;
   the next look then begins with the ring. A phone looks only while ro is open, so there it
-  takes longer. Two limits: to be asked is not to answer, so the honest computer must be on and
-  reachable when its turn comes; and a computer that this device first heard of after a thief
-  filled the table has no place, and must be linked again.
+  takes longer.
+
+  What a thief of the first computer can still do here:
+  - Plant computers that waste the time of each look, up to that bound.
+  - Fill the table before this device first hears of a new computer. That computer then has no
+    place until it is a first computer. As the first one it gets a place, but some computer that has
+    a place must bring the news; if none does, link this device again.
+  - Go on getting what a device sends until that device heard of the move.
+  - With a code that was used already, lead a device that did not hear of the real move yet into
+    a branch of its own. The way back is the current code, typed on that device. Do it within seven days:
+    after that the thief's branch may have removed the place of your Mac there.
+
+  Being asked is not answering: the honest computer must be on and reachable when its turn
+  comes. Every device of the group must run this build or a later one. An older build does
+  not answer these questions, and it is not asked in the old way: that way let
+  planted computers use up an honest computer's limit. ro is not released yet, so update all
+  devices together.
   Property tests hold this against a thief who writes any record it can sign, at any stamp, in
-  any order, whose computers take any time, and with restarts at any point
-  (`crates/ro-sync/src/household/relink/tests.rs`, and the whole exchange in
-  `crates/ro-sync/src/household/first/tests/buried.rs`).
+  any order, with any address in it, whose computers take any time, and with restarts at any
+  point (`crates/ro-sync/src/household/relink/tests.rs`; the whole exchange, also over the real
+  listener, in `crates/ro-sync/src/household/first/tests/buried.rs` and `search.rs`).
 - *A first computer proves itself first.* A member sends rooms, tabs and history only to a
   computer that is first as far as it knows and whose last household exchange was good. A
   phone looks for the first computer before anything else when a look is due, then runs that

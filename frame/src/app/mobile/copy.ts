@@ -207,8 +207,8 @@ export const copy = {
       : `This ${kind} is no longer in your group. Another computer is the first computer now. To come back, start over, then pair on that computer.`,
   firstMoved: (kind: string, first: string | null) =>
     first
-      ? `${first} is your first computer now. This ${kind} pairs with it by itself when both are on.`
-      : `Another computer is your first computer now. This ${kind} pairs with it by itself when both are on.`,
+      ? `${first} is your first computer now. This ${kind} is looking for it and pairs with it by itself when both are on.`
+      : `Another computer is your first computer now. This ${kind} is looking for it and pairs with it by itself when both are on.`,
   /** The Mac answers, but would not take part in the group's exchange. */
   unproven: (kind: string, mac: string | null) =>
     `${mac ?? "Your Mac"} did not prove that it is still your first computer. This ${kind} sends it no history, tabs or rooms until it does.`,

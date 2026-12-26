@@ -4810,6 +4810,11 @@ export type SyncStatus = {
 	 *  check. The computer that should be first must start over.
 	 */
 	moved_by_older: boolean,
+	/**
+	 *  Another computer than the one this one is linked to is first now, and
+	 *  this one looks for it. It sends the one it is linked to nothing more.
+	 */
+	looks_for_first: boolean,
 	/**  Whether this computer heard from its first computer since it joined. */
 	first_answer: SyncFirstAnswer,
 	/**

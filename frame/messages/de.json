@@ -4337,6 +4337,8 @@
   "sync_join_a_device": "ein Gerät",
   "sync_no_first": "Diese Computer haben keinen ersten Computer. Tippe auf dem, der der erste sein soll, auf Neu beginnen und füge die anderen dort hinzu.",
   "sync_moved_by_older": "Diese Gruppe wurde von einem älteren ro umgezogen. Tippe auf dem Computer, der der erste sein soll, auf Neu beginnen und füge die anderen dann wieder hinzu.",
+  "sync_looking": "{name} ist jetzt dein erster Computer. Dieser Computer sucht ihn und verbindet sich von selbst mit ihm, wenn beide an sind.",
+  "sync_looking_unnamed": "Ein anderer Computer ist jetzt dein erster Computer. Dieser Computer sucht ihn und verbindet sich von selbst mit ihm, wenn beide an sind.",
   "sync_remove_body_synced": "{name} wurde zuletzt {when} synchronisiert. Es synchronisiert mit keinem deiner Geräte mehr. Um es wieder hinzuzufügen, verbinde es erneut.",
   "sync_remove_body_never": "{name} wurde noch nie synchronisiert. Es synchronisiert mit keinem deiner Geräte mehr. Um es wieder hinzuzufügen, verbinde es erneut.",
   "sync_request_also_here": "{name} ist auch hier, zuletzt {when} synchronisiert.",

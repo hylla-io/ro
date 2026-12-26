@@ -4337,6 +4337,8 @@
   "sync_join_a_device": "bir cihaz",
   "sync_no_first": "Bu bilgisayarların ilk bilgisayarı yok. İlk olması gerekende Baştan başla'ya basın, sonra diğerlerini orada ekleyin.",
   "sync_moved_by_older": "Bu grup daha eski bir ro sürümüyle taşındı. İlk olması gereken bilgisayarda Baştan başla’ya basın, sonra diğerlerini yeniden ekleyin.",
+  "sync_looking": "Şimdi ilk bilgisayarınız: {name}. Bu bilgisayar onu arıyor ve ikisi de açıkken ona kendiliğinden bağlanır.",
+  "sync_looking_unnamed": "Şimdi ilk bilgisayarınız başka bir bilgisayar. Bu bilgisayar onu arıyor ve ikisi de açıkken ona kendiliğinden bağlanır.",
   "sync_remove_body_synced": "{name} en son {when} eşzamanlandı. Cihazlarınızın hiçbiriyle eşzamanlanmayı bırakır. Yeniden eklemek için tekrar bağlayın.",
   "sync_remove_body_never": "{name} hiç eşzamanlanmadı. Cihazlarınızın hiçbiriyle eşzamanlanmayı bırakır. Yeniden eklemek için tekrar bağlayın.",
   "sync_request_also_here": "{name} da burada; en son {when} eşzamanlandı.",

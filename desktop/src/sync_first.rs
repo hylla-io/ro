@@ -765,7 +765,8 @@ fn choose(sidecar: &Sidecar, typed: &str, send: &mut relink::AskSender<'_>) -> S
             reason: SyncCodeRefusal::SyncOff,
         };
     }
-    match branch::choose(sidecar, typed, &SystemClock::new(), send) {
+    let mut turns = relink::Turns::of(sidecar, &sync_household::RINGS);
+    match branch::choose(sidecar, typed, &mut turns, &SystemClock::new(), send) {
         Ok(Chosen::Switched) => SyncSplitDone::Switched,
         Ok(Chosen::Kept) => SyncSplitDone::Kept,
         Ok(Chosen::Refused(refusal)) => SyncSplitDone::Refused {

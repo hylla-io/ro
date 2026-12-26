@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::first::CodeRefusal;
 use super::relink::{self, AskSender, Places, Turns};
-use super::{apply_removals, id, named, HouseholdError};
+use super::{apply_removals, clock_secs, id, named, HouseholdError};
 use crate::sidecar::Sidecar;
 
 /// Other branches a device keeps at most. A thief with an old code can make
@@ -159,10 +159,11 @@ pub enum Chosen {
 
 /// This computer's person types the code of now to say which of two first
 /// computers is theirs. A branch that is not kept here is looked for at the
-/// group's computers (`send`).
+/// group's computers (`send`). `turns`: [`Turns::of`] this computer.
 pub fn choose(
     sidecar: &Sidecar,
     typed: &str,
+    turns: &mut Turns<'_>,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Result<Chosen, HouseholdError> {
@@ -177,7 +178,7 @@ pub fn choose(
     if replaced(&key, &held) {
         return Ok(Chosen::Refused(CodeRefusal::Replaced));
     }
-    let mut found = owned(&key, &held, &Rivals::read(sidecar));
+    let mut found = owned(&key, &held, &Rivals::read(sidecar)).map(|root| (root, Vec::new()));
     if found.is_none() {
         // Asked with no gate held: a slow answer holds up nothing.
         let signer = Signer::of(sidecar.record_key()?);
@@ -186,7 +187,7 @@ pub fn choose(
             &signer,
             &Places::read(sidecar),
             &key,
-            &mut Turns::of(sidecar),
+            turns,
             clock,
             send,
         );
@@ -197,25 +198,30 @@ pub fn choose(
     let Some(held) = household.trust().root.clone() else {
         return Ok(Chosen::Refused(CodeRefusal::NoGroup));
     };
-    let Some(root) = found else {
+    let Some((root, records)) = found else {
         return Ok(Chosen::Refused(refused(&key, &held)));
+    };
+    let own = id(&sidecar.member_id()?)?;
+    // Its person said whose branch it is: what is kept of where its first
+    // computers listen follows it.
+    let settle = |rivals: &mut Rivals| {
+        rivals.settle(&root);
+        rivals.keep(sidecar)?;
+        Places::typed(sidecar, (&held, &root), &records, &own, clock_secs(clock))?;
+        Ok::<_, HouseholdError>(())
     };
     let mut rivals = Rivals::read(sidecar);
     let chosen = compared(&held, &root);
     match chosen {
         Chosen::Switched => {
             let merged = household.follow(&root);
-            rivals.settle(&root);
             sidecar.atomically(|| {
                 sidecar.take_household(Some(&root), &merged.kept, &merged.dropped)?;
                 apply_removals(sidecar, &household)?;
-                rivals.keep(sidecar)
+                settle(&mut rivals)
             })?;
         }
-        Chosen::Kept => {
-            rivals.settle(&held);
-            rivals.keep(sidecar)?;
-        }
+        Chosen::Kept => sidecar.atomically(|| settle(&mut rivals))?,
         Chosen::Refused(_) => {}
     }
     Ok(chosen)

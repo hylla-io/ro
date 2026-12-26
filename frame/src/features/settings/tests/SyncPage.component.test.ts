@@ -109,6 +109,7 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     keeper: null,
     no_first: false,
     moved_by_older: false,
+    looks_for_first: false,
     first_answer: "settled",
     own_rooms: false,
     others: [],
@@ -1400,6 +1401,28 @@ test("a group an older ro moved is said, also on the computer that was first", a
     await expect.element(said).toHaveAttribute("role", "status");
     await expect.element(page.getByRole("button", { name: "Start over" })).toBeVisible();
     await expect.element(page.getByText(/on your first computer/u)).not.toBeInTheDocument();
+    await unmount();
+  }
+});
+
+test("a computer that looks for the new first computer says so by name", async () => {
+  for (const [name, words] of [
+    [
+      gave("my-laptop"),
+      "my-laptop is your first computer now. This computer is looking for it and links to it by itself when both are on.",
+    ],
+    [
+      null,
+      "Another computer is your first computer now. This computer is looking for it and links to it by itself when both are on.",
+    ],
+  ] as const) {
+    native.status.mockResolvedValue(
+      status({ first: false, first_name: name, looks_for_first: true }),
+    );
+    const { unmount } = await render(SyncPage);
+    const said = page.getByText(words);
+    await expect.element(said).toBeVisible();
+    await expect.element(said).toHaveAttribute("role", "status");
     await unmount();
   }
 });

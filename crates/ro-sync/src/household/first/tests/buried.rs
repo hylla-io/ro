@@ -7,6 +7,7 @@ use hushall::testkit::{id, signer};
 use hushall::{Record, Signer, Stamp};
 
 use super::*;
+use crate::household::relink::HeldRings;
 
 /// A clock whose time goes on while a computer is asked.
 struct Ticking(Cell<u64>);
@@ -26,6 +27,10 @@ struct Thief {
     household: hushall::HouseholdId,
     /// The stamp of its next record: each is older than the one before.
     older: u64,
+    /// Computers planted so far.
+    planted: u32,
+    /// Where they say they listen; each at an address of its own when none.
+    names: Option<&'static str>,
 }
 
 impl Thief {
@@ -35,6 +40,8 @@ impl Thief {
             signer: Signer::of(group.mac.sidecar.record_key().unwrap()),
             household: *root.id(),
             older: NOW_MS - 1_000_000_000,
+            planted: 0,
+            names: None,
         }
     }
 
@@ -61,10 +68,14 @@ impl Thief {
     /// Admits a computer nobody has, with a place, stamped before all others.
     fn plant(&mut self, name: &str) -> [Record; 2] {
         self.older -= 1;
+        self.planted += 1;
+        let [_, _, high, low] = self.planted.to_be_bytes();
+        let silent = format!("100.99.{high}.{low}");
+        let at = self.names.map_or(silent, str::to_owned);
         let key = Key::Device(id(name), DeviceField::Listen);
         [
             self.admit(&id(name), self.older),
-            self.signed(&signer(name), key, json!(["100.64.9.9"]), self.older),
+            self.signed(&signer(name), key, json!([at]), self.older),
         ]
     }
 
@@ -81,6 +92,9 @@ struct Attack {
     clock: Ticking,
     /// Batches of planted computers so far.
     batches: usize,
+    /// What my-laptop's listener counts, and the questions put to it.
+    limit: RefCell<relink::AskLimit>,
+    asked: Cell<usize>,
 }
 
 impl Attack {
@@ -91,6 +105,8 @@ impl Attack {
             clock: Ticking(Cell::new(NOW_MS + days * 86_400_000 + 60_000)),
             group,
             batches: 0,
+            limit: RefCell::default(),
+            asked: Cell::new(0),
         }
     }
 
@@ -138,14 +154,22 @@ impl Attack {
         let (group, clock) = (&self.group, &self.clock);
         relink::look(
             &group.mini.sidecar,
-            &mut Turns::of(&group.mini.sidecar),
+            &mut Turns::of(&group.mini.sidecar, &HeldRings::default()),
             clock,
-            &mut |place, body| {
-                if group.at(&place.listen[0]).is_none() {
+            &mut |at, body| {
+                if group.at(at).is_none() {
                     clock.0.set(clock.0.get() + 8_000);
                     return Err(SyncError::Unreachable);
                 }
-                group.ask(place, body)
+                if at == LAPTOP {
+                    let minute = i64::try_from(clock.0.get() / 1000).unwrap();
+                    let mut limit = self.limit.borrow_mut();
+                    self.asked.set(self.asked.get() + 1);
+                    if !limit.admit(MINI, minute) {
+                        return Err(SyncError::MacFailed(429));
+                    }
+                }
+                group.ask(at, body)
             },
         )
         .unwrap();
@@ -244,4 +268,123 @@ fn a_thief_does_not_make_a_device_forget_a_place() {
     assert_eq!(held(&attack).0.get(laptop.as_str()), Some(&before));
     attack.group.move_to_laptop(&code, &[&mini]);
     assert!(attack.hears_after(0, BOUND).is_some());
+}
+
+/// The fourth check's table: planted computers that give my-laptop's own
+/// address, known here for longer than my-laptop or planted a moment ago, with
+/// my-mac on the tailnet or off it. Each look asks one address once, so
+/// my-laptop is asked no more often than with none planted, and answers.
+#[test]
+fn planted_computers_at_an_honest_address_use_up_none_of_its_questions() {
+    for planted in [0, 20, 23, 47, 100] {
+        for (days, before) in [(1, true), (20, true), (20, false)] {
+            for on_the_tailnet in [true, false] {
+                let case = format!("{planted} planted, {days} days, {before}, {on_the_tailnet}");
+                let group = group();
+                let (laptop, mini) = (group.laptop.id(), group.mini.id());
+                let code = group.code();
+                let mut attack = Attack::after(group, days);
+                attack.thief.names = Some(LAPTOP);
+                attack.write(&[attack.thief.admit(&mini, 1), attack.thief.admit(&laptop, 2)]);
+                attack.swap(planted);
+                attack.exchange();
+                if before {
+                    let sidecar = &attack.group.mini.sidecar;
+                    let mut places = Places::read(sidecar);
+                    for (held, place) in &mut places.0 {
+                        if *held != laptop.to_string() {
+                            place.since = Some(NOW - 30 * DAY);
+                        }
+                    }
+                    sidecar
+                        .set_places(&serde_json::to_string(&places).unwrap())
+                        .unwrap();
+                }
+                // Before the move my-laptop has no news, so nothing ends the look
+                // early: it is asked once all the same.
+                attack.asked.set(0);
+                attack.look();
+                assert_eq!(attack.asked.get(), 1, "{case}");
+                attack.group.move_to_laptop(&code, &[&mini]);
+                if !on_the_tailnet {
+                    attack.group.asleep.borrow_mut().insert(MAC);
+                }
+                attack.asked.set(0);
+                attack.look();
+                let root = attack.group.mini.sidecar.household_root().unwrap();
+                assert_eq!(*root.unwrap().first(), laptop, "{case}");
+                // Who is first; and for a link, the second time by its clock,
+                // which stands still here.
+                assert_eq!(attack.asked.get(), 3, "{case}");
+                let links = attack.group.mini.sidecar.kept_links().unwrap();
+                assert_eq!(links[0].member.as_deref(), Some(laptop.as_str()), "{case}");
+            }
+        }
+    }
+}
+
+/// The same over the real listener: my-laptop answers on a socket, by its own
+/// limit, and my-mini asks as it does in the app.
+#[test]
+fn an_honest_computer_is_heard_over_the_listener_whoever_names_its_address() {
+    for planted in [0, 20, 23, 47, 100, 300] {
+        for on_the_tailnet in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let sidecar = Sidecar::open(dir.path()).unwrap();
+            let group = group_with(Computer::on(sidecar, "my-laptop", LAPTOP));
+            let (laptop, mini) = (group.laptop.id(), group.mini.id());
+            let code = group.code();
+            let mut places = Places::read(&group.mini.sidecar);
+            for n in 0..planted {
+                let place = Place {
+                    listen: vec![LAPTOP.into()],
+                    since: Some(5),
+                    turn: Some(100 + n),
+                    ..Place::default()
+                };
+                places
+                    .0
+                    .insert(id(&format!("planted-{n}")).to_string(), place);
+            }
+            places.0.get_mut(laptop.as_str()).unwrap().turn = Some(10_000);
+            let text = serde_json::to_string(&places).unwrap();
+            group.mini.sidecar.set_places(&text).unwrap();
+            group.move_to_laptop(&code, &[&mini]);
+            let (store, _) = crate::test_support::store_with_profile();
+            let local = "127.0.0.1:0".parse().unwrap();
+            let server =
+                crate::server::serve_fixed_household(store, dir.path(), local, None).unwrap();
+            let at = server.local_addr();
+            let nobody = [0; crate::auth::SECRET_BYTES];
+            let (ips, port) = (vec![at.ip()], at.port());
+            let link = PairingLink::new("m".into(), "d".into(), None, ips, port, &nobody).unwrap();
+            let mut refused = Vec::new();
+            let mut asked = 0;
+            let linked = relink::look(
+                &group.mini.sidecar,
+                &mut Turns::of(&group.mini.sidecar, &HeldRings::default()),
+                &hushall::SystemClock::new(),
+                &mut |at, body| match at {
+                    LAPTOP => {
+                        asked += 1;
+                        crate::client::ask_unlinked(&link, wire::RELINK_PATH, body)
+                            .inspect_err(|error| refused.push(error.to_string()))
+                    }
+                    MAC if on_the_tailnet => group.ask(at, body),
+                    _ => Err(SyncError::Unreachable),
+                },
+            )
+            .unwrap();
+            assert_eq!(refused, [""; 0], "{planted}");
+            assert!(linked, "{planted} {on_the_tailnet}");
+            assert!(asked <= 3, "{planted}: asked {asked} times");
+            assert!(group
+                .mini
+                .sidecar
+                .household_root()
+                .unwrap()
+                .unwrap()
+                .moved());
+        }
+    }
 }

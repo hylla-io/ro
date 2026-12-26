@@ -4337,6 +4337,8 @@
   "sync_join_a_device": "一台裝置",
   "sync_no_first": "這些電腦沒有第一台電腦。在應當作為第一台的電腦上點按「重新開始」，然後在那裡新增其他電腦。",
   "sync_moved_by_older": "這個群組是由舊版本的 ro 移轉的。請在應當作為第一台的電腦上點按「重新開始」，然後重新新增其他電腦。",
+  "sync_looking": "現在你的第一台電腦是 {name}。這台電腦正在尋找它，兩台都開機時會自動與它連結。",
+  "sync_looking_unnamed": "現在你的第一台電腦是另一台電腦。這台電腦正在尋找它，兩台都開機時會自動與它連結。",
   "sync_remove_body_synced": "{name} 上次同步於{when}。它將不再與你的任何裝置同步。要再次新增，請重新連結。",
   "sync_remove_body_never": "{name} 從未同步過。它將不再與你的任何裝置同步。要再次新增，請重新連結。",
   "sync_request_also_here": "{name} 也在這裡，上次同步於{when}。",

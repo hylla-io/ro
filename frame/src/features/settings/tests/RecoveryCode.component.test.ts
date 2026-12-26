@@ -104,6 +104,7 @@ const status = (overrides: Partial<SyncStatus> = {}): SyncStatus => ({
   keeper: null,
   no_first: false,
   moved_by_older: false,
+  looks_for_first: false,
   first_answer: "settled",
   own_rooms: false,
   others: [other()],

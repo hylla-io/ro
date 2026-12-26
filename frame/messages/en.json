@@ -4337,6 +4337,8 @@
   "sync_join_a_device": "a device",
   "sync_no_first": "These computers have no first computer. Press Start over on the one that should be first, then add the others there.",
   "sync_moved_by_older": "This group was moved by an older ro. Press Start over on the computer that should be first, then add the others again.",
+  "sync_looking": "{name} is your first computer now. This computer is looking for it and links to it by itself when both are on.",
+  "sync_looking_unnamed": "Another computer is your first computer now. This computer is looking for it and links to it by itself when both are on.",
   "sync_remove_body_synced": "{name} last synced {when}. It stops syncing with every device of yours. To add it again, link it again.",
   "sync_remove_body_never": "{name} has never synced. It stops syncing with every device of yours. To add it again, link it again.",
   "sync_request_also_here": "{name} is also here, last synced {when}.",

@@ -203,6 +203,9 @@ pub(crate) struct SyncStatus {
     /// An older ro moved this computer's group, in a form this one cannot
     /// check. The computer that should be first must start over.
     pub(crate) moved_by_older: bool,
+    /// Another computer than the one this one is linked to is first now, and
+    /// this one looks for it. It sends the one it is linked to nothing more.
+    pub(crate) looks_for_first: bool,
     /// Whether this computer heard from its first computer since it joined.
     pub(crate) first_answer: sync_household::SyncFirstAnswer,
     /// This computer joined another and keeps its own rooms: rooms are not
@@ -256,6 +259,7 @@ impl SyncStatus {
             keeper: None,
             no_first: false,
             moved_by_older: false,
+            looks_for_first: false,
             first_answer: sync_household::SyncFirstAnswer::Settled,
             own_rooms: false,
             others: Vec::new(),
@@ -371,6 +375,7 @@ fn view(
         keeper: None,
         no_first: false,
         moved_by_older: false,
+        looks_for_first: false,
         first_answer: sync_household::SyncFirstAnswer::Settled,
         own_rooms: false,
         others: Vec::new(),
@@ -423,6 +428,7 @@ fn status_now() -> SyncStatus {
         keeper: household.keeper,
         no_first: household.no_first,
         moved_by_older: household.moved_by_older,
+        looks_for_first: ro_sync::household::relink::looks_for_first(&sidecar).unwrap_or(false),
         first_answer: household.first_answer,
         own_rooms: household.own_rooms,
         others: household.others,

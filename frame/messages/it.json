@@ -4337,6 +4337,8 @@
   "sync_join_a_device": "un dispositivo",
   "sync_no_first": "Questi computer non hanno un primo computer. Premi Ricomincia su quello che deve essere il primo, poi aggiungi lì gli altri.",
   "sync_moved_by_older": "Questo gruppo è stato spostato da una versione precedente di ro. Premi Ricomincia sul computer che deve essere il primo, poi aggiungi di nuovo gli altri.",
+  "sync_looking": "Ora il tuo primo computer è {name}. Questo computer lo sta cercando e si collega da solo quando sono accesi entrambi.",
+  "sync_looking_unnamed": "Ora il tuo primo computer è un altro. Questo computer lo sta cercando e si collega da solo quando sono accesi entrambi.",
   "sync_remove_body_synced": "Ultima sincronizzazione di {name}: {when}. Smette di sincronizzarsi con tutti i tuoi dispositivi. Per aggiungerlo di nuovo, collegalo di nuovo.",
   "sync_remove_body_never": "{name} non si è mai sincronizzato. Smette di sincronizzarsi con tutti i tuoi dispositivi. Per aggiungerlo di nuovo, collegalo di nuovo.",
   "sync_request_also_here": "Anche {name} è qui, ultima sincronizzazione {when}.",

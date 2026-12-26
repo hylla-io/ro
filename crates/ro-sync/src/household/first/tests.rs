@@ -17,6 +17,7 @@ use crate::sidecar::LinkState;
 use crate::wire;
 
 mod buried;
+mod search;
 
 struct Fixed(Cell<u64>);
 
@@ -36,6 +37,7 @@ const NOW: i64 = 1_800_000_000;
 const MAC: &str = "100.64.0.1";
 const LAPTOP: &str = "100.64.0.2";
 const MINI: &str = "100.64.0.3";
+const STUDIO: &str = "100.64.0.4";
 
 struct Computer {
     name: &'static str,
@@ -48,10 +50,14 @@ struct Computer {
 
 impl Computer {
     fn new(name: &'static str, at: &'static str) -> Self {
+        Self::on(Sidecar::in_memory().unwrap(), name, at)
+    }
+
+    fn on(sidecar: Sidecar, name: &'static str, at: &'static str) -> Self {
         Self {
             name,
             at,
-            sidecar: Sidecar::in_memory().unwrap(),
+            sidecar,
             keeper: FakeKeeper::default(),
             written: RefCell::default(),
         }
@@ -113,6 +119,8 @@ struct Group {
     mac: Computer,
     laptop: Computer,
     mini: Computer,
+    /// A fourth computer, in the groups that need one.
+    studio: Option<Computer>,
     phone: Phone,
     tablet: Phone,
     clock: Fixed,
@@ -139,11 +147,24 @@ fn linked(first: &Computer, name: &str, model: &str) -> PairingLink {
 }
 
 fn group() -> Group {
-    let (mac, laptop, mini) = (
-        Computer::new("my-mac", MAC),
-        Computer::new("my-laptop", LAPTOP),
-        Computer::new("my-mini", MINI),
-    );
+    group_with(Computer::new("my-laptop", LAPTOP))
+}
+
+/// [`group`] and my-studio, which joined too.
+fn group_of_four() -> Group {
+    let mut group = group();
+    let studio = Computer::new("my-studio", STUDIO);
+    let link = linked(&group.mac, studio.name, "Mac");
+    studio.sidecar.keep_link(&link, NOW).unwrap();
+    group.studio = Some(studio);
+    for _ in 0..2 {
+        group.round();
+    }
+    group
+}
+
+fn group_with(laptop: Computer) -> Group {
+    let (mac, mini) = (Computer::new("my-mac", MAC), Computer::new("my-mini", MINI));
     assert!(found(&mac.sidecar, &mac.keeper).unwrap());
     for computer in [&laptop, &mini] {
         let link = linked(&mac, computer.name, "Mac");
@@ -161,6 +182,7 @@ fn group() -> Group {
         mac,
         laptop,
         mini,
+        studio: None,
         phone,
         tablet,
         clock: Fixed(Cell::new(NOW_MS)),
@@ -176,8 +198,14 @@ fn group() -> Group {
 }
 
 impl Group {
-    fn computers(&self) -> [&Computer; 3] {
-        [&self.mac, &self.laptop, &self.mini]
+    fn computers(&self) -> Vec<&Computer> {
+        let mut computers = vec![&self.mac, &self.laptop, &self.mini];
+        computers.extend(&self.studio);
+        computers
+    }
+
+    fn studio(&self) -> &Computer {
+        self.studio.as_ref().expect("a group of four")
     }
 
     fn at(&self, place: &str) -> Option<&Computer> {
@@ -224,12 +252,12 @@ impl Group {
         })
     }
 
-    /// A question to the computer at `place` who is first.
-    fn ask(&self, place: &Place, body: &[u8]) -> Result<Vec<u8>, SyncError> {
-        let computer = self.at(&place.listen[0]).ok_or(SyncError::Unreachable)?;
+    /// A question put to the address `at`: who is first, or for a link.
+    fn ask(&self, at: &str, body: &[u8]) -> Result<Vec<u8>, SyncError> {
+        let computer = self.at(at).ok_or(SyncError::Unreachable)?;
         let mut fresh =
             |_: &DeviceId, proof: &str, _| self.seen.borrow_mut().insert(proof.to_owned());
-        let answer = relink::answer(&computer.sidecar, body, NOW, &mut fresh)
+        let answer = relink::answer(&computer.sidecar, None, body, NOW, &mut fresh)
             .unwrap()
             .ok_or(SyncError::Unauthorized)?;
         let Some(says) = self.says.borrow().get(computer.at).cloned() else {
@@ -270,7 +298,7 @@ impl Group {
             &computer.sidecar,
             &mut Turns::default(),
             &self.clock,
-            &mut |place, body| self.ask(place, body),
+            &mut |at, body| self.ask(at, body),
         )
         .unwrap()
     }
@@ -294,7 +322,7 @@ impl Group {
                 &mut Turns::default(),
                 answered,
                 &self.clock,
-                &mut |place, body| self.ask(place, body),
+                &mut |at, body| self.ask(at, body),
             );
             if let Some(link) = link {
                 phone.link = link;
@@ -343,9 +371,13 @@ impl Group {
     }
 
     fn choose(&self, computer: &Computer, code: &str) -> Chosen {
-        branch::choose(&computer.sidecar, code, &self.clock, &mut |place, body| {
-            self.ask(place, body)
-        })
+        branch::choose(
+            &computer.sidecar,
+            code,
+            &mut Turns::default(),
+            &self.clock,
+            &mut |at, body| self.ask(at, body),
+        )
         .unwrap()
     }
 }
@@ -846,9 +878,9 @@ fn a_question_who_is_first_proves_its_asker() {
         &household,
         &stranger,
         &group.laptop.id(),
-        &place,
+        (LAPTOP, &place),
         &group.clock,
-        &mut |place, body| group.ask(place, body),
+        &mut |at, body| group.ask(at, body),
     )
     .unwrap();
     assert!(heard.link.is_none() && heard.root.is_some());
@@ -860,7 +892,7 @@ fn a_question_who_is_first_proves_its_asker() {
         &household,
         &signer,
         &group.laptop.id(),
-        &place,
+        (LAPTOP, &place),
         &group.clock,
         &mut |_, body| {
             sent.borrow_mut().push(body.to_vec());
@@ -869,24 +901,22 @@ fn a_question_who_is_first_proves_its_asker() {
     );
     let body = sent.borrow()[0].clone();
     let mut ask: wire::RelinkAsk = wire::decode(&body).unwrap();
-    ask.half = crate::auth::b64(&[9; 32]);
+    ask.link.as_mut().unwrap().half = crate::auth::b64(&[9; 32]);
     let changed = wire::encode(&ask).unwrap();
-    assert!(group.ask(&place, &changed).is_err(), "another half");
-    let mut elsewhere = place.clone();
-    elsewhere.listen = vec![MAC.into()];
-    assert!(group.ask(&elsewhere, &body).is_err(), "another computer");
-    assert!(group.ask(&place, &body).is_ok());
-    assert!(group.ask(&place, &body).is_err(), "a replay");
+    assert!(group.ask(LAPTOP, &changed).is_err(), "another half");
+    assert!(group.ask(MAC, &body).is_err(), "another computer");
+    assert!(group.ask(LAPTOP, &body).is_ok());
+    assert!(group.ask(LAPTOP, &body).is_err(), "a replay");
 
     // An answer from the wrong computer is not believed.
     let lied = relink::ask(
         &household,
         &signer,
         &group.laptop.id(),
-        &place,
+        (LAPTOP, &place),
         &group.clock,
-        &mut |place, body| {
-            let reply = group.ask(place, body)?;
+        &mut |at, body| {
+            let reply = group.ask(at, body)?;
             let mut reply: wire::RelinkAnswer = wire::decode(&reply)?;
             reply.link.as_mut().unwrap().half = crate::auth::b64(&[7; 32]);
             Ok(wire::encode(&reply)?)
@@ -901,9 +931,9 @@ fn a_question_who_is_first_proves_its_asker() {
             &read(&group.mini.sidecar).unwrap(),
             &signer,
             &group.laptop.id(),
-            &place,
+            (LAPTOP, &place),
             &group.clock,
-            &mut |place, body| group.ask(place, body),
+            &mut |at, body| group.ask(at, body),
         );
         assert!(again.is_some_and(|heard| heard.link.is_some()));
     }
@@ -937,9 +967,10 @@ fn planted(places: &Places, count: usize, since: i64, honest: &DeviceId) -> Plac
         let fake = hushall::testkit::id(&format!("fake-{n}"));
         let place = Place {
             name: None,
-            listen: vec!["100.64.0.200".into()],
+            listen: vec![format!("100.65.{}.{}", n / 250, n % 250)],
             since: Some(since),
             turn: Some(100 + n as u64),
+            said: None,
         };
         places.0.insert(fake.to_string(), place);
     }
@@ -948,9 +979,9 @@ fn planted(places: &Places, count: usize, since: i64, honest: &DeviceId) -> Plac
     places
 }
 
-/// The looks it takes until `honest` is asked, when each question takes
+/// The looks it takes until my-laptop is asked, when each question takes
 /// `takes` seconds, and the most seconds one look took.
-fn looks_until(places: &Places, first: &DeviceId, honest: &DeviceId, takes: u64) -> (usize, u64) {
+fn looks_until(places: &Places, first: &DeviceId, takes: u64) -> (usize, u64) {
     let mut turns = Turns::default();
     let mut longest = 0;
     for look in 1..1_000 {
@@ -963,10 +994,10 @@ fn looks_until(places: &Places, first: &DeviceId, honest: &DeviceId, takes: u64)
             &clock,
         );
         let mut met = false;
-        while let Some((computer, _)) = search.next(Some(first), &clock) {
-            assert_ne!(computer, *first, "called just now");
+        while let Some(at) = search.next(&clock) {
+            assert_ne!(at, MAC, "called just now");
             clock.0.set(clock.0.get() + takes);
-            met |= computer == *honest;
+            met |= at == LAPTOP;
         }
         longest = longest.max(clock.0.get() - 5);
         if met {
@@ -1007,7 +1038,7 @@ fn many_added_computers_do_not_hide_an_honest_one() {
     for (case, count, since, honest_since, takes, expected) in rows {
         let mut places = planted(&places, count, since, &honest);
         places.0.get_mut(honest.as_str()).unwrap().since = Some(honest_since);
-        let (looks, longest) = looks_until(&places, &first, &honest, takes);
+        let (looks, longest) = looks_until(&places, &first, takes);
         assert_eq!(looks, expected, "{case}");
         assert!(looks <= relink::LOOKS_AT_MOST, "{case}");
         assert!(longest <= 130, "{case}: a look took {longest} s");
@@ -1023,9 +1054,13 @@ fn a_look_asks_the_computers_known_for_long_and_then_goes_on_round_the_ring() {
     let id = hushall::testkit::id;
     let mut places = Places::default();
     let mut turn = 0;
+    let mut at = BTreeMap::new();
     let mut add = |name: &str, since: Option<i64>| {
         turn += 1;
+        let address = format!("100.64.1.{turn}");
+        at.insert(address.clone(), id(name));
         let place = Place {
+            listen: vec![address],
             since,
             turn: Some(turn),
             ..Place::default()
@@ -1041,27 +1076,22 @@ fn a_look_asks_the_computers_known_for_long_and_then_goes_on_round_the_ring() {
     add("before times were kept", None);
     let clock = Slow(Cell::new(5));
     let mut turns = Turns::default();
-    let mut look = |first: Option<&DeviceId>| {
+    let mut look = || {
         let mut search = relink::Search::new(&places, None, &mut turns, relink::For::Look, &clock);
-        std::iter::from_fn(|| search.next(first, &clock).map(|(computer, _)| computer))
+        std::iter::from_fn(|| search.next(&clock).map(|address| at[&address].clone()))
             .collect::<Vec<_>>()
     };
     let ids = |names: &[String]| names.iter().map(|name| id(name)).collect::<Vec<_>>();
     let known = ["before times were kept", "a month", "a week"].map(id);
-    let one = look(None);
+    let one = look();
     assert_eq!(one[..3], known, "the one known longest first");
     assert_eq!(one[3..], ids(&news[..relink::RING_AT_MOST]));
     // The next look goes on with those that had no turn yet, passes the known
     // ones it asked, and begins again.
-    let two = look(None);
+    let two = look();
     assert_eq!(two[..3], known);
     assert_eq!(two[3..19], ids(&news[24..]));
     assert_eq!(two[19..], ids(&news[..8]));
-    // The first computer as known now goes before any other, once.
-    let newest = id("new-39");
-    let three = look(Some(&newest));
-    assert_eq!(three[0], newest);
-    assert_eq!(three.iter().filter(|asked| **asked == newest).count(), 1);
 }
 
 /// A computer that lies about its clock is not asked a second time when its
@@ -1079,13 +1109,13 @@ fn a_slow_computer_with_a_wrong_clock_is_asked_once() {
             &household,
             &signer,
             &group.laptop.id(),
-            &place,
+            (LAPTOP, &place),
             &clock,
             &mut |_, body| {
                 asked += 1;
                 clock.0.set(clock.0.get() + takes);
-                let answer =
-                    relink::answer(&group.laptop.sidecar, body, NOW + 600, &mut |_, _, _| true);
+                let laptop = &group.laptop.sidecar;
+                let answer = relink::answer(laptop, None, body, NOW + 600, &mut |_, _, _| true);
                 Ok(answer.unwrap().unwrap())
             },
         );
@@ -1104,8 +1134,8 @@ fn a_clock_that_is_off_is_set_right_on_the_way() {
     let mut kept = group.phone.kept.clone();
     let late = Fixed(Cell::new(NOW_MS - 600_000));
     let turns = &mut Turns::default();
-    let link = phone::look(&mut kept, turns, true, &late, &mut |place, body| {
-        group.ask(place, body)
+    let link = phone::look(&mut kept, turns, true, &late, &mut |at, body| {
+        group.ask(at, body)
     });
     assert!(link.is_some());
     assert_eq!(kept.offset_secs, 600);
@@ -1473,7 +1503,7 @@ fn a_typed_code_brings_a_captured_device_back() {
         turns,
         true,
         &group.clock,
-        &mut |place, body| group.ask(place, body),
+        &mut |at, body| group.ask(at, body),
     );
     let split = Some(Split {
         followed: Some("my-laptop".into()),
@@ -1494,7 +1524,7 @@ fn a_typed_code_brings_a_captured_device_back() {
             code,
             &mut Turns::default(),
             &group.clock,
-            &mut |place, body| group.ask(place, body),
+            &mut |at, body| group.ask(at, body),
         )
     };
     for (code, why) in [
@@ -1516,7 +1546,7 @@ fn a_typed_code_brings_a_captured_device_back() {
         turns,
         false,
         &group.clock,
-        &mut |place, body| group.ask(place, body),
+        &mut |at, body| group.ask(at, body),
     );
     phone.link = link.expect("my-mac kept it all along");
     group.phone = phone;
@@ -1606,8 +1636,8 @@ fn a_computer_that_knows_of_a_move_calls_the_old_first_one_no_more() {
 
 /// A stolen first computer adds more computers than there are places: none
 /// known before goes for one, and the places kept free for computers a code
-/// made first stay free. The first whole answer of a new first computer, and
-/// no later one, ends the places of those it did not keep.
+/// made first stay free. One whole answer of a new first computer that stood
+/// for a week, and no later one, ends the places of those it did not keep.
 #[test]
 fn a_known_place_is_never_given_up_for_a_new_one() {
     use hushall::testkit::{at, id, Kit};
@@ -1668,14 +1698,22 @@ fn a_known_place_is_never_given_up_for_a_new_one() {
             kit.admit_in(&root, "my-mini", "mac", at(50, 1, "my-laptop")),
         ],
     );
-    let mut settled = None;
-    let partly = places.noted(&household, &own, 60, &mut settled, false);
-    assert_eq!(partly.0.len(), places.0.len(), "not all was heard yet");
-    assert_eq!(settled, None);
-    // My-mac stays, as one that was first: it may be this group's own, and
-    // the move a thief's.
-    let after = places.noted(&household, &own, 60, &mut settled, true);
-    assert_eq!(settled.as_deref(), Some(root.run()));
+    // Not at once: the move may be a thief's. Not before my-laptop stood for a
+    // week by this device's clock, and not before it answered then.
+    let mut tenure = relink::Tenure::default();
+    let week = 60 + 7 * DAY;
+    for (now, from_first) in [(60, false), (60, true), (week - 1, true), (week, false)] {
+        let kept = places.noted(&household, &own, now, &mut tenure, from_first);
+        assert_eq!(kept.0.len(), places.0.len(), "{now} {from_first}");
+        assert_eq!(tenure.settled, None);
+    }
+    // At once when the person typed the code of now here.
+    let mut typed = tenure.clone();
+    typed.typed(&root);
+    let at_once = places.noted(&household, &own, 61, &mut typed, true);
+    assert_eq!(typed.settled.as_deref(), Some(root.run()));
+    // My-mac stays, as one that was first: it may be this group's own.
+    let after = at_once;
     let mac = id("my-mac").to_string();
     assert_eq!(
         after.0.keys().collect::<BTreeSet<_>>(),
@@ -1691,9 +1729,11 @@ fn a_known_place_is_never_given_up_for_a_new_one() {
     long.0.pop_last();
     long.0.insert(old.clone(), place);
     let later = 5 + 7 * DAY;
-    let after = long.noted(&household, &own, later, &mut None, true);
+    let mut fresh = relink::Tenure::default();
+    fresh.typed(&root);
+    let after = long.noted(&household, &own, later, &mut fresh, true);
     // Once: no later answer of the same first computer takes one away.
-    let again = long.noted(&household, &own, later, &mut settled, true);
+    let again = long.noted(&household, &own, later, &mut typed, true);
     assert_eq!(again.0.len(), long.0.len());
     assert_eq!(
         after.0.keys().collect::<BTreeSet<_>>(),
@@ -1719,10 +1759,10 @@ fn a_stranger_learns_ids_alone_and_a_removed_device_where_it_stands() {
             &household,
             &signer,
             &group.laptop.id(),
-            &place,
+            (LAPTOP, &place),
             &group.clock,
-            &mut |place, body| {
-                let answer = group.ask(place, body)?;
+            &mut |at, body| {
+                let answer = group.ask(at, body)?;
                 raw.replace(answer.clone());
                 Ok(answer)
             },
@@ -1742,16 +1782,17 @@ fn a_stranger_learns_ids_alone_and_a_removed_device_where_it_stands() {
 fn an_asker_is_answered_only_so_often() {
     let mut limit = relink::AskLimit::default();
     let asked = |limit: &mut relink::AskLimit, who: &str, now| {
-        (0..100).filter(|_| limit.admit(who, now)).count()
+        (0..500).filter(|_| limit.admit(who, now)).count()
     };
-    assert_eq!(asked(&mut limit, "100.64.0.9", NOW), 20);
+    let most = relink::MAX_ASKS_A_MINUTE;
+    assert_eq!(asked(&mut limit, "100.64.0.9", NOW), most);
     assert_eq!(asked(&mut limit, "100.64.0.9", NOW + 59), 0);
-    assert_eq!(asked(&mut limit, "100.64.0.8", NOW + 59), 20, "another");
-    assert_eq!(asked(&mut limit, "100.64.0.9", NOW + 60), 20);
+    assert_eq!(asked(&mut limit, "100.64.0.8", NOW + 59), most, "another");
+    assert_eq!(asked(&mut limit, "100.64.0.9", NOW + 60), most);
     // Many askers at once take a bounded room and shut nobody out: the one
     // quiet longest is forgotten.
     let mut limit = relink::AskLimit::default();
-    assert_eq!(asked(&mut limit, "busy", NOW), 20);
+    assert_eq!(asked(&mut limit, "busy", NOW), most);
     for n in 0..5_000 {
         assert!(limit.admit(&format!("key {n}"), NOW), "{n}");
         assert!(
@@ -1762,7 +1803,7 @@ fn an_asker_is_answered_only_so_often() {
     assert!(limit.admit("an honest one", NOW));
     // The verifier's 26 addresses, each at its most, with a new key a time.
     let mut limit = relink::AskLimit::default();
-    for round in 0..20 {
+    for round in 0..most {
         for address in 0..26 {
             assert!(limit.admit(&format!("100.64.1.{address}"), NOW));
             assert!(limit.admit(&format!("key {round} {address}"), NOW));
@@ -1814,7 +1855,7 @@ fn the_code_of_now_never_leads_to_a_branch_its_person_did_not_sign() {
                     code,
                     &mut Turns::default(),
                     &group.clock,
-                    &mut |place, body| group.ask(place, body),
+                    &mut |at, body| group.ask(at, body),
                 );
                 assert_eq!(group.choose(&group.mini, code), chosen, "{case}");
                 let root = group.mini.sidecar.household_root().unwrap().unwrap();
@@ -1867,7 +1908,7 @@ fn a_replaced_code_chooses_no_branch() {
         &mut Turns::default(),
         true,
         &group.clock,
-        &mut |place, body| group.ask(place, body),
+        &mut |at, body| group.ask(at, body),
     );
     assert!(phone.kept.split().is_some());
     let chosen = phone::choose(
@@ -1875,7 +1916,7 @@ fn a_replaced_code_chooses_no_branch() {
         &one,
         &mut Turns::default(),
         &group.clock,
-        &mut |place, body| group.ask(place, body),
+        &mut |at, body| group.ask(at, body),
     );
     assert_eq!(chosen, refused);
 }

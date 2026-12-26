@@ -445,6 +445,24 @@ fn a_household_moves_a_bounded_number_of_times_and_a_root_has_a_maximum_size() {
     assert_eq!(more, Err(BadRoot::TooMany));
 }
 
+#[test]
+fn every_first_computer_is_named_the_one_of_now_first() {
+    let one = founded();
+    let two = moved(&one, "code 0", "my-laptop", "code 1").unwrap();
+    let three = moved(&two, "code 1", "my-laptop", "code 2").unwrap();
+    let four = moved(&three, "code 2", FIRST, "code 3").unwrap();
+    for (root, expected) in [
+        (one, vec![FIRST]),
+        (two, vec!["my-laptop", FIRST]),
+        (four, vec![FIRST, "my-laptop", "my-laptop", FIRST]),
+    ] {
+        let expected: Vec<DeviceId> = expected.into_iter().map(id).collect();
+        assert_eq!(root.firsts().cloned().collect::<Vec<_>>(), expected);
+        assert!(root.firsts().all(|first| root.was_first(first)));
+        assert_eq!(root.firsts().next(), Some(root.first()));
+    }
+}
+
 /// A key of small order, or one written the long way, is held by nobody, and
 /// ring takes a signature under one that nobody made. No move names one.
 #[test]

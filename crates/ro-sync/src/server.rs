@@ -664,9 +664,10 @@ fn serve_connection(stream: &TcpStream, peer: IpAddr, shared: &Shared) -> Seat {
             head_deadline,
             shared.head_wait,
         ));
+        let here = stream.local_addr().ok().map(|at| at.ip());
         if let Some(reply) = respond(
             shared,
-            peer,
+            (peer, here),
             &mut seat,
             &mut reader,
             deadline,
@@ -759,9 +760,11 @@ fn claim(head: &Head) -> Option<Claim<'_>> {
 /// proves its device; then it takes a working slot (`seat`) and its waits
 /// last until `deadline` ([`http::Lengthen`]). Naming a known device is
 /// not proof: its id is in the QR.
+///
+/// `here` is this computer's address the connection came in at, when known.
 fn respond<R: Read + http::Lengthen>(
     shared: &Shared,
-    peer: IpAddr,
+    (peer, here): (IpAddr, Option<IpAddr>),
     seat: &mut Seat,
     reader: &mut BufReader<R>,
     deadline: Instant,
@@ -779,7 +782,14 @@ fn respond<R: Read + http::Lengthen>(
     // on the short wait, in an unproven place, and only when it is short. It
     // proves itself by its record key.
     if shared.household && (method.as_str(), path.as_str()) == ("POST", wire::RELINK_PATH) {
-        return Some(who_is_first(shared, peer, &head, reader, deadline, now));
+        return Some(who_is_first(
+            shared,
+            (peer, here),
+            &head,
+            reader,
+            deadline,
+            now,
+        ));
     }
     let Some(claim) = claim(&head) else {
         return Some(unauthorized());
@@ -1133,9 +1143,10 @@ fn turned_away<R: Read>(
 }
 
 /// The answer to a device that asks who is first ([`household::relink`]).
+/// `here` is the address the question came in at.
 fn who_is_first<R: Read>(
     shared: &Shared,
-    peer: IpAddr,
+    (peer, here): (IpAddr, Option<IpAddr>),
     head: &Head,
     reader: &mut BufReader<R>,
     deadline: Instant,
@@ -1167,7 +1178,7 @@ fn who_is_first<R: Read>(
     };
     let answered = {
         let _one_at_a_time = lock(&shared.sync_lock);
-        household::relink::answer(&sidecar, &body, now, &mut fresh)
+        household::relink::answer(&sidecar, here, &body, now, &mut fresh)
     };
     match answered {
         Ok(Some(body)) => Reply {
@@ -2380,7 +2391,7 @@ mod tests {
                 &household,
                 &hushall::Signer::of(key(name)),
                 &own,
-                &relink::Place::default(),
+                ("127.0.0.1", &relink::Place::default()),
                 &hushall::SystemClock::new(),
                 &mut |_, body| {
                     client::ask_unlinked(&link, wire::RELINK_PATH, body).inspect_err(|error| {
@@ -2402,14 +2413,16 @@ mod tests {
         assert_ne!(own, id("my-phone"));
         // One address is answered so often in a minute, and then no more, also
         // when it asks under a new key each time.
-        let answered = (0..30)
+        let answered = (0..relink::MAX_ASKS_A_MINUTE + 20)
             .filter(|n| {
                 ask_as(&format!("stranger {n}"), server.local_addr())
                     .1
                     .is_none()
             })
             .count();
-        assert!((10..25).contains(&answered), "{answered}");
+        // One was asked before; a minute may end in between.
+        let most = relink::MAX_ASKS_A_MINUTE - 1;
+        assert!((most..most + 20).contains(&answered), "{answered}");
         let server = serve_fixed_household(store.clone(), dir.path(), local, None).unwrap();
         sidecar.set_enabled(false).unwrap();
         assert!(ask(server.local_addr()).1.is_some(), "sync is off");

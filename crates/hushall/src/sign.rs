@@ -284,6 +284,16 @@ pub(crate) fn well_signed(record: &Record) -> bool {
     })
 }
 
+impl Record {
+    /// Whether the device the record names as its writer signed it under
+    /// `label` in `household`: then it is that device's word, whoever passed it
+    /// on. Whether it counts is the household's to say.
+    pub fn signed_in(&self, label: &str, household: &HouseholdId) -> bool {
+        well_signed(self)
+            && (self.at.by.key()).is_some_and(|key| signed_by(label, household, self, &key))
+    }
+}
+
 /// Whether `key` signed `record` under `label`, for `household`.
 pub(crate) fn signed_by(
     label: &str,

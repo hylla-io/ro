@@ -259,6 +259,9 @@ pub const HOUSEHOLD_FORMAT: u32 = 2;
 pub const RELINK_PATH: &str = "/v1/household/first";
 /// Bytes of a [`RelinkAsk`] at most.
 pub const MAX_RELINK_BYTES: usize = 4 * 1024;
+/// Records in a [`RelinkAnswer`] at most: the name and the place of every
+/// computer that can have been first.
+pub const MAX_RELINK_RECORDS: usize = 2 * (hushall::MAX_MOVES + 1);
 /// `POST` here: a household exchange ([`HouseholdRequest`]), sent by a
 /// computer that joined this one.
 pub const HOUSEHOLD_PATH: &str = hushall::EXCHANGE_PATH;
@@ -349,22 +352,33 @@ impl HouseholdRequest {
 }
 
 /// A device's question to a computer of its group it has no link with: who
-/// is first, and a new link when that is the asked one
+/// is first, or, with `link`, a new link with the first computer
 /// (`crate::household::relink`). It proves itself by the asker's record key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelinkAsk {
     pub wire: u32,
     /// The asker's member id, which is its record key.
     pub member: String,
-    /// The member id of the computer it asks.
-    pub to: String,
-    /// The asker's half of a new link secret, base64.
-    pub half: String,
+    /// The address it is put to: a computer answers only for its own.
+    pub address: String,
+    /// The link it asks for; none in a question who is first, which any
+    /// computer of the group answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkAsk>,
     /// When it asks, in Unix seconds.
     pub at: i64,
     pub nonce: String,
     /// The asker's signature over all of it and the household's id.
     pub proof: String,
+}
+
+/// The link a [`RelinkAsk`] asks for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkAsk {
+    /// The member id of the first computer, which alone gives one.
+    pub to: String,
+    /// The asker's half of the new link secret, base64.
+    pub half: String,
 }
 
 /// The answer to a [`RelinkAsk`].
@@ -375,16 +389,19 @@ pub struct RelinkAnswer {
     pub now: i64,
     /// Who the answering computer knows as the first one; it proves itself.
     pub charter: hushall::Root,
-    /// The first computer's own records about itself and the asker; none
-    /// from any other computer.
+    /// To who is first: what the computers `charter` names say of their names
+    /// and places, each signed by that computer. To a link: the first
+    /// computer's own records about itself and the asker.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub records: Vec<serde_json::Value>,
     /// The new link, from the first computer to a device its person kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<RelinkLink>,
     /// The answering computer's signature, over the asker's nonce, its own
-    /// time and the link.
-    pub proof: String,
+    /// time and the link. Only the answer to a question for a link has one:
+    /// any other proves itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 /// A new link in a [`RelinkAnswer`].
@@ -397,6 +414,9 @@ pub struct RelinkLink {
     pub mac_id: String,
 }
 
+/// Characters of an address in a [`RelinkAsk`] at most: a DNS name.
+const MAX_ADDRESS_CHARS: usize = 253;
+
 /// Whether `text` can be 32 bytes as they travel: base64.
 fn valid_half(text: &str) -> bool {
     text.len() == 43 && valid_id(text)
@@ -408,8 +428,11 @@ impl RelinkAsk {
             return Err(WireError::Version);
         }
         if hushall::DeviceId::new(self.member.as_str()).is_err()
-            || hushall::DeviceId::new(self.to.as_str()).is_err()
-            || !valid_half(&self.half)
+            || self.address.is_empty()
+            || self.address.len() > MAX_ADDRESS_CHARS
+            || self.link.as_ref().is_some_and(|link| {
+                hushall::DeviceId::new(link.to.as_str()).is_err() || !valid_half(&link.half)
+            })
             || !valid_id(&self.nonce)
             || !valid_proof(&self.proof)
         {
@@ -424,8 +447,11 @@ impl RelinkAnswer {
         if self.wire != WIRE_VERSION {
             return Err(WireError::Version);
         }
-        if self.records.len() > 8
-            || !valid_proof(&self.proof)
+        if self.records.len() > MAX_RELINK_RECORDS
+            || self
+                .proof
+                .as_deref()
+                .is_some_and(|proof| !valid_proof(proof))
             || self.link.as_ref().is_some_and(|link| {
                 !valid_half(&link.half) || !valid_id(&link.device_id) || !valid_id(&link.mac_id)
             })

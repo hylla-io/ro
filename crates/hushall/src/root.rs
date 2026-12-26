@@ -336,6 +336,16 @@ impl Root {
         &self.run
     }
 
+    /// Every computer that is or was first, the one of now first and the
+    /// founding one last. One that was first twice comes twice.
+    pub fn firsts(&self) -> impl Iterator<Item = &DeviceId> {
+        self.moves
+            .iter()
+            .rev()
+            .map(|step| &step.first)
+            .chain(std::iter::once(&self.founder))
+    }
+
     /// Whether `device` is the first computer or was at any time.
     pub fn was_first(&self, device: &DeviceId) -> bool {
         self.founder == *device || self.moves.iter().any(|step| step.first == *device)

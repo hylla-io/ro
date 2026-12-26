@@ -74,8 +74,8 @@ test("the group says plainly what is kept, where, and when a page gets it", asyn
   const screen = await render(AddressesGroup);
   await expect.element(page.getByRole("heading", { name: "Addresses", exact: true })).toBeVisible();
   const text = screen.container.textContent;
-  expect(text).toContain("ro keeps what you type here, or only a link to a contact.");
-  expect(text).toContain("It stays on this Mac and is not synced.");
+  expect(text).toContain("a link and a label that starts as the contact's name");
+  expect(text).toContain("It all stays on this Mac and is not synced.");
   expect(text).toContain("A page gets nothing until you pick an address to fill.");
   const offer = page.getByRole("switch", { name: "Offer to fill addresses" });
   await expect.element(offer).toBeChecked();

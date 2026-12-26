@@ -31,7 +31,9 @@ test("the helper is a named switch, on by default, under a group that says who f
   const next = page.getByRole("switch", { name: NAME });
   await expect.element(next).toBeChecked();
   const text = screen.container.textContent;
-  expect(text).toContain("Your Mac fills them in. ro never sees or keeps your password.");
+  expect(text).toContain(
+    "Your Mac fills them in. ro never sees or keeps a password filled this way.",
+  );
   expect(text).toContain("On until you turn it off.");
   expect(text).toContain("It never sends the form.");
   expect(text).toContain("Press Escape to close Passwords.");

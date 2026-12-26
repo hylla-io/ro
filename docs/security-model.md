@@ -256,11 +256,10 @@ Any change that breaks one of these invariants must fail review and release:
    protocol requests independently cap method, header count/name/value/aggregate size,
    and stream at most 64 KiB of request body before invoking Tauri. Native engines may
    materialize their own request objects first, but Wry does not duplicate an oversized
-   value into Rust. Favicon fetching and image decoding stay in the untrusted page
-   renderer. Candidate scanning and polling are bounded, including at most one fresh
-   pass after the exact document reaches load completion. Rust accepts only an exact,
-   canonical 32-by-32 RGBA raster for the current navigation epoch and origin; chrome
-   paints that fixed raster without parsing a page-controlled image container.
+   value into Rust. A site icon is decoded either by ro's own anonymous
+   icon reader or by the untrusted page renderer (see "Page-derived native networking
+   and images"). Either way only an exact, canonical 32-by-32 RGBA raster is kept, and
+   chrome paints it without parsing a page-controlled image container.
 10. Linux is not a supported platform at launch: `run()` in `desktop/src/lib.rs` prints
     that ro isn't available on Linux yet and exits with status 1 before any
     runtime is touched. The Linux engine code stays in the tree and keeps the
@@ -1147,23 +1146,28 @@ exceeds 2 seconds, nothing is sent; a change refuses page reads in flight. Work'
 connect only directly and refuse while any proxy is in force. No native client
 can share the exact profile's proxy, DNS, cookie, partition, and shutdown policy, so
 network access for the page the person is viewing remains inside
-the exact profile-scoped native engine session. Favicon network access and codec parsing
-run inside the exact sandboxed site renderer. The host polls an asynchronous,
-same-origin image load under the current immutable WebView generation and navigation
-epoch, then accepts only a canonical base64 encoding of exactly 32x32 RGBA pixels
-(4,096 bytes). Rust validates and stores only that fixed raster; privileged chrome
-paints it with `ImageData` on a canvas and never invokes an `<img>` decoder or custom
-protocol. Persistent caches are capped at 1,024 decoded origins; private-profile icons
-are bounded in memory and never sent to SQLite. A page can choose or forge its own
-pixels, but malformed containers, SVG/ICO/PNG parsers, cross-origin late results, and
-unbounded payloads do not cross into the privileged renderer. Candidate discovery
-considers at most 32 declared icon links, fetches at most four same-origin candidates
-plus the same-origin `/favicon.ico` fallback, and uses seven timed polls. If that budget
-expires while the document is still loading, the application retains one bounded marker
-and makes one final discovery pass at the authoritative load-complete edge before
-caching a negative result. Cross-origin/CDN-declared icons are intentionally unsupported
-until a profile-scoped network broker can preserve the exact proxy, cookie, DNS, and
-shutdown policy; such sites may still show a fallback icon.
+the exact profile-scoped native engine session, with one exception: site icons.
+
+**Site icons.** A script in the page reports the icon addresses the page declares (at
+most 16, in at most six reports per document; nothing is polled on a timer). The
+desktop process then fetches up to three of the best HTTPS bitmap addresses itself,
+also on other public hosts such as a CDN. For an HTTPS origin no tab has shown (history,
+bookmarks, Work sources), it asks for `/favicon.ico`, then for the icon links in the
+root document's head. That reader sends no cookies, credentials or referrer, names
+itself with the page views' user agent, admits public HTTPS hosts only with a resolver
+that refuses private addresses, follows at most two redirects, times out after five
+seconds, and caps an icon at 256 KiB and a head at 64 KiB. It decodes PNG, ICO, GIF,
+WebP, JPEG and BMP in the desktop process with a memory-safe decoder under size and
+allocation limits. It never fetches for a private profile, and sends nothing while a proxy
+is in use, set in ro or in the system. What it cannot read (vectors, plain HTTP, private
+hosts, cookie-gated icons, or anything while it may not run) the page decodes itself, in
+the sandboxed site renderer, from at most three declared addresses, same-origin first.
+On Windows, ro also decodes the PNG of the icon WebView2 chose. Rust validates and
+stores only the fixed 32x32 RGBA raster (4,096 bytes); privileged chrome paints it with
+`ImageData` on a canvas and never invokes an `<img>` decoder or custom protocol.
+Persistent caches are capped at 1,024 decoded origins; private-profile icons are bounded
+in memory and never sent to SQLite. A page can choose or forge its own pixels. An
+address that gave nothing is not asked again for an hour.
 
 Future application-owned downloads, including maintained filter lists and signed update
 metadata, are distinct from browsing traffic. They require purpose-built bounded

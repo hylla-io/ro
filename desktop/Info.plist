@@ -35,7 +35,7 @@
   <key>NSDocumentsFolderUsageDescription</key>
   <string>ro saves downloads to your Documents folder when you choose it as the download folder.</string>
   <key>NSContactsUsageDescription</key>
-  <string>ro reads a contact only when you pick it to fill a form. It keeps only a link to the contact.</string>
+  <string>ro reads a contact's card when you pick it to fill a form. It keeps a link to the contact and a label that starts as the contact's name.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

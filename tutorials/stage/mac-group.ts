@@ -12,10 +12,12 @@ import type {
   SyncCode,
   SyncCodeCopy,
   SyncCodeNew,
+  SyncCodeNext,
   SyncCodeRefusal,
   SyncDevice,
   SyncFirstCheck,
   SyncFirstDone,
+  SyncFirstNext,
   SyncMovePlan,
   SyncRooms,
   SyncStatus,
@@ -49,13 +51,24 @@ let phoneStays = true;
 /** The group's code of now, the ones before it, and whether this Mac still holds it. */
 let code = RECOVERY_CODE;
 const before: string[] = [];
-/** A new code replaces the one of now and waits here to be saved (first.rs). Each one differs from all before it. */
-function renew(): void {
-  before.push(code);
-  code = NEW_RECOVERY_CODE.replaceAll("NEW1", "NEW" + before.length);
-  held = true;
-}
 let held = !member && !isLinked();
+/** The code to come, while its person looks at it (sync_first.rs, Upcoming). Nothing is signed with it yet. */
+let upcoming: { id: string; code: string } | null = null;
+
+/** The code to come: the one its person saw already, else a new one, which differs from all before it. */
+function toCome(): { kind: "code"; id: string; groups: string[] } {
+  const n = before.length + 1;
+  upcoming ??= { id: `next-${n}`, code: NEW_RECOVERY_CODE.replaceAll("NEW1", `NEW${n}`) };
+  return { kind: "code", id: upcoming.id, groups: upcoming.code.split(" ") };
+}
+
+/** Its person saved the code to come: it is the group's, and this Mac holds no copy (first.rs). */
+function renew(to: string): void {
+  before.push(code);
+  code = to;
+  held = false;
+  upcoming = null;
+}
 
 /** What the group adds to this Mac's status, over the devices linked here. */
 export function groupStatus(devices: readonly SyncDevice[]): Pick<SyncStatus, "keeper" | "others" | "first" | "first_name" | "gone" | "code_unsaved" | "may_be_first" | "out"> {
@@ -101,19 +114,35 @@ function refusalOf(typed: string): SyncCodeRefusal | null {
 export const syncCodeShow = async (): Promise<SyncCode> => (first && held ? { kind: "code", groups: code.split(" ") } : { kind: "none" });
 
 /** The Mac's own clipboard, cleared after two minutes (desktop/src/secret_clipboard.rs): nothing is copied here. */
-export const syncCodeCopy = async (): Promise<SyncCodeCopy> => (first && held ? { kind: "copied", clears_in_secs: 120 } : { kind: "failed" });
+export const syncCodeCopy = async (next: string | null): Promise<SyncCodeCopy> =>
+  (next === null ? first && held : upcoming?.id === next) ? { kind: "copied", clears_in_secs: 120 } : { kind: "failed" };
 
 export async function syncCodeSaved(): Promise<boolean> {
   held = false;
   return true;
 }
 
-export async function syncCodeNew(typed: string | null): Promise<SyncCodeNew> {
-  if (!first) return { kind: "refused", reason: "not_first" };
-  const reason = typed === null ? (held ? null : "wrong") : refusalOf(typed);
+function mayNotRenew(typed: string | null): SyncCodeRefusal | null {
+  if (!first) return "not_first";
+  return typed === null ? (held ? null : "wrong") : refusalOf(typed);
+}
+
+export async function syncCodeNext(typed: string | null): Promise<SyncCodeNext> {
+  upcoming = null;
+  const reason = mayNotRenew(typed);
+  return reason === null ? toCome() : { kind: "refused", reason };
+}
+
+export async function syncCodeNew(typed: string | null, next: string): Promise<SyncCodeNew> {
+  const reason = mayNotRenew(typed);
   if (reason !== null) return { kind: "refused", reason };
-  renew();
+  if (upcoming?.id !== next) return { kind: "failed" };
+  renew(upcoming.code);
   return { kind: "done" };
+}
+
+export async function syncNextForget(): Promise<void> {
+  upcoming = null;
 }
 
 const PHONE = "o-iphone";
@@ -131,19 +160,29 @@ function mayNot(typed: string): SyncCodeRefusal | null {
 }
 
 export async function syncFirstCheck(typed: string): Promise<SyncFirstCheck> {
+  upcoming = null;
   const reason = mayNot(typed);
   return reason === null ? { kind: "ready", plan: plan() } : { kind: "refused", reason };
 }
 
-export async function syncFirstConfirm(typed: string, keep: string[], shown: string[]): Promise<SyncFirstDone> {
+const asShown = (keep: string[], shown: string[]) => shown.length === 1 && shown[0] === PHONE && keep.every((id) => id === PHONE);
+
+export async function syncFirstNext(typed: string, keep: string[], shown: string[]): Promise<SyncFirstNext> {
   const reason = mayNot(typed);
   if (reason !== null) return { kind: "refused", reason };
-  if (shown.length !== 1 || shown[0] !== PHONE || keep.some((id) => id !== PHONE)) return { kind: "changed", plan: plan() };
+  return asShown(keep, shown) ? toCome() : { kind: "changed", plan: plan() };
+}
+
+export async function syncFirstConfirm(typed: string, keep: string[], shown: string[], next: string): Promise<SyncFirstDone> {
+  const reason = mayNot(typed);
+  if (reason !== null) return { kind: "refused", reason };
+  if (!asShown(keep, shown)) return { kind: "changed", plan: plan() };
+  if (upcoming?.id !== next) return { kind: "failed" };
   first = true;
   movedAt = now();
   phoneStays = keep.includes(PHONE);
-  // The typed code is used up: the move made a new one, which waits to be saved.
-  renew();
+  // The typed code is used up: the one its person saved is the group's now.
+  renew(upcoming.code);
   return { kind: "done" };
 }
 

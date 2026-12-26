@@ -722,12 +722,27 @@ export const commands = {
 	 */
 	syncCodeSaved: () => __TAURI_INVOKE<boolean>("sync_code_saved"),
 	/**
-	 *  Makes a new code on the first computer: with the code of now as `typed`,
-	 *  or with the one this computer still holds when none is given.
+	 *  Shows the code to come on the first computer, before it is made: with the
+	 *  code of now as `typed`, or with the one this computer still holds when none
+	 *  is given. Signs and keeps nothing.
 	 */
-	syncCodeNew: (typed: string | null) => __TAURI_INVOKE<SyncCodeNew>("sync_code_new", { typed }),
-	/**  Copies the recovery code, while this computer still holds it. */
-	syncCodeCopy: () => __TAURI_INVOKE<SyncCodeCopy>("sync_code_copy"),
+	syncCodeNext: (typed: string | null) => __TAURI_INVOKE<SyncCodeNext>("sync_code_next", { typed }),
+	/**
+	 *  Makes the code to come, which its person says they saved, the group's on
+	 *  the first computer. `next`: the id it was shown under; `typed` as for
+	 *  [`sync_code_next`].
+	 */
+	syncCodeNew: (typed: string | null, next: string) => __TAURI_INVOKE<SyncCodeNew>("sync_code_new", { typed, next }),
+	/**
+	 *  The person put the code to come away without saving it: this computer
+	 *  forgets it, and nothing was signed.
+	 */
+	syncNextForget: () => __TAURI_INVOKE<void>("sync_next_forget"),
+	/**
+	 *  Copies the recovery code, while this computer still holds it, or the code
+	 *  to come shown as `next`.
+	 */
+	syncCodeCopy: (next: string | null) => __TAURI_INVOKE<SyncCodeCopy>("sync_code_copy", { next }),
 	/**
 	 *  The person typed the code of now to say which of two first computers is
 	 *  theirs. It signs nothing, and is kept nowhere.
@@ -739,10 +754,16 @@ export const commands = {
 	 */
 	syncFirstCheck: (typed: string) => __TAURI_INVOKE<SyncFirstCheck>("sync_first_check", { typed }),
 	/**
-	 *  Makes this computer the first one: `keep` are the devices that stay, of
-	 *  `shown`, the ones the person was shown, by id.
+	 *  Shows the code to come of a move, once its person said that `keep` stay of
+	 *  the devices `shown`. Signs and keeps nothing: the code typed still counts.
 	 */
-	syncFirstConfirm: (typed: string, keep: string[], shown: string[]) => __TAURI_INVOKE<SyncFirstDone>("sync_first_confirm", { typed, keep, shown }),
+	syncFirstNext: (typed: string, keep: string[], shown: string[]) => __TAURI_INVOKE<SyncFirstNext>("sync_first_next", { typed, keep, shown }),
+	/**
+	 *  Makes this computer the first one: `keep` are the devices that stay, of
+	 *  `shown`, the ones the person was shown, by id. `next`: the id of the code
+	 *  to come, which they say they saved.
+	 */
+	syncFirstConfirm: (typed: string, keep: string[], shown: string[], next: string) => __TAURI_INVOKE<SyncFirstDone>("sync_first_confirm", { typed, keep, shown, next }),
 	/**
 	 *  Turns the careful mode for deletes on or off for every linked device,
 	 *  then reports what the sidecar holds. Devices take it at their next sync.
@@ -4194,13 +4215,23 @@ export type SyncCodeCopy =
 
 /**  What making a new code did. */
 export type SyncCodeNew =
-/**  Made: it waits to be saved ([`sync_code_show`]). */
+/**  The code its person saved is the group's now. */
 { kind: "done" } | { kind: "refused"; reason: SyncCodeRefusal } |
 /**
  *  The Keychain or this computer's state refused; the code of before
  *  still counts.
  */
 { kind: "failed" };
+
+/**  The code to come, before it is made the group's. */
+export type SyncCodeNext =
+/**
+ *  Its person saves it, then says so ([`sync_code_new`]). Nothing is
+ *  signed yet, and the code of now still counts.
+ */
+{ kind: "code";
+/**  Names it when it is saved or copied. */
+id: string; groups: string[] } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
 
 /**  Why a typed code does nothing here. */
 export type SyncCodeRefusal =
@@ -4323,14 +4354,23 @@ export type SyncFirstCheck =
 /**  What confirming did. */
 export type SyncFirstDone =
 /**
- *  This computer is the first one, and a new code waits to be saved
- *  ([`sync_code_show`]): the one typed is used up.
+ *  This computer is the first one, and the code its person saved is the
+ *  group's: the one typed is used up.
  */
 { kind: "done" } |
 /**
  *  The devices changed since they were shown: the person decides again.
  *  Nothing was signed.
  */
+{ kind: "changed"; plan: SyncMovePlan } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
+
+/**  The code to come of a move, before anything is signed. */
+export type SyncFirstNext =
+/**  Its person saves it, then says so ([`sync_first_confirm`]). */
+{ kind: "code";
+/**  Names it when it is saved or copied. */
+id: string; groups: string[] } |
+/**  The devices changed since they were shown: the person decides again. */
 { kind: "changed"; plan: SyncMovePlan } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
 
 /**

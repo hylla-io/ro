@@ -4,6 +4,7 @@ This crate is never published. It follows semantic versioning all the same.
 
 ## Unreleased
 
+- `/control/become-first` takes the next recovery code as `next`, not the next owner's public key: the next key signs the move too.
 - Ids are keys: a node's id in the household is its record key (`DeviceId::of_key`). `--id` is now only its name. `/control/state` reports `id` (the key), `name`, `first`, `member`, `gone` (each with `removed` or `left`), `links`, `outbox` and `refused_why`; it no longer reports `removed`. `Config::id` is now `Config::name`.
 - New membership rule: only the first computer admits (`{"kind": …}`) and removes; a device may leave by itself. `Trust` lost its removal field.
 - A node forgets the secret, the address and the introductions of a device that was removed or left.

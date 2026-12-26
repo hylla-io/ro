@@ -217,7 +217,8 @@ export const copy = {
   useCode: "Continue",
   firstSwitched: (kind: string) =>
     `This ${kind} goes by the other first computer now. It pairs with it by itself when both are on.`,
-  firstKept: (kind: string) => `This ${kind} goes by that first computer already. Nothing changed.`,
+  firstKept: (kind: string) =>
+    `This ${kind} goes by that first computer already. The warning is gone.`,
   codeProblem: {
     character: "This has a letter or sign that is in no recovery code. Check it and try again.",
     length: "This is too short or too long. A recovery code has 56 letters and digits.",

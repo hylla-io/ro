@@ -1,0 +1,301 @@
+{
+  "records": [
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 7,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U/joined",
+      "sig": "JXgRukmtKcCVqS7nHIqiISajhKpCNqYEqu4ydzjrT7UcXpb5TJmevOCIpQd7d--XZ3LoCrGJSMV982XU3nwZAw",
+      "value": {
+        "kind": "mac"
+      }
+    },
+    {
+      "at": {
+        "by": "5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U",
+        "n": 8,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U/name",
+      "sig": "7YJ2DsmMrYxp5imjjI2vWlGyELJ0TqtyDN4hFICS5GbG_z68G0Ut_6znrcf2Bvl9LHzJs3WU2EOVygdDyhuoCg",
+      "value": "my-mini"
+    },
+    {
+      "at": {
+        "by": "5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U",
+        "n": 9,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U/listen",
+      "sig": "PEgueQQ-wJoUMVIsLl15zPuikO_G0dl6Y6dwKfLJLasHnwD5M1IUs6EenYrtjout3pqycsHGv-h6PDfGxEuFDg",
+      "value": [
+        "100.64.0.3"
+      ]
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 4,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4/joined",
+      "sig": "W4U_CxQ9YEQwtRCo_Fq0BphIPBBh4j3fjJ_38S63dvcAjYJ2aprWBHTgmP1JSJN8RVYoyaCykrNYlsOv-uTiDg",
+      "value": {
+        "kind": "mac"
+      }
+    },
+    {
+      "at": {
+        "by": "EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4",
+        "n": 5,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4/name",
+      "sig": "6eLkUD4Bez2w22Af0Xk_DJSUB2JGVhSyUOFaorbbIyleprY5XTgNIvfgnLVkZLikZa7Y8QfhSU1OKifgArMNDg",
+      "value": "my-laptop"
+    },
+    {
+      "at": {
+        "by": "EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4",
+        "n": 6,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4/listen",
+      "sig": "OuU8hho1EPTQ2AL0CeNfHVDUEimv2PXB_YurJvgOdXcY4igPgmUBn5Drge6RDXWpJIQmmJs6Cfu5ab_Vf7vEAg",
+      "value": [
+        "100.64.0.2"
+      ]
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 12,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/FAiMNtM2MiYfVjpAmbLHnV0PBM28JrWbK-lEKJKdCjg/joined",
+      "sig": "JlmTdnoNOBsjxL8e09NW2cjI8bRoOYnh8EZR0qIs8Yo7zZ1u_MdvLvE00nzD-T8ZUp5RIkWU3XyiuM83XWm0Cg",
+      "value": {
+        "kind": "iPad"
+      }
+    },
+    {
+      "at": {
+        "by": "FAiMNtM2MiYfVjpAmbLHnV0PBM28JrWbK-lEKJKdCjg",
+        "n": 13,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/FAiMNtM2MiYfVjpAmbLHnV0PBM28JrWbK-lEKJKdCjg/name",
+      "sig": "ypT6y4lwmo7L8XnlS33c8Fs0gyTi2NKfdsjLrcE6nfjao5suzWPpa2eHyR-mInxdk5CP41SqeBeARjcqT2BLCA",
+      "value": "Tablet"
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 13,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/FAiMNtM2MiYfVjpAmbLHnV0PBM28JrWbK-lEKJKdCjg/label",
+      "sig": "6GrXqHx0cUDDbYxf8QVsnH_nuNQVxp1eNGF46Rvza968Nj0wPiDrrHaaYyVrgTwMsdNC3QCgAGrgIyWPaAptAw",
+      "value": {
+        "kind": "iPad",
+        "name": "Tablet"
+      }
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 10,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/WoL1lM8l43u4z-VNF_d2gPjTcHfMIqMKdr2e6IrWMNc/joined",
+      "sig": "GipLZ1P3uedaBzR9sdgrhUP5OTKx1bIHx-xM2CuSl_eWTVL5HkzcGfd6Ah064udetFFmegjRzKxysIwZbI35DQ",
+      "value": {
+        "kind": "iPhone"
+      }
+    },
+    {
+      "at": {
+        "by": "WoL1lM8l43u4z-VNF_d2gPjTcHfMIqMKdr2e6IrWMNc",
+        "n": 11,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/WoL1lM8l43u4z-VNF_d2gPjTcHfMIqMKdr2e6IrWMNc/name",
+      "sig": "154DSAPtW6qcERiA3LYexqJLAA73AyfSd3LtCGW5cLJNJcOvYKMzbMyHx0X-MePZomvh5Ejk2fClyHk4SB2nAw",
+      "value": "Pocket"
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 11,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/WoL1lM8l43u4z-VNF_d2gPjTcHfMIqMKdr2e6IrWMNc/label",
+      "sig": "YRWMrgqih9gRDLV3PiLLArB7FG1X4jSI4TFpFv9kLQGxAj38M034smf-IUkz3eQTmxupKwY1a6uY6y4WuEFoAA",
+      "value": {
+        "kind": "iPhone",
+        "name": "Pocket"
+      }
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 0,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho/joined",
+      "sig": "4cFBkNLc_JTaJMQCqNYnF_xSm7z9UM_YycKLReOPYInZ-idN3reB4L0gZTJOsRcDZd5umqu-_EghLagObXgTDw",
+      "value": {
+        "kind": "mac"
+      }
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 1,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho/name",
+      "sig": "IRk1K9RpKr_gPVbnQ0LjCEf3lMw8UyCLKhv3GmxDXhsRhbIxnQinGfEZMTvFfkRsYCthP3lMXatK9yuCJD-vCA",
+      "value": "my-mac"
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 2,
+        "wall_ms": 1800000001000
+      },
+      "key": "device/YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho/listen",
+      "sig": "a3PUT1jHwoE0mrmVfLTA-U7QIkgXDkBleSsdO8S6ehKLK03BvrykaGNOimGFX-sL5tai7yAPB92rB08af24HDQ",
+      "value": [
+        "100.64.0.1"
+      ]
+    },
+    {
+      "at": {
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+        "n": 3,
+        "wall_ms": 1800000001000
+      },
+      "key": "runner/library/rooms",
+      "sig": "fadIb5iHPlcnrXXiPLKD1lpkedJpf1HQmGu_9wcRXvqo7XtjK4ATGW03hqUmDQ6Tguo37gnxTqsUwqRpRd3ACA",
+      "value": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho"
+    }
+  ],
+  "keeper": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+  "offset_secs": 0,
+  "known": [
+    {
+      "device": "5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U",
+      "id": "B4PBDJhC6G9Tkp6JLuOoCw",
+      "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+      "secret": "Pg149H8LveVO52rmGTAV4hOl0r6DdKCgr1XLJUtOqXw",
+      "at": 1800000001
+    },
+    {
+      "device": "EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4",
+      "id": "49WNUU43AV2jrL0BCACczQ",
+      "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+      "secret": "LcMSL4nK9UTlTnhtpN6mp04OIPzdR2O6K52j3YwVKGE",
+      "at": 1800000001
+    }
+  ],
+  "key": "laPb4w3X1erqFdZ1_V68Hx3krXLIEGY8gnEWxxeZIDI",
+  "root": {
+    "first": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho",
+    "owner": "ediGM3Ex2vAfYIx3s51XJ_SWb348RAnpOZYrY70Fbug"
+  },
+  "places": {
+    "5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U": {
+      "name": "my-mini",
+      "listen": [
+        "100.64.0.3"
+      ],
+      "since": 1800000001
+    },
+    "EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4": {
+      "name": "my-laptop",
+      "listen": [
+        "100.64.0.2"
+      ],
+      "since": 1800000001
+    },
+    "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho": {
+      "name": "my-mac",
+      "listen": [
+        "100.64.0.1"
+      ],
+      "since": 1800000001
+    }
+  },
+  "joined": true,
+  "peer": {
+    "seen": {
+      "5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U": {
+        "wall_ms": 1800000001000,
+        "n": 9,
+        "by": "5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U"
+      },
+      "EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4": {
+        "wall_ms": 1800000001000,
+        "n": 6,
+        "by": "EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4"
+      },
+      "FAiMNtM2MiYfVjpAmbLHnV0PBM28JrWbK-lEKJKdCjg": {
+        "wall_ms": 1800000001000,
+        "n": 13,
+        "by": "FAiMNtM2MiYfVjpAmbLHnV0PBM28JrWbK-lEKJKdCjg"
+      },
+      "WoL1lM8l43u4z-VNF_d2gPjTcHfMIqMKdr2e6IrWMNc": {
+        "wall_ms": 1800000001000,
+        "n": 11,
+        "by": "WoL1lM8l43u4z-VNF_d2gPjTcHfMIqMKdr2e6IrWMNc"
+      },
+      "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho": {
+        "wall_ms": 1800000001000,
+        "n": 13,
+        "by": "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho"
+      }
+    },
+    "digests": {
+      "5vI2pwtbs_fQmMqJksvtdnIlJYoWrMaUlid6yW56Z8U": {
+        "n": 2,
+        "sum": "29caa487cdcb6e267e177bcfbaeb2926"
+      },
+      "EM0mu8mXycHsHaF-ncjWyWb_QETLIGtK732sOT0UIy4": {
+        "n": 2,
+        "sum": "24c820d658368c3281b36313db5c9e29"
+      },
+      "FAiMNtM2MiYfVjpAmbLHnV0PBM28JrWbK-lEKJKdCjg": {
+        "n": 1,
+        "sum": "ca94facb89709a8ecbf179e54b7ddcf0"
+      },
+      "WoL1lM8l43u4z-VNF_d2gPjTcHfMIqMKdr2e6IrWMNc": {
+        "n": 1,
+        "sum": "d79e034803ed5baa9c111880dcb61ec6"
+      },
+      "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho": {
+        "n": 5,
+        "sum": "53b4b6414ccf24b110ffc8362bd25f75"
+      }
+    },
+    "holds": {
+      "YblBkubwLtUmXiUSOLjlwPn3YtumybDf0CV0Hai_Bho": [
+        "6GrXqHx0cUDDbYxf",
+        "YRWMrgqih9gRDLV3",
+        "IRk1K9RpKr_gPVbn",
+        "a3PUT1jHwoE0mrmV",
+        "fadIb5iHPlcnrXXi"
+      ]
+    },
+    "ledger": {
+      "n": 5,
+      "sum": "8549f6b384b97a652bc17c900f6708edd3c63aa2a53ad0395787015680975b35"
+    },
+    "names": {
+      "n": 0,
+      "sum": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

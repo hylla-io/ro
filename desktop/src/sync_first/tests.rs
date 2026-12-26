@@ -118,29 +118,80 @@ fn the_code_shows_in_groups_until_it_is_saved() {
     assert!(matches!(show_code(&mac, Some(&keeper)), SyncCode::None));
 }
 
+/// Makes a new code as the dialog does: shown, saved, made.
+fn renew(sidecar: &Sidecar, keeper: Option<&dyn CodeKeeper>, typed: Option<&str>) -> SyncCodeNew {
+    let upcoming = Upcoming::default();
+    let next = NextCode::new().unwrap();
+    let made = |next: &NextCode| new_code(sidecar, keeper, typed, next);
+    match next_code(sidecar, keeper, typed, &upcoming) {
+        SyncCodeNext::Code { id, .. } => upcoming.with(&id, made).unwrap(),
+        SyncCodeNext::Refused { reason } => {
+            // What is refused before it is shown is refused after it too.
+            assert_eq!(made(&next), SyncCodeNew::Refused { reason });
+            SyncCodeNew::Refused { reason }
+        }
+        SyncCodeNext::Failed => SyncCodeNew::Failed,
+    }
+}
+
+/// The code to come is shown before anything is signed, stays the same while
+/// its person decides, and is used only under the id it was shown with.
+#[test]
+fn a_code_to_come_signs_nothing_until_its_person_saved_it() {
+    let (mac, keeper, _) = two();
+    let before = (mac.household_root().unwrap(), typed(&mac, &keeper));
+    let upcoming = Upcoming::default();
+    let show = || match next_code(&mac, Some(&keeper), None, &upcoming) {
+        SyncCodeNext::Code { id, groups } => (id, groups),
+        _ => panic!("no code"),
+    };
+    let (id, groups) = show();
+    assert_eq!(groups.len(), 14);
+    assert!((id.clone(), groups.clone()) == show(), "the one they saw");
+    // Cancel: as before, and that code is gone.
+    assert_eq!(
+        (mac.household_root().unwrap(), typed(&mac, &keeper)),
+        before
+    );
+    upcoming.forget();
+    assert!(upcoming.with(&id, |_| ()).is_none());
+    let (id, again) = show();
+    assert!(again != groups);
+    assert!(upcoming.with("another", |_| ()).is_none());
+    // Saved: it is the group's code, and no copy of it or of the old one is
+    // left in the secret store.
+    let made = upcoming.with(&id, |next| new_code(&mac, Some(&keeper), None, next));
+    assert_eq!(made, Some(SyncCodeNew::Done));
+    assert!(keeper.seeds.lock().unwrap().is_empty());
+    assert!(!first::unsaved(&mac).unwrap());
+    let root = mac.household_root().unwrap().unwrap();
+    let key = ro_sync::household::hushall::key_of_code(&again.join(" ")).unwrap();
+    assert_eq!(root.opens_with(&key), Ok(()));
+}
+
 #[test]
 fn every_answer_of_a_new_code_has_its_word() {
     let (mac, keeper, laptop) = two();
     let code = typed(&mac, &keeper);
     let refused = |reason| SyncCodeNew::Refused { reason };
     assert_eq!(
-        new_code(&laptop, Some(&keeper), Some(&code)),
+        renew(&laptop, Some(&keeper), Some(&code)),
         refused(SyncCodeRefusal::NotFirst)
     );
+    assert_eq!(renew(&mac, None, None), refused(SyncCodeRefusal::NotHere));
+    assert_eq!(renew(&mac, Some(&keeper), None), SyncCodeNew::Done);
     assert_eq!(
-        new_code(&mac, None, None),
-        refused(SyncCodeRefusal::NotHere)
+        renew(&mac, Some(&keeper), None),
+        refused(SyncCodeRefusal::Wrong),
+        "it holds none now"
     );
-    assert_eq!(new_code(&mac, Some(&keeper), None), SyncCodeNew::Done);
-    assert_ne!(typed(&mac, &keeper), code);
-    first::saved(&mac, &keeper).unwrap();
     assert_eq!(
-        new_code(&mac, Some(&keeper), Some(&code)),
+        renew(&mac, Some(&keeper), Some(&code)),
         refused(SyncCodeRefusal::Replaced)
     );
     *keeper.locked.lock().unwrap() = true;
     assert_eq!(
-        new_code(&mac, Some(&keeper), Some("0000")),
+        renew(&mac, Some(&keeper), Some("0000")),
         refused(SyncCodeRefusal::Length),
         "a slip is said before the store is asked"
     );
@@ -178,37 +229,67 @@ fn becoming_first_asks_then_does_what_was_confirmed() {
     assert_eq!(plan.old_first.last_synced, None);
 
     let mut told = 0;
-    let own = Fake::default();
-    assert_eq!(
-        confirm(&laptop, None, &code, (&[], &[]), true, &mut |_| ()),
-        SyncFirstDone::Refused {
-            reason: SyncCodeRefusal::NotHere
-        },
-        "no place to keep the new code"
-    );
-    let mut go = |keep: &[String], shown: &[String]| {
-        confirm(&laptop, Some(&own), &code, (keep, shown), true, &mut |_| {
-            told += 1
-        })
+    let upcoming = Upcoming::default();
+    let show = |hosts, typed: &str, shown: &[String]| {
+        first_next(&laptop, hosts, typed, (&[], shown), true, &upcoming)
     };
     let stranger = ["x".to_owned()];
+    for (case, shown, reason) in [
+        (
+            "not a Mac",
+            show(false, &code, &[]),
+            SyncCodeRefusal::NotHere,
+        ),
+        ("a slip", show(true, "0000", &[]), SyncCodeRefusal::Length),
+    ] {
+        assert!(shown == SyncFirstNext::Refused { reason }, "{case}");
+    }
+    assert!(
+        show(true, &code, &stranger) == SyncFirstNext::Changed { plan: plan.clone() },
+        "no code is shown for a list that changed"
+    );
+    assert!(upcoming.held().is_none());
+    let before = laptop.household_root().unwrap();
+    let SyncFirstNext::Code { id, groups } = show(true, &code, &[]) else {
+        panic!("no code to come");
+    };
+    assert_eq!(
+        laptop.household_root().unwrap(),
+        before,
+        "nothing is signed"
+    );
+    let new = groups.join(" ");
+    let mut go = |hosts, keep: &[String], shown: &[String]| {
+        let sign = |next: &NextCode| {
+            let choice = (keep, shown);
+            confirm(&laptop, hosts, &code, next, choice, true, &mut |_| {
+                told += 1
+            })
+        };
+        upcoming.with(&id, sign).unwrap()
+    };
+    assert_eq!(
+        go(false, &[], &[]),
+        SyncFirstDone::Refused {
+            reason: SyncCodeRefusal::NotHere
+        }
+    );
     assert!(matches!(
-        go(&[], &stranger),
+        go(true, &[], &stranger),
         SyncFirstDone::Changed { plan: again } if again == plan
     ));
-    assert_eq!(go(&[], &[]), SyncFirstDone::Done);
+    assert_eq!(go(true, &[], &[]), SyncFirstDone::Done);
     assert_eq!(
-        go(&[], &[]),
+        go(true, &[], &[]),
         SyncFirstDone::Refused {
             reason: SyncCodeRefusal::Replaced
         },
         "the code typed is used up"
     );
     assert_eq!(told, 0, "it had no link to the old first computer");
-    // The move made a new code, which waits here to be saved.
-    let new = typed(&laptop, &own);
+    // The code its person saved is the group's, and none is kept here.
     assert_ne!(new, code);
-    assert!(first::unsaved(&laptop).unwrap());
+    assert!(!first::unsaved(&laptop).unwrap());
     assert_eq!(
         check(&laptop, true, &new, false),
         refused(SyncCodeRefusal::AlreadyFirst)
@@ -228,14 +309,15 @@ fn becoming_first_asks_then_does_what_was_confirmed() {
 fn a_computer_that_hears_two_first_computers_asks_for_the_code() {
     let (mac, keeper, laptop) = two();
     let code = typed(&mac, &keeper);
-    let (mini, own, theirs) = (Own::new(), Fake::default(), Fake::default());
+    let mini = Own::new();
+    let (own, theirs) = (NextCode::new().unwrap(), NextCode::new().unwrap());
     let found = mac.household_root().unwrap().unwrap();
     for other in [&laptop, &mini] {
         other.set_household_root(&found).unwrap();
     }
-    let go = |to: &Sidecar, keeper: &Fake| {
+    let go = |to: &Sidecar, next: &NextCode| {
         assert_eq!(
-            confirm(to, Some(keeper), &code, (&[], &[]), false, &mut |_| ()),
+            confirm(to, true, &code, next, (&[], &[]), false, &mut |_| ()),
             SyncFirstDone::Done
         );
         to.household_root().unwrap().unwrap()
@@ -250,7 +332,7 @@ fn a_computer_that_hears_two_first_computers_asks_for_the_code() {
     let refused = |reason| SyncSplitDone::Refused { reason };
     assert_eq!(try_it("0000"), refused(SyncCodeRefusal::Length));
     assert_eq!(try_it(&code), refused(SyncCodeRefusal::Replaced));
-    assert_eq!(try_it(&typed(&laptop, &own)), SyncSplitDone::Kept);
+    assert_eq!(try_it(&own.code()), SyncSplitDone::Kept);
     assert_eq!(split(&mini), None, "settled");
     assert_eq!(mini.household_root().unwrap(), Some(heard));
 }
@@ -259,8 +341,10 @@ fn a_computer_that_hears_two_first_computers_asks_for_the_code() {
 fn a_copy_takes_the_code_only_while_this_computer_holds_it() {
     let (mac, keeper, laptop) = two();
     let code = typed(&mac, &keeper).replace(' ', "");
+    let upcoming = Upcoming::default();
+    let held = (&upcoming, None);
     let mut put = Vec::new();
-    let copied = copy_code(&mac, Some(&keeper), |text| {
+    let copied = copy_code(&mac, Some(&keeper), held, |text| {
         put.push(text.replace([' ', '-'], ""));
         true
     });
@@ -272,11 +356,21 @@ fn a_copy_takes_the_code_only_while_this_computer_holds_it() {
     );
     assert_eq!(put, [code]);
     let failed = SyncCodeCopy::Failed;
-    assert_eq!(copy_code(&mac, Some(&keeper), |_| false), failed);
-    assert_eq!(copy_code(&laptop, Some(&keeper), |_| true), failed);
-    assert_eq!(copy_code(&mac, None, |_| true), failed);
+    assert_eq!(copy_code(&mac, Some(&keeper), held, |_| false), failed);
+    assert_eq!(copy_code(&laptop, Some(&keeper), held, |_| true), failed);
+    assert_eq!(copy_code(&mac, None, held, |_| true), failed);
     first::saved(&mac, &keeper).unwrap();
-    assert_eq!(copy_code(&mac, Some(&keeper), |_| true), failed);
+    assert_eq!(copy_code(&mac, Some(&keeper), held, |_| true), failed);
+    // The code to come is copied by its id, on a computer that holds none.
+    let (id, groups) = upcoming.show().unwrap();
+    let mut put = String::new();
+    copy_code(&laptop, None, (&upcoming, Some(&id)), |text| {
+        put = text.to_owned();
+        true
+    });
+    assert!(put == groups.join(" "));
+    let gone = (&upcoming, Some("another"));
+    assert_eq!(copy_code(&laptop, None, gone, |_| true), failed);
 }
 
 #[test]

@@ -140,9 +140,10 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 - When the code is safe, click I saved it.
 - ro deletes its own copy, and cannot show you this code again.
 
-#### 4. If you lose your first computer, or before you give it…
+#### 4. If your first computer is stolen, first remove it from your…
 
-- If you lose your first computer, or before you give it away, open ro on another Mac in your group.
+- If your first computer is stolen, first remove it from your Tailscale network.
+- Then, or when you lose it or give it away, open ro on another Mac in your group.
 - It must be a Mac: an iPhone or iPad cannot be the first computer.
 - In Settings, under Your devices, click Make this the first computer.
 - Type your recovery code; small letters are fine, and you can leave out the spaces.
@@ -154,28 +155,23 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 - If you see Look at these twice, those devices are new or share a name: keep only devices you know.
 - A device that you do not tick is out, and so is your old first computer.
 
-#### 6. Click Make this the first computer, and this Mac takes over
+#### 6. Click Continue, and ro shows your new recovery code before…
 
-- Click Make this the first computer, and this Mac takes over.
+- Click Continue, and ro shows your new recovery code before anything changes.
+- Save it as you saved the first one, because ro does not show it again.
+- If you click Cancel here, nothing changes, and your old code still works.
+
+#### 7. Click I saved it, and this Mac takes over
+
+- Click I saved it, and this Mac takes over.
 - You do not link the devices you kept again: each finds this Mac when it is on and connects.
-- Your other devices learn of the change once they reach a device that knows.
+- The code you typed is used up, so throw it away: your new code counts now.
+- Check on each of your devices that it names this Mac as your first computer.
 - What the old computer synced before stays on it, so erase it before you give it away.
-- If it was stolen, also remove it from your Tailscale network.
-- The code you typed is used up, and this Mac made a new one for you to save.
 
-#### 7. Click Show the code, and ro shows your new recovery code
+#### 8. Click Done
 
-- Click Show the code, and ro shows your new recovery code.
-- Save it as you saved the first one, and throw the old code away.
-
-#### 8. If you cannot save it now, click Not now, and this Mac…
-
-- If you cannot save it now, click Not now, and this Mac holds the new code for you.
-- The top of Your devices then shows Save your recovery code, until you click I saved it.
-
-#### 9. Click Show the code there, save the code, then click I…
-
-- Click Show the code there, save the code, then click I saved it.
+- Click Done.
 - If someone may have seen your code, click Make a new code on your first computer.
 - An old code stops working on each computer once it hears of the new one.
 - If you lose both your first computer and the code, click Start over, and link your other devices again.

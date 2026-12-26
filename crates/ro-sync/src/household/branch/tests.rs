@@ -1,8 +1,8 @@
 use super::*;
-use hushall::testkit::{id, key, owner, public, root_of};
+use hushall::testkit::{id, key, owner, root_of};
 
 fn moved(root: &Root, code: &RecordKey, first: &str, next: &str) -> Root {
-    root.move_to(code, &id(first), &public(next)).unwrap()
+    root.move_to(code, &id(first), &key(next)).unwrap()
 }
 
 #[test]

@@ -1471,7 +1471,12 @@ fn exchange_once(
             sidecar.note_link(mac_id, None, Reach::NotSynced.as_str(), None, offset)?;
             return Ok(Reach::NotSynced);
         }
-        Err(_) => return Err(HouseholdError::Unreadable),
+        // Signed, and it cannot be read: it did not take part. The state of
+        // before must not stand, or rooms would go on to it.
+        Err(_) => {
+            sidecar.note_link(mac_id, None, Reach::NotSynced.as_str(), None, offset)?;
+            return Ok(Reach::NotSynced);
+        }
     };
     sidecar.keep(&made)?;
     sidecar.note_link(

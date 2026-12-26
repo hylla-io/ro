@@ -1,6 +1,8 @@
 use ro_sync::household::hushall::{
     DeviceField, Hlc, Household, Key, RecordKey, Root, Signer, Trust,
 };
+use ro_sync::household::{first, hushall, relink, Me};
+use ro_sync::sidecar::Sidecar;
 use serde_json::json;
 
 use super::*;
@@ -318,15 +320,20 @@ impl ro_sync::household::first::CodeKeeper for NoKeeper {
     }
 }
 
-/// my-mac is stolen; its person made my-laptop first and kept this phone.
-/// The phone finds my-laptop by itself, sends my-mac nothing more, and
-/// finishes the pairing also when the app stopped in between.
-#[test]
-fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
-    use ro_sync::household::{first, hushall, relink, Me};
-    use ro_sync::sidecar::Sidecar;
+/// my-mac is first; my-laptop and this phone are in its group, and each knows
+/// where the other computer listens.
+struct Story {
+    laptop: Sidecar,
+    laptop_id: hushall::DeviceId,
+    /// The group's code.
+    typed: String,
+    /// The phone's copy, and its id.
+    kept: PhoneHousehold,
+    phone_id: hushall::DeviceId,
+    _folder: tempfile::TempDir,
+}
 
-    let clock = SystemClock::new();
+fn story() -> Story {
     let code = RecordKey::generate().unwrap();
     let typed = hushall::recovery_code(&code).to_string();
     let mac = Signer::of(RecordKey::generate().unwrap());
@@ -370,55 +377,136 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
         (laptop_id.as_str()): { "name": "my-laptop", "listen": ["100.64.0.2"] },
     }))
     .unwrap();
+    Story {
+        laptop,
+        laptop_id,
+        typed,
+        kept,
+        phone_id,
+        _folder: folder,
+    }
+}
+
+impl Story {
+    /// Makes my-laptop the first computer, and keeps the phone.
+    fn moves(&self) {
+        let me = Me {
+            name: "my-laptop".into(),
+            kind: "mac".into(),
+            listen: Some(vec!["100.64.0.2".into()]),
+        };
+        let keep = [self.phone_id.to_string()];
+        let next = first::NextCode::new().unwrap();
+        let clock = SystemClock::new();
+        let shown = (keep.as_slice(), keep.as_slice());
+        let done =
+            first::become_first(&self.laptop, &me, &self.typed, &next, shown, &clock).unwrap();
+        assert!(matches!(done, first::Moved::Done { .. }), "{done:?}");
+    }
+
+    /// What my-laptop answers when it is asked who is first.
+    fn answers(&self, body: &[u8]) -> Result<Vec<u8>, SyncError> {
+        let now = ro_sync::auth::now_unix();
+        relink::answer(&self.laptop, body, now, &mut |_, _, _| true)
+            .unwrap()
+            .ok_or(SyncError::Unauthorized)
+    }
+
+    /// The phone's service, as it was when it last ran.
+    fn service(&self, dir: &Path) -> HouseholdService {
+        let service = HouseholdService::open(dir);
+        let mut inner = lock(&service.inner);
+        inner.saved = Saved {
+            mac: Some("mac_1".into()),
+            was: None,
+            household: self.kept.clone(),
+        };
+        service.save(&inner.saved);
+        drop(inner);
+        service
+    }
+}
+
+/// my-mac is stolen and answers everything as before. The phone starts, and
+/// my-laptop, which is awake, knows of the move: the phone asks it before it
+/// says or sends anything to my-mac, and sends my-mac nothing at all.
+#[test]
+fn a_look_that_is_due_comes_before_anything_goes_to_the_mac() {
+    let story = story();
+    let clock = SystemClock::new();
+    let start = Instant::now();
+    for full in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let service = story.service(dir.path());
+        let mut mac = FakeMac::new(true);
+        // Before the move: the look has no news, and my-mac gets its part.
+        let asked = std::cell::Cell::new(0);
+        let mut ask = |_: &relink::Place, body: &[u8]| {
+            asked.set(asked.get() + 1);
+            story.answers(body)
+        };
+        if full {
+            let before = service.prepare(&mut mac, me(), full, start, &clock, &mut ask);
+            assert!(before.linked.is_none() && before.may_send, "{before:?}");
+            assert_eq!((asked.get(), mac.exchanges), (1, 1));
+            // Not due again: a run right after asks nobody.
+            service.prepare(&mut mac, me(), full, start, &clock, &mut ask);
+            assert_eq!((asked.get(), mac.exchanges), (1, 2));
+        }
+    }
+    story.moves();
+    for full in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let service = story.service(dir.path());
+        let mut mac = FakeMac::new(true);
+        let mut ask = |_: &relink::Place, body: &[u8]| story.answers(body);
+        let done = service.prepare(&mut mac, me(), full, start, &clock, &mut ask);
+        assert!(done.linked.is_some(), "it found my-laptop");
+        assert!(!done.may_send, "nothing goes to my-mac");
+        assert_eq!((mac.hellos, mac.exchanges), (0, 0), "not even a word");
+        // Also once the new pairing is kept, in what is left of this run.
+        service.relinked();
+        assert!(!done.may_send);
+    }
+}
+
+/// my-mac is stolen; its person made my-laptop first and kept this phone.
+/// The phone finds my-laptop by itself, sends my-mac nothing more, and
+/// finishes the pairing also when the app stopped in between.
+#[test]
+fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
+    let story = story();
+    let clock = SystemClock::new();
+    let (laptop_id, phone_id) = (story.laptop_id.clone(), story.phone_id.clone());
 
     let dir = tempfile::tempdir().unwrap();
-    let service = HouseholdService::open(dir.path());
-    lock(&service.inner).saved = Saved {
-        mac: Some("mac_1".into()),
-        was: None,
-        household: kept,
-    };
+    let service = story.service(dir.path());
     let start = Instant::now();
     let asked = std::cell::Cell::new(0);
     let mut ask = |_: &relink::Place, body: &[u8]| {
         asked.set(asked.get() + 1);
-        let now = ro_sync::auth::now_unix();
-        relink::answer(&laptop, body, now, &mut |_, _, _| true)
-            .unwrap()
-            .ok_or(SyncError::Unauthorized)
+        story.answers(body)
     };
     // Before the move my-laptop has no news; it is asked every ten minutes,
     // and every minute while my-mac refuses the household.
-    assert!(service
-        .look("mac_1", false, start, &clock, &mut ask)
-        .is_none());
-    assert!(service
-        .look("mac_1", false, start, &clock, &mut ask)
-        .is_none());
+    assert!(service.look("mac_1", start, &clock, &mut ask).is_none());
+    assert!(service.look("mac_1", start, &clock, &mut ask).is_none());
     assert_eq!(asked.get(), 1);
     lock(&service.inner).proof = Some(("mac_1".into(), Proof::Refused));
     for (after, asks) in [(59, 1), (60, 2), (61, 2)] {
         let at = start + Duration::from_secs(after);
-        assert!(service.look("mac_1", false, at, &clock, &mut ask).is_none());
+        assert!(service.look("mac_1", at, &clock, &mut ask).is_none());
         assert_eq!(asked.get(), asks, "{after}");
     }
     lock(&service.inner).proof = None;
     assert!(!service.cut_off("mac_1") && service.moved().is_none());
 
-    let me = Me {
-        name: "my-laptop".into(),
-        kind: "mac".into(),
-        listen: Some(vec!["100.64.0.2".into()]),
-    };
-    let both = [mac.id().to_string(), phone_id.to_string()];
-    let keep = &both[1..];
-    let done = first::become_first(&laptop, &NoKeeper, &me, &typed, (keep, keep), &clock).unwrap();
-    assert!(matches!(done, first::Moved::Done { .. }), "{done:?}");
-    assert!(first::found(&laptop, &NoKeeper).is_ok_and(|made| !made));
+    story.moves();
+    assert!(first::found(&story.laptop, &NoKeeper).is_ok_and(|made| !made));
 
     let later = start + LOOK_AGAIN + LOOK_EVERY;
     let link = service
-        .look("mac_1", false, later, &clock, &mut ask)
+        .look("mac_1", later, &clock, &mut ask)
         .expect("kept");
     assert_eq!(link.ips[0].to_string(), "100.64.0.2");
     assert!(service.moved().is_none(), "it is paired with the first one");
@@ -427,7 +515,7 @@ fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
     let service = HouseholdService::open(dir.path());
     lock(&service.inner).looked = Some(later);
     let again = service
-        .look("mac_1", true, later, &clock, &mut ask)
+        .look("mac_1", later, &clock, &mut ask)
         .expect("asked again");
     service.relinked();
     assert!(!service.cut_off(&again.mac_id));
@@ -465,7 +553,7 @@ fn record_of(writer: usize, n: usize, bytes: usize) -> serde_json::Value {
 #[test]
 fn a_household_at_every_limit_fits_the_file() {
     use ro_sync::household::hushall::{
-        self, MAX_BYTES_PER_HEAVY_WRITER, MAX_BYTES_PER_WRITER, MAX_HEAVY, MAX_HOLDS,
+        MAX_BYTES_PER_HEAVY_WRITER, MAX_BYTES_PER_WRITER, MAX_HEAVY, MAX_HOLDS,
         MAX_HOUSEHOLD_BYTES, MAX_ID_CHARS, MAX_LEDGER_BYTES, MAX_LEDGER_RECORDS, MAX_MEMBERS,
         MAX_PEER_BYTES, MAX_PER_HEAVY_WRITER,
     };

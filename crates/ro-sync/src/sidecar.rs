@@ -1829,27 +1829,6 @@ impl Sidecar {
         Ok(())
     }
 
-    /// Keeps a move this computer made as the first one, in one transaction:
-    /// `root` names it and the new owner key, `waits` is that key's public
-    /// half, whose code the person has to save, and the records are those the
-    /// move keeps and forgets. The key before it is to go from the secret
-    /// store.
-    pub(crate) fn take_move(
-        &self,
-        root: &hushall::Root,
-        waits: &str,
-        keep: &[hushall::Record],
-        forget: &[(hushall::Key, hushall::DeviceId)],
-    ) -> Result<(), SidecarError> {
-        let transaction = self.conn.unchecked_transaction()?;
-        put_root(&transaction, root)?;
-        note_code(&transaction, Some(waits))?;
-        put_records(&transaction, keep)?;
-        drop_records(&transaction, forget)?;
-        transaction.commit()?;
-        Ok(())
-    }
-
     /// The other branches of the group this computer heard of, as JSON.
     pub(crate) fn rivals(&self) -> Result<Option<String>, SidecarError> {
         self.meta(RIVALS_KEY)

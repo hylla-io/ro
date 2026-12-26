@@ -28,7 +28,7 @@
 //! this device did not know of ([`Search`]): a stolen one answers here that it
 //! is still first, and goes on saying so.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -53,12 +53,20 @@ pub const MAX_LISTEN: usize = 8;
 /// How often a device whose own computer answers still asks the others
 /// whether it is still the first one.
 pub const LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
-/// How long one look asks at most, but for the answer it waits for when the
-/// time is up: computers that never answer hold it up no longer.
-pub const LOOK_FOR: Duration = Duration::from_secs(60);
-/// Computers known longest that get every other turn in a look, so that many
-/// new ones cannot crowd them out.
+/// How long one look puts questions to the computers known here for longer
+/// than a week.
+pub const LOOK_AT_KNOWN: Duration = Duration::from_secs(60);
+/// How long one look puts questions at most, the last one's answer aside
+/// ([`crate::client::QUESTION_FOR`]): so the others always have half of it,
+/// however slowly the known ones answer.
+pub const LOOK_FOR: Duration = Duration::from_secs(120);
+/// Computers of the others asked in one look at most.
+pub const MAX_SAMPLED: usize = 24;
+/// Places kept through a move of computers known longest ([`Places`]).
 const KNOWN_LONGEST: usize = 16;
+/// A second question to one computer, by its clock, only when the first was
+/// answered this soon: one that lies about its clock costs no more time.
+const ASK_AGAIN_WITHIN: Duration = Duration::from_secs(2);
 
 /// Where one computer was last known to listen.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +88,14 @@ pub struct Place {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Places(pub BTreeMap<String, Place>);
+
+/// Whether this device has known `place` for a week. One with no time was
+/// known before times were kept.
+fn known_for_long(place: &Place, now: i64) -> bool {
+    place
+        .since
+        .is_none_or(|since| now.saturating_sub(since) >= super::known::NEW_FOR_SECS)
+}
 
 impl Places {
     /// The computers of `household` that say where they listen, but for
@@ -105,11 +121,7 @@ impl Places {
             let mut longest: Vec<(Option<i64>, String)> = places
                 .0
                 .iter()
-                .filter(|(_, place)| {
-                    place
-                        .since
-                        .is_none_or(|since| now.saturating_sub(since) >= super::known::NEW_FOR_SECS)
-                })
+                .filter(|(_, place)| known_for_long(place, now))
                 .map(|(text, place)| (place.since, text.clone()))
                 .collect();
             longest.sort();
@@ -411,25 +423,47 @@ const MAX_ASKERS: usize = 1024;
 
 /// How often each asker asked lately: by the address it asks from, before
 /// anything is read, and by its key once it proved it.
+///
+/// Its size is bounded, and a full one refuses nobody: the asker that has been
+/// quiet longest is forgotten for a new one. So many askers together shut no
+/// other out; one that is forgotten may only ask afresh.
 #[derive(Debug, Default)]
-pub struct AskLimit(HashMap<String, (i64, u32)>);
+pub struct AskLimit {
+    askers: HashMap<String, Asker>,
+    /// Questions counted, which orders the askers by their last one.
+    turn: u64,
+}
+
+#[derive(Debug)]
+struct Asker {
+    /// When its minute began, in Unix seconds.
+    since: i64,
+    asked: u32,
+    /// The turn of its last question.
+    last: u64,
+}
 
 impl AskLimit {
     /// Whether `who` may ask at `now` (Unix seconds); counts the question.
     pub fn admit(&mut self, who: &str, now: i64) -> bool {
-        let over = |since: i64| now.saturating_sub(since) >= 60 || now < since;
-        if self.0.len() >= MAX_ASKERS && !self.0.contains_key(who) {
-            self.0.retain(|_, (since, _)| !over(*since));
-            if self.0.len() >= MAX_ASKERS {
-                return false;
+        self.turn += 1;
+        if self.askers.len() >= MAX_ASKERS && !self.askers.contains_key(who) {
+            let idle = self.askers.iter().min_by_key(|(_, asker)| asker.last);
+            if let Some(idle) = idle.map(|(who, _)| who.clone()) {
+                self.askers.remove(&idle);
             }
         }
-        let (since, asked) = self.0.entry(who.to_owned()).or_insert((now, 0));
-        if over(*since) {
-            (*since, *asked) = (now, 0);
+        let asker = self.askers.entry(who.to_owned()).or_insert(Asker {
+            since: now,
+            asked: 0,
+            last: 0,
+        });
+        if now.saturating_sub(asker.since) >= 60 || now < asker.since {
+            (asker.since, asker.asked) = (now, 0);
         }
-        *asked = asked.saturating_add(1);
-        *asked <= MAX_ASKS_A_MINUTE
+        asker.last = self.turn;
+        asker.asked = asker.asked.saturating_add(1);
+        asker.asked <= MAX_ASKS_A_MINUTE
     }
 }
 
@@ -538,6 +572,7 @@ pub fn ask(
 ) -> Option<Heard> {
     let root = household.trust().root.as_ref()?;
     let mut offset = 0;
+    let began = clock.mono();
     for _ in 0..2 {
         let agreement = Agreement::new().ok()?;
         let at = clock_secs(clock).saturating_add(offset);
@@ -571,6 +606,9 @@ pub fn ask(
         }
         // Asked by a clock too far off: it says its time, and is asked again.
         if !crate::auth::timestamp_fresh(at, reply.now) && offset == 0 {
+            if clock.mono().saturating_sub(began) > ASK_AGAIN_WITHIN {
+                return None;
+            }
             offset = reply.now.saturating_sub(clock_secs(clock));
             continue;
         }
@@ -604,64 +642,90 @@ pub fn ask(
     None
 }
 
-/// Computers asked in one look at most: a stolen first computer can add
-/// many that never answer.
-pub const MAX_ASKED: usize = 8;
+/// Whose turn it is among the computers one look cannot all ask: the look in
+/// which each was asked last. The caller keeps it from one look to the next,
+/// in memory alone.
+#[derive(Clone, Debug, Default)]
+pub struct Turns {
+    look: u64,
+    asked: HashMap<DeviceId, u64>,
+}
 
 /// One search for the group's first computer: whom to ask next, and when it
 /// is over.
 ///
+/// The computers known here for longer than a week go first, the one known
+/// longest before the others, for [`LOOK_AT_KNOWN`]: a stolen first computer
+/// can add many that answer slowly or never, and cannot make this device have
+/// known them longer. Then the rest, [`MAX_SAMPLED`] at most: those asked
+/// longest ago first ([`Turns`]), in an order drawn anew each time among
+/// equals. So each computer is asked again and again, whatever the others do:
+/// with N computers, at least once in N / 6 looks when every one takes all
+/// its time, and in N / [`MAX_SAMPLED`] when they answer within two seconds.
+///
 /// It is over when a first computer this device did not know of at the start
-/// answered, or everyone was asked, [`MAX_ASKED`] in all, or the time is up
+/// answered, or everyone whose turn it is was asked, or the time is up
 /// ([`LOOK_FOR`]). The one this device already believes is first does not end
 /// it: that one may be stolen, and its answer brings no news. The link such a
 /// one gives is taken only when the search ends without news.
-pub(crate) struct Search {
-    waiting: Vec<(DeviceId, Place)>,
-    asked: usize,
+pub(crate) struct Search<'a> {
+    /// Known for long, the one known longest first.
+    known: VecDeque<(DeviceId, Place)>,
+    others: Vec<(DeviceId, Place)>,
+    sampled: usize,
+    turns: &'a mut Turns,
+    known_until: Duration,
     until: Duration,
     news: bool,
     link: Option<(DeviceId, PairingLink, i64)>,
 }
 
-impl Search {
+impl<'a> Search<'a> {
     /// Over the computers of `places` but `called`, the one this device
-    /// calls and just heard: every other turn is one of those known longest,
-    /// each time in another order.
-    pub(crate) fn new(places: &Places, called: Option<&str>, clock: &dyn Clock) -> Self {
-        let mut computers: Vec<(Option<i64>, u64, DeviceId, Place)> = places
+    /// calls and just heard.
+    pub(crate) fn new(
+        places: &Places,
+        called: Option<&str>,
+        turns: &'a mut Turns,
+        clock: &dyn Clock,
+    ) -> Self {
+        let now = clock_secs(clock);
+        let computers: Vec<(DeviceId, Place)> = places
             .0
             .iter()
             .filter(|(text, _)| Some(text.as_str()) != called)
-            .filter_map(|(text, place)| {
-                let computer = DeviceId::new(text.as_str()).ok()?;
-                let turn = hushall_auth::random_bytes().map_or(0, u64::from_le_bytes);
-                Some((place.since, turn, computer, place.clone()))
-            })
+            .filter_map(|(text, place)| Some((DeviceId::new(text.as_str()).ok()?, place.clone())))
             .collect();
-        computers.sort_by_key(|(since, turn, ..)| (*since, *turn));
-        let mut newer = computers.split_off(computers.len().min(KNOWN_LONGEST));
-        computers.sort_by_key(|(_, turn, ..)| *turn);
-        newer.sort_by_key(|(_, turn, ..)| *turn);
-        let mut order = Vec::new();
-        let (mut longest, mut newer) = (computers.into_iter(), newer.into_iter());
-        loop {
-            let pair = [longest.next(), newer.next()];
-            if pair.iter().all(Option::is_none) {
-                break;
-            }
-            order.extend(pair.into_iter().flatten());
-        }
-        Self {
-            waiting: order
-                .into_iter()
-                .map(|(_, _, computer, place)| (computer, place))
-                .collect(),
-            asked: 0,
+        turns.look += 1;
+        turns
+            .asked
+            .retain(|computer, _| places.0.contains_key(computer.as_str()));
+        let (mut known, others): (Vec<_>, Vec<_>) = computers
+            .into_iter()
+            .partition(|(_, place)| known_for_long(place, now));
+        known.sort_by_key(|(_, place)| place.since);
+        let mut search = Self {
+            known: known.into(),
+            others: Vec::new(),
+            sampled: 0,
+            turns,
+            known_until: clock.mono().saturating_add(LOOK_AT_KNOWN),
             until: clock.mono().saturating_add(LOOK_FOR),
             news: false,
             link: None,
-        }
+        };
+        search.wait_in_turn(others);
+        search
+    }
+
+    /// Puts `more` among the others, all in the order of their turns.
+    fn wait_in_turn(&mut self, more: impl IntoIterator<Item = (DeviceId, Place)>) {
+        self.others.extend(more);
+        let asked = &self.turns.asked;
+        self.others.sort_by_cached_key(|(computer, _)| {
+            let draw = hushall_auth::random_bytes().map_or(0, u64::from_le_bytes);
+            (asked.get(computer).copied().unwrap_or(0), draw)
+        });
     }
 
     /// Whom to ask now, with `first` the first computer as known now: that
@@ -671,16 +735,30 @@ impl Search {
         first: Option<&DeviceId>,
         clock: &dyn Clock,
     ) -> Option<(DeviceId, Place)> {
-        if self.waiting.is_empty() || self.asked >= MAX_ASKED || clock.mono() >= self.until {
+        let now = clock.mono();
+        if now >= self.until {
             return None;
         }
-        self.asked += 1;
-        let at = self
-            .waiting
-            .iter()
-            .position(|(computer, _)| Some(computer) == first)
-            .unwrap_or(0);
-        Some(self.waiting.remove(at))
+        let is_first = |(computer, _): &(DeviceId, Place)| Some(computer) == first;
+        let next = if let Some(at) = self.known.iter().position(is_first) {
+            self.known.remove(at)
+        } else if let Some(at) = self.others.iter().position(is_first) {
+            Some(self.others.remove(at))
+        } else if now < self.known_until && !self.known.is_empty() {
+            self.known.pop_front()
+        } else {
+            // Those known for long that got no turn wait with the others.
+            if !self.known.is_empty() {
+                let left = std::mem::take(&mut self.known);
+                self.wait_in_turn(left);
+            }
+            self.sampled += 1;
+            (self.sampled <= MAX_SAMPLED && !self.others.is_empty()).then(|| self.others.remove(0))
+        };
+        if let Some((computer, _)) = &next {
+            self.turns.asked.insert(computer.clone(), self.turns.look);
+        }
+        next
     }
 
     /// Takes in that `computer` answered, with `news` when it brought a newer
@@ -701,7 +779,8 @@ impl Search {
             self.link = Some((computer.clone(), link, offset));
         }
         if self.news && is_first {
-            self.waiting.clear();
+            self.known.clear();
+            self.others.clear();
         }
     }
 
@@ -730,7 +809,7 @@ pub(crate) trait Seeker {
 pub(crate) fn search(
     seeker: &mut dyn Seeker,
     signer: &Signer,
-    mut search: Search,
+    mut search: Search<'_>,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Result<Option<(DeviceId, PairingLink, i64)>, HouseholdError> {
@@ -762,7 +841,8 @@ pub(crate) fn find(
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Option<Root> {
-    let mut search = Search::new(places, None, clock);
+    let mut turns = Turns::default();
+    let mut search = Search::new(places, None, &mut turns, clock);
     while let Some((computer, place)) = search.next(household.first(), clock) {
         let heard = ask(household, signer, &computer, &place, clock, send);
         let theirs = heard.and_then(|heard| heard.root.or(heard.rival));
@@ -821,6 +901,7 @@ impl Seeker for ThisComputer<'_> {
 /// and its new link. True when it linked anew.
 pub fn look(
     sidecar: &Sidecar,
+    turns: &mut Turns,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Result<bool, HouseholdError> {
@@ -841,7 +922,7 @@ pub fn look(
         now: clock_secs(clock),
     };
     // Asked with no gate held: a slow answer holds up nothing.
-    let asked = Search::new(&Places::read(sidecar), called.as_deref(), clock);
+    let asked = Search::new(&Places::read(sidecar), called.as_deref(), turns, clock);
     let Some((computer, link, offset_secs)) = search(&mut this, &signer, asked, clock, send)?
     else {
         return Ok(false);

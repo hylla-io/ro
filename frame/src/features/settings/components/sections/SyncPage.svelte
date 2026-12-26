@@ -152,12 +152,6 @@
     (newCodeButton ?? noDevices)?.focus();
   }
 
-  /** The dialog before it closes first, and gives focus back to the page. */
-  async function showCode() {
-    await tick();
-    showingCode = true;
-  }
-
   async function setEnabled(enabled: boolean) {
     switching = true;
     const at = ++epoch;
@@ -880,7 +874,18 @@
     onchange={() => void read()}
   />
   <JoinDialog bind:open={joining} onjoined={() => void read()} />
-  <NewCodeDialog bind:open={makingCode} held={status.code_unsaved} onmade={() => void showCode()} />
+  <NewCodeDialog
+    bind:open={
+      () => makingCode,
+      (open) => {
+        if (open === makingCode) return;
+        makingCode = open;
+        if (!open) void settle();
+      }
+    }
+    held={status.code_unsaved}
+    onmade={() => notices.show(m.sync_recovery_new_done())}
+  />
   <FirstComputerDialog
     bind:open={
       () => becomingFirst,
@@ -891,7 +896,6 @@
       }
     }
     onmoved={() => void read()}
-    onshowcode={() => void showCode()}
   />
   <SplitDialog
     text={splitText ?? ""}

@@ -44,6 +44,12 @@ const MAX_LINK_IPS: usize = 8;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a read or write may stall.
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a computer asked who is first may take to answer once it is
+/// reached.
+const ANSWER_WAIT: Duration = Duration::from_secs(5);
+/// How long one such question may take in all, whatever many addresses the
+/// computer says it has ([`ask_unlinked`]).
+pub const QUESTION_FOR: Duration = Duration::from_secs(8);
 /// How long one whole request and reply may take.
 const EXCHANGE_DEADLINE: Duration = Duration::from_secs(60);
 /// Exchanges one sync run makes at most; the next run goes on from there.
@@ -395,26 +401,39 @@ pub fn hello(link: &PairingLink) -> Result<Hello, SyncError> {
 
 /// Sends `body` to where `link` leads with no signature of a link: for a
 /// question that proves itself. The answer proves itself too, and the caller
-/// checks it.
+/// checks it. It ends within [`QUESTION_FOR`]: the one asked may be a thief's,
+/// and others wait for their turn.
 pub(crate) fn ask_unlinked(
     link: &PairingLink,
     path: &str,
     body: &[u8],
 ) -> Result<Vec<u8>, SyncError> {
-    let stream = Connection::new(link).connect()?;
+    ask_within(link, path, body, (QUESTION_FOR, ANSWER_WAIT))
+}
+
+/// [`ask_unlinked`], within `whole`, and `answer` once it is reached.
+fn ask_within(
+    link: &PairingLink,
+    path: &str,
+    body: &[u8],
+    (whole, answer): (Duration, Duration),
+) -> Result<Vec<u8>, SyncError> {
+    let until = Instant::now() + whole;
+    let stream = Connection::new(link).connect(Some(until))?;
     let host = stream
         .peer_addr()
         .map(|addr| addr.to_string())
         .unwrap_or_default();
-    let deadline = Instant::now() + IO_TIMEOUT;
+    let deadline = until.min(Instant::now() + answer);
+    let wait = left(deadline).ok_or(SyncError::Unreachable)?;
     stream
-        .set_read_timeout(Some(IO_TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
+        .set_read_timeout(Some(wait))
+        .and_then(|()| stream.set_write_timeout(Some(wait)))
         .map_err(|_| SyncError::Unreachable)?;
     let mut writer = &stream;
     http::write_request(&mut writer, "POST", path, &host, &[], body)
         .map_err(|_| SyncError::Unreachable)?;
-    let mut reader = BufReader::new(http::DeadlineStream::new(&stream, deadline, IO_TIMEOUT));
+    let mut reader = BufReader::new(http::DeadlineStream::new(&stream, deadline, wait));
     match read_reply(&mut reader, deadline)? {
         (200, _, reply) => Ok(reply),
         (401, _, _) => Err(SyncError::Unauthorized),
@@ -751,6 +770,36 @@ pub(crate) struct Connection<'a> {
     clock_answers: bool,
 }
 
+/// The time left until `until`; None when there is none.
+fn left(until: Instant) -> Option<Duration> {
+    Some(until.saturating_duration_since(Instant::now())).filter(|left| !left.is_zero())
+}
+
+fn addresses_of(named: &(String, u16)) -> Vec<SocketAddr> {
+    named
+        .to_socket_addrs()
+        .map(tailnet::tailnet_addrs)
+        .unwrap_or_default()
+}
+
+/// [`addresses_of`], waited for until `until`: the system gives no way to
+/// stop a lookup, so a slow one ends by itself on a thread of its own.
+fn addresses_by(named: (String, u16), until: Instant) -> Vec<SocketAddr> {
+    let Some(wait) = left(until) else {
+        return Vec::new();
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("ro-lookup".into())
+        .spawn(move || {
+            let _ = tx.send(addresses_of(&named));
+        });
+    if spawned.is_err() {
+        return Vec::new();
+    }
+    rx.recv_timeout(wait).unwrap_or_default()
+}
+
 impl<'a> Connection<'a> {
     pub(crate) fn new(link: &'a PairingLink) -> Self {
         Self {
@@ -783,8 +832,9 @@ impl<'a> Connection<'a> {
 
     /// The address that answered last, then the stored addresses, as they
     /// need no name lookup, and only then the MagicDNS name. Only tailnet
-    /// (or loopback) addresses are ever dialled.
-    fn connect(&mut self) -> Result<TcpStream, SyncError> {
+    /// (or loopback) addresses are ever dialled. `until`: no address is tried
+    /// after it.
+    fn connect(&mut self, until: Option<Instant>) -> Result<TcpStream, SyncError> {
         let mut tried = HashSet::new();
         let stored = self.last_good.into_iter().chain(
             self.link
@@ -793,17 +843,18 @@ impl<'a> Connection<'a> {
                 .map(|ip| SocketAddr::new(*ip, self.link.port)),
         );
         for addr in stored {
-            if let Some(stream) = self.try_connect(addr, &mut tried) {
+            if let Some(stream) = self.try_connect(addr, &mut tried, until) {
                 return Ok(stream);
             }
         }
         if let Some(host) = self.link.host.as_deref() {
-            let resolved: Vec<SocketAddr> = (host, self.link.port)
-                .to_socket_addrs()
-                .map(tailnet::tailnet_addrs)
-                .unwrap_or_default();
+            let named = (host.to_owned(), self.link.port);
+            let resolved: Vec<SocketAddr> = match until {
+                None => addresses_of(&named),
+                Some(until) => addresses_by(named, until),
+            };
             for addr in resolved {
-                if let Some(stream) = self.try_connect(addr, &mut tried) {
+                if let Some(stream) = self.try_connect(addr, &mut tried, until) {
                     return Ok(stream);
                 }
             }
@@ -815,11 +866,16 @@ impl<'a> Connection<'a> {
         &mut self,
         addr: SocketAddr,
         tried: &mut HashSet<SocketAddr>,
+        until: Option<Instant>,
     ) -> Option<TcpStream> {
         if !allowed_ip(addr.ip()) || !tried.insert(addr) {
             return None;
         }
-        let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).ok()?;
+        let wait = match until {
+            None => CONNECT_TIMEOUT,
+            Some(until) => left(until)?.min(CONNECT_TIMEOUT),
+        };
+        let stream = TcpStream::connect_timeout(&addr, wait).ok()?;
         self.last_good = Some(addr);
         Some(stream)
     }
@@ -831,7 +887,7 @@ impl<'a> Connection<'a> {
         path: &str,
         body: &[u8],
     ) -> Result<Vec<u8>, SyncError> {
-        let stream = self.connect()?;
+        let stream = self.connect(None)?;
         let host = stream
             .peer_addr()
             .map(|addr| addr.to_string())
@@ -956,6 +1012,40 @@ mod tests {
     use ro_core::ids::LoginSetId;
     use ro_core::ports::store::ImportedVisit;
     use std::collections::BTreeSet;
+
+    /// A thief's computer takes the question and never ends its answer: with
+    /// no word at all, or with a byte now and then. The one who asks goes on
+    /// to the next computer when its time is up.
+    #[test]
+    fn a_question_ends_in_its_time_whatever_the_other_side_does() {
+        use std::io::Write as _;
+
+        for drips in [false, true] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = listener.local_addr().unwrap();
+            let link = PairingLink::new(
+                "m".into(),
+                "d".into(),
+                None,
+                vec![at.ip()],
+                at.port(),
+                &[0; SECRET_BYTES],
+            )
+            .unwrap();
+            let thief = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                while drips && stream.write_all(b"H").is_ok() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                stream
+            });
+            let began = Instant::now();
+            let times = (Duration::from_millis(400), Duration::from_millis(200));
+            assert!(ask_within(&link, "/", b"{}", times).is_err());
+            assert!(began.elapsed() < Duration::from_secs(5), "drips: {drips}");
+            drop(thief.join().unwrap());
+        }
+    }
 
     /// Calls the hub in process, as the server would after checking the
     /// signature.

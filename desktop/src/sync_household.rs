@@ -130,8 +130,9 @@ pub(crate) fn start() {
         .name("ro-household".into())
         .spawn(|| {
             let mut looked = None;
+            let mut turns = relink::Turns::default();
             loop {
-                exchange_now(&mut looked);
+                exchange_now(&mut looked, &mut turns);
                 wait(household::EXCHANGE_EVERY);
             }
         });
@@ -162,7 +163,7 @@ fn wait(timeout: std::time::Duration) {
     *woken = false;
 }
 
-fn exchange_now(looked: &mut Option<std::time::Instant>) {
+fn exchange_now(looked: &mut Option<std::time::Instant>, turns: &mut relink::Turns) {
     let Some(sidecar) = sync_settings::sidecar() else {
         return;
     };
@@ -177,7 +178,7 @@ fn exchange_now(looked: &mut Option<std::time::Instant>) {
     let due = looked.is_none_or(|at| at.elapsed() >= relink::LOOK_EVERY);
     if due || relink::must_look(&sidecar).unwrap_or(false) {
         *looked = Some(std::time::Instant::now());
-        if relink::look(&sidecar, &clock, &mut relink::send).unwrap_or(false) {
+        if relink::look(&sidecar, turns, &clock, &mut relink::send).unwrap_or(false) {
             // Linked to the new first computer: sync with it now.
             let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
         }

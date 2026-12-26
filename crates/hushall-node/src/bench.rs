@@ -1062,7 +1062,7 @@ fn code_moves_the_group(b: &mut Bench<'_>) -> Result<(), String> {
     let code = recovery_code(&b.code);
     let wrong = recovery_code(&RecordKey::generate().map_err(|e| e.to_string())?);
     let next = RecordKey::generate().map_err(|e| e.to_string())?;
-    let asked = |code: &str| json!({ "code": code, "next": PublicKey::of(&next), "keep": [late], "out": [studio, fast] });
+    let asked = |code: &str| json!({ "code": code, "next": recovery_code(&next).as_str(), "keep": [late], "out": [studio, fast] });
     let before = b.membership("air")?;
     let refused = b.control("air", "/control/become-first", &asked(&wrong));
     check(refused.is_err(), || {
@@ -1076,7 +1076,7 @@ fn code_moves_the_group(b: &mut Bench<'_>) -> Result<(), String> {
     // nothing on Late once it heard.
     let after = RecordKey::generate().map_err(|e| e.to_string())?;
     let again = json!({
-        "code": code.as_str(), "next": PublicKey::of(&after), "keep": [], "out": [],
+        "code": code.as_str(), "next": recovery_code(&after).as_str(), "keep": [], "out": [],
     });
     let used = b.control("air", "/control/become-first", &again);
     check(used.is_err(), || format!("a code opened twice: {used:?}"))?;

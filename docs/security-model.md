@@ -1398,9 +1398,12 @@ an introduction), and a 401 comes before any state is touched.
 - *The recovery code says which computer is first.* A group has one owner: an Ed25519 key
   whose 32-byte seed is the recovery code (56 letters and digits in groups of four, with a
   checksum of 24 bits, so a slip is told from a wrong code). The founding computer is first
-  until a *move* names another: the group's id, who is first, the owner key from then on
-  and a number, signed by the owner key of now. The founding pair and the chain of moves
-  are one object (`hushall::Root`, at most 64 moves, about 16 KiB) that proves itself, so
+  until a *move* names another: who is first, the owner key from then on and a number. Two
+  keys sign a move, the owner key of now and the next one, so nobody can name a key they do
+  not hold. Both signatures cover the group's id, the number, who is first, both keys and
+  the hash of the move before it (for the first move: the group's id, a hash of the
+  founding pair), so a move fits one chain at one place. The founding pair and the chain of moves
+  are one object (`hushall::Root`, at most 64 moves, about 22 KiB) that proves itself, so
   it does not matter who passes it on, and no device but the holder of the code can add to
   it. It travels first in every exchange. Every move names a new owner key: the code typed
   for it is used up, and works nowhere once the move arrived. Each number is exactly one
@@ -1410,14 +1413,17 @@ an introduction), and a 401 comes before any state is touched.
   Start over is left.
 - *Two first computers.* One case has no winner: one code signs two different moves of the
   same number. Only someone who holds a code while it is the current one can do that: the
-  person, or whoever saw or stole that code before it was used. A code that a device already
-  knows to be replaced changes nothing on that device. Then each device keeps the move it
-  heard first, and the two sides refuse each other's exchange. A device that hears of the
+  person, or whoever saw or stole that code, before it was used or after. Then each device
+  keeps the move it heard first, and the two sides refuse each other's exchange. A device that hears of the
   other branch says so: "Two computers say they are first: my-mac and my-laptop. Type your
-  current recovery code to choose." The current code of one branch proves that its holder
-  owns that branch, and the device goes by it from then on. It signs nothing and adds
-  nothing. A phone does the same; it never becomes first. So a thief who used the code first
-  is left behind on each device where the person types the newer code they hold. It does not
+  current recovery code to choose." The key of each code signed the move that made it the
+  current one, so one code is the current code of one branch at most. The device goes by
+  the branch whose current code is typed, if it knows that branch or a computer that is
+  awake tells of it. A code that the device knows to be used up chooses nothing: it reads
+  "You made a newer code since. Use the newer one." Typing a code signs nothing and adds
+  nothing. A phone does the same; it never becomes first. So a thief who used an old code
+  is left behind on a device once the person typed their own current code there, and a
+  computer that has their branch answered. It does not
   help when the thief holds the newest code of the only branch: then Start over is the way.
   After a move only what the new first computer writes about who belongs counts. It signs
   an admission for each device its person ticked and a removal for the others and for the
@@ -1430,17 +1436,20 @@ an introduction), and a 401 comes before any state is touched.
   keeps the seed in the login Keychain until its person presses "I saved it"; then the
   entry is deleted, and no copy is left. If the Keychain refuses, no group is made, or the
   code still shows. It is never in the sync file, a log or a message. A code typed to make
-  a computer first, or to make a new code, is held in memory for that act. "Make a new
-  code" hands the group to a new key at once on the first computer, and on every other
-  device when it hears of it. On the current first computer it needs no typing while the
-  code waits to be saved; else the current code is typed. A move by the code makes the next
-  code in the same step and keeps it in the Keychain of the new first computer until "I
-  saved it". A computer drops a code it still holds as soon as it hears that another
+  a computer first, or to make a new code, is held in memory for that act. "Make this the
+  first computer" and "Make a new code" both show the new code first. Nothing is signed
+  then: the new code is in ro's memory only, never in the Keychain, and Cancel or a crash
+  leaves the group and the old code as they were. When the person presses "I saved it", the
+  move is signed with both keys and ro lets go of the new one. The new code counts at once
+  on this computer, and on every other device when it hears of it. "Make a new code" needs
+  no typing while the first computer still holds the code; else the current code is typed.
+  A computer drops a code it still holds as soon as it hears that another
   computer is first or that the code was replaced. Copy puts the code on this Mac's
   clipboard only (Universal Clipboard does not carry it), marks it as a secret
   (`org.nspasteboard.ConcealedType`), and clears it after two minutes or when ro quits,
-  unless something else was copied. Until then any app on that Mac can read it. After you
-  move, save the new code.
+  unless something else was copied. Time asleep counts: a Mac that slept past the two
+  minutes clears it within seconds of waking. If ro crashes or is forced to quit, it cannot
+  clear it: copy something else. Until it is cleared any app on that Mac can read it.
 - *Which devices stay.* On a move the person ticks each device that stays. The list says
   since when this computer knows each one, by its own clock; that time is never sent. A
   stolen first computer could have added devices, so one first seen in the last seven days,
@@ -1448,8 +1457,12 @@ an introduction), and a 401 comes before any state is touched.
   it. Devices linked to this computer only are listed too. Each device that is not ticked is
   out: the group's by a signed removal, one linked here only by dropping its link. A thief
   who added a device more than a week before, under a name of its own, is not flagged: the
-  person must know their devices. If your first computer is stolen, also remove it from your
-  Tailscale network.
+  person must know their devices.
+- *If your first computer is stolen:*
+  1. Remove it from your Tailscale network. It can then reach none of your devices.
+  2. On another Mac of the group, use "Make this the first computer" with the recovery
+     code. Tick only devices you know, and save the new code.
+  3. Check on each device that it names the new Mac as your first computer.
 - *After the first computer changed, nobody links again.* A kept device holds a link to the
   old first computer only. It keeps where each computer of the group said it listens
   (`device/<id>/listen`, tailnet addresses and a MagicDNS name), and asks them who is
@@ -1459,26 +1472,42 @@ an introduction), and a 401 comes before any state is touched.
   fresh X25519 half, the time and a nonce, is refused when it is older than the usual
   window or seen before, and the answer is signed over that nonce. These questions have a
   replay memory of their own, and a limit of 20 a minute for each asking address and each
-  asker; the asker is checked before the household is read. When the answering
+  asker, kept for 1024 of them. When there is no room, the one quiet longest is forgotten, so
+  many askers shut nobody out. The asker is checked before the household is read. When the answering
   computer is the first one and its person kept the asker, the two make a new link secret
   from both halves (HKDF-SHA256 over the whole exchange). No secret the old first computer
   ever made or saw is used. A stranger that knows a group's id learns the chain of moves
   (ids and keys: who is first, and who was) and nothing else. Names and addresses go only
   to a device the group admitted at some time, also one it removed since.
   A device does not stop at the first answer that repeats what it holds. It asks the others
-  too, at most eight computers and sixty seconds in one look, and stops when the first
-  computer of a newer chain answered or all were asked. A computer it has known for long
-  keeps its place when new ones come. So a stolen first computer that answers honestly with
-  its old word, or adds many computers, does not hide a move.
+  too, and stops when the first computer of a newer chain answered or its time is up. One
+  look asks the first computer it was told of, then every computer it has known for seven
+  days or more, the one known longest first, for sixty seconds at most. Then it asks the
+  rest, at most 24 of them, until 120 seconds have passed since the look began: first those
+  whose last turn is longest ago, and among equals in an order drawn anew. One question
+  takes eight seconds at most (two to connect to each address, five for the answer), and a
+  second one, to a computer whose clock is off, comes only when the first was answered
+  within two seconds. So a stolen first computer that answers with its old word does not
+  hide a move, and one that adds many computers can slow the news down but not stop it. An
+  honest computer known for seven days is asked in the first look when at most four
+  others are known longer, however slowly they answer. With 240 added computers in the group, one known for
+  less time is asked within 21 looks, about three and a half hours, even when none of the
+  240 ever answers, and within 11 looks when each takes two seconds. If the 240 were added
+  more than seven days before and none answers, it takes 41 looks at most, about seven
+  hours. A phone looks only while ro is open, so there it takes longer. The computers that
+  were added show in the list of devices.
 - *A first computer proves itself first.* A member sends rooms, tabs and history only to a
   computer that is first as far as it knows and whose last household exchange was good. A
-  phone runs that exchange before anything else. If that computer answers but does not take
+  phone looks for the first computer before anything else when a look is due, then runs that
+  exchange, and only then sends the rest. If that computer answers but does not take
   part, the phone says "my-mac did not prove that it is still your first computer. This
   iPhone sends it no history, tabs or rooms until it does.", and looks for the first
   computer each minute. A computer that knows of a move sends the old first computer
-  nothing but the move itself. While no other computer of the group can be reached, a
-  stolen first computer that answers everything as before looks like the first one: it goes
-  on getting what your devices send until one of them hears of the move.
+  nothing but the move itself. A stolen first computer that answers everything as before
+  looks like the first one. It goes on getting what a device sends until that device hears
+  of the move: at its next look, within ten minutes while ro is open, when a computer that
+  knows is awake and asked in that look, and later when none is. An answer that is signed but
+  cannot be read counts as not taking part, and rooms stop.
 - *Every record has one writer.* Every record names in its key the one device that may
   write it, or it is the first computer's. The first computer may also remove what
   another device made; no other device can write or change it.
@@ -1680,7 +1709,8 @@ an introduction), and a 401 comes before any state is touched.
   - *A stolen first computer whose person never pressed "I saved it"* still holds the code
     in its login Keychain. Someone who can unlock that Mac's Keychain can read it, and so
     move the group or make a new code first. If you did write the code down, use it as
-    above and then make a new one at once. If not, use Start over.
+    above before they do: that uses it up, and the new code is only yours. If not, use Start
+    over.
   - *A lost code* changes nothing while you have the first computer, except that it cannot
     make a new code either. Whoever finds the code can do nothing with it alone: it works
     only on a computer in your group. With a computer of your group and the code they can

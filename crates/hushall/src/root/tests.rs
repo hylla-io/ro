@@ -14,7 +14,7 @@ fn text(root: &Root) -> String {
 }
 
 fn moved(root: &Root, code: &str, first: &str, next: &str) -> Result<Root, NotMoved> {
-    root.move_to(&key(code), &id(first), &public(next))
+    root.move_to(&key(code), &id(first), &key(next))
 }
 
 /// `root` with a move more, signed by `code` as it says, whether it holds or
@@ -24,15 +24,46 @@ fn forced(
     code: &str,
     (n, first, owner, run): (u32, &str, &str, Option<&str>),
 ) -> Result<Root, BadRoot> {
+    with_step(
+        root,
+        step_of(
+            root,
+            code,
+            (&public(owner), owner),
+            (n, first, run),
+            root.tip,
+        ),
+    )
+}
+
+/// A move that names `owner` as the next key and is signed in its place by
+/// `holder`, whoever that is.
+fn step_of(
+    root: &Root,
+    code: &str,
+    (owner, holder): (&PublicKey, &str),
+    (n, first, run): (u32, &str, Option<&str>),
+    before: [u8; 32],
+) -> Move {
     let mut step = Move {
         n,
         first: id(first),
-        owner: public(owner),
+        owner: *owner,
         run: run.map(str::to_owned),
         sig: String::new(),
+        held: String::new(),
     };
-    let input = step.input(root.id(), &public(code));
-    step.sig = hushall_auth::b64(&key(code).sign(&input));
+    let place = Place {
+        household: root.id(),
+        before: &before,
+        signer: &public(code),
+    };
+    step.sig = hushall_auth::b64(&key(code).sign(&step.input(MOVE_LABEL, &place)));
+    step.held = hushall_auth::b64(&key(holder).sign(&step.input(HOLD_LABEL, &place)));
+    step
+}
+
+fn with_step(root: &Root, step: Move) -> Result<Root, BadRoot> {
     let mut parts = Parts::from(root.clone());
     parts.moves.push(step);
     Root::try_from(parts)
@@ -53,6 +84,86 @@ fn a_households_id_is_the_hash_of_its_founding() {
 }
 
 const KNOWN_ID: &str = "6b2OgYJ6PoBpIIC4Os3GJPfTvDIyvlfD9HLOacuoOqQ";
+
+/// A household with no moves, as build 0da746f16 wrote it, its id and its
+/// recovery code: groups of that build exist, and their people hold codes.
+const OLD_ROOT: &str = concat!(
+    r#"{"first":"OaHhaNb1TS66aCBwaZRAgx8TxxJRk3AQulRGLIuGSZ0","#,
+    r#""owner":"F-j4VKzrzj4vmOj3f_wmwoM0Bk9J-VZ7_kNgBKH9pQY"}"#
+);
+const OLD_ID: &str = "WJdq_uxQm7NtlLZ_-KTJprDs85hFCn9Asz3gJmHqEe0";
+const OLD_CODE: &str = "CFF9 2AR2 0R00 0000 0000 0000 0000 0000 0000 0000 0000 0000 B830 FRVV";
+
+#[test]
+fn a_household_of_the_build_before_loads_unchanged_and_its_code_moves_it() {
+    let root: Root = serde_json::from_str(OLD_ROOT).unwrap();
+    assert_eq!(text(&root), OLD_ROOT, "written back the same");
+    assert_eq!(root.id().to_string(), OLD_ID);
+    assert_eq!(root, founded());
+    let code = hushall_auth::key_of_code(OLD_CODE).unwrap();
+    assert_eq!(root.opens_with(&code), Ok(()));
+    let moved = root
+        .move_to(&code, &id("my-laptop"), &key("code 1"))
+        .unwrap();
+    assert_eq!(moved.first(), &id("my-laptop"));
+    assert_eq!(root.clone().learn(&moved), Learned::Newer);
+}
+
+/// A thief with a used code names the owner's key of now, which is in every
+/// chain and no secret, as the next one of a branch of their own. The owner's
+/// code would then open both branches.
+#[test]
+fn nobody_names_a_next_key_they_do_not_hold() {
+    let start = founded();
+    let mine = moved(&start, "code 0", FIRST, "code 1").unwrap();
+    let (now, tip) = (*mine.owner(), start.tip);
+    let theirs = |holder| {
+        let mut step = step_of(&start, "code 0", (&now, holder), (1, "thief", None), tip);
+        if holder == "nobody" {
+            step.held = String::new();
+        }
+        step
+    };
+    for holder in ["nobody", "thief", "code 0"] {
+        assert_eq!(
+            with_step(&start, theirs(holder)),
+            Err(BadRoot::BadMove),
+            "{holder}"
+        );
+    }
+    // Every signature the owner's key ever made is in the owner's own chain.
+    let mut copied = theirs("thief");
+    copied.held.clone_from(&mine.moves[0].held);
+    assert_eq!(with_step(&start, copied), Err(BadRoot::BadMove));
+    let next = moved(&mine, "code 1", "my-laptop", "code 2").unwrap();
+    let mut copied = theirs("thief");
+    copied.held.clone_from(&next.moves[1].sig);
+    assert_eq!(with_step(&start, copied), Err(BadRoot::BadMove));
+    // With the key itself it holds: the check is of the key alone.
+    assert!(with_step(&start, theirs("code 1")).is_ok());
+    // A move with no such signature, as a build before wrote it, reads no
+    // more.
+    let mut old = serde_json::to_value(&mine).unwrap();
+    old["moves"][0].as_object_mut().unwrap().remove("held");
+    assert!(serde_json::from_value::<Root>(old).is_err());
+}
+
+/// One key owns two branches, and signs one move. It fits the branch it was
+/// made for and no other, though the number and the keys are the same.
+#[test]
+fn a_move_fits_one_branch_at_one_place() {
+    let start = founded();
+    // The same new key on two branches: only its own holder can do that.
+    let one = moved(&start, "code 0", "my-laptop", "code 1").unwrap();
+    let other = moved(&start, "code 0", "my-mini", "code 1").unwrap();
+    let on = moved(&one, "code 1", "a", "code 2").unwrap();
+    let step = on.moves[1].clone();
+    assert!(with_step(&one, step.clone()).is_ok());
+    assert_eq!(with_step(&other, step.clone()), Err(BadRoot::BadMove));
+    assert_eq!(with_step(&start, step), Err(BadRoot::BadMove));
+    // The hash the first move names is the founding's.
+    assert_eq!(start.tip, *start.id().as_bytes());
+}
 
 #[test]
 fn a_move_names_the_first_computer_and_a_new_key_from_then_on() {
@@ -98,11 +209,7 @@ fn only_the_key_of_now_moves_the_household() {
         ),
         (
             "an id that is no key",
-            start.move_to(
-                &key("code 0"),
-                &DeviceId::new("x").unwrap(),
-                &public("code 1"),
-            ),
+            start.move_to(&key("code 0"), &DeviceId::new("x").unwrap(), &key("code 1")),
             NotMoved::NotAKey,
         ),
     ];
@@ -213,6 +320,10 @@ fn a_forged_root_does_not_read() {
         (
             "signature",
             Box::new(|v| v["moves"][1]["sig"] = v["moves"][0]["sig"].clone()),
+        ),
+        (
+            "signature of the next key",
+            Box::new(|v| v["moves"][1]["held"] = v["moves"][1]["sig"].clone()),
         ),
         (
             "order",

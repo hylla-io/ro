@@ -7,15 +7,19 @@
 //! ([`saved`]), and has no copy after. With the code, typed on any computer
 //! of the group, that computer becomes the first one ([`check_code`], then
 //! [`become_first`]): its person sees every device it knows, says which
-//! stay, and only then is anything signed. The same signed step makes a new
-//! code, which waits to be saved as the one before it did: a code is used
-//! once. The first computer also makes a new code alone, any time
-//! ([`new_code`]), with the code of now or the seed it still holds. The code
-//! before opens nothing from then on, on every device that heard of the new
-//! one. A computer that hears that another one is first drops the seed it
-//! still holds.
+//! stay, sees the new code ([`NextCode`]) and says they saved it, and only
+//! then is anything signed. A code is used once: the same signed step puts
+//! the new one in its place. The first computer also makes a new code alone,
+//! any time ([`new_code`]), with the code of now or the seed it still holds,
+//! and in the same order: shown, saved, signed. So a computer that breaks or
+//! is stolen in between leaves its person a code that works, the old one.
 //!
-//! A typed code is used in memory and kept nowhere. Nothing here logs one.
+//! The code before opens nothing from then on, on every device that heard of
+//! the new one. A computer that hears that another one is first drops the
+//! seed it still holds.
+//!
+//! A typed code, and one to come, are used in memory and kept nowhere.
+//! Nothing here logs one.
 
 use std::collections::BTreeSet;
 
@@ -85,6 +89,29 @@ fn new_owner(
     let seed = Zeroizing::new(crate::auth::b64(key.seed()));
     keeper.keep(&name, &seed)?;
     Ok((owner, name))
+}
+
+/// The code to come of a move or of a new code: in memory alone, never in the
+/// secret store and never in the sync file. Its person sees it first; it owns
+/// nothing until they say they saved it. Its seed is wiped with it.
+pub struct NextCode(RecordKey);
+
+impl NextCode {
+    pub fn new() -> Result<Self, HouseholdError> {
+        let key = RecordKey::generate().map_err(crate::sidecar::SidecarError::from)?;
+        Ok(Self(key))
+    }
+
+    /// The code, to show and to copy.
+    pub fn code(&self) -> Zeroizing<String> {
+        hushall::recovery_code(&self.0)
+    }
+}
+
+impl std::fmt::Debug for NextCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NextCode(..)")
+    }
 }
 
 /// Drops the seeds that are to go; one the secret store refuses to drop now
@@ -296,11 +323,11 @@ pub struct MovePlan {
 }
 
 impl MovePlan {
-    fn ids(&self) -> BTreeSet<&str> {
-        self.devices
-            .iter()
-            .map(|device| device.id.as_str())
-            .collect()
+    /// Whether these are the devices `shown`, and `keep` are some of them.
+    fn is_as_shown(&self, keep: &[String], shown: &[String]) -> bool {
+        let ids: BTreeSet<&str> = self.devices.iter().map(|d| d.id.as_str()).collect();
+        ids == shown.iter().map(String::as_str).collect()
+            && keep.iter().all(|device| ids.contains(device.as_str()))
     }
 }
 
@@ -493,11 +520,49 @@ pub fn check_code(
     })
 }
 
+/// Whether a move may be made as its person said, before they see the new
+/// code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MayMove {
+    Yes,
+    /// The devices are not the ones its person was shown: they are asked
+    /// again.
+    Changed(MovePlan),
+    /// The code does nothing here.
+    Refused(CodeRefusal),
+}
+
+/// Checks a move as [`become_first`] does, for the devices `keep` of those
+/// `shown`. Signs and keeps nothing.
+pub fn may_move(
+    sidecar: &Sidecar,
+    typed: &str,
+    (keep, shown): (&[String], &[String]),
+    now: i64,
+) -> Result<MayMove, HouseholdError> {
+    let opened = match opened_by(sidecar, typed)? {
+        Ok(opened) => opened,
+        Err(refusal) => return Ok(MayMove::Refused(refusal)),
+    };
+    let plan = plan(
+        sidecar,
+        &opened.household,
+        &opened.own,
+        &opened.old_first,
+        now,
+    )?;
+    Ok(if plan.is_as_shown(keep, shown) {
+        MayMove::Yes
+    } else {
+        MayMove::Changed(plan)
+    })
+}
+
 /// What [`become_first`] did.
 #[derive(Debug)]
 pub enum Moved {
-    /// This computer is the first one, and its new code waits to be saved
-    /// ([`code`]). The link it had to the computer that was, to tell it once
+    /// This computer is the first one, and the new code is the group's. The
+    /// link it had to the computer that was, to tell it once
     /// ([`super::relink::tell`]).
     Done { old_first: Option<Box<KeptLink>> },
     /// The devices are not the ones its person was shown: they are asked
@@ -508,17 +573,18 @@ pub enum Moved {
 }
 
 /// Makes this computer the first one of its group, as its person typed the
-/// code `typed`, was shown the devices `shown` and said that `keep` stay.
-/// Signed and kept in one step: who is first now, with a new owner key, so a
-/// new code; an admission of this computer and of each device that stays; and
-/// the removal of every other device shown and of the computer that was
-/// first. A device linked here that does not stay is refused at once, one
-/// that was linked here only too. An error means that nothing changed.
+/// code `typed`, was shown the devices `shown`, said that `keep` stay, and
+/// said that they saved `next`, the code to come. Signed and kept in one step:
+/// who is first now, with `next` as the owner key from then on; an admission
+/// of this computer and of each device that stays; and the removal of every
+/// other device shown and of the computer that was first. A device linked here that does not stay is refused at once, one
+/// that was linked here only too. The caller lets go of `next` after: no copy
+/// of it is kept here. An error means that nothing changed.
 pub fn become_first(
     sidecar: &Sidecar,
-    keeper: &dyn CodeKeeper,
     me: &Me,
     typed: &str,
+    next: &NextCode,
     (keep, shown): (&[String], &[String]),
     clock: &dyn Clock,
 ) -> Result<Moved, FirstError> {
@@ -534,11 +600,10 @@ pub fn become_first(
         Err(refusal) => return Ok(Moved::Refused(refusal)),
     };
     let plan = plan(sidecar, &household, &own, &old_first, clock_secs(clock))?;
-    let shown: BTreeSet<&str> = shown.iter().map(String::as_str).collect();
-    let keep: BTreeSet<&str> = keep.iter().map(String::as_str).collect();
-    if plan.ids() != shown || !keep.is_subset(&shown) {
+    if !plan.is_as_shown(keep, shown) {
         return Ok(Moved::Changed(plan));
     }
+    let keep: BTreeSet<&str> = keep.iter().map(String::as_str).collect();
     let corrected = Corrected::new(clock, correction_ms(sidecar)?);
     let (mut kept, mut out, mut labels) = (Vec::new(), vec![old_first.clone()], Vec::new());
     for device in household.devices() {
@@ -588,8 +653,7 @@ pub fn become_first(
         }
     }
     let links = sidecar.kept_links()?;
-    let (owner, waits) = new_owner(sidecar, keeper)?;
-    let root = match root.move_to(&key, &own, &owner) {
+    let root = match root.move_to(&key, &own, &next.0) {
         Ok(root) => root,
         Err(error) => return Ok(Moved::Refused(refusal(error))),
     };
@@ -605,7 +669,7 @@ pub fn become_first(
         }
     }
     done.kept.extend(super::tend(&mut member, &corrected, me));
-    sidecar.take_move(&root, &waits, &done.kept, &done.dropped)?;
+    sidecar.take_household(Some(&root), &done.kept, &done.dropped)?;
     settled(sidecar, &root)?;
     for device in unlinked {
         sidecar.revoke(&device)?;
@@ -631,16 +695,13 @@ fn settled(sidecar: &Sidecar, root: &Root) -> Result<(), HouseholdError> {
     rivals.keep(sidecar)
 }
 
-/// Makes a new code on the first computer, with the code of now as `typed`,
-/// or with the seed this computer still holds when none was typed. The new
-/// one waits to be saved; the old one opens nothing on any device that
-/// hears of it. Who belongs does not change. An error means nothing changed.
-pub fn new_code(
+/// The key that makes a new code on the first computer: the code of now as
+/// `typed`, or the seed this computer still holds when none was typed.
+fn renews(
     sidecar: &Sidecar,
     keeper: &dyn CodeKeeper,
     typed: Option<&str>,
-) -> Result<Result<(), CodeRefusal>, FirstError> {
-    let _alone = alone(sidecar);
+) -> Result<Result<(RecordKey, Root), CodeRefusal>, FirstError> {
     let Some(root) = sidecar.household_root()? else {
         return Ok(Err(CodeRefusal::NoGroup));
     };
@@ -658,16 +719,43 @@ pub fn new_code(
             None => return Ok(Err(CodeRefusal::Wrong)),
         },
     };
-    // The code of now is checked before a new one is made.
-    if let Err(error) = root.opens_with(&key) {
-        return Ok(Err(refusal(error)));
-    }
-    let (owner, waits) = new_owner(sidecar, keeper)?;
-    let root = match root.move_to(&key, &own, &owner) {
+    Ok(match root.opens_with(&key) {
+        Ok(()) => Ok((key, root)),
+        Err(error) => Err(refusal(error)),
+    })
+}
+
+/// Whether [`new_code`] would make a new code now, before its person sees it.
+/// Signs and keeps nothing.
+pub fn may_renew(
+    sidecar: &Sidecar,
+    keeper: &dyn CodeKeeper,
+    typed: Option<&str>,
+) -> Result<Result<(), CodeRefusal>, FirstError> {
+    Ok(renews(sidecar, keeper, typed)?.map(|_| ()))
+}
+
+/// Makes `next`, which its person said they saved, the group's code, on the
+/// first computer: with the code of now as `typed`, or with the seed this
+/// computer still holds when none was typed. The old one opens nothing on any
+/// device that hears of it, and no copy of either stays here. Who belongs
+/// does not change. An error means nothing changed.
+pub fn new_code(
+    sidecar: &Sidecar,
+    keeper: &dyn CodeKeeper,
+    typed: Option<&str>,
+    next: &NextCode,
+) -> Result<Result<(), CodeRefusal>, FirstError> {
+    let _alone = alone(sidecar);
+    let (key, root) = match renews(sidecar, keeper, typed)? {
+        Ok(opened) => opened,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let root = match root.move_to(&key, root.first(), &next.0) {
         Ok(root) => root,
         Err(error) => return Ok(Err(refusal(error))),
     };
-    sidecar.take_move(&root, &waits, &[], &[])?;
+    sidecar.take_household(Some(&root), &[], &[])?;
     if typed.is_some() {
         settled(sidecar, &root)?;
     }

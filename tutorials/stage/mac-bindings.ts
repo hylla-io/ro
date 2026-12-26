@@ -110,8 +110,11 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   syncCodeShow: group.syncCodeShow,
   syncCodeCopy: group.syncCodeCopy,
   syncCodeSaved: group.syncCodeSaved,
+  syncCodeNext: group.syncCodeNext,
   syncCodeNew: group.syncCodeNew,
+  syncNextForget: group.syncNextForget,
   syncFirstCheck: group.syncFirstCheck,
+  syncFirstNext: group.syncFirstNext,
   syncFirstConfirm: group.syncFirstConfirm,
   // With one computer, agent work by room shows nothing, in the room editor or in Settings
   // (desktop/src/sync_agent_work.rs).

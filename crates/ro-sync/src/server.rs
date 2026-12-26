@@ -2436,7 +2436,7 @@ mod tests {
             .move_to(
                 &hushall::testkit::owner(id("my-mac").as_str()),
                 &own,
-                &hushall::testkit::public("code 1"),
+                &hushall::testkit::key("code 1"),
             )
             .unwrap();
         sidecar.set_household_root(&moved).unwrap();

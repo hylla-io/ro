@@ -1095,13 +1095,14 @@ impl Inner {
                 #[derive(Deserialize)]
                 struct Move {
                     code: String,
-                    /// The owner key from now on.
-                    next: PublicKey,
+                    /// The code of the owner key from now on, which signs too.
+                    next: String,
                     keep: Vec<DeviceId>,
                     out: Vec<DeviceId>,
                 }
                 let told: Move = parse(body)?;
                 let code = key_of_code(&told.code).map_err(bad)?;
+                let next = key_of_code(&told.next).map_err(bad)?;
                 let clock = self.household_clock();
                 let me = self.me();
                 let mut member = lock(&self.member);
@@ -1111,7 +1112,7 @@ impl Inner {
                     .root
                     .as_ref()
                     .ok_or_else(|| fail("no household yet".into()))?
-                    .move_to(&code, &me, &told.next)
+                    .move_to(&code, &me, &next)
                     .map_err(|e| fail(e.to_string()))?;
                 let keep: Vec<(DeviceId, String)> = told
                     .keep

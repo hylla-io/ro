@@ -1,8 +1,7 @@
 /**
  * Tutorial: the recovery code. Two Macs of one group, both on ro's real Settings › Your devices: my-mac, the first
- * computer, where the code is shown and saved; and my-laptop, which becomes the first computer with it and makes a new
- * code. The stage
- * answers as desktop/src/sync_first.rs does (stage/mac-group.ts). The words follow frame/messages/en.json
+ * computer, where the code is shown and saved; and my-laptop, which shows a new code and then becomes the first computer
+ * with the old one. The stage answers as desktop/src/sync_first.rs does (stage/mac-group.ts). The words follow frame/messages/en.json
  * (sync_recovery_*, sync_move_*) and docs/sync.html. The code is made up: it opens nothing in ro.
  */
 import { tutorial } from "./kit/format.ts";
@@ -13,7 +12,6 @@ import { NEW_RECOVERY_CODE, RECOVERY_CODE } from "./stage/bus.ts";
 const FIRST = "On my-mac, your first computer";
 const codeDialog = (page: Page) => mac(page).getByRole("dialog", { name: "Your recovery code" });
 const moveDialog = (page: Page) => laptop(page).getByRole("dialog", { name: "Make this the first computer" });
-const newCodeDialog = (page: Page) => laptop(page).getByRole("dialog", { name: "Your recovery code" });
 
 export default tutorial({
   id: "recovery-code",
@@ -54,7 +52,7 @@ export default tutorial({
           say: "Write it down, or click Copy and paste it into your password manager on this Mac within two minutes.",
           do: async (page, kit) => {
             await kit.tap(codeDialog(page).getByRole("button", { name: "Copy", exact: true }));
-            await kit.see(codeDialog(page).getByText("Copied, for this Mac only. ro clears it from the clipboard in 2 min.", { exact: true }));
+            await kit.see(codeDialog(page).getByText(/^Copied, for this Mac only\. ro clears it from the clipboard in 2 min\., or copy something else to clear it sooner\./));
           },
         },
         { say: "Keep it where only you can read it, and where you can reach it without this Mac." },
@@ -76,7 +74,10 @@ export default tutorial({
     {
       beats: [
         {
-          say: "If you lose your first computer, or before you give it away, open ro on another Mac in your group.",
+          say: "If your first computer is stolen, first remove it from your Tailscale network.",
+        },
+        {
+          say: "Then, or when you lose it or give it away, open ro on another Mac in your group.",
           do: async (page) => showLaptop(page, { screen: "settings", section: "sync" }),
         },
         { say: "It must be a Mac: an iPhone or iPad cannot be the first computer." },
@@ -120,9 +121,26 @@ export default tutorial({
     {
       beats: [
         {
-          say: "Click Make this the first computer, and this Mac takes over.",
+          say: "Click Continue, and ro shows your new recovery code before anything changes.",
           do: async (page, kit) => {
-            await kit.tap(moveDialog(page).getByRole("button", { name: "Make this the first computer" }));
+            await kit.tap(moveDialog(page).getByRole("button", { name: "Continue" }));
+            const groups = moveDialog(page).getByRole("list", { name: "Recovery code" });
+            await kit.see(groups);
+            const shown = (await groups.getByRole("listitem").allInnerTexts()).map((text) => text.trim()).join(" ");
+            kit.check(shown === NEW_RECOVERY_CODE, "the code to come is not the new one");
+            await kit.see(moveDialog(page).getByText(/The move happens when you press I saved it\./));
+          },
+        },
+        { say: "Save it as you saved the first one, because ro does not show it again." },
+        { say: "If you click Cancel here, nothing changes, and your old code still works." },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "Click I saved it, and this Mac takes over.",
+          do: async (page, kit) => {
+            await kit.tap(moveDialog(page).getByRole("button", { name: "I saved it" }));
             await kit.see(moveDialog(page).getByRole("heading", { name: "This computer is the first computer now." }));
           },
         },
@@ -130,57 +148,22 @@ export default tutorial({
           say: "You do not link the devices you kept again: each finds this Mac when it is on and connects.",
           do: async (page, kit) => kit.see(moveDialog(page).getByText(/^Nobody links again:/)),
         },
-        { say: "Your other devices learn of the change once they reach a device that knows." },
-        { say: "What the old computer synced before stays on it, so erase it before you give it away." },
         {
-          say: "If it was stolen, also remove it from your Tailscale network.",
-          do: async (page, kit) => kit.see(moveDialog(page).getByText(/^Your old computer is out\./)),
-        },
-        {
-          say: "The code you typed is used up, and this Mac made a new one for you to save.",
+          say: "The code you typed is used up, so throw it away: your new code counts now.",
           do: async (page, kit) => kit.see(moveDialog(page).getByText(/^The code you typed is used up\./)),
         },
+        {
+          say: "Check on each of your devices that it names this Mac as your first computer.",
+          do: async (page, kit) => kit.see(moveDialog(page).getByText(/^Check on each of your devices/)),
+        },
+        { say: "What the old computer synced before stays on it, so erase it before you give it away." },
       ],
     },
     {
       beats: [
         {
-          say: "Click Show the code, and ro shows your new recovery code.",
-          do: async (page, kit) => {
-            await kit.tap(moveDialog(page).getByRole("button", { name: "Show the code" }));
-            const groups = newCodeDialog(page).getByRole("list", { name: "Recovery code" });
-            await kit.see(groups);
-            const shown = (await groups.getByRole("listitem").allInnerTexts()).map((text) => text.trim()).join(" ");
-            kit.check(shown === NEW_RECOVERY_CODE, "the code after the move is not the new one");
-          },
-        },
-        { say: "Save it as you saved the first one, and throw the old code away." },
-      ],
-    },
-    {
-      beats: [
-        {
-          say: "If you cannot save it now, click Not now, and this Mac holds the new code for you.",
-          do: async (page, kit) => kit.tap(newCodeDialog(page).getByRole("button", { name: "Not now" })),
-        },
-        {
-          say: "The top of Your devices then shows Save your recovery code, until you click I saved it.",
-          do: async (page, kit) => {
-            // The page's top first, so the whole notice is in view.
-            await kit.see(laptop(page).getByRole("heading", { name: "Your devices", level: 1 }));
-            await kit.see(laptop(page).getByRole("heading", { name: "Save your recovery code" }));
-          },
-        },
-      ],
-    },
-    {
-      beats: [
-        {
-          say: "Click Show the code there, save the code, then click I saved it.",
-          do: async (page, kit) => {
-            await kit.tap(laptop(page).getByRole("button", { name: "Show the code" }));
-            await kit.tap(newCodeDialog(page).getByRole("button", { name: "I saved it" }));
-          },
+          say: "Click Done.",
+          do: async (page, kit) => kit.tap(moveDialog(page).getByRole("button", { name: "Done" })),
         },
         {
           say: "If someone may have seen your code, click Make a new code on your first computer.",

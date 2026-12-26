@@ -6,7 +6,9 @@
 //! heard first and refuses the other, so it cannot tell by itself which one
 //! is its person's. It keeps the other branch ([`Rivals`]) and says that there
 //! are two. Its person types the code of now: that code is the owner key of
-//! one branch and of no other, and the device follows that one ([`choose`]).
+//! one branch and of no other, since a move is signed by the key it names too
+//! ([`hushall::Root`]), and the device follows that one ([`choose`]). A code
+//! that was replaced on the branch the device follows chooses none.
 //!
 //! The code only proves which branch is its owner's. It signs nothing here,
 //! so a phone may ask for it too, and never becomes first.
@@ -172,6 +174,9 @@ pub fn choose(
     let Some(held) = household.trust().root.clone() else {
         return Ok(Chosen::Refused(CodeRefusal::NoGroup));
     };
+    if replaced(&key, &held) {
+        return Ok(Chosen::Refused(CodeRefusal::Replaced));
+    }
     let mut found = owned(&key, &held, &Rivals::read(sidecar));
     if found.is_none() {
         // Asked with no gate held: a slow answer holds up nothing.
@@ -229,11 +234,19 @@ pub(crate) fn owned(key: &RecordKey, held: &Root, rivals: &Rivals) -> Option<Roo
         .cloned()
 }
 
+/// Whether `key` was the code of the branch followed here until a newer one
+/// took its place. Whoever has a used code can make a branch that it owns, so
+/// it says nothing of which one is its person's.
+pub(crate) fn replaced(key: &RecordKey, held: &Root) -> bool {
+    held.opens_with(key) == Err(hushall::NotMoved::OldKey)
+}
+
 /// Why a code that owns no known branch does nothing.
 pub(crate) fn refused(key: &RecordKey, held: &Root) -> CodeRefusal {
-    match held.opens_with(key) {
-        Err(hushall::NotMoved::OldKey) => CodeRefusal::Replaced,
-        _ => CodeRefusal::Wrong,
+    if replaced(key, held) {
+        CodeRefusal::Replaced
+    } else {
+        CodeRefusal::Wrong
     }
 }
 

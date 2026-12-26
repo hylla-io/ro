@@ -38,6 +38,19 @@ pub fn root_of(first: &DeviceId) -> Root {
     Root::found(first.clone(), PublicKey::of(&owner(first.as_str())))
 }
 
+/// `root` with a move more, as it travels, that names `named` as the next
+/// owner key and is signed in its place by `holder`: a forgery unless
+/// `named` is `holder`'s.
+pub fn forged(
+    root: &Root,
+    owner: &RecordKey,
+    first: &DeviceId,
+    named: PublicKey,
+    holder: &RecordKey,
+) -> Value {
+    root.forged(owner, first, named, holder)
+}
+
 /// A household whose first computer is `root`.
 #[derive(Clone, Debug)]
 pub struct Kit {

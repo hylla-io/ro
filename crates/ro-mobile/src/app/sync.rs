@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use ro_sync::client::{PairingLink, SyncError};
+use ro_sync::client::PairingLink;
 use ro_sync::household::hushall::SystemClock;
 use ro_sync::household::relink;
 use tauri::{AppHandle, Manager};
@@ -19,7 +19,7 @@ use tauri::{AppHandle, Manager};
 use super::{device_model, emit_notice, emit_state, library, lock, pages, Shared};
 use crate::backend::{self, Backend};
 use crate::contract::SyncStatus;
-use crate::household_sync::{speaks_for_itself, LinkHousehold};
+use crate::household_sync::LinkHousehold;
 use crate::library_sync::{after_history, LinkExchange};
 use crate::schedule::{Schedule, Scope, Trigger};
 
@@ -119,11 +119,12 @@ pub(crate) fn run_leaving(app: &AppHandle, backend: &Backend) {
     }
 }
 
-/// Syncs once and shows the result: the household first, then history (for
+/// Syncs once and shows the result: the household first (with a look for the
+/// first computer before all else, when one is due), then history (for
 /// [`Scope::Full`]) and rooms and open tabs. A member of a group sends those
 /// two only to a Mac that just took part in the household: one that refuses
 /// it did not prove that it is still the first computer
-/// ([`crate::household_sync::HouseholdService::may_send`]).
+/// ([`crate::household_sync::HouseholdService::prepare`]).
 pub(crate) fn run(
     app: &AppHandle,
     backend: Option<&Backend>,
@@ -133,44 +134,38 @@ pub(crate) fn run(
     let shared = app.state::<Shared>();
     let mut linked = None;
     let mut said = None;
+    // With no copy of the household there is nobody to ask first.
+    let mut goes_on = true;
     let (history, exchanged) = {
         let _running = lock(&shared.sync.running);
         let kind = device_model();
         let name = shared.model().device_name.clone();
-        // A Mac that is no longer the first computer gets nothing more from
-        // this device: it may be in the wrong hands.
-        let was_cut = shared
-            .household()
-            .is_some_and(|service| service.cut_off(&link.mac_id));
-        let may_send = || {
-            shared
-                .household()
-                .is_none_or(|service| service.may_send(&link.mac_id))
-        };
-        // On a full run, and before a change goes to a Mac that has not
-        // proved itself since the app started.
-        let household = shared
-            .household()
-            .filter(|_| scope == Scope::Full || !may_send());
-        let mut answered = false;
-        if let Some(service) = household.filter(|_| !was_cut) {
-            match service.sync(
+        // The household first: a look for the first computer when one is due,
+        // then the exchange with this Mac. A Mac that is no longer the first
+        // computer gets nothing more from this device: it may be in the wrong
+        // hands.
+        if let Some(service) = shared.household() {
+            let prepared = service.prepare(
                 &mut LinkHousehold { link },
                 ro_sync::household::phone::PhoneMe {
                     kind: kind.as_deref(),
                     name: name.as_deref(),
                 },
+                scope == Scope::Full,
                 Instant::now(),
-            ) {
-                Ok(took_part) => answered = took_part.is_some(),
-                Err(SyncError::MacFailed(410)) => said = Some(SyncError::Unauthorized),
-                Err(error) if speaks_for_itself(&error) => said = Some(error),
-                Err(_) => {}
+                &SystemClock::new(),
+                &mut relink::send,
+            );
+            (linked, said) = (prepared.linked, prepared.said);
+            goes_on = prepared.may_send;
+            if let (Some(linked), Some(files)) = (&linked, shared.files()) {
+                match files.finish_pairing(linked) {
+                    Ok(()) => service.relinked(),
+                    // The next run asks again.
+                    Err(error) => eprintln!("ro-mobile: {error}"),
+                }
             }
         }
-        // Out of reach for the household is out of reach for all.
-        let unreachable = matches!(said, Some(SyncError::Unreachable));
-        let goes_on = !unreachable && may_send();
         let history = match (scope, backend) {
             (Scope::Full, Some(backend)) if goes_on => Some(backend.sync(link)),
             _ => None,
@@ -189,24 +184,6 @@ pub(crate) fn run(
             }
             _ => None,
         };
-        // Which Mac the rooms come from changes only when the group's first
-        // computer does.
-        if let Some(service) = household {
-            linked = service.look(
-                &link.mac_id,
-                answered,
-                Instant::now(),
-                &SystemClock::new(),
-                &mut relink::send,
-            );
-            if let (Some(linked), Some(files)) = (&linked, shared.files()) {
-                match files.finish_pairing(linked) {
-                    Ok(()) => service.relinked(),
-                    // The next run asks again.
-                    Err(error) => eprintln!("ro-mobile: {error}"),
-                }
-            }
-        }
         (history, exchanged)
     };
     let paired = linked.as_ref().unwrap_or(link);

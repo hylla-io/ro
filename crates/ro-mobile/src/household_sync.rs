@@ -16,7 +16,7 @@ use ro_sync::household::branch::Chosen;
 use ro_sync::household::first::CodeRefusal;
 use ro_sync::household::hushall::{Clock, CodeError, SystemClock};
 use ro_sync::household::phone::{self, PhoneExchanged, PhoneHousehold, PhoneMe};
-use ro_sync::household::relink::{AskSender, LOOK_EVERY};
+use ro_sync::household::relink::{AskSender, Turns, LOOK_EVERY};
 use serde::{Deserialize, Serialize};
 
 use crate::backend::HOUSEHOLD_FILE;
@@ -106,6 +106,8 @@ struct Inner {
     group_changed: bool,
     /// When this device last looked for the first computer.
     looked: Option<Instant>,
+    /// Whose turn it is in the next look, since the app started.
+    turns: Turns,
     /// How the Mac answered the household last, since the app started.
     proof: Option<(String, Proof)>,
 }
@@ -152,6 +154,18 @@ pub fn speaks_for_itself(error: &SyncError) -> bool {
     )
 }
 
+/// What the household's part of a run brought ([`HouseholdService::prepare`]).
+#[derive(Debug)]
+pub struct Prepared {
+    /// The pairing with the group's new first computer.
+    pub linked: Option<PairingLink>,
+    /// Why the Mac did not take part, when that tells the person all there is
+    /// to tell.
+    pub said: Option<SyncError>,
+    /// Whether history, tabs and rooms go to that Mac in this run.
+    pub may_send: bool,
+}
+
 /// This device's copy of the household behind a lock.
 pub struct HouseholdService {
     dir: Option<PathBuf>,
@@ -194,6 +208,7 @@ impl HouseholdService {
                 offered: None,
                 group_changed: false,
                 looked: None,
+                turns: Turns::default(),
                 proof: None,
             }),
             exchanging: Mutex::new(()),
@@ -323,22 +338,69 @@ impl HouseholdService {
             && matches!(&inner.proof, Some((mac, Proof::Refused)) if mac == mac_id)
     }
 
+    /// The household's part of a run, before any history, tab or room goes
+    /// out. A look for the first computer that is due comes first of all: the
+    /// Mac this device is paired with may be stolen and answer as before, and
+    /// another one that is awake knows better. Then the exchange with that Mac
+    /// (on a full run, and before a change goes to a Mac that has not proved
+    /// itself since the app started), unless another computer is first now;
+    /// and a look at once when the exchange said so. The caller keeps the new
+    /// pairing and says so ([`Self::relinked`]), and sends this Mac nothing
+    /// more unless [`Prepared::may_send`].
+    pub fn prepare(
+        &self,
+        mac: &mut dyn HouseholdMac,
+        me: PhoneMe<'_>,
+        full: bool,
+        now: Instant,
+        clock: &dyn Clock,
+        send: &mut AskSender<'_>,
+    ) -> Prepared {
+        let mac_id = mac.mac_id().to_owned();
+        let linked = self.look(&mac_id, now, clock, send);
+        if linked.is_some() {
+            return Prepared {
+                linked,
+                said: None,
+                may_send: false,
+            };
+        }
+        let mut said = None;
+        if !self.cut_off(&mac_id) && (full || !self.may_send(&mac_id)) {
+            said = match self.sync(mac, me, now) {
+                Ok(_) => None,
+                Err(SyncError::MacFailed(410)) => Some(SyncError::Unauthorized),
+                Err(error) => Some(error).filter(speaks_for_itself),
+            };
+        }
+        let linked = self.look(&mac_id, now, clock, send);
+        // Out of reach for the household is out of reach for all.
+        let may_send = linked.is_none()
+            && !matches!(said, Some(SyncError::Unreachable))
+            && self.may_send(&mac_id);
+        Prepared {
+            linked,
+            said,
+            may_send,
+        }
+    }
+
     /// Looks for the group's first computer when it is time: at once when
     /// this device knows that another one than Mac `mac_id` is first, every
     /// [`LOOK_AGAIN`] while that Mac refuses the household, else every
-    /// [`LOOK_EVERY`]. `answered`: that Mac took part in this run. The
-    /// pairing with the first computer, when it kept this device: the caller
-    /// keeps it, then says so ([`Self::relinked`]). Nobody links again.
-    pub fn look(
+    /// [`LOOK_EVERY`]. That Mac is asked too only when it did not take part
+    /// in the last exchange: else the exchange asks it. The pairing with the
+    /// first computer, when it kept this device: the caller keeps it, then
+    /// says so ([`Self::relinked`]). Nobody links again.
+    fn look(
         &self,
         mac_id: &str,
-        answered: bool,
         now: Instant,
         clock: &dyn Clock,
         send: &mut AskSender<'_>,
     ) -> Option<PairingLink> {
         let _one = lock(&self.exchanging);
-        let (mut household, answered) = {
+        let (mut household, mut turns, skips_own) = {
             let mut inner = lock(&self.inner);
             let cut = cut_off(&inner.saved, mac_id);
             if !cut && inner.saved.mac.as_deref() != Some(mac_id) {
@@ -354,10 +416,19 @@ impl HouseholdService {
                 return None;
             }
             inner.looked = Some(now);
-            (inner.saved.household.clone(), answered && !cut)
+            let failed = matches!(
+                &inner.proof,
+                Some((mac, Proof::Refused | Proof::Silent)) if mac == mac_id
+            );
+            (
+                inner.saved.household.clone(),
+                inner.turns.clone(),
+                !failed && !cut,
+            )
         };
         let before = household.clone();
-        let link = phone::look(&mut household, answered, clock, send);
+        let link = phone::look(&mut household, &mut turns, skips_own, clock, send);
+        lock(&self.inner).turns = turns;
         if household != before {
             let mut inner = lock(&self.inner);
             inner.saved.household = household;

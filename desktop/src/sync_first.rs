@@ -6,11 +6,15 @@
 //! elsewhere there is no code to keep and every command here says so.
 //!
 //! The code goes to the dialog that shows it and nowhere else. A code its
-//! person types is used in memory and kept nowhere. Nothing here logs one.
+//! person types is used in memory and kept nowhere. So is a code to come: its
+//! person sees it before anything is signed ([`Upcoming`]). Nothing here logs
+//! one.
 
 use super::*;
 use ro_sync::household::branch::{self, Chosen};
-use ro_sync::household::first::{self, CodeKeeper, CodeRefusal, MovePlan, Moved, Standing};
+use ro_sync::household::first::{
+    self, CodeKeeper, CodeRefusal, MayMove, MovePlan, Moved, NextCode, Standing,
+};
 use ro_sync::household::hushall::{CodeError, SystemClock};
 use ro_sync::household::relink;
 use ro_sync::sidecar::Sidecar;
@@ -106,11 +110,53 @@ fn show_code(sidecar: &Sidecar, keeper: Option<&dyn CodeKeeper>) -> SyncCode {
     };
     match first::code(sidecar, keeper) {
         Ok(Some(code)) => SyncCode::Code {
-            groups: code.split(' ').map(str::to_owned).collect(),
+            groups: groups_of(&code),
         },
         Ok(None) if first::unsaved(sidecar).unwrap_or(false) => SyncCode::Failed,
         Ok(None) => SyncCode::None,
         Err(_) => SyncCode::Failed,
+    }
+}
+
+fn groups_of(code: &str) -> Vec<String> {
+    code.split(' ').map(str::to_owned).collect()
+}
+
+/// The code to come of a move or of a new code, while its person looks at it:
+/// in this process's memory alone. Nothing is signed with it before they say
+/// they saved it, and it is let go of then, or when they close the dialog.
+#[derive(Default)]
+struct Upcoming(std::sync::Mutex<Option<(String, NextCode)>>);
+
+static UPCOMING: Upcoming = Upcoming(std::sync::Mutex::new(None));
+
+impl Upcoming {
+    fn held(&self) -> std::sync::MutexGuard<'_, Option<(String, NextCode)>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The code to come, its id and its groups: the one its person saw
+    /// already, else a new one. None when there is no randomness.
+    fn show(&self) -> Option<(String, Vec<String>)> {
+        let mut held = self.held();
+        if held.is_none() {
+            *held = Some((ro_sync::auth::new_id().ok()?, NextCode::new().ok()?));
+        }
+        let (id, next) = held.as_ref()?;
+        Some((id.clone(), groups_of(&next.code())))
+    }
+
+    /// Uses the code shown as `id`; None when that one is gone.
+    fn with<T>(&self, id: &str, work: impl FnOnce(&NextCode) -> T) -> Option<T> {
+        let held = self.held();
+        let (_, next) = held.as_ref().filter(|(shown, _)| shown == id)?;
+        Some(work(next))
+    }
+
+    fn forget(&self) {
+        *self.held() = None;
     }
 }
 
@@ -159,11 +205,53 @@ impl From<CodeRefusal> for SyncCodeRefusal {
     }
 }
 
+/// The code to come, before it is made the group's.
+#[derive(Clone, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncCodeNext {
+    /// Its person saves it, then says so ([`sync_code_new`]). Nothing is
+    /// signed yet, and the code of now still counts.
+    Code {
+        /// Names it when it is saved or copied.
+        id: String,
+        groups: Vec<String>,
+    },
+    Refused {
+        reason: SyncCodeRefusal,
+    },
+    Failed,
+}
+
+fn next_code(
+    sidecar: &Sidecar,
+    keeper: Option<&dyn CodeKeeper>,
+    typed: Option<&str>,
+    upcoming: &Upcoming,
+) -> SyncCodeNext {
+    let Some(keeper) = keeper else {
+        return SyncCodeNext::Refused {
+            reason: SyncCodeRefusal::NotHere,
+        };
+    };
+    match first::may_renew(sidecar, keeper, typed) {
+        Ok(Ok(())) => upcoming
+            .show()
+            .map_or(SyncCodeNext::Failed, |(id, groups)| SyncCodeNext::Code {
+                id,
+                groups,
+            }),
+        Ok(Err(refusal)) => SyncCodeNext::Refused {
+            reason: refusal.into(),
+        },
+        Err(_) => SyncCodeNext::Failed,
+    }
+}
+
 /// What making a new code did.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum SyncCodeNew {
-    /// Made: it waits to be saved ([`sync_code_show`]).
+    /// The code its person saved is the group's now.
     Done,
     Refused {
         reason: SyncCodeRefusal,
@@ -177,13 +265,14 @@ fn new_code(
     sidecar: &Sidecar,
     keeper: Option<&dyn CodeKeeper>,
     typed: Option<&str>,
+    next: &NextCode,
 ) -> SyncCodeNew {
     let Some(keeper) = keeper else {
         return SyncCodeNew::Refused {
             reason: SyncCodeRefusal::NotHere,
         };
     };
-    match first::new_code(sidecar, keeper, typed) {
+    match first::new_code(sidecar, keeper, typed, next) {
         Ok(Ok(())) => SyncCodeNew::Done,
         Ok(Err(refusal)) => SyncCodeNew::Refused {
             reason: refusal.into(),
@@ -273,12 +362,61 @@ pub(crate) enum SyncFirstCheck {
     Failed,
 }
 
+/// The code to come of a move, before anything is signed.
+#[derive(Clone, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum SyncFirstNext {
+    /// Its person saves it, then says so ([`sync_first_confirm`]).
+    Code {
+        /// Names it when it is saved or copied.
+        id: String,
+        groups: Vec<String>,
+    },
+    /// The devices changed since they were shown: the person decides again.
+    Changed {
+        plan: SyncMovePlan,
+    },
+    Refused {
+        reason: SyncCodeRefusal,
+    },
+    Failed,
+}
+
+/// Shows the code to come once its person said which devices stay.
+fn first_next(
+    sidecar: &Sidecar,
+    hosts: bool,
+    typed: &str,
+    (keep, shown): (&[String], &[String]),
+    has_its_rooms: bool,
+    upcoming: &Upcoming,
+) -> SyncFirstNext {
+    if let Some(reason) = not_here(sidecar, hosts) {
+        return SyncFirstNext::Refused { reason };
+    }
+    match first::may_move(sidecar, typed, (keep, shown), ro_sync::auth::now_unix()) {
+        Ok(MayMove::Yes) => upcoming
+            .show()
+            .map_or(SyncFirstNext::Failed, |(id, groups)| SyncFirstNext::Code {
+                id,
+                groups,
+            }),
+        Ok(MayMove::Changed(plan)) => SyncFirstNext::Changed {
+            plan: plan_of(plan, has_its_rooms),
+        },
+        Ok(MayMove::Refused(refusal)) => SyncFirstNext::Refused {
+            reason: refusal.into(),
+        },
+        Err(_) => SyncFirstNext::Failed,
+    }
+}
+
 /// What confirming did.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum SyncFirstDone {
-    /// This computer is the first one, and a new code waits to be saved
-    /// ([`sync_code_show`]): the one typed is used up.
+    /// This computer is the first one, and the code its person saved is the
+    /// group's: the one typed is used up.
     Done,
     /// The devices changed since they were shown: the person decides again.
     /// Nothing was signed.
@@ -291,8 +429,8 @@ pub(crate) enum SyncFirstDone {
     Failed,
 }
 
-/// Why this computer cannot become first, whatever the code. `hosts`: it has
-/// a place to keep the new code, and listens for devices.
+/// Why this computer cannot become first, whatever the code. `hosts`: it
+/// listens for devices.
 fn not_here(sidecar: &Sidecar, hosts: bool) -> Option<SyncCodeRefusal> {
     if !hosts {
         return Some(SyncCodeRefusal::NotHere);
@@ -315,30 +453,26 @@ fn check(sidecar: &Sidecar, hosts: bool, typed: &str, has_its_rooms: bool) -> Sy
     }
 }
 
-/// Makes this computer first; `tell` tells the computer that was, once,
-/// over the link this one had to it.
+/// Makes this computer first, with `next` as the code from then on; `tell`
+/// tells the computer that was, once, over the link this one had to it.
 fn confirm(
     sidecar: &Sidecar,
-    keeper: Option<&dyn CodeKeeper>,
+    hosts: bool,
     typed: &str,
+    next: &NextCode,
     (keep, shown): (&[String], &[String]),
     has_its_rooms: bool,
     tell: &mut dyn FnMut(&ro_sync::sidecar::KeptLink),
 ) -> SyncFirstDone {
-    let Some(keeper) = keeper else {
-        return SyncFirstDone::Refused {
-            reason: SyncCodeRefusal::NotHere,
-        };
-    };
-    if let Some(reason) = not_here(sidecar, true) {
+    if let Some(reason) = not_here(sidecar, hosts) {
         return SyncFirstDone::Refused { reason };
     }
     let me = sync_household::me(sidecar);
     match first::become_first(
         sidecar,
-        keeper,
         &me,
         typed,
+        next,
         (keep, shown),
         &SystemClock::new(),
     ) {
@@ -405,11 +539,52 @@ pub(crate) async fn sync_code_saved(caller: WebviewWindow) -> bool {
     .await
 }
 
-/// Makes a new code on the first computer: with the code of now as `typed`,
-/// or with the one this computer still holds when none is given.
+/// Shows the code to come on the first computer, before it is made: with the
+/// code of now as `typed`, or with the one this computer still holds when none
+/// is given. Signs and keeps nothing.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sync_code_new(caller: WebviewWindow, typed: Option<String>) -> SyncCodeNew {
+pub(crate) async fn sync_code_next(caller: WebviewWindow, typed: Option<String>) -> SyncCodeNext {
+    let typed = typed.map(ro_sync::Zeroizing::new);
+    with_state(
+        &caller,
+        "sync_code_next",
+        || SyncCodeNext::Failed,
+        move |sidecar| {
+            if typed.as_ref().is_some_and(|t| t.len() > MAX_TYPED_CHARS) {
+                return SyncCodeNext::Refused {
+                    reason: SyncCodeRefusal::Length,
+                };
+            }
+            // One its person saw before and put away is not shown again.
+            UPCOMING.forget();
+            let typed = typed.as_ref().map(|typed| typed.as_str());
+            next_code(sidecar, keeper(), typed, &UPCOMING)
+        },
+    )
+    .await
+}
+
+/// The person put the code to come away without saving it: this computer
+/// forgets it, and nothing was signed.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_next_forget(caller: WebviewWindow) {
+    if authorize(&caller, CallerPolicy::Main, "sync_next_forget") {
+        UPCOMING.forget();
+    }
+}
+
+/// Makes the code to come, which its person says they saved, the group's on
+/// the first computer. `next`: the id it was shown under; `typed` as for
+/// [`sync_code_next`].
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_code_new(
+    caller: WebviewWindow,
+    typed: Option<String>,
+    next: String,
+) -> SyncCodeNew {
     let typed = typed.map(ro_sync::Zeroizing::new);
     with_state(
         &caller,
@@ -421,11 +596,13 @@ pub(crate) async fn sync_code_new(caller: WebviewWindow, typed: Option<String>) 
                     reason: SyncCodeRefusal::Length,
                 };
             }
-            let made = new_code(
-                sidecar,
-                keeper(),
-                typed.as_ref().map(|typed| typed.as_str()),
-            );
+            let typed = typed.as_ref().map(|typed| typed.as_str());
+            let made = UPCOMING
+                .with(&next, |next| new_code(sidecar, keeper(), typed, next))
+                .unwrap_or(SyncCodeNew::Failed);
+            if made == SyncCodeNew::Done {
+                UPCOMING.forget();
+            }
             sync_household::nudge();
             made
         },
@@ -449,7 +626,36 @@ pub(crate) async fn sync_first_check(caller: WebviewWindow, typed: String) -> Sy
                     reason: SyncCodeRefusal::Length,
                 };
             }
+            UPCOMING.forget();
             check(sidecar, HOSTS, &typed, sync_rooms::follows())
+        },
+    )
+    .await
+}
+
+/// Shows the code to come of a move, once its person said that `keep` stay of
+/// the devices `shown`. Signs and keeps nothing: the code typed still counts.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_first_next(
+    caller: WebviewWindow,
+    typed: String,
+    keep: Vec<String>,
+    shown: Vec<String>,
+) -> SyncFirstNext {
+    let typed = ro_sync::Zeroizing::new(typed);
+    with_state(
+        &caller,
+        "sync_first_next",
+        || SyncFirstNext::Failed,
+        move |sidecar| {
+            if typed.len() > MAX_TYPED_CHARS {
+                return SyncFirstNext::Refused {
+                    reason: SyncCodeRefusal::Length,
+                };
+            }
+            let follows = sync_rooms::follows();
+            first_next(sidecar, HOSTS, &typed, (&keep, &shown), follows, &UPCOMING)
         },
     )
     .await
@@ -459,7 +665,8 @@ pub(crate) async fn sync_first_check(caller: WebviewWindow, typed: String) -> Sy
 const HOSTS: bool = cfg!(target_os = "macos");
 
 /// Makes this computer the first one: `keep` are the devices that stay, of
-/// `shown`, the ones the person was shown, by id.
+/// `shown`, the ones the person was shown, by id. `next`: the id of the code
+/// to come, which they say they saved.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_first_confirm(
@@ -467,6 +674,7 @@ pub(crate) async fn sync_first_confirm(
     typed: String,
     keep: Vec<String>,
     shown: Vec<String>,
+    next: String,
 ) -> SyncFirstDone {
     let typed = ro_sync::Zeroizing::new(typed);
     with_state(
@@ -481,15 +689,21 @@ pub(crate) async fn sync_first_confirm(
             }
             let has_its_rooms = sync_rooms::follows();
             let mut told = None;
-            let done = confirm(
-                sidecar,
-                keeper(),
-                &typed,
-                (&keep, &shown),
-                has_its_rooms,
-                &mut |old_first| told = Some(old_first.clone()),
-            );
+            let done = UPCOMING
+                .with(&next, |next| {
+                    confirm(
+                        sidecar,
+                        HOSTS,
+                        &typed,
+                        next,
+                        (&keep, &shown),
+                        has_its_rooms,
+                        &mut |old_first| told = Some(old_first.clone()),
+                    )
+                })
+                .unwrap_or(SyncFirstDone::Failed);
             if done == SyncFirstDone::Done {
+                UPCOMING.forget();
                 // The rooms the browser shows are this computer's own now.
                 if has_its_rooms {
                     sync_rooms::stop_following();
@@ -598,13 +812,18 @@ pub(crate) enum SyncCodeCopy {
     Failed,
 }
 
-/// Copies the code this computer still holds, without giving it to the page.
+/// Copies the code this computer still holds, or the code to come shown as
+/// `next`, without giving it to the page.
 fn copy_code(
     sidecar: &Sidecar,
     keeper: Option<&dyn CodeKeeper>,
+    (upcoming, next): (&Upcoming, Option<&str>),
     put: impl FnOnce(&str) -> bool,
 ) -> SyncCodeCopy {
-    let code = keeper.and_then(|keeper| first::code(sidecar, keeper).ok().flatten());
+    let code = match next {
+        Some(next) => upcoming.with(next, NextCode::code),
+        None => keeper.and_then(|keeper| first::code(sidecar, keeper).ok().flatten()),
+    };
     if code.is_some_and(|code| put(&code)) {
         SyncCodeCopy::Copied {
             clears_in_secs: CLEARS_IN_SECS,
@@ -632,15 +851,19 @@ fn put_secret(_: &str) -> bool {
     false
 }
 
-/// Copies the recovery code, while this computer still holds it.
+/// Copies the recovery code, while this computer still holds it, or the code
+/// to come shown as `next`.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn sync_code_copy(caller: WebviewWindow) -> SyncCodeCopy {
+pub(crate) async fn sync_code_copy(caller: WebviewWindow, next: Option<String>) -> SyncCodeCopy {
     with_state(
         &caller,
         "sync_code_copy",
         || SyncCodeCopy::Failed,
-        |sidecar| copy_code(sidecar, keeper(), put_secret),
+        move |sidecar| {
+            let from = (&UPCOMING, next.as_deref());
+            copy_code(sidecar, keeper(), from, put_secret)
+        },
     )
     .await
 }

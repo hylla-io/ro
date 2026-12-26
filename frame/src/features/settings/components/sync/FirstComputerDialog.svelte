@@ -4,6 +4,7 @@
     commands,
     type SyncFirstCheck,
     type SyncFirstDone,
+    type SyncFirstNext,
     type SyncMovePlan,
     type SyncStanding,
   } from "$shared/ipc/bindings";
@@ -15,29 +16,31 @@
   import { dayIn, refusalWords } from "../../lib/recovery-code";
   import { agoIn, kindLabel } from "../../lib/sync";
   import CodeField from "./CodeField.svelte";
+  import CodeGroups from "./CodeGroups.svelte";
+  import StolenAdvice from "./StolenAdvice.svelte";
 
   let {
     open = $bindable(false),
     onmoved,
-    onshowcode,
   }: {
     open?: boolean;
     /** This computer is first now: the page should read it again. */
     onmoved: () => void;
-    /** The move made a new code, which waits to be saved: show it. */
-    onshowcode: () => void;
   } = $props();
 
-  // code (typed, checked; nothing is signed) → keep (the person says which
-  // devices stay) → done (this computer is first).
-  type Step = "code" | "keep" | "done";
-  const STEPS = 2;
+  // code (typed, checked) → keep (the person says which devices stay) → save
+  // (the new code shows, and nothing is signed until they saved it) → done
+  // (this computer is first).
+  type Step = "code" | "keep" | "save" | "done";
+  const STEPS = 3;
   let step = $state<Step>("code");
   // The code opens the whole group: it goes with the dialog.
   let typed = $state("");
   let plan = $state.raw<SyncMovePlan | null>(null);
   let keep = $state.raw<string[]>([]);
   let keptAny = $state(false);
+  // The code to come opens the whole group too: it is here only while it shows.
+  let next = $state.raw<{ id: string; groups: string[] } | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let now = $state(0);
@@ -51,7 +54,14 @@
 
   onDestroy(forget);
 
+  /** Without I saved it the code to come goes, here and in Rust. */
+  function drop() {
+    if (next) void commands.syncNextForget().catch(() => {});
+    next = null;
+  }
+
   function forget() {
+    drop();
     step = "code";
     typed = "";
     plan = null;
@@ -61,14 +71,15 @@
   }
 
   /** Focus goes to the step's heading, so a screen reader reads what is new. */
-  async function show(next: Step) {
-    step = next;
+  async function show(to: Step) {
+    step = to;
     await tick();
     heading?.focus();
   }
 
   /** The code did nothing: back to its field, with the reason. */
   async function refuse(reason: string) {
+    drop();
     step = "code";
     plan = null;
     keep = [];
@@ -93,39 +104,58 @@
     await show("keep");
   }
 
-  async function confirm() {
+  /** The devices changed since they showed: the person looks again. */
+  async function lookAgain(changed: SyncMovePlan) {
+    // What is new starts unchosen; a device still there keeps its choice.
+    const before = keep;
+    now = Date.now() / 1000;
+    plan = changed;
+    keep = ids(changed).filter((id) => before.includes(id));
+    error = m.sync_move_changed();
+    await show("keep");
+  }
+
+  /** Shows the code to come. Nothing is signed. */
+  async function showNext() {
     if (busy || !plan) return;
     busy = true;
     error = null;
-    const shown = plan.devices.map((device) => device.id);
     const result = await commands
-      .syncFirstConfirm(typed, keep, shown)
-      .catch((): SyncFirstDone => ({ kind: "failed" }));
+      .syncFirstNext(typed, keep, ids(plan))
+      .catch((): SyncFirstNext => ({ kind: "failed" }));
     busy = false;
     if (result.kind === "refused") return refuse(refusalWords(result.reason));
+    if (result.kind === "changed") return lookAgain(result.plan);
     if (result.kind === "failed") {
       error = m.sync_move_failed();
       return;
     }
-    if (result.kind === "changed") {
-      // What is new starts unchosen; a device still there keeps its choice.
-      const before = keep;
-      now = Date.now() / 1000;
-      plan = result.plan;
-      keep = ids(result.plan).filter((id) => before.includes(id));
-      error = m.sync_move_changed();
-      await show("keep");
+    next = { id: result.id, groups: result.groups };
+    await show("save");
+  }
+
+  /** The person saved the code to come: now the move happens. */
+  async function confirm() {
+    if (busy || !plan || !next) return;
+    busy = true;
+    error = null;
+    const result = await commands
+      .syncFirstConfirm(typed, keep, ids(plan), next.id)
+      .catch((): SyncFirstDone => ({ kind: "failed" }));
+    busy = false;
+    if (result.kind === "refused") return refuse(refusalWords(result.reason));
+    if (result.kind === "changed") return lookAgain(result.plan);
+    if (result.kind === "failed") {
+      error = m.sync_move_failed();
       return;
     }
+    // Rust let go of the code; so does the page.
+    next = null;
+    typed = "";
     keptAny = keep.length > 0;
     plan = null;
     onmoved();
     await show("done");
-  }
-
-  function showCode() {
-    open = false;
-    onshowcode();
   }
 
   const ids = (of: SyncMovePlan) => of.devices.map((device) => device.id);
@@ -213,6 +243,7 @@
         {m.sync_move_code_heading()}
       </h3>
       <CodeField bind:this={field} bind:value={typed} bind:error label={m.sync_recovery_title()} />
+      <StolenAdvice />
       <footer>
         <Button disabled={busy} onclick={() => (open = false)}>{m.sync_computer_cancel()}</Button>
         <Button type="submit" variant="primary" pending={busy} disabled={!typed.trim()}>
@@ -260,8 +291,22 @@
     <p>{plan.has_its_rooms ? m.sync_move_rooms_stay() : m.sync_move_rooms_here()}</p>
     <footer>
       <Button disabled={busy} onclick={() => (open = false)}>{m.sync_computer_cancel()}</Button>
+      <Button variant="primary" pending={busy} onclick={() => void showNext()}>
+        {m.sync_move_continue()}
+      </Button>
+    </footer>
+  {:else if step === "save" && next}
+    <h3 tabindex="-1" bind:this={heading}>
+      <span class="step">{m.sync_move_step({ step: 3, total: STEPS })}</span>
+      {m.sync_recovery_next_heading()}
+    </h3>
+    <p>{m.sync_recovery_next_move()}</p>
+    <CodeGroups groups={next.groups} next={next.id} />
+    <p class="error" role="alert">{error ?? ""}</p>
+    <footer>
+      <Button disabled={busy} onclick={() => (open = false)}>{m.sync_computer_cancel()}</Button>
       <Button variant="primary" pending={busy} onclick={() => void confirm()}>
-        {m.sync_move_title()}
+        {m.sync_recovery_saved()}
       </Button>
     </footer>
   {:else if step === "done"}
@@ -269,9 +314,9 @@
     {#if keptAny}<p>{m.sync_move_done_links()}</p>{/if}
     <p>{m.sync_move_done_old()}</p>
     <p>{m.sync_move_done_code()}</p>
+    <p>{m.sync_move_done_check()}</p>
     <footer>
-      <Button onclick={() => (open = false)}>{m.sync_recovery_not_now()}</Button>
-      <Button variant="primary" onclick={showCode}>{m.sync_recovery_show()}</Button>
+      <Button variant="primary" onclick={() => (open = false)}>{m.sync_done()}</Button>
     </footer>
   {/if}
 </AccountDialog>

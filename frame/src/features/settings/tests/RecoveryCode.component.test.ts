@@ -6,9 +6,11 @@ import type {
   SyncCode,
   SyncCodeCopy,
   SyncCodeNew,
+  SyncCodeNext,
   SyncCodeRefusal,
   SyncFirstCheck,
   SyncFirstDone,
+  SyncFirstNext,
   SyncMovePlan,
   SyncOther,
   SyncSplitDone,
@@ -21,11 +23,17 @@ const native = vi.hoisted(() => ({
   status: vi.fn<() => Promise<SyncStatus>>(),
   show: vi.fn<() => Promise<SyncCode>>(),
   saved: vi.fn<() => Promise<boolean>>(),
-  copy: vi.fn<() => Promise<SyncCodeCopy>>(),
+  copy: vi.fn<(next: string | null) => Promise<SyncCodeCopy>>(),
   choose: vi.fn<(typed: string) => Promise<SyncSplitDone>>(),
-  renew: vi.fn<(typed: string | null) => Promise<SyncCodeNew>>(),
+  codeNext: vi.fn<(typed: string | null) => Promise<SyncCodeNext>>(),
+  renew: vi.fn<(typed: string | null, next: string) => Promise<SyncCodeNew>>(),
+  forget: vi.fn<() => Promise<void>>(),
   check: vi.fn<(typed: string) => Promise<SyncFirstCheck>>(),
-  confirm: vi.fn<(typed: string, keep: string[], shown: string[]) => Promise<SyncFirstDone>>(),
+  next: vi.fn<(typed: string, keep: string[], shown: string[]) => Promise<SyncFirstNext>>(),
+  confirm:
+    vi.fn<
+      (typed: string, keep: string[], shown: string[], next: string) => Promise<SyncFirstDone>
+    >(),
 }));
 
 vi.mock("$shared/ipc/bindings", async () => {
@@ -36,8 +44,12 @@ vi.mock("$shared/ipc/bindings", async () => {
     syncCodeSaved: native.saved,
     syncCodeCopy: native.copy,
     syncSplitChoose: native.choose,
+    syncCodeNext: native.codeNext,
     syncCodeNew: native.renew,
+    // A dialog may close after the mocks were reset.
+    syncNextForget: async () => native.forget(),
     syncFirstCheck: native.check,
+    syncFirstNext: native.next,
     syncFirstConfirm: native.confirm,
     syncRemoved: async () => [],
     syncRooms: async () => ({
@@ -60,6 +72,7 @@ vi.mock("$shared/ipc/bindings", async () => {
 
 // Made up; no key opens with it.
 const GROUPS = Array.from({ length: 14 }, (_, at) => `K7Q${"ABCDEFGHJKMNPR"[at]}`);
+const NEW_GROUPS = GROUPS.map((group) => group.replace("K7Q", "N3W"));
 const TYPED = "k7qa k7qb";
 
 const minutesAgo = (minutes: number) => Math.floor(Date.now() / 1000) - minutes * 60;
@@ -143,8 +156,11 @@ beforeEach(() => {
   native.status.mockResolvedValue(status());
   native.show.mockResolvedValue({ kind: "code", groups: GROUPS });
   native.saved.mockResolvedValue(true);
+  native.codeNext.mockResolvedValue({ kind: "code", id: "next-1", groups: NEW_GROUPS });
   native.renew.mockResolvedValue({ kind: "done" });
+  native.forget.mockResolvedValue();
   native.check.mockResolvedValue({ kind: "ready", plan: plan() });
+  native.next.mockResolvedValue({ kind: "code", id: "next-1", groups: NEW_GROUPS });
   native.confirm.mockResolvedValue({ kind: "done" });
 });
 afterEach(() => {
@@ -172,8 +188,11 @@ async function typeCode() {
   await moveDialog().getByRole("button", { name: "Continue" }).click();
 }
 
-const confirmButton = () =>
-  moveDialog().getByRole("button", { name: "Make this the first computer" });
+const continueButton = () => moveDialog().getByRole("button", { name: "Continue" });
+const savedButton = () => moveDialog().getByRole("button", { name: "I saved it" });
+const newDialog = () => page.getByRole("dialog", { name: "Make a new recovery code?" });
+/** Nothing of a code to come is left in the page. */
+const noNewCode = () => expect(document.documentElement.outerHTML).not.toMatch(/N3W|N 3 W/u);
 
 test("the notice says why to save the code, and goes once it is saved", async () => {
   await openCode();
@@ -225,20 +244,40 @@ test("Copy is ro's own, which stays on this Mac, and says when it goes", async (
   await codeDialog().getByRole("button", { name: "Copy" }).click();
   await expect
     .element(codeDialog().getByRole("status"))
-    .toHaveTextContent("Copied, for this Mac only. ro clears it from the clipboard in 2 min.");
+    .toHaveTextContent(
+      "Copied, for this Mac only. ro clears it from the clipboard in 2 min., or copy something else to clear it sooner. If ro crashes or is forced to quit, it cannot clear it.",
+    );
+  expect(native.copy).toHaveBeenLastCalledWith(null);
   native.copy.mockResolvedValueOnce({ kind: "failed" });
   await codeDialog().getByRole("button", { name: "Copy" }).click();
   await expect
     .element(codeDialog().getByRole("status"))
     .toHaveTextContent("Copy did not work. Try again, or write the code down.");
   expect(writeText).not.toHaveBeenCalled();
-  await expect
-    .element(
-      codeDialog().getByText(
-        "If your first computer is stolen, also remove it from your Tailscale network. After you move, save the new code.",
-      ),
-    )
-    .toBeVisible();
+});
+
+test("what to do about a stolen first computer is a list, in the order that counts", async () => {
+  const steps: [string, ...string[]] = [
+    "First remove it from your Tailscale network.",
+    "Then make another of your Macs the first computer, with this code.",
+    "Then check on each of your devices that it names the new Mac as your first computer.",
+  ];
+  const listed = (dialog: ReturnType<typeof codeDialog>) =>
+    dialog
+      .getByRole("list", { name: "If your first computer is stolen" })
+      .getByRole("listitem")
+      .elements()
+      .map((item) => item.textContent.trim());
+  await openCode();
+  await expect.element(codeDialog().getByText(steps[0])).toBeVisible();
+  expect(listed(codeDialog())).toEqual(steps);
+  await userEvent.keyboard("{Escape}");
+  // It stands where the code is typed too: Tailscale comes before the move.
+  native.status.mockResolvedValue(member());
+  await page.getByRole("button", { name: "Check again" }).click();
+  await page.getByRole("button", { name: "Make this the first computer" }).click();
+  await expect.element(moveDialog().getByText(steps[0])).toBeVisible();
+  expect(listed(moveDialog())).toEqual(steps);
 });
 
 test("a copy ro could not delete keeps the dialog and says so", async () => {
@@ -248,7 +287,7 @@ test("a copy ro could not delete keeps the dialog and says so", async () => {
   await expect
     .element(codeDialog().getByRole("alert"))
     .toHaveTextContent("ro could not delete its copy. Try again.");
-  await expect.element(codeDialog().getByRole("list")).toBeVisible();
+  await expect.element(codeDialog().getByRole("list", { name: "Recovery code" })).toBeVisible();
 });
 
 test("Not now keeps the code unsaved, and the page holds none of it", async () => {
@@ -299,55 +338,105 @@ test("no code here, and a Keychain that refuses, are said in words", async () =>
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 });
 
-test("a new code needs no typing while ro holds the old one, and shows at once", async () => {
+test("a new code shows first, and counts only once it is saved", async () => {
   native.status.mockResolvedValue(status({ code_unsaved: true }));
   await render(SyncPage);
   await expect.element(page.getByText(/^This computer still holds the code/u)).toBeVisible();
   await newButton().click();
-  const dialog = page.getByRole("dialog", { name: "Make a new recovery code?" });
   await expect
-    .element(dialog)
+    .element(newDialog())
     .toHaveAccessibleDescription(
       "The old code stops working on each computer once it hears of the new one. Make a new code if someone may have seen the old one.",
     );
-  await expect.element(dialog.getByRole("textbox")).not.toBeInTheDocument();
-  await dialog.getByRole("button", { name: "Make a new code" }).click();
-  expect(native.renew).toHaveBeenCalledWith(null);
-  await expect.element(codeDialog().getByText("K7QA")).toBeVisible();
-  await codeDialog().getByRole("button", { name: "Not now" }).click();
+  await expect.element(newDialog().getByRole("textbox")).not.toBeInTheDocument();
+  await newDialog().getByRole("button", { name: "Continue" }).click();
+  expect(native.codeNext).toHaveBeenCalledWith(null);
+  await expect
+    .element(newDialog().getByRole("heading", { name: "Save your new code" }))
+    .toHaveFocus();
+  await expect
+    .element(
+      newDialog().getByText(
+        "This is your new code. It takes the place of the old one when you press I saved it. Until then your old code still works.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(newDialog().getByRole("listitem", { name: "Group 1 of 14: N 3 W A", exact: true }))
+    .toBeVisible();
+  native.copy.mockResolvedValueOnce({ kind: "copied", clears_in_secs: 120 });
+  await newDialog().getByRole("button", { name: "Copy" }).click();
+  expect(native.copy).toHaveBeenCalledWith("next-1");
+  expect(native.renew).not.toHaveBeenCalled();
+  // One that fails keeps the code, which was not made the group's.
+  native.renew.mockResolvedValueOnce({ kind: "failed" });
+  await newDialog().getByRole("button", { name: "I saved it" }).click();
+  await expect
+    .element(newDialog().getByRole("alert"))
+    .toHaveTextContent("No new code was made. Your code still works. Try again.");
+  native.status.mockResolvedValue(status());
+  await newDialog().getByRole("button", { name: "I saved it" }).click();
+  expect(native.renew.mock.calls).toEqual([
+    [null, "next-1"],
+    [null, "next-1"],
+  ]);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await expect.element(newButton()).toHaveFocus();
+  expect(native.forget).not.toHaveBeenCalled();
+  noNewCode();
+});
+
+test("Cancel makes no new code, and none is left behind", async () => {
+  native.status.mockResolvedValue(status({ code_unsaved: true }));
+  await render(SyncPage);
+  await newButton().click();
+  await newDialog().getByRole("button", { name: "Continue" }).click();
+  await expect.element(newDialog().getByText("N3WA")).toBeVisible();
+  await newDialog().getByRole("button", { name: "Cancel" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.renew).not.toHaveBeenCalled();
+  expect(native.forget).toHaveBeenCalledTimes(1);
+  noNewCode();
+  await expect.element(page.getByText(NOTICE)).toBeVisible();
 });
 
 test("a code ro no longer holds is asked for, and a refusal stands at the field", async () => {
   await render(SyncPage);
   await newButton().click();
-  const dialog = page.getByRole("dialog", { name: "Make a new recovery code?" });
-  const field = dialog.getByRole("textbox", { name: "Your current recovery code" });
-  await expect.element(dialog.getByRole("button", { name: "Make a new code" })).toBeDisabled();
+  const field = newDialog().getByRole("textbox", { name: "Your current recovery code" });
+  const go = newDialog().getByRole("button", { name: "Continue" });
+  await expect.element(go).toBeDisabled();
   await field.fill(TYPED);
-  native.renew.mockResolvedValueOnce({ kind: "refused", reason: "wrong" });
-  await dialog.getByRole("button", { name: "Make a new code" }).click();
-  expect(native.renew).toHaveBeenCalledWith(TYPED);
+  native.codeNext.mockResolvedValueOnce({ kind: "refused", reason: "wrong" });
+  await go.click();
+  expect(native.codeNext).toHaveBeenCalledWith(TYPED);
   await expect
     .element(field)
     .toHaveAccessibleDescription("This is not your group’s code. Check it and try again.");
   await expect.element(field).toHaveFocus();
-  native.renew.mockResolvedValueOnce({ kind: "failed" });
-  await dialog.getByRole("button", { name: "Make a new code" }).click();
+  native.codeNext.mockResolvedValueOnce({ kind: "failed" });
+  await go.click();
   await expect
-    .element(dialog.getByRole("alert"))
+    .element(newDialog().getByRole("alert"))
     .toHaveTextContent("No new code was made. Your code still works. Try again.");
+  // Refused only once it was saved: back to the field, and the code goes.
+  await go.click();
+  native.renew.mockResolvedValueOnce({ kind: "refused", reason: "replaced" });
+  await newDialog().getByRole("button", { name: "I saved it" }).click();
+  expect(native.renew).toHaveBeenCalledExactlyOnceWith(TYPED, "next-1");
+  await expect.element(field).toHaveFocus();
+  expect(native.forget).toHaveBeenCalledTimes(1);
+  noNewCode();
 });
 
 test("a held code that is gone from the Keychain is asked for", async () => {
   native.status.mockResolvedValue(status({ code_unsaved: true }));
-  native.renew.mockResolvedValueOnce({ kind: "refused", reason: "wrong" });
+  native.codeNext.mockResolvedValueOnce({ kind: "refused", reason: "wrong" });
   await render(SyncPage);
   await newButton().click();
-  const dialog = page.getByRole("dialog", { name: "Make a new recovery code?" });
-  await dialog.getByRole("button", { name: "Make a new code" }).click();
+  await newDialog().getByRole("button", { name: "Continue" }).click();
   await expect
-    .element(dialog.getByRole("textbox"))
+    .element(newDialog().getByRole("textbox"))
     .toHaveAccessibleDescription("This computer no longer holds the code. Type it here.");
 });
 
@@ -501,8 +590,8 @@ test("what a stolen computer could have added is apart, and no button takes it a
   await expect.element(local.getByRole("checkbox", { name: "my-reader" })).not.toBeChecked();
   await moveDialog().getByRole("button", { name: "Select all" }).click();
   await local.getByRole("checkbox", { name: "my-reader" }).click();
-  await confirmButton().click();
-  expect(native.confirm).toHaveBeenCalledExactlyOnceWith(
+  await continueButton().click();
+  expect(native.next).toHaveBeenCalledExactlyOnceWith(
     TYPED,
     ["my-phone", "my-reader"],
     ["my-phone", "my-pad", "old-pad", "twin", "my-reader"],
@@ -536,76 +625,131 @@ test("two first computers are said politely, and the typed code chooses", async 
   await expect.element(page.getByText(text)).not.toBeInTheDocument();
 });
 
-test("confirming sends what stays and what was shown; the new code shows to be saved", async () => {
+test("the new code shows before the move, which happens on I saved it", async () => {
   await typeCode();
   await moveDialog().getByRole("checkbox", { name: "my-phone" }).click();
-  native.status.mockResolvedValue(status({ code_unsaved: true }));
-  await confirmButton().click();
+  await continueButton().click();
+  expect(native.next).toHaveBeenCalledExactlyOnceWith(TYPED, ["my-phone"], ["my-phone", "my-pad"]);
+  await expect
+    .element(moveDialog().getByRole("heading", { name: "Step 3 of 3 Save your new code" }))
+    .toHaveFocus();
+  await expect
+    .element(
+      moveDialog().getByText(
+        "This is your new code. The move happens when you press I saved it. Until then nothing changes, and your old code still works.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(moveDialog().getByText("N3WA")).toBeVisible();
+  native.copy.mockResolvedValueOnce({ kind: "copied", clears_in_secs: 120 });
+  await moveDialog().getByRole("button", { name: "Copy" }).click();
+  expect(native.copy).toHaveBeenCalledWith("next-1");
+  expect(native.confirm).not.toHaveBeenCalled();
+  native.status.mockResolvedValue(status());
+  await savedButton().click();
   expect(native.confirm).toHaveBeenCalledExactlyOnceWith(
     TYPED,
     ["my-phone"],
     ["my-phone", "my-pad"],
+    "next-1",
   );
   await expect
     .element(
       moveDialog().getByRole("heading", { name: "This computer is the first computer now." }),
     )
     .toHaveFocus();
+  noNewCode();
   await expect.element(moveDialog().getByText(/^Nobody links again/u)).toBeVisible();
   await expect
-    .element(moveDialog().getByText(/^The code you typed is used up. This computer made a new/u))
+    .element(
+      moveDialog().getByText("The code you typed is used up. The new code you saved counts now."),
+    )
     .toBeVisible();
-  await moveDialog().getByRole("button", { name: "Show the code" }).click();
-  await expect.element(codeDialog().getByText("K7QA")).toBeVisible();
-  expect(native.renew).not.toHaveBeenCalled();
+  await expect.element(moveDialog().getByText(/^Check on each of your devices/u)).toBeVisible();
+  await moveDialog().getByRole("button", { name: "Done" }).click();
   await expect.element(moveDialog()).not.toBeInTheDocument();
-  native.status.mockResolvedValue(status());
-  await codeDialog().getByRole("button", { name: "I saved it" }).click();
+  await expect.element(page.getByText(NOTICE)).not.toBeInTheDocument();
   await expect.element(newButton()).toHaveFocus();
+  expect(native.forget).not.toHaveBeenCalled();
+});
+
+test("Cancel at the new code signs nothing, and none of it is left", async () => {
+  await typeCode();
+  await continueButton().click();
+  await expect.element(moveDialog().getByText("N3WA")).toBeVisible();
+  await moveDialog().getByRole("button", { name: "Cancel" }).click();
+  await expect.element(moveDialog()).not.toBeInTheDocument();
+  expect(native.confirm).not.toHaveBeenCalled();
+  expect(native.forget).toHaveBeenCalledTimes(1);
+  noNewCode();
 });
 
 test("with no device kept nothing is said to find this computer, and focus has a place", async () => {
   await typeCode();
   native.status.mockResolvedValue(status({ others: [] }));
-  await confirmButton().click();
-  expect(native.confirm).toHaveBeenCalledExactlyOnceWith(TYPED, [], ["my-phone", "my-pad"]);
+  await continueButton().click();
+  await savedButton().click();
+  expect(native.confirm).toHaveBeenCalledExactlyOnceWith(
+    TYPED,
+    [],
+    ["my-phone", "my-pad"],
+    "next-1",
+  );
   await expect.element(moveDialog().getByText(/^Your old computer is out\./u)).toBeVisible();
   await expect.element(moveDialog().getByText(/^Nobody links again/u)).not.toBeInTheDocument();
-  await moveDialog().getByRole("button", { name: "Not now" }).click();
+  await moveDialog().getByRole("button", { name: "Done" }).click();
   await expect.element(page.getByText("No device is linked yet.")).toHaveFocus();
 });
 
 test("a list that changed keeps the choices that still stand and asks again", async () => {
   await typeCode();
   await moveDialog().getByRole("button", { name: "Select all" }).click();
-  native.confirm.mockResolvedValueOnce({
+  native.next.mockResolvedValueOnce({
     kind: "changed",
     plan: plan({ devices: [standing("my-tablet"), standing("my-phone")] }),
   });
-  await confirmButton().click();
+  await continueButton().click();
   await expect
     .element(moveDialog().getByRole("alert"))
     .toHaveTextContent("The list of devices changed. Look at it again.");
   await expect.element(moveDialog().getByRole("checkbox", { name: "my-phone" })).toBeChecked();
   await expect.element(moveDialog().getByRole("checkbox", { name: "my-tablet" })).not.toBeChecked();
-  await confirmButton().click();
-  expect(native.confirm).toHaveBeenLastCalledWith(TYPED, ["my-phone"], ["my-tablet", "my-phone"]);
-});
-
-test("a confirm that fails changes nothing, and one refused goes back to the code", async () => {
-  await typeCode();
-  native.confirm.mockResolvedValueOnce({ kind: "failed" });
-  await confirmButton().click();
+  await continueButton().click();
+  expect(native.next).toHaveBeenLastCalledWith(TYPED, ["my-phone"], ["my-tablet", "my-phone"]);
+  // It changes once more while they save the code: nothing was signed.
+  native.confirm.mockResolvedValueOnce({
+    kind: "changed",
+    plan: plan({ devices: [standing("my-phone")] }),
+  });
+  await savedButton().click();
   await expect
     .element(moveDialog().getByRole("alert"))
-    .toHaveTextContent("Nothing changed. Try again.");
+    .toHaveTextContent("The list of devices changed. Look at it again.");
+  await continueButton().click();
+  await savedButton().click();
+  expect(native.confirm).toHaveBeenLastCalledWith(TYPED, ["my-phone"], ["my-phone"], "next-1");
+});
+
+test("a move that fails changes nothing, and one refused goes back to the code", async () => {
+  await typeCode();
+  native.next.mockResolvedValueOnce({ kind: "failed" });
+  await continueButton().click();
+  const said = moveDialog().getByRole("alert");
+  await expect.element(said).toHaveTextContent("Nothing changed. Try again.");
+  await continueButton().click();
+  native.confirm.mockResolvedValueOnce({ kind: "failed" });
+  await savedButton().click();
+  await expect.element(said).toHaveTextContent("Nothing changed. Try again.");
+  await expect.element(moveDialog().getByText("N3WA")).toBeVisible();
   native.confirm.mockResolvedValueOnce({ kind: "refused", reason: "replaced" });
-  await confirmButton().click();
+  await savedButton().click();
   const field = moveDialog().getByRole("textbox", { name: "Recovery code" });
   await expect.element(field).toHaveFocus();
   await expect
     .element(field)
     .toHaveAccessibleDescription("You made a newer code since. Use the newer one.");
+  expect(native.forget).toHaveBeenCalledTimes(1);
+  noNewCode();
 });
 
 test.each([

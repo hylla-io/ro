@@ -24,7 +24,7 @@ use zeroize::Zeroize;
 
 use super::branch::{self, Chosen, Rivals, Split, MAX_RIVALS_BYTES};
 use super::first::CodeRefusal;
-use super::relink::{self, AskSender, Heard, Places, Search, Seeker};
+use super::relink::{self, AskSender, Heard, Places, Search, Seeker, Turns};
 use super::{clock_secs, library, opened, retrust, HouseholdError};
 use crate::client::{Connection, PairingLink, SyncError};
 use crate::wire::{self, HouseholdResponse, HOUSEHOLD_PATH};
@@ -618,19 +618,21 @@ impl Seeker for ThisPhone<'_> {
 /// it knows a place of ([`relink::Search`]). What it hears is kept in `kept`:
 /// who is first, whether this phone stays, and another branch. The new link,
 /// when the first computer's person kept this phone: the caller pairs with
-/// it, with nothing for the person to do. `answered`: the computer it is
-/// paired with answered the household just now, so it is not asked again.
+/// it, with nothing for the person to do. `skips_own`: the computer it is
+/// paired with is not asked, since the household exchange asks it. `turns`
+/// goes from one look to the next.
 pub fn look(
     kept: &mut PhoneHousehold,
-    answered: bool,
+    turns: &mut Turns,
+    skips_own: bool,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Option<PairingLink> {
     let signer = Signer::of(kept.key.as_ref().and_then(Seed::key)?);
     let own = signer.id().clone();
     kept.root.as_ref().filter(|_| kept.joined)?;
-    let called = kept.keeper.clone().filter(|_| answered);
-    let asked = Search::new(&kept.places, called.as_deref(), clock);
+    let called = kept.keeper.clone().filter(|_| skips_own);
+    let asked = Search::new(&kept.places, called.as_deref(), turns, clock);
     let mut this = ThisPhone {
         own: &own,
         now: clock_secs(clock),
@@ -663,6 +665,9 @@ pub fn choose(
     let (Some(held), Some(signer)) = (kept.root.clone(), signer) else {
         return Chosen::Refused(CodeRefusal::NoGroup);
     };
+    if branch::replaced(&key, &held) {
+        return Chosen::Refused(CodeRefusal::Replaced);
+    }
     let mut household = kept.household_signing();
     let found = branch::owned(&key, &held, &kept.rivals)
         .or_else(|| relink::find(&household, &signer, &kept.places, &key, clock, send));

@@ -699,6 +699,12 @@ pub unsafe fn handle_nonuser_event(event: EventWrapper) {
 // requires main thread
 pub unsafe fn handle_nonuser_events<I: IntoIterator<Item = EventWrapper>>(events: I) {
   let mut this = AppState::get_mut();
+  // After `LoopDestroyed` nobody is left to hear an event. The host drops its
+  // windows inside that last callback, and a dropped window still reports that
+  // it lost focus: that report ends here instead of ending the process.
+  if matches!(this.state(), AppStateImpl::Terminated) {
+    return;
+  }
   let (mut event_handler, active_control_flow, processing_redraws) =
     match this.try_user_callback_transition() {
       UserCallbackTransitionResult::ReentrancyPrevented { queued_events } => {

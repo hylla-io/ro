@@ -30,6 +30,7 @@ pub mod connections;
 pub mod copy;
 #[cfg(target_vendor = "apple")]
 mod device_clock;
+mod dial;
 pub mod files;
 pub mod icon;
 pub mod link;

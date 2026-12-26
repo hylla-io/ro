@@ -42,7 +42,7 @@ use crate::applet::connections::{
 use crate::applet::copy::{offline_page, Copy, Updated};
 use crate::applet::icon::{IconChoice, IconInfo};
 use crate::applet::link::{self, AppletLink, LinkError};
-use crate::applet::net::Https;
+use crate::applet::net::{Https, OutsideHttps, OutsideRoute};
 use crate::applet::registry::{Opened, Registry};
 use crate::applet::store::{Status, Store};
 use crate::applet::{self as bridge, sync, AppletInfo, Clock, DeviceClock, SystemClock};
@@ -56,6 +56,11 @@ const MAX_SIDE_CALLS: usize = 4;
 /// Non-streamed outside requests running at once, at most: slots of their
 /// own, so slow outside answers never hold up the applet's own server.
 const MAX_OUTSIDE_CALLS: usize = 4;
+
+/// The network to an outside connection's server. ro on iPhone and iPad has
+/// no proxy setting of its own, so there is no rule to ask: it is reached
+/// directly. A proxy setting added here must choose this route.
+const OUTSIDE: OutsideHttps = OutsideHttps::new(OutsideRoute::Direct);
 
 type Reply<T> = Result<T, String>;
 
@@ -501,7 +506,7 @@ fn run_call(app: &AppHandle, job: DoorJob) {
                         .meter
                         .admit(&connection.name, connection.caps, &DeviceClock)?;
                     let (answer, tokens) =
-                        connections::send_counted(&Https, &connection, &key, &request)?;
+                        connections::send_counted(&OUTSIDE, &connection, &key, &request)?;
                     count_tokens(applet, &connection.name, tokens);
                     Ok(answer)
                 },
@@ -610,12 +615,14 @@ fn start_stream(app: &AppHandle, hub: &Arc<Hub>, job: DoorJob, id: CallId, outsi
                 send(calls::settle_script(&thread_id, &Err(error)));
                 return;
             }
-            // The closer is kept once the socket is connected, so a cancel
-            // also ends the TLS handshake, the upload and the wait for the
+            // A cancel stops the lookup and the dial that have not begun.
+            // The closer is kept once the socket is connected, so it also ends the TLS handshake, the upload and the wait for the
             // answer's head.
-            let opened = connections::open(&Https, &connection, &key, &request, &mut |closer| {
-                lock(&thread_hub.streams).connected(stream, closer);
-            });
+            let transport = OUTSIDE.until(cancelled.clone());
+            let opened =
+                connections::open(&transport, &connection, &key, &request, &mut |closer| {
+                    lock(&thread_hub.streams).connected(stream, closer);
+                });
             match opened {
                 Err(error) => {
                     lock(&thread_hub.streams).end(stream);

@@ -27,3 +27,38 @@ reason = "site icons connect directly with an address check, and are not fetched
 [[allow]]
 path = "crates/ro-update-transport/src/lib.rs"
 reason = "ClientBase::for_tools_outside_the_app, for tools that run outside the app; the app hands down the shared builder instead"
+
+# An applet's requests do not use reqwest. In the applets' code (crates/ro-applet,
+# crates/ro-mobile, desktop/src/applet* and desktop/src/outbound.rs) only a file
+# below may dial, choose a route, start a program or step around the shared rule
+# (Tunnel, Outbound::loopback, a setting of its own). In the rest of desktop/src
+# none may dial or choose a route. `may` names each word with how often the
+# file's shipping code holds it, imports included. The count is exact: when an
+# honest edit moves one, change the number in the same commit, and only for a use
+# that follows the person's proxy setting. Write the shell's command out as
+# `ro_app::Command`; a bare `Command` counts as another program.
+
+[[dial]]
+path = "crates/ro-applet/src/dial.rs"
+may = { TcpStream = 3, ToSocketAddrs = 1, to_socket_addrs = 1, ClientConnection = 2, OutsideRoute = 6, "OutsideRoute::Direct" = 1 }
+reason = "the one place an applet's sockets are made: its own server at tailnet addresses, any other server only by the route its host chose"
+
+[[dial]]
+path = "crates/ro-applet/src/net.rs"
+may = { TcpStream = 2, OutsideRoute = 3 }
+reason = "holds a connected socket to close it, and hands the host's route on; it dials nothing"
+
+[[dial]]
+path = "desktop/src/outbound.rs"
+may = { OutsideRoute = 4, "OutsideRoute::Direct" = 1, Tunnel = 4 }
+reason = "turns the shared rule's answer (ro_public_fetch::outbound) into the route: direct only when no proxy is in use"
+
+[[dial]]
+path = "crates/ro-mobile/src/app/applet_host.rs"
+may = { OutsideRoute = 2, "OutsideRoute::Direct" = 1 }
+reason = "ro on iPhone and iPad has no proxy setting to follow"
+
+[[dial]]
+path = "desktop/src/applet/qa.rs"
+may = { TcpStream = 2 }
+reason = "QA builds only: a test server on loopback that stands in for an applet's own server"

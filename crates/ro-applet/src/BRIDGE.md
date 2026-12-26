@@ -2,7 +2,7 @@
 
 `window.appletHost` in the main frame of an `applet://<name>/` document on ro for iPhone and
 iPad. The code is `calls.rs` (the calls and the door script), `connections.rs` (outside AI
-connections), `connections/usage.rs` (their daily caps), `net.rs` (the HTTPS), `wire.rs` (signatures) and `../app/applet_host.rs` (the glue).
+connections), `connections/usage.rs` (their daily caps), `net.rs` (the HTTPS), `dial.rs` (the sockets and the proxy's tunnel), `wire.rs` (signatures) and `../app/applet_host.rs` (the glue).
 This file is the contract; change it with the code.
 
 ## Pairing links
@@ -234,7 +234,18 @@ Network failures reject with:
 `the connection's server took too long to answer`,
 `the connection's server sent an answer larger than allowed`,
 `the connection's server sent an answer this version of ro cannot read`,
-`the connection to the connection's server broke`.
+`the connection to the connection's server broke`,
+`the proxy did not open a connection to the connection's server; check your proxy settings`.
+
+On the Mac a page's own `fetch` goes through the proxy set in ro, also to the applet's own server;
+`request`, files and sync reach that server directly.
+
+On the Mac a request on a connection follows the proxy set in ro, else the Mac's HTTPS proxy. A proxy has 30
+seconds to open its tunnel. When ro cannot use the proxy nothing is sent or counted, and the call
+rejects with
+`ro's own requests are paused while a SOCKS proxy is set in Settings.`,
+`ro's own requests are paused until ro can read its proxy setting.` or
+`ro cannot use the HTTPS proxy in this Mac's network settings, so nothing was sent. Check the proxy in System Settings.`
 
 ### Streaming
 
@@ -273,7 +284,9 @@ window.addEventListener("applet-stream", (event) => {
   ends with `{done: true, error: "the stream was cancelled"}`.
 - A stream also ends when its document goes (a navigation, a reload, the tab closing) and when
   the applet is removed or moved to another server; no event reaches a document that has gone.
-  This holds from the moment the socket is connected, before the call settles: a stream ended
+  On the Mac it also ends when the proxy set in ro changes, and every open applet page then loads
+  again. A stream that ends before its socket is connected looks up and dials nothing
+  more. This also holds from the moment the socket is connected, before the call settles: a stream ended
   during the TLS handshake, the upload or the wait for the answer's head stops at once, and its
   call rejects with `the stream was cancelled` (a document that has gone gets no reply). Only the
   name lookup (DNS) cannot be interrupted.

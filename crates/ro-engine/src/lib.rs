@@ -206,6 +206,8 @@ pub fn perform_extension_command(event: &objc2_app_kit::NSEvent) -> bool {
         && host::try_perform_extension_command(event)
 }
 #[cfg(target_os = "macos")]
+pub use platform::macos::route_own_view;
+#[cfg(target_os = "macos")]
 pub use platform::macos::{
     passkey_authorization_state as macos_passkey_authorization_state,
     request_passkey_authorization as request_macos_passkey_authorization,
@@ -643,6 +645,18 @@ use ro_core::split::Pane;
 /// The person's choice for the Mac's next-field helper
 /// (`ro_core::preferences::AUTOFILL_NEXT_FIELD_KEY`); on until told.
 static AUTOFILL_NEXT_FIELD: AtomicBool = AtomicBool::new(true);
+
+/// Sets the proxy new page views take. The desktop calls it with the stored
+/// setting before any window exists; after that the shell's own reports keep
+/// it, through [`Engine::set_proxy`](ro_core::ports::engine::Engine::set_proxy).
+pub fn set_view_proxy(proxy: Option<ro_core::proxy::ProxyServer>) {
+    network::set(proxy);
+}
+
+/// The proxy a page view made now takes.
+pub fn view_proxy() -> Option<ro_core::proxy::ProxyServer> {
+    network::current()
+}
 
 /// Turns the next-field helper on or off: after a login is picked in the
 /// Passwords panel for a user name, focus moves to the password field and the

@@ -405,6 +405,12 @@ impl ViewBook {
         }
     }
 
+    /// Whether the view of `name` has a page, or one on its way: not after
+    /// its page process went away for good or while it was hidden.
+    pub(super) fn has_page(&self, name: &str) -> bool {
+        self.views.get(name).is_some_and(|life| !life.stale)
+    }
+
     /// Applet `name` is removed: its view goes. True when it had one.
     pub(super) fn remove(&mut self, name: &str) -> bool {
         self.hide(name);
@@ -732,7 +738,9 @@ mod tests {
         }
         assert_eq!(book.crashed("lara"), Some(Crash::ReloadNow));
         assert_eq!(book.crashed("lara"), Some(Crash::ReloadNow));
+        assert!(book.has_page("lara"));
         assert_eq!(book.crashed("lara"), Some(Crash::GiveUp));
+        assert!(!book.has_page("lara"));
         // The person opens it again: it loads, with a fresh run of tries.
         book.leave();
         assert_eq!(book.open("lara"), Show::Reload);
@@ -751,8 +759,11 @@ mod tests {
             Some(Crash::ReloadNow),
             "it shows beside"
         );
+        assert!(!book.has_page("lara"));
         assert_eq!(book.open("lara"), Show::Reload);
+        assert!(book.has_page("lara"));
         assert_eq!(book.open("lara"), Show::Keep);
+        assert!(!book.has_page("nobody"));
     }
 
     #[test]

@@ -21,18 +21,19 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use ro_applet::calls::{self, Bucket, Call, CallId, Slots, SINCE_BYTES};
-use ro_applet::connections::usage::{CapsChange, Metered, UsageScan};
+use ro_applet::connections::usage::{CapsChange, LocalClock, Metered, UsageScan};
 use ro_applet::connections::{
     self, Connection, ConnectionFile, ConnectionInfo, Key, KeyStore, Meter, OutsideRequest, Streams,
 };
 use ro_applet::copy::{offline_page, Copy, Updated};
 use ro_applet::icon::{ChoiceIcon, IconChoice};
 use ro_applet::link::{self, AppletLink};
-use ro_applet::net::{Https, Transport};
+use ro_applet::net::{Https, OutsideHttps, Transport};
 use ro_applet::registry::{Opened, Registry};
 use ro_applet::store::{Status, Store};
 use ro_applet::{self as bridge, sync, AppletInfo, Clock, DeviceClock, SystemClock};
 use ro_ipc::SpaceIconView;
+use ro_public_fetch::outbound::Outbound;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use wry::http::{Request as HttpRequest, Response as HttpResponse};
@@ -514,12 +515,15 @@ fn run_call(app: &AppHandle, job: DoorJob) {
                 id.clone(),
                 applet,
                 move |applet| {
-                    // Counted once it has a slot, as it is sent.
-                    applet
-                        .meter
-                        .admit(&connection.name, connection.caps, &DeviceClock)?;
+                    // Once it has a slot, as it is sent.
+                    let transport = outside_transport(
+                        &Outbound::app(),
+                        &applet.meter,
+                        &connection,
+                        &DeviceClock,
+                    )?;
                     let (answer, tokens) =
-                        connections::send_counted(&Https, &connection, &key, &request)?;
+                        connections::send_counted(&transport, &connection, &key, &request)?;
                     count_tokens(applet, &connection.name, tokens);
                     Ok(answer)
                 },
@@ -582,6 +586,29 @@ fn outside_target(
     Ok((connection, key))
 }
 
+/// The network for one outside request, read from the person's proxy setting
+/// as it is sent, and the request counted against the day's cap. A setting
+/// ro cannot use sends nothing and counts nothing.
+fn outside_transport(
+    outbound: &Outbound,
+    meter: &Meter,
+    connection: &Connection,
+    clock: &dyn LocalClock,
+) -> Reply<OutsideHttps> {
+    let transport = crate::outbound::applet_transport(outbound, connection)?;
+    meter.admit(&connection.name, connection.caps, clock)?;
+    Ok(transport)
+}
+
+/// Ends every streamed outside answer: the proxy setting changed, and they
+/// still use the old route. The setting is changed first, so a stream that
+/// starts after this reads the new one.
+pub(super) fn end_streams(app: &AppHandle) {
+    if let Some(hub) = hub(app) {
+        lock(&hub.streams).cancel_all();
+    }
+}
+
 /// A streamed outside request: the applet that asks, the connection it
 /// goes under, its key and the request.
 struct Outside {
@@ -619,21 +646,24 @@ fn start_stream(app: &AppHandle, hub: &Arc<Hub>, job: DoorJob, id: CallId, outsi
             let send = |script: String| {
                 door::reply(&thread_app, name.clone(), generation, script);
             };
-            // Counted once it has a stream, as it is sent.
-            if let Err(error) = applet
-                .meter
-                .admit(&connection.name, connection.caps, &DeviceClock)
-            {
-                lock(&thread_hub.streams).end(stream);
-                send(calls::settle_script(&thread_id, &Err(error)));
-                return;
-            }
-            // The closer is kept once the socket is connected, so a cancel
-            // also ends the TLS handshake, the upload and the wait for the
+            // Once it has a stream, as it is sent.
+            let ready =
+                outside_transport(&Outbound::app(), &applet.meter, &connection, &DeviceClock);
+            let transport = match ready {
+                Ok(transport) => transport.until(cancelled.clone()),
+                Err(error) => {
+                    lock(&thread_hub.streams).end(stream);
+                    send(calls::settle_script(&thread_id, &Err(error)));
+                    return;
+                }
+            };
+            // A cancel stops the lookup and the dial that have not begun.
+            // The closer is kept once the socket is connected, so it also ends the TLS handshake, the upload and the wait for the
             // answer's head.
-            let opened = connections::open(&Https, &connection, &key, &request, &mut |closer| {
-                lock(&thread_hub.streams).connected(stream, closer);
-            });
+            let opened =
+                connections::open(&transport, &connection, &key, &request, &mut |closer| {
+                    lock(&thread_hub.streams).connected(stream, closer);
+                });
             match opened {
                 Err(error) => {
                     lock(&thread_hub.streams).end(stream);
@@ -1375,6 +1405,33 @@ mod tests {
             })
         });
         assert_eq!(unread.usage, None);
+    }
+
+    #[test]
+    fn a_request_the_proxy_setting_pauses_is_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let meter = Meter::new(dir.path());
+        let connection = Connection {
+            name: "provider".into(),
+            base: connections::OutsideBase::parse("https://provider.invalid/v1").unwrap(),
+            caps: Default::default(),
+        };
+        let outbound = Outbound::new();
+        let ask = || outside_transport(&outbound, &meter, &connection, &DeviceClock).is_ok();
+        let counted = || {
+            meter
+                .usage(&connection.name, connection.caps, &DeviceClock)
+                .requests_today
+        };
+        outbound.set_app_proxy(ro_core::proxy::from_settings("socks5", "127.0.0.1:9050"));
+        assert!(!ask());
+        assert_eq!(counted(), 0);
+        outbound.set_app_proxy_unread();
+        assert!(!ask());
+        assert_eq!(counted(), 0);
+        outbound.set_app_proxy(ro_core::proxy::from_settings("http", "127.0.0.1:3128"));
+        assert!(ask());
+        assert_eq!(counted(), 1);
     }
 
     #[test]

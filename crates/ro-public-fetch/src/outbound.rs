@@ -22,6 +22,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use ro_core::proxy::{ProxyKind, ProxyServer};
 
+use crate::platform::SystemProxy;
+
 /// Why ro's own request was not sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paused {
@@ -30,6 +32,10 @@ pub enum Paused {
     /// The stored proxy setting could not be read yet, so ro cannot tell
     /// which route the person chose.
     SettingUnread,
+    /// No proxy is set in ro, and the system's HTTPS proxy is on but cannot
+    /// be used, or the system's setting did not read. Only
+    /// [`Outbound::tunnel_for`] says this.
+    SystemProxy,
 }
 
 impl fmt::Display for Paused {
@@ -39,11 +45,24 @@ impl fmt::Display for Paused {
             Paused::SettingUnread => {
                 formatter.write_str("paused until the proxy setting can be read")
             }
+            Paused::SystemProxy => {
+                formatter.write_str("paused while the system's HTTPS proxy cannot be used")
+            }
         }
     }
 }
 
 impl std::error::Error for Paused {}
+
+/// How a request reqwest cannot carry reaches its server under the same
+/// rule; see [`Outbound::tunnel_for`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tunnel {
+    /// No proxy is in use, or the server is this device.
+    Direct,
+    /// HTTP CONNECT through this proxy, TLS to the server inside it.
+    Http { host: String, port: u16 },
+}
 
 #[derive(Default)]
 struct State {
@@ -87,30 +106,36 @@ impl Outbound {
     }
 
     /// The proxy the person chose in ro, or `None` for the system's.
-    pub fn set_app_proxy(&self, proxy: Option<ProxyServer>) {
+    /// Returns whether that changed anything.
+    pub fn set_app_proxy(&self, proxy: Option<ProxyServer>) -> bool {
         let mut state = self
             .state
             .write()
             .unwrap_or_else(|poison| poison.into_inner());
-        if state.manual != proxy || state.unread {
+        let changed = state.manual != proxy || state.unread;
+        if changed {
             state.manual = proxy;
             state.unread = false;
             state.generation = state.generation.wrapping_add(1);
         }
+        changed
     }
 
     /// The stored setting could not be read: ro's own requests stay paused
-    /// until [`Outbound::set_app_proxy`] reports what it says.
-    pub fn set_app_proxy_unread(&self) {
+    /// until [`Outbound::set_app_proxy`] reports what it says. Returns
+    /// whether that changed anything.
+    pub fn set_app_proxy_unread(&self) -> bool {
         let mut state = self
             .state
             .write()
             .unwrap_or_else(|poison| poison.into_inner());
-        if !state.unread {
+        let changed = !state.unread;
+        if changed {
             state.manual = None;
             state.unread = true;
             state.generation = state.generation.wrapping_add(1);
         }
+        changed
     }
 
     /// Whether a proxy may be in use through ro: one is set, of any kind, or
@@ -118,6 +143,12 @@ impl Outbound {
     pub fn manual(&self) -> bool {
         let state = self.read();
         state.unread || state.manual.is_some()
+    }
+
+    /// The proxy set in ro, of either kind, for a web view that carries both
+    /// itself. `None` means the system's, also while the setting is unread.
+    pub fn app_proxy(&self) -> Option<ProxyServer> {
+        self.read().manual
     }
 
     fn read(&self) -> Route {
@@ -142,14 +173,46 @@ impl Outbound {
     /// that takes a proxy URL: `None` when no proxy is set in ro (the
     /// library's own system proxy rules apply), [`Paused`] for SOCKS.
     pub fn manual_http_url(&self) -> Result<Option<String>, Paused> {
+        Ok(self.manual_http()?.as_ref().map(proxy_url))
+    }
+
+    fn manual_http(&self) -> Result<Option<ProxyServer>, Paused> {
         let route = self.read();
         if route.unread {
             return Err(Paused::SettingUnread);
         }
         match route.manual {
             None => Ok(None),
-            Some(server) if server.kind == ProxyKind::Http => Ok(Some(proxy_url(&server))),
+            Some(server) if server.kind == ProxyKind::Http => Ok(Some(server)),
             Some(_) => Err(Paused::SocksProxy),
+        }
+    }
+
+    /// The route to one https URL, for a request reqwest cannot carry (an
+    /// applet's outside connection, which ends its socket itself): the
+    /// person's HTTP proxy, else the system's, else direct; [`Paused`] for
+    /// SOCKS, an unread setting, or a system proxy that is on but unusable. Loopback stays on this device. Reads the
+    /// system's setting, so not on an async thread. The proxy environment
+    /// variables reqwest also reads are not read here.
+    pub fn tunnel_for(&self, url: &url::Url) -> Result<Tunnel, Paused> {
+        self.tunnel_with(url, crate::platform::system_https_proxy)
+    }
+
+    fn tunnel_with(
+        &self,
+        url: &url::Url,
+        system: impl FnOnce() -> SystemProxy,
+    ) -> Result<Tunnel, Paused> {
+        if is_loopback(url) {
+            return Ok(Tunnel::Direct);
+        }
+        if let Some(ProxyServer { host, port, .. }) = self.manual_http()? {
+            return Ok(Tunnel::Http { host, port });
+        }
+        match system() {
+            SystemProxy::Off => Ok(Tunnel::Direct),
+            SystemProxy::Http { host, port } => Ok(Tunnel::Http { host, port }),
+            SystemProxy::Unusable => Err(Paused::SystemProxy),
         }
     }
 

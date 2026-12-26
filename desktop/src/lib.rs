@@ -8265,6 +8265,8 @@ fn finish_browser_setup(
         // with Work, the anonymous public reads.
         #[cfg(feature = "work-product")]
         let reported = public_routes.clone();
+        #[cfg(target_os = "macos")]
+        let applets = app.clone();
         if !shell.dispatch(Command::AttachAppProxy(ro_app::AppProxyAttachment(
             Arc::new(move |reading| {
                 // Unread: the public reads stay unsettled, so they wait.
@@ -8272,7 +8274,13 @@ fn finish_browser_setup(
                 if let ro_app::AppProxyReading::Read(proxy) = &reading {
                     reported.set_app_proxy(proxy.clone());
                 }
-                outbound::report(reading);
+                let changed = outbound::report(reading);
+                #[cfg(target_os = "macos")]
+                if changed {
+                    applet::proxy_changed(&applets);
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = changed;
             }),
         ))) {
             write_diagnostic(format_args!(

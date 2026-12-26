@@ -408,6 +408,22 @@ pub(crate) fn prepare_web_page_configuration(
     Ok(())
 }
 
+/// Routes the store of a view the desktop makes itself (an applet's)
+/// through `proxy`, or the system's with `None`, as
+/// [`prepare_web_page_configuration`] does for a website's view. The desktop
+/// owns the setting and hands it in, so this never reads one that is not set
+/// yet. It calls this before the view's first load and again when the setting
+/// changes. On an error the view must not load. On the main thread.
+pub fn route_own_view(
+    view: &wry::WebView,
+    proxy: Option<&ro_core::proxy::ProxyServer>,
+) -> Result<(), &'static str> {
+    // SAFETY: a live web view's configuration, on the main thread. It is a
+    // copy, and the copy names the view's own store.
+    let configuration = unsafe { native_webview(view).configuration() };
+    proxy::apply(&configuration, proxy)
+}
+
 /// Turns Apple's fraudulent-website warning on or off for the views made
 /// from the configuration. Public WebKit API from macOS 10.15
 /// (`WKPreferences.fraudulentWebsiteWarningEnabled`); on is Apple's default.

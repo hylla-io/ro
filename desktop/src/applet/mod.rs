@@ -10,6 +10,8 @@
 //!   door-call thread, the sync thread, pairing and removal.
 //! - `view` (macOS): one raw WKWebView per opened applet, a child of the main
 //!   window, serving `applet://<name>/` and nothing else.
+//! - `routed` (macOS): a view that is on the person's proxy route; only such
+//!   a view is kept or loaded.
 //! - `door` (macOS): the page's `window.appletHost` message handler.
 //! - `keychain` (macOS): the keys of outside AI connections.
 //! - [`stage`]: plain data, tested on any host: the applet left open and
@@ -50,6 +52,8 @@ mod opened;
 #[cfg(all(target_os = "macos", feature = "applet-qa"))]
 mod qa;
 #[cfg(target_os = "macos")]
+mod routed;
+#[cfg(target_os = "macos")]
 mod upload;
 #[cfg(target_os = "macos")]
 mod view;
@@ -73,6 +77,28 @@ pub(crate) fn start(app: &tauri::AppHandle, data_dir: &std::path::Path) {
     menu::listen(app);
     #[cfg(feature = "applet-qa")]
     qa::start(app);
+}
+
+/// The person's proxy setting is another one now: streamed outside answers
+/// on the old route end, and every open view takes the new one and loads its
+/// page again.
+#[cfg(target_os = "macos")]
+pub(crate) fn proxy_changed(app: &tauri::AppHandle) {
+    hub::end_streams(app);
+    view::follow_proxy(app);
+}
+
+/// The route an applet's view made now gets, from the app's own setting.
+#[cfg(all(target_os = "macos", test))]
+pub(crate) fn route_of_a_new_view() -> Option<ro_core::proxy::ProxyServer> {
+    use routed::tests::{FakeView, Seen};
+    let outbound = ro_public_fetch::outbound::Outbound::app();
+    let view = routed::Routed::new(FakeView::default(), &outbound).unwrap();
+    let seen = view.seen.borrow().clone();
+    match seen.as_slice() {
+        [Seen::Route(proxy)] => proxy.clone(),
+        other => panic!("not routed once: {other:?}"),
+    }
 }
 
 /// Takes applet pairing links out of `urls` opened from outside the

@@ -646,6 +646,11 @@ pub fn outside_error(error: &NetError) -> String {
             "the connection's server sent an answer this version of ro cannot read"
         }
         NetError::Broken => "the connection to the connection's server broke",
+        NetError::NoRoute => "ro has no route to the connection's server",
+        NetError::Proxy => {
+            "the proxy did not open a connection to the connection's server; check your proxy settings"
+        }
+        NetError::Cancelled => CANCELLED,
     }
     .to_owned()
 }
@@ -927,6 +932,15 @@ impl Streams {
             if open.applet == applet {
                 open.cancel();
             }
+        }
+    }
+
+    /// Every open stream ends: the way out changed, and each of them still
+    /// uses the old one. One that has not connected yet looks up and dials
+    /// nothing more (`OutsideHttps::until`), or is closed as it connects.
+    pub fn cancel_all(&mut self) {
+        for open in self.open.values() {
+            open.cancel();
         }
     }
 
@@ -1556,9 +1570,12 @@ pub(crate) mod tests {
             NetError::Malformed,
             NetError::Broken,
             NetError::OffTailnet,
+            NetError::NoRoute,
+            NetError::Proxy,
         ] {
             let words = outside_error(&error);
             assert!(words.contains("connection"), "{words}");
+            assert_ne!(words, CANCELLED);
             assert!(
                 !words.contains("applet") && !words.contains("Tailscale"),
                 "{words}"
@@ -1711,6 +1728,27 @@ pub(crate) mod tests {
         assert!(streams.cancel(flags[0].0, "t3", 1, "lara"));
         assert_eq!(streams.len(), MAX_STREAMS);
     }
+
+    #[test]
+    fn every_stream_ends_when_the_way_out_changes_and_a_later_one_does_not() {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let socket = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut far, _) = listener.accept().unwrap();
+        far.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut streams = Streams::default();
+        streams.document("t1", Some(1));
+        streams.document("t2", Some(1));
+        let (running, running_flag) = streams.start("t1", 1, "lara").unwrap();
+        streams.connected(running, Closer(socket));
+        let (_, waiting_flag) = streams.start("t2", 1, "clock").unwrap();
+        streams.cancel_all();
+        assert!(running_flag.load(Ordering::Acquire) && waiting_flag.load(Ordering::Acquire));
+        assert_eq!(far.read(&mut [0u8; 1]).unwrap(), 0, "its socket is closed");
+        let (_, later) = streams.start("t1", 1, "lara").unwrap();
+        assert!(!later.load(Ordering::Acquire));
+    }
+
     #[test]
     fn clearing_a_damaged_list_still_removes_every_key_of_the_applet() {
         let dir = tempfile::tempdir().unwrap();

@@ -6,7 +6,10 @@ use system_configuration::core_foundation::{
 };
 use system_configuration::dynamic_store::SCDynamicStoreBuilder;
 
-use super::{mac_route, Flag, MacProxies, Scoped, MAX_SCOPED_ENTRIES, SCOPED_ENABLE_KEYS};
+use super::{
+    mac_https_proxy, mac_route, Flag, MacProxies, Scoped, SystemProxy, MAX_SCOPED_ENTRIES,
+    SCOPED_ENABLE_KEYS,
+};
 use crate::route::Route;
 
 fn number(proxies: &CFDictionary<CFString, CFType>, key: &'static str) -> Option<i64> {
@@ -85,6 +88,11 @@ fn read() -> Option<MacProxies> {
 
 pub(crate) fn system_route() -> Route {
     read().map_or(Route::Unsupported, |proxies| mac_route(&proxies))
+}
+
+/// Settings that cannot be read may hold a proxy, so they are not "off".
+pub(crate) fn system_https_proxy() -> SystemProxy {
+    read().map_or(SystemProxy::Unusable, |proxies| mac_https_proxy(&proxies))
 }
 
 #[cfg(test)]

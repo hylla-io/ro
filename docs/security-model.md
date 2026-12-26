@@ -1182,10 +1182,64 @@ shell reads the setting again on each maintenance tick; an unread setting is nev
 as "no proxy". A cached client is rebuilt when the setting changes. On macOS the
 extension WebSocket bridge (`ro-webext-macos` `socket.rs`) follows the same rule through
 its URLSession's `connectionProxyDictionary`: the HTTP proxy for `ws` and `wss`, and
-a refusal the extension sees under SOCKS or an unread setting. Crates that cannot depend on `ro-public-fetch` (the update
-transport, the MCP client) take the builder from the shell as data. `cargo xtask
+a refusal the extension sees under SOCKS or an unread setting. An applet's outside AI
+connection on the Mac does not use reqwest, so for each request the shell asks the same
+setting for a route (`Outbound::tunnel_for`); the next paragraph says how. Crates that
+cannot depend on `ro-public-fetch` (the update transport, the MCP client) take the builder from the shell as data. `cargo xtask
 check-outbound-clients` fails on any other client, except the direct-only readers listed
-with their reasons in `xtask/outbound-clients.toml`.
+with their reasons in `xtask/outbound-clients.toml`. In the applets' code it also fails on
+a raw socket, a name lookup, a TLS session, another program, a chosen route or a step around
+the shared rule, unless that list names the source file with the exact number of uses. Raw
+sockets, name lookups, TLS sessions and chosen routes are looked for in all of `desktop/src`. The check guards against a mistake; it cannot stop code written to pass it.
+
+**Applets and the proxy.** An applet sends in three ways, and each has its own rule.
+
+- _Its own server_ (sync, files, `request`) is always reached directly, at tailnet
+  addresses only, whatever proxy is set.
+- _Outside AI connections on the Mac_ (`connections.request`, whole or streamed) go through
+  ro's HTTP proxy, else the system's HTTPS proxy, else directly. The proxy gets a `CONNECT`
+  and TLS to the provider runs inside that tunnel, so the proxy sees the provider's name but
+  not the key or the request, and the Mac does not look the name up. A proxy that fails or
+  refuses is an error, never a reason to go direct; it has 30 seconds to take the connection
+  and open the tunnel (its own name lookup is not bounded). Under SOCKS or an unread setting
+  in ro nothing is dialed. The same holds when the system's HTTPS proxy is on but ro cannot
+  use it (a login in the address, another scheme, a bad port): the applet hears that nothing
+  was sent. ro also stops when macOS gives it no proxy settings at all, but macOS can answer
+  a missing or damaged setting as "no proxy", and then ro goes directly, as reqwest does. A name with `_`, a final dot, `http://` before it or no
+  port (80) is used, as reqwest uses it. An IPv6 proxy address without brackets is used too,
+  where reqwest would go direct. A request paused this way does not count against the
+  connection's daily caps, but it does use one of the applet's 30 quick requests. A request
+  the proxy itself refuses (a 407 or a 502) counts as one of the day's requests, because it
+  is counted just before it is sent.
+- _What an applet's page fetches itself_ on the Mac (`fetch`, images, frames, WebSockets) is
+  WebKit's traffic. The applet's own data store gets the proxy set in ro, HTTP or SOCKS5, as
+  a website's view does (`route_own_view`), before the page first loads. The route comes from
+  the setting read before any window exists, not from the shell's later start. When the setting
+  changes, every open view takes the new proxy and loads its page again, so a WebSocket does not
+  stay on the old route; what the page had not saved is lost. A view whose store cannot take the
+  proxy is not made, or is closed. The proxy also carries a page's own `fetch` to its tailnet
+  server, which can fail when the proxy is outside the tailnet; bridge calls (`request`, files,
+  sync) stay direct. No Content-Security-Policy is added: a page may still reach outside hosts, by
+  that route.
+
+When the setting in ro changes, every streamed outside answer ends (`the stream was
+cancelled`) and new requests take the new route. A stream that has not connected yet looks up
+and dials nothing more; a lookup or a dial already under way is not called back, and its socket
+is closed as it connects, before TLS.
+
+Not covered: a whole (not streamed) outside request already sent runs to its end on the old
+route, at most 300 seconds. That WebKit ends a page's connections when the page loads again is
+WebKit's own behaviour, which ro does not check. A change of the
+_system's_ proxy ends nothing: a stream keeps its route for at most 600 seconds. A system proxy
+set by a PAC file or by discovery, or a system SOCKS proxy, is not used for outside
+connections, which then go directly, as reqwest does; the proxy environment variables that
+reqwest reads are not read either. While ro's setting is unread, an applet's page, like a
+website's, follows the system's proxy. Whether WebRTC keeps to the proxy is not verified; take
+it as not covered.
+
+ro on iPhone and iPad has no proxy setting, so there is none to follow. Applet pages there
+are WebKit's and follow iOS, a Wi-Fi proxy included; outside connections go directly, even
+when iOS has a Wi-Fi proxy.
 
 **Native network blocker (release seed active; TUF unprovisioned).** The tree contains a
 bounded authenticated source updater, network-rule compiler, persistent caches,

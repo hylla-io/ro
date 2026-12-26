@@ -3,21 +3,32 @@
 //! cache. TLS is rustls (ring) with the system's trust (Tailscale's names
 //! carry public certificates), ALPN `http/1.1` only.
 //!
+//! An applet's own server is reached with [`Https`], always directly over
+//! the tailnet. An outside connection's server is reached with
+//! [`OutsideHttps`], which must be told its route, so the person's proxy
+//! cannot be passed by. The sockets themselves are made in `dial.rs` alone.
+//!
 //! The network sits behind [`Transport`], so sync and the page's requests
 //! are tested with an in-process server.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::{Arc, OnceLock};
+#[cfg(test)]
+use std::net::SocketAddr;
+use std::net::TcpStream;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+use super::dial::connect;
+use super::dial::{self, SystemNet};
 use super::link::Base;
+
+pub use super::dial::OutsideRoute;
 
 /// Bytes of a status line and its headers.
 const MAX_HEAD_BYTES: usize = 32 * 1024;
 const MAX_HEADERS: usize = 64;
-/// Longest wait to connect to one address.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One request to the applet's server. `target` is the path and query
 /// exactly as sent (and signed).
@@ -67,6 +78,14 @@ pub enum NetError {
     Broken,
     #[error("the applet's server name gave no Tailscale address; check that Tailscale is on")]
     OffTailnet,
+    /// An outside connection's server was asked for with no route chosen.
+    #[error("ro has no route for this connection")]
+    NoRoute,
+    #[error("the proxy did not open the connection; check your proxy settings")]
+    Proxy,
+    /// The request was ended before its socket was connected.
+    #[error("the request was cancelled")]
+    Cancelled,
 }
 
 impl From<io::Error> for NetError {
@@ -161,7 +180,7 @@ fn read_line<R: BufRead>(
 }
 
 /// Reads a status line and headers, at most [`MAX_HEAD_BYTES`] in all.
-fn read_head<R: BufRead>(
+pub(crate) fn read_head<R: BufRead>(
     reader: &mut R,
     deadline: Instant,
 ) -> Result<(u16, Vec<(String, String)>), NetError> {
@@ -437,7 +456,7 @@ impl Parts for Whole {
 
 /// Shuts a connection's socket down from another thread, so a read or
 /// write waiting on it ends at once.
-pub struct Closer(TcpStream);
+pub struct Closer(pub(crate) TcpStream);
 
 impl Closer {
     pub fn close(&self) {
@@ -446,7 +465,7 @@ impl Closer {
 }
 
 /// Opens a request on `socket` (plain or under TLS) and reads its head.
-fn open_on<S: Read + Write + Send + 'static>(
+pub(crate) fn open_on<S: Read + Write + Send + 'static>(
     mut stream: S,
     authority: &str,
     request: &Request,
@@ -471,137 +490,41 @@ fn open_on<S: Read + Write + Send + 'static>(
     })
 }
 
-/// A socket whose every read and write waits no longer than the request
-/// has left.
-pub(crate) struct DeadlineSocket {
-    stream: TcpStream,
-    deadline: Instant,
-}
-
-impl DeadlineSocket {
-    fn left(&self) -> io::Result<Duration> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            Err(io::ErrorKind::TimedOut.into())
-        } else {
-            Ok(left)
-        }
-    }
-}
-
-impl Read for DeadlineSocket {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let left = self.left()?;
-        self.stream.set_read_timeout(Some(left))?;
-        self.stream.read(buf)
-    }
-}
-
-impl Write for DeadlineSocket {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let left = self.left()?;
-        self.stream.set_write_timeout(Some(left))?;
-        self.stream.write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush()
-    }
-}
-
-/// Connects to the first address of `host:port` that answers.
-pub(crate) fn connect(addrs: &[SocketAddr], deadline: Instant) -> Result<DeadlineSocket, NetError> {
-    let mut last = NetError::Unreachable;
-    for addr in addrs {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(NetError::TimedOut);
-        }
-        match TcpStream::connect_timeout(addr, left.min(CONNECT_TIMEOUT)) {
-            Ok(stream) => {
-                let _ = stream.set_nodelay(true);
-                return Ok(DeadlineSocket { stream, deadline });
-            }
-            Err(error) if error.kind() == io::ErrorKind::TimedOut => last = NetError::TimedOut,
-            Err(_) => last = NetError::Unreachable,
-        }
-    }
-    Err(last)
-}
-
-/// The resolved addresses `base` may be connected at. An applet's server
-/// is only ever reached on the tailnet, as the phone reaches the Mac
-/// (`ro_sync::tailnet::tailnet_addrs`): a `.ts.net` name that resolves
-/// anywhere else is refused rather than followed. An outside connection's
-/// server takes what its name resolves to.
-fn admitted(base: &Base, resolved: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, NetError> {
-    if !base.tailnet_only() {
-        return Ok(resolved);
-    }
-    let kept = ro_sync::tailnet::tailnet_addrs(resolved);
-    if kept.is_empty() {
-        return Err(NetError::OffTailnet);
-    }
-    Ok(kept)
-}
-
-/// The real network: HTTPS with the system's trust.
+/// The real network to an applet's own server: HTTPS with the system's
+/// trust, directly over the tailnet, whatever proxy is set. It refuses an
+/// outside connection's server ([`NetError::NoRoute`]).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Https;
 
-fn tls_config() -> Result<Arc<rustls::ClientConfig>, NetError> {
-    static CONFIG: OnceLock<Option<Arc<rustls::ClientConfig>>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            // rustls 0.23.48 deprecates the ring provider because ring has no
-            // post-quantum key exchange. The aws-lc-rs provider would add a C
-            // build to the iPhone and iPad binary; moving to it is its own change.
-            #[allow(deprecated)]
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
-            let verifier = rustls_platform_verifier::Verifier::new(provider.clone()).ok()?;
-            let mut config = rustls::ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .ok()?
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(verifier))
-                .with_no_client_auth();
-            config.alpn_protocols = vec![b"http/1.1".to_vec()];
-            Some(Arc::new(config))
-        })
-        .clone()
-        .ok_or(NetError::Tls)
+/// The real network to an outside connection's server, by the route its
+/// host chose for this request from the person's proxy setting.
+#[derive(Debug, Clone)]
+pub struct OutsideHttps {
+    route: OutsideRoute,
+    cancelled: Option<Arc<AtomicBool>>,
 }
 
-impl Https {
-    /// Connects and starts TLS; `connected` gets the closer before TLS.
-    fn tls(
-        base: &Base,
-        deadline: Instant,
-        connected: &mut dyn FnMut(Closer),
-    ) -> Result<rustls::StreamOwned<rustls::ClientConnection, DeadlineSocket>, NetError> {
-        let resolved: Vec<SocketAddr> = (base.host(), base.port())
-            .to_socket_addrs()
-            .map_err(|_| NetError::Unreachable)?
-            .collect();
-        let addrs = admitted(base, resolved)?;
-        let socket = connect(&addrs, deadline)?;
-        if let Ok(stream) = socket.stream.try_clone() {
-            connected(Closer(stream));
+impl OutsideHttps {
+    pub const fn new(route: OutsideRoute) -> Self {
+        Self {
+            route,
+            cancelled: None,
         }
-        let name = rustls::pki_types::ServerName::try_from(base.host().to_owned())
-            .map_err(|_| NetError::Tls)?;
-        let connection =
-            rustls::ClientConnection::new(tls_config()?, name).map_err(|_| NetError::Tls)?;
-        Ok(rustls::StreamOwned::new(connection, socket))
+    }
+
+    /// The same, but once `cancelled` is up it looks up and dials nothing
+    /// more. A socket that is connected is ended by its [`Closer`].
+    pub fn until(self, cancelled: Arc<AtomicBool>) -> Self {
+        Self {
+            cancelled: Some(cancelled),
+            ..self
+        }
     }
 }
 
 impl Transport for Https {
     fn send(&self, base: &Base, request: &Request, limits: Limits) -> Result<Response, NetError> {
-        let deadline = Instant::now() + limits.deadline;
-        let mut tls = Self::tls(base, deadline, &mut |_| {})?;
-        write_request(&mut tls, &base.authority(), request)?;
-        read_response(tls, &request.method, limits.max_response_bytes, deadline)
+        send_by(None, base, request, limits)
     }
 
     fn open(
@@ -611,10 +534,60 @@ impl Transport for Https {
         limits: Limits,
         connected: &mut dyn FnMut(Closer),
     ) -> Result<Streaming, NetError> {
-        let deadline = Instant::now() + limits.deadline;
-        let tls = Self::tls(base, deadline, connected)?;
-        open_on(tls, &base.authority(), request, limits, deadline)
+        open_by(None, base, request, limits, connected)
     }
+}
+
+impl Transport for OutsideHttps {
+    fn send(&self, base: &Base, request: &Request, limits: Limits) -> Result<Response, NetError> {
+        send_by(Some(self), base, request, limits)
+    }
+
+    fn open(
+        &self,
+        base: &Base,
+        request: &Request,
+        limits: Limits,
+        connected: &mut dyn FnMut(Closer),
+    ) -> Result<Streaming, NetError> {
+        open_by(Some(self), base, request, limits, connected)
+    }
+}
+
+/// TLS to `base`'s server; `outside` is what an outside connection's needs.
+fn start_tls(
+    outside: Option<&OutsideHttps>,
+    base: &Base,
+    deadline: Instant,
+    connected: &mut dyn FnMut(Closer),
+) -> Result<dial::TlsSocket, NetError> {
+    let route = outside.map(|outside| &outside.route);
+    let cancelled = outside.and_then(|outside| outside.cancelled.as_deref());
+    dial::tls(&SystemNet, base, route, deadline, cancelled, connected)
+}
+
+fn send_by(
+    outside: Option<&OutsideHttps>,
+    base: &Base,
+    request: &Request,
+    limits: Limits,
+) -> Result<Response, NetError> {
+    let deadline = Instant::now() + limits.deadline;
+    let mut tls = start_tls(outside, base, deadline, &mut |_| {})?;
+    write_request(&mut tls, &base.authority(), request)?;
+    read_response(tls, &request.method, limits.max_response_bytes, deadline)
+}
+
+fn open_by(
+    outside: Option<&OutsideHttps>,
+    base: &Base,
+    request: &Request,
+    limits: Limits,
+    connected: &mut dyn FnMut(Closer),
+) -> Result<Streaming, NetError> {
+    let deadline = Instant::now() + limits.deadline;
+    let tls = start_tls(outside, base, deadline, connected)?;
+    open_on(tls, &base.authority(), request, limits, deadline)
 }
 
 /// Plain HTTP to one fixed address, speaking to it as `base`: a test
@@ -627,7 +600,7 @@ pub(crate) struct Loopback(pub SocketAddr);
 impl Transport for Loopback {
     fn send(&self, base: &Base, request: &Request, limits: Limits) -> Result<Response, NetError> {
         let deadline = Instant::now() + limits.deadline;
-        let mut socket = connect(&[self.0], deadline)?;
+        let mut socket = connect(self.0, deadline)?;
         write_request(&mut socket, &base.authority(), request)?;
         read_response(socket, &request.method, limits.max_response_bytes, deadline)
     }
@@ -640,9 +613,9 @@ impl Transport for Loopback {
         connected: &mut dyn FnMut(Closer),
     ) -> Result<Streaming, NetError> {
         let deadline = Instant::now() + limits.deadline;
-        let socket = connect(&[self.0], deadline)?;
-        if let Ok(stream) = socket.stream.try_clone() {
-            connected(Closer(stream));
+        let socket = connect(self.0, deadline)?;
+        if let Some(closer) = socket.closer() {
+            connected(closer);
         }
         open_on(socket, &base.authority(), request, limits, deadline)
     }
@@ -656,43 +629,29 @@ mod tests {
         read_response(bytes, "GET", max, Instant::now() + Duration::from_secs(5))
     }
 
-    fn addrs(list: &[&str]) -> Vec<SocketAddr> {
-        list.iter().map(|addr| addr.parse().unwrap()).collect()
-    }
-
+    /// The name can never resolve (RFC 6761), so without the flag this would
+    /// be `Unreachable`.
     #[test]
-    fn an_applet_server_is_reached_only_at_its_tailnet_addresses() {
-        let applet = Base::parse("https://mac.tail1.ts.net").unwrap();
-        let mixed = addrs(&[
-            "93.184.216.34:443",
-            "100.101.102.103:443",
-            "192.168.1.2:443",
-            "[fd7a:115c:a1e0::1]:443",
-        ]);
+    fn an_outside_request_ended_before_it_starts_is_cancelled() {
+        let base = Base::outside("provider.invalid".into(), None);
+        let request = Request {
+            method: "GET".into(),
+            target: "/".into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        };
+        let limits = Limits {
+            max_response_bytes: 1,
+            deadline: Duration::from_secs(5),
+        };
+        let transport =
+            OutsideHttps::new(OutsideRoute::Direct).until(Arc::new(AtomicBool::new(true)));
+        let sent = transport.send(&base, &request, limits).err();
+        let opened = transport.open(&base, &request, limits, &mut |_| {}).err();
         assert_eq!(
-            admitted(&applet, mixed).unwrap(),
-            addrs(&["100.101.102.103:443", "[fd7a:115c:a1e0::1]:443"])
+            (sent, opened),
+            (Some(NetError::Cancelled), Some(NetError::Cancelled))
         );
-        for elsewhere in [
-            addrs(&["93.184.216.34:443"]),
-            addrs(&["127.0.0.1:443", "[::1]:443"]),
-            addrs(&["10.0.0.1:443", "100.128.0.1:443"]),
-            Vec::new(),
-        ] {
-            assert_eq!(
-                admitted(&applet, elsewhere.clone()),
-                Err(NetError::OffTailnet),
-                "{elsewhere:?}"
-            );
-        }
-        assert!(NetError::OffTailnet.to_string().contains("Tailscale"));
-    }
-
-    #[test]
-    fn an_outside_server_takes_what_its_name_resolves_to() {
-        let outside = Base::outside("api.example.com".into(), None);
-        let public = addrs(&["93.184.216.34:443", "[2001:db8::1]:443"]);
-        assert_eq!(admitted(&outside, public.clone()).unwrap(), public);
     }
 
     #[test]
@@ -943,10 +902,5 @@ mod tests {
         assert_eq!(body.next_part(4).unwrap(), Some(b"0123".to_vec()));
         assert_eq!(body.next_part(4).unwrap(), Some(b"4567".to_vec()));
         assert_eq!(body.next_part(4).err(), Some(NetError::TooLarge));
-    }
-
-    #[test]
-    fn the_tls_config_builds_with_the_system_trust() {
-        assert!(tls_config().is_ok());
     }
 }

@@ -33,6 +33,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::NSView;
 use objc2_web_kit::WKWebView;
 use ro_applet::{calls, APPLET_SCHEME};
+use ro_public_fetch::outbound::Outbound;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{
@@ -42,6 +43,7 @@ use wry::{
     WebViewExtMacOS,
 };
 
+use super::routed::{self, Routed};
 use super::rules::{
     media_answer, take_question, AppletEdge, AppletRect, Claim, Crash, Layout, MediaAnswer,
     MediaAsk, Show, ViewBook, SIDE_RATIO,
@@ -72,7 +74,7 @@ const KEEP_AFTER_MOVE: Duration = Duration::from_millis(400);
 const NO_ROOM: &str = "there is no room beside the page for another applet";
 
 thread_local! {
-    static VIEWS: RefCell<HashMap<String, wry::WebView>> = RefCell::new(HashMap::new());
+    static VIEWS: RefCell<HashMap<String, Routed<wry::WebView>>> = RefCell::new(HashMap::new());
     static BOOK: RefCell<ViewBook> = RefCell::new(ViewBook::default());
     /// The keyboard was in a page when the first applet opened.
     static FROM_PAGE: Cell<bool> = const { Cell::new(false) };
@@ -358,7 +360,7 @@ fn keyboard_applet() -> Option<String> {
     VIEWS.with_borrow(|views| {
         shown
             .into_iter()
-            .find(|name| views.get(name).is_some_and(has_keyboard))
+            .find(|name| views.get(name).is_some_and(|view| has_keyboard(view)))
     })
 }
 
@@ -625,7 +627,7 @@ fn placed(window: &WebviewWindow, rect: AppletRect) -> Option<Rect> {
 
 /// Loads applet `name`'s start page in `view`: the app's own load, so its
 /// navigation is admitted.
-fn load(view: &wry::WebView, name: &str) {
+fn load(view: &Routed<wry::WebView>, name: &str) {
     let url = address(name);
     door::expect_load(name, &url);
     if let Err(error) = view.load_url(&url) {
@@ -741,7 +743,7 @@ fn make(
     window: &WebviewWindow,
     name: &str,
     bounds: Rect,
-) -> Result<wry::WebView, String> {
+) -> Result<Routed<wry::WebView>, String> {
     let mtm = objc2::MainThreadMarker::new().ok_or("not on the main thread")?;
     // A store of its own for this applet and server: none of a browsing
     // profile's cookies or storage, none of the chrome's, and none another
@@ -791,9 +793,30 @@ fn make(
         .with_bounds(bounds)
         .build_as_child(window)
         .map_err(|error| format!("the applet view was not made: {error}"))?;
+    // Before its first load: what the page itself fetches goes through the
+    // person's proxy, as a website's does, or there is no view.
+    let view = Routed::new(view, &Outbound::app())
+        .map_err(|error| format!("the applet view was not made: {error}"))?;
     door::attach(mtm, app, name, &view);
     offer_media_devices(&view);
     Ok(view)
+}
+
+/// The proxy setting changed: every applet's view, shown or hidden, takes
+/// the new one and loads its page again, so a WebSocket the page holds does
+/// not stay on the old route. It is the load a crashed page gets: the door
+/// drops the old document's calls and streams. A view that cannot take the
+/// route is closed.
+pub(super) fn follow_proxy(app: &AppHandle) {
+    hub::on_main(app, |app| {
+        let lost = VIEWS.with_borrow(|views| {
+            BOOK.with_borrow(|book| routed::follow(views, book, &Outbound::app(), load))
+        });
+        for name in lost {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { forget(&app, &name).await });
+        }
+    });
 }
 
 /// WebKit leaves `navigator.mediaDevices` out of a page served by an app's
@@ -1172,7 +1195,8 @@ fn close_on_main(app: &AppHandle, name: &str) -> Closed {
         return Closed::Not;
     }
     let next = lock(&LAYOUT).close(name);
-    let had_keyboard = VIEWS.with_borrow(|views| views.get(name).is_some_and(has_keyboard));
+    let had_keyboard =
+        VIEWS.with_borrow(|views| views.get(name).is_some_and(|view| has_keyboard(view)));
     hide_view(name);
     upload::cancel(name);
     BOOK.with_borrow_mut(|book| book.hide(name));
@@ -1367,6 +1391,17 @@ mod tests {
             ro_applet::applet_name_of(&address("lara")).as_deref(),
             Some("lara")
         );
+    }
+
+    /// `Routed` keeps every later load behind the route; `make` alone holds
+    /// a view that is not routed yet, and it must give it no page.
+    #[test]
+    fn a_view_is_made_with_no_page() {
+        let source = include_str!("view.rs");
+        let from = source.find("\nfn make(").unwrap();
+        let body = &source[from..from + source[from..].find("\n}\n").unwrap()];
+        assert!(!body.contains(".with_url") && !body.contains(".with_html"));
+        assert!(!body.contains("load_url(") && !body.contains("load_html("));
     }
 
     #[test]

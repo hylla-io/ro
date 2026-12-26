@@ -9,13 +9,38 @@ mod windows;
 use crate::route::Route;
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::system_route;
+pub(crate) use macos::{system_https_proxy, system_route};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::system_route;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn system_route() -> Route {
     Route::Unsupported
+}
+
+/// The system's HTTP proxy for https, for a request that cannot be sent by
+/// reqwest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SystemProxy {
+    /// None is on.
+    Off,
+    Http {
+        host: String,
+        port: u16,
+    },
+    /// One is on, or may be, and ro cannot use it: never taken as [`Off`].
+    ///
+    /// [`Off`]: SystemProxy::Off
+    Unusable,
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn system_https_proxy() -> SystemProxy {
+    match system_route() {
+        Route::Http { host, port } => SystemProxy::Http { host, port },
+        Route::Direct => SystemProxy::Off,
+        Route::Unsupported => SystemProxy::Unusable,
+    }
 }
 
 /// The CFNetwork proxy dictionary keys WebKit consults for an https page.
@@ -94,25 +119,92 @@ pub(crate) fn mac_route(proxies: &MacProxies) -> Route {
         return Route::Unsupported;
     }
     if proxies.https {
-        let host = proxies.https_host.as_deref().map(str::trim).unwrap_or("");
-        let Some(port) = proxies
-            .https_port
-            .and_then(|port| u16::try_from(port).ok())
-            .filter(|port| *port != 0)
-        else {
-            return Route::Unsupported;
-        };
-        let entry = if host.contains(':') {
-            format!("[{host}]:{port}")
-        } else {
-            format!("{host}:{port}")
-        };
-        return crate::route::http_proxy(&entry);
+        return mac_https_entry(proxies);
     }
     if proxies.socks {
         return Route::Unsupported;
     }
     Route::Direct
+}
+
+/// The HTTPS proxy alone, whatever else is set: reqwest reads only this, so
+/// PAC, discovery and SOCKS settings give none here too. An entry reqwest
+/// reads and ro can use safely is used; any other entry that is on is
+/// [`SystemProxy::Unusable`].
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn mac_https_proxy(proxies: &MacProxies) -> SystemProxy {
+    if !proxies.https {
+        return SystemProxy::Off;
+    }
+    let host = proxies.https_host.as_deref().unwrap_or("");
+    match https_proxy_entry(host, proxies.https_port) {
+        Some((host, port)) => SystemProxy::Http { host, port },
+        None => SystemProxy::Unusable,
+    }
+}
+
+/// The host and port of an HTTPS proxy entry. Wider than the address a
+/// person types in ro: a host may hold `_`, end in a dot or start with
+/// `http://`, and no port means 80, as in reqwest. An IPv6 address needs no
+/// brackets. A login, another scheme or a second port is not usable.
+#[cfg(any(target_os = "macos", test))]
+fn https_proxy_entry(host: &str, port: Option<i64>) -> Option<(String, u16)> {
+    let port = match port {
+        None => 80,
+        Some(port) => u16::try_from(port).ok().filter(|port| *port != 0)?,
+    };
+    let host = host.trim();
+    let host = match host.split_once("://") {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => {
+            rest.strip_suffix('/').unwrap_or(rest)
+        }
+        Some(_) => return None,
+        None => host,
+    };
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(host);
+    let usable = bare.parse::<std::net::Ipv6Addr>().is_ok()
+        || host.parse::<std::net::Ipv4Addr>().is_ok()
+        || proxy_name(host);
+    usable.then(|| (bare.to_ascii_lowercase(), port))
+}
+
+/// A name the system can look up: it is resolved, never written to anyone.
+#[cfg(any(target_os = "macos", test))]
+fn proxy_name(host: &str) -> bool {
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name.len() <= 253
+        && name.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        })
+        // A last label of digits only is a malformed IPv4 address.
+        && !name
+            .rsplit('.')
+            .next()
+            .is_some_and(|last| last.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn mac_https_entry(proxies: &MacProxies) -> Route {
+    let host = proxies.https_host.as_deref().map(str::trim).unwrap_or("");
+    let Some(port) = proxies
+        .https_port
+        .and_then(|port| u16::try_from(port).ok())
+        .filter(|port| *port != 0)
+    else {
+        return Route::Unsupported;
+    };
+    let entry = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    crate::route::http_proxy(&entry)
 }
 
 /// "Automatically detect settings" (WPAD), as far as the system can prove it.
@@ -247,6 +339,107 @@ mod tests {
             ..https.clone()
         };
         assert_eq!(mac_route(&both), http("proxy.corp.example", 8080));
+    }
+
+    #[test]
+    fn the_https_proxy_alone_is_read_whatever_else_is_set() {
+        let https = MacProxies {
+            https: true,
+            https_host: Some("proxy.corp.example".into()),
+            https_port: Some(8080),
+            ..MacProxies::default()
+        };
+        let found = SystemProxy::Http {
+            host: "proxy.corp.example".into(),
+            port: 8080,
+        };
+        assert_eq!(mac_https_proxy(&https), found);
+        let with_more = MacProxies {
+            auto_config: true,
+            socks: true,
+            supplemental: true,
+            ..https.clone()
+        };
+        assert_eq!(mac_https_proxy(&with_more), found);
+        let off = MacProxies {
+            https: false,
+            ..https
+        };
+        let socks_only = MacProxies {
+            socks: true,
+            auto_config: true,
+            ..MacProxies::default()
+        };
+        for none in [off, MacProxies::default(), socks_only] {
+            assert_eq!(mac_https_proxy(&none), SystemProxy::Off, "{none:?}");
+        }
+    }
+
+    #[test]
+    fn an_https_proxy_that_is_on_is_used_or_unusable_and_never_off() {
+        let long = "a".repeat(64);
+        for (host, port, used) in [
+            // reqwest uses these, and so does ro.
+            (
+                Some("my_proxy.corp"),
+                Some(3128),
+                Some(("my_proxy.corp", 3128)),
+            ),
+            (
+                Some("proxy.corp.example."),
+                Some(3128),
+                Some(("proxy.corp.example.", 3128)),
+            ),
+            (
+                Some("http://proxy.corp"),
+                Some(3128),
+                Some(("proxy.corp", 3128)),
+            ),
+            (
+                Some("HTTP://Proxy.corp/"),
+                Some(3128),
+                Some(("proxy.corp", 3128)),
+            ),
+            (Some("proxy.corp"), None, Some(("proxy.corp", 80))),
+            (Some(" proxy.corp "), Some(3128), Some(("proxy.corp", 3128))),
+            (Some("100.64.0.1"), Some(3128), Some(("100.64.0.1", 3128))),
+            (Some("[fd00::1]"), Some(3128), Some(("fd00::1", 3128))),
+            // reqwest goes direct here; ro uses the proxy that is on.
+            (Some("fd00::1"), Some(3128), Some(("fd00::1", 3128))),
+            // reqwest sends the login; ro has nowhere to say so, and pauses.
+            (Some("user:pw@proxy.corp"), Some(3128), None),
+            // TLS or SOCKS to the proxy itself.
+            (Some("https://proxy.corp"), Some(3128), None),
+            (Some("socks5://proxy.corp"), Some(3128), None),
+            // reqwest cannot read these and goes direct; ro pauses.
+            (Some("proxy.corp:8080"), Some(3128), None),
+            (Some("proxy.corp"), Some(70000), None),
+            (Some("proxy.corp"), Some(0), None),
+            (Some("proxy.corp"), Some(-1), None),
+            (Some("proxy corp"), Some(3128), None),
+            (Some("proxy..corp"), Some(3128), None),
+            (Some("pr\u{f6}xy.corp"), Some(3128), None),
+            (Some("999.1.1.1"), Some(3128), None),
+            (Some("[100.64.0.1]"), Some(3128), None),
+            (Some("proxy.corp/path"), Some(3128), None),
+            (Some(long.as_str()), Some(3128), None),
+            (Some("."), Some(3128), None),
+            (Some(""), Some(3128), None),
+            (None, Some(3128), None),
+            (None, None, None),
+        ] {
+            let proxies = MacProxies {
+                https: true,
+                https_host: host.map(str::to_owned),
+                https_port: port,
+                ..MacProxies::default()
+            };
+            let expected = used.map_or(SystemProxy::Unusable, |(host, port)| SystemProxy::Http {
+                host: host.into(),
+                port,
+            });
+            assert_eq!(mac_https_proxy(&proxies), expected, "{host:?} {port:?}");
+        }
     }
 
     #[test]

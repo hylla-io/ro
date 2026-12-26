@@ -204,6 +204,53 @@ fn a_library_that_takes_a_proxy_url_gets_one_only_for_http() {
 }
 
 #[test]
+fn a_tunnel_follows_the_same_rule_as_every_client() {
+    let site = url::Url::parse("https://api.example.com/v1").unwrap();
+    let local = url::Url::parse("https://localhost:8443/").unwrap();
+    let http = |host: &str, port| Tunnel::Http {
+        host: host.into(),
+        port,
+    };
+    let system = || SystemProxy::Http {
+        host: "system.example.com".into(),
+        port: 8080,
+    };
+    let unasked = || -> SystemProxy { panic!("ro's own proxy wins") };
+    let outbound = Outbound::new();
+    assert_eq!(
+        outbound.tunnel_with(&site, || SystemProxy::Off),
+        Ok(Tunnel::Direct)
+    );
+    // On but unusable is not off: nothing is sent.
+    assert_eq!(
+        outbound.tunnel_with(&site, || SystemProxy::Unusable),
+        Err(Paused::SystemProxy)
+    );
+    assert_eq!(
+        outbound.tunnel_with(&local, || SystemProxy::Unusable),
+        Ok(Tunnel::Direct)
+    );
+    assert_eq!(
+        outbound.tunnel_with(&site, system),
+        Ok(http("system.example.com", 8080))
+    );
+    assert_eq!(outbound.tunnel_with(&local, system), Ok(Tunnel::Direct));
+    outbound.set_app_proxy(ro_core::proxy::from_settings("http", "[::1]:3128"));
+    assert_eq!(outbound.tunnel_with(&site, unasked), Ok(http("::1", 3128)));
+    assert_eq!(outbound.tunnel_with(&local, unasked), Ok(Tunnel::Direct));
+    outbound.set_app_proxy(ro_core::proxy::from_settings("socks5", "127.0.0.1:9050"));
+    assert_eq!(
+        outbound.tunnel_with(&site, unasked),
+        Err(Paused::SocksProxy)
+    );
+    outbound.set_app_proxy_unread();
+    assert_eq!(
+        outbound.tunnel_with(&site, unasked),
+        Err(Paused::SettingUnread)
+    );
+}
+
+#[test]
 fn proxy_addresses_are_written_as_urls() {
     let v4 = ro_core::proxy::from_settings("http", "proxy.example.com:3128").unwrap();
     assert_eq!(proxy_url(&v4), "http://proxy.example.com:3128");
@@ -236,13 +283,16 @@ fn loopback_is_only_this_device() {
 fn a_change_bumps_the_generation_and_the_same_value_does_not() {
     let outbound = Outbound::new();
     let first = outbound.read().generation;
-    outbound.set_app_proxy(None);
+    assert!(!outbound.set_app_proxy(None));
     assert_eq!(outbound.read().generation, first);
     let proxy = ro_core::proxy::from_settings("http", "proxy.example.com:3128");
-    outbound.set_app_proxy(proxy.clone());
+    assert!(outbound.set_app_proxy(proxy.clone()));
     assert_eq!(outbound.read().generation, first + 1);
-    outbound.set_app_proxy(proxy);
+    assert!(!outbound.set_app_proxy(proxy));
     assert_eq!(outbound.read().generation, first + 1);
+    assert!(outbound.set_app_proxy_unread());
+    assert!(!outbound.set_app_proxy_unread());
+    assert!(outbound.set_app_proxy(None));
 }
 
 #[test]

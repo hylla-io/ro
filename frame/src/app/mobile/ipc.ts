@@ -73,6 +73,8 @@ type SyncStatus = {
   split?: GroupSplit | null;
   /** The Mac answers, but did not prove that it is still the first computer. */
   unproven?: boolean;
+  /** An older ro moved the group, in a form this one cannot check. Absent when false. */
+  movedByOlder?: boolean;
 };
 
 /** The group's first computer is another one than the one paired here. */

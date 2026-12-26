@@ -359,7 +359,8 @@ impl Root {
 
     /// Adds the next move, when it holds: its place is the next one after
     /// this very chain, the owner key of now signed it, it names a key the
-    /// household never had and that key signed it too, and it names the time
+    /// household never had and that key signed it too, neither key it names is
+    /// one that nobody holds (a signature would prove nothing), and it names the time
     /// of now exactly when it leaves the first computer as it was.
     fn take(&mut self, step: Move) -> Result<(), BadRoot> {
         let stays = step.first == *self.first();
@@ -374,7 +375,8 @@ impl Root {
             signer: &signer,
         };
         let holds = usize::try_from(step.n).is_ok_and(|n| n == self.moves.len() + 1)
-            && step.first.key().is_some()
+            && step.first.key().is_some_and(|key| key.is_sound())
+            && step.owner.is_sound()
             && time_holds
             && !self.had(&step.owner)
             && step.signed(&place);
@@ -421,7 +423,7 @@ impl Root {
         next: &RecordKey,
     ) -> Result<Self, NotMoved> {
         self.opens_with(owner)?;
-        if first.key().is_none() {
+        if !first.key().is_some_and(|key| key.is_sound()) {
             return Err(NotMoved::NotAKey);
         }
         let owner_next = PublicKey::of(next);

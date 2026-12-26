@@ -13,13 +13,13 @@ use std::time::{Duration, Instant};
 
 use ro_sync::client::{self, PairingLink, SyncError};
 use ro_sync::household::branch::Chosen;
-use ro_sync::household::first::CodeRefusal;
+use ro_sync::household::first::{older_move, CodeRefusal};
 use ro_sync::household::hushall::{Clock, CodeError, SystemClock};
 use ro_sync::household::phone::{self, PhoneExchanged, PhoneHousehold, PhoneMe};
-use ro_sync::household::relink::{AskSender, Turns, LOOK_EVERY};
+use ro_sync::household::relink::{AskSender, Rings, Turns, LOOK_EVERY};
 use serde::{Deserialize, Serialize};
 
-use crate::backend::HOUSEHOLD_FILE;
+use crate::backend::{HOUSEHOLD_FILE, RINGS_FILE};
 use crate::contract::{FirstChoice, GroupMoved, GroupSplit, HouseholdDevice};
 use crate::files;
 
@@ -28,8 +28,11 @@ use crate::files;
 pub const RECHECK_AFTER: Duration = Duration::from_secs(60 * 60);
 /// The largest household file read: a copy at every one of its limits at
 /// once ([`phone::MAX_PHONE_BYTES`]), the Mac's id beside it, and a MiB to
-/// spare. A household within its limits never reads as empty. About 67 MiB.
+/// spare. A household within its limits never reads as empty. About 68 MiB.
 pub(crate) const MAX_FILE_BYTES: u64 = (phone::MAX_PHONE_BYTES + 1024 + 1024 * 1024) as u64;
+
+/// The largest file of [`Rings`] read.
+const MAX_RINGS_BYTES: u64 = 1024;
 
 /// How soon this device looks again for the first computer while its Mac
 /// refuses the household.
@@ -106,8 +109,12 @@ struct Inner {
     group_changed: bool,
     /// When this device last looked for the first computer.
     looked: Option<Instant>,
-    /// Whose turn it is in the next look, since the app started.
-    turns: Turns,
+    /// Where the searches for the first computer stand on the ring of places.
+    /// They have a small file of their own: it is written at each question, so
+    /// an app that closes in the middle of a look goes on from there.
+    rings: Rings,
+    /// The file that was read holds a group an older ro moved.
+    moved_by_older: bool,
     /// How the Mac answered the household last, since the app started.
     proof: Option<(String, Proof)>,
 }
@@ -191,8 +198,19 @@ impl HouseholdService {
     /// Reads `household.json` from `dir`; missing or unreadable reads as
     /// empty, and the next exchange brings the record again.
     pub fn open(dir: &Path) -> Self {
-        let saved = files::read_json(&dir.join(HOUSEHOLD_FILE), MAX_FILE_BYTES).unwrap_or_default();
-        Self::with(saved, Some(dir.to_owned()))
+        let path = dir.join(HOUSEHOLD_FILE);
+        let saved: Saved = files::read_json(&path, MAX_FILE_BYTES).unwrap_or_default();
+        let service = Self::with(saved, Some(dir.to_owned()));
+        {
+            let mut inner = lock(&service.inner);
+            inner.rings =
+                files::read_json(&dir.join(RINGS_FILE), MAX_RINGS_BYTES).unwrap_or_default();
+            // Read apart, and only when no first computer could be read.
+            inner.moved_by_older = inner.saved.household.root.is_none()
+                && files::read_json::<serde_json::Value>(&path, MAX_FILE_BYTES)
+                    .is_some_and(|file| older_move(&file["household"]["root"].to_string()));
+        }
+        service
     }
 
     /// A service that writes nothing (tests).
@@ -208,7 +226,8 @@ impl HouseholdService {
                 offered: None,
                 group_changed: false,
                 looked: None,
-                turns: Turns::default(),
+                rings: Rings::default(),
+                moved_by_older: false,
                 proof: None,
             }),
             exchanging: Mutex::new(()),
@@ -225,6 +244,27 @@ impl HouseholdService {
         if let Err(error) = written {
             eprintln!("ro-mobile: the household was not saved: {error}");
         }
+    }
+
+    /// Keeps where the searches stand.
+    fn keep_rings(&self, rings: Rings) {
+        lock(&self.inner).rings = rings;
+        let Some(dir) = &self.dir else {
+            return;
+        };
+        let written = serde_json::to_vec(&rings)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| files::write_private(&dir.join(RINGS_FILE), &bytes));
+        if let Err(error) = written {
+            eprintln!("ro-mobile: the search was not saved: {error}");
+        }
+    }
+
+    /// The group this device is in was moved by an older ro, in a form this
+    /// one cannot check: it is in no group until its person starts over.
+    pub fn moved_by_older(&self) -> bool {
+        let inner = lock(&self.inner);
+        inner.moved_by_older && inner.saved.household.root.is_none()
     }
 
     /// One household exchange with `mac`, when its hello names the
@@ -400,7 +440,7 @@ impl HouseholdService {
         send: &mut AskSender<'_>,
     ) -> Option<PairingLink> {
         let _one = lock(&self.exchanging);
-        let (mut household, mut turns, skips_own) = {
+        let (mut household, rings, skips_own) = {
             let mut inner = lock(&self.inner);
             let cut = cut_off(&inner.saved, mac_id);
             if !cut && inner.saved.mac.as_deref() != Some(mac_id) {
@@ -420,15 +460,11 @@ impl HouseholdService {
                 &inner.proof,
                 Some((mac, Proof::Refused | Proof::Silent)) if mac == mac_id
             );
-            (
-                inner.saved.household.clone(),
-                inner.turns.clone(),
-                !failed && !cut,
-            )
+            (inner.saved.household.clone(), inner.rings, !failed && !cut)
         };
         let before = household.clone();
+        let mut turns = Turns::new(rings, |rings| self.keep_rings(rings));
         let link = phone::look(&mut household, &mut turns, skips_own, clock, send);
-        lock(&self.inner).turns = turns;
         if household != before {
             let mut inner = lock(&self.inner);
             inner.saved.household = household;
@@ -460,8 +496,12 @@ impl HouseholdService {
     /// [`FirstChoice::Switched`] the next run looks for that computer.
     pub fn choose(&self, typed: &str, clock: &dyn Clock, send: &mut AskSender<'_>) -> FirstChoice {
         let _one = lock(&self.exchanging);
-        let mut household = lock(&self.inner).saved.household.clone();
-        let chosen = phone::choose(&mut household, typed, clock, send);
+        let (mut household, rings) = {
+            let inner = lock(&self.inner);
+            (inner.saved.household.clone(), inner.rings)
+        };
+        let mut turns = Turns::new(rings, |rings| self.keep_rings(rings));
+        let chosen = phone::choose(&mut household, typed, &mut turns, clock, send);
         let mut inner = lock(&self.inner);
         if inner.saved.household != household {
             inner.saved.household = household;

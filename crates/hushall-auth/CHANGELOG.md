@@ -4,6 +4,7 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 
 ## Unreleased
 
+- `is_sound_key`: whether a public key can be one that somebody holds. It refuses points of small order and keys whose y is not below p, both of which `verify_record` takes.
 - `recovery_code` and `key_of_code`: a `RecordKey`'s seed as letters and digits a person can write down, with a checksum. Typed text forgives case, spaces, dashes and look-alikes (O for 0, I and L for 1); `CodeError` says what is wrong with the rest.
 - `Agreement`: one side of an X25519 agreement, used once, and the secret both sides derive.
 - `RecordKey`: an Ed25519 key for signing records, its seed held in `Zeroizing` and its `Debug` showing only the public half; `verify_record`. `Scheme` gains `record_label`, the label each record signature is made under.

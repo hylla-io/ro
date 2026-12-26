@@ -4805,6 +4805,11 @@ export type SyncStatus = {
 	 *  joined the other. One of them must start over.
 	 */
 	no_first: boolean,
+	/**
+	 *  An older ro moved this computer's group, in a form this one cannot
+	 *  check. The computer that should be first must start over.
+	 */
+	moved_by_older: boolean,
 	/**  Whether this computer heard from its first computer since it joined. */
 	first_answer: SyncFirstAnswer,
 	/**

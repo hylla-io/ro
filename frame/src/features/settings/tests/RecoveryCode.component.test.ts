@@ -103,6 +103,7 @@ const status = (overrides: Partial<SyncStatus> = {}): SyncStatus => ({
   hosts: true,
   keeper: null,
   no_first: false,
+  moved_by_older: false,
   first_answer: "settled",
   own_rooms: false,
   others: [other()],
@@ -473,7 +474,7 @@ test.each<[SyncCodeRefusal, string]>([
     "wrong",
     "This is not your group’s code, as far as this computer knows. If you made a newer code, open ro on this computer while your first computer is on, then try again.",
   ],
-  ["replaced", "You made a newer code since. Use the newer one."],
+  ["replaced", "A newer code was made since. If you did not make it, use Start over."],
   ["already_first", "This computer is the first computer already."],
   ["not_first", "Only the first computer makes a new code."],
   [
@@ -617,7 +618,9 @@ test("two first computers are said politely, and the typed code chooses", async 
   await expect.element(field).toHaveFocus();
   await expect
     .element(field)
-    .toHaveAccessibleDescription("You made a newer code since. Use the newer one.");
+    .toHaveAccessibleDescription(
+      "A newer code was made since. If you did not make it, use Start over.",
+    );
   native.status.mockResolvedValue(member());
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
@@ -747,7 +750,9 @@ test("a move that fails changes nothing, and one refused goes back to the code",
   await expect.element(field).toHaveFocus();
   await expect
     .element(field)
-    .toHaveAccessibleDescription("You made a newer code since. Use the newer one.");
+    .toHaveAccessibleDescription(
+      "A newer code was made since. If you did not make it, use Start over.",
+    );
   expect(native.forget).toHaveBeenCalledTimes(1);
   noNewCode();
 });

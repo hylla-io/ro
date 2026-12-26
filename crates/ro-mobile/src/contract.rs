@@ -211,6 +211,10 @@ pub struct SyncStatus {
     /// rooms until it does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unproven: bool,
+    /// An older ro moved the group this device was in, in a form this one
+    /// cannot check: the person starts over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moved_by_older: bool,
 }
 
 /// Two computers that say they are the group's first one, by the names they

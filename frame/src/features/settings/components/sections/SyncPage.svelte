@@ -379,8 +379,12 @@
     const second = deviceName(status.split.other, "");
     return first && second ? m.sync_split({ first, second }) : m.sync_split_unnamed();
   });
+  /** No computer is first here, and the way on is to start over on one. */
+  const groupless = $derived(
+    status?.moved_by_older ? m.sync_moved_by_older() : status?.no_first ? m.sync_no_first() : null,
+  );
   /** Where a device of the group is removed is told to a member only. */
-  const tellsWhere = $derived(!first && !out && !status?.no_first && !unanswered);
+  const tellsWhere = $derived(!first && !out && !groupless && !unanswered);
   const ownName = $derived(status?.computer?.name ?? m.sync_computer_title());
 
   const deviceIcon = (kind: string | null) => (isComputer(kind) ? ComputerIcon : SmartPhone01Icon);
@@ -444,6 +448,7 @@
   const grouped = $derived(
     !!status &&
       (!status.first ||
+        status.moved_by_older ||
         status.devices.length > 0 ||
         status.others.length > 0 ||
         !!status.keeper ||
@@ -619,15 +624,15 @@
   {/if}
 
   <SettingsGroup title={m.sync_devices_title()} description={m.sync_devices_note()}>
-    {#if status?.no_first && !out}
-      <p class="device-note" role="status">{m.sync_no_first()}</p>
+    {#if groupless && !out}
+      <p class="device-note" role="status">{groupless}</p>
     {/if}
     {#if status?.keeper && !out}
       <p class="device-note">{keeperLine(status.keeper)}</p>
     {:else if status?.own_rooms}
       <p class="device-note">{m.sync_own_rooms()}</p>
     {/if}
-    {#if status && !first && !out && !status.no_first}
+    {#if status && !first && !out && !groupless}
       <p class="device-note" role={unanswered ? "status" : undefined}>
         {unanswered ?? firstAdds()}
       </p>

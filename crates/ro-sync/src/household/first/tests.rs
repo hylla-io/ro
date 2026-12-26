@@ -16,6 +16,8 @@ use crate::household::{cut_off, may_send_rooms};
 use crate::sidecar::LinkState;
 use crate::wire;
 
+mod buried;
+
 struct Fixed(Cell<u64>);
 
 impl Clock for Fixed {
@@ -929,7 +931,7 @@ impl Clock for Slow {
 
 /// Places of `count` computers a stolen first computer planted, first heard
 /// of `since`, all in one second, beside the real ones.
-fn planted(places: &Places, count: usize, since: i64) -> Places {
+fn planted(places: &Places, count: usize, since: i64, honest: &DeviceId) -> Places {
     let mut places = places.clone();
     for n in 0..count {
         let fake = hushall::testkit::id(&format!("fake-{n}"));
@@ -937,9 +939,12 @@ fn planted(places: &Places, count: usize, since: i64) -> Places {
             name: None,
             listen: vec!["100.64.0.200".into()],
             since: Some(since),
+            turn: Some(100 + n as u64),
         };
         places.0.insert(fake.to_string(), place);
     }
+    // All of them have their turn before the honest one.
+    places.0.get_mut(honest.as_str()).unwrap().turn = Some(10_000);
     places
 }
 
@@ -950,7 +955,13 @@ fn looks_until(places: &Places, first: &DeviceId, honest: &DeviceId, takes: u64)
     let mut longest = 0;
     for look in 1..1_000 {
         let clock = Slow(Cell::new(5));
-        let mut search = relink::Search::new(places, Some(first.as_str()), &mut turns, &clock);
+        let mut search = relink::Search::new(
+            places,
+            Some(first.as_str()),
+            &mut turns,
+            relink::For::Look,
+            &clock,
+        );
         let mut met = false;
         while let Some((computer, _)) = search.next(Some(first), &clock) {
             assert_ne!(computer, *first, "called just now");
@@ -976,84 +987,76 @@ fn many_added_computers_do_not_hide_an_honest_one() {
     assert_eq!(places.0.len(), 2);
     let long_ago = NOW - 30 * DAY;
     // Planted, when first heard of, when the honest one was, seconds a
-    // question takes, and the looks it takes at most.
+    // question takes, and the looks it takes. my-mac and my-laptop have a
+    // place too, so 510 more fill the table.
     let rows = [
         ("none planted", 0, NOW, NOW - DAY, 10, 1),
         ("known for long, 15 slow", 15, NOW, long_ago, 10, 1),
         ("known for long, 240 fast", 240, NOW, long_ago, 0, 1),
-        ("known for long, 240 at 2 s", 240, NOW, long_ago, 2, 1),
-        ("known for long, 240 silent", 240, NOW, long_ago, 10, 1),
+        ("known for long, 510 silent", 510, NOW, long_ago, 10, 1),
         ("new, 15 slow", 15, NOW, NOW - DAY, 10, 2),
         ("new, 60 slow", 60, NOW, NOW - DAY, 10, 6),
         ("new, 240 at 2 s", 240, NOW, NOW - DAY, 2, 11),
         ("new, 240 silent", 240, NOW, NOW - DAY, 10, 21),
+        ("new, 510 silent", 510, NOW, NOW - DAY, 10, 43),
         // Planted a week and more ago, and known longer than the honest one.
-        (
-            "planted long ago, 2 s",
-            240,
-            long_ago - DAY,
-            long_ago,
-            2,
-            41,
-        ),
-        (
-            "planted long ago, silent",
-            240,
-            long_ago - DAY,
-            long_ago,
-            10,
-            41,
-        ),
+        ("old, 240 at 2 s", 240, long_ago - DAY, long_ago, 2, 9),
+        ("old, 240 silent", 240, long_ago - DAY, long_ago, 10, 40),
+        ("old, 510 silent", 510, long_ago - DAY, long_ago, 10, 85),
     ];
-    for (case, count, since, honest_since, takes, most) in rows {
-        let mut places = planted(&places, count, since);
+    for (case, count, since, honest_since, takes, expected) in rows {
+        let mut places = planted(&places, count, since, &honest);
         places.0.get_mut(honest.as_str()).unwrap().since = Some(honest_since);
-        for _ in 0..20 {
-            let (looks, longest) = looks_until(&places, &first, &honest, takes);
-            assert!(looks <= most, "{case}: {looks} looks");
-            assert!(longest <= 130, "{case}: a look took {longest} s");
-        }
+        let (looks, longest) = looks_until(&places, &first, &honest, takes);
+        assert_eq!(looks, expected, "{case}");
+        assert!(looks <= relink::LOOKS_AT_MOST, "{case}");
+        assert!(longest <= 130, "{case}: a look took {longest} s");
     }
+    assert_eq!(relink::LOOKS_AT_MOST, 86);
 }
 
-/// Whom one look asks, in what order.
+/// Whom one look asks, in what order: the computers known for long, the one
+/// known longest first, and then the ring, from where the look before
+/// stopped.
 #[test]
-fn a_look_asks_the_computers_known_for_long_first_and_then_the_rest_in_a_new_order() {
+fn a_look_asks_the_computers_known_for_long_and_then_goes_on_round_the_ring() {
     let id = hushall::testkit::id;
-    let since = |since| Place {
-        since,
-        ..Place::default()
-    };
     let mut places = Places::default();
-    for (name, at) in [
-        ("before times were kept", None),
-        ("a month", Some(NOW - 30 * DAY)),
-        ("a week", Some(NOW - 7 * DAY)),
-    ] {
-        places.0.insert(id(name).to_string(), since(at));
+    let mut turn = 0;
+    let mut add = |name: &str, since: Option<i64>| {
+        turn += 1;
+        let place = Place {
+            since,
+            turn: Some(turn),
+            ..Place::default()
+        };
+        places.0.insert(id(name).to_string(), place);
+    };
+    let news: Vec<String> = (0..40).map(|n| format!("new-{n}")).collect();
+    for (n, name) in news.iter().enumerate() {
+        add(name, Some(NOW - 7 * DAY + 1 + n as i64));
     }
-    for n in 0..40 {
-        let place = since(Some(NOW - 7 * DAY + 1 + n));
-        places.0.insert(id(&format!("new-{n}")).to_string(), place);
-    }
+    add("a week", Some(NOW - 7 * DAY));
+    add("a month", Some(NOW - 30 * DAY));
+    add("before times were kept", None);
     let clock = Slow(Cell::new(5));
     let mut turns = Turns::default();
     let mut look = |first: Option<&DeviceId>| {
-        let mut search = relink::Search::new(&places, None, &mut turns, &clock);
-        std::iter::from_fn(|| search.next(first, &clock))
-            .map(|(computer, _)| computer)
+        let mut search = relink::Search::new(&places, None, &mut turns, relink::For::Look, &clock);
+        std::iter::from_fn(|| search.next(first, &clock).map(|(computer, _)| computer))
             .collect::<Vec<_>>()
     };
+    let ids = |names: &[String]| names.iter().map(|name| id(name)).collect::<Vec<_>>();
     let known = ["before times were kept", "a month", "a week"].map(id);
     let one = look(None);
     assert_eq!(one[..3], known, "the one known longest first");
-    assert_eq!(one.len(), 3 + relink::MAX_SAMPLED);
-    // The next look goes on with those that had no turn yet.
+    assert_eq!(one[3..], ids(&news[..relink::RING_AT_MOST]));
+    // The next look goes on with those that had no turn yet, passes the known
+    // ones it asked, and begins again.
     let two = look(None);
     assert_eq!(two[..3], known);
-    let all: BTreeSet<&DeviceId> = one.iter().chain(&two).collect();
-    assert_eq!(all.len(), 43, "everyone within two looks");
-    assert_ne!(one[3..], two[3..]);
+    assert_eq!(two[3..19], ids(&news[24..]));
+    assert_eq!(two[19..], ids(&news[..8]));
     // The first computer as known now goes before any other, once.
     let newest = id("new-39");
     let three = look(Some(&newest));
@@ -1486,9 +1489,13 @@ fn a_typed_code_brings_a_captured_device_back() {
     );
 
     let choose = |phone: &mut Phone, code: &str| {
-        phone::choose(&mut phone.kept, code, &group.clock, &mut |place, body| {
-            group.ask(place, body)
-        })
+        phone::choose(
+            &mut phone.kept,
+            code,
+            &mut Turns::default(),
+            &group.clock,
+            &mut |place, body| group.ask(place, body),
+        )
     };
     for (code, why) in [
         (old.as_str(), CodeRefusal::Replaced),
@@ -1598,8 +1605,9 @@ fn a_computer_that_knows_of_a_move_calls_the_old_first_one_no_more() {
 }
 
 /// A stolen first computer adds more computers than there are places: none
-/// known before goes for one. Once the group moved, those the new first
-/// computer did not keep go.
+/// known before goes for one, and the places kept free for computers a code
+/// made first stay free. The first whole answer of a new first computer, and
+/// no later one, ends the places of those it did not keep.
 #[test]
 fn a_known_place_is_never_given_up_for_a_new_one() {
     use hushall::testkit::{at, id, Kit};
@@ -1619,7 +1627,7 @@ fn a_known_place_is_never_given_up_for_a_new_one() {
             listens("my-mac", MAC.into(), 0),
         ],
     );
-    let mut places = Places::default().updated(&household, &own, 10, true);
+    let mut places = Places::default().updated(&household, &own, 10);
     assert_eq!(places.0.len(), 2);
     let laptop = id("my-laptop").to_string();
     // In waves, as a group admits at most so many: backdated, each removed
@@ -1639,9 +1647,9 @@ fn a_known_place_is_never_given_up_for_a_new_one() {
                 listens(&name, format!("100.65.{wave}.{}", n % 250), n),
             ]);
         }
-        places = places.updated(&now, &own, 20 + i64::from(wave), true);
+        places = places.updated(&now, &own, 20 + i64::from(wave));
     }
-    assert_eq!(places.0.len(), hushall::MAX_MEMBERS);
+    assert_eq!(places.0.len(), relink::MAX_PLACES - hushall::MAX_MOVES - 1);
     assert_eq!(places.0[&laptop].listen, [LAPTOP]);
     assert_eq!(places.0[&laptop].since, Some(10));
     // my-laptop is first now, and kept my-mini alone.
@@ -1660,11 +1668,14 @@ fn a_known_place_is_never_given_up_for_a_new_one() {
             kit.admit_in(&root, "my-mini", "mac", at(50, 1, "my-laptop")),
         ],
     );
-    let partly = places.updated(&household, &own, 60, false);
+    let mut settled = None;
+    let partly = places.noted(&household, &own, 60, &mut settled, false);
     assert_eq!(partly.0.len(), places.0.len(), "not all was heard yet");
+    assert_eq!(settled, None);
     // My-mac stays, as one that was first: it may be this group's own, and
     // the move a thief's.
-    let after = places.updated(&household, &own, 60, true);
+    let after = places.noted(&household, &own, 60, &mut settled, true);
+    assert_eq!(settled.as_deref(), Some(root.run()));
     let mac = id("my-mac").to_string();
     assert_eq!(
         after.0.keys().collect::<BTreeSet<_>>(),
@@ -1680,7 +1691,10 @@ fn a_known_place_is_never_given_up_for_a_new_one() {
     long.0.pop_last();
     long.0.insert(old.clone(), place);
     let later = 5 + 7 * DAY;
-    let after = long.updated(&household, &own, later, true);
+    let after = long.noted(&household, &own, later, &mut None, true);
+    // Once: no later answer of the same first computer takes one away.
+    let again = long.noted(&household, &own, later, &mut settled, true);
+    assert_eq!(again.0.len(), long.0.len());
     assert_eq!(
         after.0.keys().collect::<BTreeSet<_>>(),
         BTreeSet::from([&laptop, &mac, &old])
@@ -1795,10 +1809,13 @@ fn the_code_of_now_never_leads_to_a_branch_its_person_did_not_sign() {
             let mut mini = |code: &str| {
                 group.look(&group.mini);
                 let _ = group.phone_round(&mut phone, "Pocket");
-                let chosen =
-                    phone::choose(&mut phone.kept, code, &group.clock, &mut |place, body| {
-                        group.ask(place, body)
-                    });
+                let chosen = phone::choose(
+                    &mut phone.kept,
+                    code,
+                    &mut Turns::default(),
+                    &group.clock,
+                    &mut |place, body| group.ask(place, body),
+                );
                 assert_eq!(group.choose(&group.mini, code), chosen, "{case}");
                 let root = group.mini.sidecar.household_root().unwrap().unwrap();
                 assert_eq!(phone.kept.root.as_ref(), Some(&root), "{case}");
@@ -1853,9 +1870,13 @@ fn a_replaced_code_chooses_no_branch() {
         &mut |place, body| group.ask(place, body),
     );
     assert!(phone.kept.split().is_some());
-    let chosen = phone::choose(&mut phone.kept, &one, &group.clock, &mut |place, body| {
-        group.ask(place, body)
-    });
+    let chosen = phone::choose(
+        &mut phone.kept,
+        &one,
+        &mut Turns::default(),
+        &group.clock,
+        &mut |place, body| group.ask(place, body),
+    );
     assert_eq!(chosen, refused);
 }
 
@@ -1950,4 +1971,146 @@ fn a_group_made_by_0da746f16_loads_unchanged_and_its_code_still_works() {
     assert_eq!(group.laptop.standing().len(), 3);
     assert!(group.phone.kept.is_member());
     assert_eq!(group.phone.link.ips[0].to_string(), LAPTOP);
+}
+
+/// A write that fails after the move was made takes the whole move with it:
+/// "Nothing changed" is true, and the code typed still works.
+#[test]
+fn a_move_is_kept_whole_or_not_at_all() {
+    let deletes = |table: &str| {
+        format!(
+            "CREATE TRIGGER fails BEFORE DELETE ON {table}
+             BEGIN SELECT RAISE(ABORT, 'the disk failed'); END;"
+        )
+    };
+    let writes = |key: &str| {
+        format!(
+            "CREATE TRIGGER fails BEFORE INSERT ON meta WHEN NEW.key = '{key}'
+             BEGIN SELECT RAISE(ABORT, 'the disk failed'); END;"
+        )
+    };
+    let state = |computer: &Computer| {
+        (
+            computer.sidecar.meta_text(),
+            read(&computer.sidecar).unwrap(),
+            computer.sidecar.kept_links().unwrap().len(),
+        )
+    };
+    for (case, sql) in [
+        ("the link to my-mac", deletes("household_links")),
+        ("the other branches", writes("household_rivals")),
+        ("the places", writes("household_places")),
+    ] {
+        let group = group();
+        let code = group.code();
+        let laptop = &group.laptop;
+        let plan = check_code(&laptop.sidecar, &code, NOW).unwrap().unwrap();
+        let shown: Vec<String> = plan.devices.iter().map(|d| d.id.clone()).collect();
+        let before = state(laptop);
+        laptop.sidecar.run_sql(&sql);
+        let failed = become_first(
+            &laptop.sidecar,
+            &laptop.me(),
+            &code,
+            &laptop.next(),
+            (&[], &shown),
+            &group.clock,
+        );
+        assert!(failed.is_err(), "{case}");
+        laptop.sidecar.run_sql("DROP TRIGGER fails");
+        assert_eq!(state(laptop), before, "{case}: nothing changed");
+        let done = group.move_to_laptop(&code, &[]);
+        assert!(matches!(done, Moved::Done { .. }), "{case}");
+    }
+    // A new code, the same.
+    let group = group();
+    let (mac, code) = (&group.mac, group.code());
+    let before = state(mac);
+    mac.sidecar.run_sql(&writes("household_rivals"));
+    let made = new_code(&mac.sidecar, &mac.keeper, Some(&code), &mac.next());
+    assert!(made.is_err());
+    mac.sidecar.run_sql("DROP TRIGGER fails");
+    assert_eq!(state(mac), before);
+    assert!(mac.renew(Some(&code)).is_ok(), "the old code still works");
+}
+
+/// The places of the devices its person did not keep go from the new first
+/// computer; my-mini drops those that do not stand once my-laptop answered it.
+#[test]
+fn a_place_goes_when_its_person_removes_the_computer() {
+    let mut group = group();
+    let (mac, laptop, mini) = (group.mac.id(), group.laptop.id(), group.mini.id());
+    let held = |computer: &Computer| {
+        let places = Places::read(&computer.sidecar);
+        places.0.into_keys().collect::<BTreeSet<_>>()
+    };
+    assert_eq!(held(&group.mac), ids(&[&laptop, &mini]));
+    // The first computer's person removes my-mini there.
+    let (sidecar, me) = (&group.mac.sidecar, group.mac.me());
+    crate::household::remove(sidecar, &me, mini.as_str(), &group.clock).unwrap();
+    assert_eq!(held(&group.mac), ids(&[&laptop]));
+    group.round();
+    assert_eq!(
+        held(&group.laptop),
+        ids(&[&mac, &mini]),
+        "my-mac's word takes no place away here"
+    );
+    let code = group.code();
+    group.move_to_laptop(&code, &[]);
+    // My-laptop's person let my-mac go. My-mini was not in their list, so they
+    // said nothing of it.
+    assert_eq!(held(&group.laptop), ids(&[&mini]));
+}
+
+/// A group that build 0da746f16 itself moved: that move names no proof of the
+/// next key. The computer says so, and founds no group by itself; Start over
+/// is the way on.
+#[test]
+fn a_group_an_older_ro_moved_is_not_dropped_without_a_word() {
+    let group = group();
+    let code = group.code();
+    group.mac.renew(Some(&code)).unwrap();
+    let root = group.mac.sidecar.household_root().unwrap().unwrap();
+    let mut old = serde_json::to_value(&root).unwrap();
+    assert!(!older_move(&old.to_string()), "one of this build");
+    for step in old["moves"].as_array_mut().unwrap() {
+        step.as_object_mut().unwrap().remove("held");
+    }
+    let old = old.to_string();
+    for (case, text, older) in [
+        ("moved by an older ro", old.as_str(), true),
+        ("an older form still", r#"{"id":"x","key":"x"}"#, false),
+        ("no move", r#"{"first":"x","owner":"y","moves":[]}"#, false),
+        ("not even JSON", "x", false),
+    ] {
+        assert_eq!(older_move(text), older, "{case}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        sidecar.add_device("Pocket", 1).unwrap();
+        let put = |text: &str| {
+            sidecar.run_sql(&format!(
+                "INSERT INTO meta(key, value) VALUES ('household_root', '{text}')"
+            ));
+        };
+        put(&old);
+    }
+    let sidecar = Sidecar::open(dir.path()).unwrap();
+    let keeper = FakeKeeper::default();
+    for _ in 0..2 {
+        assert!(sidecar.moved_by_older().unwrap());
+        assert!(
+            !keep_up(&sidecar, &keeper).unwrap(),
+            "founds none by itself"
+        );
+        assert!(!found(&sidecar, &keeper).unwrap());
+        assert!(keeper.held().is_empty(), "and makes no code");
+        assert!(sidecar.household_root().unwrap().is_none());
+    }
+    let me = group.mac.me();
+    start_over(&sidecar, &me, Some(&keeper), &group.clock).unwrap();
+    assert!(!sidecar.moved_by_older().unwrap());
+    assert!(sidecar.household_root().unwrap().is_some());
 }

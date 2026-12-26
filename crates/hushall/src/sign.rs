@@ -47,6 +47,11 @@ impl PublicKey {
         &self.0
     }
 
+    /// Whether somebody can hold it ([`hushall_auth::is_sound_key`]).
+    pub(crate) fn is_sound(&self) -> bool {
+        hushall_auth::is_sound_key(&self.0)
+    }
+
     /// Whether `signature` is what [`Signer::state`] gave for `parts` under
     /// `label` with this key.
     pub fn stated(&self, label: &str, parts: &[&[u8]], signature: &str) -> bool {

@@ -67,6 +67,20 @@ impl From<crate::sidecar::SidecarError> for FirstError {
     }
 }
 
+/// Whether `root`, a kept word on who is first, holds a move in the form of an
+/// older build, which no next key signed. Nothing proves such a move to this
+/// build or to another device's, so the group cannot go on: its person starts
+/// over, and has to be told.
+pub fn older_move(root: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(root).is_ok_and(|root| {
+        root["moves"].as_array().is_some_and(|moves| {
+            moves
+                .iter()
+                .any(|step| step["sig"].is_string() && step.get("held").is_none())
+        })
+    })
+}
+
 /// Holds the household alone: no request is answered or made meanwhile.
 pub(super) fn alone(sidecar: &Sidecar) -> std::sync::RwLockWriteGuard<'_, ()> {
     sidecar
@@ -126,14 +140,18 @@ fn tidy(sidecar: &Sidecar, keeper: &dyn CodeKeeper) -> Result<(), FirstError> {
 }
 
 /// Founds this computer's own group, with it as the first computer, unless
-/// it is in one or joined a computer: true when it did. Its code waits to
+/// it is in one, joined a computer, or was in a group an older ro moved
+/// ([`older_move`]): true when it did. Its code waits to
 /// be saved ([`code`]). A computer alone needs no group: the app calls this
 /// before it makes a link for a device, and at each round while devices are
 /// linked here. It also drops the seeds that are to go.
 pub fn found(sidecar: &Sidecar, keeper: &dyn CodeKeeper) -> Result<bool, FirstError> {
     let _alone = alone(sidecar);
     tidy(sidecar, keeper)?;
-    if sidecar.household_root()?.is_some() || !sidecar.kept_links()?.is_empty() {
+    if sidecar.household_root()?.is_some()
+        || !sidecar.kept_links()?.is_empty()
+        || sidecar.moved_by_older()?
+    {
         return Ok(false);
     }
     let own = id(&sidecar.member_id()?)?;
@@ -579,7 +597,8 @@ pub enum Moved {
 /// of this computer and of each device that stays; and the removal of every
 /// other device shown and of the computer that was first. A device linked here that does not stay is refused at once, one
 /// that was linked here only too. The caller lets go of `next` after: no copy
-/// of it is kept here. An error means that nothing changed.
+/// of it is kept here. All is kept in one transaction: an error means that
+/// nothing changed.
 pub fn become_first(
     sidecar: &Sidecar,
     me: &Me,
@@ -669,16 +688,22 @@ pub fn become_first(
         }
     }
     done.kept.extend(super::tend(&mut member, &corrected, me));
-    sidecar.take_household(Some(&root), &done.kept, &done.dropped)?;
-    settled(sidecar, &root)?;
-    for device in unlinked {
-        sidecar.revoke(&device)?;
-    }
-    apply_removals(sidecar, member.household())?;
-    // The first computer calls no other: they call it.
-    for link in &links {
-        sidecar.forget_link(&link.link.mac_id)?;
-    }
+    // All of it or nothing: once the move is kept, the code typed is used up.
+    sidecar.atomically(|| {
+        sidecar.take_household(Some(&root), &done.kept, &done.dropped)?;
+        settled(sidecar, &root)?;
+        for device in unlinked {
+            sidecar.revoke(&device)?;
+        }
+        apply_removals(sidecar, member.household())?;
+        // Its person said that these go.
+        super::relink::Places::forget(sidecar, &out)?;
+        // The first computer calls no other: they call it.
+        for link in &links {
+            sidecar.forget_link(&link.link.mac_id)?;
+        }
+        Ok::<_, HouseholdError>(())
+    })?;
     Ok(Moved::Done {
         old_first: links
             .into_iter()
@@ -755,10 +780,14 @@ pub fn new_code(
         Ok(root) => root,
         Err(error) => return Ok(Err(refusal(error))),
     };
-    sidecar.take_household(Some(&root), &[], &[])?;
-    if typed.is_some() {
-        settled(sidecar, &root)?;
-    }
+    // Both or neither: once the move is kept, the old code is used up.
+    sidecar.atomically(|| {
+        sidecar.take_household(Some(&root), &[], &[])?;
+        if typed.is_some() {
+            settled(sidecar, &root)?;
+        }
+        Ok::<_, HouseholdError>(())
+    })?;
     let _ = tidy(sidecar, keeper);
     Ok(Ok(()))
 }

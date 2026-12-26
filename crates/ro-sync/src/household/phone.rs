@@ -65,6 +65,10 @@ pub struct PhoneHousehold {
     /// ([`super::relink`]).
     #[serde(default, skip_serializing_if = "no_places")]
     pub places: Places,
+    /// Which first computer's first whole answer settled which of those stay
+    /// ([`Places::noted`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub places_settled: Option<String>,
     /// This phone was a member of the group once. A phone linked only to a
     /// computer that is not the first never was: who is first does not
     /// change where it syncs.
@@ -118,20 +122,20 @@ impl std::fmt::Debug for Seed {
 pub const MAX_KNOWN_BYTES: usize = 3 * hushall::MAX_ID_CHARS + wire::MAX_SEALED_CHARS + 96;
 /// Bytes one computer's place takes in the phone's file at most: its id,
 /// the texts it says (each a tailnet address or a name of at most 253
-/// characters), its name (a character takes 12 at most, as JSON escapes one)
-/// and the field names.
+/// characters), its name (a character takes 12 at most, as JSON escapes one),
+/// a time and a turn of at most 20 digits each, and the field names.
 pub const MAX_PLACE_BYTES: usize =
-    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 96;
+    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 144;
 /// Bytes a [`PhoneHousehold`] takes as JSON at most: every record a copy
 /// keeps and the comma after each, what it knows of its computer, one
 /// introduction for each device that may stand, and for all the rest (two
 /// ids, a key, a seed, an offset and the field names) one KiB; who is first,
-/// and the other branches it heard of; and for each member the places it
-/// listens at and its name.
+/// and the other branches it heard of; and for each of [`relink::MAX_PLACES`]
+/// computers where it listens and its name.
 pub const MAX_PHONE_BYTES: usize = hushall::MAX_HOUSEHOLD_BYTES
     + hushall::MAX_ROOT_BYTES
     + MAX_RIVALS_BYTES
-    + hushall::MAX_MEMBERS * MAX_PLACE_BYTES
+    + relink::MAX_PLACES * MAX_PLACE_BYTES
     + hushall::MAX_RECORDS
     + hushall::MAX_PEER_BYTES
     + hushall::MAX_MEMBERS * (MAX_KNOWN_BYTES + 1)
@@ -524,9 +528,13 @@ fn exchange_once(
     kept.peer = member.peer(&keeper).cloned();
     let household = member.household();
     kept.records = relink::values(household);
-    kept.places = kept
-        .places
-        .updated(household, &own, clock_secs(clock), true);
+    kept.places = kept.places.noted(
+        household,
+        &own,
+        clock_secs(clock),
+        &mut kept.places_settled,
+        household.is_first(&keeper),
+    );
     kept.joined = kept.joined || household.is_member(&own);
     kept.keeper = Some(keeper.to_string());
     kept.offset_secs = offset;
@@ -601,7 +609,7 @@ impl Seeker for ThisPhone<'_> {
             }
         }
         let kept = &mut *self.kept;
-        kept.places = kept.places.updated(&household, self.own, self.now, false);
+        kept.places = kept.places.updated(&household, self.own, self.now);
         kept.records = relink::values(&household);
         kept.root.clone_from(&household.trust().root);
         if heard.root.is_some() {
@@ -620,10 +628,10 @@ impl Seeker for ThisPhone<'_> {
 /// when the first computer's person kept this phone: the caller pairs with
 /// it, with nothing for the person to do. `skips_own`: the computer it is
 /// paired with is not asked, since the household exchange asks it. `turns`
-/// goes from one look to the next.
+/// stands where the look before stopped; the caller keeps them.
 pub fn look(
     kept: &mut PhoneHousehold,
-    turns: &mut Turns,
+    turns: &mut Turns<'_>,
     skips_own: bool,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
@@ -632,7 +640,13 @@ pub fn look(
     let own = signer.id().clone();
     kept.root.as_ref().filter(|_| kept.joined)?;
     let called = kept.keeper.clone().filter(|_| skips_own);
-    let asked = Search::new(&kept.places, called.as_deref(), turns, clock);
+    let asked = Search::new(
+        &kept.places,
+        called.as_deref(),
+        turns,
+        relink::For::Look,
+        clock,
+    );
     let mut this = ThisPhone {
         own: &own,
         now: clock_secs(clock),
@@ -654,6 +668,7 @@ pub fn look(
 pub fn choose(
     kept: &mut PhoneHousehold,
     typed: &str,
+    turns: &mut Turns<'_>,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Chosen {
@@ -670,7 +685,7 @@ pub fn choose(
     }
     let mut household = kept.household_signing();
     let found = branch::owned(&key, &held, &kept.rivals)
-        .or_else(|| relink::find(&household, &signer, &kept.places, &key, clock, send));
+        .or_else(|| relink::find(&household, &signer, &kept.places, &key, turns, clock, send));
     let Some(root) = found else {
         return Chosen::Refused(branch::refused(&key, &held));
     };

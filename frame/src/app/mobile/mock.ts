@@ -56,6 +56,8 @@ export type MockOptions = {
   split?: GroupSplit;
   /** The Mac answers and does not prove that it is still first. */
   unproven?: boolean;
+  /** An older ro moved the group. */
+  movedByOlder?: boolean;
   empty?: boolean;
   /** Milliseconds a navigation stays loading; 0 settles at once. */
   loadMs?: number;
@@ -393,6 +395,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
           ...(options.moved ? { moved: options.moved } : {}),
           ...(options.split ? { split: options.split } : {}),
           ...(options.unproven ? { unproven: true } : {}),
+          ...(options.movedByOlder ? { movedByOlder: true } : {}),
         }
       : { paired: false, enabled: false },
     settings: {

@@ -613,12 +613,17 @@ fn a_household_at_every_limit_fits_the_file() {
         .collect();
     assert!(serde_json::to_vec(&known[0]).unwrap().len() <= MAX_KNOWN_BYTES);
 
-    let places = map(&|_| {
-        json!({
-            "name": "\u{1}".repeat(hushall::MAX_NAME_CHARS),
-            "listen": vec!["l".repeat(253); ro_sync::household::relink::MAX_LISTEN],
+    let places: serde_json::Map<_, _> = (0..relink::MAX_PLACES)
+        .map(|n| {
+            let place = json!({
+                "name": "\u{1}".repeat(hushall::MAX_NAME_CHARS),
+                "listen": vec!["l".repeat(253); relink::MAX_LISTEN],
+                "since": i64::MIN,
+                "turn": u64::MAX,
+            });
+            (long(n), place)
         })
-    });
+        .collect();
     let signer = Signer::of(RecordKey::generate().unwrap());
     let household = PhoneHousehold {
         records,
@@ -628,6 +633,7 @@ fn a_household_at_every_limit_fits_the_file() {
         key: Some(serde_json::from_value(json!("s".repeat(44))).unwrap()),
         root: Some(Root::found(signer.id().clone(), signer.public())),
         places: serde_json::from_value(places.into()).unwrap(),
+        places_settled: Some("r".repeat(22)),
         joined: true,
         peer: Some(peer),
         rivals: ro_sync::household::branch::Rivals::default(),
@@ -650,4 +656,79 @@ fn a_household_at_every_limit_fits_the_file() {
     let read = &lock(&opened.inner).saved;
     assert_eq!(read.mac, saved.mac);
     assert_eq!(read.household, saved.household);
+}
+
+/// Where a look stands on the ring is on the disk before each question, so a
+/// phone that is closed in the middle of a look goes on from there.
+#[test]
+fn a_look_goes_on_after_a_restart() {
+    let story = story();
+    let clock = SystemClock::new();
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let mut kept = story.kept.clone();
+    let mut places = serde_json::to_value(&kept.places).unwrap();
+    for n in 0..60 {
+        let id = Signer::of(RecordKey::generate().unwrap()).id().to_string();
+        places[id] = json!({
+            "listen": ["100.64.9.9"],
+            "since": ro_sync::auth::now_unix(),
+            "turn": n + 1,
+        });
+    }
+    places[story.laptop_id.as_str()]["turn"] = json!(100);
+    places[story.laptop_id.as_str()]["since"] = json!(ro_sync::auth::now_unix());
+    kept.places = serde_json::from_value(places).unwrap();
+    let story = Story { kept, ..story };
+    story.moves();
+    story.service(dir.path());
+    let mut asked = std::collections::BTreeSet::new();
+    let mut found = None;
+    for look in 1..=3 {
+        // The app starts anew for each look.
+        let service = HouseholdService::open(dir.path());
+        let at = std::cell::Cell::new(0);
+        let mut ask = |place: &relink::Place, body: &[u8]| {
+            at.set(at.get() + 1);
+            if place.listen[0] == "100.64.0.2" {
+                return story.answers(body);
+            }
+            asked.insert((look, at.get()));
+            let rings = std::fs::read_to_string(dir.path().join(RINGS_FILE)).unwrap();
+            let after = (look - 1) * relink::RING_AT_MOST + at.get();
+            assert!(rings.contains(&format!("\"after\":{after},")), "{rings}");
+            Err(SyncError::Unreachable)
+        };
+        found = service.look("mac_1", start, &clock, &mut ask).map(|_| look);
+        if found.is_some() {
+            break;
+        }
+    }
+    assert_eq!(found, Some(3), "24 a look, my-laptop is the 61st");
+    assert_eq!(asked.len(), 60, "each of the others once");
+}
+
+/// The phone was in a group that an older ro moved: it says so until it is in
+/// a group again, and a file with no such move says nothing.
+#[test]
+fn a_group_an_older_ro_moved_is_said() {
+    let story = story();
+    story.moves();
+    let root = story.laptop.household_root().unwrap().unwrap();
+    for older in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut kept = story.kept.clone();
+        kept.root = Some(root.clone());
+        let mut file = json!({"mac": "mac_1", "household": kept});
+        if older {
+            let step = file["household"]["root"]["moves"][0].as_object_mut();
+            step.unwrap().remove("held");
+        }
+        std::fs::write(dir.path().join(HOUSEHOLD_FILE), file.to_string()).unwrap();
+        let service = HouseholdService::open(dir.path());
+        assert_eq!(service.moved_by_older(), older);
+        lock(&service.inner).saved.household.root = Some(root.clone());
+        assert!(!service.moved_by_older(), "it is in a group again");
+    }
+    assert!(!HouseholdService::in_memory().moved_by_older());
 }

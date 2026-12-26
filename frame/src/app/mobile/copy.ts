@@ -198,6 +198,9 @@ export const copy = {
     "Start over takes this phone out of your group for good. It stops syncing until you pair it again. Your history stays on this phone.",
   startedOver: "Started over. This phone is not paired now. Pair it again to sync.",
   groupChanged: "This phone's computer changed its group. Pair again.",
+  /** An older build moved the group, in a form this one cannot check. */
+  movedByOlder:
+    "This group was moved by an older ro. Press Start over on the computer that should be first, then add the others again.",
   outOfGroup: (kind: string, first: string | null) =>
     first
       ? `This ${kind} is no longer in your group. ${first} is the first computer now. To come back, start over, then pair on ${first}.`
@@ -223,7 +226,7 @@ export const copy = {
     character: "This has a letter or sign that is in no recovery code. Check it and try again.",
     length: "This is too short or too long. A recovery code has 56 letters and digits.",
     slip: "One letter or more is not right. Check it and try again.",
-    replaced: "You made a newer code since. Use the newer one.",
+    replaced: "A newer code was made since. If you did not make it, use Start over.",
     wrong:
       "This is neither computer's code, as far as this device can find. Check it and try again.",
     failed: "The code was not checked. Try again.",

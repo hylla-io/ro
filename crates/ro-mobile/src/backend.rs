@@ -31,6 +31,8 @@ const LINK_FILE: &str = "pairing-link";
 const PENDING_FILE: &str = "pairing-pending";
 /// This device's copy of the household ([`crate::household_sync`]).
 pub(crate) const HOUSEHOLD_FILE: &str = "household.json";
+/// Where the searches for the first computer stand (`household_sync`).
+pub(crate) const RINGS_FILE: &str = "household-rings.json";
 const MAX_PENDING_FILE_BYTES: u64 = 8 * 1024;
 const MAX_TABS_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PREFS_FILE_BYTES: u64 = 64 * 1024;
@@ -418,6 +420,7 @@ impl AppFiles {
     pub fn unpair(&self) -> std::io::Result<()> {
         remove(&self.dir.join(LINK_FILE))?;
         remove(&self.dir.join(HOUSEHOLD_FILE))?;
+        remove(&self.dir.join(RINGS_FILE))?;
         self.clear_pending()
     }
 }
@@ -457,6 +460,7 @@ pub fn sync_status(
         moved: None,
         split: None,
         unproven: false,
+        moved_by_older: false,
     }
 }
 

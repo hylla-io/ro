@@ -27,8 +27,24 @@
 //! No computer's word ends a search by itself but that of a first computer
 //! this device did not know of ([`Search`]): a stolen one answers here that it
 //! is still first, and goes on saying so.
+//!
+//! A stolen first computer writes who belongs, so it can add any number of
+//! computers that never answer, let them leave, and remove or admit again the
+//! honest one, in any order. The search does not rest on what it writes:
+//!
+//! - [`Places`] is this device's own table. A place enters it once, at the end,
+//!   and nothing the first computer of now or any member says takes it out or
+//!   moves it. It holds [`MAX_PLACES`]; past that a new one is not taken.
+//! - Each look goes on round the table from where the last one stopped
+//!   ([`Ring`]), which is kept on disk. It puts at least [`RING_AT_LEAST`]
+//!   questions there, however slowly others answer, or goes round once.
+//!
+//! So between two questions to one computer there are at most
+//! [`MAX_PLACES`] - 1 others on the ring, and each is asked at least once in
+//! any [`LOOKS_AT_MOST`] looks that ran to their end. A look that was cut short
+//! puts fewer; the next one then begins with the ring.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -41,7 +57,7 @@ use serde_json::Value;
 
 use super::{clock_secs, id, share_gate, HouseholdError};
 use crate::client::{PairingLink, SyncError};
-use crate::sidecar::{KeptLink, Sidecar};
+use crate::sidecar::{KeptLink, Sidecar, SidecarError};
 use crate::wire::{self, HouseholdRequest, RelinkAnswer, RelinkAsk, RelinkLink};
 
 /// The label of what the two sides sign; part of the wire.
@@ -60,8 +76,21 @@ pub const LOOK_AT_KNOWN: Duration = Duration::from_secs(60);
 /// ([`crate::client::QUESTION_FOR`]): so the others always have half of it,
 /// however slowly the known ones answer.
 pub const LOOK_FOR: Duration = Duration::from_secs(120);
-/// Computers of the others asked in one look at most.
-pub const MAX_SAMPLED: usize = 24;
+/// Questions one look puts on the ring at most.
+pub const RING_AT_MOST: usize = 24;
+/// Questions one look puts on the ring at least, unless it went round: as
+/// many as fit after [`LOOK_AT_KNOWN`] when each takes ten seconds, the most a
+/// question and a second one by the other's clock take. They count, not the
+/// time: a clock that jumps takes none away.
+pub const RING_AT_LEAST: usize = 6;
+/// Places kept at most ([`Places`]).
+pub const MAX_PLACES: usize = 512;
+/// Of them, those kept free for computers that were first: each was named by
+/// the owner's key, so a thief at the first computer cannot fill them.
+const FOR_FIRSTS: usize = hushall::MAX_MOVES + 1;
+/// The looks within which every computer with a place is asked at least once,
+/// whatever any computer writes and however slowly any answers.
+pub const LOOKS_AT_MOST: usize = MAX_PLACES.div_ceil(RING_AT_LEAST);
 /// Places kept through a move of computers known longest ([`Places`]).
 const KNOWN_LONGEST: usize = 16;
 /// A second question to one computer, by its clock, only when the first was
@@ -80,11 +109,18 @@ pub struct Place {
     /// seconds. None: before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<i64>,
+    /// Its turn on the ring: a place learned later has a higher one, and none
+    /// ever changes. None in a table from before there was a ring.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u64>,
 }
 
 /// Where the group's computers were last known to listen, by id. Kept apart
-/// from the records: once another computer is first, the records that said
-/// so count for nothing until the first computer's own word comes.
+/// from the records, which the first computer writes: this table only this
+/// device changes. A place goes only when this device's person removes that
+/// computer here, when a *new* first computer's first whole answer came
+/// ([`Self::noted`]), or with the whole table, when this device leaves its
+/// group or starts over.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Places(pub BTreeMap<String, Place>);
@@ -98,40 +134,34 @@ fn known_for_long(place: &Place, now: i64) -> bool {
 }
 
 impl Places {
-    /// The computers of `household` that say where they listen, but for
-    /// `own`; and the ones known before that it no longer says anything of,
-    /// until they leave by themselves. One the first computer removed stays:
-    /// a stolen first computer may have removed the very one that takes the
-    /// group back. When there is no room, a new one is not taken: none known
-    /// before goes for it.
-    ///
-    /// `whole`: `household` holds all the first computer says of who belongs,
-    /// as after an exchange. Then, once the group moved, a computer the new
-    /// first one never admitted goes: the one before it may have added it.
-    /// Two kinds stay, since the move itself may be a thief's, with an old
-    /// code ([`super::branch`]): each that was first at any time, and the few
-    /// this device knew longest, when that is longer than a week.
-    pub fn updated(&self, household: &Household, own: &DeviceId, now: i64, whole: bool) -> Self {
-        let mut places = self.clone();
-        places
-            .0
-            .retain(|text, _| DeviceId::new(text.as_str()).is_ok_and(|id| !household.left(&id)));
-        let root = household.trust().root.as_ref();
-        if let Some(root) = root.filter(|root| whole && root.moved() && household.is_member(own)) {
-            let mut longest: Vec<(Option<i64>, String)> = places
+    /// This table with a turn for every place, in the order they were learned.
+    /// Only a table from before there was a ring lacks one.
+    fn numbered(mut self) -> Self {
+        let turns: BTreeSet<u64> = self.0.values().filter_map(|place| place.turn).collect();
+        if turns.len() < self.0.len() || turns.last() == Some(&u64::MAX) {
+            let mut order: Vec<_> = self
                 .0
                 .iter()
-                .filter(|(_, place)| known_for_long(place, now))
-                .map(|(text, place)| (place.since, text.clone()))
+                .map(|(id, place)| (place.turn.is_none(), place.turn, place.since, id.clone()))
                 .collect();
-            longest.sort();
-            longest.truncate(KNOWN_LONGEST);
-            places.0.retain(|text, _| {
-                longest.iter().any(|(_, held)| held == text)
-                    || DeviceId::new(text.as_str())
-                        .is_ok_and(|id| household.was_admitted(&id) || root.was_first(&id))
-            });
+            order.sort();
+            for (turn, (_, _, _, id)) in (1..).zip(order) {
+                if let Some(place) = self.0.get_mut(&id) {
+                    place.turn = Some(turn);
+                }
+            }
         }
+        self
+    }
+
+    /// This table with what the computers of `household` but `own` say of
+    /// where they listen: a known one's new address and name, and each new
+    /// computer at the end. No place goes, whatever `household` says of its
+    /// computer. When there is no room, a new one is not taken; only one that
+    /// is or was first still has the places kept free for it.
+    pub fn updated(&self, household: &Household, own: &DeviceId, now: i64) -> Self {
+        let mut places = self.clone().numbered();
+        let root = household.trust().root.as_ref();
         for device in household.devices() {
             if device.id == *own || !super::is_computer(&device) {
                 continue;
@@ -148,33 +178,84 @@ impl Places {
             }
             let name = device.shown_name().map(str::to_owned);
             let id = device.id.to_string();
-            match places.0.get_mut(&id) {
-                Some(held) => (held.name, held.listen) = (name, listen),
-                // The first computer always has a place: the one known for the
-                // shortest time goes for it.
-                None => {
-                    if places.0.len() >= hushall::MAX_MEMBERS {
-                        if !household.is_first(&device.id) {
-                            continue;
-                        }
-                        let newest = places.0.iter().max_by_key(|(_, place)| place.since);
-                        if let Some(newest) = newest.map(|(id, _)| id.clone()) {
-                            places.0.remove(&newest);
-                        }
-                    }
-                    let since = Some(now);
-                    places.0.insert(
-                        id,
-                        Place {
-                            name,
-                            listen,
-                            since,
-                        },
-                    );
-                }
+            if let Some(held) = places.0.get_mut(&id) {
+                (held.name, held.listen) = (name, listen);
+                continue;
             }
+            let place = Place {
+                name,
+                listen,
+                since: Some(now),
+                turn: None,
+            };
+            places.add(
+                id,
+                place,
+                root.is_some_and(|root| root.was_first(&device.id)),
+            );
         }
         places
+    }
+
+    /// Adds the place of a computer that has none, at the end of the ring,
+    /// when there is room.
+    fn add(&mut self, id: String, place: Place, was_first: bool) {
+        let room = if was_first {
+            MAX_PLACES
+        } else {
+            MAX_PLACES - FOR_FIRSTS
+        };
+        if self.0.len() >= room {
+            return;
+        }
+        let last = self.0.values().filter_map(|place| place.turn).max();
+        let turn = Some(last.unwrap_or(0) + 1);
+        self.0.insert(id, Place { turn, ..place });
+    }
+
+    /// [`Self::updated`] after an answer. `from_first`: the first computer of
+    /// `household` itself gave it, so it is all that one says of who belongs.
+    /// The first such answer after another computer became first ends the
+    /// places of devices that do not stand under it: the one before it may
+    /// have added them. `settled` keeps for which time as the first
+    /// ([`Root::run`]) that was done, so no later answer of the same computer
+    /// takes a place away.
+    ///
+    /// Two kinds stay all the same, since the move itself may be a thief's,
+    /// with an old code ([`super::branch`]): each that was first at any time,
+    /// and the few this device knew longest, when that is longer than a week.
+    pub(crate) fn noted(
+        &self,
+        household: &Household,
+        own: &DeviceId,
+        now: i64,
+        settled: &mut Option<String>,
+        from_first: bool,
+    ) -> Self {
+        let mut places = self.clone();
+        let root = household.trust().root.as_ref().filter(|root| {
+            from_first
+                && household.is_member(own)
+                && !root.run().is_empty()
+                && settled.as_deref() != Some(root.run())
+        });
+        if let Some(root) = root {
+            *settled = Some(root.run().to_owned());
+            let mut longest: Vec<_> = places
+                .0
+                .iter()
+                .filter(|(_, place)| known_for_long(place, now))
+                .map(|(id, place)| (place.since, place.turn, id.clone()))
+                .collect();
+            longest.sort();
+            longest.truncate(KNOWN_LONGEST);
+            places.0.retain(|text, _| {
+                longest.iter().any(|(_, _, held)| held == text)
+                    || DeviceId::new(text.as_str())
+                        .is_ok_and(|id| household.is_member(&id) || root.was_first(&id))
+            });
+        }
+        places.updated(household, own, now)
     }
 
     pub fn name_of(&self, device: &DeviceId) -> Option<String> {
@@ -190,22 +271,47 @@ impl Places {
             .unwrap_or_default()
     }
 
-    /// Keeps where `household`'s computers listen, when that changed.
+    /// Keeps where `household`'s computers listen, when that changed
+    /// ([`Self::noted`]).
     pub(crate) fn note(
         sidecar: &Sidecar,
         household: &Household,
         own: &DeviceId,
         now: i64,
-        whole: bool,
-    ) -> Result<(), crate::sidecar::SidecarError> {
+        from_first: bool,
+    ) -> Result<(), SidecarError> {
         let held = Self::read(sidecar);
-        let next = held.updated(household, own, now, whole);
-        if next != held {
-            if let Ok(text) = serde_json::to_string(&next) {
-                sidecar.set_places(&text)?;
-            }
+        let before = sidecar.places_settled()?;
+        let mut settled = before.clone();
+        let next = held.noted(household, own, now, &mut settled, from_first);
+        if next == held && settled == before {
+            return Ok(());
         }
-        Ok(())
+        sidecar.atomically(|| {
+            next.keep(sidecar)?;
+            settled
+                .as_deref()
+                .map_or(Ok(()), |run| sidecar.set_places_settled(run))
+        })
+    }
+
+    fn keep(&self, sidecar: &Sidecar) -> Result<(), SidecarError> {
+        let text = serde_json::to_string(self)
+            .map_err(|_| SidecarError::Invalid("the places could not be kept"))?;
+        sidecar.set_places(&text)
+    }
+
+    /// This computer's person removed `devices` here: their places go.
+    pub(crate) fn forget(sidecar: &Sidecar, devices: &[DeviceId]) -> Result<(), SidecarError> {
+        let held = Self::read(sidecar);
+        let mut next = held.clone();
+        for device in devices {
+            next.0.remove(device.as_str());
+        }
+        if next == held {
+            return Ok(());
+        }
+        next.keep(sidecar)
     }
 }
 
@@ -642,90 +748,169 @@ pub fn ask(
     None
 }
 
-/// Whose turn it is among the computers one look cannot all ask: the look in
-/// which each was asked last. The caller keeps it from one look to the next,
-/// in memory alone.
-#[derive(Clone, Debug, Default)]
-pub struct Turns {
-    look: u64,
-    asked: HashMap<DeviceId, u64>,
+/// Where the search stands on the ring of [`Places`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Ring {
+    /// The turn of the place it passed last.
+    #[serde(default)]
+    after: u64,
+    /// The last look began with the computers known for long and did not get
+    /// to put [`RING_AT_LEAST`] questions here, as when the app closed: the
+    /// next one begins here.
+    #[serde(default)]
+    owed: bool,
+}
+
+/// Where each kind of search stands, as a device keeps it beside its places.
+/// A search for a typed code asks for something else, so it does not take a
+/// look's turns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rings {
+    #[serde(default)]
+    look: Ring,
+    #[serde(default)]
+    code: Ring,
+}
+
+/// Which search it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum For {
+    /// A look for the first computer.
+    Look,
+    /// The computer that knows the branch of a code its person typed.
+    Code,
+}
+
+/// [`Rings`], and where they are kept. They are kept before each question is
+/// put: an app that closes in the middle of one goes on with the next.
+#[derive(Default)]
+pub struct Turns<'a> {
+    rings: Rings,
+    keep: Option<Box<dyn FnMut(Rings) + 'a>>,
+}
+
+impl<'a> Turns<'a> {
+    pub fn new(rings: Rings, keep: impl FnMut(Rings) + 'a) -> Self {
+        Self {
+            rings,
+            keep: Some(Box::new(keep)),
+        }
+    }
+
+    /// Those this computer keeps.
+    pub fn of(sidecar: &'a Sidecar) -> Self {
+        let rings = sidecar
+            .rings()
+            .ok()
+            .flatten()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        Self::new(rings, |rings| {
+            // Not kept, the next look only asks some computers again.
+            if let Ok(text) = serde_json::to_string(&rings) {
+                let _ = sidecar.set_rings(&text);
+            }
+        })
+    }
+
+    fn ring(&mut self, which: For) -> &mut Ring {
+        match which {
+            For::Look => &mut self.rings.look,
+            For::Code => &mut self.rings.code,
+        }
+    }
+
+    fn put(&mut self, which: For, ring: Ring) {
+        if *self.ring(which) == ring {
+            return;
+        }
+        *self.ring(which) = ring;
+        if let Some(keep) = &mut self.keep {
+            keep(self.rings);
+        }
+    }
 }
 
 /// One search for the group's first computer: whom to ask next, and when it
 /// is over.
 ///
 /// The computers known here for longer than a week go first, the one known
-/// longest before the others, for [`LOOK_AT_KNOWN`]: a stolen first computer
-/// can add many that answer slowly or never, and cannot make this device have
-/// known them longer. Then the rest, [`MAX_SAMPLED`] at most: those asked
-/// longest ago first ([`Turns`]), in an order drawn anew each time among
-/// equals. So each computer is asked again and again, whatever the others do:
-/// with N computers, at least once in N / 6 looks when every one takes all
-/// its time, and in N / [`MAX_SAMPLED`] when they answer within two seconds.
+/// longest before the others, for [`LOOK_AT_KNOWN`]. That is only the fast
+/// way: a thief who held the first computer for weeks can have planted some
+/// that this device knew even longer. Then the search goes on round the ring
+/// of all places from where the last one stopped ([`Ring`]), and this is what
+/// the bound rests on: see the module's notes.
 ///
 /// It is over when a first computer this device did not know of at the start
-/// answered, or everyone whose turn it is was asked, or the time is up
-/// ([`LOOK_FOR`]). The one this device already believes is first does not end
-/// it: that one may be stolen, and its answer brings no news. The link such a
-/// one gives is taken only when the search ends without news.
-pub(crate) struct Search<'a> {
+/// answered, or it went round, or the time is up ([`LOOK_FOR`]) and the ring
+/// had its questions ([`RING_AT_LEAST`]). The one this device already believes
+/// is first does not end it: that one may be stolen, and its answer brings no
+/// news. The link such a one gives is taken only when the search ends without
+/// news.
+pub(crate) struct Search<'s, 'k> {
     /// Known for long, the one known longest first.
     known: VecDeque<(DeviceId, Place)>,
-    others: Vec<(DeviceId, Place)>,
-    sampled: usize,
-    turns: &'a mut Turns,
+    /// Every place, from where the last search stopped, with its turn.
+    ring: VecDeque<(u64, DeviceId, Place)>,
+    asked: HashSet<DeviceId>,
+    /// Questions put on the ring.
+    on_ring: usize,
+    /// The ring goes before the known ones, until it had its questions.
+    ring_first: bool,
+    turns: &'s mut Turns<'k>,
+    which: For,
     known_until: Duration,
     until: Duration,
     news: bool,
     link: Option<(DeviceId, PairingLink, i64)>,
 }
 
-impl<'a> Search<'a> {
+impl<'s, 'k> Search<'s, 'k> {
     /// Over the computers of `places` but `called`, the one this device
     /// calls and just heard.
     pub(crate) fn new(
         places: &Places,
         called: Option<&str>,
-        turns: &'a mut Turns,
+        turns: &'s mut Turns<'k>,
+        which: For,
         clock: &dyn Clock,
     ) -> Self {
         let now = clock_secs(clock);
-        let computers: Vec<(DeviceId, Place)> = places
+        let mut ring: Vec<(u64, DeviceId, Place)> = places
+            .clone()
+            .numbered()
             .0
-            .iter()
-            .filter(|(text, _)| Some(text.as_str()) != called)
-            .filter_map(|(text, place)| Some((DeviceId::new(text.as_str()).ok()?, place.clone())))
-            .collect();
-        turns.look += 1;
-        turns
-            .asked
-            .retain(|computer, _| places.0.contains_key(computer.as_str()));
-        let (mut known, others): (Vec<_>, Vec<_>) = computers
             .into_iter()
-            .partition(|(_, place)| known_for_long(place, now));
-        known.sort_by_key(|(_, place)| place.since);
-        let mut search = Self {
+            .filter(|(text, _)| Some(text.as_str()) != called)
+            .filter_map(|(text, place)| Some((place.turn?, DeviceId::new(text).ok()?, place)))
+            .collect();
+        ring.sort_by_key(|(turn, _, _)| *turn);
+        let mut known: Vec<(DeviceId, Place)> = ring
+            .iter()
+            .filter(|(_, _, place)| known_for_long(place, now))
+            .map(|(_, computer, place)| (computer.clone(), place.clone()))
+            .collect();
+        known.sort_by_key(|(_, place)| (place.since, place.turn));
+        let mut at = *turns.ring(which);
+        let passed = ring.partition_point(|(turn, _, _)| *turn <= at.after);
+        ring.rotate_left(passed);
+        let ring_first = at.owed;
+        // Kept now: this search may be cut short among the known ones.
+        at.owed = at.owed || !known.is_empty();
+        turns.put(which, at);
+        Self {
             known: known.into(),
-            others: Vec::new(),
-            sampled: 0,
+            ring: ring.into(),
+            asked: HashSet::new(),
+            on_ring: 0,
+            ring_first,
             turns,
+            which,
             known_until: clock.mono().saturating_add(LOOK_AT_KNOWN),
             until: clock.mono().saturating_add(LOOK_FOR),
             news: false,
             link: None,
-        };
-        search.wait_in_turn(others);
-        search
-    }
-
-    /// Puts `more` among the others, all in the order of their turns.
-    fn wait_in_turn(&mut self, more: impl IntoIterator<Item = (DeviceId, Place)>) {
-        self.others.extend(more);
-        let asked = &self.turns.asked;
-        self.others.sort_by_cached_key(|(computer, _)| {
-            let draw = hushall_auth::random_bytes().map_or(0, u64::from_le_bytes);
-            (asked.get(computer).copied().unwrap_or(0), draw)
-        });
+        }
     }
 
     /// Whom to ask now, with `first` the first computer as known now: that
@@ -736,29 +921,62 @@ impl<'a> Search<'a> {
         clock: &dyn Clock,
     ) -> Option<(DeviceId, Place)> {
         let now = clock.mono();
-        if now >= self.until {
+        let next = self
+            .first_unasked(first)
+            .or_else(|| self.next_in_turn(now))?;
+        self.asked.insert(next.0.clone());
+        Some(next)
+    }
+
+    /// The first computer, when it has a place and was not asked yet.
+    fn first_unasked(&self, first: Option<&DeviceId>) -> Option<(DeviceId, Place)> {
+        let first = first.filter(|first| !self.asked.contains(first))?;
+        self.ring
+            .iter()
+            .find(|(_, computer, _)| computer == first)
+            .map(|(_, computer, place)| (computer.clone(), place.clone()))
+    }
+
+    fn next_in_turn(&mut self, now: Duration) -> Option<(DeviceId, Place)> {
+        self.pass_asked();
+        let due = self.on_ring < RING_AT_LEAST && !self.ring.is_empty();
+        if now < self.known_until && !(self.ring_first && due) {
+            while let Some(known) = self.known.pop_front() {
+                if !self.asked.contains(&known.0) {
+                    return Some(known);
+                }
+            }
+        }
+        if !due && (now >= self.until || self.on_ring >= RING_AT_MOST) {
             return None;
         }
-        let is_first = |(computer, _): &(DeviceId, Place)| Some(computer) == first;
-        let next = if let Some(at) = self.known.iter().position(is_first) {
-            self.known.remove(at)
-        } else if let Some(at) = self.others.iter().position(is_first) {
-            Some(self.others.remove(at))
-        } else if now < self.known_until && !self.known.is_empty() {
-            self.known.pop_front()
-        } else {
-            // Those known for long that got no turn wait with the others.
-            if !self.known.is_empty() {
-                let left = std::mem::take(&mut self.known);
-                self.wait_in_turn(left);
+        let (turn, computer, place) = self.ring.pop_front()?;
+        self.on_ring += 1;
+        self.stand_after(turn);
+        Some((computer, place))
+    }
+
+    /// Goes past the places this search asked already.
+    fn pass_asked(&mut self) {
+        let mut passed = None;
+        while let Some((turn, computer, _)) = self.ring.front() {
+            if !self.asked.contains(computer) {
+                break;
             }
-            self.sampled += 1;
-            (self.sampled <= MAX_SAMPLED && !self.others.is_empty()).then(|| self.others.remove(0))
-        };
-        if let Some((computer, _)) = &next {
-            self.turns.asked.insert(computer.clone(), self.turns.look);
+            passed = Some(*turn);
+            self.ring.pop_front();
         }
-        next
+        if let Some(turn) = passed {
+            self.stand_after(turn);
+        }
+    }
+
+    /// The ring stands after `turn`.
+    fn stand_after(&mut self, turn: u64) {
+        let mut at = *self.turns.ring(self.which);
+        at.after = turn;
+        at.owed = at.owed && self.on_ring < RING_AT_LEAST && !self.ring.is_empty();
+        self.turns.put(self.which, at);
     }
 
     /// Takes in that `computer` answered, with `news` when it brought a newer
@@ -780,7 +998,7 @@ impl<'a> Search<'a> {
         }
         if self.news && is_first {
             self.known.clear();
-            self.others.clear();
+            self.ring.clear();
         }
     }
 
@@ -809,7 +1027,7 @@ pub(crate) trait Seeker {
 pub(crate) fn search(
     seeker: &mut dyn Seeker,
     signer: &Signer,
-    mut search: Search<'_>,
+    mut search: Search<'_, '_>,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Result<Option<(DeviceId, PairingLink, i64)>, HouseholdError> {
@@ -832,17 +1050,18 @@ pub(crate) fn search(
 }
 
 /// Asks the group's computers for the branch `key` owns, for a person who
-/// typed the code of now ([`super::branch`]).
+/// typed the code of now ([`super::branch`]). Typed again, the search goes on
+/// where it stopped.
 pub(crate) fn find(
     household: &Household,
     signer: &Signer,
     places: &Places,
     key: &RecordKey,
+    turns: &mut Turns<'_>,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Option<Root> {
-    let mut turns = Turns::default();
-    let mut search = Search::new(places, None, &mut turns, clock);
+    let mut search = Search::new(places, None, turns, For::Code, clock);
     while let Some((computer, place)) = search.next(household.first(), clock) {
         let heard = ask(household, signer, &computer, &place, clock, send);
         let theirs = heard.and_then(|heard| heard.root.or(heard.rival));
@@ -898,10 +1117,11 @@ impl Seeker for ThisComputer<'_> {
 /// Looks for the first computer from this computer: asks the others, and the
 /// one it calls when that one's last answer was none ([`Search`]). What it
 /// hears is kept: who is first, whether this computer stays, another branch,
-/// and its new link. True when it linked anew.
+/// and its new link. True when it linked anew. `turns`: [`Turns::of`] this
+/// computer.
 pub fn look(
     sidecar: &Sidecar,
-    turns: &mut Turns,
+    turns: &mut Turns<'_>,
     clock: &dyn Clock,
     send: &mut AskSender<'_>,
 ) -> Result<bool, HouseholdError> {
@@ -922,7 +1142,13 @@ pub fn look(
         now: clock_secs(clock),
     };
     // Asked with no gate held: a slow answer holds up nothing.
-    let asked = Search::new(&Places::read(sidecar), called.as_deref(), turns, clock);
+    let asked = Search::new(
+        &Places::read(sidecar),
+        called.as_deref(),
+        turns,
+        For::Look,
+        clock,
+    );
     let Some((computer, link, offset_secs)) = search(&mut this, &signer, asked, clock, send)?
     else {
         return Ok(false);
@@ -1005,3 +1231,6 @@ pub(crate) fn values(household: &Household) -> Vec<Value> {
         .filter_map(|record| serde_json::to_value(record).ok())
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

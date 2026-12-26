@@ -279,17 +279,17 @@ pub fn tend_own(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<(), Hou
 
 /// Keeps on this computer what `household` shows of the others, at `now` by
 /// this clock: when each was first heard of, where each computer listens, and
-/// that this computer is a member. `whole`: as [`relink::Places::updated`]
+/// that this computer is a member. `from_first`: as [`relink::Places::noted`]
 /// says.
 fn noted(
     sidecar: &Sidecar,
     household: &Household,
     own: &DeviceId,
     now: i64,
-    whole: bool,
+    from_first: bool,
 ) -> Result<(), HouseholdError> {
     known::note(sidecar, household, now)?;
-    relink::Places::note(sidecar, household, own, now, whole)?;
+    relink::Places::note(sidecar, household, own, now, from_first)?;
     if household.is_member(own) {
         sidecar.note_joined_group()?;
     }
@@ -658,7 +658,7 @@ pub fn answer(
     sidecar.keep(&made)?;
     sidecar.take_household(exchanged.root.as_ref(), &exchanged.kept, &exchanged.dropped)?;
     apply_removals(sidecar, member.household())?;
-    noted(sidecar, member.household(), &own, clock_secs(clock), true)?;
+    noted(sidecar, member.household(), &own, clock_secs(clock), false)?;
     introduce_pairs(sidecar, member.household(), &own, clock_secs(clock))?;
     let introductions = introductions_for(sidecar, &own, &from, &key, &request.introduced)?;
     let mut reply: Value =
@@ -879,6 +879,7 @@ pub fn remove(
         sidecar.revoke(target)?;
     }
     apply_removals(sidecar, member.household())?;
+    relink::Places::forget(sidecar, &[target_id])?;
     Ok(RemoveOutcome::Done)
 }
 
@@ -942,6 +943,11 @@ pub fn stop_here(sidecar: &Sidecar, target: &str) -> Result<bool, HouseholdError
     }
     if sidecar.forget_pair_secret(target_id.as_str())? {
         gone += 1;
+    }
+    // One that stands in the group keeps its place: this computer may have to
+    // ask it who is first.
+    if !Household::load(sidecar)?.is_member(&target_id) {
+        relink::Places::forget(sidecar, &[target_id])?;
     }
     Ok(gone > 0)
 }
@@ -1060,7 +1066,7 @@ pub fn first_answer(sidecar: &Sidecar, now: i64) -> Result<FirstAnswer, SidecarE
 /// both ways before there was one first computer. The way out is Start
 /// over on the one that should be first, then adding the others there.
 pub fn no_first(sidecar: &Sidecar) -> Result<bool, SidecarError> {
-    if sidecar.household_root()?.is_some() {
+    if sidecar.household_root()?.is_some() || sidecar.moved_by_older()? {
         return Ok(false);
     }
     // One answered once, and named no first computer: it has none either.
@@ -1495,7 +1501,14 @@ fn exchange_once(
     }
     apply_removals(sidecar, member.household())?;
     let own = member.me().clone();
-    noted(sidecar, member.household(), &own, clock_secs(clock), true)?;
+    let from_first = member.household().is_first(&keeper);
+    noted(
+        sidecar,
+        member.household(),
+        &own,
+        clock_secs(clock),
+        from_first,
+    )?;
     // It left, and the first computer took the request that carried the
     // leave: a new key, and the household forgotten. Devices linked here
     // stay. Any other answer leaves the leave waiting.

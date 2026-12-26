@@ -333,3 +333,47 @@ fn sha256_matches_its_known_answers() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
 }
+
+/// Every way to write a point of small order, and every way to write a point
+/// whose y is not below p: 2^255 - 19 up to 2^255 - 1, each with either sign.
+#[test]
+fn a_weak_key_is_no_key_somebody_holds() {
+    let zeros = "00".repeat(31);
+    let ones = "ff".repeat(30);
+    let small = [
+        ("0", format!("00{zeros}")),
+        ("the identity", format!("01{zeros}")),
+        (
+            "order 8",
+            "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05".into(),
+        ),
+        (
+            "order 8, the other",
+            "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a".into(),
+        ),
+        ("p - 1", format!("ec{ones}7f")),
+    ];
+    let past = (0xed..=0xff).map(|low| ("p and past it", format!("{low:02x}{ones}7f")));
+    let mut identities = 0;
+    for (case, text) in small.into_iter().chain(past) {
+        for sign in [0, 0x80] {
+            let mut key = unhex(&text);
+            key[31] |= sign;
+            assert!(!is_sound_key(&key), "{case}: {text}, sign {sign}");
+            // The identity as R, and S = 0: for the identity key it holds for
+            // any message, which is why the key is refused.
+            let mut nobody = [0; SIGNATURE_BYTES];
+            nobody[0] = 1;
+            identities += usize::from(verify_record(&key, b"any message", &nobody));
+        }
+    }
+    assert!(identities > 0, "ring takes at least one of them");
+    // The last y below p that is no small order, a key of any other length,
+    // and real keys.
+    assert!(is_sound_key(&unhex(&format!("eb{ones}7f"))));
+    assert!(is_sound_key(&unhex(&format!("ed{ones}7e"))));
+    assert!(!is_sound_key(&[2; 31]) && !is_sound_key(&[2; 33]));
+    for _ in 0..200 {
+        assert!(is_sound_key(&RecordKey::generate().unwrap().public()));
+    }
+}

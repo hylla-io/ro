@@ -197,8 +197,12 @@ pub(crate) fn run(
     let (split, unproven) = shared.household().map_or((None, false), |service| {
         (service.split(), service.unproven(&paired.mac_id))
     });
+    let moved_by_older = shared
+        .household()
+        .is_some_and(crate::household_sync::HouseholdService::moved_by_older);
     let status = {
         let mut model = shared.model();
+        model.sync.moved_by_older = moved_by_older;
         model.sync.household = household;
         model.sync.group_changed = group_changed;
         model.sync.moved = moved;

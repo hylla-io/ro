@@ -444,3 +444,55 @@ fn a_household_moves_a_bounded_number_of_times_and_a_root_has_a_maximum_size() {
     let more = forced(&root, &last, (n, "c", "one more", None));
     assert_eq!(more, Err(BadRoot::TooMany));
 }
+
+/// A key of small order, or one written the long way, is held by nobody, and
+/// ring takes a signature under one that nobody made. No move names one.
+#[test]
+fn a_move_names_no_weak_key() {
+    let start = founded();
+    let mut identity = [0; 32];
+    identity[0] = 1;
+    let mut long = [0xff; 32];
+    (long[0], long[31]) = (0xee, 0x7f);
+    // The identity as R, and S = 0.
+    let mut nobody = [0; 64];
+    nobody[0] = 1;
+    let mut taken = 0;
+    for bytes in [identity, long, [0; 32]] {
+        let weak = PublicKey::from_bytes(&bytes).unwrap();
+        // As the next owner, with a signature nobody made.
+        let mut step = step_of(
+            &start,
+            "code 0",
+            (&weak, "thief"),
+            (1, "thief", None),
+            start.tip,
+        );
+        step.held = hushall_auth::b64(&nobody);
+        let place = Place {
+            household: start.id(),
+            before: &start.tip,
+            signer: start.owner(),
+        };
+        taken += usize::from(step.signed(&place));
+        assert_eq!(with_step(&start, step), Err(BadRoot::BadMove));
+        // As the new first computer: both owners sign as they should.
+        let mut step = step_of(
+            &start,
+            "code 0",
+            (&public("code 1"), "code 1"),
+            (1, "thief", None),
+            start.tip,
+        );
+        step.first = DeviceId::of_key(&weak);
+        step.sig = hushall_auth::b64(&key("code 0").sign(&step.input(MOVE_LABEL, &place)));
+        step.held = hushall_auth::b64(&key("code 1").sign(&step.input(HOLD_LABEL, &place)));
+        assert!(step.signed(&place));
+        assert_eq!(with_step(&start, step), Err(BadRoot::BadMove));
+        assert_eq!(
+            start.move_to(&key("code 0"), &DeviceId::of_key(&weak), &key("code 1")),
+            Err(NotMoved::NotAKey)
+        );
+    }
+    assert!(taken > 0, "the signature alone would have passed");
+}

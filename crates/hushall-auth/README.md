@@ -11,6 +11,7 @@ In prose the name is hushåll ("household" in Swedish); the crate id is plain AS
 - `ReplayGuard` and `timestamp_fresh`: a captured request does not run twice, and a request more than 120 seconds off is refused.
 - `pairing_code` and `linked_secret`: the six digits both screens show while a person approves a device, and the secret that device signs with afterwards.
 - `RecordKey` and `verify_record`: Ed25519 (ring) for household records; the seed stays in `Zeroizing` and `Debug` shows only the public half. Known answer: RFC 8032 test 1.
+- `is_sound_key`: refuses the weak public keys `verify_record` takes (points of small order, and y not below p), for a rule that rests on a key being held.
 - `seal` and `open`: ChaCha20-Poly1305 under a key derived (HKDF-SHA256) from a shared secret and a label.
 - `recovery_code` and `key_of_code`: a record key's seed as groups of letters and digits (Crockford's base32 with a checksum of 24 bits), for a person to keep. A slip is told before the key is used.
 - `Agreement`: an X25519 agreement used once, and the secret both sides derive from it (HKDF-SHA256 over a label and what the exchange was about).

@@ -130,9 +130,8 @@ pub(crate) fn start() {
         .name("ro-household".into())
         .spawn(|| {
             let mut looked = None;
-            let mut turns = relink::Turns::default();
             loop {
-                exchange_now(&mut looked, &mut turns);
+                exchange_now(&mut looked);
                 wait(household::EXCHANGE_EVERY);
             }
         });
@@ -163,7 +162,7 @@ fn wait(timeout: std::time::Duration) {
     *woken = false;
 }
 
-fn exchange_now(looked: &mut Option<std::time::Instant>, turns: &mut relink::Turns) {
+fn exchange_now(looked: &mut Option<std::time::Instant>) {
     let Some(sidecar) = sync_settings::sidecar() else {
         return;
     };
@@ -178,7 +177,8 @@ fn exchange_now(looked: &mut Option<std::time::Instant>, turns: &mut relink::Tur
     let due = looked.is_none_or(|at| at.elapsed() >= relink::LOOK_EVERY);
     if due || relink::must_look(&sidecar).unwrap_or(false) {
         *looked = Some(std::time::Instant::now());
-        if relink::look(&sidecar, turns, &clock, &mut relink::send).unwrap_or(false) {
+        let mut turns = relink::Turns::of(&sidecar);
+        if relink::look(&sidecar, &mut turns, &clock, &mut relink::send).unwrap_or(false) {
             // Linked to the new first computer: sync with it now.
             let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
         }
@@ -249,6 +249,9 @@ pub(crate) struct HouseholdView {
     /// This computer and the ones it joined have no first computer: each
     /// joined the other.
     pub(crate) no_first: bool,
+    /// An older ro moved this computer's group, in a form this one cannot
+    /// check: it is in none until one of its computers starts over.
+    pub(crate) moved_by_older: bool,
     /// Whether this computer heard from its first computer since it joined.
     pub(crate) first_answer: SyncFirstAnswer,
 }
@@ -401,6 +404,7 @@ pub(crate) fn view_of(
         group_full: first && household.admitted_count() >= hushall::MAX_ADMITTED,
         clock_off_minutes: None,
         no_first: false,
+        moved_by_older: false,
         first_answer: SyncFirstAnswer::Settled,
     }
 }
@@ -421,6 +425,7 @@ pub(crate) fn view(sidecar: &Sidecar, linked: &HashSet<String>) -> HouseholdView
             .flatten()
             .map(|minutes| u32::try_from(minutes).unwrap_or(u32::MAX)),
         no_first: household::no_first(sidecar).unwrap_or(false),
+        moved_by_older: sidecar.moved_by_older().unwrap_or(false),
         first_answer: first_answer(sidecar, ro_sync::auth::now_unix()),
         ..view_of(
             &household,

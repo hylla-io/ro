@@ -67,6 +67,12 @@ const CODES_TO_DROP_KEY: &str = "household_codes_to_drop";
 /// The meta key of where the other computers were last known to listen, and
 /// their names, as JSON ([`crate::household::relink::Places`]).
 const PLACES_KEY: &str = "household_places";
+/// The meta key of the first computer whose first whole answer settled which
+/// of those places stay ([`hushall::Root::run`]).
+const PLACES_SETTLED_KEY: &str = "household_places_settled";
+/// The meta key of where the searches stand on the ring of those places, as
+/// JSON ([`crate::household::relink::Rings`]).
+const RINGS_KEY: &str = "household_rings";
 /// The meta key of the other branches of the group this computer heard of, as
 /// JSON ([`crate::household::branch::Rivals`]).
 const RIVALS_KEY: &str = "household_rivals";
@@ -491,6 +497,31 @@ impl Sidecar {
         &self.gate
     }
 
+    /// Runs `work` in one transaction: an error, or a failure to keep it,
+    /// leaves the file as it was. `work` may call what is atomic itself.
+    pub(crate) fn atomically<T, E: From<SidecarError>>(
+        &self,
+        work: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let run = |sql: &str| self.conn.execute_batch(sql).map_err(SidecarError::from);
+        run("SAVEPOINT whole")?;
+        let done = work().and_then(|done| {
+            run("RELEASE whole")?;
+            Ok(done)
+        });
+        if done.is_err() {
+            // The error of the work says more than one of this.
+            let _ = run("ROLLBACK TO whole; RELEASE whole");
+        }
+        done
+    }
+
+    /// Runs `sql` on the file, for tests of a write that fails.
+    #[cfg(test)]
+    pub(crate) fn run_sql(&self, sql: &str) {
+        self.conn.execute_batch(sql).unwrap();
+    }
+
     /// Everything the meta table holds, for tests that look for a secret.
     #[cfg(test)]
     pub(crate) fn meta_text(&self) -> String {
@@ -768,19 +799,19 @@ impl Sidecar {
 
     /// Removes a device by id or by name; returns how many went.
     pub fn revoke(&self, id_or_name: &str) -> Result<usize, SidecarError> {
-        let transaction = self.conn.unchecked_transaction()?;
-        transaction.execute(
-            "DELETE FROM pending_links WHERE device_id IN
-                 (SELECT id FROM devices WHERE id = ?1 OR name = ?1)",
-            [id_or_name],
-        )?;
-        let removed = transaction.execute(
-            "DELETE FROM devices WHERE id = ?1 OR name = ?1",
-            [id_or_name],
-        )?;
-        forget_removed_devices(&transaction)?;
-        transaction.commit()?;
-        Ok(removed)
+        self.atomically(|| {
+            self.conn.execute(
+                "DELETE FROM pending_links WHERE device_id IN
+                     (SELECT id FROM devices WHERE id = ?1 OR name = ?1)",
+                [id_or_name],
+            )?;
+            let removed = self.conn.execute(
+                "DELETE FROM devices WHERE id = ?1 OR name = ?1",
+                [id_or_name],
+            )?;
+            forget_removed_devices(&self.conn)?;
+            Ok(removed)
+        })
     }
 
     /// Where the pairing of device `id` stands at `now`. A pairing found
@@ -1487,6 +1518,7 @@ impl Sidecar {
         // A computer that joins another takes that one's household: its
         // first computer comes with the next answer.
         forget_root(&transaction)?;
+        forget_places(&transaction)?;
         transaction.execute(
             "DELETE FROM meta WHERE key = ?1",
             [household_peer_key(&link.mac_id)],
@@ -1782,6 +1814,15 @@ impl Sidecar {
             .and_then(|text| serde_json::from_str(&text).ok()))
     }
 
+    /// The kept word on who is first holds a move of an older build, which
+    /// this one cannot check ([`crate::household::first::older_move`]): this
+    /// computer reads as in no group, and does not found one by itself.
+    pub fn moved_by_older(&self) -> Result<bool, SidecarError> {
+        Ok(self
+            .meta(ROOT_KEY)?
+            .is_some_and(|text| crate::household::first::older_move(&text)))
+    }
+
     /// Keeps who is the household's first computer.
     pub fn set_household_root(&self, root: &hushall::Root) -> Result<(), SidecarError> {
         self.take_household(Some(root), &[], &[])
@@ -1819,14 +1860,13 @@ impl Sidecar {
         keep: &[hushall::Record],
         forget: &[(hushall::Key, hushall::DeviceId)],
     ) -> Result<(), SidecarError> {
-        let transaction = self.conn.unchecked_transaction()?;
-        if let Some(root) = root {
-            put_root(&transaction, root)?;
-        }
-        put_records(&transaction, keep)?;
-        drop_records(&transaction, forget)?;
-        transaction.commit()?;
-        Ok(())
+        self.atomically(|| {
+            if let Some(root) = root {
+                put_root(&self.conn, root)?;
+            }
+            put_records(&self.conn, keep)?;
+            drop_records(&self.conn, forget)
+        })
     }
 
     /// The other branches of the group this computer heard of, as JSON.
@@ -1898,6 +1938,24 @@ impl Sidecar {
 
     pub(crate) fn set_places(&self, json: &str) -> Result<(), SidecarError> {
         self.set_meta(PLACES_KEY, json)
+    }
+
+    /// Which first computer's first whole answer settled the places.
+    pub(crate) fn places_settled(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(PLACES_SETTLED_KEY)
+    }
+
+    pub(crate) fn set_places_settled(&self, run: &str) -> Result<(), SidecarError> {
+        self.set_meta(PLACES_SETTLED_KEY, run)
+    }
+
+    /// Where the searches stand on the ring of places, as JSON.
+    pub(crate) fn rings(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(RINGS_KEY)
+    }
+
+    pub(crate) fn set_rings(&self, json: &str) -> Result<(), SidecarError> {
+        self.set_meta(RINGS_KEY, json)
     }
 
     /// Gives device `id` the secret it signs with from now on.
@@ -2072,15 +2130,22 @@ fn forget_links(conn: &Connection) -> Result<(), SidecarError> {
     Ok(())
 }
 
+/// Forgets where the computers of the household it was in listen.
+fn forget_places(conn: &Connection) -> Result<(), SidecarError> {
+    conn.execute(
+        "DELETE FROM meta WHERE key IN (?1, ?2, ?3)",
+        [PLACES_KEY, PLACES_SETTLED_KEY, RINGS_KEY],
+    )?;
+    Ok(())
+}
+
 /// Forgets this computer's part in its household: its key, who is first,
 /// every record, link and introduction. Devices linked here stay.
 fn forget_household(conn: &Connection) -> Result<(), SidecarError> {
     forget_root(conn)?;
     forget_links(conn)?;
-    conn.execute(
-        "DELETE FROM meta WHERE key IN (?1, ?2)",
-        [RECORD_KEY_KEY, PLACES_KEY],
-    )?;
+    forget_places(conn)?;
+    conn.execute("DELETE FROM meta WHERE key = ?1", [RECORD_KEY_KEY])?;
     conn.execute_batch(
         "DELETE FROM household; DELETE FROM introductions; DELETE FROM pair_secrets;",
     )?;
@@ -2292,7 +2357,12 @@ fn set_key_server_key(set: &str, provider: &str) -> String {
 fn drop_old_household(conn: &Connection) -> Result<(), SidecarError> {
     let older = get_meta(conn, OLD_MEMBER_ID_KEY)?.is_some();
     let old = match get_meta(conn, ROOT_KEY)? {
-        Some(text) => serde_json::from_str::<hushall::Root>(&text).is_err(),
+        // One whose move an older build made stays, for its person to hear of
+        // it ([`Sidecar::moved_by_older`]).
+        Some(text) => {
+            serde_json::from_str::<hushall::Root>(&text).is_err()
+                && !crate::household::first::older_move(&text)
+        }
         None => conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM household)
                  AND NOT EXISTS(SELECT 1 FROM household_links)",

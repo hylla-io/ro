@@ -17,7 +17,7 @@ use hushall::{Clock, Learned, PublicKey, RecordKey, Root, Signer};
 use serde::{Deserialize, Serialize};
 
 use super::first::CodeRefusal;
-use super::relink::{self, AskSender, Places};
+use super::relink::{self, AskSender, Places, Turns};
 use super::{apply_removals, id, named, HouseholdError};
 use crate::sidecar::Sidecar;
 
@@ -186,6 +186,7 @@ pub fn choose(
             &signer,
             &Places::read(sidecar),
             &key,
+            &mut Turns::of(sidecar),
             clock,
             send,
         );
@@ -204,14 +205,19 @@ pub fn choose(
     match chosen {
         Chosen::Switched => {
             let merged = household.follow(&root);
-            sidecar.take_household(Some(&root), &merged.kept, &merged.dropped)?;
-            apply_removals(sidecar, &household)?;
             rivals.settle(&root);
+            sidecar.atomically(|| {
+                sidecar.take_household(Some(&root), &merged.kept, &merged.dropped)?;
+                apply_removals(sidecar, &household)?;
+                rivals.keep(sidecar)
+            })?;
         }
-        Chosen::Kept => rivals.settle(&held),
-        Chosen::Refused(_) => return Ok(chosen),
+        Chosen::Kept => {
+            rivals.settle(&held);
+            rivals.keep(sidecar)?;
+        }
+        Chosen::Refused(_) => {}
     }
-    rivals.keep(sidecar)?;
     Ok(chosen)
 }
 

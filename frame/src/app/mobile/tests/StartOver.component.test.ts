@@ -71,6 +71,19 @@ test("a Mac that did not prove it is still first gets nothing, and the phone say
   await expect.element(page.getByText(/^Last synced/u)).not.toBeInTheDocument();
 });
 
+test("a group an older ro moved says what to do, before any other state", async () => {
+  await phone({ movedByOlder: true, unproven: true });
+  const line = page.getByText(copy.movedByOlder);
+  await expect.element(line).toBeVisible();
+  await expect.element(line).toHaveAttribute("role", "status");
+  await expect.element(line).toHaveClass("error");
+  expect(copy.movedByOlder).toBe(
+    "This group was moved by an older ro. Press Start over on the computer that should be first, then add the others again.",
+  );
+  await expect.element(page.getByText(/did not prove/u)).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: copy.startOver })).toBeVisible();
+});
+
 test("two first computers are said, and the typed code chooses one", async () => {
   await phone({ split: { followed: "my-mac", other: "my-laptop" }, groupChanged: true });
   const line = page.getByText(

@@ -1400,7 +1400,9 @@ an introduction), and a 401 comes before any state is touched.
   checksum of 24 bits, so a slip is told from a wrong code). The founding computer is first
   until a *move* names another: who is first, the owner key from then on and a number. Two
   keys sign a move, the owner key of now and the next one, so nobody can name a key they do
-  not hold. Both signatures cover the group's id, the number, who is first, both keys and
+  not hold. A move that names a key nobody can hold, for its owner or its computer, does not
+  count: a point of small order, or one not written the one way. Both signatures cover the
+  group's id, the number, who is first, both keys and
   the hash of the move before it (for the first move: the group's id, a hash of the
   founding pair), so a move fits one chain at one place. The founding pair and the chain of moves
   are one object (`hushall::Root`, at most 64 moves, about 22 KiB) that proves itself, so
@@ -1410,7 +1412,10 @@ an introduction), and a 401 comes before any state is touched.
   more than the one before. Of two chains where one carries on the other, the longer one
   counts, so the outcome does not depend on order, and a thief with an old code cannot undo
   a new one. After 64 moves neither the first computer nor the code can change again; only
-  Start over is left.
+  Start over is left. One earlier build made moves that the next key did not sign. A device
+  whose kept chain holds one reads as in no group and founds none by itself. It says "This group was
+  moved by an older ro. Press Start over on the computer that should be first, then add the
+  others again."
 - *Two first computers.* One case has no winner: one code signs two different moves of the
   same number. Only someone who holds a code while it is the current one can do that: the
   person, or whoever saw or stole that code, before it was used or after. Then each device
@@ -1420,7 +1425,7 @@ an introduction), and a 401 comes before any state is touched.
   current one, so one code is the current code of one branch at most. The device goes by
   the branch whose current code is typed, if it knows that branch or a computer that is
   awake tells of it. A code that the device knows to be used up chooses nothing: it reads
-  "You made a newer code since. Use the newer one." Typing a code signs nothing and adds
+  "A newer code was made since. If you did not make it, use Start over." Typing a code signs nothing and adds
   nothing. A phone does the same; it never becomes first. So a thief who used an old code
   is left behind on a device once the person typed their own current code there, and a
   computer that has their branch answered. It does not
@@ -1440,7 +1445,9 @@ an introduction), and a 401 comes before any state is touched.
   first computer" and "Make a new code" both show the new code first. Nothing is signed
   then: the new code is in ro's memory only, never in the Keychain, and Cancel or a crash
   leaves the group and the old code as they were. When the person presses "I saved it", the
-  move is signed with both keys and ro lets go of the new one. The new code counts at once
+  move is signed with both keys and ro lets go of the new one. All that a move changes on this
+  computer is kept in one transaction: if a write fails, nothing changed and the old code still
+  works. The new code counts at once
   on this computer, and on every other device when it hears of it. "Make a new code" needs
   no typing while the first computer still holds the code; else the current code is typed.
   A computer drops a code it still holds as soon as it hears that another
@@ -1480,22 +1487,44 @@ an introduction), and a 401 comes before any state is touched.
   (ids and keys: who is first, and who was) and nothing else. Names and addresses go only
   to a device the group admitted at some time, also one it removed since.
   A device does not stop at the first answer that repeats what it holds. It asks the others
-  too, and stops when the first computer of a newer chain answered or its time is up. One
-  look asks the first computer it was told of, then every computer it has known for seven
-  days or more, the one known longest first, for sixty seconds at most. Then it asks the
-  rest, at most 24 of them, until 120 seconds have passed since the look began: first those
-  whose last turn is longest ago, and among equals in an order drawn anew. One question
-  takes eight seconds at most (two to connect to each address, five for the answer), and a
-  second one, to a computer whose clock is off, comes only when the first was answered
-  within two seconds. So a stolen first computer that answers with its old word does not
-  hide a move, and one that adds many computers can slow the news down but not stop it. An
-  honest computer known for seven days is asked in the first look when at most four
-  others are known longer, however slowly they answer. With 240 added computers in the group, one known for
-  less time is asked within 21 looks, about three and a half hours, even when none of the
-  240 ever answers, and within 11 looks when each takes two seconds. If the 240 were added
-  more than seven days before and none answers, it takes 41 looks at most, about seven
-  hours. A phone looks only while ro is open, so there it takes longer. The computers that
-  were added show in the list of devices.
+  too, and stops when the first computer of a newer chain answered or the look is over. A
+  stolen first computer writes who belongs, so it can add any number of computers that answer
+  slowly or never, let them leave, and remove or admit again the honest one. The search does
+  not rest on what it writes:
+  - *A table of its own.* Where a computer listens goes into a table that only this device
+    changes, at the end. No word of the first computer of now or of any member takes a place
+    out or moves it. A place goes when the person removes that computer on this device; when a
+    *new* first computer's first whole answer came after a move (then the places of devices
+    that do not stand under it go, but for computers that were first before and up to 16 known
+    here longest, for more than a week); and with the whole table, when this device leaves,
+    joins another group or starts over.
+  - *A bounded table.* It holds 512 places, 65 of them kept free for computers that the
+    owner's code made first. A new place that does not fit is not taken; none goes for it. An
+    honest group never fills it. Nothing on the screen says that it is full, but each computer
+    that a thief adds shows in the list of devices.
+  - *Round and round.* One look first asks the first computer it was told of, then the
+    computers known here for seven days or more, the one known longest first, for sixty
+    seconds at most. Then it goes on round the whole table from where the last look stopped.
+    That point is kept on disk before each question, on a phone too. It puts at least 6
+    questions there, whatever the clock says, or goes round once; at most 24, and no more than
+    those 6 once 120 seconds have passed. One question takes eight seconds at most (two to
+    connect to each address, five for the answer), and a second one, to a computer whose clock
+    is off, comes only when the first was answered within two seconds.
+
+  So every computer with a place is asked at least once in any 86 looks (512 / 6, rounded up),
+  whatever anybody writes and however slowly anybody answers. A look begins every ten minutes,
+  up to a minute or two late, so that is at most about 17 hours while ro is open and the
+  device is awake. When every computer that is asked answers or fails within two seconds, it is 22
+  looks, about four hours. With no planted computers it is the first look. A look that is cut
+  short, as when a phone closes ro, puts fewer questions and does not count as one of the 86;
+  the next look then begins with the ring. A phone looks only while ro is open, so there it
+  takes longer. Two limits: to be asked is not to answer, so the honest computer must be on and
+  reachable when its turn comes; and a computer that this device first heard of after a thief
+  filled the table has no place, and must be linked again.
+  Property tests hold this against a thief who writes any record it can sign, at any stamp, in
+  any order, whose computers take any time, and with restarts at any point
+  (`crates/ro-sync/src/household/relink/tests.rs`, and the whole exchange in
+  `crates/ro-sync/src/household/first/tests/buried.rs`).
 - *A first computer proves itself first.* A member sends rooms, tabs and history only to a
   computer that is first as far as it knows and whose last household exchange was good. A
   phone looks for the first computer before anything else when a look is due, then runs that

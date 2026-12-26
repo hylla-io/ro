@@ -63,13 +63,17 @@
   const problem = $derived(
     sync.moved
       ? sync.moved.out
-      : (!sync.split && !!sync.groupChanged) || !!sync.unproven || !!sync.lastError,
+      : !!sync.movedByOlder ||
+          (!sync.split && !!sync.groupChanged) ||
+          !!sync.unproven ||
+          !!sync.lastError,
   );
   const status = $derived.by(() => {
     if (sync.moved) {
       const first = sync.moved.name ? spokenName(sync.moved.name, sync.household) : null;
       return sync.moved.out ? copy.outOfGroup(kind, first) : copy.firstMoved(kind, first);
     }
+    if (sync.movedByOlder) return copy.movedByOlder;
     // Two first computers say more, in their own row.
     if (sync.groupChanged && !sync.split) return copy.groupChanged;
     if (!sync.enabled) return copy.syncOff;

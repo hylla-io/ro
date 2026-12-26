@@ -200,6 +200,9 @@ pub(crate) struct SyncStatus {
     /// This computer and the ones it joined have no first computer: each
     /// joined the other. One of them must start over.
     pub(crate) no_first: bool,
+    /// An older ro moved this computer's group, in a form this one cannot
+    /// check. The computer that should be first must start over.
+    pub(crate) moved_by_older: bool,
     /// Whether this computer heard from its first computer since it joined.
     pub(crate) first_answer: sync_household::SyncFirstAnswer,
     /// This computer joined another and keeps its own rooms: rooms are not
@@ -252,6 +255,7 @@ impl SyncStatus {
             hosts: false,
             keeper: None,
             no_first: false,
+            moved_by_older: false,
             first_answer: sync_household::SyncFirstAnswer::Settled,
             own_rooms: false,
             others: Vec::new(),
@@ -366,6 +370,7 @@ fn view(
         hosts: cfg!(target_os = "macos"),
         keeper: None,
         no_first: false,
+        moved_by_older: false,
         first_answer: sync_household::SyncFirstAnswer::Settled,
         own_rooms: false,
         others: Vec::new(),
@@ -417,6 +422,7 @@ fn status_now() -> SyncStatus {
     let mut status = SyncStatus {
         keeper: household.keeper,
         no_first: household.no_first,
+        moved_by_older: household.moved_by_older,
         first_answer: household.first_answer,
         own_rooms: household.own_rooms,
         others: household.others,

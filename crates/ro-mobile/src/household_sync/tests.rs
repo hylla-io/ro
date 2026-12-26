@@ -55,7 +55,8 @@ impl HouseholdMac for FakeMac {
         // phone by the key it sent: its id.
         let signer = Signer::of(RecordKey::generate().unwrap());
         let studio = signer.id().clone();
-        let root = Root::of(signer.public());
+        let code = Signer::of(RecordKey::generate().unwrap());
+        let root = Root::found(studio.clone(), code.public());
         let mut household = Household::trusting(Trust {
             label: ro_sync::auth::SCHEME.record_label,
             root: Some(root.clone()),
@@ -242,6 +243,144 @@ fn unpairing_sends_the_leave_to_the_mac_the_copy_came_from() {
     assert_eq!(mac.leaves, 1);
 }
 
+/// A recovery code's home that keeps nothing: these tests hold the code.
+struct NoKeeper;
+
+impl ro_sync::household::first::CodeKeeper for NoKeeper {
+    fn keep(&self, _: &str, _: &str) -> Result<(), ro_sync::household::first::NotKept> {
+        Ok(())
+    }
+    fn read(
+        &self,
+        _: &str,
+    ) -> Result<Option<ro_sync::Zeroizing<String>>, ro_sync::household::first::NotKept> {
+        Ok(None)
+    }
+    fn forget(&self, _: &str) -> Result<(), ro_sync::household::first::NotKept> {
+        Ok(())
+    }
+}
+
+/// my-mac is stolen; its person made my-laptop first and kept this phone.
+/// The phone finds my-laptop by itself, sends my-mac nothing more, and
+/// finishes the pairing also when the app stopped in between.
+#[test]
+fn a_kept_phone_pairs_with_the_new_first_computer_by_itself() {
+    use ro_sync::household::{first, hushall, relink, Me};
+    use ro_sync::sidecar::Sidecar;
+
+    let clock = SystemClock::new();
+    let code = RecordKey::generate().unwrap();
+    let typed = hushall::recovery_code(&code).to_string();
+    let mac = Signer::of(RecordKey::generate().unwrap());
+    let root = Root::found(mac.id().clone(), Signer::of(code).public());
+    let folder = tempfile::tempdir().unwrap();
+    let laptop = Sidecar::open(folder.path()).unwrap();
+    let laptop_id = hushall::DeviceId::new(laptop.member_id().unwrap()).unwrap();
+    laptop.set_household_root(&root).unwrap();
+    // What the phone and my-laptop both learned from my-mac.
+    let mut kept = PhoneHousehold::default();
+    let phone_id = kept.made_id().unwrap();
+    let mut household = Household::trusting(Trust {
+        label: ro_sync::auth::SCHEME.record_label,
+        root: Some(root.clone()),
+        signer: Some(mac.clone()),
+        families: ro_sync::household::key_sets::FAMILIES,
+        guarded: ro_sync::household::GUARDED,
+        heavy: ro_sync::household::HEAVY,
+    });
+    let mut hlc = Hlc::default();
+    for (id, kind) in [
+        (mac.id(), "mac"),
+        (&laptop_id, "mac"),
+        (&phone_id, "iPhone"),
+    ] {
+        let joined = Key::Device(id.clone(), DeviceField::Joined);
+        household
+            .write(mac.id(), &mut hlc, 5, joined, json!({ "kind": kind }))
+            .unwrap();
+    }
+    let records: Vec<_> = household.records().cloned().collect();
+    hushall::Store::keep(&laptop, &records).unwrap();
+    kept.records = records
+        .iter()
+        .map(|record| serde_json::to_value(record).unwrap())
+        .collect();
+    kept.root = Some(root);
+    kept.keeper = Some(mac.id().to_string());
+    kept.joined = true;
+    kept.places = serde_json::from_value(json!({
+        (laptop_id.as_str()): { "name": "my-laptop", "listen": ["100.64.0.2"] },
+    }))
+    .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let service = HouseholdService::open(dir.path());
+    lock(&service.inner).saved = Saved {
+        mac: Some("mac_1".into()),
+        was: None,
+        household: kept,
+    };
+    let start = Instant::now();
+    let asked = std::cell::Cell::new(0);
+    let mut ask = |_: &relink::Place, body: &[u8]| {
+        asked.set(asked.get() + 1);
+        let now = ro_sync::auth::now_unix();
+        relink::answer(&laptop, body, now, &mut |_, _| true)
+            .unwrap()
+            .ok_or(SyncError::Unauthorized)
+    };
+    // Before the move my-laptop has no news; it is asked every ten minutes.
+    assert!(service
+        .look("mac_1", false, start, &clock, &mut ask)
+        .is_none());
+    assert!(service
+        .look("mac_1", false, start, &clock, &mut ask)
+        .is_none());
+    assert_eq!(asked.get(), 1);
+    assert!(!service.cut_off("mac_1") && service.moved().is_none());
+
+    let me = Me {
+        name: "my-laptop".into(),
+        kind: "mac".into(),
+        listen: Some(vec!["100.64.0.2".into()]),
+    };
+    let both = [mac.id().to_string(), phone_id.to_string()];
+    let keep = &both[1..];
+    let done = first::become_first(&laptop, &me, &typed, keep, keep, &clock).unwrap();
+    assert!(matches!(done, first::Moved::Done { .. }), "{done:?}");
+    assert!(first::found(&laptop, &NoKeeper).is_ok_and(|made| !made));
+
+    let later = start + LOOK_EVERY;
+    let link = service
+        .look("mac_1", false, later, &clock, &mut ask)
+        .expect("kept");
+    assert_eq!(link.ips[0].to_string(), "100.64.0.2");
+    assert!(service.moved().is_none(), "it is paired with the first one");
+    assert!(service.cut_off("mac_1"), "my-mac gets nothing more");
+    // Stopped before the new pairing was kept: it asks again at once.
+    let service = HouseholdService::open(dir.path());
+    lock(&service.inner).looked = Some(later);
+    let again = service
+        .look("mac_1", true, later, &clock, &mut ask)
+        .expect("asked again");
+    service.relinked();
+    assert!(!service.cut_off(&again.mac_id));
+    let listed = service.devices(&again.mac_id, |_| None);
+    assert!(listed.iter().any(|device| device.this_device));
+    assert!(listed
+        .iter()
+        .any(|device| device.first && device.id == laptop_id.as_str()));
+    let reopened = HouseholdService::open(dir.path());
+    assert_eq!(reopened.devices(&again.mac_id, |_| None), listed);
+    assert_eq!(lock(&reopened.inner).saved.was, None);
+    assert_eq!(
+        lock(&reopened.inner).saved.household.own_id(),
+        Some(phone_id),
+        "the phone keeps its key"
+    );
+}
+
 /// A record of writer `writer` that takes exactly `bytes` as JSON.
 fn record_of(writer: usize, n: usize, bytes: usize) -> serde_json::Value {
     let mut record = json!({
@@ -321,6 +460,12 @@ fn a_household_at_every_limit_fits_the_file() {
         .collect();
     assert!(serde_json::to_vec(&known[0]).unwrap().len() <= MAX_KNOWN_BYTES);
 
+    let places = map(&|_| {
+        json!({
+            "name": "\u{1}".repeat(hushall::MAX_NAME_CHARS),
+            "listen": vec!["l".repeat(253); ro_sync::household::relink::MAX_LISTEN],
+        })
+    });
     let signer = Signer::of(RecordKey::generate().unwrap());
     let household = PhoneHousehold {
         records,
@@ -328,12 +473,15 @@ fn a_household_at_every_limit_fits_the_file() {
         offset_secs: i64::MIN,
         known,
         key: Some(serde_json::from_value(json!("s".repeat(44))).unwrap()),
-        root: Some(Root::of(signer.public())),
+        root: Some(Root::found(signer.id().clone(), signer.public())),
+        places: serde_json::from_value(places.into()).unwrap(),
+        joined: true,
         peer: Some(peer),
     };
     assert!(serde_json::to_vec(&household).unwrap().len() <= MAX_PHONE_BYTES);
     let saved = Saved {
         mac: Some("m".repeat(ro_sync::wire::MAX_ID_CHARS)),
+        was: Some("m".repeat(ro_sync::wire::MAX_ID_CHARS)),
         household,
     };
     let bytes = serde_json::to_vec(&saved).unwrap();

@@ -238,6 +238,27 @@ pub const FEATURE_HOUSEHOLD_SIGNED: &str = "household-signed";
 /// computer admits and removes devices. A computer without it runs a build
 /// from before: it cannot be joined, and a phone does not exchange with it.
 pub const FEATURE_HOUSEHOLD_FIRST: &str = "household-first";
+/// The feature a computer names beside [`FEATURE_HOUSEHOLD_FIRST`] when its
+/// group has a recovery code: who is first proves itself
+/// ([`hushall::Root`]) and can move. A computer without it runs a build from
+/// before: it cannot be joined, and a phone does not exchange with it.
+pub const FEATURE_HOUSEHOLD_OWNER: &str = "household-owner";
+/// Every feature a computer must name to be joined, or for a phone to take
+/// part in its group.
+pub const HOUSEHOLD_FEATURES: [&str; 4] = [
+    FEATURE_HOUSEHOLD,
+    FEATURE_HOUSEHOLD_SIGNED,
+    FEATURE_HOUSEHOLD_FIRST,
+    FEATURE_HOUSEHOLD_OWNER,
+];
+/// What a household request says it is made as
+/// ([`HouseholdRequest::format`]): 2 since groups have a recovery code.
+pub const HOUSEHOLD_FORMAT: u32 = 2;
+/// `POST` here, with no link: a device of the group asks who is first
+/// ([`RelinkAsk`]). A computer from before answers 401.
+pub const RELINK_PATH: &str = "/v1/household/first";
+/// Bytes of a [`RelinkAsk`] at most.
+pub const MAX_RELINK_BYTES: usize = 4 * 1024;
 /// `POST` here: a household exchange ([`HouseholdRequest`]), sent by a
 /// computer that joined this one.
 pub const HOUSEHOLD_PATH: &str = hushall::EXCHANGE_PATH;
@@ -299,6 +320,120 @@ pub struct HouseholdRequest {
     /// record key ([`HouseholdResponse::proof`]). Absent from builds before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nonce: Option<String>,
+    /// [`HOUSEHOLD_FORMAT`]. Absent from builds before, whose records name
+    /// a household another way: they are refused with [`UPDATE_REFUSAL`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<u32>,
+    /// Who the sender knows as the first computer; it proves itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charter: Option<hushall::Root>,
+}
+
+impl HouseholdRequest {
+    /// A request of a few bytes from `member`, over the link `device_id`,
+    /// that carries no record.
+    pub(crate) fn bare(device_id: &str, member: &hushall::DeviceId) -> Self {
+        Self {
+            wire: WIRE_VERSION,
+            device_id: device_id.to_owned(),
+            member: member.to_string(),
+            seen: serde_json::json!({}),
+            records: Vec::new(),
+            introduced: Vec::new(),
+            key: member.key().map(|key| key.to_string()),
+            nonce: None,
+            format: Some(HOUSEHOLD_FORMAT),
+            charter: None,
+        }
+    }
+}
+
+/// A device's question to a computer of its group it has no link with: who
+/// is first, and a new link when that is the asked one
+/// (`crate::household::relink`). It proves itself by the asker's record key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelinkAsk {
+    pub wire: u32,
+    /// The asker's member id, which is its record key.
+    pub member: String,
+    /// The member id of the computer it asks.
+    pub to: String,
+    /// The asker's half of a new link secret, base64.
+    pub half: String,
+    /// When it asks, in Unix seconds.
+    pub at: i64,
+    pub nonce: String,
+    /// The asker's signature over all of it and the household's id.
+    pub proof: String,
+}
+
+/// The answer to a [`RelinkAsk`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelinkAnswer {
+    pub wire: u32,
+    /// The answering computer's time, in Unix seconds.
+    pub now: i64,
+    /// Who the answering computer knows as the first one; it proves itself.
+    pub charter: hushall::Root,
+    /// The first computer's own records about itself and the asker; none
+    /// from any other computer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<serde_json::Value>,
+    /// The new link, from the first computer to a device its person kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<RelinkLink>,
+    /// The answering computer's signature, over the asker's nonce, its own
+    /// time and the link.
+    pub proof: String,
+}
+
+/// A new link in a [`RelinkAnswer`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelinkLink {
+    /// The answering computer's half of the new link secret, base64.
+    pub half: String,
+    /// The device id the asker is linked under from now on.
+    pub device_id: String,
+    pub mac_id: String,
+}
+
+/// Whether `text` can be 32 bytes as they travel: base64.
+fn valid_half(text: &str) -> bool {
+    text.len() == 43 && valid_id(text)
+}
+
+impl RelinkAsk {
+    pub fn validate(&self) -> Result<(), WireError> {
+        if self.wire != WIRE_VERSION {
+            return Err(WireError::Version);
+        }
+        if hushall::DeviceId::new(self.member.as_str()).is_err()
+            || hushall::DeviceId::new(self.to.as_str()).is_err()
+            || !valid_half(&self.half)
+            || !valid_id(&self.nonce)
+            || !valid_proof(&self.proof)
+        {
+            return Err(WireError::Invalid);
+        }
+        Ok(())
+    }
+}
+
+impl RelinkAnswer {
+    pub fn validate(&self) -> Result<(), WireError> {
+        if self.wire != WIRE_VERSION {
+            return Err(WireError::Version);
+        }
+        if self.records.len() > 8
+            || !valid_proof(&self.proof)
+            || self.link.as_ref().is_some_and(|link| {
+                !valid_half(&link.half) || !valid_id(&link.device_id) || !valid_id(&link.mac_id)
+            })
+        {
+            return Err(WireError::Invalid);
+        }
+        Ok(())
+    }
 }
 
 /// The body of the 410 a computer gives a device that no longer belongs:
@@ -329,13 +464,13 @@ pub struct HouseholdResponse {
     /// reads past it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub introductions: Vec<hushall::introduce::Introduction>,
-    /// The household's first computer, whose key is its id and the
-    /// household's, and who alone admits and removes devices. The caller
-    /// learns it here, over the link its person allowed.
-    /// Absent from builds before signed records, and while the answering
-    /// computer has not learned it yet.
+    /// Who is the household's first computer, which alone admits and removes
+    /// devices, with every move that made it so: it proves itself. The
+    /// caller learns its household here, over the link its person allowed.
+    /// Absent from builds before a group had a recovery code, and while the
+    /// answering computer has not learned it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub root: Option<hushall::Root>,
+    pub charter: Option<hushall::Root>,
     /// The signature, by the key [`HouseholdResponse::member`] is, over the
     /// caller's nonce, the caller and the link: proof that this answer comes
     /// from the member it names. Without it the name is not believed.

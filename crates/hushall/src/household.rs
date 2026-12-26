@@ -9,27 +9,33 @@
 //!
 //! A device's id is its public key ([`DeviceId::of_key`]), so a signature
 //! checks against the id itself and no id ever has two keys. The household's
-//! id is its first computer's id ([`Trust::root`]); every signature covers
+//! id is the hash of its founding ([`crate::Root`]); every signature covers
 //! it, so a record counts in no other household.
 //!
-//! Only the first computer writes who belongs. There are three kinds of
-//! membership record:
+//! Only the first computer writes who belongs. Which computer that is, the
+//! [`crate::Root`] says: the founding one, until the holder of the recovery
+//! code names another. There are three kinds of membership record:
 //!
 //! - an admission, `device/<id>/joined`, by the first computer ([`Admit`]:
 //!   the device's kind, fixed there);
 //! - a removal, `device/<id>/removed`, by the first computer;
 //! - a leave, the same key, by the device itself.
 //!
+//! An admission and a removal name the first computer's time they were
+//! written in ([`crate::Root::run`]) and count in no other: not once
+//! another computer is first, and not when the same one is first again.
+//!
 //! **Standing** is the first computer, plus every device with an admission,
-//! no removal and no leave. That is the whole rule: a function of the
-//! records held, with no order, stamp or rank in it. A removal or a leave is
+//! no removal and no leave. That is the whole rule: a function of the root
+//! and the records held, with no order, stamp or rank in it. A removal or a leave is
 //! for good; a device that comes back is linked again, with a new key and so
 //! a new id. The first computer cannot be removed and does not leave.
 //!
 //! # Everything else
 //!
 //! - Every key has one device that writes it, fixed by the key itself: the
-//!   device the key names, or the first computer ([`Key::writable`]). In a
+//!   device the key names, or the first computer of now
+//!   ([`Key::writable`]). In a
 //!   key's text the name is its second part (`device/<id>/name`,
 //!   `runner/<id>/<kind>/<id>`); a key that names no device is the first
 //!   computer's. No key is open to every device that stands. A record that
@@ -81,7 +87,7 @@ use serde_json::Value;
 
 use crate::id::KEY_ID_CHARS;
 use crate::sign::{signed_by, well_signed};
-use crate::{DeviceId, Hlc, Signer, Stamp, Thing, Trust};
+use crate::{DeviceId, Hlc, Learned, Root, Signer, Stamp, Thing, Trust};
 
 /// Bytes a record's value may take as JSON.
 pub const MAX_VALUE_BYTES: usize = 4096;
@@ -368,7 +374,7 @@ impl Key {
     pub fn reads(&self, value: &Value) -> bool {
         match self {
             Self::Device(_, DeviceField::Joined) => admit(value).is_some(),
-            Self::Device(_, DeviceField::Removed) => *value == Value::Bool(true),
+            Self::Device(_, DeviceField::Removed) => removal(value).is_some(),
             Self::Device(_, DeviceField::Name | DeviceField::Kind) => value.is_string(),
             Self::Device(_, DeviceField::Abilities | DeviceField::Listen) => {
                 strings(value).is_some()
@@ -443,6 +449,16 @@ fn admit(value: &Value) -> Option<Admit> {
     kind_ok.then_some(admit)
 }
 
+/// The first computer's time a removal names: empty for `true`, which a
+/// leave and a removal by the founding computer say.
+fn removal(value: &Value) -> Option<&str> {
+    match value {
+        Value::Bool(true) => Some(""),
+        Value::Object(members) if members.len() == 1 => members.get("run")?.as_str(),
+        _ => None,
+    }
+}
+
 fn device_id(value: &Value) -> Option<DeviceId> {
     DeviceId::new(value.as_str()?).ok()
 }
@@ -481,6 +497,10 @@ pub struct Label {
 pub struct Admit {
     /// The application's word for what it is ("mac", "iphone"), fixed here.
     pub kind: String,
+    /// The first computer's time it was written in ([`crate::Root::run`]);
+    /// absent in the founding computer's. [`Household::write`] sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 /// A device's admission as the household reads it.
@@ -620,6 +640,10 @@ pub enum Refused {
     /// The signature is not its writer's over this household.
     #[error("the signature is not its writer's")]
     Forged,
+    /// The first computer wrote it in another time as the first
+    /// ([`crate::Root::run`]).
+    #[error("this was written before the first computer changed")]
+    OtherTime,
 }
 
 /// What a merge did.
@@ -891,14 +915,10 @@ impl Household {
         &self.trust
     }
 
-    /// The first computer, whose id is the household's. None while this
-    /// copy does not know it, or knows one whose id is not its key.
+    /// The first computer now. None while this copy does not know its
+    /// household.
     pub fn first(&self) -> Option<&DeviceId> {
-        self.trust
-            .root
-            .as_ref()
-            .filter(|root| root.whole())
-            .map(|root| &root.id)
+        self.trust.root.as_ref().map(Root::first)
     }
 
     /// Whether `device` is the first computer.
@@ -928,13 +948,7 @@ impl Household {
     /// ([`Household::page_with`]).
     pub fn merge(&mut self, incoming: impl IntoIterator<Item = Record>) -> Merged {
         let mut merged = Merged::default();
-        let Some((first, household)) = self
-            .trust
-            .root
-            .as_ref()
-            .filter(|root| root.whole())
-            .map(|root| (root.id.clone(), root.key))
-        else {
+        let Some(root) = self.trust.root.clone() else {
             // Nothing can be checked before the household is known.
             merged.waiting = incoming.into_iter().count();
             return merged;
@@ -953,7 +967,7 @@ impl Household {
             }
             let refusal = if !well_signed(&record) {
                 Some(Refused::Unsigned)
-            } else if !record.key.writable(&record.at.by, &first) {
+            } else if !record.key.writable(&record.at.by, root.first()) {
                 Some(Refused::NotYours)
             } else if record.value.to_string().len() > MAX_VALUE_BYTES {
                 Some(Refused::TooLong)
@@ -961,11 +975,13 @@ impl Household {
                 Some(Refused::Number)
             } else if let Some(why) = membership_shape(&record.key, &record.value) {
                 Some(why)
+            } else if !in_its_time(&record, &root) {
+                Some(Refused::OtherTime)
             } else {
                 // The id is the key: a signature checks with no lookup.
                 match record.at.by.key() {
                     None => Some(Refused::Unsigned),
-                    Some(key) if !signed_by(self.trust.label, &household, &record, &key) => {
+                    Some(key) if !signed_by(self.trust.label, root.id(), &record, &key) => {
                         Some(Refused::Forged)
                     }
                     Some(_) => None,
@@ -980,15 +996,38 @@ impl Household {
             }
         }
         let watch: Vec<Identity> = fresh.iter().map(identity).collect();
-        self.settle(&first, fresh, &mut merged);
+        self.settle(&root, fresh, &mut merged);
         let waiting: BTreeSet<Identity> = self.waiting.iter().map(identity).collect();
         merged.waiting = watch.iter().filter(|id| waiting.contains(id)).count();
         merged
     }
 
+    /// Takes in another device's word on the first computer, and then its
+    /// records, as one step: what is kept is worked out once, from both. The
+    /// records are merged whatever the word was, but for one of another
+    /// household, whose records are none here.
+    pub fn learn(
+        &mut self,
+        root: &Root,
+        incoming: impl IntoIterator<Item = Record>,
+    ) -> (Learned, Merged) {
+        let learned = match &mut self.trust.root {
+            Some(held) => held.learn(root),
+            none => {
+                *none = Some(root.clone());
+                Learned::Newer
+            }
+        };
+        if learned == Learned::Another {
+            return (learned, Merged::default());
+        }
+        (learned, self.merge(incoming))
+    }
+
     /// Works out again what is kept from what was kept, what waited and
     /// `fresh`, every one checked already.
-    fn settle(&mut self, first: &DeviceId, fresh: Vec<Record>, merged: &mut Merged) {
+    fn settle(&mut self, root: &Root, fresh: Vec<Record>, merged: &mut Merged) {
+        let first = root.first();
         let before: BTreeMap<(Key, DeviceId), Record> = self
             .records()
             .map(|record| (record.slot(), record.clone()))
@@ -997,7 +1036,12 @@ impl Household {
             .into_values()
             .flat_map(BTreeMap::into_values)
             .chain(std::mem::take(&mut self.waiting))
-            .chain(fresh);
+            .chain(fresh)
+            // What was kept under another first computer, or in another
+            // time of this one, may not count now.
+            .filter(|record| {
+                record.key.writable(&record.at.by, first) && in_its_time(record, root)
+            });
         // Each writer's newest record for each key.
         let mut slots: BTreeMap<(Key, DeviceId), Record> = BTreeMap::new();
         // Every name each device gave itself, for a gone device's last
@@ -1024,7 +1068,7 @@ impl Household {
         let mut removals: Vec<(&Stamp, &DeviceId, &Record)> = Vec::new();
         for ((key, writer), record) in &slots {
             match key {
-                _ if writer != first => {}
+                _ if *writer != *first => {}
                 Key::Device(device, DeviceField::Joined) if device == first => {
                     if let Some(admit) = admit(&record.value) {
                         ledger.first = Some(Admission {
@@ -1170,23 +1214,35 @@ impl Household {
                 _ => merged.kept.push(record.clone()),
             }
         }
-        for slot in before.keys() {
+        let own_waiting: BTreeSet<Identity> = self
+            .waiting
+            .iter()
+            .filter(|held| self.is_own(held))
+            .map(identity)
+            .collect();
+        for (slot, record) in &before {
             let (key, writer) = slot;
-            if !self
+            let kept = self
                 .records
                 .get(key)
-                .is_some_and(|slot| slot.contains_key(writer))
-            {
+                .is_some_and(|slot| slot.contains_key(writer));
+            // This device's own that wait for its admission under a new
+            // first computer stay in storage: no one else may hold them.
+            if !kept && !own_waiting.contains(&identity(record)) {
                 merged.dropped.push(slot.clone());
             }
         }
     }
 
-    /// What may wait: this device's own first, then the newest, at most a
-    /// few for each key and a bounded number in all.
+    fn is_own(&self, record: &Record) -> bool {
+        self.trust.signer.as_ref().map(Signer::id) == Some(&record.at.by)
+    }
+
+    /// What may wait: this device's own, which its own bounds hold already,
+    /// then the newest, at most a few for each key and a bounded number in
+    /// all.
     fn bound_waiting(&self, mut waiting: Vec<Record>) -> Vec<Record> {
-        let me = self.trust.signer.as_ref().map(Signer::id);
-        let own = |record: &Record| Some(&record.at.by) == me;
+        let own = |record: &Record| self.is_own(record);
         waiting.sort_by(|a, b| {
             own(b)
                 .cmp(&own(a))
@@ -1196,15 +1252,21 @@ impl Household {
         });
         let mut per_signer: BTreeMap<DeviceId, usize> = BTreeMap::new();
         let mut kept = Vec::new();
+        let mut others = 0;
         for record in waiting {
-            if kept.len() >= self.caps.waiting {
+            if own(&record) {
+                kept.push(record);
+                continue;
+            }
+            if others >= self.caps.waiting {
                 break;
             }
             let held = per_signer.entry(record.at.by.clone()).or_default();
-            if *held >= self.caps.waiting_per_signer && !own(&record) {
+            if *held >= self.caps.waiting_per_signer {
                 continue;
             }
             *held += 1;
+            others += 1;
             kept.push(record);
         }
         kept
@@ -1229,6 +1291,11 @@ impl Household {
     /// under a new id.
     pub fn is_removed(&self, device: &DeviceId) -> bool {
         self.ledger.gone(device)
+    }
+
+    /// Whether `device` left by its own word: for good, whoever is first.
+    pub fn left(&self, device: &DeviceId) -> bool {
+        self.ledger.left.contains_key(device)
     }
 
     /// Whether the first computer admitted `device`, whether it belongs
@@ -1335,15 +1402,16 @@ impl Household {
         value: Value,
     ) -> Result<Record, Refused> {
         let me = signer.id();
-        let Some(root) = self.trust.root.clone().filter(|root| root.whole()) else {
+        let Some(root) = self.trust.root.clone() else {
             return Err(Refused::Unsigned);
         };
         if me.key() != Some(signer.public()) {
             return Err(Refused::Unsigned);
         }
-        if !key.writable(me, &root.id) {
+        if !key.writable(me, root.first()) {
             return Err(Refused::NotYours);
         }
+        let value = timed(&key, value, me, &root);
         if !key.reads(&value) {
             return Err(Refused::Shape);
         }
@@ -1372,7 +1440,7 @@ impl Household {
             return Err(Refused::AboutRemoved);
         }
         if let Key::Device(device, DeviceField::Joined) = &key {
-            if *device != root.id
+            if device != root.first()
                 && !self.was_admitted(device)
                 && self.admitted_count() >= MAX_ADMITTED
             {
@@ -1392,7 +1460,7 @@ impl Household {
             hlc.observe(&held.at);
         }
         let at = hlc.stamp(now_ms, me);
-        let record = signer.sign(self.trust.label, &root.key, key, value, at);
+        let record = signer.sign(self.trust.label, root.id(), key, value, at);
         if !self.fits(&record) {
             return Err(Refused::Budget);
         }
@@ -2084,6 +2152,45 @@ impl Household {
             to: to.clone(),
         })
         .is_some_and(|record| record.value == Value::Bool(true))
+    }
+}
+
+/// Whether `record` is no word of the first computer on who belongs, or is
+/// one it wrote in its time as the first that goes on now.
+fn in_its_time(record: &Record, root: &Root) -> bool {
+    let Key::Device(device, field) = &record.key else {
+        return true;
+    };
+    match field {
+        DeviceField::Joined => {
+            admit(&record.value).is_some_and(|admit| admit.run.unwrap_or_default() == root.run())
+        }
+        // A leave says no time: it is for good, whoever is first.
+        DeviceField::Removed if *device == record.at.by => record.value == Value::Bool(true),
+        DeviceField::Removed => removal(&record.value) == Some(root.run()),
+        _ => true,
+    }
+}
+
+/// `value` for `key` as `me` writes it now: an admission and a removal by
+/// the first computer name its time as the first; any other as it is.
+fn timed(key: &Key, value: Value, me: &DeviceId, root: &Root) -> Value {
+    let run = root.run();
+    if me != root.first() {
+        return value;
+    }
+    match (key, value) {
+        (Key::Device(_, DeviceField::Joined), Value::Object(mut members)) => {
+            members.remove("run");
+            if !run.is_empty() {
+                members.insert("run".into(), Value::from(run));
+            }
+            Value::Object(members)
+        }
+        (Key::Device(_, DeviceField::Removed), Value::Bool(true)) if !run.is_empty() => {
+            serde_json::json!({ "run": run })
+        }
+        (_, value) => value,
     }
 }
 

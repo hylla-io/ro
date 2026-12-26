@@ -19,9 +19,11 @@
   import Switch from "$shared/ui/Switch";
   import Add01Icon from "@hugeicons/core-free-icons/Add01Icon";
   import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
+  import ComputerCheckIcon from "@hugeicons/core-free-icons/ComputerCheckIcon";
   import ComputerIcon from "@hugeicons/core-free-icons/ComputerIcon";
   import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
   import Link01Icon from "@hugeicons/core-free-icons/Link01Icon";
+  import Key01Icon from "@hugeicons/core-free-icons/Key01Icon";
   import RefreshIcon from "@hugeicons/core-free-icons/RefreshIcon";
   import SmartPhone01Icon from "@hugeicons/core-free-icons/SmartPhone01Icon";
   import AccountDialog from "../account/AccountDialog.svelte";
@@ -30,7 +32,10 @@
   import ComputerName from "../sync/ComputerName.svelte";
   import JoinDialog from "../sync/JoinDialog.svelte";
   import AgentWorkGroup from "../sync/AgentWorkGroup.svelte";
+  import FirstComputerDialog from "../sync/FirstComputerDialog.svelte";
   import LinkDialog from "../sync/LinkDialog.svelte";
+  import NewCodeDialog from "../sync/NewCodeDialog.svelte";
+  import RecoveryCodeDialog from "../sync/RecoveryCodeDialog.svelte";
   import RoomsGroup from "../sync/RoomsGroup.svelte";
   import {
     AWAKE_SECONDS,
@@ -74,6 +79,12 @@
   let startOverFailed = $state(false);
   /** The computer whose rooms this one follows, when it does; read as Start over opens. */
   let following = $state<{ keeper: string | null } | null>(null);
+  // The recovery code: shown, made anew, or used to make this computer first.
+  let showingCode = $state(false);
+  let makingCode = $state(false);
+  let becomingFirst = $state(false);
+  let newCodeButton = $state<HTMLButtonElement | undefined>();
+  let noDevices = $state<HTMLElement | undefined>();
   let deciding = $state<string | null>(null);
   let removed = $state.raw<SyncRemoved[]>([]);
   let restoring = $state<string | null>(null);
@@ -123,6 +134,25 @@
     } finally {
       if (at === epoch) checking = false;
     }
+  }
+
+  /** Reads the page again after a dialog of the recovery code closed. What
+   *  opened it may be gone with that: focus then goes to the code's row. */
+  async function settle() {
+    await read();
+    await tick();
+    if (showingCode || makingCode || becomingFirst) return;
+    const at = document.activeElement;
+    // A click on a button leaves focus in the dialog that closed.
+    const nowhere = !at || at === document.body || (at instanceof HTMLDialogElement && !at.open);
+    if (!nowhere) return;
+    (newCodeButton ?? noDevices)?.focus();
+  }
+
+  /** The dialog before it closes first, and gives focus back to the page. */
+  async function showCode() {
+    await tick();
+    showingCode = true;
   }
 
   async function setEnabled(enabled: boolean) {
@@ -336,9 +366,17 @@
   // It joined another computer and has not heard its first computer yet: a
   // leave could not reach one, so none is offered.
   const unanswered = $derived.by(() => {
-    if (!status || status.leaving || status.first_answer === "settled") return null;
+    if (!status || status.out || status.leaving || status.first_answer === "settled") return null;
     return status.first_answer === "waiting" ? m.sync_first_waiting() : m.sync_first_never();
   });
+  // Out of its group: the group's other words no longer hold for it.
+  const out = $derived(status?.out ?? null);
+  const outText = $derived.by(() => {
+    const name = deviceName(out?.first_name, "");
+    return name ? m.sync_out({ name }) : m.sync_out_unnamed();
+  });
+  /** Where a device of the group is removed is told to a member only. */
+  const tellsWhere = $derived(!first && !out && !status?.no_first && !unanswered);
   const ownName = $derived(status?.computer?.name ?? m.sync_computer_title());
 
   const deviceIcon = (kind: string | null) => (isComputer(kind) ? ComputerIcon : SmartPhone01Icon);
@@ -412,10 +450,17 @@
   // Start over leaves the group: offered once this computer has one.
   const grouped = $derived(
     !!status &&
-      (!status.first || status.devices.length > 0 || status.others.length > 0 || !!status.keeper),
+      (!status.first ||
+        status.devices.length > 0 ||
+        status.others.length > 0 ||
+        !!status.keeper ||
+        !!status.out),
   );
+  const mayBeFirst = $derived(!!status?.may_be_first && !out);
   const startOverText = $derived.by(() => {
-    const body = first ? m.sync_start_over_body() : m.sync_start_over_body_other();
+    const own = first ? m.sync_start_over_body() : m.sync_start_over_body_other();
+    // For a lost first computer there are two ways: this one, and the code.
+    const body = mayBeFirst ? `${own} ${m.sync_start_over_or_code()}` : own;
     if (!following) return body;
     return `${body} ${
       following.keeper
@@ -458,6 +503,29 @@
       <span>{m.sync_clock_off({ minutes: status.clock_off_minutes })}</span>
     </p>
   {/if}
+  <!-- Always here, so a notice is heard when it comes. -->
+  <div role="status">
+    {#if out}
+      <div class="sync-warning">
+        <Icon icon={Alert02Icon} size={16} strokeWidth={1.5} />
+        <div class="notice-words">
+          <p>{outText}</p>
+          <p>{m.sync_out_how()}</p>
+        </div>
+      </div>
+    {:else if status?.code_unsaved}
+      <div class="sync-warning">
+        <Icon icon={Key01Icon} size={16} strokeWidth={1.5} />
+        <div class="notice-words">
+          <h2>{m.sync_recovery_notice_title()}</h2>
+          <p>{m.sync_recovery_notice()}</p>
+        </div>
+        <Button size="compact" onclick={() => (showingCode = true)}>
+          {m.sync_recovery_show()}
+        </Button>
+      </div>
+    {/if}
+  </div>
   <SettingsGroup title={m.sync_computer_title()} description={copy.macNote}>
     {#if status?.computer}
       <ComputerName
@@ -549,15 +617,15 @@
   {/if}
 
   <SettingsGroup title={m.sync_devices_title()} description={m.sync_devices_note()}>
-    {#if status?.no_first}
+    {#if status?.no_first && !out}
       <p class="device-note" role="status">{m.sync_no_first()}</p>
     {/if}
-    {#if status?.keeper}
+    {#if status?.keeper && !out}
       <p class="device-note">{keeperLine(status.keeper)}</p>
     {:else if status?.own_rooms}
       <p class="device-note">{m.sync_own_rooms()}</p>
     {/if}
-    {#if status && !first && !status.no_first}
+    {#if status && !first && !out && !status.no_first}
       <p class="device-note" role={unanswered ? "status" : undefined}>
         {unanswered ?? firstAdds()}
       </p>
@@ -571,6 +639,7 @@
           {#if status.leaving}<p class="how" role="status">
               {leavingText()}
               {m.sync_leaving_stuck()}
+              {#if mayBeFirst}{m.sync_start_over_or_code()}{/if}
             </p>{/if}
         </div>
         {#if !status.leaving && !unanswered}
@@ -593,7 +662,7 @@
         <div class="copy">
           <h3>{titleOf(device)}</h3>
           <p>{words(device.kind ? kindLabel(device.kind) : null, deviceState(device))}</p>
-          {#if !first && !status?.no_first && !unanswered}<p class="how">
+          {#if tellsWhere}<p class="how">
               {device.local_only ? localOnly() : removeOnFirst()}
             </p>{/if}
         </div>
@@ -628,11 +697,11 @@
           <p>
             {words(
               other.kind ? kindLabel(other.kind) : null,
-              other.first ? m.sync_first_computer() : null,
+              other.first && !out ? m.sync_first_computer() : null,
               otherState(other),
             )}
           </p>
-          {#if !first && !other.first && !status?.no_first && !unanswered}<p class="how">
+          {#if tellsWhere && !other.first}<p class="how">
               {removeOnFirst()}
             </p>{/if}
         </div>
@@ -649,7 +718,7 @@
       </div>
     {/each}
     {#if status && !status.devices.length && !status.others.length}
-      <p class="device-empty">{m.sync_no_devices()}</p>
+      <p class="device-empty" tabindex="-1" bind:this={noDevices}>{m.sync_no_devices()}</p>
     {/if}
     {#if first}
       <div class="device-row device-add" data-setting="sync.link">
@@ -677,6 +746,41 @@
         {m.sync_join_title()}
       </Button>
     </div>
+    {#if status && first && (status.devices.length || status.others.length || status.code_unsaved)}
+      <div class="device-row device-add" data-setting="sync.recovery-code">
+        <span class="tile add" aria-hidden="true">
+          <Icon icon={Key01Icon} size={17} strokeWidth={1.5} />
+        </span>
+        <div class="copy">
+          <h3>{m.sync_recovery_title()}</h3>
+          <p>
+            {status.code_unsaved ? m.sync_recovery_row_held() : m.sync_recovery_row_not_held()}
+          </p>
+        </div>
+        <Button
+          size="compact"
+          variant="ghost"
+          bind:ref={newCodeButton}
+          onclick={() => (makingCode = true)}
+        >
+          {m.sync_recovery_new()}
+        </Button>
+      </div>
+    {/if}
+    {#if mayBeFirst}
+      <div class="device-row device-add" data-setting="sync.make-first">
+        <span class="tile add" aria-hidden="true">
+          <Icon icon={ComputerCheckIcon} size={17} strokeWidth={1.5} />
+        </span>
+        <div class="copy">
+          <h3>{m.sync_move_title()}</h3>
+          <p>{m.sync_move_row()}</p>
+        </div>
+        <Button size="compact" variant="ghost" onclick={() => (becomingFirst = true)}>
+          {m.sync_move_title()}
+        </Button>
+      </div>
+    {/if}
     {#if grouped}
       <div class="device-row device-add" data-setting="sync.start-over">
         <span class="tile add" aria-hidden="true">
@@ -752,8 +856,11 @@
     </SettingsGroup>
   {/if}
 
-  <AgentWorkGroup />
-  <RoomsGroup />
+  <!-- Read anew once this computer became the first one: its group is another. -->
+  {#key status?.first}
+    <AgentWorkGroup />
+    <RoomsGroup />
+  {/key}
 {/if}
 
 {#if status}
@@ -765,6 +872,29 @@
     onchange={() => void read()}
   />
   <JoinDialog bind:open={joining} onjoined={() => void read()} />
+  <NewCodeDialog bind:open={makingCode} held={status.code_unsaved} onmade={() => void showCode()} />
+  <FirstComputerDialog
+    bind:open={
+      () => becomingFirst,
+      (open) => {
+        if (open === becomingFirst) return;
+        becomingFirst = open;
+        if (!open) void settle();
+      }
+    }
+    onmoved={() => void read()}
+    onrenewed={() => void showCode()}
+  />
+  <RecoveryCodeDialog
+    bind:open={
+      () => showingCode,
+      (open) => {
+        if (open === showingCode) return;
+        showingCode = open;
+        if (!open) void settle();
+      }
+    }
+  />
 {/if}
 
 <AccountDialog
@@ -916,6 +1046,22 @@
     flex: none;
     margin-block-start: 2px;
     color: var(--color-warning);
+  }
+
+  .notice-words {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .notice-words h2,
+  .notice-words p {
+    margin: 0;
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+
+  .notice-words h2 {
+    font-weight: 600;
   }
 
   .device-note {

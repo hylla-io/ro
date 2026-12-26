@@ -136,6 +136,15 @@ fn tick(asked: &mut Option<Instant>) {
     if !on || !sidecar.enabled().unwrap_or(false) {
         return;
     }
+    // The rooms of a computer that is out stay here, as this computer's own:
+    // taking them out would lose them. Its person may use the new first
+    // computer's rooms from Settings.
+    let gone = keeper_is_out(&sidecar, &lock(state));
+    if gone {
+        *lock(state) = Following::default();
+        save();
+        return;
+    }
     let host = ShellRooms;
     let _ = follow::settle(state, &host);
     let since = asked.map(|at| at.elapsed());
@@ -505,6 +514,30 @@ fn link_name(sidecar: &Sidecar, mac_id: &str) -> Option<ShownName> {
         .find(|kept| kept.link.mac_id == mac_id)?
         .member
         .and_then(|member| sync_household::shown_name(&household, &own, &member))
+}
+
+/// Whether this computer shows another computer's rooms now.
+pub(crate) fn follows() -> bool {
+    lock(state()).on
+}
+
+/// Whether this computer and the one whose rooms it shows are no longer in
+/// one group: another computer is first now, and either the link to the
+/// followed one is gone, or this computer is out.
+fn keeper_is_out(sidecar: &Sidecar, following: &Following) -> bool {
+    let moved = sidecar
+        .household_root()
+        .ok()
+        .flatten()
+        .is_some_and(|root| root.moved());
+    if !following.on || !moved {
+        return false;
+    }
+    let links = sidecar.kept_links().unwrap_or_default();
+    let linked = links
+        .iter()
+        .any(|kept| Some(&kept.link.mac_id) == following.keeper.as_ref());
+    sync_first::out(sidecar).is_some() || (!links.is_empty() && !linked)
 }
 
 /// Stops following at once, after Start over cut the link: the rooms the

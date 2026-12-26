@@ -8,7 +8,7 @@ Every step shows ro's own screens, as they were on the day above.
 
 ## For an agent
 
-Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code, a pairing link or a recovery code.
 
 ## Steps
 

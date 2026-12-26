@@ -1,8 +1,13 @@
 use std::cell::Cell;
 
+use super::test_keeper::{founded, FakeKeeper};
 use super::*;
 use crate::auth;
+use crate::household::first::{found, start_over, start_over_by};
 use crate::presence::Presence;
+use crate::wire::{
+    FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_FIRST, FEATURE_HOUSEHOLD_OWNER, FEATURE_HOUSEHOLD_SIGNED,
+};
 use hushall::{DeviceField, RecordKey, Signer};
 
 /// A wall clock that reads what it is told; monotonic time never moves.
@@ -24,6 +29,7 @@ fn me(name: &str) -> Me {
     Me {
         name: name.into(),
         kind: "mac".into(),
+        listen: None,
     }
 }
 
@@ -39,7 +45,7 @@ struct Pair {
 }
 
 fn pair() -> Pair {
-    let studio = Sidecar::in_memory().unwrap();
+    let studio = founded();
     let air = Sidecar::in_memory().unwrap();
     let linked = studio.add_device("Air", 1).unwrap();
     studio.note_model(&linked.id, "Mac").unwrap();
@@ -79,7 +85,8 @@ fn status(error: HouseholdError) -> SyncError {
     match error {
         HouseholdError::Removed => SyncError::MacFailed(410),
         HouseholdError::Outdated => SyncError::MacFailed(426),
-        HouseholdError::NotThatMember => SyncError::MacFailed(409),
+        HouseholdError::NotThatMember | HouseholdError::OtherGroup => SyncError::MacFailed(409),
+        HouseholdError::Busy => SyncError::MacFailed(503),
         _ => SyncError::MacFailed(400),
     }
 }
@@ -159,7 +166,8 @@ fn names(household: &Household) -> Vec<(String, Option<String>)> {
 /// carrying `key` (none: a build from before).
 fn request(device: &str, member: &str, key: Option<&str>) -> Vec<u8> {
     let mut body = json!({
-        "wire": 1, "device_id": device, "member": member, "seen": {}, "records": []
+        "wire": 1, "device_id": device, "member": member, "seen": {}, "records": [],
+        "format": 2
     });
     if let Some(key) = key {
         body["key"] = json!(key);
@@ -214,8 +222,8 @@ fn two_computers_list_each_other_and_the_first_keeps_the_rooms() {
     assert!(studio.is_first(&pair.studio_id()) && air.is_first(&pair.studio_id()));
     assert_eq!(
         air.trust().root,
-        Some(hushall::Root::of(signer_of(&pair.studio).public())),
-        "the household's id is the first computer's key"
+        pair.studio.household_root().unwrap(),
+        "both know the same first computer"
     );
     assert_eq!(
         names(&air),
@@ -564,14 +572,20 @@ fn start_over_leaves_one_computer_in_a_new_group_and_cuts_every_link() {
     assert_eq!(pair.exchange(), Reach::Ok);
     let (old_air, studio) = (pair.air_id(), pair.studio_id());
     let old_root = read(&pair.air).unwrap().trust().root.clone().unwrap();
-    start_over(&pair.air, &me("Air"), &pair.air_clock).unwrap();
+    start_over(
+        &pair.air,
+        &me("Air"),
+        Some(&FakeKeeper::default()),
+        &pair.air_clock,
+    )
+    .unwrap();
     let air = read(&pair.air).unwrap();
     let new_air = pair.air_id();
     assert_ne!(new_air, old_air, "a new id");
     let root = air.trust().root.clone().unwrap();
-    assert_eq!(root.id, new_air);
-    assert!(root.whole());
-    assert_ne!(root.key, old_root.key, "a new key");
+    assert_eq!(*root.first(), new_air);
+    assert_ne!(root.id(), old_root.id(), "a new group");
+    assert_ne!(root.owner(), old_root.owner(), "a new code");
     assert!(air.is_first(&new_air));
     assert_eq!(
         air.devices().iter().map(|d| &d.id).collect::<Vec<_>>(),
@@ -589,7 +603,13 @@ fn start_over_leaves_one_computer_in_a_new_group_and_cuts_every_link() {
     let pair = self::pair();
     let phone = pair.phone("iPhone");
     assert_eq!(pair.exchange(), Reach::Ok);
-    start_over(&pair.studio, &me("Studio"), &pair.studio_clock).unwrap();
+    start_over(
+        &pair.studio,
+        &me("Studio"),
+        Some(&FakeKeeper::default()),
+        &pair.studio_clock,
+    )
+    .unwrap();
     assert!(pair.studio.devices().unwrap().is_empty(), "every link cut");
     // The old first computer's key is gone, so nothing can sign that Air no
     // longer belongs: Air could not sync, and leaves by starting over too.
@@ -617,16 +637,20 @@ fn start_over_on_a_computer_that_is_not_first_then_a_phone_pairs_with_it() {
     let old_air = pair.air_id();
     assert!(!read(&pair.air).unwrap().is_first(&old_air));
 
-    start_over(&pair.air, &me("Air"), &pair.air_clock).unwrap();
+    start_over(
+        &pair.air,
+        &me("Air"),
+        Some(&FakeKeeper::default()),
+        &pair.air_clock,
+    )
+    .unwrap();
     let own = pair.air_id();
     assert_ne!(own, old_air);
     assert!(pair.air.kept_links().unwrap().is_empty());
     let household = read(&pair.air).unwrap();
     assert!(household.is_first(&own));
-    assert_eq!(
-        household.trust().root,
-        Some(hushall::Root::of(signer_of(&pair.air).public()))
-    );
+    let root = household.trust().root.clone().unwrap();
+    assert_eq!((root.first(), root.moved()), (&own, false));
 
     // A new phone links to Air and exchanges as phones do.
     let paired = pair.air.add_device("Pocket", 5).unwrap();
@@ -680,7 +704,7 @@ fn start_over_on_a_computer_that_is_not_first_then_a_phone_pairs_with_it() {
     // A phone that knew the old group is not taken into the new one: its
     // computer names another first device, so it must pair again.
     let mut old = kept.clone();
-    old.root = Some(hushall::Root::of(signer_of(&pair.studio).public()));
+    old.root = pair.studio.household_root().unwrap();
     assert!(matches!(
         phone::exchange_by(
             &link,
@@ -1047,7 +1071,11 @@ mod loopback {
         )
         .unwrap();
         Computer {
-            sidecar: Sidecar::open(dir.path()).unwrap(),
+            sidecar: {
+                let sidecar = Sidecar::open(dir.path()).unwrap();
+                found(&sidecar, &FakeKeeper::default()).unwrap();
+                sidecar
+            },
             _dir: dir,
             server,
         }
@@ -1100,6 +1128,7 @@ mod loopback {
                 wire::FEATURE_HOUSEHOLD,
                 wire::FEATURE_HOUSEHOLD_SIGNED,
                 wire::FEATURE_HOUSEHOLD_FIRST,
+                wire::FEATURE_HOUSEHOLD_OWNER,
             ]
         );
         let mut library = crate::library::PhoneLibrary::default();
@@ -1530,7 +1559,7 @@ fn a_sidecar_holding_only_unsigned_rows_comes_back_signed_by_itself() {
 /// A record signed by `signer` over the household whose first computer
 /// signs with `house`, stamped at `wall_ms`.
 fn lie(
-    house: &hushall::PublicKey,
+    house: &hushall::HouseholdId,
     signer: &Signer,
     wall_ms: u64,
     key: Key,
@@ -1560,6 +1589,7 @@ fn send_records(pair: &Pair, records: Vec<Record>) {
         "key": as_air.public(),
         "seen": {},
         "records": records,
+        "format": 2,
     }))
     .unwrap();
     answer(
@@ -1581,7 +1611,7 @@ fn a_member_that_lies_is_ignored_by_the_computer_it_calls() {
     let pair = pair();
     assert_eq!(pair.exchange(), Reach::Ok);
     let (studio, air) = (pair.studio_id(), pair.air_id());
-    let house = signer_of(&pair.studio).public();
+    let house = *pair.studio.household_root().unwrap().unwrap().id();
     let air_key = pair.air.record_key().unwrap();
     // Air's key, Studio's name on the stamp.
     let as_studio = Signer::new(studio.clone(), air_key.clone());
@@ -1669,7 +1699,7 @@ fn a_computer_that_is_not_first_labels_no_phone_and_cannot_take_the_rooms() {
     call(&pair.studio, "Studio", &pair.studio_clock, &mini, &mini_key).unwrap();
     assert_eq!(pair.exchange(), Reach::Ok);
     let (studio, air) = (pair.studio_id(), pair.air_id());
-    let house = signer_of(&pair.studio).public();
+    let house = *pair.studio.household_root().unwrap().unwrap().id();
     let as_air = signer_of(&pair.air);
     let rooms = library().unwrap();
     let label = read(&pair.studio).unwrap().label_of(phone_key.id());
@@ -1765,8 +1795,8 @@ fn ro_signs_records_under_its_label_as_the_fixed_vector_says() {
     };
     let seed = unhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
     let signer = hushall::Signer::new(at.by.clone(), hushall::RecordKey::from_seed(&seed).unwrap());
-    // The household: here the signer is its first device.
-    let house = signer.public();
+    // Any 32 bytes are a household's id here: the vector was made with these.
+    let house = hushall::testkit::household_id(*signer.public().as_bytes());
     assert_eq!(
         hushall::signing_input(auth::SCHEME.record_label, &house, &key, &value, &at),
         unhex("0000001b726f2d73796e6320686f757365686f6c64207265636f726420763100000020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a0000001672756e6e65722f726f6f6d2e6167656e742f776f726b000000377b2261223a5b747275652c6e756c6c2c22c3a45c6e5c2278225d2c2262223a312c2263223a7b2279223a22c3a9222c227a223a2d327d7d0000019b45a50000000000070000000673747564696f")
@@ -1864,7 +1894,8 @@ fn an_old_phone_needs_no_new_pairing() {
         crate::sidecar::LinkState::Linked,
         "the phone's link stays"
     );
-    // Studio joined no one: it is the first computer, under its own key.
+    // Studio joined no one: it founds its group anew, under its own key.
+    assert!(found(&studio, &FakeKeeper::default()).unwrap());
     let own = DeviceId::new(studio.member_id().unwrap()).unwrap();
     assert!(read(&studio).unwrap().is_first(&own));
 
@@ -2047,7 +2078,16 @@ fn start_over_that_fails_halfway_changes_nothing() {
         read(&pair.studio).unwrap(),
     );
     for step in 1..=3 {
-        let failed = pair.studio.start_over_by(&|at| {
+        let key = RecordKey::generate().unwrap();
+        let first = Signer::of(RecordKey::from_seed(key.seed()).unwrap());
+        let new = crate::sidecar::NewGroup {
+            founded: Some((
+                hushall::Root::found(first.id().clone(), fresh().public()),
+                "a code".into(),
+            )),
+            key,
+        };
+        let failed = pair.studio.start_over_by(&new, &|at| {
             if at == step {
                 Err(SidecarError::Invalid("a test fault"))
             } else {
@@ -2072,6 +2112,7 @@ fn household_requests_wait_while_start_over_runs() {
     start_over_by(
         &pair.studio,
         &me("Studio"),
+        Some(&FakeKeeper::default()),
         &pair.studio_clock,
         &mut |sidecar| {
             during = Some(answer(
@@ -2100,6 +2141,7 @@ fn household_edits_wait_while_start_over_runs() {
     start_over_by(
         &pair.studio,
         &me("Studio"),
+        Some(&FakeKeeper::default()),
         &pair.studio_clock,
         &mut |sidecar| {
             let clock = &pair.studio_clock;
@@ -2216,7 +2258,8 @@ fn a_leave_whose_answer_was_lost_finishes_at_the_next_call() {
         pair.air.kept_links().unwrap().is_empty(),
         "the group is forgotten"
     );
-    // Alone, it is the first computer of a group of its own.
+    // Alone, it is in no group, and may found its own.
+    assert!(found(&pair.air, &FakeKeeper::default()).unwrap());
     assert!(read(&pair.air).unwrap().is_first(&pair.air_id()));
 }
 
@@ -2666,6 +2709,7 @@ fn allowed() -> wire::Hello {
             FEATURE_HOUSEHOLD,
             FEATURE_HOUSEHOLD_SIGNED,
             FEATURE_HOUSEHOLD_FIRST,
+            FEATURE_HOUSEHOLD_OWNER,
         ]
         .map(str::to_owned)
         .to_vec(),
@@ -2781,6 +2825,7 @@ fn a_name_that_does_not_read_is_no_name_everywhere() {
         let own = Me {
             name: bad.clone(),
             kind: "mac".into(),
+            listen: None,
         };
         let mut member = Member::new(pair.studio_id(), read(studio).unwrap());
         assert!(tend(&mut member, &pair.studio_clock, &own).is_empty());

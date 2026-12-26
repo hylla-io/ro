@@ -17,6 +17,12 @@
 #![deny(missing_docs)]
 #![deny(clippy::dbg_macro, clippy::print_stderr, clippy::print_stdout)]
 
+mod agree;
+mod code;
+
+pub use agree::{Agreement, HALF_BYTES};
+pub use code::{key_of_code, recovery_code, CodeError, CODE_CHARS, CODE_GROUP};
+
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 

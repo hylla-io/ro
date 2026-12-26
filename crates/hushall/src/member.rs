@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Clock, DeviceId, Digests, Hlc, Holds, Household, Key, Merged, Part, Record, Refused, Seen,
-    Transport, TransportError, MAX_LEDGER_BYTES, MAX_MEMBERS, MAX_VALUE_BYTES,
+    Clock, DeviceField, DeviceId, Digests, Hlc, Holds, Household, Key, Learned, Merged, Part,
+    Record, Refused, Root, Seen, Transport, TransportError, MAX_LEDGER_BYTES, MAX_MEMBERS,
+    MAX_ROOT_BYTES, MAX_VALUE_BYTES,
 };
 
 /// The path an exchange is sent to.
@@ -31,10 +32,11 @@ pub const MAX_PAGE_RECORDS: usize = 4096;
 /// record more when a single record is larger).
 pub const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
 /// Bytes one exchange message takes at most, whatever any device wrote:
-/// who belongs ([`MAX_LEDGER_BYTES`]), a page of data ([`MAX_PAGE_BYTES`],
+/// who is first ([`MAX_ROOT_BYTES`]), who belongs ([`MAX_LEDGER_BYTES`]), a page of data ([`MAX_PAGE_BYTES`],
 /// one record more), and `seen`, digests and holds for at most
 /// [`MAX_MEMBERS`] writers that stand.
 pub const MAX_MESSAGE_BYTES: usize = MAX_PAGE_BYTES
+    + MAX_ROOT_BYTES
     + MAX_LEDGER_BYTES
     + 2 * MAX_VALUE_BYTES
     + MAX_MEMBERS * 512
@@ -52,6 +54,11 @@ pub const MAX_PEER_BYTES: usize = crate::MAX_HOLDS * 19 + MAX_MEMBERS * 512 + 10
 /// One side of an exchange as it travels.
 #[derive(Debug, Serialize, Deserialize)]
 struct Message {
+    /// Who is the first computer, whole, in every message: the records are
+    /// read under it. It proves itself, so it counts whoever passes it on.
+    /// None from a device that has not learned its household yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    charter: Option<Root>,
     seen: Seen,
     /// Each writer's digest of the records kept, so the other side sends
     /// again what `seen` alone would skip. Absent from builds before it;
@@ -81,6 +88,7 @@ struct Message {
 
 /// One side's message, read.
 struct Read {
+    charter: Option<Root>,
     seen: Seen,
     digests: Option<Digests>,
     holds: Option<Holds>,
@@ -116,6 +124,7 @@ pub struct Peer {
 impl Message {
     fn new(household: &Household, records: &[Record], holds: Option<Holds>) -> Self {
         Self {
+            charter: household.trust().root.clone(),
             seen: household.seen(),
             digests: Some(household.digests()),
             holds,
@@ -152,6 +161,7 @@ impl Message {
             .collect();
         let unreadable = total - records.len();
         Ok(Read {
+            charter: message.charter,
             seen: message.seen,
             digests: message.digests,
             holds: message.holds,
@@ -175,6 +185,14 @@ pub enum ExchangeError {
     /// The message could not be read.
     #[error("the message could not be read")]
     Unreadable,
+    /// The other device is in another household. Nothing it sent is kept.
+    #[error("that device is in another household")]
+    Another,
+    /// One owner key handed over to two new ones, and the other device keeps
+    /// the one this device does not ([`Learned::Fork`]). Nothing it sent is
+    /// kept.
+    #[error("that device follows another recovery code")]
+    Fork,
     /// The call failed.
     #[error(transparent)]
     Transport(#[from] TransportError),
@@ -197,6 +215,9 @@ pub struct Exchanged {
     pub waiting: usize,
     /// Records kept before that are no longer kept: forget them.
     pub dropped: Vec<(Key, DeviceId)>,
+    /// Who is the first computer now, when this device learned it here:
+    /// save it, before the records.
+    pub root: Option<Root>,
 }
 
 /// What one exchange sends, from [`Member::offer`].
@@ -257,10 +278,108 @@ impl Member {
             .write(&self.me, &mut self.hlc, clock.wall_ms(), key, value)
     }
 
+    /// Makes this computer the household's first one under `root`, which
+    /// its person's recovery code made ([`Root::move_to`]): admits itself as
+    /// `kind` and each of `keep` (a device and its kind), and removes each
+    /// of `out`, all in one step, so what the kept devices wrote stays.
+    /// Nothing the first computer before it wrote counts from then on.
+    /// Returns what to save, the root first.
+    pub fn become_first(
+        &mut self,
+        clock: &dyn Clock,
+        root: &Root,
+        kind: &str,
+        keep: &[(DeviceId, String)],
+        out: &[DeviceId],
+    ) -> Result<Exchanged, Refused> {
+        let trust = self.household.trust();
+        let signer = trust
+            .signer
+            .clone()
+            .filter(|signer| *signer.id() == self.me && root.first() == &self.me)
+            .ok_or(Refused::NotYours)?;
+        let label = trust.label;
+        if keep.len() > crate::MAX_ADMITTED {
+            return Err(Refused::Full);
+        }
+        let run = (!root.run().is_empty()).then(|| root.run().to_owned());
+        let mut records = Vec::new();
+        let mut write = |device: &DeviceId, field, value| {
+            let at = self.hlc.stamp(clock.wall_ms(), &self.me);
+            let key = Key::Device(device.clone(), field);
+            records.push(signer.sign(label, root.id(), key, value, at));
+        };
+        let itself = [(self.me.clone(), kind.to_owned())];
+        for (device, kind) in itself.iter().chain(keep) {
+            let admit = crate::Admit {
+                kind: kind.clone(),
+                run: run.clone(),
+            };
+            let value = serde_json::to_value(admit).map_err(|_| Refused::Shape)?;
+            write(device, DeviceField::Joined, value);
+        }
+        for device in out {
+            let value = match &run {
+                Some(run) => serde_json::json!({ "run": run }),
+                None => Value::Bool(true),
+            };
+            write(device, DeviceField::Removed, value);
+        }
+        let mut done = Exchanged::default();
+        self.merge(Some(root), records, &mut done);
+        Ok(done)
+    }
+
+    /// Takes in who is first and the records that came with it.
+    fn merge(&mut self, root: Option<&Root>, records: Vec<Record>, done: &mut Exchanged) {
+        let (learned, merged) = match root {
+            Some(root) => self.household.learn(root, records),
+            None => (Learned::Same, self.household.merge(records)),
+        };
+        if learned == Learned::Newer {
+            done.root = self.household.trust().root.clone();
+        }
+        let Merged {
+            kept,
+            refused,
+            waiting,
+            dropped,
+        } = merged;
+        for record in &kept {
+            self.hlc.observe(&record.at);
+        }
+        done.kept.extend(kept);
+        done.refused.extend(refused);
+        done.waiting += waiting;
+        done.dropped.extend(dropped);
+    }
+
+    /// Refuses a message from a device in another household, or one that
+    /// follows another recovery code, before any of it is used. A device
+    /// that has not learned its household takes none's word here: its
+    /// application decides whom to believe ([`Household::learn`]).
+    fn agrees(&self, charter: Option<&Root>) -> Result<(), ExchangeError> {
+        let (Some(held), Some(theirs)) = (&self.household.trust().root, charter) else {
+            return Ok(());
+        };
+        match held.clone().learn(theirs) {
+            Learned::Another => Err(ExchangeError::Another),
+            Learned::Fork => Err(ExchangeError::Fork),
+            Learned::Same | Learned::Newer | Learned::Older => Ok(()),
+        }
+    }
+
     /// Merges records, holding back those stamped too far ahead of this
     /// clock: they come again with a later exchange. Nothing else here
     /// depends on the clock or on what this copy held before.
-    fn take_in(&mut self, clock: &dyn Clock, records: Vec<Record>, done: &mut Exchanged) {
+    fn take_in(
+        &mut self,
+        clock: &dyn Clock,
+        charter: Option<&Root>,
+        records: Vec<Record>,
+        done: &mut Exchanged,
+    ) {
+        let charter = charter.filter(|_| self.household.trust().root.is_some());
         let limit = clock.wall_ms().saturating_add(MAX_AHEAD_MS);
         let mut now = Vec::new();
         for record in records {
@@ -270,19 +389,7 @@ impl Member {
                 now.push(record);
             }
         }
-        let Merged {
-            kept,
-            refused,
-            waiting,
-            dropped,
-        } = self.household.merge(now);
-        for record in &kept {
-            self.hlc.observe(&record.at);
-        }
-        done.kept.extend(kept);
-        done.refused.extend(refused);
-        done.waiting += waiting;
-        done.dropped.extend(dropped);
+        self.merge(charter, now, done);
     }
 
     /// One exchange with `peer` over `net`.
@@ -336,12 +443,13 @@ impl Member {
         answer: &[u8],
     ) -> Result<Exchanged, ExchangeError> {
         let read = Message::decode(answer)?;
+        self.agrees(read.charter.as_ref())?;
         let mut done = Exchanged {
             sent: offer.records,
             unreadable: read.unreadable,
             ..Exchanged::default()
         };
-        self.take_in(clock, read.records, &mut done);
+        self.take_in(clock, read.charter.as_ref(), read.records, &mut done);
         self.peers.insert(
             peer.clone(),
             Peer {
@@ -367,11 +475,12 @@ impl Member {
             return Err(ExchangeError::Removed);
         }
         let read = Message::decode(body)?;
+        self.agrees(read.charter.as_ref())?;
         let mut done = Exchanged {
             unreadable: read.unreadable,
             ..Exchanged::default()
         };
-        self.take_in(clock, read.records, &mut done);
+        self.take_in(clock, read.charter.as_ref(), read.records, &mut done);
         let reply = self.household.page_with(
             &read.seen,
             read.digests.as_ref(),

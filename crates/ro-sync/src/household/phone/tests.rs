@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::*;
 use crate::auth;
+use crate::household::test_keeper::founded;
 use crate::household::{
     self, answer, exchange_by as join_exchange, read, remove, HouseholdError, Me, Reach,
     RemoveOutcome,
@@ -31,6 +32,7 @@ fn me(name: &str) -> Me {
     Me {
         name: name.into(),
         kind: "mac".into(),
+        listen: None,
     }
 }
 
@@ -62,7 +64,7 @@ struct Home {
 }
 
 fn home() -> Home {
-    let studio = Sidecar::in_memory().unwrap();
+    let studio = founded();
     let air = Sidecar::in_memory().unwrap();
     let joined = studio.add_device("Air", 1).unwrap();
     studio.note_model(&joined.id, "Mac").unwrap();
@@ -112,6 +114,7 @@ fn answered_by(
     answer(studio, &me("Studio"), device, body, clock).map_err(|error| match error {
         HouseholdError::Removed => SyncError::MacFailed(410),
         HouseholdError::Outdated => SyncError::MacFailed(426),
+        HouseholdError::OtherGroup => SyncError::MacFailed(409),
         _ => SyncError::MacFailed(400),
     })
 }
@@ -315,11 +318,10 @@ fn a_phone_takes_the_first_device_once_and_a_change_is_refused() {
     );
     // Learned in the first answer, so its own records went at once.
     assert!(read(&home.studio).unwrap().is_member(&home.phone_id()));
-    assert!(held.whole());
 
     // As if Studio now named another first device.
     let other = hushall::Signer::of(hushall::RecordKey::generate().unwrap());
-    home.kept.root = Some(hushall::Root::of(other.public()));
+    home.kept.root = Some(hushall::Root::found(other.id().clone(), other.public()));
     let before = home.kept.records.clone();
     assert!(matches!(
         home.phone_exchange(None),
@@ -511,7 +513,7 @@ fn a_kept_file_reads_back_and_a_file_from_before_reads_as_empty() {
 fn a_phone_paired_before_the_computer_was_updated_joins_with_no_new_pairing() {
     // As a computer from before the household left its file: the phone is
     // linked, it said what it is, and no household row exists.
-    let studio = Sidecar::in_memory().unwrap();
+    let studio = founded();
     let paired = studio.add_device("iPhone", 1).unwrap();
     studio
         .save_presence(&paired.id, Some("iPhone"), &Presence::default(), NOW)
@@ -553,24 +555,31 @@ fn a_phone_paired_before_the_computer_was_updated_joins_with_no_new_pairing() {
 /// it held from before is dropped.
 #[test]
 fn a_phone_file_from_before_takes_the_new_first_computer_with_no_new_pairing() {
-    let studio = Sidecar::in_memory().unwrap();
+    let studio = founded();
     let paired = studio.add_device("iPhone", 1).unwrap();
     studio
         .save_presence(&paired.id, Some("iPhone"), &Presence::default(), NOW)
         .unwrap();
     let link = link_to(&studio, &paired.id, &paired.secret);
     let clock = Fixed(Cell::new(NOW_MS));
-    let old_key = hushall::Signer::of(hushall::RecordKey::generate().unwrap()).public();
-    let mut kept = PhoneHousehold {
-        root: Some(hushall::Root {
-            id: hushall::DeviceId::new("old-random-id").unwrap(),
-            key: old_key,
-        }),
-        records: vec![
-            json!({"key": "device/old-random-id/joined", "value": {"key": "x", "kind": "mac", "admits": true}}),
-        ],
-        ..PhoneHousehold::default()
+    let old_key = hushall::Signer::of(hushall::RecordKey::generate().unwrap());
+    // As the build from before wrote the file.
+    let seed = {
+        let mut made = PhoneHousehold::default();
+        made.made_id().unwrap();
+        serde_json::to_value(&made).unwrap()["key"].clone()
     };
+    let mut kept: PhoneHousehold = serde_json::from_value(json!({
+        "root": {"id": old_key.id(), "key": old_key.public()},
+        "key": seed,
+        "keeper": old_key.id(),
+        "records": [
+            {"key": "device/old-random-id/joined", "value": {"kind": "mac"}},
+        ],
+    }))
+    .unwrap();
+    let own = kept.own_id().expect("its key is kept");
+    assert!(kept.root.is_none(), "a first computer named the old way");
     kept.known.push(Known {
         device: "old-mac-id".into(),
         id: "intro-1".into(),
@@ -589,8 +598,9 @@ fn a_phone_file_from_before_takes_the_new_first_computer_with_no_new_pairing() {
         &mut |body, _| answered_by(&studio, &clock, &paired.id, NOW, body),
     )
     .unwrap();
-    assert!(kept.root.as_ref().is_some_and(hushall::Root::whole));
+    assert!(kept.root.is_some());
     assert!(kept.is_member(), "admitted, no new pairing");
+    assert_eq!(kept.own_id(), Some(own), "the same device");
     assert!(
         kept.known.is_empty(),
         "introductions by old ids are dropped"
@@ -728,7 +738,7 @@ fn a_phone_paired_with_a_computer_that_is_not_first_is_no_member_and_writes_noth
     .unwrap();
     let own = kept.own_id().unwrap();
     assert!(!kept.is_member() && !kept.leaving());
-    assert!(kept.root.as_ref().is_some_and(hushall::Root::whole));
+    assert!(kept.root.is_some());
     let on_air = read(&home.air).unwrap();
     assert!(!on_air.was_admitted(&own), "Air admits no one");
     assert!(

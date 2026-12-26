@@ -394,8 +394,8 @@ pub enum Ended {
     /// removed, or belongs to a group this computer was in before. Its sets
     /// end with it.
     WithMaker(DeviceId),
-    /// Its id is from before sets named their maker: its person makes it
-    /// again.
+    /// It is from an older build, which named it another way or kept its
+    /// records in a group that build knew: its person makes it again.
     Old,
 }
 
@@ -430,8 +430,18 @@ pub struct Removed {
 /// of, and of `here`, the sets this computer kept keys for
 /// ([`Sidecar::bound_sets`]), those whose every record is gone.
 pub fn removed(household: &Household, here: &BTreeSet<String>) -> Vec<Removed> {
-    let ids: BTreeSet<&str> = set_ids(household)
-        .into_iter()
+    let known = set_ids(household);
+    // Its maker is heard and says nothing of it: its records went with those
+    // of a build from before, and no one brings them back.
+    let forgotten = |id: &str| {
+        !known.contains(id)
+            && creator(id)
+                .and_then(|maker| household.device(&maker))
+                .is_some_and(|maker| maker.name.is_some())
+    };
+    let ids: BTreeSet<&str> = known
+        .iter()
+        .copied()
         .chain(here.iter().map(String::as_str))
         .collect();
     ids.into_iter()
@@ -439,8 +449,20 @@ pub fn removed(household: &Household, here: &BTreeSet<String>) -> Vec<Removed> {
             Some(Removed {
                 id: id.to_owned(),
                 name: name_of(household, id),
-                how: ended(household, id)?,
+                how: ended(household, id).or_else(|| forgotten(id).then_some(Ended::Old))?,
             })
+        })
+        .collect()
+}
+
+/// The sets this computer kept keys for (`here`), on a computer that is in
+/// no group and joined none: each belongs to a group it was in before.
+pub fn left_behind(here: &BTreeSet<String>) -> Vec<Removed> {
+    here.iter()
+        .map(|id| Removed {
+            id: id.clone(),
+            name: None,
+            how: creator(id).map_or(Ended::Old, Ended::WithMaker),
         })
         .collect()
 }
@@ -542,12 +564,6 @@ pub fn sets(household: &Household) -> Vec<KeySet> {
         .collect();
     sets.sort_by(|a, b| (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id)));
     sets
-}
-
-/// Whether set `id` ended for good. A computer stops using its keys at
-/// once; it deletes them only when its person says so.
-pub fn is_removed(household: &Household, id: &str) -> bool {
-    ended(household, id).is_some()
 }
 
 /// The choice for the room under `key` that counts for computer `asker`'s

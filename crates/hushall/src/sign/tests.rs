@@ -31,8 +31,8 @@ fn the_signing_input_and_signature_match_their_fixed_vectors() {
         at.by.clone(),
         hushall_auth::RecordKey::from_seed(&unhex(SEED)).unwrap(),
     );
-    // The household: here the signer is its first device.
-    let house = signer.public();
+    // Any 32 bytes are a household's id here: the vector was made with these.
+    let house = HouseholdId::of_bytes(*signer.public().as_bytes());
     let input = signing_input("hushall test record v1", &house, &key, &value, &at);
     assert_eq!(
         input,
@@ -70,7 +70,7 @@ fn the_signing_input_and_signature_match_their_fixed_vectors() {
         signing_input("hushall test record v1", &house, &key, &value, &at)
     };
     assert_ne!(signing_input("other", &house, &key, &value, &at), input);
-    let elsewhere = PublicKey::from_bytes(&[7; 32]).unwrap();
+    let elsewhere = HouseholdId::of_bytes([7; 32]);
     assert_ne!(
         signing_input("hushall test record v1", &elsewhere, &key, &value, &at),
         input

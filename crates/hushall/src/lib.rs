@@ -6,6 +6,8 @@
 //! - [`Household`]: the record every device keeps a full copy of, and the
 //!   one rule of who belongs: the first computer, plus every device it
 //!   admitted that it did not remove and that did not leave.
+//! - [`Root`]: which computer is the first, and the one key that may name
+//!   another: the recovery code its person keeps.
 //! - [`Signer`], [`Trust`]: every record is signed by the device that wrote
 //!   it; a device's id is its key, so the signature checks against the id.
 //! - [`Hlc`] and [`Stamp`]: the hybrid clock that orders edits.
@@ -30,6 +32,7 @@ mod lease;
 mod member;
 #[cfg(any(test, feature = "sim"))]
 mod rng;
+mod root;
 pub mod run;
 mod sign;
 mod stamp;
@@ -53,14 +56,15 @@ pub use household::{
     MAX_LEDGER_RECORDS, MAX_LEDGER_VALUE_BYTES, MAX_MEMBERS, MAX_NAME_CHARS, MAX_OTHER_PER_WRITER,
     MAX_PER_HEAVY_WRITER, MAX_PER_WRITER, MAX_RECORDS, MAX_VALUE_BYTES,
 };
-pub use hushall_auth::RecordKey;
+pub use hushall_auth::{key_of_code, recovery_code, CodeError, RecordKey, CODE_GROUP};
 pub use id::{DeviceId, IdError, Thing, MAX_ID_CHARS, MAX_THING_CHARS};
 pub use lease::{takeover_after, Ended, Lease, LeaseState};
 pub use member::{
     ExchangeError, Exchanged, Member, Offer, Peer, EXCHANGE_PATH, MAX_AHEAD_MS, MAX_MESSAGE_BYTES,
     MAX_PAGE_BYTES, MAX_PAGE_RECORDS, MAX_PEER_BYTES,
 };
-pub use sign::{signing_input, PublicKey, Root, Signer, Trust};
+pub use root::{BadRoot, HouseholdId, Learned, NotMoved, Root, MAX_MOVES, MAX_ROOT_BYTES};
+pub use sign::{signing_input, PublicKey, Signer, Trust};
 pub use stamp::{Hlc, Stamp};
 pub use store::Store;
 pub use transport::{Transport, TransportError};

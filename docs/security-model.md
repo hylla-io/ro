@@ -1364,33 +1364,77 @@ an introduction), and a 401 comes before any state is touched.
   (`sync.sqlite`, meta `household_key`), a phone in its private `household.json`,
   beside the link secret; the seed is never sent or logged, is held in `Zeroizing`, and
   its `Debug` shows only the public half. The signature covers a length-prefixed
-  encoding of a fixed label (`ro-sync household record v1`), the household's id (the
-  first device's public key), the key, the value as canonical JSON (members sorted by
+  encoding of a fixed label (`ro-sync household record v1`), the household's id (a hash
+  of the computer that founded it and of its owner's public key), the key, the value as canonical JSON (members sorted by
   bytes), and the whole stamp, writer included, so a record signed in one group counts
   for nothing in another. Fixed vectors pin the encoding
   (`crates/hushall/src/sign/tests.rs`). A record without a signature, with a wrong one,
   or signed by any key but its writer's own (its id) is not kept. A value holding a
   number that is not a whole number is refused when written and when merged; ro writes
-  none. Household rows from builds before a device's id was its key are dropped once, when a
-  computer opens its sync file (no conversion); each device writes its own records again,
-  and the first computer admits each device linked to it again at that device's next
-  call, with no new pairing.
+  none. Household rows from builds before a group had a recovery code are dropped once,
+  when a computer opens its sync file (no conversion). The first computer founds its group
+  anew, with a code, and admits each device linked to it again at that device's next call,
+  with no new pairing; each device writes its own records again. A computer that joined
+  another stays joined. Choices kept only in those rows (key sets, and which room uses
+  which) are made again; keys stay in the Keychain and are offered for deletion.
 - *One rule decides who belongs.* A device's household id is its record key (the
   public half, URL-safe base64), so a signature checks against the id itself, and the
-  household's id is its first computer's id. Only the first computer writes who belongs:
+  household's id is a hash of the computer that founded it and of its owner's public key,
+  so no device can claim another group's. Only the first computer writes who belongs:
   it admits a device (`device/<id>/joined` = `{kind}`) and removes it
   (`device/<id>/removed`); a device may leave by writing that same key about itself. Who
   stands is the first computer and every device it admitted that was not removed and did
   not leave. That is a pure function of the records a copy holds: nothing any other
   device signs, in any order, at any stamp, copied or regrouped, changes it, but for a
   device's own leave. Removing and leaving are for good: a device comes back only when
-  its person links it again, under a new key, as a new device. The first computer is
-  never removed and does not leave. At most 256 devices are ever admitted to one group;
+  its person links it again, under a new key, as a new device. (After the first computer
+  changed, its person may keep a device the one before it removed; a device that left by
+  itself stays out.) The first computer is never removed and does not leave. At most 256 devices are ever admitted to one group;
   past that the first computer says "This group has had 256 devices. Start over to make
   room." A generated property test (300 worlds by default, 30,000 in a release run)
   checks the rule against liars that hold one to three keys that stand and any number
   from outside. It also checks that nothing they write changes what an honest computer
   computes for its own choices, sets, rooms or consent.
+- *The recovery code says which computer is first.* A group has one owner: an Ed25519 key
+  whose 32-byte seed is the recovery code (56 letters and digits in groups of four, with a
+  checksum of 24 bits, so a slip is told from a wrong code). The founding computer is first
+  until a *move* names another: the group's id, who is first, the owner key from then on
+  and a number, signed by the owner key of now. The founding pair and the chain of moves
+  are one object (`hushall::Root`, at most 64 changes of the code, about 16 KiB) that
+  proves itself, so it does not matter who passes it on, and no device but the holder of
+  the code can add to it. It travels first in every exchange. Of two chains, a change of
+  the code beats a move that keeps the code; of two moves under one code the higher number
+  wins, then the smaller hash. So the outcome does not depend on order, and a thief with
+  an old code cannot undo a new one. One case has no winner: the same code used twice to
+  make two different new codes. Then each device keeps the one it heard first, and the two
+  sides refuse each other; Start over is the way out.
+  After a move only what the new first computer writes about who belongs counts. It signs
+  an admission for each device its person ticked and a removal for the others and for the
+  old first computer. Nothing the old one signs changes anything on a device that has the
+  move, whatever its stamps say. `crates/hushall/src/household/tests/moved.rs` checks
+  this in generated worlds (300 by default, 30,000 in a release run) with stolen first
+  computers, thieves with an old code, forged and foreign chains, and copies that merge in
+  any order and restart.
+- *Where the code is.* The first computer makes it when it links its first device, and
+  keeps the seed in the login Keychain until its person presses "I saved it"; then the
+  entry is deleted, and no copy is left. If the Keychain refuses, no group is made, or the
+  code still shows. It is never in the sync file, a log or a message. A code typed to make
+  a computer first, or to make a new code, is held in memory for that act. "Make a new
+  code" hands the group to a new key at once on the first computer, and on every other
+  device when it hears of it.
+- *After the first computer changed, nobody links again.* A kept device holds a link to the
+  old first computer only. It keeps where each computer of the group said it listens
+  (`device/<id>/listen`, tailnet addresses and a MagicDNS name), and asks them who is
+  first: when its own computer does not answer, when it heard of a move, and every ten
+  minutes. That question (`POST /v1/household/first`, at most 4 KiB) carries no link's
+  signature. It is signed with the asker's record key over the group's id, both devices, a
+  fresh X25519 half, the time and a nonce, is refused when it is older than the usual
+  window or seen before, and the answer is signed over that nonce. When the answering
+  computer is the first one and its person kept the asker, the two make a new link secret
+  from both halves (HKDF-SHA256 over the whole exchange). No secret the old first computer
+  ever made or saw is used. A stranger that knows a group's id learns who is first, and
+  nothing else. A device that is paired with a computer that is no longer the first sends it no
+  more history, tabs or rooms from the moment it knows.
 - *Every record has one writer.* Every record names in its key the one device that may
   write it, or it is the first computer's. The first computer may also remove what
   another device made; no other device can write or change it.
@@ -1427,7 +1471,8 @@ an introduction), and a 401 comes before any state is touched.
   computer's list: the first computer admits what it links, and no record names a link it
   does not hold. So the first computer cannot cut that link; only the computer that holds
   it can. A device learns the first computer and its key in the reply to its first
-  exchange and refuses a reply that names another; a phone says "This phone's computer
+  exchange. After that only a move signed with the recovery code's key changes who is
+  first; a reply from another group is refused, and a phone says "This phone's computer
   changed its group. Pair again."
 - *Joining from a first computer.* A first computer with at least one admitted device
   that joins another computer by a link ends its own group. The back end refuses to ask
@@ -1576,17 +1621,34 @@ an introduction), and a 401 comes before any state is touched.
   "Could not sync with my-mac." and changes nothing it keeps, shows or offers. *Known limit:* when the first computer started over, or stopped listening
   because no device is linked to it any more, no such word comes; the row says so and
   Start over is the way out.
-- *What a stolen device can do, and how to recover.* A stolen phone or other computer
-  can read what it synced and change its own records (its name, its own choices, the sets
-  it made), until the first computer removes it; it cannot change where another computer's
-  work goes or which keys it uses; it cannot add, remove or relabel anyone, cannot take another
-  device's place, and cannot keep a removed device in the group. Remove it on the first
-  computer: every device stops syncing with it at its next exchange. A stolen first
-  computer can add and remove devices, and nothing on the others can remove it: use Start
-  over on a computer you still have, which becomes the first computer of a new group, and
-  link your other devices to it again. A record stamped far in the future waits until its
-  time; a record stamped in the past is taken like any other, since order of arrival
-  decides nothing.
+- *What a stolen device can do, and how to recover.*
+  - *A stolen phone, or a computer that is not the first,* can read what it synced and
+    change its own records (its name, its own choices, the sets it made), until the first
+    computer removes it. It cannot change where another computer's work goes or which keys
+    it uses, add, remove or relabel anyone, take another device's place, keep a removed
+    device in the group, or become the first computer: it does not hold the code. Remove
+    it on the first computer: every device stops syncing with it at its next exchange.
+  - *A stolen first computer whose person saved the code* can read what it synced, add
+    devices of its own and remove yours, on every device that has not heard of a move. It
+    cannot make another code or move the group. On a computer you still have, use "Make
+    this the first computer" with the code, and tick the devices that stay. From then on
+    nothing the stolen one signs counts on any device that has the move.
+  - *A stolen first computer whose person never pressed "I saved it"* still holds the code
+    in its login Keychain. Someone who can unlock that Mac's Keychain can read it, and so
+    move the group or make a new code first. If you did write the code down, use it as
+    above and then make a new one at once. If not, use Start over.
+  - *A lost code* changes nothing while you have the first computer, except that it cannot
+    make a new code either. Whoever finds the code can do nothing with it alone: it works
+    only on a computer in your group. With a computer of your group and the code they can
+    take the group: make a new code when someone may have seen yours. Without the code and
+    without the first computer, use Start over on a computer you still have, and link your
+    other devices to it again.
+  - *How a move spreads.* A device knows of it once it talked to any device that does. Until
+    then a stolen first computer that is on can still sync with that device as before. A
+    device that is off, or that can reach only the stolen computer, hears of it later.
+    What the stolen computer synced before stays on it.
+  A record stamped far in the future waits until its time; a record stamped in the past is
+  taken like any other, since order of arrival decides nothing.
 - *Start over.* On any computer, Settings › Your devices › Start over makes a new group
   with only that computer, as its first computer: a new record key (so a new id and a new
   household id), made in the same SQLite transaction that drops its household records,
@@ -1595,7 +1657,7 @@ an introduction), and a 401 comes before any state is touched.
   computer answers no household request (the caller gets `503 {"error":"busy"}` and
   tries again at its next round) and makes none. Rooms and history stay; a computer that
   followed another's rooms keeps what it showed as its own. On a phone, unpairing leaves.
-  This is the answer to a lost or stolen first computer.
+  This is the answer to a lost first computer when the recovery code is lost too.
 - *Bounds.* A reply carries at most 4096 records and 4 MiB of data records, oldest first,
   and the rest follow in the next exchange. Who belongs (every admission, removal and
   leave: at most 1,025 records and about 600 KiB) goes first and whole when the other
@@ -1629,7 +1691,7 @@ an introduction), and a 401 comes before any state is touched.
   passes a bound silently: an edit past it is refused at the edit, with a plain reason
   ("This computer keeps as many agent work choices as it may. The change was not saved."),
   and nothing kept that says something is let go for it. A copy holds at most 17 × 1.5 MiB + 240 × 160 KiB + who belongs, about
-  63.6 MiB; a phone reads a household file of up to about 66.2 MiB: that, what it knows of
+  63.6 MiB; a phone reads a household file of up to about 67 MiB: that, what it knows of
   its computer, an introduction for every device, and a MiB to spare. A test fills the file
   at every bound. Membership is a function of the records a copy
   keeps: a copy loaded again from its file reads the same. A record counts as seen only
@@ -1681,7 +1743,7 @@ an introduction), and a 401 comes before any state is touched.
 - *Older builds.* A computer or phone that sends no record key, or names itself by an
   id that is not its key, gets a signed `426 {"error":"update"}` and nothing is kept; a
   computer joins, and a phone talks household with, only a computer whose hello offers
-  `household`, `household-signed` and `household-first`.
+  `household`, `household-signed`, `household-first` and `household-owner`.
 
 ## Inherited engine properties and non-guarantees
 

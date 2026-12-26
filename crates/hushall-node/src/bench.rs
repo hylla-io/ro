@@ -24,7 +24,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hushall::{DeviceId, PublicKey, RecordKey, Root, Transport};
+use hushall::{recovery_code, DeviceId, PublicKey, RecordKey, Root, Transport};
 use hushall_http::{HttpTransport, PeerRule};
 use serde_json::{json, Value};
 
@@ -149,12 +149,14 @@ pub trait Machines {
 pub struct Bench<'a> {
     m: &'a mut dyn Machines,
     ids: BTreeMap<String, String>,
+    /// The groups' recovery code: only the bench holds it, as a person does.
+    code: RecordKey,
 }
 
 type Scenario = fn(&mut Bench<'_>) -> Result<(), String>;
 
 /// The scenarios, in order: each starts from where the one before left.
-pub const SCENARIOS: [(&str, Scenario); 10] = [
+pub const SCENARIOS: [(&str, Scenario); 11] = [
     ("join and converge: the first computer admits each device", join),
     (
         "the runner sleeps and the asker starts the run on the next computer",
@@ -189,7 +191,11 @@ pub const SCENARIOS: [(&str, Scenario); 10] = [
         device_leaves,
     ),
     (
-        "the first computer is lost: another computer starts over and a new phone joins it",
+        "the first computer is stolen: the code moves the group",
+        code_moves_the_group,
+    ),
+    (
+        "no code: a computer starts over and a new phone joins it",
         start_over,
     ),
 ];
@@ -201,6 +207,7 @@ pub fn run(machines: &mut dyn Machines, say: &mut dyn FnMut(&str)) -> Result<(),
     let mut b = Bench {
         m: machines,
         ids: BTreeMap::new(),
+        code: RecordKey::generate().map_err(|e| e.to_string())?,
     };
     for spec in &NODES {
         b.m.start(spec)?;
@@ -272,14 +279,10 @@ impl Bench<'_> {
         Ok(id)
     }
 
-    /// The root that names `node` the first computer.
+    /// The root of a group that `node` founds, under the bench's code.
     fn root_of(&self, node: &str) -> Result<Value, String> {
-        let key = DeviceId::new(self.id(node))
-            .ok()
-            .and_then(|id| id.key())
-            .ok_or_else(|| format!("{node} has no key yet"))?;
-        let root = Root::of(key);
-        check(root.whole(), || "a root whose id is not its key".into())?;
+        let first = DeviceId::new(self.id(node)).map_err(|e| e.to_string())?;
+        let root = Root::found(first, PublicKey::of(&self.code));
         serde_json::to_value(root).map_err(|e| e.to_string())
     }
 
@@ -1051,13 +1054,90 @@ fn device_leaves(b: &mut Bench<'_>) -> Result<(), String> {
     settled(b, &["studio", "air", "late", "fast"], 3)
 }
 
+/// Studio is stolen, and awake in the wrong hands. Air's person types the
+/// code there and keeps Late alone.
+fn code_moves_the_group(b: &mut Bench<'_>) -> Result<(), String> {
+    let (studio, air) = (b.id("studio"), b.id("air"));
+    let (late, fast) = (b.id("late"), b.id("fast"));
+    let code = recovery_code(&b.code);
+    let wrong = recovery_code(&RecordKey::generate().map_err(|e| e.to_string())?);
+    let asked = |code: &str| json!({ "code": code, "keep": [late], "out": [studio, fast] });
+    let before = b.membership("air")?;
+    let refused = b.control("air", "/control/become-first", &asked(&wrong));
+    check(refused.is_err(), || {
+        format!("a wrong code moved it: {refused:?}")
+    })?;
+    check(b.membership("air")? == before, || {
+        "a wrong code changed who belongs".into()
+    })?;
+    b.control("air", "/control/become-first", &asked(&code))?;
+    // Late hears it from Air, or from anyone who did, and links again with
+    // nobody: the secret it shares with Air still counts.
+    let mut both = vec![air.clone(), late.clone()];
+    both.sort();
+    let keep_to = |b: &mut Bench<'_>| {
+        for node in ["air", "late"] {
+            until(
+                &format!("{node} has Air first, with Late alone"),
+                Duration::from_secs(15),
+                || {
+                    let state = b.state(node)?;
+                    Ok((state["first"] == air && listed(&state) == both).then_some(()))
+                },
+            )?;
+        }
+        Ok::<(), String>(())
+    };
+    keep_to(b)?;
+    // Studio still thinks it is first: it admits a ghost, removes Late and
+    // Air, and sends that to both. Neither takes anything.
+    let ghost = fresh_id()?;
+    let joined = json!({ "kind": "mac" });
+    let far = 3 * TEN_MINUTES_MS;
+    let lies = json!([
+        { "key": format!("device/{ghost}/joined"), "value": joined, "by": studio },
+        { "key": format!("device/{studio}/joined"), "value": joined, "by": studio, "shift_ms": 60_000 },
+        { "key": format!("device/{late}/removed"), "value": true, "by": studio, "shift_ms": -far },
+        { "key": format!("device/{air}/removed"), "value": true, "by": studio },
+    ]);
+    for peer in [&air, &late] {
+        let sent = b.control(
+            "studio",
+            "/control/lie",
+            &json!({ "peer": peer, "records": lies }),
+        );
+        check(sent.is_err(), || format!("Studio was heard: {sent:?}"))?;
+    }
+    for (node, peer) in [
+        ("studio", &air),
+        ("studio", &late),
+        ("fast", &air),
+        ("fast", &late),
+    ] {
+        let exchange = b.control(node, "/control/exchange", &json!({ "peer": peer }));
+        check(exchange.is_err(), || {
+            format!("{node}, out of the group, still exchanged: {exchange:?}")
+        })?;
+    }
+    // Air writes as the first computer, and both hold the same.
+    b.edit("air", "bench/mark", json!(4))?;
+    let what = "Air's mark reaches Late";
+    until(what, Duration::from_secs(15), || {
+        converged(b, &["air", "late"])
+    })?;
+    keep_to(b)
+}
+
 fn start_over(b: &mut Bench<'_>) -> Result<(), String> {
-    // Studio, the first computer, is lost for good.
     b.m.offline("studio")?;
-    let (old_air, studio) = (b.id("air"), b.id("studio"));
+    let old_air = b.id("air");
     // Air starts over: a new key, so a new id; it is the first computer of
     // a new group, empty but for itself.
-    let answer = b.control("air", "/control/start-over", &json!({}))?;
+    let answer = b.control(
+        "air",
+        "/control/start-over",
+        &json!({ "owner": PublicKey::of(&b.code) }),
+    )?;
     let air = b.learn("air")?;
     check(answer["id"] == air && air != old_air, || {
         format!(
@@ -1121,26 +1201,27 @@ fn start_over(b: &mut Bench<'_>) -> Result<(), String> {
         })?;
     }
     // A device of the old group (Late) and the new Air are linked and
-    // exchange both ways: neither group takes the other's records.
+    // exchange both ways: each refuses the other group.
     b.link("air", "late")?;
     b.show("air", "late")?;
     b.show("late", "air")?;
-    let to_late = b.control("air", "/control/exchange", &json!({ "peer": b.id("late") }))?;
-    let to_air = b.control("late", "/control/exchange", &json!({ "peer": air }))?;
-    check(to_late["kept"] == 0 && to_air["kept"] == 0, || {
-        format!("kept across groups: Air {to_late}, Late {to_air}")
-    })?;
+    for (node, peer) in [("air", b.id("late")), ("late", air.clone())] {
+        let exchange = b.control(node, "/control/exchange", &json!({ "peer": peer }));
+        check(
+            exchange
+                .as_ref()
+                .is_err_and(|why| why.contains("another household")),
+            || format!("{node} exchanged across groups: {exchange:?}"),
+        )?;
+    }
     let air_state = b.state("air")?;
     check(
         air_state["digest"] == digest.as_str() && listed(&air_state) == both,
         || format!("Air's group changed: {:?}", listed(&air_state)),
     )?;
-    check(air_state["refused"].as_u64() > Some(0), || {
-        "Air refused nothing of the old group".into()
-    })?;
     let late_state = b.state("late")?;
     check(
-        late_state["first"] == studio
+        late_state["first"] == old_air
             && !listed(&late_state).contains(&air)
             && !listed(&late_state).contains(&pad),
         || format!("Late took the new group: {:?}", listed(&late_state)),

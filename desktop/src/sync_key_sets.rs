@@ -464,6 +464,22 @@ fn status_of(sidecar: &Sidecar, me: &Me, vault: &dyn SetVault) -> KeySetsStatus 
     }
 }
 
+/// Every set that ended for good, of the household's and of `here`, the ones
+/// this computer noted keys for.
+fn ended_sets(
+    sidecar: &Sidecar,
+    household: &Household,
+    here: &BTreeSet<String>,
+) -> Vec<key_sets::Removed> {
+    let in_no_group =
+        household.first().is_none() && sidecar.kept_links().is_ok_and(|links| links.is_empty());
+    if in_no_group {
+        key_sets::left_behind(here)
+    } else {
+        key_sets::removed(household, here)
+    }
+}
+
 /// The removed sets whose keys are still stored here: those another
 /// computer removed, those whose maker is not in this household (it is gone,
 /// or this computer started over or left), and one removed here whose
@@ -476,7 +492,7 @@ fn removed_here(
     vault: &dyn SetVault,
 ) -> Vec<RemovedKeySet> {
     let here = sidecar.bound_sets().unwrap_or_default();
-    key_sets::removed(household, &here)
+    ended_sets(sidecar, household, &here)
         .into_iter()
         // Every key stored here is noted, but for one of an old set: the vault
         // is not asked about each set another computer made and removed.
@@ -593,7 +609,11 @@ fn delete_removed_keys(
     id: &str,
 ) -> Result<(), KeySetFault> {
     let household = Household::load(sidecar).map_err(|_| KeySetFault::Failed)?;
-    if !key_sets::is_removed(&household, id) {
+    let here = BTreeSet::from([id.to_owned()]);
+    if !ended_sets(sidecar, &household, &here)
+        .iter()
+        .any(|set| set.id == id)
+    {
         return Err(KeySetFault::Failed);
     }
     if !drop_keys(vault, id) {

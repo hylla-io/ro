@@ -7,6 +7,7 @@ import type {
   Command,
   DeleteWarning,
   HistoryEntry,
+  GroupMoved,
   HouseholdDevice,
   ItemView,
   LibraryCommand,
@@ -48,6 +49,8 @@ export type MockOptions = {
   household?: HouseholdDevice[];
   /** The paired Mac is now in another group, as native says it. */
   groupChanged?: boolean;
+  /** Another computer is the group's first one now, as native says it. */
+  moved?: GroupMoved;
   empty?: boolean;
   /** Milliseconds a navigation stays loading; 0 settles at once. */
   loadMs?: number;
@@ -382,6 +385,7 @@ export function createMockTransport(options: MockOptions = {}): MockTransport {
           macName: "MacBook Pro",
           ...(options.household ? { household: options.household } : {}),
           ...(options.groupChanged ? { groupChanged: true } : {}),
+          ...(options.moved ? { moved: options.moved } : {}),
         }
       : { paired: false, enabled: false },
     settings: {

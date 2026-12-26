@@ -86,7 +86,7 @@ pub(crate) fn this_computer_name(sidecar: &Sidecar) -> String {
 }
 
 /// Has the hub listen, or stop, now rather than at its next scan.
-fn rescan() {
+pub(crate) fn rescan() {
     #[cfg(target_os = "macos")]
     ro_sync::server::rescan_now();
 }
@@ -222,6 +222,15 @@ pub(crate) struct SyncStatus {
     pub(crate) gone: Vec<sync_household::SyncGone>,
     /// Whole minutes this computer's clock is off by, when more than two.
     pub(crate) clock_off_minutes: Option<u32>,
+    /// This computer is first, other devices are in its group, and it still
+    /// holds the recovery code: its person has not said they saved it.
+    pub(crate) code_unsaved: bool,
+    /// This computer can become its group's first one, with the code: it is
+    /// a Mac, in a group whose first computer is another.
+    pub(crate) may_be_first: bool,
+    /// Another computer is first now and did not keep this one; None while
+    /// this computer belongs.
+    pub(crate) out: Option<sync_first::SyncOut>,
 }
 
 impl SyncStatus {
@@ -249,6 +258,9 @@ impl SyncStatus {
             group_full: false,
             gone: Vec::new(),
             clock_off_minutes: None,
+            code_unsaved: false,
+            may_be_first: false,
+            out: None,
         }
     }
 }
@@ -359,6 +371,9 @@ fn view(
         group_full: false,
         gone: Vec::new(),
         clock_off_minutes: None,
+        code_unsaved: false,
+        may_be_first: false,
+        out: None,
     }
 }
 
@@ -376,6 +391,14 @@ fn status_now() -> SyncStatus {
         .map(|device| device.id.clone())
         .collect();
     let household = sync_household::view(&sidecar, &linked);
+    let out = sync_first::out(&sidecar);
+    let leaving = sync_household::leaving(&sidecar);
+    let alone = linked.is_empty() && household.others.is_empty();
+    let root = sidecar.household_root().ok().flatten();
+    let grouped = root.is_some();
+    // Alone, a code matters once there is one its person chose to have: made
+    // anew, or by a computer that took the group over and kept nobody.
+    let moved = root.is_some_and(|root| root.moved());
     let mut known = Known::read(&sidecar);
     // A computer that joined says its own name and kind.
     for (id, (name, kind)) in &household.computers {
@@ -394,7 +417,12 @@ fn status_now() -> SyncStatus {
         others: household.others,
         first: household.first,
         first_name: household.first_name,
-        leaving: sync_household::leaving(&sidecar),
+        code_unsaved: household.first
+            && (!alone || moved)
+            && ro_sync::household::first::unsaved(&sidecar).unwrap_or(false),
+        may_be_first: cfg!(target_os = "macos") && !household.first && grouped && !leaving,
+        out,
+        leaving,
         group_full: household.group_full,
         gone: sync_household::gone(&sidecar),
         clock_off_minutes: household.clock_off_minutes,
@@ -599,7 +627,11 @@ fn start_link(name: &str) -> SyncLinkStart {
         Ok(false) => return refused(SyncLinkRefusal::SyncOff),
         Err(_) => return refused(SyncLinkRefusal::Failed),
     }
-    // Devices are added on the first computer only: it admits each.
+    // Devices are added on the first computer only: it admits each. The
+    // first one a computer adds founds its group, with its recovery code.
+    if !sync_first::found(&sidecar) {
+        return refused(SyncLinkRefusal::Failed);
+    }
     if let Ok(household) = ro_sync::household::read(&sidecar) {
         let own = sidecar
             .member_id()

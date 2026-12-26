@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use zeroize::Zeroize;
 
+use super::relink::{self, AskSender, Places};
 use super::{clock_secs, library, opened, retrust};
 use crate::client::{Connection, PairingLink, SyncError};
 use crate::wire::{self, HouseholdResponse, HOUSEHOLD_PATH};
@@ -49,14 +50,37 @@ pub struct PhoneHousehold {
     /// made at its first exchange. It stays in this file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<Seed>,
-    /// The household's first computer, as the computer it is paired with
-    /// says it in each answer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Who is the household's first computer: learned once from the computer
+    /// this phone was paired with, then as its owner's key moved it. One a
+    /// build from before wrote reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "root_or_none"
+    )]
     pub root: Option<Root>,
+    /// Where the group's computers were last known to listen
+    /// ([`super::relink`]).
+    #[serde(default, skip_serializing_if = "no_places")]
+    pub places: Places,
+    /// This phone was a member of the group once. A phone linked only to a
+    /// computer that is not the first never was: who is first does not
+    /// change where it syncs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
     /// What the computer it is paired with was last known to keep, so the
     /// next offer starts from there. Absent before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<hushall::Peer>,
+}
+
+fn root_or_none<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Root>, D::Error> {
+    let value = Option::<Value>::deserialize(from)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+}
+
+fn no_places(places: &Places) -> bool {
+    places.0.is_empty()
 }
 
 /// A record key's seed as a file keeps it: base64, wiped from memory when
@@ -87,11 +111,20 @@ impl std::fmt::Debug for Seed {
 /// Bytes one [`Known`] takes in the phone's file at most: three ids and a
 /// secret, none with a character JSON escapes, a time and the field names.
 pub const MAX_KNOWN_BYTES: usize = 3 * hushall::MAX_ID_CHARS + wire::MAX_SEALED_CHARS + 96;
+/// Bytes one computer's place takes in the phone's file at most: its id,
+/// the texts it says (each a tailnet address or a name of at most 253
+/// characters), its name (a character takes 12 at most, as JSON escapes one)
+/// and the field names.
+pub const MAX_PLACE_BYTES: usize =
+    hushall::MAX_ID_CHARS + relink::MAX_LISTEN * 256 + hushall::MAX_NAME_CHARS * 12 + 64;
 /// Bytes a [`PhoneHousehold`] takes as JSON at most: every record a copy
 /// keeps and the comma after each, what it knows of its computer, one
 /// introduction for each device that may stand, and for all the rest (two
-/// ids, a key, a seed, an offset and the field names) one KiB.
+/// ids, a key, a seed, an offset and the field names) one KiB; who is first;
+/// and for each member the places it listens at and its name.
 pub const MAX_PHONE_BYTES: usize = hushall::MAX_HOUSEHOLD_BYTES
+    + hushall::MAX_ROOT_BYTES
+    + hushall::MAX_MEMBERS * MAX_PLACE_BYTES
     + hushall::MAX_RECORDS
     + hushall::MAX_PEER_BYTES
     + hushall::MAX_MEMBERS * (MAX_KNOWN_BYTES + 1)
@@ -175,7 +208,7 @@ impl PhoneHousehold {
     fn household_with(&self, signer: Option<Signer>) -> Household {
         let mut household = Household::trusting(Trust {
             label: crate::auth::SCHEME.record_label,
-            root: self.root.clone().filter(Root::whole),
+            root: self.root.clone(),
             signer,
             families: super::key_sets::FAMILIES,
             guarded: super::GUARDED,
@@ -218,8 +251,36 @@ impl PhoneHousehold {
     /// Whether this phone wrote its leave and the computer it is paired with
     /// has not taken it yet.
     pub fn leaving(&self) -> bool {
-        self.own_id()
-            .is_some_and(|own| self.household().is_removed(&own))
+        self.own_id().is_some_and(|own| self.household().left(&own))
+    }
+
+    /// The group has another first computer now, and that one's person did
+    /// not keep this phone: the name that computer shows, when known.
+    pub fn out(&self) -> Option<Option<String>> {
+        let own = self.own_id().filter(|_| self.joined)?;
+        let household = self.household();
+        let root = self.root.as_ref()?;
+        (root.moved() && household.is_removed(&own) && !household.left(&own)).then(|| {
+            household
+                .device(root.first())
+                .and_then(|device| device.shown_name().map(str::to_owned))
+                .or_else(|| self.places.name_of(root.first()))
+        })
+    }
+
+    /// The first computer is not the one this phone is paired with: its
+    /// name, when known, while this phone looks for it.
+    pub fn first_elsewhere(&self) -> Option<Option<String>> {
+        let root = self
+            .root
+            .as_ref()
+            .filter(|root| self.joined && root.moved())?;
+        (self.keeper.as_deref() != Some(root.first().as_str())).then(|| {
+            self.household()
+                .device(root.first())
+                .and_then(|device| device.shown_name().map(str::to_owned))
+                .or_else(|| self.places.name_of(root.first()))
+        })
     }
 
     /// This phone's record key, made once and kept here.
@@ -331,16 +392,14 @@ fn exchange_once(
     clock: &dyn Clock,
     send: &mut super::Sender<'_>,
 ) -> Result<PhoneExchanged, SyncError> {
-    // A file from before a device's id was its key: its first device, its
-    // records, what it knew of its computer and its introductions name old
-    // ids. Dropped, so the first computer named now is taken with no new
-    // pairing. Nothing is converted.
-    if kept.root.as_ref().is_some_and(|root| !root.whole()) {
-        kept.root = None;
+    // A file from before a group had a recovery code: what it kept was
+    // written for a group this build does not read. Dropped, so the group is
+    // learned again from the computer this phone is paired with. Its key
+    // stays, so it is the same device. Nothing is converted.
+    if kept.root.is_none() {
         kept.records.clear();
         kept.known.clear();
         kept.peer = None;
-        kept.keeper = None;
     }
     let signer = Signer::of(kept.key()?);
     let (own, public) = (signer.id().clone(), signer.public());
@@ -377,6 +436,7 @@ fn exchange_once(
             // Turned away. Only the first computer's own signed word says
             // this phone no longer belongs: then what it was introduced to is
             // void. Any other refusal changes nothing here.
+            Err(SyncError::MacFailed(409)) => return Err(SyncError::GroupChanged),
             Err(
                 error @ (SyncError::Unauthorized
                 | SyncError::MacFailed(410)
@@ -398,35 +458,33 @@ fn exchange_once(
     let response: HouseholdResponse = wire::decode(&reply)?;
     response.validate()?;
     let keeper = DeviceId::new(response.member.as_str()).map_err(|_| SyncError::Protocol)?;
-    // A first device whose id is not its key comes from a build before.
-    if response.root.as_ref().is_some_and(|root| !root.whole()) {
-        return Err(SyncError::Protocol);
-    }
     // The answer proves the member it names; a build from before gives no
     // proof, and nothing it says is taken until it is updated.
     if !super::proven(&keeper, &response, &nonce, &own, link.secret()) {
         return Err(SyncError::MacFailed(426));
     }
-    // The household's first device as the computer it is paired with names
-    // it, over the link its person allowed: learned once. A computer that
-    // names another one later is not taken: the phone must pair again.
-    match (&kept.root, &response.root) {
-        (None, Some(root)) => {
+    // The household as the computer it is paired with names it, over the
+    // link its person allowed: learned once. After that only a move the
+    // owner's key signed changes who is first. A computer in another group is
+    // not taken: the phone must pair again.
+    if kept.root.is_none() {
+        if let Some(root) = &response.charter {
             kept.root = Some(root.clone());
             member = retrust(member, kept.household_signing().trust().clone());
         }
-        (Some(held), Some(root)) if held != root => return Err(SyncError::GroupChanged),
-        _ => {}
     }
     let exchanged = member
         .take_answer(&corrected, &keeper, &offer, &reply)
-        .map_err(|_| SyncError::Protocol)?;
+        .map_err(|error| match error {
+            ExchangeError::Another | ExchangeError::Fork => SyncError::GroupChanged,
+            _ => SyncError::Protocol,
+        })?;
+    kept.root = member.household().trust().root.clone();
     kept.peer = member.peer(&keeper).cloned();
     let household = member.household();
-    kept.records = household
-        .records()
-        .filter_map(|record| serde_json::to_value(record).ok())
-        .collect();
+    kept.records = relink::values(household);
+    kept.places = kept.places.updated(household, &own);
+    kept.joined = kept.joined || household.is_member(&own);
     kept.keeper = Some(keeper.to_string());
     kept.offset_secs = offset;
     // What a removal ended goes: either side, or the computer that made it.
@@ -466,6 +524,60 @@ fn exchange_once(
         kept: exchanged.kept.len(),
         introduced,
     })
+}
+
+/// Looks for the group's first computer from this phone: asks each other
+/// computer it knows a place of until the first one answers
+/// ([`super::relink`]). What it hears is kept in `kept`: who is first, and
+/// whether this phone stays. The new link, when the first computer's person
+/// kept this phone: the caller pairs with it, with nothing for the person to
+/// do. `answered`: the computer it is paired with answered just now, so it
+/// is not asked again.
+pub fn look(
+    kept: &mut PhoneHousehold,
+    answered: bool,
+    clock: &dyn Clock,
+    send: &mut AskSender<'_>,
+) -> Option<PairingLink> {
+    let signer = Signer::of(kept.key.as_ref().and_then(Seed::key)?);
+    let own = signer.id().clone();
+    kept.root.as_ref().filter(|_| kept.joined)?;
+    let called = kept.keeper.clone().filter(|_| answered);
+    for (computer, place) in relink::whom(&kept.household(), &kept.places, called.as_deref()) {
+        let mut household = kept.household_signing();
+        if household.left(&own) {
+            return None;
+        }
+        let Some(heard) = relink::ask(&household, &signer, &computer, &place, clock, send) else {
+            continue;
+        };
+        let root = heard.root.or_else(|| kept.root.clone())?;
+        household.learn(&root, heard.records);
+        kept.places = kept.places.updated(&household, &own);
+        kept.records = relink::values(&household);
+        kept.root = Some(root);
+        // What the old first computer introduced goes with it.
+        kept.known.retain(|known| {
+            DeviceId::new(known.by.as_str()).is_ok_and(|by| household.is_first(&by))
+        });
+        if let Some(link) = heard.link {
+            kept.keeper = Some(computer.to_string());
+            kept.offset_secs = heard.offset_secs;
+            kept.peer = None;
+            return Some(link);
+        }
+        if household.is_first(&computer) {
+            return None;
+        }
+    }
+    None
+}
+
+/// Whether this phone should look for the first computer now, whatever the
+/// time ([`relink::LOOK_EVERY`]): it knows that another computer than the
+/// one it is paired with is first, and is not out.
+pub fn must_look(kept: &PhoneHousehold) -> bool {
+    kept.first_elsewhere().is_some() && kept.out().is_none()
 }
 
 /// Leaves the household from this phone, as its person asked: it writes
@@ -529,6 +641,7 @@ fn request(
     fields.insert("member".into(), json!(own.as_str()));
     fields.insert("key".into(), json!(public));
     fields.insert("nonce".into(), json!(nonce));
+    fields.insert("format".into(), json!(wire::HOUSEHOLD_FORMAT));
     let introduced: Vec<&str> = kept
         .known
         .iter()

@@ -29,7 +29,10 @@ impl Book {
         let first = Signer::of(key);
         let household = Household::trusting(Trust {
             label: crate::auth::SCHEME.record_label,
-            root: Some(Root::of(first.public())),
+            root: Some(Root::found(
+                first.id().clone(),
+                hushall::testkit::public("code"),
+            )),
             signer: None,
             families: crate::household::key_sets::FAMILIES,
             guarded: crate::household::GUARDED,
@@ -83,7 +86,7 @@ impl Book {
             .clone()
             .expect("a book has a root");
         let at = self.hlc.stamp(self.at, signer.id());
-        let record = signer.sign(crate::auth::SCHEME.record_label, &root.key, key, value, at);
+        let record = signer.sign(crate::auth::SCHEME.record_label, root.id(), key, value, at);
         self.household.merge([record]);
         self
     }

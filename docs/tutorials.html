@@ -50,6 +50,7 @@
 <h2>The tutorials</h2>
 <ul>
 <li><a href="#sync-mac-iphone">Set up sync between your Mac and your iPhone</a>: Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.</li>
+<li><a href="#recovery-code">Your recovery code</a>: Save the code that can make another of your Macs the first computer, and use it when your first computer is lost.</li>
 <li><a href="#rooms">Rooms: keep parts of your life apart</a>: A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins.</li>
 <li><a href="#strict-rooms">Strict rooms: what strict turns on and what may break</a>: Make one room strict, such as the room for your bank. Strict turns on three privacy choices, and some sites may not work in it.</li>
 <li><a href="#sign-ins-per-room">Sign-ins per room: two accounts on one site</a>: Give a room its own sign-ins. Then one site can have your own account in one room and your work account in another.</li>
@@ -62,7 +63,7 @@
 <section class="agent-prompt" aria-labelledby="agent-heading">
 <h2 id="agent-heading">Let an agent walk you through it</h2>
 <p>Use an AI assistant you trust. Copy this, and give it to your assistant. It reads our steps and goes one step at a time, and waits for you.</p>
-<pre tabindex="0" aria-label="Prompt for your assistant"><code>Help me with ro, one step at a time. First read https://ro.hylla.io/llms.txt, and use the tutorial it lists for what I want to do. Give me one step, then wait until I say it is done. Tell me the date each step was checked. If my screen looks different from the step, say so and stop; do not guess. Never ask me for a password, a pairing code or a pairing link.</code></pre>
+<pre tabindex="0" aria-label="Prompt for your assistant"><code>Help me with ro, one step at a time. First read https://ro.hylla.io/llms.txt, and use the tutorial it lists for what I want to do. Give me one step, then wait until I say it is done. Tell me the date each step was checked. If my screen looks different from the step, say so and stop; do not guess. Never ask me for a password, a pairing code, a pairing link or a recovery code.</code></pre>
 <p>ro sends your assistant nothing. It knows only what you tell it and what it reads on this site.</p>
 </section>
 
@@ -137,6 +138,43 @@
 <p>If your iPhone says the Mac is not reachable, check that Tailscale is on. In Settings, under General, then VPN and Device Management, the VPN should say Connected. Your Mac must be awake, with ro open and Tailscale on.</p>
 <figure><img src="tutorials/sync-mac-iphone/step-12.png" alt="The screen at the end of step 12: If your iPhone says the Mac is not reachable, check that…" loading="lazy"></figure>
 <p class="muted">Checked on 22 December 2026 against <a href="https://support.apple.com/en-gb/guide/platform-support/sup7e57396ba/26/web/26">Apple Platform Support: VPN settings on iPhone and iPad (no date on the page)</a>.</p>
+</li>
+</ol>
+</section>
+
+<section class="tutorial" aria-labelledby="recovery-code">
+<h2 id="recovery-code">Your recovery code</h2>
+<p>Save the code that can make another of your Macs the first computer, and use it when your first computer is lost.</p>
+<p class="updated">Checked on 25 December 2026. Where: Settings › Your devices, on your Macs. <a href="tutorials/recovery-code.md">The same steps as plain text</a>.</p>
+<p>The video is not on this site yet. When it is, it will be at <code>tutorials/media/recovery-code/video.mp4</code>, with captions.</p>
+<ol class="steps">
+<li>
+<h3>When your devices are linked, one Mac is your first…</h3>
+<p>When your devices are linked, one Mac is your first computer, and only it adds and removes devices. Your recovery code can make another of your Macs the first computer. On your first computer, open Settings, then Your devices, and find Save your recovery code.</p>
+</li>
+<li>
+<h3>Click Show the code</h3>
+<p>Click Show the code. The code is 14 groups of four letters and digits. Write it down, or click Copy and keep it in your password manager. Keep it where only you can read it, and where you can reach it without this Mac.</p>
+</li>
+<li>
+<h3>When the code is safe, click I saved it</h3>
+<p>When the code is safe, click I saved it. ro deletes its own copy, and cannot show you this code again.</p>
+</li>
+<li>
+<h3>If you lose your first computer, or before you give it…</h3>
+<p>If you lose your first computer, or before you give it away, open ro on another Mac in your group. It must be a Mac: an iPhone or iPad cannot be the first computer. In Settings, under Your devices, click Make this the first computer. Type your recovery code; small letters are fine, and you can leave out the spaces.</p>
+</li>
+<li>
+<h3>Click Continue, and ro lists the other devices that this…</h3>
+<p>Click Continue, and ro lists the other devices that this Mac knows in your group. No device is ticked at first, so tick each one that stays, such as my-iphone. A device that you do not tick is out, and so is your old first computer.</p>
+</li>
+<li>
+<h3>Click Make this the first computer, and this Mac takes over</h3>
+<p>Click Make this the first computer, and this Mac takes over. You do not link the devices you kept again: each finds this Mac when it is on and connects. Your other devices learn of the change once they reach a device that knows. What the old computer synced before stays on it, so erase it before you give it away.</p>
+</li>
+<li>
+<h3>If someone may have your code or your old computer, click…</h3>
+<p>If someone may have your code or your old computer, click Make a new code. Save the new code, then click I saved it. The old code stops working on each computer once it hears of the new one. If you lose both your first computer and the code, click Start over, and link your other devices again.</p>
 </li>
 </ol>
 </section>

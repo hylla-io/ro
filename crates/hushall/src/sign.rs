@@ -8,7 +8,7 @@
 //!
 //! The signature covers a fixed encoding of the record ([`signing_input`]),
 //! after a label the application chooses ([`Trust::label`]) and the
-//! household's id (its first computer's key, [`Trust::root`]), so every
+//! household's id ([`crate::Root::id`]), so every
 //! platform signs and checks the same bytes and a record counts in no other
 //! household.
 
@@ -19,7 +19,7 @@ use hushall_auth::{RecordKey, PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{DeviceId, Key, Record, Stamp};
+use crate::{DeviceId, HouseholdId, Key, Record, Root, Stamp};
 
 /// The public half of a device's record key, as it travels: URL-safe
 /// base64 of [`PUBLIC_KEY_BYTES`] bytes.
@@ -27,6 +27,11 @@ use crate::{DeviceId, Key, Record, Stamp};
 pub struct PublicKey([u8; PUBLIC_KEY_BYTES]);
 
 impl PublicKey {
+    /// The public half of `key`.
+    pub fn of(key: &RecordKey) -> Self {
+        Self(key.public())
+    }
+
     /// The key these bytes are; None when they are not [`PUBLIC_KEY_BYTES`].
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         Some(Self(bytes.try_into().ok()?))
@@ -124,12 +129,12 @@ impl Signer {
     }
 
     /// The record `key` = `value` stamped `at`, signed under `label` for
-    /// the household whose first device's key is `household`. The stamp is
+    /// household `household`. The stamp is
     /// the caller's: [`crate::Household::write`] makes the right one.
     pub fn sign(
         &self,
         label: &str,
-        household: &PublicKey,
+        household: &HouseholdId,
         key: Key,
         value: Value,
         at: Stamp,
@@ -155,33 +160,6 @@ impl fmt::Debug for Signer {
     }
 }
 
-/// The household's first computer: the only device that writes who
-/// belongs. Its id is its key, and the household's id. A device learns it
-/// when it joins, over the link the person allowed, and keeps it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Root {
-    /// Its id: its key, as [`DeviceId::of_key`] writes it.
-    pub id: DeviceId,
-    /// Its record key.
-    pub key: PublicKey,
-}
-
-impl Root {
-    /// The first computer that signs with `key`.
-    pub fn of(key: PublicKey) -> Self {
-        Self {
-            id: DeviceId::of_key(&key),
-            key,
-        }
-    }
-
-    /// Whether its id is its key. A root whose id is not (a build from
-    /// before ids were keys) is trusted for nothing.
-    pub fn whole(&self) -> bool {
-        self.id.key() == Some(self.key)
-    }
-}
-
 /// What one device trusts, and how it signs: the application's label, the
 /// household's root, this device's own signer, and the application's rules
 /// for its own keys and things.
@@ -190,8 +168,9 @@ pub struct Trust {
     /// The label every signature starts with: the application's own
     /// (`hushall_auth::Scheme::record_label`).
     pub label: &'static str,
-    /// The household's first computer. None while a device that joined has
-    /// not learned it yet: then it takes no record.
+    /// The household: its founding and its moves, which say who is its
+    /// first computer. None while a device that joined has not learned it
+    /// yet: then it takes no record.
     pub root: Option<Root>,
     /// This device's signer; None for a copy that only reads.
     pub signer: Option<Signer>,
@@ -211,7 +190,7 @@ pub struct Trust {
 
 /// The bytes a statement's signature covers: the label, the word
 /// "statement" and each part, every one after its length (4 bytes,
-/// big-endian). A record's second part is a 32-byte key
+/// big-endian). A record's second part is a 32-byte id
 /// ([`signing_input`]), so no statement is ever a record's bytes.
 fn statement_input(label: &str, parts: &[&[u8]]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -229,7 +208,7 @@ fn statement_input(label: &str, parts: &[&[u8]]) -> Vec<u8> {
 /// The bytes a record's signature covers:
 ///
 /// ```text
-/// part(label) part(household: the first device's key, 32 bytes)
+/// part(label) part(household: its id, 32 bytes)
 /// part(key text) part(value as canonical JSON)
 /// wall_ms (8 bytes, big-endian) n (4 bytes, big-endian) part(writer id)
 /// part(x) = length of x (4 bytes, big-endian) then x
@@ -240,7 +219,7 @@ fn statement_input(label: &str, parts: &[&[u8]]) -> Vec<u8> {
 /// number is refused, [`crate::Refused::Number`]).
 pub fn signing_input(
     label: &str,
-    household: &PublicKey,
+    household: &HouseholdId,
     key: &Key,
     value: &Value,
     at: &Stamp,
@@ -303,7 +282,7 @@ pub(crate) fn well_signed(record: &Record) -> bool {
 /// Whether `key` signed `record` under `label`, for `household`.
 pub(crate) fn signed_by(
     label: &str,
-    household: &PublicKey,
+    household: &HouseholdId,
     record: &Record,
     key: &PublicKey,
 ) -> bool {

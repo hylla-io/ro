@@ -53,9 +53,20 @@ const DEVICE_MODEL_PREFIX: &str = "device_model:";
 /// The meta key of the seed of this computer's household record key. It is
 /// never sent, synced or logged.
 const RECORD_KEY_KEY: &str = "household_key";
-/// The meta key of the household's first device ([`hushall::Root`]), as the
-/// computer this one joined said it; absent on a computer that joined none.
+/// The meta key of who is the household's first computer ([`hushall::Root`]):
+/// this computer's own founding, or what the computer it joined said, and
+/// every move since. Absent before either.
 const ROOT_KEY: &str = "household_root";
+/// The meta key of the owner key whose code this computer's person has not
+/// said they saved: its public half. The seed itself is only in the system's
+/// secret store ([`crate::household::first::CodeKeeper`]).
+const CODE_WAITS_KEY: &str = "household_code_waits";
+/// The meta key of the owner keys (their public halves, as JSON) whose seeds
+/// are to go from the system's secret store.
+const CODES_TO_DROP_KEY: &str = "household_codes_to_drop";
+/// The meta key of where the other computers were last known to listen, and
+/// their names, as JSON ([`crate::household::relink::Places`]).
+const PLACES_KEY: &str = "household_places";
 /// The origin of a phone's own tombstones.
 pub(crate) const LOCAL_ORIGIN: &str = "local";
 /// The origin of tombstones a phone received from its Mac.
@@ -470,6 +481,18 @@ impl Sidecar {
     /// shared while a household request is answered or made.
     pub(crate) fn household_gate(&self) -> &RwLock<()> {
         &self.gate
+    }
+
+    /// Everything the meta table holds, for tests that look for a secret.
+    #[cfg(test)]
+    pub(crate) fn meta_text(&self) -> String {
+        self.conn
+            .query_row(
+                "SELECT group_concat(key || '=' || value, char(10)) FROM meta",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
     }
 
     /// Rows a table holds, for tests that check what is left behind.
@@ -1452,21 +1475,43 @@ impl Sidecar {
         now: i64,
     ) -> Result<(), SidecarError> {
         let text = link.to_link_string();
+        let transaction = self.conn.unchecked_transaction()?;
         // A computer that joins another takes that one's household: its
-        // first device comes with the next answer.
-        self.conn
-            .execute("DELETE FROM meta WHERE key = ?1", [ROOT_KEY])?;
-        self.conn.execute(
+        // first computer comes with the next answer.
+        forget_root(&transaction)?;
+        transaction.execute(
             "DELETE FROM meta WHERE key = ?1",
             [household_peer_key(&link.mac_id)],
         )?;
-        self.conn.execute(
+        transaction.execute(
             "INSERT INTO household_links(mac_id, link, joined_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(mac_id) DO UPDATE SET link = excluded.link, member = NULL,
                  joined_at = excluded.joined_at, last_ok = NULL, offset_secs = 0,
                  state = 'ok'",
             params![link.mac_id, text.as_str(), now],
         )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Keeps the link the household's first computer, member `member`, made
+    /// with this one by their record keys, in place of every link kept here:
+    /// this computer calls the first computer alone. The household stays.
+    pub(crate) fn replace_links(
+        &self,
+        link: &crate::client::PairingLink,
+        member: &str,
+        now: i64,
+    ) -> Result<(), SidecarError> {
+        let text = link.to_link_string();
+        let transaction = self.conn.unchecked_transaction()?;
+        forget_links(&transaction)?;
+        transaction.execute(
+            "INSERT INTO household_links(mac_id, member, link, joined_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![link.mac_id, member, text.as_str(), now],
+        )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -1537,55 +1582,44 @@ impl Sidecar {
     /// device. Devices linked here stay linked.
     pub fn renew_member_id(&self) -> Result<String, SidecarError> {
         let transaction = self.conn.unchecked_transaction()?;
-        for key in [RECORD_KEY_KEY, ROOT_KEY] {
-            transaction.execute("DELETE FROM meta WHERE key = ?1", [key])?;
-        }
-        transaction.execute_batch(
-            "DELETE FROM household; DELETE FROM household_links;
-             DELETE FROM introductions; DELETE FROM pair_secrets;
-             DELETE FROM meta WHERE substr(key, 1, 15) = 'household_peer:';",
-        )?;
+        forget_household(&transaction)?;
         transaction.commit()?;
         self.member_id()
     }
 
-    /// Starts over: a new key, so a new household id,
+    /// Starts over as `new` says: a new key, so a new id,
     /// and every device linked here unlinked, so an old link secret is
     /// refused here from now on. The rooms, history and settings stay. One
     /// transaction: a failure on the way leaves everything as it was.
-    pub fn start_over(&self) -> Result<String, SidecarError> {
-        self.start_over_by(&|_| Ok(()))
+    pub(crate) fn start_over(&self, new: &NewGroup) -> Result<(), SidecarError> {
+        self.start_over_by(new, &|_| Ok(()))
     }
 
     /// [`Self::start_over`], calling `between` after each step inside the
     /// transaction (a test's fault, to show a failure leaves all as it was).
     pub(crate) fn start_over_by(
         &self,
+        new: &NewGroup,
         between: &dyn Fn(usize) -> Result<(), SidecarError>,
-    ) -> Result<String, SidecarError> {
+    ) -> Result<(), SidecarError> {
         let transaction = self.conn.unchecked_transaction()?;
-        for key in [RECORD_KEY_KEY, ROOT_KEY] {
-            transaction.execute("DELETE FROM meta WHERE key = ?1", [key])?;
-        }
+        forget_root(&transaction)?;
         between(1)?;
-        transaction.execute_batch(
-            "DELETE FROM household; DELETE FROM household_links;
-             DELETE FROM introductions; DELETE FROM pair_secrets;
-             DELETE FROM meta WHERE substr(key, 1, 15) = 'household_peer:';",
-        )?;
+        forget_household(&transaction)?;
         between(2)?;
         transaction.execute_batch("DELETE FROM pending_links; DELETE FROM devices;")?;
         forget_removed_devices(&transaction)?;
         between(3)?;
-        // The new key, so the new id, in the same transaction.
-        let key = hushall::RecordKey::generate()?;
-        let seed = Zeroizing::new(auth::b64(key.seed()));
-        transaction.execute(
-            "INSERT INTO meta(key, value) VALUES (?1, ?2)",
-            params![RECORD_KEY_KEY, seed.as_str()],
-        )?;
+        // The new key, so the new id, and the new group, in the same
+        // transaction.
+        let seed = Zeroizing::new(auth::b64(new.key.seed()));
+        put_meta(&transaction, RECORD_KEY_KEY, &seed)?;
+        if let Some((root, waits)) = &new.founded {
+            put_root(&transaction, root)?;
+            note_code(&transaction, Some(waits))?;
+        }
         transaction.commit()?;
-        self.member_id()
+        Ok(())
     }
 
     /// Notes what the key typed here for `provider` in key set `set` is for
@@ -1723,23 +1757,306 @@ impl Sidecar {
         self.record_key()
     }
 
-    /// The household's first device as the computer this one joined said
-    /// it; None when none said yet, or what was said is no first device
-    /// whose id is its key.
+    /// Who is the household's first computer; None before this computer
+    /// founded its group or heard of the one it joined.
     pub fn household_root(&self) -> Result<Option<hushall::Root>, SidecarError> {
         Ok(self
             .meta(ROOT_KEY)?
-            .and_then(|text| serde_json::from_str::<hushall::Root>(&text).ok())
-            .filter(hushall::Root::whole))
+            .and_then(|text| serde_json::from_str(&text).ok()))
     }
 
-    /// Keeps the household's first device, as the computer this one joined
-    /// said it.
+    /// Keeps who is the household's first computer.
     pub fn set_household_root(&self, root: &hushall::Root) -> Result<(), SidecarError> {
-        let text = serde_json::to_string(root)
-            .map_err(|_| SidecarError::Invalid("the household root could not be kept"))?;
-        self.set_meta(ROOT_KEY, &text)
+        self.take_household(Some(root), &[], &[])
     }
+
+    /// Keeps the group this computer founds, unless it is in one or joined
+    /// a computer; false then, and nothing changes. `waits` is the owner key
+    /// whose code the person has to save.
+    pub(crate) fn found_household(
+        &self,
+        root: &hushall::Root,
+        waits: &str,
+    ) -> Result<bool, SidecarError> {
+        let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let taken: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1)
+                 OR EXISTS(SELECT 1 FROM household_links)",
+            [ROOT_KEY],
+            |row| row.get(0),
+        )?;
+        if taken {
+            return Ok(false);
+        }
+        put_root(&transaction, root)?;
+        note_code(&transaction, Some(waits))?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Keeps what an exchange or a move brought, in one transaction: who is
+    /// first now, when that changed, then the records to keep and to forget.
+    pub(crate) fn take_household(
+        &self,
+        root: Option<&hushall::Root>,
+        keep: &[hushall::Record],
+        forget: &[(hushall::Key, hushall::DeviceId)],
+    ) -> Result<(), SidecarError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        if let Some(root) = root {
+            put_root(&transaction, root)?;
+        }
+        put_records(&transaction, keep)?;
+        drop_records(&transaction, forget)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Keeps a new code's owner key: `root` names it, and `waits` is its
+    /// public half, whose code the person has to save. The one before it is
+    /// to go from the secret store.
+    pub(crate) fn renew_code(&self, root: &hushall::Root, waits: &str) -> Result<(), SidecarError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        put_root(&transaction, root)?;
+        note_code(&transaction, Some(waits))?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The owner key (its public half) whose code this computer's person has
+    /// not said they saved.
+    pub fn code_waits(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(CODE_WAITS_KEY)
+    }
+
+    /// Notes that the person saved the code of owner key `owner`.
+    pub(crate) fn code_saved(&self, owner: &str) -> Result<(), SidecarError> {
+        self.conn.execute(
+            "DELETE FROM meta WHERE key = ?1 AND value = ?2",
+            [CODE_WAITS_KEY, owner],
+        )?;
+        Ok(())
+    }
+
+    /// The owner keys whose seeds are to go from the secret store.
+    pub(crate) fn codes_to_drop(&self) -> Result<Vec<String>, SidecarError> {
+        codes_to_drop(&self.conn)
+    }
+
+    /// Notes that the seed of owner key `owner` is to go from the secret
+    /// store, or that it went (or stays, as the one in use).
+    pub(crate) fn drop_code(&self, owner: &str, still: bool) -> Result<(), SidecarError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        set_code_to_drop(&transaction, owner, still)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Where the other computers were last known to listen, as JSON.
+    pub(crate) fn places(&self) -> Result<Option<String>, SidecarError> {
+        self.meta(PLACES_KEY)
+    }
+
+    pub(crate) fn set_places(&self, json: &str) -> Result<(), SidecarError> {
+        self.set_meta(PLACES_KEY, json)
+    }
+
+    /// Gives device `id` the secret it signs with from now on.
+    pub(crate) fn set_device_secret(&self, id: &str, secret: &[u8]) -> Result<(), SidecarError> {
+        self.conn.execute(
+            "UPDATE devices SET secret = ?2 WHERE id = ?1",
+            params![id, secret],
+        )?;
+        Ok(())
+    }
+
+    /// Links the household's member `member` here by its record key, with
+    /// the secret the two derived, in place of any link it had: the new
+    /// device's id, or None when no more devices fit. `name` gets a number
+    /// when another device has it.
+    pub(crate) fn relink_member(
+        &self,
+        member: &str,
+        name: &str,
+        model: &str,
+        secret: &[u8],
+        now: i64,
+    ) -> Result<Option<String>, SidecarError> {
+        let id = auth::new_id()?;
+        let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "DELETE FROM devices WHERE id IN
+                 (SELECT device_id FROM household_members WHERE member = ?1)",
+            [member],
+        )?;
+        let held: usize =
+            transaction.query_row("SELECT COUNT(*) FROM devices", [], |row| row.get(0))?;
+        if held >= MAX_DEVICES {
+            return Ok(None);
+        }
+        let mut added = 0;
+        for n in 1..=MAX_DEVICES + 1 {
+            let tried = if n == 1 {
+                name.to_owned()
+            } else {
+                let short: String = name.chars().take(MAX_DEVICE_NAME_CHARS - 4).collect();
+                format!("{short} {n}")
+            };
+            added = transaction.execute(
+                "INSERT OR IGNORE INTO devices(id, name, secret, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![id, tried, secret, now],
+            )?;
+            if added > 0 {
+                break;
+            }
+        }
+        if added == 0 {
+            return Ok(None);
+        }
+        forget_removed_devices(&transaction)?;
+        transaction.execute(
+            "INSERT INTO household_members(device_id, member) VALUES (?1, ?2)",
+            params![id, member],
+        )?;
+        put_meta(&transaction, &format!("{DEVICE_MODEL_PREFIX}{id}"), model)?;
+        transaction.commit()?;
+        Ok(Some(id))
+    }
+}
+
+/// What a computer that starts over is: its new record key, and, when it can
+/// add devices, the group it founds: who is first in it, and the owner key
+/// whose code its person has to save.
+pub(crate) struct NewGroup {
+    pub(crate) key: hushall::RecordKey,
+    pub(crate) founded: Option<(hushall::Root, String)>,
+}
+
+fn put_meta(conn: &Connection, key: &str, value: &str) -> Result<(), SidecarError> {
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+fn get_meta(conn: &Connection, key: &str) -> Result<Option<String>, SidecarError> {
+    Ok(conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .optional()?)
+}
+
+/// Keeps who is first. A code that waits to be saved for an owner key that
+/// counts no more is no longer shown, and its seed is to go.
+fn put_root(conn: &Connection, root: &hushall::Root) -> Result<(), SidecarError> {
+    let text = serde_json::to_string(root)
+        .map_err(|_| SidecarError::Invalid("the household root could not be kept"))?;
+    put_meta(conn, ROOT_KEY, &text)?;
+    let waits = get_meta(conn, CODE_WAITS_KEY)?;
+    if waits.is_some_and(|waits| waits != root.owner().to_string()) {
+        note_code(conn, None)?;
+    }
+    Ok(())
+}
+
+fn forget_root(conn: &Connection) -> Result<(), SidecarError> {
+    conn.execute("DELETE FROM meta WHERE key = ?1", [ROOT_KEY])?;
+    note_code(conn, None)
+}
+
+/// Notes `waits` as the owner key whose code has to be saved; the one noted
+/// before it is to go from the secret store.
+fn note_code(conn: &Connection, waits: Option<&str>) -> Result<(), SidecarError> {
+    if let Some(before) = get_meta(conn, CODE_WAITS_KEY)? {
+        if Some(before.as_str()) != waits {
+            set_code_to_drop(conn, &before, true)?;
+        }
+    }
+    match waits {
+        Some(waits) => {
+            put_meta(conn, CODE_WAITS_KEY, waits)?;
+            set_code_to_drop(conn, waits, false)
+        }
+        None => {
+            conn.execute("DELETE FROM meta WHERE key = ?1", [CODE_WAITS_KEY])?;
+            Ok(())
+        }
+    }
+}
+
+fn codes_to_drop(conn: &Connection) -> Result<Vec<String>, SidecarError> {
+    Ok(get_meta(conn, CODES_TO_DROP_KEY)?
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default())
+}
+
+fn set_code_to_drop(conn: &Connection, owner: &str, still: bool) -> Result<(), SidecarError> {
+    let mut owners = codes_to_drop(conn)?;
+    owners.retain(|held| held != owner);
+    if still {
+        owners.push(owner.to_owned());
+    }
+    if owners.is_empty() {
+        conn.execute("DELETE FROM meta WHERE key = ?1", [CODES_TO_DROP_KEY])?;
+        return Ok(());
+    }
+    let text = serde_json::to_string(&owners)
+        .map_err(|_| SidecarError::Invalid("the old codes could not be kept"))?;
+    put_meta(conn, CODES_TO_DROP_KEY, &text)
+}
+
+/// Forgets the links to the computers this one joined, and what each was
+/// known to keep.
+fn forget_links(conn: &Connection) -> Result<(), SidecarError> {
+    conn.execute_batch(
+        "DELETE FROM household_links;
+         DELETE FROM meta WHERE substr(key, 1, 15) = 'household_peer:';",
+    )?;
+    Ok(())
+}
+
+/// Forgets this computer's part in its household: its key, who is first,
+/// every record, link and introduction. Devices linked here stay.
+fn forget_household(conn: &Connection) -> Result<(), SidecarError> {
+    forget_root(conn)?;
+    forget_links(conn)?;
+    conn.execute(
+        "DELETE FROM meta WHERE key IN (?1, ?2)",
+        [RECORD_KEY_KEY, PLACES_KEY],
+    )?;
+    conn.execute_batch(
+        "DELETE FROM household; DELETE FROM introductions; DELETE FROM pair_secrets;",
+    )?;
+    Ok(())
+}
+
+fn put_records(conn: &Connection, records: &[hushall::Record]) -> Result<(), SidecarError> {
+    let mut statement = conn.prepare_cached(
+        "INSERT INTO household(key, writer, record) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key, writer) DO UPDATE SET record = excluded.record",
+    )?;
+    for record in records {
+        let text = serde_json::to_string(record)
+            .map_err(|_| SidecarError::Invalid("a household record could not be kept"))?;
+        statement.execute(params![record.key.to_string(), record.at.by.as_str(), text])?;
+    }
+    Ok(())
+}
+
+fn drop_records(
+    conn: &Connection,
+    slots: &[(hushall::Key, hushall::DeviceId)],
+) -> Result<(), SidecarError> {
+    let mut statement =
+        conn.prepare_cached("DELETE FROM household WHERE key = ?1 AND writer = ?2")?;
+    for (key, writer) in slots {
+        statement.execute(params![key.to_string(), writer.as_str()])?;
+    }
+    Ok(())
 }
 
 /// A pair this computer introduced, as kept in `introductions`.
@@ -1863,19 +2180,14 @@ impl Sidecar {
 impl hushall::Store for Sidecar {
     type Error = SidecarError;
 
-    /// ro's record label, the household's first device (this computer when
-    /// it joined none; the one the computer it joined named otherwise), and
-    /// this computer's own key.
+    /// ro's record label, who is the household's first computer (None until
+    /// this computer founded its group, [`crate::household::first::found`],
+    /// or heard of the one it joined), and this computer's own key.
     fn trust(&self) -> Result<hushall::Trust, SidecarError> {
         let signer = hushall::Signer::of(self.record_key()?);
-        let root = match self.household_root()? {
-            Some(root) => Some(root),
-            None if self.kept_links()?.is_empty() => Some(hushall::Root::of(signer.public())),
-            None => None,
-        };
         Ok(hushall::Trust {
             label: auth::SCHEME.record_label,
-            root,
+            root: self.household_root()?,
             signer: Some(signer),
             families: crate::household::key_sets::FAMILIES,
             guarded: crate::household::GUARDED,
@@ -1884,16 +2196,7 @@ impl hushall::Store for Sidecar {
     }
 
     fn forget(&self, slots: &[(hushall::Key, hushall::DeviceId)]) -> Result<(), SidecarError> {
-        let transaction = self.conn.unchecked_transaction()?;
-        {
-            let mut statement = transaction
-                .prepare_cached("DELETE FROM household WHERE key = ?1 AND writer = ?2")?;
-            for (key, writer) in slots {
-                statement.execute(params![key.to_string(), writer.as_str()])?;
-            }
-        }
-        transaction.commit()?;
-        Ok(())
+        self.take_household(None, &[], slots)
     }
 
     fn load(&self) -> Result<Vec<hushall::Record>, SidecarError> {
@@ -1908,20 +2211,7 @@ impl hushall::Store for Sidecar {
     }
 
     fn keep(&self, records: &[hushall::Record]) -> Result<(), SidecarError> {
-        let transaction = self.conn.unchecked_transaction()?;
-        {
-            let mut statement = transaction.prepare_cached(
-                "INSERT INTO household(key, writer, record) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(key, writer) DO UPDATE SET record = excluded.record",
-            )?;
-            for record in records {
-                let text = serde_json::to_string(record)
-                    .map_err(|_| SidecarError::Invalid("a household record could not be kept"))?;
-                statement.execute(params![record.key.to_string(), record.at.by.as_str(), text])?;
-            }
-        }
-        transaction.commit()?;
-        Ok(())
+        self.take_household(None, records, &[])
     }
 }
 
@@ -1934,44 +2224,47 @@ fn set_key_server_key(set: &str, provider: &str) -> String {
     format!("{SET_KEY_SERVER}{set}:{provider}")
 }
 
-/// Drops the household rows of a file from before a device's id was its
-/// key, once, as it opens: the records, which device is which member, the
-/// introductions and the secrets they gave, what each joined computer was
-/// known to keep, and a first device named the old way. The links to the
-/// computers this one joined stay (their member ids are learned again), as
-/// do the devices linked here and this computer's key: the first computer
-/// admits each linked device again at its next call, with no new link.
-/// Nothing is converted.
+/// Drops the household rows of a file from before a group had a recovery
+/// code, once, as it opens: what names the first computer the old way, the
+/// records, the introductions and the secrets they gave, and what each
+/// joined computer was known to keep. The links to the computers this one
+/// joined stay, as do the devices linked here and this computer's key: the
+/// first computer founds its group anew and admits each linked device again
+/// at its next call, with no new link. Nothing is converted.
+///
+/// Such a file says itself what it is: it names a first computer this build
+/// does not read, or, on the computer that was first, it holds records and
+/// names none. A file from before a device's id was its key holds
+/// [`OLD_MEMBER_ID_KEY`]; its member ids go too.
 fn drop_old_household(conn: &Connection) -> Result<(), SidecarError> {
-    let old: Option<String> = conn
-        .query_row(
-            "SELECT value FROM meta WHERE key = ?1",
-            [OLD_MEMBER_ID_KEY],
+    let older = get_meta(conn, OLD_MEMBER_ID_KEY)?.is_some();
+    let old = match get_meta(conn, ROOT_KEY)? {
+        Some(text) => serde_json::from_str::<hushall::Root>(&text).is_err(),
+        None => conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM household)
+                 AND NOT EXISTS(SELECT 1 FROM household_links)",
+            [],
             |row| row.get(0),
-        )
-        .optional()?;
-    if old.is_none() {
+        )?,
+    };
+    if !older && !old {
         return Ok(());
     }
     let transaction = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     transaction.execute_batch(
-        "DELETE FROM household; DELETE FROM household_members;
+        "DELETE FROM household;
          DELETE FROM introductions; DELETE FROM pair_secrets;
-         DELETE FROM meta WHERE substr(key, 1, 15) = 'household_peer:';
-         UPDATE household_links SET member = NULL;",
+         DELETE FROM meta WHERE substr(key, 1, 15) = 'household_peer:';",
     )?;
-    let root: Option<String> = transaction
-        .query_row("SELECT value FROM meta WHERE key = ?1", [ROOT_KEY], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    let whole = root
-        .and_then(|text| serde_json::from_str::<hushall::Root>(&text).ok())
-        .is_some_and(|root| root.whole());
-    if !whole {
-        transaction.execute("DELETE FROM meta WHERE key = ?1", [ROOT_KEY])?;
+    if old {
+        forget_root(&transaction)?;
     }
-    transaction.execute("DELETE FROM meta WHERE key = ?1", [OLD_MEMBER_ID_KEY])?;
+    if older {
+        transaction.execute_batch(
+            "DELETE FROM household_members; UPDATE household_links SET member = NULL;",
+        )?;
+        transaction.execute("DELETE FROM meta WHERE key = ?1", [OLD_MEMBER_ID_KEY])?;
+    }
     transaction.commit()?;
     Ok(())
 }
@@ -2749,8 +3042,9 @@ mod tests {
         assert_eq!(sidecar.member_id().unwrap(), member, "the id stays");
         assert_eq!(sidecar.devices().unwrap().len(), 1);
 
-        // Records are kept one per key and writer, and read back. This
-        // computer joined none: it is the household's first device.
+        // Records are kept one per key and writer, and read back.
+        let root = hushall::testkit::root_of(&hushall::DeviceId::new(member.as_str()).unwrap());
+        assert!(sidecar.found_household(&root, "code").unwrap());
         let mut household = hushall::Household::load(&sidecar).unwrap();
         let mut hlc = hushall::Hlc::default();
         let me = hushall::DeviceId::new(member.as_str()).unwrap();
@@ -2890,7 +3184,7 @@ mod tests {
     #[test]
     fn a_file_with_the_old_household_id_drops_its_household_rows_once() {
         let dir = tempfile::tempdir().unwrap();
-        let root = hushall::Root::of(hushall::testkit::public("my-mac"));
+        let root = hushall::testkit::root_of(&hushall::testkit::id("my-mac"));
         let (member, phone) = {
             let sidecar = Sidecar::open(dir.path()).unwrap();
             let phone = sidecar.add_device("iPhone", 1).unwrap();

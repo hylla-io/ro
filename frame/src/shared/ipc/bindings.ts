@@ -714,6 +714,28 @@ export const commands = {
 	 *  and history stay.
 	 */
 	syncStartOver: () => __TAURI_INVOKE<boolean>("sync_start_over"),
+	/**  The recovery code, while this computer still holds it. */
+	syncCodeShow: () => __TAURI_INVOKE<SyncCode>("sync_code_show"),
+	/**
+	 *  The person saved the code: this computer's copy goes. False when the
+	 *  Keychain refused: the copy is still there.
+	 */
+	syncCodeSaved: () => __TAURI_INVOKE<boolean>("sync_code_saved"),
+	/**
+	 *  Makes a new code on the first computer: with the code of now as `typed`,
+	 *  or with the one this computer still holds when none is given.
+	 */
+	syncCodeNew: (typed: string | null) => __TAURI_INVOKE<SyncCodeNew>("sync_code_new", { typed }),
+	/**
+	 *  Checks the code a person typed to make this computer the first one, and
+	 *  gives the devices they decide on. Nothing is signed or kept.
+	 */
+	syncFirstCheck: (typed: string) => __TAURI_INVOKE<SyncFirstCheck>("sync_first_check", { typed }),
+	/**
+	 *  Makes this computer the first one: `keep` are the devices that stay, of
+	 *  `shown`, the ones the person was shown, by id.
+	 */
+	syncFirstConfirm: (typed: string, keep: string[], shown: string[]) => __TAURI_INVOKE<SyncFirstDone>("sync_first_confirm", { typed, keep, shown }),
 	/**
 	 *  Turns the careful mode for deletes on or off for every linked device,
 	 *  then reports what the sidecar holds. Devices take it at their next sync.
@@ -4143,6 +4165,53 @@ export type SyncApproval =
 /**  Nothing waits for approval: not asked, expired, rejected or removed. */
 "gone";
 
+/**  The recovery code, for the dialog that shows it. */
+export type SyncCode =
+/**  The code, in the groups a person reads. */
+{ kind: "code"; groups: string[] } |
+/**
+ *  This computer holds no code: its person said they saved it, or it is
+ *  not the first computer.
+ */
+{ kind: "none" } |
+/**  The Keychain did not give it. */
+{ kind: "failed" };
+
+/**  What making a new code did. */
+export type SyncCodeNew =
+/**  Made: it waits to be saved ([`sync_code_show`]). */
+{ kind: "done" } | { kind: "refused"; reason: SyncCodeRefusal } |
+/**
+ *  The Keychain or this computer's state refused; the code of before
+ *  still counts.
+ */
+{ kind: "failed" };
+
+/**  Why a typed code does nothing here. */
+export type SyncCodeRefusal =
+/**  It has a letter or sign no code has. */
+"character" |
+/**  It is too short or too long. */
+"length" |
+/**  It has a slip: one letter or more is not right. */
+"slip" |
+/**  It is not this group's code, as far as this computer knows. */
+"wrong" |
+/**  A newer code was made since. */
+"replaced" |
+/**  This computer is the first one already. */
+"already_first" |
+/**  Only the first computer makes a new code. */
+"not_first" |
+/**  The group cannot change its first computer or its code any more. */
+"full" |
+/**  This computer is in no group. */
+"no_group" |
+/**  Sync is off here. */
+"sync_off" |
+/**  Devices cannot reach this computer: only a Mac can be first. */
+"not_here";
+
 /**  This computer as its devices know it. */
 export type SyncComputer = {
 	/**  The name its person chose, or else its system name. */
@@ -4224,6 +4293,24 @@ export type SyncFirstAnswer =
 "waiting" |
 /**  It did not hear in ten minutes: starting over is the way out. */
 "never";
+
+/**  What a typed code says on a computer that is not first. */
+export type SyncFirstCheck =
+/**
+ *  It is the group's code: the person decides who stays. Nothing is
+ *  signed yet.
+ */
+{ kind: "ready"; plan: SyncMovePlan } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
+
+/**  What confirming did. */
+export type SyncFirstDone =
+/**  This computer is the first one. */
+{ kind: "done" } |
+/**
+ *  The devices changed since they were shown: the person decides again.
+ *  Nothing was signed.
+ */
+{ kind: "changed"; plan: SyncMovePlan } | { kind: "refused"; reason: SyncCodeRefusal } | { kind: "failed" };
 
 /**
  *  A device that left or was removed, as Your devices lists it, with no
@@ -4369,6 +4456,20 @@ export type SyncLinkState =
 /**  Cancelled, rejected, removed or unknown. */
 { state: "gone" };
 
+/**  What a person decides before this computer becomes the first one. */
+export type SyncMovePlan = {
+	/**  Each stays only if its person says so. */
+	devices: SyncStanding[],
+	/**  The first computer of now: it is out. */
+	old_first: SyncStanding,
+	/**
+	 *  This computer shows the old first computer's rooms: they stay here as
+	 *  its own. False: only this computer's rooms go on, and phones show
+	 *  those.
+	 */
+	has_its_rooms: boolean,
+};
+
 /**  Why a new name for this computer was not kept. */
 export type SyncNameRefusal =
 /**  Nothing but spaces. */
@@ -4416,6 +4517,12 @@ export type SyncOtherState =
 "outdated" |
 /**  Known through another computer. */
 "through";
+
+/**  Another computer is first now, and did not keep this one. */
+export type SyncOut = {
+	/**  The name the first computer shows, when this one knows it. */
+	first_name: ShownName | null,
+};
 
 /**  One room of this computer's own. */
 export type SyncOwnRoom = {
@@ -4550,6 +4657,20 @@ export type SyncShareState =
 /**  The keeper did not take it; the room stays here. */
 "declined";
 
+/**  One device as the person says whether it stays. */
+export type SyncStanding = {
+	/**  Its id, which the person's yes names. */
+	id: string,
+	name: ShownName | null,
+	/**  What it is ("mac", "iphone"), when it is a kind this build knows. */
+	kind: string | null,
+	/**
+	 *  When this computer itself last synced with it, in Unix seconds; None
+	 *  when it knows it only from the group's list.
+	 */
+	last_synced: number | null,
+};
+
 export type SyncStatus = {
 	/**  False where this build serves no sync, such as off macOS. */
 	available: boolean,
@@ -4624,6 +4745,21 @@ export type SyncStatus = {
 	gone: SyncGone[],
 	/**  Whole minutes this computer's clock is off by, when more than two. */
 	clock_off_minutes: number | null,
+	/**
+	 *  This computer is first, other devices are in its group, and it still
+	 *  holds the recovery code: its person has not said they saved it.
+	 */
+	code_unsaved: boolean,
+	/**
+	 *  This computer can become its group's first one, with the code: it is
+	 *  a Mac, in a group whose first computer is another.
+	 */
+	may_be_first: boolean,
+	/**
+	 *  Another computer is first now and did not keep this one; None while
+	 *  this computer belongs.
+	 */
+	out: SyncOut | null,
 };
 
 export type SyncTailscale =

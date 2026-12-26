@@ -7,44 +7,39 @@
  * The world (tutorials/world.ts) swaps this module in for every import of the real one.
  */
 export * from "../../frame/src/shared/ipc/bindings.ts";
-import type { AgentComputer, commands as RealCommands, events as RealEvents, SyncDevice, SyncLinkCode, SyncLinkRequest, SyncLinkState, SyncStatus } from "../../frame/src/shared/ipc/bindings.ts";
-import { CODE, LINK, listen, NAMES, send } from "./bus.ts";
+import type { commands as RealCommands, events as RealEvents, SyncDevice, SyncLinkCode, SyncLinkRequest, SyncLinkState, SyncStatus } from "../../frame/src/shared/ipc/bindings.ts";
+import { CODE, LINK, listen, send } from "./bus.ts";
+import * as group from "./mac-group.ts";
 import * as world from "./mac-world.ts";
 import { given } from "./mac-world.ts";
 
 const now = () => Math.floor(Date.now() / 1000);
 
 let enabled = true;
-let devices: SyncDevice[] = world.isLinked() ? [{ id: "dev-iphone", name: given(NAMES.phone), kind: "iphone", last_seen: Math.floor(Date.now() / 1000) - 60, local_only: false }] : [];
+let devices: SyncDevice[] = group.linkedAtFirst;
 let requests: SyncLinkRequest[] = [];
 let link: { readonly id: string; readonly name: string; state: SyncLinkState["state"] } | null = null;
 
 const status = (): SyncStatus => ({
   available: true,
-  computer: { name: NAMES.mac, chosen: true, kind: "mac" },
+  computer: { name: group.ME.name, chosen: true, kind: "mac" },
   enabled,
   tailscale: "connected",
-  mac_name: NAMES.macHost,
+  mac_name: group.ME.host,
   devices: devices.map((d) => ({ ...d })),
   requests: requests.map((r) => ({ ...r })),
   suggested_name: "iPhone",
   full: false,
   careful_deletes: false,
-  // A Mac takes devices; with a device linked and no other computer, it keeps the rooms, as the core says
-  // (desktop/src/sync_household.rs, view_of).
+  // A Mac takes devices.
   hosts: true,
-  // The keeper is the stage's Mac itself, so this computer gave its name: no claim (sync_household.rs, view_of).
-  keeper: devices.length > 0 ? given(NAMES.mac) : null,
   no_first: false, first_answer: "settled",
   own_rooms: false,
-  others: [],
-  // A Mac that joined no other computer is the group's first: it adds and removes devices (sync_household.rs, view_of).
-  first: true,
-  first_name: null,
   leaving: false,
   group_full: false,
-  gone: [],
   clock_off_minutes: null,
+  // Who keeps the rooms, who is first, the other devices, and the recovery code (mac-group.ts).
+  ...group.groupStatus(devices),
 });
 
 /** A picture that looks like a QR code and is not one: finder squares and made-up modules. It opens nothing. */
@@ -63,8 +58,6 @@ export function lookAlikeCode(size = 25): string {
     }
   return parts.join(" ");
 }
-
-const oneComputer = (): AgentComputer => ({ id: "my-mac", name: given(NAMES.mac), kind: "mac", state: "this_computer", allowed: false });
 
 const request = (name: string): SyncLinkRequest => ({ id: "dev-iphone", name, code: CODE, model: "iPhone", contested: false, expires_at: now() + 600 });
 
@@ -112,13 +105,17 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
     return true;
   },
   chromeModal: async () => undefined,
-  // One computer, as the stage's Mac is: agent work by room shows nothing, in the room editor or in Settings
+  syncCodeShow: group.syncCodeShow,
+  syncCodeSaved: group.syncCodeSaved,
+  syncCodeNew: group.syncCodeNew,
+  syncFirstCheck: group.syncFirstCheck,
+  syncFirstConfirm: group.syncFirstConfirm,
+  // With one computer, agent work by room shows nothing, in the room editor or in Settings
   // (desktop/src/sync_agent_work.rs).
-  agentWorkStatus: async () => ({ computers: [oneComputer()], failed: false, full: false }),
-  roomAgentWork: async () => ({ computers: [oneComputer()], runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, keys_ended: null, keys_suggestion: null, key_sets: [], rooms_full: null }),
-  // The stage's Mac keeps its own rooms and joined no computer: Rooms on this computer shows nothing
-  // (desktop/src/sync_rooms.rs).
-  syncRooms: async () => ({ offered: false, keeper: null, on: false, pending: 0, reach: null, last_ok: null, own: [], claimed: false, claimed_by: null, pages_only_here: 0, phones: 0 }),
+  agentWorkStatus: async () => ({ computers: group.agentComputers(), failed: false, full: false }),
+  roomAgentWork: async () => ({ computers: group.agentComputers(), runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, keys_ended: null, keys_suggestion: null, key_sets: [], rooms_full: null }),
+  // A Mac that joined no computer keeps its own rooms: Rooms on this computer shows nothing (mac-group.ts).
+  syncRooms: group.syncRooms,
   // Key sets show only with more than one computer (desktop/src/sync_key_sets.rs).
   keySetsStatus: async () => ({ shows: false, alone: true, can_keep: true, sets: [], removed_here: [], fault: null }),
   // The main window: rooms, settings, linked devices, the report sheet, a page without https (mac-world.ts).

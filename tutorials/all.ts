@@ -11,6 +11,7 @@ import fillYourAddress from "./fill-your-address.ts";
 import forgetOnQuit from "./forget-on-quit.ts";
 import httpsWarning from "./https-warning.ts";
 import linksWithoutTrackingCodes from "./links-without-tracking-codes.ts";
+import recoveryCode from "./recovery-code.ts";
 import reportAFault from "./report-a-fault.ts";
 import signInsPerRoom from "./sign-ins-per-room.ts";
 import strictRooms from "./strict-rooms.ts";
@@ -25,6 +26,7 @@ export interface Listed {
 /** Set-up first; then what ro does that most browsers do not. */
 const FILES: readonly (readonly [string, Tutorial])[] = [
   ["sync-mac-iphone.ts", syncMacIphone],
+  ["recovery-code.ts", recoveryCode],
   ["rooms.ts", rooms],
   ["strict-rooms.ts", strictRooms],
   ["sign-ins-per-room.ts", signInsPerRoom],

@@ -198,6 +198,23 @@ pub struct SyncStatus {
     /// last read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub group_changed: bool,
+    /// The group has another first computer now. Absent while this device
+    /// is paired with the first one, and belongs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<GroupMoved>,
+}
+
+/// The group's first computer is another one than the one this device is
+/// paired with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupMoved {
+    /// The first computer's name, when this device knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its person did not keep this device. False: this device looks for it
+    /// and pairs with it by itself.
+    pub out: bool,
 }
 
 /// One device as Settings › Your devices lists it.

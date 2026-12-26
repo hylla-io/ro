@@ -15,7 +15,7 @@
 use super::*;
 use ro_sync::client::{self, PairingLink, SyncError};
 use ro_sync::household::hushall;
-use ro_sync::household::{self, JoinCheck, Me, Reach};
+use ro_sync::household::{self, relink, JoinCheck, Me, Reach};
 use ro_sync::identity::DeviceKind;
 use ro_sync::sidecar::{KeptLink, Sidecar};
 use std::collections::{HashMap, HashSet};
@@ -90,6 +90,36 @@ pub(crate) fn me(sidecar: &Sidecar) -> Me {
     Me {
         name: sync_settings::this_computer_name(sidecar),
         kind: own_kind().to_owned(),
+        listen: None,
+    }
+}
+
+/// [`me`] with where this computer listens, for the devices that look for
+/// the first computer. Tailscale is asked for its name only when the
+/// addresses changed: that starts a process.
+fn me_listening(sidecar: &Sidecar) -> Me {
+    #[cfg(target_os = "macos")]
+    let listen = {
+        static SAID: Mutex<Option<(Vec<std::net::IpAddr>, Vec<String>)>> = Mutex::new(None);
+        let ips = ro_sync::tailnet::local_addresses();
+        let mut said = lock(&SAID);
+        match said.as_ref() {
+            // Off the tailnet: what it said before stays.
+            _ if ips.is_empty() => None,
+            Some((held, words)) if *held == ips => Some(words.clone()),
+            _ => {
+                let host = ro_sync::tailnet::status().host;
+                let words = household::relink::listen_words(&ips, host.as_deref());
+                *said = Some((ips, words.clone()));
+                Some(words)
+            }
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let listen = None;
+    Me {
+        listen,
+        ..me(sidecar)
     }
 }
 
@@ -98,9 +128,12 @@ pub(crate) fn me(sidecar: &Sidecar) -> Me {
 pub(crate) fn start() {
     let spawned = std::thread::Builder::new()
         .name("ro-household".into())
-        .spawn(|| loop {
-            exchange_now();
-            wait(household::EXCHANGE_EVERY);
+        .spawn(|| {
+            let mut looked = None;
+            loop {
+                exchange_now(&mut looked);
+                wait(household::EXCHANGE_EVERY);
+            }
         });
     if spawned.is_err() {
         eprintln!("sync: the household thread could not start");
@@ -129,15 +162,26 @@ fn wait(timeout: std::time::Duration) {
     *woken = false;
 }
 
-fn exchange_now() {
+fn exchange_now(looked: &mut Option<std::time::Instant>) {
     let Some(sidecar) = sync_settings::sidecar() else {
         return;
     };
+    sync_first::keep_up(&sidecar);
     if !sidecar.enabled().unwrap_or(false) {
         return;
     }
     sync_key_sets::tend(&sidecar, &me(&sidecar));
-    let _ = household::exchange_all(&sidecar, &me(&sidecar), &hushall::SystemClock::new());
+    let clock = hushall::SystemClock::new();
+    let _ = household::tend_own(&sidecar, &me_listening(&sidecar), &clock);
+    let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
+    let due = looked.is_none_or(|at| at.elapsed() >= relink::LOOK_EVERY);
+    if due || relink::must_look(&sidecar).unwrap_or(false) {
+        *looked = Some(std::time::Instant::now());
+        if relink::look(&sidecar, &clock, &mut relink::send).unwrap_or(false) {
+            // Linked to the new first computer: sync with it now.
+            let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
+        }
+    }
 }
 
 /// Another device as the household lists it, not linked here.
@@ -247,7 +291,11 @@ pub(crate) fn view_of(
 ) -> HouseholdView {
     let device_name = |id: &str| shown_name(household, own, id);
     let first_id = household.first().map(ToString::to_string);
-    let first = first_id.as_deref() == Some(own);
+    // A computer that joined none is the first of the group it founds with
+    // its first device.
+    let first = first_id
+        .as_deref()
+        .map_or(links.is_empty(), |first| first == own);
     // Only the first computer names who keeps the rooms.
     let keeper_id = household::library()
         .and_then(|library| household.assignment(&library))
@@ -810,7 +858,13 @@ pub(crate) fn stop_here(sidecar: &Sidecar, id: &str) -> bool {
 /// linked here must link again. A computer that followed another's rooms
 /// keeps what it last read as its own.
 pub(crate) fn start_over(sidecar: &Sidecar) -> bool {
-    let done = household::start_over(sidecar, &me(sidecar), &hushall::SystemClock::new()).is_ok();
+    let done = household::first::start_over(
+        sidecar,
+        &me(sidecar),
+        sync_first::keeper(),
+        &hushall::SystemClock::new(),
+    )
+    .is_ok();
     if done {
         crate::sync_rooms::stop_following();
     }
@@ -846,7 +900,7 @@ mod tests {
     fn trusted() -> Household {
         Household::trusting(Trust {
             label: ro_sync::auth::SCHEME.record_label,
-            root: Some(Root::of(signer("my-mac").public())),
+            root: Some(Root::found(device("my-mac"), signer("code").public())),
             signer: None,
             families: ro_sync::household::key_sets::FAMILIES,
             guarded: household::GUARDED,
@@ -1029,7 +1083,11 @@ mod tests {
             &[],
             1,
         );
-        assert_eq!(view, HouseholdView::default());
+        let alone = HouseholdView {
+            first: true,
+            ..HouseholdView::default()
+        };
+        assert_eq!(view, alone, "it may add devices, and founds its group then");
         // A computer joined but not heard from yet is listed by its link.
         let view = view_of(
             &lone,
@@ -1171,9 +1229,11 @@ mod tests {
         let own = Me {
             name: "my-mac".into(),
             kind: "mac".into(),
+            listen: None,
         };
         let clock = hushall::SystemClock::new();
-        household::start_over(&sidecar, &own, &clock).unwrap();
+        let keeper = sync_first::tests::Fake::default();
+        household::first::start_over(&sidecar, &own, Some(&keeper), &clock).unwrap();
         assert_eq!(must_agree(&sidecar, &[]), None, "alone, it may ask");
         let mut copy = household::read(&sidecar).unwrap();
         let first = hushall::DeviceId::new(sidecar.member_id().unwrap()).unwrap();

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 /// The file a node keeps its record key in.
 pub const RECORD_KEY_FILE: &str = "record.key";
-/// The file a node keeps the household's first device in.
+/// The file a node keeps the household's root in.
 pub const ROOT_FILE: &str = "root.json";
 
 fn invalid(error: impl std::fmt::Display) -> std::io::Error {
@@ -72,7 +72,7 @@ impl FileStore {
         Ok(key)
     }
 
-    /// The household's first device, as the bench told it; None before.
+    /// The root, as the bench told it; None before.
     pub fn root(&self) -> std::io::Result<Option<Root>> {
         match std::fs::read(self.folder().join(ROOT_FILE)) {
             Ok(text) => serde_json::from_slice(&text).map(Some).map_err(invalid),
@@ -81,7 +81,7 @@ impl FileStore {
         }
     }
 
-    /// Keeps the household's first device.
+    /// Keeps the household's root.
     pub fn set_root(&self, root: &Root) -> std::io::Result<()> {
         let text = serde_json::to_vec(root).map_err(invalid)?;
         std::fs::write(self.folder().join(ROOT_FILE), text)

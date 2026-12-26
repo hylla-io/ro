@@ -197,6 +197,7 @@ tauri-plugin-global-shortcut.workspace = true
 rfd = { version = "=0.18.0", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+ro-credentials.workspace = true
 ro-work-composition = { workspace = true, optional = true }
 ro-webext-macos = { path = "../crates/ro-webext-macos", version = "=0.1.0" }
 ro-blocker = { workspace = true, features = ["webkit", "runtime", "runtime-exact"] }

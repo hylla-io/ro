@@ -48,11 +48,12 @@ use zeroize::Zeroizing;
 use crate::client::{self, Connection, PairingLink, SyncError};
 use crate::sidecar::{KeptLink, Sidecar, SidecarError};
 use crate::wire::{
-    self, HouseholdRequest, HouseholdResponse, FEATURE_HOUSEHOLD, FEATURE_HOUSEHOLD_FIRST,
-    FEATURE_HOUSEHOLD_SIGNED, HOUSEHOLD_PATH,
+    self, HouseholdRequest, HouseholdResponse, HOUSEHOLD_FEATURES, HOUSEHOLD_FORMAT, HOUSEHOLD_PATH,
 };
 
+pub mod first;
 pub mod phone;
+pub mod relink;
 
 /// The household core, for the app's glue.
 pub use hushall;
@@ -61,6 +62,8 @@ pub mod agent_work;
 pub mod key_sets;
 #[cfg(test)]
 mod test_book;
+#[cfg(test)]
+pub(crate) mod test_keeper;
 
 /// The label of the statements an answer is proven by; part of the wire.
 const PROOF_LABEL: &str = "ro-sync household answer v1";
@@ -93,6 +96,9 @@ pub struct Me {
     pub name: String,
     /// Its kind as [`DeviceKind::as_str`](crate::identity::DeviceKind) says.
     pub kind: String,
+    /// Where it listens ([`relink::listen_words`]); None leaves what it
+    /// said before.
+    pub listen: Option<Vec<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -110,8 +116,12 @@ pub enum HouseholdError {
     /// The device runs a build from before a device's id was its key.
     #[error("that device runs an older ro")]
     Outdated,
-    /// This computer is starting over: household requests wait until it is
-    /// done.
+    /// The device is in another group than this computer, or follows
+    /// another recovery code ([`hushall::Learned::Fork`]).
+    #[error("that device is in another group")]
+    OtherGroup,
+    /// This computer is starting over, or has not founded its group yet:
+    /// household requests wait until it is done.
     #[error("this computer is starting over")]
     Busy,
 }
@@ -239,7 +249,30 @@ fn tend(member: &mut Member, clock: &dyn Clock, me: &Me) -> Vec<Record> {
     {
         put(member, DeviceField::Name, json!(me.name));
     }
+    if let Some(listen) = &me.listen {
+        if device.map(|d| d.listen).unwrap_or_default() != *listen {
+            put(member, DeviceField::Listen, json!(listen));
+        }
+    }
     made
+}
+
+/// Writes what this computer says of itself where its copy lacks it, and
+/// notes where the group's other computers listen. The app calls it at each
+/// round, also on the first computer, which calls no other.
+pub fn tend_own(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<(), HouseholdError> {
+    let Some(_open) = share_gate(sidecar) else {
+        return Ok(());
+    };
+    let own = id(&sidecar.member_id()?)?;
+    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
+    let mut member = Member::new(own.clone(), Household::load(sidecar)?);
+    let mut made = tend(&mut member, &corrected, me);
+    made.extend(tend_first(&mut member, &corrected, sidecar)?);
+    if !made.is_empty() {
+        sidecar.keep(&made)?;
+    }
+    Ok(relink::Places::note(sidecar, member.household(), &own)?)
 }
 
 /// The kind a computer linked here as `device_id` asked to link as ("mac"),
@@ -518,13 +551,21 @@ pub fn answer(
     if request.validate().is_err() || request.device_id != device_id {
         return Err(HouseholdError::Unreadable);
     }
-    // A build from before: it sends no key, or names itself otherwise.
+    // A build from before: its group has no recovery code, or it sends no
+    // key, or names itself otherwise.
+    if request.format != Some(HOUSEHOLD_FORMAT) {
+        return Err(HouseholdError::Outdated);
+    }
     let Some(key) = request.key.as_deref().and_then(PublicKey::parse) else {
         return Err(HouseholdError::Outdated);
     };
     let from = id(&request.member)?;
     if from != DeviceId::of_key(&key) {
         return Err(HouseholdError::Outdated);
+    }
+    // This computer has not founded its group yet: nothing is bound.
+    if sidecar.household_root()?.is_none() && sidecar.kept_links()?.is_empty() {
+        return Err(HouseholdError::Busy);
     }
     let own = id(&sidecar.member_id()?)?;
     if from == own || !sidecar.bind_member(device_id, from.as_str())? {
@@ -555,6 +596,7 @@ pub fn answer(
         .answer(clock, &from, body)
         .map_err(|error| match error {
             ExchangeError::Removed => HouseholdError::Removed,
+            ExchangeError::Another | ExchangeError::Fork => HouseholdError::OtherGroup,
             _ => HouseholdError::Unreadable,
         })?;
     // Read before what this call carried is applied: a device whose own
@@ -562,10 +604,12 @@ pub fn answer(
     let key = sidecar
         .device_secret(device_id)?
         .ok_or(HouseholdError::NotThatMember)?;
+    // What was made before this call counts only while the same computer is
+    // first: the exchange says what it dropped.
     sidecar.keep(&made)?;
-    sidecar.keep(&exchanged.kept)?;
-    sidecar.forget(&exchanged.dropped)?;
+    sidecar.take_household(exchanged.root.as_ref(), &exchanged.kept, &exchanged.dropped)?;
     apply_removals(sidecar, member.household())?;
+    relink::Places::note(sidecar, member.household(), &own)?;
     introduce_pairs(sidecar, member.household(), &own, clock_secs(clock))?;
     let introductions = introductions_for(sidecar, &own, &from, &key, &request.introduced)?;
     let mut reply: Value =
@@ -581,9 +625,6 @@ pub fn answer(
     }
     if !introductions.is_empty() {
         fields.insert("introductions".into(), json!(introductions));
-    }
-    if let Some(root) = &member.household().trust().root {
-        fields.insert("root".into(), json!(root));
     }
     serde_json::to_vec(&reply).map_err(|_| HouseholdError::Unreadable)
 }
@@ -830,7 +871,7 @@ pub fn leave(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<bool, Hous
 /// taken it yet.
 pub fn leaving(sidecar: &Sidecar) -> Result<bool, HouseholdError> {
     let own = id(&sidecar.member_id()?)?;
-    Ok(Household::load(sidecar)?.is_removed(&own))
+    Ok(Household::load(sidecar)?.left(&own))
 }
 
 /// Stops syncing with `target` here, on a computer that is not the first:
@@ -898,38 +939,6 @@ pub fn gone(sidecar: &Sidecar) -> Result<Vec<GoneDevice>, HouseholdError> {
         .collect();
     list.sort_by(|x, y| (x.at_ms, &x.id).cmp(&(y.at_ms, &y.id)));
     Ok(list)
-}
-
-/// Starts over on this computer: a new household with only this computer
-/// in it, as its first computer, under a new key, so a new id. Every household record, every
-/// link to a computer it joined, every introduction and every device
-/// linked here goes, so a device that held an old link secret is refused
-/// here at once. Rooms and history stay. Local authority: no other device
-/// is asked.
-pub fn start_over(sidecar: &Sidecar, me: &Me, clock: &dyn Clock) -> Result<(), HouseholdError> {
-    start_over_by(sidecar, me, clock, &mut |_| {})
-}
-
-/// [`start_over`], calling `between` once the old group is gone and before
-/// this computer founds the new one (a test asks the household then). No
-/// household request is answered or made until it returns.
-pub(crate) fn start_over_by(
-    sidecar: &Sidecar,
-    me: &Me,
-    clock: &dyn Clock,
-    between: &mut dyn FnMut(&Sidecar),
-) -> Result<(), HouseholdError> {
-    let _alone = sidecar
-        .household_gate()
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    sidecar.start_over()?;
-    between(sidecar);
-    let own = id(&sidecar.member_id()?)?;
-    let mut member = Member::new(own, Household::load(sidecar)?);
-    let made = tend(&mut member, clock, me);
-    sidecar.keep(&made)?;
-    Ok(())
 }
 
 /// The devices whose group ends if this computer joins another: on the
@@ -1073,6 +1082,14 @@ pub fn check_join(
     })
 }
 
+/// Whether a computer whose hello names `features` keeps a household this
+/// build takes part in.
+pub fn offers_household(features: &[String]) -> bool {
+    HOUSEHOLD_FEATURES
+        .iter()
+        .all(|word| features.iter().any(|feature| feature == word))
+}
+
 /// Why this computer may not join now, whatever the other one says; None
 /// when it may.
 fn join_blocked(sidecar: &Sidecar, agreed: &[String]) -> Result<Option<JoinCheck>, HouseholdError> {
@@ -1100,11 +1117,7 @@ pub(crate) fn check_join_by(
         Err(SyncError::Unauthorized | SyncError::CodeUsed) => return Ok(JoinCheck::Refused),
         Err(_) => return Ok(JoinCheck::Unreachable),
     };
-    let offers = |word: &str| hello.features.iter().any(|feature| feature == word);
-    if !offers(FEATURE_HOUSEHOLD)
-        || !offers(FEATURE_HOUSEHOLD_SIGNED)
-        || !offers(FEATURE_HOUSEHOLD_FIRST)
-    {
+    if !offers_household(&hello.features) {
         return Ok(JoinCheck::OldVersion { name: hello.name });
     }
     // Alone, so no device is admitted between this check and the link.
@@ -1200,6 +1213,7 @@ fn prepare(
     fields.insert("wire".into(), json!(wire::WIRE_VERSION));
     fields.insert("device_id".into(), json!(kept.link.device_id));
     fields.insert("member".into(), json!(own.as_str()));
+    fields.insert("format".into(), json!(HOUSEHOLD_FORMAT));
     if let Some(signer) = &member.household().trust().signer {
         fields.insert("key".into(), json!(signer.public()));
     }
@@ -1244,14 +1258,8 @@ fn hears_it_is_gone(
 ) -> Result<bool, SidecarError> {
     let nonce = crate::auth::new_id()?;
     let body = wire::encode(&HouseholdRequest {
-        wire: wire::WIRE_VERSION,
-        device_id: device_id.to_owned(),
-        member: own.to_string(),
-        seen: json!({}),
-        records: Vec::new(),
-        introduced: Vec::new(),
-        key: own.key().map(|key| key.to_string()),
         nonce: Some(nonce.clone()),
+        ..HouseholdRequest::bare(device_id, own)
     })
     .map_err(|_| SidecarError::Invalid("a household request could not be made"))?;
     Ok(send(&body, offset_secs).is_err_and(|error| says_gone(household, &error, &nonce, own)))
@@ -1335,7 +1343,7 @@ fn exchange_once(
                 let own = prepared.member.me();
                 let gone = says_gone(household, &error, &prepared.nonce, own)
                     || hears_it_is_gone(household, own, &kept.link.device_id, offset, send)?;
-                if gone && household.is_removed(own) {
+                if gone && household.left(own) {
                     sidecar.renew_member_id()?;
                     return Ok(Reach::Removed);
                 }
@@ -1346,6 +1354,7 @@ fn exchange_once(
                 }
             }
             Err(SyncError::MacFailed(426)) => Reach::Outdated,
+            Err(SyncError::MacFailed(409)) => Reach::NotSynced,
             Err(SyncError::MacSyncOff) => Reach::SyncOff,
             Err(_) => Reach::Unreachable,
         };
@@ -1371,11 +1380,6 @@ fn exchange_once(
         .validate()
         .map_err(|_| HouseholdError::Unreadable)?;
     let keeper = id(&response.member)?;
-    // A first device whose id is not its key comes from a build before.
-    if response.root.as_ref().is_some_and(|root| !root.whole()) {
-        sidecar.note_link(mac_id, None, Reach::Outdated.as_str(), None, offset)?;
-        return Ok(Reach::Outdated);
-    }
     // An answer is believed only from the member it names. A build from
     // before gives no proof: it is told apart as an older ro, and nothing it
     // says is taken.
@@ -1383,19 +1387,28 @@ fn exchange_once(
         sidecar.note_link(mac_id, None, Reach::Outdated.as_str(), None, offset)?;
         return Ok(Reach::Outdated);
     }
-    // The household's first device, as the computer this one joined says
-    // it over the link its person allowed: learned once, the same after.
-    match (sidecar.household_root()?, &response.root) {
-        (None, Some(root)) => sidecar.set_household_root(root)?,
-        // It is in another group now. That is its word, not this computer's
-        // first computer's: it changes nothing here.
-        (Some(held), Some(root)) if held != *root => {
+    // The household, as the computer this one joined says it over the link
+    // its person allowed: learned once. After that only a move the owner's
+    // key signed changes who is first.
+    let held = sidecar.household_root()?;
+    if held.is_none() {
+        if let Some(root) = &response.charter {
+            sidecar.set_household_root(root)?;
+        }
+    }
+    let member = retrust(member, Store::trust(sidecar)?);
+    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
+    let mut member = member;
+    let exchanged = match member.take_answer(&corrected, &keeper, &offer, &reply) {
+        Ok(exchanged) => exchanged,
+        // It is in another group now, or follows another code. That is its
+        // word, not this computer's first computer's: it changes nothing.
+        Err(ExchangeError::Another | ExchangeError::Fork) => {
             sidecar.note_link(mac_id, None, Reach::NotSynced.as_str(), None, offset)?;
             return Ok(Reach::NotSynced);
         }
-        _ => {}
-    }
-    let member = retrust(member, Store::trust(sidecar)?);
+        Err(_) => return Err(HouseholdError::Unreadable),
+    };
     sidecar.keep(&made)?;
     sidecar.note_link(
         mac_id,
@@ -1404,13 +1417,7 @@ fn exchange_once(
         Some(clock_secs(clock)),
         offset,
     )?;
-    let corrected = Corrected::new(clock, correction_ms(sidecar)?);
-    let mut member = member;
-    let exchanged = member
-        .take_answer(&corrected, &keeper, &offer, &reply)
-        .map_err(|_| HouseholdError::Unreadable)?;
-    sidecar.keep(&exchanged.kept)?;
-    sidecar.forget(&exchanged.dropped)?;
+    sidecar.take_household(exchanged.root.as_ref(), &exchanged.kept, &exchanged.dropped)?;
     if let Some(text) = member
         .peer(&keeper)
         .and_then(|known| serde_json::to_string(known).ok())
@@ -1419,11 +1426,12 @@ fn exchange_once(
     }
     apply_removals(sidecar, member.household())?;
     let own = member.me().clone();
+    relink::Places::note(sidecar, member.household(), &own)?;
     // It left, and the first computer took the request that carried the
     // leave: a new key, and the household forgotten. Devices linked here
     // stay. Any other answer leaves the leave waiting.
     let first_took_it = leaves && member.household().is_first(&keeper);
-    if first_took_it && member.household().is_removed(&own) {
+    if first_took_it && member.household().left(&own) {
         sidecar.renew_member_id()?;
         return Ok(Reach::Removed);
     }

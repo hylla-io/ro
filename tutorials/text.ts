@@ -31,7 +31,7 @@ export const AGENT_PROMPT = [
   "Give me one step, then wait until I say it is done.",
   "Tell me the date each step was checked.",
   "If my screen looks different from the step, say so and stop; do not guess.",
-  "Never ask me for a password, a pairing code or a pairing link.",
+  "Never ask me for a password, a pairing code, a pairing link or a recovery code.",
 ].join(" ");
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -70,7 +70,7 @@ export function tutorialMarkdown(l: Listed): string {
     "",
   );
   out.push("## For an agent", "");
-  out.push("Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.", "");
+  out.push("Give the person one step at a time, and wait until they say it is done. Say the date the step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code, a pairing link or a recovery code.", "");
   out.push("## Steps", "");
   t.steps.forEach((s, i) => {
     out.push("### " + (i + 1) + ". " + stepTitle(t, i), "");
@@ -91,7 +91,7 @@ export function llmsTxt(list: readonly Listed[]): string {
   const out: string[] = [];
   out.push("# ro", "");
   out.push("> ro is a calm web browser for Mac, iPhone and iPad, made by Hylla, Inc. It keeps your data on your devices. This file lists the site's pages for agents.", "");
-  out.push("To walk a person through a task: pick the tutorial below, give one step at a time, and wait until they say it is done. Say the date each step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.", "");
+  out.push("To walk a person through a task: pick the tutorial below, give one step at a time, and wait until they say it is done. Say the date each step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code, a pairing link or a recovery code.", "");
   out.push("## Tutorials", "");
   for (const l of list) out.push("- [" + l.tutorial.title + "](" + SITE + "tutorials/" + l.tutorial.id + ".md): " + l.tutorial.summary + " Checked on " + longDate(l.tutorial.checkedOn) + ".");
   out.push("", "## Pages", "");

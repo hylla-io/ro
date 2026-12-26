@@ -1,0 +1,550 @@
+import { claims, gave } from "$shared/lib/tests/names";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { render } from "vitest-browser-svelte";
+import { page, userEvent } from "vitest/browser";
+import type {
+  SyncCode,
+  SyncCodeNew,
+  SyncCodeRefusal,
+  SyncFirstCheck,
+  SyncFirstDone,
+  SyncMovePlan,
+  SyncOther,
+  SyncStanding,
+  SyncStatus,
+} from "$shared/ipc/bindings";
+import SyncPage from "../components/sections/SyncPage.svelte";
+
+const native = vi.hoisted(() => ({
+  status: vi.fn<() => Promise<SyncStatus>>(),
+  show: vi.fn<() => Promise<SyncCode>>(),
+  saved: vi.fn<() => Promise<boolean>>(),
+  renew: vi.fn<(typed: string | null) => Promise<SyncCodeNew>>(),
+  check: vi.fn<(typed: string) => Promise<SyncFirstCheck>>(),
+  confirm: vi.fn<(typed: string, keep: string[], shown: string[]) => Promise<SyncFirstDone>>(),
+}));
+
+vi.mock("$shared/ipc/bindings", async () => {
+  const { mockBindings } = await import("$shared/testing/bindings");
+  return mockBindings({
+    syncStatus: native.status,
+    syncCodeShow: native.show,
+    syncCodeSaved: native.saved,
+    syncCodeNew: native.renew,
+    syncFirstCheck: native.check,
+    syncFirstConfirm: native.confirm,
+    syncRemoved: async () => [],
+    syncRooms: async () => ({
+      offered: false,
+      keeper: null,
+      on: false,
+      pending: 0,
+      reach: null,
+      last_ok: null,
+      own: [],
+      claimed: false,
+      claimed_by: null,
+      pages_only_here: 0,
+      phones: 0,
+    }),
+    agentWorkStatus: async () => ({ computers: [], failed: false, full: false }),
+    chromeModal: async () => {},
+  });
+});
+
+// Made up; no key opens with it.
+const GROUPS = Array.from({ length: 14 }, (_, at) => `K7Q${"ABCDEFGHJKMNPR"[at]}`);
+const TYPED = "k7qa k7qb";
+
+const minutesAgo = (minutes: number) => Math.floor(Date.now() / 1000) - minutes * 60;
+
+const other = (overrides: Partial<SyncOther> = {}): SyncOther => ({
+  id: "o-laptop",
+  name: gave("my-laptop"),
+  kind: "mac",
+  state: "awake",
+  last_seen: minutesAgo(1),
+  via: null,
+  first: false,
+  ...overrides,
+});
+
+/** The first computer of a group with one other computer. */
+const status = (overrides: Partial<SyncStatus> = {}): SyncStatus => ({
+  available: true,
+  computer: { name: "my-mac", chosen: true, kind: "mac" },
+  enabled: true,
+  tailscale: "connected",
+  mac_name: "my-mac.example.ts.net",
+  devices: [],
+  requests: [],
+  suggested_name: "iPhone",
+  full: false,
+  careful_deletes: false,
+  hosts: true,
+  keeper: null,
+  no_first: false,
+  first_answer: "settled",
+  own_rooms: false,
+  others: [other()],
+  first: true,
+  first_name: null,
+  leaving: false,
+  group_full: false,
+  gone: [],
+  clock_off_minutes: null,
+  code_unsaved: false,
+  may_be_first: false,
+  out: null,
+  ...overrides,
+});
+
+/** A Mac in the group of my-mac. */
+const member = (overrides: Partial<SyncStatus> = {}) =>
+  status({
+    computer: { name: "my-laptop", chosen: true, kind: "mac" },
+    first: false,
+    first_name: gave("my-mac"),
+    others: [other({ id: "o-mac", name: gave("my-mac"), first: true })],
+    may_be_first: true,
+    ...overrides,
+  });
+
+const standing = (id: string, overrides: Partial<SyncStanding> = {}): SyncStanding => ({
+  id,
+  name: gave(id),
+  kind: "iphone",
+  last_synced: minutesAgo(5),
+  ...overrides,
+});
+
+const plan = (overrides: Partial<SyncMovePlan> = {}): SyncMovePlan => ({
+  devices: [
+    standing("my-phone"),
+    standing("my-pad", { name: claims("my-pad"), kind: "ipad", last_synced: null }),
+  ],
+  old_first: standing("my-mac", { kind: "mac" }),
+  has_its_rooms: true,
+  ...overrides,
+});
+
+beforeEach(() => {
+  native.status.mockResolvedValue(status());
+  native.show.mockResolvedValue({ kind: "code", groups: GROUPS });
+  native.saved.mockResolvedValue(true);
+  native.renew.mockResolvedValue({ kind: "done" });
+  native.check.mockResolvedValue({ kind: "ready", plan: plan() });
+  native.confirm.mockResolvedValue({ kind: "done" });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.resetAllMocks();
+});
+
+const NOTICE = "Save your recovery code";
+const codeDialog = () => page.getByRole("dialog", { name: "Your recovery code" });
+const moveDialog = () => page.getByRole("dialog", { name: "Make this the first computer" });
+const showButton = () => page.getByRole("button", { name: "Show the code" });
+const newButton = () => page.getByRole("button", { name: "Make a new code" });
+
+async function openCode() {
+  native.status.mockResolvedValue(status({ code_unsaved: true }));
+  await render(SyncPage);
+  await showButton().click();
+}
+
+async function typeCode() {
+  native.status.mockResolvedValue(member());
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Make this the first computer" }).click();
+  await moveDialog().getByRole("textbox", { name: "Recovery code" }).fill(TYPED);
+  await moveDialog().getByRole("button", { name: "Continue" }).click();
+}
+
+const confirmButton = () =>
+  moveDialog().getByRole("button", { name: "Make this the first computer" });
+
+test("the notice says why to save the code, and goes once it is saved", async () => {
+  await openCode();
+  await expect
+    .element(page.getByRole("status").filter({ hasText: NOTICE }))
+    .toMatchTextContent("With the code, any of your Macs can become the first computer.");
+  await expect
+    .element(codeDialog().getByText(/^This code is the owner of your group\./u))
+    .toHaveFocus();
+  native.status.mockResolvedValue(status());
+  await codeDialog().getByRole("button", { name: "I saved it" }).click();
+  expect(native.saved).toHaveBeenCalledTimes(1);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(page.getByText(NOTICE)).not.toBeInTheDocument();
+  // The button that opened it is gone: focus goes to the code's own row.
+  await expect.element(newButton()).toHaveFocus();
+});
+
+test("a saved code shows no notice", async () => {
+  await render(SyncPage);
+  await expect.element(page.getByText("This computer does not hold the code.")).toBeVisible();
+  await expect.element(page.getByText(NOTICE)).not.toBeInTheDocument();
+});
+
+test("the code is read group by group, one character at a time", async () => {
+  await openCode();
+  const list = codeDialog().getByRole("list", { name: "Recovery code" });
+  await expect.element(list).toBeVisible();
+  expect(list.getByRole("listitem").elements()).toHaveLength(14);
+  await expect
+    .element(list.getByRole("listitem", { name: "Group 1 of 14: K 7 Q A", exact: true }))
+    .toHaveTextContent("K7QA");
+  await expect
+    .element(list.getByRole("listitem", { name: "Group 14 of 14: K 7 Q R", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(
+      codeDialog().getByText(
+        "This code is the owner of your group. With it, any of your Macs can become the first computer. ro keeps no copy after you press I saved it. If you lose it, you can still press Start over.",
+      ),
+    )
+    .toBeVisible();
+});
+
+test("Copy puts the groups on the clipboard and says so politely", async () => {
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await openCode();
+  await codeDialog().getByRole("button", { name: "Copy" }).click();
+  expect(writeText).toHaveBeenCalledWith(GROUPS.join(" "));
+  await expect.element(codeDialog().getByRole("status")).toHaveTextContent("Copied");
+  writeText.mockRejectedValue(new Error("no"));
+  await codeDialog().getByRole("button", { name: "Copy" }).click();
+  await expect
+    .element(codeDialog().getByRole("status"))
+    .toHaveTextContent("Copy did not work. Select the code and copy it.");
+});
+
+test("a copy ro could not delete keeps the dialog and says so", async () => {
+  native.saved.mockResolvedValue(false);
+  await openCode();
+  await codeDialog().getByRole("button", { name: "I saved it" }).click();
+  await expect
+    .element(codeDialog().getByRole("alert"))
+    .toHaveTextContent("ro could not delete its copy. Try again.");
+  await expect.element(codeDialog().getByRole("list")).toBeVisible();
+});
+
+test("Not now keeps the code unsaved, and the page holds none of it", async () => {
+  native.status.mockResolvedValue(status({ code_unsaved: true }));
+  await render(SyncPage);
+  await expect.element(showButton()).toBeVisible();
+  (showButton().element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(codeDialog().getByText("K7QA")).toBeVisible();
+  await codeDialog().getByRole("button", { name: "Not now" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.saved).not.toHaveBeenCalled();
+  expect(document.documentElement.outerHTML).not.toMatch(/K7Q|K 7 Q/u);
+  await expect.element(page.getByText(NOTICE)).toBeVisible();
+  await expect.element(showButton()).toHaveFocus();
+});
+
+test("a code that comes after the dialog closed is dropped", async () => {
+  let give = (_code: SyncCode) => {};
+  native.show.mockReturnValueOnce(new Promise((done) => (give = done)));
+  await openCode();
+  await expect.element(codeDialog().getByText("Reading the code…")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  give({ kind: "code", groups: GROUPS });
+  // Opened again, it waits for its own answer.
+  native.show.mockReturnValueOnce(new Promise(() => {}));
+  await showButton().click();
+  await expect.element(codeDialog().getByText("Reading the code…")).toBeVisible();
+  expect(document.documentElement.outerHTML).not.toContain("K7Q");
+});
+
+test("no code here, and a Keychain that refuses, are said in words", async () => {
+  native.show.mockResolvedValueOnce({ kind: "failed" });
+  await openCode();
+  await expect
+    .element(codeDialog().getByRole("alert"))
+    .toHaveTextContent("The Keychain did not give the code. Try again.");
+  native.show.mockResolvedValueOnce({ kind: "none" });
+  await codeDialog().getByRole("button", { name: "Try again" }).click();
+  await expect
+    .element(codeDialog().getByRole("alert"))
+    .toHaveTextContent("This computer no longer holds the code.");
+  await expect
+    .element(codeDialog().getByRole("button", { name: "I saved it" }))
+    .not.toBeInTheDocument();
+  await codeDialog().getByRole("button", { name: "Done" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a new code needs no typing while ro holds the old one, and shows at once", async () => {
+  native.status.mockResolvedValue(status({ code_unsaved: true }));
+  await render(SyncPage);
+  await expect.element(page.getByText(/^This computer still holds the code/u)).toBeVisible();
+  await newButton().click();
+  const dialog = page.getByRole("dialog", { name: "Make a new recovery code?" });
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription(
+      "The old code stops working on each computer once it hears of the new one. Make a new code if someone may have seen the old one.",
+    );
+  await expect.element(dialog.getByRole("textbox")).not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Make a new code" }).click();
+  expect(native.renew).toHaveBeenCalledWith(null);
+  await expect.element(codeDialog().getByText("K7QA")).toBeVisible();
+  await codeDialog().getByRole("button", { name: "Not now" }).click();
+  await expect.element(newButton()).toHaveFocus();
+});
+
+test("a code ro no longer holds is asked for, and a refusal stands at the field", async () => {
+  await render(SyncPage);
+  await newButton().click();
+  const dialog = page.getByRole("dialog", { name: "Make a new recovery code?" });
+  const field = dialog.getByRole("textbox", { name: "Your current recovery code" });
+  await expect.element(dialog.getByRole("button", { name: "Make a new code" })).toBeDisabled();
+  await field.fill(TYPED);
+  native.renew.mockResolvedValueOnce({ kind: "refused", reason: "wrong" });
+  await dialog.getByRole("button", { name: "Make a new code" }).click();
+  expect(native.renew).toHaveBeenCalledWith(TYPED);
+  await expect
+    .element(field)
+    .toHaveAccessibleDescription("This is not your group’s code. Check it and try again.");
+  await expect.element(field).toHaveFocus();
+  native.renew.mockResolvedValueOnce({ kind: "failed" });
+  await dialog.getByRole("button", { name: "Make a new code" }).click();
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("No new code was made. Your code still works. Try again.");
+});
+
+test("a held code that is gone from the Keychain is asked for", async () => {
+  native.status.mockResolvedValue(status({ code_unsaved: true }));
+  native.renew.mockResolvedValueOnce({ kind: "refused", reason: "wrong" });
+  await render(SyncPage);
+  await newButton().click();
+  const dialog = page.getByRole("dialog", { name: "Make a new recovery code?" });
+  await dialog.getByRole("button", { name: "Make a new code" }).click();
+  await expect
+    .element(dialog.getByRole("textbox"))
+    .toHaveAccessibleDescription("This computer no longer holds the code. Type it here.");
+});
+
+test("only a computer that may become first offers it", async () => {
+  native.status.mockResolvedValue(member({ may_be_first: false }));
+  const screen = await render(SyncPage);
+  await expect.element(page.getByRole("button", { name: "Start over" })).toBeVisible();
+  const make = page.getByRole("button", { name: "Make this the first computer" });
+  await expect.element(make).not.toBeInTheDocument();
+  await expect.element(newButton()).not.toBeInTheDocument();
+  await screen.unmount();
+  native.status.mockResolvedValue(member());
+  await render(SyncPage);
+  await expect.element(make).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "Use it when your first computer is lost, or before you give it away. You need the recovery code.",
+      ),
+    )
+    .toBeVisible();
+  // Start over names the other way.
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect
+    .element(page.getByRole("dialog", { name: "Start over?" }))
+    .toHaveAccessibleDescription(/your recovery code is the other way/u);
+});
+
+test.each<[SyncCodeRefusal, string]>([
+  ["character", "This has a letter or sign that is in no recovery code. Check it and try again."],
+  ["length", "This is too short or too long. A recovery code has 56 letters and digits."],
+  ["slip", "One letter or more is not right. Check it and try again."],
+  [
+    "wrong",
+    "This is not your group’s code, as far as this computer knows. If you made a newer code, open ro on this computer while your first computer is on, then try again.",
+  ],
+  ["replaced", "You made a newer code since. Use the newer one."],
+  ["already_first", "This computer is the first computer already."],
+  ["not_first", "Only the first computer makes a new code."],
+  [
+    "full",
+    "Your group cannot change its first computer or its code any more. Press Start over to make a new group.",
+  ],
+  ["no_group", "This computer is in no group."],
+  ["sync_off", "Sync is off on this computer. Turn it on, then try again."],
+  ["not_here", "Only a Mac can be the first computer."],
+])("a refused code (%s) says why at the field", async (reason, text) => {
+  native.check.mockResolvedValue({ kind: "refused", reason });
+  await typeCode();
+  const field = moveDialog().getByRole("textbox", { name: "Recovery code" });
+  await expect.element(moveDialog().getByRole("alert")).toHaveTextContent(text);
+  await expect.element(field).toHaveAccessibleDescription(text);
+  await expect.element(field).toHaveAttribute("aria-invalid", "true");
+  await expect.element(field).toHaveFocus();
+  await expect.element(field).toHaveValue(TYPED);
+  // All of it can be read: nothing of the code is out of sight.
+  const shown = field.element() as HTMLTextAreaElement;
+  expect(shown.scrollHeight).toBeLessThanOrEqual(shown.clientHeight);
+  // Typing again takes the reason away.
+  await field.fill("k7qc");
+  await expect
+    .element(field)
+    .toHaveAccessibleDescription("Spaces, dashes and small letters are fine.");
+});
+
+test("no device stays without a click, and Cancel signs nothing", async () => {
+  await typeCode();
+  expect(native.check).toHaveBeenCalledWith(TYPED);
+  await expect
+    .element(moveDialog().getByRole("heading", { name: /These devices stay in your group/u }))
+    .toHaveFocus();
+  const phone = moveDialog().getByRole("checkbox", { name: "my-phone" });
+  const pad = moveDialog().getByRole("checkbox", { name: "calls itself “my-pad”" });
+  await expect.element(phone).not.toBeChecked();
+  await expect.element(pad).not.toBeChecked();
+  await expect.element(phone).toHaveAccessibleDescription("iPhone · Last synced 5 minutes ago");
+  await expect
+    .element(pad)
+    .toHaveAccessibleDescription("iPad · This computer has not synced with it itself");
+  const alone = moveDialog().getByRole("status");
+  await expect.element(alone).toHaveTextContent("Only this computer will be in the group.");
+  // The old first computer is text, with nothing to choose.
+  await expect.element(moveDialog().getByText("It will be out of your group.")).toBeVisible();
+  expect(moveDialog().getByRole("checkbox").elements()).toHaveLength(2);
+
+  await moveDialog().getByRole("button", { name: "Select all" }).click();
+  await expect.element(phone).toBeChecked();
+  await expect.element(pad).toBeChecked();
+  await expect.element(alone).toHaveTextContent("");
+  await moveDialog().getByRole("button", { name: "Select none" }).click();
+  await expect.element(phone).not.toBeChecked();
+
+  await moveDialog().getByRole("button", { name: "Cancel" }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(native.check).toHaveBeenCalledTimes(1);
+  expect(native.confirm).not.toHaveBeenCalled();
+  expect(native.renew).not.toHaveBeenCalled();
+  // The typed code went with the dialog.
+  await page.getByRole("button", { name: "Make this the first computer" }).click();
+  await expect
+    .element(moveDialog().getByRole("textbox", { name: "Recovery code" }))
+    .toHaveValue("");
+});
+
+test.each([
+  [true, "The rooms you see here stay, and become this computer’s own."],
+  [false, "Phones and tablets that stay will show the rooms of this computer."],
+])("what happens to the rooms is said (has them: %s)", async (has_its_rooms, text) => {
+  native.check.mockResolvedValue({ kind: "ready", plan: plan({ has_its_rooms }) });
+  await typeCode();
+  await expect.element(moveDialog().getByText(text)).toBeVisible();
+});
+
+test("confirming sends what stays and what was shown; a new code uses the typed one", async () => {
+  await typeCode();
+  await moveDialog().getByRole("checkbox", { name: "my-phone" }).click();
+  native.status.mockResolvedValue(status());
+  await confirmButton().click();
+  expect(native.confirm).toHaveBeenCalledExactlyOnceWith(
+    TYPED,
+    ["my-phone"],
+    ["my-phone", "my-pad"],
+  );
+  await expect
+    .element(
+      moveDialog().getByRole("heading", { name: "This computer is the first computer now." }),
+    )
+    .toHaveFocus();
+  await expect.element(moveDialog().getByText(/^Nobody links again/u)).toBeVisible();
+  await expect
+    .element(moveDialog().getByText(/^The code you typed still works for your group\./u))
+    .toBeVisible();
+  await moveDialog().getByRole("button", { name: "Make a new code" }).click();
+  expect(native.renew).toHaveBeenCalledExactlyOnceWith(TYPED);
+  await expect.element(codeDialog().getByText("K7QA")).toBeVisible();
+  await expect.element(moveDialog()).not.toBeInTheDocument();
+  await codeDialog().getByRole("button", { name: "I saved it" }).click();
+  await expect.element(newButton()).toHaveFocus();
+});
+
+test("with no device kept nothing is said to find this computer, and focus has a place", async () => {
+  await typeCode();
+  native.status.mockResolvedValue(status({ others: [] }));
+  await confirmButton().click();
+  expect(native.confirm).toHaveBeenCalledExactlyOnceWith(TYPED, [], ["my-phone", "my-pad"]);
+  await expect.element(moveDialog().getByText(/^Your old computer is out\./u)).toBeVisible();
+  await expect.element(moveDialog().getByText(/^Nobody links again/u)).not.toBeInTheDocument();
+  await moveDialog().getByRole("button", { name: "Done" }).click();
+  await expect.element(page.getByText("No device is linked yet.")).toHaveFocus();
+});
+
+test("a list that changed keeps the choices that still stand and asks again", async () => {
+  await typeCode();
+  await moveDialog().getByRole("button", { name: "Select all" }).click();
+  native.confirm.mockResolvedValueOnce({
+    kind: "changed",
+    plan: plan({ devices: [standing("my-tablet"), standing("my-phone")] }),
+  });
+  await confirmButton().click();
+  await expect
+    .element(moveDialog().getByRole("alert"))
+    .toHaveTextContent("The list of devices changed. Look at it again.");
+  await expect.element(moveDialog().getByRole("checkbox", { name: "my-phone" })).toBeChecked();
+  await expect.element(moveDialog().getByRole("checkbox", { name: "my-tablet" })).not.toBeChecked();
+  await confirmButton().click();
+  expect(native.confirm).toHaveBeenLastCalledWith(TYPED, ["my-phone"], ["my-tablet", "my-phone"]);
+});
+
+test("a confirm that fails changes nothing, and one refused goes back to the code", async () => {
+  await typeCode();
+  native.confirm.mockResolvedValueOnce({ kind: "failed" });
+  await confirmButton().click();
+  await expect
+    .element(moveDialog().getByRole("alert"))
+    .toHaveTextContent("Nothing changed. Try again.");
+  native.confirm.mockResolvedValueOnce({ kind: "refused", reason: "replaced" });
+  await confirmButton().click();
+  const field = moveDialog().getByRole("textbox", { name: "Recovery code" });
+  await expect.element(field).toHaveFocus();
+  await expect
+    .element(field)
+    .toHaveAccessibleDescription("You made a newer code since. Use the newer one.");
+});
+
+test.each([
+  [
+    gave("my-laptop"),
+    "This computer is no longer in your group. my-laptop is the first computer now.",
+  ],
+  [
+    claims("my-laptop"),
+    "This computer is no longer in your group. “my-laptop” (calls itself so) is the first computer now.",
+  ],
+  [null, "This computer is no longer in your group. Another computer is the first computer now."],
+])("a computer that is out is told so, and nothing contradicts it", async (first_name, text) => {
+  native.status.mockResolvedValue(
+    member({ out: { first_name }, first_answer: "waiting", keeper: gave("my-mac") }),
+  );
+  await render(SyncPage);
+  const said = page.getByRole("status").filter({ hasText: text });
+  await expect.element(said).toBeVisible();
+  await expect
+    .element(said)
+    .toMatchTextContent("Press Start over, or link it again on that computer.");
+  await expect.element(page.getByRole("button", { name: "Start over" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Join with a link" })).toBeVisible();
+  for (const name of ["Leave the group", "Make this the first computer", "Make a new code"])
+    await expect.element(page.getByRole("button", { name })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText(/your first computer|waits for the first answer|keeps your rooms/iu))
+    .not.toBeInTheDocument();
+});
+
+test("Enter in the field sends the code", async () => {
+  native.status.mockResolvedValue(member({ may_be_first: true }));
+  await render(SyncPage);
+  await page.getByRole("button", { name: "Make this the first computer" }).click();
+  await moveDialog().getByRole("textbox", { name: "Recovery code" }).fill(TYPED);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => native.check.mock.calls).toEqual([[TYPED]]);
+});

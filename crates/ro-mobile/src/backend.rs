@@ -454,6 +454,7 @@ pub fn sync_status(
         pairing: None,
         household: Vec::new(),
         group_changed: false,
+        moved: None,
     }
 }
 

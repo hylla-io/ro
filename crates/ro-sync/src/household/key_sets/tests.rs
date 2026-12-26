@@ -19,6 +19,7 @@ fn me() -> Me {
     Me {
         name: "my-mac".into(),
         kind: "mac".into(),
+        listen: None,
     }
 }
 
@@ -795,6 +796,9 @@ mod edits {
         let sidecar = Sidecar::in_memory().unwrap();
         let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
         let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
+        sidecar
+            .set_household_root(book.household.trust().root.as_ref().unwrap())
+            .unwrap();
         book.device(own.as_str(), "my-mac", "mac")
             .device("air", "my-air", "mac");
         keep(&sidecar, &book);
@@ -1258,7 +1262,7 @@ mod a_member_that_lies {
         // Made by hand and sent: refused at merge, signed as itself or
         // stamped as the other.
         let air = book.signer("air");
-        let house = book.household.trust().root.clone().unwrap().key;
+        let house = *book.household.trust().root.clone().unwrap().id();
         let as_itself = air.sign(
             crate::auth::SCHEME.record_label,
             &house,
@@ -1683,6 +1687,7 @@ mod secrets_stay {
         Me {
             name: "my-studio".into(),
             kind: "mac".into(),
+            listen: None,
         }
     }
 
@@ -1690,6 +1695,7 @@ mod secrets_stay {
         Me {
             name: "my-air".into(),
             kind: "mac".into(),
+            listen: None,
         }
     }
 
@@ -1718,7 +1724,7 @@ mod secrets_stay {
     #[test]
     fn a_key_typed_on_one_computer_is_in_no_record_and_no_message() {
         const NOW: i64 = 1_800_000_000;
-        let studio = Sidecar::in_memory().unwrap();
+        let studio = crate::household::test_keeper::founded();
         let air = Sidecar::in_memory().unwrap();
         let linked = studio.add_device("Air", 1).unwrap();
         studio.note_model(&linked.id, "Mac").unwrap();
@@ -1897,6 +1903,7 @@ fn another_members_key_set_for_a_room_is_a_suggestion() {
         let air = Me {
             name: "my-air".into(),
             kind: "mac".into(),
+            listen: None,
         };
         Overview::from_parts(book.household.clone(), id("air"), &air, &heard, 1_000)
             .room("work")
@@ -2217,7 +2224,7 @@ fn flooded(liars: usize) -> Household {
             let at = book.hlc.stamp(book.at, signer.id());
             records.push(signer.sign(
                 crate::auth::SCHEME.record_label,
-                &root.key,
+                root.id(),
                 set_key(&set, "name"),
                 json!(format!("{by} {n}")),
                 at,
@@ -2263,8 +2270,16 @@ fn a_noted_set_of_another_group_has_ended() {
             .map(|set| (set.id, set.how))
             .collect()
     };
-    assert_eq!(ends(&sidecar), []);
-    crate::household::start_over(&sidecar, &me(), &edits::late_clock()).unwrap();
+    // my-air is heard and says nothing of its set: its records went with
+    // those of a build from before. Its person makes it again.
+    assert_eq!(ends(&sidecar), [(airs.clone(), Ended::Old)]);
+    crate::household::first::start_over(
+        &sidecar,
+        &me(),
+        Some(&crate::household::test_keeper::FakeKeeper::default()),
+        &edits::late_clock(),
+    )
+    .unwrap();
     let mut both = vec![
         (mine, Ended::WithMaker(own)),
         (airs, Ended::WithMaker(id("air"))),
@@ -2282,6 +2297,10 @@ fn a_noted_set_of_another_group_has_ended() {
     .unwrap();
     sidecar.keep_link(&link, 1).unwrap();
     assert_eq!(ends(&sidecar), [], "it joined and has not heard yet");
+    // In no group and joined to none, every set noted here is left behind.
+    let mut left: Vec<String> = left_behind(&here).into_iter().map(|set| set.id).collect();
+    left.sort();
+    assert_eq!(left, here.iter().cloned().collect::<Vec<_>>());
 }
 
 /// How long a list takes: `cargo test -p ro-sync --release -- --ignored

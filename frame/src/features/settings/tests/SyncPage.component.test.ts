@@ -117,6 +117,9 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     group_full: false,
     gone: [],
     clock_off_minutes: null,
+    code_unsaved: false,
+    may_be_first: false,
+    out: null,
     ...overrides,
   };
 }
@@ -461,7 +464,7 @@ test("an expired code says so and offers a new one", async () => {
     .element(page.getByRole("img", { name: "QR code to link iPad" }))
     .not.toBeInTheDocument();
   native.state.mockResolvedValue(waiting);
-  await page.getByRole("button", { name: "Make a new code" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Make a new code" }).click();
   await expect.element(page.getByRole("img", { name: "QR code to link iPad" })).toBeVisible();
   expect(native.start).toHaveBeenCalledTimes(2);
 });

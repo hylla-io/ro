@@ -44,8 +44,8 @@ for (const l of TUTORIALS) {
         const p = page as Page | null;
         if (p !== null) assert.deepEqual([...new Set(await takeShown(p))], [...(l.tutorial.steps[i]!.pictures ?? [])], stepName(l.tutorial, i) + " shows other pictures than it names");
         // Every native command the Mac's screens asked for has a fake, so none answered "nothing" by accident.
-        const frame = (page as Page | null)?.frames().find((f) => f.url().includes("/tutorial/mac.html"));
-        const unknown = frame === undefined ? [] : await frame.evaluate(() => (window as unknown as { __tutUnknown?: string[] }).__tutUnknown ?? []);
+        const macs = (page as Page | null)?.frames().filter((f) => f.url().includes("/tutorial/mac.html")) ?? [];
+        const unknown = (await Promise.all(macs.map((f) => f.evaluate(() => (window as unknown as { __tutUnknown?: string[] }).__tutUnknown ?? [])))).flat();
         assert.deepEqual(unknown, [], "the Mac's screens asked native for commands the stage does not fake");
       },
     });

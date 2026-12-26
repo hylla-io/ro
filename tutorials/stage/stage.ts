@@ -6,7 +6,8 @@
  */
 import type { MacView } from "./mac.ts";
 export interface Scene {
-  readonly screen: "mac" | "phone" | "picture";
+  /** laptop: another Mac of the group, my-laptop, on the same screens as the Mac. */
+  readonly screen: "mac" | "laptop" | "phone" | "picture";
   /** For a picture: its file under pictures/, and which frame it sits in. */
   readonly picture?: string;
   readonly frame?: "desk" | "phone";
@@ -27,9 +28,9 @@ function takeShown(): string[] {
   return shown.splice(0);
 }
 
-/** ro on the Mac: loaded once, linked or not as first asked. */
+/** ro on the Mac: loaded once, linked or not as first asked. The laptop is always my-laptop, in my-mac's group. */
 function macSrc(frame: HTMLIFrameElement, linked: boolean | undefined): string {
-  return frame.dataset.src ?? "/tutorial/mac.html" + (linked === true ? "?linked" : "");
+  return frame.dataset.src ?? "/tutorial/mac.html" + (frame.id === "laptop" ? "?group=member" : linked === true ? "?linked" : "");
 }
 
 async function macShow(frame: HTMLIFrameElement, view: MacView | undefined): Promise<void> {
@@ -38,7 +39,7 @@ async function macShow(frame: HTMLIFrameElement, view: MacView | undefined): Pro
 }
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const frames = ["mac", "picture-desk", "phone", "picture-phone"] as const;
+const frames = ["mac", "laptop", "picture-desk", "phone", "picture-phone"] as const;
 
 function loaded(frame: HTMLIFrameElement, src: string): Promise<void> {
   if (frame.dataset.src === src) return Promise.resolve();
@@ -60,9 +61,9 @@ async function ready(frame: HTMLIFrameElement): Promise<void> {
 
 async function show(scene: Scene): Promise<void> {
   const target =
-    scene.screen === "mac" ? "mac" : scene.screen === "phone" ? "phone" : scene.frame === "phone" ? "picture-phone" : "picture-desk";
+    scene.screen === "mac" || scene.screen === "laptop" ? scene.screen : scene.screen === "phone" ? "phone" : scene.frame === "phone" ? "picture-phone" : "picture-desk";
   const frame = byId<HTMLIFrameElement>(target);
-  if (scene.screen === "mac") {
+  if (scene.screen === "mac" || scene.screen === "laptop") {
     await loaded(frame, macSrc(frame, scene.linked));
     await ready(frame);
     await macShow(frame, scene.mac);
@@ -83,8 +84,14 @@ async function show(scene: Scene): Promise<void> {
 }
 
 /** Loads ro's screens before they show, so the two devices can talk from the start (a pairing link, an approval). */
-async function preload(which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean }): Promise<void> {
-  if (which.mac === true) {
+async function preload(which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean }): Promise<void> {
+  if (which.group === true) {
+    // my-mac, the first computer of a group, and my-laptop in it.
+    await loaded(byId<HTMLIFrameElement>("mac"), "/tutorial/mac.html?group=first");
+    await ready(byId<HTMLIFrameElement>("mac"));
+    await loaded(byId<HTMLIFrameElement>("laptop"), macSrc(byId<HTMLIFrameElement>("laptop"), false));
+    await ready(byId<HTMLIFrameElement>("laptop"));
+  } else if (which.mac === true) {
     await loaded(byId<HTMLIFrameElement>("mac"), macSrc(byId<HTMLIFrameElement>("mac"), which.linked));
     await ready(byId<HTMLIFrameElement>("mac"));
   }

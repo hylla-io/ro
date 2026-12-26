@@ -1,4 +1,4 @@
-// From hylla-io/lara at 525f58d, tutorials/kit.ts (Apache-2.0: see tutorials/kit/LICENSE). Changed for ro: the pen, finger, palm, drag and handle gestures and Lära's menu are left out; choose() for a list box is new; a tap inside a frame is read in that frame.
+// From hylla-io/lara at 525f58d, tutorials/kit.ts (Apache-2.0: see tutorials/kit/LICENSE). Changed for ro: the pen, finger, palm, drag and handle gestures and Lära's menu are left out; choose() for a list box is new; a tap inside a frame is read in that frame, and the ring follows a control inside one.
 /**
  * The kit a tutorial's steps act through. Recording (paced), it makes each action visible: a pointer dot that moves to
  * a control before a tap and a ring round it, typing at a person's speed, and a short label for a key. In the browser
@@ -69,7 +69,15 @@ function ensureLayer(sync: string | null): void {
         target = null;
         return;
       }
-      Object.assign(ring.style, { left: r.left - 5 + "px", top: r.top - 5 + "px", width: r.width + 4 + "px", height: r.height + 4 + "px" });
+      // A control inside a frame (ro's screens on the stage) gives its place in that frame: add where the frame sits.
+      let left = r.left;
+      let top = r.top;
+      for (let v = target.ownerDocument.defaultView; v !== null && v !== window && v !== v.parent; v = v.parent as Window & typeof globalThis) {
+        const f = v.frameElement?.getBoundingClientRect();
+        left += f?.left ?? 0;
+        top += f?.top ?? 0;
+      }
+      Object.assign(ring.style, { left: left - 5 + "px", top: top - 5 + "px", width: r.width + 4 + "px", height: r.height + 4 + "px" });
       raf = requestAnimationFrame(step);
     };
     w.__tutTrack = (e) => {
@@ -360,7 +368,7 @@ export function createKit(page: Page, options: KitOptions): Kit {
           await layer();
           await page.evaluate(showRing, { x: box.x, y: box.y, w: box.width, h: box.height });
           // The ring keeps to what it marks: it follows it, and goes when it goes.
-          await l.evaluate((e) => (window as unknown as { __tutTrack?: (e: Element | null) => void }).__tutTrack?.(e)).catch(() => undefined);
+          await l.evaluate((e) => ((window.top ?? window) as unknown as { __tutTrack?: (e: Element | null) => void }).__tutTrack?.(e)).catch(() => undefined);
           // The ring stays while its sentence is said: the next beat, or the next action, takes it away.
           await page.waitForTimeout(SPEED.ringMs);
         }

@@ -19,8 +19,8 @@ const DOCS = join(ROOT, "docs");
 const fixed = (day: string): Clock => ({ today: () => day });
 
 describe("the tutorials", () => {
-  test("set-up first, then rooms, then what ro does that most browsers do not; ids unique; each file named by its id", () => {
-    const ids = ["sync-mac-iphone", "rooms", "strict-rooms", "sign-ins-per-room", "links-without-tracking-codes", "forget-on-quit", "https-warning", "report-a-fault", "fill-your-address"];
+  test("set-up and its recovery code first, then rooms, then what ro does that most browsers do not; ids unique; each file named by its id", () => {
+    const ids = ["sync-mac-iphone", "recovery-code", "rooms", "strict-rooms", "sign-ins-per-room", "links-without-tracking-codes", "forget-on-quit", "https-warning", "report-a-fault", "fill-your-address"];
     assert.deepEqual(TUTORIALS.map((l) => l.tutorial.id), ids);
     assert.deepEqual(TUTORIALS.map((l) => l.number), ids.map((_, i) => i + 1));
     for (const l of TUTORIALS) assert.equal(l.file, l.tutorial.id + ".ts");
@@ -96,7 +96,7 @@ describe("made-up names only", () => {
     const bad: string[] = [];
     for (const f of files) {
       const text = readFileSync(f, "utf8");
-      for (const m of text.matchAll(/[a-z0-9-]+\.ts\.net/gi)) if (!/^(my-mac|my-iphone|mac)?\.?example\.ts\.net$/i.test(m[0]) && m[0].toLowerCase() !== "example.ts.net") bad.push(f + ": " + m[0]);
+      for (const m of text.matchAll(/[a-z0-9-]+\.ts\.net/gi)) if (!/^(my-mac|my-iphone|my-laptop|mac)?\.?example\.ts\.net$/i.test(m[0]) && m[0].toLowerCase() !== "example.ts.net") bad.push(f + ": " + m[0]);
       for (const m of text.matchAll(/\b100\.\d+\.\d+\.\d+\b/g)) if (m[0] !== "100.64.0.1" && m[0] !== "100.64.0.2") bad.push(f + ": " + m[0]);
     }
     assert.deepEqual(bad, []);
@@ -115,7 +115,7 @@ describe("the site's text is the tutorials' (else: pnpm tutorials --text)", () =
     assert.match(AGENT_PROMPT, /https:\/\/ro\.hylla\.io\/llms\.txt/);
     assert.match(AGENT_PROMPT, /one step at a time/);
     assert.match(AGENT_PROMPT, /wait until I say it is done/);
-    assert.match(AGENT_PROMPT, /Never ask me for a password, a pairing code or a pairing link/);
+    assert.match(AGENT_PROMPT, /Never ask me for a password, a pairing code, a pairing link or a recovery code/);
   });
   test("every still the page shows is on the site and under 150 KB", () => {
     const html = readFileSync(join(DOCS, "tutorials.html"), "utf8");

@@ -11,7 +11,7 @@ export type MacView =
   | { readonly screen: "browser"; readonly page?: "plain" | "not-private" };
 
 interface Scene {
-  readonly screen: "mac" | "phone" | "picture";
+  readonly screen: "mac" | "laptop" | "phone" | "picture";
   readonly picture?: string;
   readonly frame?: "desk" | "phone";
   readonly device: string;
@@ -36,17 +36,23 @@ export async function openStage(page: Page, base: string): Promise<void> {
 
 /**
  * Loads ro's screens out of sight, so the Mac and the phone can talk before either shows. linked: the Mac starts
- * linked to my-iphone; paired: the phone starts linked to the Mac.
+ * linked to my-iphone; paired: the phone starts linked to the Mac; group: the Mac is my-mac, the first computer of a
+ * group with my-iphone and my-laptop, its recovery code not saved yet, and my-laptop loads too (showLaptop).
  */
-export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean }): Promise<void> {
+export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean }): Promise<void> {
   await page.evaluate(async (w) => {
     await (window as unknown as { __stage: { preload(w: unknown): Promise<void> } }).__stage.preload(w);
   }, which);
 }
 
-/** ro on the Mac: the screen it last showed (Settings › Your devices at first), or the one named. */
-export async function showMac(page: Page, view?: MacView): Promise<void> {
-  await show(page, { screen: "mac", device: "On your Mac", what: "ro", ...(view === undefined ? {} : { mac: view }) });
+/** ro on the Mac: the screen it last showed (Settings › Your devices at first), or the one named. device: the words above it. */
+export async function showMac(page: Page, view?: MacView, device = "On your Mac"): Promise<void> {
+  await show(page, { screen: "mac", device, what: "ro", ...(view === undefined ? {} : { mac: view }) });
+}
+
+/** ro on my-laptop, another Mac in the group (after preload with group). */
+export async function showLaptop(page: Page, view?: MacView): Promise<void> {
+  await show(page, { screen: "laptop", device: "On my-laptop, another Mac of yours", what: "ro", ...(view === undefined ? {} : { mac: view }) });
 }
 
 /** The drawn pictures shown since the last call (the suite checks each step names its own). */
@@ -81,6 +87,7 @@ export async function showPicture(page: Page, id: string, frame?: "desk" | "phon
 }
 
 export const mac = (page: Page): FrameLocator => page.frameLocator("#mac");
+export const laptop = (page: Page): FrameLocator => page.frameLocator("#laptop");
 export const phone = (page: Page): FrameLocator => page.frameLocator("#phone");
 export const pictureDesk = (page: Page): FrameLocator => page.frameLocator("#picture-desk");
 export const picturePhone = (page: Page): FrameLocator => page.frameLocator("#picture-phone");

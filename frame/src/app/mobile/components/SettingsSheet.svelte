@@ -53,9 +53,18 @@
     value,
     label: copy.pageLayouts[value],
   }));
-  /** The Mac now in another group: said in words before any other state. */
-  const problem = $derived(!!sync.groupChanged || !!sync.lastError);
+  /** What this device is, in a word. */
+  const kind = $derived(app.state.device === "iPad" ? "iPad" : "iPhone");
+  /**
+   * Another first computer, or a Mac now in another group: said in words
+   * before any other state.
+   */
+  const problem = $derived(sync.moved ? sync.moved.out : !!sync.groupChanged || !!sync.lastError);
   const status = $derived.by(() => {
+    if (sync.moved) {
+      const first = sync.moved.name ? spokenName(sync.moved.name, sync.household) : null;
+      return sync.moved.out ? copy.outOfGroup(kind, first) : copy.firstMoved(kind, first);
+    }
     if (sync.groupChanged) return copy.groupChanged;
     if (!sync.enabled) return copy.syncOff;
     if (sync.lastError) return sync.lastError;

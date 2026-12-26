@@ -198,6 +198,14 @@ export const copy = {
     "Start over takes this phone out of your group for good. It stops syncing until you pair it again. Your history stays on this phone.",
   startedOver: "Started over. This phone is not paired now. Pair it again to sync.",
   groupChanged: "This phone's computer changed its group. Pair again.",
+  outOfGroup: (kind: string, first: string | null) =>
+    first
+      ? `This ${kind} is no longer in your group. ${first} is the first computer now. To come back, start over, then pair on ${first}.`
+      : `This ${kind} is no longer in your group. Another computer is the first computer now. To come back, start over, then pair on that computer.`,
+  firstMoved: (kind: string, first: string | null) =>
+    first
+      ? `${first} is your first computer now. This ${kind} pairs with it by itself when both are on.`
+      : `Another computer is your first computer now. This ${kind} pairs with it by itself when both are on.`,
   /** This device's own row: unpairing leaves the group, for good. */
   leave: "Leave",
   leaveLabel: "Leave the group",

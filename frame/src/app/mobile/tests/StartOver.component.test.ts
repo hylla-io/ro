@@ -39,6 +39,26 @@ test("a Mac now in another group says to pair again, before any other state", as
   expect(transport.snapshot().sync.groupChanged).toBe(true);
 });
 
+test("a phone the new first computer did not keep says so, and what to do", async () => {
+  await phone({ moved: { name: "my-laptop", out: true }, groupChanged: true });
+  const line = page.getByText(copy.outOfGroup("iPhone", "my-laptop"));
+  await expect.element(line).toBeVisible();
+  await expect.element(line).toHaveAttribute("role", "status");
+  await expect.element(line).toHaveClass("error");
+  expect(copy.outOfGroup("iPhone", "my-laptop")).toBe(
+    "This iPhone is no longer in your group. my-laptop is the first computer now. To come back, start over, then pair on my-laptop.",
+  );
+  await expect.element(page.getByText(/^Last synced/u)).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: copy.startOver })).toBeVisible();
+});
+
+test("a phone that looks for the new first computer asks for nothing", async () => {
+  await phone({ moved: { out: false }, device: "iPad" });
+  const line = page.getByText(copy.firstMoved("iPad", null));
+  await expect.element(line).toBeVisible();
+  await expect.element(line).not.toHaveClass("error");
+});
+
 test("without a group change the status says how sync stands", async () => {
   await phone();
   await expect.element(page.getByText(/^Last synced/u)).toBeVisible();

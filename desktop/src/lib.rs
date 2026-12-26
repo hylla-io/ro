@@ -138,6 +138,7 @@ mod startup_recovery;
 mod startup_styles;
 mod swipe;
 mod sync_agent_work;
+mod sync_first;
 mod sync_household;
 mod sync_key_sets;
 mod sync_library;
@@ -2281,6 +2282,11 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_settings::sync_device_stop_here,
             sync_settings::sync_leave,
             sync_settings::sync_start_over,
+            sync_first::sync_code_show,
+            sync_first::sync_code_saved,
+            sync_first::sync_code_new,
+            sync_first::sync_first_check,
+            sync_first::sync_first_confirm,
             sync_settings::sync_set_careful_deletes,
             sync_settings::sync_set_name,
             sync_household::sync_join_start,

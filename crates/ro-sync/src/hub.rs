@@ -190,6 +190,7 @@ pub fn handle_state(
         &crate::household::Me {
             name: devices[0].name.clone(),
             kind: MAC_KIND.to_ascii_lowercase(),
+            listen: None,
         },
         &space_ids,
     );

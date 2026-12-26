@@ -2,11 +2,12 @@
 
 > ro is a calm web browser for Mac, iPhone and iPad, made by Hylla, Inc. It keeps your data on your devices. This file lists the site's pages for agents.
 
-To walk a person through a task: pick the tutorial below, give one step at a time, and wait until they say it is done. Say the date each step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code or a pairing link.
+To walk a person through a task: pick the tutorial below, give one step at a time, and wait until they say it is done. Say the date each step was checked. If their screen looks different, say so and stop. Never ask for a password, a pairing code, a pairing link or a recovery code.
 
 ## Tutorials
 
 - [Set up sync between your Mac and your iPhone](https://ro.hylla.io/tutorials/sync-mac-iphone.md): Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between. Checked on 22 December 2026.
+- [Your recovery code](https://ro.hylla.io/tutorials/recovery-code.md): Save the code that can make another of your Macs the first computer, and use it when your first computer is lost. Checked on 25 December 2026.
 - [Rooms: keep parts of your life apart](https://ro.hylla.io/tutorials/rooms.md): A room holds its own tabs, Essentials and kept pages. A room can be strict, and it can keep its own sign-ins. Checked on 22 December 2026.
 - [Strict rooms: what strict turns on and what may break](https://ro.hylla.io/tutorials/strict-rooms.md): Make one room strict, such as the room for your bank. Strict turns on three privacy choices, and some sites may not work in it. Checked on 22 December 2026.
 - [Sign-ins per room: two accounts on one site](https://ro.hylla.io/tutorials/sign-ins-per-room.md): Give a room its own sign-ins. Then one site can have your own account in one room and your work account in another. Checked on 22 December 2026.

@@ -58,6 +58,9 @@ pub mod server;
 mod test_support;
 
 pub use history::{primary_profile, ProfileError};
+/// What the recovery code is held in while it is in memory
+/// ([`household::first`]).
+pub use zeroize::Zeroizing;
 
 /// The store every sync entry point works through.
 pub type SharedStore = Arc<dyn Store + Send + Sync>;

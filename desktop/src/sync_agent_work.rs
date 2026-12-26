@@ -534,7 +534,10 @@ mod tests {
         // my-mac is the household's first device and admits the others.
         let mut household = Household::trusting(Trust {
             label: ro_sync::auth::SCHEME.record_label,
-            root: Some(Root::of(signer("mac").public())),
+            root: Some(Root::found(
+                signer("mac").id().clone(),
+                signer("code").public(),
+            )),
             signer: None,
             families: ro_sync::household::key_sets::FAMILIES,
             guarded: ro_sync::household::GUARDED,
@@ -601,6 +604,7 @@ mod tests {
         let me = Me {
             name: "my-mac".into(),
             kind: "mac".into(),
+            listen: None,
         };
         let heard = [Heard {
             id: id("air"),

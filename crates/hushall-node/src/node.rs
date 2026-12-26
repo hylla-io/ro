@@ -12,9 +12,10 @@ use std::time::Duration;
 use hushall::introduce::{self, Introduction};
 use hushall::run::{RunEvent, RunRequest, RunState, Stop};
 use hushall::{
-    choose, takeover_after, Ask, Choice, Chosen, Clock, Corrected, DeviceId, ExchangeError,
-    Household, Key, Live, Member, NoRunner, PublicKey, RecordKey, Root, Seen, Signer, Stamp, Thing,
-    Transport, TransportError, Trust, Unavailable, Why, EXCHANGE_PATH, MAX_MESSAGE_BYTES,
+    choose, key_of_code, takeover_after, Ask, Choice, Chosen, Clock, Corrected, DeviceId,
+    ExchangeError, Household, Key, Live, Member, NoRunner, PublicKey, RecordKey, Root, Seen,
+    Signer, Stamp, Thing, Transport, TransportError, Trust, Unavailable, Why, EXCHANGE_PATH,
+    MAX_MESSAGE_BYTES,
 };
 use hushall_http::{Handler, HttpTransport, Limits, Listener, PeerRule, Refusal, Secrets, Wire};
 use serde::Deserialize;
@@ -518,7 +519,9 @@ impl Inner {
     }
 
     fn save(&self, member: &Member) {
-        if let Err(error) = self.store.save(member.household()) {
+        let root = member.household().trust().root.as_ref();
+        let kept = root.map_or(Ok(()), |root| self.store.set_root(root));
+        if let Err(error) = kept.and_then(|()| self.store.save(member.household())) {
             lock(&self.stats)
                 .exchanges
                 .insert(self.me(), format!("cannot save: {error}"));
@@ -651,7 +654,7 @@ impl Inner {
                 let answered = member.answer(&clock, from, body);
                 match answered {
                     Ok((answer, done)) => {
-                        if !done.kept.is_empty() {
+                        if !done.kept.is_empty() || done.root.is_some() {
                             self.save(&member);
                         }
                         lock(&self.stats).count(&done);
@@ -1010,7 +1013,7 @@ impl Inner {
             let done = member
                 .take_answer(&clock, peer, &offer, &answer)
                 .map_err(|e| e.to_string())?;
-            if !done.kept.is_empty() {
+            if !done.kept.is_empty() || done.root.is_some() {
                 self.save(&member);
             }
             drop(member);
@@ -1088,8 +1091,49 @@ impl Inner {
                 self.save(&member);
                 ok(&json!({}))
             }
+            "/control/become-first" => {
+                #[derive(Deserialize)]
+                struct Move {
+                    code: String,
+                    keep: Vec<DeviceId>,
+                    out: Vec<DeviceId>,
+                }
+                let told: Move = parse(body)?;
+                let code = key_of_code(&told.code).map_err(bad)?;
+                let clock = self.household_clock();
+                let me = self.me();
+                let mut member = lock(&self.member);
+                let household = member.household();
+                let root = household
+                    .trust()
+                    .root
+                    .as_ref()
+                    .ok_or_else(|| fail("no household yet".into()))?
+                    .move_to(&code, &me, None)
+                    .map_err(|e| fail(e.to_string()))?;
+                let keep: Vec<(DeviceId, String)> = told
+                    .keep
+                    .into_iter()
+                    .map(|id| {
+                        let kind = household.device(&id).and_then(|device| device.kind);
+                        (id, kind.unwrap_or_default())
+                    })
+                    .collect();
+                let done = member
+                    .become_first(&clock, &root, "mac", &keep, &told.out)
+                    .map_err(|e| fail(e.to_string()))?;
+                self.save(&member);
+                ok(&json!({ "kept": done.kept.len() }))
+            }
             "/control/start-over" => {
-                let id = self.start_over().map_err(|e| fail(e.to_string()))?;
+                #[derive(Deserialize)]
+                struct Owned {
+                    owner: PublicKey,
+                }
+                let owned: Owned = parse(body)?;
+                let id = self
+                    .start_over(owned.owner)
+                    .map_err(|e| fail(e.to_string()))?;
                 ok(&json!({ "id": id }))
             }
             "/control/lie" => {
@@ -1186,12 +1230,12 @@ impl Inner {
 
     /// Starts over, as a computer does when the household's first computer
     /// is lost for good: a new record key, so a new id, an empty household
-    /// whose first computer is itself, and no links, introductions, runs or
-    /// peers from before. Returns the new id.
-    fn start_over(&self) -> std::io::Result<DeviceId> {
+    /// whose first computer is itself and whose owner key is `owner`, and no
+    /// links, introductions, runs or peers from before. Returns the new id.
+    fn start_over(&self, owner: PublicKey) -> std::io::Result<DeviceId> {
         let signer = signer_of(self.store.new_record_key()?)?;
         let me = signer.id().clone();
-        let root = Root::of(signer.public());
+        let root = Root::found(me.clone(), owner);
         self.store.set_root(&root)?;
         let mut member = lock(&self.member);
         *member = Member::new(me.clone(), Household::trusting(trust(Some(root), &signer)));
@@ -1226,7 +1270,7 @@ impl Inner {
             .trust()
             .root
             .as_ref()
-            .map(|root| root.key)
+            .map(|root| *root.id())
             .ok_or_else(|| "no household yet".to_owned())?;
         let records: Vec<Value> = lie
             .records

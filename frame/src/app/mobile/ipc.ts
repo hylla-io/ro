@@ -67,6 +67,19 @@ type SyncStatus = {
    * again. Absent when false.
    */
   groupChanged?: boolean;
+  /** The group's first computer is another one than the one paired here. */
+  moved?: GroupMoved | null;
+};
+
+/** The group's first computer is another one than the one paired here. */
+export type GroupMoved = {
+  /** The first computer's name, when this device knows it. */
+  name?: string | null;
+  /**
+   * Its person did not keep this device. False: this device looks for it and
+   * pairs with it by itself.
+   */
+  out: boolean;
 };
 
 /** One device as Settings › Your devices lists it. */

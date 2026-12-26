@@ -12,10 +12,12 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use ro_sync::client::PairingLink;
+use ro_sync::household::hushall::SystemClock;
+use ro_sync::household::relink;
 use tauri::{AppHandle, Manager};
 
 use super::{device_model, emit_notice, emit_state, library, lock, pages, Shared};
-use crate::backend::Backend;
+use crate::backend::{self, Backend};
 use crate::contract::SyncStatus;
 use crate::household_sync::LinkHousehold;
 use crate::library_sync::{after_history, LinkExchange};
@@ -127,14 +129,23 @@ pub(crate) fn run(
     scope: Scope,
 ) -> SyncStatus {
     let shared = app.state::<Shared>();
+    let mut linked = None;
     let (history, exchanged) = {
         let _running = lock(&shared.sync.running);
+        // A Mac that is no longer the first computer gets nothing more from
+        // this device: it may be in the wrong hands.
+        let cut = |shared: &Shared| {
+            shared
+                .household()
+                .is_some_and(|service| service.cut_off(&link.mac_id))
+        };
+        let was_cut = cut(&shared);
         let history = match (scope, backend) {
-            (Scope::Full, Some(backend)) => Some(backend.sync(link)),
+            (Scope::Full, Some(backend)) if !was_cut => Some(backend.sync(link)),
             _ => None,
         };
         let exchanged = match shared.library() {
-            Some(service) if history.as_ref().is_none_or(after_history) => {
+            Some(service) if !was_cut && history.as_ref().is_none_or(after_history) => {
                 let kind = device_model();
                 let name = shared.model().device_name.clone();
                 let now = ro_sync::auth::now_unix();
@@ -150,26 +161,48 @@ pub(crate) fn run(
             _ => None,
         };
         // The household, when the Mac shares it; on a full run only. Which
-        // Mac the rooms come from does not change.
-        if let Some(service) = shared.household() {
-            if scope == Scope::Full && history.as_ref().is_none_or(after_history) {
+        // Mac the rooms come from changes only when the group's first
+        // computer does.
+        if let Some(service) = shared.household().filter(|_| scope == Scope::Full) {
+            let mut answered = false;
+            if !was_cut && history.as_ref().is_none_or(after_history) {
                 let kind = device_model();
                 let name = shared.model().device_name.clone();
                 // A failure here shows nowhere: history and rooms say how
                 // the Mac answered, and the list keeps what it last read.
-                let _ = service.sync(
-                    &mut LinkHousehold { link },
-                    ro_sync::household::phone::PhoneMe {
-                        kind: kind.as_deref(),
-                        name: name.as_deref(),
-                    },
-                    Instant::now(),
-                );
+                answered = service
+                    .sync(
+                        &mut LinkHousehold { link },
+                        ro_sync::household::phone::PhoneMe {
+                            kind: kind.as_deref(),
+                            name: name.as_deref(),
+                        },
+                        Instant::now(),
+                    )
+                    .is_ok();
+            }
+            linked = service.look(
+                &link.mac_id,
+                answered,
+                Instant::now(),
+                &SystemClock::new(),
+                &mut relink::send,
+            );
+            if let (Some(linked), Some(files)) = (&linked, shared.files()) {
+                match files.finish_pairing(linked) {
+                    Ok(()) => service.relinked(),
+                    // The next run asks again.
+                    Err(error) => eprintln!("ro-mobile: {error}"),
+                }
             }
         }
         (history, exchanged)
     };
-    let household = super::household_devices(&shared, link);
+    let paired = linked.as_ref().unwrap_or(link);
+    let household = super::household_devices(&shared, paired);
+    let moved = shared
+        .household()
+        .and_then(crate::household_sync::HouseholdService::moved);
     let group_changed = shared
         .household()
         .is_some_and(crate::household_sync::HouseholdService::group_changed);
@@ -177,6 +210,7 @@ pub(crate) fn run(
         let mut model = shared.model();
         model.sync.household = household;
         model.sync.group_changed = group_changed;
+        model.sync.moved = moved;
         match history {
             Some(Ok(report)) => {
                 model.sync.last_sync_at = Some(report.synced_at);
@@ -185,10 +219,16 @@ pub(crate) fn run(
             Some(Err(error)) => model.sync.last_error = Some(error.to_string()),
             None => {}
         }
+        // Paired with the new first computer by itself: what the old one
+        // answered no longer counts.
+        if let Some(linked) = &linked {
+            model.sync.mac_name = first_name(&model.sync).or_else(|| backend::mac_name(linked));
+            model.sync.last_error = None;
+        }
         // The Mac's own name, as it listed itself in this exchange.
         if let Some(name) = shared
             .library()
-            .and_then(|service| service.mac_name(&link.mac_id))
+            .and_then(|service| service.mac_name(&paired.mac_id))
         {
             model.sync.mac_name = Some(name);
         }
@@ -220,5 +260,17 @@ pub(crate) fn run(
     }
     emit_state(app);
     library::emit_library(app);
+    if linked.is_some() {
+        shared.sync.trigger(Trigger::Paired);
+    }
     status
+}
+
+/// The first computer's name, as the list says it.
+fn first_name(status: &SyncStatus) -> Option<String> {
+    status
+        .household
+        .iter()
+        .find(|device| device.first)
+        .and_then(|device| device.name.clone())
 }

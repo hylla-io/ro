@@ -68,6 +68,7 @@ fn me() -> Me {
     Me {
         name: "my-mac".into(),
         kind: "mac".into(),
+        listen: None,
     }
 }
 
@@ -94,6 +95,9 @@ fn two() -> (tempfile::TempDir, Sidecar, DeviceId) {
     let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
     let me = Signer::of(sidecar.record_key().unwrap());
     let air = air();
+    let code = RecordKey::from_seed(&[9u8; 32]).unwrap();
+    let root = household::hushall::Root::found(own.clone(), Signer::of(code).public());
+    sidecar.set_household_root(&root).unwrap();
     for (n, who) in [&own, air.id()].into_iter().enumerate() {
         put_as(
             &sidecar,
@@ -374,7 +378,10 @@ fn a_set_made_elsewhere_reads_as_its_makers_and_takes_a_key_here() {
     // my-air is the first computer here.
     let first = air();
     sidecar
-        .set_household_root(&household::hushall::Root::of(first.public()))
+        .set_household_root(&household::hushall::Root::found(
+            first.id().clone(),
+            first.public(),
+        ))
         .unwrap();
     for (n, who) in [first.id(), own.id()].into_iter().enumerate() {
         let key = Key::Device(who.clone(), DeviceField::Joined);
@@ -954,6 +961,10 @@ fn keys_left_after_start_over_or_leave_can_be_deleted() {
         let own = Signer::of(sidecar.record_key().unwrap());
         let air = air();
         let first = if leaves { &air } else { &own };
+        if !leaves {
+            let root = household::hushall::Root::found(own.id().clone(), air.public());
+            sidecar.set_household_root(&root).unwrap();
+        }
         if leaves {
             let link = ro_sync::client::PairingLink::new(
                 "mac_link".into(),
@@ -965,7 +976,7 @@ fn keys_left_after_start_over_or_leave_can_be_deleted() {
             )
             .unwrap();
             sidecar.keep_link(&link, 1).unwrap();
-            let root = household::hushall::Root::of(air.public());
+            let root = household::hushall::Root::found(air.id().clone(), air.public());
             sidecar.set_household_root(&root).unwrap();
         }
         for (n, who) in [first.id(), own.id(), air.id()].into_iter().enumerate() {
@@ -985,7 +996,7 @@ fn keys_left_after_start_over_or_leave_can_be_deleted() {
             // What the first computer's word on the leave does here.
             sidecar.renew_member_id().unwrap();
         } else {
-            household::start_over(&sidecar, &me(), &clock()).unwrap();
+            household::first::start_over(&sidecar, &me(), None, &clock()).unwrap();
         }
         let status = status_of(&sidecar, &me(), &vault);
         assert!(status.shows && status.alone, "leaves: {leaves}");

@@ -1,15 +1,16 @@
 //! Tests of the one rule: the first computer, plus every device it
 //! admitted that it did not remove and that did not leave.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
 use super::*;
 use crate::testkit::{at, id, signer, Kit};
-use crate::{Hlc, PublicKey, Root, Thing};
+use crate::{Hlc, PublicKey, Thing};
 
 mod authority;
+mod moved;
 mod one_writer;
 mod property;
 
@@ -275,12 +276,9 @@ fn a_forged_or_replayed_record_is_refused() {
     unsigned.sig = None;
     assert_eq!(refused(&mut household, unsigned), Some(Refused::Unsigned));
     assert_eq!(standing(&household), ids(&["my-mac", "my-air"]));
-    // A first computer whose id is not its key is trusted for nothing.
+    // A copy that does not know its household takes nothing.
     let mut trust = k.trust("my-mac");
-    trust.root = Some(Root {
-        id: DeviceId::new("studio").unwrap(),
-        key: crate::testkit::public("my-mac"),
-    });
+    trust.root = None;
     let mut broken = Household::trusting(trust);
     broken.merge([k.admit("my-air", "mac", at(10, 0, "my-mac"))]);
     assert_eq!(broken.records().count(), 0);
@@ -725,7 +723,7 @@ fn membership_has_a_maximum_size() {
         };
         leave = signer(name).sign(
             crate::testkit::LABEL,
-            &k.root().key,
+            k.root().id(),
             leave.key,
             leave.value,
             leave.at,

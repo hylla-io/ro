@@ -321,12 +321,15 @@ impl Shared {
         Sidecar::open(&self.data_dir).ok()
     }
 
-    /// Listen only while a device is paired and sync is on. Pairings left
-    /// unused too long go first.
+    /// Listen only while a device is paired and sync is on, or while this
+    /// computer became its group's first one: the devices it keeps have no
+    /// link to it yet. Pairings left unused too long go first.
     fn should_listen(&self, now: i64) -> bool {
         self.sidecar().is_some_and(|sidecar| {
             let _ = sidecar.purge_expired_links(now);
-            sidecar.enabled().unwrap_or(false) && sidecar.has_devices().unwrap_or(false)
+            sidecar.enabled().unwrap_or(false)
+                && (sidecar.has_devices().unwrap_or(false)
+                    || household::relink::awaits_devices(&sidecar).unwrap_or(false))
         })
     }
 }
@@ -762,6 +765,12 @@ fn respond<R: Read + http::Lengthen>(
     if version != "HTTP/1.1" {
         return Some(plain(400, "malformed"));
     }
+    // A device of the group that has no link here asks who is first: read
+    // on the short wait, in an unproven place, and only when it is short. It
+    // proves itself by its record key.
+    if shared.household && (method.as_str(), path.as_str()) == ("POST", wire::RELINK_PATH) {
+        return Some(who_is_first(shared, &head, reader, deadline, now));
+    }
     let Some(claim) = claim(&head) else {
         return Some(unauthorized());
     };
@@ -998,13 +1007,9 @@ fn respond<R: Read + http::Lengthen>(
             .and_then(|()| hub::hello(shared.store.as_ref(), &sidecar, shared.library.as_deref()))
             .map(|mut hello| {
                 if shared.household {
-                    hello.features.push(wire::FEATURE_HOUSEHOLD.to_owned());
                     hello
                         .features
-                        .push(wire::FEATURE_HOUSEHOLD_SIGNED.to_owned());
-                    hello
-                        .features
-                        .push(wire::FEATURE_HOUSEHOLD_FIRST.to_owned());
+                        .extend(wire::HOUSEHOLD_FEATURES.map(str::to_owned));
                 }
                 hello
             })
@@ -1033,6 +1038,7 @@ fn respond<R: Read + http::Lengthen>(
                 name: hub::own_name(&sidecar, shared.library.as_deref())
                     .unwrap_or_else(|| household::model_word(&own_kind()).to_owned()),
                 kind: own_kind(),
+                listen: None,
             };
             let answered = {
                 let _one_at_a_time = lock(&shared.sync_lock);
@@ -1068,7 +1074,12 @@ fn respond<R: Read + http::Lengthen>(
                     426,
                     format!(r#"{{"error":"{}"}}"#, wire::UPDATE_REFUSAL).into_bytes(),
                 ),
-                // Start over runs: the caller tries again at its next round.
+                // It is in another group, or follows another code.
+                Err(household::HouseholdError::OtherGroup) => {
+                    signed(409, br#"{"error":"group"}"#.to_vec())
+                }
+                // Start over runs, or this computer has not founded its
+                // group yet: the caller tries again at its next round.
                 Err(household::HouseholdError::Busy) => {
                     signed(503, br#"{"error":"busy"}"#.to_vec())
                 }
@@ -1108,6 +1119,44 @@ fn turned_away<R: Read>(
             signer: None,
         },
         None => unauthorized(),
+    }
+}
+
+/// The answer to a device that asks who is first ([`household::relink`]).
+fn who_is_first<R: Read>(
+    shared: &Shared,
+    head: &Head,
+    reader: &mut BufReader<R>,
+    deadline: Instant,
+    now: i64,
+) -> Reply {
+    let Some(sidecar) = shared.sidecar() else {
+        return unauthorized();
+    };
+    if !sidecar.enabled().unwrap_or(false) {
+        return unauthorized();
+    }
+    let Some(body) = head
+        .content_length(wire::MAX_RELINK_BYTES)
+        .ok()
+        .and_then(|length| http::read_body(reader, length, deadline).ok())
+    else {
+        return unauthorized();
+    };
+    let mut fresh = |signature: &str, at: i64| lock(&shared.replay).admit(signature, at, now);
+    let answered = {
+        let _one_at_a_time = lock(&shared.sync_lock);
+        household::relink::answer(&sidecar, &body, now, &mut fresh)
+    };
+    match answered {
+        Ok(Some(body)) => Reply {
+            status: 200,
+            body,
+            signer: None,
+        },
+        Ok(None) => unauthorized(),
+        Err(household::HouseholdError::Busy) => plain(503, "busy"),
+        Err(_) => plain(500, "state"),
     }
 }
 
@@ -2279,6 +2328,83 @@ mod tests {
             let ip: IpAddr = peer.parse().unwrap();
             assert_eq!(peer_allowed(ip, loopback), expected, "{peer} {loopback}");
         }
+    }
+
+    /// A device of the group with no link here asks who is first, over the
+    /// listener: it is answered with no link's signature. With sync off, or
+    /// from a listener without the household, it gets the plain refusal.
+    #[test]
+    fn a_device_with_no_link_here_asks_who_is_first() {
+        use crate::household::{first, relink, test_keeper::FakeKeeper};
+        use hushall::testkit::{id, key};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = store_with_profile();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        first::found(&sidecar, &FakeKeeper::default()).unwrap();
+        let own = hushall::DeviceId::new(sidecar.member_id().unwrap()).unwrap();
+        let ask = |addr: SocketAddr| {
+            let household = household::read(&sidecar).unwrap();
+            let link = PairingLink::new(
+                "m".into(),
+                "d".into(),
+                None,
+                vec![addr.ip()],
+                addr.port(),
+                &[0; auth::SECRET_BYTES],
+            )
+            .unwrap();
+            let refused = std::cell::RefCell::new(None);
+            let heard = relink::ask(
+                &household,
+                &hushall::Signer::of(key("my-phone")),
+                &own,
+                &relink::Place::default(),
+                &hushall::SystemClock::new(),
+                &mut |_, body| {
+                    client::ask_unlinked(&link, wire::RELINK_PATH, body).inspect_err(|error| {
+                        *refused.borrow_mut() = Some(error.to_string());
+                    })
+                },
+            );
+            (heard, refused.into_inner())
+        };
+        let local = "127.0.0.1:0".parse().unwrap();
+        let server = serve_fixed_household(store.clone(), dir.path(), local, None).unwrap();
+        let (heard, refused) = ask(server.local_addr());
+        assert_eq!(refused, None);
+        let heard = heard.expect("answered");
+        assert!(heard.link.is_none(), "no member gets no link");
+        assert!(sidecar.devices().unwrap().is_empty());
+        assert_ne!(own, id("my-phone"));
+        sidecar.set_enabled(false).unwrap();
+        assert!(ask(server.local_addr()).1.is_some(), "sync is off");
+        sidecar.set_enabled(true).unwrap();
+        let plain = serve_fixed(store, dir.path(), local).unwrap();
+        assert!(ask(plain.local_addr()).1.is_some(), "no household here");
+    }
+
+    /// A computer that became first listens for the devices it keeps, which
+    /// have no link to it yet.
+    #[test]
+    fn a_new_first_computer_listens_before_any_device_is_linked() {
+        use hushall::testkit::{id, root_of};
+
+        let fx = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let shared = Shared::new(Arc::clone(&fx.mac_store), dir.path().to_path_buf(), None);
+        let own = hushall::DeviceId::new(sidecar.member_id().unwrap()).unwrap();
+        let root = root_of(&id("my-mac"));
+        sidecar.set_household_root(&root).unwrap();
+        assert!(!shared.should_listen(1));
+        let moved = root
+            .move_to(&hushall::testkit::owner(id("my-mac").as_str()), &own, None)
+            .unwrap();
+        sidecar.set_household_root(&moved).unwrap();
+        assert!(shared.should_listen(1));
+        sidecar.set_enabled(false).unwrap();
+        assert!(!shared.should_listen(1));
     }
 
     /// A build from before a device's id was its key calls the household

@@ -393,6 +393,35 @@ pub fn hello(link: &PairingLink) -> Result<Hello, SyncError> {
     Ok(hello)
 }
 
+/// Sends `body` to where `link` leads with no signature of a link: for a
+/// question that proves itself. The answer proves itself too, and the caller
+/// checks it.
+pub(crate) fn ask_unlinked(
+    link: &PairingLink,
+    path: &str,
+    body: &[u8],
+) -> Result<Vec<u8>, SyncError> {
+    let stream = Connection::new(link).connect()?;
+    let host = stream
+        .peer_addr()
+        .map(|addr| addr.to_string())
+        .unwrap_or_default();
+    let deadline = Instant::now() + IO_TIMEOUT;
+    stream
+        .set_read_timeout(Some(IO_TIMEOUT))
+        .and_then(|()| stream.set_write_timeout(Some(IO_TIMEOUT)))
+        .map_err(|_| SyncError::Unreachable)?;
+    let mut writer = &stream;
+    http::write_request(&mut writer, "POST", path, &host, &[], body)
+        .map_err(|_| SyncError::Unreachable)?;
+    let mut reader = BufReader::new(http::DeadlineStream::new(&stream, deadline, IO_TIMEOUT));
+    match read_reply(&mut reader, deadline)? {
+        (200, _, reply) => Ok(reply),
+        (401, _, _) => Err(SyncError::Unauthorized),
+        (other, _, _) => Err(SyncError::MacFailed(other)),
+    }
+}
+
 /// Starts this device's sync position for the link's Mac. Deletions made
 /// before pairing stay on this device: they are never sent to a Mac paired
 /// after them, where they would remove the Mac's own history.

@@ -21,6 +21,23 @@ fn names() -> &'static Mutex<BTreeMap<DeviceId, String>> {
     NAMES.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
+/// The owner key of the household the device named `root` founds.
+pub fn owner(root: &str) -> RecordKey {
+    key(&format!("{root}'s recovery code"))
+}
+
+/// A household's id of these bytes, for fixed vectors of what a signature
+/// covers.
+pub fn household_id(bytes: [u8; 32]) -> crate::HouseholdId {
+    crate::HouseholdId::of_bytes(bytes)
+}
+
+/// The household that begins with the device `first`, under an owner key
+/// made from its id.
+pub fn root_of(first: &DeviceId) -> Root {
+    Root::found(first.clone(), PublicKey::of(&owner(first.as_str())))
+}
+
 /// A household whose first computer is `root`.
 #[derive(Clone, Debug)]
 pub struct Kit {
@@ -111,9 +128,9 @@ impl Kit {
         self
     }
 
-    /// Its first computer.
+    /// Its founding: the first computer and the owner key ([`owner`]).
     pub fn root(&self) -> Root {
-        Root::of(public(&self.root))
+        Root::found(id(&self.root), PublicKey::of(&owner(&self.root)))
     }
 
     /// What device `me` trusts and signs with.
@@ -160,7 +177,7 @@ impl Kit {
     /// The record `key` = `value` stamped `at`, signed by the device named
     /// `as_` whatever the stamp says: a forgery when they differ.
     pub fn signed_as(&self, as_: &str, key: Key, value: Value, at: Stamp) -> Record {
-        signer(as_).sign(LABEL, &self.root().key, key, value, at)
+        signer(as_).sign(LABEL, self.root().id(), key, value, at)
     }
 
     /// The first computer admitting itself, as a Mac, at `wall_ms`.
@@ -177,6 +194,34 @@ impl Kit {
             json!({ "kind": kind }),
             at,
         )
+    }
+
+    /// What device `me` trusts once the household is as `root` says.
+    pub fn trust_in(&self, me: &str, root: &Root) -> Trust {
+        Trust {
+            root: Some(root.clone()),
+            ..self.trust(me)
+        }
+    }
+
+    /// The admission of `device` as `kind` in the time of `root`'s first
+    /// computer ([`Root::run`]), written `at`.
+    pub fn admit_in(&self, root: &Root, device: &str, kind: &str, at: Stamp) -> Record {
+        let value = match root.run() {
+            "" => json!({ "kind": kind }),
+            run => json!({ "kind": kind, "run": run }),
+        };
+        self.signed(Key::Device(id(device), DeviceField::Joined), value, at)
+    }
+
+    /// The removal of `device` in the time of `root`'s first computer,
+    /// written `at`.
+    pub fn remove_in(&self, root: &Root, device: &str, at: Stamp) -> Record {
+        let value = match root.run() {
+            "" => json!(true),
+            run => json!({ "run": run }),
+        };
+        self.signed(Key::Device(id(device), DeviceField::Removed), value, at)
     }
 
     /// The removal of `device`, written `at` (a leave, when `at` is by the

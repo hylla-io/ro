@@ -5,7 +5,7 @@ feeds the video (with captions and chapters), the site's tutorial page, and the 
 
 ## What is where
 
-- `sync-mac-iphone.ts`, `rooms.ts`, `strict-rooms.ts`, `sign-ins-per-room.ts`, `links-without-tracking-codes.ts`,
+- `sync-mac-iphone.ts`, `recovery-code.ts`, `rooms.ts`, `strict-rooms.ts`, `sign-ins-per-room.ts`, `links-without-tracking-codes.ts`,
   `forget-on-quit.ts`, `https-warning.ts`, `report-a-fault.ts`, `fill-your-address.ts`: the tutorials. A step is a
   list of beats; a beat is one sentence (`say`) and the action it names (`do`). `all.ts` lists them in order.
 - `kit/`: the generic kit, from Lära (Apache-2.0, see `kit/LICENSE` and ro's `NOTICE`): the format, the
@@ -15,7 +15,8 @@ feeds the video (with captions and chapters), the site's tutorial page, and the 
   `mac-world.ts`): two screens of ro's real components, Settings (any section) and the browser window's column with
   its room chip, room list and Edit Room beside a page, with the report sheet and the question before a room's
   sign-ins change over them. A tutorial picks the screen with `showMac(page, { screen, ... })`; `preload(page, { mac:
-  true, linked: true })` starts the Mac linked to my-iphone. `phone.html` is ro's real iPhone chrome on its existing stand-in
+  true, linked: true })` starts the Mac linked to my-iphone; `preload(page, { group: true })` starts two Macs of one group,
+  my-mac (the first computer) and my-laptop (`showLaptop`), with the recovery code answered by `mac-group.ts`. `phone.html` is ro's real iPhone chrome on its existing stand-in
   (`frame/src/app/mobile/mock.ts`). The two talk over a `BroadcastChannel` (`bus.ts`), as the devices
   would over Tailscale.
 - `stage/pictures/`: hand-drawn stand-ins for screens that are not ro's (Tailscale, the App Store, TestFlight,
@@ -27,7 +28,7 @@ feeds the video (with captions and chapters), the site's tutorial page, and the 
   and the "Let an agent walk you through it" block on `docs/sync.html`.
 - `voice.ts`: the seam for a real voice. Not wired: a paid voice waits for the owner's yes.
 
-Made-up names only: `my-mac`, `my-iphone`, `example.ts.net`, `100.64.0.1`. A test fails on any other tailnet
+Made-up names only: `my-mac`, `my-laptop`, `my-iphone`, `example.ts.net`, `100.64.0.1`. A test fails on any other tailnet
 name or 100.x address. Never record real data.
 
 ## Commands

@@ -424,7 +424,10 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     let _ = shared.household.set(HouseholdService::open(&dir));
     if let Some(link) = link.as_ref() {
         let household = household_devices(&shared, link);
-        shared.model().sync.household = household;
+        let moved = shared.household().and_then(HouseholdService::moved);
+        let mut model = shared.model();
+        model.sync.household = household;
+        model.sync.moved = moved;
     }
     // Forget on quit: a room's store is wiped before its first page here.
     forget::at_launch(app, &files);

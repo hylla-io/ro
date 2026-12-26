@@ -25,6 +25,7 @@ fn me() -> Me {
     Me {
         name: "my-mac".into(),
         kind: "mac".into(),
+        listen: None,
     }
 }
 
@@ -348,6 +349,9 @@ mod edits {
         let sidecar = Sidecar::in_memory().unwrap();
         let own = DeviceId::new(sidecar.member_id().unwrap()).unwrap();
         let mut book = Book::rooted(own.as_str(), sidecar.record_key().unwrap());
+        sidecar
+            .set_household_root(book.household.trust().root.as_ref().unwrap())
+            .unwrap();
         book.device(own.as_str(), "my-mac", "mac")
             .device("air", "my-air", "mac");
         hushall::Store::keep(

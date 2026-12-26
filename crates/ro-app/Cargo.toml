@@ -48,7 +48,7 @@ globset = { version = "=0.4.22", optional = true }
 ignore = { version = "=0.4.35", optional = true }
 grep-searcher = { version = "=0.1.17", optional = true }
 grep-regex = { version = "=0.1.14", optional = true }
-grep-matcher = { version = "=0.1.9", optional = true }
+grep-matcher = { version = "=0.1.10", optional = true }
 similar = { version = "=3.3.0", optional = true }
 ro-mcp = { path = "../ro-mcp", version = "=0.1.0", features = ["keychain"], optional = true }
 lopdf = { version = "=0.45.0", default-features = false, optional = true }

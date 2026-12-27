@@ -169,7 +169,7 @@ type Scenario = fn(&mut Bench<'_>) -> Result<(), String>;
 
 /// The scenarios, in order: each starts from where the one before left, but
 /// see [`PART`].
-pub const SCENARIOS: [(&str, Scenario); 18] = [
+pub const SCENARIOS: [(&str, Scenario); 19] = [
     ("join and converge: the first computer admits each device", join),
     (
         "the runner sleeps and the asker starts the run on the next computer once its time must be out",
@@ -198,6 +198,10 @@ pub const SCENARIOS: [(&str, Scenario); 18] = [
     (
         "another member neither reads nor stops a run",
         run_is_the_askers,
+    ),
+    (
+        "a caught read shown again gets no answer",
+        caught_read,
     ),
     (
         "a start whose answer is lost is followed, not forgotten",
@@ -757,6 +761,17 @@ impl Bench<'_> {
             .map(|ran| ran["state"].clone())
     }
 
+    /// A read `node` signs now, as `told` says, and the state Studio answers.
+    /// The node reads its runs by itself, too: one of those signed later makes
+    /// this one too old, and then another is signed.
+    fn reads(&mut self, node: &str, told: &Value) -> Result<(Value, Value), String> {
+        until("Studio answers a read", Duration::from_secs(10), || {
+            let ask = self.sign_ask(node, told)?;
+            let state = self.state_of(node, &ask, "").ok();
+            Ok(state.map(|state| (ask, state)))
+        })
+    }
+
     /// What `node` tells its own node to sign to start `run` on Studio, with
     /// the token Studio gives it now for `text`.
     fn start_of(&mut self, node: &str, run: &str, text: &str) -> Result<Value, String> {
@@ -1109,8 +1124,7 @@ fn run_is_the_askers(b: &mut Bench<'_>) -> Result<(), String> {
     b.ask_studio("iphone", "mine", json!({}))?;
     let read = json!({ "op": "read", "attempt": 1 });
     let read = json!({ "to": studio, "run": "mine", "value": read });
-    let ask = b.sign_ask("iphone", &read)?;
-    let own = b.state_of("iphone", &ask, "")?;
+    let (_, own) = b.reads("iphone", &read)?;
     check(own == "running", || format!("own: {own}"))?;
     // Cloud reads a run of its own by that name, which there is not; as the
     // iPhone it cannot sign.
@@ -1147,6 +1161,25 @@ fn run_is_the_askers(b: &mut Bench<'_>) -> Result<(), String> {
         || format!("Studio keeps {}", state["rows"]),
     )?;
     b.stop("iphone", "mine")
+}
+
+/// A read is good once, over the iPhone's own link too, while the run goes on
+/// and after it. A later one of the iPhone's gets its answer.
+fn caught_read(b: &mut Bench<'_>) -> Result<(), String> {
+    let studio = b.id("studio");
+    b.ask_studio("iphone", "caught", json!({}))?;
+    let read = json!({ "op": "read", "attempt": 1 });
+    let read = json!({ "to": studio, "run": "caught", "value": read });
+    for goes_on in [true, false] {
+        let (caught, state) = b.reads("iphone", &read)?;
+        check((state == "running") == goes_on, || format!("told: {state}"))?;
+        let shown = b.send_ask("iphone", &caught, "");
+        check(shown.is_err(), || format!("shown again: {shown:?}"))?;
+        if goes_on {
+            b.stop("iphone", "caught")?;
+        }
+    }
+    Ok(())
 }
 
 /// The iPhone's call fails after Studio took the start: only Studio's signed

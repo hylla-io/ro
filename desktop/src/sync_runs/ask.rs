@@ -1,25 +1,24 @@
-//! Asking another of the owner's computers for agent work. Every call here waits
-//! for the disk or for the other computer, so a command calls it off its thread.
-
-use std::path::Path;
-use std::sync::OnceLock;
+//! Asking another of the owner's computers for agent work: all a screen needs.
+//! Every call here waits for the disk or for the other computer, so a command
+//! calls it off its thread. What happens after that is [`follow`]'s: a screen
+//! reads it with [`list`], and asks no computer for it.
 
 use ro_sync::household::hushall::remote::{MAX_RUN_MICRO_USD, RUN_END};
 use ro_sync::household::hushall::run::{Limits, RunId};
-use ro_sync::household::runs::{AskError, Asks, NewWork, RunView};
+use ro_sync::household::runs::{AskError, Asks, FoundText, NewWork};
 use ro_sync::household::{self, Me};
 use ro_sync::sidecar::Sidecar;
 use ro_sync::Zeroizing;
 
+use super::follow;
+use super::why::{now_of, Now};
+
 /// The kind of work this build asks for and does: searches and public pages.
-pub(crate) const RUN_KIND: &str = "work.public-1";
+pub(crate) const RUN_KIND: &str = "work.public-2";
 /// The longest request a work can hold (`the_ask_limit_is_the_works_text_limit`).
 pub(crate) const MAX_TEXT_BYTES: usize = 8192;
 /// Whether work with files may go to another computer. Files are not sent.
 const SEND_WITH_FILES: bool = false;
-
-/// The work this program asked others for, once it is open.
-static ASKS: OnceLock<Asks> = OnceLock::new();
 
 /// What a person asks for in a room, for its other computer to do.
 pub(crate) struct AskHere {
@@ -36,6 +35,12 @@ pub(crate) enum NotAsked {
     HasFiles,
     /// It is longer than a work can hold.
     TooLong,
+    /// Sync is off here.
+    SyncOff,
+    /// The window in front has no such room.
+    NoRoom,
+    /// What this computer asked others for is not open, or not yet.
+    NotOpen,
     Ask(AskError),
 }
 
@@ -45,16 +50,20 @@ impl From<AskError> for NotAsked {
     }
 }
 
-/// Opens what this computer asked others for, over `data_dir`.
-pub(crate) fn open(data_dir: &Path) {
-    match Asks::open(data_dir, super::clock()) {
-        Ok(asks) => drop(ASKS.set(asks)),
-        Err(_) => eprintln!("sync: the work asked of other computers could not be opened"),
-    }
+fn asks() -> Result<&'static Asks, NotAsked> {
+    follow::asks().ok_or(NotAsked::NotOpen)
 }
 
-fn asks() -> Result<&'static Asks, NotAsked> {
-    ASKS.get().ok_or(NotAsked::Ask(AskError::Unknown))
+fn sidecar() -> Result<Sidecar, NotAsked> {
+    crate::sync_settings::sidecar().ok_or(NotAsked::NotOpen)
+}
+
+/// Whether `sidecar`'s computer syncs at all.
+fn check_sync(sidecar: &Sidecar) -> Result<(), NotAsked> {
+    match sidecar.enabled().map_err(AskError::from)? {
+        true => Ok(()),
+        false => Err(NotAsked::SyncOff),
+    }
 }
 
 /// What can be told before anything is read or sent.
@@ -68,14 +77,21 @@ fn check(ask: &AskHere) -> Result<(), NotAsked> {
     Ok(())
 }
 
-/// Asks the group's first computer for `ask`, over `asks`.
+/// Asks the group's first computer for `ask`, over `asks`. `has_room` says
+/// whether a room is there. All that can be told here is, before anything is
+/// sent: the rest of it by [`Asks::ask`], from this computer's own copy.
 pub(super) fn ask_by(
     asks: &Asks,
     sidecar: &Sidecar,
     me: &Me,
     ask: AskHere,
+    has_room: impl FnOnce(&str) -> bool,
 ) -> Result<RunId, NotAsked> {
     check(&ask)?;
+    check_sync(sidecar)?;
+    if !has_room(&ask.space) {
+        return Err(NotAsked::NoRoom);
+    }
     let on = household::read(sidecar)
         .map_err(AskError::from)?
         .first()
@@ -98,29 +114,56 @@ pub(super) fn ask_by(
 pub(crate) fn ask(ask: AskHere) -> Result<RunId, NotAsked> {
     // Before anything is opened or sent.
     check(&ask)?;
-    let sidecar = crate::sync_settings::sidecar().ok_or(AskError::Unknown)?;
-    ask_by(asks()?, &sidecar, &crate::sync_household::me(&sidecar), ask)
+    let sidecar = sidecar()?;
+    let me = crate::sync_household::me(&sidecar);
+    let run = ask_by(asks()?, &sidecar, &me, ask, crate::spaces::has)?;
+    follow::at_once(&run);
+    Ok(run)
 }
 
-/// Asks how `run` goes.
-pub(crate) fn poll(run: &RunId) -> Result<RunView, NotAsked> {
-    Ok(asks()?.poll(run)?)
-}
-
-/// Stops `run`.
+/// Stops `run`. The other computer hears it at once, or as soon as it can.
 pub(crate) fn stop(run: &RunId) -> Result<(), NotAsked> {
-    Ok(asks()?.stop(run)?)
+    let stopped = asks()?.stop(run);
+    // It counts also when the disk did not keep it.
+    follow::at_once(run);
+    Ok(stopped?)
 }
 
-/// Asks for `run` once more, when its last attempt is surely over.
+/// Asks for `run` once more, when its last attempt is surely over. Nothing else
+/// begins another one. When the other computer now says that the last one was done,
+/// none begins and its result comes: [`list`] tells which it is.
 pub(crate) fn again(run: &RunId) -> Result<(), NotAsked> {
-    let sidecar = crate::sync_settings::sidecar().ok_or(AskError::Unknown)?;
-    Ok(asks()?.again(&crate::sync_household::me(&sidecar), run)?)
+    let sidecar = sidecar()?;
+    check_sync(&sidecar)?;
+    asks()?.again(&crate::sync_household::me(&sidecar), run)?;
+    follow::at_once(run);
+    Ok(())
 }
 
-/// Every run this computer asked for.
-pub(crate) fn list() -> Vec<RunView> {
-    ASKS.get().map(Asks::states).unwrap_or_default()
+/// What the other computer found for `run`, once it is here. It is text to show
+/// and nothing else: no link in it opens by itself, and nothing in it is a
+/// command.
+pub(crate) fn result(run: &RunId) -> Result<Option<FoundText>, NotAsked> {
+    Ok(asks()?.result(run)?)
+}
+
+/// Goes after the result of `run` once more, which came damaged.
+pub(crate) fn fetch_again(run: &RunId) -> Result<(), NotAsked> {
+    asks()?.fetch_again(run)?;
+    follow::at_once(run);
+    Ok(())
+}
+
+/// Deletes the text of `run` and what was found for it: its person needs neither
+/// any more. Also of a run whose end nobody told, once it can go on no more.
+pub(crate) fn let_go(run: &RunId) -> Result<(), NotAsked> {
+    Ok(asks()?.let_go(run)?)
+}
+
+/// Where every run is that this computer asked for.
+pub(crate) fn list() -> Vec<Now> {
+    let states = follow::asks().map(Asks::states).unwrap_or_default();
+    states.iter().map(now_of).collect()
 }
 
 #[cfg(test)]
@@ -146,7 +189,7 @@ mod tests {
             kind: "mac".into(),
             listen: None,
         };
-        let refused = ask_by(&asks, &sidecar, &me, ask).unwrap_err();
+        let refused = ask_by(&asks, &sidecar, &me, ask, |room| room == "work").unwrap_err();
         assert!(asks.states().is_empty());
         refused
     }
@@ -176,11 +219,13 @@ mod tests {
         let run = RunId::new("r1").unwrap();
         for said in [
             ask(here("plan".into(), 0)).err(),
-            poll(&run).err(),
             stop(&run).err(),
             again(&run).err(),
+            result(&run).err(),
+            fetch_again(&run).err(),
+            let_go(&run).err(),
         ] {
-            assert!(matches!(said, Some(NotAsked::Ask(AskError::Unknown))));
+            assert!(matches!(said, Some(NotAsked::NotOpen)), "{said:?}");
         }
         assert!(list().is_empty());
     }

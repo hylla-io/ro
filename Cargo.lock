@@ -4683,6 +4683,7 @@ dependencies = [
  "url",
  "windows",
  "windows-core 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

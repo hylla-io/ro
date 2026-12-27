@@ -159,7 +159,16 @@ fn air_stops(run_id: &str, attempt: u32) -> Record {
 }
 
 fn air_reads(run_id: &str, attempt: u32) -> Record {
-    asks(AIR, MINI, run_id, &Ask::Read { attempt }, NOW)
+    asks(
+        AIR,
+        MINI,
+        run_id,
+        &Ask::Read {
+            attempt,
+            result: false,
+        },
+        NOW,
+    )
 }
 
 /// `from` says to `to` that it is there.
@@ -361,7 +370,16 @@ fn only_a_standing_members_own_word_is_heard() {
     let mut by_first = near(PHONE, MINI, then);
     by_first.at = at(then, 0, FIRST);
     let by_first = kit.signed(by_first.key, by_first.value, by_first.at);
-    let read = asks(AIR, MINI, "r1", &Ask::Read { attempt: 1 }, then);
+    let read = asks(
+        AIR,
+        MINI,
+        "r1",
+        &Ask::Read {
+            attempt: 1,
+            result: false,
+        },
+        then,
+    );
     let says = Key::Ran {
         runner: id(FIRST),
         asker: id(MINI),
@@ -1082,10 +1100,11 @@ fn an_attempt_that_finished_is_never_said_not_to_have_started() {
         let second = later.starts("r1", 2);
         assert!(matches!(second, Answer::Start(_)), "{way}: {second:?}");
         later.ends("r1", 2, RunState::Done, Some(0));
+        let now = mini.clock.wall_ms();
         let answers = [
             ("read", mini.air(air_reads("r1", 1))),
             ("sent again", mini.air(ask.clone())),
-            ("read once more", mini.air(air_reads("r1", 1))),
+            ("read once more", mini.air(read_at(now))),
             ("another text", other_text.takes(AIR, &ask, b"other")),
             ("stopped", stopped.air(air_stops("r1", 1))),
             ("sent again after a later one", later.air(ask)),
@@ -1104,9 +1123,59 @@ fn not_known_ends_the_wait() {
     let clock = Hand::at(NOW);
     let mut asked = asked(&clock, 1);
     let word = says(MINI, AIR, "r1", 1, 1, RunState::NotKnown);
-    asked.take(&mini_with(&[]), &id(AIR), &word).unwrap();
+    asked
+        .take(&clock, &mini_with(&[]), &id(AIR), &word)
+        .unwrap();
     assert!(asked.is_over());
     assert_eq!(asked.may_start_again(&clock), Ok(()));
+}
+
+/// Its number is no later than that of a word heard before. Until the full wait
+/// is over it ends nothing; after that no start can come any more, and it does.
+#[test]
+fn not_known_after_another_word_counts_once_the_wait_is_over() {
+    let household = mini_with(&[]);
+    let not_known = || says(MINI, AIR, "r1", 1, 1, RunState::NotKnown);
+    for heard in [1, 5] {
+        let clock = Hand::at(NOW);
+        let mut asked = asked(&clock, 1);
+        let longest = asked.may_start_again(&clock).unwrap_err();
+        let runs = says(MINI, AIR, "r1", 1, heard, RunState::Running);
+        asked.take(&clock, &household, &id(AIR), &runs).unwrap();
+        for waits in [Duration::ZERO, FRESH_FOR, longest - FRESH_FOR - s(1)] {
+            clock.pass(waits);
+            let took = asked.take(&clock, &household, &id(AIR), &not_known());
+            assert_eq!(took, None, "{heard}, {waits:?}");
+            assert_eq!(asked.state(), Some(&RunState::Running));
+        }
+        assert_eq!(asked.may_start_again(&clock), Err(s(1)));
+        clock.pass(s(1));
+        // No other old word does, nor one that is not my-mini's on this attempt.
+        let mut unsigned = not_known();
+        unsigned.sig = None;
+        for word in [
+            says(MINI, AIR, "r1", 1, 1, RunState::Failed("old".into())),
+            says(MINI, AIR, "r1", 2, 1, RunState::NotKnown),
+            says(PHONE, AIR, "r1", 1, 1, RunState::NotKnown),
+            unsigned,
+        ] {
+            let took = asked.take(&clock, &household, &id(AIR), &word);
+            assert_eq!(took, None, "{heard}, {word:?}");
+        }
+        assert!(!asked.is_over());
+        assert_eq!(asked.start(&clock), None, "nothing can start any more");
+        let took = asked.take(&clock, &household, &id(AIR), &not_known());
+        assert!(took.is_some(), "{heard}");
+        assert_eq!(asked.state(), Some(&RunState::NotKnown));
+    }
+    // An end that was heard stays.
+    let clock = Hand::at(NOW);
+    let mut asked = asked(&clock, 1);
+    let done = says(MINI, AIR, "r1", 1, 2, RunState::Done);
+    asked.take(&clock, &household, &id(AIR), &done).unwrap();
+    clock.pass(s(3_600));
+    let took = asked.take(&clock, &household, &id(AIR), &not_known());
+    assert_eq!((took, asked.state()), (None, Some(&RunState::Done)));
 }
 
 /// However long the application's words are, the asker can read the word that
@@ -1197,7 +1266,10 @@ fn a_stamp_too_far_ahead_leaves_nothing() {
         for ask in [
             Ask::Start(start(1)),
             prepare,
-            Ask::Read { attempt: 1 },
+            Ask::Read {
+                attempt: 1,
+                result: false,
+            },
             Ask::Stop { attempt: 1 },
         ] {
             assert_eq!(mini.air(far(&ask)), Answer::Silent, "{ask:?}");
@@ -1499,8 +1571,21 @@ fn a_run_belongs_to_the_device_that_asked() {
 fn a_run_is_read_by_its_askers_signed_word_alone() {
     let mut mini = phone_too();
     let row = started(mini.starts("r1", 1));
+    let marked = Row {
+        read_ms: NOW,
+        ..row
+    };
     let read = |by: &str, signer: &str, stamp: u64| {
-        let ask = asks(by, MINI, "r1", &Ask::Read { attempt: 1 }, stamp);
+        let ask = asks(
+            by,
+            MINI,
+            "r1",
+            &Ask::Read {
+                attempt: 1,
+                result: false,
+            },
+            stamp,
+        );
         Kit::new(FIRST).signed_as(signer, ask.key, ask.value, ask.at)
     };
     let mut unsigned = read(AIR, AIR, NOW);
@@ -1510,7 +1595,7 @@ fn a_run_is_read_by_its_askers_signed_word_alone() {
             "its asker",
             AIR,
             read(AIR, AIR, NOW),
-            Answer::Tell(row.clone()),
+            Answer::Tell(marked.clone()),
         ),
         (
             "signed by the first computer",
@@ -1535,7 +1620,201 @@ fn a_run_is_read_by_its_askers_signed_word_alone() {
         Some(&RunState::NotKnown),
         "my-phone's own r1 there is not"
     );
-    assert_eq!(mini.ledger.rows, [row], "a read changes nothing");
+    assert_eq!(mini.ledger.rows, [marked], "a read changes only its mark");
+}
+
+/// my-air's word about r1 at `stamp`.
+fn air_at(value: &Ask, stamp: u64) -> Record {
+    asks(AIR, MINI, "r1", value, stamp)
+}
+
+fn read_at(stamp: u64) -> Record {
+    let read = Ask::Read {
+        attempt: 1,
+        result: false,
+    };
+    air_at(&read, stamp)
+}
+
+fn fetch_at(stamp: u64) -> Record {
+    let read = Ask::Read {
+        attempt: 1,
+        result: true,
+    };
+    air_at(&read, stamp)
+}
+
+fn got_at(stamp: u64) -> Record {
+    air_at(&Ask::Got { attempt: 1 }, stamp)
+}
+
+const FOUND: &[u8] = b"Vendor B is the cheapest";
+
+/// my-mini, where r1 is over as `state`, with a result when it is done.
+fn over_as(state: RunState) -> Mini {
+    let mut mini = Mini::new();
+    started(mini.starts("r1", 1));
+    let result = (state == RunState::Done).then(|| body_hash(FOUND));
+    mini.with(|ledger, desk, _| {
+        let at = (&id(AIR), &run("r1"), 1);
+        end(ledger, desk, at, state, Some(5), result).unwrap();
+    });
+    mini.holds.clear();
+    mini
+}
+
+#[test]
+fn a_read_is_answered_once() {
+    let mut mini = Mini::new();
+    started(mini.starts("r1", 1));
+    let later = NOW + MAX_AHEAD_MS;
+    let cases = [
+        ("the first", 0, NOW, true),
+        ("the same again", 0, NOW, false),
+        ("an earlier one", 0, NOW - 1, false),
+        ("a later one", 0, NOW + 1, true),
+        ("two minutes ahead", 0, later, true),
+        ("further ahead", 0, later + 1, false),
+        ("two minutes ago", 2 * MAX_AHEAD_MS + 1, later + 1, true),
+        ("longer ago", 2 * MAX_AHEAD_MS + 3, later + 2, false),
+    ];
+    for (name, passed, stamp, answered) in cases {
+        mini.clock.set_wall(NOW + passed);
+        let answer = mini.air(read_at(stamp));
+        assert_eq!(told(&answer).is_some(), answered, "{name}: {answer:?}");
+        if !answered {
+            assert_eq!(answer, Answer::Silent, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_caught_read_gets_nothing_after_a_restart() {
+    let mut mini = over_as(RunState::Done);
+    let caught = fetch_at(NOW);
+    assert!(matches!(mini.air(caught.clone()), Answer::Give(_)));
+    let mut after = Mini::over(mini.ledger.clone());
+    restarted(&mut after.ledger).unwrap();
+    assert_eq!(after.air(caught), Answer::Silent);
+    assert!(matches!(after.air(fetch_at(NOW + 1)), Answer::Give(_)));
+}
+
+/// An answer whose mark is not on disk could be given again.
+#[test]
+fn a_read_whose_mark_cannot_be_kept_gets_no_answer() {
+    for ask in [read_at(NOW), fetch_at(NOW), got_at(NOW)] {
+        let mut mini = over_as(RunState::Done);
+        mini.ledger.full = true;
+        let taken = mini.with(|ledger, desk, here| take(ledger, desk, here, &id(AIR), &ask, b""));
+        assert_eq!(taken, Err(crate::testkit::Full));
+        mini.ledger.full = false;
+        assert_ne!(mini.air(ask), Answer::Silent);
+    }
+}
+
+#[test]
+fn a_read_mark_pushes_out_no_row() {
+    let mut mini = over_as(RunState::Done);
+    let row = mini.ledger.rows[0].clone();
+    // Full, and the oldest of them never started.
+    for n in 1..MAX_ROWS_PER_ASKER {
+        mini.ledger.rows.push(Row {
+            run: run(&format!("x{n}")),
+            reserved: 0,
+            at_ms: NOW - 9,
+            ..row.clone()
+        });
+    }
+    let runs = |mini: &Mini| -> Vec<RunId> {
+        let rows = mini.ledger.rows.iter();
+        rows.map(|row| row.run.clone()).collect()
+    };
+    let before = runs(&mini);
+    for ask in [read_at(NOW), fetch_at(NOW + 1), got_at(NOW + 2)] {
+        assert_ne!(mini.air(ask), Answer::Silent);
+        assert_eq!(runs(&mini), before);
+    }
+}
+
+#[test]
+fn only_a_read_for_the_result_gives_it() {
+    // Of a run that is done, and only until its asker has it.
+    let mut mini = over_as(RunState::Done);
+    let gives = |answer: &Answer| matches!(answer, Answer::Give(_));
+    let start = air_starts("r1", 1);
+    let prepare = mini.prepares(AIR, "r1", 1, BODY);
+    for (name, answer) in [
+        ("a start sent again", mini.air(start)),
+        ("a question for a token", prepare),
+        ("a stop", mini.air(air_stops("r1", 1))),
+        ("a read", mini.air(read_at(NOW))),
+    ] {
+        assert_eq!(told(&answer), Some(&RunState::Done), "{name}");
+    }
+    let Answer::Give(row) = mini.air(fetch_at(NOW + 1)) else {
+        panic!("no result");
+    };
+    assert_eq!(row.ran().result_sha256, Some(body_hash(FOUND)));
+    assert!(!row.ran().result_gone);
+    // Its answer was lost: it may be asked for again.
+    assert!(gives(&mini.air(fetch_at(NOW + 2))));
+    assert!(matches!(mini.air(got_at(NOW + 3)), Answer::Heard(_)));
+    let Answer::Tell(row) = mini.air(fetch_at(NOW + 4)) else {
+        panic!("it was heard");
+    };
+    assert!(row.ran().result_gone, "and it says so, signed");
+    // Another end has none.
+    for state in [
+        RunState::Stopped(Stop::Spent),
+        RunState::Stopped(Stop::Cancelled),
+        RunState::Failed("model".into()),
+    ] {
+        let mut mini = over_as(state.clone());
+        assert_eq!(told(&mini.air(fetch_at(NOW))), Some(&state));
+    }
+    // Nor one that runs, nor one nobody knows.
+    let mut mini = Mini::new();
+    started(mini.starts("r1", 1));
+    let running = mini.air(fetch_at(NOW));
+    assert_eq!(told(&running), Some(&RunState::Running));
+    let unknown = Mini::new().air(fetch_at(NOW));
+    assert_eq!(told(&unknown), Some(&RunState::NotKnown));
+}
+
+#[test]
+fn got_counts_only_from_the_asker_and_only_after_the_end() {
+    let heard = |mini: &Mini| mini.ledger.rows[0].heard;
+    let mut mini = Mini::new();
+    started(mini.starts("r1", 1));
+    let rows = mini.ledger.rows.clone();
+    assert_eq!(mini.air(got_at(NOW)), Answer::Silent, "it runs");
+    assert_eq!(mini.ledger.rows, rows);
+
+    let mut mini = over_as(RunState::Done);
+    let forged = got_at(NOW);
+    let forged = Kit::new(FIRST).signed_as(FIRST, forged.key, forged.value, forged.at);
+    assert_eq!(mini.air(forged), Answer::Silent);
+    assert_eq!(mini.takes(PHONE, &got_at(NOW), b""), Answer::Silent);
+    assert_eq!(mini.air(got_at(NOW - MAX_AHEAD_MS - 1)), Answer::Silent);
+    assert!(!heard(&mini));
+    let Answer::Heard(row) = mini.air(got_at(NOW)) else {
+        panic!("it is over");
+    };
+    assert!(row.heard && row.ran().heard && heard(&mini));
+    assert_eq!(mini.air(got_at(NOW)), Answer::Silent, "caught");
+    assert!(matches!(mini.air(got_at(NOW + 1)), Answer::Heard(_)));
+
+    // Every kind of end is heard, and one nobody knows is told as such.
+    for state in [
+        RunState::Stopped(Stop::Spent),
+        RunState::Failed("model".into()),
+    ] {
+        let mut mini = over_as(state);
+        assert!(matches!(mini.air(got_at(NOW)), Answer::Heard(_)));
+    }
+    let mut mini = Mini::new();
+    assert_eq!(told(&mini.air(got_at(NOW))), Some(&RunState::NotKnown));
+    assert!(mini.ledger.rows.is_empty());
 }
 
 /// The start was lost on the way. While it could still come the runner says
@@ -2056,6 +2335,8 @@ fn says(by: &str, to: &str, run_id: &str, attempt: u32, seq: u64, state: RunStat
         state,
         spent_micro_usd: 0,
         result_sha256: None,
+        result_gone: false,
+        heard: false,
     };
     let value: Value = serde_json::to_value(ran).unwrap();
     Kit::new(FIRST).signed(key, value, at(NOW, 0, by))
@@ -2186,7 +2467,9 @@ fn a_start_is_never_sent_late() {
     let mut heard = asked_with(&clock, 1, TERMS.times()).0;
     let runs = says(MINI, AIR, "r1", 1, 1, RunState::Running);
     for asked in [&mut asked, &mut heard] {
-        asked.take(&mini_with(&[]), &id(AIR), &runs).unwrap();
+        asked
+            .take(&clock, &mini_with(&[]), &id(AIR), &runs)
+            .unwrap();
         assert_eq!(asked.start(&clock), None);
     }
 }
@@ -2320,7 +2603,7 @@ fn only_the_runners_signed_end_of_this_attempt_allows_the_next_at_once() {
     for (name, household, record, allows) in cases {
         let clock = Hand::at(NOW);
         let mut asked = asked(&clock, 2);
-        asked.take(household, &id(AIR), &record);
+        asked.take(&clock, household, &id(AIR), &record);
         assert_eq!(asked.may_start_again(&clock).is_ok(), allows, "{name}");
         assert_eq!(asked.is_over(), allows, "{name}");
     }
@@ -2329,13 +2612,119 @@ fn only_the_runners_signed_end_of_this_attempt_allows_the_next_at_once() {
     let mut asked = asked(&clock, 1);
     let mut hears = |seq, state| {
         let record = says(MINI, AIR, "r1", 1, seq, state);
-        asked.take(&household, &id(AIR), &record).is_some()
+        asked.take(&clock, &household, &id(AIR), &record).is_some()
     };
     assert!(hears(2, RunState::Running));
     assert!(!hears(1, done()), "older");
     assert!(hears(3, done()));
     assert!(!hears(4, RunState::Running));
     assert_eq!(asked.state(), Some(&done()));
+}
+
+#[test]
+fn a_result_must_match_the_signed_hash() {
+    let household = mini_with(&[]);
+    let long = vec![b'a'; MAX_RESULT_BYTES + 1];
+    let most = &long[1..];
+    let ran = |found: &[u8]| Ran {
+        attempt: 1,
+        seq: 2,
+        state: RunState::Done,
+        spent_micro_usd: 5,
+        result_sha256: Some(body_hash(found)),
+        result_gone: false,
+        heard: false,
+    };
+    let word = |by: &str, ran: &Ran| {
+        let key = says(MINI, AIR, "r1", 1, 2, RunState::Done).key;
+        let value = serde_json::to_value(ran).unwrap();
+        Kit::new(FIRST).signed_as(by, key, value, at(NOW, 0, MINI))
+    };
+    let gone = Ran {
+        result_gone: true,
+        ..ran(FOUND)
+    };
+    let not_known = Ran {
+        state: RunState::NotKnown,
+        result_sha256: None,
+        ..ran(FOUND)
+    };
+    let failed = Ran {
+        state: RunState::Failed("model".into()),
+        ..ran(FOUND)
+    };
+    let other_attempt = Ran {
+        attempt: 2,
+        ..ran(FOUND)
+    };
+    let text = std::str::from_utf8(FOUND).unwrap();
+    let good = Some(ResultWord::Text(text));
+    let bad = Some(ResultWord::Bad);
+    type Case<'a> = (
+        &'a str,
+        &'a [u8],
+        (&'a str, Ran),
+        Option<&'a [u8]>,
+        Option<ResultWord<'a>>,
+    );
+    let cases: [Case<'_>; 13] = [
+        ("its text", FOUND, (MINI, ran(FOUND)), Some(FOUND), good),
+        ("another text", FOUND, (MINI, ran(FOUND)), Some(b"no"), bad),
+        ("no text", FOUND, (MINI, ran(FOUND)), None, bad),
+        ("another hash", FOUND, (MINI, ran(b"no")), Some(b"no"), bad),
+        ("another end", FOUND, (MINI, failed), Some(FOUND), bad),
+        (
+            "no letters",
+            &[0xff],
+            (MINI, ran(&[0xff])),
+            Some(&[0xff]),
+            bad,
+        ),
+        (
+            "the longest",
+            most,
+            (MINI, ran(most)),
+            Some(most),
+            Some(ResultWord::Text(std::str::from_utf8(most).unwrap())),
+        ),
+        ("too long", &long, (MINI, ran(&long)), Some(&long), bad),
+        (
+            "gone there",
+            FOUND,
+            (MINI, gone.clone()),
+            None,
+            Some(ResultWord::Gone),
+        ),
+        (
+            "not known there",
+            FOUND,
+            (MINI, not_known),
+            None,
+            Some(ResultWord::Gone),
+        ),
+        (
+            "not its word",
+            FOUND,
+            (FIRST, ran(FOUND)),
+            Some(FOUND),
+            None,
+        ),
+        ("gone, not its word", FOUND, (FIRST, gone), None, None),
+        (
+            "of another attempt",
+            FOUND,
+            (MINI, other_attempt),
+            Some(FOUND),
+            None,
+        ),
+    ];
+    for (name, said, (by, says), text, expected) in cases {
+        let at = (&id(MINI), &run("r1"), 1);
+        let word = word(by, &says);
+        let read = result_word(&household, &id(AIR), at, &ran(said), &word, text);
+        assert_eq!(read, expected, "{name}");
+    }
+    assert!(!format!("{good:?}").contains(text));
 }
 
 #[test]

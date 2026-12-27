@@ -1827,7 +1827,8 @@ an introduction), and a 401 comes before any state is touched.
   work (`desktop/src/sync_runs/host.rs`, route `POST /v1/run`) while AI, Work and sync are on. Only then
   does it tell the group that it takes any (`household-run` in its hello, `runs-1` among its abilities).
   A grant a person gave before this build counts from now on. The asking side is there
-  (`desktop/src/sync_runs/ask.rs`), but no screen and no command uses it.
+  on every system (`desktop/src/sync_runs/ask.rs` asks, `follow.rs` goes after a run until its result is
+  here, `why.rs` says where it stands), but no screen and no command uses it.
   - *What such work may do.* It searches with the engine of the Mac's address bar and reads public
     pages: https, a public name, the usual port, no address literal and nothing under `ts.net`. A page
     a redirect leads to has to pass the same. Right before a page opens its name is looked up, also that of
@@ -1856,11 +1857,63 @@ an introduction), and a 401 comes before any state is touched.
   - *What stays.* The run lives in a work of its own in the Mac's profile. That is deleted when the run
     is over, and one a crash left is deleted once this ro has opened the runs of its data folder:
     another ro may still use them
-    (`only_the_program_that_has_the_runs_deletes_works_that_were_left`). The result does not travel yet: the
-    group hears its hash, and the result goes with the work. The log has the run's id, its end and its
+    (`only_the_program_that_has_the_runs_deletes_works_that_were_left`). Its end and its result are written down in one step
+    first, and then the work goes (`the_work_goes_only_after_the_result_is_kept`). When the disk refuses that
+    step, the work goes all the same, and the end and the result wait in memory for the next try, every five
+    seconds (`a_disk_that_refuses_the_end_gets_it_later`). If ro ends before one succeeds, the result is lost
+    and the run counts as restarted, at its full cost. Deleting may take 15 seconds; what is left goes at
+    a later look. The log has the run's id, its end and its
     cost, and counts and times of its steps, with no site, request or result
     (`no_log_holds_the_request_or_the_result`, `a_remote_run_names_no_site_in_the_log`).
-  - *Known limits of this.* The text of a request can stay in the database's write-ahead file until
+  - *How the result travels.* It is plain text of at most 256 KiB: the titles and texts of what the work
+    made, each in its newest form, one line for each row of a table, and then the addresses of its sources.
+    What is longer is cut between two letters, and its last line is "…"
+    (`the_result_text_is_the_answer_with_its_sources`, `a_long_result_is_cut_at_a_letter`). The runner signs
+    the hash of exactly these bytes with the word that it is done, and gives the text beside that word, only
+    to the asker's own signed read that asks for it (`only_a_read_for_the_result_gives_it`). The asker takes
+    the text only when it has the signed hash (`a_result_must_match_the_signed_hash`). After three wrong
+    texts in a row it stops asking and calls the result damaged. It does not say `Got` then, so the runner keeps
+    its copy for its usual day, and a person can have it fetched once more
+    (`three_wrong_results_end_as_damaged`) or let it go (`a_damaged_result_that_is_let_go_goes_there_too`). It stores the
+    text and what it noted of it in one step, and only then says, signed, that it has it (`Got`); while its
+    disk refuses, it says nothing and asks again later (`a_disk_that_refuses_the_result_sends_no_got`). It
+    says `Got` until that is answered (`a_lost_got_is_sent_again`), also for a run that failed or was
+    stopped. A run that did not finish carries no text and no hash, also one whose money ran out: a half
+    answer could look like a whole one (`a_run_that_ends_as_spent_carries_nothing`). The text goes over the
+    link as every household message does, inside Tailscale's encryption, with no other. Shown, it loses its control marks, the marks
+    that turn text around, and marks that show nothing and could hide a text, such as tags
+    (`found_text_shows_no_control_characters`). A few that languages and pictures need stay. It comes from public pages and a
+    model: no part of it is a command, and no link in it opens by itself.
+  - *When each text is deleted.*
+
+    | Text | Where | It goes |
+    | --- | --- | --- |
+    | The work made for a run | the runner's profile | right after the end is written down or the disk refused it, else at a later look |
+    | The result | the runner's `runs_results` | when the asker says that it has it or needs it no more; when the asker begins another attempt of the run, which it does only after it heard that the last one was not done or is not known (`again_never_destroys_a_result_that_waits_there`); else a day after the run was asked for, when the asker belongs no more, or after Start over or leaving (`a_result_nobody_fetches_goes_after_a_day`, `a_removed_asker_leaves_no_result`) |
+    | The result | the asker's `runs_got` | when its person lets it go, else with the run, a week after it was asked for. Only one program at a time has these runs, so none brings back what was let go in another (`a_second_program_does_not_open_the_same_folder`) |
+    | The request | memory of both | see "The text in memory" |
+
+    `sync.sqlite` overwrites what is deleted (`secure_delete`), so the text is not in the file after that
+    (`a_deleted_result_is_not_in_the_file`). Copies in memory that ro holds itself are wiped when they go.
+  - *Trying again costs no finished result.* When nobody told how the last attempt ended, the asker asks for
+    that right before another one begins, after the exchange that shows that the runner is there. If it was
+    done, nothing begins and its result comes. If no word comes, nothing begins either
+    (`again_begins_nothing_while_the_other_does_not_say_where_the_last_one_is`). A person can let such a run
+    go once its longest time is over (`a_run_without_an_end_can_be_let_go`), and ask anew.
+  - *A Mac that owes an end is not slowed down.* While a run goes on, or an asker has not said yet that it
+    knows the end, a hidden ro runs at full speed, so that it can answer
+    (`ro_stays_awake_until_the_asker_heard_the_end`). For an end that is owed it does so only with sync on
+    (`ro_is_not_held_awake_for_an_end_while_sync_is_off`). The Mac may still go to sleep by itself. What is
+    finished can be fetched though agent work was turned off since
+    (`a_finished_result_can_be_fetched_with_work_turned_off`), but not with sync turned off.
+  - *Known limits of this.* An asker that is away for more than a day after it asked loses the result, and hears
+    that it is gone. The day counts by the runner's own wall clock, so one set ahead ends it sooner. Deleted text can remain in blocks the disk no longer uses, and for a moment in SQLite's journal. Copies made while
+    JSON is written or read, and those in the system's own buffers, are not wiped. Someone who stands in the
+    place of the runner on the way, and holds the link's secret, can use up an asker's read before the runner
+    sees it, or spoil the text each time, so that it counts as damaged; it cannot pass a false text off, nor
+    have the runner delete the good one before its day is over. While
+    a computer's clock runs days ahead it may answer a read stamped so; reads with right stamps then get no
+    answer until that time. The text of a request can stay in the database's write-ahead file until
     SQLite clears it. The work shows in the Mac's own list of work while it runs. The estimate of
     what a call sends takes two bytes for a token. Text made to need more tokens than that can cost more
     than was left; all of it is counted. The engine looks a name up again when it opens the page, so a
@@ -1874,19 +1927,20 @@ an introduction), and a 401 comes before any state is touched.
     by its first household exchange. A body is 24 KiB at most, and one past 16 KiB is read only for a
     head that proves its device (or, without a head signature, from the address that device was last
     heard at, as on the other routes). An ask that gets no answer is told so with no reason (409).
-  - *What a computer keeps.* Four tables in `sync.sqlite`: `runs_taken` (what it knows of each
-    attempt others asked it for), `run_caps` (what each may spend here in a day; three dollars unless
+  - *What a computer keeps.* Six tables in `sync.sqlite`: `runs_taken` (what it knows of each
+    attempt others asked it for), `runs_results` (what it found for them, until they have it), `runs_got` (what
+    others found for it, and whether they know that it came), `run_caps` (what each may spend here in a day; three dollars unless
     its person chose otherwise), `runs_asked` (each attempt it asked for itself, with the signed
     start) and `runs_scratch` (the ids of the works made for runs, until each is deleted). The text of a request is in none of them, and in no log or error. Its hash is there. A
     start names the room by its id. Start over and leaving keep these rows. A finished row of
     `runs_taken` goes after a week, or after a day when nothing started, though nobody asks any more:
     the program looks when it starts and once an hour. The rows of `runs_asked` are looked at when
-    the asking side opens and at each new request: a run goes a week after it was asked for once it is
+    the asking side opens, at each new request and once an hour: a run goes, with its result, a week after it was asked for once it is
     known to be over, and after 30 days in any case. All of that is by the computer's own clock. A row
     of `run_caps` (a device's id and a sum) stays, so no device gets back the usual limit only because
     time passed.
   - *The text in memory.* The asking side holds a request's text while another attempt may need it. It
-    lets it go when the run is done, when its person stopped it, when the run is forgotten, and with
+    lets it go when the run is done, when its person stopped it or let it go, when the run is forgotten, and with
     the program. A run that failed keeps it until then, so that it can be tried again.
   - *A word each minute.* Each household exchange of a computer carries its own signed word that it is
     there (`near`), new each time, once it knows the group. The first computer takes it in as it
@@ -1896,7 +1950,7 @@ an introduction), and a 401 comes before any state is touched.
     signed start alone, and each time only while that choice still stands. A room with a key set of
     its own is not sent.
   - *Three signed messages.* The asker writes `ask/…` to prepare, start, stop or read an
-    attempt; the runner writes `ran/…` to give a token or to say where the attempt is; and
+    attempt, and to say that it knows its end; the runner writes `ran/…` to give a token or to say where the attempt is; and
     `near/…` says only that a device is there. Each has one writer, so the first computer can
     forge none, though it knows the secrets of the pairs it introduced. A copy of the group
     refuses to keep any. The text of the request travels beside its ask, bound by its hash.
@@ -2001,9 +2055,12 @@ an introduction), and a 401 comes before any state is touched.
       can no longer ask, read a run or keep a runner going. It can still open that link in the
       other device's place, and so read what the group's records say and use up a listener's
       places. Any computer may ask any other only once pairs get new secrets after a move.
-    - *A signed read* that someone caught shows where the run is again, for as long as the
-      runner keeps its row, to whoever also holds the link's secret. It carries no result text;
-      before one does, a read must be good only once.
+    - *A caught question for a token, start or stop* sent again still shows where the run is, what it cost,
+      the SHA-256 of its result and whether the asker has that, for as long as the runner keeps its row, to
+      whoever also holds the link's secret. With the hash one can check a guess of the whole text. It never
+      brings the text. A caught read brings nothing (`a_read_is_answered_once`). The hash has to be there:
+      a start sent again, or a stop, may be how the asker first hears that the run was done, and without the
+      hash it would take that for an end with no result.
     - *Rows lost under a running program* (a database made new, or put back from a copy, while a run
       goes on). While the run's hold is alive the runner says nothing of that run, takes no other
       attempt of it, and still counts it as running, so nothing runs twice. But the money its lost
@@ -2105,13 +2162,16 @@ an introduction), and a 401 comes before any state is touched.
        already told as over. Only a signed word or the full wait allows another attempt.
        *Held:* `a_start_is_on_disk_before_it_is_sent`, `a_number_told_over_is_never_signed_again`,
        `only_a_signed_word_or_the_full_wait_allows_another`, `a_status_code_is_no_word`,
+       `no_word_never_begins_a_new_run`, `the_same_request_is_not_asked_twice`,
        `after_a_restart_the_wait_begins_anew_and_nothing_is_sent_again`.
     9. *A runner that may be one.* No virtual machine and no Windows computer takes others' work for now.
        *Held:* `only_a_computer_that_says_it_is_no_virtual_machine_may_run`,
        `a_system_without_such_a_clock_has_none`.
     10. *Words for the person.* Each of these needs its own plain sentence: `not_known`, `no_clock`,
         `out_of_time`, `spent`, `not_sent`, `off`, `proxy` and `keys_ended`. A clock that may be wrong is named
-        on both sides. *Open:* no screen says any of them yet.
+        on both sides. `why.rs` has one word for each, and says where a clock may be the cause
+        (`each_word_has_its_own_reason`, `a_clock_is_named_only_where_it_may_be_the_cause`). *Open:* no
+        screen says any of them yet.
   - *What the application that does the work must not get wrong.* All but the last is there.
     - *An act only hands work over.* A run whose own act hangs is cut when somebody stops it or at its
       longest time, not at three minutes alone.
@@ -2129,7 +2189,13 @@ an introduction), and a 401 comes before any state is touched.
     - *Whether a virtual machine may be a runner:* not for now. The app tells by what macOS says of
       itself (`kern.hv_vmm_present`), and takes no answer as yes.
     - *Whether a Windows computer may be one:* not for now, and not before a test through a real sleep.
-    - *Reads that are good only once:* open. Needed before any result text travels.
+    - *Reads that are good only once:* decided. The runner answers a read, and a `Got`, only when it is
+      stamped later than the last one it answered for that attempt and within two minutes of its own time.
+      It writes that stamp down before it answers, so that a caught one gets nothing, also after a restart
+      (`a_read_is_answered_once`, `a_caught_read_gets_nothing_after_a_restart`,
+      `a_read_whose_mark_cannot_be_kept_gets_no_answer`, `someone_with_the_link_secret_gets_no_result`).
+      The asker's stamps for a run always rise, also when its clock goes back a little
+      (`stamps_rise_though_the_clock_goes_back`).
     - *New pair secrets after the first computer moves:* open. Needed before the second piece of this
       work.
   Records from a device that does not stand count for nothing: from a key no admission

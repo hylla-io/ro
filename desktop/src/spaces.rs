@@ -114,6 +114,12 @@ fn shown() -> Shown {
         .unwrap_or_default()
 }
 
+/// Whether the window in front has the space `id`. A private window has none.
+pub(crate) fn has(id: &str) -> bool {
+    let shown = shown();
+    !shown.private && shown.spaces.iter().any(|(space, _)| space == id)
+}
+
 /// The theme native paints while a themed space is active.
 pub(crate) fn theme() -> Option<(String, Option<String>)> {
     FOLLOWED

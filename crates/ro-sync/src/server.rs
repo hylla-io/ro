@@ -753,7 +753,8 @@ struct Signer {
 
 struct Reply {
     status: u16,
-    body: Vec<u8>,
+    /// Wiped when it goes: it may hold the result of a run.
+    body: zeroize::Zeroizing<Vec<u8>>,
     /// Set once the request proved its device; the reply is then signed.
     signer: Option<Signer>,
 }
@@ -761,7 +762,7 @@ struct Reply {
 fn plain(status: u16, error: &str) -> Reply {
     Reply {
         status,
-        body: format!(r#"{{"error":"{error}"}}"#).into_bytes(),
+        body: format!(r#"{{"error":"{error}"}}"#).into_bytes().into(),
         signer: None,
     }
 }
@@ -962,8 +963,9 @@ fn respond<R: Read + http::Lengthen>(
     } else {
         None
     };
+    // It may hold the request of a run: wiped when it goes.
     let body = match http::read_body(reader, length, deadline) {
-        Ok(body) => body,
+        Ok(body) => zeroize::Zeroizing::new(body),
         Err(error) => return http_failure(&error),
     };
     let proves = |key: &[u8]| {
@@ -995,7 +997,7 @@ fn respond<R: Read + http::Lengthen>(
         };
         return Some(Reply {
             status: 401,
-            body: wire::encode(&refusal).unwrap_or_default(),
+            body: wire::encode(&refusal).unwrap_or_default().into(),
             signer: Some(Signer {
                 secret: key,
                 path: path.clone(),
@@ -1013,7 +1015,7 @@ fn respond<R: Read + http::Lengthen>(
     };
     let signed = |status: u16, body: Vec<u8>| Reply {
         status,
-        body,
+        body: body.into(),
         signer: Some(signer),
     };
     match stage {
@@ -1207,7 +1209,7 @@ fn turned_away<R: Read>(
     match body.and_then(|body| household::gone_answer(sidecar, &body)) {
         Some(body) => Reply {
             status: 410,
-            body,
+            body: body.into(),
             signer: None,
         },
         None => unauthorized(),
@@ -1264,7 +1266,7 @@ fn who_is_first<R: Read>(
     match answered {
         Ok(Some(body)) => Reply {
             status: 200,
-            body,
+            body: body.into(),
             signer: None,
         },
         Ok(None) => unauthorized(),
@@ -1305,20 +1307,16 @@ fn answer_run(
     let Some(from) = from else {
         return signed(409, br#"{"error":"member"}"#.to_vec());
     };
-    match runs.answer(&from, &request) {
-        Ok(Answered::Ran(ran)) => {
-            let response = serde_json::to_value(ran).map(|ran| RunResponse {
-                wire: wire::WIRE_VERSION,
-                ran,
-            });
-            match response.ok().and_then(|ran| wire::encode(&ran).ok()) {
-                Some(body) => signed(200, body),
-                None => plain(500, "state"),
-            }
-        }
+    let response = match runs.answer(&from, &request) {
+        Ok(Answered::Ran(ran)) => RunResponse::new(&ran, None),
+        Ok(Answered::Result(ran, text)) => RunResponse::new(&ran, Some(text.bytes())),
         // With no reason: nothing sure can be said.
-        Ok(Answered::Silent) => signed(409, br#"{"error":"run"}"#.to_vec()),
-        Ok(Answered::Busy) => signed(503, br#"{"error":"busy"}"#.to_vec()),
+        Ok(Answered::Silent) => return signed(409, br#"{"error":"run"}"#.to_vec()),
+        Ok(Answered::Busy) => return signed(503, br#"{"error":"busy"}"#.to_vec()),
+        Err(_) => return plain(500, "state"),
+    };
+    match response.and_then(|response| wire::encode(&response)) {
+        Ok(body) => signed(200, body),
         Err(_) => plain(500, "state"),
     }
 }

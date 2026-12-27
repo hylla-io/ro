@@ -324,7 +324,9 @@ impl<'a> World<'a> {
         );
         let value = match answer {
             Answer::Ready(ready) => serde_json::to_value(ready),
-            Answer::Tell(row) | Answer::Stop(row) => serde_json::to_value(row.ran()),
+            Answer::Tell(row) | Answer::Stop(row) | Answer::Give(row) | Answer::Heard(row) => {
+                serde_json::to_value(row.ran())
+            }
             Answer::Silent => return None,
             Answer::Start(started) => {
                 assert!(computer.running.is_none(), "it runs two itself");
@@ -560,7 +562,7 @@ impl Asker {
             if !self.told.is_empty() && world.weather.strikes(Event::AnswerAgain, 60) {
                 let again = world.weather.rng.below(self.told.len() as u64);
                 let word = &self.told[usize::try_from(again).unwrap()];
-                asked.take(world.copies.get(Copy::Whole), &id(PHONE), word);
+                asked.take(&self.clock, world.copies.get(Copy::Whole), &id(PHONE), word);
             }
             let (n, attempt) = (*n, asked.attempt());
             // More often while the start is still on its way.
@@ -600,14 +602,26 @@ impl Asker {
             }
             None => {
                 let attempt = asked.attempt();
-                let read = world.asks(n, &Ask::Read { attempt }, now);
+                let read = world.asks(
+                    n,
+                    &Ask::Read {
+                        attempt,
+                        result: false,
+                    },
+                    now,
+                );
                 self.asks.push(read.clone());
                 read
             }
         };
         if let Some(word) = self.calls(world, n, &next, now) {
             let (_, _, asked) = self.asked.as_mut().unwrap();
-            asked.take(world.copies.get(Copy::Whole), &id(PHONE), &word);
+            asked.take(
+                &self.clock,
+                world.copies.get(Copy::Whole),
+                &id(PHONE),
+                &word,
+            );
         }
     }
 

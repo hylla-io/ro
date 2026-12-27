@@ -13,11 +13,12 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use ro_core::work::{model::*, runtime::*, WorkError};
-use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
+use zeroize::Zeroizing;
 
 use super::call::{usage, LeadModel, WorkLeadModels};
 use super::lead::Stall;
+pub use super::remote_result::MAX_RESULT_BYTES;
 use crate::work_agent::{WorkAgentBrowseRequest, WorkBrowserOutcome};
 use crate::work_runtime::{WorkAttemptProbe, WorkCancelCause};
 
@@ -197,10 +198,11 @@ pub enum RemoteStop {
 }
 
 /// How a remote run ended, in closed words.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub enum RemoteEnd {
-    /// The lead finished; the SHA-256 of what it made, in hex.
-    Finished { result_sha256: String },
+    /// The lead finished; what it found, as plain text of at most
+    /// [`MAX_RESULT_BYTES`].
+    Finished { text: Zeroizing<String> },
     /// The money ran out.
     Spent,
     /// It was told to stop.
@@ -211,6 +213,19 @@ pub enum RemoteEnd {
     Unfinished,
     /// The run could not be started or kept.
     Failed,
+}
+impl std::fmt::Debug for RemoteEnd {
+    /// Never what was found.
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Self::Finished { .. } => "Finished([text redacted])",
+            Self::Spent => "Spent",
+            Self::Stopped => "Stopped",
+            Self::ModelFailed => "ModelFailed",
+            Self::Unfinished => "Unfinished",
+            Self::Failed => "Failed",
+        })
+    }
 }
 
 /// What a remote run spends, in millionths of a US dollar.
@@ -555,14 +570,9 @@ impl RemoteRun {
             (Some(Stall::NoProgress | Stall::Turns | Stall::OutputLimit), _) => {
                 RemoteEnd::Unfinished
             }
-            (None, true) => match serde_json::to_vec(&execution.artifacts) {
-                Ok(made) => RemoteEnd::Finished {
-                    result_sha256: Sha256::digest(made)
-                        .iter()
-                        .map(|byte| format!("{byte:02x}"))
-                        .collect(),
-                },
-                Err(_) => RemoteEnd::Failed,
+            (None, true) => match super::remote_result::text(execution) {
+                Some(text) => RemoteEnd::Finished { text },
+                None => RemoteEnd::Unfinished,
             },
             (None, false) if stopped == Some(RemoteStop::Spent) => RemoteEnd::Spent,
             (None, false) => {

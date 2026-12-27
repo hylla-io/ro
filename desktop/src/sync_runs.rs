@@ -4,7 +4,11 @@
 //!
 //! What this computer does for the others is in [`host`], in a build that has
 //! Work, on a Mac: only a Mac listens, so only a Mac can be asked. Whether it
-//! does any now is one [`Switch`]. No screen asks another computer yet.
+//! does any now is one [`Switch`].
+//!
+//! What this computer asks of another is in [`ask`], where it stands in [`why`],
+//! and [`follow`] goes after it by itself. Every system has these. No screen
+//! asks another computer yet.
 
 use ro_sync::household::hushall::remote::Agent;
 use ro_sync::household::runs::{RunClock, RunnerClock, Runs};
@@ -16,8 +20,14 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
     expect(dead_code, reason = "no screen asks another computer yet")
 )]
 pub(crate) mod ask;
+pub(crate) mod follow;
 #[cfg(all(target_os = "macos", feature = "work-product"))]
 pub(crate) mod host;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no screen asks another computer yet")
+)]
+pub(crate) mod why;
 
 /// The runs of this program, once they are open.
 static RUNS: OnceLock<Arc<Runs>> = OnceLock::new();
@@ -98,7 +108,20 @@ fn pause_of(switch: &Arc<Switch>) -> Pause {
 /// Stops all that runs here for others, then does `act`, and takes nothing new
 /// until that is done: this computer starts over or leaves its group.
 pub(crate) fn while_paused<T>(act: impl FnOnce() -> T) -> T {
-    while_paused_of(&SWITCH, stop_all, act)
+    let done = while_paused_of(&SWITCH, stop_all, act);
+    // What was found for devices that belong no more goes now.
+    if let Some(runs) = RUNS.get() {
+        tidy(runs);
+    }
+    done
+}
+
+/// Deletes the results that are owed to nobody any more, and reads anew who
+/// still waits for one. What could not be read is tried at the next round.
+fn tidy(runs: &Runs) {
+    let _ = runs.prune();
+    #[cfg(all(target_os = "macos", feature = "work-product"))]
+    host::look_who_waits(runs);
 }
 
 fn while_paused_of<T>(switch: &Arc<Switch>, stop: impl FnOnce(), act: impl FnOnce() -> T) -> T {
@@ -150,6 +173,8 @@ static SETTING: Mutex<()> = Mutex::new(());
 /// others is stopped first. It may wait for the disk.
 pub(crate) fn set_sync(on: bool, store: impl FnOnce()) {
     set_sync_of(&SWITCH, RUNS.get(), on, store);
+    #[cfg(all(target_os = "macos", feature = "work-product"))]
+    host::sync_changed();
 }
 
 fn set_sync_of(switch: &Switch, runs: Option<&Arc<Runs>>, on: bool, store: impl FnOnce()) {
@@ -201,10 +226,17 @@ pub(crate) async fn quit() {
 }
 
 /// A look at each household round: the setting for sync, which another program
-/// can change, whether there is a model and no proxy, and works that a crash left. A setting
-/// that could not be read (None) is as it was.
+/// can change, results nobody waits for any more, whether there is a model and no
+/// proxy, and works that a crash left. A setting that could not be read (None) is
+/// as it was.
 pub(crate) fn round(sync: impl FnOnce() -> Option<bool>) {
     round_of(&SWITCH, RUNS.get(), sync);
+    // Also when the look below cannot read who waits.
+    #[cfg(all(target_os = "macos", feature = "work-product"))]
+    host::sync_changed();
+    if let Some(runs) = RUNS.get() {
+        tidy(runs);
+    }
     #[cfg(all(target_os = "macos", feature = "work-product"))]
     host::look_again();
 }
@@ -221,7 +253,7 @@ fn round_of(switch: &Switch, runs: Option<&Arc<Runs>>, sync: impl FnOnce() -> Op
 /// answered.
 #[cfg(target_os = "macos")]
 pub(crate) fn open(data_dir: &std::path::Path) -> Option<Arc<Runs>> {
-    ask::open(data_dir);
+    follow::start(data_dir);
     #[cfg(feature = "work-product")]
     let host = host::shared(&SWITCH, clock());
     #[cfg(not(feature = "work-product"))]
@@ -238,6 +270,7 @@ pub(crate) fn open(data_dir: &std::path::Path) -> Option<Arc<Runs>> {
     #[cfg(feature = "work-product")]
     if let Some(runs) = &runs {
         host::watch_sleep(runs);
+        host::look_who_waits(runs);
         // Only now it is known that the works left are this program's to delete.
         host::look_again();
     }
@@ -272,6 +305,8 @@ mod none {
         }
 
         fn stop(&self, _: &RunKey) {}
+
+        fn heard(&self, _: &RunKey) {}
     }
 }
 

@@ -15,6 +15,10 @@
 //! The text of a request is in memory and on its way over a link: no file, log or
 //! error of this layer has it. The application may keep it while the work goes
 //! on, and says which works those are ([`scratch`]).
+//!
+//! The text of a result is kept on disk, by the computer that made it until the
+//! one that asked said, signed, that it has it, and then by that one until its
+//! person needs it no more. No log or error has it.
 
 use hushall::remote::Agent;
 use hushall::run::{RunId, Stop};
@@ -26,6 +30,7 @@ use crate::sidecar::SidecarError;
 mod asker;
 mod clock;
 mod ledger;
+mod result;
 mod runner;
 pub mod scratch;
 #[cfg(test)]
@@ -33,6 +38,8 @@ pub(crate) mod test_group;
 
 pub use asker::{AskError, Asks, NewWork, RunView};
 pub use clock::RunnerClock;
+pub use ledger::ResultState;
+pub use result::{FoundText, ResultText};
 pub use runner::{Answered, RunGuard, Runs, TICK_EVERY};
 
 /// The clock a side of a run counts by, one for the whole program.
@@ -65,6 +72,10 @@ pub trait RunHost: Send + Sync {
     /// no other one. Said again every few seconds until the attempt's guard is
     /// gone, and possibly of one that just finished.
     fn stop(&self, run: &RunKey);
+    /// The device that asked for that attempt knows how it ended and has its
+    /// result: nothing more is owed for it. It may come before the application is
+    /// done with the attempt, and again.
+    fn heard(&self, run: &RunKey);
 }
 
 /// Work this computer took from another device.
@@ -110,8 +121,8 @@ pub enum NoStep {
 /// Why the runs of others could not be read or kept. Then nothing starts.
 #[derive(Debug, thiserror::Error)]
 pub enum RunsError {
-    /// Another program takes work over the same data folder.
-    #[error("another program does agent work for others here")]
+    /// Another program has the same data folder open for this.
+    #[error("another program has the runs of this data folder")]
     InUse,
     #[error(transparent)]
     State(#[from] SidecarError),

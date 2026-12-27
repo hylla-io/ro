@@ -938,7 +938,8 @@ impl Inner {
                 Key::Ask { run, .. } => self.sign_ran(from, run, &ready),
                 _ => Err(Refusal::new(500, "not an ask")),
             },
-            Answer::Tell(row) => self.sign_row(&row),
+            // A run here makes no result, so there is no text to give or drop.
+            Answer::Tell(row) | Answer::Give(row) | Answer::Heard(row) => self.sign_row(&row),
             Answer::Start(started) => {
                 let count = serde_json::from_str::<Value>(&body.text)
                     .ok()
@@ -1194,7 +1195,10 @@ impl Inner {
         let (household, me) = (self.household(), self.me());
         let mut asks = lock(&self.asks);
         let follow = asks.get_mut(run)?;
-        let ran = follow.asked.as_mut()?.take(&household, &me, record)?;
+        let ran = follow
+            .asked
+            .as_mut()?
+            .take(&*self.clock, &household, &me, record)?;
         follow.latest = Some(ran.state.clone());
         if ran.state.is_over() {
             follow.ended.push((follow.attempt, ran.state.clone()));
@@ -1331,7 +1335,14 @@ impl Inner {
             } else if let Some(start) = start {
                 Ok(start)
             } else {
-                self.sign_ask(&on, run, &run::Ask::Read { attempt })
+                self.sign_ask(
+                    &on,
+                    run,
+                    &run::Ask::Read {
+                        attempt,
+                        result: false,
+                    },
+                )
             };
             let ran = ask
                 .ok()

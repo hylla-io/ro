@@ -239,6 +239,8 @@ mod tests {
             result_sha256: None,
             at_ms: 7,
             cleared: false,
+            read_ms: 0,
+            heard: false,
         };
         let mut ledger = FileLedger::open(&dir).unwrap();
         assert_eq!(ledger.rows().unwrap(), []);

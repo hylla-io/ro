@@ -6,6 +6,7 @@ use crate::sync_runs::tests::all_on;
 use ro_app::work_lead::{LeadModel, WorkLeadModels};
 use ro_core::work::model::*;
 use ro_sync::client::PairingLink;
+use ro_sync::household::hushall::remote::body_hash;
 use ro_sync::household::hushall::{Clock, DeviceId, Fallback, SystemClock};
 use ro_sync::household::runs::{scratch as noted, AskError, Asks, RunView, TICK_EVERY};
 use ro_sync::household::{agent_work, exchange_all, first, key_sets, Me, Reach};
@@ -139,6 +140,8 @@ struct Lead {
     texts: Mutex<Vec<String>>,
     /// How many calls were open at each clean, and whether it was still running.
     cleans: Mutex<Vec<(usize, bool)>>,
+    /// What it does before each clean.
+    at_clean: OnceLock<Box<dyn Fn() + Send + Sync>>,
     works: Mutex<Vec<WorkId>>,
 }
 impl Lead {
@@ -199,7 +202,7 @@ impl RemoteLead for Lead {
                 Does::Finishes | Does::PanicsAtTheClean => {
                     assert!(self.call(&remote, true).await);
                     RemoteEnd::Finished {
-                        result_sha256: "ab".repeat(32),
+                        text: Zeroizing::new(FOUND.into()),
                     }
                 }
                 Does::Ends(end) => end(),
@@ -227,6 +230,9 @@ impl RemoteLead for Lead {
         })
     }
     fn clean(self: Arc<Self>, running: Running) -> Later<()> {
+        if let Some(at_clean) = self.at_clean.get() {
+            at_clean();
+        }
         let own = lock(&self.works).last().is_some_and(|work| running(*work));
         lock(&self.cleans).push((self.open.load(Ordering::SeqCst), own));
         if matches!(self.does, Does::PanicsAtTheClean) {
@@ -258,7 +264,7 @@ struct Office {
     log: Arc<Mutex<String>>,
     /// How many tokens that keep the program awake are out.
     awake: Arc<AtomicUsize>,
-    _server: FixedServer,
+    server: Option<FixedServer>,
     // Last: the tasks of the others end on it.
     _runtime: tokio::runtime::Runtime,
 }
@@ -313,6 +319,7 @@ impl Office {
             open: Arc::default(),
             texts: Mutex::default(),
             cleans: Mutex::default(),
+            at_clean: OnceLock::new(),
             works: Mutex::default(),
         });
         let _ = host.lead.set(lead.clone());
@@ -350,7 +357,7 @@ impl Office {
             asks,
             log,
             awake,
-            _server: server,
+            server: Some(server),
             _runtime: runtime,
         };
         office.exchange();
@@ -381,7 +388,9 @@ impl Office {
             text: Zeroizing::new(text.into()),
             files: 0,
         };
-        ask_by(&self.asks, &self.air, &me("my-air"), here)
+        ask_by(&self.asks, &self.air, &me("my-air"), here, |room| {
+            room == ROOM
+        })
     }
 
     /// Asks, and waits until the lead has it and holds as many calls open.
@@ -403,6 +412,23 @@ impl Office {
             assert!(Instant::now() < end, "still {:?}", view.said);
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// Goes on until this computer has nothing more to say about `run`.
+    fn settles(&self, run: &ro_sync::household::hushall::run::RunId) {
+        until(|| {
+            let _ = self.asks.poll(run);
+            self.asks.due().is_empty()
+        });
+    }
+
+    fn found(&self, run: &ro_sync::household::hushall::run::RunId) -> Option<String> {
+        let found = self.asks.result(run).unwrap();
+        found.map(|found| found.plain().to_string())
+    }
+
+    fn awake(&self) -> usize {
+        self.awake.load(Ordering::SeqCst)
     }
 
     /// The word, the cost and the hash of the end of `run`.
@@ -433,7 +459,7 @@ fn air_asks_mini_and_hears_done() {
     let run = office.ask(ASKED).unwrap();
     assert_eq!(
         office.end(&run),
-        (RunState::Done, 7_000, Some("ab".repeat(32)))
+        (RunState::Done, 7_000, Some(body_hash(FOUND.as_bytes())))
     );
     assert_eq!(*lock(&office.lead.texts), [ASKED]);
     until(|| *office.host.count.borrow() == 0);
@@ -660,6 +686,7 @@ fn calls_are_closed_before_finish() {
         }
         office.over(&run);
         // Its work is deleted with no call open, and as one that is over.
+        until(|| !lock(&office.lead.cleans).is_empty());
         assert_eq!(*lock(&office.lead.cleans), [(0, false)]);
     }
 }
@@ -762,6 +789,7 @@ fn the_program_is_kept_awake_while_anything_runs() {
     assert_eq!(awake(), 1);
     office.asks.stop(&run).unwrap();
     office.over(&run);
+    office.settles(&run);
     until(|| *office.host.count.borrow() == 0);
     assert_eq!(awake(), 0);
     // The real token begins and ends on any thread.
@@ -774,7 +802,7 @@ fn a_panic_as_the_work_is_deleted_changes_no_end() {
     let run = office.ask(ASKED).unwrap();
     assert_eq!(
         office.end(&run),
-        (RunState::Done, 7_000, Some("ab".repeat(32)))
+        (RunState::Done, 7_000, Some(body_hash(FOUND.as_bytes())))
     );
     until(|| *office.host.count.borrow() == 0);
 }
@@ -949,39 +977,334 @@ fn work_this_build_cannot_do_costs_nothing() {
     assert!(lock(&office.lead.texts).is_empty());
 }
 
-/// Everything the host writes: its log, what the group hears, and the sync files
-/// of both computers.
+/// Everything the program writes but the result itself, on its way and at its
+/// end: the host's log, every `Debug`, and the sync files of both computers.
+/// The request is in none of them at any time, the result in the files until it
+/// is let go.
 #[test]
 fn no_log_holds_the_request_or_the_result() {
+    use crate::sync_runs::why::now_of;
     for does in [Does::Finishes, Does::Panics, Does::Waits] {
         let office = Office::new(does);
         let run = office.starts(0);
         if matches!(does, Does::Waits) {
             office.asks.stop(&run).unwrap();
         }
-        let view = office.over(&run);
-        until(|| *office.host.count.borrow() == 0);
-        let log = lock(&office.log).clone();
-        assert!(log.contains(&format!("run={}", run.as_str())), "{log}");
-        let mut written = vec![log.into_bytes(), format!("{:?}", view.said).into_bytes()];
-        for dir in [office.mini_dir.path(), office.air_dir.path()] {
-            for entry in std::fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_file() {
-                    written.push(std::fs::read(path).unwrap());
+        let shown = || {
+            let view = office.asks.states().remove(0);
+            let log = lock(&office.log).clone();
+            format!(
+                "{log} {view:?} {:?} {:?} {:?}",
+                now_of(&view),
+                office.asks.result(&run).unwrap(),
+                office.runs.owed().unwrap(),
+            )
+        };
+        let files = || {
+            let mut files = Vec::new();
+            for dir in [office.mini_dir.path(), office.air_dir.path()] {
+                for entry in std::fs::read_dir(dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_file() {
+                        files.push(std::fs::read(path).unwrap());
+                    }
                 }
             }
-        }
-        assert!(written.len() > 3, "the files were read");
-        for bytes in written {
+            assert!(files.len() > 1, "the files were read");
+            files
+        };
+        let holds = |bytes: &[u8], word: &str| {
+            let mut pieces = bytes.windows(word.len());
+            pieces.any(|piece| piece == word.as_bytes())
+        };
+        let nowhere = || {
             for word in [ASKED, FOUND] {
-                let found = bytes
-                    .windows(word.len())
-                    .any(|piece| piece == word.as_bytes());
-                assert!(!found, "{word} was written");
+                assert!(!shown().contains(word), "{word} was shown");
             }
+            for file in files() {
+                assert!(!holds(&file, ASKED), "the request was written");
+            }
+        };
+        nowhere();
+        office.over(&run);
+        nowhere();
+        office.settles(&run);
+        until(|| *office.host.count.borrow() == 0);
+        nowhere();
+        assert!(shown().contains(&format!("run={}", run.as_str())));
+        office.asks.let_go(&run).unwrap();
+        nowhere();
+        for file in files() {
+            assert!(!holds(&file, FOUND), "the result is still there");
         }
     }
+}
+
+#[test]
+fn air_reads_what_mini_found() {
+    use crate::sync_runs::why::{now_of, Phase};
+    let office = Office::new(Does::Finishes);
+    let run = office.ask(ASKED).unwrap();
+    office.settles(&run);
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+    let now = now_of(&office.asks.states()[0]);
+    assert_eq!(
+        (now.phase, now.spent_micro_usd),
+        (Phase::Found, Some(7_000))
+    );
+}
+
+/// A run that is done, one that failed and one whose money ran out.
+#[test]
+fn ro_stays_awake_until_the_asker_heard_the_end() {
+    for does in [
+        Does::Finishes,
+        Does::Ends(|| RemoteEnd::ModelFailed),
+        Does::Ends(|| RemoteEnd::Spent),
+    ] {
+        let office = Office::new(does);
+        let run = office.starts(0);
+        until(|| *office.host.count.borrow() == 0);
+        assert_eq!(office.awake(), 1, "nobody heard it yet");
+        // As at each round: what is owed still is.
+        office.host.look_who_waits(|| office.runs.owed());
+        assert_eq!(office.awake(), 1);
+        office.over(&run);
+        assert_eq!(office.awake(), 1, "it heard the word, and has not said so");
+        office.settles(&run);
+        assert_eq!(office.awake(), 0);
+        office.host.look_who_waits(|| office.runs.owed());
+        assert_eq!(office.awake(), 0);
+    }
+    // Nobody asks for a day.
+    let office = Office::new(Does::Finishes);
+    office.starts(0);
+    until(|| *office.host.count.borrow() == 0);
+    office
+        .clock
+        .awake_ms
+        .fetch_add(24 * 60 * 60 * 1_000, Ordering::SeqCst);
+    office.runs.prune().unwrap();
+    office.host.look_who_waits(|| office.runs.owed());
+    assert_eq!(office.awake(), 0);
+}
+
+#[test]
+fn a_restart_reads_who_still_waits() {
+    let office = Office::new(Does::Finishes);
+    let run = office.starts(0);
+    until(|| *office.host.count.borrow() == 0);
+    // As the program that starts again has it: nothing in its table.
+    let host = || {
+        let awake = Arc::clone(&office.awake);
+        let shared: Arc<RunClock> = office.clock.clone();
+        Host::new(
+            Arc::clone(&office.switch),
+            shared,
+            office._runtime.handle().clone(),
+            office.host.times,
+            Box::new(|_| {}),
+            Box::new(move || {
+                awake.fetch_add(1, Ordering::SeqCst);
+                Box::new(Counted(Arc::clone(&awake)))
+            }),
+        )
+    };
+    let next = host();
+    assert_eq!(office.awake(), 1, "the first one's");
+    next.look_who_waits(|| office.runs.owed());
+    assert_eq!(office.awake(), 2);
+    let key = office.runs.owed().unwrap().first().unwrap().clone();
+    // One is heard while the disk is read: that look counts for nothing.
+    let looks = AtomicUsize::new(0);
+    next.look_who_waits(|| {
+        let owed = office.runs.owed();
+        if looks.fetch_add(1, Ordering::SeqCst) == 0 {
+            next.heard(&key);
+            return owed;
+        }
+        Ok(BTreeSet::new())
+    });
+    assert_eq!((looks.load(Ordering::SeqCst), office.awake()), (2, 1));
+    office.settles(&run);
+    let last = host();
+    last.look_who_waits(|| office.runs.owed());
+    assert_eq!(office.awake(), 0);
+}
+
+#[test]
+fn a_got_before_the_cleanup_is_not_forgotten() {
+    let office = Office::new(Does::Finishes);
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let held = office.lead.at_clean.set(Box::new(move || {
+        tokio::task::block_in_place(|| {
+            let _ = lock(&wait).recv_timeout(SOON);
+        });
+    }));
+    assert!(held.is_ok());
+    let run = office.ask(ASKED).unwrap();
+    // Air hears it all, and says so, while Mini still deletes the work.
+    office.settles(&run);
+    assert_eq!(*office.host.count.borrow(), 1);
+    assert_eq!(office.awake(), 1);
+    office.host.look_who_waits(|| office.runs.owed());
+    go.send(()).unwrap();
+    until(|| *office.host.count.borrow() == 0);
+    assert_eq!(office.awake(), 0);
+    assert!(lock(&office.host.table).unheard.is_empty());
+}
+
+/// A disk that refuses the end keeps nobody: the work goes all the same, and the
+/// end and the result wait in memory for a later look.
+#[test]
+fn a_disk_that_refuses_the_end_gets_it_later() {
+    let office = Office::new(Does::Finishes);
+    // By the system's own tool: this crate has no SQL.
+    let path = office.mini_dir.path().join("sync.sqlite");
+    let sql = |sql: &str| {
+        let mut tool = std::process::Command::new("/usr/bin/sqlite3");
+        assert!(tool.arg(&path).arg(sql).status().unwrap().success());
+    };
+    sql("CREATE TRIGGER full BEFORE INSERT ON runs_results
+             BEGIN SELECT RAISE(ABORT, 'full'); END;");
+    let run = office.starts(0);
+    until(|| *office.host.count.borrow() == 0);
+    assert_eq!(lock(&office.lead.cleans).len(), 1, "the work is gone");
+    assert!(!office.asks.poll(&run).is_ok_and(|view| view.over));
+    office.runs.tick();
+    assert!(!office.asks.poll(&run).is_ok_and(|view| view.over));
+    sql("DROP TRIGGER full;");
+    office.runs.tick();
+    office.settles(&run);
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+}
+
+/// No asker can reach this Mac then.
+#[test]
+fn ro_is_not_held_awake_for_an_end_while_sync_is_off() {
+    let office = Office::new(Does::Finishes);
+    let run = office.starts(0);
+    until(|| *office.host.count.borrow() == 0);
+    assert_eq!(office.awake(), 1);
+    let sync = |on| office.switch.sync.store(on, Ordering::SeqCst);
+    sync(false);
+    office.host.sync_changed();
+    assert_eq!(office.awake(), 0);
+    // As at each round.
+    office.host.look_who_waits(|| office.runs.owed());
+    assert_eq!(office.awake(), 0);
+    sync(true);
+    office.host.sync_changed();
+    assert_eq!(office.awake(), 1, "it is still owed");
+    office.settles(&run);
+    assert_eq!(office.awake(), 0);
+}
+
+#[test]
+fn the_work_goes_only_after_the_result_is_kept() {
+    let office = Office::new(Does::Finishes);
+    let dir = office.mini_dir.path().to_path_buf();
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&kept);
+    let set = office.lead.at_clean.set(Box::new(move || {
+        let path = dir.join("sync.sqlite");
+        let file = std::fs::read(path).unwrap();
+        let mut pieces = file.windows(FOUND.len());
+        lock(&seen).push(pieces.any(|piece| piece == FOUND.as_bytes()));
+    }));
+    assert!(set.is_ok());
+    office.ask(ASKED).unwrap();
+    until(|| *office.host.count.borrow() == 0);
+    assert_eq!(*lock(&kept), [true]);
+}
+
+/// It is paid for. Turned off, this computer only takes nothing new.
+#[test]
+fn a_finished_result_can_be_fetched_with_work_turned_off() {
+    let office = Office::new(Does::Finishes);
+    let run = office.starts(0);
+    until(|| *office.host.count.borrow() == 0);
+    for flag in [&office.switch.ai, &office.switch.work, &office.switch.model] {
+        flag.store(false, Ordering::SeqCst);
+    }
+    assert_eq!(office.host.agent(), Agent::Off);
+    office.settles(&run);
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+}
+
+#[test]
+fn the_two_result_limits_are_one() {
+    use ro_sync::household::hushall::remote::MAX_RESULT_BYTES;
+    assert_eq!(
+        ro_app::work_lead::remote::MAX_RESULT_BYTES,
+        MAX_RESULT_BYTES
+    );
+}
+
+/// The other computer listens no more here, so anything sent would end in a word
+/// about that, as it does when every check is passed.
+#[test]
+fn each_check_comes_before_anything_is_sent() {
+    type Change = fn(&Office);
+    let cases: [(&str, Change); 7] = [
+        ("Ask(NotSynced(Unreachable))", |_| ()),
+        ("SyncOff", |office| office.air.set_enabled(false).unwrap()),
+        ("NoRoom", |_| ()),
+        ("Ask(Keys)", choose_set),
+        ("Ask(KeysEnded)", |office| {
+            choose_set(office);
+            let set = key_sets::add(&office.air, &me("my-air"), "Other", &*office.clock).unwrap();
+            let (air, clock) = (&office.air, &*office.clock);
+            key_sets::set_room(air, &me("my-air"), ROOM, Some(&set), clock).unwrap();
+            key_sets::remove(air, &me("my-air"), &set, clock).unwrap();
+        }),
+        ("Ask(NotChosen)", |office| {
+            let own = office.air.member_id().unwrap();
+            let clock = &*office.clock;
+            let none = Fallback::None;
+            agent_work::set_room(&office.air, &me("my-air"), ROOM, &own, none, clock).unwrap();
+        }),
+        ("Ask(NotLinked)", |office| {
+            let link = office.air.kept_links().unwrap().remove(0).link;
+            office.air.forget_link(&link.mac_id).unwrap();
+        }),
+    ];
+    for (word, change) in cases {
+        let mut office = Office::new(Does::Finishes);
+        change(&office);
+        drop(office.server.take());
+        let here = AskHere {
+            space: if word == "NoRoom" { "gone" } else { ROOM }.into(),
+            text: Zeroizing::new(ASKED.into()),
+            files: 0,
+        };
+        let refused = ask_by(&office.asks, &office.air, &me("my-air"), here, |room| {
+            room == ROOM
+        });
+        assert_eq!(format!("{:?}", refused.unwrap_err()), word);
+        assert!(office.asks.states().is_empty() && lock(&office.lead.texts).is_empty());
+    }
+}
+
+/// A second press of the button while the first may still go on.
+#[test]
+fn the_same_request_is_not_asked_twice() {
+    let office = Office::new(Does::Waits);
+    let run = office.starts(1);
+    let again = office.ask(ASKED);
+    assert!(
+        matches!(&again, Err(NotAsked::Ask(AskError::StillAsked(of))) if *of == run),
+        "{again:?}"
+    );
+    assert_eq!(*lock(&office.lead.texts), [ASKED]);
+    // Stopped and over, it may be asked for anew.
+    office.asks.stop(&run).unwrap();
+    office.settles(&run);
+    let anew = office.ask(ASKED).unwrap();
+    assert_ne!(anew, run);
+    office.asks.stop(&anew).unwrap();
+    office.settles(&anew);
 }
 
 #[test]

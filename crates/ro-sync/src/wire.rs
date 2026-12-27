@@ -261,6 +261,9 @@ pub const RUN_PATH: &str = "/v1/run";
 /// Bytes of a [`RunRequest`] at most: a text of
 /// [`hushall::remote::MAX_BODY_BYTES`] as base64, and its signed ask.
 pub const MAX_RUN_BODY_BYTES: usize = 24 * 1024;
+/// Bytes of a [`RunResponse`] at most: a result of
+/// [`hushall::remote::MAX_RESULT_BYTES`] as base64, and the signed word about it.
+pub const MAX_RUN_ANSWER_BYTES: usize = 360 * 1024;
 /// What a household request says it is made as
 /// ([`HouseholdRequest::format`]): 2 since groups have a recovery code.
 pub const HOUSEHOLD_FORMAT: u32 = 2;
@@ -377,8 +380,28 @@ pub struct RunRequest {
     pub ask: serde_json::Value,
     /// The text of the work, as base64 of its UTF-8, beside a start only. No
     /// error and no debug output shows it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "wiped")]
+    pub text: Option<Zeroizing<String>>,
+}
+
+/// A text of a run in a message: its memory is wiped when it goes.
+mod wiped {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use zeroize::Zeroizing;
+
+    #[allow(clippy::ref_option)] // serde hands over the field.
+    pub(super) fn serialize<S: Serializer>(
+        text: &Option<Zeroizing<String>>,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        text.as_deref().map(String::as_str).serialize(to)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Option<Zeroizing<String>>, D::Error> {
+        Ok(Option::<String>::deserialize(from)?.map(Zeroizing::new))
+    }
 }
 
 /// Without the ask, whose token starts the work, and without the text.
@@ -397,7 +420,7 @@ impl RunRequest {
         Ok(Self {
             wire: WIRE_VERSION,
             ask: serde_json::to_value(ask).map_err(|_| WireError::Invalid)?,
-            text: text.map(|text| crate::auth::b64(text.as_bytes())),
+            text: text.map(|text| Zeroizing::new(crate::auth::b64(text.as_bytes()))),
         })
     }
 
@@ -425,13 +448,48 @@ impl RunRequest {
 
 /// `POST /v1/run` reply: the signed record of the answering computer's word, a
 /// [`hushall::run::Ready`] or a [`hushall::run::Ran`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunResponse {
     pub wire: u32,
     pub ran: serde_json::Value,
+    /// The text of the result `ran` signs the hash of, as base64 of its UTF-8,
+    /// beside the answer to a read that asks for it only. No error and no debug
+    /// output shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "wiped")]
+    pub result: Option<Zeroizing<String>>,
+}
+
+/// Without the result.
+impl std::fmt::Debug for RunResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunResponse")
+            .field("wire", &self.wire)
+            .field("ran", &self.ran)
+            .field("has_result", &self.result.is_some())
+            .finish()
+    }
 }
 
 impl RunResponse {
+    /// The answer that carries `ran`, and `result` when it was asked for.
+    pub fn new(ran: &hushall::Record, result: Option<&[u8]>) -> Result<Self, WireError> {
+        Ok(Self {
+            wire: WIRE_VERSION,
+            ran: serde_json::to_value(ran).map_err(|_| WireError::Invalid)?,
+            result: result.map(|text| Zeroizing::new(crate::auth::b64(text))),
+        })
+    }
+
+    /// The bytes of the result it carries. Whoever takes them checks them against
+    /// the signed hash ([`hushall::remote::result_word`]).
+    pub fn read_result(&self) -> Result<Option<Zeroizing<Vec<u8>>>, WireError> {
+        self.result
+            .as_ref()
+            .map(|text| crate::auth::unb64(text).ok_or(WireError::Invalid))
+            .transpose()
+            .map(|bytes| bytes.map(Zeroizing::new))
+    }
+
     pub fn validate(&self) -> Result<(), WireError> {
         if self.wire != WIRE_VERSION {
             return Err(WireError::Version);
@@ -1781,6 +1839,19 @@ mod tests {
             (RUN_PATH, FEATURE_HOUSEHOLD_RUN),
             ("/v1/run", "household-run")
         );
+        const FOUND: &[u8] = br#"{"wire":1,"ran":{"key":"ran/b/a/r"},"result":"aGk"}"#;
+        let found: RunResponse = decode(FOUND).unwrap();
+        found.validate().unwrap();
+        assert_eq!(found.read_result().unwrap().unwrap().as_slice(), b"hi");
+        assert_eq!(encode(&found).unwrap(), FOUND);
+        let shown = format!("{found:?}");
+        assert!(shown.contains("has_result: true") && !shown.contains("aGk"));
+        let no_base64 = RunResponse {
+            result: Some("a b".to_owned().into()),
+            ..found
+        };
+        assert_eq!(no_base64.read_result(), Err(WireError::Invalid));
+        assert_eq!(ran.read_result(), Ok(None));
 
         type Breaks = fn(&mut RunRequest);
         let broken: [(&str, Breaks, WireError); 4] = [
@@ -1792,12 +1863,12 @@ mod tests {
             ),
             (
                 "no base64",
-                |r| r.text = Some("a b".into()),
+                |r| r.text = Some("a b".to_owned().into()),
                 WireError::Invalid,
             ),
             (
                 "no UTF-8",
-                |r| r.text = Some(crate::auth::b64(&[0xff])),
+                |r| r.text = Some(crate::auth::b64(&[0xff]).into()),
                 WireError::Invalid,
             ),
         ];
@@ -1833,6 +1904,16 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_result_fits_the_run_answer() {
+        let text = vec![1; hushall::remote::MAX_RESULT_BYTES];
+        // No word of a runner is longer than any message's value may be.
+        let mut word = long_ask();
+        word.value = serde_json::json!("w".repeat(hushall::MAX_VALUE_BYTES));
+        let body = encode(&RunResponse::new(&word, Some(&text)).unwrap()).unwrap();
+        assert!(body.len() <= MAX_RUN_ANSWER_BYTES, "{}", body.len());
+    }
+
+    #[test]
     fn the_run_feature_is_not_needed_to_join() {
         assert!(!HOUSEHOLD_FEATURES.contains(&FEATURE_HOUSEHOLD_RUN));
     }
@@ -1848,7 +1929,7 @@ mod tests {
         body.truncate(body.len() - 1);
         let malformed = decode::<RunRequest>(&body).unwrap_err();
         let mut broken = request;
-        broken.text = Some(format!("{sent} "));
+        broken.text = Some(format!("{sent} ").into());
         let invalid = broken.validate().unwrap_err();
         for said in [
             shown,

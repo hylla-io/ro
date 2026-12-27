@@ -50,7 +50,7 @@ pub(crate) fn start_joiner(data_dir: &Path) {
     // Not on the caller's thread, since the file may be busy for a while.
     let spawned = std::thread::Builder::new()
         .name("ro-runs-open".into())
-        .spawn(move || sync_runs::ask::open(&dir));
+        .spawn(move || sync_runs::follow::start(&dir));
     if spawned.is_err() {
         eprintln!("sync: the work asked of other computers could not be opened");
     }

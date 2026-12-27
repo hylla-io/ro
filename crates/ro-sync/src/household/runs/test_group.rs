@@ -42,6 +42,13 @@ impl TestClock {
         })
     }
 
+    /// The wall clock is set back.
+    pub(crate) fn back(&self, secs: u64) {
+        let clock = self.clock.lock().unwrap();
+        let wall_ms = clock.wall_ms() - secs * 1_000;
+        clock.set_wall(wall_ms);
+    }
+
     pub(crate) fn pass(&self, secs: u64) {
         self.clock.lock().unwrap().pass(Duration::from_secs(secs));
     }
@@ -66,6 +73,7 @@ pub(crate) struct FakeHost {
     pub(crate) agent: Mutex<Agent>,
     pub(crate) works: Mutex<Vec<Work>>,
     stops: Mutex<Vec<RunKey>>,
+    pub(crate) heard: Mutex<Vec<RunKey>>,
     /// The data folder it works in, and the rows that were on disk there each
     /// time work came.
     dir: std::path::PathBuf,
@@ -79,6 +87,7 @@ impl FakeHost {
             agent: Mutex::new(Agent::Ready),
             works: Mutex::default(),
             stops: Mutex::default(),
+            heard: Mutex::default(),
             dir: dir.to_path_buf(),
             rows_at_start: Mutex::default(),
         })
@@ -117,6 +126,9 @@ impl RunHost for FakeHost {
     }
     fn stop(&self, run: &RunKey) {
         self.stops.lock().unwrap().push(run.clone());
+    }
+    fn heard(&self, run: &RunKey) {
+        self.heard.lock().unwrap().push(run.clone());
     }
 }
 

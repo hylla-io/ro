@@ -8,7 +8,7 @@ This crate is never published. It follows semantic versioning all the same.
 - `continuous`: the system's clock that goes on through sleep, by one call of libc or windows-sys; `NodeClock` reads it. A node answers `/v1/near` only when the word it got counted.
 - `--alone-ms` replaces `--lease-ms`; `--run-end-ms`, `--fresh-ms` and `--longest-step-ms` are new. `Config::terms` replaces `Config::lease`.
 - `/control/stop`, `cut`, `lose-answer`, `run-cap`, `sign-ask` and `send-ask`. `/control/state` reports the rows, `unanswered`, and for each ask how its attempts ended.
-- Bench: 18 scenarios. The next computer starts only once the attempt before must be over; seven new ones about runs. The loopback level runs two households at once (`bench::run_loopback`).
+- Bench: 19 scenarios; the last new one sends a caught read again. The next computer starts only once the attempt before must be over; seven new ones about runs. The loopback level runs two households at once (`bench::run_loopback`).
 - `/control/become-first` takes the next recovery code as `next`, not the next owner's public key: the next key signs the move too.
 - Ids are keys: a node's id in the household is its record key (`DeviceId::of_key`). `--id` is now only its name. `/control/state` reports `id` (the key), `name`, `first`, `member`, `gone` (each with `removed` or `left`), `links`, `outbox` and `refused_why`; it no longer reports `removed`. `Config::id` is now `Config::name`.
 - New membership rule: only the first computer admits (`{"kind": …}`) and removes; a device may leave by itself. `Trust` lost its removal field.

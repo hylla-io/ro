@@ -147,7 +147,10 @@ fn words_that_meet_an_act_that_hangs_use_up_no_connection() {
                 let body = wire::encode(&request).unwrap();
                 comes_back(scope, move || drop(run_call(link, 0, &body).unwrap()))
             };
-            let read = answered(&Ask::Read { attempt: 1 });
+            let read = answered(&Ask::Read {
+                attempt: 1,
+                result: false,
+            });
             let stopped = answered(&Ask::Stop { attempt: 1 });
             assert_eq!((exchanged, read, stopped), (true, true, true));
             assert_eq!(office.host.stopped(), vec![work.run.clone()]);
@@ -383,8 +386,77 @@ fn a_stranger_or_a_device_not_allowed_yet_cannot_ask() {
         office.prepares(&office.link),
         Err(SyncError::Unauthorized)
     ));
-    let read = Ask::Read { attempt: 1 };
+    let read = Ask::Read {
+        attempt: 1,
+        result: false,
+    };
     let read = office.group.request("r1", &read, None);
     assert!(run_call(&office.link, 0, &wire::encode(&read).unwrap()).is_err());
     assert!(office.host.works.lock().unwrap().is_empty());
+}
+
+/// Asks for work, which is done at once and found `text`.
+fn done(office: &Office, asks: &Asks, text: &str) -> hushall::run::RunId {
+    let run = asks.ask(&me("Air"), office.work("a plan")).unwrap();
+    let work = office.host.take();
+    let found = Zeroizing::new(text.to_owned());
+    work.guard
+        .finish(RunState::Done, Some(3), Some(found))
+        .unwrap();
+    office.group.clock.pass(1);
+    run
+}
+
+#[test]
+fn the_largest_result_fits_over_loopback() {
+    let office = office();
+    let asks = office.asks();
+    // Whose every byte JSON would write as six.
+    let text = "\u{1}".repeat(hushall::remote::MAX_RESULT_BYTES - 1) + "a";
+    let run = done(&office, &asks, &text);
+    for _ in 0..3 {
+        asks.poll(&run).unwrap();
+        office.group.clock.pass(1);
+    }
+    let found = asks.result(&run).unwrap().unwrap();
+    assert_eq!(
+        found.plain().as_str(),
+        "a",
+        "shown without its control marks"
+    );
+    assert_eq!(office.group.studio.rows("runs_results"), 0);
+    assert_eq!(asks.due(), []);
+}
+
+/// It caught Air's read for the result, and signs a new request of the link
+/// around it. The link takes that request, and still no text comes: Air's word
+/// was good once. Nor can it say itself that Air has the result.
+#[test]
+fn someone_with_the_link_secret_gets_no_result() {
+    let office = office();
+    let asks = office.asks();
+    let run = done(&office, &asks, "a secret plan");
+    let fetch = Ask::Read {
+        attempt: 1,
+        result: true,
+    };
+    let caught = office.group.request(run.as_str(), &fetch, None);
+    let send =
+        |request: &wire::RunRequest| run_call(&office.link, 0, &wire::encode(request).unwrap());
+    let answer: wire::RunResponse = wire::decode(&send(&caught).unwrap()).unwrap();
+    let text = answer.read_result().unwrap().unwrap();
+    assert_eq!(text.as_slice(), b"a secret plan", "Air's own is answered");
+    let again = send(&caught);
+    assert!(matches!(again, Err(SyncError::MacFailed(409))), "{again:?}");
+    let stranger = hushall::testkit::signer("a stranger");
+    for ask in [&fetch, &Ask::Got { attempt: 1 }] {
+        let key = office.group.ask_key(run.as_str());
+        let forged = office.group.says(Some(&stranger), key, ask);
+        let forged = send(&wire::RunRequest::new(&forged, None).unwrap());
+        assert!(matches!(forged, Err(SyncError::MacFailed(409))));
+    }
+    assert_eq!(office.group.studio.rows("runs_results"), 1);
+    // Air's next one is answered.
+    let next = office.group.request(run.as_str(), &fetch, None);
+    assert!(send(&next).is_ok());
 }

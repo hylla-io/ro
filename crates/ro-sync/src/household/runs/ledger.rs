@@ -1,6 +1,7 @@
 //! What this computer keeps of runs, in `sync.sqlite`: the rows of the
 //! attempts others asked it for, what each may spend, and the attempts it
-//! asked others for. None of it holds a request's text.
+//! asked others for. None of it holds a request's text. The results of both are
+//! here too, each for as long as somebody needs it.
 //!
 //! The rows of taken attempts are hushåll's ([`Ledger`]): every call of the
 //! core reads them once and hands over all its changes in one commit, which
@@ -8,14 +9,17 @@
 //! can wrap a commit in another transaction. A row that does not read, such as
 //! one a later build wrote, is an error: then nothing is taken.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use hushall::remote::{Change, Ledger, Row};
-use hushall::run::{Ran, RunId};
+use hushall::run::{Ran, RunId, RunState};
 use hushall::{DeviceId, Record};
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
+use zeroize::Zeroizing;
 
+use super::result::ResultText;
+use super::RunKey;
 use crate::sidecar::{Sidecar, SidecarError};
 
 const UNREADABLE: SidecarError = SidecarError::Invalid("a kept run could not be read");
@@ -30,6 +34,34 @@ fn stored(amount: u64) -> i64 {
 /// them may spend here.
 pub(super) struct RunLedger {
     sidecar: Sidecar,
+    /// The results of attempts whose end is not on disk yet. Each is written by
+    /// the very commit that notes its attempt as done.
+    waiting: BTreeMap<RunKey, Zeroizing<String>>,
+}
+
+/// The attempt of `row`.
+pub(super) fn key_of(row: &Row) -> RunKey {
+    RunKey {
+        asker: row.asker.clone(),
+        run: row.run.clone(),
+        attempt: row.attempt,
+    }
+}
+
+/// The text of the result of `run`, while it is kept in `sidecar`.
+pub(super) fn result_of(
+    sidecar: &Sidecar,
+    run: &RunKey,
+) -> Result<Option<ResultText>, SidecarError> {
+    let text = sidecar
+        .connection()
+        .query_row(
+            "SELECT text FROM runs_results WHERE asker = ?1 AND run = ?2 AND attempt = ?3",
+            params![run.asker.as_str(), run.run.as_str(), run.attempt],
+            |row| row.get(0).map(Zeroizing::new),
+        )
+        .optional()?;
+    Ok(text.map(ResultText::new))
 }
 
 impl RunLedger {
@@ -37,7 +69,39 @@ impl RunLedger {
     pub(super) fn open(dir: &Path) -> Result<Self, SidecarError> {
         Ok(Self {
             sidecar: Sidecar::open(dir)?,
+            waiting: BTreeMap::new(),
         })
+    }
+
+    /// Hands over the result of `run`, whose end as done is noted next.
+    pub(super) fn bring(&mut self, run: RunKey, text: Zeroizing<String>) {
+        self.waiting.insert(run, text);
+    }
+
+    /// Every end that was remembered is on disk now, so each result handed over
+    /// is there too, or belongs to an attempt that ended in another way.
+    pub(super) fn settled(&mut self) {
+        self.waiting.clear();
+    }
+
+    /// Deletes every result but those of `owed`.
+    pub(super) fn keep_results(&self, owed: &BTreeSet<RunKey>) -> Result<(), SidecarError> {
+        let conn = self.sidecar.connection();
+        let kept: Vec<(i64, String, String, u32)> = conn
+            .prepare("SELECT rowid, asker, run, attempt FROM runs_results")?
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, asker, run, attempt) in kept {
+            let is_owed = owed.iter().any(|key| {
+                key.asker.as_str() == asker && key.run.as_str() == run && key.attempt == attempt
+            });
+            if !is_owed {
+                conn.execute("DELETE FROM runs_results WHERE rowid = ?1", [id])?;
+            }
+        }
+        Ok(())
     }
 
     /// What `asker` may spend here in a day, when this computer's person chose
@@ -101,18 +165,91 @@ impl Ledger for RunLedger {
                          ON CONFLICT(asker, run, attempt) DO UPDATE SET row = excluded.row",
                         params![row.asker.as_str(), row.run.as_str(), row.attempt, text],
                     )?;
+                    if row.heard {
+                        delete_result(&transaction, row)?;
+                    } else if row.state == RunState::Done {
+                        if let Some(text) = self.waiting.get(&key_of(row)) {
+                            transaction.execute(
+                                "INSERT INTO runs_results(asker, run, attempt, text)
+                                 VALUES (?1, ?2, ?3, ?4)
+                                 ON CONFLICT(asker, run, attempt) DO NOTHING",
+                                params![
+                                    row.asker.as_str(),
+                                    row.run.as_str(),
+                                    row.attempt,
+                                    text.as_bytes()
+                                ],
+                            )?;
+                        }
+                    }
                 }
                 Change::Forget(row) => {
                     transaction.execute(
                         "DELETE FROM runs_taken WHERE asker = ?1 AND run = ?2 AND attempt = ?3",
                         params![row.asker.as_str(), row.run.as_str(), row.attempt],
                     )?;
+                    delete_result(&transaction, row)?;
                 }
             }
         }
         transaction.commit()?;
         Ok(())
     }
+}
+
+/// The result of an attempt goes with its row, and as soon as its asker has it:
+/// in the commit that says so.
+fn delete_result(transaction: &Transaction<'_>, row: &Row) -> Result<(), SidecarError> {
+    transaction.execute(
+        "DELETE FROM runs_results WHERE asker = ?1 AND run = ?2 AND attempt = ?3",
+        params![row.asker.as_str(), row.run.as_str(), row.attempt],
+    )?;
+    Ok(())
+}
+
+/// What became of the result of an attempt this computer asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResultState {
+    /// Its text is here.
+    Here,
+    /// The other computer said, signed, that it has it no more.
+    Gone,
+    /// What came was never what the other computer had signed. That one may still
+    /// have it.
+    Damaged,
+    /// There is none.
+    None,
+    /// Its person needs it no more, nor the run.
+    LetGo,
+}
+
+impl ResultState {
+    const ALL: [Self; 5] = [
+        Self::Here,
+        Self::Gone,
+        Self::Damaged,
+        Self::None,
+        Self::LetGo,
+    ];
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Here => "here",
+            Self::Gone => "gone",
+            Self::Damaged => "damaged",
+            Self::None => "none",
+            Self::LetGo => "let_go",
+        }
+    }
+}
+
+/// What this computer noted once an attempt it asked for was over, or its person
+/// let it go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Got {
+    pub(super) state: ResultState,
+    /// The other computer took in that this one knows.
+    pub(super) told: bool,
 }
 
 /// One attempt this computer asked another for, as kept.
@@ -220,6 +357,78 @@ impl AskedLedger {
         Ok(())
     }
 
+    /// What became of the result of an attempt, once something did.
+    pub(super) fn got(&self, run: &RunId, attempt: u32) -> Result<Option<Got>, SidecarError> {
+        let kept: Option<(String, bool)> = self
+            .sidecar
+            .connection()
+            .query_row(
+                "SELECT state, told FROM runs_got WHERE run = ?1 AND attempt = ?2",
+                params![run.as_str(), attempt],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let read = |(word, told): (String, bool)| {
+            let state = ResultState::ALL
+                .into_iter()
+                .find(|state| state.word() == word)
+                .ok_or(UNREADABLE)?;
+            Ok(Got { state, told })
+        };
+        kept.map(read).transpose()
+    }
+
+    /// Notes what became of the result of an attempt, with its `text` when that
+    /// is here: both at once. What was noted before gives way, but whether the
+    /// other computer was told stays.
+    pub(super) fn keep_got(
+        &self,
+        run: &RunId,
+        attempt: u32,
+        state: ResultState,
+        text: Option<&str>,
+    ) -> Result<(), SidecarError> {
+        self.sidecar.connection().execute(
+            "INSERT INTO runs_got(run, attempt, state, text, told) VALUES (?1, ?2, ?3, ?4, 0)
+             ON CONFLICT(run, attempt) DO UPDATE SET state = excluded.state, text = excluded.text",
+            params![run.as_str(), attempt, state.word(), text.map(str::as_bytes)],
+        )?;
+        Ok(())
+    }
+
+    /// Notes that the other computer took in that this one knows the end.
+    pub(super) fn told(&self, run: &RunId, attempt: u32) -> Result<(), SidecarError> {
+        self.sidecar.connection().execute(
+            "UPDATE runs_got SET told = 1 WHERE run = ?1 AND attempt = ?2",
+            params![run.as_str(), attempt],
+        )?;
+        Ok(())
+    }
+
+    /// The text of the result of an attempt, while it is here.
+    pub(super) fn text(
+        &self,
+        run: &RunId,
+        attempt: u32,
+    ) -> Result<Option<Zeroizing<String>>, SidecarError> {
+        let text: Option<Option<Zeroizing<Vec<u8>>>> = self
+            .sidecar
+            .connection()
+            .query_row(
+                "SELECT text FROM runs_got WHERE run = ?1 AND attempt = ?2",
+                params![run.as_str(), attempt],
+                |row| Ok(row.get::<_, Option<Vec<u8>>>(0)?.map(Zeroizing::new)),
+            )
+            .optional()?;
+        text.flatten()
+            .map(|bytes| {
+                std::str::from_utf8(&bytes)
+                    .map(|text| Zeroizing::new(text.to_owned()))
+                    .map_err(|_| UNREADABLE)
+            })
+            .transpose()
+    }
+
     /// Notes that this computer's person stopped a run.
     pub(super) fn stop(&self, run: &RunId) -> Result<(), SidecarError> {
         self.sidecar.connection().execute(
@@ -238,8 +447,10 @@ impl AskedLedger {
         told_before_ms: u64,
         before_ms: u64,
     ) -> Result<BTreeSet<String>, SidecarError> {
-        let conn = self.sidecar.connection();
-        conn.execute(
+        // The results go with their runs, in one transaction.
+        let transaction =
+            Transaction::new_unchecked(self.sidecar.connection(), TransactionBehavior::Immediate)?;
+        transaction.execute(
             "DELETE FROM runs_asked WHERE run IN
                  (SELECT last.run FROM runs_asked last
                   WHERE (last.asked_at < ?2 OR (last.over = 1 AND last.asked_at < ?1))
@@ -247,10 +458,15 @@ impl AskedLedger {
                           (SELECT MAX(attempt) FROM runs_asked WHERE run = last.run))",
             [stored(told_before_ms), stored(before_ms)],
         )?;
-        let mut statement = conn.prepare("SELECT DISTINCT run FROM runs_asked")?;
-        let left = statement
+        transaction.execute(
+            "DELETE FROM runs_got WHERE run NOT IN (SELECT run FROM runs_asked)",
+            [],
+        )?;
+        let left = transaction
+            .prepare("SELECT DISTINCT run FROM runs_asked")?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        transaction.commit()?;
         Ok(left)
     }
 }
@@ -286,6 +502,8 @@ mod tests {
             result_sha256: None,
             at_ms: 1_800_000_000_000,
             cleared: false,
+            read_ms: 0,
+            heard: false,
         }
     }
 

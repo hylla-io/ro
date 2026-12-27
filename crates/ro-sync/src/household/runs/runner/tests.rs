@@ -92,7 +92,23 @@ fn said(answered: Answered) -> Record {
 }
 
 fn read() -> Ask {
-    Ask::Read { attempt: 1 }
+    Ask::Read {
+        attempt: 1,
+        result: false,
+    }
+}
+
+fn fetch() -> Ask {
+    Ask::Read {
+        attempt: 1,
+        result: true,
+    }
+}
+
+const FOUND: &str = "canary: vendor B is the cheapest";
+
+fn found() -> Zeroizing<String> {
+    Zeroizing::new(FOUND.into())
 }
 
 #[test]
@@ -126,13 +142,13 @@ fn a_start_reaches_the_host_only_after_its_row_is_on_disk() {
     assert_eq!(office.told("r1", &begin), RunState::Running);
     assert!(office.host.works.lock().unwrap().is_empty());
     work.guard
-        .finish(RunState::Done, Some(7), Some("ab".into()))
+        .finish(RunState::Done, Some(7), Some(found()))
         .unwrap();
     let ran = said(office.ask("r1", &read(), None));
     let ran: Ran = serde_json::from_value(ran.value).unwrap();
     assert_eq!(
         (ran.state, ran.spent_micro_usd, ran.result_sha256),
-        (RunState::Done, 7, Some("ab".into()))
+        (RunState::Done, 7, Some(body_hash(FOUND.as_bytes())))
     );
 }
 
@@ -938,7 +954,7 @@ fn an_ask_that_does_not_read_gets_no_answer() {
             ..good.clone()
         },
         RunRequest {
-            text: Some("not base64!".into()),
+            text: Some("not base64!".to_owned().into()),
             ..good
         },
     ];
@@ -954,4 +970,194 @@ fn an_ask_that_does_not_read_gets_no_answer() {
     };
     let refused = RunState::Refused(RunRefused::BadRequest);
     assert_eq!(office.told("r2", &other), refused);
+}
+
+impl Office {
+    /// Work for `run` that is done and found [`FOUND`].
+    fn done(&self, run: &str) {
+        let work = self.work(run);
+        work.guard
+            .finish(RunState::Done, Some(7), Some(found()))
+            .unwrap();
+    }
+
+    fn results(&self) -> i64 {
+        self.group.studio.rows("runs_results")
+    }
+
+    /// The program on Studio starts again.
+    fn restart(self) -> Self {
+        let Self { group, host, runs } = self;
+        drop((host, runs));
+        Self::of(group)
+    }
+}
+
+#[test]
+fn the_result_and_its_end_are_one_commit() {
+    // The one or the other cannot be written: then neither is.
+    for table in ["runs_results", "runs_taken"] {
+        let office = Office::new();
+        let work = office.work("r1");
+        let full = format!(
+            "CREATE TRIGGER full BEFORE INSERT ON {table}
+             BEGIN SELECT RAISE(ABORT, 'full'); END;"
+        );
+        office.group.studio.run_sql(&full);
+        let noted = work.guard.finish(RunState::Done, Some(7), Some(found()));
+        assert!(noted.is_err(), "{table}");
+        assert_eq!(office.rows()[0].state, RunState::Running, "{table}");
+        assert_eq!(office.results(), 0, "{table}");
+        // Nobody hears of an end that is not on disk.
+        let ask = office.group.request("r1", &read(), None);
+        assert!(office.runs.answer(&office.group.air_id(), &ask).is_err());
+    }
+    let office = Office::new();
+    office.done("r1");
+    assert_eq!(office.rows()[0].state, RunState::Done);
+    assert_eq!(office.results(), 1);
+}
+
+#[test]
+fn an_end_that_was_not_kept_keeps_its_result() {
+    // It is kept by the timer, or by the next ask.
+    for by_timer in [true, false] {
+        let office = Office::new();
+        let work = office.work("r1");
+        office.full(true);
+        let noted = work.guard.finish(RunState::Done, Some(7), Some(found()));
+        assert!(noted.is_err());
+        office.runs.tick();
+        office.full(false);
+        if by_timer {
+            office.runs.tick();
+        }
+        let Answered::Result(ran, text) = office.ask("r1", &fetch(), None) else {
+            panic!("no result");
+        };
+        assert_eq!(text.bytes(), FOUND.as_bytes());
+        assert_eq!(state_of(&ran), RunState::Done);
+        assert_eq!(office.results(), 1);
+        assert!(!format!("{text:?} {:?}", Answered::Result(ran, text.clone())).contains("canary"));
+    }
+}
+
+#[test]
+fn a_result_too_long_fails_the_run_at_its_true_cost() {
+    for (over, state) in [
+        (0, RunState::Done),
+        (1, RunState::Failed("result_too_long".into())),
+    ] {
+        let office = Office::new();
+        let long = Zeroizing::new("a".repeat(MAX_RESULT_BYTES + over));
+        let work = office.work("r1");
+        work.guard
+            .finish(RunState::Done, Some(7), Some(long))
+            .unwrap();
+        let row = office.rows().remove(0);
+        assert_eq!((row.state, row.spent), (state, Some(7)));
+        assert_eq!(row.result_sha256.is_some(), over == 0);
+        assert_eq!(office.results(), i64::from(over == 0));
+    }
+}
+
+#[test]
+fn a_result_nobody_fetches_goes_after_a_day() {
+    const DAY: u64 = 24 * 60 * 60;
+    type Looks = fn(Office) -> Office;
+    let looks: [(&str, Looks); 3] = [
+        ("a round", |office| {
+            office.runs.prune().unwrap();
+            office
+        }),
+        ("the timer", |office| {
+            office.runs.tick();
+            office
+        }),
+        ("a start of the program", Office::restart),
+    ];
+    for (name, look) in looks {
+        let mut office = Office::new();
+        office.done("r1");
+        office.pass(DAY - 60);
+        office = look(office);
+        assert_eq!(office.results(), 1, "{name}");
+        assert_eq!(office.runs.owed().unwrap().len(), 1, "{name}");
+        // A tick looks once an hour.
+        office.pass(3_600);
+        office = look(office);
+        assert_eq!(office.results(), 0, "{name}");
+        assert!(office.runs.owed().unwrap().is_empty(), "{name}");
+        // Its asker hears, signed, that it is gone, and what it cost.
+        let ran = said(office.ask("r1", &fetch(), None));
+        let ran: Ran = serde_json::from_value(ran.value).unwrap();
+        assert!(ran.result_gone && ran.result_sha256.is_some(), "{name}");
+        assert_eq!((ran.state, ran.spent_micro_usd), (RunState::Done, 7));
+    }
+}
+
+#[test]
+fn a_removed_asker_leaves_no_result() {
+    let office = Office::new();
+    office.done("r1");
+    let (studio, clock) = (&office.group.studio, &*office.group.clock);
+    let air = office.group.air_id();
+    // While the copy cannot be read, nobody can tell.
+    studio.run_sql("PRAGMA user_version = 99");
+    assert!(office.runs.prune().is_err());
+    studio.run_sql("PRAGMA user_version = 4");
+    office.runs.prune().unwrap();
+    assert_eq!(office.results(), 1, "it still belongs");
+    remove(studio, &me("Studio"), air.as_str(), clock).unwrap();
+    office.runs.prune().unwrap();
+    assert_eq!(office.results(), 0);
+
+    // Nor does a group that is no more.
+    let office = Office::new();
+    office.done("r1");
+    let (studio, clock) = (&office.group.studio, &*office.group.clock);
+    start_over(studio, &me("Studio"), None, clock).unwrap();
+    office.runs.prune().unwrap();
+    assert_eq!(office.results(), 0);
+}
+
+/// What it owes is an end its asker does not know, of the last attempt, that
+/// cost something.
+#[test]
+fn only_an_end_its_asker_may_wait_for_is_owed() {
+    let office = Office::new();
+    let owed = || office.runs.owed().unwrap().len();
+    office.told("early", &Ask::Stop { attempt: 1 });
+    assert_eq!(owed(), 0, "it never started");
+    let work = office.work("r1");
+    assert_eq!(owed(), 0, "it runs");
+    let failed = RunState::Failed("model".into());
+    work.guard.finish(failed, Some(7), None).unwrap();
+    assert_eq!(owed(), 1, "a failure is an end, too");
+    // Its asker begins another attempt, so it knows the end or waited it out.
+    let ready = match office.ask("r1", &prepare(2, TEXT), None) {
+        Answered::Ran(ran) => serde_json::from_value::<Ready>(ran.value).unwrap(),
+        other => panic!("no token: {other:?}"),
+    };
+    let begin = Ask::Start(start(&ready, TEXT, DOLLAR));
+    assert_eq!(office.told("r1", &begin), RunState::Running);
+    assert_eq!(owed(), 0);
+    let work = office.host.take();
+    work.guard
+        .finish(RunState::Done, Some(7), Some(found()))
+        .unwrap();
+    assert_eq!(owed(), 1);
+    office.told("r1", &Ask::Got { attempt: 2 });
+    assert_eq!((owed(), office.results()), (0, 0));
+    assert_eq!(office.host.heard.lock().unwrap().len(), 1);
+}
+
+/// Turned off, it starts nothing. What is finished was paid for.
+#[test]
+fn a_result_is_given_though_agent_work_was_turned_off() {
+    let office = Office::new();
+    office.done("r1");
+    *office.host.agent.lock().unwrap() = Agent::Off;
+    let answered = office.ask("r1", &fetch(), None);
+    assert!(matches!(answered, Answered::Result(..)), "{answered:?}");
 }

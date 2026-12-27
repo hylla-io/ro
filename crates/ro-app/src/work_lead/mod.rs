@@ -17,6 +17,7 @@ mod recipes;
 mod records;
 pub mod registry;
 pub mod remote;
+mod remote_result;
 pub(crate) mod route;
 mod run;
 mod schema;

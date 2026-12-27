@@ -27,6 +27,8 @@ enum Way {
     Status(u16),
     /// Something answers this, over the link.
     Says(Value),
+    /// Another text comes beside Studio's word.
+    WrongResult,
 }
 
 /// Air asks Studio for work.
@@ -100,20 +102,21 @@ impl Office {
             Way::Status(401) => return Err(SyncError::Unauthorized),
             Way::Status(status) => return Err(SyncError::MacFailed(status)),
             Way::Says(ran) => {
-                return Ok(wire::encode(&RunResponse { wire: 1, ran }).unwrap());
+                return Ok(wire::encode(&response(ran)).unwrap());
             }
-            Way::Through | Way::AnswerLost => {}
+            Way::Through | Way::AnswerLost | Way::WrongResult => {}
         }
         let answered = self.runs.answer(&self.group.air_id(), &request).unwrap();
         if matches!(way, Way::AnswerLost) {
             return Err(SyncError::Unreachable);
         }
         match answered {
-            Answered::Ran(ran) => Ok(wire::encode(&RunResponse {
-                wire: 1,
-                ran: json!(ran),
-            })
-            .unwrap()),
+            Answered::Ran(ran) => Ok(wire::encode(&response(json!(ran))).unwrap()),
+            Answered::Result(ran, text) => {
+                let wrong = matches!(way, Way::WrongResult);
+                let text = if wrong { b"another" } else { text.bytes() };
+                Ok(wire::encode(&RunResponse::new(&ran, Some(text)).unwrap()).unwrap())
+            }
             Answered::Silent => Err(SyncError::MacFailed(409)),
             Answered::Busy => Err(SyncError::MacFailed(503)),
         }
@@ -178,13 +181,26 @@ impl Office {
             state,
             spent_micro_usd: 0,
             result_sha256: None,
+            result_gone: false,
+            heard: false,
         };
         json!(self.group.says(Some(signer), key, &ran))
     }
 
     /// The program on Air starts again.
     fn restart(&mut self) {
+        // The one before ends first.
+        let aside = tempfile::tempdir().unwrap();
+        self.asks = Asks::open(aside.path(), self.group.clock()).unwrap();
         self.asks = Asks::open(self.group.air_dir.path(), self.group.clock()).unwrap();
+    }
+}
+
+fn response(ran: Value) -> RunResponse {
+    RunResponse {
+        wire: 1,
+        ran,
+        result: None,
     }
 }
 
@@ -422,7 +438,7 @@ fn a_number_told_over_is_never_signed_again() {
                 panic!("no ask");
             };
             let ran = office.ran(&studio, studio.id().clone(), &run, refused.clone());
-            Ok(wire::encode(&RunResponse { wire: 1, ran }).unwrap())
+            Ok(wire::encode(&response(ran)).unwrap())
         };
         let mut exchange = |body: &[u8], _| office.group.studio_answers(body);
         let asked = office
@@ -497,7 +513,9 @@ fn a_stop_is_sent_until_it_is_heard() {
     assert_eq!((view.over, view.said.unwrap().state), (true, stopped));
     assert_eq!(office.ops(), ["stop", "stop", "stop"]);
     office.poll(&run).unwrap();
-    assert!(office.ops().is_empty(), "it was heard");
+    assert_eq!(office.ops(), ["got"], "it was heard");
+    office.poll(&run).unwrap();
+    assert!(office.ops().is_empty(), "and Studio knows that");
     assert!(matches!(office.again(&run), Err(AskError::Stopped)));
     let unknown = RunId::new("nothing").unwrap();
     assert!(matches!(office.asks.stop(&unknown), Err(AskError::Unknown)));
@@ -545,6 +563,9 @@ fn work_goes_only_to_the_first_computer() {
     let set = key_sets::add(air, &me, "Work keys", clock).unwrap();
     key_sets::set_room(air, &me, ROOM, Some(&set), clock).unwrap();
     assert!(matches!(office.ask(), Err(AskError::Keys)));
+    clock.pass(1);
+    key_sets::remove(air, &me, &set, clock).unwrap();
+    assert!(matches!(office.ask(), Err(AskError::KeysEnded)));
     clock.pass(1);
     key_sets::set_room(air, &me, ROOM, None, clock).unwrap();
     assert!(office.ops().is_empty(), "nothing was sent so far");
@@ -608,4 +629,566 @@ fn the_request_text_is_nowhere_in_the_file() {
         }
     }
     assert_eq!(files, 2, "both keep the run itself");
+}
+
+const FOUND: &str = "canary: vendor B is the cheapest";
+
+impl Office {
+    /// Asks, and Studio is done with it at once: its result is [`FOUND`].
+    fn done(&self) -> RunId {
+        let run = self.ask().unwrap();
+        self.finds(FOUND);
+        run
+    }
+
+    fn finds(&self, found: &str) {
+        let work = self.host.take();
+        let found = Zeroizing::new(found.to_owned());
+        let done = work.guard.finish(RunState::Done, Some(7), Some(found));
+        done.unwrap();
+    }
+
+    fn found(&self, run: &RunId) -> Option<String> {
+        let found = self.asks.result(run).unwrap();
+        found.map(|found| found.plain().to_string())
+    }
+
+    /// The results Studio keeps.
+    fn kept_there(&self) -> i64 {
+        self.group.studio.rows("runs_results")
+    }
+
+    /// Whether any file of the computer with `dir` holds `text`.
+    fn in_files(dir: &tempfile::TempDir, text: &str) -> bool {
+        let files = std::fs::read_dir(dir.path()).unwrap();
+        files
+            .filter_map(|entry| std::fs::read(entry.unwrap().path()).ok())
+            .any(|bytes| {
+                let mut parts = bytes.windows(text.len());
+                parts.any(|part| part == text.as_bytes())
+            })
+    }
+}
+
+#[test]
+fn the_result_stays_until_the_asker_has_stored_it() {
+    let office = Office::new();
+    let run = office.done();
+    assert_eq!(office.kept_there(), 1);
+    office.ops();
+    let view = office.poll(&run).unwrap();
+    assert_eq!((view.over, view.result), (true, None), "one call each time");
+    assert_eq!((office.found(&run), office.kept_there()), (None, 1));
+    let view = office.poll(&run).unwrap();
+    assert_eq!(view.result, Some(ResultState::Here));
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+    assert_eq!(office.kept_there(), 1, "nobody said that it is here");
+    assert!(office.host.heard.lock().unwrap().is_empty());
+    office.poll(&run).unwrap();
+    assert_eq!(office.kept_there(), 0);
+    assert_eq!(office.host.heard.lock().unwrap().len(), 1);
+    assert_eq!(office.asks.due(), []);
+    office.poll(&run).unwrap();
+    assert_eq!(office.ops(), ["read", "read", "got"]);
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+    // Its person needs it no more.
+    office.asks.let_go(&run).unwrap();
+    assert_eq!(office.found(&run), None);
+    assert_eq!(office.state().result, Some(ResultState::LetGo));
+    assert_eq!(office.asks.due(), []);
+}
+
+/// Studio deletes its copy once it hears `got`. So that is never said of a
+/// result that is not on disk here.
+#[test]
+fn a_disk_that_refuses_the_result_sends_no_got() {
+    let office = Office::new();
+    let run = office.done();
+    office.group.air.run_sql(
+        "CREATE TRIGGER full BEFORE INSERT ON runs_got
+         BEGIN SELECT RAISE(ABORT, 'full'); END;",
+    );
+    office.poll(&run).unwrap();
+    office.ops();
+    for _ in 0..3 {
+        let refused = office.poll(&run);
+        assert!(
+            matches!(refused, Err(AskError::Household(_))),
+            "{refused:?}"
+        );
+        assert_eq!((office.found(&run), office.kept_there()), (None, 1));
+    }
+    assert_eq!(office.ops(), ["read", "read", "read"]);
+    office.group.air.run_sql("DROP TRIGGER full;");
+    office.poll(&run).unwrap();
+    office.poll(&run).unwrap();
+    assert_eq!(office.ops(), ["read", "got"]);
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+}
+
+#[test]
+fn a_lost_answer_fetches_the_result_again() {
+    let office = Office::new();
+    let run = office.done();
+    office.poll(&run).unwrap();
+    for way in [Way::AnswerLost, Way::Lost, Way::Status(500)] {
+        office.way(way);
+        assert!(matches!(office.poll(&run), Err(AskError::NoWord)));
+        assert_eq!((office.found(&run), office.kept_there()), (None, 1));
+    }
+    office.way(Way::Through);
+    office.poll(&run).unwrap();
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+}
+
+#[test]
+fn a_lost_got_is_sent_again() {
+    let mut office = Office::new();
+    let run = office.done();
+    office.poll(&run).unwrap();
+    office.poll(&run).unwrap();
+    office.ops();
+    // Studio hears it and deletes its copy, and nobody learns that.
+    for way in [Way::Lost, Way::AnswerLost, Way::AnswerLost] {
+        office.way(way);
+        assert!(matches!(office.poll(&run), Err(AskError::NoWord)));
+        assert_eq!(office.asks.due(), std::slice::from_ref(&run));
+    }
+    assert_eq!(office.kept_there(), 0);
+    // Another word of Studio's about the run is no answer to it.
+    let studio = Signer::of(office.group.studio.record_key().unwrap());
+    let word = office.ran(&studio, studio.id().clone(), &run, RunState::Done);
+    office.way(Way::Says(word));
+    assert!(matches!(office.poll(&run), Err(AskError::NoWord)));
+    office.restart();
+    office.way(Way::Through);
+    office.poll(&run).unwrap();
+    assert_eq!(office.ops(), ["got"; 5]);
+    office.restart();
+    assert_eq!(office.asks.due(), [], "that it was heard is on disk");
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+}
+
+#[test]
+fn a_result_survives_a_restart_of_either_side() {
+    let mut office = Office::new();
+    let run = office.done();
+    // Studio's program starts again, and later Air's, at each step.
+    let restart_studio = |office: &mut Office| {
+        let dir = office.group.studio_dir.path().to_path_buf();
+        let other = Runs::open(
+            office.group.air_dir.path(),
+            FakeHost::new(&dir),
+            office.group.clock(),
+        );
+        office.runs = other.unwrap();
+        let runs = Runs::open(&dir, office.host.clone(), office.group.clock());
+        office.runs = runs.unwrap();
+    };
+    restart_studio(&mut office);
+    assert_eq!(office.runs.owed().unwrap().len(), 1);
+    office.restart();
+    assert!(office.poll(&run).unwrap().over);
+    restart_studio(&mut office);
+    office.restart();
+    office.poll(&run).unwrap();
+    office.restart();
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+    restart_studio(&mut office);
+    office.poll(&run).unwrap();
+    assert_eq!(office.kept_there(), 0);
+    assert!(office.runs.owed().unwrap().is_empty());
+}
+
+#[test]
+fn three_wrong_results_end_as_damaged() {
+    let office = Office::new();
+    let run = office.done();
+    office.poll(&run).unwrap();
+    office.way(Way::WrongResult);
+    for _ in 0..2 {
+        assert_eq!(office.poll(&run).unwrap().result, None);
+    }
+    // One that never came is none of them.
+    office.way(Way::Lost);
+    assert!(office.poll(&run).is_err());
+    office.way(Way::WrongResult);
+    let view = office.poll(&run).unwrap();
+    assert_eq!(view.result, Some(ResultState::Damaged));
+    assert_eq!((office.found(&run), office.kept_there()), (None, 1));
+    // Studio still has the good one, and hears nothing that would delete it.
+    office.way(Way::Through);
+    office.ops();
+    assert_eq!(office.asks.due(), []);
+    office.poll(&run).unwrap();
+    assert_eq!((office.ops().len(), office.kept_there()), (0, 1));
+    // Its person tries once more, also after another that came damaged.
+    office.asks.fetch_again(&run).unwrap();
+    assert_eq!(office.state().result, None);
+    office.way(Way::WrongResult);
+    assert_eq!(office.poll(&run).unwrap().result, None);
+    office.way(Way::Through);
+    office.poll(&run).unwrap();
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+    office.poll(&run).unwrap();
+    assert_eq!((office.kept_there(), office.asks.due()), (0, vec![]));
+    office.asks.fetch_again(&run).unwrap();
+    assert_eq!(office.state().result, Some(ResultState::Here));
+}
+
+/// Its person does not want it any more: then the other computer hears so.
+#[test]
+fn a_damaged_result_that_is_let_go_goes_there_too() {
+    let mut office = Office::new();
+    let run = office.done();
+    office.poll(&run).unwrap();
+    office.way(Way::WrongResult);
+    for _ in 0..3 {
+        office.poll(&run).unwrap();
+    }
+    office.restart();
+    assert_eq!(office.state().result, Some(ResultState::Damaged));
+    assert_eq!(office.asks.due(), []);
+    office.way(Way::Through);
+    office.asks.let_go(&run).unwrap();
+    office.poll(&run).unwrap();
+    assert_eq!((office.kept_there(), office.asks.due()), (0, vec![]));
+}
+
+#[test]
+fn a_result_that_is_gone_there_is_told_as_gone() {
+    let office = Office::new();
+    let run = office.done();
+    office.poll(&run).unwrap();
+    office.group.clock.pass(24 * 60 * 60);
+    office.runs.prune().unwrap();
+    let view = office.poll(&run).unwrap();
+    assert_eq!(view.result, Some(ResultState::Gone));
+    office.poll(&run).unwrap();
+    assert_eq!(office.asks.due(), []);
+}
+
+/// It is paid for, so it comes all the same.
+#[test]
+fn a_stop_after_the_end_still_brings_the_result() {
+    let office = Office::new();
+    let run = office.done();
+    office.asks.stop(&run).unwrap();
+    for _ in 0..3 {
+        office.poll(&run).unwrap();
+    }
+    assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+    assert_eq!(office.asks.due(), []);
+}
+
+#[test]
+fn a_run_that_ends_as_spent_carries_nothing() {
+    for state in [
+        RunState::Stopped(Stop::Spent),
+        RunState::Stopped(Stop::Cancelled),
+        RunState::Failed("model".into()),
+    ] {
+        let office = Office::new();
+        let run = office.ask().unwrap();
+        let work = office.host.take();
+        let found = Some(Zeroizing::new(FOUND.to_owned()));
+        work.guard.finish(state.clone(), Some(9), found).unwrap();
+        assert_eq!(office.kept_there(), 0);
+        office.ops();
+        let view = office.poll(&run).unwrap();
+        let said = view.said.unwrap();
+        assert_eq!((said.state, said.spent_micro_usd), (state, 9));
+        assert_eq!(said.result_sha256, None);
+        assert_eq!(view.result, Some(ResultState::None));
+        assert!(!Office::in_files(&office.group.studio_dir, FOUND));
+        office.poll(&run).unwrap();
+        assert_eq!(office.ops(), ["read", "got"]);
+        assert_eq!(office.host.heard.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn stamps_rise_though_the_clock_goes_back() {
+    let office = Office::new();
+    let run = office.ask().unwrap();
+    office.poll(&run).unwrap();
+    // A minute back, on both: the next stamps still count.
+    office.group.clock.back(60);
+    for _ in 0..3 {
+        assert!(office.poll(&run).is_ok());
+    }
+    let sent = office.sent.borrow();
+    let stamps: Vec<u64> = sent.iter().map(|(ask, _)| ask.at.wall_ms).collect();
+    assert!(stamps[1..].is_sorted_by(|a, b| a < b), "{stamps:?}");
+    drop(sent);
+    // An hour back: no computer takes a stamp from that far ahead, so the time
+    // of now is signed, and counts once that has caught up.
+    office.group.clock.back(3_600);
+    let _ = office.poll(&run);
+    let last = office.sent.borrow().last().unwrap().0.at.wall_ms;
+    assert!(last <= office.group.clock.wall_ms());
+}
+
+/// A question that got no answer started nothing, and says so. After that no
+/// silence begins another run.
+#[test]
+fn no_word_never_begins_a_new_run() {
+    let office = Office::new();
+    for word in [json!({}), json!([])] {
+        office.way(Way::Says(word));
+        assert!(matches!(office.ask(), Err(AskError::NoToken)));
+        assert!(office.asks.states().is_empty());
+    }
+    office.way(Way::AnswerLost);
+    let run = office.ask().unwrap();
+    for _ in 0..5 {
+        assert!(matches!(office.poll(&run), Err(AskError::NoWord)));
+        assert!(may_still_run(office.again(&run)));
+    }
+    // The same work, as another press of the button asks for it.
+    let again = office.asks.ask(&me("Air"), office.work());
+    assert!(matches!(again, Err(AskError::StillAsked(of)) if of == run));
+    let other = NewWork {
+        text: Zeroizing::new("something else".into()),
+        ..office.work()
+    };
+    assert_eq!(office.asks.still_asked(&other), None);
+    assert_eq!(office.host.works.lock().unwrap().len(), 1);
+    // Once it is over the same may be asked for again.
+    office.way(Way::Through);
+    office.finds(FOUND);
+    office.poll(&run).unwrap();
+    assert_eq!(office.asks.still_asked(&office.work()), None);
+}
+
+#[test]
+fn a_deleted_result_is_not_in_the_file() {
+    let office = Office::new();
+    let run = office.ask().unwrap();
+    // As long as it takes many pages of the file.
+    let long = FOUND.repeat(2_000);
+    office.finds(&long);
+    let (air, studio) = (&office.group.air_dir, &office.group.studio_dir);
+    assert!(Office::in_files(studio, FOUND) && !Office::in_files(air, FOUND));
+    for _ in 0..3 {
+        office.poll(&run).unwrap();
+    }
+    assert!(!Office::in_files(studio, FOUND) && Office::in_files(air, FOUND));
+    office.asks.let_go(&run).unwrap();
+    assert!(!Office::in_files(air, FOUND));
+    // And with its run, a week later.
+    let run = office.done();
+    office.poll(&run).unwrap();
+    office.poll(&run).unwrap();
+    assert!(Office::in_files(air, FOUND));
+    office.group.clock.pass(8 * 24 * 60 * 60);
+    office.asks.forget_old().unwrap();
+    assert!(office.asks.states().is_empty() && !Office::in_files(air, FOUND));
+    assert_eq!(office.group.air.rows("runs_got"), 0);
+}
+
+#[test]
+fn a_run_that_may_go_on_cannot_be_let_go() {
+    let office = Office::new();
+    let run = office.ask().unwrap();
+    assert!(may_still_run(office.asks.let_go(&run)));
+    // One that is done may be, before its result came. Studio hears that.
+    office.finds(FOUND);
+    office.poll(&run).unwrap();
+    office.asks.let_go(&run).unwrap();
+    office.poll(&run).unwrap();
+    assert_eq!((office.found(&run), office.kept_there()), (None, 0));
+}
+
+impl Office {
+    /// Air heard that the run goes on, and then nothing until its time is over.
+    /// Studio is done with it meanwhile.
+    fn done_unheard(&self) -> RunId {
+        let run = self.done();
+        self.way(Way::Lost);
+        self.group.clock.pass(LONGEST.as_secs());
+        assert!(matches!(self.poll(&run), Err(AskError::NoWord)));
+        let view = self.state();
+        assert_eq!((view.over, view.may_run_for), (false, None));
+        self.ops();
+        run
+    }
+}
+
+/// The link is back, and the person presses the button before the next look.
+#[test]
+fn again_never_destroys_a_result_that_waits_there() {
+    // Also when Studio would refuse another attempt.
+    for agent in [hushall::remote::Agent::Ready, hushall::remote::Agent::Off] {
+        let office = Office::new();
+        let run = office.done_unheard();
+        *office.host.agent.lock().unwrap() = agent;
+        office.way(Way::Through);
+        office.again(&run).unwrap();
+        assert_eq!(office.ops(), ["read"], "nothing was asked for anew");
+        office.runs.prune().unwrap();
+        assert_eq!(office.kept_there(), 1);
+        assert!(office.host.works.lock().unwrap().is_empty());
+        let view = office.state();
+        assert_eq!((view.attempt, view.over), (1, true));
+        office.poll(&run).unwrap();
+        assert_eq!(office.found(&run).as_deref(), Some(FOUND));
+    }
+}
+
+/// The exchange before gets through, and the one answer that would tell of the
+/// result does not.
+#[test]
+fn again_begins_nothing_while_the_other_does_not_say_where_the_last_one_is() {
+    let office = Office::new();
+    let run = office.done_unheard();
+    for way in [Way::Lost, Way::AnswerLost, Way::Status(409)] {
+        office.way(way.clone());
+        let again = office.again(&run);
+        assert!(matches!(again, Err(AskError::NoWord)), "{way:?} {again:?}");
+        assert_eq!(office.ops(), ["read"], "{way:?}");
+    }
+    assert_eq!((office.state().attempt, office.kept_there()), (1, 1));
+    // An older word of Studio's, sent again, is no word that it is over.
+    let studio = Signer::of(office.group.studio.record_key().unwrap());
+    let running = office.ran(&studio, studio.id().clone(), &run, RunState::Running);
+    office.way(Way::Says(running));
+    assert!(matches!(office.again(&run), Err(AskError::NoWord)));
+    office.way(Way::Through);
+    office.again(&run).unwrap();
+    assert_eq!((office.state().attempt, office.kept_there()), (1, 1));
+}
+
+#[test]
+fn again_begins_when_the_last_one_ended_with_nothing_or_is_not_known() {
+    // It failed while nobody heard it.
+    let office = Office::new();
+    let run = office.ask().unwrap();
+    let work = office.host.take();
+    office.group.clock.pass(LONGEST.as_secs());
+    let failed = RunState::Failed("model".into());
+    work.guard.finish(failed, Some(7), None).unwrap();
+    office.ops();
+    office.again(&run).unwrap();
+    assert_eq!(office.ops(), ["read", "prepare", "start"]);
+    assert_eq!(office.host.take().run.attempt, 2);
+    // Studio knows nothing of it any more.
+    let office = Office::new();
+    let run = office.ask().unwrap();
+    drop(office.host.take());
+    office.group.clock.pass(LONGEST.as_secs());
+    office.group.studio.run_sql("DELETE FROM runs_taken;");
+    office.again(&run).unwrap();
+    assert_eq!(office.host.take().run.attempt, 2);
+}
+
+/// The other computer is gone for good, say.
+#[test]
+fn a_run_without_an_end_can_be_let_go() {
+    let mut office = Office::new();
+    let run = office.done_unheard();
+    office.asks.let_go(&run).unwrap();
+    let view = office.state();
+    assert_eq!(
+        (view.has_text, view.result),
+        (false, Some(ResultState::LetGo))
+    );
+    assert!(matches!(office.again(&run), Err(AskError::TextGone)));
+    office.restart();
+    let view = office.state();
+    assert_eq!(view.result, Some(ResultState::LetGo), "after a restart too");
+    assert_eq!(view.may_run_for, Some(LONGEST));
+    office.asks.let_go(&run).unwrap();
+    // Once Studio speaks again it hears that nobody needs its result.
+    office.way(Way::Through);
+    office.ops();
+    office.poll(&run).unwrap();
+    office.poll(&run).unwrap();
+    assert_eq!(office.ops(), ["read", "got"]);
+    assert_eq!((office.found(&run), office.kept_there()), (None, 0));
+    assert_eq!(office.asks.due(), []);
+}
+
+/// The person presses Again, and lets the run go before the token is here.
+#[test]
+fn a_run_let_go_while_again_is_on_its_way_begins_nothing() {
+    let office = Office::new();
+    let run = office.ask().unwrap();
+    let work = office.host.take();
+    let failed = RunState::Failed("model".into());
+    work.guard.finish(failed, Some(7), None).unwrap();
+    assert!(office.poll(&run).unwrap().over);
+    office.ops();
+    let again = office.asks.again_by(
+        &me("Air"),
+        &run,
+        &mut |body, _| office.group.studio_answers(body),
+        &mut |body, _| {
+            let answer = office.call(body);
+            if office.asks_for_token() {
+                office.asks.let_go(&run).unwrap();
+            }
+            answer
+        },
+    );
+    assert_eq!(office.ops(), ["prepare"], "no start goes out");
+    assert!(matches!(again, Err(AskError::TextGone)), "{again:?}");
+    assert!(office.host.works.lock().unwrap().is_empty());
+    let view = office.state();
+    assert_eq!(
+        (view.attempt, view.has_text, view.result),
+        (1, false, Some(ResultState::LetGo))
+    );
+}
+
+/// Studio said that it runs, and then forgot it.
+#[test]
+fn a_run_not_known_any_more_ends_once_its_time_is_over() {
+    for lets_go in [false, true] {
+        let office = Office::new();
+        let run = office.ask().unwrap();
+        assert_eq!(office.state().said.unwrap().state, RunState::Running);
+        drop(office.host.take());
+        office.group.studio.run_sql("DELETE FROM runs_taken;");
+        let view = office.poll(&run).unwrap();
+        assert!(!view.over && view.may_run_for.is_some());
+        assert_eq!(view.said.unwrap().state, RunState::Running);
+        assert!(may_still_run(office.again(&run)));
+        office.group.clock.pass(LONGEST.as_secs());
+        if lets_go {
+            office.asks.let_go(&run).unwrap();
+        }
+        assert_eq!(office.asks.due(), std::slice::from_ref(&run));
+        let view = office.poll(&run).unwrap();
+        assert!(view.over);
+        assert_eq!(view.said.unwrap().state, RunState::NotKnown);
+        assert_eq!(office.asks.due(), [], "it asks no more");
+    }
+}
+
+/// After a restart the wait of a run that was let go begins anew, but its
+/// longest time had passed before.
+#[test]
+fn a_run_let_go_does_not_block_the_same_request() {
+    let mut office = Office::new();
+    let run = office.done_unheard();
+    office.restart();
+    assert_eq!(office.asks.still_asked(&office.work()), Some(run.clone()));
+    office.group.clock.pass(LONGEST.as_secs());
+    office.asks.let_go(&run).unwrap();
+    office.restart();
+    assert_eq!(office.state().may_run_for, Some(LONGEST));
+    assert_eq!(office.asks.still_asked(&office.work()), None);
+}
+
+/// Two would each follow the runs, and one would bring back what a person let
+/// go in the other.
+#[test]
+fn a_second_program_does_not_open_the_same_folder() {
+    let office = Office::new();
+    let open = || Asks::open(office.group.air_dir.path(), office.group.clock());
+    assert!(open().is_err());
+    let Office { group, asks, .. } = office;
+    drop(asks);
+    assert!(Asks::open(group.air_dir.path(), group.clock()).is_ok());
 }

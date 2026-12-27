@@ -11,18 +11,23 @@
 //! device's word that it is there is put into the attempt's [`Mail`]. The lock of
 //! that is the last one taken, and only to put in or take out.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use hushall::remote::{self, Agent, Answer, Contact, Desk, Here, Hold, Host, Keys, Terms};
-use hushall::run::{RunState, Stop};
+use hushall::remote::{
+    self, body_hash, Agent, Answer, Contact, Desk, Here, Hold, Host, Keys, Ledger, Terms, DAY_MS,
+    MAX_RESULT_BYTES,
+};
+use hushall::run::{Ran, RunState, Stop};
 use hushall::{Clock, Corrected, DeviceId, Household, Key, Lease, Record, Thing};
 use serde_json::Value;
+use zeroize::Zeroizing;
 
-use super::ledger::RunLedger;
+use super::ledger::{key_of, result_of, RunLedger};
+use super::result::ResultText;
 use super::{NoStep, RunClock, RunHost, RunKey, RunsError, Work, DAY_LIMIT_MICRO_USD};
 use crate::household::agent_work::ROOM_WORK;
 use crate::household::key_sets::{self, RoomKeys};
@@ -39,6 +44,9 @@ const FORGET_EVERY: Duration = Duration::from_secs(60 * 60);
 /// The file whose lock keeps a second program from taking work over the same
 /// data folder. It is empty.
 const LOCK_FILE: &str = "runs.lock";
+
+/// Why an attempt failed whose result is longer than any may be.
+const RESULT_TOO_LONG: &str = "result_too_long";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -58,6 +66,8 @@ fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
 pub enum Answered {
     /// This computer's signed word, for the asker.
     Ran(Box<Record>),
+    /// The same, with the text of the result it signs the hash of.
+    Result(Box<Record>, ResultText),
     /// Nothing can be said: the ask is not the caller's word to this computer,
     /// or no word on it would be sure.
     Silent,
@@ -240,7 +250,7 @@ impl Runs {
         remote::restarted(&mut ledger)?;
         remote::forget_old(&mut ledger, &*clock)?;
         let forget_at = clock.mono().saturating_add(FORGET_EVERY);
-        Ok(Arc::new(Self {
+        let runs = Arc::new(Self {
             dir: dir.to_path_buf(),
             host,
             clock,
@@ -253,7 +263,10 @@ impl Runs {
                 forget_at,
             }),
             _only: only,
-        }))
+        });
+        // What the disk refuses goes the next time.
+        let _ = runs.prune();
+        Ok(runs)
     }
 
     /// Whether this computer says that it takes others' work
@@ -308,7 +321,9 @@ impl Runs {
             let mut state = lock(&self.state);
             let State { ledger, desk, .. } = &mut *state;
             let here = self.here(&copy, &settings);
-            match remote::take(ledger, desk, &here, from, &record, text.as_bytes())? {
+            let answer = remote::take(ledger, desk, &here, from, &record, text.as_bytes())?;
+            ledger.settled();
+            match answer {
                 Answer::Start(started) => {
                     let remote::Started { row, start, hold } = *started;
                     let guard = self.hold(&mut state, &row, &start.thing, hold);
@@ -317,9 +332,13 @@ impl Runs {
                 Answer::Ready(ready) => Took::Say(serde_json::to_value(ready)),
                 Answer::Tell(row) => Took::Say(serde_json::to_value(row.ran())),
                 Answer::Stop(row) => Took::Stop(row),
+                Answer::Give(row) => Took::Give(row),
+                // Its result went with the commit that notes this.
+                Answer::Heard(row) => Took::Heard(row),
                 Answer::Silent => return Ok(Answered::Silent),
             }
         };
+        let mut result = None;
         let says = match took {
             Took::Start(started) => {
                 let (row, start, guard) = *started;
@@ -337,6 +356,18 @@ impl Runs {
                 self.host.stop(&key_of(&row));
                 serde_json::to_value(row.ran())
             }
+            Took::Give(row) => {
+                // Nothing else waits while it is read.
+                result = result_of(&sidecar, &key_of(&row))?;
+                serde_json::to_value(Ran {
+                    result_gone: result.is_none(),
+                    ..row.ran()
+                })
+            }
+            Took::Heard(row) => {
+                self.host.heard(&key_of(&row));
+                serde_json::to_value(row.ran())
+            }
             Took::Say(says) => says,
         };
         let key = Key::Ran {
@@ -347,7 +378,10 @@ impl Runs {
         let clock = Corrected::new(&*self.clock, copy.correction_ms);
         says.ok()
             .and_then(|says| sign_message(copy.household.trust(), &clock, key, says))
-            .map(|ran| Answered::Ran(Box::new(ran)))
+            .map(|ran| match result {
+                Some(text) => Answered::Result(Box::new(ran), text),
+                None => Answered::Ran(Box::new(ran)),
+            })
             .ok_or(RunsError::Unsigned)
     }
 
@@ -434,6 +468,61 @@ impl Runs {
         }
     }
 
+    /// The attempts whose askers do not know yet how they ended, though it cost
+    /// something: each of a device that still belongs, for a day after it was
+    /// asked for. This alone decides which results are kept. An asker that began
+    /// another attempt of a run needs the one before no more.
+    pub fn owed(&self) -> Result<BTreeSet<RunKey>, RunsError> {
+        self.owed_of(&lock(&self.state))
+    }
+
+    fn owed_of(&self, state: &State) -> Result<BTreeSet<RunKey>, RunsError> {
+        let rows = state.ledger.rows()?;
+        let copy = Copy::of(&Sidecar::open(&self.dir)?)?;
+        let now_ms = self.clock.wall_ms();
+        let belongs = |asker: &DeviceId| {
+            copy.household.is_member(&copy.me) && copy.household.is_member(asker)
+        };
+        let last = |row: &remote::Row| {
+            let later = |other: &remote::Row| {
+                other.asker == row.asker && other.run == row.run && other.attempt > row.attempt
+            };
+            !rows.iter().any(later)
+        };
+        Ok(rows
+            .iter()
+            .filter(|row| row.state.is_over() && !row.heard && row.reserved > 0)
+            .filter(|row| row.at_ms.saturating_add(DAY_MS) > now_ms)
+            .filter(|row| belongs(&row.asker) && last(row))
+            .map(key_of)
+            .collect())
+    }
+
+    /// Deletes every result that is owed to nobody any more ([`Runs::owed`]).
+    /// Call it at each round, and once this computer started over or left. While
+    /// the household cannot be read nothing goes, since nobody can tell.
+    pub fn prune(&self) -> Result<(), RunsError> {
+        // One lock for both: an end in between would bring a result.
+        let state = lock(&self.state);
+        let owed = self.owed_of(&state)?;
+        Ok(state.ledger.keep_results(&owed)?)
+    }
+
+    /// Forgets the rows and results too old to matter, once in a while.
+    fn forget(&self) {
+        {
+            let mut state = lock(&self.state);
+            let now = self.clock.mono();
+            if now < state.forget_at {
+                return;
+            }
+            state.forget_at = now.saturating_add(FORGET_EVERY);
+            // What the disk refuses goes the next time.
+            let _ = remote::forget_old(&mut state.ledger, &*self.clock);
+        }
+        let _ = self.prune();
+    }
+
     /// Looks at the clocks: tries again to keep the ends that could not be kept,
     /// and stops what may not go on. Until something started it only forgets old
     /// rows, once in a while.
@@ -442,14 +531,9 @@ impl Runs {
     /// told to stop, or its longest time is over, the application hears so without
     /// that look, at every tick, so an act that hangs is cut too.
     pub fn tick(&self) {
+        self.forget();
         let running = {
             let mut state = lock(&self.state);
-            let now = self.clock.mono();
-            if now >= state.forget_at {
-                state.forget_at = now.saturating_add(FORGET_EVERY);
-                // What the disk refuses goes the next time.
-                let _ = remote::forget_old(&mut state.ledger, &*self.clock);
-            }
             if !state.busy {
                 return;
             }
@@ -459,6 +543,9 @@ impl Runs {
             desk.tick(&*self.clock);
             live.retain(|_, live| live.kept.strong_count() > 0);
             let kept = remote::settle(ledger, desk).is_ok();
+            if kept {
+                ledger.settled();
+            }
             state.busy = !kept || !state.live.is_empty();
             state.running(&*self.clock)
         };
@@ -576,6 +663,7 @@ impl Runs {
             let mut state = lock(&self.state);
             let State { ledger, desk, .. } = &mut *state;
             let count = remote::clear(ledger, desk, &*self.clock, asker)?;
+            ledger.settled();
             (count, state.running(&*self.clock))
         };
         for Running { run, .. } in running.iter().filter(|live| live.run.asker == *asker) {
@@ -603,14 +691,30 @@ impl Runs {
         kept: Arc<Kept>,
         state: RunState,
         spent: Option<u64>,
-        result_sha256: Option<String>,
+        result: Option<Zeroizing<String>>,
     ) -> Result<(), RunsError> {
+        // Only what is done has a result: any other text goes here.
+        let result = result.filter(|_| state == RunState::Done);
+        let too_long = |text: &Zeroizing<String>| text.len() > MAX_RESULT_BYTES;
+        let (state, result) = if result.as_ref().is_some_and(too_long) {
+            (RunState::Failed(RESULT_TOO_LONG.into()), None)
+        } else {
+            (state, result)
+        };
+        let result_sha256 = result.as_ref().map(|text| body_hash(text.as_bytes()));
         let mut held = lock(&self.state);
         let State {
             ledger, desk, live, ..
         } = &mut *held;
         let at = (&run.asker, &run.run, run.attempt);
+        if let Some(text) = result {
+            ledger.bring(run.clone(), text);
+        }
+        // One commit for the end and the result. When it fails, both wait.
         let noted = remote::end(ledger, desk, at, state, spent, result_sha256);
+        if noted.is_ok() {
+            ledger.settled();
+        }
         // Only now, and also when the end could not be kept: the desk remembers
         // it, and the next look tries again.
         live.remove(run);
@@ -650,18 +754,20 @@ impl RunGuard {
     /// Notes how the attempt ended, after its last step: done, failed or
     /// stopped, what it cost in millionths of a US dollar (also past what was set
     /// aside; None when nobody can tell, and then all of that counts), and the
-    /// hash of its result. The first end counts. An error means that it is not on
+    /// text of its result, which is kept only of one that is done: from here on
+    /// this keeps the last copy of it. One longer than [`MAX_RESULT_BYTES`] makes
+    /// it a failed one. The first end counts. An error means that it is not on
     /// disk yet: it is remembered and tried again, and there is nothing to do.
     pub fn finish(
         self,
         state: RunState,
         spent: Option<u64>,
-        result_sha256: Option<String>,
+        result: Option<Zeroizing<String>>,
     ) -> Result<(), RunsError> {
         let Self {
             runs, run, kept, ..
         } = self;
-        runs.finish(&run, kept, state, spent, result_sha256)
+        runs.finish(&run, kept, state, spent, result)
     }
 }
 
@@ -669,19 +775,13 @@ impl RunGuard {
 enum Took {
     Start(Box<(remote::Row, hushall::run::Start, RunGuard)>),
     Stop(remote::Row),
+    Give(remote::Row),
+    Heard(remote::Row),
     Say(serde_json::Result<Value>),
 }
 
-fn key_of(row: &remote::Row) -> RunKey {
-    RunKey {
-        asker: row.asker.clone(),
-        run: row.run.clone(),
-        attempt: row.attempt,
-    }
-}
-
 /// The file at `path`, locked for this program alone until it is dropped.
-fn only_one(path: &Path) -> Result<File, RunsError> {
+pub(super) fn only_one(path: &Path) -> Result<File, RunsError> {
     create_private(path).map_err(SidecarError::from)?;
     let file = OpenOptions::new()
         .write(true)

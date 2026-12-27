@@ -3,10 +3,11 @@
 //!
 //! Each run has a supervisor. It owns what the run works under and gives it to
 //! the work only for one act at a time ([`GuardHold`]). At the end every open
-//! call and page is closed, the work it made is deleted, and only then does the
-//! group hear how it ended.
+//! call and page is closed, the end is written down with what was found, and then
+//! the work it made is deleted. ro is kept at full speed for the computer that
+//! asked, until that one heard the end, while sync is on.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,7 +21,9 @@ use ro_app::work_lead::remote::{RemoteEnd, RemoteHold, RemoteNo, RemoteRun, Remo
 use ro_core::work::WorkId;
 use ro_sync::household::hushall::remote::Agent;
 use ro_sync::household::hushall::run::{RunState, Stop};
-use ro_sync::household::runs::{NoStep, RunClock, RunGuard, RunHost, RunKey, Runs, Work};
+use ro_sync::household::runs::{
+    NoStep, RunClock, RunGuard, RunHost, RunKey, Runs, RunsError, Work,
+};
 use ro_sync::Zeroizing;
 use tokio::sync::watch;
 
@@ -36,8 +39,8 @@ const SLEPT_BY: Duration = Duration::from_secs(2);
 const CUT_AFTER: Duration = Duration::from_secs(20);
 /// The same while ro quits.
 const CUT_AT_QUIT: Duration = Duration::from_millis(600);
-/// How long deleting a run's work may hold up its end. What is left is deleted
-/// at a later look.
+/// How long deleting a run's work may take. What is left is deleted at a later
+/// look.
 const CLEAN_WITHIN: Duration = Duration::from_secs(15);
 const CLEAN_AT_QUIT: Duration = Duration::from_millis(300);
 /// How long a quit waits for all of it, within its bound for Work.
@@ -131,11 +134,13 @@ impl GuardHold {
             .take()
     }
 
-    /// Notes the end. It waits for an act that is under way.
-    fn finish(&self, state: RunState, spent: u64, result_sha256: Option<String>) {
+    /// Notes the end, and what was found, in one. It waits for an act that is
+    /// under way.
+    fn finish(&self, state: RunState, spent: u64, found: Option<Zeroizing<String>>) {
         if let Some(guard) = self.let_go() {
-            // Not on disk yet, it is remembered and tried again.
-            let _ = guard.finish(state, Some(spent), result_sha256);
+            // A disk that refuses them gets them at a later look: until then both
+            // are in memory alone.
+            let _ = guard.finish(state, Some(spent), found);
         }
     }
 }
@@ -172,10 +177,15 @@ struct Live {
 #[derive(Default)]
 struct Table {
     live: BTreeMap<RunKey, Live>,
+    /// Attempts whose end their askers do not know yet.
+    unheard: BTreeSet<RunKey>,
+    /// Counts the changes of `unheard`.
+    changes: u64,
     /// Attempts told to stop that nobody knew, and when: one may start after.
     marks: VecDeque<(RunKey, Duration)>,
     quitting: bool,
-    /// There while anything runs: a hidden ro would be slowed down otherwise.
+    /// There while anything runs, or is unheard with sync on: a hidden ro would be
+    /// slowed down otherwise, and could not answer the one who asks.
     awake: Option<Box<dyn Send>>,
 }
 
@@ -244,6 +254,22 @@ impl Host {
         })
     }
 
+    /// Holds the program at full speed, or lets that go. An end that is owed holds
+    /// it only while sync is on: without it nobody can ask here.
+    fn stay_awake(&self, table: &mut Table) {
+        let owes = !table.unheard.is_empty() && self.switch.sync.load(Ordering::SeqCst);
+        if table.live.is_empty() && !owes {
+            table.awake = None;
+        } else if table.awake.is_none() {
+            table.awake = Some((self.awake)());
+        }
+    }
+
+    /// Sync was turned on or off.
+    fn sync_changed(&self) {
+        self.stay_awake(&mut lock(&self.table));
+    }
+
     /// Puts a run into the table, and says whether it may work.
     fn enter(&self, key: &RunKey, live: Live) -> May {
         let mut table = lock(&self.table);
@@ -254,10 +280,8 @@ impl Host {
         } else {
             May::Work
         };
-        if table.awake.is_none() {
-            table.awake = Some((self.awake)());
-        }
         table.live.insert(key.clone(), live);
+        self.stay_awake(&mut table);
         self.count.send_replace(table.live.len());
         may
     }
@@ -265,10 +289,40 @@ impl Host {
     fn leave(&self, key: &RunKey) {
         let mut table = lock(&self.table);
         table.live.remove(key);
-        if table.live.is_empty() {
-            table.awake = None;
-        }
+        self.stay_awake(&mut table);
         self.count.send_replace(table.live.len());
+    }
+
+    /// Notes that the asker of `key` is about to be owed its end: before that end
+    /// is on disk, since the asker may hear it, and say so, at once after.
+    fn owes(&self, key: &RunKey) {
+        let mut table = lock(&self.table);
+        table.unheard.insert(key.clone());
+        table.changes += 1;
+    }
+
+    /// Reads anew who does not know an end yet: after a restart, and when one is
+    /// owed no more because its time is over or its asker left. `owed` reads the
+    /// disk, so it is asked with no lock held, and again when one was noted or
+    /// heard meanwhile.
+    pub(super) fn look_who_waits(&self, owed: impl Fn() -> Result<BTreeSet<RunKey>, RunsError>) {
+        const TRIES: usize = 3;
+        for _ in 0..TRIES {
+            let before = lock(&self.table).changes;
+            let Ok(mut owed) = owed() else {
+                return;
+            };
+            let mut table = lock(&self.table);
+            if table.changes != before {
+                continue;
+            }
+            // Noted, and not on disk yet.
+            let ending = table.live.keys().filter(|key| table.unheard.contains(key));
+            owed.extend(ending.cloned());
+            table.unheard = owed;
+            self.stay_awake(&mut table);
+            return;
+        }
     }
 
     fn runs(&self, work: WorkId) -> bool {
@@ -382,6 +436,25 @@ impl Host {
         let spent_all = remote.stopped() == Some(RemoteStop::Spent);
         // Every call and page it opened is gone after this, and no other begins.
         remote.close().await;
+        let spent = remote.total();
+        // The end and what was found are one commit, before the work goes: a crash
+        // in between leaves a work to delete, never an end without its text. When
+        // the disk refuses that commit the work goes all the same, since nothing
+        // reads a result out of it: a crash before the next try loses the result.
+        let noted = tokio::task::spawn_blocking(move || {
+            let (state, found) = state_of(ended, spent_all, &hold);
+            (over.host.log)(&format!(
+                "runs: run={} attempt={} state={} spent_micro_usd={spent}",
+                over.key.run.as_str(),
+                over.key.attempt,
+                word_of(&state),
+            ));
+            over.host.owes(&over.key);
+            hold.finish(state, spent, found);
+            over
+        });
+        // It leaves the table only after its work is gone.
+        let _over = noted.await;
         if let Some(lead) = lead {
             let this = Arc::clone(&self);
             let others = Box::new(move |other| other != work && this.runs(other));
@@ -391,19 +464,6 @@ impl Host {
                 () = self.time_for(CLEAN_WITHIN, CLEAN_AT_QUIT) => clean.abort(),
             }
         }
-        let spent = remote.total();
-        let noted = tokio::task::spawn_blocking(move || {
-            let (state, result) = state_of(ended, spent_all, &hold);
-            (over.host.log)(&format!(
-                "runs: run={} attempt={} state={} spent_micro_usd={spent}",
-                over.key.run.as_str(),
-                over.key.attempt,
-                word_of(&state),
-            ));
-            hold.finish(state, spent, result);
-            drop(over);
-        });
-        let _ = noted.await;
     }
 }
 
@@ -439,15 +499,19 @@ struct Asked {
 type Ended = Result<Result<RemoteEnd, &'static str>, tokio::task::JoinError>;
 
 /// What the group hears of how a run ended: a fixed word for a failure, never
-/// what a model or a page said.
-fn state_of(ended: Ended, spent_all: bool, hold: &GuardHold) -> (RunState, Option<String>) {
+/// what a model or a page said. What was found is there only with the end `Done`.
+fn state_of(
+    ended: Ended,
+    spent_all: bool,
+    hold: &GuardHold,
+) -> (RunState, Option<Zeroizing<String>>) {
     let failed = |word: &str| (RunState::Failed(word.into()), None);
     // What stopped it counts, whatever it made of that.
     if let Some(why) = *lock(&hold.why) {
         return (RunState::Stopped(why), None);
     }
     match ended {
-        Ok(Ok(RemoteEnd::Finished { result_sha256 })) => (RunState::Done, Some(result_sha256)),
+        Ok(Ok(RemoteEnd::Finished { text })) => (RunState::Done, Some(text)),
         Ok(Ok(RemoteEnd::Spent)) => (RunState::Stopped(Stop::Spent), None),
         Ok(Ok(RemoteEnd::Stopped)) => (RunState::Stopped(hold.stopped_by()), None),
         Ok(Ok(RemoteEnd::ModelFailed)) => failed("model"),
@@ -540,6 +604,14 @@ impl RunHost for Host {
             remote.stop();
         }
     }
+
+    fn heard(&self, run: &RunKey) {
+        let mut table = lock(&self.table);
+        if table.unheard.remove(run) {
+            table.changes += 1;
+            self.stay_awake(&mut table);
+        }
+    }
 }
 
 /// Tells macOS that ro works, so that it does not slow down a hidden ro. The Mac
@@ -589,6 +661,20 @@ pub(super) fn shared(switch: &Arc<Switch>, clock: Arc<RunClock>) -> Arc<Host> {
         let _ = host.lead.set(lead.clone());
     }
     Arc::clone(host)
+}
+
+/// Sync was turned on or off: an end that is owed holds ro awake only while on.
+pub(super) fn sync_changed() {
+    if let Some(host) = HOST.get() {
+        host.sync_changed();
+    }
+}
+
+/// Reads anew who does not know yet how their work ended.
+pub(super) fn look_who_waits(runs: &Runs) {
+    if let Some(host) = HOST.get() {
+        host.look_who_waits(|| runs.owed());
+    }
 }
 
 /// The Mac woke: the watch looks now. It waits for nothing.

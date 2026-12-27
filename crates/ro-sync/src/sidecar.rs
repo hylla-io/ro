@@ -229,7 +229,8 @@ const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 
 /// The tables of agent work for another computer (`crate::household::runs`),
 /// added to version 4 files as they are, as the household tables were. None
-/// holds the text of a request.
+/// holds the text of a request. Two hold the text of results, each until the
+/// other side needs it no more.
 ///
 /// - `runs_taken`: what this computer keeps of each attempt others asked it
 ///   for ([`hushall::remote::Row`], as JSON).
@@ -243,6 +244,11 @@ const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 /// - `runs_scratch`: the works this computer's application made for attempts
 ///   others asked for, by id, each with its profile. One that is still here when
 ///   the program starts was left by a crash, and goes.
+/// - `runs_results`: the text of the result of an attempt others asked for,
+///   from the commit that notes it as done until its asker has it.
+/// - `runs_got`: what became of the result of an attempt asked of another
+///   computer (`here`, `gone`, `damaged`, `none` or `let_go`), its text while
+///   it is here, and whether that computer took in that this one knows.
 const RUNS_SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS runs_taken (
         asker TEXT NOT NULL,
@@ -270,9 +276,31 @@ const RUNS_SCHEMA: &str = "
         work TEXT PRIMARY KEY,
         profile TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS runs_results (
+        asker TEXT NOT NULL,
+        run TEXT NOT NULL,
+        attempt INTEGER NOT NULL,
+        text BLOB NOT NULL,
+        PRIMARY KEY (asker, run, attempt)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS runs_got (
+        run TEXT NOT NULL,
+        attempt INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        text BLOB,
+        told INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (run, attempt)
+    ) STRICT;
 ";
 /// The tables [`RUNS_SCHEMA`] makes.
-const RUNS_TABLES: [&str; 4] = ["runs_taken", "run_caps", "runs_asked", "runs_scratch"];
+const RUNS_TABLES: [&str; 6] = [
+    "runs_taken",
+    "run_caps",
+    "runs_asked",
+    "runs_scratch",
+    "runs_results",
+    "runs_got",
+];
 
 /// Bytes of what a joined computer was last known to keep
 /// ([`Sidecar::keep_household_peer`]): as much as one may say of itself.
@@ -604,6 +632,9 @@ impl Sidecar {
 
     fn init(conn: Connection, gate: Arc<RwLock<()>>) -> Result<Self, SidecarError> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        // What is deleted is overwritten in the file: secrets of links, and the
+        // results of runs.
+        conn.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version > SCHEMA_VERSION {
             return Err(SidecarError::Newer);
@@ -660,7 +691,8 @@ impl Sidecar {
             transaction.commit()?;
         }
         let present: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (?1, ?2, ?3, ?4)",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'
+                 AND name IN (?1, ?2, ?3, ?4, ?5, ?6)",
             RUNS_TABLES,
             |row| row.get(0),
         )?;
@@ -3400,26 +3432,31 @@ mod tests {
 
     #[test]
     fn a_file_from_before_gets_the_run_tables_and_keeps_its_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let member = {
+        // As the build before runs left it, and the one before results.
+        for since in [0, 4] {
+            let dir = tempfile::tempdir().unwrap();
+            let member = {
+                let sidecar = Sidecar::open(dir.path()).unwrap();
+                for table in &RUNS_TABLES[since..] {
+                    sidecar.run_sql(&format!("DROP TABLE {table}"));
+                }
+                if since > 0 {
+                    sidecar.run_sql("INSERT INTO run_caps VALUES ('my-air', 7)");
+                }
+                sidecar.member_id().unwrap()
+            };
             let sidecar = Sidecar::open(dir.path()).unwrap();
-            // As the build before runs left it.
-            sidecar.run_sql(
-                "DROP TABLE runs_taken; DROP TABLE run_caps; DROP TABLE runs_asked;
-                 DROP TABLE runs_scratch;",
-            );
-            sidecar.member_id().unwrap()
-        };
-        let sidecar = Sidecar::open(dir.path()).unwrap();
-        let version: i64 = sidecar
-            .conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(version, SCHEMA_VERSION, "an older build still opens it");
-        for table in RUNS_TABLES {
-            assert_eq!(sidecar.rows(table), 0, "{table}");
+            let version: i64 = sidecar
+                .conn
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, SCHEMA_VERSION, "an older build still opens it");
+            for table in RUNS_TABLES {
+                let kept = i64::from(since > 0 && table == "run_caps");
+                assert_eq!(sidecar.rows(table), kept, "{table}");
+            }
+            assert_eq!(sidecar.member_id().unwrap(), member);
         }
-        assert_eq!(sidecar.member_id().unwrap(), member);
     }
 
     /// A file a build from before ids were keys wrote holds the old

@@ -272,6 +272,14 @@ pub struct Row {
     /// The runner's person let it go from the asker's cap ([`clear`]).
     #[serde(default)]
     pub cleared: bool,
+    /// The stamp of the last [`Ask::Read`] or [`Ask::Got`] that was answered.
+    /// None with this stamp or an earlier one is answered again.
+    #[serde(default)]
+    pub read_ms: u64,
+    /// The asker said that it knows the end and has the result
+    /// ([`Ask::Got`]).
+    #[serde(default)]
+    pub heard: bool,
 }
 
 impl Row {
@@ -289,6 +297,8 @@ impl Row {
             state: self.state.clone().cut(),
             spent_micro_usd: self.cost(),
             result_sha256: self.result_sha256.clone(),
+            result_gone: self.heard && self.result_sha256.is_some(),
+            heard: self.heard,
         }
     }
 
@@ -750,6 +760,13 @@ pub enum Answer {
     /// Stop this attempt, which runs here, and say where it is. Its hold
     /// knows already: this is for a step that can be cut short.
     Stop(Row),
+    /// Say where this attempt is, which is done, and give the text of its result
+    /// beside that. An application that has the text no more says so
+    /// ([`Ran::result_gone`]).
+    Give(Row),
+    /// The asker knows how this attempt ended, and has its result: say so, and
+    /// let the text of it go. It is on disk already ([`Row::heard`]).
+    Heard(Row),
     /// Refuse the call with no reason: the ask is not the caller's word to
     /// this computer, or nothing can be said that the asker could rely on.
     Silent,
@@ -789,6 +806,9 @@ enum Decision {
     Say(Answer),
     /// Answer this, and keep this row first.
     Note(Answer, Row),
+    /// Answer this, and keep this row first, which there is already: without
+    /// it there is no answer.
+    Mark(Answer, Row),
 }
 
 /// An ask that is its caller's word to this computer.
@@ -820,6 +840,8 @@ impl Asking<'_> {
             result_sha256: None,
             at_ms,
             cleared: false,
+            read_ms: 0,
+            heard: false,
         }
     }
 
@@ -877,10 +899,10 @@ impl Asking<'_> {
                     _ => note(gone()),
                 };
             }
-            Some(Ask::Read { .. }) => {
+            Some(ask @ (Ask::Read { .. } | Ask::Got { .. })) => {
                 return match known {
                     _ if far => Decision::Say(Answer::Silent),
-                    Some(known) => tell(known),
+                    Some(known) => self.once(here, ask, known),
                     // Its start may still come.
                     None if desk.token(self.at).is_some() => Decision::Say(Answer::Silent),
                     // It did not start, and cannot any more.
@@ -931,6 +953,35 @@ impl Asking<'_> {
             _ if self.record.value["op"] == "prepare" => note(refused(RunRefused::BadRequest)),
             _ => note(never(RunRefused::BadRequest)),
         }
+    }
+
+    /// About a read, or a word that the end was heard, of the attempt `known`.
+    /// Each is good once: whoever caught it and sends it again gets no answer.
+    /// So its stamp is within [`MAX_AHEAD_MS`] of the time here and later than
+    /// the last one, and is kept before the answer is given.
+    fn once(&self, here: &Here<'_>, ask: &Ask, known: &Row) -> Decision {
+        let stamp_ms = self.record.at.wall_ms;
+        if here.now_ms.abs_diff(stamp_ms) > MAX_AHEAD_MS || stamp_ms <= known.read_ms {
+            return Decision::Say(Answer::Silent);
+        }
+        let mut row = Row {
+            read_ms: stamp_ms,
+            ..known.clone()
+        };
+        let answer = match ask {
+            Ask::Got { .. } if !row.state.is_over() => return Decision::Say(Answer::Silent),
+            Ask::Got { .. } => {
+                row.heard = true;
+                Answer::Heard(row.clone())
+            }
+            Ask::Read { result: true, .. }
+                if row.state == RunState::Done && row.result_sha256.is_some() && !row.heard =>
+            {
+                Answer::Give(row.clone())
+            }
+            _ => Answer::Tell(row.clone()),
+        };
+        Decision::Mark(answer, row)
     }
 
     /// About a question for a token of an attempt nothing is known of. An
@@ -1096,6 +1147,11 @@ pub fn take<L: Ledger>(
     let decision = asking.decide(desk, here, &now, &draft.rows);
     let room = match &decision {
         Decision::Note(_, row) | Decision::Take(_, row) => draft.add(row),
+        // In its own place: a new row could push out another.
+        Decision::Mark(_, row) => {
+            draft.keep(row.clone());
+            true
+        }
         Decision::Give(_) | Decision::Say(_) => false,
     };
     // Nothing is given, started or said before this is on disk, and the desk
@@ -1104,7 +1160,7 @@ pub fn take<L: Ledger>(
     desk.settled();
     let answer = match decision {
         // Without a place for a note the word still holds: its token goes.
-        Decision::Say(answer) | Decision::Note(answer, _) => answer,
+        Decision::Say(answer) | Decision::Note(answer, _) | Decision::Mark(answer, _) => answer,
         Decision::Give(body_sha256) => {
             let ready = desk.give(&now, at, body_sha256, here.terms);
             return Ok(ready.map_or(Answer::Silent, Answer::Ready));
@@ -1128,6 +1184,8 @@ pub fn take<L: Ledger>(
     let decided = match &answer {
         Answer::Start(_) => true,
         Answer::Tell(row) => row.attempt == attempt && row.state.is_over(),
+        // Over long ago, and so its token is.
+        Answer::Give(_) | Answer::Heard(_) => false,
         Answer::Ready(_) | Answer::Stop(_) | Answer::Silent => false,
     };
     if decided {
@@ -1443,6 +1501,74 @@ fn word_of(
     (mine && household.is_member(runner)).then_some(record.value)
 }
 
+/// The signed word of `runner` to `me` about the attempt `attempt` of `run`,
+/// however late it comes. None when `record` is no such word.
+pub fn word_on(
+    household: &Household,
+    me: &DeviceId,
+    (runner, run, attempt): (&DeviceId, &RunId, u32),
+    record: &Record,
+) -> Option<Ran> {
+    let value = word_of(household, me, runner, run, record)?;
+    let ran: Ran = serde_json::from_value(value).ok()?;
+    (ran.attempt == attempt).then_some(ran)
+}
+
+/// What an answer to a read for a result brings ([`result_word`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ResultWord<'a> {
+    /// The text the runner signed the hash of.
+    Text(&'a str),
+    /// The runner's signed word that it has the text no more.
+    Gone,
+    /// The runner's word, with no text or another one than it signed.
+    Bad,
+}
+
+/// Without the text.
+impl std::fmt::Debug for ResultWord<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Text(_) => "Text(..)",
+            Self::Gone => "Gone",
+            Self::Bad => "Bad",
+        })
+    }
+}
+
+/// Reads `record` and the `text` that came beside it: the answer of a runner
+/// to a read for the result of an attempt that is done, as it `said` before.
+/// None when `record` is not that computer's word on the attempt.
+pub fn result_word<'a>(
+    household: &Household,
+    me: &DeviceId,
+    at: (&DeviceId, &RunId, u32),
+    said: &Ran,
+    record: &Record,
+    text: Option<&'a [u8]>,
+) -> Option<ResultWord<'a>> {
+    let ran = word_on(household, me, at, record)?;
+    if ran.state == RunState::NotKnown {
+        return Some(ResultWord::Gone);
+    }
+    let same = ran.state == RunState::Done
+        && said.state == RunState::Done
+        && ran.result_sha256.is_some()
+        && ran.result_sha256 == said.result_sha256;
+    if !same {
+        return Some(ResultWord::Bad);
+    }
+    let text = match text {
+        None if ran.result_gone => return Some(ResultWord::Gone),
+        None => return Some(ResultWord::Bad),
+        Some(text) => text,
+    };
+    let whole = text.len() <= MAX_RESULT_BYTES
+        && Some(body_hash(text).as_str()) == said.result_sha256.as_deref();
+    let text = whole.then(|| std::str::from_utf8(text).ok()).flatten();
+    Some(text.map_or(ResultWord::Bad, ResultWord::Text))
+}
+
 /// An attempt as the device that asked for it follows it.
 #[derive(Clone, Debug)]
 pub struct Asked {
@@ -1515,12 +1641,23 @@ impl Asked {
 
     /// Takes in what a runner said. It counts when it is the signed word of
     /// the computer this attempt went to, which still belongs, to `me`, of
-    /// this very attempt, and later than what was heard before. Once over,
+    /// this very attempt, and later than what was heard before. That the
+    /// runner knows nothing of it any more ([`RunState::NotKnown`]) has no
+    /// later number: it counts also without one, but only once the longest the
+    /// attempt can last has passed ([`Asked::may_start_again`]). Once over,
     /// it stays over. Returns what it said when it counted.
-    pub fn take(&mut self, household: &Household, me: &DeviceId, record: &Record) -> Option<Ran> {
+    pub fn take(
+        &mut self,
+        clock: &dyn Clock,
+        household: &Household,
+        me: &DeviceId,
+        record: &Record,
+    ) -> Option<Ran> {
         let value = word_of(household, me, &self.runner, &self.run, record)?;
         let ran: Ran = serde_json::from_value(value).ok()?;
-        let counts = ran.attempt == self.attempt && ran.seq > self.seq && !self.is_over();
+        let forgotten = ran.state == RunState::NotKnown && self.may_start_again(clock).is_ok();
+        let counts =
+            ran.attempt == self.attempt && (ran.seq > self.seq || forgotten) && !self.is_over();
         if !counts {
             return None;
         }

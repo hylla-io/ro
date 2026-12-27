@@ -155,11 +155,27 @@ pub enum Ask {
         /// The attempt.
         attempt: u32,
     },
-    /// Say where an attempt is.
+    /// Say where an attempt is. Each is good for one answer: the runner answers
+    /// none that is not signed later than the last one it answered.
     Read {
         /// The attempt.
         attempt: u32,
+        /// Give the text of its result too, which travels beside the answer.
+        #[serde(default, skip_serializing_if = "is_false")]
+        result: bool,
     },
+    /// The asker knows how the attempt ended, and has its result on disk when
+    /// there is one, or needs it no more: the runner may let its own copy go.
+    Got {
+        /// The attempt.
+        attempt: u32,
+    },
+}
+
+/// Whether a word that is left out when it says nothing may be left out.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde hands over a reference.
+fn is_false(word: &bool) -> bool {
+    !*word
 }
 
 /// Why an attempt stopped before its end.
@@ -263,6 +279,12 @@ pub struct Ran {
     /// The SHA-256 of its result, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_sha256: Option<String>,
+    /// The runner has the text of that result no more.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub result_gone: bool,
+    /// The runner took in the asker's [`Ask::Got`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub heard: bool,
 }
 
 #[cfg(test)]
@@ -270,7 +292,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn run_messages_keep_their_words_on_the_wire() {
+    fn old_run_messages_keep_their_bytes() {
         let times = Times {
             fresh_ms: 7,
             run_end_ms: 8,
@@ -304,7 +326,21 @@ mod tests {
                 r#"{"op":"start","v":1,"attempt":2,"thing":{"kind":"room.agent","id":"work"},"kind":"chat","body_sha256":"ab","limits":{"micro_usd":5,"end_ms":6},"token":"t","times":{"fresh_ms":7,"run_end_ms":8,"longest_step_ms":9}}"#,
             ),
             (Ask::Stop { attempt: 1 }, r#"{"op":"stop","attempt":1}"#),
-            (Ask::Read { attempt: 1 }, r#"{"op":"read","attempt":1}"#),
+            (
+                Ask::Read {
+                    attempt: 1,
+                    result: false,
+                },
+                r#"{"op":"read","attempt":1}"#,
+            ),
+            (
+                Ask::Read {
+                    attempt: 1,
+                    result: true,
+                },
+                r#"{"op":"read","attempt":1,"result":true}"#,
+            ),
+            (Ask::Got { attempt: 1 }, r#"{"op":"got","attempt":1}"#),
         ];
         for (ask, text) in asks {
             assert_eq!(serde_json::to_string(&ask).unwrap(), text);
@@ -326,10 +362,21 @@ mod tests {
             state: RunState::Done,
             spent_micro_usd: 7,
             result_sha256: None,
+            result_gone: false,
+            heard: false,
         };
         let text = r#"{"attempt":1,"seq":2,"state":"done","spent_micro_usd":7}"#;
         assert_eq!(serde_json::to_string(&ran).unwrap(), text);
         assert_eq!(serde_json::from_str::<Ran>(text).unwrap(), ran);
+        let gone = Ran {
+            result_sha256: Some("ab".into()),
+            result_gone: true,
+            heard: true,
+            ..ran.clone()
+        };
+        let said = r#"{"attempt":1,"seq":2,"state":"done","spent_micro_usd":7,"result_sha256":"ab","result_gone":true,"heard":true}"#;
+        assert_eq!(serde_json::to_string(&gone).unwrap(), said);
+        assert_eq!(serde_json::from_str::<Ran>(said).unwrap(), gone);
         assert!(serde_json::from_str::<Ready>(text).is_err(), "no token");
         // A later build may say more.
         let more = r#"{"attempt":1,"seq":2,"state":"done","spent_micro_usd":7,"new":1}"#;

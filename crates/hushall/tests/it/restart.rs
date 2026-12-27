@@ -273,6 +273,7 @@ fn run(seed: u64) -> (Trouble, u64, Told) {
                     on,
                     &run::Ask::Read {
                         attempt: asked.attempt(),
+                        result: false,
                     },
                 );
                 let clock = &clocks[on];
@@ -281,7 +282,7 @@ fn run(seed: u64) -> (Trouble, u64, Told) {
                     panic!("seed {seed}: {on} says nothing");
                 };
                 let ran = answers(&h, on, &run_id, &row.ran(), clock.wall_ms());
-                asked.take(&h, &iphone, &ran);
+                asked.take(phone, &h, &iphone, &ran);
             }
             // A run that took all its time is not started again.
             if asked.state() == Some(&RunState::Stopped(Stop::OutOfTime)) {

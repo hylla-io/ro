@@ -280,10 +280,7 @@ async fn a_remote_run_is_offered_only_listed_tools() {
     let mut bench = Bench::new("Hetzner cloud prices").await;
     let run = remote(&Arc::default());
     let end = bench.run(client.clone(), &run, no_page).await;
-    let RemoteEnd::Finished { result_sha256 } = end else {
-        panic!("{end:?}")
-    };
-    assert_eq!(result_sha256.len(), 64);
+    assert!(matches!(end, RemoteEnd::Finished { .. }), "{end:?}");
     let mut offered = client.tools.lock().unwrap()[0].clone();
     offered.sort_unstable();
     assert_eq!(
@@ -549,6 +546,66 @@ async fn a_remote_run_names_no_site_in_the_log() {
     let lines = LINES.lock().unwrap();
     assert!(lines.contains("the sink is there"));
     assert!(!lines.contains("canary-7f3a"), "a site was logged");
+}
+
+#[tokio::test]
+async fn the_result_text_is_the_answer_with_its_sources() {
+    fn turns(turn: usize, seen: &str) -> Vec<WorkModelPart> {
+        match turn {
+            0 => vec![call("s", "web_search", json!({"query": "hetzner cloud"}))],
+            1 => vec![call(
+                "f",
+                "web_fetch",
+                json!({"url": "https://www.hetzner.com/cloud/prices"}),
+            )],
+            2 => {
+                let keys: Vec<&str> = seen
+                    .match_indices("[s")
+                    .map(|(at, _)| seen[at + 1..].split([']', ',']).next().unwrap())
+                    .collect();
+                vec![
+                    call(
+                        "a",
+                        "create",
+                        json!({"kind": "list", "title": "Plans",
+                        "sources": [keys.last().unwrap()],
+                        "data": {"style": "reading", "items": [{"title": "CX22", "detail": "3.79 EUR a month"}]}}),
+                    ),
+                    call(
+                        "r",
+                        "create",
+                        json!({"kind": "reply", "title": "Cheapest", "sources": [keys[0]],
+                        "data": {"headline": "CX22 is the cheapest",
+                            "text": "It costs 3.79 EUR a month."}}),
+                    ),
+                ]
+            }
+            _ => vec![call(
+                "d",
+                "finish",
+                json!({"say": "Done.", "title": "Plans"}),
+            )],
+        }
+    }
+    let mut bench = Bench::new("Hetzner cloud prices").await;
+    let run = remote(&Arc::default());
+    let end = bench
+        .run(Arc::new(Turns(turns)), &run, |request| {
+            results_page(&request)
+                .unwrap_or_else(|| notes(request, "canary: CX22 costs 3.79 EUR a month"))
+        })
+        .await;
+    // What the page gave is no part of it, only where it stands.
+    assert!(!format!("{end:?}").contains("CX22"), "nothing is printed");
+    let RemoteEnd::Finished { text } = end else {
+        panic!("{end:?}")
+    };
+    assert_eq!(
+        text.as_str(),
+        "Plans\nCX22\n3.79 EUR a month\n\n\
+         Cheapest\nCX22 is the cheapest\nIt costs 3.79 EUR a month.\n\n\
+         https://www.hetzner.com/cloud/prices\nhttps://www.hetzner.com/cloud"
+    );
 }
 
 /// A model that never answers.

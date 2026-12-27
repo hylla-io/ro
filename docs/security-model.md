@@ -2377,7 +2377,11 @@ an introduction), and a 401 comes before any state is touched.
   in the code anyone may have seen, is answered in its unproven place; when they are full that connection is closed unanswered.
   So two tailnet nodes, with an IPv4 and an IPv6 address each, hold at most 16 unproven
   places and no working slot. The two addresses of one node count apart: neither tells the
-  other, and only the Tailscale service knows the pair, which this listener does not ask. The listener refuses a body over 16 KiB before reading it, unless the request names a linked device on a route that carries
+  other, and only the Tailscale service knows the pair, which this listener does not ask.
+  Eight such nodes can fill the 64 places (four fill 32). For that case 4 more places are kept
+  for the addresses linked devices last proved themselves from since ro started, so such a device
+  still gets in, within the same 4 per address. A device not heard from since then, or one that
+  moved to a new address, waits until a place is free. The listener refuses a body over 16 KiB before reading it, unless the request names a linked device on a route that carries
   records or history (`/v1/sync`, `/v1/state`, `/v1/household`), which may send up to
   8 MiB with the usual per-read wait. A large body is read only when its head proves the
   device: current devices send `x-zs-head-sig`, an HMAC with the device secret over a

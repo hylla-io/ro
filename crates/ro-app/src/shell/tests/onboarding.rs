@@ -406,43 +406,34 @@ fn import_rejects_private_and_removed_destinations_without_retargeting() {
 
 #[test]
 fn all_queued_import_kinds_and_icons_keep_one_destination_after_focus_moves() {
-    use ro_core::bookmarks::{BookmarkReply, BookmarkRequest};
+    use crate::ImportWork;
+    use ro_core::bookmarks::ImportNode;
     use ro_core::ports::store::ImportedVisit;
-    let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(ro_store::SqliteStore::open(directory.path()).unwrap());
-    let mut shell = Shell::new(
-        Arc::new(FakeEngine::default()),
-        store.clone(),
-        Arc::new(FakeChrome),
-        Box::new(|_| {}),
-    );
-    shell.handle(Command::SetWindowSize(Size::new(1200.0, 800.0)));
+    let store = Arc::new(FakeStore::default());
+    let (mut shell, _engine, _screen) = setup_with(store.clone());
     shell.handle(Command::Bootstrap);
     let destination = shell.import_destination().unwrap();
     let other = add_inactive_named_profile(&mut shell, 89_400);
-    shell.persist();
-    assert!(store.flush_until(std::time::Instant::now() + std::time::Duration::from_secs(30)));
     let queue = crate::store_reads::StoreReadQueue::new();
     shell.store_reads = Some(queue.clone());
+    let raster = vec![0x7f; ro_core::icon::RGBA32_BYTES];
     let work = [
-        crate::ImportWork::Bookmarks {
+        ImportWork::Bookmarks {
             folder: "Imported".into(),
-            nodes: vec![ro_core::bookmarks::ImportNode::Link {
+            nodes: vec![ImportNode::Link {
                 title: "Imported".into(),
                 url: "https://bookmark.example/".into(),
             }],
         },
-        crate::ImportWork::History(vec![ImportedVisit {
+        ImportWork::History(vec![ImportedVisit {
             url: "https://import.example/".into(),
             title: "Imported".into(),
             visited_at: 1,
             login_set: None,
         }]),
-        crate::ImportWork::Icons(vec![(
-            "https://import.example".into(),
-            vec![0x7f; ro_core::icon::RGBA32_BYTES],
-        )]),
+        ImportWork::Icons(vec![("https://import.example".into(), raster.clone())]),
     ];
+    let (send, receive) = std::sync::mpsc::channel();
     // Source reads may finish after focus changes between any pair of kinds.
     for (index, work) in work.into_iter().enumerate() {
         shell.windows.focused_mut().unwrap().profile = if index == 0 {
@@ -450,51 +441,43 @@ fn all_queued_import_kinds_and_icons_keep_one_destination_after_focus_moves() {
         } else {
             other
         };
+        let send = send.clone();
         shell.handle(Command::Import {
             destination,
             work: Box::new(work),
-            done: crate::ImportCompletion::new(|added| assert!(added.is_some())),
+            done: crate::ImportCompletion::new(move |added| send.send(added).unwrap()),
         });
     }
-    let (send, receive) = std::sync::mpsc::channel();
-    let worker_queue = queue.clone();
-    let worker_store: SharedStore = store.clone();
-    let worker = std::thread::spawn(move || {
-        crate::store_reads::run_for_test(worker_store, worker_queue, send)
-    });
-    let results: Vec<_> = (0..3)
-        .map(|_| {
-            receive
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap()
-        })
-        .collect();
-    queue.stop();
-    worker.join().unwrap();
+    let results = crate::store_reads::drain_surface_calls_for_test(store.clone(), &queue);
+    assert_eq!(results.len(), 3);
     for result in results {
         shell.handle(Command::StoreRead(result));
     }
+    assert_eq!(
+        receive.try_iter().collect::<Vec<_>>(),
+        [Some((1, false)); 3],
+        "every import is answered"
+    );
+    let imported = store.imported.lock().unwrap();
     assert!(
-        matches!(store.bookmarks(destination.profile, BookmarkRequest::All), BookmarkReply::Nodes(nodes) if !nodes.is_empty())
+        imported
+            .iter()
+            .all(|(profile, _)| *profile == destination.profile),
+        "nothing lands in the profile focused later: {imported:?}"
+    );
+    let [(_, ImportWork::Bookmarks { nodes, .. }), (_, ImportWork::History(visits)), (_, ImportWork::Icons(icons))] =
+        imported.as_slice()
+    else {
+        panic!("one import of each kind, in order: {imported:?}");
+    };
+    assert!(
+        matches!(nodes.as_slice(), [ImportNode::Link { url, .. }] if url == "https://bookmark.example/")
     );
     assert!(
-        matches!(store.bookmarks(other, BookmarkRequest::All), BookmarkReply::Nodes(nodes) if nodes.is_empty())
+        matches!(visits.as_slice(), [visit] if visit.url == "https://import.example/" && visit.visited_at == 1)
     );
     assert_eq!(
-        store
-            .history_page_checked(destination.profile, "", None, None, 10)
-            .unwrap()
-            .len(),
-        1
+        icons.as_slice(),
+        [("https://import.example".to_owned(), raster)]
     );
-    assert!(store
-        .history_page_checked(other, "", None, None, 10)
-        .unwrap()
-        .is_empty());
-    assert!(store
-        .favicon_raster_with_age(destination.profile, "https://import.example")
-        .is_some());
-    assert!(store
-        .favicon_raster_with_age(other, "https://import.example")
-        .is_none());
 }

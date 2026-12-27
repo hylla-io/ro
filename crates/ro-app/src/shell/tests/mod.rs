@@ -1344,6 +1344,8 @@ pub(crate) struct FakeStore {
     history: Vec<ro_core::ports::store::HistoryHit>,
     /// Saved pages `bookmarks` answers a search with, as (title, address).
     saved_pages: Vec<(&'static str, &'static str)>,
+    /// What each import wrote, with the profile it named, in order.
+    imported: Mutex<Vec<(ProfileId, crate::ImportWork)>>,
     history_delay_ms: std::sync::atomic::AtomicU64,
     history_started: std::sync::atomic::AtomicBool,
     visits: Mutex<Vec<String>>,
@@ -1980,14 +1982,46 @@ impl Store for FakeStore {
         }
         self.history.clone()
     }
+    fn import_history(
+        &self,
+        profile: ProfileId,
+        visits: Vec<ro_core::ports::store::ImportedVisit>,
+    ) -> Option<u32> {
+        let added = visits.len() as u32;
+        self.imported
+            .lock()
+            .unwrap()
+            .push((profile, crate::ImportWork::History(visits)));
+        Some(added)
+    }
+    fn import_favicons(&self, profile: ProfileId, icons: Vec<(String, Vec<u8>)>) -> Option<u32> {
+        let added = icons.len() as u32;
+        self.imported
+            .lock()
+            .unwrap()
+            .push((profile, crate::ImportWork::Icons(icons)));
+        Some(added)
+    }
     fn bookmarks(
         &self,
-        _profile: ProfileId,
+        profile: ProfileId,
         request: ro_core::bookmarks::BookmarkRequest,
     ) -> ro_core::bookmarks::BookmarkReply {
         use ro_core::bookmarks::{BookmarkNode, BookmarkReply, BookmarkRequest};
-        let BookmarkRequest::Search { query } = request else {
-            return BookmarkReply::Done;
+        let query = match request {
+            BookmarkRequest::Search { query } => query,
+            BookmarkRequest::Import { folder, nodes } => {
+                let added = nodes.len() as u32;
+                self.imported
+                    .lock()
+                    .unwrap()
+                    .push((profile, crate::ImportWork::Bookmarks { folder, nodes }));
+                return BookmarkReply::Imported {
+                    added,
+                    partial: false,
+                };
+            }
+            _ => return BookmarkReply::Done,
         };
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         BookmarkReply::Nodes(

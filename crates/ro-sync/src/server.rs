@@ -76,6 +76,11 @@ const LEAST_UNPROVEN: usize = 2 * MAX_UNPROVEN_PER_PEER;
 /// stay here lasts as long as its head takes to arrive, and it has at most
 /// [`MAX_CONNECTIONS_PER_PEER`] working connections, so four is plenty.
 const MAX_UNPROVEN_PER_PEER: usize = 4;
+/// Unproven places beside the pool, only for an address a linked device last
+/// proved itself from ([`Shared::heard`]): however many strangers fill the
+/// pool, such a device still gets in to prove itself again. One address's
+/// worth, for a head that proves its device leaves its place at once.
+const KEPT_FOR_PROVEN: usize = MAX_UNPROVEN_PER_PEER;
 /// Working connections: those whose head proved a linked device (or, from a
 /// device built before head signatures, came from where it last proved
 /// itself), or whose whole request then proved it. A device its person has
@@ -563,10 +568,22 @@ impl Shared {
             .is_some_and(|(at, when)| *at == peer && now.saturating_sub(*when) <= HEARD_FOR_SECS)
     }
 
+    /// Whether a device last proved itself from `peer`, however long ago
+    /// since this computer started. It earns only a place to prove itself in.
+    fn proved_from(&self, peer: IpAddr) -> bool {
+        lock(&self.heard).values().any(|(at, _)| *at == peer)
+    }
+
     /// Takes an unproven place for a new connection from `peer`; false
-    /// when none is free.
+    /// when none is free. The places past the pool are for an address a
+    /// device proved itself from ([`KEPT_FOR_PROVEN`]).
     fn admit(&self, peer: IpAddr) -> bool {
-        lock(&self.pools).enter(peer, self.max_unproven)
+        let kept = if self.proved_from(peer) {
+            KEPT_FOR_PROVEN
+        } else {
+            0
+        };
+        lock(&self.pools).enter(peer, self.max_unproven + kept)
     }
 
     /// Moves a connection from `peer` that proved linked `device` to a
@@ -2883,6 +2900,58 @@ mod tests {
         empty.leave(ip(9), Seat::Working("none".into()));
         empty.leave(ip(9), Seat::Unproven);
         assert_eq!((empty.unproven.held, empty.working.held), (0, 0));
+    }
+
+    /// Sixteen addresses fill the whole unproven pool, each at its own bound.
+    /// A new address waits until one lets go; the address a linked device
+    /// last proved itself from still gets in, and is answered, though no
+    /// further than its own bound.
+    #[test]
+    fn a_full_unproven_pool_still_lets_a_proven_devices_address_in() {
+        let fx = fixture();
+        let secret = fx.link.secret().to_vec();
+        let shared = Arc::new(Shared {
+            max_unproven: MAX_UNPROVEN,
+            ..Shared::new(Arc::clone(&fx.mac_store), fx.dir.clone(), None)
+        });
+        let now = auth::now_unix();
+        let home = "100.64.0.2";
+        let stranger = |n: usize| IpAddr::from([100, 64, 1, u8::try_from(n).unwrap()]);
+        let hello = |nonce: &str| {
+            let request = proven_hello(&fx.link, &secret, now, nonce);
+            let answer = dispatched_from(&shared, home, &request);
+            // The answer ends a moment before its slot is given back.
+            while lock(&shared.pools).working.held > 0 {
+                std::thread::yield_now();
+            }
+            answer
+        };
+        assert!(hello("p0").starts_with(b"HTTP/1.1 200"));
+        let addresses = MAX_UNPROVEN / MAX_UNPROVEN_PER_PEER;
+        for n in 0..addresses {
+            for _ in 0..MAX_UNPROVEN_PER_PEER {
+                assert!(shared.admit(stranger(n)), "{n}");
+            }
+            assert!(!shared.admit(stranger(n)), "{n} is at its bound");
+        }
+        assert!(!shared.admit(stranger(addresses)), "the pool is full");
+        for n in 1..4 {
+            let answer = hello(&format!("p{n}"));
+            assert!(answer.starts_with(b"HTTP/1.1 200"), "exchange {n}");
+        }
+        // The kept places end at one address's worth.
+        let home: IpAddr = home.parse().unwrap();
+        for _ in 0..KEPT_FOR_PROVEN {
+            assert!(shared.admit(home));
+        }
+        assert!(!shared.admit(home), "its own bound");
+        for _ in 0..KEPT_FOR_PROVEN {
+            shared.release(home, Seat::Unproven);
+        }
+        // One place let go is one place for a new address.
+        shared.release(stranger(0), Seat::Unproven);
+        assert!(shared.admit(stranger(addresses)));
+        assert!(!shared.admit(stranger(addresses)), "full again");
     }
 
     /// One device's key holds two working slots at most, from however many

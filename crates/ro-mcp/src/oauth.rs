@@ -368,7 +368,7 @@ const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Returning to 
 
 /// Reads a request head, however the browser splits it across writes, and
 /// returns the target path on its request line.
-async fn read_request_target(socket: &mut tokio::net::TcpStream) -> Option<String> {
+async fn read_request_target(socket: &mut (impl tokio::io::AsyncRead + Unpin)) -> Option<String> {
     let mut head = [0u8; 8192];
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut used = 0;
@@ -466,27 +466,34 @@ mod tests {
         );
     }
 
+    // Both tests watch the listener itself: it is closed when its last owner
+    // drops it. Binding its port again would prove less, for any program may
+    // take a free port first, and a child being started holds it a moment.
     #[tokio::test]
     async fn dropping_callback_wait_releases_the_port() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let wait =
-            tokio::spawn(async move { catch_redirect(&listener, address.port(), "xyz").await });
+        let listener = Arc::new(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        let port = listener.local_addr().unwrap().port();
+        let open = Arc::downgrade(&listener);
+        let wait = tokio::spawn(async move { catch_redirect(&listener, port, "xyz").await });
+        // This runtime has one thread: the task now waits for a connection.
+        tokio::task::yield_now().await;
+        assert!(open.upgrade().is_some(), "still waiting");
         wait.abort();
-        let _ = wait.await;
-        assert!(tokio::net::TcpListener::bind(address).await.is_ok());
+        assert!(wait.await.unwrap_err().is_cancelled());
+        assert!(open.upgrade().is_none(), "the listener is closed");
     }
 
     #[tokio::test]
     async fn callback_timeout_releases_the_port() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let listener = Arc::new(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        let port = listener.local_addr().unwrap().port();
+        let open = Arc::downgrade(&listener);
         assert!(tokio::time::timeout(Duration::from_millis(10), async move {
-            catch_redirect(&listener, address.port(), "xyz").await
+            catch_redirect(&listener, port, "xyz").await
         })
         .await
         .is_err());
-        assert!(tokio::net::TcpListener::bind(address).await.is_ok());
+        assert!(open.upgrade().is_none(), "the listener is closed");
     }
 
     #[test]
@@ -507,43 +514,24 @@ mod tests {
     #[tokio::test]
     async fn incomplete_and_overlong_request_lines_are_rejected() {
         for suffix in [String::new(), "a".repeat(8192) + " HTTP/1.1\r\n"] {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let mut client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
-                .await
-                .unwrap();
-            let (mut socket, _) = listener.accept().await.unwrap();
             let line = format!("GET /callback?state=xyz&code=abc{suffix}");
-            client.write_all(line.as_bytes()).await.unwrap();
-            client.shutdown().await.unwrap();
-            assert!(read_request_target(&mut socket).await.is_none());
+            assert!(read_request_target(&mut line.as_bytes()).await.is_none());
         }
     }
 
+    /// The request line can arrive in more than one TCP segment, cut anywhere.
     #[tokio::test]
-    async fn a_request_line_split_across_writes_is_still_caught() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let caught = tokio::spawn(async move { catch_redirect(&listener, port, "xyz").await });
-        let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", port))
-            .await
-            .unwrap();
-        // The request line can arrive in more than one TCP segment.
-        socket
-            .write_all(b"GET /callback?code=abc&sta")
-            .await
-            .unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        socket
-            .write_all(b"te=xyz HTTP/1.1\r\nhost: x\r\n\r\n")
-            .await
-            .unwrap();
-        let mut answer = String::new();
-        socket.read_to_string(&mut answer).await.unwrap();
-        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
-        assert_eq!(
-            caught.await.unwrap().unwrap(),
-            format!("http://127.0.0.1:{port}/callback?code=abc&state=xyz")
-        );
+    async fn a_request_line_split_across_reads_is_still_caught() {
+        let request = b"GET /callback?code=abc&state=xyz HTTP/1.1\r\nhost: x\r\n\r\n";
+        for at in 1..request.len() {
+            // A chain never joins its two halves in one read.
+            let mut split = (&request[..at]).chain(&request[at..]);
+            assert_eq!(
+                read_request_target(&mut split).await.as_deref(),
+                Some("/callback?code=abc&state=xyz"),
+                "cut at {at}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -4881,6 +4881,58 @@ fn imported_history_keeps_its_times_and_is_not_added_twice() {
 }
 
 #[test]
+fn an_import_of_each_kind_lands_only_in_the_profile_it_names() {
+    use ro_core::bookmarks::{BookmarkReply, BookmarkRequest, ImportNode};
+    use ro_core::ports::store::ImportedVisit;
+    let mut hub = Hub::in_memory().unwrap();
+    hub.save(&two_profile_sample()).unwrap();
+    let (named, other) = (ProfileId::from(1), ProfileId::from(3));
+    assert_eq!(
+        hub.bookmarks(
+            named,
+            BookmarkRequest::Import {
+                folder: "Imported".into(),
+                nodes: vec![ImportNode::Link {
+                    title: "Imported".into(),
+                    url: "https://bookmark.example/".into(),
+                }],
+            },
+        ),
+        BookmarkReply::Imported {
+            added: 1,
+            partial: false
+        }
+    );
+    let visit = ImportedVisit {
+        url: "https://import.example/".into(),
+        title: "Imported".into(),
+        visited_at: 1,
+        login_set: None,
+    };
+    assert_eq!(hub.import_history(named, &[visit]), Some(1));
+    let origin = "https://import.example";
+    assert_eq!(
+        hub.import_favicons(named, &[(origin.into(), rgba())]),
+        Some(1)
+    );
+    for (profile, holds) in [(named, true), (other, false)] {
+        let BookmarkReply::Nodes(nodes) = hub.bookmarks(profile, BookmarkRequest::All) else {
+            panic!("bookmarks of {profile}");
+        };
+        assert_eq!(!nodes.is_empty(), holds, "bookmarks of {profile}");
+        let visits = hub
+            .history_page_checked(profile, "", None, None, 10)
+            .unwrap();
+        assert_eq!(visits.len(), usize::from(holds), "history of {profile}");
+        assert_eq!(
+            hub.favicon_raster_with_age(profile, origin).is_some(),
+            holds,
+            "icon of {profile}"
+        );
+    }
+}
+
+#[test]
 fn checked_history_pages_distinguish_queue_refusal_timeout_and_storage_errors_from_eof() {
     let profile = ProfileId::from(1);
     let (tx, _rx) = mpsc::sync_channel(0);

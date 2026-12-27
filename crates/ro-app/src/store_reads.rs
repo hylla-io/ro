@@ -786,6 +786,26 @@ pub(crate) fn run_for_test(
     run_with(store, queue, move |result| sink.send(result).is_ok());
 }
 
+/// The same loop on the caller's own thread, until every queued surface call
+/// is answered: no thread to schedule and no clock to wait on.
+#[cfg(test)]
+pub(crate) fn drain_surface_calls_for_test(
+    store: SharedStore,
+    queue: &StoreReadQueue,
+) -> Vec<StoreReadResult> {
+    let mut results = Vec::new();
+    if queue.pending_surface_calls_for_test() > 0 {
+        run_with(store, queue.clone(), |result| {
+            results.push(result);
+            if queue.pending_surface_calls_for_test() == 0 {
+                queue.stop();
+            }
+            true
+        });
+    }
+    results
+}
+
 /// Candidates handed to ranking. Larger than what is shown, so recorded
 /// searches and already-open tabs can be filtered out without leaving the
 /// history section short.

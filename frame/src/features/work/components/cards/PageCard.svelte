@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { untrack } from "svelte";
   import CardFrame from "./CardFrame.svelte";
   import HostGlyph from "./HostGlyph.svelte";
@@ -52,7 +53,7 @@
 
 <CardFrame id={item.id} {selected} unavailable={item.unavailable} plain>
   <div class="page">
-    <div class="frame" class:tab>
+    <div class={["frame", { tab }]}>
       {#if tab}
         <span class="shown">
           <span class="caption">{item.status}</span>
@@ -61,7 +62,11 @@
       {:else if frame && !failed}
         <canvas
           aria-label={item.title}
-          use:thumbnail={{ url: frame, width: 360, onmissing: () => (failedFrame = frame) }}
+          {@attach fromAction(thumbnail, () => ({
+            url: frame,
+            width: 360,
+            onmissing: () => (failedFrame = frame),
+          }))}
         ></canvas>
       {:else}
         <span class="placeholder" aria-hidden="true">

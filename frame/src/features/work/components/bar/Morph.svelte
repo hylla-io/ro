@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { untrack, type Snippet } from "svelte";
   import { cubicOut } from "svelte/easing";
 
@@ -63,7 +64,9 @@
   data-settled={settled ? "" : undefined}
   style:block-size={height === undefined ? undefined : `${height}px`}
 >
-  {#key view}<div class="view" use:measure in:enter out:leave>{@render children()}</div>{/key}
+  {#key view}<div class="view" {@attach fromAction(measure)} in:enter out:leave>
+      {@render children()}
+    </div>{/key}
 </div>
 
 <style>

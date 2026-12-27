@@ -44,7 +44,7 @@
 
 {#if current}
   {#key current.id}
-    <div class="notice" class:leaving role="status">
+    <div class={["notice", { leaving }]} role="status">
       <span class="glyph" aria-hidden="true"><Icon icon={GLYPHS[current.kind]} size={15} /></span>
       <span class="text"><LiveText text={current.text} /></span>
     </div>

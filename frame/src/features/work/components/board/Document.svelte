@@ -30,7 +30,7 @@
   const note = $derived(actions?.note(block.id));
 </script>
 
-<div class="document nowheel" class:open>
+<div class={["document nowheel", { open }]}>
   {#if !open}<DocumentView card document={content.formatted} paragraphs={content.paragraphs} />
   {:else if content.formatted}<DocumentView document={content.formatted} onlink={actions?.page} />
   {:else}

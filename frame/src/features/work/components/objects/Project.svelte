@@ -57,7 +57,7 @@
   <h4>{m.work_project_structure()}</h4>
   <ul class="tree">
     {#each shown as row, index (index)}<li
-        class:folder={"folder" in row && row.folder}
+        class={{ folder: "folder" in row && row.folder }}
         style:padding-inline-start={`${row.depth * 18}px`}
       >
         {#if "more" in row}<span class="count rest">
@@ -104,7 +104,7 @@
           </li>{/each}
       </ul>{/if}
 
-    <div class="body" class:single={!object.scripts.length || !rows.length}>
+    <div class={["body", { single: !object.scripts.length || !rows.length }]}>
       {#if rows.length}<div class="column">{@render tree()}</div>{/if}
       {#if object.scripts.length}<div class="column">{@render scripts()}</div>{/if}
     </div>

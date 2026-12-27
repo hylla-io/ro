@@ -206,8 +206,7 @@
   </div>
   <div
     bind:this={well}
-    class="well"
-    class:presented
+    class={["well", { presented }]}
     role="group"
     aria-label={m.work_human_region()}
   >

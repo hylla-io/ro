@@ -30,8 +30,7 @@
 </script>
 
 <div
-  class="dial"
-  class:rest={tone === "rest"}
+  class={["dial", { rest: tone === "rest" }]}
   style:inline-size={`${size}px`}
   style:block-size={`${size}px`}
   role={label ? "progressbar" : undefined}

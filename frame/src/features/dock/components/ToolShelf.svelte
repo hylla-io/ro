@@ -165,10 +165,12 @@
         </div>{/if}
     </div>
     {#each groups as group, at (at)}
-      {@const before = groups.slice(0, at).reduce((sum, earlier) => sum + earlier.length, 0)}
+      {const before = $derived(
+        groups.slice(0, at).reduce((sum, earlier) => sum + earlier.length, 0),
+      )}
       <div class="shelf-rule" role="separator"></div>
       {#each group as kind, index (kind)}
-        {@const view = toolPresentation(kind)}
+        {const view = $derived(toolPresentation(kind))}
         {@render row(
           view.icon,
           view.label(),

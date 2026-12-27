@@ -63,7 +63,7 @@
     aria-label={copy.addressButton(host)}
     onclick={() => (tab ? app.open("search") : app.startNewTab())}
   >
-    <span class:placeholder={!host}>{host || copy.addressPlaceholder}</span>
+    <span class={{ placeholder: !host }}>{host || copy.addressPlaceholder}</span>
   </button>
   <SplitExit {app} refocus={() => address} />
   <DevicesButton {app} />

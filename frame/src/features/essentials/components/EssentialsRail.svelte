@@ -66,7 +66,7 @@
   hidden={entries.length === 0 && tabDrag.draggedId() === null}
 >
   {#each entries as tab (tab.id)}
-    {@const active = tab.id === tabs.activeId()}
+    {const active = $derived(tab.id === tabs.activeId())}
     <li
       data-motion-key={`tab:${tab.id}`}
       data-ro-tab-id={tab.id}
@@ -121,7 +121,9 @@
   {#if entries.length === 0}<li class="rail-slot" aria-hidden="true"></li>{/if}
 </ul>
 
-{#if drag.ghost}{@const held = tabs.tabs().find((tab) => tab.id === drag.ghost?.id)}<DragMark
+{#if drag.ghost}{const held = $derived(
+    tabs.tabs().find((tab) => tab.id === drag.ghost?.id),
+  )}<DragMark
     x={drag.ghost.x}
     y={drag.ghost.y}
     image={favicons.image(held?.icon)}

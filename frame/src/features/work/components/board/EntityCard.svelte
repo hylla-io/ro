@@ -56,7 +56,7 @@
   let face = $state<HTMLButtonElement>();
 </script>
 
-<div class="entity" class:wide class:chosen={entity.chosen} class:marked={!picture || failed}>
+<div class={["entity", { wide, chosen: entity.chosen, marked: !picture || failed }]}>
   <button
     bind:this={face}
     type="button"
@@ -99,8 +99,7 @@
   </button>
   {#if actions}<button
       type="button"
-      class="choose nodrag nopan"
-      class:on={entity.chosen}
+      class={["choose nodrag nopan", { on: entity.chosen }]}
       aria-pressed={!!entity.chosen}
       title={entity.chosen ? m.work_env_unchoose() : m.work_env_choose()}
       aria-label={entity.chosen ? m.work_env_unchoose() : m.work_env_choose()}

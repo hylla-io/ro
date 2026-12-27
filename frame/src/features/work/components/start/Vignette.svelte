@@ -147,7 +147,7 @@
       <rect class="t2" {x} y="17" width={w} height="4" rx="2" />
     {/each}
     {#each [0, 1, 2, 3] as row (row)}
-      {@const y = 32 + row * 14}
+      {const y = $derived(32 + row * 14)}
       <path class="ln" d="M22 {y - 3.5} H178" />
       <circle class={row === 0 ? "hue" : "t1"} cx="28" cy={y + 4} r="4.5" />
       <rect class="t1" x="38" y={y + 2} width={[36, 44, 30, 40][row]} height="4" rx="2" />
@@ -212,7 +212,7 @@
   {:else if shape === "weeks"}
     <path class="ln" d="M28 20 H172" />
     {#each [0, 1, 2, 3, 4, 5] as week (week)}
-      {@const x = 16 + week * 29}
+      {const x = $derived(16 + week * 29)}
       <circle class={week < 2 ? "hue" : "ring"} cx={x + 12} cy="20" r="4" />
       {#each [0, 1, 2] as block (block)}
         <rect
@@ -253,7 +253,7 @@
     <rect class="plate" x="14" y="10" width="172" height="80" rx="8" />
     <rect class="mark" x="18" y="32" width="164" height="19" rx="5" />
     {#each [0, 1, 2, 3] as row (row)}
-      {@const y = 22 + row * 19}
+      {const y = $derived(22 + row * 19)}
       <circle class={row === 1 ? "hue" : "t1"} cx="30" cy={y} r="5" />
       <rect class="t1" x="42" y={y - 5} width={[40, 52, 34, 46][row]} height="4" rx="2" />
       <rect class="t2" x="42" y={y + 2} width={[86, 70, 92, 60][row]} height="4" rx="2" />
@@ -273,7 +273,7 @@
     {/each}
   {:else if shape === "market"}
     {#each [0, 1, 2, 3] as column (column)}
-      {@const x = 14 + column * 44}
+      {const x = $derived(14 + column * 44)}
       <rect class={column === 1 ? "ink" : "t2"} {x} y="12" width="26" height="4" rx="2" />
       {#if column === 3}<rect
           class="gap"

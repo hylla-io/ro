@@ -46,7 +46,7 @@
   });
 </script>
 
-{#if view && session}{@const View = view}<View
+{#if view && session}{const View = $derived(view)}<View
     {tool}
     {profile}
     state={session}

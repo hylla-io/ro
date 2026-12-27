@@ -42,7 +42,7 @@
   };
 </script>
 
-<div class="matrix-scroll" class:card tabindex="-1">
+<div class={["matrix-scroll", { card }]} tabindex="-1">
   <table class="matrix">
     <thead>
       <tr>
@@ -72,8 +72,8 @@
               </span>{/if}
           </th>
           {#each shownSubjects as _, row (row)}
-            {@const cell = cells[row]?.[column]}
-            <td class:unknown={!cell || cell.value.kind === "unknown"}>
+            {const cell = $derived(cells[row]?.[column])}
+            <td class={{ unknown: !cell || cell.value.kind === "unknown" }}>
               {#if !cell || cell.value.kind === "unknown"}<span class="value muted">
                   {labels.unknown}
                 </span>{:else if cell.value.kind === "text"}<span class="value">
@@ -93,8 +93,7 @@
                   </span><span class="number">{cell.value.value}/{criterion.scaleMax ?? 5}</span>
                 </span>
               {:else if cell.value.kind === "presence"}<span
-                  class="value presence"
-                  class:yes={cell.value.present}
+                  class={["value presence", { yes: cell.value.present }]}
                 >
                   {cell.value.present ? labels.yes : labels.no}
                 </span>{/if}

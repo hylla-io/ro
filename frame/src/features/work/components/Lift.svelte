@@ -327,8 +327,7 @@
   }}
 />
 <div
-  class="backdrop"
-  class:shown
+  class={["backdrop", { shown }]}
   role="presentation"
   bind:this={backdrop}
   style:inset={`${bounds.top}px auto auto ${bounds.left}px`}
@@ -339,8 +338,7 @@
   }}
 ></div>
 <div
-  class="lift"
-  class:shown
+  class={["lift", { shown }]}
   bind:this={panel}
   tabindex="-1"
   role="dialog"

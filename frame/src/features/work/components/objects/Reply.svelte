@@ -14,7 +14,7 @@
   } = $props();
 </script>
 
-<article class="reply" class:waiting={object.state === "pending"} aria-label={object.headline}>
+<article class={["reply", { waiting: object.state === "pending" }]} aria-label={object.headline}>
   {#if object.state === "pending"}
     <!-- Still coming: one quiet line where the answer will stand, never set as its headline. -->
     <p class="pending" role="status"><Shimmer text={object.headline} /></p>

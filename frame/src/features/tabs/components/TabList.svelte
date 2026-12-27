@@ -255,12 +255,14 @@
 >
   <ul
     bind:this={list}
-    class:flex={variant === "list"}
-    class:dock-row={variant === "essentials" && columns === undefined}
-    class:dock-stack={variant === "essentials" && columns !== undefined}
+    class={{
+      flex: variant === "list",
+      "dock-row": variant === "essentials" && columns === undefined,
+      "dock-stack": variant === "essentials" && columns !== undefined,
+      "flex-col": variant === "list",
+      "tab-list-rows": variant === "list",
+    }}
     style:--dock-columns={columns}
-    class:flex-col={variant === "list"}
-    class:tab-list-rows={variant === "list"}
     data-tab-list-background={variant === "list" || undefined}
     role="list"
   >
@@ -341,9 +343,9 @@
   </ul>
 </nav>
 
-{#if drag.ghost !== null}{@const held = tabs
-    .tabs()
-    .find((tab) => tab.id === drag.ghost?.id)}<DragMark
+{#if drag.ghost !== null}{const held = $derived(
+    tabs.tabs().find((tab) => tab.id === drag.ghost?.id),
+  )}<DragMark
     x={drag.ghost.x}
     y={drag.ghost.y}
     image={favicons.image(held?.icon)}

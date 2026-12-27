@@ -353,7 +353,9 @@
           {#each palette.presets as entry (entry.id)}
             {@render chip(entry.name, { kind: "preset", id: entry.id }, entry[mode()])}
           {/each}
-          {#if customSeeds}{@const spec = palette.parseTheme(customSeeds)}{#if spec}{@render chip(
+          {#if customSeeds}{const spec = $derived(
+              palette.parseTheme(customSeeds),
+            )}{#if spec}{@render chip(
                 m.space_theme_custom(),
                 { kind: "custom", seeds: customSeeds },
                 spec[mode()],

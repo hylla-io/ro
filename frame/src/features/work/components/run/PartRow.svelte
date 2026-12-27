@@ -144,10 +144,7 @@
 </script>
 
 <section
-  class="part work-drag-handle {shape}"
-  class:label-only={shape === "label"}
-  class:selected
-  class:working
+  class={["part work-drag-handle", shape, { "label-only": shape === "label", selected, working }]}
   aria-label={part.title}
   data-part={item.id}
 >
@@ -183,7 +180,7 @@
       />
     {:else if needSaid}<p class="summary need-text">{needSaid.text}</p>
       <button type="button" class="need nodrag nopan" onclick={meet}>{needSaid.action}</button>
-    {:else if part.summary}<p class="summary" class:turn={part.state === "waiting"}>
+    {:else if part.summary}<p class={["summary", { turn: part.state === "waiting" }]}>
         {keepDots(part.summary)}
       </p>{/if}
   </div>
@@ -215,9 +212,7 @@
     </div>
   {:else if shape === "pages"}
     <div
-      class="stack"
-      class:fans={shown.length > 1}
-      class:holding={!!waiting?.human}
+      class={["stack", { fans: shown.length > 1, holding: !!waiting?.human }]}
       style:inset-inline-start="{partLead}px"
       style:inline-size="{stack.width}px"
       style:block-size="{stack.height}px"
@@ -241,7 +236,7 @@
               count: opened,
             })}
           </li>{/if}
-        {#each passed as row (row.key)}{@const label = resultLabel(row, part.oneSite)}
+        {#each passed as row (row.key)}{const label = $derived(resultLabel(row, part.oneSite))}
           <li>
             <button
               type="button"
@@ -296,8 +291,7 @@
 {#snippet window(page: PartPage, index: number)}
   <button
     type="button"
-    class="page nodrag"
-    class:behind={index > 0}
+    class={["page nodrag", { behind: index > 0 }]}
     style:--place={placeOf(index)}
     style:--fan={fanOf(index)}
     style:z-index={PART.shown - index}

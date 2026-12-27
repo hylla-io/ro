@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import HostGlyph from "../cards/HostGlyph.svelte";
   import { thumbnail } from "../../lib/frame-thumbs";
 
@@ -43,7 +44,7 @@
   });
 </script>
 
-<span class="window" class:live class:still>
+<span class={["window", { live, still }]}>
   <span class="bar">
     <span class="mark"><HostGlyph {host} {url} size={14} initial={false} /></span>
     <span class="host">{site}</span>
@@ -56,7 +57,11 @@
     {#if shown}
       <canvas
         class="thumb"
-        use:thumbnail={{ url: frame!, width: 360, onmissing: () => (failed = frame) }}
+        {@attach fromAction(thumbnail, () => ({
+          url: frame!,
+          width: 360,
+          onmissing: () => (failed = frame),
+        }))}
       ></canvas>
     {:else}
       <span class="face">

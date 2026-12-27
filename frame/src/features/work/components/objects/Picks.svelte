@@ -54,9 +54,7 @@
 </script>
 
 <section
-  class="picks"
-  class:flights
-  class:pictured
+  class={["picks", { flights, pictured }]}
   aria-label={object.title}
   bind:clientWidth={width}
   style:--across={across}
@@ -74,17 +72,16 @@
         </button>{/if}
     </header>
   {/if}
-  <div class="set" class:sourced>
+  <div class={["set", { sourced }]}>
     {#each object.items as pick, index (index)}
       {#if flights && routed(pick)}<FlightCard {pick} {actions} />
       {:else if sourced}<div
-          class="cell"
-          class:lit={lit === index}
+          class={["cell", { lit: lit === index }]}
           role="group"
           onpointerenter={() => (lit = index)}
           onpointerleave={() => lit === index && (lit = null)}
         >
-          {#if pick.from}{@const from = pick.from}<button
+          {#if pick.from}{const from = $derived(pick.from)}<button
               type="button"
               class="from nodrag nopan"
               aria-label={from.title || from.url}

@@ -55,7 +55,7 @@
       <p class="empty">{m.settings_sites_empty()}</p>
     {/if}
     {#each session?.sites ?? [] as row (row.site)}
-      {@const mark = favicons.forPage(`https://${row.site}`)}
+      {const mark = $derived(favicons.forPage(`https://${row.site}`))}
       <div class="site">
         <span class="mark">
           <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={20} fallback={Globe02Icon} />

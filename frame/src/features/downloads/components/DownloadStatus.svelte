@@ -162,8 +162,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     bind:this={card}
-    class="download-card"
-    class:leaving={leaving && active.length === 0}
+    class={["download-card", { leaving: leaving && active.length === 0 }]}
     data-state={current.state}
     onpointerenter={enter}
     onpointerleave={() => (hovered = false)}

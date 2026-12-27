@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Button from "$shared/ui/Button";
   import Icon from "$shared/ui/Icon";
   import * as m from "$shared/i18n/messages";
@@ -87,11 +88,11 @@
           disabled={!onopenpage}
           onclick={() => onopenpage?.()}
         >
-          <canvas use:thumbnail={{ url: ask.frame, width: 360 }}></canvas>
+          <canvas {@attach fromAction(thumbnail, () => ({ url: ask.frame!, width: 360 }))}></canvas>
         </button>
       {/if}
       {#if ask.text}
-        <blockquote class:clamped={long && !whole}>{ask.text}</blockquote>
+        <blockquote class={{ clamped: long && !whole }}>{ask.text}</blockquote>
         {#if long}<button type="button" class="more" onclick={() => (whole = !whole)}>
             {whole ? m.work_ask_show_less() : m.work_ask_show_all()}
           </button>{/if}
@@ -101,8 +102,8 @@
           {#each ask.facts as fact, index (index)}{#if index === total && index > 0}<span
                 class="rule"
               ></span>{/if}
-            <dt class:total={index === total}>{fact.label}</dt>
-            <dd class:total={index === total}>{fact.value}</dd>{/each}
+            <dt class={{ total: index === total }}>{fact.label}</dt>
+            <dd class={{ total: index === total }}>{fact.value}</dd>{/each}
         </dl>
       {/if}
       {#if ask.provenance.length}

@@ -18,13 +18,13 @@
   };
 </script>
 
-<ul class="manifest" class:compact>
+<ul class={["manifest", { compact }]}>
   {#each disclosure.items as item (`${item.element}:${item.implicit ? "d" : "s"}`)}
     <li>
       <span class="kind">{kinds[item.kind]()}</span>
       <span class="title">{item.title || m.work_env_untitled_tab()}</span>
       <span class="meta">
-        <span class="visibility" class:private={item.visibility === "private"}>
+        <span class={["visibility", { private: item.visibility === "private" }]}>
           {item.visibility === "private" ? m.work_context_private() : m.work_context_public()}
         </span>
         {formatBytes(item.bytes)}{#if item.truncated}<span class="truncated">

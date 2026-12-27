@@ -118,7 +118,7 @@
 </script>
 
 {#snippet name(entry: DownloadView)}
-  {@const parts = filenameParts(entry.filename)}
+  {const parts = $derived(filenameParts(entry.filename))}
   <span class="name" title={entry.filename}>
     <span class="stem">{parts.stem}</span>{#if parts.extension}<span class="extension">
         {parts.extension}
@@ -174,12 +174,13 @@
     </div>
     <ul>
       {#each group.entries as entry (entry.id)}
-        {@const progress = downloadProgress(entry)}
-        {@const problem =
+        {const progress = $derived(downloadProgress(entry))}
+        {const problem = $derived(
           entry.state === "failed" ||
-          entry.state === "interrupted" ||
-          entry.state === "held" ||
-          (entry.state === "paused" && entry.error !== null)}
+            entry.state === "interrupted" ||
+            entry.state === "held" ||
+            (entry.state === "paused" && entry.error !== null),
+        )}
         <li data-state={entry.state}>
           {#if entry.state === "completed"}<button
               type="button"

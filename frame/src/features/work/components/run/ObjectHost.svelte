@@ -94,7 +94,7 @@
   });
 </script>
 
-<div class="object work-drag-handle {view.kind}" class:selected data-card-id={id}>
+<div class={["object work-drag-handle", view.kind, { selected }]} data-card-id={id}>
   <div bind:this={body}><ObjectView object={view} {actions} /></div>
 </div>
 

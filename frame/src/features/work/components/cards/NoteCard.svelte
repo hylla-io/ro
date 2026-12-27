@@ -26,8 +26,7 @@
 
 {#if item.note && !item.unavailable}
   <article
-    class="note work-drag-handle"
-    class:selected
+    class={["note work-drag-handle", { selected }]}
     data-card-id={item.id}
     style:--note-wash="var(--color-soft-{hue}-wash)"
     style:--note-edge="var(--color-soft-{hue}-edge)"

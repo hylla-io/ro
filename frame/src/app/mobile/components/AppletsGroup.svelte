@@ -106,7 +106,7 @@
       <div class="status">
         <strong>{applet.name}</strong>
         <span>{applet.server}</span>
-        <span class:error={!!applet.lastError && !applet.syncing} role="status">
+        <span class={{ error: !!applet.lastError && !applet.syncing }} role="status">
           {status(applet)}
         </span>
         {#if unsent(applet) > 0}

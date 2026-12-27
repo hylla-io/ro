@@ -64,7 +64,7 @@
   };
 </script>
 
-<article class="subject" class:centre aria-label={object.heading}>
+<article class={["subject", { centre }]} aria-label={object.heading}>
   <a
     class="where nodrag"
     href={object.url}

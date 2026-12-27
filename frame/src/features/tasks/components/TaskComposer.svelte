@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { isComposing } from "$shared/lib/keyboard";
   import { duration, easing, reducedMotion } from "$shared/lib/motion";
   import Icon from "$shared/ui/Icon";
@@ -280,7 +281,7 @@
         <Icon icon={Add01Icon} size={16} />
       </span>{/if}<textarea
       bind:this={field}
-      use:grow={value}
+      {@attach fromAction(grow, () => value)}
       class="capture-title"
       rows="1"
       aria-label={m.tool_add_task()}

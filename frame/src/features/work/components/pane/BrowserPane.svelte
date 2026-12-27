@@ -288,8 +288,7 @@
 {/if}
 <section
   bind:this={root}
-  class="pane"
-  class:presented
+  class={["pane", { presented }]}
   aria-label={m.work_pane()}
   style:left={`${rect.x}px`}
   style:top={`${rect.y}px`}
@@ -337,7 +336,7 @@
         onclick={onreload}
       />
     </span>
-    <form class="address" class:editing onsubmit={submit} role="search">
+    <form class={["address", { editing }]} onsubmit={submit} role="search">
       <span class="lead" aria-hidden="true">
         <Icon icon={editing || !url ? Search01Icon : secure ? LockIcon : GlobalIcon} size={13} />
       </span>

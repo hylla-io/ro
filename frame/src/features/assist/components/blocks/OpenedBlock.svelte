@@ -32,8 +32,8 @@
   </p>
   <ul class="rows assist-list">
     {#each rows as row (row.index)}
-      {@const mark = markOf(row)}
-      {@const shown = !!row.tab && live.has(row.tab)}
+      {const mark = $derived(markOf(row))}
+      {const shown = $derived(!!row.tab && live.has(row.tab))}
       <li>
         <button
           type="button"

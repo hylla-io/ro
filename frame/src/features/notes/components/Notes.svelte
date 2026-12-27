@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { untrack } from "svelte";
   import type { NoteSession } from "$domain/notes";
   import Icon from "$shared/ui/Icon";
@@ -30,12 +31,12 @@
 <div class="notes" data-view={open ? "note" : "list"} data-note-bounds>
   {#if session.note}
     {#key session.note.version}
-      <div class="note-scroll" bind:this={scroll} use:enter={direction}>
+      <div class="note-scroll" bind:this={scroll} {@attach fromAction(enter, () => direction)}>
         <NoteView {session} density="panel" autofocus />
       </div>
     {/key}
   {:else}
-    <div class="notes-list" use:enter={direction}>
+    <div class="notes-list" {@attach fromAction(enter, () => direction)}>
       {#if !session.trash}<button
           type="button"
           class="new-note"

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import type { Snippet } from "svelte";
   import type { ToolHostProps } from "$session/tool-drafts.svelte";
   import { tools } from "../components/tool-views";
@@ -175,7 +176,7 @@
     >
       {#if searchLabel && searchOpen}<div class="shared-tool-search">
           <Icon icon={Search01Icon} size={14} /><input
-            use:takeFocus
+            {@attach fromAction(takeFocus)}
             type="search"
             aria-label={searchLabel}
             placeholder={searchLabel}
@@ -210,11 +211,10 @@
         />{/if}
     </div>{/if}
   <div
-    class="shared-tool-content"
-    class:shared-tool-content-hosted={!scrolls}
+    class={["shared-tool-content", { "shared-tool-content-hosted": !scrolls }]}
     data-tauri-drag-region="false"
     bind:this={content}
-    use:restoreScroll
+    {@attach fromAction(restoreScroll)}
     onscroll={() => edit({ scrollTop: content.scrollTop })}
   >
     {#if children}{@render children()}{:else}<div class="shared-tool-empty">

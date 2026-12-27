@@ -354,7 +354,7 @@
     <p class="error" role="alert">{m.sync_code_expired()}</p>
   {/if}
   <!-- One live region for the whole wait, so the change to linked is read. -->
-  <p class="state" class:linked={step === "linked"} role="status">{status}</p>
+  <p class={["state", { linked: step === "linked" }]} role="status">{status}</p>
   {#if step === "code" && code}
     <p class="quiet expiry">{m.sync_expires_in({ time: countdown(left) })}</p>
     {#if kind === "phone"}<details class="instead" bind:open={showLink}>

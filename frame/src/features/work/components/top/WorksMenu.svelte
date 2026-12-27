@@ -175,7 +175,7 @@
 </script>
 
 {#snippet row(work: WorkEnvironmentSummary)}
-  {@const selected = work.id === current}
+  {const selected = $derived(work.id === current)}
   <li>
     {#if renaming === work.id}
       <div class="ui-menu-item row editing">
@@ -241,7 +241,7 @@
 <Popover.Root {open} onOpenChange={(next) => void opened(next)}>
   <Popover.Trigger class="works-trigger" aria-label={m.work_menu_label()}>
     {#if live}<span class="live" aria-hidden="true"></span>{/if}
-    <span class="title" class:untitled={!heading}>{heading || m.work_untitled()}</span>
+    <span class={["title", { untitled: !heading }]}>{heading || m.work_untitled()}</span>
     <Icon icon={ArrowDown01Icon} size={13} strokeWidth={2} />
   </Popover.Trigger>
   <Popover.Portal>
@@ -287,7 +287,7 @@
             aria-expanded={showArchived || !!needle}
             onclick={() => (showArchived = !showArchived)}
           >
-            <span class="chevron" class:open={showArchived || !!needle} aria-hidden="true">
+            <span class={["chevron", { open: showArchived || !!needle }]} aria-hidden="true">
               <Icon icon={ArrowRight01Icon} size={12} strokeWidth={2} />
             </span>
             {m.work_archived()}

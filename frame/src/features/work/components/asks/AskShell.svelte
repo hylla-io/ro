@@ -43,7 +43,7 @@
   <h3>{title}</h3>
   {#if children}<div class="body">{@render children()}</div>{/if}
   {#if note}<p class="note">{note}</p>{/if}
-  <footer class:fill>{@render actions()}</footer>
+  <footer class={{ fill }}>{@render actions()}</footer>
 </section>
 
 <style>

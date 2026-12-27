@@ -128,7 +128,7 @@
 </script>
 
 {#snippet subject(index: number, size: number)}
-  {@const row = object.rows[index]}
+  {const row = $derived(object.rows[index])}
   {#if row?.entity?.picture}<span class="picture">
       <img
         src={row.entity.picture.src}
@@ -145,22 +145,22 @@
 {/snippet}
 
 {#snippet value(index: number, at: number)}
-  {@const column = object.columns[at]!}
-  {@const text = object.rows[index]?.cells[at] ?? ""}
-  {@const marked = best[at]?.has(String(index))}
+  {const column = $derived(object.columns[at]!)}
+  {const text = $derived(object.rows[index]?.cells[at] ?? "")}
+  {const marked = $derived(best[at]?.has(String(index)))}
   {#if !text.trim() && column.kind !== "yes_no"}<span class="none" title={m.work_object_unknown()}>
       –
     </span>
   {:else if column.kind === "yes_no"}<YesNo value={yesNo(text)} size={16} />
   {:else if column.kind === "rating"}
-    {@const score = rating(text)}
+    {const score = $derived(rating(text))}
     {#if score}<Dots
         value={score.value}
         max={score.max}
         label={m.work_object_rating({ value: score.value, max: score.max })}
       />{:else}<span class="text" title={text}>{text}</span>{/if}
   {:else if column.kind === "entity"}
-    {@const known = vendorHost(undefined, text)}
+    {const known = $derived(vendorHost(undefined, text))}
     <span class="subject">
       {#if isro(text)}<RoMark size={16} />{:else if known}<Mark
           address={known}
@@ -180,19 +180,18 @@
     >
       <Mark address={text} size={14} /><span>{host(text)}</span>
     </a>
-  {:else if numeric(column)}<span class="figure" class:best={marked}>{figure(column, text)}</span>
+  {:else if numeric(column)}<span class={["figure", { best: marked }]}>{figure(column, text)}</span>
   {:else}<span class="text" title={text}>{text}</span>{/if}
 {/snippet}
 
 {#if facing}
-  <section class="sheet versus" class:centre aria-label={object.title}>
+  <section class={["sheet versus", { centre }]} aria-label={object.title}>
     {#if object.title}<Title text={object.title} />{/if}
     <div class="grid" role="table" aria-label={object.title} style:--columns={object.rows.length}>
       <div class="line contenders" role="row">
         <span class="measure" role="columnheader"></span>
         {#each object.rows as row, index (index)}<div
-            class="contender"
-            class:pick={pick === index}
+            class={["contender", { pick: pick === index }]}
             role="columnheader"
           >
             <span class="face">{@render subject(index, 28)}</span>
@@ -200,7 +199,7 @@
             {#if pick === index}<span class="pick-tag">{m.work_sheet_pick()}</span>{/if}
           </div>{/each}
       </div>
-      {#each said as at (at)}{@const column = object.columns[at]!}
+      {#each said as at (at)}{const column = $derived(object.columns[at]!)}
         <div class="line" role="row">
           <span class="measure" role="rowheader">
             {column.unit && column.kind !== "money"
@@ -208,9 +207,13 @@
               : column.label}
           </span>
           {#each object.rows as _, index (index)}<span
-              class="value"
-              class:pick={pick === index}
-              class:centred={column.kind === "yes_no" || column.kind === "rating"}
+              class={[
+                "value",
+                {
+                  pick: pick === index,
+                  centred: column.kind === "yes_no" || column.kind === "rating",
+                },
+              ]}
               role="cell"
             >
               {@render value(index, at)}
@@ -220,13 +223,13 @@
     {#if object.note}<footer><p class="note">{object.note}</p></footer>{/if}
   </section>
 {:else}
-  <section class="sheet" class:centre aria-label={object.title} bind:clientWidth={width}>
+  <section class={["sheet", { centre }]} aria-label={object.title} bind:clientWidth={width}>
     {#if object.title}<Title text={object.title} />{/if}
     <div
-      class="nodrag table"
-      class:before={more.before}
-      class:after={more.after}
-      class:nowheel={more.before || more.after}
+      class={[
+        "nodrag table",
+        { before: more.before, after: more.after, nowheel: more.before || more.after },
+      ]}
       bind:this={table}
       onscrollcapture={(event) => measure(event.target as Element)}
     >

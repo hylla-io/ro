@@ -108,8 +108,7 @@
        announced, and the applying note is the only answer the person gets. -->
   <p
     role="status"
-    class="text-[10.5px] leading-4 text-muted"
-    class:sr-only={failure !== null || !busy}
+    class={["text-[10.5px] leading-4 text-muted", { "sr-only": failure !== null || !busy }]}
   >
     {busy && failure === null ? m.page_permission_applying() : ""}
   </p>
@@ -241,7 +240,7 @@
         </p>
       {/if}
 
-      <div class:mt-2.5={failure !== null || busy}>{@render status()}</div>
+      <div class={{ "mt-2.5": failure !== null || busy }}>{@render status()}</div>
       <div class="mt-4">{@render choices("regular")}</div>
     </div>
   </div>

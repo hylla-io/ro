@@ -71,7 +71,7 @@
     {#if object.items.length}<span class="count">{done}/{object.items.length}</span>{/if}
   </header>
   <ul>
-    {#each object.items as item, index (index)}<li class:done={item.done}>
+    {#each object.items as item, index (index)}<li class={{ done: item.done }}>
         <button
           type="button"
           class="box nodrag nopan"

@@ -74,7 +74,7 @@
 
 <ul class="apps" aria-label={m.essentials()}>
   {#each SITES as site, index (site.id)}
-    {@const on = kept.has(site.id)}
+    {const on = $derived(kept.has(site.id))}
     <li style:--i={index}>
       <button
         type="button"

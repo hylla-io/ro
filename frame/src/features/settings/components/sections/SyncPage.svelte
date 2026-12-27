@@ -592,7 +592,7 @@
   {#if (first || hosts) && status?.requests.length}
     <SettingsGroup title={m.sync_requests_title()} description={m.sync_requests_note()}>
       {#each status.requests as request (request.id)}
-        {@const computer = isComputer(request.model)}
+        {const computer = $derived(isComputer(request.model))}
         <div class="device-row request">
           <span class="tile" aria-hidden="true">
             <Icon icon={deviceIcon(request.model)} size={17} strokeWidth={1.5} />

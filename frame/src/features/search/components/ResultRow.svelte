@@ -155,10 +155,7 @@
 <button
   type="button"
   {id}
-  class="row"
-  class:launcher
-  class:calculation={!!calculation}
-  class:selected
+  class={["row", { launcher, calculation: !!calculation, selected }]}
   tabindex="-1"
   role="option"
   aria-selected={selected}

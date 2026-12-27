@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { isComposing } from "$shared/lib/keyboard";
   import type { Snippet } from "svelte";
   import Icon from "$shared/ui/Icon";
@@ -220,7 +221,7 @@
       <textarea
         class="detail-title"
         data-status={row.status}
-        use:fit={row.title}
+        {@attach fromAction(fit, () => row.title)}
         aria-label={m.task_rename()}
         aria-invalid={!row.title.trim() || undefined}
         rows="1"
@@ -338,7 +339,7 @@
 
     <textarea
       class="detail-notes"
-      use:fit={row.description}
+      {@attach fromAction(fit, () => row.description)}
       aria-label={m.task_description()}
       placeholder={m.task_notes_placeholder()}
       maxlength="4096"

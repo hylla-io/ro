@@ -520,10 +520,10 @@
 />
 
 {#if work}
-  <section class="agent-line" class:settled bind:this={host} aria-label={m.work_agent_line()}>
+  <section class={["agent-line", { settled }]} bind:this={host} aria-label={m.work_agent_line()}>
     <!-- One capsule at the canvas's top: it grows down into its list and folds back into the line. -->
-    <div class="capsule" class:open={expanded}>
-      <div class="expand" class:shown={expanded} aria-hidden={!expanded} inert={!expanded}>
+    <div class={["capsule", { open: expanded }]}>
+      <div class={["expand", { shown: expanded }]} aria-hidden={!expanded} inert={!expanded}>
         <div class="expand-inner">
           {#if held === "agents"}
             <ul class="rows" aria-label={m.work_line_agents()}>
@@ -639,8 +639,7 @@
       <div class="line">
         <button
           type="button"
-          class="avatar"
-          class:working={thinking}
+          class={["avatar", { working: thinking }]}
           aria-expanded={panel === "agents"}
           aria-label={m.work_line_agents()}
           onclick={() => (want = want === "agents" ? null : "agents")}
@@ -680,8 +679,7 @@
               {#if clipped || whole}
                 <button
                   type="button"
-                  class="words more"
-                  class:whole
+                  class={["words more", { whole }]}
                   aria-expanded={whole}
                   onclick={() => (whole = !whole)}
                 >

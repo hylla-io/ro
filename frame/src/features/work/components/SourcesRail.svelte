@@ -45,7 +45,7 @@
           ? m.work_lift_based_on_one()
           : m.work_lift_based_on({ count: references.length })}
       </span>
-      <span class="chevron" class:open aria-hidden="true">
+      <span class={["chevron", { open }]} aria-hidden="true">
         <Icon icon={ArrowDown01Icon} size={14} />
       </span>
     </button>

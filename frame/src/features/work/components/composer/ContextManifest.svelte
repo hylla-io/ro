@@ -86,7 +86,7 @@
 </script>
 
 <!-- A compact chip in the field: what goes with the ask, opened above it, never a line of its own. -->
-<div class="context-manifest" class:review={requiresReview} class:failed={!!failure}>
+<div class={["context-manifest", { review: requiresReview, failed: !!failure }]}>
   <button
     type="button"
     class="summary"
@@ -100,7 +100,7 @@
     <span class="count">
       {failure ? failure : count === 1 ? m.work_context_chip_one() : m.work_context_chip({ count })}
     </span>
-    {#if preview.kind === "admitted"}<span class="chevron" class:open>
+    {#if preview.kind === "admitted"}<span class={["chevron", { open }]}>
         <Icon icon={ArrowDown01Icon} size={12} />
       </span>{/if}
   </button>

@@ -10376,7 +10376,7 @@ mod tests {
         // address input whenever the active tab presents. Rail width must hide
         // it presentationally; unmounting it would conceal page content for as
         // long as the sidebar stays compact.
-        assert!(address.contains("class:sr-only={compact}"));
+        assert!(address.contains("\"sr-only\": compact,"));
         assert_eq!(address.matches("data-ro-address").count(), 1);
 
         for (name, source) in [("tab rail", rail), ("essentials rail", essentials)] {

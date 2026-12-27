@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { rememberScroll } from "$shared/ui/scroll-memory";
   import type { TabView } from "$shared/ipc/bindings";
   import { tabs } from "$domain/tabs";
@@ -141,14 +142,22 @@
 <div
   bind:this={stage}
   class="rail-stage"
-  use:spaceSwipe={{ canStep, step: stepSpace, sheet: () => sheet, peek: (on) => (peeking = on) }}
+  {@attach fromAction(spaceSwipe, () => ({
+    canStep,
+    step: stepSpace,
+    sheet: () => sheet,
+    peek: (on) => (peeking = on),
+  }))}
 >
   <div bind:this={sheet} class="rail-sheet">
     {#if peeking && before}<SpacePeek space={before} side="prev" rail />{/if}
     <div
       bind:this={scroller}
       data-sheet="current"
-      use:rememberScroll={`${tabs.profile()?.id}/${tabs.activeSpaceId()}/rail`}
+      {@attach fromAction(
+        rememberScroll,
+        () => `${tabs.profile()?.id}/${tabs.activeSpaceId()}/rail`,
+      )}
       class="rail-scroller scroll-edges"
       data-under-panel
       data-glide-scroller
@@ -163,8 +172,8 @@
         aria-label={m.open_tabs()}
       >
         {#each entries as tab, index (tab.id)}
-          {@const active = tab.id === tabs.activeId()}
-          {@const canClose = closable.has(tab.id) && !tabs.loneNewTab(tab.id)}
+          {const active = $derived(tab.id === tabs.activeId())}
+          {const canClose = $derived(closable.has(tab.id) && !tabs.loneNewTab(tab.id))}
           <li
             data-cascade
             style:--cascade={index + 1}
@@ -227,7 +236,9 @@
           </li>
         {/each}
         <li data-cascade style:--cascade={entries.length + 1}>
-          {#if switcher}{@const label = m.tab_switcher_all({ count: tabs.tabs().length })}<button
+          {#if switcher}{const label = $derived(
+              m.tab_switcher_all({ count: tabs.tabs().length }),
+            )}<button
               type="button"
               class="rail-item rail-new"
               title={label}
@@ -251,7 +262,9 @@
   </div>
 </div>
 
-{#if drag.ghost}{@const held = tabs.tabs().find((tab) => tab.id === drag.ghost?.id)}<DragMark
+{#if drag.ghost}{const held = $derived(
+    tabs.tabs().find((tab) => tab.id === drag.ghost?.id),
+  )}<DragMark
     x={drag.ghost.x}
     y={drag.ghost.y}
     image={favicons.image(held?.icon)}

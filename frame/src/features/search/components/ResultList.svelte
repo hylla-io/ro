@@ -78,8 +78,7 @@
   aria-busy={busy}
 >
   {#if glide}<div
-      class="glide"
-      class:gliding
+      class={["glide", { gliding }]}
       aria-hidden="true"
       style:transform={`translateY(${glide.y}px)`}
       style:height={`${glide.height}px`}
@@ -99,7 +98,7 @@
            key; it is held as one row whose words change, so typing reads as
            the line updating rather than a new line each time. -->
       {#each group.rows as row (row.result?.kind === "search" ? `search:${rows.indexOf(row)}` : row.id)}
-        {@const index = rows.indexOf(row)}
+        {const index = $derived(rows.indexOf(row))}
         <ResultRow
           id={`${listId}-option-${index}`}
           title={row.title}

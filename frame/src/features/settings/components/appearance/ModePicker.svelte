@@ -53,7 +53,7 @@
   data-setting="appearance.theme"
 >
   {#each modes as mode (mode.value)}
-    {@const chosen = preferences.value("appearance") === mode.value}
+    {const chosen = $derived(preferences.value("appearance") === mode.value)}
     <button
       type="button"
       role="radio"

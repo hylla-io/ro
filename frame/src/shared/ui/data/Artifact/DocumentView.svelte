@@ -37,19 +37,17 @@
   {#each nodes as text, index (index)}
     {#if text.type === "hardBreak"}<br />
     {:else if text.type === "text"}
-      {@const link = href(text)}
+      {const link = $derived(href(text))}
       {#if link}<button
           type="button"
-          class="link"
-          class:bold={styled(text, "bold")}
-          class:italic={styled(text, "italic")}
+          class={["link", { bold: styled(text, "bold"), italic: styled(text, "italic") }]}
           title={link}
           onclick={() => onlink?.(link)}
         >
           {text.text}
         </button>
       {:else if styled(text, "code")}<code>{text.text}</code>
-      {:else}<span class:bold={styled(text, "bold")} class:italic={styled(text, "italic")}>
+      {:else}<span class={{ bold: styled(text, "bold"), italic: styled(text, "italic") }}>
           {text.text}
         </span>{/if}
     {/if}

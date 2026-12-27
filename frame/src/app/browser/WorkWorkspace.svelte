@@ -63,7 +63,7 @@
 </script>
 
 <section class="workspace" aria-label={m.mode_work()}>
-  {#if session}{@const owner = session}{#key `${owner.profile}:${owner.space}`}
+  {#if session}{const owner = $derived(session)}{#key `${owner.profile}:${owner.space}`}
       <LazyView
         loader={loadWorkEnvironmentWorkspace}
         loadingLabel={m.surface_loading()}

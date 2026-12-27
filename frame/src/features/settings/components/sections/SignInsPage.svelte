@@ -103,8 +103,8 @@
   {:else}
     <ul class="list">
       {#each sets as set (set.id)}
-        {@const used = set.spaces.length > 0}
-        {@const spaces = list.format(set.spaces)}
+        {const used = $derived(set.spaces.length > 0)}
+        {const spaces = $derived(list.format(set.spaces))}
         <li class="row" data-setting="sign-ins">
           {#if renaming === set.id}
             <form

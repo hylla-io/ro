@@ -37,7 +37,7 @@
   const late = $derived(!!page && page.remaining < 20_000);
 </script>
 
-<div class="needs nodrag nopan" class:inline role="group" aria-label={line.text}>
+<div class={["needs nodrag nopan", { inline }]} role="group" aria-label={line.text}>
   <p class="what">
     <span class="mark">
       {#if !inline}<HostGlyph {host} {url} size={16} initial={false} />{/if}<i class="dot"></i>
@@ -68,7 +68,7 @@
       >
         {m.work_human_extend()}
       </Button>{/if}
-    {#if left}<span class="left" class:late role="timer" aria-live="off">{left}</span>{/if}
+    {#if left}<span class={["left", { late }]} role="timer" aria-live="off">{left}</span>{/if}
   </div>
   {#if pending > 1}<p class="more">{m.work_need_pending({ count: pending, host })}</p>{/if}
 </div>

@@ -117,7 +117,7 @@
   }
 </script>
 
-<section class="focus" class:page={size === "page"} aria-label={m.focus_title()}>
+<section class={["focus", { page: size === "page" }]} aria-label={m.focus_title()}>
   <div class="body">
     {#if session === null}
       <div class="dial">

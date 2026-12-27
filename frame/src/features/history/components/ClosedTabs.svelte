@@ -44,7 +44,7 @@
     <h2 id="closed-title">{m.history_recently_closed()}</h2>
     <ul>
       {#each rows as tab (tab.id)}
-        {@const site = favicons.mark(tab.icon, tab.url)}
+        {const site = $derived(favicons.mark(tab.icon, tab.url))}
         <li>
           <button type="button" onclick={() => void reopen(tab.id)}>
             <FavIcon

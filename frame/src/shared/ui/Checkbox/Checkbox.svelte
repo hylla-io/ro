@@ -40,7 +40,7 @@
           <Icon icon={indeterminate ? MinusSignIcon : Tick02Icon} size={13} strokeWidth={2.4} />
         </span>{/if}{/snippet}
   </Checkbox.Root>
-  <div class="copy" class:sr-only={labelHidden}>
+  <div class={["copy", { "sr-only": labelHidden }]}>
     <label for={uid}>{label}</label>{#if description}<p id={`${uid}-help`} class="help">
         {description}
       </p>{/if}

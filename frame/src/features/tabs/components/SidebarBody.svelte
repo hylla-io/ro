@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import * as m from "$shared/i18n/messages";
   import { rememberScroll } from "$shared/ui/scroll-memory";
   import { Add01Icon } from "@hugeicons/core-free-icons";
@@ -99,7 +100,12 @@
 <div
   bind:this={stage}
   class="space-stage"
-  use:spaceSwipe={{ canStep, step: stepSpace, sheet: () => sheet, peek: (on) => (peeking = on) }}
+  {@attach fromAction(spaceSwipe, () => ({
+    canStep,
+    step: stepSpace,
+    sheet: () => sheet,
+    peek: (on) => (peeking = on),
+  }))}
 >
   <div bind:this={sheet} class="space-sheet">
     {#if peeking && before}<SpacePeek space={before} side="prev" />{/if}
@@ -107,7 +113,10 @@
       data-sheet="current"
       data-tabs-drop
       data-under-panel
-      use:rememberScroll={`${tabs.profile()?.id}/${tabs.activeSpaceId()}/tabs`}
+      {@attach fromAction(
+        rememberScroll,
+        () => `${tabs.profile()?.id}/${tabs.activeSpaceId()}/tabs`,
+      )}
       class="tab-scroller scroll-edges"
       data-glide-scroller
       {...backgroundClick}

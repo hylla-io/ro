@@ -61,7 +61,7 @@
       onclick={() => (tab ? app.open("search") : app.startNewTab())}
     >
       {#if tab?.private}<Icon icon={IncognitoIcon} size={15} />{/if}
-      <span class="host" class:placeholder={!host}>{host || copy.addressPlaceholder}</span>
+      <span class={["host", { placeholder: !host }]}>{host || copy.addressPlaceholder}</span>
     </button>
     {#if host}
       <button

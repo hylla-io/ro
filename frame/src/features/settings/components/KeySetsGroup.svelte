@@ -319,9 +319,9 @@
             </div>
           </li>{/if}
         {#each status.sets as set (set.id)}
-          {@const only = onlyText(set)}
-          {@const made = madeOnText(set)}
-          {@const setText = setName(set.name)}
+          {const only = $derived(onlyText(set))}
+          {const made = $derived(madeOnText(set))}
+          {const setText = $derived(setName(set.name))}
           <li class="set">
             {#if renaming === set.id}
               <form
@@ -400,11 +400,11 @@
                   </p>{/if}
                 <ul class="provider-list">
                   {#each set.providers as each (each.provider)}
-                    {@const name = providerName(each.provider)}
-                    {@const changed = serverChangedText(set, each)}
-                    {@const allow = needsYesText(set, each)}
-                    {@const models = modelsChangedText(set, each)}
-                    {@const stored = each.key_here || each.models_changed}
+                    {const name = $derived(providerName(each.provider))}
+                    {const changed = $derived(serverChangedText(set, each))}
+                    {const allow = $derived(needsYesText(set, each))}
+                    {const models = $derived(modelsChangedText(set, each))}
+                    {const stored = $derived(each.key_here || each.models_changed)}
                     <li class="provider">
                       <h4>{name}</h4>
                       <p class="key-state">
@@ -608,7 +608,7 @@
           </li>
         {/each}
         {#each status.removed_here as gone (gone.id)}
-          {@const words = removedWords(gone)}
+          {const words = $derived(removedWords(gone))}
           <li class="set">
             <div class="head">
               <div class="copy">

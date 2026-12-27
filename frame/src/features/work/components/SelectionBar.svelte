@@ -98,7 +98,7 @@
         data-menu={menu}
         aria-haspopup="menu"
         aria-expanded={open === menu}
-        class:open={open === menu}
+        class={{ open: open === menu }}
         onclick={() => void toggle(menu)}
       >
         <Icon icon={menus[menu].icon} size={14} />{menus[menu].label}<Icon

@@ -375,8 +375,7 @@
      outside the launcher, and puts it away as one would. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="launcher"
-  class:entering
+  class={["launcher", { entering }]}
   onpointerdown={(event) => {
     if (event.target === event.currentTarget) onDismiss();
     // A press anywhere but the field itself leaves the caret in it.

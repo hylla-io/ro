@@ -130,10 +130,10 @@
   onkeydown={keydown}
 >
   <TaskFailure {session} />
-  <div class="task-list-view" class:concealed>
+  <div class={["task-list-view", { concealed }]}>
     {#if !session.trash && scope !== "completed"}
       {#key session}
-        {@const owner = untrack(() => session)}
+        {const owner = $derived(untrack(() => session))}
         <TaskComposer
           bind:this={composer}
           bind:value={owner.captureDraft}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import LazyView from "$shared/ui/LazyView";
   import { stillWhenUnseen } from "$shared/lib/still";
   import { loadCodeBlock } from "$shared/ui/data/Code";
@@ -26,8 +27,7 @@
   nodes: readonly Node[],
 )}{#each nodes as node, index (index)}{#if node.type === "hardBreak"}<br
       />{:else if marked(node, "code")}<code>{node.text}</code>{:else}<span
-        class:bold={marked(node, "bold")}
-        class:italic={marked(node, "italic")}
+        class={{ bold: marked(node, "bold"), italic: marked(node, "italic") }}
       >
         {node.text}
       </span>{/if}{/each}{/snippet}
@@ -62,14 +62,14 @@
   </svelte:element>{/snippet}
 
 {#if block.state === "pending"}
-  <div class="pending" role="status" use:stillWhenUnseen>
+  <div class="pending" role="status" {@attach fromAction(stillWhenUnseen)}>
     <p class="label">{block.pending || m.work_board_pending()}</p>
     <span class="line"></span><span class="line"></span><span class="line short"></span>
   </div>
 {:else}
   <div class="prose">
     {#each block.blocks as node, index (index)}
-      {#if node.type === "paragraph"}<p class:lead={index === first}>
+      {#if node.type === "paragraph"}<p class={{ lead: index === first }}>
           {@render inline(node.content ?? [])}{@render cite(String(index))}
         </p>
       {:else if node.type === "heading"}

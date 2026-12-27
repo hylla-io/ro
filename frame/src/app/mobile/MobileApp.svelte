@@ -209,7 +209,7 @@
       {:else if app.ready && blank}
         <StartPage {app} {transport} />
       {:else if waiting && app.activeTab}
-        {@const tab = app.activeTab.id}
+        {const tab = $derived(app.activeTab.id)}
         <div class="failure">
           <!-- Made empty, its words a frame later, so a screen reader says them. -->
           <div class="said" role="status">

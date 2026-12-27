@@ -329,7 +329,7 @@
       {height}
       role="img"
       aria-label={summary}
-      class:lying
+      class={{ lying }}
       onpointermove={quiet ? undefined : locate}
       onpointerleave={quiet ? undefined : () => hover.hide()}
     >
@@ -346,7 +346,7 @@
       {#if !tile && !(lying && valued)}
         <g class="grid" aria-hidden="true">
           {#each shape.ticks as tick (tick)}
-            {@const at = Math.round(value(tick)) + 0.5}
+            {const at = $derived(Math.round(value(tick)) + 0.5)}
             {#if lying}<line x1={at} x2={at} y1={top} y2={bottom} />{:else}<line
                 x1={left}
                 x2={right}
@@ -357,7 +357,7 @@
         </g>
       {/if}
       {#if shape.domain[0] < 0 && shape.domain[1] > 0}
-        {@const at = Math.round(zero) + 0.5}
+        {const at = $derived(Math.round(zero) + 0.5)}
         {#if lying}<line class="zero" x1={at} x2={at} y1={top} y2={bottom} />{:else}<line
             class="zero"
             x1={left}
@@ -367,7 +367,7 @@
           />{/if}
       {/if}
       {#if active && banded}
-        {@const start = bands.start(active.index) - (bands.step - bands.width) / 2}
+        {const start = $derived(bands.start(active.index) - (bands.step - bands.width) / 2)}
         {#if lying}<rect
             class="cursor"
             x={left}
@@ -388,14 +388,12 @@
         {#each lines as series, order (series.key)}
           {#if spec.kind === "area"}<path
               d={series.area}
-              class="mark area"
-              class:enter={!settled}
+              class={["mark area", { enter: !settled }]}
               fill={`url(#${uid}-wash-${order})`}
             />{/if}
           <path
             d={series.line}
-            class="mark line"
-            class:enter={!settled}
+            class={["mark line", { enter: !settled }]}
             stroke={series.color}
             pathLength="1"
           />
@@ -405,18 +403,17 @@
                   cx={dot.x}
                   cy={dot.y}
                   r="3.5"
-                  class="mark dot"
-                  class:enter={!settled}
+                  class={["mark dot", { enter: !settled }]}
                   fill={series.color}
                 />{/if}
             {/each}
           {/if}
         {/each}
         {#if active && !quiet}
-          {@const x = middle(active)}
+          {const x = $derived(middle(active))}
           <line class="cursor-line" x1={x} x2={x} y1={top} y2={bottom} />
           {#each lines as series (series.key)}
-            {@const dot = series.dots[active.index]}
+            {const dot = $derived(series.dots[active.index])}
             {#if dot}<circle cx={dot.x} cy={dot.y} r="4.5" class="focus" fill={series.color} />{/if}
           {/each}
         {/if}
@@ -425,9 +422,10 @@
           <path
             d={bar.d}
             fill={bar.color}
-            class="mark bar"
-            class:enter={!settled}
-            class:dim={active !== null && active.index !== bar.index}
+            class={[
+              "mark bar",
+              { enter: !settled, dim: active !== null && active.index !== bar.index },
+            ]}
             style:transform-origin={bar.origin}
             style:animation-delay={settled ? undefined : `${Math.min(bar.index * 18, 180)}ms`}
           />
@@ -435,14 +433,13 @@
         {#if valued}
           {#each shape.series as series, order (series.key)}
             {#each shape.rows as row (row.key)}
-              {@const at = spot(row, order)}
+              {const at = $derived(spot(row, order))}
               {#if at}<text
                   x={at.x}
                   y={at.y}
                   text-anchor={at.anchor}
                   dominant-baseline={lying ? "central" : "auto"}
-                  class="value"
-                  class:enter={!settled}
+                  class={["value", { enter: !settled }]}
                 >
                   {valueText(row, order)}
                 </text>{/if}
@@ -479,8 +476,7 @@
               >
                 <title>{row.label}</title>{fit(row.label, nameRoom - 12)}
               </text>{:else}<text
-                class="tick"
-                class:on={active?.index === row.index}
+                class={["tick", { on: active?.index === row.index }]}
                 x={middle(row)}
                 y={bottom + 16}
                 text-anchor={!banded && row.index === 0 && shape.rows.length > 1
@@ -494,8 +490,8 @@
           {/each}
         </g>
       {:else if !quiet && labels.ends}
-        {@const first = shape.rows[0]}
-        {@const last = shape.rows.at(-1)}
+        {const first = $derived(shape.rows[0])}
+        {const last = $derived(shape.rows.at(-1))}
         <g class="axis" aria-hidden="true">
           {#if first}<text class="tick" x={middle(first)} y={bottom + 14} text-anchor="start">
               {category(first)}
@@ -510,7 +506,7 @@
             </text>{/if}
         </g>
         {#if lastRow}
-          {@const end = lines[0]?.dots[lastRow.index]}
+          {const end = $derived(lines[0]?.dots[lastRow.index])}
           {#if end}<text
               class="value end"
               x={end.x + 6}

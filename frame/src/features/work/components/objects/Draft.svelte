@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Icon from "$shared/ui/Icon";
   import * as m from "$shared/i18n/messages";
   import type { DraftView, ObjectActions } from "../../lib/board/types";
@@ -88,11 +89,10 @@
 
 {#snippet body()}
   {#if editable && (centre || editing)}<textarea
-      class="body edit nodrag nopan nowheel"
-      class:inline={!centre}
+      class={["body edit nodrag nopan nowheel", { inline: !centre }]}
       aria-label={where}
       bind:value={text}
-      use:fit={!centre}
+      {@attach fromAction(fit, () => !centre)}
       oninput={(event) => actions.write?.(object.id, event.currentTarget.value)}
       onblur={keep}
       onkeydown={(event) => {
@@ -196,7 +196,7 @@
             {reviewLabel(review)}
           </button>{/each}
       </div>{/if}
-    {#if left !== null}<span class="count" class:over={left < 0}>{left}</span>{/if}
+    {#if left !== null}<span class={["count", { over: left < 0 }]}>{left}</span>{/if}
     <button
       type="button"
       class="send nodrag nopan"

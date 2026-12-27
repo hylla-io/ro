@@ -61,7 +61,7 @@
 <section class="profiles" aria-label={m.profiles_list_label()}>
   <ul class="list">
     {#each list as profile (profile.id)}
-      {@const here = profile.id === currentId}
+      {const here = $derived(profile.id === currentId)}
       <li class="row" data-current={here || undefined}>
         <ProfileAvatar view={drawn(profile)} size={40} />
         <div class="copy">

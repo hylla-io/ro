@@ -363,7 +363,7 @@
   compact mode it is present and correct but unpainted, and the launcher is the
   visible way to reach it.
 -->
-<form bind:this={form} class="shrink-0" class:pb-2={!compact} onsubmit={submit} role="search">
+<form bind:this={form} class={["shrink-0", { "pb-2": !compact }]} onsubmit={submit} role="search">
   <!--
     A refused navigation rings the field, following the shared Field
     convention. The message is announced rather than drawn: a block of text
@@ -371,12 +371,16 @@
   -->
   <div
     data-shortcut={activeShortcut?.id}
-    class:sr-only={compact}
-    class:flex={!compact}
     bind:clientWidth={fieldWidth}
     style:--address-width={fieldWidth ? `${fieldWidth}px` : undefined}
-    class:shadow-[inset_0_0_0_1px_var(--color-danger)]={failed}
-    class="address-field h-[34px] items-center gap-2 rounded-row bg-address ps-2.5 pe-1 shadow-[var(--shadow-tile)] transition-[background-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-out)] [--address-centering:20px] focus-within:bg-address-hover focus-within:shadow-[var(--shadow-field-focus)] hover:bg-address-hover"
+    class={[
+      "address-field h-[34px] items-center gap-2 rounded-row bg-address ps-2.5 pe-1 shadow-[var(--shadow-tile)] transition-[background-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-out)] [--address-centering:20px] focus-within:bg-address-hover focus-within:shadow-[var(--shadow-field-focus)] hover:bg-address-hover",
+      {
+        "sr-only": compact,
+        flex: !compact,
+        "shadow-[inset_0_0_0_1px_var(--color-danger)]": failed,
+      },
+    ]}
   >
     {#if !compact && activeCapture && !editing}
       <CaptureControl
@@ -403,7 +407,6 @@
            the site that owns it stays visible: right-to-left only clips. -->
       <input
         bind:this={input}
-        class:sr-only={finding}
         tabindex={finding ? -1 : undefined}
         aria-hidden={finding || undefined}
         data-ro-address
@@ -445,7 +448,10 @@
         style:text-align={editing ? "start" : "center"}
         style:direction={editing ? null : "rtl"}
         style:padding-left={editing ? "0" : "var(--address-centering)"}
-        class="min-w-0 flex-1 bg-transparent text-[13.5px] text-ellipsis text-label-secondary outline-none placeholder:text-faint focus:text-text"
+        class={[
+          "min-w-0 flex-1 bg-transparent text-[13.5px] text-ellipsis text-label-secondary outline-none placeholder:text-faint focus:text-text",
+          { "sr-only": finding },
+        ]}
       />
       {#if finding}
         <span class="find-glyph" aria-hidden="true"><Icon icon={Search01Icon} size={14} /></span>

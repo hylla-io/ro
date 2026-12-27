@@ -30,9 +30,7 @@
 <!-- The keycaps are the control: no box around them until it is listening. -->
 <button
   type="button"
-  class="recorder"
-  class:recording
-  class:warn={warn && !recording}
+  class={["recorder", { recording, warn: warn && !recording }]}
   {disabled}
   aria-label={label}
   aria-pressed={recording}

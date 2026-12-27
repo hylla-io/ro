@@ -164,7 +164,7 @@
       </div>
       {#if blockerNote}
         <div class="row status">
-          <span class:error={blocker === "failed"} role="status">
+          <span class={{ error: blocker === "failed" }} role="status">
             <LiveText text={blockerNote} />
           </span>
           {#if blocker === "failed" || blocker === "late"}
@@ -273,7 +273,7 @@
               ? copy.syncedWith(spokenName(sync.macName, sync.household))
               : copy.pairedMac}
           </strong>
-          <span class:error={problem} role="status">{status}</span>
+          <span class={{ error: problem }} role="status">{status}</span>
         </div>
         <ChooseFirst {app} />
         {#if sync.household?.length}

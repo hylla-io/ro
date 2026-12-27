@@ -108,7 +108,7 @@
       <p class="empty">{query ? m.settings_memory_no_match() : m.settings_memory_empty()}</p>
     {/if}
     {#each session?.memories ?? [] as memory (memory.id)}
-      <div class="fact" class:editing={editing === memory.id}>
+      <div class={["fact", { editing: editing === memory.id }]}>
         {#if editing === memory.id}
           <form
             onsubmit={(event) => {

@@ -44,7 +44,7 @@
   <p class="note">{m.zoom_levels_empty()}</p>
 {/if}
 {#each session?.levels ?? [] as level (level.site)}
-  {@const mark = favicons.forPage(`https://${level.site}`)}
+  {const mark = $derived(favicons.forPage(`https://${level.site}`))}
   <div class="level">
     <span class="mark">
       <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={20} fallback={Globe02Icon} />

@@ -93,11 +93,11 @@
   }
 </script>
 
-<figure class="bars" class:axis style:--plot-height={`${height}px`}>
+<figure class={["bars", { axis }]} style:--plot-height={`${height}px`}>
   <!-- Arrow keys walk the buckets, so it is announced as a slider whose
        value is the bucket in the readout. -->
   <div
-    class="plot"
+    class={["plot", { selectable: !!onselect }]}
     role="slider"
     aria-label={label}
     aria-describedby={summary ? `${uid}-summary` : undefined}
@@ -106,7 +106,6 @@
     aria-valuenow={Math.max(0, cursor)}
     aria-valuetext={cursor >= 0 ? `${describe(cursor)}: ${format(values[cursor] ?? 0)}` : label}
     tabindex="0"
-    class:selectable={!!onselect}
     onpointermove={point}
     onpointerleave={() => (hover = -1)}
     onblur={() => (hover = -1)}
@@ -126,11 +125,15 @@
     <div class="columns" bind:this={columns} bind:clientWidth={width}>
       {#each values as value, index (index)}
         <span
-          class="column"
-          class:live={index === live}
-          class:active={index === hover}
-          class:selected={index === selected}
-          class:dimmed={highlight !== null}
+          class={[
+            "column",
+            {
+              live: index === live,
+              active: index === hover,
+              selected: index === selected,
+              dimmed: highlight !== null,
+            },
+          ]}
           style:--rise={`${index * 14}ms`}
         >
           <span class="track">
@@ -169,8 +172,10 @@
         <!-- A label under the first or last bar keeps inside the chart rather
              than centring past its edge. -->
         <span
-          class:current={tick.index === live || tick.index === selected}
-          class:first={tick.index === 0 && count > 7}
+          class={{
+            current: tick.index === live || tick.index === selected,
+            first: tick.index === 0 && count > 7,
+          }}
           style:inset-inline-start={tick.index === 0 && count > 7
             ? "0px"
             : `${((tick.index + 0.5) / Math.max(1, count)) * 100}%`}

@@ -54,7 +54,7 @@
   <SettingsGroup title={m.assist_styles_title()} description={m.assist_styles_help()}>
     {#if sites && rows.length === 0}<p class="empty">{m.assist_styles_empty()}</p>{/if}
     {#each rows as row (`${row.site}/${row.id}`)}
-      {@const mark = favicons.forPage(`https://${row.site}`)}
+      {const mark = $derived(favicons.forPage(`https://${row.site}`))}
       <div class="row">
         <span class="mark">
           <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={20} fallback={Globe02Icon} />

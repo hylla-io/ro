@@ -48,7 +48,7 @@
   onkeydown={key}
 >
   {#each faces as face (face.value)}
-    {@const chosen = preferences.value("ui.font") === face.value}
+    {const chosen = $derived(preferences.value("ui.font") === face.value)}
     <button
       type="button"
       role="radio"

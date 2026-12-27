@@ -118,7 +118,7 @@
 </script>
 
 {#snippet event(index: number)}
-  {@const step = object.steps[index]!}
+  {const step = $derived(object.steps[index]!)}
   {#if renaming === index}<input
       class="field nodrag nopan"
       data-renaming={index}
@@ -195,13 +195,14 @@
           {row.month ? rail(row.month, railShort) : ""}
         </span>
         {#each row.days as day (day.date)}
-          {@const shown = day.steps.length > SHOWN ? day.steps.slice(0, SHOWN - 1) : day.steps}
+          {const shown = $derived(
+            day.steps.length > SHOWN ? day.steps.slice(0, SHOWN - 1) : day.steps,
+          )}
           <div
-            class="day"
-            class:outside={day.outside}
-            class:today={day.today}
-            class:weekend={day.weekend}
-            class:editable
+            class={[
+              "day",
+              { outside: day.outside, today: day.today, weekend: day.weekend, editable },
+            ]}
             role="gridcell"
             aria-label={spoken(day)}
             tabindex={editable ? -1 : undefined}
@@ -213,16 +214,16 @@
                 void begin(day.date);
             }}
           >
-            <span class="number" class:opens={day.opens}>{label(day)}</span>
+            <span class={["number", { opens: day.opens }]}>{label(day)}</span>
             {#if day.slots.length || day.steps.length}
               <ul>
                 {#each day.slots as slot, lane (lane)}
                   <li
-                    class="bar {slot?.kind ?? ''}"
-                    class:empty={!slot}
-                    class:starts={slot?.starts}
-                    class:ends={slot?.ends}
-                    class:done={slot?.done}
+                    class={[
+                      "bar",
+                      slot?.kind ?? "",
+                      { empty: !slot, starts: slot?.starts, ends: slot?.ends, done: slot?.done },
+                    ]}
                     aria-hidden={slot?.head ? undefined : true}
                   >
                     {#if slot?.head}
@@ -250,8 +251,8 @@
                   </li>
                 {/each}
                 {#each shown as index (index)}
-                  {@const step = object.steps[index]!}
-                  <li class="chip {step.kind}" class:done={step.done}>
+                  {const step = $derived(object.steps[index]!)}
+                  <li class={["chip", step.kind, { done: step.done }]}>
                     {@render event(index)}
                   </li>
                 {/each}
@@ -280,8 +281,8 @@
                             <p>{spoken(day)}</p>
                             <ul>
                               {#each day.steps as index (index)}
-                                {@const step = object.steps[index]!}
-                                <li class="chip {step.kind}" class:done={step.done}>
+                                {const step = $derived(object.steps[index]!)}
+                                <li class={["chip", step.kind, { done: step.done }]}>
                                   {@render event(index)}
                                 </li>
                               {/each}

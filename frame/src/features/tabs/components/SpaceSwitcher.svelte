@@ -155,14 +155,13 @@
   data-keys={ctrl || undefined}
 >
   {#each spaces as space, index (space.id)}
-    {@const current = space.id === active}
-    {@const keys = spaceKeys(index)}
-    {@const shown = Math.min(space.tabs, 3)}
-    {@const signIns = signInsOf(space)}
+    {const current = $derived(space.id === active)}
+    {const keys = $derived(spaceKeys(index))}
+    {const shown = $derived(Math.min(space.tabs, 3))}
+    {const signIns = $derived(signInsOf(space))}
     <div
       role="presentation"
-      class="switch-row"
-      class:ui-shine={current}
+      class={["switch-row", { "ui-shine": current }]}
       data-space-row
       data-current={current || undefined}
       data-held={held?.id === space.id && moved ? "" : undefined}
@@ -194,10 +193,9 @@
         <span class="switch-name">{space.name}</span>
         <span class="switch-tail">
           {#if shown > 0}<span class="switch-stack" aria-hidden="true">
-              {#each { length: shown }, at (at)}{@const ref = space.previews[at] ?? null}<span
-                  class="switch-fav"
-                  style:--at={at}
-                >
+              {#each { length: shown }, at (at)}{const ref = $derived(
+                  space.previews[at] ?? null,
+                )}<span class="switch-fav" style:--at={at}>
                   <FavIcon
                     image={favicons.image(ref)}
                     tone={favicons.tone(ref)}

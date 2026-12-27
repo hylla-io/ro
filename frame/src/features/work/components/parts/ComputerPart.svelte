@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { getContext } from "svelte";
   import { stillWhenUnseen } from "$shared/lib/still";
   import type { WorkRuntimeProjection } from "$shared/ipc/bindings";
@@ -111,7 +112,12 @@
 </script>
 
 {#snippet status(state: ComputerCommand["state"] | ComputerFile["state"], calm = false)}
-  <span class="status" data-state={calm ? "quiet" : state} aria-hidden="true" use:stillWhenUnseen>
+  <span
+    class="status"
+    data-state={calm ? "quiet" : state}
+    aria-hidden="true"
+    {@attach fromAction(stillWhenUnseen)}
+  >
     {#if state === "passed" || state === "done"}<Icon
         icon={Tick02Icon}
         size={12}
@@ -124,7 +130,7 @@
   </span>
 {/snippet}
 
-<div class="computer" class:working={view.working} aria-label={part.title}>
+<div class={["computer", { working: view.working }]} aria-label={part.title}>
   <ul class="rows">
     {#each shownFiles as file (file.key)}
       <li class="file" data-state={file.state} title={file.path}>
@@ -152,7 +158,7 @@
   {#if view.commands.length}
     <ol class="commands">
       {#each view.commands as command (command.key)}
-        <li class="command" data-state={command.state} class:calm={quiet(command)}>
+        <li class={["command", { calm: quiet(command) }]} data-state={command.state}>
           {@render status(command.state, quiet(command))}
           <div class="said">
             <div class="line">
@@ -169,7 +175,7 @@
                 {command.state === "running" ? seconds(command.ms) : commandNote(command)}
               </span>
             </div>
-            {#if command.tests}<p class="outcome" class:failing={command.tests.failed > 0}>
+            {#if command.tests}<p class={["outcome", { failing: command.tests.failed > 0 }]}>
                 <span class="count">{testsLine(command)}</span>{#if command.failure}<span
                     class="first"
                   >

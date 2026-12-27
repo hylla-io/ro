@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Icon from "$shared/ui/Icon";
   import * as m from "$shared/i18n/messages";
   import type { ObjectActions, PickView } from "../../lib/board/types";
@@ -93,21 +94,18 @@
 </script>
 
 <article
-  class="pick"
-  class:recommended={pick.recommended}
-  class:chosen={pick.chosen}
-  class:pictured={!!picture}
+  class={["pick", { recommended: pick.recommended, chosen: pick.chosen, pictured: !!picture }]}
 >
   {#if picture}
-    <div class="photo" class:video class:product>
+    <div class={["photo", { video, product }]}>
       <!-- The photo at the size its card shows it: the full-size picture isn't kept. -->
       <canvas
         data-picture={picture.src}
-        use:thumbnail={{
+        {@attach fromAction(thumbnail, () => ({
           url: picture.src,
           width: photoWidth,
           onmissing: () => (broken = pick.picture?.src ?? null),
-        }}
+        }))}
       ></canvas>
       {#if video}<span class="play" aria-hidden="true">
           <PlayMark size={tube ? 52 : 44} youtube={tube} />
@@ -122,7 +120,7 @@
     <header>
       {#if logo}<Mark address={logo} size={20} />{/if}
       <div class="names" bind:clientWidth={room}>
-        <h4 style:--longest={longest} class:hyphenate title={pick.name}>
+        <h4 style:--longest={longest} class={{ hyphenate }} title={pick.name}>
           {#if pick.url}<a
               class="nodrag"
               href={pick.url}
@@ -156,8 +154,7 @@
                   value={fact.kind}
                   size={14}
                 />{/if}{#if !/^(yes|no)$/iu.test(fact.value.trim())}<span
-                  class="value"
-                  class:quiet={fact.kind === "no"}
+                  class={["value", { quiet: fact.kind === "no" }]}
                   title={fact.value}
                 >
                   {fact.value}
@@ -190,8 +187,7 @@
     <div class="actions">
       {#if actions.choose && pick.element}<button
           type="button"
-          class="nodrag nopan"
-          class:on={pick.chosen}
+          class={["nodrag nopan", { on: pick.chosen }]}
           onclick={() => actions.choose?.(pick.element!, !pick.chosen)}
         >
           {#if pick.chosen}<Icon

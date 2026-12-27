@@ -70,7 +70,7 @@
       {@render header()}
     {:else}
       <header class="head">
-        <h2 id={uid} class:sr-only={titleHidden}>{title}</h2>
+        <h2 id={uid} class={{ "sr-only": titleHidden }}>{title}</h2>
         <button class="done" type="button" onclick={onclose}>{copy.done}</button>
       </header>
     {/if}

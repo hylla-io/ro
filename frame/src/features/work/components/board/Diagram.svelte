@@ -164,12 +164,11 @@
           <span>{tier.name}</span>
         </div>{/if}{/each}
     <svg class="flows" width={bounds.width} height={bounds.height} aria-hidden="true">
-      {#each flows as flow (flow.index)}{@const points = shift(flow.points)}<g
-          class="flow"
-          class:quiet={flow.quiet}
-          class:back={flow.back}
-          class:lit={lit(flow)}
-          class:away={!!focus && !lit(flow)}
+      {#each flows as flow (flow.index)}{const points = $derived(shift(flow.points))}<g
+          class={[
+            "flow",
+            { quiet: flow.quiet, back: flow.back, lit: lit(flow), away: !!focus && !lit(flow) },
+          ]}
         >
           {#if !flow.twin}<path d={flowPath(points, 5)} />{/if}<path
             class="head"
@@ -178,8 +177,7 @@
         </g>{/each}
     </svg>
     {#each plates as plate (plate.index)}<span
-        class="plate"
-        class:quiet={plate.quiet && !focus}
+        class={["plate", { quiet: plate.quiet && !focus }]}
         style:inset-inline-start={`${plate.x}px`}
         style:inset-block-start={`${plate.y}px`}
         style:inline-size={`${plateWidth(plate.label)}px`}
@@ -187,10 +185,11 @@
       >
         {plate.label}
       </span>{/each}
-    {#each nodes as node (node.id)}{@const logo = mark(node.vendor)}{@const said = note(node)}
+    {#each nodes as node (node.id)}{const logo = $derived(mark(node.vendor))}{const said = $derived(
+        note(node),
+      )}
       <div
-        class="part"
-        class:dim={!near.has(node.id)}
+        class={["part", { dim: !near.has(node.id) }]}
         style:inset-inline-start={`${node.x}px`}
         style:inset-block-start={`${node.y}px`}
         style:inline-size={`${W}px`}
@@ -211,7 +210,7 @@
             opened = opened === node.id ? null : node.id;
           }}
         >
-          <span class="mark" class:logo={!!logo}>
+          <span class={["mark", { logo: !!logo }]}>
             {#if logo}<FavIcon image={logo.image} tone={logo.tone} size={18} />{:else}<Icon
                 icon={roleGlyph(node)}
                 size={16}

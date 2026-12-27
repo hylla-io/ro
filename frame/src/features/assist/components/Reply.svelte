@@ -74,7 +74,7 @@
 
 <article class="reply" aria-label={m.assist_reply_label()} aria-busy={reply.state === "working"}>
   {#each reply.blocks as block, index (index)}
-    <div class="block" class:assist-rise={block.kind !== "text"}>
+    <div class={["block", { "assist-rise": block.kind !== "text" }]}>
       {#if block.kind === "text"}
         <TextBlock
           text={block.text}
@@ -84,7 +84,7 @@
           oncite={(cite) => session.cite(reply.id, cite, tabs.activeId() ?? null)}
         />
       {:else if block.kind === "items"}
-        {@const tab = block.tab}
+        {const tab = $derived(block.tab)}
         <ItemsBlock
           items={block.items}
           onfocus={(n, pressed) => focus(index, tab, n, pressed)}
@@ -120,7 +120,7 @@
             </div>{/if}
         </section>
       {:else if block.kind === "style"}
-        {@const style = block.style}
+        {const style = $derived(block.style)}
         <StyleBlock
           {style}
           stored={storedStyle(style.id, style.site)}

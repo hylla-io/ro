@@ -63,7 +63,7 @@
       </button>
     </div>
   </NodeToolbar>{/if}
-<section class="area" class:selected aria-label={data.title}>
+<section class={["area", { selected }]} aria-label={data.title}>
   <header class="area-title" {@attach (element) => on(element, "dblclick", edit)}>
     {#if editing}<input
         bind:this={input}

@@ -154,7 +154,7 @@
     onclick={() => (tab ? app.open("search") : app.startNewTab())}
   >
     {#if tab?.private}<Icon icon={IncognitoIcon} size={15} />{/if}
-    <span class:placeholder={!host}>{host || copy.addressPlaceholder}</span>
+    <span class={{ placeholder: !host }}>{host || copy.addressPlaceholder}</span>
     {#if tab?.loading}<span class="progress" style:--progress={Math.max(0.08, tab.progress)}
       ></span>{/if}
   </button>
@@ -181,7 +181,7 @@
     <nav class="tabs" aria-label={space ? `${copy.openTabs}, ${space.name}` : copy.tabs}>
       <ul bind:this={list}>
         {#each tabs as item (item.id)}
-          {@const title = titleOf(item, copy.untitled)}
+          {const title = $derived(titleOf(item, copy.untitled))}
           <li class="tab" data-active={item.id === app.state.activeId}>
             <button
               type="button"

@@ -16,7 +16,7 @@
 </script>
 
 {#if references.length}
-  <span class="chips" class:compact>
+  <span class={["chips", { compact }]}>
     {#each references as reference (reference.key)}
       <button
         type="button"

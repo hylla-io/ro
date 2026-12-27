@@ -61,12 +61,7 @@
 </script>
 
 <span
-  class="character {kind} {mood}"
-  class:live
-  class:grounded
-  class:fine={size >= 28}
-  class:turned
-  class:cheer
+  class={["character", kind, mood, { live, grounded, fine: size >= 28, turned, cheer }]}
   data-look={kind === "lead" ? figure : undefined}
   data-still={live && still ? "" : undefined}
   bind:this={host}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { shortcutHint } from "../lib/platform";
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
@@ -166,9 +167,7 @@
 {#if session}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section
-    class="notes-page"
-    class:narrow={!wide.current}
-    class:reading={note !== null}
+    class={["notes-page", { narrow: !wide.current, reading: note !== null }]}
     aria-label={m.tool_notes()}
     onkeydown={keydown}
   >
@@ -246,7 +245,7 @@
 
     <div class="notes-stage" bind:this={stage} data-note-bounds>
       {#if note}
-        <header class="stage-bar" class:scrolled>
+        <header class={["stage-bar", { scrolled }]}>
           <div class="stage-side">
             {#if !wide.current}<button
                 type="button"
@@ -258,9 +257,9 @@
               </button>{/if}
           </div>
           <div class="stage-heading">
-            <span class="stage-status" class:away={scrolled}>{status}</span>
+            <span class={["stage-status", { away: scrolled }]}>{status}</span>
             <span class="sr-only" aria-live="polite">{retrying ? m.note_retrying() : ""}</span>
-            <span class="stage-title" class:away={!scrolled} aria-hidden={!scrolled}>
+            <span class={["stage-title", { away: !scrolled }]} aria-hidden={!scrolled}>
               {note.summary?.title || m.note_untitled()}
             </span>
           </div>
@@ -290,7 +289,7 @@
         {#key note.version}
           <div
             class="stage-scroll"
-            use:enter={"forward"}
+            {@attach fromAction(enter, () => "forward" as const)}
             onscroll={(event) => (scrolled = event.currentTarget.scrollTop > 56)}
           >
             <div class="stage-column">

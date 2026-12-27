@@ -89,7 +89,7 @@
 </script>
 
 {#each view.panes as pane (pane.name)}
-  {@const to = moveTo(pane)}
+  {const to = $derived(moveTo(pane))}
   <section
     class="applet-side-bar"
     data-applet-bar={pane.name}

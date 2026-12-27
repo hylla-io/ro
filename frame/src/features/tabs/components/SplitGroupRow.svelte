@@ -54,9 +54,8 @@
   class={[
     "overflow-hidden rounded-row transition-[box-shadow] duration-[var(--motion-fast)]",
     className,
+    { "bg-fill": !holdsActive, "shadow-raised": holdsActive },
   ]}
-  class:bg-fill={!holdsActive}
-  class:shadow-raised={holdsActive}
 >
   <div class="split-head">
     <span id={`${uid}-title`} class="split-title">{m.split_group_title()}</span>

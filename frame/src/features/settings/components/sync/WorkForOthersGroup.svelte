@@ -104,10 +104,10 @@
   <SettingsGroup title={m.agent_for_others_title()} description={m.agent_for_others_note()}>
     <!-- Always here, so a change is heard; the rows show the same to the eye. -->
     <p class="sr-only" role="status">{now}</p>
-    <p class="line" class:empty={!standing} role="status">{standing}</p>
+    <p class={["line", { empty: !standing }]} role="status">{standing}</p>
     {#if nothing}<p class="line muted">{m.agent_for_others_none()}</p>{/if}
     {#each work.computers as asker (asker.id)}
-      {@const name = nameOf(asker)}
+      {const name = $derived(nameOf(asker))}
       <div class="asker">
         <h3>{deviceTitle(asker.name, unnamed(asker))}</h3>
         {#if runsNow(asker)}<p>{m.agent_for_others_running({ name })}</p>{/if}

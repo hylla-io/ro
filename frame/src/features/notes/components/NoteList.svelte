@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { tick, untrack } from "svelte";
   import type { NoteSession, NoteSummary } from "$domain/notes";
   import Icon from "$shared/ui/Icon";
@@ -223,7 +224,7 @@
   class="note-list-scroller"
   data-density={density}
   bind:this={scroller}
-  use:virtual.attach
+  {@attach fromAction(virtual.attach)}
   onscroll={scrolled}
 >
   <div
@@ -245,7 +246,7 @@
         {#if line.kind === "heading"}
           <div class="note-section" role="presentation">{line.label}</div>
         {:else}
-          {@const note = line.note}
+          {const note = $derived(line.note)}
           <div class="note-row" data-note-id={note.id} data-selected={selected === note.id}>
             <button
               type="button"

@@ -117,8 +117,8 @@
         </DropdownMenu.Item>
         <DropdownMenu.Separator class="ui-menu-separator" />
         {#each others as tab (tab.id)}
-          {@const mark = favicons.mark(tab.icon, tab.url)}
-          {@const attached = session.others.includes(tab.id)}
+          {const mark = $derived(favicons.mark(tab.icon, tab.url))}
+          {const attached = $derived(session.others.includes(tab.id))}
           <DropdownMenu.Item
             class="ui-menu-item tab"
             textValue={tab.title || tab.url || ""}

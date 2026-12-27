@@ -48,7 +48,7 @@
   </span>
 {:else}
   <!-- No picture and no mark: the subject is its name, set, never a letter or a stock icon. -->
-  <span class="mark named" class:large aria-hidden="true">{name}</span>
+  <span class={["mark named", { large }]} aria-hidden="true">{name}</span>
 {/if}
 
 <style>

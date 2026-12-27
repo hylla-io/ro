@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { Delete02Icon, Globe02Icon } from "@hugeicons/core-free-icons";
   import FavIcon from "$shared/ui/FavIcon";
   import IconButton from "$shared/ui/IconButton";
@@ -120,12 +121,11 @@
 </script>
 
 <div
-  class="scroller"
-  class:scrolls={density === "page"}
+  class={["scroller", { scrolls: density === "page" }]}
   bind:this={scroller}
   data-density={density}
   style:scroll-padding-block-start={density === "page" ? `${heights.day}px` : undefined}
-  use:virtual.attach
+  {@attach fromAction(virtual.attach)}
   {onscroll}
   onkeydown={keydown}
   role="listbox"
@@ -152,12 +152,11 @@
         {row.label}<span class="count">{row.count}</span>
       </h2>
     {:else}
-      {@const at = visitedAt(row.visit)}
-      {@const range = matchRange(row.visit.title, session.query)}
-      {@const site = favicons.mark(row.visit.icon, row.visit.url)}
+      {const at = $derived(visitedAt(row.visit))}
+      {const range = $derived(matchRange(row.visit.title, session.query))}
+      {const site = $derived(favicons.mark(row.visit.icon, row.visit.url))}
       <div
-        class="visit"
-        class:selected={selected === row.id}
+        class={["visit", { selected: selected === row.id }]}
         data-row={row.id}
         data-virtual-index={slice.first + offset}
         id={row.id}

@@ -13,7 +13,7 @@
   );
 </script>
 
-<span class="part-mark" class:plain={!site}>
+<span class={["part-mark", { plain: !site }]}>
   {#if site}<HostGlyph host={site} size={16} initial={false} />
   {:else}<Icon
       icon={part.helper === "research"

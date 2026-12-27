@@ -71,7 +71,7 @@
       id={itemId(action)}
       role="menuitem"
       tabindex="-1"
-      class:active={i === index}
+      class={{ active: i === index }}
       onpointermove={() => (index = i)}
       onpointerdown={(event) => event.preventDefault()}
       onclick={() => onrun(action)}

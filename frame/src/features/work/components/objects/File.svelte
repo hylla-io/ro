@@ -41,7 +41,7 @@
   >
     {#if (object.file === "image" || object.file === "pdf") && picture}
       <img
-        class:sheet={object.file === "pdf"}
+        class={{ sheet: object.file === "pdf" }}
         src={picture.src}
         alt=""
         width={picture.width}
@@ -52,7 +52,7 @@
         onerror={() => (broken = object.picture?.src ?? null)}
       />
     {:else if (object.file === "text" || object.file === "code") && object.lines !== undefined}
-      <span class="sheet lines" class:mono={object.file === "code"} class:whole={centre}>
+      <span class={["sheet lines", { mono: object.file === "code", whole: centre }]}>
         {#if object.file === "code"}<CodeBlock
             language={object.language ?? ""}
             text={object.lines}

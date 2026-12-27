@@ -25,7 +25,7 @@
   );
 </script>
 
-<article class="flight" class:recommended={pick.recommended} class:chosen={pick.chosen}>
+<article class={["flight", { recommended: pick.recommended, chosen: pick.chosen }]}>
   <header>
     {#if carrier && hasMark(carrier)}<Mark address={carrier} size={20} />{/if}
     <span class="carrier">{route.carrier ?? pick.name}</span>
@@ -46,7 +46,7 @@
             style:inset-inline-start={`${((index + 1) / (route.stops + 1)) * 100}%`}
           ></span>{/each}
       </span>
-      <span class="stops" class:direct={route.stops === 0}>{stops}</span>
+      <span class={["stops", { direct: route.stops === 0 }]}>{stops}</span>
     </div>
     <div class="end arrive">
       <span class="time">{route.arrive ?? route.to}</span>
@@ -61,7 +61,7 @@
               value={fact.kind}
               size={14}
             />{/if}{#if !/^(yes|no)$/iu.test(fact.value.trim())}<span
-              class:quiet={fact.kind === "no"}
+              class={{ quiet: fact.kind === "no" }}
             >
               {fact.value}
             </span>{/if}

@@ -90,7 +90,7 @@
   <nav aria-label={copy.spaces}>
     <ul class="strip">
       {#each spaces as space (space.id)}
-        {@const signIns = signInsOf(space, app.library)}
+        {const signIns = $derived(signInsOf(space, app.library))}
         <li>
           <!-- A space with its own sign-ins says so in words, never by a badge. -->
           <button
@@ -133,7 +133,7 @@
     <nav aria-labelledby={`${uid}-applets`}>
       <ul class="tile-grid">
         {#each applets as applet (applet.name)}
-          {@const front = applet.name === app.frontApplet}
+          {const front = $derived(applet.name === app.frontApplet)}
           <li>
             <Tile
               title={applet.name}

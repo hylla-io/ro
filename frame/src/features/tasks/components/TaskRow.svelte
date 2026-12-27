@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { isComposing } from "$shared/lib/keyboard";
   import Icon from "$shared/ui/Icon";
   import { fitTextarea, scrollParent } from "$shared/lib/fit";
@@ -250,7 +251,7 @@
     {#if editing}
       <textarea
         bind:this={field}
-        use:grow
+        {@attach fromAction(grow)}
         class="task-rename"
         rows="1"
         aria-label={m.task_rename()}

@@ -93,9 +93,8 @@
   </button>
 {:else}
   <div
-    class="sidebar-card"
+    class={["sidebar-card", { leaving }]}
     data-variant="card"
-    class:leaving
     onpointerenter={() => (hovered = true)}
     onpointerleave={() => (hovered = false)}
     onfocusin={() => (focused = true)}

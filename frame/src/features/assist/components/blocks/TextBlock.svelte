@@ -85,8 +85,8 @@
         onclick={(event) => open(event, node.href)}
       >
         {@render inline(node.children)}
-      </a>{:else if node.kind === "break"}<br />{:else if node.kind === "cite"}{@const cite =
-        byNumber.get(node.n)}{#if cite}<span class="glue">
+      </a>{:else if node.kind === "break"}<br />{:else if node.kind === "cite"}{const cite =
+        $derived(byNumber.get(node.n))}{#if cite}<span class="glue">
           <button
             type="button"
             class="cite"
@@ -125,7 +125,7 @@
 </div>
 
 {#if peek}
-  {@const cite = peek.cite}
+  {const cite = $derived(peek.cite)}
   <div
     class="peek"
     data-below={peek.below || undefined}

@@ -64,7 +64,7 @@
   }
 </script>
 
-<div class="table" class:open>
+<div class={["table", { open }]}>
   <div class="scroll nowheel" role="region" aria-label={block.title ?? ""}>
     <table>
       <colgroup>
@@ -76,7 +76,7 @@
         <tr>
           {#each block.columns as column, index (index)}<th
               scope="col"
-              class:figure={figure(column.type)}
+              class={{ figure: figure(column.type) }}
               aria-sort={direction(index)}
             >
               <button
@@ -86,9 +86,10 @@
                 onclick={() => toggle(index)}
               >
                 <span class="label">{column.label}</span><span
-                  class="arrow"
-                  class:on={sort?.column === index}
-                  class:down={sort?.column === index && sort.descending}
+                  class={[
+                    "arrow",
+                    { on: sort?.column === index, down: sort?.column === index && sort.descending },
+                  ]}
                   aria-hidden="true"
                 ></span>
               </button>
@@ -96,12 +97,10 @@
         </tr>
       </thead>
       <tbody>
-        {#each shown as index (index)}{@const row = block.rows[index]!}<tr>
-            {#each row as cell, column (column)}{@const type =
-                block.columns[column]?.type ?? "text"}<td
-                class:figure={figure(type)}
-                class:first={column === 0}
-              >
+        {#each shown as index (index)}{const row = $derived(block.rows[index]!)}<tr>
+            {#each row as cell, column (column)}{const type = $derived(
+                block.columns[column]?.type ?? "text",
+              )}<td class={{ figure: figure(type), first: column === 0 }}>
                 {#if type === "link" && cell}<button
                     type="button"
                     class="link nodrag nopan"
@@ -109,7 +108,7 @@
                     onclick={() => actions?.page(cell)}
                   >
                     {host(cell)}
-                  </button>{:else if type === "long"}<span class:clamp={!open}>
+                  </button>{:else if type === "long"}<span class={{ clamp: !open }}>
                     {cell}
                   </span>{:else}{cell}{/if}
               </td>{/each}

@@ -68,11 +68,11 @@
   }
 </script>
 
-<ul class="items" class:tile-grid={layout === "tiles"} data-layout={layout} bind:this={list}>
+<ul class={["items", { "tile-grid": layout === "tiles" }]} data-layout={layout} bind:this={list}>
   {#each items as item (item.id)}
-    {@const title = titleOf(item, item.url)}
-    {@const active = item.id === front}
-    {@const label = item.pending ? `${title}, ${copy.notSynced}` : title}
+    {const title = $derived(titleOf(item, item.url))}
+    {const active = $derived(item.id === front)}
+    {const label = $derived(item.pending ? `${title}, ${copy.notSynced}` : title)}
     <li>
       {#if layout === "tiles"}
         <Tile

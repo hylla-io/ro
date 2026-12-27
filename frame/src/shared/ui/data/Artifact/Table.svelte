@@ -46,14 +46,14 @@
       <caption>{caption}</caption>
       <colgroup>
         {#each columns as _, index (index)}<col
-            class:long={index === shape.long && columns.length > 2}
+            class={{ long: index === shape.long && columns.length > 2 }}
           />{/each}
       </colgroup>
       <thead>
         <tr>
           {#each columns as column, index (index)}<th
               scope="col"
-              class:figure={shape.numeric[index]}
+              class={{ figure: shape.numeric[index] }}
               aria-sort={direction(index)}
             >
               <button
@@ -63,9 +63,10 @@
                 onclick={() => toggle(index)}
               >
                 <span class="label">{column}</span><span
-                  class="arrow"
-                  class:on={sort?.column === index}
-                  class:down={sort?.column === index && sort.descending}
+                  class={[
+                    "arrow",
+                    { on: sort?.column === index, down: sort?.column === index && sort.descending },
+                  ]}
                   aria-hidden="true"
                 ></span>
               </button>
@@ -73,11 +74,11 @@
         </tr>
       </thead>
       <tbody>
-        {#each order as index (index)}{@const row = rows[index]!}<tr>
-            {#each row as cell, column (column)}{@const marked = best
-                .get(column)
-                ?.includes(index)}{#if column === 0}<th scope="row">{cell}</th>{:else}<td
-                  class:figure={shape.numeric[column]}
+        {#each order as index (index)}{const row = $derived(rows[index]!)}<tr>
+            {#each row as cell, column (column)}{const marked = $derived(
+                best.get(column)?.includes(index),
+              )}{#if column === 0}<th scope="row">{cell}</th>{:else}<td
+                  class={{ figure: shape.numeric[column] }}
                 >
                   {#if marked}<span
                       class="best"

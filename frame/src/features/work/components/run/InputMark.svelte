@@ -55,12 +55,12 @@
   What the run drew on, set as the mirror of a part's row: its name and what
   kind of thing it is read toward the request, its mark where the line leaves.
 -->
-<div class="input" class:lit={!!input.lit} title={input.label}>
+<div class={["input", { lit: !!input.lit }]} title={input.label}>
   <span class="words">
     <span class="label">{input.label}</span>
     <span class="caption">{caption}</span>
   </span>
-  <span class="tile" class:folder={!!input.folder}>
+  <span class={["tile", { folder: !!input.folder }]}>
     <Icon icon={input.folder ? Folder01Icon : GLYPH[input.kind]} size={15} />
   </span>
 </div>

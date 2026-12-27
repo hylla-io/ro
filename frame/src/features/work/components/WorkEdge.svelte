@@ -156,8 +156,7 @@
 
 <path
   bind:this={line}
-  class="work-edge-line {tone}"
-  class:live={!!data?.live}
+  class={["work-edge-line", tone, { live: !!data?.live }]}
   d={path}
   pathLength="1"
   stroke-dasharray={tone === "relation" ? undefined : "1"}

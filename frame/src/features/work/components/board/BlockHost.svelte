@@ -84,11 +84,11 @@
 
 <article
   bind:this={root}
-  class="work-drag-handle block {block.kind}"
-  class:selected
-  class:open
-  class:hero={block.emphasis === "hero"}
-  class:pending={block.state === "pending"}
+  class={[
+    "work-drag-handle block",
+    block.kind,
+    { selected, open, hero: block.emphasis === "hero", pending: block.state === "pending" },
+  ]}
   data-card-id={id}
   aria-label={block.title || m.work_board_block()}
 >

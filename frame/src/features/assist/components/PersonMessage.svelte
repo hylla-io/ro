@@ -36,7 +36,7 @@
               : attachment.label}
         >
           {#if attachment.kind === "page"}
-            {@const mark = markOf(attachment.tab, attachment.host)}
+            {const mark = $derived(markOf(attachment.tab, attachment.host))}
             <FavIcon
               image={mark?.image ?? null}
               tone={mark?.tone}

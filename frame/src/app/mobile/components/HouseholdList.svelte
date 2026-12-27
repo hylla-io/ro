@@ -64,7 +64,7 @@
 
 <ul class="household" aria-label={copy.householdList}>
   {#each devices as device (device.id)}
-    {@const kind = copy.kindName(device.kind)}
+    {const kind = $derived(copy.kindName(device.kind))}
     <li>
       <div class="device">
         <Icon icon={icon(device.kind)} size={18} />

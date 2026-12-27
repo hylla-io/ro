@@ -90,7 +90,7 @@
       </p>
     {:else}
       <p class="aside help">{away.help}</p>
-      {#if away.fix}{@const fix = away.fix}
+      {#if away.fix}{const fix = $derived(away.fix)}
         <div class="fix">
           <Button
             size="compact"

@@ -60,12 +60,12 @@
 
 <div class="radar" bind:clientWidth={width} bind:clientHeight={height}>
   {#if width && height && web.axes.length >= 3}
-    <svg {width} {height} role="img" aria-label={summary} class:enter={!settled}>
+    <svg {width} {height} role="img" aria-label={summary} class={{ enter: !settled }}>
       {#each web.ticks as tick (tick)}
         <polygon points={ring(tick / top)} class="grid" />
       {/each}
       {#each web.axes as axis (axis.key)}
-        {@const end = at(axis.angle, 1)}
+        {const end = $derived(at(axis.angle, 1))}
         <line x1={cx} y1={cy} x2={end.x} y2={end.y} class="grid" />
       {/each}
       {#each web.series as series, order (order)}
@@ -79,7 +79,7 @@
         {#if detail !== "tile" && web.series.length <= 2}
           {#each series.reach as reach, index (index)}
             {#if reach !== null}
-              {@const p = at(web.axes[index]!.angle, reach)}
+              {const p = $derived(at(web.axes[index]!.angle, reach))}
               <circle
                 cx={p.x}
                 cy={p.y}
@@ -93,16 +93,15 @@
       {/each}
       {#if labelled}
         {#each web.axes as axis, index (axis.key)}
-          {@const p = at(axis.angle, 1)}
-          {@const sin = Math.sin(axis.angle)}
-          {@const cos = Math.cos(axis.angle)}
+          {const p = $derived(at(axis.angle, 1))}
+          {const sin = $derived(Math.sin(axis.angle))}
+          {const cos = $derived(Math.cos(axis.angle))}
           <text
             x={p.x + sin * 10}
             y={p.y - cos * 10}
             text-anchor={Math.abs(sin) < 0.2 ? "middle" : sin > 0 ? "start" : "end"}
             dominant-baseline={cos > 0.5 ? "auto" : cos < -0.5 ? "hanging" : "central"}
-            class="name"
-            class:on={active === index}
+            class={["name", { on: active === index }]}
           >
             {axis.label}
           </text>

@@ -142,7 +142,7 @@
               <li>
                 <button
                   type="button"
-                  class:on={index === shown}
+                  class={{ on: index === shown }}
                   aria-label={candidate.name}
                   aria-pressed={index === shown}
                   onclick={() => (shown = index)}
@@ -159,21 +159,20 @@
           </div>{/if}
         {#if detail.facts.length}
           <dl class="facts">
-            {#each detail.facts as fact (fact.key)}{@const text =
-                fact.value.kind === "text" || fact.value.kind === "number" ? fact.value.text : ""}
+            {#each detail.facts as fact (fact.key)}{const text = $derived(
+                fact.value.kind === "text" || fact.value.kind === "number" ? fact.value.text : "",
+              )}
               <div
-                class="fact"
-                class:wide={wide(text)}
+                class={["fact", { wide: wide(text) }]}
                 role="group"
                 aria-label={fact.label}
                 onpointerenter={() => (pointed = fact.evidence.map((source) => source.key))}
                 onpointerleave={() => (pointed = null)}
               >
                 <dt>{fact.label}</dt>
-                <dd class:numeric={fact.numeric}>
+                <dd class={{ numeric: fact.numeric }}>
                   {#if fact.value.kind === "mark"}<span
-                      class="glyph"
-                      class:yes={fact.value.yes}
+                      class={["glyph", { yes: fact.value.yes }]}
                       role="img"
                       aria-label={fact.value.yes ? m.work_yes() : m.work_no()}
                     >
@@ -188,13 +187,19 @@
       {#if detail.sources.length}<aside class="sources" aria-label={m.work_sources()}>
           <h3>{m.work_sources()}<span class="count">{detail.sources.length}</span></h3>
           <ul>
-            {#each detail.sources as source (source.key)}{@const quote = detail.quotes[source.key]}
+            {#each detail.sources as source (source.key)}{const quote = $derived(
+                detail.quotes[source.key],
+              )}
               <li>
                 <button
                   type="button"
-                  class="source"
-                  class:lit={pointed?.includes(source.key)}
-                  class:quiet={pointed && !pointed.includes(source.key)}
+                  class={[
+                    "source",
+                    {
+                      lit: pointed?.includes(source.key),
+                      quiet: pointed && !pointed.includes(source.key),
+                    },
+                  ]}
                   onclick={() => open(source)}
                 >
                   <span class="mark" aria-hidden="true">

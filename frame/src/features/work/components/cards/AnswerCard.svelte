@@ -57,8 +57,7 @@
   footer={more || cited.length || item.actionLabel ? footer : undefined}
 >
   <div
-    class="answer-body"
-    class:more
+    class={["answer-body", { more }]}
     role="button"
     aria-label={item.title}
     tabindex="0"

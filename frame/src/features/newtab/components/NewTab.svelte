@@ -317,11 +317,15 @@
 -->
 <section
   bind:this={section}
-  class="newtab"
-  class:stacked={page.fieldTop > 0}
-  class:arriving={useSky && arriving}
-  class:entering={useSky && !arriving}
-  class:custom={!useSky}
+  class={[
+    "newtab",
+    {
+      stacked: page.fieldTop > 0,
+      arriving: useSky && arriving,
+      entering: useSky && !arriving,
+      custom: !useSky,
+    },
+  ]}
   data-scene={scene}
   data-ready={!useSky || shown === scene}
   aria-label={m.new_tab()}
@@ -335,7 +339,7 @@
   {#if ground}<div class="page" aria-hidden="true" style:clip-path={`path(evenodd, "${ground}")`}>
       {#if picture && width > 0 && height > 0}
         {#key picture.key}
-          {@const selected = picture}
+          {const selected = $derived(picture)}
           {#await background then loaded}
             {#if loaded}<loaded.default
                 profile={picture.profile}
@@ -503,8 +507,7 @@
             <Icon icon={CheckListIcon} size={14} /><span class="name">
               {m.ntp_due_today()}
             </span><span class="value">{due.today}</span><span
-              class="foot"
-              class:late={due.overdue > 0}
+              class={["foot", { late: due.overdue > 0 }]}
             >
               {due.overdue > 0 ? m.ntp_overdue({ count: due.overdue }) : m.ntp_nothing_overdue()}
             </span>

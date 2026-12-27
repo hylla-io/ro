@@ -43,7 +43,7 @@
 
 {#if current}
   {#key current.id}
-    <span class="pip" class:leaving role="status">
+    <span class={["pip", { leaving }]} role="status">
       <Icon icon={GLYPHS[current.kind]} size={12} />
       <span class="words"><LiveText text={current.text} /></span>
     </span>

@@ -6,7 +6,7 @@
 
 <div class="strip">
   {#each origins as origin (origin)}
-    {@const ref = { origin, revision: "a" }}
+    {const ref = $derived({ origin, revision: "a" })}
     <span data-origin={origin}>
       <FavIcon image={favicons.image(ref)} tone={favicons.tone(ref)} {size} lit />
     </span>

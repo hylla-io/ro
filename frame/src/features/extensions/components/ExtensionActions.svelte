@@ -76,9 +76,9 @@
   data-ro-extension-actions
 >
   {#each actions as action (action.runtime.install_id)}
-    {@const installed = webext.byInstall(action.runtime.install_id)}
-    {@const name = action.label || installed?.name || m.webext_action()}
-    {@const pinned = installed?.pinned ?? false}
+    {const installed = $derived(webext.byInstall(action.runtime.install_id))}
+    {const name = $derived(action.label || installed?.name || m.webext_action())}
+    {const pinned = $derived(installed?.pinned ?? false)}
     <div class="row">
       <button
         type="button"

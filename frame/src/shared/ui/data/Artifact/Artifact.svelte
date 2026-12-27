@@ -75,7 +75,7 @@
   };
 </script>
 
-<article aria-label={artifact.title} class="artifact" class:card>
+<article aria-label={artifact.title} class={["artifact", { card }]}>
   {#if !embedded}<header>
       <h2>{artifact.title}</h2>
       <p class="review">{artifact.reviewLabel}</p>

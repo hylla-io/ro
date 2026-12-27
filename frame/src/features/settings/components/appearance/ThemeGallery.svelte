@@ -61,7 +61,7 @@
   data-setting="appearance.palette"
 >
   {#each cards as card (card.id)}
-    {@const chosen = editor.selected === card.id}
+    {const chosen = $derived(editor.selected === card.id)}
     <button
       type="button"
       role="radio"

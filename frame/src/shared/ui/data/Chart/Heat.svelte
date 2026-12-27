@@ -72,9 +72,7 @@
           height={down.width}
           rx="2"
           fill={tint(cell.tone)}
-          class="mark cell"
-          class:enter={!settled}
-          class:on={hover.index === cell.index}
+          class={["mark cell", { enter: !settled, on: hover.index === cell.index }]}
           role="presentation"
           onpointerenter={quiet ? undefined : () => hover.show(cell.index)}
           onpointerleave={quiet ? undefined : () => hover.hide()}

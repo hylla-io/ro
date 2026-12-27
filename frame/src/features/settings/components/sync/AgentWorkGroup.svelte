@@ -86,7 +86,7 @@
   <SettingsGroup title={m.agent_work_usual_title()} description={m.agent_work_usual_note()}>
     <ol class="order" aria-label={m.agent_work_usual_title()}>
       {#each status.computers as computer, at (computer.id)}
-        {@const name = computerName(computer)}
+        {const name = $derived(computerName(computer))}
         <li class="device-row">
           <span class="tile" aria-hidden="true">
             <Icon icon={ComputerIcon} size={17} strokeWidth={1.5} />

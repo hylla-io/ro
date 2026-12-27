@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { tick, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import * as m from "$shared/i18n/messages";
@@ -494,7 +495,7 @@
   role="group"
   aria-label={label}
   tabindex={-1}
-  use:virtual.attach
+  {@attach fromAction(virtual.attach)}
   onkeydown={keydown}
 >
   {#if marked.size}
@@ -540,7 +541,7 @@
         data-virtual-index={slice.first + index}
         data-drop={drop?.id === entry.id ? (drop.after ? "after" : "before") : undefined}
         data-carrying={drag.item?.id === entry.id}
-        use:measure={entry.id}
+        {@attach fromAction(measure, () => entry.id)}
         onpointerdown={(event) => press(event, entry.task)}
         onpointermove={carry}
         onpointerup={drag.end}

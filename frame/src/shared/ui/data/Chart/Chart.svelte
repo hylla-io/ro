@@ -158,19 +158,14 @@
     {#if usable}<Spark {spec} {shape} {summary} {settled} />{/if}
   </span>
 {:else}
-  <figure
-    class="chart {detail}"
-    class:compact={spec.compact}
-    class:round
-    class:radar={spec.kind === "radar"}
-  >
+  <figure class={["chart", detail, { compact: spec.compact, round, radar: spec.kind === "radar" }]}>
     {#if headline && !tile && (!round || (spec.kind === "radial" && shape.parts.length > 1))}
       <p class="headline">
         <span class="figure">{headline.value}</span><span class="what">{headline.label}</span>
       </p>
     {/if}
     {#if usable}
-      <div class="body" class:beside={round && legend.length}>
+      <div class={["body", { beside: round && legend.length }]}>
         {#if spec.kind === "radar"}
           <div class="plot" style:block-size={`${plotHeight}px`}>
             <Radar {spec} {shape} {detail} {summary} {settled} {onevidence} {glyph} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import type { Editor } from "@tiptap/core";
   import { onMount, tick } from "svelte";
   import Icon from "$shared/ui/Icon";
@@ -88,9 +89,8 @@
      to what was selected when the menu opened. -->
 <div
   bind:this={menu}
-  use:portal
-  class="note-float note-block-menu"
-  class:above={position?.side === "above"}
+  {@attach fromAction(portal)}
+  class={["note-float note-block-menu", { above: position?.side === "above" }]}
   role="menu"
   tabindex="-1"
   aria-label={m.note_formatting()}

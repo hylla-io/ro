@@ -69,7 +69,7 @@
 </script>
 
 <div class="detail">
-  <p class="state" class:care={needsCare(run)}>{runText(run)}</p>
+  <p class={["state", { care: needsCare(run) }]}>{runText(run)}</p>
   {#if left}<p class="note">{left}</p>{/if}
   {#if never}<p class="note">
       {never === "text_gone" ? m.agent_run_text_gone() : m.agent_run_was_stopped()}

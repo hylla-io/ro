@@ -539,9 +539,8 @@
 <!-- The chrome view starts at the window's corner in every shape and draws
      the gutter itself, which stays a place to drag the window by. -->
 <div
-  class="shell flex h-screen w-screen p-2"
+  class={["shell flex h-screen w-screen p-2", { "pb-0": inWork }]}
   data-tauri-drag-region
-  class:pb-0={inWork}
   data-caption={IS_WINDOWS || undefined}
   data-ro-active-tab={tabs.activeId() ?? ""}
   data-ro-surface={browserPage.currentPage() ?? "browse"}
@@ -735,7 +734,7 @@
         </div>
       </main>
     {:else if (tabs.activeTab()?.availability?.state === "waiting_for_capacity" || tabs.activeTab()?.availability?.state === "blocked_by_capacity") && browserPage.currentPage() === null}
-      {@const capacityTab = tabs.activeTab()}
+      {const capacityTab = $derived(tabs.activeTab())}
       <main class="internal-stage">
         {#if capacityTab}<LazyView
             loader={loadTabCapacityState}
@@ -747,8 +746,8 @@
           </LazyView>{/if}
       </main>
     {:else if tabs.activeTab() && failedPane(tabs.activeTab()!) && browserPage.currentPage() === null}
-      {@const failedTab = tabs.activeTab()}
-      {@const failure = failedTab?.failure}
+      {const failedTab = $derived(tabs.activeTab())}
+      {const failure = $derived(failedTab?.failure)}
       <!-- A page that could not be shown: the pane says why instead of staying blank. -->
       <main class="min-w-0 flex-1 ps-2">
         <div class="content-pane h-full w-full overflow-hidden">

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { getContext, untrack } from "svelte";
   import Icon from "$shared/ui/Icon";
   import HostGlyph from "./HostGlyph.svelte";
@@ -68,8 +69,7 @@
 
 <!-- What the run drew on: pictures of what it read, then a row per page, then what it could not open. -->
 <section
-  class="sources work-drag-handle"
-  class:selected
+  class={["sources work-drag-handle", { selected }]}
   aria-label={m.work_sources()}
   data-card-id={item.id}
 >
@@ -88,7 +88,7 @@
               }}
             >
               <!-- A small copy of the frame, drawn at the size it shows: the full page isn't kept. --><canvas
-                use:thumbnail={{ url: row.frame!, width: 288 }}
+                {@attach fromAction(thumbnail, () => ({ url: row.frame!, width: 288 }))}
               ></canvas>
             </button>
           </li>{/each}
@@ -157,8 +157,7 @@
             onclose={() => (sheet = null)}
           >
             <ul
-              class="rows listed"
-              class:unread={sheet === "missed"}
+              class={["rows listed", { unread: sheet === "missed" }]}
               aria-label={sheet === "missed" ? m.work_env_unread_list() : undefined}
             >
               {#if sheet !== "missed"}{#each sheet === "looked" ? looked : rows as row (row.key)}<li>
@@ -191,11 +190,13 @@
 </section>
 
 {#snippet entry(row: RunSource, single: boolean)}
-  {@const text = row.file
-    ? row.title === row.host
-      ? ""
-      : row.title
-    : pageLabel({ url: row.url, where: row.host, title: row.title })}
+  {const text = $derived(
+    row.file
+      ? row.title === row.host
+        ? ""
+        : row.title
+      : pageLabel({ url: row.url, where: row.host, title: row.title }),
+  )}
   <span class="mark">
     {#if !single}<HostGlyph host={row.host} url={row.url} file={!!row.file} size={16} />{/if}
   </span>

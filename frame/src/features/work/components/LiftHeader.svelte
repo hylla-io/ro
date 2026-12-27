@@ -50,9 +50,9 @@
   {#if leading || icon}<span class="glyph" aria-hidden="true">
       {#if leading}{@render leading()}{:else if icon}<Icon {icon} size={16} />{/if}
     </span>{/if}
-  <div class="titles" class:eyebrow={!title}>
+  <div class={["titles", { eyebrow: !title }]}>
     <p class="kind">{kind}</p>
-    {#if title}<h2 class:whole>{title}</h2>{/if}
+    {#if title}<h2 class={{ whole }}>{title}</h2>{/if}
     {#if host || meta}<p class="meta">
         {#if host && onhost}<button
             type="button"

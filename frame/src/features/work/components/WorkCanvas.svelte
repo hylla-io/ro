@@ -879,8 +879,7 @@
 />
 
 <div
-  class="work-canvas"
-  class:multi={selectedItems.length > 1}
+  class={["work-canvas", { multi: selectedItems.length > 1 }]}
   bind:this={host}
   bind:clientWidth={canvasWidth}
   bind:clientHeight={canvasHeight}

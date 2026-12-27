@@ -22,7 +22,7 @@
 </script>
 
 <div class={["ui-field", className]}>
-  <label for={uid} class:sr-only={labelHidden}>{label}</label>
+  <label for={uid} class={{ "sr-only": labelHidden }}>{label}</label>
   <input
     {...rest}
     id={uid}

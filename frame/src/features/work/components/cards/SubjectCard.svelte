@@ -36,7 +36,7 @@
   {#if facts.length}
     <dl class="facts">
       {#each facts as fact, index (fact.label)}
-        <div class="fact" class:lead={index === 0} class:stacked={!factBeside(fact)}>
+        <div class={["fact", { lead: index === 0, stacked: !factBeside(fact) }]}>
           <dt>{fact.label}</dt>
           <dd>{fact.value}</dd>
         </div>

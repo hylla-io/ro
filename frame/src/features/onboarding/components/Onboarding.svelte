@@ -275,7 +275,7 @@
     </div>
 
     {#key step}
-      {@const heading = headings[step]}
+      {const heading = $derived(headings[step])}
       {#if heading}
         <header class="head" data-glass-text>
           <h1>{heading.title()}</h1>

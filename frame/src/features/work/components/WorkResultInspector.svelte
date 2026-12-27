@@ -265,7 +265,7 @@
     {:else if view.content.kind === "code"}<div class="reading code">
         <Artifact artifact={view} embedded onevidence={pick} onlink={onopen} />
       </div>
-    {:else if view.content.kind === "diagram"}{@const diagram = view.content}
+    {:else if view.content.kind === "diagram"}{const diagram = $derived(view.content)}
       <div bind:clientWidth={room}>
         <LazyView
           loader={loadDiagram}

@@ -69,7 +69,7 @@
         <FavIcon image={typedMark.image} tone={typedMark.tone} size={14} lit />
       </span>{/if}
     <input
-      class:previewed={!!typedMark}
+      class={{ previewed: !!typedMark }}
       type="text"
       inputmode="url"
       autocomplete="off"
@@ -95,7 +95,7 @@
       <span class="caption">{m.focus_suggested()}</span>
       <div class="chips">
         {#each offered as entry (entry.site)}
-          {@const mark = siteMark(entry.site, entry.icon)}
+          {const mark = $derived(siteMark(entry.site, entry.icon))}
           <button
             type="button"
             class="chip"
@@ -118,7 +118,7 @@
   {#if sites.length > 0}
     <ul aria-label={m.focus_shut_title()}>
       {#each sites as site (site)}
-        {@const mark = siteMark(site)}
+        {const mark = $derived(siteMark(site))}
         <li>
           <FavIcon
             image={mark?.image ?? null}

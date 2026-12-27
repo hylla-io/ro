@@ -92,7 +92,7 @@
   </div>
   <ul class="list" aria-label={m.work_note_existing()} aria-busy={items === undefined}>
     {#each items ?? [] as note (note.id)}
-      {@const here = placed.includes(note.id)}
+      {const here = $derived(placed.includes(note.id))}
       <li>
         <button
           type="button"

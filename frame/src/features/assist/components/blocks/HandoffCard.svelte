@@ -74,8 +74,8 @@
       <p class="label">{m.assist_handoff_brings()}</p>
       <ul class="brings">
         {#each handoff.brings as bring, index (index)}
-          {@const tab = bring.tab ? live.get(bring.tab) : undefined}
-          {@const mark = tab ? favicons.mark(tab.icon, tab.url) : null}
+          {const tab = $derived(bring.tab ? live.get(bring.tab) : undefined)}
+          {const mark = $derived(tab ? favicons.mark(tab.icon, tab.url) : null)}
           <li class="bring" data-kind={bring.kind}>
             <span class="glyph" aria-hidden="true">
               {#if bring.kind === "tab" && mark}<FavIcon
@@ -91,7 +91,7 @@
       </ul>
     {/if}
     {#if phase.state === "started"}
-      {@const work = phase.work}
+      {const work = $derived(phase.work)}
       <button type="button" class="go" onclick={() => onopen(work)}>
         {m.assist_handoff_open()}<Icon icon={ArrowRight02Icon} size={15} strokeWidth={2} />
       </button>

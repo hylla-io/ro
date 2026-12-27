@@ -80,7 +80,7 @@
   onDestroy(keepFocus);
 </script>
 
-<div class="send-notice" class:quiet={!line}>
+<div class={["send-notice", { quiet: !line }]}>
   <!-- Always here, so what comes is heard. -->
   <p role="status">{line}</p>
   {#if fixes.length}

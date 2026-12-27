@@ -274,7 +274,7 @@
     <SettingsGroup title={m.sync_rooms_own_title()} description={m.sync_rooms_own_note({ name })}>
       <ul class="own" aria-label={m.sync_rooms_own_title()}>
         {#each rooms.own as room (room.id)}
-          {@const words = shareWords(room)}
+          {const words = $derived(shareWords(room))}
           <li class="rooms-row">
             <div class="copy">
               <h3>{room.name}</h3>

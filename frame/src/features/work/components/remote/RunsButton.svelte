@@ -36,7 +36,7 @@
 </script>
 
 {#if shown}
-  {@const { before, state: stands, after } = placeParts(shown)}
+  {const { before, state: stands, after } = $derived(placeParts(shown))}
   <button
     type="button"
     class="runs-button"

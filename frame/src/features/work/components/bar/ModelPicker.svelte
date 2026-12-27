@@ -729,7 +729,7 @@
                       </span><span>{section.label}</span>
                     </div>{/if}
                   {#each section.items as item (item.id)}
-                    {@const starry = starred.has(item.id)}
+                    {const starry = $derived(starred.has(item.id))}
                     <div
                       class="option"
                       id={slot(item.id)}

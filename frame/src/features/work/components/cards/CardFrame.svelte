@@ -58,14 +58,8 @@
 
 <!-- The whole card carries it; controls inside opt out with nodrag. -->
 <article
-  class="card work-drag-handle"
+  class={["card work-drag-handle", { selected, active, unavailable, dense, row, plain }]}
   data-card-id={id}
-  class:selected
-  class:active
-  class:unavailable
-  class:dense
-  class:row
-  class:plain
 >
   {#if plain}{@render children?.()}{:else}
     {#if hero}<div class="hero">{@render hero()}</div>{/if}
@@ -75,7 +69,7 @@
       <span class="titles">
         {#if kind}<span class="kind">{kind}</span>{/if}
         <span class="line">
-          <strong class="title" class:one={lines === 1} class:mono {title}>{title}</strong>
+          <strong class={["title", { one: lines === 1, mono }]} {title}>{title}</strong>
           {#if count !== undefined}<span class="count">{count}</span>{/if}
         </span>
       </span>

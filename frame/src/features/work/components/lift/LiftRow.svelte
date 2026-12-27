@@ -32,13 +32,13 @@
 {#snippet body()}
   {#if leading}<span class="mark" aria-hidden="true">{@render leading()}</span>{/if}
   <span class="words">
-    <span class="title" class:mono class:wrap>{title}</span>
-    {#if detail}<span class="detail" class:wrap>{detail}</span>{/if}
+    <span class={["title", { mono, wrap }]}>{title}</span>
+    {#if detail}<span class={["detail", { wrap }]}>{detail}</span>{/if}
   </span>
   {#if trailing}<span class="trailing">{trailing}</span>{/if}
 {/snippet}
 
-<li class="lift-row {tone}" class:open={!!onclick}>
+<li class={["lift-row", tone, { open: !!onclick }]}>
   {#if onclick}<button type="button" {onclick}>{@render body()}</button>{:else}<div>
       {@render body()}
     </div>{/if}

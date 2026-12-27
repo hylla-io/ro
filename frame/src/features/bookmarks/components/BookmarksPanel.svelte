@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { isComposing } from "$shared/lib/keyboard";
   import { tick, untrack } from "svelte";
   import {
@@ -410,7 +411,7 @@
           if (adding) adding.problem = null;
         }}
         onkeydown={leaveAdd}
-        use:focusAndSelect
+        {@attach fromAction(focusAndSelect)}
       />
       <input
         class="field"
@@ -467,12 +468,11 @@
     {#if session.error === "full"}<p class="notice" role="status">{m.bookmarks_full()}</p>{/if}
     <ul class="list" aria-label={m.tool_bookmarks()}>
       {#each session.items as item (item.id)}
-        {@const folder = item.url === null}
-        {@const lit = session.highlighted === item.id}
+        {const folder = $derived(item.url === null)}
+        {const lit = $derived(session.highlighted === item.id)}
         <li
-          class="row"
-          class:lit
-          use:scrollIntoView={lit}
+          class={["row", { lit }]}
+          {@attach fromAction(scrollIntoView, () => lit)}
           data-bookmark-id={item.id}
           data-folder={folder ? "" : undefined}
           data-carried={drag.item?.id === item.id}
@@ -499,7 +499,7 @@
               aria-label={m.bookmarks_rename()}
               maxlength={512}
               bind:value={draft}
-              use:focusAndSelect
+              {@attach fromAction(focusAndSelect)}
               onkeydown={(event) => {
                 if (isComposing(event)) return;
                 if (event.key === "Enter") void finishRename(item, true, true);
@@ -547,7 +547,7 @@
                 role="group"
                 tabindex="-1"
                 aria-label={m.bookmarks_remove_folder_confirm({ count: item.children })}
-                use:takeKeyboard
+                {@attach fromAction(takeKeyboard)}
                 onkeydown={(event) => {
                   if (isComposing(event)) return;
                   if (event.key !== "Escape") return;
@@ -597,7 +597,7 @@
   </div>
 {/if}
 {#if drag.item}
-  {@const carried = drag.item}
+  {const carried = $derived(drag.item)}
   <div
     class="ghost"
     bind:clientWidth={ghostWidth}

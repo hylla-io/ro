@@ -85,7 +85,7 @@
         <h3>{dayLabel(group.day, now)}</h3>
         <ul>
           {#each group.entries as entry (entry.id)}
-            {@const title = titleOf(entry, entry.url)}
+            {const title = $derived(titleOf(entry, entry.url))}
             <li class="entry">
               <button type="button" class="visit" onclick={() => void app.visit(entry.url)}>
                 <span class="copy">

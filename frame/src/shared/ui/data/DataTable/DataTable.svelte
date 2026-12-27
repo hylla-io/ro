@@ -75,28 +75,26 @@
   {#snippet heading(key: string, label: string, sortable: boolean)}
     {#if sortable}<button
         type="button"
-        class="sort"
-        class:on={sort?.key === key}
+        class={["sort", { on: sort?.key === key }]}
         onclick={() => toggle(key)}
       >
-        {label}<svg viewBox="0 0 8 8" aria-hidden="true" class:down={sort?.descending}>
+        {label}<svg viewBox="0 0 8 8" aria-hidden="true" class={{ down: sort?.descending }}>
           <path d="M1.5 5 4 2.5 6.5 5" />
         </svg>
       </button>{:else}{label}{/if}
   {/snippet}
   <!-- The scroll region needs keyboard focus for horizontal navigation. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="table-scroll" class:plain role="region" aria-label={caption} tabindex="0">
+  <div class={["table-scroll", { plain }]} role="region" aria-label={caption} tabindex="0">
     <table>
-      <caption class:sr-only={!showCaption}>{caption}</caption>
+      <caption class={{ "sr-only": !showCaption }}>{caption}</caption>
       <thead>
         <tr>
           <th scope="col" aria-sort={order("")}>
             {@render heading("", labels.rowHeading, headSortable)}
           </th>{#each columns as column (column.key)}<th
               scope="col"
-              class:numeric={column.numeric}
-              class:centered={column.centered}
+              class={{ numeric: column.numeric, centered: column.centered }}
               aria-sort={order(column.key)}
             >
               {@render heading(column.key, column.label, !!column.sortable)}
@@ -112,8 +110,7 @@
               {#if head}{@render head(row)}{:else}{row.label}{/if}
             </th>
             {#each columns as column (column.key)}<td
-                class:numeric={column.numeric}
-                class:centered={column.centered}
+                class={{ numeric: column.numeric, centered: column.centered }}
               >
                 {#if cell}{@render cell(row, column)}{:else}{row.cells[column.key] ??
                     labels.missing}{/if}

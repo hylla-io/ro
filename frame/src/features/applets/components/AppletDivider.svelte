@@ -163,8 +163,7 @@
      every separator as static. The same ignore as SidebarResizeHandle. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
-  class="applet-divider"
-  class:across
+  class={["applet-divider", { across }]}
   role="separator"
   tabindex="0"
   aria-label={appletCopy.divider(pane.name)}

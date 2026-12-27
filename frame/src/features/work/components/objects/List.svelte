@@ -37,8 +37,7 @@
 </script>
 
 {#if actions.edit && todo}<Checklist {object} {actions} />{:else}<section
-    class="list"
-    class:deck
+    class={["list", { deck }]}
     aria-label={object.title}
   >
     {#if object.title}<Title text={object.title} />{/if}
@@ -46,8 +45,7 @@
         {#each object.items as item, index (index)}<li>
             <button
               type="button"
-              class="card nodrag nopan"
-              class:turned={turned.has(index)}
+              class={["card nodrag nopan", { turned: turned.has(index) }]}
               aria-pressed={turned.has(index)}
               onclick={() => turn(index)}
             >
@@ -64,7 +62,7 @@
           </li>{/each}
       </ol>{:else}<ul class="items">
         {#each object.items as item, index (index)}
-          <li class:done={item.done}>
+          <li class={{ done: item.done }}>
             {#if todo}
               {#if actions.check}<button
                   type="button"
@@ -89,7 +87,7 @@
               </div>
               {#if item.detail}<p class="detail">{item.detail}</p>{/if}
               {#if item.from}
-                {@const from = item.from}
+                {const from = $derived(item.from)}
                 <div class="from">
                   {#if from.host}<Mark address={from.host} size={14} />{/if}
                   <span class="who">

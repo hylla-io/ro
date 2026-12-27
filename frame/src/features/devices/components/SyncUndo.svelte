@@ -97,7 +97,7 @@
 <!-- Always present, so a screen reader hears each new line as it comes. -->
 <p class="sr-only" role="status">{offer ? text(offer) : ""}</p>
 {#if offer && compact}
-  {@const shown = offer}
+  {const shown = $derived(offer)}
   {#key shown.key}
     <div class="sync-undo-rail" {@attach holding(shown)}>
       <IconButton
@@ -111,7 +111,7 @@
     </div>
   {/key}
 {:else if offer}
-  {@const shown = offer}
+  {const shown = $derived(offer)}
   {#key shown.key}
     <div
       class="sync-undo"

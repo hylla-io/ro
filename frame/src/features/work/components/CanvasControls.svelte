@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { onMount } from "svelte";
   import { useSvelteFlow, useViewport, Panel } from "@xyflow/svelte";
   import { duration, reducedMotion } from "$shared/lib/motion";
@@ -88,7 +89,7 @@
     </button>
   </div>
 {/snippet}
-{#if slot}<div class="docked-host" use:into={slot}>{@render capsule()}</div>
+{#if slot}<div class="docked-host" {@attach fromAction(into, () => slot!)}>{@render capsule()}</div>
 {:else}<Panel position="bottom-right">{@render capsule()}</Panel>{/if}
 
 <style>

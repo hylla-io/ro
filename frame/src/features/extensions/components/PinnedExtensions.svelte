@@ -79,7 +79,9 @@
     {@attach scrollable ? scrollWithWheel : undefined}
   >
     {#each pinned as action (action.runtime.install_id)}
-      {@const name = action.label || webext.byInstall(action.runtime.install_id)?.name || ""}
+      {const name = $derived(
+        action.label || webext.byInstall(action.runtime.install_id)?.name || "",
+      )}
       <button
         type="button"
         class="pin"

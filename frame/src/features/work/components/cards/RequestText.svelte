@@ -79,8 +79,7 @@
   lines at rest, and a click opens every line where they stand.
 -->
 <div
-  class="request work-drag-handle"
-  class:selected
+  class={["request work-drag-handle", { selected }]}
   data-work-request={item.id}
   data-card-id={item.id}
 >
@@ -90,7 +89,7 @@
           ·
         </span><time>{item.when}</time>{/if}
     </p>
-    <p class="words" class:open={item.expanded} bind:this={words}>{item.title}</p>
+    <p class={["words", { open: item.expanded }]} bind:this={words}>{item.title}</p>
     {#if clipped || item.expanded || (item.actionLabel && onaction)}<p class="actions">
         {#if clipped || item.expanded}<button
             type="button"
@@ -120,14 +119,14 @@
           </li>{/each}
       </ul>{/if}
     {#if exchange.length}<!-- The run's questions and the person's answers: a small conversation, read down. -->
-      <ol class="exchange" class:open={item.expanded}>
+      <ol class={["exchange", { open: item.expanded }]}>
         {#each exchange as turn, index (index)}
           {#if turn.kind === "ask"}<li class="turn">
               <span class="speaker" aria-hidden="true">
                 <Character kind="lead" mood={turn.answer ? "done" : "waiting"} size={20} />
               </span>
               <p class="asked"><span class="who">{m.work_turn_agent()}</span>{turn.question}</p>
-              <p class="said" class:pending={!turn.answer}>
+              <p class={["said", { pending: !turn.answer }]}>
                 <span class="who">{m.work_request_you()}</span>{turn.answer ??
                   m.work_turn_waiting()}
               </p>

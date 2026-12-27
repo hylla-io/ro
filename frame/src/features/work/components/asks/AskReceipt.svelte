@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Icon from "$shared/ui/Icon";
   import { stillWhenUnseen } from "$shared/lib/still";
   import { Alert02Icon, MinusSignIcon, Tick02Icon } from "./icons";
@@ -22,7 +23,7 @@
 
 <p class="receipt {tone}" role="status">
   <span class="glyph" aria-hidden="true">
-    {#if tone === "working"}<span class="dot" use:stillWhenUnseen></span>
+    {#if tone === "working"}<span class="dot" {@attach fromAction(stillWhenUnseen)}></span>
     {:else}<Icon
         icon={tone === "done" ? Tick02Icon : tone === "failed" ? Alert02Icon : MinusSignIcon}
         size={13}

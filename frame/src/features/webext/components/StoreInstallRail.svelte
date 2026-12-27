@@ -41,11 +41,10 @@
   on a Web Store listing the rail carries the button instead.
 -->
 {#if installed}
-  {@const name = installed.name}
+  {const name = $derived(installed.name)}
   <button
     type="button"
-    class="install remove"
-    class:armed
+    class={["install remove", { armed }]}
     title={armed ? m.webext_store_remove_again({ name }) : m.webext_store_remove()}
     aria-label={armed ? m.webext_store_remove_again({ name }) : m.webext_store_remove()}
     onclick={() => {

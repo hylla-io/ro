@@ -430,7 +430,7 @@
 {#if book.identities.length > 0 && tabs.spaces().length > 0}
   <SettingsGroup title={m.addresses_rooms()} description={m.addresses_rooms_help()}>
     {#each tabs.spaces() as space (space.id)}
-      {@const strict = strictOf(space)}
+      {const strict = $derived(strictOf(space))}
       <SettingsRow
         title={space.name}
         description={strict ? m.addresses_room_strict_help() : undefined}

@@ -44,11 +44,9 @@
     aria-label={label}
     tabindex={variant === "lift" ? 0 : undefined}
     onpointerleave={() => (hovered = undefined)}><code
-      >{#each rows as row, index (index)}{@const owner = owners[index]}<span
-          class="row"
+      >{#each rows as row, index (index)}{const owner = $derived(owners[index])}<span
+          class={["row", { noted: owner !== undefined, lit: owner !== undefined && owner === lit }]}
           data-line={index + 1}
-          class:noted={owner !== undefined}
-          class:lit={owner !== undefined && owner === lit}
           role="presentation"
           onpointerenter={() => (hovered = owner)}
           ><span class="n" aria-hidden="true">{index + start}</span

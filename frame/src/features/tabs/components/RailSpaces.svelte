@@ -53,7 +53,7 @@
         size={18}
       />{:else}<Icon icon={Layers01Icon} size={16} />{/if}{/snippet}
   {#each spaces as space, index (space.id)}
-    {@const keys = spaceKeys(index)}
+    {const keys = $derived(spaceKeys(index))}
     <button
       type="button"
       role="menuitem"

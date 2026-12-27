@@ -630,8 +630,10 @@
         </div>
       </div>
     {:else}{#key compact}<div
-          class="sidebar-browser-column"
-          class:sidebar-tool-rail={tool !== null && !fullColumnShown()}
+          class={[
+            "sidebar-browser-column",
+            { "sidebar-tool-rail": tool !== null && !fullColumnShown() },
+          ]}
         >
           {@render browserBody(compact, (!hidden && !away) || (away && peeking))}
           {@render dock(compact)}

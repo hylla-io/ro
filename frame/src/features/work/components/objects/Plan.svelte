@@ -76,7 +76,7 @@
   );
 </script>
 
-<section class="plan" class:priced class:calendar={!!rows} aria-label={object.title}>
+<section class={["plan", { priced, calendar: !!rows }]} aria-label={object.title}>
   {#if object.title || onDays || keeps}<header>
       {#if object.title}<Title text={object.title} />{/if}
       {#if keeps}<div class="month nodrag nopan">
@@ -114,7 +114,7 @@
   {#if !rows || centre}<div class="grid">
       <ol class="steps">
         {#each object.steps as step, index (index)}
-          <li class="step {step.kind}" class:done={step.done} class:first={!!dated[index]}>
+          <li class={["step", step.kind, { done: step.done, first: !!dated[index] }]}>
             <span class="when">{dated[index]}</span>
             <span class="node">
               {#if object.checkable && actions.check}<button
@@ -163,7 +163,7 @@
         {/each}
       </ol>
       {#if object.total?.value.trim()}
-        <p class="total" class:loose={!priced}>
+        <p class={["total", { loose: !priced }]}>
           <span class="label">{object.total.label}</span><span class="value">
             {object.total.value}
           </span>

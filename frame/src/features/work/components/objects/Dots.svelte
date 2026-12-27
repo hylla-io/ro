@@ -8,9 +8,10 @@
 <span class="dots" role="img" aria-label={label} title={label}>
   {#each Array.from({ length: scale }, (_, index) => index) as index (index)}
     <span
-      class="dot"
-      class:on={filled >= index + 0.75}
-      class:half={filled >= index + 0.25 && filled < index + 0.75}
+      class={[
+        "dot",
+        { on: filled >= index + 0.75, half: filled >= index + 0.25 && filled < index + 0.75 },
+      ]}
     ></span>
   {/each}
 </span>

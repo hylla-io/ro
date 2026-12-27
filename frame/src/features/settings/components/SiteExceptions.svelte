@@ -76,7 +76,7 @@
       bind:value={query}
     />{/if}
   {#if entries.length === 0}<div class="collection-empty">{m.permission_empty()}</div>{:else}<ul>
-      {#each entries as entry (entry.id)}{@const parts = entry.value.split(":")}
+      {#each entries as entry (entry.id)}{const parts = $derived(entry.value.split(":"))}
         <li>
           <button type="button" class="collection-entry" onclick={() => edit(entry)}>
             <strong>{entry.name}</strong><span>

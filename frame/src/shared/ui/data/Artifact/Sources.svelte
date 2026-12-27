@@ -44,7 +44,7 @@
   const shown = $derived(groups.reduce((n, [, rows]) => n + rows.length, 0));
 </script>
 
-{#if summary}<p class="summary" class:card={limit !== undefined}>{summary}</p>{/if}
+{#if summary}<p class={["summary", { card: limit !== undefined }]}>{summary}</p>{/if}
 {#each groups as [subject, rows] (subject)}
   {#if subject}<h4>{subject}</h4>{/if}
   <ul class="sources">

@@ -57,16 +57,14 @@
         {#each bars as bar (bar.index)}<path
             d={bar.d}
             fill={shape.series[0]?.color}
-            class="mark bar"
-            class:enter={!settled}
+            class={["mark bar", { enter: !settled }]}
           />{/each}
       {:else}
         <path
           d={line}
           stroke={shape.series[0]?.color}
           pathLength="1"
-          class="mark line"
-          class:enter={!settled}
+          class={["mark line", { enter: !settled }]}
         />
       {/if}
     </svg>

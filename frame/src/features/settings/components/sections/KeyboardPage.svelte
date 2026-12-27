@@ -145,9 +145,9 @@
 {#each sections as section (section.id)}
   <SettingsGroup title={section.title}>
     {#each section.entries as entry (entry.id)}
-      {@const title = commandTitle(entry)}
-      {@const recording = recordingId === entry.id}
-      {@const replace = notice?.id === entry.id ? notice.replace : undefined}
+      {const title = $derived(commandTitle(entry))}
+      {const recording = $derived(recordingId === entry.id)}
+      {const replace = $derived(notice?.id === entry.id ? notice.replace : undefined)}
       <SettingsRow {title} description={rowDescription(entry)} settingId={`keymap.${entry.id}`}>
         <div class="shortcut">
           {#if replace !== undefined && !recording}<Button

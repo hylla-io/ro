@@ -92,15 +92,14 @@
 
 <div class="round" style:inline-size={`${size}px`} style:block-size={`${size}px`}>
   <svg width={size} height={size} role="img" aria-label={summary}>
-    <g class="ring" class:enter={!settled && spec.kind === "donut"}>
+    <g class={["ring", { enter: !settled && spec.kind === "donut" }]}>
       {#each slices as slice (slice.part.index)}
         <path
           d={slice.d}
           fill={slice.part.color}
           stroke={slice.part.color}
           stroke-width={slice.corner * 2}
-          class="mark slice"
-          class:dim={hover.index !== null && hover.index !== slice.part.index}
+          class={["mark slice", { dim: hover.index !== null && hover.index !== slice.part.index }]}
           role="presentation"
           onpointerenter={enter(slice.part.index)}
           onpointerleave={leave}
@@ -119,9 +118,10 @@
             stroke={ring.part.color}
             stroke-width={ring.thickness}
             pathLength="1"
-            class="mark slice arc"
-            class:draw={!settled}
-            class:dim={hover.index !== null && hover.index !== ring.part.index}
+            class={[
+              "mark slice arc",
+              { draw: !settled, dim: hover.index !== null && hover.index !== ring.part.index },
+            ]}
             role="presentation"
             onpointerenter={enter(ring.part.index)}
             onpointerleave={leave}
@@ -143,8 +143,7 @@
           y={centre + (spec.compact ? 14 : 18)}
           text-anchor="middle"
           dominant-baseline="central"
-          class="caption-text"
-          class:lead={spec.compact}
+          class={["caption-text", { lead: spec.compact }]}
         >
           {middle.label}
         </text>{/if}

@@ -238,8 +238,8 @@
       {#if fallbackKind === "order"}
         <ol class="order" aria-label={m.agent_work_fallback_order()}>
           {#each rows as computer (computer.id)}
-            {@const at = ordered.indexOf(computer.id)}
-            {@const name = computerName(computer)}
+            {const at = $derived(ordered.indexOf(computer.id))}
+            {const name = $derived(computerName(computer))}
             <li class="order-row">
               <label class="choice">
                 <input

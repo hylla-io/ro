@@ -12,8 +12,8 @@
 </script>
 
 <ol class="list">
-  {#each block.items as item, index (index)}{@const task = made[index]}
-    <li class:done={item.completed || !!task?.completedAt}>
+  {#each block.items as item, index (index)}{const task = $derived(made[index])}
+    <li class={{ done: item.completed || !!task?.completedAt }}>
       <span class="mark" aria-hidden="true">
         {#if item.completed || task?.completedAt}<Icon icon={Tick02Icon} size={11} />{/if}
       </span>

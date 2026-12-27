@@ -2610,7 +2610,7 @@
     </LazyView>
   {/if}{/snippet}
 {#snippet barTools()}
-  {@const hand = pointerTool() === "hand"}
+  {const hand = $derived(pointerTool() === "hand")}
   <BarTool
     icon={hand ? HandIcon : Cursor01Icon}
     label={hand ? m.work_tool_hand() : m.work_tool_select()}
@@ -2881,7 +2881,7 @@
     <div class="canvas-top">
       <WorksMenu {session} untitled={m.work_env_default_title()} live={!!runStatus} />
       <span class="canvas-top-gap"></span>
-      <div class="island" class:gone={!(runningObjective && objectiveSession)}>
+      <div class={["island", { gone: !(runningObjective && objectiveSession) }]}>
         {#if runningObjective && objectiveSession}{@render agentLine()}{/if}
       </div>
       {#if putClear && !troubled}<div class="status" role="status">
@@ -2971,7 +2971,7 @@
           {/await}
         </div>
       {:else if liftedItem?.sources || liftedItem?.drawn}
-        {@const part = liftedItem.type === "part"}
+        {const part = $derived(liftedItem.type === "part")}
         <SourcesLift
           kind={part ? m.work_part() : m.work_sources()}
           title={part ? liftedItem.title : undefined}
@@ -3009,7 +3009,7 @@
               {/await}{/if}{/snippet}
         </SourcesLift>
       {:else if liftedElement?.reference.kind === "resource" && liftedItem?.media}
-        {@const resource = liftedElement.reference.resource}
+        {const resource = $derived(liftedElement.reference.resource)}
         {#key JSON.stringify([session.profile, resource, liftedItem.media.asset.digest])}
           <MediaLift
             profile={session.profile}
@@ -3034,7 +3034,7 @@
             />{/snippet}
         </LazyView>
       {:else if liftedElement?.reference.kind === "folder"}
-        {@const folder = liftedElement.reference.path}
+        {const folder = $derived(liftedElement.reference.path)}
         <div class="lift-body lift-plain">
           <LiftHeader
             kind={liftedItem?.kind ?? m.work_env_folder()}
@@ -3049,7 +3049,7 @@
           <p>{m.work_env_folder_grant_note()}</p>
         </div>
       {:else if liftedElement?.reference.kind === "subject"}
-        {@const subject = liftedElement.reference}
+        {const subject = $derived(liftedElement.reference)}
         <LazyView
           loader={loadSubject}
           loadingLabel={m.surface_loading()}
@@ -3091,7 +3091,9 @@
           }}
         />
       {:else if liftedObject && !(liftedItem && results.references.has(liftedItem.id) && !agentBlock(liftedItem.id))}
-        {@const named = liftedObject.kind === "reply" ? liftedObject.headline : liftedObject.title}
+        {const named = $derived(
+          liftedObject.kind === "reply" ? liftedObject.headline : liftedObject.title,
+        )}
         <div class="lift-body">
           <LiftHeader
             kind={objectLabel(liftedObject.kind)}
@@ -3156,7 +3158,7 @@
     </Lift>
   {/if}
   {#if sentWork && cardBounds}
-    {@const start = sentWork.run}
+    {const start = $derived(sentWork.run)}
     <Lift
       bind:this={sentLift}
       origin={null}

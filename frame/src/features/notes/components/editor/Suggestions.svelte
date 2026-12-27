@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import type { Editor } from "@tiptap/core";
   import { tick } from "svelte";
   import Icon from "$shared/ui/Icon";
@@ -92,10 +93,9 @@
 {#if items.length}
   <div
     bind:this={list}
-    use:portal
+    {@attach fromAction(portal)}
     {id}
-    class="note-float note-suggestions"
-    class:above={position?.side === "above"}
+    class={["note-float note-suggestions", { above: position?.side === "above" }]}
     role="listbox"
     aria-label={label}
     tabindex="-1"

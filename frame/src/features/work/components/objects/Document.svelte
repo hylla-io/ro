@@ -33,10 +33,9 @@
   });
 </script>
 
-<article class="paper" class:centre aria-label={object.title}>
+<article class={["paper", { centre }]} aria-label={object.title}>
   <div
-    class="page"
-    class:overflows
+    class={["page", { overflows }]}
     bind:this={body}
     bind:clientWidth={width}
     style:max-block-size={width && !centre ? `${Math.round(width * 1.294)}px` : undefined}

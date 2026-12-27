@@ -86,12 +86,14 @@
     {#if keeper}<p class="explain">{copy.keepsRooms(said(keeper))}</p>{/if}
     <ul class="list">
       {#each devices as device, index (device.id)}
-        {@const groups = remoteTabsBySpace(device, app.library, app.library.currentSpaceId)}
-        {@const name = said(device.name)}
-        {@const open = !app.folded[device.id]}
-        {@const at = seenAt(device, app.library)}
-        {@const stale = isStale(at, now)}
-        {@const when = copy.deviceLine(device.kind, seen(at, stale) || copy.notSynced)}
+        {const groups = $derived(
+          remoteTabsBySpace(device, app.library, app.library.currentSpaceId),
+        )}
+        {const name = $derived(said(device.name))}
+        {const open = $derived(!app.folded[device.id])}
+        {const at = $derived(seenAt(device, app.library))}
+        {const stale = $derived(isStale(at, now))}
+        {const when = $derived(copy.deviceLine(device.kind, seen(at, stale) || copy.notSynced))}
         <li data-stale={stale}>
           <h3>
             <button
@@ -111,13 +113,13 @@
           {#if open}
             <div id={`${uid}-${index}`} class="groups">
               {#each groups as group (group.id ?? "")}
-                {@const key = groupKey(device.id, group.id)}
-                {@const all = whole.has(key)}
-                {@const rows = all ? group.tabs : group.tabs.slice(0, FIRST_REMOTE_TABS)}
+                {const key = $derived(groupKey(device.id, group.id))}
+                {const all = $derived(whole.has(key))}
+                {const rows = $derived(all ? group.tabs : group.tabs.slice(0, FIRST_REMOTE_TABS))}
                 <h4>{group.name}</h4>
                 <ul class="tabs" aria-label={copy.spaceOnDevice(group.name, name)}>
                   {#each rows as tab, row (`${row}:${tab.url}`)}
-                    {@const title = titleOf(tab, copy.untitled)}
+                    {const title = $derived(titleOf(tab, copy.untitled))}
                     <li>
                       <button
                         type="button"

@@ -160,7 +160,7 @@
   {#if chips}
     <ul class="chips" aria-label={m.assist_attached_label()}>
       {#if page}
-        {@const mark = markOf(page.tab)}
+        {const mark = $derived(markOf(page.tab))}
         <li class="chip" title={page.title}>
           <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={14} fallback={Globe02Icon} />
           <span class="name">{page.host}</span>
@@ -168,7 +168,7 @@
         </li>
       {/if}
       {#each others as other (other.id)}
-        {@const mark = markOf(other.id)}
+        {const mark = $derived(markOf(other.id))}
         <li class="chip" title={other.title}>
           <FavIcon image={mark?.image ?? null} tone={mark?.tone} size={14} fallback={Globe02Icon} />
           <span class="name">{other.host}</span>

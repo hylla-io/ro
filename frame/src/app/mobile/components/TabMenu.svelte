@@ -86,7 +86,7 @@
       type="button"
       role="menuitem"
       tabindex="-1"
-      class:destructive={item.destructive}
+      class={{ destructive: item.destructive }}
       onclick={() => {
         onclose();
         item.run();

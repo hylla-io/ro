@@ -40,7 +40,7 @@
   </div>
   {#if view.fix || retries}
     <div class="assist-actions">
-      {#if view.fix}{@const fix = view.fix}<Button
+      {#if view.fix}{const fix = $derived(view.fix)}<Button
           variant={retries ? "secondary" : "primary"}
           size="compact"
           onclick={() => void commands.runCommand(fix.command).catch(() => {})}

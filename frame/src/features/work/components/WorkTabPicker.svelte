@@ -68,7 +68,7 @@
 
 <section class="picker" aria-label={m.work_env_tabs()} aria-busy={pending}>
   <header><strong>{m.work_env_tabs()}</strong><span>{spaceName}</span></header>
-  {#if onopentabs}<label class="all" class:chosen={openTabs}>
+  {#if onopentabs}<label class={["all", { chosen: openTabs }]}>
       <input
         type="checkbox"
         class="pick-check"
@@ -85,12 +85,8 @@
   <input {id} type="search" bind:value={query} placeholder={m.work_env_search_tabs()} />
   <ul>
     {#each visible as tab (tab.id)}
-      {@const attached = attachedTabIds.includes(tab.id)}
-      <li
-        class:chosen={eligible.includes(tab.id)}
-        class:current={tab.id === currentTabId}
-        class:attached
-      >
+      {const attached = $derived(attachedTabIds.includes(tab.id))}
+      <li class={{ chosen: eligible.includes(tab.id), current: tab.id === currentTabId, attached }}>
         <label class="tab">
           <input
             type="checkbox"

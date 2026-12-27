@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { shortcutHint } from "../../lib/platform";
   import type { Editor } from "@tiptap/core";
   import { tick } from "svelte";
@@ -135,9 +136,8 @@
 <!-- Pressing a control keeps focus, and the selection, in the text. -->
 <div
   bind:this={bar}
-  use:portal
-  class="note-format"
-  class:below={position?.side === "below"}
+  {@attach fromAction(portal)}
+  class={["note-format", { below: position?.side === "below" }]}
   role="toolbar"
   aria-label={m.note_formatting()}
   tabindex="-1"
@@ -194,8 +194,7 @@
     <button
       bind:this={styleButton}
       type="button"
-      class="format-style"
-      class:compact
+      class={["format-style", { compact }]}
       aria-haspopup="menu"
       aria-expanded={styles}
       aria-label={compact ? `${m.note_formatting()}: ${active.block.label()}` : undefined}

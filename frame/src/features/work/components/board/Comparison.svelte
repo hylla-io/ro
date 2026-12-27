@@ -39,7 +39,7 @@
 </script>
 
 {#if shown}
-  <div class="compare nowheel" class:open>
+  <div class={["compare nowheel", { open }]}>
     <Compare model={shown} onevidence={actions?.evidence} />
   </div>
   {#if rest > 0}<footer>

@@ -130,7 +130,7 @@
 {:else}
   <SettingsGroup title={m.settings_skills_title()} description={m.settings_skills_help()}>
     {#each session?.skills ?? [] as skill (skill.name)}
-      <div class="skill" class:open={open?.previous === skill.name} class:off={!skill.enabled}>
+      <div class={["skill", { open: open?.previous === skill.name, off: !skill.enabled }]}>
         <button
           type="button"
           class="words"

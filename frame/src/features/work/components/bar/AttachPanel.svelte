@@ -137,8 +137,7 @@
     {#each segments as segment (segment.key)}
       <button
         type="button"
-        class="segment"
-        class:ui-shine={kind === segment.key}
+        class={["segment", { "ui-shine": kind === segment.key }]}
         title={segment.label()}
         aria-pressed={kind === segment.key}
         onclick={() => (kind = segment.key)}

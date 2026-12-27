@@ -89,9 +89,11 @@
           </th>
           {#each row.cells as cell (cell.subject)}
             <td
-              class:numeric={row.numeric}
-              class:check={row.check}
-              class:unknown={cell.value.kind === "unknown"}
+              class={{
+                numeric: row.numeric,
+                check: row.check,
+                unknown: cell.value.kind === "unknown",
+              }}
             >
               <span class="cell">
                 {#if editing === at(cell)}
@@ -118,8 +120,7 @@
                     —
                   </span><span class="sr-only">{m.work_cell_unknown()}</span>
                 {:else if cell.value.kind === "mark"}<span
-                    class="glyph"
-                    class:yes={cell.value.yes}
+                    class={["glyph", { yes: cell.value.yes }]}
                     role="img"
                     aria-label={cell.value.yes ? m.work_yes() : m.work_no()}
                   >

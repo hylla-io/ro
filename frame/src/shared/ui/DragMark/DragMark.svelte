@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { Globe02Icon } from "@hugeicons/core-free-icons";
   import FavIcon from "../FavIcon/FavIcon.svelte";
 
@@ -47,7 +48,7 @@
   while it moves, by transform alone.
 -->
 <div
-  use:lift
+  {@attach fromAction(lift)}
   class="drag-card"
   data-bare={bare || title === "" || undefined}
   style:transform={`translate3d(${left}px, ${top}px, 0)`}

@@ -23,7 +23,7 @@
     <span class="row">
       <span class="indicator {indicator}" style:--indicator={row.color}></span>
       {#if row.name}<span class="name">{row.name}</span>{/if}
-      <span class="value" class:alone={!row.name}>{row.text}</span>
+      <span class={["value", { alone: !row.name }]}>{row.text}</span>
     </span>
   {/each}
   {#if readout.evidence.length}

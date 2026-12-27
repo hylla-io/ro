@@ -56,17 +56,14 @@
     {...props}
     bind:this={button}
     type="button"
-    class="bar-tool"
-    class:small
-    class:ui-shine={small}
-    class:ui-shine-press={small}
+    class={["bar-tool", { small, "ui-shine": small, "ui-shine-press": small }]}
     aria-label={label}
     aria-pressed={pressed}
     aria-keyshortcuts={keys.length ? keys.join("+") : undefined}
     {disabled}
     onclick={content ? (props.onclick as (event: MouseEvent) => void) : onclick}
   >
-    {#key icon}<span class="glyph" class:turned>
+    {#key icon}<span class={["glyph", { turned }]}>
         <Icon {icon} size={small ? 16 : 17} strokeWidth={1.6} />
       </span>{/key}
     <span class="hint" aria-hidden="true">

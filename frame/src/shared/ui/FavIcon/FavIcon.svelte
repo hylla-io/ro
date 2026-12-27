@@ -62,8 +62,7 @@
       data-tone={tone}
       style:border-radius={`${radius}px`}
       style:--favicon-inset={`${inset}px`}
-      class:favicon-plate-lit={lit}
-      class="favicon-plate"
+      class={["favicon-plate", { "favicon-plate-lit": lit }]}
     >
       <canvas bind:this={canvas} width={image.width} height={image.height}></canvas>
     </span>

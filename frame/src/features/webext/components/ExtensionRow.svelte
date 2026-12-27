@@ -76,7 +76,7 @@
 </script>
 
 <li class="extension" data-web-extension={extension.id}>
-  <div class="line" class:off={!extension.enabled}>
+  <div class={["line", { off: !extension.enabled }]}>
     <span class="icon" aria-hidden="true">
       {#if extension.icon}
         <img src={extension.icon} alt="" />

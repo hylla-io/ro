@@ -86,7 +86,7 @@
 </script>
 
 <div class="field">
-  <label for={uid} class:sr-only={labelHidden}>{label}</label>
+  <label for={uid} class={{ "sr-only": labelHidden }}>{label}</label>
   <Select.Root
     onOpenChange={(open) => {
       if (open) material = menuMaterialFor(triggerElement);

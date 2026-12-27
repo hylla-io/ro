@@ -23,7 +23,7 @@
   const shown = $derived(limit === undefined ? items : items.slice(0, limit));
 </script>
 
-<ul class="findings" class:card={limit !== undefined}>
+<ul class={["findings", { card: limit !== undefined }]}>
   {#each shown as finding, index (index)}
     <li class={`finding ${finding.confidence}`}>
       <span class="marker" aria-hidden="true"></span>

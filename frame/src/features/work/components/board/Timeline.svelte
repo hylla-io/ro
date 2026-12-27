@@ -5,7 +5,7 @@
   const across = $derived(block.stops.length <= 6 && width >= 600);
 </script>
 
-<ol class="timeline" class:across style:--stops={block.stops.length}>
+<ol class={["timeline", { across }]} style:--stops={block.stops.length}>
   {#each block.stops as stop, index (index)}<li>
       <span class="when">{stop.when}</span>
       <span class="dot" aria-hidden="true"></span>

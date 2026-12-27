@@ -129,7 +129,7 @@
       </button>{/if}
     {#if !inert && !data.actionLabel}<button
         type="button"
-        class:on={!!data.decision}
+        class={{ on: !!data.decision }}
         onclick={() => action(id, data.decision ? "unchoose" : "choose")}
       >
         {data.decision ? m.work_env_unchoose() : m.work_env_choose()}

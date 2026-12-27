@@ -31,9 +31,7 @@
       </button>
       <button
         type="button"
-        class="action"
-        class:danger={wording.danger}
-        class:primary={!wording.danger}
+        class={["action", { danger: wording.danger, primary: !wording.danger }]}
         onclick={() => void app.confirmAsk()}
       >
         {wording.confirm}

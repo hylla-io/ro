@@ -33,8 +33,7 @@
   {:else if object.media === "video"}
     <button
       type="button"
-      class="screen nodrag nopan"
-      class:bare={!poster || failed}
+      class={["screen nodrag nopan", { bare: !poster || failed }]}
       aria-label={m.work_media_play({
         title: object.title || (youtube ? m.work_media_youtube_video() : ""),
       })}
@@ -57,7 +56,7 @@
       <figcaption>
         {#if youtube}<Mark address="youtube.com" size={16} />{/if}
         <span class="words">
-          <span class="title" class:unnamed={!object.title} class:clamped={!!object.title}>
+          <span class={["title", { unnamed: !object.title, clamped: !!object.title }]}>
             {object.title || m.work_media_youtube_video()}
           </span>
           {#if object.title && object.channel}<span class="channel">{object.channel}</span>{/if}

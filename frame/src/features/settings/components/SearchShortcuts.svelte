@@ -71,7 +71,7 @@
 </script>
 
 {#snippet row(entry: SearchShortcut)}
-  {@const mark = favicons.forPage(entry.home_url)}
+  {const mark = $derived(favicons.forPage(entry.home_url))}
   <li class="shortcut" data-enabled={entry.enabled}>
     <span class="mark" aria-hidden="true">
       {#if engineMarkUrl(entry.id)}<EngineMark engine={entry.id} size={18} />{:else}<FavIcon

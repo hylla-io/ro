@@ -45,8 +45,7 @@
   nodes: readonly Block[],
 )}{#each nodes as node, index (index)}{#if node.type === "hardBreak"}<br
       />{:else if marked(node, "code")}<code>{node.text}</code>{:else}<span
-        class:bold={marked(node, "bold")}
-        class:italic={marked(node, "italic")}
+        class={{ bold: marked(node, "bold"), italic: marked(node, "italic") }}
       >
         {node.text}
       </span>{/if}{/each}{/snippet}
@@ -90,7 +89,7 @@
   {/each}
 {/snippet}
 
-<div class="answer" class:page>
+<div class={["answer", { page }]}>
   {@render flow(blocks)}
   {#if failed}<p role="alert" class="failed">{m.work_code_copy_failed()}</p>{/if}
 </div>

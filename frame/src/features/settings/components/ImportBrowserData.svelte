@@ -123,7 +123,7 @@
 />
 
 {#snippet mark(id: string, size: number)}
-  {@const art = browserMark(id)}
+  {const art = $derived(browserMark(id))}
   {#if art}<BrandMark mark={art} {size} />{:else}<Icon
       icon={Globe02Icon}
       size={Math.round(size * 0.8)}
@@ -203,7 +203,7 @@
   {#if found && found.length > 0}
     <div class="sources" role="radiogroup" aria-label={m.onb_import_from()}>
       {#each found as candidate, index (candidate.id)}
-        {@const checked = candidate.id === source?.id}
+        {const checked = $derived(candidate.id === source?.id)}
         <button
           type="button"
           class="source"

@@ -29,6 +29,7 @@
 </script>
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { Orb } from "$shared/ui/presence";
   import { stillWhenUnseen } from "$shared/lib/still";
   import { effortName } from "$domain/ai";
@@ -164,7 +165,7 @@
 </script>
 
 <div class="effort" data-level={value ?? undefined}>
-  <span class="well" aria-hidden="true" use:stillWhenUnseen>
+  <span class="well" aria-hidden="true" {@attach fromAction(stillWhenUnseen)}>
     <span class="halo"></span>
     <span class="core" bind:this={core}><Orb size={36} /></span>
   </span>

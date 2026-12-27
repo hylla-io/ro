@@ -137,8 +137,7 @@
       <span class="everywhere-words">
         <span class="everywhere-name">{m.tray_blocking_everywhere()}</span>
         {#if standing !== ""}<span
-            class="everywhere-status"
-            class:warning={shield.tone === "warning"}
+            class={["everywhere-status", { warning: shield.tone === "warning" }]}
           >
             {standing}
           </span>{/if}
@@ -160,11 +159,7 @@
     {#if head}{@render head(m.site_info_blocking(), control)}{/if}
 
     {#if standing !== ""}
-      <p
-        class="standing"
-        class:headed={head !== undefined}
-        class:warning={shield.tone === "warning"}
-      >
+      <p class={["standing", { headed: head !== undefined, warning: shield.tone === "warning" }]}>
         {standing}
       </p>
     {/if}
@@ -218,7 +213,7 @@
           </span>
           <span class="label">{m.site_info_hidden()}</span>
           <span class="count">{site.hides.length}</span>
-          <span class="chevron" class:open={managing}>
+          <span class={["chevron", { open: managing }]}>
             <Icon icon={ArrowRight01Icon} size={14} />
           </span>
         </button>

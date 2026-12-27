@@ -42,7 +42,7 @@
 <SettingsGroup title={copy.spaces} description={copy.carefulHelp}>
   {#if app.paired}
     <div class="row status">
-      <span class:error={status.error} role="status">{status.text}</span>
+      <span class={{ error: status.error }} role="status">{status.text}</span>
       {#if sync.pendingEdits > 0}<span>{copy.editsWaiting(sync.pendingEdits)}</span>{/if}
       {#if sync.saveError}<span class="error" role="alert">{sync.saveError}</span>{/if}
     </div>

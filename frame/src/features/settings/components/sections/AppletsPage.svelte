@@ -132,7 +132,9 @@
       <div class="status">
         <h3>{applet.name}</h3>
         <span>{applet.server}</span>
-        <span class:error={!!applet.last_error && !applet.syncing}>{syncLine(applet, now)}</span>
+        <span class={{ error: !!applet.last_error && !applet.syncing }}>
+          {syncLine(applet, now)}
+        </span>
         {#if unsent(applet) > 0}
           <span>{copy.unsent(unsent(applet))}</span>
         {/if}

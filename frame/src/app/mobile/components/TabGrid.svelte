@@ -113,8 +113,8 @@
         bind:this={grid}
       >
         {#each tabs as tab (tab.id)}
-          {@const title = titleOf(tab, copy.untitled)}
-          {@const preview = tab.private ? null : app.previewOf(tab.id)}
+          {const title = $derived(titleOf(tab, copy.untitled))}
+          {const preview = $derived(tab.private ? null : app.previewOf(tab.id))}
           <li
             class="card"
             data-active={tab.id === app.state.activeId}

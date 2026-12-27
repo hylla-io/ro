@@ -72,8 +72,7 @@
         </li>{/if}
       {#each group.calls as call (call.key)}
         <li
-          class="call"
-          class:nested={headed}
+          class={["call", { nested: headed }]}
           data-state={call.state}
           title={call.url ?? call.text}
         >

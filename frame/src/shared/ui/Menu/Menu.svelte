@@ -100,7 +100,7 @@
 {/snippet}
 
 {#snippet list(items: MenuEntry[])}
-  {@const choice = choosing(items)}
+  {const choice = $derived(choosing(items))}
   {#each items as entry, index (index)}
     {#if entry.kind === "separator"}
       <DropdownMenu.Separator class="ui-menu-separator" />
@@ -130,7 +130,7 @@
         </DropdownMenu.Portal>
       </DropdownMenu.Sub>
     {:else}
-      {@const Item = "checked" in entry ? DropdownMenu.CheckboxItem : DropdownMenu.Item}
+      {const Item = $derived("checked" in entry ? DropdownMenu.CheckboxItem : DropdownMenu.Item)}
       <Item
         {..."checked" in entry ? { checked: entry.checked === true } : {}}
         class="ui-menu-item"

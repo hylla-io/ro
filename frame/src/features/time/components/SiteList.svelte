@@ -33,7 +33,7 @@
   const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 </script>
 
-<ul class="sites" class:page={size === "page"} aria-label={m.time_sites()}>
+<ul class={["sites", { page: size === "page" }]} aria-label={m.time_sites()}>
   {#if size === "page"}
     <li class="head" aria-hidden="true">
       <span>{m.time_sites()}</span><span>{m.time_opens()}</span><span>{m.time_share()}</span><span
@@ -41,12 +41,11 @@
     </li>
   {/if}
   {#each shown as site, index (site.site)}
-    {@const mark = favicons.mark(site.icon, `https://${site.site}/`)}
+    {const mark = $derived(favicons.mark(site.icon, `https://${site.site}/`))}
     <li style:--enter={`${Math.min(index, 12) * 22}ms`}>
       <button
         type="button"
-        class="row"
-        class:selected={selected === site.site}
+        class={["row", { selected: selected === site.site }]}
         aria-pressed={onselect ? selected === site.site : undefined}
         onpointerenter={() => onpoint?.(site.site)}
         onpointerleave={() => onpoint?.(null)}

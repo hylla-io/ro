@@ -194,12 +194,10 @@
   </div>
   <div
     bind:this={stage}
-    class="page-stage"
-    class:has-detail={selected !== null}
-    class:compact={!wide.current}
+    class={["page-stage", { "has-detail": selected !== null, compact: !wide.current }]}
   >
-    <div class="page-list" class:concealed={!wide.current && selected !== null}>
-      <div class="page-column" class:board>
+    <div class={["page-list", { concealed: !wide.current && selected !== null }]}>
+      <div class={["page-column", { board }]}>
         <header class="page-head">
           <div class="page-heading">
             <h1>{heading}</h1>

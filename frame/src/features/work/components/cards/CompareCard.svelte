@@ -26,7 +26,7 @@
 
 <CardFrame id={item.id} title={item.title} icon={GitCompareIcon} {selected} dense>
   {#if model}
-    <div class="compare" style:--columns={columns.length} class:stub={rest > 0}>
+    <div class={["compare", { stub: rest > 0 }]} style:--columns={columns.length}>
       <div class="head">
         <span></span>
         {#each columns as column (column.key)}
@@ -56,11 +56,10 @@
           <div class="row">
             <dt title={row.label}>{row.label}</dt>
             {#each row.cells.slice(0, COLUMNS) as cell (cell.subject)}
-              <dd class:numeric={row.numeric} class:check={row.check}>
+              <dd class={{ numeric: row.numeric, check: row.check }}>
                 {#if cell.value.kind === "unknown"}<span class="dash">—</span>
                 {:else if cell.value.kind === "mark"}<span
-                    class="glyph"
-                    class:yes={cell.value.yes}
+                    class={["glyph", { yes: cell.value.yes }]}
                     role="img"
                     aria-label={cell.value.yes ? m.work_yes() : m.work_no()}
                   >

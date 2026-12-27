@@ -141,7 +141,7 @@
       style:inset-inline-start={`${track.padding + offset}px`}
     ></span>
   </button>
-  <div class="copy" class:sr-only={labelHidden}>
+  <div class={["copy", { "sr-only": labelHidden }]}>
     <label for={uid}>{label}</label>{#if description}<p id={`${uid}-help`} class="help">
         {description}
       </p>{/if}

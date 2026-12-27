@@ -50,7 +50,7 @@
     {#if sets.length}
       <ul class="sets" aria-label={copy.signIns} bind:this={list}>
         {#each sets as set (set.id)}
-          {@const using = spacesUsing(set, app.library)}
+          {const using = $derived(spacesUsing(set, app.library))}
           <li class="row set">
             {#if renaming === set.id}
               <form

@@ -20,7 +20,7 @@
 
 <div class="sheet">
   {#each rows as row (row.object.id)}
-    <div class="row" class:stacked={row.width > 1600} data-id={row.object.id}>
+    <div class={["row", { stacked: row.width > 1600 }]} data-id={row.object.id}>
       {#if centre}<div class="well" style:inline-size={`${row.width}px`}>
           <ObjectCentre object={row.object} {actions} />
         </div>{:else}{#each zooms as zoom (zoom)}

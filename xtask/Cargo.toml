@@ -33,7 +33,7 @@ ro-map-driver = { version = "=0.1.0", path = "../crates/ro-map-driver" }
 ro-public-fetch = { version = "=0.1.0", path = "../crates/ro-public-fetch" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "=0.2.191"
+libc = "=0.2.192"
 nix = { version = "=0.31.3", features = ["resource"] }
 
 [target.'cfg(windows)'.dependencies]

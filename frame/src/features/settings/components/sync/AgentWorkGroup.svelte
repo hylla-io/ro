@@ -24,6 +24,9 @@
    * computer chosen here that allows it. Shown only where there is more than
    * one computer.
    */
+  let {
+    onallowed,
+  }: { /** Which computers may start work here was changed. */ onallowed?: () => void } = $props();
   let status = $state.raw<AgentWorkStatus | null>(null);
   let said = $state("");
   let disposed = false;
@@ -99,7 +102,7 @@
                   labelHidden
                   checked={computer.allowed}
                   onchange={(allowed) =>
-                    void send(() => agentWork.setAllowed(computer.id, allowed))}
+                    void send(() => agentWork.setAllowed(computer.id, allowed)).then(onallowed)}
                 />
               </div>
             {/if}

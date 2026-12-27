@@ -11,13 +11,13 @@ import type { Page } from "./kit/pw.ts";
 import { mac, openStage, preload, showMac } from "./scenes.ts";
 
 /** Opens Edit Room for a room: the room chip at the top of the column, then the pencil on the room's row. */
-export async function openEditRoom(page: Page, kit: Kit, room: string): Promise<void> {
-  await kit.tap(mac(page).getByRole("button", { name: /^Rooms — / }));
-  const row = mac(page).getByRole("menuitemradio", { name: room });
+export async function openEditRoom(page: Page, kit: Kit, room: string, on = mac(page)): Promise<void> {
+  await kit.tap(on.getByRole("button", { name: /^Rooms — / }));
+  const row = on.getByRole("menuitemradio", { name: room });
   // The pencil takes the pointer on the row the pointer is over, as in the app.
   await row.hover();
-  await kit.tap(mac(page).getByRole("button", { name: "Edit " + room, exact: true }));
-  await kit.see(mac(page).getByRole("form", { name: "Edit Room" }));
+  await kit.tap(on.getByRole("button", { name: "Edit " + room, exact: true }));
+  await kit.see(on.getByRole("form", { name: "Edit Room" }));
 }
 
 export const editor = (page: Page) => mac(page).getByRole("form", { name: "Edit Room" });

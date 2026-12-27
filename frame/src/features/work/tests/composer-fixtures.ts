@@ -59,5 +59,11 @@ export function composerCall(fallback: WorkCall): WorkCall {
 export function mockComposerBindings(
   overrides: Partial<typeof commands> & Pick<typeof commands, "workCall">,
 ) {
-  return mockBindings({ ...overrides, workCall: composerCall(overrides.workCall) });
+  return mockBindings({
+    // This computer is alone: no other one runs its work.
+    agentRuns: async () => [],
+    agentRunsTarget: async () => ({ first: null, chosen: false, blocked: null, doubt: null }),
+    ...overrides,
+    workCall: composerCall(overrides.workCall),
+  });
 }

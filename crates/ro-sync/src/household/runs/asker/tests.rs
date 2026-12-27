@@ -583,6 +583,54 @@ fn work_goes_only_to_the_first_computer() {
     assert!(matches!(office.ask(), Err(AskError::NotLinked)));
 }
 
+/// A screen says before anything is written whether the room's work may go.
+#[test]
+fn a_look_sends_nothing_and_says_what_ask_would() {
+    let office = Office::new();
+    let (air, me, clock) = (&office.group.air, me("Air"), &*office.group.clock);
+    let look = || office.asks.look(ROOM);
+    let same = |why: &str| {
+        let (looked, asked) = (look().unwrap_err(), office.ask().unwrap_err());
+        assert_eq!(format!("{looked:?}"), why);
+        assert_eq!(format!("{asked:?}"), why);
+    };
+    assert_eq!(look().unwrap(), office.group.studio_id());
+    assert!(matches!(office.asks.look(""), Err(AskError::NotARoom)));
+    let to = |on: &DeviceId| {
+        set_room(air, &me, ROOM, on.as_str(), hushall::Fallback::None, clock).unwrap();
+        clock.pass(1);
+    };
+    to(&office.group.air_id());
+    same("NotChosen");
+    to(&office.group.studio_id());
+    let set = key_sets::add(air, &me, "Work keys", clock).unwrap();
+    key_sets::set_room(air, &me, ROOM, Some(&set), clock).unwrap();
+    same("Keys");
+    clock.pass(1);
+    key_sets::remove(air, &me, &set, clock).unwrap();
+    same("KeysEnded");
+    clock.pass(1);
+    key_sets::set_room(air, &me, ROOM, None, clock).unwrap();
+    let kept = air.kept_links().unwrap().remove(0);
+    air.forget_link(&kept.link.mac_id).unwrap();
+    same("NotLinked");
+    assert!(office.ops().is_empty(), "nothing was sent");
+    // On the first computer itself there is nowhere to send it.
+    let own = Asks::open(office.group.studio_dir.path(), office.group.clock()).unwrap();
+    assert!(matches!(own.look(ROOM), Err(AskError::NotFirst)));
+}
+
+/// "Again" asks first whether the room is still there, also once ro started
+/// again.
+#[test]
+fn a_run_names_its_room_also_after_a_restart() {
+    let mut office = Office::new();
+    office.ask().unwrap();
+    assert_eq!(office.state().space.as_deref(), Some(ROOM));
+    office.restart();
+    assert_eq!(office.state().space.as_deref(), Some(ROOM));
+}
+
 #[test]
 fn an_exchange_that_fails_asks_nothing() {
     let office = Office::new();

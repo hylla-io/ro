@@ -893,6 +893,56 @@ fn three_dollars_a_day_unless_this_computers_person_sets_another() {
     assert_eq!(office.runs.day_limit(&air).unwrap(), 4 * DOLLAR);
 }
 
+/// What this computer's person sees of the work it does for others.
+#[test]
+fn for_others_lists_each_asker_and_no_text() {
+    let office = Office::new();
+    let air = office.group.air_id();
+    assert_eq!(office.runs.for_others().unwrap(), []);
+    let work = office.work("r1");
+    let one = |office: &Office| {
+        let mut others = office.runs.for_others().unwrap();
+        assert_eq!(others.len(), 1);
+        others.remove(0)
+    };
+    let seen = one(&office);
+    assert_eq!((&seen.asker, seen.limit_micro_usd), (&air, 3 * DOLLAR));
+    assert_eq!(
+        (seen.today.spent, seen.today.set_aside, seen.today.starts),
+        (0, DOLLAR, 1)
+    );
+    assert_eq!(seen.runs.len(), 1);
+    assert_eq!(
+        (&seen.runs[0].state, seen.runs[0].spent),
+        (&RunState::Running, None)
+    );
+    work.guard
+        .finish(RunState::Done, Some(7), Some(found()))
+        .unwrap();
+    // A refused one is shown, and used nothing.
+    office.pass(1);
+    office.group.allow_air(false);
+    let refused = RunState::Refused(RunRefused::NotAllowed);
+    assert_eq!(office.starts("r2", DOLLAR), refused);
+    // A word about a run nobody knows is none.
+    office.told("r9", &Ask::Stop { attempt: 1 });
+    office.runs.set_day_limit(&air, 4 * DOLLAR).unwrap();
+    let seen = one(&office);
+    assert_eq!(seen.limit_micro_usd, 4 * DOLLAR);
+    assert_eq!((seen.today.money(), seen.today.starts), (7, 1));
+    let runs: Vec<_> = seen
+        .runs
+        .iter()
+        .map(|run| (&run.state, run.set_aside, run.spent))
+        .collect();
+    assert_eq!(
+        runs,
+        [(&refused, 0, None), (&RunState::Done, DOLLAR, Some(7))]
+    );
+    let shown = format!("{seen:?}");
+    assert!(!shown.contains(TEXT) && !shown.contains(FOUND), "{shown}");
+}
+
 #[test]
 fn start_over_stops_what_runs() {
     let office = Office::new();

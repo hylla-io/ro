@@ -4,6 +4,7 @@ This crate follows semantic versioning. While it is 0.x, a breaking change raise
 
 ## Unreleased
 
+- `today` (`Today`): what an asker used of its day on a runner, spent and set aside apart, with its starts. `take` refuses by the same count.
 - The result of a run travels back: `Ask::Read` can ask for it (`result`), `Ask::Got` says that the asker knows the end and has the result or needs it no more, and `Ran` says whether the runner still has it (`result_gone`) and heard that (`heard`). A read is answered once: `Row` keeps the stamp of the last one (`read_ms`), on disk before the answer. `Answer::Give` and `Answer::Heard` are new. `word_on` reads a runner's word, and `result_word` (`ResultWord`) checks a text against its signed hash. `MAX_RESULT_BYTES` bounds it. Messages without the new fields keep their bytes.
 - Running work on another computer (`remote`): `take` (the runner's checks), `Desk` (its tokens and what else it holds in memory), `Ledger`, `Row`, `end`, `settle`, `restarted` and `clear` (what it keeps), `Hold` and `Contact` (when it must stop), `heard`, `Prepared` and `Asked` (when the asker may start, and start again), `Terms`, `RunRefused`, `Host`. `Ledger::commit` takes all `Change`s of a call at once. `testkit::MemoryLedger` and `testkit::Settings` for tests.
 - Three messages with typed keys, `Key::Ask`, `Key::Ran` and `Key::Near`, each with one writer. `Household::merge` and `Household::write` refuse them, and any key text that starts with `ask/`, `ran/` or `near/`, with `Refused::Message`.

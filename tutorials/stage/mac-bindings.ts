@@ -10,6 +10,7 @@ export * from "../../frame/src/shared/ipc/bindings.ts";
 import type { commands as RealCommands, events as RealEvents, SyncDevice, SyncLinkCode, SyncLinkRequest, SyncLinkState, SyncStatus } from "../../frame/src/shared/ipc/bindings.ts";
 import { CODE, LINK, listen, send } from "./bus.ts";
 import * as group from "./mac-group.ts";
+import * as work from "./mac-work.ts";
 import * as world from "./mac-world.ts";
 import { given } from "./mac-world.ts";
 
@@ -118,8 +119,20 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   syncFirstConfirm: group.syncFirstConfirm,
   // With one computer, agent work by room shows nothing, in the room editor or in Settings
   // (desktop/src/sync_agent_work.rs).
-  agentWorkStatus: async () => ({ computers: group.agentComputers(), failed: false, full: false }),
-  roomAgentWork: async () => ({ computers: group.agentComputers(), runner: null, fallback: { kind: "usual" }, now: { kind: "here" }, suggestion: null, failed: false, full: false, key_set: null, keys_ended: null, keys_suggestion: null, key_sets: [], rooms_full: null }),
+  agentWorkStatus: work.agentWorkStatus,
+  agentWorkSetAllowed: work.agentWorkSetAllowed,
+  roomAgentWork: work.roomAgentWork,
+  roomAgentWorkSet: work.roomAgentWorkSet,
+  // Work sent to the first computer, and Work's ask bar (mac-work.ts).
+  agentRunsTarget: work.agentRunsTarget,
+  agentRunAsk: work.agentRunAsk,
+  agentRuns: work.agentRuns,
+  agentRunResult: work.agentRunResult,
+  agentRunLetGo: work.agentRunLetGo,
+  agentRunsForOthers: work.agentRunsForOthers,
+  workCall: work.workCall,
+  noteCall: work.noteCall,
+  resourceCall: work.resourceCall,
   // A Mac that joined no computer keeps its own rooms: Rooms on this computer shows nothing (mac-group.ts).
   syncRooms: group.syncRooms,
   // Key sets show only with more than one computer (desktop/src/sync_key_sets.rs).

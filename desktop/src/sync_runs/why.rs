@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use ro_sync::household::hushall::remote::RunRefused;
 use ro_sync::household::hushall::run::{RunId, RunState, Stop};
+use ro_sync::household::hushall::DeviceId;
 use ro_sync::household::runs::{AskError, ResultState, RunView};
 use ro_sync::household::Reach;
 
@@ -35,8 +36,11 @@ pub(crate) enum Before {
     NoToken,
     /// The same was asked for already, by this run, which may still go on.
     StillAsked(RunId),
-    /// This computer's own files could not be read, or not yet.
+    /// What this computer asked others for is not open, or not yet: another ro
+    /// may have it.
     NotOpen,
+    /// This computer's own files could not be read or written just then.
+    NotKept,
 }
 
 /// How work failed.
@@ -123,7 +127,7 @@ impl From<&NotAsked> for Why {
             NotAsked::NoRoom => Before::NoRoom,
             NotAsked::NotOpen => Before::NotOpen,
             NotAsked::Ask(error) => match error {
-                AskError::Household(_) => Before::NotOpen,
+                AskError::Household(_) => Before::NotKept,
                 AskError::TooLong => Before::TooLong,
                 AskError::NotARoom => Before::NoRoom,
                 AskError::Keys => Before::RoomKeys,
@@ -176,11 +180,21 @@ pub(crate) enum Again {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Now {
     pub(crate) run: RunId,
+    /// The room it was asked for in, while that is known.
+    pub(crate) space: Option<String>,
+    /// The latest attempt.
+    pub(crate) attempt: u32,
+    pub(crate) runner: DeviceId,
     pub(crate) phase: Phase,
     pub(crate) again: Again,
-    /// What it cost so far, as the other computer said, in millionths of a US
-    /// dollar. None before it said anything.
-    pub(crate) spent_micro_usd: Option<u64>,
+    /// Whether the other computer said that it is over.
+    pub(crate) over: bool,
+    /// Whether its person may let it go now ([`super::ask::let_go`]).
+    pub(crate) may_let_go: bool,
+    /// What counts for it, as the other computer said, in millionths of a US
+    /// dollar: its cost once it is over, and until then all that was set aside,
+    /// of which nothing may be spent. None before that one said anything.
+    pub(crate) counts_micro_usd: Option<u64>,
     /// In Unix milliseconds.
     pub(crate) asked_at: u64,
 }
@@ -188,9 +202,14 @@ pub(crate) struct Now {
 pub(crate) fn now_of(view: &RunView) -> Now {
     Now {
         run: view.run.clone(),
+        space: view.space.clone(),
+        attempt: view.attempt,
+        runner: view.runner.clone(),
         phase: phase_of(view),
         again: again_of(view),
-        spent_micro_usd: view.said.as_ref().map(|said| said.spent_micro_usd),
+        over: view.over,
+        may_let_go: view.may_run_for.is_none() && view.result != Some(ResultState::LetGo),
+        counts_micro_usd: view.said.as_ref().map(|said| said.spent_micro_usd),
         asked_at: view.asked_at,
     }
 }
@@ -249,17 +268,17 @@ fn again_of(view: &RunView) -> Again {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use ro_sync::household::hushall::run::Ran;
-    use ro_sync::household::hushall::DeviceId;
     use ro_sync::household::HouseholdError;
 
-    fn view(said: Option<RunState>) -> RunView {
+    pub(in crate::sync_runs) fn view(said: Option<RunState>) -> RunView {
         let done = said == Some(RunState::Done);
         let over = said.as_ref().is_some_and(RunState::is_over);
         RunView {
             run: RunId::new("r1").unwrap(),
+            space: Some("work".into()),
             attempt: 1,
             runner: DeviceId::new("mini").unwrap(),
             said: said.map(|state| Ran {
@@ -291,7 +310,7 @@ mod tests {
             (NotAsked::SyncOff, Before::SyncOff),
             (NotAsked::NoRoom, Before::NoRoom),
             (NotAsked::NotOpen, Before::NotOpen),
-            (ask(HouseholdError::Unreadable.into()), Before::NotOpen),
+            (ask(HouseholdError::Unreadable.into()), Before::NotKept),
             (ask(AskError::TooLong), Before::TooLong),
             (ask(AskError::NotARoom), Before::NoRoom),
             (ask(AskError::Keys), Before::RoomKeys),
@@ -428,6 +447,15 @@ mod tests {
             ..failed
         };
         assert_eq!(again_of(&stopped), Again::Never(Why::Later(Later::Stopped)));
-        assert_eq!(now_of(&stopped).spent_micro_usd, Some(7));
+        let now = now_of(&stopped);
+        assert_eq!((now.counts_micro_usd, now.over), (Some(7), true));
+        assert!(now.may_let_go);
+        // What may still run stays, and what was let go is not let go again.
+        assert!(!now_of(&quiet).may_let_go && now_of(&silent).may_let_go);
+        let gone = RunView {
+            result: Some(ResultState::LetGo),
+            ..silent.clone()
+        };
+        assert!(!now_of(&gone).may_let_go);
     }
 }

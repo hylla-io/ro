@@ -2308,6 +2308,15 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_agent_work::room_agent_work,
             sync_agent_work::room_agent_work_set,
             sync_agent_work::room_key_set_set,
+            sync_runs::screen::agent_runs_target,
+            sync_runs::screen::agent_run_ask,
+            sync_runs::screen::agent_runs,
+            sync_runs::screen::agent_run_stop,
+            sync_runs::screen::agent_run_again,
+            sync_runs::screen::agent_run_fetch,
+            sync_runs::screen::agent_run_let_go,
+            sync_runs::screen::agent_run_result,
+            sync_runs::for_others::agent_runs_for_others,
             sync_key_sets::key_sets_status,
             sync_key_sets::key_set_add,
             sync_key_sets::key_set_rename,
@@ -4387,6 +4396,7 @@ fn execute_command_or(
             | "settings.focus"
             | "settings.shortcuts"
             | "settings.sites"
+            | "settings.sync"
     ) {
         let section = id.replacen("settings.", "settings.section.", 1);
         let _ = try_emit_to_privileged(app, MAIN_LABEL, EVENT_UI, &section);

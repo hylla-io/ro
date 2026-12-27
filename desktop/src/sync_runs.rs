@@ -7,26 +7,23 @@
 //! does any now is one [`Switch`].
 //!
 //! What this computer asks of another is in [`ask`], where it stands in [`why`],
-//! and [`follow`] goes after it by itself. Every system has these. No screen
-//! asks another computer yet.
+//! and [`follow`] goes after it by itself. Every system has these. What a screen
+//! reads and sends is in [`screen`], and what the first computer shows of the work
+//! it does is in [`for_others`].
 
 use ro_sync::household::hushall::remote::Agent;
 use ro_sync::household::runs::{RunClock, RunnerClock, Runs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no screen asks another computer yet")
-)]
+use for_others::TakesWork;
+
 pub(crate) mod ask;
 pub(crate) mod follow;
+pub(crate) mod for_others;
 #[cfg(all(target_os = "macos", feature = "work-product"))]
 pub(crate) mod host;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no screen asks another computer yet")
-)]
+pub(crate) mod screen;
 pub(crate) mod why;
 
 /// The runs of this program, once they are open.
@@ -87,6 +84,52 @@ impl Switch {
         } else {
             Agent::Ready
         }
+    }
+
+    /// Why it takes no new work, in the words its person reads; None when only the
+    /// runs themselves can tell.
+    fn why_not(&self) -> Option<TakesWork> {
+        let off = |flag: &AtomicBool| !flag.load(Ordering::SeqCst);
+        if off(&self.sync) {
+            Some(TakesWork::NoSync)
+        } else if off(&self.ready) || self.pauses.load(Ordering::SeqCst) > 0 {
+            Some(TakesWork::NotReady)
+        } else if off(&self.ai) {
+            Some(TakesWork::NoAi)
+        } else if off(&self.work) {
+            Some(TakesWork::NoWork)
+        } else if off(&self.model) {
+            Some(TakesWork::NoModel)
+        } else if off(&self.direct) {
+            Some(TakesWork::Proxy)
+        } else {
+            None
+        }
+    }
+}
+
+/// Whether this computer takes work for others now, and why not.
+#[cfg(all(target_os = "macos", feature = "work-product"))]
+fn takes_work() -> TakesWork {
+    takes_of(
+        &SWITCH,
+        OPENED.load(Ordering::SeqCst),
+        RUNS.get().map(|runs| runs.offers()),
+    )
+}
+
+/// `opened`: the runs were opened, or could not be. `offers`: what they say of this
+/// Mac; None without them.
+#[cfg(all(target_os = "macos", feature = "work-product"))]
+fn takes_of(switch: &Switch, opened: bool, offers: Option<bool>) -> TakesWork {
+    match (switch.why_not(), opened, offers) {
+        (Some(TakesWork::NoSync), ..) => TakesWork::NoSync,
+        (_, false, _) => TakesWork::NotReady,
+        (_, true, None) => TakesWork::NotOpen,
+        (Some(why), ..) => why,
+        // Everything is on, so it is the Mac itself.
+        (None, true, Some(false)) => TakesWork::NotThisMac,
+        (None, true, Some(true)) => TakesWork::Taking,
     }
 }
 
@@ -360,6 +403,39 @@ pub(crate) mod tests {
         assert_eq!(switch.agent(), Agent::Off);
         drop(two);
         assert_eq!(switch.agent(), Agent::Ready);
+    }
+
+    /// The one word a person can do something about first.
+    #[test]
+    #[cfg(all(target_os = "macos", feature = "work-product"))]
+    fn each_switch_says_why_no_work_is_taken() {
+        let switch = all_on();
+        let takes = |opened, offers| takes_of(&switch, opened, offers);
+        assert_eq!(takes(true, Some(true)), TakesWork::Taking);
+        assert_eq!(takes(true, Some(false)), TakesWork::NotThisMac);
+        assert_eq!(takes(true, None), TakesWork::NotOpen);
+        assert_eq!(takes(false, None), TakesWork::NotReady);
+        for (flag, why) in [
+            (&switch.sync, TakesWork::NoSync),
+            (&switch.ready, TakesWork::NotReady),
+            (&switch.ai, TakesWork::NoAi),
+            (&switch.work, TakesWork::NoWork),
+            (&switch.model, TakesWork::NoModel),
+            (&switch.direct, TakesWork::Proxy),
+        ] {
+            flag.store(false, Ordering::SeqCst);
+            // The runs offer nothing with a switch off: that is not the Mac.
+            assert_eq!(takes(true, Some(switch.on())), why);
+            // The word agrees with what a start is refused by.
+            assert!(why == TakesWork::Taking || switch.agent() != Agent::Ready);
+            flag.store(true, Ordering::SeqCst);
+        }
+        let paused = pause_of(&switch);
+        assert_eq!(takes(true, Some(true)), TakesWork::NotReady);
+        drop(paused);
+        // With sync off nothing was opened, and that is not the news.
+        switch.sync.store(false, Ordering::SeqCst);
+        assert_eq!(takes(false, None), TakesWork::NoSync);
     }
 
     #[test]

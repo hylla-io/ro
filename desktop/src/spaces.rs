@@ -120,6 +120,18 @@ pub(crate) fn has(id: &str) -> bool {
     !shown.private && shown.spaces.iter().any(|(space, _)| space == id)
 }
 
+/// The name of the space `id`, when the window in front has it ([`has`]).
+pub(crate) fn name_of(id: &str) -> Option<String> {
+    let shown = shown();
+    let mut spaces = shown.spaces.into_iter().filter(|_| !shown.private);
+    spaces.find(|(space, _)| space == id).map(|(_, name)| name)
+}
+
+/// Whether the window in front is private.
+pub(crate) fn is_private() -> bool {
+    shown().private
+}
+
 /// The theme native paints while a themed space is active.
 pub(crate) fn theme() -> Option<(String, Option<String>)> {
     FOLLOWED

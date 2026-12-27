@@ -40,7 +40,7 @@ pub use asker::{AskError, Asks, NewWork, RunView};
 pub use clock::RunnerClock;
 pub use ledger::ResultState;
 pub use result::{FoundText, ResultText};
-pub use runner::{Answered, RunGuard, Runs, TICK_EVERY};
+pub use runner::{Answered, ForOther, OneRun, RunGuard, Runs, TICK_EVERY};
 
 /// The clock a side of a run counts by, one for the whole program.
 pub type RunClock = dyn Clock + Send + Sync;

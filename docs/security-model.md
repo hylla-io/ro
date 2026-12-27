@@ -1809,8 +1809,9 @@ an introduction), and a 401 comes before any state is touched.
   no computer, and the room editor says why ("This room's key set was removed. The room's
   agent work waits. Choose another key set, or this computer's keys."), with neither
   choice made for the person; a phone says it too. As with the choice of computer, this is
-  what the room's settings say: agent work started today knows no room and uses the keys of
-  the computer it is started on. Piece 8 must refuse a start for such a room. `choose` picks a computer only when it granted the asker
+  what the room's settings say: agent work a person runs on this computer knows no room and uses the
+  keys of this computer. Work sent to the first computer knows its room, and a room with a key set
+  of its own is not sent. `choose` picks a computer only when it granted the asker
   (`grant/<runner>/<asker>`) and the asker itself named it: in
   its own choice for that room (runner or a list it wrote), or in the usual order that
   counts for it (its own or the first computer's) when that choice falls back to it. This naming is the only consent; it ends with the choice and opens no
@@ -1822,13 +1823,29 @@ an introduction), and a 401 comes before any state is touched.
   runner checks its own grant to the asker from its own copy, never from the request;
   it checks the asker stands; and it holds a spend cap per asker (work, time and money)
   that its own person sets. How such work runs is the next point.
-- *Running work on another computer (a Mac can do it; no screen asks for it yet).* The rules are in
+- *Running work on another computer (a Mac can do it; Work on another computer asks for it).* The rules are in
   `crates/hushall/src/remote.rs`; `crates/ro-sync/src/household/runs` carries them. The Mac app does the
   work (`desktop/src/sync_runs/host.rs`, route `POST /v1/run`) while AI, Work and sync are on. Only then
   does it tell the group that it takes any (`household-run` in its hello, `runs-1` among its abilities).
   A grant a person gave before this build counts from now on. The asking side is there
   on every system (`desktop/src/sync_runs/ask.rs` asks, `follow.rs` goes after a run until its result is
-  here, `why.rs` says where it stands), but no screen and no command uses it.
+  here, `why.rs` says where it stands). Its commands are in `desktop/src/sync_runs/screen.rs`, and what
+  the first computer shows of others' work comes from `for_others.rs`. Every command answers only a main
+  window, and names each stop and refusal by a word that has its own sentence
+  (`every_reason_has_a_word`). The ask bar says where a request will run before it goes, and
+  picking the first computer there does not replace the choice for the room: without that choice
+  nothing is sent (`not_chosen`).
+  - *What the screens show.* A result is read only in a window that has the run's room: a private window
+    and another profile's get none (`a_window_without_the_room_reads_no_result`,
+    `a_private_window_changes_no_run`). It is shown as one text node, so nothing in it becomes markup, a
+    link or a control. The words pass through the web view's memory, which ro does not wipe. A result a
+    person copies is on the clipboard of that computer, and ro does not clear it. No answer of a command
+    prints a request or a result (`no_answer_prints_the_request_or_the_result`). On the first
+    computer, Settings shows which device asked, when, the state and the cost, and never the words
+    (`for_others_lists_each_asker_and_no_text`). What it could not read it calls not known, never nothing or
+    free (`what_could_not_be_read_is_not_called_nothing`). The work itself, with the words of the request,
+    shows in that Mac's own list of work while it runs. While a request is on its way, the asking computer
+    starts nothing in that room, whichever computer is picked.
   - *What such work may do.* It searches with the engine of the Mac's address bar and reads public
     pages: https, a public name, the usual port, no address literal and nothing under `ts.net`. A page
     a redirect leads to has to pass the same. Right before a page opens its name is looked up, also that of
@@ -1891,7 +1908,7 @@ an introduction), and a 401 comes before any state is touched.
     | The work made for a run | the runner's profile | right after the end is written down or the disk refused it, else at a later look |
     | The result | the runner's `runs_results` | when the asker says that it has it or needs it no more; when the asker begins another attempt of the run, which it does only after it heard that the last one was not done or is not known (`again_never_destroys_a_result_that_waits_there`); else a day after the run was asked for, when the asker belongs no more, or after Start over or leaving (`a_result_nobody_fetches_goes_after_a_day`, `a_removed_asker_leaves_no_result`) |
     | The result | the asker's `runs_got` | when its person lets it go, else with the run, a week after it was asked for. Only one program at a time has these runs, so none brings back what was let go in another (`a_second_program_does_not_open_the_same_folder`) |
-    | The request | memory of both | see "The text in memory" |
+    | The request | memory of both, and the work made for the run | see "The text in memory"; with that work |
 
     `sync.sqlite` overwrites what is deleted (`secure_delete`), so the text is not in the file after that
     (`a_deleted_result_is_not_in_the_file`). Copies in memory that ro holds itself are wiped when they go.
@@ -2012,7 +2029,7 @@ an introduction), and a 401 comes before any state is touched.
     or is wrong by more than two minutes: an asker gets no answer to its question for a token, and no
     reason, whichever of the two clocks is wrong; and a runner hears nobody and stops as "alone",
     though the others are there. ro tells a computer's person how many minutes its clock is off. The
-    app must name the clock as a possible reason in both places.
+    app names the clock as a possible reason in both places.
   - *Never two at once.* Every attempt has an end, 30 minutes at most, that nothing extends. It
     counts from the moment the runner took the start, sleep included. The asker starts another
     attempt only after the runner's signed word that the last one is over, or once the token's

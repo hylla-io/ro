@@ -136,6 +136,9 @@ impl From<SidecarError> for AskError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunView {
     pub run: RunId,
+    /// The room it was asked for in, as its signed start says it. None only of
+    /// one that was over before a start was signed, after a restart.
+    pub space: Option<String>,
     /// The latest attempt.
     pub attempt: u32,
     pub runner: DeviceId,
@@ -286,6 +289,11 @@ impl Follow {
     fn view(&self, run: &RunId, clock: &dyn Clock) -> RunView {
         RunView {
             run: run.clone(),
+            space: self
+                .of
+                .as_ref()
+                .map(|(thing, _)| thing.id().to_owned())
+                .or_else(|| self.work.as_ref().map(|work| work.space.clone())),
             attempt: self.attempt,
             runner: self.runner.clone(),
             said: self.said.clone(),
@@ -494,30 +502,42 @@ impl Asks {
         Ok((attempt, work))
     }
 
-    /// Whether the work of `work` may go where it says, by `household`; the link
-    /// it goes over.
+    /// The computer the work of room `space` may go to, when it may, from this
+    /// computer's own copy alone: nothing is sent. [`Asks::ask`] makes the same
+    /// checks before it sends anything.
+    pub fn look(&self, space: &str) -> Result<DeviceId, AskError> {
+        let sidecar = Sidecar::open(&self.dir)?;
+        let household = Household::load(&sidecar)?;
+        let on = household.first().cloned().ok_or(AskError::NotFirst)?;
+        self.may_go(&sidecar, &household, space, &on)?;
+        Ok(on)
+    }
+
+    /// Whether the work of room `space` may go to the computer `on`, by
+    /// `household`; the link it goes over.
     fn may_go(
         &self,
         sidecar: &Sidecar,
         household: &Household,
-        work: &NewWork,
+        space: &str,
+        on: &DeviceId,
     ) -> Result<(Thing, KeptLink), AskError> {
         let own = own_id(household)?;
-        let thing = room_work(&work.space).ok_or(AskError::NotARoom)?;
-        match key_sets::room_keys(household, &work.space, &own) {
+        let thing = room_work(space).ok_or(AskError::NotARoom)?;
+        match key_sets::room_keys(household, space, &own) {
             RoomKeys::Own => {}
             RoomKeys::Set(_) => return Err(AskError::Keys),
             RoomKeys::Ended { .. } => return Err(AskError::KeysEnded),
         }
-        if work.on == own || !household.is_first(&work.on) {
+        if *on == own || !household.is_first(on) {
             return Err(AskError::NotFirst);
         }
         // The text goes with the start: never to a computer this one's person
         // did not choose, whatever that one would answer.
-        if !household.sends_for(&thing, &own, &work.on) {
+        if !household.sends_for(&thing, &own, on) {
             return Err(AskError::NotChosen);
         }
-        Ok((thing, link_of(sidecar, &work.on)?))
+        Ok((thing, link_of(sidecar, on)?))
     }
 
     fn begin(
@@ -533,7 +553,8 @@ impl Asks {
             return Err(AskError::TooLong);
         }
         let sidecar = Sidecar::open(&self.dir)?;
-        let (_, kept) = self.may_go(&sidecar, &Household::load(&sidecar)?, &work)?;
+        let household = Household::load(&sidecar)?;
+        let (_, kept) = self.may_go(&sidecar, &household, &work.space, &work.on)?;
         // The other one decides by its own copy: it hears of this computer's
         // choice first, and this one of what changed there.
         match exchange_by(&sidecar, me, &kept, &*self.clock, exchange)? {
@@ -542,7 +563,7 @@ impl Asks {
         }
         let household = Household::load(&sidecar)?;
         let own = own_id(&household)?;
-        let (thing, kept) = self.may_go(&sidecar, &household, &work)?;
+        let (thing, kept) = self.may_go(&sidecar, &household, &work.space, &work.on)?;
         if attempt > 1 {
             let last = (&work.on, run, attempt - 1);
             if self.ask_if_done(&sidecar, &household, &kept, last, send)? {
@@ -680,8 +701,9 @@ impl Asks {
         let own = own_id(&household)?;
         let kept = link_of(&sidecar, &view.runner)?;
         // The text goes again only where it may still go.
+        let may_go = |work: &NewWork| self.may_go(&sidecar, &household, &work.space, &work.on);
         let next = match next {
-            Next::Start(_, work) if self.may_go(&sidecar, &household, &work).is_err() => Next::Read,
+            Next::Start(_, work) if may_go(&work).is_err() => Next::Read,
             next => next,
         };
         if matches!(next, Next::Tell) && !self.note_none(run, attempt)? {

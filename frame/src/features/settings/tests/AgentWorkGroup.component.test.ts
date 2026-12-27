@@ -26,6 +26,7 @@ const mac: AgentComputer = {
   kind: "mac",
   state: "this_computer",
   allowed: false,
+  first: false,
 };
 const air: AgentComputer = {
   id: "air",
@@ -33,6 +34,7 @@ const air: AgentComputer = {
   kind: "mac",
   state: "awake",
   allowed: false,
+  first: true,
 };
 const mini: AgentComputer = {
   id: "mini",
@@ -40,6 +42,7 @@ const mini: AgentComputer = {
   kind: "linux",
   state: "not_heard",
   allowed: true,
+  first: false,
 };
 
 const status = (computers: AgentComputer[], failed = false, full = false): AgentWorkStatus => ({

@@ -134,17 +134,63 @@ pub(crate) fn stop(run: &RunId) -> Result<(), NotAsked> {
 /// none begins and its result comes: [`list`] tells which it is.
 pub(crate) fn again(run: &RunId) -> Result<(), NotAsked> {
     let sidecar = sidecar()?;
-    check_sync(&sidecar)?;
-    asks()?.again(&crate::sync_household::me(&sidecar), run)?;
+    let me = crate::sync_household::me(&sidecar);
+    again_by(asks()?, &sidecar, &me, run, crate::spaces::has)?;
     follow::at_once(run);
+    Ok(())
+}
+
+/// [`again`] over `asks`. The run's room must still be there (`has_room`): it may
+/// be deleted since, or the window in front may be another one, or private.
+pub(super) fn again_by(
+    asks: &Asks,
+    sidecar: &Sidecar,
+    me: &Me,
+    run: &RunId,
+    has_room: impl FnOnce(&str) -> bool,
+) -> Result<(), NotAsked> {
+    check_sync(sidecar)?;
+    if !space_of(asks, run)?.is_some_and(|space| has_room(&space)) {
+        return Err(NotAsked::NoRoom);
+    }
+    Ok(asks.again(me, run)?)
+}
+
+/// The room `run` was asked for in, while that is known.
+fn space_of(asks: &Asks, run: &RunId) -> Result<Option<String>, NotAsked> {
+    let mut states = asks.states().into_iter();
+    let view = states.find(|view| view.run == *run);
+    Ok(view.ok_or(AskError::Unknown)?.space)
+}
+
+/// Whether the work of room `space` could be sent to the first computer now, as
+/// far as this one can tell without asking it. Nothing is sent.
+pub(crate) fn look(sidecar: &Sidecar, space: &str) -> Result<(), NotAsked> {
+    check_sync(sidecar)?;
+    if !crate::spaces::has(space) {
+        return Err(NotAsked::NoRoom);
+    }
+    asks()?.look(space)?;
     Ok(())
 }
 
 /// What the other computer found for `run`, once it is here. It is text to show
 /// and nothing else: no link in it opens by itself, and nothing in it is a
-/// command.
+/// command. Only a window that has the run's room reads it: another profile's
+/// window, or a private one, does not.
 pub(crate) fn result(run: &RunId) -> Result<Option<FoundText>, NotAsked> {
-    Ok(asks()?.result(run)?)
+    result_by(asks()?, run, crate::spaces::has)
+}
+
+pub(super) fn result_by(
+    asks: &Asks,
+    run: &RunId,
+    has_room: impl FnOnce(&str) -> bool,
+) -> Result<Option<FoundText>, NotAsked> {
+    if !space_of(asks, run)?.is_some_and(|space| has_room(&space)) {
+        return Err(NotAsked::NoRoom);
+    }
+    Ok(asks.result(run)?)
 }
 
 /// Goes after the result of `run` once more, which came damaged.

@@ -124,6 +124,10 @@
   import type { EvidenceReference } from "$shared/ui/data/Artifact";
   import type { CanvasView, CanvasItem, CanvasPosition } from "../lib/canvas-model";
   import { currentModel } from "../lib/model-name";
+  import { RemoteAsk } from "../lib/remote-ask.svelte";
+  import RunsOnSelect from "./remote/RunsOnSelect.svelte";
+  import RunsButton from "./remote/RunsButton.svelte";
+  import SendNotice from "./remote/SendNotice.svelte";
   import * as m from "$shared/i18n/messages";
   let {
     session,
@@ -2233,30 +2237,86 @@
           element.reference.objective === objectiveSession?.selected,
       ),
   );
-  /** One field, one meaning: the first message starts the work, the rest continue it. */
-  let blockSaveFailed = $state(false);
-  async function send() {
-    const text = session.composer.trim();
-    if (!text || busy) return;
-    blockSaveFailed = !(await owned.flushAll());
-    if (blockSaveFailed) return;
-    const current = objectiveSession;
-    if (runningObjective && current) {
-      const context = contextSel;
-      const submitted = await session.prepareComposer();
-      if (!submitted || submitted.text.trim() !== text) return;
-      openTabs = false;
-      // Only native admission permits clearing these durable words.
-      if (activeExecution) {
-        if (!(await current.steer(text))) return;
-      } else if (!(await current.continueWith(text, context))) return;
-      await session.clearComposer(submitted);
-      return;
-    }
-    await createObjective();
-  }
   /** The workflow a start tile put in the ask bar, loaded first by the run it sends. */
   let startSkill = $state<string | null>(null);
+  const ownBlockHere = $derived.by(() => {
+    const own = owned.revisions();
+    return !!snapshot?.elements.some(
+      ({ reference }) => reference.kind === "resource" && own.has(reference.resource),
+    );
+  });
+  /** What would go with the request, counted as it is picked: none of it can be sent away. */
+  const requestFiles = $derived(
+    selectedIds.length +
+      (openTabs ? 1 : 0) +
+      (startSkill ? 1 : 0) +
+      (!selectedIds.length && referencesCanvasBlock(session.composer) && ownBlockHere ? 1 : 0),
+  );
+  /** The group's first computer as a place to run the next request. */
+  const remote = untrack(
+    () =>
+      new RemoteAsk(session.space, () => ({
+        text: session.composer,
+        files: requestFiles,
+        continues: runningObjective || objectivePending || !!session.objectiveSubmission,
+      })),
+  );
+  onMount(() => remote.start());
+  /** The sent work on show: one run of it, or with null the list. */
+  let sentWork = $state.raw<{ run: string | null } | null>(null);
+  let sentLift = $state<Lift>();
+  const loadRunsSheet = () => import("./remote/RunsSheet.svelte");
+  const focusComposer = () => composerElement?.querySelector("textarea")?.focus();
+  const syncSettings = () => void commands.runCommand("settings.sync").catch(() => {});
+  function roomSettings() {
+    sentLift?.close();
+    void commands.runCommand("space.edit").catch(() => {});
+  }
+  /** The words leave the field only once the other computer has them, also when
+   *  Work was left meanwhile. */
+  async function sendAway(text: string) {
+    leaving = true;
+    try {
+      const submitted = await session.prepareComposer();
+      if (!submitted || submitted.text.trim() !== text) return;
+      if (await remote.send()) await session.clearComposer(submitted);
+    } finally {
+      leaving = false;
+    }
+  }
+  /** The words are on their way out: until that is over nothing starts here, or
+   *  the same could run on both computers. */
+  let leaving = $state(false);
+  const sendingAway = $derived(leaving || remote.asking);
+  /** One field, one meaning: the first message starts the work, the rest continue it. */
+  let blockSaveFailed = $state(false);
+  /** A new request is starting on this computer: until that is over none is sent. */
+  let startingHere = false;
+  /** `here`: on this computer, this once, whatever is picked. */
+  async function send(here = false) {
+    const text = session.composer.trim();
+    if (!text || busy || sendingAway || startingHere) return;
+    if (remote.away && !here) return sendAway(text);
+    // The choice of computer can change until the request has begun here.
+    startingHere = true;
+    try {
+      blockSaveFailed = !(await owned.flushAll());
+      if (blockSaveFailed) return;
+      if (!runningObjective || !objectiveSession) return await createObjective();
+    } finally {
+      startingHere = false;
+    }
+    const current = objectiveSession;
+    const context = contextSel;
+    const submitted = await session.prepareComposer();
+    if (!submitted || submitted.text.trim() !== text) return;
+    openTabs = false;
+    // Only native admission permits clearing these durable words.
+    if (activeExecution) {
+      if (!(await current.steer(text))) return;
+    } else if (!(await current.continueWith(text, context))) return;
+    await session.clearComposer(submitted);
+  }
   async function createObjective() {
     if (!session.composer.trim() || objectivePending || busy) return;
     const current = workSession(session.profile);
@@ -2491,6 +2551,7 @@
         inspected = null;
         lifted = null;
         panel = null;
+        sentWork = null;
       }
       shownProject = id;
     });
@@ -2656,6 +2717,21 @@
       />{/snippet}
   </LazyView>
 {/snippet}
+{#snippet sendNotice()}<SendNotice
+    {remote}
+    onhere={() => {
+      focusComposer();
+      void send(true);
+    }}
+    onsend={() => {
+      focusComposer();
+      void send();
+    }}
+    onshow={(run) => (sentWork = { run })}
+    onsettings={syncSettings}
+    onroom={roomSettings}
+    onlost={focusComposer}
+  />{/snippet}
 {#snippet composerContext()}
   {#if openTabs}<OpenTabsChip
       disabled={objectivePending || !!session.objectiveSubmission}
@@ -2835,6 +2911,7 @@
               {m.work_env_reload()}
             </Button>{/if}
         </div>{/if}
+      <RunsButton open={!!sentWork} told={remote.refused} onopen={(run) => (sentWork = { run })} />
       <!-- The zoom level reads in the top-right corner, a quiet counterpart to the work's name. -->
       <div class="zoom-slot" data-work-zoom-slot></div>
     </div>
@@ -3078,6 +3155,31 @@
       {/if}
     </Lift>
   {/if}
+  {#if sentWork && cardBounds}
+    {@const start = sentWork.run}
+    <Lift
+      bind:this={sentLift}
+      origin={null}
+      bounds={cardBounds}
+      preferred={{ width: 600, height: 620 }}
+      title={m.agent_run_title()}
+      onclose={() => (sentWork = null)}
+    >
+      <LazyView
+        loader={loadRunsSheet}
+        loadingLabel={m.surface_loading()}
+        failureLabel={m.surface_render_failed()}
+        retryLabel={m.surface_retry()}
+      >
+        {#snippet children(Sheet)}<Sheet
+            {start}
+            room={spaceName}
+            onsettings={syncSettings}
+            onroom={roomSettings}
+          />{/snippet}
+      </LazyView>
+    </Lift>
+  {/if}
   {#if pane && cardBounds}
     <BrowserPane
       tab={paneTab}
@@ -3164,7 +3266,9 @@
             ? m.work_composer_continue()
             : m.work_composer_start()}
         disabled={objectivePending || !!session.objectiveSubmission}
-        {busy}
+        busy={busy || sendingAway}
+        sendLabel={remote.away ? m.agent_run_send_to({ name: remote.name }) : undefined}
+        above={remote.first || remote.asking ? sendNotice : undefined}
         holding={panel === "attach"}
         {model}
         tools={barTools}
@@ -3172,9 +3276,11 @@
         context={openTabs || contextSel ? composerContext : undefined}
         onsubmit={() => void send()}
       >
-        {#snippet trailing()}{#await loadModels() then picker}<picker.default
-              profile={session.profile}
-            />{/await}{/snippet}
+        {#snippet trailing()}<RunsOnSelect {remote} />
+          <!-- The other computer uses its own model. -->
+          {#if !remote.away}{#await loadModels() then picker}<picker.default
+                profile={session.profile}
+              />{/await}{/if}{/snippet}
       </WorkBar>{:else}<div class="tools-only" role="toolbar" aria-label={m.work_env_toolbar()}>
         {@render barTools()}
       </div>{/if}

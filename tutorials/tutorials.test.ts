@@ -19,8 +19,8 @@ const DOCS = join(ROOT, "docs");
 const fixed = (day: string): Clock => ({ today: () => day });
 
 describe("the tutorials", () => {
-  test("set-up and its recovery code first, then rooms, then what ro does that most browsers do not; ids unique; each file named by its id", () => {
-    const ids = ["sync-mac-iphone", "recovery-code", "rooms", "strict-rooms", "sign-ins-per-room", "links-without-tracking-codes", "forget-on-quit", "https-warning", "report-a-fault", "fill-your-address"];
+  test("set-up, its recovery code and work on the first computer first, then rooms, then what ro does that most browsers do not; ids unique; each file named by its id", () => {
+    const ids = ["sync-mac-iphone", "recovery-code", "work-on-first-computer", "rooms", "strict-rooms", "sign-ins-per-room", "links-without-tracking-codes", "forget-on-quit", "https-warning", "report-a-fault", "fill-your-address"];
     assert.deepEqual(TUTORIALS.map((l) => l.tutorial.id), ids);
     assert.deepEqual(TUTORIALS.map((l) => l.number), ids.map((_, i) => i + 1));
     for (const l of TUTORIALS) assert.equal(l.file, l.tutorial.id + ".ts");

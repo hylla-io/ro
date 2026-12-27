@@ -5,7 +5,7 @@ feeds the video (with captions and chapters), the site's tutorial page, and the 
 
 ## What is where
 
-- `sync-mac-iphone.ts`, `recovery-code.ts`, `rooms.ts`, `strict-rooms.ts`, `sign-ins-per-room.ts`, `links-without-tracking-codes.ts`,
+- `sync-mac-iphone.ts`, `recovery-code.ts`, `work-on-first-computer.ts`, `rooms.ts`, `strict-rooms.ts`, `sign-ins-per-room.ts`, `links-without-tracking-codes.ts`,
   `forget-on-quit.ts`, `https-warning.ts`, `report-a-fault.ts`, `fill-your-address.ts`: the tutorials. A step is a
   list of beats; a beat is one sentence (`say`) and the action it names (`do`). `all.ts` lists them in order.
 - `kit/`: the generic kit, from Lära (Apache-2.0, see `kit/LICENSE` and ro's `NOTICE`): the format, the
@@ -16,7 +16,8 @@ feeds the video (with captions and chapters), the site's tutorial page, and the 
   its room chip, room list and Edit Room beside a page, with the report sheet and the question before a room's
   sign-ins change over them. A tutorial picks the screen with `showMac(page, { screen, ... })`; `preload(page, { mac:
   true, linked: true })` starts the Mac linked to my-iphone; `preload(page, { group: true })` starts two Macs of one group,
-  my-mac (the first computer) and my-laptop (`showLaptop`), with the recovery code answered by `mac-group.ts`. `phone.html` is ro's real iPhone chrome on its existing stand-in
+  my-mac (the first computer) and my-laptop (`showLaptop`), with the recovery code answered by `mac-group.ts`; with `awake: true` my-laptop finds my-mac on, and `mac-work.ts` answers
+  the work one asks of the other (a third screen, `work`, is ro's real Work on an empty canvas; `firstMac` moves the work on). `phone.html` is ro's real iPhone chrome on its existing stand-in
   (`frame/src/app/mobile/mock.ts`). The two talk over a `BroadcastChannel` (`bus.ts`), as the devices
   would over Tailscale.
 - `stage/pictures/`: hand-drawn stand-ins for screens that are not ro's (Tailscale, the App Store, TestFlight,

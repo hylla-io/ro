@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use hushall::remote::{
-    self, body_hash, Agent, Answer, Contact, Desk, Here, Hold, Host, Keys, Ledger, Terms, DAY_MS,
-    MAX_RESULT_BYTES,
+    self, body_hash, Agent, Answer, Contact, Desk, Here, Hold, Host, Keys, Ledger, Terms, Today,
+    DAY_MS, MAX_RESULT_BYTES,
 };
 use hushall::run::{Ran, RunState, Stop};
 use hushall::{Clock, Corrected, DeviceId, Household, Key, Lease, Record, Thing};
@@ -59,6 +59,32 @@ fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
         Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
         Err(std::sync::TryLockError::WouldBlock) => None,
     }
+}
+
+/// What this computer does, or did in the last week, for one device: for the eyes
+/// of its person. No text of a request or a result is in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForOther {
+    pub asker: DeviceId,
+    /// What it used of its day, as a new start is refused by.
+    pub today: Today,
+    /// What it may spend here in a day, in millionths of a US dollar.
+    pub limit_micro_usd: u64,
+    /// Its attempts, the newest first.
+    pub runs: Vec<OneRun>,
+}
+
+/// One attempt this computer was asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OneRun {
+    /// When it came, in Unix milliseconds on this computer's own clock.
+    pub at_ms: u64,
+    pub state: RunState,
+    /// What was set aside for it, in millionths of a US dollar; 0 when it never
+    /// started.
+    pub set_aside: u64,
+    /// What it cost, once it is over; None when nobody can tell.
+    pub spent: Option<u64>,
 }
 
 /// What came of an ask.
@@ -670,6 +696,40 @@ impl Runs {
             self.host.stop(run);
         }
         Ok(count)
+    }
+
+    /// What this computer does and did for each device that asked, as its rows
+    /// say.
+    pub fn for_others(&self) -> Result<Vec<ForOther>, RunsError> {
+        let state = lock(&self.state);
+        let rows = state.ledger.rows()?;
+        let askers: BTreeSet<&DeviceId> = rows.iter().map(|row| &row.asker).collect();
+        let now_ms = self.clock.wall_ms();
+        askers
+            .into_iter()
+            .map(|asker| {
+                let mut runs: Vec<OneRun> = rows
+                    .iter()
+                    .filter(|row| row.asker == *asker)
+                    // It is no run: only that nothing is known of one.
+                    .filter(|row| row.state != RunState::NotKnown)
+                    .map(|row| OneRun {
+                        at_ms: row.at_ms,
+                        state: row.state.clone(),
+                        set_aside: row.reserved,
+                        spent: row.spent,
+                    })
+                    .collect();
+                runs.sort_by_key(|run| std::cmp::Reverse(run.at_ms));
+                let chosen = state.ledger.cap(asker)?;
+                Ok(ForOther {
+                    asker: asker.clone(),
+                    today: remote::today(&rows, asker, now_ms),
+                    limit_micro_usd: chosen.unwrap_or(DAY_LIMIT_MICRO_USD),
+                    runs,
+                })
+            })
+            .collect()
     }
 
     /// What `asker` may spend here in a day, in millionths of a US dollar.

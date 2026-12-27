@@ -25,6 +25,7 @@ const mac: AgentComputer = {
   kind: "mac",
   state: "this_computer",
   allowed: false,
+  first: false,
 };
 const air: AgentComputer = {
   id: "air",
@@ -32,6 +33,7 @@ const air: AgentComputer = {
   kind: "mac",
   state: "awake",
   allowed: true,
+  first: true,
 };
 const mini: AgentComputer = {
   id: "mini",
@@ -39,6 +41,7 @@ const mini: AgentComputer = {
   kind: "linux",
   state: "off",
   allowed: false,
+  first: false,
 };
 
 function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
@@ -104,7 +107,7 @@ test("runs on: each computer in words, the choice kept at once, the line under i
   await expect
     .element(
       page.getByText(
-        "For now, agent work runs on the computer you start it on. Running it on my-air comes in a later version.",
+        "In Work, you choose for each request whether it runs on my-air or on this computer. A request with files cannot be sent. Run it here.",
       ),
     )
     .toBeVisible();
@@ -224,7 +227,7 @@ test("keys: this computer's keys or a named set, and the line says where its key
   await expect
     .element(
       page.getByText(
-        "Work keys: Keys are on my-mini only. For now, agent work uses the keys of the computer you start it on.",
+        "Work keys: Keys are on my-mini only. Work that runs here uses this computer's keys. A room with its own key set cannot send work to another computer yet.",
       ),
     )
     .toBeVisible();

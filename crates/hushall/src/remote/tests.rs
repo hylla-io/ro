@@ -1866,6 +1866,59 @@ fn a_cap_counts_what_is_set_aside_and_what_was_spent() {
     assert_eq!(told(&asks_for(&mut mini, "r6", 600_000)), Some(&cap));
 }
 
+/// What a screen shows is what a start is refused by: money and starts.
+#[test]
+fn the_screen_and_the_refusal_count_one_way() {
+    let used = |mini: &Mini| today(&mini.ledger.rows().unwrap(), &id(AIR), mini.clock.wall_ms());
+    let mut mini = Mini::new();
+    mini.settings.day_limit = 1_000_000;
+    assert_eq!(used(&mini), Today::default());
+    started(mini.starts("r1", 1));
+    mini.ends("r1", 1, RunState::Done, Some(960_000));
+    assert_eq!((used(&mini).money(), used(&mini).starts), (960_000, 1));
+    // What is left is less than any attempt may start with.
+    let cap = RunState::Refused(RunRefused::CapReached);
+    assert_eq!(told(&mini.starts("r2", 1)), Some(&cap));
+    assert_eq!(used(&mini).starts, 1, "a refused one counts nothing");
+    // A day later nothing counts, and a start is taken.
+    mini.clock.set_wall(NOW + DAY_MS);
+    assert_eq!(used(&mini), Today::default());
+    started(mini.starts("r3", 1));
+    // Another device's rows are its own.
+    let rows = mini.ledger.rows().unwrap();
+    assert_eq!(today(&rows, &id(PHONE), NOW), Today::default());
+    // What its person cleared counts no more.
+    mini.ends("r3", 1, RunState::Done, Some(5));
+    let mut rows = mini.ledger.rows().unwrap();
+    rows.iter_mut().for_each(|row| row.cleared = true);
+    assert_eq!(today(&rows, &id(AIR), NOW + DAY_MS), Today::default());
+}
+
+#[test]
+fn what_runs_is_set_aside_not_spent() {
+    let used = |mini: &Mini| today(&mini.ledger.rows().unwrap(), &id(AIR), mini.clock.wall_ms());
+    let mut mini = Mini::new();
+    let reserved = started(mini.starts("r1", 1)).reserved;
+    assert!(reserved > 0);
+    let running = Today {
+        spent: 0,
+        set_aside: reserved,
+        starts: 1,
+    };
+    assert_eq!(used(&mini), running);
+    mini.ends("r1", 1, RunState::Stopped(Stop::Alone), Some(7));
+    let over = Today {
+        spent: 7,
+        set_aside: 0,
+        starts: 1,
+    };
+    assert_eq!(used(&mini), over);
+    // A cost nobody knows is all that was set aside.
+    let reserved = started(mini.starts("r2", 1)).reserved;
+    mini.ends("r2", 1, RunState::Stopped(Stop::Restarted), None);
+    assert_eq!(used(&mini).spent, 7 + reserved);
+}
+
 #[test]
 fn a_day_has_only_so_many_starts() {
     let mut mini = Mini::new();

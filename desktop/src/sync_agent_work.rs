@@ -6,8 +6,8 @@
 //! the other computers take at their next exchange.
 //!
 //! Every target runs it, as the household does. Nothing here runs work: what
-//! this computer does for others is in `sync_runs`, and no screen sends work to
-//! another computer yet.
+//! this computer does for others, and what it asks of the first computer, is in
+//! `sync_runs`.
 
 use super::*;
 use ro_sync::household::agent_work::{self, EditError, Overview, WorkNow};
@@ -39,6 +39,8 @@ pub(crate) struct AgentComputer {
     pub(crate) state: AgentComputerState,
     /// This computer lets it start agent work here. False for this computer.
     pub(crate) allowed: bool,
+    /// It is the group's first computer, the one work can be sent to.
+    pub(crate) first: bool,
 }
 
 /// What Settings shows of agent work.
@@ -186,7 +188,7 @@ impl RoomAgentWork {
     }
 }
 
-fn computers_of(overview: &Overview) -> Vec<AgentComputer> {
+pub(crate) fn computers_of(overview: &Overview) -> Vec<AgentComputer> {
     overview
         .computers
         .iter()
@@ -210,6 +212,7 @@ fn computers_of(overview: &Overview) -> Vec<AgentComputer> {
                 }
             },
             allowed: overview.allowed.contains(&computer.id),
+            first: overview.household.is_first(&computer.id),
         })
         .collect()
 }
@@ -296,7 +299,7 @@ fn fallback_of(fallback: Option<&Fallback>) -> AgentFallback {
     }
 }
 
-fn overview_now(sidecar: &ro_sync::sidecar::Sidecar) -> Option<Overview> {
+pub(crate) fn overview_now(sidecar: &ro_sync::sidecar::Sidecar) -> Option<Overview> {
     agent_work::overview(
         sidecar,
         &sync_household::me(sidecar),
@@ -491,7 +494,7 @@ fn hushall_clock() -> ro_sync::household::hushall::SystemClock {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ro_sync::household::agent_work::{room_work, Heard};
     use ro_sync::household::hushall::{
@@ -510,7 +513,7 @@ mod tests {
     }
 
     /// The id of `name`: its key.
-    fn id(name: &str) -> DeviceId {
+    pub(crate) fn id(name: &str) -> DeviceId {
         signer(name).id().clone()
     }
 
@@ -526,12 +529,12 @@ mod tests {
             .unwrap_or("?")
     }
 
-    fn put(household: &mut Household, hlc: &mut Hlc, by: &str, key: Key, value: Value) {
+    pub(crate) fn put(household: &mut Household, hlc: &mut Hlc, by: &str, key: Key, value: Value) {
         household.write_as(&signer(by), hlc, 5, key, value).unwrap();
     }
 
     /// my-mac (this one), my-air and my-mini; my-air lets this one start work.
-    fn household(room: Option<(&str, Value)>) -> Household {
+    pub(crate) fn household(room: Option<(&str, Value)>) -> Household {
         // my-mac is the household's first device and admits the others.
         let mut household = Household::trusting(Trust {
             label: ro_sync::auth::SCHEME.record_label,
@@ -625,6 +628,7 @@ mod tests {
                     .name
                     .as_ref()
                     .map(|name| (name.raw.as_str(), name.vouched));
+                assert_eq!(c.first, name_of(&c.id) == "mac");
                 (name_of(&c.id), name, c.state, c.allowed)
             })
             .collect();

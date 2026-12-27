@@ -538,7 +538,7 @@ export const copy = {
             ? `If ${name} is off: Try ${order.join(", then ")}`
             : `If ${name} is off: Don't use another computer`
           : null,
-  runsOnHelp: "Change it in this room's settings on a computer.",
+  runsOnHelp: "Change where it runs in this room's settings on a computer.",
   keysOf: (set: string, on: readonly string[]) =>
     on.length === 0
       ? `Keys: ${set}. No computer has keys for this set.`
@@ -552,7 +552,7 @@ export const copy = {
       : `Keys: a key set without a name. Keys are on ${on.join(", ")}.`,
   keysHolderUnnamed: (set: string) => `Keys: ${set}. Keys are on a computer without a name.`,
   keysEnded: "Keys: this room's key set ended. Its agent work waits until you choose other keys.",
-  runsOnLater: "For now, agent work runs on the computer you start it on.",
+  runsOnLater: "An iPhone or iPad cannot start agent work yet. Start it in ro on a computer.",
   signInsWaiting:
     "This room's sign-ins are not available. Update ro on your Mac, or wait until it is reachable.",
   useMainSignIns: "Use Main sign-ins here",

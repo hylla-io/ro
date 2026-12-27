@@ -28,9 +28,9 @@ function takeShown(): string[] {
   return shown.splice(0);
 }
 
-/** ro on the Mac: loaded once, linked or not as first asked. The laptop is always my-laptop, in my-mac's group. */
-function macSrc(frame: HTMLIFrameElement, linked: boolean | undefined): string {
-  return frame.dataset.src ?? "/tutorial/mac.html" + (frame.id === "laptop" ? "?group=member" : linked === true ? "?linked" : "");
+/** ro on the Mac: loaded once, linked or not as first asked. The laptop is always my-laptop, in my-mac's group; awake: my-mac is on. */
+function macSrc(frame: HTMLIFrameElement, linked: boolean | undefined, awake = false): string {
+  return frame.dataset.src ?? "/tutorial/mac.html" + (frame.id === "laptop" ? "?group=member" + (awake ? "&awake" : "") : linked === true ? "?linked" : "");
 }
 
 async function macShow(frame: HTMLIFrameElement, view: MacView | undefined): Promise<void> {
@@ -84,12 +84,12 @@ async function show(scene: Scene): Promise<void> {
 }
 
 /** Loads ro's screens before they show, so the two devices can talk from the start (a pairing link, an approval). */
-async function preload(which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean }): Promise<void> {
+async function preload(which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean; readonly awake?: boolean }): Promise<void> {
   if (which.group === true) {
     // my-mac, the first computer of a group, and my-laptop in it.
     await loaded(byId<HTMLIFrameElement>("mac"), "/tutorial/mac.html?group=first");
     await ready(byId<HTMLIFrameElement>("mac"));
-    await loaded(byId<HTMLIFrameElement>("laptop"), macSrc(byId<HTMLIFrameElement>("laptop"), false));
+    await loaded(byId<HTMLIFrameElement>("laptop"), macSrc(byId<HTMLIFrameElement>("laptop"), false, which.awake === true));
     await ready(byId<HTMLIFrameElement>("laptop"));
   } else if (which.mac === true) {
     await loaded(byId<HTMLIFrameElement>("mac"), macSrc(byId<HTMLIFrameElement>("mac"), which.linked));

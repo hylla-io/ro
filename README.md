@@ -36,6 +36,10 @@ of ro's tracking protection, and what ro does not stop.
   Settings › Your devices. History, your library (rooms, Essentials and kept tabs),
   each device's open tabs and site icons sync. Private windows, cookies,
   sign-ins and downloads do not.
+- **Work on another computer of yours.** From one Mac, you can send a piece of
+  agent work to your first computer. It uses the AI key there, searches and
+  reads public pages, and sends text back. It is off until you allow it. See
+  [Send work to your first computer](https://ro.hylla.io/sync.html#send-work).
 - **Applets.** Small web apps, each with its own entry, that open
   whole-screen or beside a page.
 - **Built-in protection.** A native ad and tracker blocker, built on Brave's
@@ -71,10 +75,10 @@ What is planned and not built yet. No dates.
 - **The same protection on every desktop.** The "do not sell or share"
   signal and the removal of tracking codes from links work on Mac, iPhone
   and iPad today. Windows and Linux will get both.
-- **Several computers.** Today one Mac is the hub for your phones and
-  tablets. Next: more than one computer. Each room, project or applet names
-  its own runner, the computer that does its work, with a fallback order
-  you set. No computer is the main one for everything unless you choose so.
+- **Several computers.** Today you can link several computers, and send agent
+  work to the first of them. Next: send it to any of them, and from a phone
+  or tablet. Each room, project or applet names its own runner, the computer
+  that does its work, with a fallback order you set.
 - **Sync with no main computer.** Later, any two of your devices sync
   directly: phone and tablet, laptop and desktop.
 - **Sync on Windows and Linux.**

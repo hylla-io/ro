@@ -18,6 +18,7 @@
     busy = false,
     holding = false,
     model = null,
+    sendLabel,
     tools,
     attach,
     context,
@@ -35,6 +36,8 @@
     holding?: boolean;
     /** The model the runs here use, when a run has said. */
     model?: string | null;
+    /** Names Send when it sends the words somewhere else. */
+    sendLabel?: string;
     tools?: Snippet;
     attach?: Snippet;
     context?: Snippet;
@@ -74,7 +77,7 @@
     if (
       (menu || opened(surface)) &&
       target instanceof Element &&
-      target.closest("[data-popover-content], [data-dropdown-menu-content]")
+      target.closest("[data-popover-content], [data-dropdown-menu-content], [data-select-content]")
     )
       return true;
     return [...surface.querySelectorAll(".field [aria-controls]")].some((trigger) => {
@@ -265,7 +268,7 @@
             <button
               type="submit"
               class="send"
-              aria-label={m.work_env_send()}
+              aria-label={sendLabel ?? m.work_env_send()}
               disabled={disabled || busy}
               inert={!writing}
             >
@@ -324,6 +327,11 @@
     max-block-size: min(48vh, 480px);
     overflow: auto;
     padding-inline: 4px;
+  }
+
+  /* With nothing to say it takes no place, also none of the gap below it. */
+  .above:has(> :global(.quiet)) {
+    margin-block-end: -10px;
   }
 
   .surface {

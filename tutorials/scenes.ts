@@ -8,7 +8,8 @@ import { longDate, pictureById } from "./pictures.ts";
 /** Which of the Mac's screens (tutorials/stage/mac.ts): Settings at a section, or the browser window with a page. */
 export type MacView =
   | { readonly screen: "settings"; readonly section: string }
-  | { readonly screen: "browser"; readonly page?: "plain" | "not-private" };
+  | { readonly screen: "browser"; readonly page?: "plain" | "not-private" }
+  | { readonly screen: "work" };
 
 interface Scene {
   readonly screen: "mac" | "laptop" | "phone" | "picture";
@@ -37,9 +38,9 @@ export async function openStage(page: Page, base: string): Promise<void> {
 /**
  * Loads ro's screens out of sight, so the Mac and the phone can talk before either shows. linked: the Mac starts
  * linked to my-iphone; paired: the phone starts linked to the Mac; group: the Mac is my-mac, the first computer of a
- * group with my-iphone and my-laptop, its recovery code not saved yet, and my-laptop loads too (showLaptop).
+ * group with my-iphone and my-laptop, its recovery code not saved yet, and my-laptop loads too (showLaptop); awake: my-laptop finds my-mac on.
  */
-export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean }): Promise<void> {
+export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean; readonly awake?: boolean }): Promise<void> {
   await page.evaluate(async (w) => {
     await (window as unknown as { __stage: { preload(w: unknown): Promise<void> } }).__stage.preload(w);
   }, which);
@@ -53,6 +54,13 @@ export async function showMac(page: Page, view?: MacView, device = "On your Mac"
 /** ro on my-laptop, another Mac in the group (after preload with group). */
 export async function showLaptop(page: Page, view?: MacView): Promise<void> {
   await show(page, { screen: "laptop", device: "On my-laptop, another Mac of yours", what: "ro", ...(view === undefined ? {} : { mac: view }) });
+}
+
+/** my-mac works on my-laptop's request, or is done with it (tutorials/stage/mac-work.ts). */
+export async function firstMac(page: Page, phase: "working" | "found"): Promise<void> {
+  const frame = page.frames().find((f) => f.url().includes("group=first"));
+  if (frame === undefined) throw new Error("my-mac is not on the stage");
+  await frame.evaluate((p) => (window as unknown as { __work: { step(p: string): void } }).__work.step(p), phase);
 }
 
 /** The drawn pictures shown since the last call (the suite checks each step names its own). */

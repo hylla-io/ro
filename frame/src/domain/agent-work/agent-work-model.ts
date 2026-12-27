@@ -171,12 +171,15 @@ export function keysSuggestionWords(room: RoomAgentWork): { line: string; label:
   };
 }
 
-/** Nothing runs on another computer yet: where the room names another
- *  computer, say plainly where its agent work runs today. */
+/** Where the room names another computer, say plainly what that does today: work
+ *  goes to the first computer alone, when a person sends it there. */
 export function laterLine(room: RoomAgentWork): string | null {
   const here = thisComputer(room.computers);
   if (!room.runner || room.runner === here?.id) return null;
-  return m.agent_work_later({ name: named(room, room.runner) });
+  if (here?.first) return m.agent_work_later_from_first();
+  const name = named(room, room.runner);
+  const first = room.computers.some((computer) => computer.id === room.runner && computer.first);
+  return first ? m.agent_work_later({ name }) : m.agent_work_later_not_first({ name });
 }
 
 /** `list` with the entry at `index` moved one place up (-1) or down (1). */

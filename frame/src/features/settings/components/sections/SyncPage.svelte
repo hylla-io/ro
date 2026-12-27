@@ -32,6 +32,7 @@
   import ComputerName from "../sync/ComputerName.svelte";
   import JoinDialog from "../sync/JoinDialog.svelte";
   import AgentWorkGroup from "../sync/AgentWorkGroup.svelte";
+  import WorkForOthersGroup from "../sync/WorkForOthersGroup.svelte";
   import FirstComputerDialog from "../sync/FirstComputerDialog.svelte";
   import LinkDialog from "../sync/LinkDialog.svelte";
   import NewCodeDialog from "../sync/NewCodeDialog.svelte";
@@ -94,6 +95,8 @@
   let restoreFailed = $state<string | null>(null);
   let restoreButtons: Record<string, HTMLButtonElement | undefined> = $state({});
   let removedEmpty = $state<HTMLElement | undefined>();
+  /** Counts the changes of who may start agent work here. */
+  let allowed = $state(0);
   let epoch = 0;
   let removedEpoch = 0;
 
@@ -887,7 +890,8 @@
 
   <!-- Read anew once this computer became the first one: its group is another. -->
   {#key status?.first}
-    <AgentWorkGroup />
+    <AgentWorkGroup onallowed={() => (allowed += 1)} />
+    <WorkForOthersGroup changes={allowed} />
     <RoomsGroup />
   {/key}
 {/if}

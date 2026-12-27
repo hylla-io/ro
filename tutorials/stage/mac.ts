@@ -18,12 +18,15 @@ import ReportDialog from "$features/report/components/ReportDialog.svelte";
 import { reportRequest } from "$features/report";
 import { devices } from "$domain/devices";
 import { preferences } from "$domain/preferences";
+import { PROFILE } from "./mac-world.ts";
 import { tabs } from "$domain/tabs";
 import type { TabFailure, TabView } from "$shared/ipc/bindings";
+import { step } from "./mac-work.ts";
 
 export type MacView =
   | { readonly screen: "settings"; readonly section: Parameters<typeof settings.select>[0] }
-  | { readonly screen: "browser"; readonly page?: "plain" | "not-private" };
+  | { readonly screen: "browser"; readonly page?: "plain" | "not-private" }
+  | { readonly screen: "work" };
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -79,11 +82,39 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
+/** Work in the room Work, with an empty canvas: ro's real one, loaded when a tutorial first shows it. */
+let workMounted = false;
+async function mountWork(): Promise<void> {
+  if (workMounted) return;
+  workMounted = true;
+  const [{ default: Workspace }, { WorkEnvironmentSession }] = await Promise.all([
+    import("$features/work/components/WorkEnvironmentWorkspace.svelte"),
+    import("$domain/work-environment"),
+  ]);
+  const session = new WorkEnvironmentSession(PROFILE.id, "room-work");
+  session.snapshot = {
+    version: 1,
+    id: "00000000000000000000000003",
+    profile: PROFILE.id,
+    space: "room-work",
+    title: "Trip",
+    lifecycle: "active",
+    revision: "1",
+    elements: [],
+    areas: [],
+    view: { revision: "1", x: 0, y: 0, zoom_milli: 1000, placements: [] },
+  };
+  session.selected = session.snapshot.id;
+  mount(Workspace, { target: byId("work"), props: { session, tabs: [], spaceName: "Work", aiEnabled: true, onopen: () => undefined, onnewtab: () => undefined } });
+}
+
 async function show(view: MacView): Promise<void> {
   byId("settings-screen").hidden = view.screen !== "settings";
   byId("browser-screen").hidden = view.screen !== "browser";
+  byId("work-screen").hidden = view.screen !== "work";
+  if (view.screen === "work") await mountWork();
   if (view.screen === "settings") settings.select(view.section);
-  else if (view.page !== undefined) showPage(view.page);
+  else if (view.screen === "browser" && view.page !== undefined) showPage(view.page);
   flushSync();
   await tick();
 }
@@ -101,5 +132,6 @@ showPage("plain");
 mount(StoreAskDialog, { target: byId("dialogs") });
 mount(ReportDialog, { target: byId("dialogs") });
 flushSync();
+(window as unknown as { __work: { step: typeof step } }).__work = { step };
 (window as unknown as { __mac: { show: typeof show; copied: unknown[] } }).__mac = { show, copied };
 root.dataset.ready = "1";

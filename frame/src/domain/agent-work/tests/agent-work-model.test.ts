@@ -19,6 +19,7 @@ const mac: AgentComputer = {
   kind: "mac",
   state: "this_computer",
   allowed: false,
+  first: false,
 };
 const air: AgentComputer = {
   id: "air",
@@ -26,6 +27,7 @@ const air: AgentComputer = {
   kind: "mac",
   state: "off",
   allowed: true,
+  first: true,
 };
 const box: AgentComputer = {
   id: "box",
@@ -33,6 +35,7 @@ const box: AgentComputer = {
   kind: "linux",
   state: "not_heard",
   allowed: false,
+  first: false,
 };
 
 function room(overrides: Partial<RoomAgentWork> = {}): RoomAgentWork {
@@ -143,11 +146,21 @@ describe("agent work in words", () => {
     ).toBe("No computer can run this now: my-air has no keys for This computer's keys.");
   });
 
-  it("says plainly that work runs here for now when another computer is named", () => {
+  it("says plainly what naming another computer does today", () => {
     expect(laterLine(room())).toBeNull();
     expect(laterLine(room({ runner: "mac" }))).toBeNull();
     expect(laterLine(room({ runner: "air" }))).toBe(
-      "For now, agent work runs on the computer you start it on. Running it on my-air comes in a later version.",
+      "In Work, you choose for each request whether it runs on my-air or on this computer. A request with files cannot be sent. Run it here.",
+    );
+    expect(laterLine(room({ runner: "box" }))).toBe(
+      "Work cannot be sent to Unnamed computer yet, only to your first computer. Until then, it runs on the computer you start it on.",
+    );
+    const here = [
+      { ...mac, first: true },
+      { ...air, first: false },
+    ];
+    expect(laterLine(room({ computers: here, runner: "air" }))).toBe(
+      "This is your first computer. It cannot send work to other computers yet, so work you start here runs here.",
     );
   });
 

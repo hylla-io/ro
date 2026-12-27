@@ -1,7 +1,7 @@
 //! The host over real runs: my-mini takes the work, my-air asks for it, over
 //! loopback. Only the lead is a fake.
 use super::*;
-use crate::sync_runs::ask::{ask_by, AskHere, NotAsked};
+use crate::sync_runs::ask::{self, ask_by, AskHere, NotAsked};
 use crate::sync_runs::tests::all_on;
 use ro_app::work_lead::{LeadModel, WorkLeadModels};
 use ro_core::work::model::*;
@@ -1049,7 +1049,7 @@ fn air_reads_what_mini_found() {
     assert_eq!(office.found(&run).as_deref(), Some(FOUND));
     let now = now_of(&office.asks.states()[0]);
     assert_eq!(
-        (now.phase, now.spent_micro_usd),
+        (now.phase, now.counts_micro_usd),
         (Phase::Found, Some(7_000))
     );
 }
@@ -1305,6 +1305,59 @@ fn the_same_request_is_not_asked_twice() {
     assert_ne!(anew, run);
     office.asks.stop(&anew).unwrap();
     office.settles(&anew);
+}
+
+/// The room may be deleted since, or the window in front may be private, which has
+/// none.
+#[test]
+fn again_checks_the_room_first() {
+    let mut office = Office::new(Does::Ends(|| RemoteEnd::ModelFailed));
+    let run = office.ask(ASKED).unwrap();
+    office.settles(&run);
+    // Anything that is sent from here on ends in another word.
+    drop(office.server.take());
+    let again = |has_room: fn(&str) -> bool| {
+        let me = me("my-air");
+        ask::again_by(&office.asks, &office.air, &me, &run, has_room).unwrap_err()
+    };
+    let nothing_there = again(|_| false);
+    assert!(
+        matches!(nothing_there, NotAsked::NoRoom),
+        "{nothing_there:?}"
+    );
+    assert!(matches!(
+        again(|room| room == ROOM),
+        NotAsked::Ask(AskError::NotSynced(Reach::Unreachable))
+    ));
+    office.air.set_enabled(false).unwrap();
+    assert!(matches!(again(|_| true), NotAsked::SyncOff));
+    let states = office.asks.states();
+    assert_eq!((states.len(), states[0].attempt), (1, 1));
+    assert_eq!(lock(&office.lead.texts).len(), 1);
+}
+
+#[test]
+fn a_window_without_the_room_reads_no_result() {
+    let office = Office::new(Does::Finishes);
+    let run = office.ask(ASKED).unwrap();
+    office.settles(&run);
+    let read = |has_room: fn(&str) -> bool| ask::result_by(&office.asks, &run, has_room);
+    assert!(matches!(read(|_| false), Err(NotAsked::NoRoom)));
+    let found = read(|room| room == ROOM).unwrap().unwrap();
+    assert_eq!(found.plain().as_str(), FOUND);
+}
+
+/// Nothing a screen reads shows either text in a log.
+#[test]
+fn no_answer_prints_the_request_or_the_result() {
+    let office = Office::new(Does::Finishes);
+    let run = office.ask(ASKED).unwrap();
+    office.settles(&run);
+    let now = crate::sync_runs::why::now_of(&office.asks.states()[0]);
+    let found = ask::result_by(&office.asks, &run, |_| true).unwrap();
+    let done = office.runs.for_others().unwrap();
+    let shown = format!("{now:?} {found:?} {done:?}");
+    assert!(!shown.contains(ASKED) && !shown.contains(FOUND), "{shown}");
 }
 
 #[test]

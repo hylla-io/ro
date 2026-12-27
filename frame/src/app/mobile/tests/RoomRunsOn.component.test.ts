@@ -31,7 +31,7 @@ test.each([
   await expect
     .element(
       page.getByText(
-        "For now, agent work runs on the computer you start it on. Change it in this room's settings on a computer.",
+        "An iPhone or iPad cannot start agent work yet. Start it in ro on a computer. Change where it runs in this room's settings on a computer.",
       ),
     )
     .toBeVisible();

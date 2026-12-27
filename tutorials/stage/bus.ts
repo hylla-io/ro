@@ -12,7 +12,11 @@ export type BusMessage =
   /** The Mac approved the phone. */
   | { readonly kind: "mac-approved" }
   /** The phone synced with the Mac. */
-  | { readonly kind: "phone-synced" };
+  | { readonly kind: "phone-synced" }
+  /** my-mac lets my-laptop start agent work there, or no longer does. */
+  | { readonly kind: "may-start"; readonly on: boolean }
+  /** Where my-laptop's request stands: sent, worked on by my-mac, or done. at: when it was asked for. */
+  | { readonly kind: "run"; readonly phase: "no_word_yet" | "working" | "found"; readonly at: number };
 
 /** Made-up names only: never a real person's Mac, tailnet or address. */
 export const NAMES = {
@@ -32,6 +36,17 @@ export const NAMES = {
  */
 export const RECOVERY_CODE = "FAKE C0DE 2M7X 9QTR H4WB 6ZKP 3VNE 8JDS 5YGA T1RC 7PXM KB40 FAKE C0DE";
 export const NEW_RECOVERY_CODE = "FAKE NEW1 C0DE 5HTR 8WQB 2ZPK 6NVE 4SJD 9AGY C7R1 M3XP 0K8B FAKE NEW1";
+
+/** What my-mac found for my-laptop: made up, under a made-up site's name. */
+export const FOUND = [
+  "Opening hours, as their own pages say them today:",
+  "",
+  "City Museum: Tuesday to Sunday, 10:00 to 17:00",
+  "Museum of Glass: daily, 9:30 to 18:00",
+  "House of Maps: Wednesday to Saturday, 11:00 to 16:00",
+  "",
+  "Source: https://museums.example/hours",
+].join("\n");
 
 /** The six digits both screens show; the same example the sync page uses. */
 export const CODE = "472 915";

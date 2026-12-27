@@ -311,6 +311,50 @@ impl Row {
     }
 }
 
+/// What an asker used of what it may use on a runner in a rolling day
+/// ([`today`]). Money is in millionths of a US dollar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Today {
+    /// What the attempts that are over cost: all that was set aside, for one
+    /// whose cost nobody knows.
+    pub spent: u64,
+    /// What is set aside for the attempts that still run. It is not spent yet.
+    pub set_aside: u64,
+    /// How many attempts started.
+    pub starts: usize,
+}
+
+impl Today {
+    /// All that counts toward the money the asker may spend in a day.
+    pub fn money(&self) -> u64 {
+        self.spent.saturating_add(self.set_aside)
+    }
+}
+
+/// What `asker` used by `rows`, a runner's own, up to `now_ms` on its wall
+/// clock. The runner refuses a start by this, so a screen that shows it shows
+/// what counts.
+pub fn today(rows: &[Row], asker: &DeviceId, now_ms: u64) -> Today {
+    // A row dated after now, by a clock since set back, still counts.
+    let counts = |row: &&Row| {
+        row.asker == *asker
+            && row.reserved > 0
+            && !row.cleared
+            && (!row.state.is_over() || row.at_ms.saturating_add(DAY_MS) > now_ms)
+    };
+    let mut today = Today::default();
+    for row in rows.iter().filter(counts) {
+        let money = if row.state.is_over() {
+            &mut today.spent
+        } else {
+            &mut today.set_aside
+        };
+        *money = money.saturating_add(row.cost());
+        today.starts += 1;
+    }
+    today
+}
+
 /// One change of a runner's rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
@@ -1061,20 +1105,10 @@ impl Asking<'_> {
             Agent::NoModel => return Err(RunRefused::NoModel),
             Agent::Proxy => return Err(RunRefused::Proxy),
         }
-        // A row dated after now, by a clock since set back, still counts.
-        let today = |row: &&Row| {
-            row.asker == *asker
-                && row.reserved > 0
-                && !row.cleared
-                && (!row.state.is_over() || row.at_ms.saturating_add(DAY_MS) > now.wall_ms)
-        };
-        let used = rows
-            .iter()
-            .filter(today)
-            .fold(0u64, |used, row| used.saturating_add(row.cost()));
-        let left = here.host.day_limit(asker).saturating_sub(used);
+        let used = today(rows, asker, now.wall_ms);
+        let left = here.host.day_limit(asker).saturating_sub(used.money());
         let reserve = start.limits.micro_usd.min(MAX_RUN_MICRO_USD).min(left);
-        if reserve < MIN_RUN_MICRO_USD || rows.iter().filter(today).count() >= MAX_STARTS_PER_DAY {
+        if reserve < MIN_RUN_MICRO_USD || used.starts >= MAX_STARTS_PER_DAY {
             return Err(RunRefused::CapReached);
         }
         // What runs here counts, too, when its row was lost.

@@ -14,6 +14,9 @@ import type { Browser, Page } from "./kit/pw.ts";
 import type { World } from "./kit/world-type.ts";
 import { FRAME, startWorld } from "./world.ts";
 
+/** WebKit's notice, not a throw: a screen that goes out of sight changed its size twice in one frame, and the rest waits for the next. */
+const NOTICE = "ResizeObserver loop completed with undelivered notifications.";
+
 let world: World;
 let browser: Browser;
 
@@ -37,7 +40,9 @@ for (const l of TUTORIALS) {
       paced: false,
       onPage: (p) => {
         page = p;
-        p.on("pageerror", (e) => errors.push(e.message));
+        p.on("pageerror", (e) => {
+          if (e.message !== NOTICE) errors.push(e.message);
+        });
       },
       afterStep: async (i) => {
         // A step names every drawn picture it shows, so its manifest and its sources cover each one.

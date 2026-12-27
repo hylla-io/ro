@@ -3,7 +3,7 @@
  * Each answer is the Rust core's (desktop/src/sync_first.rs over crates/ro-sync/src/household/first.rs, and
  * desktop/src/sync_settings.rs status_now). The page's address says which Mac this is: ?group=first is my-mac, the
  * first computer, with my-iphone and my-laptop linked and its code not saved yet; ?group=member is my-laptop in the same
- * group, with my-mac away. Without it the Mac is my-mac alone, or with my-iphone linked and its code saved long ago
+ * group, with my-mac away, or awake with &awake. Without it the Mac is my-mac alone, or with my-iphone linked and its code saved long ago
  * (?linked). Made-up names and codes only. Runs in the browser.
  */
 import type {
@@ -25,8 +25,13 @@ import type {
 import { NAMES, NEW_RECOVERY_CODE, RECOVERY_CODE } from "./bus.ts";
 import { given, isLinked } from "./mac-world.ts";
 
-const role = new URLSearchParams(location.search).get("group");
+const query = new URLSearchParams(location.search);
+const role = query.get("group");
 const member = role === "member";
+/** my-mac is awake for my-laptop (?awake): it does work for it (mac-work.ts). Without it my-mac is away. */
+const awake = query.has("awake");
+/** my-mac, the first computer of a group, is the one that does work for the others. */
+export const isFirstOfGroup = (): boolean => role === "first";
 
 /** A name another device gave itself: shown as its claim, as on every computer that is not the first (household.rs, vouched). */
 const claimed = (raw: string): ShownName => ({ raw, vouched: false });
@@ -194,8 +199,8 @@ export async function syncRooms(): Promise<SyncRooms> {
 
 /** The group's computers, as agent work lists them (desktop/src/sync_agent_work.rs): this one, and the other while it belongs. */
 export function agentComputers(): AgentComputer[] {
-  const me: AgentComputer = { id: ME.name, name: given(ME.name), kind: "mac", state: "this_computer", allowed: false };
-  if (role === "first") return [me, { id: "o-laptop", name: claimed(NAMES.laptop), kind: "mac", state: "awake", allowed: false }];
-  if (member && !first) return [me, { id: "o-mac", name: claimed(NAMES.mac), kind: "mac", state: "off", allowed: false }];
+  const me: AgentComputer = { id: ME.name, name: given(ME.name), kind: "mac", state: "this_computer", allowed: false, first };
+  if (role === "first") return [me, { id: "o-laptop", name: claimed(NAMES.laptop), kind: "mac", state: "awake", allowed: false, first: false }];
+  if (member && !first) return [me, { id: "o-mac", name: claimed(NAMES.mac), kind: "mac", state: awake ? "awake" : "off", allowed: false, first: true }];
   return [me];
 }

@@ -6,9 +6,9 @@
 //!
 //! [`Overview::room`] answers "who runs agent work for this room now, and
 //! why not the others" as plain data, from hushåll's [`choose`] over what this
-//! computer has heard of each computer. Nothing runs on another computer yet:
-//! agent work still runs on the computer it starts on, and the person is told
-//! so where it matters. The layer that will carry it is [`super::runs`]; a
+//! computer has heard of each computer. A request a person sends to the first
+//! computer runs there, carried by [`super::runs`]; all other agent work runs
+//! on the computer it starts on, and the person is told so where it matters. A
 //! computer that takes others' work says so by the ability [`RUNS`], which
 //! [`run_needs`] asks for.
 //!
@@ -517,8 +517,9 @@ pub fn set_usual(
 
 /// What computer `asker`'s agent work for room `space` needs of another computer
 /// that shall do it: what it needs anyway ([`key_sets::needs`]), and that it
-/// takes others' work ([`RUNS`]). [`Overview::room`] does not ask for that yet,
-/// since no computer says it: Settings would call every one of them lacking.
+/// takes others' work ([`RUNS`]). [`Overview::room`] does not ask for that:
+/// only the first computer can be asked for now, and Settings would call every
+/// other one lacking.
 pub fn run_needs(household: &Household, space: &str, asker: &DeviceId) -> BTreeSet<String> {
     let mut needs = key_sets::needs(household, space, asker);
     needs.insert(RUNS.to_owned());

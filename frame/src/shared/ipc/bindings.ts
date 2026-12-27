@@ -805,6 +805,54 @@ export const commands = {
 	roomAgentWorkSet: (space: string, runner: string, fallback: AgentFallback) => __TAURI_INVOKE<RoomAgentWork>("room_agent_work_set", { space, runner, fallback }),
 	/**  Names the key set room `space` uses; None: this computer's keys. */
 	roomKeySetSet: (space: string, set: string | null) => __TAURI_INVOKE<RoomAgentWork>("room_key_set_set", { space, set }),
+	/**  Work: where the work of room `space` could go. Nothing is sent for it. */
+	agentRunsTarget: (space: string) => __TAURI_INVOKE<RunTarget>("agent_runs_target", { space }),
+	/**
+	 *  Sends `text` to the first computer, as a request of room `space`. `files` is how
+	 *  many files, tabs, notes or cards go with it: with any, nothing is sent.
+	 */
+	agentRunAsk: (space: string, text: string, files: number) => __TAURI_INVOKE<{
+	/**  The run that asks for it, when it was sent. */
+	run: string | null,
+	problem: RunReason | null,
+	runs: AgentRun[],
+} | null>("agent_run_ask", { space, text, files }),
+	/**  Where every piece of work is that this computer asked for, the newest first. */
+	agentRuns: () => __TAURI_INVOKE<AgentRun[] | null>("agent_runs"),
+	/**  Stops `run`. */
+	agentRunStop: (run: string) => __TAURI_INVOKE<{
+	problem: RunReason | null,
+	runs: AgentRun[],
+} | null>("agent_run_stop", { run }),
+	/**
+	 *  Asks for `run` once more. It may begin nothing, when the last attempt was done
+	 *  after all.
+	 */
+	agentRunAgain: (run: string) => __TAURI_INVOKE<{
+	problem: RunReason | null,
+	runs: AgentRun[],
+} | null>("agent_run_again", { run }),
+	/**  Goes after the result of `run` once more, which came damaged. */
+	agentRunFetch: (run: string) => __TAURI_INVOKE<{
+	problem: RunReason | null,
+	runs: AgentRun[],
+} | null>("agent_run_fetch", { run }),
+	/**  Deletes the result of `run` here, and takes it off the list. */
+	agentRunLetGo: (run: string) => __TAURI_INVOKE<{
+	problem: RunReason | null,
+	runs: AgentRun[],
+} | null>("agent_run_let_go", { run }),
+	/**  What the other computer found for `run`, as text to show and nothing else. */
+	agentRunResult: (run: string) => __TAURI_INVOKE<{
+	/**  None when there is none here. */
+	text: string | null,
+	problem: RunReason | null,
+} | null>("agent_run_result", { run }),
+	/**
+	 *  Settings: what this computer does for the group's others. A computer that does
+	 *  none, or that is not the first one, shows nothing; nor does a private window.
+	 */
+	agentRunsForOthers: () => __TAURI_INVOKE<WorkForOthers>("agent_runs_for_others"),
 	/**  Settings › AI: the key sets and where their keys are. */
 	keySetsStatus: () => __TAURI_INVOKE<KeySetsStatus>("key_sets_status"),
 	/**  Makes a new set with no providers yet. */
@@ -1057,6 +1105,8 @@ export type AgentComputer = {
 	state: AgentComputerState,
 	/**  This computer lets it start agent work here. False for this computer. */
 	allowed: boolean,
+	/**  It is the group's first computer, the one work can be sent to. */
+	first: boolean,
 };
 
 /**  How a computer stands, in the words its row says. */
@@ -1106,6 +1156,29 @@ export type AgentPassedWhy = "off" | "not_heard" |
 "missing" |
 /**  It has no keys for the room's key set. */
 "no_keys";
+
+/**  A piece of work this computer asked for. Times are in Unix milliseconds. */
+export type AgentRun = {
+	run: string,
+	/**  The computer that does it. */
+	name: ShownName | null,
+	/**  The name of its room; None when the window in front has no such room. */
+	room: string | null,
+	/**  How often it was asked for. */
+	attempt: number,
+	phase: RunPhase,
+	/**  How it ended, with [`RunPhase::Ended`] alone. */
+	reason: RunReason | null,
+	again: RunAgain,
+	can_stop: boolean,
+	may_let_go: boolean,
+	cost: RunCost,
+	asked_at: number | null,
+	/**  When it goes from this computer, with its result; None while it is not over. */
+	goes_at: number | null,
+	/**  Until when the other computer keeps the result this one still wants. */
+	there_until: number | null,
+};
 
 /**
  *  Another computer's choice for a room's agent work: shown, never used
@@ -1322,6 +1395,30 @@ export type AppletUsage = {
 	 *  milliseconds.
 	 */
 	resets_at: number | null,
+};
+
+/**
+ *  Another computer, and what this one does for it. Money is in millionths of a
+ *  US dollar.
+ */
+export type AskerHere = {
+	id: string,
+	/**  None for one that shows no name, or is gone. */
+	name: ShownName | null,
+	/**  It is still one of the group's computers. */
+	belongs: boolean,
+	/**  It may start agent work here. */
+	allowed: boolean,
+	/**  What its work cost in the last 24 hours, without what still runs. */
+	spent: number | null,
+	/**  What is set aside for what runs now. */
+	set_aside: number | null,
+	limit: number | null,
+	/**  How many requests started in the last 24 hours, and how many may. */
+	starts: number,
+	max_starts: number,
+	/**  The last few, the one that runs first. */
+	runs: RunHere[],
 };
 
 /**
@@ -3858,6 +3955,113 @@ export type RoomProtectionRowView = {
 	forced_by_strict: boolean,
 };
 
+/**  Whether the same may be asked for once more, as the same run. */
+export type RunAgain = { kind: "now" } |
+/**  Not before this many milliseconds: the last attempt may still run. */
+{ kind: "after"; ms: number | null } |
+/**  The request is to be written anew. */
+{ kind: "never"; word: RunWord };
+
+/**  What came of a request. */
+export type RunAsked = {
+	/**  The run that asks for it, when it was sent. */
+	run: string | null,
+	problem: RunReason | null,
+	runs: AgentRun[],
+};
+
+/**
+ *  What came of a change to a run. Without a problem it is not said that anything
+ *  began: [`RunChanged::runs`] tells.
+ */
+export type RunChanged = {
+	problem: RunReason | null,
+	runs: AgentRun[],
+};
+
+/**  What a run cost, in millionths of a US dollar. */
+export type RunCost = { kind: "unknown" } |
+/**  Nothing may be spent yet: this is the most it was given. */
+{ kind: "set_aside"; micro_usd: number | null } |
+/**  As the computer that ran it counted. */
+{ kind: "counted"; micro_usd: number | null } |
+/**
+ *  Nobody knows, so all that was set aside counts. Only the computer that ran
+ *  it can tell that from a cost.
+ */
+{ kind: "all"; micro_usd: number | null };
+
+/**
+ *  What this computer thinks may keep the work from starting. It never blocks: the
+ *  other computer decides, and what is known here may be old.
+ */
+export type RunDoubt = "away" | "not_allowed" | "not_taking";
+
+/**  One piece of work this computer was asked for. */
+export type RunHere = {
+	/**  In Unix milliseconds. */
+	asked_at: number | null,
+	state: RunHereState,
+	cost: RunCost,
+};
+
+/**  How a piece of work for another computer stands on the one that does it. */
+export type RunHereState = "running" | "done" | "failed" | "stopped" | "refused";
+
+/**  Where a run stands. */
+export type RunPhase = "no_word_yet" | "working" | "stopping" | "fetching" | "found" |
+/**  [`AgentRun::reason`] says how. */
+"ended";
+
+/**  A [`RunWord`], with what its sentence needs. */
+export type RunReason = {
+	word: RunWord,
+	/**  How long the last attempt may still run at most, in milliseconds. */
+	left_ms: number | null,
+	/**  The run that asked for the same already. */
+	run: string | null,
+	/**  A wrong clock on one of the two computers may be all there is to it. */
+	clock: boolean,
+};
+
+/**
+ *  What the other computer found, as inert text. It has no `Debug`, so that no log
+ *  can show it.
+ */
+export type RunResult = {
+	/**  None when there is none here. */
+	text: string | null,
+	problem: RunReason | null,
+};
+
+/**  Where the work of a room could go from here. */
+export type RunTarget = {
+	/**  The group's first computer; None when there is none but this one. */
+	first: AgentComputer | null,
+	/**  This computer's own choice sends the room's work there. */
+	chosen: boolean,
+	/**  Why a request would not be sent now. */
+	blocked: RunReason | null,
+	doubt: RunDoubt | null,
+};
+
+/**
+ *  Why something did not go, or how it ended: one word for each sentence a person
+ *  reads.
+ */
+export type RunWord = "has_files" | "too_long" | "sync_off" | "no_room" | "room_keys" | "keys_ended" | "not_first" | "not_linked" | "not_chosen" | "unreachable" | "removed" | "not_synced" | "their_sync_off" | "clock" | "outdated" | "no_token" | "still_asked" | "not_open" | "not_saved" | "refused_not_allowed" | "refused_not_sent" | "refused_keys_ended" | "refused_keys_not_here" | "refused_cap_reached" | "refused_busy" | "refused_off" | "refused_no_model" | "refused_proxy" | "refused_no_clock" | "refused_too_large" | "refused_stale" | "refused_bad_request" | "stopped_cancelled" | "stopped_slept" | "stopped_alone" | "stopped_out_of_time" | "stopped_spent" | "stopped_not_allowed" | "stopped_not_sent" | "stopped_restarted" | "stopped_off" | "stopped_keys_ended" | "failed_model" | "failed_not_finished" | "failed_could_not_run" | "failed_kind_unknown" | "failed_too_long" | "failed_not_ready" | "failed_internal" | "failed_result_too_long" | "failed_other" |
+/**  Its time is over, and nobody said how it ended. */
+"no_word" |
+/**
+ *  "Again" began nothing: the other computer was silent, or said that the
+ *  last attempt still runs. Which of the two is not known.
+ */
+"again_no_word" | "may_still_run" |
+/**  The other computer knows nothing of it any more. */
+"not_known" |
+/**  This computer has no such run in its list any more. */
+"not_listed" | "text_gone" | "was_stopped" | "result_gone" | "result_damaged";
+
 export type RuntimeRestartReason =
 /**  A newer browser runtime is installed; only a restart adopts it. */
 "runtime_update" |
@@ -5066,6 +5270,17 @@ export type TabView = {
 	/**  Present while the page plays sound, and for as long as it is muted. */
 	audio?: TabAudioView | null,
 };
+
+/**  Whether this computer takes work for others now, and if not, why. */
+export type TakesWork = "taking" | "no_sync" | "no_ai" | "no_work" | "no_model" |
+/**  It goes out through a proxy, so it cannot tell which pages are public. */
+"proxy" |
+/**  It cannot measure time while it sleeps, as in a virtual machine. */
+"not_this_mac" |
+/**  ro starts, or a change of the group is under way. */
+"not_ready" |
+/**  The runs could not be opened: another ro may have them. */
+"not_open";
 
 /**
  *  Who holds the next move on a task. People and agents share one list; this
@@ -7171,6 +7386,19 @@ export type WorkFolderApprovalV1 = {
 	root: string,
 	/**  Unix seconds as decimal text, without a JavaScript integer precision loss. */
 	at: string,
+};
+
+/**  What the first computer shows of the work it does for others. */
+export type WorkForOthers = {
+	/**  Whether there is anything to show here at all. */
+	shows: boolean,
+	/**
+	 *  Whether the runs and every limit could be read. Without that a run or a sum
+	 *  may be missing or 0, so the screen lists no run and no sum.
+	 */
+	known: boolean,
+	state: TakesWork,
+	computers: AskerHere[],
 };
 
 export type WorkHelperV1 = "browser" | "computer" | "connection" | "research";

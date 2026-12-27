@@ -67,6 +67,12 @@ vi.mock("$shared/ipc/bindings", async () => {
       phones: 0,
     }),
     agentWorkStatus: async () => ({ computers: [], failed: false, full: false }),
+    agentRunsForOthers: async () => ({
+      shows: false,
+      known: false,
+      state: "taking",
+      computers: [],
+    }),
     chromeModal: async () => {},
   });
 });

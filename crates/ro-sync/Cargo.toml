@@ -25,7 +25,7 @@ zeroize = "=1.9.2"
 # The listener and its interface scan run only inside the Mac app; phones and
 # Windows build the client and the hub logic alone.
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [dev-dependencies]
 hushall = { workspace = true, features = ["system-clock", "sim"] }

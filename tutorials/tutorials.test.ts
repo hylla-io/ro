@@ -96,7 +96,7 @@ describe("made-up names only", () => {
     const bad: string[] = [];
     for (const f of files) {
       const text = readFileSync(f, "utf8");
-      for (const m of text.matchAll(/[a-z0-9-]+\.ts\.net/gi)) if (!/^(my-mac|my-iphone|my-laptop|mac)?\.?example\.ts\.net$/i.test(m[0]) && m[0].toLowerCase() !== "example.ts.net") bad.push(f + ": " + m[0]);
+      for (const m of text.matchAll(/[a-z0-9-]+\.ts\.net/gi)) if (!/^(my-mac|my-iphone|my-laptop|my-studio|mac)?\.?example\.ts\.net$/i.test(m[0]) && m[0].toLowerCase() !== "example.ts.net") bad.push(f + ": " + m[0]);
       for (const m of text.matchAll(/\b100\.\d+\.\d+\.\d+\b/g)) if (m[0] !== "100.64.0.1" && m[0] !== "100.64.0.2") bad.push(f + ": " + m[0]);
     }
     assert.deepEqual(bad, []);

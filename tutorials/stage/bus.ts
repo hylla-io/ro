@@ -26,6 +26,8 @@ export const NAMES = {
   phone: "my-iphone",
   phoneIp: "100.64.0.2",
   tailnet: "example.ts.net",
+  studio: "my-studio",
+  studioHost: "my-studio.example.ts.net",
   laptop: "my-laptop",
   laptopHost: "my-laptop.example.ts.net",
 } as const;

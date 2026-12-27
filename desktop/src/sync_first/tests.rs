@@ -337,6 +337,40 @@ fn a_computer_that_hears_two_first_computers_asks_for_the_code() {
     assert_eq!(mini.household_root().unwrap(), Some(heard));
 }
 
+/// my-mac makes a new code with the one it still holds, and hears that another
+/// computer used that one too: it is one of the two, under its own name. A
+/// computer whose person typed the code hears of no such two.
+#[test]
+fn a_first_computer_that_hears_another_shows_its_own_name_plainly() {
+    let (mac, keeper, laptop) = two();
+    let code = typed(&mac, &keeper);
+    let next = || NextCode::new().unwrap();
+    let found = mac.household_root().unwrap().unwrap();
+    let elsewhere = Own::new_with(&found);
+    for to in [&laptop, &elsewhere] {
+        assert_eq!(
+            confirm(to, true, &code, &next(), (&[], &[]), false, &mut |_| ()),
+            SyncFirstDone::Done
+        );
+    }
+    let other = elsewhere.household_root().unwrap().unwrap();
+    assert_eq!(
+        new_code(&mac, Some(&keeper), None, &next()),
+        SyncCodeNew::Done
+    );
+    for computer in [&mac, &laptop] {
+        branch::note(computer, &other).unwrap();
+    }
+    assert_eq!(
+        split(&mac),
+        Some(SyncSplit {
+            followed: Some(ShownName::new("my-mac", true)),
+            other: None,
+        })
+    );
+    assert_eq!(split(&laptop), None, "its person typed the code there");
+}
+
 #[test]
 fn a_copy_takes_the_code_only_while_this_computer_holds_it() {
     let (mac, keeper, laptop) = two();

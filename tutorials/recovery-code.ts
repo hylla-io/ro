@@ -1,17 +1,22 @@
 /**
- * Tutorial: the recovery code. Two Macs of one group, both on ro's real Settings › Your devices: my-mac, the first
- * computer, where the code is shown and saved; and my-laptop, which shows a new code and then becomes the first computer
- * with the old one. The stage answers as desktop/src/sync_first.rs does (stage/mac-group.ts). The words follow frame/messages/en.json
- * (sync_recovery_*, sync_move_*) and docs/sync.html. The code is made up: it opens nothing in ro.
+ * Tutorial: the recovery code. Three Macs of one group, all on ro's real Settings › Your devices: my-mac, the first
+ * computer, where the code is shown and saved; my-laptop, which shows a new code and then becomes the first computer
+ * with the old one; and my-studio, which later hears that both say they are first. The stage answers as desktop/src/sync_first.rs does (stage/mac-group.ts). The words follow frame/messages/en.json
+ * (sync_recovery_*, sync_move_*, sync_split_*) and docs/sync.html; two first computers are told in
+ * docs/security-model.md ("Two first computers"). The code is made up: it opens nothing in ro.
  */
 import { tutorial } from "./kit/format.ts";
 import type { Page } from "./kit/pw.ts";
-import { laptop, mac, openStage, preload, showLaptop, showMac } from "./scenes.ts";
+import { laptop, mac, openStage, preload, showLaptop, showMac, showStudio, studio } from "./scenes.ts";
 import { NEW_RECOVERY_CODE, RECOVERY_CODE } from "./stage/bus.ts";
 
 const FIRST = "On my-mac, your first computer";
 const codeDialog = (page: Page) => mac(page).getByRole("dialog", { name: "Your recovery code" });
 const moveDialog = (page: Page) => laptop(page).getByRole("dialog", { name: "Make this the first computer" });
+const newCodeDialog = (page: Page) => laptop(page).getByRole("dialog", { name: "Make a new recovery code?" });
+const splitDialog = (page: Page) => studio(page).getByRole("dialog", { name: "Choose your first computer" });
+/** The code saved last in this story: the second new one the stage makes (stage/mac-group.ts). */
+const LATEST_CODE = NEW_RECOVERY_CODE.replaceAll("NEW1", "NEW2");
 
 export default tutorial({
   id: "recovery-code",
@@ -19,11 +24,11 @@ export default tutorial({
   summary: "Save the code that can make another of your Macs the first computer, and use it when your first computer is lost.",
   device: "desk",
   where: "Settings › Your devices, on your Macs",
-  checkedOn: "2026-12-25",
+  checkedOn: "2026-12-27",
   poster: 2,
   setup: async (page, kit) => {
     await openStage(page, kit.base);
-    await preload(page, { mac: true, group: true });
+    await preload(page, { mac: true, group: true, studio: true });
     await showMac(page, { screen: "settings", section: "sync" }, FIRST);
   },
   steps: [
@@ -103,10 +108,12 @@ export default tutorial({
         {
           say: "No device is ticked at first, so tick each one that stays, such as my-iphone.",
           do: async (page, kit) => {
-            const phone = moveDialog(page).getByRole("checkbox", { name: /my-iphone/ });
-            kit.check(!(await phone.isChecked()), "a device is ticked before its person ticks it");
-            await kit.tap(phone);
-            kit.check(await phone.isChecked(), "the device is not ticked");
+            for (const name of [/my-iphone/, /my-studio/]) {
+              const device = moveDialog(page).getByRole("checkbox", { name });
+              kit.check(!(await device.isChecked()), "a device is ticked before its person ticks it");
+              await kit.tap(device);
+              kit.check(await device.isChecked(), "the device is not ticked");
+            }
           },
         },
         {
@@ -166,14 +173,84 @@ export default tutorial({
           do: async (page, kit) => kit.tap(moveDialog(page).getByRole("button", { name: "Done" })),
         },
         {
-          say: "If someone may have seen your code, click Make a new code on your first computer.",
-          do: async (page, kit) => kit.see(laptop(page).getByRole("button", { name: "Make a new code" })),
-        },
-        { say: "An old code stops working on each computer once it hears of the new one." },
-        {
           say: "If you lose both your first computer and the code, click Start over, and link your other devices again.",
           do: async (page, kit) => kit.see(laptop(page).getByRole("button", { name: "Start over" })),
         },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "If someone may have seen your code, click Make a new code on your first computer.",
+          do: async (page, kit) => {
+            await kit.tap(laptop(page).getByRole("button", { name: "Make a new code" }));
+            await kit.see(newCodeDialog(page).getByText(/^The old code stops working on each computer/));
+          },
+        },
+        {
+          say: "This Mac no longer holds your code, so type it, and click Continue.",
+          do: async (page, kit) => {
+            await kit.type(newCodeDialog(page).getByRole("textbox", { name: "Your current recovery code" }), NEW_RECOVERY_CODE);
+            await kit.tap(newCodeDialog(page).getByRole("button", { name: "Continue" }));
+          },
+        },
+        {
+          say: "ro shows your new code, so save it as you saved the others.",
+          do: async (page, kit) => kit.see(newCodeDialog(page).getByRole("list", { name: "Recovery code" })),
+        },
+        {
+          say: "Until you click I saved it, your old code still works.",
+          do: async (page, kit) => kit.see(newCodeDialog(page).getByText(/Until then your old code still works\./)),
+        },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "Click I saved it, and the new code counts.",
+          do: async (page, kit) => {
+            await kit.tap(newCodeDialog(page).getByRole("button", { name: "I saved it" }));
+            await kit.see(laptop(page).getByText("This computer does not hold the code. You need it to make a new one."));
+          },
+        },
+        { say: "An old code stops working on each computer once it hears of the new one." },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "Rarely, two computers both say they are first, because one code was used twice.",
+          do: async (page, kit) => {
+            await showStudio(page, { screen: "settings", section: "sync" });
+            const notice = studio(page).getByText(/^Two computers say they are first: .*my-laptop.* and .*my-mac.*\. Type your current recovery code to choose\./).first();
+            await notice.scrollIntoViewIfNeeded();
+            await kit.see(notice);
+          },
+        },
+        { say: "On a Mac that hears of both, Your devices says so, and asks you to choose with your code." },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "Click Type the code, and type your current recovery code.",
+          do: async (page, kit) => {
+            await kit.tap(studio(page).getByRole("button", { name: "Type the code" }));
+            await kit.type(splitDialog(page).getByRole("textbox", { name: "Your current recovery code" }), LATEST_CODE);
+          },
+        },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "Click Continue, and this Mac goes by the computer your code belongs to.",
+          do: async (page, kit) => {
+            await kit.tap(splitDialog(page).getByRole("button", { name: "Continue" }));
+            await kit.check(!(await studio(page).getByText(/^Two computers say they are first/).isVisible()), "the warning is still there");
+          },
+        },
+        { say: "If anyone else saw one of your codes, a used one too, click Start over instead." },
       ],
     },
   ],

@@ -2,7 +2,7 @@
 
 > Tailscale on both, then pair ro on your iPhone with ro on your Mac. Your history, rooms and tabs then sync, with no cloud in between.
 
-Checked on 22 December 2026. Where: Settings › Your devices on the Mac, and Settings on the iPhone.
+Checked on 27 December 2026. Where: Settings › Your devices on the Mac, and Settings on the iPhone.
 
 Screens that are not ro's can change. Each step that shows one says when it was last checked, and against which page.
 
@@ -92,7 +92,23 @@ Checked on 22 December 2026 against:
 
 - On your Mac, Your devices lists every device, and says my-mac keeps your rooms.
 
-### 12. If your iPhone says the Mac is not reachable, check that…
+### 12. Your Mac now also asks you to save your recovery code
+
+- Your Mac now also asks you to save your recovery code.
+- With the code, any of your Macs can become the first computer.
+
+### 13. Click Show the code, and write the code down, or click Copy
+
+- Click Show the code, and write the code down, or click Copy.
+- If you copy it, paste it into your password manager on this Mac within two minutes.
+- Store it privately, somewhere you can still open if this Mac is gone.
+
+### 14. When it is safe, click I saved it, and ro deletes its own…
+
+- When it is safe, click I saved it, and ro deletes its own copy.
+- The tutorial called Your recovery code shows how to use it.
+
+### 15. If your iPhone says the Mac is not reachable, check that…
 
 - If your iPhone says the Mac is not reachable, check that Tailscale is on.
 - In Settings, under General, then VPN and Device Management, the VPN should say Connected.

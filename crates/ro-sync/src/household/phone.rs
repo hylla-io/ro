@@ -342,6 +342,8 @@ impl PhoneHousehold {
         Some(Split {
             followed: name(held),
             other: name(other),
+            followed_vouched: false,
+            other_vouched: false,
         })
     }
 

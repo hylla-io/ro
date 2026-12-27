@@ -1517,6 +1517,8 @@ fn a_typed_code_brings_a_captured_device_back() {
     let split = Some(Split {
         followed: Some("my-laptop".into()),
         other: Some("my-mac".into()),
+        followed_vouched: false,
+        other_vouched: false,
     });
     assert_eq!(branch::split(&group.mini.sidecar).unwrap(), split);
     assert_eq!(phone.kept.split(), split);

@@ -3,13 +3,14 @@
  * ro on the iPhone on its stand-in); Tailscale's and Apple's screens are drawn pictures, each checked against the
  * public docs named in its step's sources on the day given. The steps and words of ro follow docs/sync.html and the
  * pairing code: frame/src/features/settings/lib/sync.ts (Mac), frame/src/app/mobile/copy.ts (iPhone) and
- * crates/ro-mobile/src/pairing.rs (the iPhone's question "Pair with your Mac?").
+ * crates/ro-mobile/src/pairing.rs (the iPhone's question "Pair with your Mac?"). The recovery code notice comes with the
+ * first linked device (desktop/src/sync_settings.rs, code_unsaved; words: frame/messages/en.json, sync_recovery_*).
  */
 import { tutorial } from "./kit/format.ts";
 import { SOURCES } from "./pictures.ts";
 import { mac, openStage, phone, preload, pictureDesk, picturePhone, showMac, showPhone, showPicture } from "./scenes.ts";
 
-const CHECKED = "2026-12-22";
+const CHECKED = "2026-12-27";
 
 export default tutorial({
   id: "sync-mac-iphone",
@@ -191,6 +192,41 @@ export default tutorial({
             await kit.see(mac(page).getByText("my-mac keeps your rooms."));
           },
         },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "Your Mac now also asks you to save your recovery code.",
+          do: async (page, kit) => {
+            const notice = mac(page).getByRole("heading", { name: "Save your recovery code" });
+            await notice.scrollIntoViewIfNeeded();
+            await kit.see(notice);
+          },
+        },
+        { say: "With the code, any of your Macs can become the first computer." },
+      ],
+    },
+    {
+      beats: [
+        { say: "Click Show the code, and write the code down, or click Copy.", do: async (page, kit) => {
+          await kit.tap(mac(page).getByRole("button", { name: "Show the code" }));
+          await kit.see(mac(page).getByRole("dialog", { name: "Your recovery code" }).getByRole("list", { name: "Recovery code" }));
+        } },
+        { say: "If you copy it, paste it into your password manager on this Mac within two minutes." },
+        { say: "Store it privately, somewhere you can still open if this Mac is gone." },
+      ],
+    },
+    {
+      beats: [
+        {
+          say: "When it is safe, click I saved it, and ro deletes its own copy.",
+          do: async (page, kit) => {
+            await kit.tap(mac(page).getByRole("dialog", { name: "Your recovery code" }).getByRole("button", { name: "I saved it" }));
+            await kit.see(mac(page).getByText("This computer does not hold the code. You need it to make a new one."));
+          },
+        },
+        { say: "The tutorial called Your recovery code shows how to use it." },
       ],
     },
     {

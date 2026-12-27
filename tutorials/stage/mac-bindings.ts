@@ -39,9 +39,7 @@ const status = (): SyncStatus => ({
   leaving: false,
   group_full: false,
   clock_off_minutes: null,
-  // One first computer only.
-  split: null,
-  // Who keeps the rooms, who is first, the other devices, and the recovery code (mac-group.ts).
+  // Who keeps the rooms, who is first, two first computers, the other devices, and the recovery code (mac-group.ts).
   ...group.groupStatus(devices),
 });
 
@@ -113,6 +111,7 @@ const known: Partial<Record<keyof typeof RealCommands, (...args: never[]) => Pro
   syncCodeSaved: group.syncCodeSaved,
   syncCodeNext: group.syncCodeNext,
   syncCodeNew: group.syncCodeNew,
+  syncSplitChoose: group.syncSplitChoose,
   syncNextForget: group.syncNextForget,
   syncFirstCheck: group.syncFirstCheck,
   syncFirstNext: group.syncFirstNext,

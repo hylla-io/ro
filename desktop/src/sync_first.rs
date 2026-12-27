@@ -740,8 +740,12 @@ pub(crate) fn split(sidecar: &Sidecar) -> Option<SyncSplit> {
         .ok()
         .flatten()
         .map(|split| SyncSplit {
-            followed: split.followed.map(ShownName::claimed),
-            other: split.other.map(ShownName::claimed),
+            followed: split
+                .followed
+                .map(|name| ShownName::new(name, split.followed_vouched)),
+            other: split
+                .other
+                .map(|name| ShownName::new(name, split.other_vouched)),
         })
 }
 

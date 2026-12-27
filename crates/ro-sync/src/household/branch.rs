@@ -184,6 +184,10 @@ pub(crate) fn owns(key: &RecordKey, root: &Root) -> bool {
 pub struct Split {
     pub followed: Option<String>,
     pub other: Option<String>,
+    /// Whether this computer gave that name ([`named`]), as it does its own.
+    /// Never on a phone.
+    pub followed_vouched: bool,
+    pub other_vouched: bool,
 }
 
 /// Whether this computer heard of two computers that say they are first.
@@ -201,14 +205,16 @@ pub fn split(sidecar: &Sidecar) -> Result<Option<Split>, HouseholdError> {
     };
     let own = id(&sidecar.member_id()?)?;
     let places = Places::stored(sidecar);
-    let name = |root: &Root| {
-        named(sidecar, &household, &own, root.first())
-            .0
-            .or_else(|| places.name_of(root.first()))
+    let name = |root: &Root| match named(sidecar, &household, &own, root.first()) {
+        (Some(name), vouched) => (Some(name), vouched),
+        (None, _) => (places.name_of(root.first()), false),
     };
+    let ((followed, followed_vouched), (other, other_vouched)) = (name(&held), name(other));
     Ok(Some(Split {
-        followed: name(&held),
-        other: name(other),
+        followed,
+        other,
+        followed_vouched,
+        other_vouched,
     }))
 }
 

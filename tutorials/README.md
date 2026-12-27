@@ -16,7 +16,7 @@ feeds the video (with captions and chapters), the site's tutorial page, and the 
   its room chip, room list and Edit Room beside a page, with the report sheet and the question before a room's
   sign-ins change over them. A tutorial picks the screen with `showMac(page, { screen, ... })`; `preload(page, { mac:
   true, linked: true })` starts the Mac linked to my-iphone; `preload(page, { group: true })` starts two Macs of one group,
-  my-mac (the first computer) and my-laptop (`showLaptop`), with the recovery code answered by `mac-group.ts`; with `awake: true` my-laptop finds my-mac on, and `mac-work.ts` answers
+  my-mac (the first computer) and my-laptop (`showLaptop`), with the recovery code answered by `mac-group.ts`; with `studio: true` my-studio is in the group too, and `showStudio` shows it once my-laptop is first, when my-mac says it is first too; with `awake: true` my-laptop finds my-mac on, and `mac-work.ts` answers
   the work one asks of the other (a third screen, `work`, is ro's real Work on an empty canvas; `firstMac` moves the work on). `phone.html` is ro's real iPhone chrome on its existing stand-in
   (`frame/src/app/mobile/mock.ts`). The two talk over a `BroadcastChannel` (`bus.ts`), as the devices
   would over Tailscale.
@@ -29,7 +29,7 @@ feeds the video (with captions and chapters), the site's tutorial page, and the 
   and the "Let an agent walk you through it" block on `docs/sync.html`.
 - `voice.ts`: the seam for a real voice. Not wired: a paid voice waits for the owner's yes.
 
-Made-up names only: `my-mac`, `my-laptop`, `my-iphone`, `example.ts.net`, `100.64.0.1`. A test fails on any other tailnet
+Made-up names only: `my-mac`, `my-laptop`, `my-studio`, `my-iphone`, `example.ts.net`, `100.64.0.1`. A test fails on any other tailnet
 name or 100.x address. Never record real data.
 
 ## Commands

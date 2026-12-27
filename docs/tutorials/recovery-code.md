@@ -2,7 +2,7 @@
 
 > Save the code that can make another of your Macs the first computer, and use it when your first computer is lost.
 
-Checked on 25 December 2026. Where: Settings › Your devices, on your Macs.
+Checked on 27 December 2026. Where: Settings › Your devices, on your Macs.
 
 Every step shows ro's own screens, as they were on the day above.
 
@@ -63,8 +63,32 @@ Give the person one step at a time, and wait until they say it is done. Say the 
 ### 8. Click Done
 
 - Click Done.
-- If someone may have seen your code, click Make a new code on your first computer.
-- An old code stops working on each computer once it hears of the new one.
 - If you lose both your first computer and the code, click Start over, and link your other devices again.
+
+### 9. If someone may have seen your code, click Make a new code…
+
+- If someone may have seen your code, click Make a new code on your first computer.
+- This Mac no longer holds your code, so type it, and click Continue.
+- ro shows your new code, so save it as you saved the others.
+- Until you click I saved it, your old code still works.
+
+### 10. Click I saved it, and the new code counts
+
+- Click I saved it, and the new code counts.
+- An old code stops working on each computer once it hears of the new one.
+
+### 11. Rarely, two computers both say they are first, because one…
+
+- Rarely, two computers both say they are first, because one code was used twice.
+- On a Mac that hears of both, Your devices says so, and asks you to choose with your code.
+
+### 12. Click Type the code, and type your current recovery code
+
+- Click Type the code, and type your current recovery code.
+
+### 13. Click Continue, and this Mac goes by the computer your code…
+
+- Click Continue, and this Mac goes by the computer your code belongs to.
+- If anyone else saw one of your codes, a used one too, click Start over instead.
 
 Video: not on the site yet. When it is, it will be at https://ro.hylla.io/tutorials/media/recovery-code/video.mp4, with captions beside it.

@@ -12,7 +12,7 @@ export type MacView =
   | { readonly screen: "work" };
 
 interface Scene {
-  readonly screen: "mac" | "laptop" | "phone" | "picture";
+  readonly screen: "mac" | "laptop" | "studio" | "phone" | "picture";
   readonly picture?: string;
   readonly frame?: "desk" | "phone";
   readonly device: string;
@@ -38,9 +38,10 @@ export async function openStage(page: Page, base: string): Promise<void> {
 /**
  * Loads ro's screens out of sight, so the Mac and the phone can talk before either shows. linked: the Mac starts
  * linked to my-iphone; paired: the phone starts linked to the Mac; group: the Mac is my-mac, the first computer of a
- * group with my-iphone and my-laptop, its recovery code not saved yet, and my-laptop loads too (showLaptop); awake: my-laptop finds my-mac on.
+ * group with my-iphone and my-laptop, its recovery code not saved yet, and my-laptop loads too (showLaptop); awake: my-laptop finds my-mac on;
+ * studio: my-studio is in the group too (showStudio).
  */
-export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean; readonly awake?: boolean }): Promise<void> {
+export async function preload(page: Page, which: { readonly mac?: boolean; readonly phone?: boolean; readonly paired?: boolean; readonly linked?: boolean; readonly group?: boolean; readonly awake?: boolean; readonly studio?: boolean }): Promise<void> {
   await page.evaluate(async (w) => {
     await (window as unknown as { __stage: { preload(w: unknown): Promise<void> } }).__stage.preload(w);
   }, which);
@@ -54,6 +55,11 @@ export async function showMac(page: Page, view?: MacView, device = "On your Mac"
 /** ro on my-laptop, another Mac in the group (after preload with group). */
 export async function showLaptop(page: Page, view?: MacView): Promise<void> {
   await show(page, { screen: "laptop", device: "On my-laptop, another Mac of yours", what: "ro", ...(view === undefined ? {} : { mac: view }) });
+}
+
+/** ro on my-studio, a third Mac in the group, once my-laptop is first: it heard that my-mac says so too (tutorials/stage/mac-group.ts). */
+export async function showStudio(page: Page, view?: MacView): Promise<void> {
+  await show(page, { screen: "studio", device: "On my-studio, a third Mac of yours", what: "ro", ...(view === undefined ? {} : { mac: view }) });
 }
 
 /** my-mac works on my-laptop's request, or is done with it (tutorials/stage/mac-work.ts). */
@@ -96,6 +102,7 @@ export async function showPicture(page: Page, id: string, frame?: "desk" | "phon
 
 export const mac = (page: Page): FrameLocator => page.frameLocator("#mac");
 export const laptop = (page: Page): FrameLocator => page.frameLocator("#laptop");
+export const studio = (page: Page): FrameLocator => page.frameLocator("#studio");
 export const phone = (page: Page): FrameLocator => page.frameLocator("#phone");
 export const pictureDesk = (page: Page): FrameLocator => page.frameLocator("#picture-desk");
 export const picturePhone = (page: Page): FrameLocator => page.frameLocator("#picture-phone");

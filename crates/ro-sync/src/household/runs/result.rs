@@ -15,6 +15,8 @@ impl ResultText {
     }
 
     /// Its bytes, to be sent to the computer that asked, and nowhere else.
+    // Only a Mac answers, so only a Mac sends them.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.0
     }

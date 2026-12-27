@@ -1025,6 +1025,7 @@ mod visual_diagnostic_tests {
                 reject_images: false,
             };
             let request = WorkModelRequest {
+                one_try: None,
                 image_fence: None,
                 model: WorkModelRef {
                     provider: WorkModelProvider::OpenAi,

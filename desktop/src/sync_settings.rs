@@ -46,6 +46,14 @@ pub(crate) fn start(app: tauri::AppHandle, store: ro_sync::SharedStore, data_dir
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn start_joiner(data_dir: &Path) {
     let _ = DATA_DIR.set(data_dir.to_path_buf());
+    let dir = data_dir.to_path_buf();
+    // Not on the caller's thread, since the file may be busy for a while.
+    let spawned = std::thread::Builder::new()
+        .name("ro-runs-open".into())
+        .spawn(move || sync_runs::ask::open(&dir));
+    if spawned.is_err() {
+        eprintln!("sync: the work asked of other computers could not be opened");
+    }
     sync_household::start();
 }
 
@@ -557,7 +565,9 @@ pub(crate) async fn sync_set_enabled(caller: WebviewWindow, enabled: bool) -> Sy
     }
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(sidecar) = sidecar() {
-            let _ = sidecar.set_enabled(enabled);
+            sync_runs::set_sync(enabled, || {
+                let _ = sidecar.set_enabled(enabled);
+            });
             rescan();
         }
         status_now()

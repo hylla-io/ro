@@ -176,6 +176,16 @@ impl WorkDocumentSubmission {
                 | WorkRequest::RuntimeUpdate { .. }
                 | WorkRequest::RuntimeAbandon { .. }
                 | WorkRequest::PutRecordMedia { .. }
+                // The work of a remote run, which goes on whatever window
+                // the person looks at (`work_lead::scratch`).
+                | WorkRequest::Create { .. }
+                | WorkRequest::Delete { .. }
+                | WorkRequest::RuntimeCommand {
+                    intent: ro_core::work::runtime::WorkRuntimeIntent::AcknowledgeInterruption {
+                        ..
+                    } | ro_core::work::runtime::WorkRuntimeIntent::BeginAgent { .. },
+                    ..
+                }
         ) {
             return Err(WorkError::Invalid);
         }

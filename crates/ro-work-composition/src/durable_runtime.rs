@@ -72,6 +72,9 @@ pub struct WorkBrowserAdapterSettings {
     /// isolated storage an anonymous public read gets.
     #[cfg(feature = "public-qualification")]
     pub loopback_anonymous: bool,
+    /// Nobody sits in front of this run: a page that needs a person ends at
+    /// once, is shown to nobody, and leaves no picture behind.
+    pub nobody_there: bool,
     pub profile: AgentWorkProfileBinding,
     /// The catalog model of an exact access; a chosen model carries its own.
     pub model: AgentBrowserModel,
@@ -101,6 +104,7 @@ impl WorkBrowserAdapterSettings {
             refusal_diagnostic: None,
             #[cfg(feature = "public-qualification")]
             loopback_anonymous: false,
+            nobody_there: false,
             profile,
             model,
             config,
@@ -497,6 +501,7 @@ impl NativeWorkComposition {
             decisions: WorkDecisionPreference::Disabled,
             decision_model: None,
             results: Some(reader.clone()),
+            nobody_there: settings.nobody_there,
             #[cfg(feature = "public-qualification")]
             loopback_anonymous: settings.loopback_anonymous,
         };
@@ -667,6 +672,7 @@ impl NativeWorkComposition {
             decisions,
             decision_model: settings.decision_model.clone(),
             results: None,
+            nobody_there: settings.nobody_there,
             #[cfg(feature = "public-qualification")]
             loopback_anonymous: settings.loopback_anonymous,
         };
@@ -1003,9 +1009,11 @@ impl NativeWorkComposition {
                 WorkError::Unavailable
             })?;
         let guard = NativeGuard(view);
+        let nobody_there = resume_plan.as_ref().is_some_and(|plan| plan.nobody_there);
+        // With nobody there, no page is shown to a person or waits for one.
         let registration = page
             .as_ref()
-            .filter(|_| resume_plan.is_some())
+            .filter(|_| resume_plan.is_some() && !nobody_there)
             .map(|(step, url)| {
                 self.human_pages.register(
                     (attempt.profile(), attempt.work(), attempt.attempt(), *step),
@@ -1028,7 +1036,7 @@ impl NativeWorkComposition {
         let mut media_complete = false;
         let mut media_plans = Vec::new();
         let mut record_media = Vec::new();
-        let native_media = collection.is_some() && page.is_some();
+        let native_media = collection.is_some() && page.is_some() && !nobody_there;
         let mut public_media_fallback = false;
         let mut requested_read = false;
         let mut requested_close = false;
@@ -1571,6 +1579,7 @@ impl NativeWorkComposition {
                         settings.decisions = plan.decisions;
                         settings.decision_model = plan.decision_model.clone();
                         settings.refusal_diagnostic = refusals.product;
+                        settings.nobody_there = plan.nobody_there;
                         #[cfg(feature = "public-qualification")]
                         {
                             settings.stage_diagnostic = refusals.stage;
@@ -1853,7 +1862,7 @@ impl NativeWorkComposition {
                             .record
                             .is_some_and(|record| guard.0.read_artifact(record));
                     } else if disposition == Some(AgentWorkDisposition::WaitingForHuman)
-                        && registration.is_some()
+                        && (registration.is_some() || nobody_there)
                         && !guard.0.is_closed()
                         && !requested_close
                     {
@@ -1873,15 +1882,18 @@ impl NativeWorkComposition {
                                 .as_ref()
                                 .is_some_and(|registration| !registration.claim_site_check())
                         });
-                        let cap = if visual
+                        let handoff = visual
                             .as_ref()
                             .and_then(|visual| visual.handoff())
-                            .is_some()
-                        {
-                            HUMAN_CHECK_WAIT_MILLIS
-                        } else {
-                            human_wait_cap(intervention.as_ref(), task, anonymous, elsewhere)
-                        };
+                            .is_some();
+                        let cap = page_wait_cap(
+                            nobody_there,
+                            handoff,
+                            intervention.as_ref(),
+                            task,
+                            anonymous,
+                            elsewhere,
+                        );
                         skipped = cap == 0;
                         let wait = if skipped {
                             None
@@ -2408,6 +2420,8 @@ const HUMAN_CHECK_WAIT_MILLIS: u64 = 90_000;
 /// A research read is one source among several, and its whole batch waits
 /// with it, so its bot check is offered to the person only briefly.
 const RESEARCH_CHECK_WAIT_MILLIS: u64 = 30_000;
+/// With nobody in front of the run, a page that needs a person ends at once.
+const NOBODY_WAIT_MILLIS: u64 = 0;
 /// A research read (one page, no task) behind a bot check waits briefly for
 /// the person, since only they can pass it; another of its site's pages that
 /// meets the check while one already waits is skipped at once. An anonymous research read that wants anything else of a person is
@@ -2427,6 +2441,24 @@ fn human_wait_cap(
         _ if !task && anonymous => 0,
         Some(Kind::Permission | Kind::UnsupportedInteraction) => HUMAN_CHECK_WAIT_MILLIS,
         _ => MAX_WORK_HUMAN_WAIT_MILLIS,
+    }
+}
+/// How long a page waits for the person: not at all when nobody is there, and
+/// briefly for one handed to them by what it shows.
+fn page_wait_cap(
+    nobody_there: bool,
+    handoff: bool,
+    intervention: Option<&WorkInterventionV1>,
+    task: bool,
+    anonymous: bool,
+    check_waiting_elsewhere: bool,
+) -> u64 {
+    if nobody_there {
+        NOBODY_WAIT_MILLIS
+    } else if handoff {
+        HUMAN_CHECK_WAIT_MILLIS
+    } else {
+        human_wait_cap(intervention, task, anonymous, check_waiting_elsewhere)
     }
 }
 /// "state.gov asks for a human check", for a research page skipped at once.
@@ -2518,8 +2550,10 @@ impl StageOnce {
     }
 }
 
+/// How long a page that is asked to close may take.
+pub const PAGE_CLOSE_GRACE: Duration = Duration::from_secs(30);
 fn begin_close(deadline: &mut Option<Instant>, now: Instant) -> Instant {
-    *deadline.get_or_insert(now + Duration::from_secs(30))
+    *deadline.get_or_insert(now + PAGE_CLOSE_GRACE)
 }
 fn cleanup_expired(now: Instant, deadline: Option<Instant>) -> bool {
     deadline.is_some_and(|deadline| now >= deadline)
@@ -3216,6 +3250,44 @@ mod closed_result_tests {
     }
 
     #[test]
+    fn a_bot_check_in_a_run_with_nobody_there_ends_at_once() {
+        use ro_app::RetainedHumanPhase as Phase;
+        use ro_core::work::runtime::{WorkInterventionKindV1 as Kind, WorkInterventionV1};
+        let now = Instant::now();
+        let late = now + Duration::from_secs(3600);
+        for kind in [
+            Kind::Challenge,
+            Kind::SignIn,
+            Kind::Permission,
+            Kind::UnsupportedInteraction,
+        ] {
+            let needs = WorkInterventionV1 { kind, origin: None };
+            for (task, handoff) in [(false, false), (true, false), (false, true), (true, true)] {
+                let nobody = page_wait_cap(true, handoff, Some(&needs), task, true, false);
+                assert_eq!(nobody, 0, "{kind:?}");
+                for phase in [None, Some(Phase::WaitingForHuman)] {
+                    assert!(human_wait_expired(now, now, late, phase, nobody));
+                }
+                // With a person there it waits as before.
+                if handoff {
+                    assert_eq!(
+                        page_wait_cap(false, true, Some(&needs), task, true, false),
+                        HUMAN_CHECK_WAIT_MILLIS
+                    );
+                }
+            }
+        }
+        let check = WorkInterventionV1 {
+            kind: Kind::Challenge,
+            origin: None,
+        };
+        assert_eq!(
+            page_wait_cap(false, false, Some(&check), false, true, false),
+            RESEARCH_CHECK_WAIT_MILLIS
+        );
+    }
+
+    #[test]
     fn a_bot_check_nobody_takes_ends_a_page_task_in_90s_and_a_research_read_in_30s() {
         use ro_core::work::runtime::{WorkInterventionKindV1 as Kind, WorkInterventionV1};
         let check = WorkInterventionV1 {
@@ -3554,6 +3626,7 @@ struct ResumePlan {
     decisions: WorkDecisionPreference,
     decision_model: Option<AgentProviderModelClient>,
     results: Option<std::sync::Arc<crate::open_objective::results_page::ResultsReader>>,
+    nobody_there: bool,
     #[cfg(feature = "public-qualification")]
     loopback_anonymous: bool,
 }

@@ -66,7 +66,7 @@ async fn search_backend(
 
 /// The engine the person searches with in the address bar, and their
 /// custom engine's address.
-async fn search_engine() -> (ro_core::search::SearchEngine, String) {
+pub(super) async fn search_engine() -> (ro_core::search::SearchEngine, String) {
     use ro_core::ports::store::Store;
     tauri::async_runtime::spawn_blocking(|| {
         let store = crate::APP_STORE.get()?;
@@ -171,12 +171,12 @@ fn page_model(models: &WorkLeadModels) -> Result<ro_agentic::AgentProviderModelC
 }
 
 /// No search backend: every search is refused before anything is sent.
-struct NoSearch {
+pub(super) struct NoSearch {
     free_models: bool,
 }
 
 impl NoSearch {
-    fn for_models(models: &WorkLeadModels) -> Self {
+    pub(super) fn for_models(models: &WorkLeadModels) -> Self {
         Self {
             free_models: models.all_free(),
         }
@@ -208,6 +208,27 @@ impl ro_core::work::search::WorkPublicSearchProvider for NoSearch {
     }
 }
 
+/// The profile in front, once its content policy is there.
+pub(super) async fn binding(
+    shell: &ro_app::Handle,
+) -> Result<ro_app::AgentWorkProfileBinding, WorkError> {
+    let request = shell.work_profile_binding();
+    let readiness = tokio::time::timeout(std::time::Duration::from_secs(8), async move {
+        loop {
+            if let Some(readiness) = request.try_recv() {
+                break readiness;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .map_err(|_| WorkError::Unavailable)?;
+    match readiness {
+        ro_app::AgentWorkProfileReadiness::Ready(binding) => Ok(binding),
+        _ => Err(WorkError::ProfileUnavailable),
+    }
+}
+
 impl WorkProviders {
     pub(super) async fn lead(
         &self,
@@ -224,20 +245,7 @@ impl WorkProviders {
         ) {
             return Err(WorkError::Invalid);
         }
-        let binding_request = shell.work_profile_binding();
-        let binding = tokio::time::timeout(std::time::Duration::from_secs(8), async move {
-            loop {
-                if let Some(binding) = binding_request.try_recv() {
-                    break binding;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .map_err(|_| WorkError::Unavailable)?;
-        let ro_app::AgentWorkProfileReadiness::Ready(binding) = binding else {
-            return Err(WorkError::ProfileUnavailable);
-        };
+        let binding = binding(&shell).await?;
         if binding.profile() != profile {
             return Err(WorkError::ProfileUnavailable);
         }

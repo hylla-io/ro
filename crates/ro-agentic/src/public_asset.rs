@@ -4,8 +4,8 @@
 //! Every fetch connects directly, and only while the shared route is direct:
 //! it never goes around the person's proxy.
 use reqwest::{dns::Resolve, redirect::Policy, Client};
-pub use ro_public_fetch::guard::{public_address, public_https, public_resolver};
-use ro_public_fetch::SYSTEM_ROUTE_TIMEOUT;
+pub use ro_public_fetch::guard::{public_address, public_https, public_resolver, public_target};
+use ro_public_fetch::{guard::page_resolver, SYSTEM_ROUTE_TIMEOUT};
 pub use ro_public_fetch::{PublicRoute, RouteSource};
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -58,6 +58,28 @@ pub(crate) async fn with_direct_route<T>(
         .while_direct(operation)
         .await
         .map_err(|_| PublicAssetError::RouteRefused)?
+}
+
+/// Whether this computer reaches the internet by no proxy, as far as is known.
+pub async fn goes_out_directly(routes: &RouteSource) -> bool {
+    direct(settled_route(routes).await).is_ok()
+}
+
+/// Whether every address the name `host` has now is a public one, for a page the
+/// engine opens by itself right after. The engine asks for the name again, so a
+/// name that changes its answer in between is not caught. Under a proxy nothing
+/// is looked up: the proxy finds the address, and only it knows which.
+pub async fn leads_outside(routes: &RouteSource, host: &str) -> Result<(), PublicAssetError> {
+    with_direct_route(routes, only_public(page_resolver(), host)).await
+}
+
+async fn only_public(resolver: Arc<dyn Resolve>, host: &str) -> Result<(), PublicAssetError> {
+    let name = host.parse().map_err(|_| PublicAssetError::InvalidUrl)?;
+    resolver
+        .resolve(name)
+        .await
+        .map(drop)
+        .map_err(|_| PublicAssetError::Unavailable)
 }
 
 fn direct(route: PublicRoute) -> Result<(), PublicAssetError> {
@@ -559,6 +581,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_leads_inward_or_nowhere_leads_not_outside() {
+        for (address, outside) in [
+            ("93.184.216.34:0", Ok(())),
+            ("10.0.0.7:0", Err(PublicAssetError::Unavailable)),
+            ("100.64.0.1:0", Err(PublicAssetError::Unavailable)),
+            ("[fd00::1]:0", Err(PublicAssetError::Unavailable)),
+        ] {
+            let resolver = Arc::new(RebindingAnswer(address.parse().unwrap()));
+            assert_eq!(only_public(resolver, "wiki.example.com").await, outside);
+        }
+        // This computer's own name, by the resolver a page's name goes through.
+        assert_eq!(
+            only_public(page_resolver(), "localhost").await,
+            Err(PublicAssetError::Unavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn under_a_proxy_no_page_name_is_looked_up() {
+        let routes = RouteSource::new(&tokio::runtime::Handle::current());
+        routes.set_app_proxy(ro_core::proxy::from_settings(
+            "http",
+            "proxy.example.com:3128",
+        ));
+        assert!(!goes_out_directly(&routes).await);
+        assert_eq!(
+            leads_outside(&routes, "wiki.example.com").await,
+            Err(PublicAssetError::RouteRefused)
+        );
     }
 
     #[tokio::test]

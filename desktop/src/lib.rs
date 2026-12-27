@@ -1201,7 +1201,8 @@ impl ShutdownCoordinator {
                 let stopped = shutdown_progress::bounded(
                     shutdown_progress::Step::WorkOperations,
                     until,
-                    operations.shutdown(),
+                    // Before the shell goes, which their works need.
+                    shutdown_progress::beside(sync_runs::quit(), operations.shutdown()),
                 )
                 .await;
                 match stopped {
@@ -8279,6 +8280,9 @@ fn finish_browser_setup(
                 #[cfg(target_os = "macos")]
                 if changed {
                     applet::proxy_changed(&applets);
+                    // Behind a proxy it takes no work of other computers.
+                    #[cfg(feature = "work-product")]
+                    sync_runs::host::look_again();
                 }
                 #[cfg(not(target_os = "macos"))]
                 let _ = changed;

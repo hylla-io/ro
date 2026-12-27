@@ -9,6 +9,8 @@ use std::{
 pub const MAX_URL_BYTES: usize = 4096;
 pub const MAX_RESOLVED_ADDRESSES: usize = 32;
 pub const SHARED_RESOLVER_SLOTS: usize = 4;
+/// Lookups for [`page_resolver`] at once.
+pub const PAGE_RESOLVER_SLOTS: usize = 16;
 pub const MAX_HOST_BYTES: usize = 253;
 const UNREACHABLE_SUFFIXES: [&str; 3] = ["onion", "arpa", "alt"];
 
@@ -233,6 +235,16 @@ pub fn public_resolver() -> Arc<dyn reqwest::dns::Resolve> {
     static SLOTS: OnceLock<Arc<ResolverSlots>> = OnceLock::new();
     let slots = SLOTS
         .get_or_init(|| Arc::new(ResolverSlots::new(SHARED_RESOLVER_SLOTS)))
+        .clone();
+    Arc::new(VettingResolver { slots })
+}
+
+/// The same answers for pages the engine opens. Lookups of its own, so that a
+/// page is not refused because pictures are on their way.
+pub fn page_resolver() -> Arc<dyn reqwest::dns::Resolve> {
+    static SLOTS: OnceLock<Arc<ResolverSlots>> = OnceLock::new();
+    let slots = SLOTS
+        .get_or_init(|| Arc::new(ResolverSlots::new(PAGE_RESOLVER_SLOTS)))
         .clone();
     Arc::new(VettingResolver { slots })
 }

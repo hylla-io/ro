@@ -40,6 +40,7 @@ fn sse(events: &[(&str, Value)]) -> String {
 
 pub(super) fn request(wire: WorkModelWire, model: &str) -> WorkModelRequest {
     WorkModelRequest {
+        one_try: None,
         image_fence: ModelImageGate::new(Some(true)).fence(),
         model: WorkModelRef {
             provider: WorkModelProvider::OpenAi,
@@ -569,6 +570,144 @@ async fn a_rate_limited_call_retries_after_the_hint_then_streams() {
     assert!(seen[1]
         .to_ascii_lowercase()
         .contains("authorization: bearer sk-test"));
+}
+
+/// One call to the server at `base`, and how it failed.
+async fn fails_at(base: &str, wire: WorkModelWire, upstream: WorkModelProvider) -> WorkModelError {
+    match asks_at(base, wire, upstream, None).await {
+        Ok(_) => panic!("it answered"),
+        Err(error) => error,
+    }
+}
+
+/// One call to the server at `base`, sent once only with `one_try`.
+async fn asks_at(
+    base: &str,
+    wire: WorkModelWire,
+    upstream: WorkModelProvider,
+    one_try: Option<WorkModelTry>,
+) -> Result<WorkModelOutcome, WorkModelError> {
+    let target = LeadTarget {
+        wire,
+        upstream,
+        base: Url::parse(base).unwrap(),
+        go: false,
+    };
+    let secret = LeadSecret::new("sk-test".into()).unwrap();
+    let client = LeadClient::new(target, Arc::new(LeadStaticCredential::new(secret)), None);
+    let mut asked = request(wire, "a-model");
+    asked.one_try = one_try;
+    client.call(asked, &|_| {}).await
+}
+
+/// A caller that decides on each send itself gets one, whatever the provider
+/// says, and hears whether an answer had begun. Any other call is sent again.
+#[tokio::test]
+async fn a_call_of_one_try_is_sent_once_and_says_whether_its_answer_began() {
+    let stream = "content-type: text/event-stream\r\n";
+    let begun = |code: &str| {
+        let events = sse(&[
+            (
+                "message_start",
+                json!({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}}),
+            ),
+            ("error", json!({"type": "error", "error": {"type": code}})),
+        ]);
+        http_reply("200 OK", stream, &events)
+    };
+    let refused = |status: &str| http_reply(status, "retry-after: 0\r\n", "{}");
+    let slow = |retry_after_ms| WorkModelError::RateLimited { retry_after_ms };
+    for (reply, error, began) in [
+        (begun("overloaded_error"), WorkModelError::Overloaded, true),
+        (begun("api_error"), WorkModelError::Overloaded, true),
+        (begun("rate_limit_error"), slow(None), true),
+        (refused("429 Too Many Requests"), slow(Some(0)), false),
+        (refused("529 Overloaded"), WorkModelError::Overloaded, false),
+    ] {
+        for one_try in [Some(WorkModelTry::default()), None] {
+            let (base, seen) = serve(vec![reply.clone(); 3]);
+            let (wire, upstream) = (
+                WorkModelWire::AnthropicMessages,
+                WorkModelProvider::Anthropic,
+            );
+            let failed = asks_at(&base, wire, upstream, one_try.clone()).await;
+            assert_eq!(failed.err(), Some(error), "{reply}");
+            let sends = if one_try.is_some() { 1 } else { 3 };
+            assert_eq!(seen.lock().unwrap().len(), sends, "{reply}");
+            if let Some(one_try) = one_try {
+                assert_eq!(one_try.has_begun(), began, "{reply}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_paused_goes_on_only_when_the_client_may_send_again() {
+    let paused = sse(&[
+        (
+            "message_start",
+            json!({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}}),
+        ),
+        (
+            "message_delta",
+            json!({"type": "message_delta", "delta": {"stop_reason": "pause_turn"}, "usage": {"output_tokens": 1}}),
+        ),
+        ("message_stop", json!({"type": "message_stop"})),
+    ]);
+    let stream = "content-type: text/event-stream\r\n";
+    for (one_try, sends) in [(Some(WorkModelTry::default()), 1), (None, 4)] {
+        let (base, seen) = serve(vec![http_reply("200 OK", stream, &paused); 4]);
+        let (wire, upstream) = (
+            WorkModelWire::AnthropicMessages,
+            WorkModelProvider::Anthropic,
+        );
+        let outcome = asks_at(&base, wire, upstream, one_try).await.unwrap();
+        // As one that paused too often: what there is, cut short, at its cost.
+        assert_eq!(outcome.stop, WorkModelStop::MaxTokens);
+        assert_eq!(outcome.usage.input_tokens, 9 * sends);
+        assert_eq!(seen.lock().unwrap().len() as u64, sends);
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_reached_nobody_says_that_nothing_was_sent() {
+    let (wire, upstream) = (WorkModelWire::OpenAiResponses, WorkModelProvider::OpenAi);
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}/v1", listener.local_addr().unwrap())
+    };
+    let unsent = fails_at(&closed, wire, upstream).await;
+    assert_eq!(unsent, WorkModelError::Unsent);
+    // Once it was sent, nobody can tell what came of it.
+    let (base, seen) = serve(vec![String::new()]);
+    let broke = fails_at(&base, wire, upstream).await;
+    assert_eq!(broke, WorkModelError::Network);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_answer_that_paused_and_reached_nobody_after_that_was_sent() {
+    let paused = sse(&[
+        (
+            "message_start",
+            json!({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}}),
+        ),
+        (
+            "message_delta",
+            json!({"type": "message_delta", "delta": {"stop_reason": "pause_turn"}, "usage": {"output_tokens": 1}}),
+        ),
+        ("message_stop", json!({"type": "message_stop"})),
+    ]);
+    // The server is gone after its first reply.
+    let stream = "content-type: text/event-stream\r\n";
+    let (base, seen) = serve(vec![http_reply("200 OK", stream, &paused)]);
+    let (wire, upstream) = (
+        WorkModelWire::AnthropicMessages,
+        WorkModelProvider::Anthropic,
+    );
+    let failed = fails_at(&base, wire, upstream).await;
+    assert_eq!(failed, WorkModelError::Network);
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

@@ -695,6 +695,7 @@ async fn body(reply: &Reply) -> End {
             reply.phase(Some(PageAssistPhaseV1::Thinking));
         }
         let request = WorkModelRequest {
+            one_try: None,
             image_fence: None,
             cache_key: Some(cache_key.clone()),
             model: model.entry.model.clone(),

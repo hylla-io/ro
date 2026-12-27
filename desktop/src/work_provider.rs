@@ -9,6 +9,11 @@ use std::sync::Arc;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[path = "work_lead_run.rs"]
 mod lead;
+#[cfg(target_os = "macos")]
+#[path = "work_remote_run.rs"]
+mod remote;
+#[cfg(target_os = "macos")]
+pub(crate) use remote::AppLead;
 
 pub(crate) struct WorkProviders {
     pub(crate) activity: super::work_activity::WorkActivity,

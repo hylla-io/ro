@@ -232,9 +232,9 @@ pub fn serve_fixed_household(
 }
 
 /// [`serve_fixed_household`] that also takes agent work, as
-/// [`start_with_runs`].
-#[cfg(test)]
-pub(crate) fn serve_fixed_runs(
+/// [`start_with_runs`]. For local tests: loopback alone, as all of these.
+#[doc(hidden)]
+pub fn serve_fixed_runs(
     store: SharedStore,
     data_dir: &Path,
     addr: SocketAddr,

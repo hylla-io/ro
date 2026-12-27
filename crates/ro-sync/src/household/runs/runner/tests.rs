@@ -285,6 +285,7 @@ fn a_host_that_refuses_starts_nothing_and_says_off() {
     for (n, (agent, why)) in [
         (Agent::Off, RunRefused::Off),
         (Agent::NoModel, RunRefused::NoModel),
+        (Agent::Proxy, RunRefused::Proxy),
     ]
     .into_iter()
     .enumerate()
@@ -385,15 +386,10 @@ fn the_link_secret_alone_is_no_contact() {
 #[test]
 fn a_tick_stops_a_run_whose_key_set_ended_or_agent_was_turned_off() {
     type Happens = fn(&Office);
-    let cases: [(&str, Happens, Stop); 4] = [
+    let cases: [(&str, Happens, Stop); 3] = [
         (
             "turned off",
             |office| *office.host.agent.lock().unwrap() = Agent::Off,
-            Stop::Off,
-        ),
-        (
-            "no model left",
-            |office| *office.host.agent.lock().unwrap() = Agent::NoModel,
             Stop::Off,
         ),
         (
@@ -424,6 +420,28 @@ fn a_tick_stops_a_run_whose_key_set_ended_or_agent_was_turned_off() {
         // It stays stopped when that is undone.
         *office.host.agent.lock().unwrap() = Agent::Ready;
         assert_eq!(work.guard.check(), Err(NoStep::Stopped(why)), "{case}");
+    }
+}
+
+/// Whether there is a model, and a way out without a proxy, is asked for a new
+/// run. One that runs goes on.
+#[test]
+fn no_model_or_a_proxy_for_a_new_run_stops_none_that_runs() {
+    for agent in [Agent::NoModel, Agent::Proxy] {
+        let office = Office::new();
+        let work = office.work("r1");
+        *office.host.agent.lock().unwrap() = agent;
+        office.runs.tick();
+        assert_eq!(office.host.stops(), 0);
+        assert_eq!(work.guard.act(|| 7), Ok(7));
+        // Nor while the household cannot be read.
+        let studio = &office.group.studio;
+        studio.run_sql("PRAGMA user_version = 99");
+        office.runs.tick();
+        assert_eq!(office.host.stops(), 0);
+        assert_eq!(work.guard.check(), Err(NoStep::Unread));
+        studio.run_sql("PRAGMA user_version = 4");
+        assert_eq!(work.guard.check(), Ok(()));
     }
 }
 

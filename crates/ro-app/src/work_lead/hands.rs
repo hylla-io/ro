@@ -360,7 +360,11 @@ where
         }
         let mut refused = Vec::new();
         let mut admitted = Vec::with_capacity(requests.len());
-        for request in requests {
+        for mut request in requests {
+            if self.run.remote.is_some() {
+                request.mine = false;
+                request.view = false;
+            }
             if matches!(&request.kind, WorkStepKindV1::Search { query } | WorkStepKindV1::Discover { query, .. }
                 if crate::work_agent::query_discloses(query, &private))
             {
@@ -370,6 +374,14 @@ where
                     true,
                 ));
                 continue;
+            }
+            if let (Some(_), WorkStepKindV1::Read { url, goal, .. }) =
+                (&self.run.remote, &request.kind)
+            {
+                if goal.is_some() || !super::remote::public_page(url) {
+                    refused.push((request.call, super::remote::NOT_PUBLIC.into(), true));
+                    continue;
+                }
             }
             if let WorkStepKindV1::Read { url, .. } = &request.kind {
                 if self.run.browser_down() {
@@ -933,7 +945,11 @@ where
                     .sum();
                 crate::work_trace::record(format_args!(
                     "work: phase=page site={} task={} status={:?} wall_ms={} calls={} actions={} tokens={} records={} artifacts={} outcome={:?}",
-                    crate::work_sites::site_of(url).unwrap_or_default(),
+                    // Where another computer's work goes stands in no log here.
+                    match self.run.remote {
+                        Some(_) => "remote".into(),
+                        None => crate::work_sites::site_of(url).unwrap_or_default(),
+                    },
                     goal.is_some(),
                     step.status,
                     measured.map_or(0, |m| m.wall_millis),
@@ -1366,7 +1382,7 @@ fn host(url: &str) -> String {
 /// The step the driver made for a request: same query, url or path. A page
 /// task may start from the site's entry page, so its goal decides.
 /// A followed read the lead's own checks refused: it never opened.
-fn not_opened(why: String) -> WorkBrowserOutcome {
+pub(super) fn not_opened(why: String) -> WorkBrowserOutcome {
     WorkBrowserOutcome {
         status: WorkStepStatus::Failed,
         usage: Some(WorkUsage::default()),

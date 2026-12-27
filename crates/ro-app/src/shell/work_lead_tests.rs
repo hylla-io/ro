@@ -15,7 +15,7 @@ struct Script {
     calls: Mutex<Vec<String>>,
 }
 
-fn call(id: &str, name: &str, arguments: Value) -> WorkModelPart {
+pub(super) fn call(id: &str, name: &str, arguments: Value) -> WorkModelPart {
     WorkModelPart::ToolCall(WorkModelToolCall {
         id: id.into(),
         name: name.into(),
@@ -1628,7 +1628,7 @@ async fn a_service_without_an_official_connection_keeps_its_entry_question_alone
 
 /// A lead scripted turn by turn: the turn's index and every tool result so
 /// far in, the calls out.
-struct Turns(fn(usize, &str) -> Vec<WorkModelPart>);
+pub(super) struct Turns(pub(super) fn(usize, &str) -> Vec<WorkModelPart>);
 impl WorkModelClient for Turns {
     fn call<'a>(
         &'a self,
@@ -1865,7 +1865,7 @@ async fn scripted_on(
     done.executions[0].clone()
 }
 
-fn outcome(
+pub(super) fn outcome(
     search: Option<WorkSearchPage>,
     artifacts: Vec<WorkArtifactDraft>,
 ) -> WorkBrowserOutcome {
@@ -2557,7 +2557,7 @@ async fn an_object_beside_a_read_that_ends_the_run_is_never_placed() {
 
 /// A read whose first load the page's server redirected: the browser read
 /// failed naming where, as the composition reports it.
-fn redirected(to: &str) -> WorkBrowserOutcome {
+pub(super) fn redirected(to: &str) -> WorkBrowserOutcome {
     WorkBrowserOutcome {
         status: WorkStepStatus::Failed,
         usage: Some(WorkUsage {
@@ -2579,7 +2579,7 @@ fn redirected(to: &str) -> WorkBrowserOutcome {
     }
 }
 
-fn notes(request: WorkAgentBrowseRequest, claim: &str) -> WorkBrowserOutcome {
+pub(super) fn notes(request: WorkAgentBrowseRequest, claim: &str) -> WorkBrowserOutcome {
     outcome(
         None,
         vec![WorkArtifactDraft {
@@ -2604,7 +2604,7 @@ fn notes(request: WorkAgentBrowseRequest, claim: &str) -> WorkBrowserOutcome {
     )
 }
 
-fn finish() -> Vec<WorkModelPart> {
+pub(super) fn finish() -> Vec<WorkModelPart> {
     vec![
         call(
             "r",
@@ -2616,7 +2616,9 @@ fn finish() -> Vec<WorkModelPart> {
     ]
 }
 
-fn reads(run: &WorkExecutionFact) -> Vec<(String, WorkStepStatus, Option<String>, usize)> {
+pub(super) fn reads(
+    run: &WorkExecutionFact,
+) -> Vec<(String, WorkStepStatus, Option<String>, usize)> {
     run.steps
         .iter()
         .filter_map(|step| match &step.kind {

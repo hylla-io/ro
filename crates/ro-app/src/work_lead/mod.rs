@@ -16,9 +16,11 @@ mod prompt;
 mod recipes;
 mod records;
 pub mod registry;
+pub mod remote;
 pub(crate) mod route;
 mod run;
 mod schema;
+pub mod scratch;
 pub mod skills;
 pub mod tools;
 mod value_sources;
@@ -168,12 +170,98 @@ impl WorkLeadService {
     pub async fn run<B, Fut, O>(
         &self,
         profile: ProfileId,
+        command: ro_ipc::work::WorkCommandV1,
+        selection: Option<context::WorkContextSelectionV1>,
+        models: WorkLeadModels,
+        search: &dyn WorkPublicSearchProvider,
+        browser: B,
+        observe: O,
+    ) -> Result<WorkRuntimeProjection, WorkError>
+    where
+        B: FnMut(WorkAttemptProbe, WorkAgentBrowseRequest) -> Fut + Send,
+        Fut: Future<Output = Result<WorkBrowserOutcome, WorkError>> + Send,
+        O: FnMut(WorkAttemptObserver),
+    {
+        self.run_inner(
+            profile, command, selection, models, search, browser, observe, None,
+        )
+        .await
+    }
+
+    /// The same for work another of the owner's computers asked for: under
+    /// `remote`, with public pages only and nothing of the person here. The
+    /// work is one made for this run alone.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_remote<B, Fut>(
+        &self,
+        profile: ProfileId,
+        mut command: ro_ipc::work::WorkCommandV1,
+        models: remote::RemoteModels,
+        search: &dyn WorkPublicSearchProvider,
+        mut browser: B,
+        names: std::sync::Arc<dyn remote::RemoteNames>,
+        remote: remote::RemoteRun,
+    ) -> Result<remote::RemoteEnd, WorkError>
+    where
+        B: FnMut(WorkAttemptProbe, WorkAgentBrowseRequest) -> Fut + Send,
+        Fut: Future<Output = Result<WorkBrowserOutcome, WorkError>> + Send + 'static,
+    {
+        let WorkRuntimeIntent::BeginAgent { grant, limits } = &mut command.intent else {
+            return Err(WorkError::Invalid);
+        };
+        if !grant.folders.is_empty() || grant.skill.is_some() || search.fallback().is_some() {
+            return Err(WorkError::Invalid);
+        }
+        grant.private = true;
+        limits.max_workers = 1;
+        limits.cost_micro_usd = limits
+            .cost_micro_usd
+            .min(u32::try_from(remote.limit()).unwrap_or(u32::MAX));
+        let gate = remote.clone();
+        let pages = move |probe: WorkAttemptProbe, request: WorkAgentBrowseRequest| {
+            // The future is made here and first polled inside the hold: until
+            // then it has done nothing.
+            let (gate, names) = (gate.clone(), names.clone());
+            let opened = gate
+                .admit(request)
+                .map(|(request, host)| (host, browser(probe, request)));
+            async move {
+                match opened {
+                    Some((host, opened)) => gate.page(names, host, opened).await,
+                    None => Ok(hands::not_opened(remote::NOT_PUBLIC.into())),
+                }
+            }
+        };
+        let projection = self
+            .run_inner(
+                profile,
+                command,
+                None,
+                models.into_inner(),
+                search,
+                pages,
+                |_| {},
+                Some(remote.clone()),
+            )
+            .await?;
+        projection
+            .executions
+            .last()
+            .map(|execution| remote.ended(execution))
+            .ok_or(WorkError::NotFound)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_inner<B, Fut, O>(
+        &self,
+        profile: ProfileId,
         mut command: ro_ipc::work::WorkCommandV1,
         selection: Option<context::WorkContextSelectionV1>,
         models: WorkLeadModels,
         search: &dyn WorkPublicSearchProvider,
         browser: B,
         mut observe: O,
+        remote: Option<remote::RemoteRun>,
     ) -> Result<WorkRuntimeProjection, WorkError>
     where
         B: FnMut(WorkAttemptProbe, WorkAgentBrowseRequest) -> Fut + Send,
@@ -244,6 +332,12 @@ impl WorkLeadService {
         let starting =
             crate::work_runtime::WorkStartingAgent::acquire(&self.handle, profile, work)?;
         let submitted = crate::work_runtime::admitted(|| {
+            if remote.is_some() {
+                // It begins in its own profile, whatever window is in front.
+                return self
+                    .handle
+                    .submit_owned_work_runtime(request.clone(), profile);
+            }
             self.handle
                 .submit_work_document(request.clone(), Some(profile))
         })
@@ -293,11 +387,14 @@ impl WorkLeadService {
             )
             .await?;
         drop(starting);
+        if let Some(remote) = &remote {
+            remote.bind(&attempt.probe());
+        }
         observe(attempt.observer());
         let original = attempt.attempt();
         let limits = attempt.specification().limits;
         let (granted, allowed) = folders::earlier(&projection, receipt.execution);
-        let run = run::LeadRun::new(
+        let mut run = run::LeadRun::new(
             attempt.probe(),
             self.handle.clone(),
             profile,
@@ -307,8 +404,12 @@ impl WorkLeadService {
             attempt.node().outputs[0].clone(),
             self.diagnostic,
         );
+        run.remote = remote;
+        let run = run;
         let objective = attempt.disclosure_objective()?;
-        run.blocks.bind(block_selection, &objective);
+        if run.remote.is_none() {
+            run.blocks.bind(block_selection, &objective);
+        }
         let named = if grant.private {
             Vec::new()
         } else {
@@ -337,9 +438,14 @@ impl WorkLeadService {
         for input in inputs(&bodies, &tabs, &run.folders().current) {
             run.input(input).await;
         }
-        let memory = crate::work_personal::digest(&self.handle, profile)
-            .await
-            .filter(|digest| !digest.trim().is_empty());
+        // Work for another computer sees nothing of the person here.
+        let memory = if run.remote.is_some() {
+            None
+        } else {
+            crate::work_personal::digest(&self.handle, profile)
+                .await
+                .filter(|digest| !digest.trim().is_empty())
+        };
         if memory.is_some() {
             run.input(WorkInputFactV1 {
                 kind: WorkInputKindV1::Memory,
@@ -384,7 +490,9 @@ impl WorkLeadService {
             search,
             &shared,
             lead_hands,
-            if continues(&objective) {
+            if run.remote.is_some() {
+                Vec::new()
+            } else if continues(&objective) {
                 skills::load(profile)
             } else {
                 skills::for_request(skills::load(profile), &objective, grant.skill.as_deref())
@@ -393,6 +501,10 @@ impl WorkLeadService {
             context,
             memory,
         );
+        if run.remote.is_some() {
+            lead.extra.clear();
+            lead.helpers.clear();
+        }
         lead.name_work = unnamed;
         let outcome = lead.drive().await;
         drop(lead);
@@ -459,7 +571,15 @@ async fn conclude(
     if execution.status == WorkExecutionStatus::Cancelled {
         return Ok(WorkAttemptStatus::Cancelled);
     }
-    let out_of_time = run.stop_cause() == Some(crate::work_runtime::WorkCancelCause::Deadline);
+    // Nobody here asked for these stops, so the store has no request to cancel:
+    // the attempt ends as failed.
+    let out_of_time = matches!(
+        run.stop_cause(),
+        Some(
+            crate::work_runtime::WorkCancelCause::Deadline
+                | crate::work_runtime::WorkCancelCause::Remote
+        )
+    );
     let note = run.stop_note();
     for step in execution
         .steps

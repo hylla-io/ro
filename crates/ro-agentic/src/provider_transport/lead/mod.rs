@@ -355,7 +355,7 @@ fn http(local: bool) -> Result<Client, WorkModelError> {
                     .ok()
             })
             .clone()
-            .ok_or(WorkModelError::Network);
+            .ok_or(WorkModelError::Unsent);
     }
     SECURE
         .get_or_init(|| {
@@ -367,7 +367,7 @@ fn http(local: bool) -> Result<Client, WorkModelError> {
         .get()
         .map_err(|error| match error {
             ro_public_fetch::outbound::OwnClientError::Paused(_) => WorkModelError::ProxyPaused,
-            ro_public_fetch::outbound::OwnClientError::Build => WorkModelError::Network,
+            ro_public_fetch::outbound::OwnClientError::Build => WorkModelError::Unsent,
         })
 }
 
@@ -429,7 +429,7 @@ impl LeadClient {
             let strict = self.target.strict_tools(&request);
             let session = self.target.go_session(&request);
             let generation = self.attempt(
-                &request.model.model,
+                &request,
                 &body,
                 session.as_ref(),
                 strict,
@@ -440,13 +440,21 @@ impl LeadClient {
                 tokio::select! {
                     biased;
                     () = fence.revoked() => return Err(WorkModelError::Cancelled),
-                    result = generation => result?,
+                    result = generation => result,
                 }
             } else {
-                generation.await?
-            };
+                generation.await
+            }
+            // An earlier part of this answer was sent, and may be billed.
+            .map_err(|error| match error {
+                WorkModelError::Unsent if continuation > 0 => WorkModelError::Network,
+                error => error,
+            })?;
             total.absorb(decoded);
-            if total.stop != DecodedStop::Paused || continuation == MAX_PAUSE_CONTINUATIONS {
+            if total.stop != DecodedStop::Paused
+                || continuation == MAX_PAUSE_CONTINUATIONS
+                || request.one_try.is_some()
+            {
                 break;
             }
             // A server-side tool loop paused: send the turn so far back so it resumes.
@@ -516,14 +524,14 @@ impl LeadClient {
 
     async fn attempt(
         &self,
-        model: &str,
+        request: &WorkModelRequest,
         body: &[u8],
         session: Option<&HeaderValue>,
         strict: bool,
         events: &(dyn Fn(WorkModelEvent) + Send + Sync),
         image_fence: Option<&Arc<dyn WorkModelImageFence>>,
     ) -> Result<Decoded, WorkModelError> {
-        let url = self.target.call_url(model, strict)?;
+        let url = self.target.call_url(&request.model.model, strict)?;
         let client = http(url.scheme() == "http")?;
         let mut retries = 0;
         loop {
@@ -548,6 +556,9 @@ impl LeadClient {
             let failure = match sent {
                 Err(error) => Failure::from_transport(&error),
                 Ok(response) if response.status().is_success() => {
+                    if let Some(one_try) = &request.one_try {
+                        one_try.note_began();
+                    }
                     match self.stream(response, events).await {
                         Ok(decoded) => return Ok(decoded),
                         Err(StreamFailure::AfterOutput(error)) => return Err(error),
@@ -560,8 +571,8 @@ impl LeadClient {
                 self.credential.rejected();
             }
             let wait = match failure.retry_wait(retries) {
-                Some(wait) => wait,
-                None => return Err(failure.error),
+                Some(wait) if request.one_try.is_none() => wait,
+                _ => return Err(failure.error),
             };
             retries += 1;
             #[cfg(test)]
@@ -677,6 +688,8 @@ impl Failure {
     fn from_transport(error: &reqwest::Error) -> Self {
         Self::retryable(if error.is_builder() {
             WorkModelError::Protocol
+        } else if error.is_connect() {
+            WorkModelError::Unsent
         } else {
             WorkModelError::Network
         })

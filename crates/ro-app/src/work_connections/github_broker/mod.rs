@@ -89,7 +89,7 @@ pub(super) const PAUSED_UNDER_PROXY: &str = "Not sent: public GitHub lookups con
 pub(super) fn available() -> bool {
     runner::github::available()
 }
-pub(super) fn definitions() -> Vec<WorkModelTool> {
+pub(crate) fn definitions() -> Vec<WorkModelTool> {
     [("github_cli_repository", "Read bounded public repository metadata through the qualified GitHub CLI broker, only after the person explicitly chooses CLI. Requires owner/name. No local repository inference, account credentials or private repositories.", false),
      ("github_cli_issue", "Read a public issue's title, state and body excerpt through the qualified GitHub CLI broker after explicit CLI consent. Comments are not included; no account or private-repository access.", true),
      ("github_cli_pr", "Read a public pull request's title, state, branches and body excerpt through the qualified GitHub CLI broker after explicit CLI consent. No diff, review/check contents or account access.", true)]

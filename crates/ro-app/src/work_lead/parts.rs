@@ -1117,6 +1117,7 @@ where
                 super::lead::Used::Behind,
             );
             let request = WorkModelRequest {
+                one_try: None,
                 image_fence: None,
                 model: model.entry.model.clone(),
                 system: system.clone(),

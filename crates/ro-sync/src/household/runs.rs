@@ -12,8 +12,9 @@
 //! when their clock was made, so a new one for a call would end no lease and no
 //! wait.
 //!
-//! The text of a request is in memory and on its way over a link, and nowhere
-//! else: no file, log or error has it.
+//! The text of a request is in memory and on its way over a link: no file, log or
+//! error of this layer has it. The application may keep it while the work goes
+//! on, and says which works those are ([`scratch`]).
 
 use hushall::remote::Agent;
 use hushall::run::{RunId, Stop};
@@ -26,6 +27,7 @@ mod asker;
 mod clock;
 mod ledger;
 mod runner;
+pub mod scratch;
 #[cfg(test)]
 pub(crate) mod test_group;
 
@@ -54,7 +56,8 @@ pub struct RunKey {
 pub trait RunHost: Send + Sync {
     /// Whether this computer says to the others that it takes their work.
     fn offers(&self) -> bool;
-    /// Whether it can work now.
+    /// Whether it can work now. [`Agent::Off`] also stops what runs;
+    /// [`Agent::NoModel`] and [`Agent::Proxy`] only refuse new work.
     fn agent(&self) -> Agent;
     /// Starts `work`, whose row is on disk. It ends by [`RunGuard::finish`].
     fn start(&self, work: Work);

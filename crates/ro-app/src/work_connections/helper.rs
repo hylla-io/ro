@@ -64,6 +64,9 @@ impl Default for ConnectionHelper {
 }
 
 impl LeadHelper for ConnectionHelper {
+    fn remote(&self) -> crate::work_lead::remote::RemoteUse {
+        crate::work_lead::remote::RemoteUse::Never
+    }
     fn kind(&self) -> WorkHelperV1 {
         WorkHelperV1::Connection
     }
@@ -192,6 +195,9 @@ impl ConnectionToolSet {
 }
 
 impl LeadToolSet for ConnectionToolSet {
+    fn remote(&self) -> crate::work_lead::remote::RemoteUse {
+        crate::work_lead::remote::RemoteUse::Never
+    }
     fn tools(&self, scope: LeadScope, run: &LeadRunView<'_>) -> Vec<WorkModelTool> {
         if scope != LeadScope::Helper(WorkHelperV1::Connection) || run.private() {
             return Vec::new();

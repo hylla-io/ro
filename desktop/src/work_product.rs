@@ -72,6 +72,8 @@ pub(crate) fn install(
     let providers = std::sync::Arc::new(super::work_provider::WorkProviders::new(
         engine, store, frames,
     ));
+    #[cfg(target_os = "macos")]
+    let names = ro_app::work_lead::remote::ResolvedNames(public_routes.clone());
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     providers.browser.set_public_routes(public_routes);
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -111,6 +113,16 @@ pub(crate) fn install(
                 alerts.refresh(&app);
             }));
     }
+    #[cfg(target_os = "macos")]
+    super::sync_runs::host::install(
+        std::sync::Arc::new(super::work_provider::AppLead::new(
+            app.state::<ro_app::Handle>().inner().clone(),
+            providers.clone(),
+            names,
+        )),
+        ai_enabled,
+        work_enabled,
+    );
     app.manage(WorkProductState {
         operations: super::work_operations::WorkOperations::with_enablement(
             ai_enabled,
@@ -127,6 +139,8 @@ pub(crate) fn preference_processed(
     #[cfg(feature = "work-product")]
     if let Some(owner) = app.try_state::<WorkProductState>() {
         owner.operations.preference_processed(disposition);
+        let (ai, work) = owner.operations.enabled();
+        super::sync_runs::note_work(ai, work);
     }
     #[cfg(not(feature = "work-product"))]
     let _ = (app, disposition);

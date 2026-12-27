@@ -240,6 +240,9 @@ const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 ///   other last said, whether that ends it, whether its person stopped it, and
 ///   when it was asked, in Unix milliseconds. A number is there once, so no
 ///   second start is ever signed for it.
+/// - `runs_scratch`: the works this computer's application made for attempts
+///   others asked for, by id, each with its profile. One that is still here when
+///   the program starts was left by a crash, and goes.
 const RUNS_SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS runs_taken (
         asker TEXT NOT NULL,
@@ -263,9 +266,13 @@ const RUNS_SCHEMA: &str = "
         asked_at INTEGER NOT NULL,
         PRIMARY KEY (run, attempt)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS runs_scratch (
+        work TEXT PRIMARY KEY,
+        profile TEXT NOT NULL
+    ) STRICT;
 ";
 /// The tables [`RUNS_SCHEMA`] makes.
-const RUNS_TABLES: [&str; 3] = ["runs_taken", "run_caps", "runs_asked"];
+const RUNS_TABLES: [&str; 4] = ["runs_taken", "run_caps", "runs_asked", "runs_scratch"];
 
 /// Bytes of what a joined computer was last known to keep
 /// ([`Sidecar::keep_household_peer`]): as much as one may say of itself.
@@ -653,7 +660,7 @@ impl Sidecar {
             transaction.commit()?;
         }
         let present: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (?1, ?2, ?3)",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (?1, ?2, ?3, ?4)",
             RUNS_TABLES,
             |row| row.get(0),
         )?;
@@ -3397,7 +3404,10 @@ mod tests {
         let member = {
             let sidecar = Sidecar::open(dir.path()).unwrap();
             // As the build before runs left it.
-            sidecar.run_sql("DROP TABLE runs_taken; DROP TABLE run_caps; DROP TABLE runs_asked;");
+            sidecar.run_sql(
+                "DROP TABLE runs_taken; DROP TABLE run_caps; DROP TABLE runs_asked;
+                 DROP TABLE runs_scratch;",
+            );
             sidecar.member_id().unwrap()
         };
         let sidecar = Sidecar::open(dir.path()).unwrap();
@@ -3406,7 +3416,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION, "an older build still opens it");
-        for table in ["runs_taken", "run_caps", "runs_asked"] {
+        for table in RUNS_TABLES {
             assert_eq!(sidecar.rows(table), 0, "{table}");
         }
         assert_eq!(sidecar.member_id().unwrap(), member);

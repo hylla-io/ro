@@ -171,6 +171,13 @@ impl WorkOperations {
         }
     }
 
+    /// Whether AI and Work are on, as last stored.
+    pub(crate) fn enabled(&self) -> (bool, bool) {
+        self.0.lock().map_or((false, false), |registry| {
+            (registry.ai_enabled, registry.work_enabled)
+        })
+    }
+
     /// Whether any work is running now, so turning Work off can say it stops.
     pub(crate) fn running(&self) -> bool {
         self.0.lock().is_ok_and(|registry| {

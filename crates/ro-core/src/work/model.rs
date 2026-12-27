@@ -8,6 +8,8 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -151,8 +153,40 @@ pub trait WorkModelImageFence: Send + Sync {
     fn revoked(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 }
 
+/// One try of a call whose caller decides on every send itself. The client sends
+/// it once at most: it neither sends it again nor goes on with an answer that
+/// paused. How far the try got is noted here. Clones are the same try.
+#[derive(Clone, Default)]
+pub struct WorkModelTry(Arc<TryNotes>);
+#[derive(Default)]
+struct TryNotes {
+    sent: AtomicBool,
+    began: AtomicBool,
+}
+impl WorkModelTry {
+    /// The caller hands the call to the client now.
+    pub fn note_sent(&self) {
+        self.0.sent.store(true, Ordering::SeqCst);
+    }
+    /// Whether the client got it. Without that nothing was sent.
+    pub fn was_sent(&self) -> bool {
+        self.0.sent.load(Ordering::SeqCst)
+    }
+    /// The provider took the call and began its answer: whatever comes of it
+    /// may be billed.
+    pub fn note_began(&self) {
+        self.0.began.store(true, Ordering::SeqCst);
+    }
+    pub fn has_begun(&self) -> bool {
+        self.0.began.load(Ordering::SeqCst)
+    }
+}
+
 #[derive(Clone)]
 pub struct WorkModelRequest {
+    /// Set when the client may send this once only. None: it resends and goes
+    /// on by itself.
+    pub one_try: Option<WorkModelTry>,
     /// Native-validated image history's additional live permission fence.
     /// Image requests without one fail closed at transport dispatch.
     pub image_fence: Option<std::sync::Arc<dyn WorkModelImageFence>>,
@@ -232,6 +266,9 @@ pub enum WorkModelError {
     Overloaded,
     ContextTooLong,
     BadRequest,
+    /// No connection was made, so nothing was sent and nothing is billed.
+    Unsent,
+    /// The connection broke. What was sent may be billed.
     Network,
     Protocol,
     Cancelled,

@@ -169,14 +169,21 @@ fn exchange_now(looked: &mut Option<std::time::Instant>) {
         return;
     };
     sync_first::keep_up(&sidecar);
-    if !sidecar.enabled().unwrap_or(false) {
+    let mut enabled = None;
+    sync_runs::round(|| {
+        enabled = sidecar.enabled().ok();
+        enabled
+    });
+    // One that could not be read skips the round, and is as it was for the rest.
+    if enabled != Some(true) {
         return;
     }
     sync_key_sets::tend(&sidecar, &me(&sidecar));
     let clock = hushall::SystemClock::new();
-    // This build offers none, so this writes nothing.
-    let offers = sync_runs::offers();
-    let _ = household::agent_work::publish_runs(&sidecar, &me(&sidecar), offers, &clock);
+    // While the application starts nobody knows, and the last word stays.
+    if let Some(offers) = sync_runs::offers() {
+        let _ = household::agent_work::publish_runs(&sidecar, &me(&sidecar), offers, &clock);
+    }
     let _ = household::tend_own(&sidecar, &me_listening(&sidecar), &clock);
     let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
     // Kept at each round, so a restart does not begin the day anew.
@@ -853,9 +860,10 @@ pub(crate) fn remove(sidecar: &Sidecar, id: &str) -> SyncRemoveOutcome {
 /// ([`household::leave`]). True when the leave was written; it goes to the
 /// first computer at once.
 pub(crate) fn leave(sidecar: &Sidecar) -> bool {
-    sync_runs::stop_all();
-    let done =
-        household::leave(sidecar, &me(sidecar), &hushall::SystemClock::new()).unwrap_or(false);
+    let clock = hushall::SystemClock::new();
+    let done = sync_runs::while_paused(|| {
+        household::leave(sidecar, &me(sidecar), &clock).unwrap_or(false)
+    });
     nudge();
     done
 }
@@ -882,10 +890,10 @@ pub(crate) fn start_over(sidecar: &Sidecar) -> bool {
 
 /// [`start_over`], with the new code kept by `keeper`.
 fn start_over_by(sidecar: &Sidecar, keeper: Option<&dyn household::first::CodeKeeper>) -> bool {
-    sync_runs::stop_all();
-    let done =
-        household::first::start_over(sidecar, &me(sidecar), keeper, &hushall::SystemClock::new())
-            .is_ok();
+    let clock = hushall::SystemClock::new();
+    let done = sync_runs::while_paused(|| {
+        household::first::start_over(sidecar, &me(sidecar), keeper, &clock).is_ok()
+    });
     if done {
         crate::sync_rooms::stop_following();
     }

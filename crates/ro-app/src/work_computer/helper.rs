@@ -84,6 +84,9 @@ impl Default for ComputerHelper {
 }
 
 impl LeadHelper for ComputerHelper {
+    fn remote(&self) -> crate::work_lead::remote::RemoteUse {
+        crate::work_lead::remote::RemoteUse::Never
+    }
     fn kind(&self) -> WorkHelperV1 {
         WorkHelperV1::Computer
     }
@@ -200,6 +203,9 @@ impl ComputerToolSet {
 }
 
 impl LeadToolSet for ComputerToolSet {
+    fn remote(&self) -> crate::work_lead::remote::RemoteUse {
+        crate::work_lead::remote::RemoteUse::Never
+    }
     fn tools(&self, scope: LeadScope, run: &LeadRunView<'_>) -> Vec<WorkModelTool> {
         if scope != LeadScope::Helper(WorkHelperV1::Computer) {
             return Vec::new();

@@ -50,6 +50,16 @@ pub(crate) enum CallFailure {
     Stopped,
 }
 
+/// What a call that ran out of time was: one that waited for others and was never
+/// sent, or one that may have been charged. Only work for another computer has a
+/// `one_try`.
+fn out_of_time(one_try: Option<&WorkModelTry>) -> Result<WorkModelError, CallFailure> {
+    match one_try {
+        Some(one_try) if !one_try.was_sent() => Ok(WorkModelError::Unsent),
+        _ => Err(CallFailure::Lost),
+    }
+}
+
 const CALL_TIMEOUT: Duration = Duration::from_secs(240);
 const RETRIES: usize = 2;
 /// Per million tokens, in micro-USD, when the catalog has no price.
@@ -126,6 +136,9 @@ pub(crate) async fn call(
         if run.cancelled().await {
             return Err(CallFailure::Stopped);
         }
+        let mut request = request.clone();
+        request.one_try = run.remote.as_ref().map(|_| WorkModelTry::default());
+        let one_try = request.one_try.clone();
         let deadline = run
             .probe
             .deadline()
@@ -146,7 +159,7 @@ pub(crate) async fn call(
                 return Err(CallFailure::Stopped);
             }
             result = tokio::time::timeout_at(
-                deadline.into(), model.client.call(request.clone(), &events),
+                deadline.into(), model.client.call(request, &events),
             ) => result,
         };
         let error = match result {
@@ -165,13 +178,8 @@ pub(crate) async fn call(
                 return Ok((outcome, charged));
             }
             Ok(Err(error)) => error,
-            Err(_) => {
-                return Err(if run.cancelled().await {
-                    CallFailure::Stopped
-                } else {
-                    CallFailure::Lost
-                })
-            }
+            Err(_) if run.cancelled().await => return Err(CallFailure::Stopped),
+            Err(_) => out_of_time(one_try.as_ref())?,
         };
         run.report(super::WorkLeadDiagnostic::ModelRefused { error });
         if completed.load(std::sync::atomic::Ordering::Relaxed)
@@ -181,7 +189,7 @@ pub(crate) async fn call(
         }
         let wait = match error {
             WorkModelError::RateLimited { retry_after_ms } => rate_limit_wait(retry_after_ms),
-            WorkModelError::Overloaded | WorkModelError::Network => {
+            WorkModelError::Overloaded | WorkModelError::Network | WorkModelError::Unsent => {
                 Some(Duration::from_secs(2 + 3 * attempt as u64))
             }
             WorkModelError::Cancelled => return Err(CallFailure::Stopped),
@@ -290,6 +298,16 @@ mod tests {
         assert_eq!(rate_limit_wait(Some(30_000)), Some(Duration::from_secs(30)));
         assert_eq!(rate_limit_wait(Some(30_001)), None);
         assert_eq!(rate_limit_wait(Some(3_600_000)), None);
+    }
+
+    #[test]
+    fn a_call_that_ran_out_of_time_is_lost_unless_it_was_never_sent() {
+        let one_try = WorkModelTry::default();
+        assert_eq!(out_of_time(Some(&one_try)), Ok(WorkModelError::Unsent));
+        one_try.note_sent();
+        assert_eq!(out_of_time(Some(&one_try)), Err(CallFailure::Lost));
+        // Work of the person here: as ever.
+        assert_eq!(out_of_time(None), Err(CallFailure::Lost));
     }
 
     fn entry(price: Option<WorkModelPrice>) -> WorkModelEntry {

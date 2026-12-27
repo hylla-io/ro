@@ -68,6 +68,9 @@ const DEEP: [&str; 9] = [
 pub(crate) struct ProjectTools;
 
 impl LeadToolSet for ProjectTools {
+    fn remote(&self) -> crate::work_lead::remote::RemoteUse {
+        crate::work_lead::remote::RemoteUse::Never
+    }
     fn tools(&self, scope: LeadScope, run: &LeadRunView<'_>) -> Vec<WorkModelTool> {
         let offered = matches!(
             scope,

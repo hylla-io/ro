@@ -1017,6 +1017,8 @@ pub enum WorkCancelCause {
     Deadline,
     /// The durable state could not be read.
     Unreadable,
+    /// The run was for another of the owner's computers and may not go on.
+    Remote,
 }
 /// The attempt's deadline and the anonymous browser scope bound to it. Time
 /// spent waiting for the person, or with a person on one of its pages, does
@@ -1027,6 +1029,8 @@ struct LifetimeState {
     deadline: Instant,
     session: ro_agentic::WorkBrowserSession,
     closed: bool,
+    /// The run is for another of the owner's computers: see [`remote_update`].
+    remote: bool,
     cancellation: tokio::sync::watch::Sender<Option<WorkCancelCause>>,
     work: WorkId,
     /// Pages a person holds now, and since when the first of them was held.
@@ -1051,6 +1055,7 @@ impl Lifetime {
             deadline,
             session: ro_agentic::WorkBrowserSession::new(profile, work, deadline),
             closed: false,
+            remote: false,
             cancellation: tokio::sync::watch::channel(None).0,
             work,
             held: 0,
@@ -1254,6 +1259,19 @@ impl WorkAttemptProbe {
         self.lifetime.hold();
         WorkPersonHold(self.lifetime.clone())
     }
+    /// This attempt works for another of the owner's computers from now on: its
+    /// steps are held to [`remote_update`].
+    pub(crate) fn set_remote(&self) {
+        self.lifetime.state().remote = true;
+    }
+    pub(crate) fn is_remote(&self) -> bool {
+        self.lifetime.state().remote
+    }
+    /// Ends the attempt's authority: its pages close, and everything that waits
+    /// on it wakes. The original owner still settles it.
+    pub(crate) fn revoke(&self, cause: WorkCancelCause) {
+        self.lifetime.cancel(cause);
+    }
     /// The person let the run keep going: its limits grow durably first.
     pub async fn extend_limits(&self, limits: WorkExecutionLimits) -> Result<(), WorkError> {
         self.commit_step(WorkRuntimeUpdate::ExtendLimits {
@@ -1275,6 +1293,7 @@ impl WorkAttemptProbe {
             || media.execution != self.execution
             || media.attempt != self.attempt
             || self.cached_cancellation().is_some()
+            || self.is_remote()
         {
             return Err(WorkError::Conflict);
         }
@@ -1526,6 +1545,10 @@ impl WorkAttemptProbe {
         &self,
         mut update: WorkRuntimeUpdate,
     ) -> Result<WorkRuntimeProjection, WorkError> {
+        let remote = self.is_remote();
+        if remote && !remote_update(&update) {
+            return Err(WorkError::Invalid);
+        }
         // Parallel parts commit to the same run at once: a lost race reads
         // the fresh revision and tries again after a short, growing pause.
         for attempt in 0..COMMIT_ATTEMPTS {
@@ -1554,7 +1577,11 @@ impl WorkAttemptProbe {
                         ..
                     } = &update
                     {
-                        probe_source_icons(&self.handle, self.profile, record);
+                        // The icons would put the sites of another computer's
+                        // work into the person's store here.
+                        if !remote {
+                            probe_source_icons(&self.handle, self.profile, record);
+                        }
                     }
                     return Ok(*state);
                 }
@@ -1596,6 +1623,57 @@ impl WorkAttemptProbe {
             }
         }
         Err(WorkError::Conflict)
+    }
+}
+/// Whether a run for another of the owner's computers may commit `update`:
+/// public searches and reads, its own objects and its end, and nothing that
+/// asks, reaches files, accounts or connections, or grows its limits. Every
+/// kind is named, so a new one does not compile without a decision.
+fn remote_update(update: &WorkRuntimeUpdate) -> bool {
+    match update {
+        WorkRuntimeUpdate::BeginStep { step, file, .. } => {
+            file.is_none()
+                && step.account.is_none()
+                && step.part.is_none()
+                && step.local.is_none()
+                && remote_step(&step.kind)
+        }
+        WorkRuntimeUpdate::SettleStep { file, .. } => file.is_none(),
+        WorkRuntimeUpdate::PageTitle { .. } => true,
+        WorkRuntimeUpdate::MarkImageDisclosure { .. }
+        | WorkRuntimeUpdate::SettleProviderSearch { .. }
+        | WorkRuntimeUpdate::Begin { .. }
+        | WorkRuntimeUpdate::BeginChild { .. }
+        | WorkRuntimeUpdate::Settle { .. }
+        | WorkRuntimeUpdate::FinishCancellation { .. }
+        | WorkRuntimeUpdate::CommandProgress { .. }
+        | WorkRuntimeUpdate::SettleCommand { .. }
+        | WorkRuntimeUpdate::ExtendLimits { .. }
+        | WorkRuntimeUpdate::Part { .. }
+        | WorkRuntimeUpdate::Input { .. } => false,
+    }
+}
+fn remote_step(kind: &WorkStepKindV1) -> bool {
+    match kind {
+        WorkStepKindV1::Turn
+        | WorkStepKindV1::Search { .. }
+        | WorkStepKindV1::Publish
+        | WorkStepKindV1::Finish { .. } => true,
+        WorkStepKindV1::Read { goal, verbatim, .. } => goal.is_none() && verbatim.is_none(),
+        WorkStepKindV1::Discover { .. }
+        | WorkStepKindV1::EditBlock { .. }
+        | WorkStepKindV1::Ask { .. }
+        | WorkStepKindV1::Steer { .. }
+        | WorkStepKindV1::List { .. }
+        | WorkStepKindV1::ReadFile { .. }
+        | WorkStepKindV1::SearchFiles { .. }
+        | WorkStepKindV1::WriteFile { .. }
+        | WorkStepKindV1::EditFile { .. }
+        | WorkStepKindV1::MoveFile { .. }
+        | WorkStepKindV1::DeleteFile { .. }
+        | WorkStepKindV1::RunCommand { .. }
+        | WorkStepKindV1::Confirm { .. }
+        | WorkStepKindV1::Call { .. } => false,
     }
 }
 /// Tries one runtime commit gets against concurrent commits of its run.

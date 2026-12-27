@@ -85,6 +85,9 @@ struct State {
 }
 
 pub(crate) struct LeadRun {
+    /// Set when another of the owner's computers asked for this run: nobody is
+    /// here to ask, and each act goes through it.
+    pub remote: Option<super::remote::RemoteRun>,
     pub records: Mutex<super::records::Records>,
     pub blocks: super::blocks::BlockScope,
     /// One native choose-folder handoff per run; siblings share its outcome.
@@ -152,6 +155,7 @@ impl LeadRun {
         diagnostic: Option<fn(super::WorkLeadDiagnostic)>,
     ) -> Self {
         Self {
+            remote: None,
             records: Mutex::new(super::records::Records::default()),
             blocks: super::blocks::BlockScope::default(),
             folder_picker: tokio::sync::Mutex::new(None),
@@ -391,6 +395,9 @@ impl LeadRun {
     }
     /// Nobody answered in time: the run stops the way a person's Stop does.
     pub(crate) async fn suspend(&self) {
+        if self.remote.is_some() {
+            return;
+        }
         self.report(super::WorkLeadDiagnostic::Suspended);
         let _ = self.probe.request_stop().await;
     }
@@ -531,6 +538,9 @@ impl LeadRun {
         part: Option<WorkPartId>,
         local: Option<WorkLocalStepV1>,
     ) -> Result<Option<String>, WorkError> {
+        if self.remote.is_some() {
+            return Ok(None);
+        }
         self.activity(WorkActivityV1::WaitingForHuman);
         let mut step = self.step(
             WorkStepKindV1::Ask {
@@ -585,6 +595,9 @@ impl LeadRun {
         confirm: WorkConfirmV1,
         part: Option<WorkPartId>,
     ) -> Result<Option<bool>, WorkError> {
+        if self.remote.is_some() {
+            return Ok(None);
+        }
         self.activity(WorkActivityV1::WaitingForHuman);
         let step = self.step(
             WorkStepKindV1::Confirm {
@@ -642,6 +655,9 @@ impl LeadRun {
     /// Waits for the person's decision on a proposed step: a file change or
     /// a command. `Ok(None)` when the run stopped first.
     pub(crate) async fn decision(&self, step: WorkStepId) -> Result<Option<bool>, WorkError> {
+        if self.remote.is_some() {
+            return Ok(None);
+        }
         self.activity(WorkActivityV1::WaitingForHuman);
         let waiting = self.wait();
         let since = Instant::now();

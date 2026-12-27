@@ -24,6 +24,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use hushall::remote::MIN_RUN_MICRO_USD;
 use hushall::run::PROTOCOL;
 use hushall::{recovery_code, DeviceId, PublicKey, RecordKey, Root, Transport};
 use hushall_http::{HttpTransport, PeerRule};
@@ -1182,7 +1183,9 @@ fn cap_reached(b: &mut Bench<'_>) -> Result<(), String> {
         .filter(|row| row["asker"] == cloud)
         .filter_map(|row| row["spent"].as_u64())
         .sum();
-    let cap = json!({ "asker": cloud, "micro_usd": used + 13 * STEP_MICRO_USD });
+    // The least a run may have, and three steps more.
+    let least = MIN_RUN_MICRO_USD;
+    let cap = json!({ "asker": cloud, "micro_usd": used + least + 3 * STEP_MICRO_USD });
     b.control("studio", "/control/run-cap", &cap)?;
     let mut finish = |run: &str, more: Value| {
         b.ask("cloud", run, more)?;
@@ -1192,19 +1195,17 @@ fn cap_reached(b: &mut Bench<'_>) -> Result<(), String> {
             Ok((ask["finished"] == true).then_some(ask["latest"].clone()))
         })
     };
-    // Three steps of the ten it allowed: the rest is free again.
-    let state = finish(
-        "cheap",
-        json!({ "count": 3, "micro_usd": 10 * STEP_MICRO_USD }),
-    )?;
+    // Three steps of those it allowed: the rest is free again.
+    let state = finish("cheap", json!({ "count": 3, "micro_usd": least }))?;
     check(state == "done", || format!("the first ended as {state}"))?;
-    // The next has the ten left, whatever it allows, and stops there.
+    // The next has the least left, whatever it allows, and stops there.
     let state = finish("dear", json!({ "micro_usd": 1_000 * STEP_MICRO_USD }))?;
     check(state == json!({ "stopped": "spent" }), || {
         format!("the second ended as {state}")
     })?;
     let taken = steps(&b.state("studio")?, "dear", 1).len();
-    check(taken == 10, || format!("it took {taken} steps"))?;
+    let paid = usize::try_from(least / STEP_MICRO_USD).unwrap_or(usize::MAX);
+    check(taken == paid, || format!("it took {taken} steps"))?;
     let more = b.ask("cloud", "more", json!({ "to": studio }));
     check(
         more.as_ref().is_err_and(|why| why.contains("cap_reached")),

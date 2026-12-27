@@ -32,7 +32,7 @@ use crate::work_runtime::{WorkAttemptProbe, WorkNodeAttempt};
 const LEAD_TURN_OUTPUT: u32 = 8_000;
 /// Said to the lead after a turn ran past its output limit.
 const RAN_LONG: &str = "Your previous turn hit the output limit. Do not repeat that response. Reuse the evidence and objects already available. You have 2048 output tokens for a compact recovery: at most three short reply sentences, fewer optional items, and details under 120 characters. Preserve required facts and explicitly requested counts by shortening details first. Keep any reply already published; never recreate it. If the work is complete, create the reply first if missing and call finish in this same turn; omit optional objects instead of delaying completion. If required work remains, call only its next necessary tools.";
-const FLOOR_COST: u32 = 40_000;
+pub(super) const FLOOR_COST: u32 = 40_000;
 const FLOOR_TOKENS: u32 = 24_000;
 /// Consecutive turns that call no tool before the run closes with what it
 /// has.
@@ -222,6 +222,12 @@ where
     }
 
     fn system(&self) -> Vec<WorkModelSystemBlock> {
+        if self.run.remote.is_some() {
+            return vec![WorkModelSystemBlock {
+                text: format!("{}\n\n{}", prompt::CORE, prompt::REMOTE),
+                cache: true,
+            }];
+        }
         let mut index =
             String::from("Skills for workflows (plain fact reads use web_fetch directly):\n");
         for skill in &self.skills {
@@ -259,6 +265,9 @@ where
                     tools.push(tool);
                 }
             }
+        }
+        if self.run.remote.is_some() {
+            tools.retain(|tool| super::remote::offered(&tool.name));
         }
         tools
     }
@@ -311,6 +320,7 @@ where
             let sizes = Sections::of(call_system, call_tools, call_messages);
             let model = &self.models.lead;
             let request = WorkModelRequest {
+                one_try: None,
                 image_fence: None,
                 model: model.entry.model.clone(),
                 system: call_system.clone(),
@@ -646,6 +656,11 @@ where
     }
 
     async fn publish_early_reply(&self, tool: &WorkModelToolCall) -> (String, bool) {
+        if let Some(remote) = &self.run.remote {
+            if !remote.step().await {
+                return ("The run was stopped".into(), true);
+            }
+        }
         if tool.name == "finish" {
             if let Err((message, reason)) = self.check_finish_records(&tool.arguments) {
                 return self.refuse("finish records", reason, message);
@@ -706,6 +721,20 @@ where
                     },
                 );
                 continue;
+            }
+            if let Some(remote) = &self.run.remote {
+                // A model can name a tool it was never offered.
+                if !super::remote::offered(&tool_call.name) {
+                    answers[index] = Some((
+                        format!("{} is not a tool of this run", clip(&tool_call.name, 60)),
+                        true,
+                    ));
+                    continue;
+                }
+                if !remote.step().await {
+                    self.run.cancelled().await;
+                    return Err(WorkAttemptStatus::Cancelled);
+                }
             }
             let args = &tool_call.arguments;
             match tool_call.name.as_str() {
@@ -1550,7 +1579,19 @@ where
     /// Below the floor, the person decides whether the run keeps going with
     /// the same budget again. `Some` ends the run.
     async fn budget(&self) -> Result<Option<WorkAttemptStatus>, WorkError> {
-        let left = self.run.remaining();
+        let mut left = self.run.remaining();
+        if let Some(remote) = &self.run.remote {
+            // Its own meter also counts the calls a page took and those whose
+            // cost nobody can tell. The budget never grows, and nobody is asked.
+            left.cost_micro_usd = left
+                .cost_micro_usd
+                .min(u32::try_from(remote.left()).unwrap_or(u32::MAX));
+            if left.cost_micro_usd >= FLOOR_COST && left.model_tokens >= FLOOR_TOKENS {
+                return Ok(None);
+            }
+            self.run.report(super::WorkLeadDiagnostic::BudgetSpent);
+            return self.close(Stall::Budget).await.map(Some);
+        }
         if (self.run.grant.no_usage_charge || left.cost_micro_usd >= FLOOR_COST)
             && left.model_tokens >= FLOOR_TOKENS
         {
@@ -1659,7 +1700,9 @@ where
                 CallFailure::Refused(WorkModelError::ContextTooLong) => {
                     "The work has grown too large for one turn"
                 }
-                CallFailure::Refused(WorkModelError::Network) => "The model could not be reached",
+                CallFailure::Refused(WorkModelError::Network | WorkModelError::Unsent) => {
+                    "The model could not be reached"
+                }
                 CallFailure::Refused(WorkModelError::ProxyPaused) => {
                     "ro's own requests are paused while a SOCKS proxy is set in Settings"
                 }
@@ -1684,6 +1727,9 @@ where
     /// the run finishes. A run never dies with nothing to show.
     async fn close(&self, stall: Stall) -> Result<WorkAttemptStatus, WorkError> {
         self.run.report(super::WorkLeadDiagnostic::Closed { stall });
+        if let Some(remote) = &self.run.remote {
+            remote.note_stall(stall);
+        }
         let execution = self.run.probe.execution();
         let mut projection = self.run.probe.runtime_projection().await.ok();
         let found_nothing = projection.as_ref().is_some_and(|projection| {
@@ -2102,7 +2148,7 @@ fn model_stop(error: WorkModelError) -> &'static str {
             "The model provider kept limiting requests, so I stopped."
         }
         WorkModelError::Overloaded => "The model provider was overloaded and did not answer.",
-        WorkModelError::Network => "The model could not be reached.",
+        WorkModelError::Network | WorkModelError::Unsent => "The model could not be reached.",
         WorkModelError::ProxyPaused => {
             "ro's own requests are paused while a SOCKS proxy is set, so I did not ask the model."
         }
@@ -2126,7 +2172,9 @@ fn model_fault(error: WorkModelError) -> Option<WorkModelFaultV1> {
         WorkModelError::PlanLimit => WorkModelFaultV1::PlanLimit,
         WorkModelError::RateLimited { .. } => WorkModelFaultV1::RateLimited,
         WorkModelError::Overloaded => WorkModelFaultV1::ProviderDown,
-        WorkModelError::Network | WorkModelError::ProxyPaused => WorkModelFaultV1::Unreachable,
+        WorkModelError::Network | WorkModelError::Unsent | WorkModelError::ProxyPaused => {
+            WorkModelFaultV1::Unreachable
+        }
         WorkModelError::ContextTooLong => WorkModelFaultV1::TooLarge,
         _ => return None,
     })

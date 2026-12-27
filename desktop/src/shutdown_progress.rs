@@ -133,9 +133,32 @@ pub(crate) async fn bounded<T>(
         .map_err(|_| bound_line(step, began.elapsed()))
 }
 
+/// Waits for `own` and for `other`, both at once: a slow one takes nothing of the
+/// other's time.
+#[cfg_attr(not(feature = "work-product"), allow(dead_code))]
+pub(crate) async fn beside<T>(
+    other: impl std::future::Future<Output = ()>,
+    own: impl std::future::Future<Output = T>,
+) -> T {
+    tokio::join!(other, own).1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn one_that_is_slow_to_end_does_not_keep_the_other_from_beginning() {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        // The first ends only once the second began.
+        let other = async { told.await.unwrap() };
+        let own = async {
+            tell.send(()).unwrap();
+            7
+        };
+        let both = tokio::time::timeout(Duration::from_secs(5), beside(other, own));
+        assert_eq!(both.await, Ok(7));
+    }
 
     #[test]
     fn a_quit_moves_forward_and_names_the_step_that_holds_it() {

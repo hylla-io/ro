@@ -126,6 +126,9 @@ fn referenced_kind(request: &str) -> Option<&'static str> {
 
 pub(crate) struct BlockTools;
 impl LeadToolSet for BlockTools {
+    fn remote(&self) -> crate::work_lead::remote::RemoteUse {
+        crate::work_lead::remote::RemoteUse::Never
+    }
     fn tools(&self, scope: LeadScope, run: &LeadRunView<'_>) -> Vec<WorkModelTool> {
         if scope != LeadScope::Lead || !run.run.blocks.available() {
             return vec![];

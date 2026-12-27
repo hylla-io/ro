@@ -141,6 +141,8 @@ mod product {
                 "ro:work-models-changed",
                 &WorkModelsChanged { version: 1 },
             );
+            #[cfg(target_os = "macos")]
+            crate::sync_runs::host::look_again();
         }));
     }
 
@@ -181,7 +183,7 @@ mod product {
 
     pub(super) fn fault(error: WorkModelError) -> WorkModelsFaultV1 {
         match error {
-            WorkModelError::Network => WorkModelsFaultV1::Unreachable,
+            WorkModelError::Network | WorkModelError::Unsent => WorkModelsFaultV1::Unreachable,
             WorkModelError::ProxyPaused => WorkModelsFaultV1::ProxyPaused,
             WorkModelError::Overloaded => WorkModelsFaultV1::ProviderDown,
             WorkModelError::RateLimited { .. } => WorkModelsFaultV1::RateLimited,

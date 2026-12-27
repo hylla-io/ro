@@ -20,7 +20,9 @@ pub(crate) fn model_fault(error: WorkModelError) -> PageAssistFaultV1 {
         WorkModelError::Overloaded => WorkModelFaultV1::ProviderDown,
         // Under a SOCKS proxy ro's own requests are not sent, so the model
         // is not reached; `proxy_paused` says why.
-        WorkModelError::Network | WorkModelError::ProxyPaused => WorkModelFaultV1::Unreachable,
+        WorkModelError::Network | WorkModelError::Unsent | WorkModelError::ProxyPaused => {
+            WorkModelFaultV1::Unreachable
+        }
         WorkModelError::ContextTooLong => WorkModelFaultV1::TooLarge,
         WorkModelError::BadRequest | WorkModelError::Protocol | WorkModelError::Cancelled => {
             return PageAssistFaultV1::Unavailable

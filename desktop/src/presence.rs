@@ -65,7 +65,13 @@ pub fn install(app: &tauri::AppHandle, _window: &tauri::WebviewWindow) {
                    reason: u8,
                    away: bool| {
         let app = app.clone();
-        let block = RcBlock::new(move |_: NonNull<NSNotification>| mark(&app, reason, away));
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            #[cfg(feature = "work-product")]
+            if reason == ASLEEP && !away {
+                crate::sync_runs::host::woke();
+            }
+            mark(&app, reason, away);
+        });
         // SAFETY: the block captures only a Send app handle and runs on the
         // posting thread; `mark` touches an atomic and the shell's queue.
         let token = unsafe {

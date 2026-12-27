@@ -124,6 +124,9 @@ fn schema(properties: Value, required: &[&str]) -> Value {
 const WHY: &str = "One short sentence for the person on why you want it; shown when they are asked the first time.";
 
 impl LeadToolSet for PersonalTools {
+    fn remote(&self) -> crate::work_lead::remote::RemoteUse {
+        crate::work_lead::remote::RemoteUse::Never
+    }
     fn tools(&self, scope: LeadScope, run: &LeadRunView) -> Vec<WorkModelTool> {
         if scope != LeadScope::Lead || run.private() {
             return Vec::new();

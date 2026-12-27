@@ -19,6 +19,7 @@ use ro_core::work::{
 };
 use ro_ipc::work::WorkActivityV1;
 
+use super::remote::RemoteUse;
 use super::run::LeadRun;
 
 /// Where tools are offered: to the lead, or to one kind of helper.
@@ -52,6 +53,9 @@ impl LeadToolOutcome {
 pub type LeadToolFuture<'a> = Pin<Box<dyn Future<Output = LeadToolOutcome> + Send + 'a>>;
 
 pub trait LeadToolSet: Send + Sync {
+    /// Whether work another computer asked for may use this set. There is no
+    /// default: a new set answers, and its tools go into `remote::TOOLS`.
+    fn remote(&self) -> RemoteUse;
     /// The tools this set offers in `scope`. Names are unique across sets.
     fn tools(&self, scope: LeadScope, run: &LeadRunView) -> Vec<WorkModelTool>;
     /// Handles one call to a tool this set offered. The call's arguments
@@ -67,6 +71,8 @@ pub trait LeadToolSet: Send + Sync {
 /// with its prompt, its tools, `create` for the part's found objects and
 /// `finish` for its digest.
 pub trait LeadHelper: Send + Sync {
+    /// Whether work another computer asked for may start this helper.
+    fn remote(&self) -> RemoteUse;
     fn kind(&self) -> WorkHelperV1;
     /// The model role it runs on: `Page` for acting, `Light` for reading.
     fn role(&self) -> WorkModelRole;

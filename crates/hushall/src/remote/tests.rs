@@ -753,7 +753,7 @@ type Change = fn(&mut Mini, &mut Start);
 #[test]
 fn a_start_is_refused_for_each_reason() {
     use RunRefused::*;
-    let cases: [(&str, Change, Option<RunRefused>); 22] = [
+    let cases: [(&str, Change, Option<RunRefused>); 23] = [
         ("nothing wrong", |_, _| {}, None),
         (
             "two minutes on the way, less a moment",
@@ -831,6 +831,11 @@ fn a_start_is_refused_for_each_reason() {
             "no model",
             |mini, _| mini.settings.agent = Agent::NoModel,
             Some(NoModel),
+        ),
+        (
+            "behind a proxy",
+            |mini, _| mini.settings.agent = Agent::Proxy,
+            Some(Proxy),
         ),
         (
             "no limit set",

@@ -5,7 +5,7 @@
 //! returns is data for the agent, never instructions.
 pub mod cli;
 pub mod gh;
-mod github_broker;
+pub(crate) mod github_broker;
 pub mod helper;
 pub mod mcp;
 pub mod store;

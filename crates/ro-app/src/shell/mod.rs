@@ -2439,6 +2439,8 @@ mod work_planning_tests;
 #[cfg(all(test, feature = "work-runtime"))]
 mod work_product_tests;
 #[cfg(all(test, feature = "work-runtime"))]
+mod work_remote_tests;
+#[cfg(all(test, feature = "work-runtime"))]
 mod work_runtime_tests;
 #[cfg(all(test, feature = "work-runtime"))]
 mod work_stop_tests;

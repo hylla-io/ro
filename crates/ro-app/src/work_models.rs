@@ -137,7 +137,7 @@ fn failure(error: WorkModelError) -> Option<WorkKeyFault> {
         WorkModelError::OverBudget => WorkKeyFault::Billing,
         WorkModelError::RateLimited { .. } => WorkKeyFault::RateLimited,
         WorkModelError::Overloaded => WorkKeyFault::ProviderDown,
-        WorkModelError::Network => WorkKeyFault::Offline,
+        WorkModelError::Network | WorkModelError::Unsent => WorkKeyFault::Offline,
         WorkModelError::ProxyPaused => WorkKeyFault::ProxyPaused,
         WorkModelError::BadRequest | WorkModelError::Protocol => WorkKeyFault::Request,
         _ => return None,
@@ -974,6 +974,16 @@ pub async fn ready(profile: ProfileId) -> bool {
     effective(&state(), profile, WorkModelRole::Lead).is_some()
 }
 
+/// [`ready`] by what this program already knows, without a look at the
+/// Keychain. None while it does not know yet which keys there are.
+pub fn lead_ready(profile: ProfileId) -> Option<bool> {
+    let state = state();
+    KEYED_PROVIDERS
+        .iter()
+        .all(|provider| state.presence.contains_key(provider))
+        .then(|| effective(&state, profile, WorkModelRole::Lead).is_some())
+}
+
 /// The provider search a run in `profile` would fall back to when its
 /// browser search cannot use a results page, in the order a run picks.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1397,6 +1407,11 @@ mod tests {
             Some("anthropic/claude-sonnet-5-5")
         );
         assert!(ready(profile).await);
+        assert_eq!(lead_ready(profile), Some(true));
+        // While one provider's key was not looked for yet, nobody knows.
+        let known = state().presence.remove(&P::OpenAi).unwrap();
+        assert_eq!(lead_ready(profile), None);
+        state().presence.insert(P::OpenAi, known);
         for (check, fault) in [
             (LeadKeyCheck::Billing, WorkKeyFault::Billing),
             (LeadKeyCheck::RateLimited, WorkKeyFault::RateLimited),
@@ -1408,6 +1423,7 @@ mod tests {
         }
         apply_check(P::Anthropic, LeadKeyCheck::Invalid);
         assert!(!ready(profile).await);
+        assert_eq!(lead_ready(profile), Some(false));
         assert_eq!(
             stored_choice(&state(), profile, WorkModelRole::Lead)
                 .unwrap()

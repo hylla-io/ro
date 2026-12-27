@@ -19,7 +19,7 @@
 //! - [`identity`]: a device's lasting id, chosen name, kind and role.
 //! - [`household`]: the computers that joined each other, their devices, and
 //!   which computer keeps the rooms; and agent work one of them does for
-//!   another ([`household::runs`]), which no application here does yet.
+//!   another ([`household::runs`]), which the Mac app does.
 //! - [`qr`]: the QR code a link is shown as, drawn here with no network.
 //! - `server` (macOS): the listener on the Mac's tailnet addresses.
 //!

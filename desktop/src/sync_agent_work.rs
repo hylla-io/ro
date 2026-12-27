@@ -5,8 +5,9 @@
 //! `ro_sync::household::agent_work`, and every change is a household record
 //! the other computers take at their next exchange.
 //!
-//! Every target runs it, as the household does. Nothing here runs work on
-//! another computer: agent work still runs where it is started.
+//! Every target runs it, as the household does. Nothing here runs work: what
+//! this computer does for others is in `sync_runs`, and no screen sends work to
+//! another computer yet.
 
 use super::*;
 use ro_sync::household::agent_work::{self, EditError, Overview, WorkNow};

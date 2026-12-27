@@ -62,6 +62,7 @@ impl<'a> ModelDecisionCall<'a> {
             return Err(AgentPolicyError::Budget);
         }
         Ok(WorkModelRequest {
+            one_try: None,
             image_fence: None,
             model: self.model.model().clone(),
             system: vec![WorkModelSystemBlock {

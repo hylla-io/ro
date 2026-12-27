@@ -87,6 +87,7 @@ impl ModelNativeSearch {
 
     fn request(&self, input: String) -> WorkModelRequest {
         WorkModelRequest {
+            one_try: None,
             image_fence: None,
             model: self.entry.model.clone(),
             system: vec![WorkModelSystemBlock {

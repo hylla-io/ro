@@ -210,7 +210,7 @@ mod product {
             WorkModelError::Unauthorized | WorkModelError::MissingKey => VoiceFaultV1::KeyRefused,
             WorkModelError::OverBudget => VoiceFaultV1::OutOfCredit,
             WorkModelError::RateLimited { .. } => VoiceFaultV1::RateLimited,
-            WorkModelError::Network => VoiceFaultV1::Offline,
+            WorkModelError::Network | WorkModelError::Unsent => VoiceFaultV1::Offline,
             WorkModelError::ProxyPaused => VoiceFaultV1::ProxyPaused,
             WorkModelError::Overloaded => VoiceFaultV1::ProviderDown,
             WorkModelError::ContextTooLong => VoiceFaultV1::TooLong,

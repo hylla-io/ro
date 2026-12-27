@@ -1821,20 +1821,63 @@ an introduction), and a 401 comes before any state is touched.
   really do. *What piece 8 (running work on another computer) must enforce on receipt:* the
   runner checks its own grant to the asker from its own copy, never from the request;
   it checks the asker stands; and it holds a spend cap per asker (work, time and money)
-  that its own person sets. Nothing in this piece runs work on another computer yet.
-- *Running work on another computer (the layer below is there; no work runs yet).* The rules are in
-  `crates/hushall/src/remote.rs`; `crates/ro-sync/src/household/runs` carries them. The Mac app has
-  the route (`POST /v1/run`) and refuses every start as turned off: this build does no work for
-  others. It tells no computer that it takes any (neither `household-run` in its hello nor `runs-1`
-  among its abilities), and nothing in it asks another computer for work.
+  that its own person sets. How such work runs is the next point.
+- *Running work on another computer (a Mac can do it; no screen asks for it yet).* The rules are in
+  `crates/hushall/src/remote.rs`; `crates/ro-sync/src/household/runs` carries them. The Mac app does the
+  work (`desktop/src/sync_runs/host.rs`, route `POST /v1/run`) while AI, Work and sync are on. Only then
+  does it tell the group that it takes any (`household-run` in its hello, `runs-1` among its abilities).
+  A grant a person gave before this build counts from now on. The asking side is there
+  (`desktop/src/sync_runs/ask.rs`), but no screen and no command uses it.
+  - *What such work may do.* It searches with the engine of the Mac's address bar and reads public
+    pages: https, a public name, the usual port, no address literal and nothing under `ts.net`. A page
+    a redirect leads to has to pass the same. Right before a page opens its name is looked up, also that of
+    the results page, and it opens only when every address of the name is a public one: on a VPN a public
+    name can lead inward (`a_public_name_that_leads_inward_is_not_opened`). The hold is asked before the look
+    and again before the page (`a_run_that_ended_while_a_name_was_looked_up_opens_no_page`). Under a proxy
+    the Mac cannot tell where a name leads, so it looks nothing up (`under_a_proxy_no_page_name_is_looked_up`)
+    and refuses new runs with the word `proxy` (`without_a_model_or_behind_a_proxy_the_word_says_so`). A run
+    that is under way when a proxy is set goes on, but opens no more pages. Pages open in empty storage of the run's own. It has six
+    tools, listed in `crates/ro-app/src/work_lead/remote.rs` with every tool it never gets; a tool nobody
+    decided on is refused. It sees no memory, skill, folder, earlier work, signed-in page or connection
+    of the Mac's person, asks nobody, and a page that wants a person ends at once
+    (`every_tool_of_the_app_has_a_decision_for_remote_runs`,
+    `a_remote_run_that_calls_an_unoffered_tool_is_refused`,
+    `a_remote_run_reads_no_memory_skill_folder_or_earlier_work`, `only_public_named_pages_open`,
+    `a_bot_check_in_a_run_with_nobody_there_ends_at_once`).
+  - *What it costs.* Every model call is counted before it starts, at an upper estimate, and at its true
+    cost after it. A call may ask for no more output than the rest pays for, and is not sent when the rest
+    pays for no useful answer (`a_call_asks_for_no_more_output_than_the_rest_pays_for`). A call that
+    reached nobody costs nothing; one that broke counts at its estimate
+    (`a_call_that_was_never_sent_costs_nothing_and_one_that_broke_its_estimate`), also when the provider began
+    its answer and no word of it had come. The client sends such a call once: each further try is a call of
+    its own, counted and asked for (`a_call_of_one_try_is_sent_once_and_says_whether_its_answer_began`,
+    `a_busy_provider_is_asked_again_only_through_the_hold`). The budget never grows,
+    and a start with less than five cents left is refused.
+  - *What stays.* The run lives in a work of its own in the Mac's profile. That is deleted when the run
+    is over, and one a crash left is deleted once this ro has opened the runs of its data folder:
+    another ro may still use them
+    (`only_the_program_that_has_the_runs_deletes_works_that_were_left`). The result does not travel yet: the
+    group hears its hash, and the result goes with the work. The log has the run's id, its end and its
+    cost, and counts and times of its steps, with no site, request or result
+    (`no_log_holds_the_request_or_the_result`, `a_remote_run_names_no_site_in_the_log`).
+  - *Known limits of this.* The text of a request can stay in the database's write-ahead file until
+    SQLite clears it. The work shows in the Mac's own list of work while it runs. The estimate of
+    what a call sends takes two bytes for a token. Text made to need more tokens than that can cost more
+    than was left; all of it is counted. The engine looks a name up again when it opens the page, so a
+    name that changes its answer in that moment is not caught. Nor is a move of the search engine's own
+    results page within its site. A network that gives public names addresses of its own, as some VPNs and
+    networks without IPv4 do, gets no page opened. A script on a public page
+    may load from, or go to, an address under `ts.net`; only the first address and followed redirects are
+    held to the rule above. A Mac that goes to sleep by itself ends the run; a
+    hidden ro is not slowed down while one runs. The sleep of a real Mac is not tested yet.
   - *The route.* Only a linked device gets an answer, and only as the member its link was bound to
     by its first household exchange. A body is 24 KiB at most, and one past 16 KiB is read only for a
     head that proves its device (or, without a head signature, from the address that device was last
     heard at, as on the other routes). An ask that gets no answer is told so with no reason (409).
-  - *What a computer keeps.* Three tables in `sync.sqlite`: `runs_taken` (what it knows of each
+  - *What a computer keeps.* Four tables in `sync.sqlite`: `runs_taken` (what it knows of each
     attempt others asked it for), `run_caps` (what each may spend here in a day; three dollars unless
-    its person chose otherwise) and `runs_asked` (each attempt it asked for itself, with the signed
-    start). The text of a request is in none of them, and in no log or error. Its hash is there. A
+    its person chose otherwise), `runs_asked` (each attempt it asked for itself, with the signed
+    start) and `runs_scratch` (the ids of the works made for runs, until each is deleted). The text of a request is in none of them, and in no log or error. Its hash is there. A
     start names the room by its id. Start over and leaving keep these rows. A finished row of
     `runs_taken` goes after a week, or after a day when nothing started, though nobody asks any more:
     the program looks when it starts and once an hour. The rows of `runs_asked` are looked at when
@@ -1993,8 +2036,8 @@ an introduction), and a 401 comes before any state is touched.
       them what their askers spent. Once the clock is right again, each asker has its whole daily limit
       back. The loss is one day's limit for each asker and each such error of the clock.
   - *Rules for the app, before it runs any such work.* The core cannot check these. Rules 1 to 4 and 7
-    to 9 are held in `crates/ro-sync/src/household/runs`, each by the tests named with it. Rules 5, 6 and
-    10 are open in part.
+    to 9 are held in `crates/ro-sync/src/household/runs`, each by the tests named with it. Rules 5 and 6
+    are held there and in `desktop/src/sync_runs`. Rule 10 is open.
     1. *The clock.* The app gives the runner a continuous clock of its own, never `SystemClock`. The
        desk, the holds and the ledger use the computer's own clock, not the corrected one.
        *Held:* `RunnerClock`, one for the program (`a_computer_without_the_clock_says_no_clock`,
@@ -2011,8 +2054,8 @@ an introduction), and a 401 comes before any state is touched.
        as a restart, with all the money set aside as its cost. A panic also lets go of the hold, and
        the row then says that the run is over: so child processes and open calls must stop first.
        *Held:* a `RunGuard` ends in this order (`an_end_that_was_not_kept_is_kept_at_the_next_tick`,
-       `a_dropped_guard_reads_as_restarted_at_full_cost`). That a panic stops them first is still the
-       application's to do.
+       `a_dropped_guard_reads_as_restarted_at_full_cost`). The app closes every call and page first, also
+       after a panic (`calls_are_closed_before_finish`, `a_panic_ends_as_failed_with_its_true_cost`).
     4. *One desk, one program.* A program makes one `Desk` when it starts, and a new one only when no
        hold of the old one is left: a new desk does not know the holds given out before. Two programs
        over the same rows would each end what the other runs, and could both give away the last free
@@ -2024,7 +2067,7 @@ an introduction), and a 401 comes before any state is touched.
        `start_over_and_leaving_stop_the_work_for_others_first`).
     5. *Acts that others see.* Each goes through `Hold::act`. The app cancels its open calls when the
        computer wakes, and cuts a step short within a minute by a timer that notices sleep.
-       *Open in part:* `RunGuard::act` is the way, and a timer tells the application every five
+       *Held:* `RunGuard::act` is the way, and a timer tells the application every five
        seconds to cut a step that has to end, also while the household cannot be read
        (`a_run_is_cut_in_time_though_the_copy_cannot_be_read`) and while another run's act hangs
        (`a_tick_passes_an_act_that_hangs_until_its_run_is_out_of_time`). It says so again until the
@@ -2032,14 +2075,22 @@ an introduction), and a 401 comes before any state is touched.
        hangs holds up no other device and no Start over
        (`a_stop_does_not_wait_for_an_act_of_another_run`,
        `start_over_does_not_wait_for_an_act_that_hangs`,
-       `words_that_meet_an_act_that_hangs_use_up_no_connection`). The application that does so is not
-       there yet.
+       `words_that_meet_an_act_that_hangs_use_up_no_connection`). In the app every model call, search and
+       page goes through it (`every_model_turn_and_tool_call_asks_the_hold`). A watch looks each second
+       whether the Mac slept, and each act looks too (`waking_cancels_open_calls_and_says_slept`,
+       `no_act_begins_after_a_sleep_before_the_watch_looked`). Work that does not end when told is cut
+       after 20 seconds (`a_step_that_ignores_the_stop_is_cut`,
+       `the_longest_parts_of_a_cut_fit_into_a_minute`).
     6. *What else stops a run.* The hold looks at the grant and at the asker's choice before each step.
        It does not see that the room's key set ended, or that agent work was turned off on this
        computer. The app checks both before each step too, and stops the run by them.
-       *Open in part:* the guard and the timer check both
+       *Held:* the guard and the timer check both
        (`a_tick_stops_a_run_whose_key_set_ended_or_agent_was_turned_off`), and also stop a run whose
-       room was given other keys. The words are `off` and `keys_ended`. No screen shows them yet.
+       room was given other keys. The words are `off` and `keys_ended`. The app stops what runs as soon as
+       AI, Work or sync is turned off (`what_is_turned_off_stops_what_runs`,
+       `a_key_set_chosen_during_a_run_stops_it`). A setting that could not be read counts as it was. Having
+       no model, or a proxy, only refuses new runs: one that runs has the models of its own profile
+       (`a_profile_without_a_model_in_front_or_a_proxy_stops_no_run`).
     7. *Contacts.* The app passes each one on once, at once. The time alone counts from when the word
        came, so one passed on late gives less, and one passed on again gives nothing. The app greets
        the other devices every round, and calls `tick` and `settle` every few seconds.
@@ -2059,18 +2110,18 @@ an introduction), and a 401 comes before any state is touched.
        *Held:* `only_a_computer_that_says_it_is_no_virtual_machine_may_run`,
        `a_system_without_such_a_clock_has_none`.
     10. *Words for the person.* Each of these needs its own plain sentence: `not_known`, `no_clock`,
-        `out_of_time`, `spent`, `not_sent`, `off` and `keys_ended`. A clock that may be wrong is named
+        `out_of_time`, `spent`, `not_sent`, `off`, `proxy` and `keys_ended`. A clock that may be wrong is named
         on both sides. *Open:* no screen says any of them yet.
-  - *What the application that does the work must not get wrong.* None of it is there yet.
+  - *What the application that does the work must not get wrong.* All but the last is there.
     - *An act only hands work over.* A run whose own act hangs is cut when somebody stops it or at its
       longest time, not at three minutes alone.
     - *The call to stop* (`RunHost::stop`) works from the first moment. It may come before the call to
       start, comes again every few seconds, and does no harm when repeated or when the run just ended.
-    - *Sync turned off* does not stop the runs of others at once: they go on until "alone". The app has
-      to call `Runs::stop_all` there too.
-    - *A start in between.* Between `stop_all` and the moment Start over or leaving has the household
-      alone, a new start can still be taken. The next look at it stops it, since its asker belongs no
-      more. That needs a test with the real application.
+    - *Sync turned off* stops the runs of others before the setting is stored
+      (`sync_turned_off_is_off_before_it_is_stored`). When another program turns it off, the next round
+      does, within a minute.
+    - *A start in between.* Start over and leaving hold the switch off from before `stop_all` until they
+      are done, so no new start is taken (`a_start_between_stop_all_and_start_over_is_refused`).
     - *Again after done.* A run that is done has no text any more, so `Asks::again` says `TextGone`.
       The screen needs a plain sentence for it.
   - *Decide before the app runs any such work.*

@@ -500,10 +500,11 @@ impl Runs {
     }
 
     /// Does `act` when the attempt may go on right now: by its hold, by the keys
-    /// it uses, and by whether this computer works for others at all (`agent`),
-    /// each read anew. While the household cannot be read there is no step, and
-    /// what needs no household still stops the attempt: its time, a word to stop,
-    /// and agent work turned off. The mail waits then: who belongs is not known.
+    /// it uses, and by whether agent work was turned off here (`agent`), each read
+    /// anew. Having no model, or a proxy, only refuses new attempts: one that runs
+    /// goes on. While the household cannot be read there is no step, and what needs
+    /// no household still stops the attempt: its time, a word to stop, and agent
+    /// work turned off. The mail waits then: who belongs is not known.
     /// The mail is read before the act and again after it.
     fn step<T>(
         &self,
@@ -516,7 +517,7 @@ impl Runs {
         let Ok(household) = self.household() else {
             let hold = &mut taken.hold;
             hold.check_unread(&*self.clock).map_err(NoStep::Stopped)?;
-            if agent == Agent::Ready {
+            if agent != Agent::Off {
                 return Err(NoStep::Unread);
             }
             hold.stop(Stop::Off);
@@ -529,7 +530,7 @@ impl Runs {
         let why = if keys_for(&household, thing, &run.asker) != Keys::Here {
             Some(Stop::KeysEnded)
         } else {
-            (agent != Agent::Ready).then_some(Stop::Off)
+            (agent == Agent::Off).then_some(Stop::Off)
         };
         if let Some(why) = why {
             hold.stop(why);

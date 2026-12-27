@@ -105,8 +105,8 @@ pub const MAX_LONGEST_STEP: Duration = Duration::from_secs(5 * 60);
 /// Money one attempt may take at most, in millionths of a US dollar.
 pub const MAX_RUN_MICRO_USD: u64 = 3_000_000;
 /// The least money worth starting with: an attempt that could have only less
-/// is refused.
-pub const MIN_RUN_MICRO_USD: u64 = 10_000;
+/// is refused. An application that needs more for a first step raises it here.
+pub const MIN_RUN_MICRO_USD: u64 = 50_000;
 /// Attempts of one asker a runner has going at once.
 pub const MAX_RUNNING_PER_ASKER: usize = 1;
 /// Attempts of other devices a runner has going at once, in all.
@@ -186,6 +186,9 @@ pub enum RunRefused {
     Off,
     /// The runner has no model to work with.
     NoModel,
+    /// The runner goes out through a proxy, so it cannot tell where a page's
+    /// name leads, and opens none for others.
+    Proxy,
     /// The runner has no clock that goes on through sleep
     /// ([`Clock::continuous`]), so it cannot promise when an attempt ends.
     NoClock,
@@ -220,6 +223,8 @@ pub enum Agent {
     Off,
     /// It has no model.
     NoModel,
+    /// It goes out through a proxy.
+    Proxy,
 }
 
 /// The runner's own settings, which only its person changes.
@@ -1003,6 +1008,7 @@ impl Asking<'_> {
             Agent::Ready => {}
             Agent::Off => return Err(RunRefused::Off),
             Agent::NoModel => return Err(RunRefused::NoModel),
+            Agent::Proxy => return Err(RunRefused::Proxy),
         }
         // A row dated after now, by a clock since set back, still counts.
         let today = |row: &&Row| {

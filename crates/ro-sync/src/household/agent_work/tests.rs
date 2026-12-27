@@ -607,3 +607,75 @@ fn another_computers_choice_for_a_room_is_a_suggestion_until_taken_here() {
         .put("mac", Key::Fallback(thing), json!("none"));
     assert_eq!(on_mini(&first).room("work").1, not_sent, "replaced");
 }
+
+#[test]
+fn needing_runs_changes_nothing_settings_shows() {
+    let mut book = three();
+    book.grant("air", "mac").room("air", json!("usual"));
+    let heard = [Heard {
+        id: id("air"),
+        last: Some(100),
+        answered: true,
+    }];
+    let household = book.household.clone();
+    let overview = Overview::from_parts(household, id("mac"), &me(), &heard, 100);
+    let on_air = WorkNow::On {
+        device: id("air"),
+        passed: vec![],
+    };
+    assert_eq!(overview.room("work").1, on_air, "as before runs");
+    let needs = run_needs(&overview.household, "work", &overview.own);
+    assert_eq!(needs, BTreeSet::from([RUNS.to_owned()]));
+    let thing = room_work("work").unwrap();
+    let now = |overview: &Overview| {
+        work_now_needing(
+            &overview.household,
+            &thing,
+            &overview.own,
+            &needs,
+            &overview.live,
+        )
+    };
+    assert_ne!(now(&overview), on_air, "it does not say that it takes any");
+    book.put(
+        "air",
+        Key::Device(id("air"), DeviceField::Abilities),
+        json!([RUNS]),
+    );
+    let overview = Overview::from_parts(book.household, id("mac"), &me(), &heard, 100);
+    assert_eq!(now(&overview), on_air);
+    assert_eq!(overview.room("work").1, on_air);
+}
+
+#[test]
+fn a_computer_says_that_it_takes_work_only_while_it_does() {
+    use crate::household::runs::test_group::Group;
+    let group = Group::new();
+    let clock = &*group.clock;
+    let abilities = |group: &Group| {
+        let household = Household::load(&group.air).unwrap();
+        household.device(&group.air_id()).unwrap().abilities
+    };
+    let publish = |offers| {
+        clock.pass(1);
+        publish_runs(&group.air, &me(), offers, clock).unwrap();
+    };
+    let before = group.air.rows("household");
+    publish(false);
+    assert!(abilities(&group).is_empty());
+    assert_eq!(group.air.rows("household"), before, "nothing was written");
+    // Its other words stay.
+    let air = hushall::Signer::of(group.air.record_key().unwrap());
+    let mut household = Household::load(&group.air).unwrap();
+    let key = Key::Device(group.air_id(), DeviceField::Abilities);
+    let mut hlc = hushall::Hlc::default();
+    let other = household
+        .write_as(&air, &mut hlc, clock.wall_ms(), key, json!(["keys:a"]))
+        .unwrap();
+    group.air.keep(&[other]).unwrap();
+    publish(true);
+    let both = BTreeSet::from(["keys:a".to_owned(), RUNS.to_owned()]);
+    assert_eq!(abilities(&group), both);
+    publish(false);
+    assert_eq!(abilities(&group), BTreeSet::from(["keys:a".to_owned()]));
+}

@@ -25,6 +25,10 @@
 //! ([`wire::CLOCK_REFUSAL`]), so the sender can stamp by it; any other
 //! device reads that answer as the plain refusal it always got.
 //!
+//! A device of the group may ask this Mac for agent work at [`wire::RUN_PATH`]
+//! ([`crate::household::runs`]), when the application takes any
+//! ([`start_with_runs`]).
+//!
 //! Each connection carries one signed request and one signed reply. Nothing
 //! is read past the head until the device and its clock check out, and a
 //! panic would end the browser, so no path here unwraps.
@@ -41,12 +45,14 @@ use std::time::{Duration, Instant};
 
 use crate::auth::{self, ReplayGuard};
 use crate::household;
+use crate::household::runs::{Answered, Runs};
 use crate::http::{self, Head, HttpError};
 use crate::hub::{self, HubError};
 use crate::library::LibraryHost;
 use crate::sidecar::{AskOutcome, LinkState, Sidecar};
 use crate::wire::{
-    self, LinkRequest, NotApproved, StateRequest, SyncRequest, MAX_BODY_BYTES, MAX_ID_CHARS,
+    self, LinkRequest, NotApproved, RunRequest, RunResponse, StateRequest, SyncRequest,
+    MAX_BODY_BYTES, MAX_ID_CHARS,
 };
 use crate::{tailnet, SharedStore, DEFAULT_PORT, SIDECAR_FILE};
 
@@ -148,8 +154,21 @@ pub fn start_with_library(
     data_dir: &Path,
     library: Option<Arc<dyn LibraryHost>>,
 ) {
+    start_with_runs(store, data_dir, library, None);
+}
+
+/// [`start_with_library`], also taking agent work of the group's other devices
+/// ([`wire::RUN_PATH`]) through `runs`. Without it, that path answers 404 as a
+/// Mac from before it does.
+pub fn start_with_runs(
+    store: SharedStore,
+    data_dir: &Path,
+    library: Option<Arc<dyn LibraryHost>>,
+    runs: Option<Arc<Runs>>,
+) {
     let shared = Arc::new(Shared {
         household: true,
+        runs,
         ..Shared::new(store, data_dir.to_path_buf(), library)
     });
     let spawned = std::thread::Builder::new()
@@ -198,7 +217,7 @@ pub fn serve_fixed_with_library(
     addr: SocketAddr,
     library: Option<Arc<dyn LibraryHost>>,
 ) -> std::io::Result<FixedServer> {
-    serve_fixed_as(store, data_dir, addr, library, false)
+    serve_fixed_as(store, data_dir, addr, library, false, None)
 }
 
 /// [`serve_fixed_with_library`] that also answers household exchanges
@@ -209,7 +228,19 @@ pub fn serve_fixed_household(
     addr: SocketAddr,
     library: Option<Arc<dyn LibraryHost>>,
 ) -> std::io::Result<FixedServer> {
-    serve_fixed_as(store, data_dir, addr, library, true)
+    serve_fixed_as(store, data_dir, addr, library, true, None)
+}
+
+/// [`serve_fixed_household`] that also takes agent work, as
+/// [`start_with_runs`].
+#[cfg(test)]
+pub(crate) fn serve_fixed_runs(
+    store: SharedStore,
+    data_dir: &Path,
+    addr: SocketAddr,
+    runs: Arc<Runs>,
+) -> std::io::Result<FixedServer> {
+    serve_fixed_as(store, data_dir, addr, None, true, Some(runs))
 }
 
 fn serve_fixed_as(
@@ -218,6 +249,7 @@ fn serve_fixed_as(
     addr: SocketAddr,
     library: Option<Arc<dyn LibraryHost>>,
     household: bool,
+    runs: Option<Arc<Runs>>,
 ) -> std::io::Result<FixedServer> {
     if !addr.ip().is_loopback() {
         return Err(std::io::Error::new(
@@ -228,6 +260,7 @@ fn serve_fixed_as(
     let shared = Arc::new(Shared {
         loopback: true,
         household,
+        runs,
         ..Shared::new(store, data_dir.to_path_buf(), library)
     });
     let listener = Listener::bind(addr, shared)?;
@@ -266,6 +299,8 @@ struct Shared {
     loopback: bool,
     /// Household exchanges are answered, and the hello names them.
     household: bool,
+    /// The agent work of others here, when this Mac takes any.
+    runs: Option<Arc<Runs>>,
 }
 
 /// How many files this process may have open, by its soft limit; None when
@@ -313,6 +348,7 @@ impl Shared {
             heard: Mutex::new(HashMap::new()),
             loopback: false,
             household: false,
+            runs: None,
         }
     }
 
@@ -854,14 +890,18 @@ fn respond<R: Read + http::Lengthen>(
     };
     // The body is read before its signature can be checked, so only the
     // routes that carry much may send much.
-    let carries_much = matches!(stage, Stage::Linked)
+    let linked = matches!(stage, Stage::Linked);
+    let carries_much = linked
         && method.as_str() == "POST"
         && matches!(
             path.as_str(),
             "/v1/sync" | wire::STATE_PATH | wire::HOUSEHOLD_PATH
         );
+    let is_run = (method.as_str(), path.as_str()) == ("POST", wire::RUN_PATH);
     let cap = if carries_much {
         MAX_BODY_BYTES
+    } else if linked && is_run {
+        wire::MAX_RUN_BODY_BYTES
     } else {
         SMALL_BODY_BYTES
     };
@@ -890,7 +930,6 @@ fn respond<R: Read + http::Lengthen>(
     // usual time. Anything else is read on the short wait it started with,
     // in its unproven place: also a device not allowed yet, whose secret is
     // in the code anyone may have seen.
-    let linked = matches!(stage, Stage::Linked);
     let trusted = linked
         && match head_proven {
             Some(proven) => proven,
@@ -1043,6 +1082,10 @@ fn respond<R: Read + http::Lengthen>(
                         .features
                         .extend(wire::HOUSEHOLD_FEATURES.map(str::to_owned));
                 }
+                // Read each time: the application may take work now and not later.
+                if shared.runs.as_ref().is_some_and(|runs| runs.offers()) {
+                    hello.features.push(wire::FEATURE_HOUSEHOLD_RUN.to_owned());
+                }
                 hello
             })
             .and_then(|hello| encode(&hello)),
@@ -1065,7 +1108,24 @@ fn respond<R: Read + http::Lengthen>(
                 .and_then(|exchange| encode(&exchange.response)),
             None => return Some(signed(404, br#"{"error":"not_found"}"#.to_vec())),
         },
+        ("POST", wire::RUN_PATH) => {
+            return Some(match &shared.runs {
+                Some(runs) => answer_run(runs, &sidecar, claim.device, &body, signed),
+                // As a Mac from before runs answers.
+                None => signed(404, br#"{"error":"not_found"}"#.to_vec()),
+            });
+        }
+        (_, wire::RUN_PATH) if shared.runs.is_some() => {
+            return Some(signed(405, br#"{"error":"method"}"#.to_vec()))
+        }
         ("POST", wire::HOUSEHOLD_PATH) if shared.household => {
+            // The caller's word that it is there counts from now, and not from
+            // when the exchange before this one is done.
+            if let Some(runs) = &shared.runs {
+                if let Ok(NearWord { near: Some(near) }) = wire::decode(&body) {
+                    runs.heard(&near);
+                }
+            }
             let me = household::Me {
                 name: hub::own_name(&sidecar, shared.library.as_deref())
                     .unwrap_or_else(|| household::model_word(&own_kind()).to_owned()),
@@ -1213,6 +1273,56 @@ fn who_is_first<R: Read>(
     }
 }
 
+/// What a household request says of its sender being there
+/// ([`wire::HouseholdRequest::near`]); the exchange reads the rest.
+#[derive(serde::Deserialize)]
+struct NearWord {
+    #[serde(default)]
+    near: Option<serde_json::Value>,
+}
+
+/// Answers an ask about agent work here ([`wire::RunRequest`]) from linked
+/// device `device`, which proved the request. It waits for no exchange: a start
+/// is good for two minutes only.
+fn answer_run(
+    runs: &Arc<Runs>,
+    sidecar: &Sidecar,
+    device: &str,
+    body: &[u8],
+    signed: impl FnOnce(u16, Vec<u8>) -> Reply,
+) -> Reply {
+    let request = match wire::decode::<RunRequest>(body) {
+        Ok(request) if request.validate().is_ok() => request,
+        _ => return signed(400, br#"{"error":"refused"}"#.to_vec()),
+    };
+    // Whose link it is, as its first household exchange bound it.
+    let from = match sidecar.household_members() {
+        Ok(members) => members
+            .get(device)
+            .and_then(|member| hushall::DeviceId::new(member.as_str()).ok()),
+        Err(_) => return plain(500, "state"),
+    };
+    let Some(from) = from else {
+        return signed(409, br#"{"error":"member"}"#.to_vec());
+    };
+    match runs.answer(&from, &request) {
+        Ok(Answered::Ran(ran)) => {
+            let response = serde_json::to_value(ran).map(|ran| RunResponse {
+                wire: wire::WIRE_VERSION,
+                ran,
+            });
+            match response.ok().and_then(|ran| wire::encode(&ran).ok()) {
+                Some(body) => signed(200, body),
+                None => plain(500, "state"),
+            }
+        }
+        // With no reason: nothing sure can be said.
+        Ok(Answered::Silent) => signed(409, br#"{"error":"run"}"#.to_vec()),
+        Ok(Answered::Busy) => signed(503, br#"{"error":"busy"}"#.to_vec()),
+        Err(_) => plain(500, "state"),
+    }
+}
+
 /// This computer's kind, as the household records it.
 fn own_kind() -> String {
     crate::identity::DeviceKind::this_computer()
@@ -1265,6 +1375,8 @@ fn session(shared: &Shared) -> Result<Vec<u8>, HubError> {
 
 #[cfg(test)]
 mod tests {
+    mod runs;
+
     use super::*;
     use crate::client::{self, Introduction, PairingLink, SyncError};
     use crate::test_support::{add, set, store_with_profile, visits};
@@ -1803,7 +1915,7 @@ mod tests {
         stranger_served.join().unwrap();
     }
 
-    /// `signed_request` with a head signature under `head_secret`.
+    /// A sync with a head signature under `head_secret`.
     fn head_signed_request(
         link: &PairingLink,
         secret: &[u8],
@@ -1812,7 +1924,19 @@ mod tests {
         nonce: &str,
         body: &[u8],
     ) -> Vec<u8> {
-        let path = "/v1/sync";
+        head_signed_to("/v1/sync", link, secret, head_secret, ts, nonce, body)
+    }
+
+    /// `signed_request` with a head signature under `head_secret`.
+    fn head_signed_to(
+        path: &str,
+        link: &PairingLink,
+        secret: &[u8],
+        head_secret: &[u8],
+        ts: i64,
+        nonce: &str,
+        body: &[u8],
+    ) -> Vec<u8> {
         let head = auth::sign_head(head_secret, "POST", path, ts, nonce, body.len() as u64);
         let mut out = signed_request(link, secret, path, ts, nonce, body, None);
         let at = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();

@@ -1624,6 +1624,85 @@ fn a_runner_has_only_so_many_places() {
 /// my-mini's clock ran a year ahead for a day. Its person clears that; no
 /// other asker's rows change.
 #[test]
+fn old_rows_go_without_an_ask() {
+    let mut mini = Mini::new();
+    let first = begun(mini.starts("r0", 1));
+    mini.ends("r0", 1, RunState::Done, Some(0));
+    drop(first);
+    mini.air(air_stops("r1", 1));
+    let _runs = begun(mini.starts("r2", 1));
+    let forget = |mini: &mut Mini, wall| {
+        mini.clock.set_wall(NOW + wall);
+        mini.with(|ledger, _, here| forget_old(ledger, here.clock))
+            .unwrap();
+        mini.ledger.rows.len()
+    };
+    // By the rule of an ask; what still runs stays, however old.
+    for (wall, left) in [(DAY_MS, 3), (DAY_MS + 1, 2), (KEEP_MS, 2), (2 * KEEP_MS, 1)] {
+        assert_eq!(forget(&mut mini, wall), left, "after {wall} ms");
+    }
+    assert_eq!(mini.state(AIR, "r2", 1), Some(RunState::Running));
+}
+
+#[test]
+fn a_word_to_all_stops_every_hold() {
+    let mut mini = Mini::new();
+    let Started { mut hold, .. } = begun(mini.starts("r1", 1));
+    let run = RunId::new("r1").unwrap();
+    let told = |mini: &Mini, asker, attempt| mini.desk.told_to_stop(&id(asker), &run, attempt);
+    assert!(!told(&mini, AIR, 1), "not yet");
+    mini.desk.stop_all();
+    assert_eq!(mini.check(&mut hold), Err(Stop::Cancelled));
+    let others = (told(&mini, AIR, 2), told(&mini, PHONE, 1));
+    assert_eq!((told(&mini, AIR, 1), others), (true, (false, false)));
+    mini.ends("r1", 1, RunState::Stopped(Stop::Cancelled), Some(0));
+    drop(hold);
+    assert!(!told(&mini, AIR, 1), "it runs no more");
+}
+
+/// The leases and the word to stop need no household.
+#[test]
+fn a_hold_ends_in_time_though_the_household_cannot_be_read() {
+    type Happens = fn(&mut Mini);
+    let cases: [(&str, Happens, Result<(), Stop>); 5] = [
+        ("nothing", |_| (), Ok(())),
+        (
+            "nobody heard",
+            |mini| mini.clock.pass(ALONE_AFTER),
+            Err(Stop::Alone),
+        ),
+        (
+            "slept",
+            |mini| mini.clock.sleep(ALONE_AFTER),
+            Err(Stop::Slept),
+        ),
+        (
+            "told to stop",
+            |mini| mini.desk.stop_all(),
+            Err(Stop::Cancelled),
+        ),
+        (
+            "a grant withdrawn that nobody can read",
+            |mini| mini.household = mini_with(&[no_grant()]),
+            Ok(()),
+        ),
+    ];
+    for (name, happens, expected) in cases {
+        let (mut mini, mut hold) = running(s(1_200));
+        happens(&mut mini);
+        assert_eq!(hold.check_unread(&mini.clock), expected, "{name}");
+        if expected.is_err() {
+            assert_eq!(mini.check(&mut hold), expected, "{name}: for good");
+        }
+    }
+    let (mini, hold) = running(s(100));
+    let mut end = hold.end();
+    assert!(end.still_mine(&mini.clock));
+    mini.clock.pass(s(100));
+    assert!(!end.still_mine(&mini.clock));
+}
+
+#[test]
 fn the_runners_person_frees_an_askers_cap() {
     let cap = RunState::Refused(RunRefused::CapReached);
     let busy = RunState::Refused(RunRefused::Busy);

@@ -145,6 +145,7 @@ mod sync_household;
 mod sync_key_sets;
 mod sync_library;
 mod sync_rooms;
+mod sync_runs;
 mod sync_settings;
 mod system_time;
 mod tab_previews;

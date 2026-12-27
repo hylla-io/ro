@@ -322,8 +322,8 @@ impl Change {
 }
 
 /// Where a runner keeps its rows. The transaction is the ledger's own, and
-/// [`Ledger::commit`] is all of it: [`take`], [`end`], [`settle`], [`clear`] and
-/// [`restarted`] each read the rows once and commit once at most. An
+/// [`Ledger::commit`] is all of it: [`take`], [`end`], [`settle`], [`clear`],
+/// [`forget_old`] and [`restarted`] each read the rows once and commit once at most. An
 /// application calls them one at a time, with the one [`Desk`] of its program,
 /// and wraps none in a transaction of its own: what it rolled back afterwards
 /// the desk would not know of. Nothing else writes the rows meanwhile, so two
@@ -368,6 +368,14 @@ impl Draft {
     fn forget(&mut self, go: impl Fn(&Row) -> bool) {
         let gone = self.rows.extract_if(.., |row| go(row));
         self.changes.extend(gone.map(Change::Forget));
+    }
+
+    /// Forgets the rows that are over and too old to matter.
+    fn forget_old(&mut self, now_ms: u64) {
+        self.forget(|row| {
+            let keep = if row.reserved == 0 { DAY_MS } else { KEEP_MS };
+            row.state.is_over() && row.at_ms.saturating_add(keep) < now_ms
+        });
     }
 
     /// Keeps `row`, one more of its asker, when there is a place for it: the
@@ -598,6 +606,24 @@ impl Desk {
             .filter(|held| held.asker == *asker && held.run == *run && held.attempt <= attempt)
             .filter_map(|held| held.stop.upgrade())
             .for_each(|stop| stop.store(true, Ordering::Release));
+    }
+
+    /// Tells every attempt that runs here to stop. It waits for no hold, so a
+    /// step that hangs keeps no other from hearing it. An application cuts the
+    /// steps after it.
+    pub fn stop_all(&self) {
+        for stop in self.held.iter().filter_map(|held| held.stop.upgrade()) {
+            stop.store(true, Ordering::Release);
+        }
+    }
+
+    /// Whether that attempt runs here and was told to stop. It waits for no hold.
+    pub fn told_to_stop(&self, asker: &DeviceId, run: &RunId, attempt: u32) -> bool {
+        self.held
+            .iter()
+            .filter(|held| held.at() == (asker, run, attempt))
+            .filter_map(|held| held.stop.upgrade())
+            .any(|stop| stop.load(Ordering::Acquire))
     }
 
     /// The tokens of `run` up to `attempt` are good no more.
@@ -1060,10 +1086,7 @@ pub fn take<L: Ledger>(
     }
     let mut draft = Draft::of(ledger)?;
     draft.settle(desk);
-    draft.forget(|row| {
-        let keep = if row.reserved == 0 { DAY_MS } else { KEEP_MS };
-        row.state.is_over() && row.at_ms.saturating_add(keep) < now.wall_ms
-    });
+    draft.forget_old(now.wall_ms);
     let decision = asking.decide(desk, here, &now, &draft.rows);
     let room = match &decision {
         Decision::Note(_, row) | Decision::Take(_, row) => draft.add(row),
@@ -1167,6 +1190,15 @@ pub fn restarted<L: Ledger>(ledger: &mut L) -> Result<(), L::Error> {
     draft.commit(ledger)
 }
 
+/// Forgets the rows too old to matter, as every ask does. Call it when the
+/// program starts and now and then, so that they also go when nobody asks any
+/// more.
+pub fn forget_old<L: Ledger>(ledger: &mut L, clock: &dyn Clock) -> Result<(), L::Error> {
+    let mut draft = Draft::of(ledger)?;
+    draft.forget_old(clock.wall_ms());
+    draft.commit(ledger)
+}
+
 /// The runner's person lets `asker` start afresh: what it spent and started
 /// here counts toward its caps no more, though a clock since set back dated
 /// it ahead, and its rows make room for others. What still runs is told to
@@ -1256,7 +1288,36 @@ impl Hold {
         self.stopped.map_or(Ok(()), Err)
     }
 
+    /// [`Hold::check`] while the runner cannot read its copy of the household:
+    /// the word to stop and both leases count all the same. That it says nothing
+    /// against a step allows none.
+    pub fn check_unread(&mut self, clock: &dyn Clock) -> Result<(), Stop> {
+        if self.stopped.is_none() {
+            self.stopped = self.why_over(clock);
+        }
+        self.stopped.map_or(Ok(()), Err)
+    }
+
+    /// Its end, for a look at the clock that cannot wait for a step that has the
+    /// hold. Nothing renews it.
+    pub fn end(&self) -> Lease {
+        self.end.clone()
+    }
+
     fn why_stop(&mut self, clock: &dyn Clock, household: &Household) -> Option<Stop> {
+        self.why_over(clock).or_else(|| {
+            if !household.granted(&self.me, &self.asker) {
+                Some(Stop::NotAllowed)
+            } else if !household.sends_for(&self.thing, &self.asker, &self.me) {
+                Some(Stop::NotSent)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Why it stops whatever the household says.
+    fn why_over(&mut self, clock: &dyn Clock) -> Option<Stop> {
         let ended = |lease: &mut Lease| match lease.check(clock) {
             LeaseState::Held { .. } => None,
             LeaseState::Ended(ended) => Some(ended),
@@ -1269,10 +1330,6 @@ impl Hold {
             (Some(Ended::Expired), _) => Some(Stop::Alone),
             // Sleep on the way counts, but is not why the time is out.
             (None, Some(_)) => Some(Stop::OutOfTime),
-            (None, None) if !household.granted(&self.me, &self.asker) => Some(Stop::NotAllowed),
-            (None, None) if !household.sends_for(&self.thing, &self.asker, &self.me) => {
-                Some(Stop::NotSent)
-            }
             (None, None) => None,
         }
     }

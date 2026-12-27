@@ -185,6 +185,12 @@ pub enum Stop {
     NotSent,
     /// The program on its computer ended while it ran, or lost it.
     Restarted,
+    /// Its computer does no agent work any more: its person turned that off, or
+    /// it has no model left. The application says so ([`crate::remote::Hold::stop`]).
+    Off,
+    /// The keys it ran with do not count for its thing any more: the key set
+    /// ended, or another was chosen. The application says so.
+    KeysEnded,
 }
 
 /// Where an attempt is.
@@ -359,6 +365,12 @@ mod tests {
             (
                 RunState::Stopped(Stop::OutOfTime),
                 r#"{"stopped":"out_of_time"}"#,
+                true,
+            ),
+            (RunState::Stopped(Stop::Off), r#"{"stopped":"off"}"#, true),
+            (
+                RunState::Stopped(Stop::KeysEnded),
+                r#"{"stopped":"keys_ended"}"#,
                 true,
             ),
             (

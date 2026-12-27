@@ -40,7 +40,7 @@ use std::time::Duration;
 use hushall::introduce::{self, Introduction, Pair};
 use hushall::{
     Clock, Corrected, DeviceField, DeviceId, ExchangeError, Household, Key, Label, Member, Peer,
-    PublicKey, Record, Seen, Signer, Store, Thing, Trust, Why,
+    PublicKey, Record, Seen, Signer, Stamp, Store, Thing, Trust, Why,
 };
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
@@ -62,6 +62,7 @@ pub use hushall;
 
 pub mod agent_work;
 pub mod key_sets;
+pub mod runs;
 #[cfg(test)]
 mod test_book;
 #[cfg(test)]
@@ -1225,6 +1226,19 @@ struct Prepared {
     leaves: bool,
 }
 
+/// `key` = `value` as this device's own message, a record used once and never
+/// kept: signed now, stamped by `clock`, its clock as the others corrected it
+/// ([`Corrected`]). None while it knows no group.
+fn sign_message(trust: &Trust, clock: &dyn Clock, key: Key, value: Value) -> Option<Record> {
+    let (root, signer) = (trust.root.as_ref()?, trust.signer.as_ref()?);
+    let at = Stamp {
+        wall_ms: clock.wall_ms(),
+        n: 0,
+        by: signer.id().clone(),
+    };
+    Some(signer.sign(trust.label, root.id(), key, value, at))
+}
+
 fn prepare(
     sidecar: &Sidecar,
     me: &Me,
@@ -1281,6 +1295,18 @@ fn prepare(
         .collect();
     if !introduced.is_empty() {
         fields.insert("introduced".into(), json!(introduced));
+    }
+    // Its own word that it is there, new each round: once it knows the group,
+    // and which member this link leads to.
+    if kept.member.is_some() {
+        let near = Key::Near {
+            from: own.clone(),
+            to: peer.clone(),
+        };
+        let trust = member.household().trust();
+        if let Some(near) = sign_message(trust, &corrected, near, json!(true)) {
+            fields.insert("near".into(), json!(near));
+        }
     }
     let nonce = crate::auth::new_id().map_err(SidecarError::from)?;
     fields.insert("nonce".into(), json!(nonce));

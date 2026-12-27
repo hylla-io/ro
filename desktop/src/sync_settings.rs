@@ -26,7 +26,18 @@ static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 pub(crate) fn start(app: tauri::AppHandle, store: ro_sync::SharedStore, data_dir: &Path) {
     let _ = DATA_DIR.set(data_dir.to_path_buf());
     let library = sync_library::ShellLibrary::install(app);
-    ro_sync::server::start_with_library(store, data_dir, Some(library));
+    let dir = data_dir.to_path_buf();
+    // Not on the caller's thread, since the file may be busy for a while.
+    let spawned = std::thread::Builder::new()
+        .name("ro-runs-open".into())
+        .spawn(move || {
+            // Before the listener, so an ask never finds them half open.
+            let runs = sync_runs::open(&dir);
+            ro_sync::server::start_with_runs(store, &dir, Some(library), runs);
+        });
+    if spawned.is_err() {
+        eprintln!("sync: the listener could not start");
+    }
     sync_household::start();
 }
 

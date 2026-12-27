@@ -174,6 +174,9 @@ fn exchange_now(looked: &mut Option<std::time::Instant>) {
     }
     sync_key_sets::tend(&sidecar, &me(&sidecar));
     let clock = hushall::SystemClock::new();
+    // This build offers none, so this writes nothing.
+    let offers = sync_runs::offers();
+    let _ = household::agent_work::publish_runs(&sidecar, &me(&sidecar), offers, &clock);
     let _ = household::tend_own(&sidecar, &me_listening(&sidecar), &clock);
     let _ = household::exchange_all(&sidecar, &me(&sidecar), &clock);
     // Kept at each round, so a restart does not begin the day anew.
@@ -850,6 +853,7 @@ pub(crate) fn remove(sidecar: &Sidecar, id: &str) -> SyncRemoveOutcome {
 /// ([`household::leave`]). True when the leave was written; it goes to the
 /// first computer at once.
 pub(crate) fn leave(sidecar: &Sidecar) -> bool {
+    sync_runs::stop_all();
     let done =
         household::leave(sidecar, &me(sidecar), &hushall::SystemClock::new()).unwrap_or(false);
     nudge();
@@ -873,13 +877,15 @@ pub(crate) fn stop_here(sidecar: &Sidecar, id: &str) -> bool {
 /// linked here must link again. A computer that followed another's rooms
 /// keeps what it last read as its own.
 pub(crate) fn start_over(sidecar: &Sidecar) -> bool {
-    let done = household::first::start_over(
-        sidecar,
-        &me(sidecar),
-        sync_first::keeper(),
-        &hushall::SystemClock::new(),
-    )
-    .is_ok();
+    start_over_by(sidecar, sync_first::keeper())
+}
+
+/// [`start_over`], with the new code kept by `keeper`.
+fn start_over_by(sidecar: &Sidecar, keeper: Option<&dyn household::first::CodeKeeper>) -> bool {
+    sync_runs::stop_all();
+    let done =
+        household::first::start_over(sidecar, &me(sidecar), keeper, &hushall::SystemClock::new())
+            .is_ok();
     if done {
         crate::sync_rooms::stop_following();
     }
@@ -1245,6 +1251,41 @@ mod tests {
         assert_eq!(keeper, Some(ShownName::claimed("Desk")));
         // On my-air, the first computer's row calls itself, marked first.
         assert!(from_air.contains(&(Some(ShownName::claimed("my-mac")), true)));
+    }
+
+    /// What this computer does for others stops before the group goes, so also
+    /// when that then fails.
+    #[test]
+    fn start_over_and_leaving_stop_the_work_for_others_first() {
+        use household::first::{CodeKeeper, NotKept};
+
+        /// Refuses the new group's code, the first step of Start over.
+        #[derive(Default)]
+        struct Refuses(std::sync::atomic::AtomicUsize);
+        impl CodeKeeper for Refuses {
+            fn keep(&self, _: &str, _: &str) -> Result<(), NotKept> {
+                let stops = sync_runs::tests::stops();
+                self.0.store(stops, std::sync::atomic::Ordering::Relaxed);
+                Err(NotKept)
+            }
+            fn read(&self, _: &str) -> Result<Option<ro_sync::Zeroizing<String>>, NotKept> {
+                Err(NotKept)
+            }
+            fn forget(&self, _: &str) -> Result<(), NotKept> {
+                Err(NotKept)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        assert_eq!(sync_runs::tests::stops(), 0);
+        let refuses = Refuses::default();
+        assert!(!start_over_by(&sidecar, Some(&refuses)));
+        let before = refuses.0.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(before, 1, "stopped before the first step");
+        // In no group, there is none to leave.
+        assert!(!leave(&sidecar));
+        assert_eq!(sync_runs::tests::stops(), 2);
     }
 
     /// On the first computer of a group a request to join answers which

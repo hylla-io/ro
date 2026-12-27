@@ -227,6 +227,46 @@ const INTRODUCTION_SCHEMA: &str = "
 /// The tables [`INTRODUCTION_SCHEMA`] makes.
 const INTRODUCTION_TABLES: [&str; 2] = ["introductions", "pair_secrets"];
 
+/// The tables of agent work for another computer (`crate::household::runs`),
+/// added to version 4 files as they are, as the household tables were. None
+/// holds the text of a request.
+///
+/// - `runs_taken`: what this computer keeps of each attempt others asked it
+///   for ([`hushall::remote::Row`], as JSON).
+/// - `run_caps`: what each of them may spend here in a day, in millionths of a
+///   US dollar, where this computer's person chose it.
+/// - `runs_asked`: each attempt this computer asked another for: the signed
+///   start (none when the attempt was over before one was signed), what the
+///   other last said, whether that ends it, whether its person stopped it, and
+///   when it was asked, in Unix milliseconds. A number is there once, so no
+///   second start is ever signed for it.
+const RUNS_SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS runs_taken (
+        asker TEXT NOT NULL,
+        run TEXT NOT NULL,
+        attempt INTEGER NOT NULL,
+        row TEXT NOT NULL,
+        PRIMARY KEY (asker, run, attempt)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS run_caps (
+        asker TEXT PRIMARY KEY,
+        micro_usd_per_day INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS runs_asked (
+        run TEXT NOT NULL,
+        attempt INTEGER NOT NULL,
+        runner TEXT NOT NULL,
+        start TEXT,
+        said TEXT,
+        over INTEGER NOT NULL DEFAULT 0,
+        stopping INTEGER NOT NULL DEFAULT 0,
+        asked_at INTEGER NOT NULL,
+        PRIMARY KEY (run, attempt)
+    ) STRICT;
+";
+/// The tables [`RUNS_SCHEMA`] makes.
+const RUNS_TABLES: [&str; 3] = ["runs_taken", "run_caps", "runs_asked"];
+
 /// Bytes of what a joined computer was last known to keep
 /// ([`Sidecar::keep_household_peer`]): as much as one may say of itself.
 pub const MAX_HOUSEHOLD_PEER_BYTES: usize = hushall::MAX_PEER_BYTES;
@@ -497,6 +537,11 @@ impl Sidecar {
         Self::init(Connection::open_in_memory()?, Arc::default())
     }
 
+    /// The connection, for the tables another module of this crate keeps.
+    pub(crate) fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
     /// The household gate of this file: held alone while Start over runs,
     /// shared while a household request is answered or made.
     pub(crate) fn household_gate(&self) -> &RwLock<()> {
@@ -605,6 +650,16 @@ impl Sidecar {
         if usize::try_from(present).ok() != Some(INTRODUCTION_TABLES.len()) {
             let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
             transaction.execute_batch(INTRODUCTION_SCHEMA)?;
+            transaction.commit()?;
+        }
+        let present: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (?1, ?2, ?3)",
+            RUNS_TABLES,
+            |row| row.get(0),
+        )?;
+        if usize::try_from(present).ok() != Some(RUNS_TABLES.len()) {
+            let transaction = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            transaction.execute_batch(RUNS_SCHEMA)?;
             transaction.commit()?;
         }
         drop_old_household(&conn)?;
@@ -2481,7 +2536,7 @@ impl Sidecar {
 
 /// Creates the file owner-only before SQLite opens it, and narrows an
 /// existing one.
-fn create_private(path: &Path) -> std::io::Result<()> {
+pub(crate) fn create_private(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -3334,6 +3389,27 @@ mod tests {
         assert_eq!(sidecar.rows("introductions"), 0);
         assert_eq!(sidecar.rows("pair_secrets"), 0);
         assert!(sidecar.forget_pair_secret("phone").is_ok_and(|gone| !gone));
+    }
+
+    #[test]
+    fn a_file_from_before_gets_the_run_tables_and_keeps_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let member = {
+            let sidecar = Sidecar::open(dir.path()).unwrap();
+            // As the build before runs left it.
+            sidecar.run_sql("DROP TABLE runs_taken; DROP TABLE run_caps; DROP TABLE runs_asked;");
+            sidecar.member_id().unwrap()
+        };
+        let sidecar = Sidecar::open(dir.path()).unwrap();
+        let version: i64 = sidecar
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION, "an older build still opens it");
+        for table in ["runs_taken", "run_caps", "runs_asked"] {
+            assert_eq!(sidecar.rows(table), 0, "{table}");
+        }
+        assert_eq!(sidecar.member_id().unwrap(), member);
     }
 
     /// A file a build from before ids were keys wrote holds the old

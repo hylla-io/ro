@@ -8,7 +8,9 @@
 //! why not the others" as plain data, from hushåll's [`choose`] over what this
 //! computer has heard of each computer. Nothing runs on another computer yet:
 //! agent work still runs on the computer it starts on, and the person is told
-//! so where it matters.
+//! so where it matters. The layer that will carry it is [`super::runs`]; a
+//! computer that takes others' work says so by the ability [`RUNS`], which
+//! [`run_needs`] asks for.
 //!
 //! Where this computer's work goes is its own say: only a choice this
 //! computer made, or the first computer made, counts for it. Another
@@ -19,15 +21,15 @@
 //! that sends work in general: when the first computer's choice counts, this
 //! computer's person takes it first ([`Overview::suggestion`]).
 //!
-//! What piece 8 (running work on another computer) must still hold on
-//! receipt: the runner checks its own grant from its own copy, never the
-//! asker's word, and caps what one asker may spend of its keys.
+//! The computer that takes work checks its own grant from its own copy, never
+//! the asker's word, and caps what one asker may spend of its keys
+//! ([`super::runs::Runs`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use hushall::{
-    choose, Ask, Assignment, Clock, Corrected, DeviceId, Fallback, Household, Key, Live, Liveness,
-    Member, NoRunner, Store, Thing, Unavailable,
+    choose, Ask, Assignment, Clock, Corrected, DeviceField, DeviceId, Fallback, Household, Key,
+    Live, Liveness, Member, NoRunner, Store, Thing, Unavailable,
 };
 use serde_json::{json, Value};
 
@@ -39,6 +41,9 @@ use crate::wire::RoomRunsOn;
 
 /// The kind of the thing "a room's agent work"; its id is the room's id.
 pub const ROOM_WORK: &str = "room.agent";
+/// The ability a computer names while it takes agent work of the group's other
+/// devices ([`super::runs`]), by the first form of its messages.
+pub const RUNS: &str = "runs-1";
 /// A computer heard from this recently reads as awake.
 pub const AWAKE_SECS: i64 = 3 * 60;
 /// Computers a fallback order names at most.
@@ -507,6 +512,46 @@ pub fn set_usual(
             return Err(EditError::NotAComputer);
         }
         Ok(vec![(Key::Usual, json!(order))])
+    })
+}
+
+/// What computer `asker`'s agent work for room `space` needs of another computer
+/// that shall do it: what it needs anyway ([`key_sets::needs`]), and that it
+/// takes others' work ([`RUNS`]). [`Overview::room`] does not ask for that yet,
+/// since no computer says it: Settings would call every one of them lacking.
+pub fn run_needs(household: &Household, space: &str, asker: &DeviceId) -> BTreeSet<String> {
+    let mut needs = key_sets::needs(household, space, asker);
+    needs.insert(RUNS.to_owned());
+    needs
+}
+
+/// Says in this computer's own record whether it takes others' work
+/// (`offers`), where the record says otherwise. Its other abilities stay.
+/// Nothing is written while it is the only computer.
+pub fn publish_runs(
+    sidecar: &Sidecar,
+    me: &Me,
+    offers: bool,
+    clock: &dyn Clock,
+) -> Result<(), EditError> {
+    edit_with(sidecar, me, clock, |household, own, _| {
+        let said = household
+            .device(own)
+            .map(|device| device.abilities)
+            .unwrap_or_default();
+        if said.contains(RUNS) == offers {
+            return Ok(Vec::new());
+        }
+        let mut next = said;
+        if offers {
+            next.insert(RUNS.to_owned());
+        } else {
+            next.remove(RUNS);
+        }
+        Ok(vec![(
+            Key::Device(own.clone(), DeviceField::Abilities),
+            json!(next),
+        )])
     })
 }
 

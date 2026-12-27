@@ -1822,9 +1822,36 @@ an introduction), and a 401 comes before any state is touched.
   runner checks its own grant to the asker from its own copy, never from the request;
   it checks the asker stands; and it holds a spend cap per asker (work, time and money)
   that its own person sets. Nothing in this piece runs work on another computer yet.
-- *Running work on another computer (core only; not in the app yet).* The rules are in
-  `crates/hushall/src/remote.rs`, and only the household bench uses them. The app has no
-  route for them, and sends and takes no such message.
+- *Running work on another computer (the layer below is there; no work runs yet).* The rules are in
+  `crates/hushall/src/remote.rs`; `crates/ro-sync/src/household/runs` carries them. The Mac app has
+  the route (`POST /v1/run`) and refuses every start as turned off: this build does no work for
+  others. It tells no computer that it takes any (neither `household-run` in its hello nor `runs-1`
+  among its abilities), and nothing in it asks another computer for work.
+  - *The route.* Only a linked device gets an answer, and only as the member its link was bound to
+    by its first household exchange. A body is 24 KiB at most, and one past 16 KiB is read only for a
+    head that proves its device (or, without a head signature, from the address that device was last
+    heard at, as on the other routes). An ask that gets no answer is told so with no reason (409).
+  - *What a computer keeps.* Three tables in `sync.sqlite`: `runs_taken` (what it knows of each
+    attempt others asked it for), `run_caps` (what each may spend here in a day; three dollars unless
+    its person chose otherwise) and `runs_asked` (each attempt it asked for itself, with the signed
+    start). The text of a request is in none of them, and in no log or error. Its hash is there. A
+    start names the room by its id. Start over and leaving keep these rows. A finished row of
+    `runs_taken` goes after a week, or after a day when nothing started, though nobody asks any more:
+    the program looks when it starts and once an hour. The rows of `runs_asked` are looked at when
+    the asking side opens and at each new request: a run goes a week after it was asked for once it is
+    known to be over, and after 30 days in any case. All of that is by the computer's own clock. A row
+    of `run_caps` (a device's id and a sum) stays, so no device gets back the usual limit only because
+    time passed.
+  - *The text in memory.* The asking side holds a request's text while another attempt may need it. It
+    lets it go when the run is done, when its person stopped it, when the run is forgotten, and with
+    the program. A run that failed keeps it until then, so that it can be tried again.
+  - *A word each minute.* Each household exchange of a computer carries its own signed word that it is
+    there (`near`), new each time, once it knows the group. The first computer takes it in as it
+    arrives, before the exchange itself. No word goes back, and nobody keeps one.
+  - *Who is asked.* An asker sends work only to the first computer, over its own link, after one
+    exchange, and only when its own choice for the room names that computer. The text goes with the
+    signed start alone, and each time only while that choice still stands. A room with a key set of
+    its own is not sent.
   - *Three signed messages.* The asker writes `ask/…` to prepare, start, stop or read an
     attempt; the runner writes `ran/…` to give a token or to say where the attempt is; and
     `near/…` says only that a device is there. Each has one writer, so the first computer can
@@ -1846,12 +1873,14 @@ an introduction), and a 401 comes before any state is touched.
     (`Clock::continuous`); the bench's node has it for macOS (`CLOCK_MONOTONIC_RAW`), Linux
     (`CLOCK_BOOTTIME`) and Windows (`GetTickCount64`, which Microsoft names for time that includes
     sleep). None of them was tested here through a real sleep. A computer with no such clock
-    takes no work and says so (`no_clock`). The app has none yet, so it would refuse too. Each look
+    takes no work and says so (`no_clock`). The Mac app reads `CLOCK_MONOTONIC_RAW`, and only when
+    the system says that it is no virtual machine; on any other system the app has no such clock. Each look
     at the clocks can count up to a millisecond too much, on Windows up to 16: a run then ends a
     little early, never late.
   - *Who may not run others' work for now:* a virtual machine, since its host can stop all its
     clocks, and a Windows computer, until its clock was tested through a real sleep. The core cannot
-    tell either; the app must refuse to be a runner there.
+    tell either. The app asks the Mac (`kern.hv_vmm_present`) and has no clock for runs unless the
+    answer is no; a host that lies about that is not found out. On Windows it has none.
   - *What the runner checks,* in this order, from its own copy: the signature and the group;
     that the link belongs to the signer; that the ask names this computer; that both devices
     stand; that the stamp is at most two minutes ahead of its time; the protocol, the text's
@@ -1938,39 +1967,114 @@ an introduction), and a 401 comes before any state is touched.
     - *A commit that failed, and then the program stops.* The end of a run is remembered in memory
       only. If the program stops before a later commit succeeds, the run is noted as a restart, with
       all the money set aside as its cost, though it may have finished.
-  - *Rules for the app, before it runs any such work.* The core cannot check these.
+    - *Phones do not keep a run going yet.* A phone exchanges with the household about once an hour,
+      so it sends no such word. Only other computers do.
+    - *A slow round.* A computer exchanges with each one it joined in turn, so a round can take longer
+      than a minute. A run ends as "alone" after about two missed ones.
+    - *Rows of a later build.* A build that finds a kept run with a word it does not know takes no work
+      and asks for none, rather than guess.
+    - *A copy that cannot be read.* A run takes no step while its computer cannot read the household.
+      That alone does not stop it, but its time, a word to stop that came before, and agent work turned
+      off still do. A grant withdrawn meanwhile is seen only once the copy reads again, and no near word
+      counts until then, so the run ends as "alone" within three minutes of the last one.
+    - *An act that hangs.* While an act does not come back, nobody can look at that run's hold. Nothing
+      else waits for it: other runs are still looked at and stopped, asks and near words are answered,
+      and Start over and leaving go on. The application is told every five seconds to cut the run once
+      somebody stopped it or its longest time is over. It is not told so at three minutes alone, nor
+      when a grant, the keys or agent work ended: those are seen only when the act comes back. Words of
+      other devices wait in memory meanwhile, one for each device. They are taken in when the act comes
+      back, if the household can be read then, and count from when they came. But an act that takes
+      longer than the time alone had left ends its run as "alone", whatever words came. An act has to
+      hand its work over and come back at once.
+    - *A wall clock that is wrong when the program starts.* Finished rows go by the wall clock, when the
+      program starts and once an hour. If that clock is days ahead then, they go too early, and with
+      them what their askers spent. Once the clock is right again, each asker has its whole daily limit
+      back. The loss is one day's limit for each asker and each such error of the clock.
+  - *Rules for the app, before it runs any such work.* The core cannot check these. Rules 1 to 4 and 7
+    to 9 are held in `crates/ro-sync/src/household/runs`, each by the tests named with it. Rules 5, 6 and
+    10 are open in part.
     1. *The clock.* The app gives the runner a continuous clock of its own, never `SystemClock`. The
        desk, the holds and the ledger use the computer's own clock, not the corrected one.
+       *Held:* `RunnerClock`, one for the program (`a_computer_without_the_clock_says_no_clock`,
+       `the_macs_continuous_clock_goes_on`).
     2. *The start.* Work begins only after `take` returned a start, which means that its commit
        succeeded. The app wraps no call of the core in a transaction of its own. If anything fails
        after that, it calls `end` and lets go of the hold. A run spends by what the runner set aside
        for it (`row.reserved`), never by what the asker allowed (`start.limits`), which may be more.
+       *Held:* `a_start_reaches_the_host_only_after_its_row_is_on_disk`,
+       `a_failed_commit_starts_nothing`, `work_spends_by_what_was_set_aside`,
+       `a_commit_inside_another_transaction_is_refused`.
     3. *The end.* First the last step, then `end`, which commits, and only then does the app let go of
        the hold. When the commit failed the core remembers the end. A hold let go before `end` is noted
        as a restart, with all the money set aside as its cost. A panic also lets go of the hold, and
        the row then says that the run is over: so child processes and open calls must stop first.
+       *Held:* a `RunGuard` ends in this order (`an_end_that_was_not_kept_is_kept_at_the_next_tick`,
+       `a_dropped_guard_reads_as_restarted_at_full_cost`). That a panic stops them first is still the
+       application's to do.
     4. *One desk, one program.* A program makes one `Desk` when it starts, and a new one only when no
        hold of the old one is left: a new desk does not know the holds given out before. Two programs
        over the same rows would each end what the other runs, and could both give away the last free
        place, so a real lock keeps a second one out. Every hold stops before the database is reset, put
        back from a copy, or replaced.
+       *Held:* the lock is on `runs.lock`, for as long as any hold is out
+       (`a_second_program_on_the_same_folder_gets_no_desk`, `after_a_restart_nothing_goes_on`). Start
+       over and leaving stop every run first (`start_over_stops_what_runs`, and in the app
+       `start_over_and_leaving_stop_the_work_for_others_first`).
     5. *Acts that others see.* Each goes through `Hold::act`. The app cancels its open calls when the
        computer wakes, and cuts a step short within a minute by a timer that notices sleep.
+       *Open in part:* `RunGuard::act` is the way, and a timer tells the application every five
+       seconds to cut a step that has to end, also while the household cannot be read
+       (`a_run_is_cut_in_time_though_the_copy_cannot_be_read`) and while another run's act hangs
+       (`a_tick_passes_an_act_that_hangs_until_its_run_is_out_of_time`). It says so again until the
+       run's guard is gone (`a_run_that_hangs_is_told_to_stop_until_its_guard_is_gone`). An act that
+       hangs holds up no other device and no Start over
+       (`a_stop_does_not_wait_for_an_act_of_another_run`,
+       `start_over_does_not_wait_for_an_act_that_hangs`,
+       `words_that_meet_an_act_that_hangs_use_up_no_connection`). The application that does so is not
+       there yet.
     6. *What else stops a run.* The hold looks at the grant and at the asker's choice before each step.
        It does not see that the room's key set ended, or that agent work was turned off on this
        computer. The app checks both before each step too, and stops the run by them.
+       *Open in part:* the guard and the timer check both
+       (`a_tick_stops_a_run_whose_key_set_ended_or_agent_was_turned_off`), and also stop a run whose
+       room was given other keys. The words are `off` and `keys_ended`. No screen shows them yet.
     7. *Contacts.* The app passes each one on once, at once. The time alone counts from when the word
        came, so one passed on late gives less, and one passed on again gives nothing. The app greets
        the other devices every round, and calls `tick` and `settle` every few seconds.
+       *Held* between computers: `one_near_word_renews_every_run_once`,
+       `a_near_word_waits_for_no_act_and_counts_from_when_it_came`,
+       `a_near_word_during_an_act_counts_once_the_act_is_back`,
+       `a_near_word_during_an_act_counts_only_if_its_device_still_belongs`,
+       `the_link_secret_alone_is_no_contact`,
+       `each_round_carries_a_fresh_near_word_to_the_first_computer`.
     8. *The asker.* Run ids are random and never used again: else an old signed "done" would count. The
        app saves a start before it sends it. It never signs a start for an attempt number that was
        already told as over. Only a signed word or the full wait allows another attempt.
+       *Held:* `a_start_is_on_disk_before_it_is_sent`, `a_number_told_over_is_never_signed_again`,
+       `only_a_signed_word_or_the_full_wait_allows_another`, `a_status_code_is_no_word`,
+       `after_a_restart_the_wait_begins_anew_and_nothing_is_sent_again`.
     9. *A runner that may be one.* No virtual machine and no Windows computer takes others' work for now.
+       *Held:* `only_a_computer_that_says_it_is_no_virtual_machine_may_run`,
+       `a_system_without_such_a_clock_has_none`.
     10. *Words for the person.* Each of these needs its own plain sentence: `not_known`, `no_clock`,
-        `out_of_time`, `spent` and `not_sent`. A clock that may be wrong is named on both sides.
+        `out_of_time`, `spent`, `not_sent`, `off` and `keys_ended`. A clock that may be wrong is named
+        on both sides. *Open:* no screen says any of them yet.
+  - *What the application that does the work must not get wrong.* None of it is there yet.
+    - *An act only hands work over.* A run whose own act hangs is cut when somebody stops it or at its
+      longest time, not at three minutes alone.
+    - *The call to stop* (`RunHost::stop`) works from the first moment. It may come before the call to
+      start, comes again every few seconds, and does no harm when repeated or when the run just ended.
+    - *Sync turned off* does not stop the runs of others at once: they go on until "alone". The app has
+      to call `Runs::stop_all` there too.
+    - *A start in between.* Between `stop_all` and the moment Start over or leaving has the household
+      alone, a new start can still be taken. The next look at it stops it, since its asker belongs no
+      more. That needs a test with the real application.
+    - *Again after done.* A run that is done has no text any more, so `Asks::again` says `TextGone`.
+      The screen needs a plain sentence for it.
   - *Decide before the app runs any such work.*
     - *Who owns the ledger's transaction:* decided. The ledger does, in one commit for each call.
-    - *Whether a virtual machine may be a runner:* not for now. The app needs a way to tell.
+    - *Whether a virtual machine may be a runner:* not for now. The app tells by what macOS says of
+      itself (`kern.hv_vmm_present`), and takes no answer as yes.
     - *Whether a Windows computer may be one:* not for now, and not before a test through a real sleep.
     - *Reads that are good only once:* open. Needed before any result text travels.
     - *New pair secrets after the first computer moves:* open. Needed before the second piece of this

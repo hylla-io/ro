@@ -1035,6 +1035,102 @@ fn a_rooms_agent_work_set_on_either_computer_reaches_the_other() {
     );
 }
 
+/// What Air sends in one round, body by body, with Studio's clock `ahead`
+/// seconds of Air's.
+fn sent(pair: &Pair, ahead: i64) -> Vec<HouseholdRequest> {
+    let kept = pair.air.kept_links().unwrap().remove(0);
+    let mut bodies = Vec::new();
+    pair.studio_clock.0.set(
+        pair.air_clock
+            .wall_ms()
+            .saturating_add_signed(ahead * 1_000),
+    );
+    exchange_by(
+        &pair.air,
+        &me("Air"),
+        &kept,
+        &pair.air_clock,
+        &mut |body, offset| {
+            bodies.push(wire::decode(body).unwrap());
+            let studio_now = clock_secs(&pair.studio_clock);
+            if !auth::timestamp_fresh(clock_secs(&pair.air_clock) + offset, studio_now) {
+                return Err(SyncError::Clock { now: studio_now });
+            }
+            answer(
+                &pair.studio,
+                &me("Studio"),
+                &pair.air_device,
+                body,
+                &pair.studio_clock,
+            )
+            .map_err(status)
+        },
+    )
+    .unwrap();
+    bodies
+}
+
+fn near_of(request: &HouseholdRequest) -> Option<Record> {
+    let near = request.near.clone()?;
+    Some(serde_json::from_value(near).unwrap())
+}
+
+#[test]
+fn no_near_word_before_the_group_is_known() {
+    let pair = pair();
+    // The first body goes before Air heard of the group; the second, of the
+    // same round, once it did.
+    let bodies = sent(&pair, 0);
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(near_of(&bodies[0]), None);
+    assert!(near_of(&bodies[1]).is_some());
+}
+
+#[test]
+fn each_round_carries_a_fresh_near_word_to_the_first_computer() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let household = read(&pair.studio).unwrap();
+    let root = household.trust().root.clone().unwrap();
+    let mut last = 0;
+    // The third round learns that Studio's clock is ten minutes ahead: the
+    // word goes again, by Studio's time.
+    for (ahead, sends) in [(0, 1), (0, 1), (600, 2)] {
+        pair.air_clock.0.set(pair.air_clock.0.get() + 60_000);
+        let bodies = sent(&pair, ahead);
+        assert_eq!(bodies.len(), sends, "{ahead}");
+        let near = near_of(bodies.last().unwrap()).unwrap();
+        assert_eq!(
+            near.key,
+            Key::Near {
+                from: pair.air_id(),
+                to: pair.studio_id()
+            }
+        );
+        let label = household.trust().label;
+        let near = hushall::Proven::check(label, root.id(), near).unwrap();
+        let stamp = near.into_record().at;
+        assert_eq!(stamp.by, pair.air_id());
+        assert!(stamp.wall_ms > last, "a new one each round");
+        assert_eq!(stamp.wall_ms, pair.studio_clock.wall_ms(), "{ahead}");
+        last = stamp.wall_ms;
+    }
+}
+
+#[test]
+fn a_near_word_is_never_kept_in_the_household() {
+    let pair = pair();
+    assert_eq!(pair.exchange(), Reach::Ok);
+    let near = near_of(&sent(&pair, 0)[0]).unwrap();
+    for sidecar in [&pair.studio, &pair.air] {
+        let mut household = read(sidecar).unwrap();
+        assert!(household.records().all(|record| !record.key.is_message()));
+        let before = household.clone();
+        household.merge([near.clone()]);
+        assert_eq!(household, before, "nor when it is sent as a record");
+    }
+}
+
 /// Two real listeners on loopback: one computer joins another the way a
 /// person does it, and a phone linked before keeps syncing.
 #[cfg(target_os = "macos")]

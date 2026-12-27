@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::library::{Library, OpResult, QueuedOp, MAX_OPS_PER_MESSAGE};
 use crate::presence::{DeviceView, Presence};
@@ -251,6 +252,15 @@ pub const HOUSEHOLD_FEATURES: [&str; 4] = [
     FEATURE_HOUSEHOLD_FIRST,
     FEATURE_HOUSEHOLD_OWNER,
 ];
+/// The feature a computer names while it takes agent work of the group's other
+/// devices ([`RUN_PATH`]). It is not needed to join a computer.
+pub const FEATURE_HOUSEHOLD_RUN: &str = "household-run";
+/// `POST` here: an ask about agent work on this computer ([`RunRequest`]). A
+/// computer that takes none answers 404, as one from before does.
+pub const RUN_PATH: &str = "/v1/run";
+/// Bytes of a [`RunRequest`] at most: a text of
+/// [`hushall::remote::MAX_BODY_BYTES`] as base64, and its signed ask.
+pub const MAX_RUN_BODY_BYTES: usize = 24 * 1024;
 /// What a household request says it is made as
 /// ([`HouseholdRequest::format`]): 2 since groups have a recovery code.
 pub const HOUSEHOLD_FORMAT: u32 = 2;
@@ -330,6 +340,12 @@ pub struct HouseholdRequest {
     /// Who the sender knows as the first computer; it proves itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub charter: Option<hushall::Root>,
+    /// The sender's signed word that it is there, now
+    /// ([`hushall::Key::Near`]): what lets work the answering computer does for
+    /// others go on. Used once and never kept. A build from before reads past
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<serde_json::Value>,
 }
 
 impl HouseholdRequest {
@@ -347,7 +363,83 @@ impl HouseholdRequest {
             nonce: None,
             format: Some(HOUSEHOLD_FORMAT),
             charter: None,
+            near: None,
         }
+    }
+}
+
+/// `POST /v1/run` body: one signed ask ([`hushall::run::Ask`]) and the text it
+/// binds by its hash.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunRequest {
+    pub wire: u32,
+    /// The signed record of the ask.
+    pub ask: serde_json::Value,
+    /// The text of the work, as base64 of its UTF-8, beside a start only. No
+    /// error and no debug output shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// Without the ask, whose token starts the work, and without the text.
+impl std::fmt::Debug for RunRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunRequest")
+            .field("wire", &self.wire)
+            .field("has_text", &self.text.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RunRequest {
+    /// The request that carries `ask`, and `text` when there is any.
+    pub fn new(ask: &hushall::Record, text: Option<&str>) -> Result<Self, WireError> {
+        Ok(Self {
+            wire: WIRE_VERSION,
+            ask: serde_json::to_value(ask).map_err(|_| WireError::Invalid)?,
+            text: text.map(|text| crate::auth::b64(text.as_bytes())),
+        })
+    }
+
+    /// The text it carries; empty when it carries none.
+    pub fn read_text(&self) -> Result<Zeroizing<String>, WireError> {
+        let Some(text) = &self.text else {
+            return Ok(Zeroizing::default());
+        };
+        let bytes = Zeroizing::new(crate::auth::unb64(text).ok_or(WireError::Invalid)?);
+        std::str::from_utf8(&bytes)
+            .map(|text| Zeroizing::new(text.to_owned()))
+            .map_err(|_| WireError::Invalid)
+    }
+
+    pub fn validate(&self) -> Result<(), WireError> {
+        if self.wire != WIRE_VERSION {
+            return Err(WireError::Version);
+        }
+        if !self.ask.is_object() {
+            return Err(WireError::Invalid);
+        }
+        self.read_text().map(|_| ())
+    }
+}
+
+/// `POST /v1/run` reply: the signed record of the answering computer's word, a
+/// [`hushall::run::Ready`] or a [`hushall::run::Ran`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunResponse {
+    pub wire: u32,
+    pub ran: serde_json::Value,
+}
+
+impl RunResponse {
+    pub fn validate(&self) -> Result<(), WireError> {
+        if self.wire != WIRE_VERSION {
+            return Err(WireError::Version);
+        }
+        if !self.ran.is_object() {
+            return Err(WireError::Invalid);
+        }
+        Ok(())
     }
 }
 
@@ -1608,6 +1700,165 @@ mod tests {
         // No key reads: the household answers it as a build from before.
         request.key = None;
         request.validate().unwrap();
+    }
+
+    #[test]
+    fn a_household_request_without_a_near_word_keeps_its_bytes() {
+        const BARE: &[u8] =
+            br#"{"wire":1,"device_id":"dev_1","member":"dev_1","seen":{},"records":[]}"#;
+        let request: HouseholdRequest = decode(BARE).unwrap();
+        assert_eq!(request.near, None);
+        assert_eq!(encode(&request).unwrap(), BARE);
+    }
+
+    #[test]
+    fn a_build_from_before_reads_past_a_near_word() {
+        const NEAR: &[u8] = br#"{"wire":1,"device_id":"dev_1","member":"dev_1","seen":{},"records":[],"near":{"key":"near/air/studio"}}"#;
+        let request: HouseholdRequest = decode(NEAR).unwrap();
+        request.validate().unwrap();
+        assert_eq!(encode(&request).unwrap(), NEAR);
+        // The fields a build from before near words reads, and how it does.
+        #[derive(Deserialize)]
+        struct Before {
+            wire: u32,
+            member: String,
+        }
+        let before: Before = decode(NEAR).unwrap();
+        assert_eq!((before.wire, before.member.as_str()), (1, "dev_1"));
+        // The exchange itself, which reads the same body, reads past it too.
+        let read: serde_json::Value = decode(NEAR).unwrap();
+        assert!(read["seen"].is_object() && read["records"].is_array());
+    }
+
+    /// An ask as it is signed, about the longest one there is: the longest run
+    /// id, room id and kind, and real key ids.
+    fn long_ask() -> hushall::Record {
+        use hushall::run::{Ask, Limits, RunId, Start, Times, MAX_RUN_CHARS, PROTOCOL};
+        use hushall::testkit::{at, id, Kit};
+        let start = Ask::Start(Start {
+            v: PROTOCOL,
+            attempt: u32::MAX,
+            thing: hushall::Thing::new("room.agent", "r".repeat(64)).unwrap(),
+            kind: "k".repeat(hushall::MAX_KIND_CHARS),
+            body_sha256: "a".repeat(64),
+            limits: Limits {
+                micro_usd: u64::MAX,
+                end_ms: u64::MAX,
+            },
+            token: "t".repeat(22),
+            times: Times {
+                fresh_ms: u64::MAX,
+                run_end_ms: u64::MAX,
+                longest_step_ms: u64::MAX,
+            },
+        });
+        let key = hushall::Key::Ask {
+            asker: id("my-air"),
+            runner: id("my-mac"),
+            run: RunId::new("r".repeat(MAX_RUN_CHARS)).unwrap(),
+        };
+        let value = serde_json::to_value(&start).unwrap();
+        Kit::new("my-mac").signed(key, value, at(1_800_000_000_000, 0, "my-air"))
+    }
+
+    #[test]
+    fn run_messages_keep_their_bytes_and_their_bounds() {
+        const ASK: &[u8] = br#"{"wire":1,"ask":{"key":"ask/a/b/r"},"text":"aGk"}"#;
+        const READ: &[u8] = br#"{"wire":1,"ask":{"key":"ask/a/b/r"}}"#;
+        const RAN: &[u8] = br#"{"wire":1,"ran":{"key":"ran/b/a/r"}}"#;
+        let ask: RunRequest = decode(ASK).unwrap();
+        ask.validate().unwrap();
+        assert_eq!(ask.read_text().unwrap().as_str(), "hi");
+        assert_eq!(encode(&ask).unwrap(), ASK);
+        let read: RunRequest = decode(READ).unwrap();
+        read.validate().unwrap();
+        assert_eq!(read.read_text().unwrap().as_str(), "");
+        assert_eq!(encode(&read).unwrap(), READ);
+        let ran: RunResponse = decode(RAN).unwrap();
+        ran.validate().unwrap();
+        assert_eq!(encode(&ran).unwrap(), RAN);
+        assert_eq!(
+            (RUN_PATH, FEATURE_HOUSEHOLD_RUN),
+            ("/v1/run", "household-run")
+        );
+
+        type Breaks = fn(&mut RunRequest);
+        let broken: [(&str, Breaks, WireError); 4] = [
+            ("wire", |r| r.wire = 2, WireError::Version),
+            (
+                "ask",
+                |r| r.ask = serde_json::json!("ask"),
+                WireError::Invalid,
+            ),
+            (
+                "no base64",
+                |r| r.text = Some("a b".into()),
+                WireError::Invalid,
+            ),
+            (
+                "no UTF-8",
+                |r| r.text = Some(crate::auth::b64(&[0xff])),
+                WireError::Invalid,
+            ),
+        ];
+        for (name, breaks, error) in broken {
+            let mut request = ask.clone();
+            breaks(&mut request);
+            assert_eq!(request.validate(), Err(error), "{name}");
+        }
+        let bad = [
+            RunResponse {
+                wire: 2,
+                ..ran.clone()
+            },
+            RunResponse {
+                ran: serde_json::Value::Null,
+                ..ran
+            },
+        ];
+        for bad in bad {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_longest_text_fits_the_run_body() {
+        // The byte JSON would write as six.
+        let text = "\u{1}".repeat(hushall::remote::MAX_BODY_BYTES);
+        let request = RunRequest::new(&long_ask(), Some(&text)).unwrap();
+        let body = encode(&request).unwrap();
+        assert!(body.len() <= MAX_RUN_BODY_BYTES, "{}", body.len());
+        let read: RunRequest = decode(&body).unwrap();
+        assert_eq!(read.read_text().unwrap().as_str(), text);
+    }
+
+    #[test]
+    fn the_run_feature_is_not_needed_to_join() {
+        assert!(!HOUSEHOLD_FEATURES.contains(&FEATURE_HOUSEHOLD_RUN));
+    }
+
+    #[test]
+    fn the_request_text_shows_in_no_debug_or_error() {
+        let text = "the plan for my-mac";
+        let sent = crate::auth::b64(text.as_bytes());
+        let request = RunRequest::new(&long_ask(), Some(text)).unwrap();
+        let token = "t".repeat(22);
+        let shown = format!("{request:?}");
+        let mut body = encode(&request).unwrap();
+        body.truncate(body.len() - 1);
+        let malformed = decode::<RunRequest>(&body).unwrap_err();
+        let mut broken = request;
+        broken.text = Some(format!("{sent} "));
+        let invalid = broken.validate().unwrap_err();
+        for said in [
+            shown,
+            format!("{malformed} {malformed:?}"),
+            format!("{invalid} {invalid:?}"),
+        ] {
+            for secret in [text, &sent, &token] {
+                assert!(!said.contains(secret), "{said}");
+            }
+        }
     }
 
     #[test]

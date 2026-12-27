@@ -782,6 +782,17 @@ fn addresses_of(named: &(String, u16)) -> Vec<SocketAddr> {
         .unwrap_or_default()
 }
 
+/// Sends `body`, a [`wire::RunRequest`], over `link`, stamped `offset_secs` off
+/// this clock; returns the verified body of the answer. An error is no word on
+/// any run: the request may have been heard.
+pub(crate) fn run_call(
+    link: &PairingLink,
+    offset_secs: i64,
+    body: &[u8],
+) -> Result<Vec<u8>, SyncError> {
+    Connection::by_their_clock(link, offset_secs).exchange("POST", wire::RUN_PATH, body)
+}
+
 /// [`addresses_of`], waited for until `until`: the system gives no way to
 /// stop a lookup, so a slow one ends by itself on a thread of its own.
 fn addresses_by(named: (String, u16), until: Instant) -> Vec<SocketAddr> {

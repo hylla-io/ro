@@ -14,7 +14,6 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 #[cfg(test)]
 use std::net::SocketAddr;
-use std::net::TcpStream;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -454,13 +453,23 @@ impl Parts for Whole {
     }
 }
 
-/// Shuts a connection's socket down from another thread, so a read or
-/// write waiting on it ends at once.
-pub struct Closer(pub(crate) TcpStream);
+/// Ends a connection from another thread: a read or write waiting on it, or
+/// begun later, ends at once with an error, and the socket is shut down.
+pub struct Closer(pub(crate) Arc<dial::Line>);
 
 impl Closer {
     pub fn close(&self) {
-        let _ = self.0.shutdown(std::net::Shutdown::Both);
+        self.0.close();
+    }
+
+    /// Returns once more than `before` waits have begun on the socket.
+    #[cfg(test)]
+    pub(crate) fn wait_until_waiting(&self, before: usize) {
+        let started = Instant::now();
+        while self.0.waits() <= before {
+            assert!(started.elapsed() < Duration::from_secs(5), "no wait began");
+            std::thread::yield_now();
+        }
     }
 }
 
@@ -594,13 +603,13 @@ fn open_by(
 /// reaches a server on this machine's loopback as if it were the applet's
 /// Tailscale name.
 #[cfg(test)]
-pub(crate) struct Loopback(pub SocketAddr);
+pub(crate) struct Loopback(pub SocketAddr, pub dial::Waiting);
 
 #[cfg(test)]
 impl Transport for Loopback {
     fn send(&self, base: &Base, request: &Request, limits: Limits) -> Result<Response, NetError> {
         let deadline = Instant::now() + limits.deadline;
-        let mut socket = connect(self.0, deadline)?;
+        let mut socket = connect(self.0, deadline, self.1)?;
         write_request(&mut socket, &base.authority(), request)?;
         read_response(socket, &request.method, limits.max_response_bytes, deadline)
     }
@@ -613,17 +622,61 @@ impl Transport for Loopback {
         connected: &mut dyn FnMut(Closer),
     ) -> Result<Streaming, NetError> {
         let deadline = Instant::now() + limits.deadline;
-        let socket = connect(self.0, deadline)?;
-        if let Some(closer) = socket.closer() {
-            connected(closer);
-        }
+        let socket = connect(self.0, deadline, self.1)?;
+        connected(socket.closer());
         open_on(socket, &base.authority(), request, limits, deadline)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use super::dial::{Line, Waiting};
     use super::*;
+
+    const BOTH: [Waiting; 2] = [Waiting::Blocking, Waiting::Polling];
+
+    /// A way to wait, and what ends such a wait.
+    #[derive(Clone, Copy)]
+    pub(crate) struct End {
+        pub(crate) waiting: Waiting,
+        name: &'static str,
+        end: fn(&Line),
+    }
+
+    impl std::fmt::Debug for End {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{:?}, {}", self.waiting, self.name)
+        }
+    }
+
+    /// Polling ends by the flag alone: the socket is left alone, as on a
+    /// system where a shutdown wakes nobody. The way this system uses ends
+    /// by the real close; on Unix that is a shutdown under a blocked call.
+    pub(crate) const WAYS_TO_END: [End; 2] = [
+        End {
+            waiting: Waiting::Polling,
+            name: "flag only",
+            end: Line::end_waits,
+        },
+        End {
+            waiting: Waiting::here(),
+            name: "real close",
+            end: Line::close,
+        },
+    ];
+
+    impl End {
+        /// Ends the request once more than `before` waits have begun.
+        pub(crate) fn once_waiting(self, closer: &Closer, before: usize) {
+            closer.wait_until_waiting(before);
+            if self.waiting == Waiting::Blocking {
+                // Counted just before the call: this lets it block. Too short
+                // a time would prove less, and fail nothing.
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            (self.end)(&closer.0);
+        }
+    }
 
     fn parse(bytes: &[u8], max: usize) -> Result<Response, NetError> {
         read_response(bytes, "GET", max, Instant::now() + Duration::from_secs(5))
@@ -758,35 +811,60 @@ mod tests {
 
     #[test]
     fn a_dripping_server_cannot_outlast_the_deadline() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            for _ in 0..30 {
-                if stream.write_all(b"H").is_err() {
-                    break;
+        for waiting in BOTH {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                for _ in 0..30 {
+                    if stream.write_all(b"H").is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
                 }
-                std::thread::sleep(Duration::from_millis(100));
+            });
+            let base = Base::parse("https://mac.tail1.ts.net").unwrap();
+            let started = Instant::now();
+            let request = Request {
+                method: "GET".into(),
+                target: "/".into(),
+                headers: Vec::new(),
+                body: Vec::new(),
+            };
+            let limits = Limits {
+                max_response_bytes: 1024,
+                deadline: Duration::from_millis(500),
+            };
+            assert_eq!(
+                Loopback(addr, waiting).send(&base, &request, limits).err(),
+                Some(NetError::TimedOut),
+                "{waiting:?}"
+            );
+            assert!(started.elapsed() < Duration::from_secs(2), "{waiting:?}");
+            server.join().unwrap();
+        }
+    }
+
+    /// One wait that nothing ends but the deadline: for the head, and, where
+    /// the system lets it, in an upload larger than the socket's buffers.
+    #[test]
+    fn a_silent_server_cannot_outlast_the_deadline() {
+        for waiting in BOTH {
+            for body in [b"{}".to_vec(), vec![b' '; 32 * 1024 * 1024]] {
+                let (addr, hold, server) = silent_after(b"");
+                let (base, request, mut limits) = post(body);
+                limits.deadline = Duration::from_millis(300);
+                let started = Instant::now();
+                assert_eq!(
+                    Loopback(addr, waiting).send(&base, &request, limits).err(),
+                    Some(NetError::TimedOut),
+                    "{waiting:?}"
+                );
+                assert!(started.elapsed() < Duration::from_secs(5), "{waiting:?}");
+                drop(hold);
+                server.join().unwrap();
             }
-        });
-        let base = Base::parse("https://mac.tail1.ts.net").unwrap();
-        let started = Instant::now();
-        let request = Request {
-            method: "GET".into(),
-            target: "/".into(),
-            headers: Vec::new(),
-            body: Vec::new(),
-        };
-        let limits = Limits {
-            max_response_bytes: 1024,
-            deadline: Duration::from_millis(500),
-        };
-        assert_eq!(
-            Loopback(addr).send(&base, &request, limits).err(),
-            Some(NetError::TimedOut)
-        );
-        assert!(started.elapsed() < Duration::from_secs(2));
-        server.join().unwrap();
+        }
     }
 
     #[test]
@@ -823,7 +901,7 @@ mod tests {
             max_response_bytes: 1024,
             deadline: Duration::from_secs(10),
         };
-        let mut open = Loopback(addr)
+        let mut open = Loopback(addr, Waiting::here())
             .open(&base, &request, limits, &mut |_| {})
             .unwrap();
         assert_eq!(open.status, 200);
@@ -839,7 +917,7 @@ mod tests {
         }
         assert_eq!(rest, b"hi\n");
         let mut closer = None;
-        let mut open = Loopback(addr)
+        let mut open = Loopback(addr, Waiting::here())
             .open(&base, &request, limits, &mut |c| closer = Some(c))
             .unwrap();
         assert_eq!(open.parts.next_part(1024).unwrap(), Some(b"ab".to_vec()));
@@ -878,7 +956,7 @@ mod tests {
         let (closer_tx, closer_rx) = std::sync::mpsc::channel();
         let started = Instant::now();
         let opening = std::thread::spawn(move || {
-            Loopback(addr)
+            Loopback(addr, Waiting::here())
                 .open(&base, &request, limits, &mut |c| {
                     let _ = closer_tx.send(c);
                 })
@@ -891,6 +969,119 @@ mod tests {
         assert!(opening.join().unwrap().is_some());
         assert!(started.elapsed() < Duration::from_secs(10));
         server.join().unwrap();
+    }
+
+    /// Takes one connection, sends `answer`, and then neither reads nor
+    /// closes until the sender it gives is dropped.
+    fn silent_after(
+        answer: &'static [u8],
+    ) -> (
+        SocketAddr,
+        std::sync::mpsc::Sender<()>,
+        std::thread::JoinHandle<()>,
+    ) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(answer).unwrap();
+            let _ = held.recv();
+        });
+        (addr, hold, server)
+    }
+
+    fn post(body: Vec<u8>) -> (Base, Request, Limits) {
+        (
+            Base::parse("https://my-mac.example.ts.net").unwrap(),
+            Request {
+                method: "POST".into(),
+                target: "/v1/chat/completions".into(),
+                headers: Vec::new(),
+                body,
+            },
+            Limits {
+                max_response_bytes: 1024,
+                deadline: Duration::from_secs(30),
+            },
+        )
+    }
+
+    /// The hard order, on every system: the request is known to be waiting
+    /// before it is ended, and the server never closes.
+    #[test]
+    fn a_wait_under_way_is_ended_by_the_closer() {
+        for end in WAYS_TO_END {
+            // A small body waits for the head; one larger than the socket's
+            // buffers waits, where the system lets it, in the upload.
+            for body in [b"{}".to_vec(), vec![b' '; 32 * 1024 * 1024]] {
+                let (addr, hold, server) = silent_after(b"");
+                let (base, request, limits) = post(body);
+                let (closer_tx, closer_rx) = std::sync::mpsc::channel();
+                let started = Instant::now();
+                let opening = std::thread::spawn(move || {
+                    Loopback(addr, end.waiting)
+                        .open(&base, &request, limits, &mut |c| {
+                            let _ = closer_tx.send(c);
+                        })
+                        .err()
+                });
+                let closer = closer_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                end.once_waiting(&closer, 0);
+                assert_eq!(opening.join().unwrap(), Some(NetError::Broken), "{end:?}");
+                assert!(started.elapsed() < Duration::from_secs(10), "{end:?}");
+                drop(hold);
+                server.join().unwrap();
+            }
+        }
+    }
+
+    /// The same between two parts of a body, which has no stated length: the
+    /// end made here is not taken for the answer's own.
+    #[test]
+    fn a_wait_between_two_parts_is_ended_by_the_closer() {
+        for end in WAYS_TO_END {
+            let (addr, hold, server) = silent_after(b"HTTP/1.1 200 OK\r\n\r\nab");
+            let (base, request, limits) = post(b"{}".to_vec());
+            let mut closer = None;
+            let started = Instant::now();
+            let mut open = Loopback(addr, end.waiting)
+                .open(&base, &request, limits, &mut |c| closer = Some(c))
+                .unwrap();
+            assert_eq!(open.parts.next_part(1024).unwrap(), Some(b"ab".to_vec()));
+            let closer = closer.unwrap();
+            let before = closer.0.waits();
+            let waiting = std::thread::spawn(move || open.parts.next_part(1024));
+            end.once_waiting(&closer, before);
+            assert_eq!(waiting.join().unwrap(), Err(NetError::Broken), "{end:?}");
+            assert!(started.elapsed() < Duration::from_secs(10), "{end:?}");
+            if end.waiting == Waiting::Blocking {
+                assert_eq!(closer.0.waits(), before + 1, "one wait, no polling");
+            }
+            drop(hold);
+            server.join().unwrap();
+        }
+    }
+
+    /// The other order: ended after the socket is connected and before the
+    /// first byte is written. The flag alone is enough either way.
+    #[test]
+    fn a_request_ended_before_it_waits_never_waits() {
+        for waiting in BOTH {
+            let (addr, hold, server) = silent_after(b"");
+            let (base, request, limits) = post(b"{}".to_vec());
+            let mut closer = None;
+            let ended = Loopback(addr, waiting)
+                .open(&base, &request, limits, &mut |c| {
+                    c.0.end_waits();
+                    closer = Some(c);
+                })
+                .err();
+            assert_eq!(ended, Some(NetError::Broken), "{waiting:?}");
+            assert_eq!(closer.unwrap().0.waits(), 0, "{waiting:?}");
+            drop(hold);
+            server.join().unwrap();
+        }
     }
 
     #[test]

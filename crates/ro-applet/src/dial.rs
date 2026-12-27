@@ -8,9 +8,9 @@
 //! answer comes in as a value. With no route, nothing is dialed.
 
 use std::io::{self, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::link::Base;
@@ -54,55 +54,205 @@ impl Net for SystemNet {
     }
 
     fn connect(&self, addr: SocketAddr, deadline: Instant) -> Result<DeadlineSocket, NetError> {
-        connect(addr, deadline)
+        connect(addr, deadline, Waiting::here())
+    }
+}
+
+/// How a read or write waits for its socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Waiting {
+    /// Inside the socket call, which ends at the deadline: no wake-ups and
+    /// no delay. Unix promises that a shutdown wakes such a call.
+    Blocking,
+    /// On [`Line::wake`], with looks at a socket that never blocks. Windows
+    /// does not promise that a shutdown wakes a call already in the socket.
+    Polling,
+}
+
+impl Waiting {
+    /// The way this system needs.
+    pub(crate) const fn here() -> Self {
+        if cfg!(windows) {
+            Self::Polling
+        } else {
+            Self::Blocking
+        }
+    }
+}
+
+/// First pause between two looks at a polled socket; each pause is twice the
+/// one before, up to a limit that is higher once a wait is no longer short.
+const FIRST_PAUSE: Duration = Duration::from_millis(1);
+const SHORT_WAIT: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE_OF_A_SHORT_WAIT: Duration = Duration::from_millis(20);
+const LONGEST_PAUSE: Duration = Duration::from_millis(100);
+
+/// The pause after `pause`, in a wait that has lasted `waited`.
+fn next_pause(pause: Duration, waited: Duration) -> Duration {
+    let longest = if waited < SHORT_WAIT {
+        LONGEST_PAUSE_OF_A_SHORT_WAIT
+    } else {
+        LONGEST_PAUSE
+    };
+    (pause * 2).min(longest)
+}
+
+/// A connected socket and whether its request was ended.
+pub(crate) struct Line {
+    stream: TcpStream,
+    waiting: Waiting,
+    ended: Mutex<bool>,
+    wake: Condvar,
+    /// How many waits have begun, so a test ends one that is under way. A
+    /// blocking socket call counts as one, for it may wait.
+    #[cfg(test)]
+    waits: std::sync::atomic::AtomicUsize,
+}
+
+impl Line {
+    fn ended(&self) -> MutexGuard<'_, bool> {
+        self.ended.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Raises the flag and wakes a polling wait. The socket itself is not
+    /// touched, so a call already blocked in it stays there.
+    pub(crate) fn end_waits(&self) {
+        *self.ended() = true;
+        self.wake.notify_all();
+    }
+
+    /// Ends every wait on this socket, now and later, and tells the other
+    /// side. The flag is up before the shutdown, so a call that the shutdown
+    /// wakes finds it.
+    pub(crate) fn close(&self) {
+        self.end_waits();
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+
+    /// Makes `attempt` until it is done, the request is ended or the
+    /// deadline passes. `attempt` is given the longest time its socket call
+    /// may block, or none for a socket that never blocks.
+    fn until(
+        &self,
+        deadline: Instant,
+        mut attempt: impl FnMut(&TcpStream, Option<Duration>) -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        let began = Instant::now();
+        let mut pause = FIRST_PAUSE;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            if *self.ended() {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            let done = match self.waiting {
+                Waiting::Blocking => {
+                    self.count_wait();
+                    attempt(&self.stream, Some(left))
+                }
+                Waiting::Polling => attempt(&self.stream, None),
+            };
+            // Held from this look to the wait, so an end between them is seen.
+            let ended = self.ended();
+            if *ended {
+                // The end of a socket closed here is not the answer's end.
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            match (done, self.waiting) {
+                (Err(error), Waiting::Polling) if error.kind() == io::ErrorKind::WouldBlock => {}
+                // Unix's word for a socket call that ran out of its time.
+                (Err(error), Waiting::Blocking) if error.kind() == io::ErrorKind::WouldBlock => {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                (done, _) => return done,
+            }
+            self.count_wait();
+            drop(
+                self.wake
+                    .wait_timeout(ended, pause.min(left))
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
+            pause = next_pause(pause, began.elapsed());
+        }
+    }
+
+    fn count_wait(&self) {
+        #[cfg(test)]
+        self.waits.fetch_add(1, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn waits(&self) -> usize {
+        self.waits.load(Ordering::Acquire)
     }
 }
 
 /// A socket whose every read and write waits no longer than the request
-/// has left.
+/// has left, and no longer than until its [`Closer`] ends it.
 pub(crate) struct DeadlineSocket {
-    stream: TcpStream,
+    line: Arc<Line>,
     deadline: Instant,
 }
 
 impl DeadlineSocket {
-    /// Ends this socket from another thread.
-    pub(crate) fn closer(&self) -> Option<Closer> {
-        self.stream.try_clone().ok().map(Closer)
+    pub(crate) fn new(stream: TcpStream, deadline: Instant, waiting: Waiting) -> io::Result<Self> {
+        if waiting == Waiting::Polling {
+            stream.set_nonblocking(true)?;
+        }
+        Ok(Self {
+            line: Arc::new(Line {
+                stream,
+                waiting,
+                ended: Mutex::new(false),
+                wake: Condvar::new(),
+                #[cfg(test)]
+                waits: std::sync::atomic::AtomicUsize::new(0),
+            }),
+            deadline,
+        })
     }
 
-    fn left(&self) -> io::Result<Duration> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            Err(io::ErrorKind::TimedOut.into())
-        } else {
-            Ok(left)
-        }
+    /// Ends this socket from another thread.
+    pub(crate) fn closer(&self) -> Closer {
+        Closer(self.line.clone())
     }
 }
 
 impl Read for DeadlineSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let left = self.left()?;
-        self.stream.set_read_timeout(Some(left))?;
-        self.stream.read(buf)
+        self.line.until(self.deadline, |mut stream, longest| {
+            if longest.is_some() {
+                stream.set_read_timeout(longest)?;
+            }
+            stream.read(buf)
+        })
     }
 }
 
 impl Write for DeadlineSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let left = self.left()?;
-        self.stream.set_write_timeout(Some(left))?;
-        self.stream.write(buf)
+        self.line.until(self.deadline, |mut stream, longest| {
+            if longest.is_some() {
+                stream.set_write_timeout(longest)?;
+            }
+            stream.write(buf)
+        })
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush()
+        // A TCP socket holds nothing back.
+        Ok(())
     }
 }
 
 /// Connects to one address.
-pub(crate) fn connect(addr: SocketAddr, deadline: Instant) -> Result<DeadlineSocket, NetError> {
+pub(crate) fn connect(
+    addr: SocketAddr,
+    deadline: Instant,
+    waiting: Waiting,
+) -> Result<DeadlineSocket, NetError> {
     let left = deadline.saturating_duration_since(Instant::now());
     if left.is_zero() {
         return Err(NetError::TimedOut);
@@ -110,7 +260,7 @@ pub(crate) fn connect(addr: SocketAddr, deadline: Instant) -> Result<DeadlineSoc
     match TcpStream::connect_timeout(&addr, left.min(CONNECT_TIMEOUT)) {
         Ok(stream) => {
             let _ = stream.set_nodelay(true);
-            Ok(DeadlineSocket { stream, deadline })
+            DeadlineSocket::new(stream, deadline, waiting).map_err(|_| NetError::Unreachable)
         }
         Err(error) if error.kind() == io::ErrorKind::TimedOut => Err(NetError::TimedOut),
         Err(_) => Err(NetError::Unreachable),
@@ -192,18 +342,14 @@ fn reach(
             .resolve(base.host(), base.port())
             .map_err(|_| NetError::Unreachable)?;
         let socket = first_of(net, &admitted(base, resolved)?, deadline, cancelled)?;
-        if let Some(closer) = socket.closer() {
-            connected(closer);
-        }
+        connected(socket.closer());
         return Ok(socket);
     };
     let resolved = net.resolve(host, port).map_err(|_| NetError::Proxy)?;
     let opened_by = deadline.min(Instant::now() + net.tunnel_time());
     let mut socket = first_of(net, &resolved, opened_by, cancelled)
         .map_err(|error| proxy_error(error, deadline))?;
-    if let Some(closer) = socket.closer() {
-        connected(closer);
-    }
+    connected(socket.closer());
     open_tunnel(&mut socket, base, opened_by).map_err(|error| proxy_error(error, deadline))?;
     // The tunnel is open: the request has all its own time again.
     socket.deadline = deadline;
@@ -296,10 +442,10 @@ fn tls_with(
 
 #[cfg(test)]
 mod tests {
+    use super::super::net::tests::WAYS_TO_END;
     use super::super::net::{open_on, Limits, Request};
     use super::*;
     use std::net::TcpListener;
-    use std::sync::Mutex;
     use std::thread::JoinHandle;
 
     fn addrs(list: &[&str]) -> Vec<SocketAddr> {
@@ -314,6 +460,7 @@ mod tests {
         resolved: Mutex<Vec<String>>,
         dialed: Mutex<Vec<SocketAddr>>,
         tunnel_time: Duration,
+        waiting: Waiting,
         /// The person's setting changes at this step: the request is ended
         /// while it runs, and an address dialed then gives no socket.
         ended_at: Option<Step>,
@@ -348,7 +495,7 @@ mod tests {
             if self.at(Step::Dial) {
                 return Err(NetError::Unreachable);
             }
-            connect(self.listener, deadline)
+            connect(self.listener, deadline, self.waiting)
         }
 
         fn tunnel_time(&self) -> Duration {
@@ -371,6 +518,7 @@ mod tests {
             resolved: Mutex::default(),
             dialed: Mutex::default(),
             tunnel_time: TUNNEL_TIME,
+            waiting: Waiting::here(),
             ended_at: None,
             ended: AtomicBool::new(false),
         }
@@ -469,6 +617,62 @@ mod tests {
                 ),
                 "the provider's name is not even looked up here"
             );
+        }
+    }
+
+    /// The wait for the proxy's answer, and the wait inside the TLS
+    /// handshake, on a server that takes the connection and says nothing.
+    #[test]
+    fn a_closer_ends_the_wait_for_the_proxy_and_for_the_handshake() {
+        for end in WAYS_TO_END {
+            for (route, want) in [
+                (through_proxy(), NetError::Proxy),
+                (OutsideRoute::Direct, NetError::Broken),
+            ] {
+                let (_listener, addr) = quiet();
+                let (closer_tx, closer_rx) = std::sync::mpsc::channel();
+                let started = Instant::now();
+                let opening = std::thread::spawn(move || {
+                    let base = Base::outside(PROVIDER.into(), None);
+                    let request = Request {
+                        method: "GET".into(),
+                        target: "/".into(),
+                        headers: Vec::new(),
+                        body: Vec::new(),
+                    };
+                    let limits = Limits {
+                        max_response_bytes: 1024,
+                        deadline: Duration::from_secs(30),
+                    };
+                    let deadline = Instant::now() + limits.deadline;
+                    let mut net = fake(addr);
+                    net.waiting = end.waiting;
+                    tls(&net, &base, Some(&route), deadline, None, &mut |c| {
+                        let _ = closer_tx.send(c);
+                    })
+                    .and_then(|tls| open_on(tls, &base.authority(), &request, limits, deadline))
+                    .err()
+                });
+                let closer = closer_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                end.once_waiting(&closer, 0);
+                assert_eq!(opening.join().unwrap(), Some(want), "{end:?}");
+                assert!(started.elapsed() < Duration::from_secs(10), "{end:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_polled_socket_is_looked_at_less_often_once_the_wait_is_long() {
+        let ms = Duration::from_millis;
+        for (pause, waited, next) in [
+            (1, 1, 2),
+            (16, 31, 20),
+            (20, 999, 20),
+            (20, 1000, 40),
+            (80, 1200, 100),
+            (100, 600_000, 100),
+        ] {
+            assert_eq!(next_pause(ms(pause), ms(waited)), ms(next), "{waited} ms");
         }
     }
 

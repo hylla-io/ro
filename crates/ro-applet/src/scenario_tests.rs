@@ -497,6 +497,6 @@ fn against_a_real_lara_server() {
     let addr: std::net::SocketAddr = std::env::var("LARA_E2E_ADDR").unwrap().parse().unwrap();
     let a = AppletLink::parse(&std::env::var("LARA_E2E_LINK_A").unwrap()).unwrap();
     let b = AppletLink::parse(&std::env::var("LARA_E2E_LINK_B").unwrap()).unwrap();
-    let transport = super::net::Loopback(addr);
+    let transport = super::net::Loopback(addr, super::dial::Waiting::here());
     the_whole_story(&transport, &SystemClock, &a, &b);
 }

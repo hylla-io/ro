@@ -40,13 +40,13 @@ reason = "ClientBase::for_tools_outside_the_app, for tools that run outside the 
 
 [[dial]]
 path = "crates/ro-applet/src/dial.rs"
-may = { TcpStream = 3, ToSocketAddrs = 1, to_socket_addrs = 1, ClientConnection = 2, OutsideRoute = 6, "OutsideRoute::Direct" = 1 }
+may = { TcpStream = 5, ToSocketAddrs = 1, to_socket_addrs = 1, ClientConnection = 2, OutsideRoute = 6, "OutsideRoute::Direct" = 1 }
 reason = "the one place an applet's sockets are made: its own server at tailnet addresses, any other server only by the route its host chose"
 
 [[dial]]
 path = "crates/ro-applet/src/net.rs"
-may = { TcpStream = 2, OutsideRoute = 3 }
-reason = "holds a connected socket to close it, and hands the host's route on; it dials nothing"
+may = { OutsideRoute = 3 }
+reason = "holds a connection's closer, and hands the host's route on; it dials nothing"
 
 [[dial]]
 path = "desktop/src/outbound.rs"

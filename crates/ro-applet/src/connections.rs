@@ -1740,7 +1740,11 @@ pub(crate) mod tests {
         streams.document("t1", Some(1));
         streams.document("t2", Some(1));
         let (running, running_flag) = streams.start("t1", 1, "lara").unwrap();
-        streams.connected(running, Closer(socket));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let socket =
+            crate::dial::DeadlineSocket::new(socket, deadline, crate::dial::Waiting::here())
+                .unwrap();
+        streams.connected(running, socket.closer());
         let (_, waiting_flag) = streams.start("t2", 1, "clock").unwrap();
         streams.cancel_all();
         assert!(running_flag.load(Ordering::Acquire) && waiting_flag.load(Ordering::Acquire));

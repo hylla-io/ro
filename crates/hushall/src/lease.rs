@@ -15,7 +15,8 @@
 //!
 //! - The monotonic clock stands still while a Mac or a Linux computer sleeps.
 //!   A lease whose length passed on it too ended by [`Ended::Expired`], one
-//!   that needed the sleep to run out by [`Ended::Slept`].
+//!   that needed the sleep to run out by [`Ended::Slept`]. Between two looks a
+//!   difference of at most 50 ms is no sleep, only the grain of the clocks.
 //! - The wall clock is a second witness, for a computer whose other clocks
 //!   stood still with it, such as a paused virtual machine. Set forward, it
 //!   counts as sleep. Set back by more than [`SET_BACK`], it ends the lease as
@@ -27,7 +28,7 @@
 //! Windows. So a lease that is looked at many times in each millisecond ends
 //! early (one of ten seconds, looked at every tenth of a millisecond, after
 //! about five). That is the safe side, and looks a few seconds apart lose next to
-//! nothing.
+//! nothing. It then ended by [`Ended::Expired`], for no sleep ended it.
 
 use std::time::Duration;
 
@@ -38,11 +39,17 @@ use crate::Clock;
 /// looks, as when time sync corrects it, before a lease ends by it.
 pub const SET_BACK: Duration = Duration::from_secs(2);
 
+/// The most by which two clocks of an awake computer differ between two looks:
+/// a step of the coarsest (16 ms), and the moment between reading the one and
+/// the other. What the monotonic clock lacks beyond it was sleep. It decides
+/// only which [`Ended`] a lease ends by, never when.
+const GRAIN: Duration = Duration::from_millis(50);
+
 /// Why a lease ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
-    /// Its length passed on the monotonic clock: it was not renewed in time
-    /// while the computer was awake.
+    /// Its length passed while the computer was awake, by the monotonic clock
+    /// and the grain of the others: it was not renewed in time.
     Expired,
     /// Its length passed, and the computer slept for some of it. Or nobody
     /// can tell: its wall clock was set, or it has no continuous clock.
@@ -67,7 +74,8 @@ pub struct Lease {
     length: Duration,
     /// What counted since it began or was renewed.
     used: Duration,
-    /// The monotonic clock's part of it.
+    /// The part of it that was not sleep: the monotonic clock's, and what the
+    /// others counted more by no more than their grain.
     awake: Duration,
     /// The clocks at the last look.
     last: Moment,
@@ -126,8 +134,19 @@ impl Lease {
             return Some(Ended::Slept);
         }
         let wall_step = wall(now.wall_ms.saturating_sub(last.wall_ms));
-        self.used = self.used.saturating_add(passed.max(wall_step));
-        (self.used >= self.length).then_some(Ended::Slept)
+        let counted = passed.max(wall_step);
+        self.used = self.used.saturating_add(counted);
+        let more = counted.saturating_sub(awake);
+        if more <= GRAIN {
+            self.awake = self.awake.saturating_add(more);
+        }
+        if self.used < self.length {
+            None
+        } else if self.awake >= self.length {
+            Some(Ended::Expired)
+        } else {
+            Some(Ended::Slept)
+        }
     }
 
     /// Whether it is held now.
@@ -386,6 +405,50 @@ mod tests {
             clock.set_wall(clock.wall_ms() - 60 * MIN);
             let ended = LeaseState::Ended(Ended::Slept);
             assert_eq!(lease.check(&clock), ended, "asleep for {asleep} s");
+        }
+    }
+
+    /// A runner that hears nobody looks at its lease every 100.3 ms, as a thread
+    /// that waits 100 ms on Linux does, and one look comes a millisecond before
+    /// the length has passed. What the grains of the clocks counted too much
+    /// ends the lease there: early, but not by sleep.
+    #[test]
+    fn the_grains_of_the_clocks_are_not_sleep() {
+        const LOOKS: u64 = 15;
+        const STEP_US: u64 = 100_300;
+        let (fine, windows) = (1, 15_625_000);
+        // One step of the continuous clock in nanoseconds, how many
+        // microseconds before the length the last look comes, how many of them
+        // the computer slept before the tenth look, and how it ended.
+        let cases = [
+            (fine, 1_000, 0, Some(Ended::Expired)),
+            (windows, 1_000, 0, Some(Ended::Expired)),
+            (fine, 1_000, 300_000, Some(Ended::Slept)),
+            (windows, 1_000, 300_000, Some(Ended::Slept)),
+            (fine, 60_000, 0, None),
+        ];
+        for (grain, before, slept, expected) in cases {
+            let name = format!("a step of {grain} ns, {before} us before, {slept} us asleep");
+            let clock = Hand::at(START);
+            let read = |awake: u64, asleep: u64| {
+                let us = awake + asleep;
+                clock.wall_ms.set(START + us / 1_000);
+                clock.mono.set(Duration::from_micros(awake));
+                let on = us * 1_000 / grain * grain;
+                clock.continuous.set(Some(Duration::from_nanos(on)));
+            };
+            read(0, 0);
+            let mut lease = Lease::start(&clock, s(2));
+            let first = 2_000_000 - before - slept - (LOOKS - 1) * STEP_US;
+            for look in 0..LOOKS {
+                assert!(lease.still_mine(&clock), "{name}: over before look {look}");
+                read(first + look * STEP_US, if look < 10 { 0 } else { slept });
+            }
+            let ended = match lease.check(&clock) {
+                LeaseState::Held { .. } => None,
+                LeaseState::Ended(ended) => Some(ended),
+            };
+            assert_eq!(ended, expected, "{name}");
         }
     }
 

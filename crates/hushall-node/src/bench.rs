@@ -976,7 +976,20 @@ fn grant_withdrawn(b: &mut Bench<'_>) -> Result<(), String> {
         format!("withdrawn by {withdrawn_at}, a step at {last:?}")
     })?;
     b.stop("iphone", "grant")?;
-    b.edit("studio", &grant, json!(true))
+    b.edit("studio", &grant, json!(true))?;
+    // The iPhone chooses by its own copy: until it holds the grant again, it
+    // rightly passes Studio over.
+    until(
+        "the iPhone learns that it may again",
+        Duration::from_secs(10),
+        || {
+            let state = b.state("iphone")?;
+            let grants = state["grants"].as_array();
+            Ok(grants
+                .is_some_and(|all| all.contains(&json!([studio, phone])))
+                .then_some(()))
+        },
+    )
 }
 
 fn bad_starts(b: &mut Bench<'_>) -> Result<(), String> {

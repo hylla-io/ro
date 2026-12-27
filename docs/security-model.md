@@ -1869,7 +1869,9 @@ an introduction), and a 401 comes before any state is touched.
     while the computer sleeps. The wall clock is for stamps and for the daily limit. It can end a
     run sooner, never later: a jump forward counts as sleep, and a wall clock that falls more than two seconds behind
     the other ends the run as slept. A third clock, which stands still in sleep, tells the person
-    whether a computer slept or was alone. The core only asks for this clock
+    whether a computer slept or was alone. The clocks of an awake computer never agree to the
+    millisecond, so a difference of up to 50 ms between two looks is not told as sleep. That
+    changes only the word, never when a run ends. The core only asks for this clock
     (`Clock::continuous`); the bench's node has it for macOS (`CLOCK_MONOTONIC_RAW`), Linux
     (`CLOCK_BOOTTIME`) and Windows (`GetTickCount64`, which Microsoft names for time that includes
     sleep). None of them was tested here through a real sleep. A computer with no such clock
